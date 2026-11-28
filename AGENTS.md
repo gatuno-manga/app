@@ -24,6 +24,7 @@ Run `just` to list every task. The ones you need most:
 | `just test` | Unit and widget tests |
 | `just test-lints` | You changed the `gatuno_lints` plugin in `tool/gatuno_lints/` |
 | `just design-tokens` | You touched `DESIGN.md`, `PRODUCT.md`, anything under `.impeccable/`, or `lib/core/theme/` |
+| `just emulator` / `just screenshot <name>` | You need to see the app run or attach a screenshot; inside `nix develop .#emulator` (run `just avd` once). See "Running on an emulator" in `CONTRIBUTING.md` |
 | `just check` | Before pushing: analyze, tests, lint-rule tests and design tokens |
 
 Claude Code permissions and the Figma plugin are preconfigured in

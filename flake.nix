@@ -13,6 +13,7 @@
 
   outputs =
     {
+      self,
       nixpkgs,
       flake-utils,
       jaoppb-tools,
@@ -64,6 +65,22 @@
                 set ndkVersions to the value of `flutter.ndkVersion` by hand.
               '';
 
+          # Flutter's doctor checks every license sdkmanager knows about.
+          # List = repo.json licenses in nixpkgs androidenv minus the default
+          # android-sdk-license; refresh it when `flutter doctor` reports
+          # unaccepted licenses.
+          androidLicenses = [
+            "android-googletv-license"
+            "android-googlexr-license"
+            "android-sdk-arm-dbt-license"
+            "android-sdk-preview-license"
+            "google-gdk-license"
+            "intel-android-extra-license"
+            "intel-android-sysimage-license"
+            "microxr-sysimage-license"
+            "mips-android-sysimage-license"
+          ];
+
           androidComposition = pkgs.androidenv.composeAndroidPackages {
             platformVersions = [
               "34"
@@ -75,21 +92,7 @@
               "35.0.0"
               "36.0.0"
             ];
-            # Flutter's doctor checks every license sdkmanager knows about.
-            # List = repo.json licenses in nixpkgs androidenv minus the default
-            # android-sdk-license; refresh it when `flutter doctor` reports
-            # unaccepted licenses.
-            extraLicenses = [
-              "android-googletv-license"
-              "android-googlexr-license"
-              "android-sdk-arm-dbt-license"
-              "android-sdk-preview-license"
-              "google-gdk-license"
-              "intel-android-extra-license"
-              "intel-android-sysimage-license"
-              "microxr-sysimage-license"
-              "mips-android-sysimage-license"
-            ];
+            extraLicenses = androidLicenses;
             includeNDK = true;
             ndkVersions = [ flutterNdkVersion ];
             # CMake for plugins with native code (e.g. jni). They leave the version
@@ -102,6 +105,23 @@
           };
           androidSdk = androidComposition.androidsdk;
           androidSdkRoot = "${androidSdk}/libexec/android-sdk";
+
+          # Emulator and one system image, kept apart from the build SDK above:
+          # nixpkgs adds an image per platform version, so reusing that
+          # composition would pull three. Only the `emulator` shell evaluates it.
+          # The Android Gradle Plugin does not need it; `just avd` and
+          # `just emulator` point the emulator tools at it.
+          emulatorApi = "35";
+          emulatorAbi = if pkgs.stdenv.hostPlatform.isAarch64 then "arm64-v8a" else "x86_64";
+          emulatorComposition = pkgs.androidenv.composeAndroidPackages {
+            platformVersions = [ emulatorApi ];
+            includeEmulator = true;
+            includeSystemImages = true;
+            systemImageTypes = [ "google_apis" ];
+            abiVersions = [ emulatorAbi ];
+            extraLicenses = androidLicenses;
+          };
+          emulatorSdkRoot = "${emulatorComposition.androidsdk}/libexec/android-sdk";
         in
         {
           devShells.default = pkgs.mkShell {
@@ -126,6 +146,15 @@
           # import-from-derivation above.
           devShells.ci = pkgs.mkShell {
             packages = [ pkgs.flutter ];
+          };
+
+          # `nix develop .#emulator`: the default shell plus a headless emulator,
+          # for `just avd`, `just emulator` and `just screenshot`. Kept separate so
+          # the default and CI shells do not download the emulator or the image.
+          devShells.emulator = pkgs.mkShell {
+            inputsFrom = [ self.devShells.${system}.default ];
+            EMULATOR_SDK_ROOT = emulatorSdkRoot;
+            EMULATOR_SYSTEM_IMAGE = "system-images;android-${emulatorApi};google_apis;${emulatorAbi}";
           };
 
           formatter = pkgs.nixfmt;
