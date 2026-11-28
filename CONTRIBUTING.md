@@ -61,21 +61,42 @@ only: the tasks use `setsid` and `/proc`, and the emulator needs KVM:
 
 ```sh
 nix develop .#emulator
-just avd         # once: creates the `gatuno` AVD (Android 15, google_apis)
+just avd         # once: creates the `gatuno` phone AVD (Android 15, google_apis)
 just emulator    # boots it headless and waits until Android is ready
 flutter run -d emulator-5554
 just screenshot home   # writes screenshots/home.png (git-ignored)
 just emulator-stop     # when you are done
 ```
 
-The AVD is 1170×2532 px at 480 dpi, which is 390×844 dp like the Figma mobile
-frames, and defaults to 4 GB of RAM and 4 cores. Set `AVD_RAM` (in MB) or `AVD_CORES`
-before `just avd` to change that on a smaller machine. The AVD is created under
-`$ANDROID_AVD_HOME` (default `~/.android/avd`), because the Nix store is read-only.
+There are two profiles, both from the same system image. `just avd` and
+`just emulator` take the profile as an argument and default to `phone`:
 
-Only one emulator runs at a time: `just emulator` refuses to start while another
-one holds its lock or is attached to `adb`, so stop it with `just emulator-stop`
-first. Several worktrees share the machine's one emulator.
+| Profile | AVD | Screen | Window |
+| --- | --- | --- | --- |
+| `phone` | `gatuno` | 1170×2532 px at 480 dpi | 390×844 dp, the Figma mobile frames |
+| `tablet` | `gatuno-tablet` | 1668×2388 px at 320 dpi | 834×1194 dp in portrait, 1194×834 dp in landscape, the Figma tablet frames |
+
+```sh
+just avd tablet
+just emulator tablet
+just emulator-rotate landscape   # 1194×834 dp; `portrait` goes back, no argument toggles
+```
+
+Use the tablet AVD for tablet screenshots instead of resizing the phone one with
+`adb shell wm size`. `just emulator` also clears any leftover `wm size` /
+`wm density` override and disables the lock screen, so neither profile asks for
+a PIN or swipe after boot. Rotation turns auto-rotate off, so the chosen
+orientation stays until you change it; it can take a few seconds to apply.
+
+Each profile defaults to 4 GB of RAM and 4 cores. Set `AVD_RAM` (in MB) or
+`AVD_CORES` before `just avd` to change that on a smaller machine; the setting
+applies to the profile you pass. The AVDs are created under `$ANDROID_AVD_HOME`
+(default `~/.android/avd`), because the Nix store is read-only.
+
+Only one emulator runs at a time, whatever the profile: `just emulator` refuses
+to start while another one holds its lock or is attached to `adb`, so stop it
+with `just emulator-stop` first. Several worktrees share the machine's one
+emulator, so a tablet task and a phone task take turns.
 
 ### Against a local server
 
