@@ -62,6 +62,31 @@ void main() {
       expect(pill.top - item.top, 12);
       expect(pill.size, const Size(64, 32));
       expect(label.top - pill.bottom, 4);
+      expect(item.bottom - label.bottom, closeTo(16, 0.5));
+    });
+
+    testWidgets('does not overflow at a larger text scale', (tester) async {
+      await tester.pumpApp(
+        MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(1.3)),
+          child: Scaffold(
+            body: SizedBox(
+              width: 96,
+              height: 80,
+              child: Material(
+                child: AppNavBarItem(
+                  icon: AppIcons.home,
+                  label: 'Home',
+                  isSelected: true,
+                  onTap: () {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('calls onTap', (tester) async {

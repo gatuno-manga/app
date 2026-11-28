@@ -43,9 +43,11 @@ class AppNavBarItem extends StatelessWidget {
         onTap: onTap,
         highlightShape: BoxShape.rectangle,
         borderRadius: BorderRadius.circular(16),
-        // Figma pads 12 dp above and 16 dp below, not centred.
+        // Figma pads 12 dp above and 16 dp below, not centred. Only the top is
+        // padded: the 16 dp below is the slack of the parent's 80 dp, which can
+        // give way when the text scale grows.
         child: Padding(
-          padding: const EdgeInsets.only(top: 12, bottom: 16),
+          padding: const EdgeInsets.only(top: 12),
           child: Column(
             children: [
               // `Ink`, not `Container`: a filled Container would paint over
