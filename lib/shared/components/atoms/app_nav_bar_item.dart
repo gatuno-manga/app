@@ -7,8 +7,6 @@ import '../../../core/theme/semantic_colors.dart';
 class AppNavBarItem extends StatelessWidget {
   final IconData icon;
 
-  /// Shown instead of [icon] while selected.
-  final IconData? selectedIcon;
   final String label;
   final bool isSelected;
   final VoidCallback onTap;
@@ -19,7 +17,6 @@ class AppNavBarItem extends StatelessWidget {
   const AppNavBarItem({
     super.key,
     required this.icon,
-    this.selectedIcon,
     required this.label,
     required this.isSelected,
     required this.onTap,
@@ -29,7 +26,12 @@ class AppNavBarItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final color = isSelected ? theme.colorScheme.primary : theme.mutedColor;
+    // Figma: only the icon takes the accent when selected; the label goes to
+    // `color/text`.
+    final iconColor = isSelected ? theme.colorScheme.primary : theme.mutedColor;
+    final labelColor = isSelected
+        ? theme.colorScheme.onSurface
+        : theme.mutedColor;
 
     return Semantics(
       button: true,
@@ -41,43 +43,42 @@ class AppNavBarItem extends StatelessWidget {
         onTap: onTap,
         highlightShape: BoxShape.rectangle,
         borderRadius: BorderRadius.circular(16),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            // `Ink`, not `Container`: a filled Container would paint over
-            // the tap feedback.
-            Ink(
-              width: 64,
-              height: 32,
-              decoration: BoxDecoration(
-                color: isSelected
-                    ? theme.selectedSubtleColor
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Center(
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    Icon(
-                      isSelected ? (selectedIcon ?? icon) : icon,
-                      size: 24,
-                      color: color,
-                    ),
-                    if (badge != null)
-                      Positioned(top: -4, right: -6, child: badge!),
-                  ],
+        // Figma pads 12 dp above and 16 dp below, not centred.
+        child: Padding(
+          padding: const EdgeInsets.only(top: 12, bottom: 16),
+          child: Column(
+            children: [
+              // `Ink`, not `Container`: a filled Container would paint over
+              // the tap feedback.
+              Ink(
+                width: 64,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: isSelected
+                      ? theme.selectedSubtleColor
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Center(
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Icon(icon, size: 24, color: iconColor),
+                      if (badge != null)
+                        Positioned(top: -4, right: -6, child: badge!),
+                    ],
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.labelSmall?.copyWith(color: color),
-            ),
-          ],
+              const SizedBox(height: 4),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelSmall?.copyWith(color: labelColor),
+              ),
+            ],
+          ),
         ),
       ),
     );
