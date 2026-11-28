@@ -41,6 +41,7 @@ class _ImageReaderState extends State<ImageReader> {
     final chapter = widget.chapter;
     return ReaderOverlayWrapper(
       chapter: chapter,
+      showProgress: true,
       onDoubleTap: _zoom.toggleAt,
       child: ZoomableViewport(
         zoom: _zoom,

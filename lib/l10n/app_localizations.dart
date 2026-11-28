@@ -1154,6 +1154,24 @@ abstract class AppLocalizations {
   /// **'PDF and EPUB support is coming soon.'**
   String get readingDeferredDocumentMessage;
 
+  /// No description provided for @readingPageProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'Page {current} of {total} · {percent}%'**
+  String readingPageProgress(int current, int total, int percent);
+
+  /// No description provided for @readingBarPrevious.
+  ///
+  /// In en, this message translates to:
+  /// **'Previous'**
+  String get readingBarPrevious;
+
+  /// No description provided for @readingBarNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Next'**
+  String get readingBarNext;
+
   /// No description provided for @readingNextChapter.
   ///
   /// In en, this message translates to:

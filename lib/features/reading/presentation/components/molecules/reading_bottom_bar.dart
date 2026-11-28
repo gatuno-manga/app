@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../../../../l10n/app_localizations.dart';
-import '../../../../../shared/components/atoms/app_icon_button.dart';
-import '../atoms/reader_settings_button.dart';
+import '../atoms/reader_bar_item.dart';
+import '../atoms/reader_page_pill.dart';
+import '../../view_models/page_progress.dart';
 import '../../../domain/entities/reading_chapter.dart';
 import '../../view_models/reading_view_model.dart';
 
@@ -34,63 +35,78 @@ class ReadingBottomBar extends StatelessWidget {
         final state = snapshot.data!;
         final theme = Theme.of(context);
 
-        return Container(
-          padding: EdgeInsets.only(
-            bottom: bottomPadding + 8,
-            left: 16,
-            right: 16,
-            top: 16,
-          ),
+        // A Material, not a Container: the items' ink needs one, and it
+        // must not be hidden by the translucent surface.
+        return Material(
           color: theme.colorScheme.surface.withValues(alpha: 0.9),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (chapter.pages.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 16.0),
-                  child: Text(
-                    l10n.commonPageOf(
-                      state.currentPageIndex + 1,
-                      chapter.pages.length,
-                    ),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurface,
+          child: Padding(
+            padding: EdgeInsets.only(
+              bottom: bottomPadding + 8,
+              left: 16,
+              right: 16,
+              top: 8,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (chapter.pages.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: ReaderPagePill(
+                      label: l10n.readingPageProgress(
+                        state.currentPageIndex + 1,
+                        chapter.pages.length,
+                        pagePercent(
+                          state.currentPageIndex,
+                          chapter.pages.length,
+                        ),
+                      ),
                     ),
                   ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ReaderBarItem(
+                        icon: Icons.arrow_back,
+                        label: l10n.readingBarPrevious,
+                        semanticLabel: state.previousUnavailable
+                            ? l10n.readingPreviousChapterNotDownloaded
+                            : l10n.readingPreviousChapter,
+                        // `!` is safe: hasPrevious/hasNext imply a non-null id.
+                        onTap: chapter.hasPrevious && !state.previousUnavailable
+                            ? () => context.pushReplacement(
+                                '/chapters/${chapter.previous!.value}',
+                              )
+                            : null,
+                      ),
+                    ),
+                    if (onSettingsPressed != null)
+                      Expanded(
+                        child: ReaderBarItem(
+                          icon: Icons.settings_outlined,
+                          label: l10n.readingSettingsAction,
+                          onTap: onSettingsPressed,
+                        ),
+                      ),
+                    Expanded(
+                      child: ReaderBarItem(
+                        icon: Icons.arrow_forward,
+                        label: l10n.readingBarNext,
+                        highlighted: true,
+                        semanticLabel: state.nextUnavailable
+                            ? l10n.readingNextChapterNotDownloaded
+                            : l10n.readingNextChapter,
+                        onTap: chapter.hasNext && !state.nextUnavailable
+                            ? () => context.pushReplacement(
+                                '/chapters/${chapter.next!.value}',
+                              )
+                            : null,
+                      ),
+                    ),
+                  ],
                 ),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  AppIconButton(
-                    icon: Icons.skip_previous,
-                    color: theme.colorScheme.onSurface,
-                    // `!` is safe: hasPrevious/hasNext imply a non-null id.
-                    onPressed: chapter.hasPrevious && !state.previousUnavailable
-                        ? () => context.pushReplacement(
-                            '/chapters/${chapter.previous!.value}',
-                          )
-                        : null,
-                    tooltip: state.previousUnavailable
-                        ? l10n.readingPreviousChapterNotDownloaded
-                        : l10n.readingPreviousChapter,
-                  ),
-                  if (onSettingsPressed != null)
-                    ReaderSettingsButton(onPressed: onSettingsPressed),
-                  AppIconButton(
-                    icon: Icons.skip_next,
-                    color: theme.colorScheme.onSurface,
-                    onPressed: chapter.hasNext && !state.nextUnavailable
-                        ? () => context.pushReplacement(
-                            '/chapters/${chapter.next!.value}',
-                          )
-                        : null,
-                    tooltip: state.nextUnavailable
-                        ? l10n.readingNextChapterNotDownloaded
-                        : l10n.readingNextChapter,
-                  ),
-                ],
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },

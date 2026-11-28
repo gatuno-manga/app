@@ -18,12 +18,16 @@ class ReaderOverlayWrapper extends StatefulWidget {
   /// without settings leaves it null.
   final ReaderSettingsSections? settingsSections;
 
+  /// Shows the page progress line in the top bar.
+  final bool showProgress;
+
   const ReaderOverlayWrapper({
     super.key,
     required this.child,
     required this.chapter,
     this.onDoubleTap,
     this.settingsSections,
+    this.showProgress = false,
   });
 
   @override
@@ -63,6 +67,7 @@ class _ReaderOverlayWrapperState extends State<ReaderOverlayWrapper> {
         ReadingTopOverlay(
           showOverlay: _showOverlay,
           chapter: widget.chapter,
+          showProgress: widget.showProgress,
           onSettingsPressed: onSettingsPressed,
         ),
         ReadingBottomOverlay(

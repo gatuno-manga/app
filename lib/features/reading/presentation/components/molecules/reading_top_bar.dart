@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../../../../../core/theme/app_typography.dart';
+import '../../../../../l10n/app_localizations.dart';
+import '../../../../../shared/components/atoms/app_icon_button.dart';
 import '../atoms/reader_settings_button.dart';
+import '../organisms/reader_page_progress.dart';
 import '../../../domain/entities/reading_chapter.dart';
 
 class ReadingTopBar extends StatelessWidget {
@@ -10,8 +14,12 @@ class ReadingTopBar extends StatelessWidget {
   /// Shows the settings action when set (readers with settings only).
   final VoidCallback? onSettingsPressed;
 
+  /// Shows the page progress line (needs the `ReadingViewModel` in the tree).
+  final bool showProgress;
+
   const ReadingTopBar({
     super.key,
+    this.showProgress = false,
     required this.chapter,
     required this.topPadding,
     this.onSettingsPressed,
@@ -22,44 +30,62 @@ class ReadingTopBar extends StatelessWidget {
     final theme = Theme.of(context);
     final onSettingsPressed = this.onSettingsPressed;
     return Container(
-      padding: EdgeInsets.only(top: topPadding, left: 8, right: 8, bottom: 8),
       color: theme.colorScheme.surface.withValues(alpha: 0.9),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          IconButton(
-            icon: Icon(Icons.arrow_back, color: theme.colorScheme.onSurface),
-            onPressed: () {
-              if (context.canPop()) {
-                context.pop();
-              } else {
-                context.go('/home');
-              }
-            },
-          ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          Padding(
+            padding: EdgeInsets.only(
+              top: topPadding,
+              left: 8,
+              right: 8,
+              bottom: 8,
+            ),
+            child: Row(
               children: [
-                Text(
-                  chapter.bookTitle.value,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurface,
-                    fontWeight: FontWeight.bold,
-                  ),
-                  overflow: TextOverflow.ellipsis,
+                AppIconButton(
+                  icon: Icons.arrow_back,
+                  color: theme.colorScheme.onSurface,
+                  tooltip: AppLocalizations.of(context)!.errorBack,
+                  onPressed: () {
+                    if (context.canPop()) {
+                      context.pop();
+                    } else {
+                      context.go('/home');
+                    }
+                  },
                 ),
-                Text(
-                  chapter.title?.value ?? 'Chapter ${chapter.index.value}',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: theme.colorScheme.onSurface.withValues(alpha: 0.7),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        chapter.bookTitle.value,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          color: theme.colorScheme.onSurface,
+                          fontFamily: AppTypography.literata,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      Text(
+                        chapter.title?.value ??
+                            'Chapter ${chapter.index.value}',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurface.withValues(
+                            alpha: 0.7,
+                          ),
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ],
                   ),
-                  overflow: TextOverflow.ellipsis,
                 ),
+                if (onSettingsPressed != null)
+                  ReaderSettingsButton(onPressed: onSettingsPressed),
               ],
             ),
           ),
-          if (onSettingsPressed != null)
-            ReaderSettingsButton(onPressed: onSettingsPressed),
+          if (showProgress) ReaderPageProgress(chapter: chapter),
         ],
       ),
     );

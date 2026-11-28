@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../atoms/app_icon_tile.dart';
 import '../atoms/app_row_labels.dart';
+import '../atoms/app_tappable.dart';
 
 /// A tappable list row (Figma `App/Molecule/Lista/Item`): icon tile, title,
 /// description and, by default, a chevron on the trailing edge. A screen
 /// reader hears the row as one button.
 ///
 /// The row has no horizontal padding; the caller pads it like its neighbours.
-// TODO: draw the tap surface with `AppTappable` once #122 lands it.
 class AppListItem extends StatelessWidget {
   /// Null drops the icon tile.
   final IconData? icon;
@@ -40,8 +40,10 @@ class AppListItem extends StatelessWidget {
       child: Semantics(
         button: true,
         enabled: onTap != null,
-        child: InkWell(
+        child: AppTappable(
           onTap: onTap,
+          // Rows run edge to edge: the ink is not rounded.
+          borderRadius: BorderRadius.zero,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 56),
             child: Padding(
