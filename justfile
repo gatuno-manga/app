@@ -1,6 +1,9 @@
 # Common development tasks. Run `just` to list them.
 # Enter the dev shell first: `nix develop` (or use direnv).
 
+# Lets shebang recipes read their arguments as $1, $2 instead of interpolating them into the script.
+set positional-arguments
+
 default:
     @just --list
 
@@ -62,10 +65,12 @@ fix *files='.':
 # Headless Android emulator (run inside `nix develop .#emulator`).
 # The emulator tools come from a separate SDK ($EMULATOR_SDK_ROOT) that holds the
 # emulator and one system image; Flutter and Gradle keep using the default SDK.
-# The Nix store is read-only, so the AVD lives under ~/.android/avd.
+# The Nix store is read-only, so the AVD lives in $ANDROID_AVD_HOME (default ~/.android/avd).
 
 avd_name := 'gatuno'
 emulator_lock := '/tmp/gatuno-emulator.lock'
+emulator_log := '/tmp/gatuno-emulator.log'
+emulator_serial := 'emulator-5554'
 
 # Create the `gatuno` AVD once (390x844 dp like the Figma mobile frames); AVD_RAM (MB) and AVD_CORES override the size
 avd:
@@ -73,16 +78,16 @@ avd:
     set -euo pipefail
     : "${EMULATOR_SDK_ROOT:?run inside nix develop .#emulator}"
     export ANDROID_HOME="$EMULATOR_SDK_ROOT" ANDROID_SDK_ROOT="$EMULATOR_SDK_ROOT"
-    case "$(uname -m)" in
-        aarch64 | arm64) abi=arm64-v8a ;;
-        *) abi=x86_64 ;;
-    esac
-    avd_home="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
+    : "${EMULATOR_SYSTEM_IMAGE:?run inside nix develop .#emulator}"
+    # Exported so avdmanager and the emulator use the directory edited below.
+    export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
+    avd_home="$ANDROID_AVD_HOME"
     mkdir -p "$avd_home"
     if [ ! -d "$avd_home/{{ avd_name }}.avd" ]; then
         # PATH has the default SDK's avdmanager, which cannot see the image.
-        echo no | "$EMULATOR_SDK_ROOT"/cmdline-tools/*/bin/avdmanager create avd --name {{ avd_name }} \
-            --package "system-images;android-35;google_apis;$abi" --device pixel_6
+        avdmanager=("$EMULATOR_SDK_ROOT"/cmdline-tools/*/bin/avdmanager)
+        echo no | "${avdmanager[0]}" create avd --name {{ avd_name }} \
+            --package "$EMULATOR_SYSTEM_IMAGE" --device pixel_6
     fi
     # Re-applied on every run so a changed AVD_RAM / AVD_CORES takes effect.
     config="$avd_home/{{ avd_name }}.avd/config.ini"
@@ -102,29 +107,41 @@ emulator:
     set -euo pipefail
     : "${EMULATOR_SDK_ROOT:?run inside nix develop .#emulator}"
     lock="{{ emulator_lock }}"
-    if [ -f "$lock" ] && kill -0 "$(cat "$lock")" 2>/dev/null; then
-        echo "An emulator is already running (pid $(cat "$lock")). Run 'just emulator-stop' first." >&2
-        exit 1
+    serial="{{ emulator_serial }}"
+    # A lock whose pid is gone, or was reused by another program, is stale.
+    if [ -f "$lock" ]; then
+        pid="$(cat "$lock")"
+        if kill -0 "$pid" 2>/dev/null && grep -qa qemu "/proc/$pid/cmdline" 2>/dev/null; then
+            echo "An emulator is already running (pid $pid). Run 'just emulator-stop' first." >&2
+            exit 1
+        fi
+        rm -f "$lock"
     fi
     if adb devices | grep -q '^emulator-'; then
         echo "Another emulator is attached to adb. Stop it first." >&2
         exit 1
     fi
     export ANDROID_HOME="$EMULATOR_SDK_ROOT" ANDROID_SDK_ROOT="$EMULATOR_SDK_ROOT"
-    log=/tmp/gatuno-emulator.log
-    setsid "$EMULATOR_SDK_ROOT/emulator/emulator" -avd {{ avd_name }} -no-window -gpu swiftshader_indirect \
-        -no-audio -no-snapshot-save > "$log" 2>&1 < /dev/null &
+    export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
+    log="{{ emulator_log }}"
+    # noclobber makes the lock atomic: of two simultaneous runs, one loses here.
+    if ! (set -o noclobber; : > "$lock") 2>/dev/null; then
+        echo "Another 'just emulator' is starting. Try again in a moment." >&2
+        exit 1
+    fi
+    # -port pins the adb serial, so a phone on USB is never confused with it.
+    setsid "$EMULATOR_SDK_ROOT/emulator/emulator" -avd {{ avd_name }} -port 5554 -no-window \
+        -gpu swiftshader_indirect -no-audio -no-snapshot-save > "$log" 2>&1 < /dev/null &
     echo $! > "$lock"
     echo "Booting (log: $log)..."
-    adb wait-for-device
     for _ in $(seq 1 300); do
         if ! kill -0 "$(cat "$lock")" 2>/dev/null; then
-            echo "The emulator exited early; see $log" >&2
+            echo "The emulator exited early (did you run 'just avd'?); see $log" >&2
             rm -f "$lock"
             exit 1
         fi
-        if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
-            echo "Emulator ready"
+        if [ "$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+            echo "Emulator ready ($serial)"
             exit 0
         fi
         sleep 2
@@ -137,11 +154,14 @@ emulator-stop:
     #!/usr/bin/env bash
     set -euo pipefail
     lock="{{ emulator_lock }}"
-    adb emu kill > /dev/null 2>&1 || true
+    adb -s "{{ emulator_serial }}" emu kill > /dev/null 2>&1 || true
     if [ -f "$lock" ]; then
         pid="$(cat "$lock")"
         for _ in $(seq 1 15); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
-        kill "$pid" 2>/dev/null || true
+        # Only kill the pid if it is still the emulator, not a reused pid.
+        if kill -0 "$pid" 2>/dev/null && grep -qa qemu "/proc/$pid/cmdline" 2>/dev/null; then
+            kill "$pid"
+        fi
         rm -f "$lock"
     fi
     echo "Emulator stopped"
@@ -150,9 +170,16 @@ emulator-stop:
 screenshot name:
     #!/usr/bin/env bash
     set -euo pipefail
+    name="$1"
+    case "$name" in
+        */* | '' | .*) echo "Use a plain name without '/' or a leading dot." >&2; exit 1 ;;
+    esac
     mkdir -p screenshots
-    adb exec-out screencap -p > "screenshots/{{ name }}.png"
-    echo "screenshots/{{ name }}.png"
+    tmp="$(mktemp screenshots/.tmp.XXXXXX)"
+    trap 'rm -f "$tmp"' EXIT
+    adb -s "{{ emulator_serial }}" exec-out screencap -p > "$tmp"
+    mv "$tmp" "screenshots/$name.png"
+    echo "screenshots/$name.png"
 
 # Verify repo settings, labels and milestones against tools.toml (needs a token that can read merge settings)
 repo-check:

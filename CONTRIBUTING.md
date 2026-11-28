@@ -56,7 +56,8 @@ Never commit tokens or personal paths.
 
 To see the app running, or to attach screenshots to a pull request, use the
 headless Android emulator. It lives in its own shell so the default and CI
-shells do not download it or its system image (about 1.5 GB):
+shells do not download it or its system image (about 1.5 GB). It is Linux
+only: the tasks use `setsid` and `/proc`, and the emulator needs KVM:
 
 ```sh
 nix develop .#emulator
@@ -68,9 +69,9 @@ just emulator-stop     # when you are done
 ```
 
 The AVD is 1170×2532 px at 480 dpi, which is 390×844 dp like the Figma mobile
-frames, with 4 GB of RAM and 4 cores. Set `AVD_RAM` (in MB) or `AVD_CORES`
+frames, and defaults to 4 GB of RAM and 4 cores. Set `AVD_RAM` (in MB) or `AVD_CORES`
 before `just avd` to change that on a smaller machine. The AVD is created under
-your Android user directory, because the Nix store is read-only.
+`$ANDROID_AVD_HOME` (default `~/.android/avd`), because the Nix store is read-only.
 
 Only one emulator runs at a time: `just emulator` refuses to start while another
 one holds its lock or is attached to `adb`, so stop it with `just emulator-stop`
@@ -81,7 +82,7 @@ first. Several worktrees share the machine's one emulator.
 The app reads the server URL from the welcome screen, so point it at the `api`
 repository running on your machine:
 
-1. In the `api` repository, copy `.env.example` to `.env` (git-ignored) and fill
+1. In the `api` repository (its README has the current compose commands), copy `.env.example` to `.env` (git-ignored) and fill
    in the secrets, then start the stack:
    `docker compose -f docker-compose.common.yml -f docker-compose.dev.yml up -d`.
    The api refuses to boot with the example placeholders for

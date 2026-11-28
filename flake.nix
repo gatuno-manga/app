@@ -111,9 +111,10 @@
           # composition would pull three. Only the `emulator` shell evaluates it.
           # The Android Gradle Plugin does not need it; `just avd` and
           # `just emulator` point the emulator tools at it.
+          emulatorApi = "35";
           emulatorAbi = if pkgs.stdenv.hostPlatform.isAarch64 then "arm64-v8a" else "x86_64";
           emulatorComposition = pkgs.androidenv.composeAndroidPackages {
-            platformVersions = [ "35" ];
+            platformVersions = [ emulatorApi ];
             includeEmulator = true;
             includeSystemImages = true;
             systemImageTypes = [ "google_apis" ];
@@ -153,6 +154,7 @@
           devShells.emulator = pkgs.mkShell {
             inputsFrom = [ self.devShells.${system}.default ];
             EMULATOR_SDK_ROOT = emulatorSdkRoot;
+            EMULATOR_SYSTEM_IMAGE = "system-images;android-${emulatorApi};google_apis;${emulatorAbi}";
           };
 
           formatter = pkgs.nixfmt;
