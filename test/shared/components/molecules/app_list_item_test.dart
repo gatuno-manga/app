@@ -42,6 +42,18 @@ void main() {
     expect(find.text('Description'), findsNothing);
   });
 
+  testWidgets('without an icon the tile is dropped', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AppListItem(title: 'Title', onTap: () {}),
+        ),
+      ),
+    );
+
+    expect(find.byType(Icon), findsOneWidget); // the chevron only
+  });
+
   testWidgets('a tap on the row calls onTap', (tester) async {
     var taps = 0;
     await pump(tester, onTap: () => taps++);

@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../atoms/app_icon_tile.dart';
+import '../atoms/app_row_labels.dart';
+
 /// A tappable list row (Figma `App/Molecule/Lista/Item`): icon tile, title,
 /// description and, by default, a chevron on the trailing edge. A screen
 /// reader hears the row as one button.
@@ -31,10 +34,8 @@ class AppListItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
+    final scheme = Theme.of(context).colorScheme;
     final icon = this.icon;
-    final subtitle = this.subtitle;
     return MergeSemantics(
       child: Semantics(
         button: true,
@@ -48,35 +49,11 @@ class AppListItem extends StatelessWidget {
               child: Row(
                 children: [
                   if (icon != null) ...[
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        // `color/hover`: text at 8%, visible on every surface.
-                        color: scheme.onSurface.withValues(alpha: 0.08),
-                        borderRadius: const BorderRadius.all(
-                          Radius.circular(8),
-                        ),
-                      ),
-                      child: SizedBox.square(
-                        dimension: 40,
-                        child: Icon(icon, color: scheme.onSurface),
-                      ),
-                    ),
+                    AppIconTile(icon: icon),
                     const SizedBox(width: 12),
                   ],
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(title, style: theme.textTheme.labelLarge),
-                        if (subtitle != null)
-                          Text(
-                            subtitle,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                      ],
-                    ),
+                    child: AppRowLabels(title: title, subtitle: subtitle),
                   ),
                   if (showChevron) ...[
                     const SizedBox(width: 12),

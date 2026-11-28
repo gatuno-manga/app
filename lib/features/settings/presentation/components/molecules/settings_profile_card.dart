@@ -22,7 +22,7 @@ class SettingsProfileCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListTile(
-      contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+      contentPadding: const EdgeInsets.symmetric(vertical: 8),
       leading: AppAvatar(
         guest: email == null,
         imageUrl: imageUrl,

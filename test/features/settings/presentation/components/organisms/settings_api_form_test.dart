@@ -49,7 +49,8 @@ void main() {
     final saved = await pump(tester, isLoading: true);
 
     expect(tester.widget<TextField>(find.byType(TextField)).enabled, isFalse);
-    await tester.tap(find.byType(AppButton));
+    await tester.tap(find.byType(AppButton), warnIfMissed: false);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(saved, isEmpty);
   });
 }
