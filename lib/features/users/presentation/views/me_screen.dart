@@ -5,6 +5,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
 import '../../../../core/logging/logger.dart';
+import '../../../../shared/utils/bottom_sheet_utils.dart';
 import '../../domain/value_objects/profile_image_failure.dart';
 import '../../domain/value_objects/profile_image_kind.dart';
 import '../view_models/me_view_model.dart';
@@ -39,24 +40,24 @@ class _MePageState extends State<MePage> {
   Future<ImageSource?> _chooseSource() async {
     if (!_hasCamera) return ImageSource.gallery;
     final l10n = AppLocalizations.of(context)!;
-    return showModalBottomSheet<ImageSource>(
+    return showAppModalBottomSheet<ImageSource>(
       context: context,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.photo_library_outlined),
-              title: Text(l10n.userImageSourceGallery),
-              onTap: () => Navigator.pop(context, ImageSource.gallery),
-            ),
-            ListTile(
-              leading: const Icon(Icons.photo_camera_outlined),
-              title: Text(l10n.userImageSourceCamera),
-              onTap: () => Navigator.pop(context, ImageSource.camera),
-            ),
-          ],
-        ),
+      isScrollControlled: false,
+      useSafeArea: false,
+      builder: (context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.photo_library_outlined),
+            title: Text(l10n.userImageSourceGallery),
+            onTap: () => Navigator.pop(context, ImageSource.gallery),
+          ),
+          ListTile(
+            leading: const Icon(Icons.photo_camera_outlined),
+            title: Text(l10n.userImageSourceCamera),
+            onTap: () => Navigator.pop(context, ImageSource.camera),
+          ),
+        ],
       ),
     );
   }

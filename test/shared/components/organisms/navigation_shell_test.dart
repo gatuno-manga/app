@@ -5,6 +5,8 @@ import 'package:gatuno/core/di/injection.dart' as di;
 import 'package:gatuno/core/router/shell_navigation.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
 import 'package:gatuno/shared/components/molecules/app_bottom_nav_bar.dart';
+import 'package:gatuno/shared/components/molecules/app_navigation_rail.dart';
+import 'package:gatuno/shared/components/molecules/app_offline_banner.dart';
 import 'package:gatuno/shared/components/organisms/navigation_shell.dart';
 import 'package:gatuno/shared/presentation/branch_scroll_scope.dart';
 import 'package:gatuno/shared/presentation/view_models/navigation_view_model.dart';
@@ -58,7 +60,11 @@ void main() {
     ),
   ];
 
-  Future<GoRouter> pumpShell(WidgetTester tester) async {
+  Future<GoRouter> pumpShell(WidgetTester tester, {double? width}) async {
+    // The default test window is 800 dp wide (medium); phone by default.
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = Size(width ?? 390, 1000);
+    addTearDown(tester.view.reset);
     final router = GoRouter(
       initialLocation: '/home',
       routes: [
@@ -207,5 +213,91 @@ void main() {
     );
     await tester.pumpWidget(MaterialApp.router(routerConfig: router));
     expect(path, '/books/settings/profile');
+  });
+
+  group('window size classes', () {
+    testWidgets('390 dp shows the bottom bar and no rail', (tester) async {
+      await pumpShell(tester, width: 390);
+
+      expect(find.byType(AppBottomNavBar), findsOneWidget);
+      expect(find.byType(AppNavigationRail), findsNothing);
+    });
+
+    for (final width in [834.0, 1194.0]) {
+      testWidgets('${width.toInt()} dp shows the rail and no bottom bar', (
+        tester,
+      ) async {
+        await pumpShell(tester, width: width);
+
+        expect(find.byType(AppNavigationRail), findsOneWidget);
+        expect(find.byType(AppBottomNavBar), findsNothing);
+      });
+    }
+
+    testWidgets('re-tapping the rail pops to the tab root', (tester) async {
+      await pumpShell(tester, width: 834);
+
+      await tester.tap(find.text('open detail home'));
+      await tester.pumpAndSettle();
+      expect(find.text('detail in home'), findsOneWidget);
+
+      await tester.tap(find.text('Home'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('detail in home'), findsNothing);
+      expect(find.text('home root'), findsOneWidget);
+    });
+
+    testWidgets('the rail switches tabs', (tester) async {
+      await pumpShell(tester, width: 1194);
+
+      await tester.tap(find.text('Books'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('books root'), findsOneWidget);
+    });
+
+    for (final (width, rail) in [
+      (390.0, false),
+      (599.0, false),
+      (600.0, true),
+      (834.0, true),
+    ]) {
+      testWidgets('offline banner at ${width.toInt()} dp', (tester) async {
+        when(
+          () => navVm.state,
+        ).thenReturn(NavigationState.initial().copyWith(isOffline: true));
+        await pumpShell(tester, width: width);
+
+        expect(find.text('Offline: showing saved data'), findsOneWidget);
+        expect(find.byType(AppNavigationRail).evaluate().isNotEmpty, rail);
+        if (rail) {
+          // Beside the rail, not over it.
+          final banner = tester.getRect(find.byType(AppOfflineBanner));
+          expect(
+            banner.left,
+            tester.getRect(find.byType(AppNavigationRail)).right,
+          );
+        }
+      });
+    }
+
+    testWidgets('no offline banner text while online', (tester) async {
+      await pumpShell(tester, width: 834);
+
+      expect(find.text('Offline: showing saved data'), findsNothing);
+    });
+
+    testWidgets('resizing across 600 dp keeps a pushed screen', (tester) async {
+      await pumpShell(tester, width: 390);
+      await tester.tap(find.text('open detail home'));
+      await tester.pumpAndSettle();
+
+      tester.view.physicalSize = const Size(834, 1000);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AppNavigationRail), findsOneWidget);
+      expect(find.text('detail in home'), findsOneWidget);
+    });
   });
 }
