@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
 
+import '../../../../../core/layout/window_size_class.dart';
 import '../../../../../shared/components/atoms/app_sheet_title.dart';
 import '../../../../../shared/utils/bottom_sheet_utils.dart';
 import '../../../domain/entities/books_view_preferences.dart';
@@ -46,6 +47,8 @@ class BooksViewOptionsSheet extends StatelessWidget {
       builder: (context, snapshot) {
         final preferences = snapshot.data!;
         final hasColumns = preferences.layout != BooksLayoutMode.list;
+        // From medium up the columns follow the window width.
+        final showColumns = !context.windowSizeClass.isMediumUp;
 
         return SingleChildScrollView(
           padding: const EdgeInsets.all(16),
@@ -55,10 +58,11 @@ class BooksViewOptionsSheet extends StatelessWidget {
             spacing: 16,
             children: [
               AppSheetTitle(text: l10n.booksViewOptions),
-              BooksColumnsPicker(
-                value: preferences.columns,
-                onChanged: hasColumns ? onColumnsChanged : null,
-              ),
+              if (showColumns)
+                BooksColumnsPicker(
+                  value: preferences.columns,
+                  onChanged: hasColumns ? onColumnsChanged : null,
+                ),
               BooksNavigationModePicker(
                 value: preferences.navigation,
                 onChanged: onNavigationChanged,

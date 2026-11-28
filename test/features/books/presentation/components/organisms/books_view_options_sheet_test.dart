@@ -7,6 +7,7 @@ import 'package:gatuno/features/books/presentation/components/molecules/books_co
 import 'package:gatuno/features/books/presentation/components/organisms/books_view_options_sheet.dart';
 
 import '../../../../../helpers/pump_app.dart';
+import '../../../../../helpers/window_size.dart';
 
 void main() {
   late StreamController<BooksViewPreferences> states;
@@ -23,6 +24,7 @@ void main() {
     ValueChanged<int>? onColumnsChanged,
     ValueChanged<BooksNavigationMode>? onNavigationChanged,
   }) {
+    usePhoneWindow(tester);
     return tester.pumpApp(
       Scaffold(
         body: BooksViewOptionsSheet(

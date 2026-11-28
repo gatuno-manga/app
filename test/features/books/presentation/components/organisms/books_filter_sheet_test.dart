@@ -20,6 +20,45 @@ Future<List<FilterOption>> _authors() async => const [
   FilterOption(id: 'au-1', label: 'Oda'),
 ];
 
+/// Owns the draft the way `BooksPage` does, so the sheet can be driven alone.
+class _Host extends StatefulWidget {
+  final BookPageOptions initial;
+  final void Function(BookPageOptions) onApply;
+  final VoidCallback onClear;
+  final Future<List<FilterOption>> Function() loadTags;
+  final Future<List<FilterOption>> Function() loadAuthors;
+  final bool isOffline;
+
+  const _Host({
+    required this.initial,
+    required this.onApply,
+    required this.onClear,
+    required this.loadTags,
+    required this.loadAuthors,
+    this.isOffline = false,
+  });
+
+  @override
+  State<_Host> createState() => _HostState();
+}
+
+class _HostState extends State<_Host> {
+  late BookPageOptions _options = widget.initial;
+
+  @override
+  Widget build(BuildContext context) {
+    return BooksFilterSheet(
+      options: _options,
+      onChanged: (value) => setState(() => _options = value),
+      onApply: () => widget.onApply(_options),
+      onClear: widget.onClear,
+      loadTags: widget.loadTags,
+      loadAuthors: widget.loadAuthors,
+      isOffline: widget.isOffline,
+    );
+  }
+}
+
 void main() {
   setUp(() async {
     await initTestDI();
@@ -37,8 +76,8 @@ void main() {
         Scaffold(
           body: Navigator(
             onGenerateRoute: (_) => MaterialPageRoute(
-              builder: (context) => BooksFilterSheet(
-                initialOptions: initialOptions,
+              builder: (context) => _Host(
+                initial: initialOptions,
                 onApply: (_) {},
                 onClear: () {},
                 loadTags: _tags,
@@ -71,8 +110,8 @@ void main() {
         Scaffold(
           body: Navigator(
             onGenerateRoute: (_) => MaterialPageRoute(
-              builder: (context) => BooksFilterSheet(
-                initialOptions: const BookPageOptions(),
+              builder: (context) => _Host(
+                initial: const BookPageOptions(),
                 onApply: (_) {},
                 onClear: () => cleared = true,
                 loadTags: _tags,
@@ -95,8 +134,8 @@ void main() {
         Scaffold(
           body: Navigator(
             onGenerateRoute: (_) => MaterialPageRoute(
-              builder: (context) => BooksFilterSheet(
-                initialOptions: const BookPageOptions(),
+              builder: (context) => _Host(
+                initial: const BookPageOptions(),
                 onApply: (options) => appliedOptions = options,
                 onClear: () {},
                 loadTags: _tags,
@@ -142,8 +181,8 @@ void main() {
         Scaffold(
           body: Navigator(
             onGenerateRoute: (_) => MaterialPageRoute(
-              builder: (context) => BooksFilterSheet(
-                initialOptions: const BookPageOptions(),
+              builder: (context) => _Host(
+                initial: const BookPageOptions(),
                 onApply: (o) => applied = o,
                 onClear: () {},
                 loadTags: _tags,
@@ -199,8 +238,8 @@ void main() {
         Scaffold(
           body: Navigator(
             onGenerateRoute: (_) => MaterialPageRoute(
-              builder: (context) => BooksFilterSheet(
-                initialOptions: const BookPageOptions(tags: ['tag-1']),
+              builder: (context) => _Host(
+                initial: const BookPageOptions(tags: ['tag-1']),
                 onApply: (o) => applied = o,
                 onClear: () {},
                 loadTags: _tags,
@@ -240,8 +279,8 @@ void main() {
         Scaffold(
           body: Navigator(
             onGenerateRoute: (_) => MaterialPageRoute(
-              builder: (context) => BooksFilterSheet(
-                initialOptions: const BookPageOptions(),
+              builder: (context) => _Host(
+                initial: const BookPageOptions(),
                 onApply: (_) {},
                 onClear: () {},
                 loadTags: flaky,
@@ -272,8 +311,8 @@ void main() {
         Scaffold(
           body: Navigator(
             onGenerateRoute: (_) => MaterialPageRoute(
-              builder: (context) => BooksFilterSheet(
-                initialOptions: const BookPageOptions(),
+              builder: (context) => _Host(
+                initial: const BookPageOptions(),
                 onApply: (_) {},
                 onClear: () {},
                 loadTags: _tags,
@@ -298,8 +337,8 @@ void main() {
 
   group('BooksFilterSheet offline', () {
     Widget sheet({required bool isOffline}) => Scaffold(
-      body: BooksFilterSheet(
-        initialOptions: const BookPageOptions(),
+      body: _Host(
+        initial: const BookPageOptions(),
         onApply: (_) {},
         onClear: () {},
         loadTags: _tags,
