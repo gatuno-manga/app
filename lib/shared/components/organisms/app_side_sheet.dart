@@ -71,7 +71,9 @@ class AppSideSheet extends StatelessWidget {
                     label: semanticLabel,
                     child: Material(
                       color: palette.contextMenuBackground,
-                      shape: Border(left: BorderSide(color: palette.border)),
+                      shape: BorderDirectional(
+                        start: BorderSide(color: palette.border),
+                      ),
                       child: SafeArea(child: child),
                     ),
                   ),

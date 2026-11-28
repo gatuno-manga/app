@@ -213,8 +213,11 @@ void main() {
             .crossAxisCount;
 
     testWidgets('are the preference on a phone', (tester) async {
+      when(
+        () => viewModel.preferences,
+      ).thenReturn(const BooksViewPreferences(columns: 3));
       await pumpPage(tester, phoneWidth);
-      expect(columns(tester), 2);
+      expect(columns(tester), 3);
     });
 
     testWidgets('follow the width on medium and expanded', (tester) async {
