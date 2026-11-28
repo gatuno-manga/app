@@ -30,6 +30,10 @@ class AppButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
         backgroundColor: colorScheme.primary,
         foregroundColor: colorScheme.onPrimary,
+        // `Core/Atom/Botão` while authenticating: Primary at 60%, loader only.
+        disabledBackgroundColor: isLoading
+            ? colorScheme.primary.withValues(alpha: 0.6)
+            : null,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
       child: isLoading

@@ -34,12 +34,12 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 - `App/Molecule/Seletor segmentado` (issue #162, `996:5077`) → per-type download network (`AppLabeledSegmentedButton`)
 - `App/Molecule/Aviso/Snackbar` (issue #162, `997:1294`) → failed save on /settings/download
 - `App/Organism/Diálogo/Confirmação` (issue #165, `1010:1327`) → server-change confirmation (#147)
-- `App/Molecule/Rádio/Item` (issue #127, `1052:37854`) → grace-period choices (`RadioListTile`)
+- `App/Molecule/Rádio/Item` (issue #127, `1052:37854`) → grace-period choices (`AppRadioRow`, #225)
 - `Core/Molecule/Interruptor/Item` (Icon=No) → the two app lock switches (`AppSwitchRow`)
 - `Core/Atom/Botão` Primary and `Core/Atom/Marca/Logo` (96 dp) → lock cover; `App/Molecule/Aviso/Snackbar` → refused prompt or failed save
 
 ## Code
-`lib/features/settings/presentation/views/settings_screen.dart`, settings components under `presentation/components/{molecules,organisms,templates}`; certificates in `lib/features/certificates`; app lock in `lib/features/app_lock/presentation/{views/app_lock_settings_screen.dart,views/app_lock_screen.dart,components/molecules/app_lock_settings_tile.dart}`.
+`lib/features/settings/presentation/views/settings_screen.dart`, settings components under `presentation/components/{molecules,organisms,templates}`; certificates in `lib/features/certificates`; app lock in `lib/features/app_lock/presentation/{views/app_lock_settings_screen.dart,views/app_lock_screen.dart,components/molecules/app_lock_settings_tile.dart}`; grace choices use the shared `AppRadioRow` (#225).
 
 Shell (#172): Settings is no longer a tab. The screen is pushed from a tab root and mounted under each (`/home/settings`, `/library/settings`, `/books/settings`, with `download`, `app-lock`, `mfa`, `certificates` and `profile` below it); `/settings` redirects to the Home copy. It still renders `SettingsPage` until the merged content lands (#251).
 

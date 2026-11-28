@@ -215,6 +215,7 @@ registered inline in `initDI()`, and `authentication` pairs
   change tokens, keep `DESIGN.md` and `.impeccable/design.json` in sync and run
   `just design-tokens`. For design work, the tool-neutral `impeccable` skill
   lives in `.agents/skills/` (linked from `.claude/` and `.gemini/`).
+- **Icons.** The Figma icon set is Lucide. Take Lucide glyphs from `AppIcons` (`lib/shared/icons/icons.dart`), the only file that imports `lucide_icons_flutter`; add a constant there when a frame needs a new one. Older code still uses Material `Icons`.
 - **Strings.** Every user-facing string goes in `lib/l10n/app_en.arb` and
   `lib/l10n/app_pt.arb`. Keys are camelCase with a feature prefix
   (`authSignInTitle`, `booksSearchHint`, `settingsTitle`, `commonLoading`). Run
