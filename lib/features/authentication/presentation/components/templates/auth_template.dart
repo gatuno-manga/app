@@ -28,19 +28,22 @@ class AuthTemplate extends StatelessWidget {
       extendBodyBehindAppBar: true,
       body: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
           child: Center(
+            // The cap includes the 24 dp side padding, as in the Figma frames.
             child: AppMaxWidth(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  logo,
-                  const SizedBox(height: 32),
-                  title,
-                  const SizedBox(height: 40),
-                  form,
-                ],
+              child: Padding(
+                padding: const EdgeInsets.all(24.0),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    logo,
+                    const SizedBox(height: 32),
+                    title,
+                    const SizedBox(height: 40),
+                    form,
+                  ],
+                ),
               ),
             ),
           ),

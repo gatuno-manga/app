@@ -61,8 +61,8 @@ void main() {
 
   for (final c in const [
     (Size(390, 844), 326.0),
-    (Size(834, 1194), 480.0),
-    (Size(1194, 834), 480.0),
+    (Size(834, 1194), 416.0),
+    (Size(1194, 834), 416.0),
   ]) {
     testWidgets('WelcomePage field is ${c.$2} dp wide at ${c.$1.width}', (
       tester,

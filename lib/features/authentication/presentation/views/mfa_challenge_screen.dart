@@ -93,52 +93,54 @@ class _MfaChallengePageState extends State<MfaChallengePage> {
           builder: (context, snapshot) {
             final state = snapshot.data!;
             return ListView(
-              padding: const EdgeInsets.all(24),
               children: [
                 AppMaxWidth(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        l10n.mfaChallengeDescription,
-                        style: Theme.of(context).textTheme.bodyLarge,
-                      ),
-                      const SizedBox(height: 24),
-                      Form(
-                        key: _formKey,
-                        child: AppTextField(
-                          controller: _controller,
-                          label: l10n.mfaCodeLabel,
-                          prefixIcon: const Icon(Icons.shield_outlined),
-                          autofillHints: const [AutofillHints.oneTimeCode],
-                          autofocus: true,
-                          textInputAction: TextInputAction.done,
-                          onFieldSubmitted: (_) => _submit(),
-                          validator: (v) => (v == null || v.trim().isEmpty)
-                              ? l10n.mfaCodeRequired
-                              : null,
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          l10n.mfaChallengeDescription,
+                          style: Theme.of(context).textTheme.bodyLarge,
                         ),
-                      ),
-                      if (state.error != null) ...[
-                        const SizedBox(height: 12),
-                        Semantics(
-                          liveRegion: true,
-                          child: Text(
-                            mfaErrorText(l10n, state.error!),
-                            style: Theme.of(context).textTheme.bodyMedium
-                                ?.copyWith(
-                                  color: Theme.of(context).colorScheme.error,
-                                ),
+                        const SizedBox(height: 24),
+                        Form(
+                          key: _formKey,
+                          child: AppTextField(
+                            controller: _controller,
+                            label: l10n.mfaCodeLabel,
+                            prefixIcon: const Icon(Icons.shield_outlined),
+                            autofillHints: const [AutofillHints.oneTimeCode],
+                            autofocus: true,
+                            textInputAction: TextInputAction.done,
+                            onFieldSubmitted: (_) => _submit(),
+                            validator: (v) => (v == null || v.trim().isEmpty)
+                                ? l10n.mfaCodeRequired
+                                : null,
                           ),
                         ),
+                        if (state.error != null) ...[
+                          const SizedBox(height: 12),
+                          Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              mfaErrorText(l10n, state.error!),
+                              style: Theme.of(context).textTheme.bodyMedium
+                                  ?.copyWith(
+                                    color: Theme.of(context).colorScheme.error,
+                                  ),
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 24),
+                        AppButton(
+                          text: l10n.mfaVerifyButton,
+                          onPressed: _submit,
+                          isLoading: state.isLoading,
+                        ),
                       ],
-                      const SizedBox(height: 24),
-                      AppButton(
-                        text: l10n.mfaVerifyButton,
-                        onPressed: _submit,
-                        isLoading: state.isLoading,
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ],

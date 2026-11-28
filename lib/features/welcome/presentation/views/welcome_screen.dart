@@ -31,63 +31,68 @@ class _WelcomePageState extends State<WelcomePage> {
     return Scaffold(
       body: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(32),
           child: StreamBuilder<WelcomeState>(
             stream: viewModel.stateStream,
             initialData: viewModel.state,
             builder: (context, snapshot) {
               final state = snapshot.data!;
               return AppMaxWidth(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.pets,
-                      size: 80,
-                      color: Theme.of(context).colorScheme.primary,
-                    ),
-                    const SizedBox(height: 24),
-                    Text(
-                      l10n.welcomeTitle,
-                      style: Theme.of(context).textTheme.headlineMedium
-                          ?.copyWith(fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(l10n.welcomeInstructions, textAlign: TextAlign.center),
-                    const SizedBox(height: 32),
-                    TextField(
-                      controller: _urlController,
-                      decoration: InputDecoration(
-                        labelText: l10n.settingsApiUrlLabel,
-                        border: const OutlineInputBorder(),
-                        errorText: state.error,
-                        hintText: l10n.settingsApiUrlHint,
+                child: Padding(
+                  padding: const EdgeInsets.all(32),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.pets,
+                        size: 80,
+                        color: Theme.of(context).colorScheme.primary,
                       ),
-                      keyboardType: TextInputType.url,
-                      enabled: !state.isLoading,
-                    ),
-                    const SizedBox(height: 24),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: state.isLoading
-                            ? null
-                            : () async {
-                                final success = await viewModel
-                                    .validateAndSaveUrl(_urlController.text);
-                                if (success && context.mounted) {
-                                  context.go('/home');
-                                }
-                              },
-                        style: ElevatedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 16),
+                      const SizedBox(height: 24),
+                      Text(
+                        l10n.welcomeTitle,
+                        style: Theme.of(context).textTheme.headlineMedium
+                            ?.copyWith(fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        l10n.welcomeInstructions,
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 32),
+                      TextField(
+                        controller: _urlController,
+                        decoration: InputDecoration(
+                          labelText: l10n.settingsApiUrlLabel,
+                          border: const OutlineInputBorder(),
+                          errorText: state.error,
+                          hintText: l10n.settingsApiUrlHint,
                         ),
-                        child: state.isLoading
-                            ? const CircularProgressIndicator()
-                            : Text(l10n.welcomeConnect),
+                        keyboardType: TextInputType.url,
+                        enabled: !state.isLoading,
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 24),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton(
+                          onPressed: state.isLoading
+                              ? null
+                              : () async {
+                                  final success = await viewModel
+                                      .validateAndSaveUrl(_urlController.text);
+                                  if (success && context.mounted) {
+                                    context.go('/home');
+                                  }
+                                },
+                          style: ElevatedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 16),
+                          ),
+                          child: state.isLoading
+                              ? const CircularProgressIndicator()
+                              : Text(l10n.welcomeConnect),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               );
             },

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatuno/features/authentication/presentation/view_models/mfa_challenge_view_model.dart';
 import 'package:gatuno/features/authentication/presentation/views/mfa_challenge_screen.dart';
-import 'package:gatuno/shared/components/atoms/app_max_width.dart';
 
 import '../../../../helpers/pump_app.dart';
 import '../../../../helpers/test_injection.dart';
@@ -22,8 +21,8 @@ void main() {
 
   for (final c in const [
     (Size(390, 844), 342.0),
-    (Size(834, 1194), AppMaxWidth.form),
-    (Size(1194, 834), AppMaxWidth.form),
+    (Size(834, 1194), 432.0),
+    (Size(1194, 834), 432.0),
   ]) {
     testWidgets('code field is ${c.$2} dp wide and centered at ${c.$1.width}', (
       tester,
