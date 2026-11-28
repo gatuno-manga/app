@@ -1,3 +1,4 @@
+import '../atoms/app_switch.dart';
 import 'package:flutter/material.dart';
 
 import '../atoms/app_icon_tile.dart';
@@ -52,7 +53,7 @@ class AppSwitchRow extends StatelessWidget {
                 child: AppRowLabels(title: title, subtitle: subtitle),
               ),
               const SizedBox(width: 12),
-              Switch(value: value, onChanged: onChanged),
+              AppSwitch(value: value, onChanged: onChanged),
             ],
           ),
         ),

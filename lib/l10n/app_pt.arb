@@ -215,6 +215,16 @@
     }
   },
   "readingDeferredDocumentMessage": "O suporte para PDF e EPUB estará disponível em breve.",
+  "readingPageProgress": "Pág. {current} de {total} · {percent}%",
+  "@readingPageProgress": {
+    "placeholders": {
+      "current": {"type": "int"},
+      "total": {"type": "int"},
+      "percent": {"type": "int"}
+    }
+  },
+  "readingBarPrevious": "Anterior",
+  "readingBarNext": "Próximo",
   "readingNextChapter": "Próximo Capítulo",
   "readingPreviousChapter": "Capítulo Anterior",
   "readingPreviousChapterNotDownloaded": "Capítulo Anterior (não baixado)",

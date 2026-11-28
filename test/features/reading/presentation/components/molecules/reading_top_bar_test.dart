@@ -73,5 +73,29 @@ void main() {
       await tester.tap(find.byIcon(Icons.settings_outlined));
       expect(taps, 1);
     });
+
+    testWidgets('shows the progress line only when progress is given', (
+      tester,
+    ) async {
+      final chapter = _MockChapter(title: null, index: const ChapterIndex(1.0));
+      await tester.pumpApp(
+        Scaffold(body: ReadingTopBar(chapter: chapter, topPadding: 0)),
+      );
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+
+      await tester.pumpApp(
+        Scaffold(
+          body: ReadingTopBar(chapter: chapter, topPadding: 0, progress: 0.4),
+        ),
+      );
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            )
+            .value,
+        0.4,
+      );
+    });
   });
 }

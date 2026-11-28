@@ -1,3 +1,4 @@
+import '../../../../../shared/components/atoms/app_tappable.dart';
 import 'package:flutter/material.dart';
 
 import 'reader_setting_row.dart';
@@ -24,9 +25,8 @@ class ReaderNavigationRow extends StatelessWidget {
       excludeSemantics: true,
       label: '$title. $subtitle',
       onTap: onTap,
-      child: InkWell(
+      child: AppTappable(
         onTap: onTap,
-        borderRadius: const BorderRadius.all(Radius.circular(8)),
         child: ReaderSettingRow(
           icon: icon,
           title: title,

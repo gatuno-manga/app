@@ -1,3 +1,4 @@
+import '../../../../../shared/components/atoms/app_tappable.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../../core/theme/reader_palette.dart';
@@ -37,7 +38,7 @@ class ReaderThemeSwatch extends StatelessWidget {
       label: label,
       excludeSemantics: true,
       onTap: onTap,
-      child: InkWell(
+      child: AppTappable(
         onTap: onTap,
         borderRadius: _radius,
         child: Column(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import '../../../../../l10n/app_localizations.dart';
 import '../../../domain/entities/reading_chapter.dart';
+import '../../../../../shared/components/atoms/app_button.dart';
 import 'reader_overlay_wrapper.dart';
 
 class DocumentReader extends StatelessWidget {
@@ -43,7 +44,8 @@ class DocumentReader extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 24),
-              ElevatedButton(
+              AppButton(
+                text: l10n.errorBack,
                 onPressed: () {
                   if (context.canPop()) {
                     context.pop();
@@ -51,7 +53,6 @@ class DocumentReader extends StatelessWidget {
                     context.go('/home');
                   }
                 },
-                child: Text(l10n.errorBack),
               ),
             ],
           ),

@@ -1,3 +1,4 @@
+import '../../../../../shared/components/atoms/app_switch.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../../core/theme/app_typography.dart';
@@ -102,12 +103,10 @@ class ReaderDyslexiaPresetCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 12),
-                Semantics(
-                  label: l10n.readingDyslexiaTitle,
-                  child: Switch(
-                    value: preferences.dyslexiaMode,
-                    onChanged: onChanged,
-                  ),
+                AppSwitch(
+                  value: preferences.dyslexiaMode,
+                  onChanged: onChanged,
+                  semanticLabel: l10n.readingDyslexiaTitle,
                 ),
               ],
             ),

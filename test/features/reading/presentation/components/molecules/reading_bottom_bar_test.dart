@@ -9,6 +9,7 @@ import 'package:gatuno/features/reading/domain/value_objects/original_url.dart';
 import 'package:gatuno/shared/domain/value_objects/positive_int.dart';
 
 import 'package:gatuno/features/reading/domain/entities/reading_chapter.dart';
+import 'package:gatuno/features/reading/presentation/components/atoms/reader_bar_item.dart';
 import 'package:gatuno/features/reading/presentation/components/molecules/reading_bottom_bar.dart';
 import 'package:gatuno/features/reading/presentation/view_models/reading_view_model.dart';
 import 'package:mocktail/mocktail.dart';
@@ -75,9 +76,9 @@ void main() {
         ),
       );
 
-      expect(find.text('Page 1 of 2'), findsOneWidget);
-      expect(find.byIcon(Icons.skip_previous), findsOneWidget);
-      expect(find.byIcon(Icons.skip_next), findsOneWidget);
+      expect(find.text('Page 1 of 2 · 50%'), findsOneWidget);
+      expect(find.text('Previous'), findsOneWidget);
+      expect(find.text('Next'), findsOneWidget);
     });
 
     testWidgets('disables previous button when no previous chapter', (
@@ -94,10 +95,10 @@ void main() {
         ),
       );
 
-      final prevButton = tester.widget<IconButton>(
-        find.widgetWithIcon(IconButton, Icons.skip_previous),
+      final prevButton = tester.widget<ReaderBarItem>(
+        find.widgetWithText(ReaderBarItem, 'Previous'),
       );
-      expect(prevButton.onPressed, isNull);
+      expect(prevButton.onTap, isNull);
     });
 
     testWidgets('disables next button when no next chapter', (tester) async {
@@ -112,10 +113,10 @@ void main() {
         ),
       );
 
-      final nextButton = tester.widget<IconButton>(
-        find.widgetWithIcon(IconButton, Icons.skip_next),
+      final nextButton = tester.widget<ReaderBarItem>(
+        find.widgetWithText(ReaderBarItem, 'Next'),
       );
-      expect(nextButton.onPressed, isNull);
+      expect(nextButton.onTap, isNull);
     });
 
     for (final blank in ['', '   ']) {
@@ -139,18 +140,16 @@ void main() {
 
         expect(
           tester
-              .widget<IconButton>(
-                find.widgetWithIcon(IconButton, Icons.skip_previous),
+              .widget<ReaderBarItem>(
+                find.widgetWithText(ReaderBarItem, 'Previous'),
               )
-              .onPressed,
+              .onTap,
           isNull,
         );
         expect(
           tester
-              .widget<IconButton>(
-                find.widgetWithIcon(IconButton, Icons.skip_next),
-              )
-              .onPressed,
+              .widget<ReaderBarItem>(find.widgetWithText(ReaderBarItem, 'Next'))
+              .onTap,
           isNull,
         );
       });
@@ -174,18 +173,16 @@ void main() {
 
       expect(
         tester
-            .widget<IconButton>(
-              find.widgetWithIcon(IconButton, Icons.skip_previous),
+            .widget<ReaderBarItem>(
+              find.widgetWithText(ReaderBarItem, 'Previous'),
             )
-            .onPressed,
+            .onTap,
         isNotNull,
       );
       expect(
         tester
-            .widget<IconButton>(
-              find.widgetWithIcon(IconButton, Icons.skip_next),
-            )
-            .onPressed,
+            .widget<ReaderBarItem>(find.widgetWithText(ReaderBarItem, 'Next'))
+            .onTap,
         isNotNull,
       );
     });
@@ -257,18 +254,16 @@ void main() {
         final semantics = tester.ensureSemantics();
         await pumpOffline(tester);
 
-        final previous = tester.widget<IconButton>(
-          find.widgetWithIcon(IconButton, Icons.skip_previous),
+        final previous = tester.widget<ReaderBarItem>(
+          find.widgetWithText(ReaderBarItem, 'Previous'),
         );
-        expect(previous.onPressed, isNull);
-        expect(previous.tooltip, 'Previous Chapter (not downloaded)');
+        expect(previous.onTap, isNull);
+        expect(previous.semanticLabel, 'Previous Chapter (not downloaded)');
         // What a screen reader announces for the disabled button.
         expect(
-          tester.getSemantics(
-            find.widgetWithIcon(IconButton, Icons.skip_previous),
-          ),
+          tester.getSemantics(find.widgetWithText(ReaderBarItem, 'Previous')),
           isSemantics(
-            tooltip: 'Previous Chapter (not downloaded)',
+            label: 'Previous Chapter (not downloaded)',
             isButton: true,
             hasEnabledState: true,
             isEnabled: false,
@@ -300,21 +295,21 @@ void main() {
         );
         await tester.pump();
 
-        final previous = tester.widget<IconButton>(
-          find.widgetWithIcon(IconButton, Icons.skip_previous),
+        final previous = tester.widget<ReaderBarItem>(
+          find.widgetWithText(ReaderBarItem, 'Previous'),
         );
-        expect(previous.onPressed, isNotNull);
-        expect(previous.tooltip, 'Previous Chapter');
+        expect(previous.onTap, isNotNull);
+        expect(previous.semanticLabel, 'Previous Chapter');
       });
 
       testWidgets('a downloaded neighbour stays enabled', (tester) async {
         await pumpOffline(tester);
 
-        final next = tester.widget<IconButton>(
-          find.widgetWithIcon(IconButton, Icons.skip_next),
+        final next = tester.widget<ReaderBarItem>(
+          find.widgetWithText(ReaderBarItem, 'Next'),
         );
-        expect(next.onPressed, isNotNull);
-        expect(next.tooltip, 'Next Chapter');
+        expect(next.onTap, isNotNull);
+        expect(next.semanticLabel, 'Next Chapter');
       });
     });
   });

@@ -584,6 +584,17 @@ class AppLocalizationsPt extends AppLocalizations {
       'O suporte para PDF e EPUB estará disponível em breve.';
 
   @override
+  String readingPageProgress(int current, int total, int percent) {
+    return 'Pág. $current de $total · $percent%';
+  }
+
+  @override
+  String get readingBarPrevious => 'Anterior';
+
+  @override
+  String get readingBarNext => 'Próximo';
+
+  @override
   String get readingNextChapter => 'Próximo Capítulo';
 
   @override

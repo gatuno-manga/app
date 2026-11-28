@@ -1,3 +1,4 @@
+import 'package:gatuno/shared/components/atoms/app_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatuno/features/books/domain/value_objects/chapter_id.dart';
@@ -181,7 +182,10 @@ void main() {
       await tester.tap(find.byType(ListView));
       await tester.pump(const Duration(milliseconds: 400));
 
-      expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+      expect(
+        find.widgetWithIcon(AppIconButton, Icons.arrow_back),
+        findsOneWidget,
+      );
       expect(find.byIcon(Icons.settings_outlined), findsNothing);
     });
   });
