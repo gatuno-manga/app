@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:gatuno/shared/components/molecules/app_pane_top_bar.dart';
+import 'package:gatuno/shared/components/organisms/app_pane_top_bar.dart';
 import 'package:gatuno/shared/components/organisms/app_top_bar.dart';
 
 void main() {

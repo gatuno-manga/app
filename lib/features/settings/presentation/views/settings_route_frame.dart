@@ -2,18 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../../core/layout/window_size_class.dart';
-import '../../../../../shared/components/molecules/app_pane_top_bar.dart';
-import '../../../../../shared/components/organisms/app_top_bar.dart';
-import '../../../../../core/di/injection.dart';
-import '../../../../authentication/domain/use_cases/auth_service.dart';
-import '../../../../downloads/domain/repositories/download_service.dart';
-import '../../../../reading/domain/use_cases/reader_preferences_service.dart';
-import '../../../../users/domain/use_cases/user_service.dart';
-import '../../../domain/entities/settings_destination.dart';
-import '../../../domain/use_cases/settings_service.dart';
-import '../../view_models/settings_view_model.dart';
-import '../../views/settings_screen.dart';
+import '../../../../core/layout/window_size_class.dart';
+import '../../../../shared/components/organisms/app_pane_top_bar.dart';
+import '../../../../shared/components/organisms/app_top_bar.dart';
+import '../../../../core/di/injection.dart';
+import '../../../authentication/domain/use_cases/auth_service.dart';
+import '../../../downloads/domain/repositories/download_service.dart';
+import '../../../reading/domain/use_cases/reader_preferences_service.dart';
+import '../../../users/domain/use_cases/user_service.dart';
+import '../../domain/entities/settings_destination.dart';
+import '../../domain/use_cases/settings_service.dart';
+import '../view_models/settings_view_model.dart';
+import 'settings_screen.dart';
 
 /// What every route of the merged profile and settings screen builds: the
 /// screen itself (`settings`) or one of its sub-pages.
@@ -30,11 +30,6 @@ class SettingsRouteFrame extends StatefulWidget {
   /// The sub-page this route is, or null on `settings` itself.
   final SettingsDestination? destination;
 
-  /// On `settings` itself, whether it is the top page: when a sub-page sits
-  /// above it the pane stays empty, so the pages under it do not build the
-  /// detail twice.
-  final bool isTop;
-
   /// What the detail pane shows on `settings` itself.
   final SettingsDestination initialDestination;
 
@@ -46,7 +41,6 @@ class SettingsRouteFrame extends StatefulWidget {
     required this.destination,
     required this.initialDestination,
     required this.detailBuilder,
-    this.isTop = true,
   });
 
   @override
@@ -104,7 +98,11 @@ class _SettingsRouteFrameState extends State<SettingsRouteFrame> {
       );
     }
 
-    if (destination == null && !widget.isTop) return const SizedBox.shrink();
+    // A sub-page above `settings` has the pane: this one stays empty, so the
+    // detail is not built twice.
+    if (destination == null && !(ModalRoute.of(context)?.isCurrent ?? true)) {
+      return const SizedBox.shrink();
+    }
     final active = destination ?? widget.initialDestination;
 
     return Scaffold(

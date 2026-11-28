@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/semantic_colors.dart';
 import '../atoms/app_icon_tile.dart';
 import '../atoms/app_row_labels.dart';
 import '../atoms/app_tappable.dart';
@@ -47,14 +48,16 @@ class AppListItem extends StatelessWidget {
         enabled: onTap != null,
         // Null, not false: only the open row of a list-detail layout speaks.
         selected: selected ? true : null,
-        child: AppTappable(
-          onTap: onTap,
-          // Rows run edge to edge: the ink is not rounded.
-          borderRadius: BorderRadius.zero,
-          child: ColoredBox(
-            color: selected
-                ? scheme.primary.withValues(alpha: 0.15)
-                : Colors.transparent,
+        // The fill is the Material under the ink, so the ripple shows on the
+        // selected row too.
+        child: Material(
+          color: selected
+              ? Theme.of(context).selectedSubtleColor
+              : Colors.transparent,
+          child: AppTappable(
+            onTap: onTap,
+            // Rows run edge to edge: the ink is not rounded.
+            borderRadius: BorderRadius.zero,
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 56),
               child: Padding(

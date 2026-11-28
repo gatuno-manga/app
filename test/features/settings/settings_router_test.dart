@@ -227,11 +227,41 @@ void main() {
         pops++;
       }
       expect(location(), '/home');
-      expect(pops, lessThanOrEqualTo(2));
+      // replace swaps the page under the pane for the new one, so one back
+      // reaches the tab; a push would need more.
+      expect(pops, 1);
     });
   });
 
   group('crossing 840 dp', () {
+    testWidgets('the width boundary is 840', (tester) async {
+      await pump(tester, '/home/settings', const Size(839, 800));
+      expect(find.textContaining('detail:'), findsNothing);
+
+      tester.view.physicalSize = const Size(840, 800);
+      await tester.pumpAndSettle();
+      expect(detail('download'), findsOneWidget);
+      expect(list(), findsOneWidget);
+    });
+
+    testWidgets('a sub-page pushed on the phone builds the detail once', (
+      tester,
+    ) async {
+      await pump(tester, '/home/settings', phone);
+      await tester.tap(list());
+      await tester.pumpAndSettle();
+      expect(location(), '/home/settings/app-lock');
+
+      tester.view.physicalSize = expanded;
+      await tester.pumpAndSettle();
+
+      expect(location(), '/home/settings/app-lock');
+      expect(find.byKey(const Key('field')), findsOneWidget);
+      expect(find.textContaining('detail:'), findsOneWidget);
+      expect(detail('app-lock'), findsOneWidget);
+      expect(list(), findsOneWidget);
+    });
+
     testWidgets('keeps the route and the sub-page state', (tester) async {
       when(() => auth.authenticated).thenReturn(true);
       await pump(tester, '/home/settings/mfa', expanded);

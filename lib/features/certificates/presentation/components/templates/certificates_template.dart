@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../../../shared/components/molecules/app_pane_top_bar.dart';
+import '../../../../../shared/components/organisms/app_pane_top_bar.dart';
 
 class CertificatesTemplate extends StatelessWidget {
   final String title;

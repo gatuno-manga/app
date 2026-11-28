@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
-import '../../../../shared/components/molecules/app_pane_top_bar.dart';
+import '../../../../shared/components/organisms/app_pane_top_bar.dart';
 import '../../../../shared/components/templates/app_top_bar_scaffold.dart';
 import '../../../downloads/domain/entities/download_network.dart';
 import '../../../reading/domain/entities/reading_enums.dart';

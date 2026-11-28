@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:provider/provider.dart';
 
 import 'domain/entities/settings_destination.dart';
-import 'presentation/components/organisms/settings_route_frame.dart';
+import 'presentation/views/settings_route_frame.dart';
 import 'presentation/view_models/download_settings_view_model.dart';
 import 'presentation/views/download_settings_screen.dart';
 import '../authentication/domain/use_cases/auth_service.dart';
@@ -20,6 +20,7 @@ import '../../../core/di/injection.dart';
 Widget _subPage(SettingsDestination destination) => switch (destination) {
   SettingsDestination.profile => Provider<MeViewModel>(
     create: (_) => sl<MeViewModel>(),
+    dispose: (_, viewModel) => viewModel.dispose(),
     child: const MePage(),
   ),
   SettingsDestination.download => Provider<DownloadSettingsViewModel>(
@@ -31,6 +32,7 @@ Widget _subPage(SettingsDestination destination) => switch (destination) {
   SettingsDestination.mfa => const MfaSettingsPage(),
   SettingsDestination.certificates => Provider<CertificatesViewModel>(
     create: (_) => CertificatesViewModel(sl<CertificatesService>()),
+    dispose: (_, viewModel) => viewModel.dispose(),
     child: const CertificatesPage(),
   ),
 };
@@ -40,11 +42,8 @@ Widget _frame(
   GoRouterState state,
   Widget Function(SettingsDestination) detailBuilder,
 ) {
-  final path = state.uri.path;
   return SettingsRouteFrame(
     destination: destination,
-    // A sub-page above `settings` leaves it without a detail pane.
-    isTop: path.replaceFirst(RegExp(r'/+$'), '') == state.matchedLocation,
     initialDestination: SettingsDestination.initial(
       authenticated: sl<AuthService>().authenticated,
     ),

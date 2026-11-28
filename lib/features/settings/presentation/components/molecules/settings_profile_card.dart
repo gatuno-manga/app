@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gatuno/core/theme/semantic_colors.dart';
 import 'package:gatuno/core/di/injection.dart';
 import 'package:gatuno/core/image/image_loading_strategy.dart';
 import 'package:gatuno/shared/components/atoms/app_avatar.dart';
@@ -49,9 +50,7 @@ class SettingsProfileCard extends StatelessWidget {
           : null,
       trailing: const Icon(Icons.chevron_right),
       selected: selected,
-      selectedTileColor: Theme.of(
-        context,
-      ).colorScheme.primary.withValues(alpha: 0.15),
+      selectedTileColor: Theme.of(context).selectedSubtleColor,
       onTap: onTap,
     );
   }
