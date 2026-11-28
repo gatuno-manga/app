@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:gatuno/shared/components/atoms/app_fill_sliver.dart';
 import 'package:gatuno/shared/components/atoms/app_loading_indicator.dart';
-import 'package:gatuno/shared/components/organisms/app_top_bar.dart';
+import 'package:gatuno/shared/components/organisms/app_pane_top_bar.dart';
 import 'package:gatuno/shared/components/templates/app_top_bar_scaffold.dart';
 
 class ProfileTemplate extends StatelessWidget {
@@ -21,7 +21,7 @@ class ProfileTemplate extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return AppTopBarScaffold(
-      topBar: AppTopBar(title: title, showBack: true),
+      topBar: AppPaneTopBar(title: title),
       slivers: [
         if (isLoading)
           const AppFillSliver(child: Center(child: AppLoadingIndicator.large()))

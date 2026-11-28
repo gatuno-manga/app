@@ -6,6 +6,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
 import 'package:gatuno/core/logging/logger.dart';
 
+import '../../domain/entities/settings_destination.dart';
 import '../view_models/settings_view_model.dart';
 import '../../../reading/domain/use_cases/reader_preferences_service.dart';
 import '../../../reading/presentation/components/organisms/reader_preferences_controls.dart';
@@ -24,7 +25,26 @@ import '../components/templates/settings_template.dart';
 import '../../../../core/router/shell_navigation.dart';
 
 class SettingsPage extends StatelessWidget {
-  const SettingsPage({super.key});
+  /// The list of a list-detail layout (expanded width): rows that open a
+  /// sub-page replace the page in the detail pane instead of pushing it.
+  final bool embedded;
+
+  /// The sub-page open in the detail pane, marked in the list.
+  final SettingsDestination? selected;
+
+  const SettingsPage({super.key, this.embedded = false, this.selected});
+
+  /// Opens a sub-page: pushed on a phone, swapped into the detail pane when
+  /// [embedded] (replacing, so back still leaves for the tab it was opened
+  /// from).
+  void _open(BuildContext context, SettingsDestination destination) {
+    final path = '/settings/${destination.segment}';
+    if (embedded) {
+      context.replace(context.inTab(path));
+    } else {
+      context.pushInTab(path);
+    }
+  }
 
   Future<void> _handleApiSave(
     BuildContext context,
@@ -90,13 +110,15 @@ class SettingsPage extends StatelessWidget {
 
         return SettingsTemplate(
           title: l10n.settingsTitle,
+          embedded: embedded,
           profileCard: SettingsProfileCard(
             name: user?.displayName ?? l10n.commonGuest,
             email: user?.email.value,
             imageUrl: user?.profilePictureUrl,
+            selected: selected == SettingsDestination.profile,
             onTap: () {
               if (state.isAuthenticated) {
-                context.pushInTab('/settings/profile');
+                _open(context, SettingsDestination.profile);
               } else {
                 context.push('/auth/signin');
               }
@@ -124,14 +146,16 @@ class SettingsPage extends StatelessWidget {
             onChanged: (value) => viewModel.setSensitiveContentEnabled(value),
           ),
           appLockTile: AppLockSettingsTile(
-            onTap: () => context.pushInTab('/settings/app-lock'),
+            selected: selected == SettingsDestination.appLock,
+            onTap: () => _open(context, SettingsDestination.appLock),
           ),
           securityTile: state.isAuthenticated
               ? AppListItem(
                   title: l10n.mfaTitle,
                   subtitle: l10n.settingsMfaDesc,
                   icon: Icons.shield_outlined,
-                  onTap: () => context.pushInTab('/settings/mfa'),
+                  selected: selected == SettingsDestination.mfa,
+                  onTap: () => _open(context, SettingsDestination.mfa),
                 )
               : null,
           readingSectionHeader: SettingsSectionHeader(
@@ -155,7 +179,8 @@ class SettingsPage extends StatelessWidget {
             title: l10n.settingsDownloadNetwork,
             subtitle: l10n.settingsDownloadNetworkDesc,
             icon: Icons.download_outlined,
-            onTap: () => context.pushInTab('/settings/download'),
+            selected: selected == SettingsDestination.download,
+            onTap: () => _open(context, SettingsDestination.download),
           ),
           apiSectionHeader: SettingsSectionHeader(
             title: l10n.settingsApiSection,
@@ -171,7 +196,8 @@ class SettingsPage extends StatelessWidget {
           certificatesTile: AppListItem(
             title: l10n.settingsCertificatesSection,
             subtitle: l10n.settingsCertificatesDesc,
-            onTap: () => context.pushInTab('/settings/certificates'),
+            selected: selected == SettingsDestination.certificates,
+            onTap: () => _open(context, SettingsDestination.certificates),
           ),
           diagnosticsSectionHeader: SettingsSectionHeader(
             title: l10n.settingsDiagnosticsSection,

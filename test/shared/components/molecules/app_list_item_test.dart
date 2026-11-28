@@ -87,4 +87,31 @@ void main() {
     );
     handle.dispose();
   });
+
+  testWidgets('a selected row is announced as selected', (tester) async {
+    final handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AppListItem(title: 'Title', onTap: () {}, selected: true),
+        ),
+      ),
+    );
+
+    expect(
+      tester.getSemantics(find.byType(AppListItem)),
+      matchesSemantics(
+        label: 'Title',
+        isButton: true,
+        isSelected: true,
+        isEnabled: true,
+        hasEnabledState: true,
+        hasSelectedState: true,
+        hasTapAction: true,
+        hasFocusAction: true,
+        isFocusable: true,
+      ),
+    );
+    handle.dispose();
+  });
 }

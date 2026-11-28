@@ -26,6 +26,10 @@ class SettingsTemplate extends StatelessWidget {
   final Widget exportLogsTile;
   final Widget openLogsTile;
 
+  /// The list of a list-detail layout: no bar and no side padding, since the
+  /// layout draws both.
+  final bool embedded;
+
   const SettingsTemplate({
     super.key,
     required this.title,
@@ -47,50 +51,54 @@ class SettingsTemplate extends StatelessWidget {
     required this.diagnosticsSectionHeader,
     required this.exportLogsTile,
     required this.openLogsTile,
+    this.embedded = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final padding = embedded
+        ? const EdgeInsets.fromLTRB(0, 8, 0, 16)
+        : const EdgeInsets.all(16);
+    final list = SliverPadding(
+      padding: padding,
+      sliver: SliverList(
+        delegate: SliverChildListDelegate([
+          profileCard,
+          ?bookRequestsTile,
+          const SizedBox(height: 24),
+          generalSectionHeader,
+          themePicker,
+          const SizedBox(height: 16),
+          sensitiveContentToggle,
+          appLockTile,
+          ?securityTile,
+          const SizedBox(height: 24),
+          readingSectionHeader,
+          readingControls,
+          const SizedBox(height: 24),
+          downloadsSectionHeader,
+          const SizedBox(height: 8),
+          downloadNetworkTile,
+          const SizedBox(height: 24),
+          apiSectionHeader,
+          const SizedBox(height: 8),
+          apiForm,
+          const SizedBox(height: 24),
+          certificatesSectionHeader,
+          const SizedBox(height: 8),
+          certificatesTile,
+          const SizedBox(height: 24),
+          diagnosticsSectionHeader,
+          const SizedBox(height: 8),
+          exportLogsTile,
+          openLogsTile,
+        ]),
+      ),
+    );
+    if (embedded) return CustomScrollView(slivers: [list]);
     return AppTopBarScaffold(
       topBar: AppTopBar(title: title, showBack: true),
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.all(16),
-          sliver: SliverList(
-            delegate: SliverChildListDelegate([
-              profileCard,
-              ?bookRequestsTile,
-              const SizedBox(height: 24),
-              generalSectionHeader,
-              themePicker,
-              const SizedBox(height: 16),
-              sensitiveContentToggle,
-              appLockTile,
-              ?securityTile,
-              const SizedBox(height: 24),
-              readingSectionHeader,
-              readingControls,
-              const SizedBox(height: 24),
-              downloadsSectionHeader,
-              const SizedBox(height: 8),
-              downloadNetworkTile,
-              const SizedBox(height: 24),
-              apiSectionHeader,
-              const SizedBox(height: 8),
-              apiForm,
-              const SizedBox(height: 24),
-              certificatesSectionHeader,
-              const SizedBox(height: 8),
-              certificatesTile,
-              const SizedBox(height: 24),
-              diagnosticsSectionHeader,
-              const SizedBox(height: 8),
-              exportLogsTile,
-              openLogsTile,
-            ]),
-          ),
-        ),
-      ],
+      slivers: [list],
     );
   }
 }

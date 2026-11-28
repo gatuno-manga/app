@@ -12,7 +12,14 @@ import '../../../domain/use_cases/app_lock_service.dart';
 class AppLockSettingsTile extends StatefulWidget {
   final VoidCallback onTap;
 
-  const AppLockSettingsTile({super.key, required this.onTap});
+  /// Its page is open beside the list (list-detail layouts).
+  final bool selected;
+
+  const AppLockSettingsTile({
+    super.key,
+    required this.onTap,
+    this.selected = false,
+  });
 
   @override
   State<AppLockSettingsTile> createState() => _AppLockSettingsTileState();
@@ -42,6 +49,7 @@ class _AppLockSettingsTileState extends State<AppLockSettingsTile> {
           subtitle: l10n.settingsAppLockDesc,
           icon: AppIcons.lock,
           onTap: widget.onTap,
+          selected: widget.selected,
         );
       },
     );

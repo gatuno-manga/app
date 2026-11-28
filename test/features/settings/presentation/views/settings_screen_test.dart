@@ -11,7 +11,9 @@ import 'package:gatuno/features/reading/domain/entities/reader_preferences.dart'
 import 'package:gatuno/features/reading/domain/use_cases/reader_preferences_service.dart';
 import 'package:gatuno/features/downloads/domain/entities/download_totals.dart';
 import 'package:gatuno/features/downloads/domain/repositories/download_service.dart';
+import 'package:gatuno/features/settings/domain/entities/settings_destination.dart';
 import 'package:gatuno/features/settings/presentation/views/settings_screen.dart';
+import 'package:gatuno/shared/components/molecules/app_list_item.dart';
 import 'package:gatuno/features/settings/presentation/view_models/settings_view_model.dart';
 import 'package:gatuno/features/settings/presentation/components/molecules/settings_profile_card.dart';
 import 'package:gatuno/features/users/data/models/user_model.dart';
@@ -107,6 +109,32 @@ void main() {
 
     expect(find.byType(AppLockSettingsTile), findsOneWidget);
     expect(find.text('App lock'), findsOneWidget);
+  });
+
+  testWidgets('the embedded list marks the open sub-page', (tester) async {
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpApp(
+      MultiProvider(
+        providers: [
+          Provider<SettingsViewModel>.value(value: viewModel),
+          Provider<ReaderPreferencesService>.value(value: readerPreferences),
+        ],
+        child: const Scaffold(
+          body: SettingsPage(
+            embedded: true,
+            selected: SettingsDestination.download,
+          ),
+        ),
+      ),
+      theme: AppTheme.lightTheme,
+    );
+
+    final selected = tester
+        .widgetList<AppListItem>(find.byType(AppListItem))
+        .where((item) => item.selected);
+    expect(selected.map((item) => item.title), ['Download network']);
   });
 
   testWidgets('the Downloads entry opens /settings/download', (tester) async {
