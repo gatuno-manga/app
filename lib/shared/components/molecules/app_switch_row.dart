@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import '../atoms/app_switch.dart';
 
 import '../atoms/app_icon_tile.dart';
 import '../atoms/app_row_labels.dart';
+import '../atoms/app_switch.dart';
 
 /// A settings row with an on/off switch (Figma
 /// `Core/Molecule/Interruptor/Item`): optional icon tile, title, optional
