@@ -9,7 +9,7 @@ import '../../../authentication/presentation/views/mfa_challenge_screen.dart'
     show mfaErrorText;
 import '../../../../core/di/injection.dart';
 import '../../../authentication/domain/repositories/mfa_repository.dart';
-import '../../../../shared/components/organisms/app_top_bar.dart';
+import '../../../../shared/components/molecules/app_pane_top_bar.dart';
 import '../../../../shared/components/templates/app_top_bar_scaffold.dart';
 import '../view_models/mfa_settings_view_model.dart';
 
@@ -121,7 +121,7 @@ class _MfaSettingsPageState extends State<MfaSettingsPage> {
             }
           },
           child: AppTopBarScaffold(
-            topBar: AppTopBar(title: l10n.mfaTitle, showBack: !blockBack),
+            topBar: AppPaneTopBar(title: l10n.mfaTitle, showBack: !blockBack),
             slivers: [
               SliverSafeArea(
                 top: false,

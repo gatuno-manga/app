@@ -11,12 +11,16 @@ class SettingsProfileCard extends StatelessWidget {
   final String? imageUrl;
   final VoidCallback onTap;
 
+  /// Its page is open beside the list (list-detail layouts).
+  final bool selected;
+
   const SettingsProfileCard({
     super.key,
     required this.name,
     this.email,
     required this.imageUrl,
     required this.onTap,
+    this.selected = false,
   });
 
   @override
@@ -44,6 +48,10 @@ class SettingsProfileCard extends StatelessWidget {
             )
           : null,
       trailing: const Icon(Icons.chevron_right),
+      selected: selected,
+      selectedTileColor: Theme.of(
+        context,
+      ).colorScheme.primary.withValues(alpha: 0.15),
       onTap: onTap,
     );
   }

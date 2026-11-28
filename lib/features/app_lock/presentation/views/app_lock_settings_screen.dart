@@ -4,7 +4,7 @@ import 'package:gatuno/l10n/app_localizations.dart';
 import '../../../../core/di/injection.dart';
 import '../../../../shared/components/molecules/app_radio_row.dart';
 import '../../../../shared/components/molecules/app_switch_row.dart';
-import '../../../../shared/components/organisms/app_top_bar.dart';
+import '../../../../shared/components/molecules/app_pane_top_bar.dart';
 import '../../../../shared/components/templates/app_top_bar_scaffold.dart';
 // Shared on purpose with the settings feature: this page is a settings
 // sub-page and must look like its siblings (MFA, certificates).
@@ -115,7 +115,7 @@ class _AppLockSettingsPageState extends State<AppLockSettingsPage> {
       builder: (context, snapshot) {
         final state = snapshot.data!;
         return AppTopBarScaffold(
-          topBar: AppTopBar(title: l10n.appLockTitle, showBack: true),
+          topBar: AppPaneTopBar(title: l10n.appLockTitle),
           slivers: [
             SliverSafeArea(
               top: false,

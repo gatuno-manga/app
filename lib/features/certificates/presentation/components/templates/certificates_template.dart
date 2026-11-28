@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../../../../shared/components/organisms/app_top_bar.dart';
+import '../../../../../shared/components/molecules/app_pane_top_bar.dart';
 
 class CertificatesTemplate extends StatelessWidget {
   final String title;
@@ -32,7 +32,7 @@ class CertificatesTemplate extends StatelessWidget {
           child: NestedScrollView(
             floatHeaderSlivers: true,
             headerSliverBuilder: (context, innerBoxIsScrolled) => [
-              AppTopBar(title: title, showBack: true),
+              AppPaneTopBar(title: title),
             ],
             body: Column(
               children: [
