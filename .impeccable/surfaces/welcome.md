@@ -43,7 +43,7 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 
 ## Accessibility
 - Measured by computing the pairs from the variable values (Dark): `color/text` on `color/app-background` passes; the field value is `color/text` (the component's `color/text-muted` is for placeholders only); the error line in `color/danger` is 4.9:1 on `color/app-background` in Dark, 5.0:1 in True-dark, 4.8:1 in Slate, 4.5:1 in Dracula and 3.5:1 in Light.
-- `Conectar` repeats the `color/on-primary` on `color/primary` gap (2.4-4.0:1, see `figma-contrast`). The Material button is 48 dp or more; the Figma `Core/Atom/Botão` is 44 dp.
+- `Conectar` repeats the `color/on-primary` on `color/primary` gap (2.4-4.0:1, see `figma-contrast`). The Material button and the Figma `Core/Atom/Botão` are both 48 dp.
 - The spinner in `color/primary` on the disabled button fill (`color/text-10` over `color/app-background`) is 6.8:1 in Dark, 4.4:1 in Dracula and 2.9:1 in Light; it carries no text, so the 3:1 non-text guideline applies.
 
 ## Tablet frames (issue #171)
