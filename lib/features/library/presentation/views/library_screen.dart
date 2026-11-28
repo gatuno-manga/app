@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
+import '../../../../shared/components/atoms/app_fill_sliver.dart';
 import '../../../../shared/components/molecules/app_empty_view.dart';
 import '../../../../shared/components/organisms/app_top_bar.dart';
 import '../../../../shared/components/organisms/tab_root_profile_action.dart';
@@ -20,8 +21,7 @@ class LibraryPage extends StatelessWidget {
         actions: const [TabRootProfileAction()],
       ),
       slivers: [
-        SliverFillRemaining(
-          hasScrollBody: false,
+        AppFillSliver(
           child: AppEmptyView(
             icon: Icons.bookmark_border,
             title: l10n.libraryComingSoonTitle,

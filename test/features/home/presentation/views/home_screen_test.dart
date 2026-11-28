@@ -3,20 +3,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:gatuno/features/home/presentation/components/organisms/featured_carousel.dart';
 import 'package:gatuno/shared/components/molecules/app_profile_action.dart';
+import 'package:gatuno/shared/components/organisms/tab_root_profile_action.dart';
 import 'package:gatuno/features/home/presentation/view_models/home_view_model.dart';
 import 'package:gatuno/features/home/presentation/views/home_screen.dart';
 import 'package:gatuno/features/books/domain/entities/book.dart';
 import 'package:gatuno/features/books/domain/value_objects/book_id.dart';
 import 'package:gatuno/features/books/domain/value_objects/book_title.dart';
-import 'package:gatuno/features/users/data/models/user_model.dart';
-import 'package:gatuno/features/users/domain/value_objects/sensitive_content_weight.dart';
-import 'package:gatuno/features/users/domain/value_objects/user_display_name.dart';
-import 'package:gatuno/features/users/domain/value_objects/user_email.dart';
-import 'package:gatuno/features/users/domain/value_objects/user_id.dart';
-import 'package:gatuno/features/users/domain/value_objects/user_roles.dart';
-import 'package:gatuno/shared/components/atoms/app_avatar.dart';
 import 'package:gatuno/shared/components/atoms/app_button.dart';
 import 'package:gatuno/shared/components/molecules/app_cta_card.dart';
+import 'package:gatuno/shared/presentation/view_models/navigation_view_model.dart';
 import 'package:gatuno/shared/components/molecules/app_offline_empty_view.dart';
 
 import '../../../../helpers/pump_app.dart';
@@ -24,85 +19,29 @@ import '../../../../helpers/test_injection.dart';
 
 void main() {
   late MockHomeViewModel viewModel;
-
-  final maria = UserModel(
-    id: const UserId('1'),
-    email: const UserEmail('maria@example.com'),
-    roles: const UserRoles(['user']),
-    maxWeightSensitiveContent: const SensitiveContentWeight(0),
-    name: const UserDisplayName('Maria'),
-    profilePictureUrl: 'http://x/a.webp',
-  );
+  late MockNavigationViewModel navigation;
 
   Future<void> pumpHome(WidgetTester tester, HomeState state) async {
     when(() => viewModel.stateStream).thenAnswer((_) => const Stream.empty());
     when(() => viewModel.state).thenReturn(state);
+    // The profile action reads the shell's user.
+    when(() => navigation.stateStream).thenAnswer((_) => const Stream.empty());
+    when(() => navigation.state).thenReturn(NavigationState.initial());
     await tester.pumpApp(const HomePage());
   }
 
   setUp(() async {
     viewModel = MockHomeViewModel();
-    await initTestDI(homeViewModel: viewModel);
+    navigation = MockNavigationViewModel();
+    await initTestDI(homeViewModel: viewModel, navigationViewModel: navigation);
   });
 
-  testWidgets('shows the avatar with the profile image when signed in', (
-    tester,
-  ) async {
-    await pumpHome(
-      tester,
-      HomeState.initial().copyWith(
-        isInitialized: true,
-        isAuthenticated: true,
-        user: maria,
-      ),
-    );
-
-    expect(find.byType(AppProfileAction), findsOneWidget);
-    final avatar = tester.widget<AppAvatar>(find.byType(AppAvatar));
-    expect(avatar.guest, isFalse);
-    expect(avatar.imageUrl, 'http://x/a.webp');
-  });
-
-  testWidgets('shows the guest avatar icon for guests', (tester) async {
-    await pumpHome(tester, HomeState.initial().copyWith(isInitialized: true));
-
-    expect(find.byType(AppProfileAction), findsOneWidget);
-    expect(tester.widget<AppAvatar>(find.byType(AppAvatar)).guest, isTrue);
-  });
-
-  testWidgets('keeps the avatar skeleton until auth is initialized', (
+  testWidgets('the top bar has the shared profile action, opening settings', (
     tester,
   ) async {
     await pumpHome(tester, HomeState.initial());
 
-    final avatar = tester.widget<AppAvatar>(find.byType(AppAvatar));
-    expect(avatar.isLoading, isTrue);
-    expect(avatar.guest, isFalse);
-  });
-
-  testWidgets('tapping the avatar opens the profile and settings screen', (
-    tester,
-  ) async {
-    await pumpHome(
-      tester,
-      HomeState.initial().copyWith(
-        isInitialized: true,
-        isAuthenticated: true,
-        user: maria,
-      ),
-    );
-
-    await tester.tap(find.byType(AppProfileAction));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Settings Page'), findsOneWidget);
-  });
-
-  testWidgets('tapping the guest icon opens the profile and settings screen', (
-    tester,
-  ) async {
-    await pumpHome(tester, HomeState.initial().copyWith(isInitialized: true));
-
+    expect(find.byType(TabRootProfileAction), findsOneWidget);
     await tester.tap(find.byType(AppProfileAction));
     await tester.pumpAndSettle();
 
@@ -111,7 +50,6 @@ void main() {
 
   group('links to Books', () {
     final withBooks = HomeState.initial().copyWith(
-      isInitialized: true,
       latestUpdated: HomeBookSection(
         books: [Book(id: const BookId('a'), title: BookTitle('A'))],
       ),
@@ -156,7 +94,6 @@ void main() {
 
   group('offline', () {
     final nothingSaved = HomeState.initial().copyWith(
-      isInitialized: true,
       isOffline: true,
       latestUpdated: const HomeBookSection(unavailableOffline: true),
       recentlyAdded: const HomeBookSection(unavailableOffline: true),
@@ -205,7 +142,7 @@ void main() {
     });
 
     testWidgets('mounts the carousel only once it has books', (tester) async {
-      await pumpHome(tester, HomeState.initial().copyWith(isInitialized: true));
+      await pumpHome(tester, HomeState.initial());
       expect(find.byType(FeaturedCarousel), findsNothing);
     });
 
@@ -213,7 +150,6 @@ void main() {
       await pumpHome(
         tester,
         HomeState.initial().copyWith(
-          isInitialized: true,
           latestUpdated: HomeBookSection(
             books: [Book(id: const BookId('a'), title: BookTitle('A'))],
           ),
@@ -223,10 +159,7 @@ void main() {
     });
 
     testWidgets('disables the call to action with a note', (tester) async {
-      await pumpHome(
-        tester,
-        HomeState.initial().copyWith(isInitialized: true, isOffline: true),
-      );
+      await pumpHome(tester, HomeState.initial().copyWith(isOffline: true));
       await tester.scrollUntilVisible(
         find.byType(AppCtaCard),
         200,
@@ -240,7 +173,7 @@ void main() {
     });
 
     testWidgets('enables the call to action online', (tester) async {
-      await pumpHome(tester, HomeState.initial().copyWith(isInitialized: true));
+      await pumpHome(tester, HomeState.initial());
 
       final cta = tester.widget<AppCtaCard>(find.byType(AppCtaCard));
       expect(cta.onPressed, isNotNull);

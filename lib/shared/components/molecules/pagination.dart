@@ -101,6 +101,7 @@ class _PageButton extends StatelessWidget {
       child: AppClickableAction(
         tooltip: l10n.commonPage(page),
         padding: EdgeInsets.zero,
+        borderRadius: BorderRadius.circular(4),
         onPressed: isSelected ? null : onTap,
         child: Container(
           width: 36,

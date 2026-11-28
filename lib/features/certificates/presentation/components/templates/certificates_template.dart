@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../../../../shared/components/organisms/app_top_bar.dart';
-import '../../../../../shared/components/templates/app_top_bar_scaffold.dart';
 
 class CertificatesTemplate extends StatelessWidget {
   final String title;
@@ -24,18 +23,25 @@ class CertificatesTemplate extends StatelessWidget {
   Widget build(BuildContext context) {
     return DefaultTabController(
       length: tabs.length,
-      child: AppTopBarScaffold(
-        topBar: AppTopBar(title: title, showBack: true),
-        slivers: [
-          SliverFillRemaining(
-            child: Column(
+      child: Scaffold(
+        // Same shell as AppTopBarScaffold, but each tab owns a list, so the
+        // floating bar hides through a NestedScrollView whose inner
+        // controller the tab lists share.
+        body: SafeArea(
+          bottom: false,
+          child: NestedScrollView(
+            floatHeaderSlivers: true,
+            headerSliverBuilder: (context, innerBoxIsScrolled) => [
+              AppTopBar(title: title, showBack: true),
+            ],
+            body: Column(
               children: [
                 TabBar(tabs: tabs),
                 Expanded(child: TabBarView(children: tabViews)),
               ],
             ),
           ),
-        ],
+        ),
         floatingActionButton: FloatingActionButton(
           onPressed: onAddPressed,
           child: const Icon(Icons.add),
