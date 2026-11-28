@@ -10,6 +10,7 @@ import '../view_models/settings_view_model.dart';
 import '../../../reading/domain/use_cases/reader_preferences_service.dart';
 import '../../../reading/presentation/components/organisms/reader_preferences_controls.dart';
 import '../../../reading/presentation/components/organisms/text_reader_settings_section.dart';
+import '../../../../shared/components/molecules/app_list_item.dart';
 import '../../../../shared/components/molecules/app_switch_row.dart';
 import '../../../../shared/components/organisms/app_confirm_dialog.dart';
 import '../../../../shared/utils/format_bytes.dart';
@@ -102,11 +103,10 @@ class SettingsPage extends StatelessWidget {
             },
           ),
           bookRequestsTile: state.isAuthenticated
-              ? ListTile(
-                  title: Text(l10n.settingsBookRequests),
-                  subtitle: Text(l10n.settingsBookRequestsDesc),
-                  leading: const Icon(Icons.library_add_outlined),
-                  trailing: const Icon(Icons.chevron_right),
+              ? AppListItem(
+                  title: l10n.settingsBookRequests,
+                  subtitle: l10n.settingsBookRequestsDesc,
+                  icon: Icons.library_add_outlined,
                   onTap: () => context.pushInTab('/requests'),
                 )
               : null,
@@ -117,25 +117,20 @@ class SettingsPage extends StatelessWidget {
             selected: state.themeChoice,
             onSelected: viewModel.setThemeChoice,
           ),
-          sensitiveContentToggle: Padding(
-            // Lines the row up with the 16 dp inset of the list tiles.
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: AppSwitchRow(
-              title: l10n.userMeSensitiveContent,
-              subtitle: l10n.userMeSensitiveContentDesc,
-              value: state.sensitiveContentEnabled,
-              onChanged: (value) => viewModel.setSensitiveContentEnabled(value),
-            ),
+          sensitiveContentToggle: AppSwitchRow(
+            title: l10n.userMeSensitiveContent,
+            subtitle: l10n.userMeSensitiveContentDesc,
+            value: state.sensitiveContentEnabled,
+            onChanged: (value) => viewModel.setSensitiveContentEnabled(value),
           ),
           appLockTile: AppLockSettingsTile(
             onTap: () => context.pushInTab('/settings/app-lock'),
           ),
           securityTile: state.isAuthenticated
-              ? ListTile(
-                  title: Text(l10n.mfaTitle),
-                  subtitle: Text(l10n.settingsMfaDesc),
-                  leading: const Icon(Icons.shield_outlined),
-                  trailing: const Icon(Icons.chevron_right),
+              ? AppListItem(
+                  title: l10n.mfaTitle,
+                  subtitle: l10n.settingsMfaDesc,
+                  icon: Icons.shield_outlined,
                   onTap: () => context.pushInTab('/settings/mfa'),
                 )
               : null,
@@ -156,11 +151,10 @@ class SettingsPage extends StatelessWidget {
           downloadsSectionHeader: SettingsSectionHeader(
             title: l10n.settingsDownloadsSection,
           ),
-          downloadNetworkTile: ListTile(
-            title: Text(l10n.settingsDownloadNetwork),
-            subtitle: Text(l10n.settingsDownloadNetworkDesc),
-            leading: const Icon(Icons.download_outlined),
-            trailing: const Icon(Icons.chevron_right),
+          downloadNetworkTile: AppListItem(
+            title: l10n.settingsDownloadNetwork,
+            subtitle: l10n.settingsDownloadNetworkDesc,
+            icon: Icons.download_outlined,
             onTap: () => context.pushInTab('/settings/download'),
           ),
           apiSectionHeader: SettingsSectionHeader(
@@ -174,26 +168,27 @@ class SettingsPage extends StatelessWidget {
           certificatesSectionHeader: SettingsSectionHeader(
             title: l10n.settingsCertificatesSection,
           ),
-          certificatesTile: ListTile(
-            title: Text(l10n.settingsCertificatesSection),
-            subtitle: Text(l10n.settingsCertificatesDesc),
-            trailing: const Icon(Icons.chevron_right),
+          certificatesTile: AppListItem(
+            title: l10n.settingsCertificatesSection,
+            subtitle: l10n.settingsCertificatesDesc,
             onTap: () => context.pushInTab('/settings/certificates'),
           ),
           diagnosticsSectionHeader: SettingsSectionHeader(
             title: l10n.settingsDiagnosticsSection,
           ),
-          exportLogsTile: ListTile(
-            title: Text(l10n.settingsExportLogs),
-            subtitle: Text(l10n.settingsExportLogsDesc),
-            leading: const Icon(Icons.share),
+          exportLogsTile: AppListItem(
+            title: l10n.settingsExportLogs,
+            subtitle: l10n.settingsExportLogsDesc,
+            icon: Icons.share,
             onTap: () => _handleExportLogs(context),
+            showChevron: false,
           ),
-          openLogsTile: ListTile(
-            title: Text(l10n.settingsOpenLogs),
-            subtitle: Text(l10n.settingsOpenLogsDesc),
-            leading: const Icon(Icons.file_open),
+          openLogsTile: AppListItem(
+            title: l10n.settingsOpenLogs,
+            subtitle: l10n.settingsOpenLogsDesc,
+            icon: Icons.file_open,
             onTap: () => _handleOpenLogs(context),
+            showChevron: false,
           ),
         );
       },

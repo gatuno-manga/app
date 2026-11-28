@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
 
 import '../../../../../core/di/injection.dart';
+import '../../../../../shared/components/molecules/app_list_item.dart';
 import '../../../domain/use_cases/app_lock_service.dart';
 
 /// Settings entry for the app lock. Renders nothing on devices without a
@@ -35,11 +36,10 @@ class _AppLockSettingsTileState extends State<AppLockSettingsTile> {
       initialData: _service.state.isManageable,
       builder: (context, snapshot) {
         if (snapshot.data != true) return const SizedBox.shrink();
-        return ListTile(
-          title: Text(l10n.appLockTitle),
-          subtitle: Text(l10n.settingsAppLockDesc),
-          leading: const Icon(Icons.lock_outline),
-          trailing: const Icon(Icons.chevron_right),
+        return AppListItem(
+          title: l10n.appLockTitle,
+          subtitle: l10n.settingsAppLockDesc,
+          icon: Icons.lock_outline,
           onTap: widget.onTap,
         );
       },
