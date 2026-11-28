@@ -86,7 +86,9 @@ breakages, adding books and the emulator port forwarding:
 
 1. In the `api` repository (its README has the current compose commands), copy `.env.example` to `.env` (git-ignored) and fill
    in the secrets, then start the stack:
-   `docker compose -f docker-compose.common.yml -f docker-compose.dev.yml up -d`.
+   `docker compose -f docker-compose.common.yml -f docker-compose.dev.yml up -d --build`.
+   Some services fail on a fresh stack today; the `api-stack` skill lists
+   the known breakages and their workarounds.
    The api refuses to boot with the example placeholders for
    `ANDROID_SHA256_FINGERPRINTS` (any SHA-256 hex fingerprint will do locally)
    and `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (`npx web-push generate-vapid-keys`).
