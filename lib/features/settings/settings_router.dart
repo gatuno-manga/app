@@ -63,7 +63,9 @@ List<RouteBase> settingsRoutes() => [
         builder: (context, state) => const MfaSettingsPage(),
       ),
       GoRoute(
-        path: 'profile', // Full path will be /settings/profile or use /users/me
+        // Edits the signed-in user's own profile. `/users/me` is the API endpoint,
+        // not an app route; `/users/*` is reserved for the public profile.
+        path: 'profile',
         redirect: (context, state) {
           final authService = sl<AuthService>();
           if (!authService.authenticated) {
