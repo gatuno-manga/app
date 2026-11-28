@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
 
 import '../../../../core/di/injection.dart';
+import '../../../../shared/components/molecules/app_radio_row.dart';
 import '../../../../shared/components/molecules/app_switch_row.dart';
 import '../../../../shared/components/organisms/app_top_bar.dart';
 import '../../../../shared/components/templates/app_top_bar_scaffold.dart';
@@ -187,9 +188,9 @@ class _AppLockSettingsPageState extends State<AppLockSettingsPage> {
           child: Column(
             children: [
               for (final grace in AppLockGrace.values)
-                RadioListTile<AppLockGrace>(
+                AppRadioRow<AppLockGrace>(
                   value: grace,
-                  title: Text(appLockGraceLabel(l10n, grace)),
+                  label: appLockGraceLabel(l10n, grace),
                 ),
             ],
           ),

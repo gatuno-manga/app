@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+/// A section title in the frames' `Interface/Botão` style (14 dp SemiBold) in
+/// `color/primary`.
 class SettingsSectionHeader extends StatelessWidget {
   final String title;
 
@@ -7,13 +9,13 @@ class SettingsSectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Text(
         title,
-        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-          color: Theme.of(context).colorScheme.primary,
-          fontWeight: FontWeight.bold,
+        style: theme.textTheme.labelLarge?.copyWith(
+          color: theme.colorScheme.primary,
         ),
       ),
     );

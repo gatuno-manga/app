@@ -24,12 +24,16 @@ class AppButton extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final icon = this.icon;
 
-    return ElevatedButton(
+    final button = ElevatedButton(
       onPressed: isLoading ? null : onPressed,
       style: ElevatedButton.styleFrom(
         padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
         backgroundColor: colorScheme.primary,
         foregroundColor: colorScheme.onPrimary,
+        // `Core/Atom/Botão` while authenticating: Primary at 60%, loader only.
+        disabledBackgroundColor: isLoading
+            ? colorScheme.primary.withValues(alpha: 0.6)
+            : null,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
       child: isLoading
@@ -45,5 +49,15 @@ class AppButton extends StatelessWidget {
               ],
             ),
     );
+
+    // The loader has no text, so keep the action name for screen readers.
+    return isLoading
+        ? Semantics(
+            label: text,
+            button: true,
+            enabled: false,
+            child: ExcludeSemantics(child: button),
+          )
+        : button;
   }
 }

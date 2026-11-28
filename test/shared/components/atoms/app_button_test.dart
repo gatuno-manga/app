@@ -85,5 +85,60 @@ void main() {
 
       expect(find.byIcon(Icons.login), findsNothing);
     });
+
+    testWidgets('dims the primary fill to 60% while loading', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(colorScheme: const ColorScheme.dark()),
+          home: Scaffold(
+            body: AppButton(text: 'Go', isLoading: true, onPressed: () {}),
+          ),
+        ),
+      );
+
+      final style = tester
+          .widget<ElevatedButton>(find.byType(ElevatedButton))
+          .style!;
+      final primary = const ColorScheme.dark().primary;
+      expect(
+        style.backgroundColor?.resolve({WidgetState.disabled}),
+        primary.withValues(alpha: 0.6),
+      );
+    });
+
+    testWidgets('keeps the label for screen readers while loading', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AppButton(text: 'Go', isLoading: true, onPressed: () {}),
+          ),
+        ),
+      );
+
+      expect(find.bySemanticsLabel('Go'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('a plain disabled button keeps the default disabled fill', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(colorScheme: const ColorScheme.dark()),
+          home: const Scaffold(body: AppButton(text: 'Go')),
+        ),
+      );
+
+      final style = tester
+          .widget<ElevatedButton>(find.byType(ElevatedButton))
+          .style!;
+      expect(
+        style.backgroundColor?.resolve({WidgetState.disabled}),
+        isNot(const ColorScheme.dark().primary.withValues(alpha: 0.6)),
+      );
+    });
   });
 }
