@@ -8,9 +8,8 @@ import '../../../core/router/shell_navigation.dart';
 import '../../presentation/view_models/navigation_view_model.dart';
 import '../molecules/app_profile_action.dart';
 
-/// The profile action for tab roots that have no view model of their own
-/// (Livros, Biblioteca): reads the signed-in user from the shell's
-/// [NavigationViewModel] and opens the merged "Perfil e configurações" screen
+/// The profile action for every tab root (Início, Livros, Biblioteca): reads
+/// the signed-in user from the shell's [NavigationViewModel] and opens the merged "Perfil e configurações" screen
 /// in the current tab.
 class TabRootProfileAction extends StatelessWidget {
   const TabRootProfileAction({super.key});
@@ -26,6 +25,7 @@ class TabRootProfileAction extends StatelessWidget {
         final user = snapshot.data!.user;
         return AppProfileAction(
           isGuest: user.isGuest,
+          isLoading: snapshot.data!.isLoading,
           imageUrl: user.profilePictureUrl,
           tooltip: user.isGuest ? l10n.homeSignIn : l10n.homeProfile,
           strategy: sl<ImageLoadingStrategy>(),

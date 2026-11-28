@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import '../../../../../shared/components/atoms/app_fill_sliver.dart';
+import 'package:gatuno/shared/components/atoms/app_fill_sliver.dart';
 import 'package:gatuno/shared/components/atoms/app_loading_indicator.dart';
 import 'package:gatuno/shared/components/organisms/app_top_bar.dart';
 import 'package:gatuno/shared/components/templates/app_top_bar_scaffold.dart';

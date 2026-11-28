@@ -17,10 +17,15 @@ class NavigationState extends Equatable {
   /// The server cannot be reached; screens show saved data.
   final bool isOffline;
 
+  /// Auth has not finished starting; the profile action keeps a neutral
+  /// circle instead of flashing the guest icon.
+  final bool isLoading;
+
   const NavigationState({
     required this.user,
     required this.isAuthenticated,
     this.isOffline = false,
+    this.isLoading = false,
   });
 
   factory NavigationState.initial() {
@@ -31,16 +36,18 @@ class NavigationState extends Equatable {
     UserModel? user,
     bool? isAuthenticated,
     bool? isOffline,
+    bool? isLoading,
   }) {
     return NavigationState(
       user: user ?? this.user,
       isAuthenticated: isAuthenticated ?? this.isAuthenticated,
       isOffline: isOffline ?? this.isOffline,
+      isLoading: isLoading ?? this.isLoading,
     );
   }
 
   @override
-  List<Object?> get props => [user, isAuthenticated, isOffline];
+  List<Object?> get props => [user, isAuthenticated, isOffline, isLoading];
 }
 
 class NavigationViewModel extends BaseStreamViewModel<NavigationState> {
@@ -70,7 +77,12 @@ class NavigationViewModel extends BaseStreamViewModel<NavigationState> {
   }
 
   void _onAuthStateChanged() {
-    emit(state.copyWith(isAuthenticated: _authService.authenticated));
+    emit(
+      state.copyWith(
+        isAuthenticated: _authService.authenticated,
+        isLoading: !_authService.isInitialized,
+      ),
+    );
     _loadUser();
   }
 

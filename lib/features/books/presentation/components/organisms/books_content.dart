@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
-import '../../../../../shared/components/atoms/app_fill_sliver.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
 
+import '../../../../../shared/components/atoms/app_fill_sliver.dart';
 import '../../../../../shared/components/atoms/app_load_more_footer.dart';
 import '../../../../../shared/components/molecules/app_offline_empty_view.dart';
 import '../../../../../shared/components/molecules/pagination.dart';

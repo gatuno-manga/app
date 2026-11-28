@@ -7,7 +7,7 @@ import '../atoms/app_clickable_action.dart';
 /// The profile slot at the end of every tab-root top bar: the user's avatar
 /// (a user icon when there is no photo), or the same icon for guests.
 ///
-/// Takes plain data; the page reads the user from its view model.
+/// Takes plain data; the caller reads the user and the image strategy.
 class AppProfileAction extends StatelessWidget {
   final bool isGuest;
 

@@ -4,8 +4,6 @@ import '../../../../core/connectivity/connectivity_service.dart';
 import '../../../../core/logging/logger.dart';
 import '../../../../core/network/exceptions.dart';
 import '../../../authentication/domain/use_cases/auth_service.dart';
-import '../../../users/data/models/user_model.dart';
-import '../../../users/domain/use_cases/user_service.dart';
 import '../../../books/domain/repositories/books_repository.dart';
 import '../../../books/domain/entities/book_page_options.dart';
 import '../../../books/domain/entities/book.dart';
@@ -52,8 +50,6 @@ class HomeBookSection extends Equatable {
 
 class HomeState extends Equatable {
   final bool isAuthenticated;
-  final bool isInitialized;
-  final UserModel user;
 
   /// Latest updates; its first books also feed the featured carousel.
   final HomeBookSection latestUpdated;
@@ -72,8 +68,6 @@ class HomeState extends Equatable {
 
   const HomeState({
     required this.isAuthenticated,
-    required this.isInitialized,
-    required this.user,
     required this.latestUpdated,
     required this.recentlyAdded,
     required this.continueReadingBooks,
@@ -85,8 +79,6 @@ class HomeState extends Equatable {
   factory HomeState.initial() {
     return HomeState(
       isAuthenticated: false,
-      isInitialized: false,
-      user: UserModel.guest,
       latestUpdated: const HomeBookSection.loading(),
       recentlyAdded: const HomeBookSection.loading(),
       continueReadingBooks: const [],
@@ -106,8 +98,6 @@ class HomeState extends Equatable {
 
   HomeState copyWith({
     bool? isAuthenticated,
-    bool? isInitialized,
-    UserModel? user,
     HomeBookSection? latestUpdated,
     HomeBookSection? recentlyAdded,
     List<Book>? continueReadingBooks,
@@ -117,8 +107,6 @@ class HomeState extends Equatable {
   }) {
     return HomeState(
       isAuthenticated: isAuthenticated ?? this.isAuthenticated,
-      isInitialized: isInitialized ?? this.isInitialized,
-      user: user ?? this.user,
       latestUpdated: latestUpdated ?? this.latestUpdated,
       recentlyAdded: recentlyAdded ?? this.recentlyAdded,
       continueReadingBooks: continueReadingBooks ?? this.continueReadingBooks,
@@ -132,8 +120,6 @@ class HomeState extends Equatable {
   @override
   List<Object?> get props => [
     isAuthenticated,
-    isInitialized,
-    user,
     latestUpdated,
     recentlyAdded,
     continueReadingBooks,
@@ -145,12 +131,10 @@ class HomeState extends Equatable {
 
 class HomeViewModel extends BaseStreamViewModel<HomeState> {
   final AuthService _authService;
-  final UserService _userService;
   final BooksRepository _booksRepository;
   final ReadingProgressCoordinator _readingCoordinator;
   final ConnectivityService _connectivity;
   late final StreamSubscription<AuthState> _authSubscription;
-  late final StreamSubscription<UserModel> _profileSubscription;
   late final StreamSubscription<ConnectivityStatus> _statusSubscription;
   late final StreamSubscription<void> _reconnectSubscription;
 
@@ -183,16 +167,12 @@ class HomeViewModel extends BaseStreamViewModel<HomeState> {
 
   HomeViewModel(
     this._authService,
-    this._userService,
     this._booksRepository,
     this._readingCoordinator,
     this._connectivity,
   ) : super(HomeState.initial().copyWith(isOffline: _connectivity.isOffline)) {
     _authSubscription = _authService.authStateStream.listen(
       (_) => _onAuthChanged(),
-    );
-    _profileSubscription = _userService.profileStream.listen(
-      (user) => emit(state.copyWith(user: user)),
     );
     _statusSubscription = _connectivity.statusStream.listen(_onStatus);
     _reconnectSubscription = _connectivity.onReconnected.listen((_) {
@@ -257,12 +237,7 @@ class HomeViewModel extends BaseStreamViewModel<HomeState> {
   }
 
   void _syncAuth() {
-    emit(
-      state.copyWith(
-        isAuthenticated: _authService.authenticated,
-        isInitialized: _authService.isInitialized,
-      ),
-    );
+    emit(state.copyWith(isAuthenticated: _authService.authenticated));
   }
 
   void _onAuthChanged() {
@@ -362,7 +337,6 @@ class HomeViewModel extends BaseStreamViewModel<HomeState> {
   @override
   void dispose() {
     _authSubscription.cancel();
-    _profileSubscription.cancel();
     _statusSubscription.cancel();
     _reconnectSubscription.cancel();
     super.dispose();

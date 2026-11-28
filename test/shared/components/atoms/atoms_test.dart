@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
-import 'package:gatuno/shared/components/atoms/app_fill_sliver.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gatuno/shared/components/atoms/app_fill_sliver.dart';
 
 import 'package:gatuno/shared/components/atoms/app_clickable_action.dart';
 
@@ -40,6 +40,7 @@ void main() {
       final ink = tester.widget<InkWell>(find.byType(InkWell));
       expect(ink.borderRadius, isNotNull);
       expect(ink.onTap, isNotNull);
+      expect(find.byTooltip('Test'), findsOneWidget);
     });
 
     testWidgets('AppFillSliver fills the space under other slivers', (

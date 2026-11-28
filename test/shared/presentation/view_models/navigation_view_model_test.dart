@@ -36,6 +36,7 @@ void main() {
 
     // Default behaviors
     when(() => mockAuthService.authenticated).thenReturn(false);
+    when(() => mockAuthService.isInitialized).thenReturn(true);
     when(
       () => mockAuthService.authStateStream,
     ).thenAnswer((_) => const Stream.empty());
@@ -97,6 +98,19 @@ void main() {
     test('initial state when not authenticated', () {
       expect(viewModel.state.isAuthenticated, isFalse);
       expect(viewModel.state.user, equals(UserModel.guest));
+    });
+
+    test('is loading until auth has initialized', () {
+      when(() => mockAuthService.isInitialized).thenReturn(false);
+      final loading = NavigationViewModel(
+        mockUserService,
+        mockAuthService,
+        connectivity,
+      );
+      addTearDown(loading.dispose);
+
+      expect(loading.state.isLoading, isTrue);
+      expect(viewModel.state.isLoading, isFalse);
     });
 
     test('re-loads user when auth state changes', () async {

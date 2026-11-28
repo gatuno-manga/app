@@ -24,12 +24,12 @@ void main() {
       'back on scroll up', (tester) async {
     await tester.pumpWidget(host());
     final title = find.text('Certs');
-    expect(tester.getTopLeft(title).dy, greaterThanOrEqualTo(0));
     final shown = tester.getTopLeft(title).dy;
 
     await tester.drag(find.byType(ListView), const Offset(0, -400));
     await tester.pumpAndSettle();
     expect(title, findsNothing);
+    expect(find.text('A'), findsOneWidget);
 
     await tester.drag(find.byType(ListView), const Offset(0, 200));
     await tester.pumpAndSettle();
