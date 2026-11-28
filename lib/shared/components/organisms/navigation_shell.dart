@@ -5,7 +5,9 @@ import 'package:provider/provider.dart';
 import '../../presentation/branch_scroll_scope.dart';
 import '../../presentation/view_models/navigation_view_model.dart';
 import '../../../core/di/injection.dart';
+import '../../../core/layout/window_size_class.dart';
 import '../molecules/app_bottom_nav_bar.dart';
+import '../molecules/app_navigation_rail.dart';
 import '../molecules/app_offline_banner.dart';
 
 /// `StatefulShellRoute.navigatorContainerBuilder` for [NavigationShell]: the
@@ -81,15 +83,41 @@ class _NavigationShellState extends State<NavigationShell> {
             stream: viewModel.stateStream,
             initialData: viewModel.state,
             builder: (context, snapshot) {
+              final content = BranchScrollRegistryScope(
+                registry: _scrollRegistry,
+                child: widget.navigationShell,
+              );
+              final offline = AppOfflineBanner(
+                offline: snapshot.data!.isOffline,
+              );
+              if (context.windowSizeClass.isMediumUp) {
+                // The rail keeps the full height; the banner spans the
+                // content beside it.
+                return Scaffold(
+                  body: Row(
+                    children: [
+                      AppNavigationRail(
+                        currentIndex: widget.navigationShell.currentIndex,
+                        onTap: _onTap,
+                      ),
+                      Expanded(
+                        child: Column(
+                          children: [
+                            offline,
+                            Expanded(child: content),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }
               return Scaffold(
-                body: BranchScrollRegistryScope(
-                  registry: _scrollRegistry,
-                  child: widget.navigationShell,
-                ),
+                body: content,
                 bottomNavigationBar: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    AppOfflineBanner(offline: snapshot.data!.isOffline),
+                    offline,
                     AppBottomNavBar(
                       currentIndex: widget.navigationShell.currentIndex,
                       onTap: _onTap,

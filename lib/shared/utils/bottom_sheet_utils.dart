@@ -5,7 +5,11 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/theme.dart';
 
-/// Shows a modal bottom sheet with the app's shape and safe area.
+/// Widest a bottom sheet gets (Material 3); wider windows center it.
+const double appSheetMaxWidth = 640;
+
+/// Shows a modal bottom sheet with the app's shape and safe area, at most
+/// [appSheetMaxWidth] wide and centered.
 ///
 /// [glass] draws the Figma glass sheet: `color/context-menu-bg` over a
 /// `Vidro/Overlay` blur (12) of the page, with `radius/xl` (16) top
@@ -23,6 +27,7 @@ Future<T?> showAppModalBottomSheet<T>({
     context: context,
     isScrollControlled: isScrollControlled,
     useSafeArea: useSafeArea,
+    constraints: const BoxConstraints(maxWidth: appSheetMaxWidth),
     backgroundColor: glass ? Colors.transparent : null,
     elevation: glass ? 0 : null,
     shape: RoundedRectangleBorder(

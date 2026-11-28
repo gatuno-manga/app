@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
 import '../atoms/app_nav_bar_item.dart';
+import 'app_nav_destination.dart';
 
 /// The phone bottom bar: Início, Biblioteca and Livros, in the order of the
 /// shell's branches. 80 dp tall (Figma `Shell/Barra inferior`), plus the
@@ -19,7 +20,7 @@ class AppBottomNavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
+    final destinations = AppNavDestination.of(AppLocalizations.of(context)!);
     final theme = Theme.of(context);
 
     return Container(
@@ -43,27 +44,16 @@ class AppBottomNavBar extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                AppNavBarItem(
-                  icon: Icons.home_outlined,
-                  selectedIcon: Icons.home,
-                  label: l10n.homeTitle,
-                  isSelected: currentIndex == 0,
-                  onTap: () => onTap(0),
-                ),
-                AppNavBarItem(
-                  icon: Icons.bookmark_border,
-                  selectedIcon: Icons.bookmark,
-                  label: l10n.libraryTitle,
-                  isSelected: currentIndex == 1,
-                  onTap: () => onTap(1),
-                ),
-                AppNavBarItem(
-                  icon: Icons.book_outlined,
-                  selectedIcon: Icons.book,
-                  label: l10n.booksTitle,
-                  isSelected: currentIndex == 2,
-                  onTap: () => onTap(2),
-                ),
+                for (var i = 0; i < destinations.length; i++)
+                  Expanded(
+                    child: AppNavBarItem(
+                      icon: destinations[i].icon,
+                      selectedIcon: destinations[i].selectedIcon,
+                      label: destinations[i].label,
+                      isSelected: currentIndex == i,
+                      onTap: () => onTap(i),
+                    ),
+                  ),
               ],
             ),
           ),

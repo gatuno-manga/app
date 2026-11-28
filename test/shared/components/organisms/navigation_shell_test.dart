@@ -5,6 +5,8 @@ import 'package:gatuno/core/di/injection.dart' as di;
 import 'package:gatuno/core/router/shell_navigation.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
 import 'package:gatuno/shared/components/molecules/app_bottom_nav_bar.dart';
+import 'package:gatuno/shared/components/molecules/app_navigation_rail.dart';
+import 'package:gatuno/shared/components/molecules/app_offline_banner.dart';
 import 'package:gatuno/shared/components/organisms/navigation_shell.dart';
 import 'package:gatuno/shared/presentation/branch_scroll_scope.dart';
 import 'package:gatuno/shared/presentation/view_models/navigation_view_model.dart';
@@ -58,7 +60,11 @@ void main() {
     ),
   ];
 
-  Future<GoRouter> pumpShell(WidgetTester tester) async {
+  Future<GoRouter> pumpShell(WidgetTester tester, {double? width}) async {
+    // The default test window is 800 dp wide (medium); phone by default.
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = Size(width ?? 390, 1000);
+    addTearDown(tester.view.reset);
     final router = GoRouter(
       initialLocation: '/home',
       routes: [
@@ -207,5 +213,66 @@ void main() {
     );
     await tester.pumpWidget(MaterialApp.router(routerConfig: router));
     expect(path, '/books/settings/profile');
+  });
+
+  group('window size classes', () {
+    testWidgets('390 dp shows the bottom bar and no rail', (tester) async {
+      await pumpShell(tester, width: 390);
+
+      expect(find.byType(AppBottomNavBar), findsOneWidget);
+      expect(find.byType(AppNavigationRail), findsNothing);
+    });
+
+    for (final width in [834.0, 1194.0]) {
+      testWidgets('${width.toInt()} dp shows the rail and no bottom bar', (
+        tester,
+      ) async {
+        await pumpShell(tester, width: width);
+
+        expect(find.byType(AppNavigationRail), findsOneWidget);
+        expect(find.byType(AppBottomNavBar), findsNothing);
+      });
+    }
+
+    testWidgets('re-tapping the rail pops to the tab root', (tester) async {
+      await pumpShell(tester, width: 834);
+
+      await tester.tap(find.text('open detail home'));
+      await tester.pumpAndSettle();
+      expect(find.text('detail in home'), findsOneWidget);
+
+      await tester.tap(find.text('Home'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('detail in home'), findsNothing);
+      expect(find.text('home root'), findsOneWidget);
+    });
+
+    testWidgets('the rail switches tabs', (tester) async {
+      await pumpShell(tester, width: 1194);
+
+      await tester.tap(find.text('Books'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('books root'), findsOneWidget);
+    });
+
+    for (final width in [390.0, 834.0]) {
+      testWidgets('shows the offline banner at ${width.toInt()} dp', (
+        tester,
+      ) async {
+        when(
+          () => navVm.state,
+        ).thenReturn(NavigationState.initial().copyWith(isOffline: true));
+        await pumpShell(tester, width: width);
+
+        expect(find.byType(AppOfflineBanner), findsOneWidget);
+        final banner = tester.getRect(find.byType(AppOfflineBanner));
+        if (width > 600) {
+          // Beside the rail, not over it.
+          expect(banner.left, AppNavigationRail.width);
+        }
+      });
+    }
   });
 }

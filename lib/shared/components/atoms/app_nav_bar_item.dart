@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../../core/theme/semantic_colors.dart';
 
-/// One destination of the bottom bar: an icon in an indicator pill over a
-/// label (Figma `Shell/Item da barra inferior`).
+/// One destination of the bottom bar or the rail: an icon in an indicator pill
+/// over a label (Figma `Shell/Item da barra inferior`). It fills the space its
+/// parent gives it; the bar wraps it in `Expanded`.
 class AppNavBarItem extends StatelessWidget {
   final IconData icon;
 
@@ -30,55 +31,53 @@ class AppNavBarItem extends StatelessWidget {
     final theme = Theme.of(context);
     final color = isSelected ? theme.colorScheme.primary : theme.mutedColor;
 
-    return Expanded(
-      child: Semantics(
-        button: true,
-        selected: isSelected,
-        label: label,
-        excludeSemantics: true,
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: label,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: InkResponse(
         onTap: onTap,
-        child: InkResponse(
-          onTap: onTap,
-          highlightShape: BoxShape.rectangle,
-          borderRadius: BorderRadius.circular(16),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // `Ink`, not `Container`: a filled Container would paint over
-              // the tap feedback.
-              Ink(
-                width: 64,
-                height: 32,
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? theme.selectedSubtleColor
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Center(
-                  child: Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Icon(
-                        isSelected ? (selectedIcon ?? icon) : icon,
-                        size: 24,
-                        color: color,
-                      ),
-                      if (badge != null)
-                        Positioned(top: -4, right: -6, child: badge!),
-                    ],
-                  ),
+        highlightShape: BoxShape.rectangle,
+        borderRadius: BorderRadius.circular(16),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            // `Ink`, not `Container`: a filled Container would paint over
+            // the tap feedback.
+            Ink(
+              width: 64,
+              height: 32,
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? theme.selectedSubtleColor
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Center(
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Icon(
+                      isSelected ? (selectedIcon ?? icon) : icon,
+                      size: 24,
+                      color: color,
+                    ),
+                    if (badge != null)
+                      Positioned(top: -4, right: -6, child: badge!),
+                  ],
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelSmall?.copyWith(color: color),
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(color: color),
+            ),
+          ],
         ),
       ),
     );

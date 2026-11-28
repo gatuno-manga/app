@@ -111,4 +111,38 @@ void main() {
     );
     expect(find.byType(BackdropFilter), findsNothing);
   });
+
+  testWidgets('caps the sheet at 640 dp, centered, on a wide window', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1194, 834);
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showAppModalBottomSheet<void>(
+                context: context,
+                builder: (_) => const SizedBox(
+                  key: Key('content'),
+                  height: 100,
+                  width: double.infinity,
+                ),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    final rect = tester.getRect(find.byKey(const Key('content')));
+    expect(rect.width, 640);
+    expect(rect.center.dx, 1194 / 2);
+  });
 }
