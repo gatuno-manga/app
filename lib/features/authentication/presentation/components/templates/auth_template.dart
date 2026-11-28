@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gatuno/shared/components/atoms/app_max_width.dart';
 
 class AuthTemplate extends StatelessWidget {
   final Widget logo;
@@ -27,20 +28,22 @@ class AuthTemplate extends StatelessWidget {
       extendBodyBehindAppBar: true,
       body: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
           child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 400),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  logo,
-                  const SizedBox(height: 32),
-                  title,
-                  const SizedBox(height: 40),
-                  form,
-                ],
+            // The cap includes the 24 dp side padding, as in the Figma frames.
+            child: AppMaxWidth(
+              child: Padding(
+                padding: const EdgeInsets.all(24.0),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    logo,
+                    const SizedBox(height: 32),
+                    title,
+                    const SizedBox(height: 40),
+                    form,
+                  ],
+                ),
               ),
             ),
           ),

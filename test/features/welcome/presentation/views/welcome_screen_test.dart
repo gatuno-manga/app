@@ -58,4 +58,45 @@ void main() {
       () => mockSettingsService.validateApiUrl('http://test.com'),
     ).called(1);
   });
+
+  for (final c in const [
+    (Size(390, 844), 326.0),
+    (Size(834, 1194), 416.0),
+    (Size(1194, 834), 416.0),
+  ]) {
+    testWidgets('WelcomePage field is ${c.$2} dp wide at ${c.$1.width}', (
+      tester,
+    ) async {
+      tester.view.physicalSize = c.$1;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpApp(
+        Provider<WelcomeViewModel>.value(
+          value: viewModel,
+          child: const WelcomePage(),
+        ),
+      );
+      final rect = tester.getRect(find.byType(TextField));
+      expect(rect.width, c.$2);
+      expect(rect.center.dx, c.$1.width / 2);
+    });
+  }
+
+  testWidgets('WelcomePage keeps the typed URL across rotation', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(834, 1194);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpApp(
+      Provider<WelcomeViewModel>.value(
+        value: viewModel,
+        child: const WelcomePage(),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), 'http://test.com');
+    tester.view.physicalSize = const Size(1194, 834);
+    await tester.pump();
+    expect(find.text('http://test.com'), findsOneWidget);
+  });
 }
