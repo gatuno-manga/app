@@ -3,7 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:gatuno/features/books/domain/entities/book.dart';
 import 'package:gatuno/features/books/domain/value_objects/book_id.dart';
+import 'package:gatuno/features/books/domain/value_objects/book_description.dart';
 import 'package:gatuno/features/books/domain/value_objects/book_title.dart';
+import 'package:gatuno/core/layout/window_size_class.dart';
+import 'package:gatuno/features/home/presentation/home_layout.dart';
+import 'package:gatuno/features/home/presentation/components/molecules/featured_carousel_content.dart';
+import 'package:gatuno/shared/components/atoms/app_skeleton.dart';
 import 'package:gatuno/features/books/presentation/components/molecules/book_card.dart';
 import 'package:gatuno/features/home/presentation/components/organisms/featured_carousel.dart';
 import 'package:gatuno/features/home/presentation/components/organisms/horizontal_book_list.dart';
@@ -152,5 +157,109 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(offset(), before);
+  });
+
+  group('carousel panel', () {
+    final longBook = Book(
+      id: const BookId('long'),
+      title: BookTitle('A very long title ' * 8),
+      description: BookDescription('A long description of the book. ' * 40),
+    );
+
+    for (final (size, scale) in [
+      (medium, 1.0),
+      (expanded, 1.0),
+      (medium, 2.0),
+    ]) {
+      testWidgets(
+        'fits ${size.width.toInt()} dp at text scale $scale, capped at 646 dp',
+        (tester) async {
+          tester.view.physicalSize = size;
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+          await tester.pumpApp(
+            Builder(
+              builder: (context) => MediaQuery(
+                data: MediaQuery.of(
+                  context,
+                ).copyWith(textScaler: TextScaler.linear(scale)),
+                child: Scaffold(
+                  body: SizedBox(
+                    height: HomeLayout.carouselHeight(WindowSizeClass.medium),
+                    child: FeaturedCarouselContent(book: longBook),
+                  ),
+                ),
+              ),
+            ),
+          );
+
+          expect(tester.takeException(), isNull);
+          final panel = find.descendant(
+            of: find.byType(FeaturedCarouselContent),
+            matching: find.byType(DecoratedBox),
+          );
+          expect(
+            tester.getSize(panel.first).width,
+            lessThanOrEqualTo(HomeLayout.carouselPanelMaxWidth),
+          );
+        },
+      );
+    }
+  });
+
+  group('HomeLayout', () {
+    test('picks the values per size class', () {
+      expect(HomeLayout.cardsPerRow(WindowSizeClass.compact), isNull);
+      expect(HomeLayout.cardsPerRow(WindowSizeClass.medium), 4);
+      expect(HomeLayout.cardsPerRow(WindowSizeClass.expanded), 6);
+      expect(HomeLayout.carouselHeight(WindowSizeClass.compact), 350);
+      expect(HomeLayout.carouselHeight(WindowSizeClass.medium), 360);
+      expect(HomeLayout.sidePadding(WindowSizeClass.compact), 16);
+      expect(HomeLayout.sidePadding(WindowSizeClass.expanded), 24);
+    });
+  });
+
+  group('HorizontalBookList', () {
+    testWidgets('loading shows one skeleton per card of the row', (
+      tester,
+    ) async {
+      tester.view.physicalSize = medium;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpApp(
+        const Scaffold(body: HorizontalBookList(books: [], isLoading: true)),
+      );
+
+      expect(find.byType(AppSkeleton), findsNWidgets(4));
+    });
+
+    testWidgets('an empty idle row takes no space', (tester) async {
+      await tester.pumpApp(const Scaffold(body: HorizontalBookList(books: [])));
+
+      expect(tester.getSize(find.byType(HorizontalBookList)).height, 0);
+    });
+
+    testWidgets('fits the 4 cards in a parent narrower than the window', (
+      tester,
+    ) async {
+      tester.view.physicalSize = medium;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpApp(
+        Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 500,
+              child: HorizontalBookList(books: booksOf(10, 'N')),
+            ),
+          ),
+        ),
+      );
+
+      final cards = find.byType(BookCard);
+      expect(tester.getRect(cards.at(3)).right, lessThanOrEqualTo(500 - 24));
+      expect(tester.getRect(cards.at(4)).left, greaterThan(500 - 24));
+    });
   });
 }

@@ -6,20 +6,19 @@ import '../../../../../shared/components/atoms/app_skeleton.dart';
 import '../../home_layout.dart';
 
 /// A horizontal row of book cards. On phones the cards have a fixed
-/// [cardWidth]; from medium up the width is derived so
+/// [_phoneCardWidth]; from medium up the width is derived so
 /// [HomeLayout.cardsPerRow] cards fit the viewport and the rest scroll in.
 class HorizontalBookList extends StatelessWidget {
   static const double _gap = 12;
+  static const double _phoneCardWidth = 140;
 
   final List<Book> books;
   final bool isLoading;
-  final double cardWidth;
 
   const HorizontalBookList({
     super.key,
     required this.books,
     this.isLoading = false,
-    this.cardWidth = 140,
   });
 
   @override
@@ -27,13 +26,13 @@ class HorizontalBookList extends StatelessWidget {
     if (!isLoading && books.isEmpty) return const SizedBox.shrink();
 
     final sizeClass = context.windowSizeClass;
-    final padding = HomeLayout.sidePadding(sizeClass);
+    final padding = context.homeSidePadding;
     final perRow = HomeLayout.cardsPerRow(sizeClass);
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = perRow == null
-            ? cardWidth
+            ? _phoneCardWidth
             : (constraints.maxWidth - 2 * padding - (perRow - 1) * _gap) /
                   perRow;
         // The grid card's own ratio, so the title below the cover fits.
