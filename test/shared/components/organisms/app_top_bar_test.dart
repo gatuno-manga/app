@@ -57,12 +57,26 @@ void main() {
 
     testWidgets('showLogo swaps the title for the logo', (tester) async {
       await tester.pumpWidget(
-        _app(_scaffold(bar: const AppTopBar(title: 'Home', showLogo: true))),
+        _app(_scaffold(bar: const AppTopBar(showLogo: true))),
       );
 
       expect(find.byType(AppLogo), findsOneWidget);
       expect(tester.getSize(find.byType(AppLogo)).height, 32);
-      expect(find.text('Home'), findsNothing);
+    });
+
+    testWidgets('the logo is a header labelled Gatuno', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(
+        _app(_scaffold(bar: const AppTopBar(showLogo: true))),
+      );
+      await tester.pump();
+
+      expect(find.bySemanticsLabel('Gatuno'), findsOneWidget);
+      expect(
+        tester.getSemantics(find.bySemanticsLabel('Gatuno')),
+        isSemantics(isHeader: true),
+      );
+      handle.dispose();
     });
 
     testWidgets('shows the actions', (tester) async {

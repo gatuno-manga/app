@@ -62,7 +62,9 @@ class AppTopBar extends StatelessWidget {
       backgroundColor: transparent ? Colors.transparent : null,
       leading: showBack ? _backButton(context, theme) : null,
       title: showLogo
-          ? Semantics(header: true, child: const AppLogo(height: 32))
+          ? MergeSemantics(
+              child: Semantics(header: true, child: const AppLogo(height: 32)),
+            )
           : (title == null
                 ? null
                 : Semantics(

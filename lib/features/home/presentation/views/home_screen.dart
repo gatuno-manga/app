@@ -28,7 +28,6 @@ class HomePage extends StatelessWidget {
         final state = snapshot.data!;
         return AppTopBarScaffold(
           topBar: AppTopBar(
-            title: l10n.homeTitle,
             showLogo: true,
             actions: [const TabRootProfileAction()],
           ),
