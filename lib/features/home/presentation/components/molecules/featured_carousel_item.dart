@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../../books/domain/entities/book.dart';
 import '../atoms/featured_carousel_background.dart';
-import '../atoms/featured_carousel_content.dart';
+import 'featured_carousel_content.dart';
 import '../../../../../core/router/shell_navigation.dart';
 
 class FeaturedCarouselItem extends StatelessWidget {

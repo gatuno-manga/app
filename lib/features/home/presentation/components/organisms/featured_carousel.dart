@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../../../books/domain/entities/book.dart';
+import '../../../../../core/layout/window_size_class.dart';
+import '../../home_layout.dart';
 import '../molecules/featured_carousel_item.dart';
 import '../molecules/carousel_indicator.dart';
 
@@ -102,7 +104,7 @@ class _FeaturedCarouselState extends State<FeaturedCarousel> {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 350,
+      height: HomeLayout.carouselHeight(context.windowSizeClass),
       child: Stack(
         children: [
           Listener(
