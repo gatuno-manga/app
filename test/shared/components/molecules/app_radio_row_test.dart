@@ -31,8 +31,17 @@ void main() {
 
     expect(find.text('One minute'), findsOneWidget);
     expect(find.text('Five minutes'), findsOneWidget);
-    final radios = tester.widgetList<Radio<int>>(find.byType(Radio<int>));
-    expect(radios.length, 2);
+    Color? fill(int value, Set<WidgetState> states) => tester
+        .widget<Radio<int>>(
+          find.byWidgetPredicate((w) => w is Radio<int> && w.value == value),
+        )
+        .fillColor
+        ?.resolve(states);
+    final primary = Theme.of(
+      tester.element(find.text('One minute')),
+    ).colorScheme.primary;
+    expect(fill(1, {WidgetState.selected}), primary);
+    expect(fill(5, <WidgetState>{}), isNot(primary));
   });
 
   testWidgets('a tap anywhere on the row picks its value', (tester) async {
@@ -48,5 +57,19 @@ void main() {
 
     final size = tester.getSize(find.byType(AppRadioRow<int>).first);
     expect(size.height, greaterThanOrEqualTo(56));
+  });
+
+  testWidgets('without a RadioGroup the tap does nothing and does not throw', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: AppRadioRow<int>(value: 1, label: 'Solo')),
+      ),
+    );
+
+    await tester.tap(find.text('Solo'));
+
+    expect(tester.takeException(), isNull);
   });
 }

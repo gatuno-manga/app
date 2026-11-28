@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/theme/theme.dart';
+import '../../../core/theme/semantic_colors.dart';
+import '../atoms/app_tappable.dart';
 
 /// A single-choice row (Figma `App/Molecule/Rádio/Item`): a radio and a
 /// `Corpo/Grande` label, 56 dp high with 16 dp side padding. Tapping anywhere
 /// on the row picks it, and a screen reader hears one radio button.
 ///
 /// Place the rows under a [RadioGroup] of the same type, which owns the
-/// selected value and the change callback.
+/// selected value and the change callback; without one the row is inert.
 class AppRadioRow<T> extends StatelessWidget {
   final T value;
   final String label;
@@ -18,13 +19,10 @@ class AppRadioRow<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final secondary =
-        theme.extension<GatunoColors>()?.palette.textSecondary ??
-        scheme.onSurfaceVariant;
     final registry = RadioGroup.maybeOf<T>(context);
-    final selected = registry?.groupValue == value;
     return MergeSemantics(
-      child: InkWell(
+      child: AppTappable(
+        borderRadius: BorderRadius.zero,
         onTap: registry == null ? null : () => registry.onChanged(value),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 56),
@@ -37,9 +35,10 @@ class AppRadioRow<T> extends StatelessWidget {
                   child: IgnorePointer(
                     child: Radio<T>(
                       value: value,
-                      activeColor: scheme.primary,
-                      fillColor: WidgetStateProperty.all(
-                        selected ? scheme.primary : secondary,
+                      fillColor: WidgetStateProperty.resolveWith(
+                        (states) => states.contains(WidgetState.selected)
+                            ? scheme.primary
+                            : theme.mutedColor,
                       ),
                     ),
                   ),
