@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../../core/di/injection.dart';
 import '../../../core/image/image_loading_strategy.dart';
 import '../atoms/app_avatar.dart';
 import '../atoms/app_clickable_action.dart';
@@ -16,12 +15,16 @@ class AppProfileAction extends StatelessWidget {
   final bool isLoading;
   final String? imageUrl;
   final String tooltip;
+
+  /// Loads [imageUrl] through the app's image pipeline.
+  final ImageLoadingStrategy strategy;
   final VoidCallback onPressed;
 
   const AppProfileAction({
     super.key,
     required this.isGuest,
     required this.tooltip,
+    required this.strategy,
     required this.onPressed,
     this.isLoading = false,
     this.imageUrl,
@@ -40,7 +43,7 @@ class AppProfileAction extends StatelessWidget {
           guest: isGuest && !isLoading,
           isLoading: isLoading,
           imageUrl: imageUrl,
-          strategy: sl<ImageLoadingStrategy>(),
+          strategy: strategy,
           radius: 12,
         ),
       ),

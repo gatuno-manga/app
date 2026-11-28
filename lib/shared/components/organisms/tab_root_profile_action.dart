@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/di/injection.dart';
+import '../../../core/image/image_loading_strategy.dart';
 import '../../../core/router/shell_navigation.dart';
 import '../../presentation/view_models/navigation_view_model.dart';
 import '../molecules/app_profile_action.dart';
@@ -26,6 +28,7 @@ class TabRootProfileAction extends StatelessWidget {
           isGuest: user.isGuest,
           imageUrl: user.profilePictureUrl,
           tooltip: user.isGuest ? l10n.homeSignIn : l10n.homeProfile,
+          strategy: sl<ImageLoadingStrategy>(),
           onPressed: () => context.pushInTab('/settings'),
         );
       },

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../../shared/components/atoms/app_fill_sliver.dart';
 
 import '../../../../../shared/components/molecules/app_error_view.dart';
 import '../../../../../shared/components/organisms/app_top_bar.dart';
@@ -19,8 +20,7 @@ class BookDetailsError extends StatelessWidget {
     return AppTopBarScaffold(
       topBar: const AppTopBar(showBack: true),
       slivers: [
-        SliverFillRemaining(
-          hasScrollBody: false,
+        AppFillSliver(
           child: AppErrorView(error: error, onRetry: onRetry),
         ),
       ],

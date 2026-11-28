@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
-import '../components/templates/home_template.dart';
 import '../components/organisms/home_sections.dart';
 import '../../../../shared/components/molecules/app_offline_empty_view.dart';
 import '../view_models/home_view_model.dart';
 import '../../../../core/router/shell_navigation.dart';
-import '../../../../shared/components/molecules/app_profile_action.dart';
+import '../../../../shared/components/atoms/app_fill_sliver.dart';
+import '../../../../shared/components/organisms/tab_root_profile_action.dart';
+import '../../../../shared/components/templates/app_top_bar_scaffold.dart';
 import '../../../../shared/components/organisms/app_top_bar.dart';
 import '../../../books/books_launch_intent.dart';
 import '../../../books/domain/entities/book_page_options.dart';
@@ -25,27 +26,15 @@ class HomePage extends StatelessWidget {
       initialData: viewModel.state,
       builder: (context, snapshot) {
         final state = snapshot.data!;
-        return HomeTemplate(
+        return AppTopBarScaffold(
           topBar: AppTopBar(
             title: l10n.homeTitle,
             showLogo: true,
-            actions: [
-              AppProfileAction(
-                isGuest: state.user.isGuest,
-                // Guest while the profile loads keeps the avatar skeleton.
-                isLoading: !state.isInitialized,
-                imageUrl: state.user.profilePictureUrl,
-                tooltip: state.isAuthenticated
-                    ? l10n.homeProfile
-                    : l10n.homeSignIn,
-                onPressed: () => context.pushInTab('/settings'),
-              ),
-            ],
+            actions: [const TabRootProfileAction()],
           ),
           slivers: [
             if (state.showOfflineEmpty)
-              SliverFillRemaining(
-                hasScrollBody: false,
+              AppFillSliver(
                 child: AppOfflineEmptyView(
                   onRetry: viewModel.retry,
                   isRetrying: state.isRetrying,

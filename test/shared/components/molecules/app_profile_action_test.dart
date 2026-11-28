@@ -6,6 +6,7 @@ import 'package:gatuno/shared/components/molecules/app_profile_action.dart';
 import '../../../helpers/test_injection.dart';
 import '../../../helpers/pump_app.dart';
 import 'package:gatuno/core/di/injection.dart';
+import 'package:gatuno/core/image/image_loading_strategy.dart';
 
 void main() {
   setUp(registerFailingImageStrategy);
@@ -26,6 +27,7 @@ void main() {
             isLoading: isLoading,
             imageUrl: imageUrl,
             tooltip: 'Profile',
+            strategy: sl<ImageLoadingStrategy>(),
             onPressed: onPressed ?? () {},
           ),
         ],

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'app_tappable.dart';
+
 class AppClickableAction extends StatelessWidget {
   final Widget child;
   final String tooltip;
@@ -21,9 +23,9 @@ class AppClickableAction extends StatelessWidget {
       label: tooltip,
       child: Tooltip(
         message: tooltip,
-        child: GestureDetector(
+        child: AppTappable(
           onTap: onPressed,
-          behavior: HitTestBehavior.opaque,
+          borderRadius: BorderRadius.circular(24),
           child: Padding(
             padding: padding,
             child: Center(child: child),

@@ -17,6 +17,7 @@ import 'package:gatuno/features/users/domain/value_objects/user_roles.dart';
 import 'package:gatuno/shared/components/atoms/app_avatar.dart';
 import 'package:gatuno/shared/components/atoms/app_button.dart';
 import 'package:gatuno/shared/components/molecules/app_cta_card.dart';
+import 'package:gatuno/shared/presentation/view_models/navigation_view_model.dart';
 import 'package:gatuno/shared/components/molecules/app_offline_empty_view.dart';
 
 import '../../../../helpers/pump_app.dart';
@@ -24,6 +25,7 @@ import '../../../../helpers/test_injection.dart';
 
 void main() {
   late MockHomeViewModel viewModel;
+  late MockNavigationViewModel navigation;
 
   final maria = UserModel(
     id: const UserId('1'),
@@ -37,12 +39,18 @@ void main() {
   Future<void> pumpHome(WidgetTester tester, HomeState state) async {
     when(() => viewModel.stateStream).thenAnswer((_) => const Stream.empty());
     when(() => viewModel.state).thenReturn(state);
+    // The profile action reads the shell's user, not the home state's.
+    when(() => navigation.stateStream).thenAnswer((_) => const Stream.empty());
+    when(() => navigation.state).thenReturn(
+      NavigationState(user: state.user, isAuthenticated: state.isAuthenticated),
+    );
     await tester.pumpApp(const HomePage());
   }
 
   setUp(() async {
     viewModel = MockHomeViewModel();
-    await initTestDI(homeViewModel: viewModel);
+    navigation = MockNavigationViewModel();
+    await initTestDI(homeViewModel: viewModel, navigationViewModel: navigation);
   });
 
   testWidgets('shows the avatar with the profile image when signed in', (
@@ -68,16 +76,6 @@ void main() {
 
     expect(find.byType(AppProfileAction), findsOneWidget);
     expect(tester.widget<AppAvatar>(find.byType(AppAvatar)).guest, isTrue);
-  });
-
-  testWidgets('keeps the avatar skeleton until auth is initialized', (
-    tester,
-  ) async {
-    await pumpHome(tester, HomeState.initial());
-
-    final avatar = tester.widget<AppAvatar>(find.byType(AppAvatar));
-    expect(avatar.isLoading, isTrue);
-    expect(avatar.guest, isFalse);
   });
 
   testWidgets('tapping the avatar opens the profile and settings screen', (

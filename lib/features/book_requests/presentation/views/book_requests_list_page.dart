@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../shared/components/atoms/app_fill_sliver.dart';
 import 'package:provider/provider.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
 import '../../../../shared/components/atoms/app_icon_button.dart';
@@ -80,17 +81,13 @@ class _BookRequestsListPageState extends State<BookRequestsListPage> {
   ) {
     if (state.isLoading && state.requests.isEmpty) {
       return const [
-        SliverFillRemaining(
-          hasScrollBody: false,
-          child: Center(child: CircularProgressIndicator()),
-        ),
+        AppFillSliver(child: Center(child: CircularProgressIndicator())),
       ];
     }
 
     if (state.error != null && state.requests.isEmpty) {
       return [
-        SliverFillRemaining(
-          hasScrollBody: false,
+        AppFillSliver(
           child: Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -121,8 +118,7 @@ class _BookRequestsListPageState extends State<BookRequestsListPage> {
 
     if (state.requests.isEmpty) {
       return [
-        SliverFillRemaining(
-          hasScrollBody: false,
+        AppFillSliver(
           child: Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../../../shared/components/atoms/app_fill_sliver.dart';
 import 'package:gatuno/shared/components/atoms/app_loading_indicator.dart';
 import 'package:gatuno/shared/components/organisms/app_top_bar.dart';
 import 'package:gatuno/shared/components/templates/app_top_bar_scaffold.dart';
@@ -23,10 +24,7 @@ class ProfileTemplate extends StatelessWidget {
       topBar: AppTopBar(title: title, showBack: true),
       slivers: [
         if (isLoading)
-          const SliverFillRemaining(
-            hasScrollBody: false,
-            child: Center(child: AppLoadingIndicator.large()),
-          )
+          const AppFillSliver(child: Center(child: AppLoadingIndicator.large()))
         else
           SliverPadding(
             padding: const EdgeInsets.all(16.0),
