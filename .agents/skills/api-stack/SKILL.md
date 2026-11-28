@@ -13,7 +13,7 @@ The app talks to a Gatuno api whose URL the user types on the welcome screen. Fo
 - **Never edit tracked files in the api repository.** Workarounds go in a git-ignored or out-of-tree file (below). Bugs go to gatuno-manga/api as issues. Before starting, note `git status --short` in the api checkout so you can tell your changes from the person's.
 - **One stack per machine, shared by every worktree.** Check before starting it, and do not stop it if another worktree or agent may be using it: ask the person.
 - **Ask the person before** starting the stack, downloading images, or creating `.env`. The dev compose publishes its ports (api, object storage with public-read buckets, MySQL, ProxySQL admin, Meilisearch, Kafka, EMQX) on every interface, not only localhost: ask before starting it on an untrusted network.
-- **Memory:** the stack and the emulator (a 4 GB AVD by default, see `CONTRIBUTING.md`) are both heavy. Check `free -h` first, and never start the monitoring, tools or load compose files.
+- **Memory:** the stack and the emulator (a 4 GB AVD by default, phone or tablet, see `CONTRIBUTING.md`) are both heavy. Check `free -h` first, and never start the monitoring, tools or load compose files.
 
 ## 1. Find the api checkout
 
@@ -92,7 +92,7 @@ Quirks to expect:
 
 ## 7. From the Android emulator
 
-Page and cover URLs are absolute and point at the object storage on `http://localhost:9000`, which the emulator resolves to itself. After `just emulator` (see `CONTRIBUTING.md`), forward both ports and use `localhost` in the app:
+Page and cover URLs are absolute and point at the object storage on `http://localhost:9000`, which the emulator resolves to itself. After `just emulator` or `just emulator tablet` (see `CONTRIBUTING.md`), forward both ports and use `localhost` in the app:
 
 ```sh
 adb -s emulator-5554 reverse tcp:3000 tcp:3000

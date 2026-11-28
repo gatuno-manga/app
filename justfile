@@ -67,15 +67,21 @@ fix *files='.':
 # emulator and one system image; Flutter and Gradle keep using the default SDK.
 # The Nix store is read-only, so the AVD lives in $ANDROID_AVD_HOME (default ~/.android/avd).
 
-avd_name := 'gatuno'
 emulator_lock := '/tmp/gatuno-emulator.lock'
 emulator_log := '/tmp/gatuno-emulator.log'
 emulator_serial := 'emulator-5554'
 
-# Create the `gatuno` AVD once (390x844 dp like the Figma mobile frames); AVD_RAM (MB) and AVD_CORES override the size
-avd:
+# Create the AVD for a profile once; AVD_RAM (MB) and AVD_CORES override the size.
+# phone: `gatuno`, 1170x2532 px at 480 dpi = 390x844 dp (Figma mobile frames).
+# tablet: `gatuno-tablet`, 1668x2388 px at 320 dpi = 834x1194 dp (1194x834 rotated; Figma tablet frames).
+avd profile='phone':
     #!/usr/bin/env bash
     set -euo pipefail
+    case "{{ profile }}" in
+        phone) name=gatuno; width=1170; height=2532; density=480 ;;
+        tablet) name=gatuno-tablet; width=1668; height=2388; density=320 ;;
+        *) echo "Unknown profile '{{ profile }}': use phone or tablet." >&2; exit 1 ;;
+    esac
     : "${EMULATOR_SDK_ROOT:?run inside nix develop .#emulator}"
     export ANDROID_HOME="$EMULATOR_SDK_ROOT" ANDROID_SDK_ROOT="$EMULATOR_SDK_ROOT"
     : "${EMULATOR_SYSTEM_IMAGE:?run inside nix develop .#emulator}"
@@ -83,28 +89,33 @@ avd:
     export ANDROID_AVD_HOME="${ANDROID_AVD_HOME:-$HOME/.android/avd}"
     avd_home="$ANDROID_AVD_HOME"
     mkdir -p "$avd_home"
-    if [ ! -d "$avd_home/{{ avd_name }}.avd" ]; then
+    if [ ! -d "$avd_home/$name.avd" ]; then
         # PATH has the default SDK's avdmanager, which cannot see the image.
         avdmanager=("$EMULATOR_SDK_ROOT"/cmdline-tools/*/bin/avdmanager)
-        echo no | "${avdmanager[0]}" create avd --name {{ avd_name }} \
+        echo no | "${avdmanager[0]}" create avd --name "$name" \
             --package "$EMULATOR_SYSTEM_IMAGE" --device pixel_6
     fi
     # Re-applied on every run so a changed AVD_RAM / AVD_CORES takes effect.
-    config="$avd_home/{{ avd_name }}.avd/config.ini"
+    config="$avd_home/$name.avd/config.ini"
     set_key() {
         if grep -q "^$1=" "$config"; then sed -i "s|^$1=.*|$1=$2|" "$config"; else echo "$1=$2" >> "$config"; fi
     }
     set_key hw.ramSize "${AVD_RAM:-4096}"
     set_key hw.cpu.ncore "${AVD_CORES:-4}"
-    set_key hw.lcd.width 1170
-    set_key hw.lcd.height 2532
-    set_key hw.lcd.density 480
-    echo "AVD {{ avd_name }} ready in $avd_home"
+    set_key hw.lcd.width "$width"
+    set_key hw.lcd.height "$height"
+    set_key hw.lcd.density "$density"
+    echo "AVD $name ready in $avd_home"
 
-# Boot the `gatuno` AVD headless and wait until Android finished booting; only one emulator runs at a time
-emulator:
+# Boot a profile's AVD headless (no lock screen) and wait until Android finished booting; only one emulator runs at a time
+emulator profile='phone':
     #!/usr/bin/env bash
     set -euo pipefail
+    case "{{ profile }}" in
+        phone) name=gatuno ;;
+        tablet) name=gatuno-tablet ;;
+        *) echo "Unknown profile '{{ profile }}': use phone or tablet." >&2; exit 1 ;;
+    esac
     : "${EMULATOR_SDK_ROOT:?run inside nix develop .#emulator}"
     lock="{{ emulator_lock }}"
     serial="{{ emulator_serial }}"
@@ -130,24 +141,53 @@ emulator:
         exit 1
     fi
     # -port pins the adb serial, so a phone on USB is never confused with it.
-    setsid "$EMULATOR_SDK_ROOT/emulator/emulator" -avd {{ avd_name }} -port 5554 -no-window \
+    setsid "$EMULATOR_SDK_ROOT/emulator/emulator" -avd "$name" -port 5554 -no-window \
         -gpu swiftshader_indirect -no-audio -no-snapshot-save > "$log" 2>&1 < /dev/null &
     echo $! > "$lock"
-    echo "Booting (log: $log)..."
+    echo "Booting $name (log: $log)..."
     for _ in $(seq 1 300); do
         if ! kill -0 "$(cat "$lock")" 2>/dev/null; then
-            echo "The emulator exited early (did you run 'just avd'?); see $log" >&2
+            echo "The emulator exited early (did you run 'just avd {{ profile }}'?); see $log" >&2
             rm -f "$lock"
             exit 1
         fi
         if [ "$(adb -s "$serial" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
-            echo "Emulator ready ($serial)"
+            # Drop leftover `wm size` / `wm density` overrides, so the screen is the AVD's own.
+            adb -s "$serial" shell wm size reset > /dev/null 2>&1 || true
+            adb -s "$serial" shell wm density reset > /dev/null 2>&1 || true
+            # No lock screen: disable it, keep the screen on, then wait for the keyguard to go.
+            adb -s "$serial" shell locksettings set-disabled true > /dev/null 2>&1 || true
+            adb -s "$serial" shell svc power stayon true > /dev/null 2>&1 || true
+            for _ in $(seq 1 15); do
+                adb -s "$serial" shell input keyevent KEYCODE_WAKEUP > /dev/null 2>&1 || true
+                adb -s "$serial" shell wm dismiss-keyguard > /dev/null 2>&1 || true
+                adb -s "$serial" shell dumpsys window | grep -q 'isKeyguardShowing=true' || break
+                sleep 1
+            done
+            echo "Emulator ready ($name, $serial)"
             exit 0
         fi
         sleep 2
     done
     echo "Timed out waiting for boot; see $log" >&2
     exit 1
+
+# Rotate the running emulator: portrait, landscape (e.g. the 1194x834 dp tablet frames), or no argument to toggle
+emulator-rotate orientation='toggle':
+    #!/usr/bin/env bash
+    set -euo pipefail
+    serial="{{ emulator_serial }}"
+    current="$(adb -s "$serial" shell settings get system user_rotation | tr -d '\r')"
+    case "{{ orientation }}" in
+        portrait) rotation=0 ;;
+        landscape) rotation=1 ;;
+        toggle) if [ "$current" = 0 ] || [ "$current" = null ]; then rotation=1; else rotation=0; fi ;;
+        *) echo "Unknown orientation '{{ orientation }}': use portrait, landscape or no argument." >&2; exit 1 ;;
+    esac
+    # Auto-rotate off, so the chosen rotation sticks.
+    adb -s "$serial" shell settings put system accelerometer_rotation 0
+    adb -s "$serial" shell settings put system user_rotation "$rotation"
+    if [ "$rotation" = 0 ]; then echo "Rotated to portrait"; else echo "Rotated to landscape"; fi
 
 # Shut the emulator down and release the lock
 emulator-stop:
@@ -164,6 +204,8 @@ emulator-stop:
         fi
         rm -f "$lock"
     fi
+    # adb forgets the device a moment after the process exits; wait so a following `just emulator` is not refused.
+    for _ in $(seq 1 15); do adb devices | grep -q '^emulator-' || break; sleep 1; done
     echo "Emulator stopped"
 
 # Save a PNG of the running emulator to screenshots/<name>.png (git-ignored)
