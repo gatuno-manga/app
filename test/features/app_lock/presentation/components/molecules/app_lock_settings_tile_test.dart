@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gatuno/shared/components/molecules/app_list_item.dart';
 import 'package:gatuno/core/di/injection.dart';
 import 'package:gatuno/features/app_lock/domain/use_cases/app_lock_service.dart';
 import 'package:gatuno/features/app_lock/presentation/components/molecules/app_lock_settings_tile.dart';
@@ -41,7 +42,7 @@ void main() {
       find.text('Require your fingerprint, face or device PIN to open Gatuno'),
       findsOneWidget,
     );
-    await tester.tap(find.byType(ListTile));
+    await tester.tap(find.byType(AppListItem));
     expect(taps, 1);
   });
 
@@ -50,7 +51,7 @@ void main() {
   ) async {
     await pumpTile(tester, const AppLockState(isInitialized: true));
 
-    expect(find.byType(ListTile), findsNothing);
+    expect(find.byType(AppListItem), findsNothing);
     expect(find.text('App lock'), findsNothing);
   });
 
@@ -62,16 +63,16 @@ void main() {
       const AppLockState(enabled: true, isInitialized: true),
     );
 
-    expect(find.byType(ListTile), findsOneWidget);
+    expect(find.byType(AppListItem), findsOneWidget);
   });
 
   testWidgets('appears once support is reported later', (tester) async {
     await pumpTile(tester, const AppLockState());
-    expect(find.byType(ListTile), findsNothing);
+    expect(find.byType(AppListItem), findsNothing);
 
     fake.emit(const AppLockState(isSupported: true, isInitialized: true));
     await tester.pump();
 
-    expect(find.byType(ListTile), findsOneWidget);
+    expect(find.byType(AppListItem), findsOneWidget);
   });
 }

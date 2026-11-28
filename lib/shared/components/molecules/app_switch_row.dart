@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../atoms/app_icon_tile.dart';
+import '../atoms/app_row_labels.dart';
+
 /// A settings row with an on/off switch (Figma
 /// `Core/Molecule/Interruptor/Item`): optional icon tile, title, optional
 /// subtitle and the switch on the trailing edge. Tapping anywhere on the row
@@ -31,8 +34,6 @@ class AppSwitchRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final onChanged = this.onChanged;
     final icon = this.icon;
     final subtitle = this.subtitle;
@@ -44,33 +45,11 @@ class AppSwitchRow extends StatelessWidget {
           child: Row(
             children: [
               if (icon != null) ...[
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    // `color/hover`: text at 8%, visible on every surface.
-                    color: scheme.onSurface.withValues(alpha: 0.08),
-                    borderRadius: const BorderRadius.all(Radius.circular(8)),
-                  ),
-                  child: SizedBox.square(
-                    dimension: 40,
-                    child: Icon(icon, color: scheme.onSurface),
-                  ),
-                ),
+                AppIconTile(icon: icon),
                 const SizedBox(width: 12),
               ],
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: theme.textTheme.labelLarge),
-                    if (subtitle != null)
-                      Text(
-                        subtitle,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                  ],
-                ),
+                child: AppRowLabels(title: title, subtitle: subtitle),
               ),
               const SizedBox(width: 12),
               Switch(value: value, onChanged: onChanged),

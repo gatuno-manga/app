@@ -13,6 +13,7 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 - `997:5230` /settings/download — mobile · erro ao salvar (reverted choice and `App/Molecule/Aviso/Snackbar`)
 - `1010:5184` /settings — mobile · confirmar troca de servidor (#147): `App/Organism/Diálogo/Confirmação` Destructive with chapter count and size
 - `1010:5288` /settings — mobile · confirmar troca de servidor · sem contagem (#147): fallback body when the download totals cannot be read
+- `997:5052` (#124) also draws what the code shows: the theme picker under Geral, the security (MFA) row, a Leitura section (reading theme and the two adjustment rows) and a `Core/Atom/Botão` "CONECTAR" under the API field; the frame is 1669 dp tall and the layer formerly named "section-Certificados" is the "Solicitações" section
 - `997:5052` also gained the app lock entry row `1052:39980` (`App/Molecule/Lista/Item`, `Core/Atom/Ícone/lock`, issue #127) after the sensitive-content switch, so the frame is now 974 dp tall
 - `1052:38699` /settings/app-lock — mobile (lock on: both switches on, grace radios with "Após 1 minuto" selected)
 - `1052:38771` /settings/app-lock — mobile · bloqueio desligado (grace radios hidden, as in code)
@@ -108,6 +109,10 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 - No web frame exists (web section `859:28` is empty).
 - Allowed-URLs list from `settingsAllowedUrlsSection` is not drawn on this screen.
 - Book requests: the decision (#169, changed in #170) is a row on this screen as well as the card on Home; it is drawn on `997:5052` and the two #147 dialog frames. Code has no such row and still has Settings as the third tab (#172, #251). The profile edit screen (`/settings/profile`) is pushed above this one and keeps whichever tab was selected.
+
+## Implementation status (#124)
+- Rows are `AppListItem` (`lib/shared/components/molecules/app_list_item.dart`, `App/Molecule/Lista/Item`); the API form is `AppTextField` plus `AppButton` with its loading state; sections are separated by 24 dp gaps instead of dividers. The profile card keeps its `ListTile` (it is `App/Molecule/Perfil/Cartão`, not a list row). The guest frame `1112:8331` was not redrawn with the new sections.
+- The theme picker in Figma reuses `Core/Atom/Leitor/Tema de leitura`; the code's five app palettes (`ThemeSwatchGrid`) are not drawn one for one.
 
 ## Implementation status (#251)
 - #251: `/settings` is the merged "Perfil e configurações" screen: `AppTopBar` (Stacked, back), profile card with `AppAvatar`, settings, and a "Solicitar livro" row for signed-in users. Sub-pages use the same bar.

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
 
+import '../../../../../shared/components/atoms/app_button.dart';
+import '../../../../../shared/components/atoms/app_text_field.dart';
+
 class SettingsApiForm extends StatefulWidget {
   final String initialUrl;
   final bool isLoading;
@@ -39,27 +42,18 @@ class _SettingsApiFormState extends State<SettingsApiForm> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TextField(
+        AppTextField(
           controller: _urlController,
-          decoration: InputDecoration(
-            labelText: l10n.settingsApiUrlLabel,
-            border: const OutlineInputBorder(),
-            hintText: l10n.settingsApiUrlHint,
-          ),
+          label: l10n.settingsApiUrlLabel,
+          hint: l10n.settingsApiUrlHint,
+          keyboardType: TextInputType.url,
           enabled: !widget.isLoading,
         ),
         const SizedBox(height: 8),
-        ElevatedButton(
-          onPressed: widget.isLoading
-              ? null
-              : () => widget.onSave(_urlController.text),
-          child: widget.isLoading
-              ? const SizedBox(
-                  height: 20,
-                  width: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(l10n.welcomeConnect),
+        AppButton(
+          text: l10n.welcomeConnect,
+          isLoading: widget.isLoading,
+          onPressed: () => widget.onSave(_urlController.text),
         ),
       ],
     );
