@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -69,12 +71,19 @@ class AppSideSheet extends StatelessWidget {
                     namesRoute: true,
                     explicitChildNodes: true,
                     label: semanticLabel,
-                    child: Material(
-                      color: palette.contextMenuBackground,
-                      shape: BorderDirectional(
-                        start: BorderSide(color: palette.border),
+                    // The same glass as the bottom sheet: the panel is
+                    // translucent, so without the blur the page shows through.
+                    child: ClipRect(
+                      child: BackdropFilter(
+                        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                        child: Material(
+                          color: palette.contextMenuBackground,
+                          shape: BorderDirectional(
+                            start: BorderSide(color: palette.border),
+                          ),
+                          child: SafeArea(child: child),
+                        ),
                       ),
-                      child: SafeArea(child: child),
                     ),
                   ),
                 ),
