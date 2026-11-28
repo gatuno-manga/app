@@ -185,6 +185,7 @@
   "welcomeInstructions": "Por favor, insira a URL da API do seu servidor para continuar.",
   "welcomeConnect": "Conectar",
   "commonLogout": "Sair",
+  "commonLogoLabel": "Gatuno",
   "commonLoading": "Carregando...",
   "commonGuest": "Visitante",
   "commonDelete": "Excluir",

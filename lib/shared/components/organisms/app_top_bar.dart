@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../atoms/app_icon_button.dart';
+import '../atoms/app_logo.dart';
 
 /// The top app bar of every screen in the shell (`App/Organism/Shell/Barra
 /// superior`): one 64 dp row with the title (or the logo) on the left and up
@@ -61,13 +62,7 @@ class AppTopBar extends StatelessWidget {
       backgroundColor: transparent ? Colors.transparent : null,
       leading: showBack ? _backButton(context, theme) : null,
       title: showLogo
-          ? Semantics(
-              header: true,
-              label: title,
-              child: ExcludeSemantics(
-                child: Image.asset('assets/icon.png', height: 32),
-              ),
-            )
+          ? Semantics(header: true, child: const AppLogo(height: 32))
           : (title == null
                 ? null
                 : Semantics(

@@ -51,6 +51,7 @@ dependencies:
   background_downloader: ^9.6.6
   workmanager: ^0.10.10
   lucide_icons_flutter: 4.0.5
+  flutter_svg: ^2.5.1
 
 dev_dependencies:
   flutter_test:

@@ -540,6 +540,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get commonLogout => 'Sair';
 
   @override
+  String get commonLogoLabel => 'Gatuno';
+
+  @override
   String get commonLoading => 'Carregando...';
 
   @override

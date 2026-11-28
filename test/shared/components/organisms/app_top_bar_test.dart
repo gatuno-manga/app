@@ -1,12 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:gatuno/l10n/app_localizations.dart';
+import 'package:gatuno/shared/components/atoms/app_logo.dart';
 import 'package:gatuno/shared/components/organisms/app_top_bar.dart';
 import 'package:gatuno/shared/components/templates/app_top_bar_scaffold.dart';
 
 Widget _app(Widget home, {List<RouteBase> extra = const []}) {
   return MaterialApp.router(
+    localizationsDelegates: const [
+      AppLocalizations.delegate,
+      GlobalMaterialLocalizations.delegate,
+      GlobalWidgetsLocalizations.delegate,
+    ],
+    supportedLocales: AppLocalizations.supportedLocales,
     routerConfig: GoRouter(
       routes: [
         GoRoute(path: '/', builder: (_, _) => home),
@@ -51,7 +60,8 @@ void main() {
         _app(_scaffold(bar: const AppTopBar(title: 'Home', showLogo: true))),
       );
 
-      expect(find.byType(Image), findsOneWidget);
+      expect(find.byType(AppLogo), findsOneWidget);
+      expect(tester.getSize(find.byType(AppLogo)).height, 32);
       expect(find.text('Home'), findsNothing);
     });
 

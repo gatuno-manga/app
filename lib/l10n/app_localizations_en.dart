@@ -539,6 +539,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get commonLogout => 'Sign Out';
 
   @override
+  String get commonLogoLabel => 'Gatuno';
+
+  @override
   String get commonLoading => 'Loading...';
 
   @override
