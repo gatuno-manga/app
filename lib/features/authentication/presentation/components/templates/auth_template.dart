@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gatuno/shared/components/atoms/app_max_width.dart';
 
 class AuthTemplate extends StatelessWidget {
   final Widget logo;
@@ -29,8 +30,7 @@ class AuthTemplate extends StatelessWidget {
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(24.0),
           child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 400),
+            child: AppMaxWidth(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
