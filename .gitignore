@@ -55,3 +55,6 @@ app.*.map.json
 
 # Claude Code personal overrides
 .claude/settings.local.json
+
+# Emulator screenshots (just screenshot)
+/screenshots/

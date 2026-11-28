@@ -37,6 +37,8 @@ Run `just` to list every task. Common ones:
 | `just coverage` | Tests with coverage (`coverage/lcov.info`) |
 | `just test-lints` | Unit tests of the `gatuno_lints` analyzer plugin |
 | `just design-tokens` | Check design token consistency |
+| `just avd` / `just emulator` | Create and boot a headless Android emulator (`nix develop .#emulator`) |
+| `just screenshot <name>` | Save a PNG of the emulator to `screenshots/` |
 | `just check` | Analyze, tests, lint-rule tests and design tokens |
 | `just repo-check` | Verify repo settings, labels and milestones against `tools.toml` |
 

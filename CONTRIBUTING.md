@@ -52,6 +52,55 @@ It is read after you trust the folder, and it sets:
 Keep personal overrides in `.claude/settings.local.json`; it is gitignored.
 Never commit tokens or personal paths.
 
+## Running on an emulator
+
+To see the app running, or to attach screenshots to a pull request, use the
+headless Android emulator. It lives in its own shell so the default and CI
+shells do not download it or its system image (about 1.5 GB):
+
+```sh
+nix develop .#emulator
+just avd         # once: creates the `gatuno` AVD (Android 15, google_apis)
+just emulator    # boots it headless and waits until Android is ready
+flutter run -d emulator-5554
+just screenshot home   # writes screenshots/home.png (git-ignored)
+just emulator-stop     # when you are done
+```
+
+The AVD is 1170×2532 px at 480 dpi, which is 390×844 dp like the Figma mobile
+frames, with 4 GB of RAM and 4 cores. Set `AVD_RAM` (in MB) or `AVD_CORES`
+before `just avd` to change that on a smaller machine. The AVD is created under
+your Android user directory, because the Nix store is read-only.
+
+Only one emulator runs at a time: `just emulator` refuses to start while another
+one holds its lock or is attached to `adb`, so stop it with `just emulator-stop`
+first. Several worktrees share the machine's one emulator.
+
+### Against a local server
+
+The app reads the server URL from the welcome screen, so point it at the `api`
+repository running on your machine:
+
+1. In the `api` repository, copy `.env.example` to `.env` (git-ignored) and fill
+   in the secrets, then start the stack:
+   `docker compose -f docker-compose.common.yml -f docker-compose.dev.yml up -d`.
+   The api refuses to boot with the example placeholders for
+   `ANDROID_SHA256_FINGERPRINTS` (any SHA-256 hex fingerprint will do locally)
+   and `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (`npx web-push generate-vapid-keys`).
+2. On the emulator, `localhost` is the emulator itself; the host machine is
+   `10.0.2.2`. Enter `http://10.0.2.2:<API_PORT>/api` on the welcome screen
+   (the field defaults to `http://localhost:3000/api`; `API_PORT` is `3000` in
+   `.env.example`).
+3. Sign in with the `USERADMIN_EMAIL` / `USERADMIN_PASSWORD` admin that the api
+   seeds from its `.env`. Never commit that file or paste its values into issues
+   or pull requests.
+
+### Screenshots in pull requests
+
+For a screen change, take the screenshot with `just screenshot <name>`, then
+attach it to the pull request next to the Figma frame (drag the PNG into the
+description or a comment). Do not commit the `screenshots/` folder.
+
 ## Issues
 
 Open an issue with one of the forms in `.github/ISSUE_TEMPLATE/`. Each form
