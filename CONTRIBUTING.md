@@ -80,7 +80,9 @@ first. Several worktrees share the machine's one emulator.
 ### Against a local server
 
 The app reads the server URL from the welcome screen, so point it at the `api`
-repository running on your machine:
+repository running on your machine. Agents follow the `api-stack` skill
+(`.agents/skills/api-stack/SKILL.md`), which also covers the current
+breakages, adding books and the emulator port forwarding:
 
 1. In the `api` repository (its README has the current compose commands), copy `.env.example` to `.env` (git-ignored) and fill
    in the secrets, then start the stack:
@@ -88,10 +90,13 @@ repository running on your machine:
    The api refuses to boot with the example placeholders for
    `ANDROID_SHA256_FINGERPRINTS` (any SHA-256 hex fingerprint will do locally)
    and `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` (`npx web-push generate-vapid-keys`).
-2. On the emulator, `localhost` is the emulator itself; the host machine is
-   `10.0.2.2`. Enter `http://10.0.2.2:<API_PORT>/api` on the welcome screen
-   (the field defaults to `http://localhost:3000/api`; `API_PORT` is `3000` in
-   `.env.example`).
+2. On the emulator, `localhost` is the emulator itself. Page and cover URLs
+   point at the object storage on `localhost:9000`, so forward both ports and
+   keep the default `http://localhost:3000/api` on the welcome screen
+   (`API_PORT` is `3000` in `.env.example`):
+   `adb -s emulator-5554 reverse tcp:3000 tcp:3000` and
+   `adb -s emulator-5554 reverse tcp:9000 tcp:9000`. Without them,
+   `http://10.0.2.2:3000/api` reaches the api, but images do not load.
 3. Sign in with the `USERADMIN_EMAIL` / `USERADMIN_PASSWORD` admin that the api
    seeds from its `.env`. Never commit that file or paste its values into issues
    or pull requests.
