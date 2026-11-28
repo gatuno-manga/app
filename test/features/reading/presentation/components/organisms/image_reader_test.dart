@@ -1,4 +1,3 @@
-import 'package:gatuno/shared/components/atoms/app_icon_button.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatuno/features/books/domain/value_objects/chapter_id.dart';
@@ -20,6 +19,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';
 import '../../../../../helpers/pump_app.dart';
 import '../../../../../helpers/test_injection.dart';
+import 'package:gatuno/shared/components/atoms/app_icon_button.dart';
 
 class MockReadingViewModel extends Mock implements ReadingViewModel {}
 
@@ -187,6 +187,31 @@ void main() {
         findsOneWidget,
       );
       expect(find.byIcon(Icons.settings_outlined), findsNothing);
+    });
+
+    testWidgets('shows the progress line in the opened top bar', (
+      tester,
+    ) async {
+      final chapter = _MockChapter(
+        pages: [
+          _MockPage(
+            id: const ReadingPageId('1'),
+            url: const ReadingPageUrl('p1.png'),
+            index: const PositiveInt(0),
+          ),
+        ],
+      );
+      await tester.pumpApp(
+        Provider<ReadingViewModel>.value(
+          value: mockViewModel,
+          child: Scaffold(body: ImageReader(chapter: chapter)),
+        ),
+      );
+
+      await tester.tap(find.byType(ListView));
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
     });
   });
 }

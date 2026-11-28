@@ -1,5 +1,5 @@
-import '../atoms/app_switch.dart';
 import 'package:flutter/material.dart';
+import '../atoms/app_switch.dart';
 
 import '../atoms/app_icon_tile.dart';
 import '../atoms/app_row_labels.dart';

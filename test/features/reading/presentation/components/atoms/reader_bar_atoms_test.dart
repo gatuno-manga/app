@@ -45,6 +45,7 @@ void main() {
 
       final icon = tester.widget<Icon>(find.byIcon(Icons.arrow_back));
       expect(icon.color!.a, lessThan(0.5));
+      expect(tester.widget<InkWell>(find.byType(InkWell)).onTap, isNull);
     });
 
     testWidgets('highlighted uses the primary color', (tester) async {
@@ -61,6 +62,39 @@ void main() {
       final icon = tester.widget<Icon>(find.byIcon(Icons.arrow_forward));
       expect(icon.color, AppTheme.darkTheme.colorScheme.primary);
     });
+  });
+
+  testWidgets('highlighted label stays legible as small text', (tester) async {
+    for (final theme in [AppTheme.lightTheme, AppTheme.darkTheme]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: Center(
+              child: ReaderBarItem(
+                icon: Icons.arrow_forward,
+                label: 'Next',
+                highlighted: true,
+                onTap: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      // The theme animates from the previous one.
+      await tester.pumpAndSettle();
+      final label = tester.widget<Text>(find.text('Next')).style!.color!;
+      final surface = theme.colorScheme.surface;
+      final l1 = label.computeLuminance();
+      final l2 = surface.computeLuminance();
+      final ratio =
+          (l1 > l2 ? l1 + 0.05 : l2 + 0.05) / (l1 > l2 ? l2 + 0.05 : l1 + 0.05);
+      expect(
+        ratio,
+        greaterThanOrEqualTo(4.5),
+        reason: '${theme.brightness} $label on $surface',
+      );
+    }
   });
 
   testWidgets('ReaderPagePill shows its label', (tester) async {

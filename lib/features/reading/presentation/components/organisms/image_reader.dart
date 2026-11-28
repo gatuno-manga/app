@@ -39,28 +39,9 @@ class _ImageReaderState extends State<ImageReader> {
   @override
   Widget build(BuildContext context) {
     final chapter = widget.chapter;
-    final viewModel = context.read<ReadingViewModel>();
-    return StreamBuilder<ReadingState>(
-      stream: viewModel.stateStream,
-      initialData: viewModel.state,
-      builder: (context, snapshot) => _buildReader(
-        context,
-        chapter,
-        chapter.pages.isEmpty
-            ? null
-            : (snapshot.data!.currentPageIndex + 1) / chapter.pages.length,
-      ),
-    );
-  }
-
-  Widget _buildReader(
-    BuildContext context,
-    ReadingChapter chapter,
-    double? progress,
-  ) {
     return ReaderOverlayWrapper(
       chapter: chapter,
-      progress: progress,
+      showProgress: true,
       onDoubleTap: _zoom.toggleAt,
       child: ZoomableViewport(
         zoom: _zoom,

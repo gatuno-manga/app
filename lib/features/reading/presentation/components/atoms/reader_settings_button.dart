@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../../../l10n/app_localizations.dart';
 import '../../../../../shared/components/atoms/app_icon_button.dart';
 
-/// The "Ajustes" action of the reader bars.
+/// The settings action of the reader's top bar (the bottom bar has its own
+/// labelled item).
 class ReaderSettingsButton extends StatelessWidget {
   final VoidCallback onPressed;
 

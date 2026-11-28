@@ -81,6 +81,36 @@ void main() {
       expect(find.text('Next'), findsOneWidget);
     });
 
+    for (final c in [(0, 3, '33'), (2, 3, '100')]) {
+      testWidgets('floors the pill percent (page ${c.$1 + 1} of ${c.$2})', (
+        tester,
+      ) async {
+        final state = ReadingState(isLoading: false, currentPageIndex: c.$1);
+        when(() => mockViewModel.state).thenReturn(state);
+        when(
+          () => mockViewModel.stateStream,
+        ).thenAnswer((_) => Stream.value(state));
+        await tester.pumpApp(
+          Provider<ReadingViewModel>.value(
+            value: mockViewModel,
+            child: Scaffold(
+              body: ReadingBottomBar(
+                chapter: _chapter(
+                  pages: List.generate(c.$2, (_) => FakeReadingPage()),
+                ),
+                bottomPadding: 0.0,
+              ),
+            ),
+          ),
+        );
+
+        expect(
+          find.text('Page ${c.$1 + 1} of ${c.$2} · ${c.$3}%'),
+          findsOneWidget,
+        );
+      });
+    }
+
     testWidgets('disables previous button when no previous chapter', (
       tester,
     ) async {
@@ -199,7 +229,7 @@ void main() {
           ),
         ),
       );
-      expect(find.byIcon(Icons.settings_outlined), findsNothing);
+      expect(find.text('Settings'), findsNothing);
 
       var taps = 0;
       await tester.pumpApp(
@@ -214,7 +244,7 @@ void main() {
           ),
         ),
       );
-      await tester.tap(find.byIcon(Icons.settings_outlined));
+      await tester.tap(find.text('Settings'));
       expect(taps, 1);
     });
 

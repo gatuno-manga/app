@@ -1,7 +1,7 @@
-import '../../../../../shared/components/atoms/app_tappable.dart';
 import 'package:flutter/material.dart';
 
 import 'reader_setting_row.dart';
+import '../../../../../shared/components/atoms/app_tappable.dart';
 
 /// A [ReaderSettingRow] that opens another screen or sheet when tapped.
 class ReaderNavigationRow extends StatelessWidget {

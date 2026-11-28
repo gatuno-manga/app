@@ -64,8 +64,8 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 ## Audit (issue #122)
 
 Image and text reader against `874:2`, `874:69`, `874:694`, `882:910`, `882:959`, `894:1837`.
-- Bottom bar: icon over label items (`ReaderBarItem`: Anterior, Ajustes, Próximo; Próximo in `color/primary`, a disabled one muted), on a translucent surface. The fourth item, Capítulos, waits for its destination (#294).
-- Top bar: `AppIconButton` back, serif book title, thin progress line (`ReaderProgressBar`) for the image reader, from the current page.
+- Bottom bar: icon over label items (`ReaderBarItem`: Anterior, Ajustes, Próximo; the Próximo icon in `color/primary` and its label in `color/text` (primary is under 4.5:1 as small text), a disabled one muted), on a translucent surface. The fourth item, Capítulos, waits for its destination (#294).
+- Top bar: `AppIconButton` back, serif book title, thin progress line (`ReaderPageProgress`, drawn with `ReaderProgressBar`) for the image reader, from the current page. The top bar keeps its gear, as in the frames, next to the bottom bar's Ajustes.
 - Page pill (`ReaderPagePill`, "Pág. 12 de 19 · 63%") in the image reader's bottom bar. The text reader has no scroll progress in its state, so its "34% · ~9 min restantes" pill is not built yet.
 - Raw widgets replaced: `Switch` by `AppSwitch`, `ElevatedButton` by `AppButton`, `InkWell` by `AppTappable` (theme swatch, navigation row).
 - Split out: long-press menu (#292), settings tabs and Modo noturno (#293), Capítulos destination (#294).

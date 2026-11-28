@@ -1,8 +1,8 @@
-import '../../../../../shared/components/atoms/app_tappable.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../../core/theme/reader_palette.dart';
 import '../../theme/reader_theme_scope.dart';
+import '../../../../../shared/components/atoms/app_tappable.dart';
 
 /// One reader theme option (Figma `Leitor/Tema de leitura`): an "Aa" sample
 /// painted in the palette, with its label below.

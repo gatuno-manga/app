@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../../../l10n/app_localizations.dart';
 import '../atoms/reader_bar_item.dart';
 import '../atoms/reader_page_pill.dart';
+import 'reader_page_progress.dart';
 import '../../../domain/entities/reading_chapter.dart';
 import '../../view_models/reading_view_model.dart';
 
@@ -55,46 +56,52 @@ class ReadingBottomBar extends StatelessWidget {
                       label: l10n.readingPageProgress(
                         state.currentPageIndex + 1,
                         chapter.pages.length,
-                        ((state.currentPageIndex + 1) *
-                            100 ~/
-                            chapter.pages.length),
+                        pagePercent(
+                          state.currentPageIndex,
+                          chapter.pages.length,
+                        ),
                       ),
                     ),
                   ),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    ReaderBarItem(
-                      icon: Icons.arrow_back,
-                      label: l10n.readingBarPrevious,
-                      semanticLabel: state.previousUnavailable
-                          ? l10n.readingPreviousChapterNotDownloaded
-                          : l10n.readingPreviousChapter,
-                      // `!` is safe: hasPrevious/hasNext imply a non-null id.
-                      onTap: chapter.hasPrevious && !state.previousUnavailable
-                          ? () => context.pushReplacement(
-                              '/chapters/${chapter.previous!.value}',
-                            )
-                          : null,
+                    Expanded(
+                      child: ReaderBarItem(
+                        icon: Icons.arrow_back,
+                        label: l10n.readingBarPrevious,
+                        semanticLabel: state.previousUnavailable
+                            ? l10n.readingPreviousChapterNotDownloaded
+                            : l10n.readingPreviousChapter,
+                        // `!` is safe: hasPrevious/hasNext imply a non-null id.
+                        onTap: chapter.hasPrevious && !state.previousUnavailable
+                            ? () => context.pushReplacement(
+                                '/chapters/${chapter.previous!.value}',
+                              )
+                            : null,
+                      ),
                     ),
                     if (onSettingsPressed != null)
-                      ReaderBarItem(
-                        icon: Icons.settings_outlined,
-                        label: l10n.readingSettingsAction,
-                        onTap: onSettingsPressed,
+                      Expanded(
+                        child: ReaderBarItem(
+                          icon: Icons.settings_outlined,
+                          label: l10n.readingSettingsAction,
+                          onTap: onSettingsPressed,
+                        ),
                       ),
-                    ReaderBarItem(
-                      icon: Icons.arrow_forward,
-                      label: l10n.readingBarNext,
-                      highlighted: true,
-                      semanticLabel: state.nextUnavailable
-                          ? l10n.readingNextChapterNotDownloaded
-                          : l10n.readingNextChapter,
-                      onTap: chapter.hasNext && !state.nextUnavailable
-                          ? () => context.pushReplacement(
-                              '/chapters/${chapter.next!.value}',
-                            )
-                          : null,
+                    Expanded(
+                      child: ReaderBarItem(
+                        icon: Icons.arrow_forward,
+                        label: l10n.readingBarNext,
+                        highlighted: true,
+                        semanticLabel: state.nextUnavailable
+                            ? l10n.readingNextChapterNotDownloaded
+                            : l10n.readingNextChapter,
+                        onTap: chapter.hasNext && !state.nextUnavailable
+                            ? () => context.pushReplacement(
+                                '/chapters/${chapter.next!.value}',
+                              )
+                            : null,
+                      ),
                     ),
                   ],
                 ),

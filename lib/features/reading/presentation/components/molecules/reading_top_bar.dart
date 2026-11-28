@@ -3,8 +3,8 @@ import 'package:go_router/go_router.dart';
 import '../../../../../core/theme/app_typography.dart';
 import '../../../../../l10n/app_localizations.dart';
 import '../../../../../shared/components/atoms/app_icon_button.dart';
-import '../atoms/reader_progress_bar.dart';
 import '../atoms/reader_settings_button.dart';
+import 'reader_page_progress.dart';
 import '../../../domain/entities/reading_chapter.dart';
 
 class ReadingTopBar extends StatelessWidget {
@@ -14,12 +14,12 @@ class ReadingTopBar extends StatelessWidget {
   /// Shows the settings action when set (readers with settings only).
   final VoidCallback? onSettingsPressed;
 
-  /// Reading progress from 0 to 1; null hides the progress line.
-  final double? progress;
+  /// Shows the page progress line (needs the `ReadingViewModel` in the tree).
+  final bool showProgress;
 
   const ReadingTopBar({
     super.key,
-    this.progress,
+    this.showProgress = false,
     required this.chapter,
     required this.topPadding,
     this.onSettingsPressed,
@@ -29,7 +29,6 @@ class ReadingTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final onSettingsPressed = this.onSettingsPressed;
-    final progress = this.progress;
     return Container(
       color: theme.colorScheme.surface.withValues(alpha: 0.9),
       child: Column(
@@ -86,7 +85,7 @@ class ReadingTopBar extends StatelessWidget {
               ],
             ),
           ),
-          if (progress != null) ReaderProgressBar(value: progress),
+          if (showProgress) ReaderPageProgress(chapter: chapter),
         ],
       ),
     );

@@ -1,4 +1,3 @@
-import '../../../../../shared/components/atoms/app_switch.dart';
 import 'package:flutter/material.dart';
 
 import '../../../../../core/theme/app_typography.dart';
@@ -8,6 +7,7 @@ import '../atoms/reader_summary_chip.dart';
 import '../molecules/reader_alignment_row.dart';
 import '../molecules/reader_font_family_row.dart';
 import '../molecules/reader_theme_picker.dart';
+import '../../../../../shared/components/atoms/app_switch.dart';
 
 /// The dyslexia preset (Figma `Leitor/Predefinição · Modo dislexia`): a
 /// switch and a chip per setting it controls, showing the current values

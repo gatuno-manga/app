@@ -6,14 +6,14 @@ class ReadingTopOverlay extends StatelessWidget {
   final bool showOverlay;
   final ReadingChapter chapter;
   final VoidCallback? onSettingsPressed;
-  final double? progress;
+  final bool showProgress;
 
   const ReadingTopOverlay({
     super.key,
     required this.showOverlay,
     required this.chapter,
     this.onSettingsPressed,
-    this.progress,
+    this.showProgress = false,
   });
 
   @override
@@ -43,7 +43,7 @@ class ReadingTopOverlay extends StatelessWidget {
         child: showOverlay
             ? ReadingTopBar(
                 chapter: chapter,
-                progress: progress,
+                showProgress: showProgress,
                 onSettingsPressed: onSettingsPressed,
                 topPadding: MediaQuery.of(context).padding.top,
               )
