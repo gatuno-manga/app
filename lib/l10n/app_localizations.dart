@@ -1076,6 +1076,12 @@ abstract class AppLocalizations {
   /// **'Sign Out'**
   String get commonLogout;
 
+  /// No description provided for @commonLogoLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Gatuno'**
+  String get commonLogoLabel;
+
   /// No description provided for @commonLoading.
   ///
   /// In en, this message translates to:
