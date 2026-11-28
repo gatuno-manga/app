@@ -9,8 +9,8 @@ import '../../presentation/view_models/navigation_view_model.dart';
 import '../molecules/app_profile_action.dart';
 
 /// The profile action for every tab root (Início, Livros, Biblioteca): reads
-/// the signed-in user from the shell's [NavigationViewModel] and opens the merged "Perfil e configurações" screen
-/// in the current tab.
+/// the signed-in user from the shell's [NavigationViewModel] and opens the
+/// merged "Perfil e configurações" screen in the current tab.
 class TabRootProfileAction extends StatelessWidget {
   const TabRootProfileAction({super.key});
 

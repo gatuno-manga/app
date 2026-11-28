@@ -11,7 +11,7 @@ import '../atoms/app_clickable_action.dart';
 class AppProfileAction extends StatelessWidget {
   final bool isGuest;
 
-  /// Keeps a neutral circle while the profile loads.
+  /// Keeps a neutral circle while auth starts.
   final bool isLoading;
   final String? imageUrl;
   final String tooltip;

@@ -8,12 +8,16 @@ class AppClickableAction extends StatelessWidget {
   final VoidCallback? onPressed;
   final EdgeInsets padding;
 
+  /// Clips the ink; match the shape of the child.
+  final BorderRadius borderRadius;
+
   const AppClickableAction({
     super.key,
     required this.child,
     required this.tooltip,
     this.onPressed,
     this.padding = const EdgeInsets.symmetric(horizontal: 12.0),
+    this.borderRadius = const BorderRadius.all(Radius.circular(24)),
   });
 
   @override
@@ -25,7 +29,7 @@ class AppClickableAction extends StatelessWidget {
         message: tooltip,
         child: AppTappable(
           onTap: onPressed,
-          borderRadius: BorderRadius.circular(24),
+          borderRadius: borderRadius,
           child: Padding(
             padding: padding,
             child: Center(child: child),
