@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
+import '../atoms/app_nav_bar_item.dart';
 
-/// One top-level destination of the shell. [AppBottomNavBar] and
+/// Data for one top-level destination; it lives beside the two widgets that
+/// draw it. One top-level destination of the shell. [AppBottomNavBar] and
 /// [AppNavigationRail] draw the same list, in the order of the shell's
 /// branches.
 class AppNavDestination {
@@ -14,6 +16,18 @@ class AppNavDestination {
     required this.selectedIcon,
     required this.label,
   });
+
+  /// The item both bars draw for this destination.
+  AppNavBarItem toItem({
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) => AppNavBarItem(
+    icon: icon,
+    selectedIcon: selectedIcon,
+    label: label,
+    isSelected: isSelected,
+    onTap: onTap,
+  );
 
   /// Início, Biblioteca and Livros.
   static List<AppNavDestination> of(AppLocalizations l10n) => [

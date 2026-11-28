@@ -83,6 +83,9 @@ class _NavigationShellState extends State<NavigationShell> {
             stream: viewModel.stateStream,
             initialData: viewModel.state,
             builder: (context, snapshot) {
+              // Crossing 600 dp moves this subtree between the two layouts below;
+              // the tabs' navigator state survives because go_router keys its
+              // branch navigators with GlobalKeys.
               final content = BranchScrollRegistryScope(
                 registry: _scrollRegistry,
                 child: widget.navigationShell,
@@ -101,11 +104,17 @@ class _NavigationShellState extends State<NavigationShell> {
                         onTap: _onTap,
                       ),
                       Expanded(
-                        child: Column(
-                          children: [
-                            offline,
-                            Expanded(child: content),
-                          ],
+                        // The rail took the left cutout inset; screens
+                        // beside it must not add it again.
+                        child: MediaQuery.removePadding(
+                          context: context,
+                          removeLeft: true,
+                          child: Column(
+                            children: [
+                              offline,
+                              Expanded(child: content),
+                            ],
+                          ),
                         ),
                       ),
                     ],

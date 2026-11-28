@@ -145,4 +145,37 @@ void main() {
     expect(rect.width, 640);
     expect(rect.center.dx, 1194 / 2);
   });
+
+  testWidgets('leaves a phone-width sheet at the full window width', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showAppModalBottomSheet<void>(
+                context: context,
+                glass: true,
+                builder: (_) => const SizedBox(
+                  key: Key('content'),
+                  height: 100,
+                  width: double.infinity,
+                ),
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    expect(tester.getSize(find.byKey(const Key('content'))).width, 390);
+  });
 }

@@ -20,19 +20,24 @@ void main() {
     ),
   );
 
-  testWidgets('is 80 dp wide with the three labels top to bottom', (
-    tester,
-  ) async {
-    await pumpRail(tester);
+  testWidgets(
+    'is 80 dp wide (plus its line) with the three labels top to bottom',
+    (tester) async {
+      await pumpRail(tester);
 
-    expect(tester.getSize(find.byType(AppNavigationRail)).width, 80);
-    final dy = [
-      for (final l in ['Home', 'Library', 'Books'])
-        tester.getCenter(find.text(l)).dy,
-    ];
-    expect(dy, orderedEquals([...dy]..sort()));
-    expect(dy.first, lessThan(200));
-  });
+      // 80 dp of items plus the 1 dp line on the right.
+      expect(tester.getSize(find.byType(AppNavigationRail)).width, 81);
+      final dy = [
+        for (final l in ['Home', 'Library', 'Books'])
+          tester.getCenter(find.text(l)).dy,
+      ];
+      expect(dy, orderedEquals([...dy]..sort()));
+      expect(
+        dy.first - tester.getTopLeft(find.byType(AppNavigationRail)).dy,
+        lessThan(100),
+      );
+    },
+  );
 
   testWidgets('reports the tapped destination', (tester) async {
     final taps = <int>[];
@@ -49,5 +54,25 @@ void main() {
 
     final selected = tester.getSemantics(find.text('Books'));
     expect(selected.flagsCollection.isSelected, Tristate.isTrue);
+  });
+  testWidgets('gives the items the full 80 dp beside a cutout inset', (
+    tester,
+  ) async {
+    await tester.pumpApp(
+      MediaQuery(
+        data: const MediaQueryData(padding: EdgeInsets.only(left: 47)),
+        child: Scaffold(
+          body: Row(
+            children: [
+              AppNavigationRail(currentIndex: 0, onTap: (_) {}),
+              const Expanded(child: SizedBox()),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(tester.getSize(find.byType(AppNavigationRail)).width, 47 + 80 + 1);
+    expect(tester.getSize(find.text('Library')).width, lessThanOrEqualTo(80));
   });
 }

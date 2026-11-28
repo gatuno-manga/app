@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
-import '../atoms/app_nav_bar_item.dart';
 import 'app_nav_destination.dart';
 
 /// The phone bottom bar: Início, Biblioteca and Livros, in the order of the
@@ -46,10 +45,7 @@ class AppBottomNavBar extends StatelessWidget {
               children: [
                 for (var i = 0; i < destinations.length; i++)
                   Expanded(
-                    child: AppNavBarItem(
-                      icon: destinations[i].icon,
-                      selectedIcon: destinations[i].selectedIcon,
-                      label: destinations[i].label,
+                    child: destinations[i].toItem(
                       isSelected: currentIndex == i,
                       onTap: () => onTap(i),
                     ),

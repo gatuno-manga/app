@@ -257,22 +257,47 @@ void main() {
       expect(find.text('books root'), findsOneWidget);
     });
 
-    for (final width in [390.0, 834.0]) {
-      testWidgets('shows the offline banner at ${width.toInt()} dp', (
-        tester,
-      ) async {
+    for (final (width, rail) in [
+      (390.0, false),
+      (599.0, false),
+      (600.0, true),
+      (834.0, true),
+    ]) {
+      testWidgets('offline banner at ${width.toInt()} dp', (tester) async {
         when(
           () => navVm.state,
         ).thenReturn(NavigationState.initial().copyWith(isOffline: true));
         await pumpShell(tester, width: width);
 
-        expect(find.byType(AppOfflineBanner), findsOneWidget);
-        final banner = tester.getRect(find.byType(AppOfflineBanner));
-        if (width > 600) {
+        expect(find.text('Offline: showing saved data'), findsOneWidget);
+        expect(find.byType(AppNavigationRail).evaluate().isNotEmpty, rail);
+        if (rail) {
           // Beside the rail, not over it.
-          expect(banner.left, AppNavigationRail.width);
+          final banner = tester.getRect(find.byType(AppOfflineBanner));
+          expect(
+            banner.left,
+            tester.getRect(find.byType(AppNavigationRail)).right,
+          );
         }
       });
     }
+
+    testWidgets('no offline banner text while online', (tester) async {
+      await pumpShell(tester, width: 834);
+
+      expect(find.text('Offline: showing saved data'), findsNothing);
+    });
+
+    testWidgets('resizing across 600 dp keeps a pushed screen', (tester) async {
+      await pumpShell(tester, width: 390);
+      await tester.tap(find.text('open detail home'));
+      await tester.pumpAndSettle();
+
+      tester.view.physicalSize = const Size(834, 1000);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AppNavigationRail), findsOneWidget);
+      expect(find.text('detail in home'), findsOneWidget);
+    });
   });
 }

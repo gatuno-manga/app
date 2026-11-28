@@ -22,8 +22,6 @@ enum WindowSizeClass {
     return WindowSizeClass.compact;
   }
 
-  bool get isCompact => this == WindowSizeClass.compact;
-
   /// Medium or expanded.
   bool get isMediumUp => this != WindowSizeClass.compact;
 }
