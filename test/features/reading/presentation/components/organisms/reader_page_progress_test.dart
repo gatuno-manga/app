@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatuno/features/reading/domain/entities/reading_chapter.dart';
-import 'package:gatuno/features/reading/presentation/components/molecules/reader_page_progress.dart';
+import 'package:gatuno/features/reading/presentation/components/organisms/reader_page_progress.dart';
+import 'package:gatuno/features/reading/presentation/view_models/page_progress.dart';
 import 'package:gatuno/features/reading/presentation/view_models/reading_view_model.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:provider/provider.dart';

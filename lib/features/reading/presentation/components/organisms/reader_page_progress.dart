@@ -1,15 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../../../domain/entities/reading_chapter.dart';
+import '../../view_models/page_progress.dart';
 import '../../view_models/reading_view_model.dart';
-import 'package:provider/provider.dart';
 import '../atoms/reader_progress_bar.dart';
-
-/// Where [pageIndex] (0-based) sits in a chapter of [total] pages.
-double pageFraction(int pageIndex, int total) => (pageIndex + 1) / total;
-
-/// [pageFraction] as a whole percent, rounded down.
-int pagePercent(int pageIndex, int total) => (pageIndex + 1) * 100 ~/ total;
 
 /// The reading progress line for [chapter], following the current page. It
 /// listens to the view model itself so only the line rebuilds on a page

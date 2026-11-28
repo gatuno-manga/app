@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../../../l10n/app_localizations.dart';
 import '../atoms/reader_bar_item.dart';
 import '../atoms/reader_page_pill.dart';
-import 'reader_page_progress.dart';
+import '../../view_models/page_progress.dart';
 import '../../../domain/entities/reading_chapter.dart';
 import '../../view_models/reading_view_model.dart';
 

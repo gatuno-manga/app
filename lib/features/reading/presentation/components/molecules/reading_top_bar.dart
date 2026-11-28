@@ -4,7 +4,7 @@ import '../../../../../core/theme/app_typography.dart';
 import '../../../../../l10n/app_localizations.dart';
 import '../../../../../shared/components/atoms/app_icon_button.dart';
 import '../atoms/reader_settings_button.dart';
-import 'reader_page_progress.dart';
+import '../organisms/reader_page_progress.dart';
 import '../../../domain/entities/reading_chapter.dart';
 
 class ReadingTopBar extends StatelessWidget {

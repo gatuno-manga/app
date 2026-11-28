@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../../../../core/theme/semantic_colors.dart';
 import '../../../../../shared/components/atoms/app_tappable.dart';
 
 /// One action of the reader's bottom bar: an icon over a label (Figma
@@ -30,12 +29,11 @@ class ReaderBarItem extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final enabled = onTap != null;
-    final restingColor = theme.mutedColor;
     final color = !enabled
         ? scheme.onSurface.withValues(alpha: 0.38)
         : highlighted
         ? scheme.primary
-        : restingColor;
+        : scheme.onSurfaceVariant;
     // `color/primary` is not 4.5:1 as small text on every theme (DESIGN.md
     // figma-contrast); only the icon, which needs 3:1, keeps it and the label uses `color/text`.
     final labelColor = enabled && highlighted ? scheme.onSurface : color;

@@ -5,6 +5,8 @@ import 'package:gatuno/features/reading/presentation/components/atoms/reader_bar
 import 'package:gatuno/features/reading/presentation/components/atoms/reader_page_pill.dart';
 import 'package:gatuno/features/reading/presentation/components/atoms/reader_progress_bar.dart';
 
+import '../../../../../helpers/contrast.dart';
+
 void main() {
   Future<void> pump(WidgetTester tester, Widget child) => tester.pumpWidget(
     MaterialApp(
@@ -64,36 +66,33 @@ void main() {
     });
   });
 
-  testWidgets('highlighted label stays legible as small text', (tester) async {
+  testWidgets('item labels stay legible as small text', (tester) async {
     for (final theme in [AppTheme.lightTheme, AppTheme.darkTheme]) {
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: theme,
-          home: Scaffold(
-            body: Center(
-              child: ReaderBarItem(
-                icon: Icons.arrow_forward,
-                label: 'Next',
-                highlighted: true,
-                onTap: () {},
+      for (final highlighted in [false, true]) {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              body: Center(
+                child: ReaderBarItem(
+                  icon: Icons.arrow_forward,
+                  label: 'Next',
+                  highlighted: highlighted,
+                  onTap: () {},
+                ),
               ),
             ),
           ),
-        ),
-      );
-      // The theme animates from the previous one.
-      await tester.pumpAndSettle();
-      final label = tester.widget<Text>(find.text('Next')).style!.color!;
-      final surface = theme.colorScheme.surface;
-      final l1 = label.computeLuminance();
-      final l2 = surface.computeLuminance();
-      final ratio =
-          (l1 > l2 ? l1 + 0.05 : l2 + 0.05) / (l1 > l2 ? l2 + 0.05 : l1 + 0.05);
-      expect(
-        ratio,
-        greaterThanOrEqualTo(4.5),
-        reason: '${theme.brightness} $label on $surface',
-      );
+        );
+        // The theme animates from the previous one.
+        await tester.pumpAndSettle();
+        final label = tester.widget<Text>(find.text('Next')).style!.color!;
+        expect(
+          contrastRatio(label, theme.colorScheme.surface),
+          greaterThanOrEqualTo(4.5),
+          reason: '${theme.brightness} highlighted=$highlighted',
+        );
+      }
     }
   });
 
