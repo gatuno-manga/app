@@ -105,20 +105,13 @@ void main() {
 
       expect(find.byType(AppSideSheet), findsOneWidget);
       expect(find.byType(BottomSheet), findsNothing);
-      expect(
-        tester.getSize(find.byType(AppSideSheet).first).width,
-        tabletLandscapeWidth,
-      );
-      final panel = find.descendant(
-        of: find.byType(AppSideSheet),
-        matching: find.byType(SizedBox),
-      );
-      expect(
-        tester
-            .widgetList<SizedBox>(panel)
-            .any((box) => box.width == appSideSheetWidth),
-        isTrue,
-      );
+      final panel = find
+          .ancestor(
+            of: find.byType(BooksFilterSheet),
+            matching: find.byType(Material),
+          )
+          .first;
+      expect(tester.getSize(panel).width, appSideSheetWidth);
     });
 
     testWidgets('the side sheet applies, then closes', (tester) async {
@@ -159,16 +152,78 @@ void main() {
       expect(find.byType(AppSideSheet), findsNothing);
     });
 
+    testWidgets('the side sheet hides the page from screen readers', (
+      tester,
+    ) async {
+      Finder excludedPage(bool excluding) => find.ancestor(
+        of: find.text('Book 0'),
+        matching: find.byWidgetPredicate(
+          (w) => w is ExcludeSemantics && w.excluding == excluding,
+        ),
+      );
+      await pumpPage(tester, tabletLandscapeWidth);
+      expect(excludedPage(true), findsNothing);
+
+      await openFilters(tester);
+
+      expect(excludedPage(true), findsOneWidget);
+    });
+
     testWidgets('the scrim closes the side sheet and drops the draft', (
       tester,
     ) async {
       await pumpPage(tester, tabletLandscapeWidth);
       await openFilters(tester);
 
+      await tester.tap(find.text('Manga'));
+      await tester.pumpAndSettle();
       await tester.tapAt(const Offset(100, 400));
       await tester.pumpAndSettle();
-
       expect(find.byType(AppSideSheet), findsNothing);
+
+      await openFilters(tester);
+      final chip = tester.widget<FilterChip>(
+        find.widgetWithText(FilterChip, 'Manga'),
+      );
+      expect(chip.selected, isFalse);
+    });
+
+    testWidgets('a dismissed bottom sheet drops the draft too', (tester) async {
+      await pumpPage(tester, tabletPortraitWidth);
+      await openFilters(tester);
+      await tester.tap(find.text('Manga'));
+      await tester.pumpAndSettle();
+
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+      expect(find.byType(BooksFilterSheet), findsNothing);
+
+      await openFilters(tester);
+      final chip = tester.widget<FilterChip>(
+        find.widgetWithText(FilterChip, 'Manga'),
+      );
+      expect(chip.selected, isFalse);
+    });
+  });
+
+  group('columns', () {
+    int columns(WidgetTester tester) =>
+        (tester.widget<SliverGrid>(find.byType(SliverGrid)).gridDelegate
+                as SliverGridDelegateWithFixedCrossAxisCount)
+            .crossAxisCount;
+
+    testWidgets('are the preference on a phone', (tester) async {
+      await pumpPage(tester, phoneWidth);
+      expect(columns(tester), 2);
+    });
+
+    testWidgets('follow the width on medium and expanded', (tester) async {
+      await pumpPage(tester, tabletPortraitWidth);
+      expect(columns(tester), 4);
+
+      setWindowSize(tester, const Size(tabletLandscapeWidth, 834));
+      await tester.pumpAndSettle();
+      expect(columns(tester), 6);
     });
   });
 

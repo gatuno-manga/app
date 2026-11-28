@@ -40,6 +40,10 @@ class _BooksPageState extends State<BooksPage> {
   /// can swap the bottom sheet for the side sheet and keep them.
   final ValueNotifier<BookPageOptions?> _draft = ValueNotifier(null);
   bool _bottomSheetOpen = false;
+
+  /// What had focus when the filters opened; the side sheet is an overlay,
+  /// not a route, so nothing hands focus back when it closes.
+  FocusNode? _focusBeforeFilters;
   WindowSizeClass? _sizeClass;
 
   @override
@@ -117,6 +121,7 @@ class _BooksPageState extends State<BooksPage> {
   }
 
   void _openFilters() {
+    _focusBeforeFilters = FocusManager.instance.primaryFocus;
     _draft.value = _viewModel.options;
     if (context.windowSizeClass == WindowSizeClass.expanded) {
       setState(() {});
@@ -132,6 +137,13 @@ class _BooksPageState extends State<BooksPage> {
     }
     _draft.value = null;
     if (mounted) setState(() {});
+    final previous = _focusBeforeFilters;
+    _focusBeforeFilters = null;
+    if (previous != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && previous.context != null) previous.requestFocus();
+      });
+    }
   }
 
   void _applyFilters() {
@@ -249,7 +261,8 @@ class _BooksPageState extends State<BooksPage> {
         // the list under it (and lose its scroll position).
         return Stack(
           children: [
-            content,
+            // The page under a modal sheet is out of reach of screen readers.
+            ExcludeSemantics(excluding: side, child: content),
             if (side)
               Positioned.fill(
                 child: AppSideSheet(
