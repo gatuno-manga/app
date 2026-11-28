@@ -7,6 +7,7 @@ import 'package:gatuno/features/books/presentation/components/molecules/books_co
 import 'package:gatuno/features/books/presentation/components/organisms/books_view_options_sheet.dart';
 
 import '../../../../../helpers/pump_app.dart';
+import '../../../../../helpers/window_size.dart';
 
 void main() {
   late StreamController<BooksViewPreferences> states;
@@ -19,10 +20,12 @@ void main() {
 
   Future<void> pump(
     WidgetTester tester, {
+    double width = phoneWidth,
     BooksViewPreferences prefs = const BooksViewPreferences(),
     ValueChanged<int>? onColumnsChanged,
     ValueChanged<BooksNavigationMode>? onNavigationChanged,
   }) {
+    setWindowSize(tester, Size(width, 844));
     return tester.pumpApp(
       Scaffold(
         body: BooksViewOptionsSheet(
@@ -43,6 +46,24 @@ void main() {
     expect(find.text('Navigation'), findsOneWidget);
     expect(find.text('Pages'), findsOneWidget);
     expect(find.text('Infinite scroll'), findsOneWidget);
+  });
+
+  for (final width in [tabletPortraitWidth, tabletLandscapeWidth]) {
+    testWidgets('hides the Columns picker at $width dp, keeps Navigation', (
+      tester,
+    ) async {
+      await pump(tester, width: width);
+
+      expect(find.byType(BooksColumnsPicker), findsNothing);
+      expect(find.text('Columns'), findsNothing);
+      expect(find.text('Navigation'), findsOneWidget);
+    });
+  }
+
+  testWidgets('shows the Columns picker on a phone', (tester) async {
+    await pump(tester);
+
+    expect(find.byType(BooksColumnsPicker), findsOneWidget);
   });
 
   testWidgets('tapping a column count reports it', (tester) async {
