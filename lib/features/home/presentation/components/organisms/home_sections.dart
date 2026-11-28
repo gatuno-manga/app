@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
 import '../../../../books/domain/entities/book.dart';
 import '../../../../../shared/components/molecules/app_cta_card.dart';
+import '../../../../../shared/components/atoms/app_max_width.dart';
+import '../../home_layout.dart';
 import '../molecules/home_section_header.dart';
 import 'featured_carousel.dart';
 import 'horizontal_book_list.dart';
@@ -80,14 +82,17 @@ class HomeSections extends StatelessWidget {
           ),
           const SizedBox(height: 32),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16.0),
-            child: AppCtaCard(
-              title: l10n.homeCtaTitle,
-              description: l10n.homeCtaDescription,
-              buttonText: ctaButtonText,
-              buttonIcon: ctaButtonIcon,
-              onPressed: onCtaPressed,
-              note: ctaNote,
+            padding: EdgeInsets.symmetric(horizontal: context.homeSidePadding),
+            child: AppMaxWidth(
+              maxWidth: AppMaxWidth.text,
+              child: AppCtaCard(
+                title: l10n.homeCtaTitle,
+                description: l10n.homeCtaDescription,
+                buttonText: ctaButtonText,
+                buttonIcon: ctaButtonIcon,
+                onPressed: onCtaPressed,
+                note: ctaNote,
+              ),
             ),
           ),
           const SizedBox(height: 32),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../home_layout.dart';
 
 class HomeSectionHeader extends StatelessWidget {
   final String title;
@@ -15,7 +16,10 @@ class HomeSectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+      padding: EdgeInsets.symmetric(
+        horizontal: context.homeSidePadding,
+        vertical: 8.0,
+      ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         crossAxisAlignment: CrossAxisAlignment.center,
