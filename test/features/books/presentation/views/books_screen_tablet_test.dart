@@ -55,6 +55,7 @@ void main() {
     when(() => viewModel.hasMore).thenReturn(false);
     when(() => viewModel.isLoadingMore).thenReturn(false);
     when(() => viewModel.loadMoreFailed).thenReturn(false);
+    when(() => viewModel.filterLabels).thenReturn(const {});
     when(() => viewModel.isOffline).thenReturn(false);
     when(() => viewModel.isCacheList).thenReturn(false);
     when(() => viewModel.isPagingPaused).thenReturn(false);

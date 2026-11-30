@@ -70,6 +70,7 @@ void main() {
     when(() => mockViewModel.hasMore).thenReturn(false);
     when(() => mockViewModel.isLoadingMore).thenReturn(false);
     when(() => mockViewModel.loadMoreFailed).thenReturn(false);
+    when(() => mockViewModel.filterLabels).thenReturn(const {});
     when(
       () => mockViewModel.loadTagOptions(),
     ).thenAnswer((_) async => const []);
@@ -377,6 +378,38 @@ void main() {
               as BooksActiveFilter;
       expect(removed.kind, BooksFilterKind.type);
       expect(removed.id, 'manga');
+    });
+
+    testWidgets('no error footer when the append did not fail', (tester) async {
+      stubState(
+        BooksState.initial().copyWith(
+          bookList: () => listOf(1, totalPages: 3),
+          preferences: const BooksViewPreferences(columns: 4),
+        ),
+      );
+
+      await tester.pumpApp(createWidgetUnderTest());
+
+      expect(find.byType(BooksLoadMoreError), findsNothing);
+    });
+
+    testWidgets('a failed append while paused shows the refresh note', (
+      tester,
+    ) async {
+      stubState(
+        BooksState.initial().copyWith(
+          bookList: () => listOf(1, totalPages: 3),
+          loadMoreFailed: true,
+          source: () => BooksListSource.server,
+          isOffline: true,
+          preferences: const BooksViewPreferences(columns: 4),
+        ),
+      );
+
+      await tester.pumpApp(createWidgetUnderTest());
+
+      expect(find.byType(BooksLoadMoreError), findsNothing);
+      expect(find.textContaining('Pull to refresh'), findsOneWidget);
     });
 
     testWidgets('a failed append shows the error footer and retries', (

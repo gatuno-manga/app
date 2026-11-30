@@ -35,6 +35,10 @@ class BooksState extends Equatable {
   /// True while a page is being appended after the current books.
   final bool isLoadingMore;
 
+  /// Names of the tag and author ids in [options], for the filter chips;
+  /// an id without an entry has not been resolved (yet).
+  final Map<String, String> filterLabels;
+
   /// The last append failed; the page was rolled back, so [loadMore] retries
   /// it. Cleared by the next fetch.
   final bool loadMoreFailed;
@@ -59,6 +63,7 @@ class BooksState extends Equatable {
     required this.isLoading,
     this.isLoadingMore = false,
     this.loadMoreFailed = false,
+    this.filterLabels = const {},
     this.error,
     required this.preferences,
     required this.options,
@@ -94,6 +99,7 @@ class BooksState extends Equatable {
     bool? isLoading,
     bool? isLoadingMore,
     bool? loadMoreFailed,
+    Map<String, String>? filterLabels,
     String? Function()? error,
     BooksViewPreferences? preferences,
     BookPageOptions? options,
@@ -107,6 +113,7 @@ class BooksState extends Equatable {
       isLoading: isLoading ?? this.isLoading,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
       loadMoreFailed: loadMoreFailed ?? this.loadMoreFailed,
+      filterLabels: filterLabels ?? this.filterLabels,
       error: error != null ? error() : this.error,
       preferences: preferences ?? this.preferences,
       options: options ?? this.options,
@@ -123,6 +130,7 @@ class BooksState extends Equatable {
     isLoading,
     isLoadingMore,
     loadMoreFailed,
+    filterLabels,
     error,
     preferences,
     options,
@@ -239,6 +247,7 @@ class BooksViewModel extends BaseStreamViewModel<BooksState> {
   String? get error => state.error;
   bool get isLoadingMore => state.isLoadingMore;
   bool get loadMoreFailed => state.loadMoreFailed;
+  Map<String, String> get filterLabels => state.filterLabels;
   BooksViewPreferences get preferences => state.preferences;
   bool get hasMore => state.hasMore;
   BookPageOptions get options => state.options;
@@ -543,6 +552,7 @@ class BooksViewModel extends BaseStreamViewModel<BooksState> {
         ),
       ),
     );
+    _resolveFilterLabels();
     fetchBooks();
   }
 
@@ -550,16 +560,13 @@ class BooksViewModel extends BaseStreamViewModel<BooksState> {
   void removeFilter(BooksActiveFilter filter) {
     AppLogger.i('Removing filter: ${filter.kind.name}', _logTag);
     final o = state.options;
-    List<String>? without(List<String>? values) {
-      final rest = values?.where((v) => v != filter.id).toList();
-      return rest == null || rest.isEmpty ? null : rest;
-    }
+    List<String>? without(List<String>? values) =>
+        _nonEmpty(values?.where((v) => v != filter.id).toList());
 
-    final types = o.type?.where((t) => t.name != filter.id).toList();
     final next = switch (filter.kind) {
       BooksFilterKind.type => o.copyWith(
         type: Optional.ofNullable(
-          types == null || types.isEmpty ? null : types,
+          _nonEmpty(o.type?.where((t) => t.name != filter.id).toList()),
         ),
       ),
       BooksFilterKind.publication => o.copyWith(
@@ -579,14 +586,50 @@ class BooksViewModel extends BaseStreamViewModel<BooksState> {
         sensitiveContent: Optional.ofNullable(without(o.sensitiveContent)),
       ),
     };
-    emit(state.copyWith(options: next.copyWith(page: const PositiveInt(1))));
+    emit(state.copyWith(options: next));
+    _resolveFilterLabels();
     fetchBooks();
   }
+
+  static List<T>? _nonEmpty<T>(List<T>? values) =>
+      values == null || values.isEmpty ? null : values;
 
   void clearFilters() {
     AppLogger.i('Clearing filters', _logTag);
     emit(state.copyWith(options: state.options.withoutFilters()));
+    _resolveFilterLabels();
     fetchBooks();
+  }
+
+  /// Looks up the names of the tag and author ids being filtered by, from
+  /// the cached picker options. A failed lookup leaves them unresolved and
+  /// the chips show the id; it runs again on the next filter change or
+  /// reconnect.
+  Future<void> _resolveFilterLabels() async {
+    final o = state.options;
+    final needsTags =
+        (o.tags?.isNotEmpty ?? false) || (o.excludeTags?.isNotEmpty ?? false);
+    final needsAuthors = o.authors?.isNotEmpty ?? false;
+    if (!needsTags && !needsAuthors) {
+      if (state.filterLabels.isNotEmpty) {
+        emit(state.copyWith(filterLabels: const {}));
+      }
+      return;
+    }
+    final labels = <String, String>{};
+    for (final load in [
+      if (needsTags) loadTagOptions,
+      if (needsAuthors) loadAuthorOptions,
+    ]) {
+      try {
+        for (final option in await load()) {
+          labels[option.id] = option.label;
+        }
+      } catch (e) {
+        AppLogger.w('Could not name the filter chips: $e', _logTag);
+      }
+    }
+    emit(state.copyWith(filterLabels: labels));
   }
 
   Future<List<FilterOption>>? _tagOptions;
@@ -615,6 +658,7 @@ class BooksViewModel extends BaseStreamViewModel<BooksState> {
   void _resetPickerOptions() {
     _tagOptions = null;
     _authorOptions = null;
+    _resolveFilterLabels();
   }
 
   Future<List<FilterOption>> _cached(

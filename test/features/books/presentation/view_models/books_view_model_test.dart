@@ -394,6 +394,40 @@ void main() {
       expect(viewModel.options.publicationOperator, isNull);
     });
 
+    test(
+      'drops one exclusion and one sensitive tag, keeping the rest',
+      () async {
+        viewModel.updateFilters(
+          excludeTags: ['x1', 'x2'],
+          sensitiveContent: ['Gore'],
+        );
+        await flush();
+
+        viewModel.removeFilter(
+          const BooksActiveFilter(BooksFilterKind.excludeTag, 'x1'),
+        );
+        viewModel.removeFilter(
+          const BooksActiveFilter(BooksFilterKind.sensitive, 'Gore'),
+        );
+        await flush();
+
+        expect(viewModel.options.excludeTags, ['x2']);
+        expect(viewModel.options.sensitiveContent, isNull);
+      },
+    );
+
+    test('removing one of several types keeps the others', () async {
+      viewModel.updateFilters(type: [TypeBook.manga, TypeBook.book]);
+      await flush();
+
+      viewModel.removeFilter(
+        const BooksActiveFilter(BooksFilterKind.type, 'manga'),
+      );
+      await flush();
+
+      expect(viewModel.options.type, [TypeBook.book]);
+    });
+
     test('refetches without the removed value', () async {
       viewModel.updateFilters(authors: ['a1']);
       await flush();
@@ -408,6 +442,95 @@ void main() {
           verify(() => mockRepository.getBooks(captureAny())).captured.single
               as BookPageOptions;
       expect(sent.authors, isNull);
+    });
+  });
+
+  group('BooksViewModel filterLabels', () {
+    setUp(() {
+      when(() => mockSettingsService.sensitiveContentEnabled).thenReturn(true);
+      when(
+        () => mockRepository.getBooks(any()),
+      ).thenAnswer((_) async => page(number: 1, totalPages: 1, ids: ['a']));
+    });
+
+    test('names the tag ids being filtered by', () async {
+      when(() => mockRepository.getTags()).thenAnswer(
+        (_) async => [const Tag(id: TagId('t1'), name: TagName('Action'))],
+      );
+
+      viewModel.updateFilters(tags: ['t1']);
+      await flush();
+
+      expect(viewModel.filterLabels, {'t1': 'Action'});
+    });
+
+    test('a failed lookup leaves them unresolved, without error', () async {
+      when(() => mockRepository.getTags()).thenThrow(Exception('offline'));
+
+      viewModel.updateFilters(tags: ['t1']);
+      await flush();
+
+      expect(viewModel.filterLabels, isEmpty);
+      expect(viewModel.error, isNull);
+    });
+
+    test('clearing the filters clears the names', () async {
+      when(() => mockRepository.getTags()).thenAnswer(
+        (_) async => [const Tag(id: TagId('t1'), name: TagName('Action'))],
+      );
+      viewModel.updateFilters(tags: ['t1']);
+      await flush();
+
+      viewModel.clearFilters();
+      await flush();
+
+      expect(viewModel.filterLabels, isEmpty);
+    });
+  });
+
+  group('BooksViewModel loadMoreFailed', () {
+    setUp(() {
+      when(() => mockSettingsService.sensitiveContentEnabled).thenReturn(true);
+    });
+
+    Future<void> failAnAppend() async {
+      var calls = 0;
+      when(() => mockRepository.getBooks(any())).thenAnswer((_) async {
+        calls++;
+        if (calls == 2) throw Exception('offline');
+        return page(number: 1, totalPages: 3, ids: ['a']);
+      });
+      await viewModel.fetchBooks();
+      await viewModel.loadMore();
+      expect(viewModel.loadMoreFailed, isTrue);
+    }
+
+    test('a sort change clears it', () async {
+      await failAnAppend();
+
+      viewModel.setSort('title', SortOrder.asc);
+      await flush();
+
+      expect(viewModel.loadMoreFailed, isFalse);
+    });
+
+    test('a refresh fetch clears it', () async {
+      await failAnAppend();
+
+      await viewModel.fetchBooks();
+
+      expect(viewModel.loadMoreFailed, isFalse);
+    });
+
+    test('a failed first fetch sets error, not the footer flag', () async {
+      when(
+        () => mockRepository.getBooks(any()),
+      ).thenAnswer((_) async => throw Exception('boom'));
+
+      await viewModel.fetchBooks();
+
+      expect(viewModel.error, 'Exception: boom');
+      expect(viewModel.loadMoreFailed, isFalse);
     });
   });
 

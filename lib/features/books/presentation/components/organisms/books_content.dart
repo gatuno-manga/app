@@ -10,12 +10,12 @@ import '../../../domain/entities/book_page_options.dart';
 import '../../models/books_active_filter.dart';
 import '../../view_models/books_view_model.dart';
 import '../atoms/books_list_note.dart';
+import '../molecules/books_active_filters.dart';
 import '../molecules/books_controls_row.dart';
 import '../molecules/books_load_more_error.dart';
 import '../molecules/books_offline_notice.dart';
 import 'books_collection.dart';
 import 'books_view_options_sheet.dart';
-import 'books_active_filters_bar.dart';
 import 'books_sort_sheet.dart';
 
 /// Livros: the top bar over the controls row and the book list, with pull to
@@ -55,11 +55,10 @@ class BooksContent extends StatelessWidget {
         ),
       ),
       SliverToBoxAdapter(
-        child: BooksActiveFiltersBar(
+        child: BooksActiveFilters(
           options: viewModel.options,
+          labels: viewModel.filterLabels,
           onRemove: viewModel.removeFilter,
-          loadTags: viewModel.loadTagOptions,
-          loadAuthors: viewModel.loadAuthorOptions,
         ),
       ),
       if (viewModel.isCacheList)
@@ -139,11 +138,11 @@ class BooksContent extends StatelessWidget {
 
   Widget? _footer(AppLocalizations l10n) {
     if (viewModel.isLoadingMore) return const AppLoadMoreFooter();
+    if (viewModel.isPagingPaused) return _pausedNote(l10n);
     // Not auto-retried on scroll: the user retries, or it would loop offline.
     if (viewModel.loadMoreFailed) {
       return BooksLoadMoreError(onRetry: viewModel.loadMore);
     }
-    if (viewModel.isPagingPaused) return _pausedNote(l10n);
     if (viewModel.isCacheList && !viewModel.hasMore) {
       return BooksListNote(message: l10n.booksOfflineEndOfList);
     }

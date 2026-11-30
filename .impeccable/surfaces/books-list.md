@@ -27,7 +27,7 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 - `Core/Molecule/Seletor cíclico/Fonte` → source selector
 - `Core/Molecule/Seletor cíclico/Visualização` → `features/books/presentation/components/molecules/books_view_mode_selector.dart` (grid / list / covers; built on `shared/components/molecules/app_icon_segmented_control.dart`). inside the view options sheet in Figma and in code since #229
 - `Core/Organism/Livros/Filtros avançados` → `features/books/presentation/components/`
-- `Core/Atom/Filtro/Ativo` → `atoms/books_filter_chip.dart`, laid out by `molecules/books_active_filters.dart` (names looked up by `organisms/books_active_filters_bar.dart`)
+- `Core/Atom/Filtro/Ativo` → `atoms/books_filter_chip.dart`, laid out by `molecules/books_active_filters.dart` (tag and author names come from `BooksViewModel.filterLabels`)
 - Control row → `molecules/books_controls_row.dart` (sort, view options and filter atoms; filter has the count badge); sort sheet → `organisms/books_sort_sheet.dart`; load-more error → `molecules/books_load_more_error.dart`
 - `Core/Molecule/Livro/Card` → `molecules/book_card.dart` (grid, title below the cover), `molecules/book_cover_card.dart` (cover mode, title over the art), `molecules/book_list_item.dart` (list)
 - `Core/Atom/Paginação/Página` → no code since #229 (`pagination.dart` was removed; infinite scroll on every window size); the tablet frames still draw it until #324
@@ -76,7 +76,7 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 ## Gaps (Figma vs code)
 - Mobile has no empty/no-results frame (web has `920:5605`).
 - Cover view mode is drawn on web only; the mobile implementation (issue #6) reuses the web card.
-- Closed by #229 (code): sort, filter and view options are sheets over a control row of three icon buttons; the filter button has the count badge with removable chips under the row; the load-more footer has loading and error with retry; the filter sheet is full height with a grabber, "Limpar" and a pinned "Aplicar"; the Pages/Infinite option and the pagination bar are gone on every size (a stored "pages" preference is ignored). Open: the online/downloaded source selector is not built (#325); the tablet frames still draw pagination (#324); the control row scrolls away with the list (Figma draws it under the search field, not pinned); chips for tags and authors appear once their names load, and a name that cannot be loaded leaves its chip out (the badge still counts it).
+- Closed by #229 (code): sort, filter and view options are sheets over a control row of three icon buttons; the filter button has the count badge with removable chips under the row; the load-more footer has loading and error with retry; the filter sheet is full height with a grabber, "Limpar" and a pinned "Aplicar"; the Pages/Infinite option and the pagination bar are gone on every size (a stored "pages" preference is ignored). Open: the online/downloaded source selector is not built (#325); the tablet frames still draw pagination (#324); the control row scrolls away with the list (Figma draws it under the search field, not pinned); a tag or author chip shows its id until its name loads (or when it cannot load).
 - The phone frames no longer draw the random-book actions as a body row: shuffle and dice stay in the Root top bar.
 
 ## Implementation status (#251)

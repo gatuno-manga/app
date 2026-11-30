@@ -9,8 +9,8 @@ import '../atoms/books_filter_chip.dart';
 
 /// Removable chips for the applied filters, under the controls row.
 ///
-/// [labels] names tag and author ids; a value without a name yet is left
-/// out until it has one.
+/// [labels] names tag and author ids; one not named yet shows its id, so the
+/// chips always match the count on the filter button.
 class BooksActiveFilters extends StatelessWidget {
   final BookPageOptions options;
   final Map<String, String> labels;
@@ -31,7 +31,7 @@ class BooksActiveFilters extends StatelessWidget {
     'lte': '≤',
   };
 
-  String? _label(AppLocalizations l10n, BooksActiveFilter f) {
+  String _label(AppLocalizations l10n, BooksActiveFilter f) {
     switch (f.kind) {
       case BooksFilterKind.type:
         return bookTypeLabel(l10n, TypeBook.values.asNameMap()[f.id]);
@@ -40,10 +40,9 @@ class BooksActiveFilters extends StatelessWidget {
         return '$op ${options.publication!.value}';
       case BooksFilterKind.tag:
       case BooksFilterKind.author:
-        return labels[f.id];
+        return labels[f.id] ?? f.id;
       case BooksFilterKind.excludeTag:
-        final name = labels[f.id];
-        return name == null ? null : l10n.booksFilterExcluded(name);
+        return l10n.booksFilterExcluded(labels[f.id] ?? f.id);
       case BooksFilterKind.sensitive:
         return f.id;
     }
@@ -54,10 +53,11 @@ class BooksActiveFilters extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final chips = <Widget>[];
     for (final filter in BooksActiveFilter.of(options)) {
-      final label = _label(l10n, filter);
-      if (label == null) continue;
       chips.add(
-        BooksFilterChip(label: label, onRemove: () => onRemove(filter)),
+        BooksFilterChip(
+          label: _label(l10n, filter),
+          onRemove: () => onRemove(filter),
+        ),
       );
     }
     if (chips.isEmpty) return const SizedBox.shrink();
