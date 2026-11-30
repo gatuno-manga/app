@@ -156,6 +156,10 @@ sets a `type:*` label; add one `area:*` label too. The labels are defined in
 
 The `epic` form applies `type:feat`, since there is no epic label.
 
+Each form pre-fills a `<type>: ` title prefix, which `tools repo check`
+requires. It marks the issue title only; it is not a commit or pull request
+type.
+
 ### Design issues
 
 `type:design` is for work whose deliverable lives in the Gatuno Figma file:

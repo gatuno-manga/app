@@ -47,8 +47,8 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md):
 5. Open a pull request with a conventional title and `Closes #N` in the body.
    Merges are merge commits only.
 
-The labels, as declared in `tools.toml` (`tools repo check` keeps this list in
-sync):
+The labels, as declared in `tools.toml` (`tools repo check` fails when this
+list drifts from it):
 
 <!-- labels:start -->
 - `type:feat`: New behaviour or capability
