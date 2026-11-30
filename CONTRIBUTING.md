@@ -185,8 +185,8 @@ Every open issue has a milestone. They are declared in `tools.toml`
 (`[github.milestones]`), and `tools issues check` fails for an open issue
 without one:
 
-- `vX.Y.Z`: the release the issue ships in. Pick the next release when the work
-  fits it, or a later one when it is planned further out.
+- `vX.Y.Z`: the release the issue ships in. Pick the earliest release the work
+  fits, or a later one when it is planned further out.
 - `backlog`: work nobody has scheduled yet. Move the issue to a release
   milestone when it is planned.
 
