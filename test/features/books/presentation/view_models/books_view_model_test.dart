@@ -474,6 +474,50 @@ void main() {
       expect(viewModel.error, isNull);
     });
 
+    test('an older lookup that finishes last does not overwrite', () async {
+      final slow = Completer<List<Tag>>();
+      var calls = 0;
+      when(() => mockRepository.getTags()).thenAnswer((_) {
+        calls++;
+        return calls == 1
+            ? slow.future
+            : Future.value([
+                const Tag(id: TagId('t1'), name: TagName('Action')),
+              ]);
+      });
+      viewModel.updateFilters(tags: ['t1']);
+      await flush();
+      // The first lookup is stuck; a reset (as when going offline) starts a
+      // second one that answers at once.
+      connectivity.goOffline();
+      await flush();
+      expect(viewModel.filterLabels, {'t1': 'Action'});
+
+      slow.completeError(Exception('timeout'));
+      await flush();
+
+      expect(viewModel.filterLabels, {'t1': 'Action'});
+    });
+
+    test('a lookup that failed offline is retried on reconnect', () async {
+      var fail = true;
+      when(() => mockRepository.getTags()).thenAnswer((_) async {
+        if (fail) throw Exception('offline');
+        return [const Tag(id: TagId('t1'), name: TagName('Action'))];
+      });
+      viewModel.updateFilters(tags: ['t1']);
+      await flush();
+      expect(viewModel.filterLabels, isEmpty);
+
+      fail = false;
+      connectivity.goOffline();
+      await flush();
+      connectivity.goOnline();
+      await flush();
+
+      expect(viewModel.filterLabels, {'t1': 'Action'});
+    });
+
     test('clearing the filters clears the names', () async {
       when(() => mockRepository.getTags()).thenAnswer(
         (_) async => [const Tag(id: TagId('t1'), name: TagName('Action'))],

@@ -191,6 +191,7 @@ class BooksViewModel extends BaseStreamViewModel<BooksState> {
     final offline = status == ConnectivityStatus.offline;
     if (offline) _resetPickerOptions();
     emit(state.copyWith(isOffline: offline));
+    if (offline) _resolveFilterLabels();
   }
 
   /// Reloads what offline left behind (the saved books or the empty view);
@@ -198,6 +199,7 @@ class BooksViewModel extends BaseStreamViewModel<BooksState> {
   void _onReconnected() {
     _resetPickerOptions();
     emit(state.copyWith(isOffline: false));
+    _resolveFilterLabels();
     if (state.isOfflineMiss || state.isCacheList) {
       AppLogger.i('Reconnected: reloading books from page 1', _logTag);
       emit(
@@ -606,6 +608,10 @@ class BooksViewModel extends BaseStreamViewModel<BooksState> {
   /// the chips show the id; it runs again on the next filter change or
   /// reconnect.
   Future<void> _resolveFilterLabels() async {
+    // Only the newest run may emit: an older lookup that finishes late (a
+    // request that was in flight when the app went offline) must not
+    // overwrite the names a newer one found.
+    final generation = ++_labelsGeneration;
     final o = state.options;
     final needsTags =
         (o.tags?.isNotEmpty ?? false) || (o.excludeTags?.isNotEmpty ?? false);
@@ -616,21 +622,28 @@ class BooksViewModel extends BaseStreamViewModel<BooksState> {
       }
       return;
     }
-    final labels = <String, String>{};
-    for (final load in [
-      if (needsTags) loadTagOptions,
-      if (needsAuthors) loadAuthorOptions,
-    ]) {
-      try {
-        for (final option in await load()) {
-          labels[option.id] = option.label;
-        }
-      } catch (e) {
-        AppLogger.w('Could not name the filter chips: $e', _logTag);
-      }
-    }
-    emit(state.copyWith(filterLabels: labels));
+    Future<List<FilterOption>> safe(
+      Future<List<FilterOption>> Function() load,
+    ) => load().catchError((Object e) {
+      AppLogger.w('Could not name the filter chips: $e', _logTag);
+      return const <FilterOption>[];
+    });
+    final results = await Future.wait([
+      if (needsTags) safe(loadTagOptions),
+      if (needsAuthors) safe(loadAuthorOptions),
+    ]);
+    if (generation != _labelsGeneration) return;
+    emit(
+      state.copyWith(
+        filterLabels: {
+          for (final list in results)
+            for (final option in list) option.id: option.label,
+        },
+      ),
+    );
   }
+
+  int _labelsGeneration = 0;
 
   Future<List<FilterOption>>? _tagOptions;
   Future<List<FilterOption>>? _authorOptions;
@@ -658,7 +671,6 @@ class BooksViewModel extends BaseStreamViewModel<BooksState> {
   void _resetPickerOptions() {
     _tagOptions = null;
     _authorOptions = null;
-    _resolveFilterLabels();
   }
 
   Future<List<FilterOption>> _cached(
