@@ -53,7 +53,7 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 - Medium: `1109:10429`. Expanded: `1109:10456`.
 - Layout: no rail; a centered form 480 dp wide at most with the logo (80 dp) and a centered title and instructions.
 - Components: `Core/Atom/Marca/Logo`, `App/Atom/Campo/Texto`, `Core/Atom/Botão` Primary.
-- Code: #256.
+- Code: #256 (the column is 416 dp against Figma's 432, #249).
 - Not drawn: the error and loading states.
 
 ## Gaps (Figma vs code)
