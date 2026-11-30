@@ -49,8 +49,8 @@ so commit from inside the dev shell.
 
 - `pre-commit`: formats and fixes staged `lib/` and `test/` Dart files, then
   runs `just analyze`.
-- `pre-push`: runs `tools issues check`, which validates the label and cycle rules configured
-  in `tools.toml`.
+- `pre-push`: runs `tools issues check`, which validates the label, cycle, milestone
+  and release rules configured in `tools.toml`.
 
 ### CI
 
