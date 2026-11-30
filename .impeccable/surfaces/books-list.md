@@ -46,14 +46,21 @@ Shell (#172): `/books` is the third branch (Livros); re-tapping the active tab p
 - `Interface/Botão`
 - `Interface/Legenda`
 - `radius/md`
+- `radius/xl`
+- `color/overlay`
+- `color/context-menu-bg`
+- `color/primary-40`
+- `color/text-secondary`
+- `Corpo/Pequeno`
 
 ## States in Figma
 - Grid (loading footer), list (load-more error with retry), filter sheet (empty, with selections, scrolled), sort sheet, view options sheet, filters applied (badge and chips). Dark first; Light, True-dark, Dracula and Slate checked on the sheets and the list.
 - Web only: no results, filter combinations (`919:3451` section). Cover mode is drawn on web only (`920:5249`) but the mobile selector carries the segment, so code implements it on mobile too.
 
 ## Accessibility
+- #228 surfaces (not measured here): the selected columns segment is `color/text` and a check on `color/primary-40`, the sort rows reuse the `App/Molecule/Rádio/Item` pairs, and the filter button in Style=Primary repeats the `color/primary` fill pairs, all listed under `figma-contrast` in DESIGN.md; the count badge is `color/app-background` on `color/text`. Icon buttons are 44 dp, the control row 46 dp.
 - Selected view-selector glyph is `color/on-primary` on `color/primary` (2.5:1 in Dark, True-dark, Slate; 2.4:1 Dracula; 4.0:1 Light), the documented `figma-contrast` gap; selection also reads from the tile fill. Needs a Figma decision.
-- Selector tiles are 36 dp (Figma size), like the pagination buttons.
+- Selector tiles are 36 dp (Figma size), like the tablet pagination buttons.
 
 ## Tablet frames (issue #171)
 
@@ -63,12 +70,12 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 - Components: `App/Organism/Shell/Trilho de navegação` (`1112:9248`, 80 dp, three destinations, replaces the bottom bar from 600 dp up) with Livros selected; `App/Organism/Shell/Barra superior` Root with search with the profile avatar in the third action slot; `Core/Molecule/Seletor cíclico/Visualização`, `Core/Atom/Paginação/Página`, `Core/Atom/Botão` Outline "Filtros"; `Core/Molecule/Livro/Card` Grade (4 columns medium, 6 expanded, minimum 160 dp) or Lista (2 and 3 columns, minimum 320 dp); `Core/Organism/Livros/Filtros avançados` Platform=Mobile inside the sheets.
 - Side sheet layout (#278): the sheet's inner frame is the sheet's 832 dp height (it was 990 dp and clipped the footer). Title fixed at the top, the filters card `Core/Organism/Livros/Filtros avançados` in a scrolling region (`filtros (rolagem)`, vertical overflow, 684 dp) and a `Core/Atom/Botão` "Aplicar Filtros" pinned below, as the code pins its `AppButton`. The organism's own footer button is hidden in this instance so the button is not drawn twice. The medium bottom sheet frame `1103:1424` was not touched (its content fits).
 - Code: #252.
-- Not drawn: the random-book actions row of the phone frame (the top bar keeps the two actions), loading and empty states.
+- Not drawn: loading and empty states.
 
 ## Gaps (Figma vs code)
 - Mobile has no empty/no-results frame (web has `920:5605`).
 - Cover view mode is drawn on web only; the mobile implementation (issue #6) reuses the web card.
-- Closed by #228 (Figma): the view-options sheet, the infinite-scroll load-more footer and the sort, filter and view sheets now have frames. Code differs and #229 closes it: sort is still a `PopupMenuButton`; the source toggle and view selector still sit in a body toolbar; the view options sheet still has the Pages/Infinite option (the phone design is infinite only, so #229 removes the option and the pagination footer); the filter button has no count badge; the load-more footer has no error with retry state; the filter sheet is not full height and its apply button is not sticky under a scrolling region (see `books-controls-code-differences` in DESIGN.md).
+- Closed by #228 (Figma): the view-options sheet, the infinite-scroll load-more footer and the sort, filter and view sheets now have frames. Code differs and #229 closes it: sort is still a `PopupMenuButton` in the app bar beside the filter button; code has no online/downloaded source selector; the body toolbar holds the view selector and the view options button, which Figma moves into the view options sheet; the view options sheet still has the Pages/Infinite option and the list a fixed pagination bar (the phone design is infinite only, so #229 removes both); the filter button has no count badge; the load-more footer has no error with retry state; the filter sheet wraps its content up to 70% of the window instead of filling it, reads "Aplicar Filtros" and has no grabber (see `books-controls-code-differences` in DESIGN.md).
 - The phone frames no longer draw the random-book actions as a body row: shuffle and dice stay in the Root top bar.
 
 ## Implementation status (#251)
