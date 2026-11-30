@@ -55,7 +55,7 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 
 - Medium 834×1194: `1101:469` /home — tablet médio. Expanded 1194×834: `1101:625` /home — tablet expandido.
 - Components: `App/Organism/Shell/Trilho de navegação` (`1112:9248`, 80 dp, three destinations, replaces the bottom bar from 600 dp up) with Início selected; `App/Organism/Shell/Barra superior` Root with Show logo=True across the content width, with the profile avatar (`Core/Atom/Avatar/Perfil`) in the last action slot (opens the merged profile and settings screen); `Core/Organism/Home/Destaque` Platform=Tablet (`1100:8359`) capped at 360 dp; `Core/Molecule/Seção/Cabeçalho`; `Core/Molecule/Livro/Card` Grade in rows of 4 (medium) or 6 (expanded) cards.
-- Layout rules: see DESIGN.md Layout, "Window size classes and tablets". Code: #255 (rail in #173).
+- Layout rules: see DESIGN.md Layout, "Window size classes and tablets". Code: #255 (rail in #173). Remaining gap: Figma insets the carousel with 24 dp side margins from medium up, code draws it full width (#316).
 - Not drawn: the requests call-to-action card and the loading, empty and error states (the phone frame has none either).
 
 ## Gaps (Figma vs code)
