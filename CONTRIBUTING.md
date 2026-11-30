@@ -179,7 +179,25 @@ form.
   close it by hand; when a `docs` pull request closes it, post the comment
   before merging.
 
-The pre-push hook runs `tools issues check`, which validates the label and cycle rules.
+### Milestones
+
+Every open issue has a milestone. They are declared in `tools.toml`
+(`[github.milestones]`), and `tools issues check` fails for an open issue
+without one:
+
+- `vX.Y.Z`: the release the issue ships in. Pick the next release when the work
+  fits it, or a later one when it is planned further out.
+- `backlog`: work nobody has scheduled yet. Move the issue to a release
+  milestone when it is planned.
+
+An epic goes in the release of its latest child, or a later one when something
+blocks it. The `release` rule fails when a child sits in a later release than
+its open parent, or a blocker in a later release than the issue it blocks;
+`backlog` has no release order, so it is exempt. Add a new release milestone by
+declaring it in `tools.toml` and running `tools repo sync --milestones`.
+
+The pre-push hook runs `tools issues check`, which validates the label, cycle,
+milestone and release rules.
 
 ## Branches and commits
 

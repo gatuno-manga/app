@@ -68,6 +68,11 @@ list drifts from it):
 - `area:docs`: Documentation and specifications
 <!-- labels:end -->
 
+Every open issue needs a milestone: the next `vX.Y.Z` release it fits, or
+`backlog` when it is unscheduled. An epic takes the release of its latest
+child, and no child or blocker may sit in a later release than its parent or the
+issue it blocks. See "Milestones" in `CONTRIBUTING.md`.
+
 When you file an issue for Figma work (frames, components, variables), use
 `type:design` with the area of the feature being designed, or `area:app` for
 cross-cutting work; never `area:docs`. `design` is not a branch or commit type:

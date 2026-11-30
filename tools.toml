@@ -61,14 +61,20 @@ items = [
 ]
 
 [github.milestones]
+deprecated = ["v0.1.0"]
 items = [
-    { title = "v0.1.0", description = "Initial milestone", state = "open" },
+    { title = "v0.5.0", description = "Fixes, stream-based state migration and matching the screens to their Figma frames", state = "open" },
+    { title = "v0.6.0", description = "Native feel on phones, reader features and the Figma alignment epics", state = "open" },
+    { title = "v0.7.0", description = "Own background downloader plugin and download management", state = "open" },
+    { title = "backlog", description = "Unscheduled work, promoted to a release when planned", state = "open" },
 ]
 
 [github.issues.rules]
 cycle = true
 labels = true
 membership = false
-milestone = false
+milestone = true
 parent = false
-release = false
+release = true
+# Releases (vX.Y.Z) plus the unscheduled bucket; backlog has no release order, so the release rule skips it.
+milestone_format = "^(v\\d+\\.\\d+\\.\\d+|backlog)$"
