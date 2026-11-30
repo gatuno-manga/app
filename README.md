@@ -49,14 +49,14 @@ so commit from inside the dev shell.
 
 - `pre-commit`: formats and fixes staged `lib/` and `test/` Dart files, then
   runs `just analyze`.
-- `pre-push`: runs `issues-check`, which validates the label and cycle rules configured
+- `pre-push`: runs `tools issues check`, which validates the label and cycle rules configured
   in `tools.toml`.
 
 ### CI
 
 The CI workflow runs the shared Flutter pipeline (`just check` is a local gate,
 not a CI mirror: the design token check does not run in CI). The Tools workflow's
-repo-sync step only checks labels and milestones: the default CI token cannot read repository
+`tools repo check` step only checks labels and milestones: the default CI token cannot read repository
 merge settings. Verify those locally with `just repo-check` (needs a token that
 can read them).
 

@@ -1,6 +1,7 @@
 name: Documentation
 description: Documentation, guides, specifications
 labels: ["type:docs"]
+title: "docs: "
 body:
   - type: dropdown
     id: area
