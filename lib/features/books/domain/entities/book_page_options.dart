@@ -1,3 +1,4 @@
+import 'package:equatable/equatable.dart';
 import 'package:json_annotation/json_annotation.dart';
 import 'package:optional/optional.dart';
 import '../../../../shared/domain/value_objects/positive_int.dart';
@@ -13,10 +14,13 @@ abstract final class FilterLogic {
   static const String or = 'or';
 }
 
-class SortOption {
+class SortOption extends Equatable {
   final String orderBy;
   final SortOrder order;
   const SortOption(this.orderBy, this.order);
+
+  @override
+  List<Object?> get props => [orderBy, order];
 }
 
 @JsonSerializable(includeIfNull: false)

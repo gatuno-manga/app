@@ -5,11 +5,13 @@ import '../../domain/entities/books_view_preferences.dart';
 import '../../domain/repositories/books_view_preferences_repository.dart';
 
 /// Not sensitive, so it lives in shared_preferences, like the theme choice.
+///
+/// A `books_view_navigation` value saved by an older version (pages or
+/// infinite) is never read: the list is infinite only.
 class BooksViewPreferencesRepositoryImpl
     implements BooksViewPreferencesRepository {
   static const String _layoutKey = 'books_view_layout';
   static const String _columnsKey = 'books_view_columns';
-  static const String _navigationKey = 'books_view_navigation';
   static const String _logTag = 'BooksViewPreferencesRepository';
 
   BooksViewPreferences _current = const BooksViewPreferences();
@@ -27,11 +29,6 @@ class BooksViewPreferencesRepositoryImpl
             BooksLayoutMode.values.asNameMap()[prefs.getString(_layoutKey)] ??
             defaults.layout,
         columns: _columnsInRange(prefs.getInt(_columnsKey)) ?? defaults.columns,
-        navigation:
-            BooksNavigationMode.values.asNameMap()[prefs.getString(
-              _navigationKey,
-            )] ??
-            defaults.navigation,
       );
       AppLogger.d('Loaded view preferences: $_current', _logTag);
     } catch (e, stackTrace) {
@@ -47,7 +44,6 @@ class BooksViewPreferencesRepositoryImpl
     await Future.wait([
       prefs.setString(_layoutKey, preferences.layout.name),
       prefs.setInt(_columnsKey, preferences.columns),
-      prefs.setString(_navigationKey, preferences.navigation.name),
     ]);
   }
 

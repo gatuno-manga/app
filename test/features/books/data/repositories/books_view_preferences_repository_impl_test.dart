@@ -29,7 +29,6 @@ void main() {
       const saved = BooksViewPreferences(
         layout: BooksLayoutMode.cover,
         columns: 3,
-        navigation: BooksNavigationMode.pages,
       );
 
       await repository.save(saved);
@@ -38,6 +37,30 @@ void main() {
       final reopened = BooksViewPreferencesRepositoryImpl();
       await reopened.init();
       expect(reopened.current, saved);
+    });
+
+    test(
+      'a stored pages preference from an older version is ignored',
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'books_view_layout': 'list',
+          'books_view_navigation': 'pages',
+        });
+
+        await repository.init();
+
+        expect(
+          repository.current,
+          const BooksViewPreferences(layout: BooksLayoutMode.list),
+        );
+      },
+    );
+
+    test('save no longer writes the navigation key', () async {
+      await repository.save(const BooksViewPreferences());
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.containsKey('books_view_navigation'), isFalse);
     });
 
     test('init falls back to defaults for invalid stored values', () async {
@@ -62,7 +85,6 @@ void main() {
 
       expect(repository.current.layout, BooksLayoutMode.list);
       expect(repository.current.columns, 2);
-      expect(repository.current.navigation, BooksNavigationMode.infinite);
     });
   });
 }

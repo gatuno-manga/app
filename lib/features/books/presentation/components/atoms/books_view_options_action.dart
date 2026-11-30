@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
 
 import '../../../../../shared/components/atoms/app_icon_button.dart';
+import '../../../../../shared/icons/icons.dart';
 
 class BooksViewOptionsAction extends StatelessWidget {
   final VoidCallback onPressed;
@@ -13,7 +14,7 @@ class BooksViewOptionsAction extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
 
     return AppIconButton(
-      icon: Icons.tune,
+      icon: AppIcons.viewOptions,
       tooltip: l10n.booksViewOptions,
       onPressed: onPressed,
     );

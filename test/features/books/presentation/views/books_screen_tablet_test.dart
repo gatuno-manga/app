@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gatuno/shared/icons/icons.dart';
 import 'package:gatuno/features/books/domain/entities/book.dart';
 import 'package:gatuno/features/books/domain/entities/book_page_options.dart';
 import 'package:gatuno/features/books/domain/entities/books_view_preferences.dart';
@@ -53,6 +54,8 @@ void main() {
     when(() => viewModel.error).thenReturn(null);
     when(() => viewModel.hasMore).thenReturn(false);
     when(() => viewModel.isLoadingMore).thenReturn(false);
+    when(() => viewModel.loadMoreFailed).thenReturn(false);
+    when(() => viewModel.filterLabels).thenReturn(const {});
     when(() => viewModel.isOffline).thenReturn(false);
     when(() => viewModel.isCacheList).thenReturn(false);
     when(() => viewModel.isPagingPaused).thenReturn(false);
@@ -77,7 +80,7 @@ void main() {
   }
 
   Future<void> openFilters(WidgetTester tester) async {
-    await tester.tap(find.byIcon(Icons.filter_list));
+    await tester.tap(find.byIcon(AppIcons.filter));
     await tester.pumpAndSettle();
   }
 
@@ -132,7 +135,7 @@ void main() {
       await pumpPage(tester, tabletLandscapeWidth);
       await openFilters(tester);
 
-      await tester.tap(find.text('Apply Filters'));
+      await tester.tap(find.text('Apply'));
       await tester.pumpAndSettle();
 
       verify(
@@ -286,17 +289,16 @@ void main() {
     ) async {
       await pumpPage(tester, tabletPortraitWidth);
       final scrollable = find.byType(Scrollable).first;
-      await tester.drag(scrollable, const Offset(0, -1500));
-      // A short pull back down brings the floating bar, and the filter
-      // button, back.
-      await tester.fling(scrollable, const Offset(0, 100), 500);
+      // The controls row scrolls with the list, so open the filters first and
+      // scroll the list under the sheet.
+      await openFilters(tester);
+      tester.state<ScrollableState>(scrollable).position.jumpTo(800);
       await tester.pumpAndSettle();
       double offset() =>
           tester.state<ScrollableState>(scrollable).position.pixels;
       final before = offset();
       expect(before, greaterThan(0));
-
-      await openFilters(tester);
+      expect(find.byType(BooksFilterSheet), findsOneWidget);
       await rotate(tester, tabletLandscapeWidth);
 
       expect(find.byType(AppSideSheet), findsOneWidget);

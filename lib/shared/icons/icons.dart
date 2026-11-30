@@ -15,6 +15,13 @@ class AppIcons {
   static const IconData bookmark = LucideIcons.bookmark;
   static const IconData bookOpen = LucideIcons.bookOpen;
 
+  /// Books list control row (Figma `arrow-up-down`, `sliders-horizontal`,
+  /// `filter`) and the remove glyph of a filter chip.
+  static const IconData sort = LucideIcons.arrowUpDown;
+  static const IconData viewOptions = LucideIcons.slidersHorizontal;
+  static const IconData filter = LucideIcons.listFilter;
+  static const IconData close = LucideIcons.x;
+
   static Widget logo({double? height, double? width}) {
     return AppLogo(height: height, width: width);
   }

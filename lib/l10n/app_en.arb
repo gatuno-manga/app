@@ -30,7 +30,7 @@
   "booksSearchHint": "Search books...",
   "booksSearchClear": "Clear search",
   "booksFilterTitle": "Filters",
-  "booksApplyFilters": "Apply Filters",
+  "booksApplyFilters": "Apply",
   "booksClearFilters": "Clear",
   "booksPublicationYear": "Publication Year",
   "booksTypes": "Types",
@@ -90,10 +90,20 @@
   "booksViewGrid": "Grid",
   "booksViewList": "List",
   "booksViewCover": "Covers",
+  "booksLoadMoreError": "Could not load more books",
+  "booksFilterRemove": "Remove filter {name}",
+  "@booksFilterRemove": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "booksFilterExcluded": "Not {name}",
+  "@booksFilterExcluded": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
   "booksViewColumns": "Columns",
-  "booksViewNavigation": "Navigation",
-  "booksViewNavigationPages": "Pages",
-  "booksViewNavigationInfinite": "Infinite scroll",
   "scrapingStatusReady": "Ready",
   "scrapingStatusProcess": "Processing",
   "scrapingStatusError": "Error",

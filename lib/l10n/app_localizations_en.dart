@@ -104,7 +104,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get booksFilterTitle => 'Filters';
 
   @override
-  String get booksApplyFilters => 'Apply Filters';
+  String get booksApplyFilters => 'Apply';
 
   @override
   String get booksClearFilters => 'Clear';
@@ -269,16 +269,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String get booksViewCover => 'Covers';
 
   @override
+  String get booksLoadMoreError => 'Could not load more books';
+
+  @override
+  String booksFilterRemove(String name) {
+    return 'Remove filter $name';
+  }
+
+  @override
+  String booksFilterExcluded(String name) {
+    return 'Not $name';
+  }
+
+  @override
   String get booksViewColumns => 'Columns';
-
-  @override
-  String get booksViewNavigation => 'Navigation';
-
-  @override
-  String get booksViewNavigationPages => 'Pages';
-
-  @override
-  String get booksViewNavigationInfinite => 'Infinite scroll';
 
   @override
   String get scrapingStatusReady => 'Ready';

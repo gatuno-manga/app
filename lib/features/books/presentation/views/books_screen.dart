@@ -9,9 +9,7 @@ import '../../../../shared/utils/bottom_sheet_utils.dart';
 import '../../domain/entities/book_page_options.dart';
 import '../../../../shared/components/organisms/tab_root_profile_action.dart';
 import '../../books_launch_intent.dart';
-import '../components/atoms/books_filter_action.dart';
 import '../components/molecules/books_search_field.dart';
-import '../components/molecules/books_sort_action.dart';
 import '../components/organisms/books_content.dart';
 import '../components/organisms/books_filter_sheet.dart';
 import '../view_models/books_view_model.dart';
@@ -183,7 +181,7 @@ class _BooksPageState extends State<BooksPage> {
           loadTags: _viewModel.loadTagOptions,
           loadAuthors: _viewModel.loadAuthorOptions,
           isOffline: _viewModel.isOffline,
-          fillHeight: side,
+          showHandle: !side,
         );
       },
     );
@@ -193,6 +191,7 @@ class _BooksPageState extends State<BooksPage> {
     _bottomSheetOpen = true;
     showAppModalBottomSheet<void>(
       context: context,
+      glass: true,
       builder: (_) => _filterSheet(side: false),
     ).whenComplete(() {
       // Dismissed by a drag or the scrim: drop the draft. A swap to the side
@@ -237,6 +236,7 @@ class _BooksPageState extends State<BooksPage> {
       builder: (context, snapshot) {
         final content = BooksContent(
           viewModel: _viewModel,
+          onOpenFilters: _openFilters,
           topBar: AppTopBar(
             title: l10n.booksTitle,
             searchField: BooksSearchField(
@@ -244,14 +244,7 @@ class _BooksPageState extends State<BooksPage> {
               focusNode: _searchFocus,
               onChanged: (value) => _viewModel.setSearch(value),
             ),
-            actions: [
-              BooksSortAction(
-                onSortChanged: (orderBy, order) =>
-                    _viewModel.setSort(orderBy, order),
-              ),
-              BooksFilterAction(onPressed: _openFilters),
-              const TabRootProfileAction(),
-            ],
+            actions: [const TabRootProfileAction()],
           ),
         );
         final side =

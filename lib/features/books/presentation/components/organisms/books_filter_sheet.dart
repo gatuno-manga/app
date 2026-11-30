@@ -3,6 +3,7 @@ import 'package:optional/optional.dart';
 import 'package:gatuno/shared/domain/value_objects/positive_int.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
 import '../../../../../shared/components/atoms/app_button.dart';
+import '../../../../../shared/components/atoms/app_sheet_handle.dart';
 import '../../../domain/entities/book_page_options.dart';
 import '../../../domain/entities/book_type.dart';
 import '../../models/filter_option.dart';
@@ -27,10 +28,8 @@ class BooksFilterSheet extends StatefulWidget {
   /// Offline, filters run against the saved books; the sheet says so.
   final bool isOffline;
 
-  /// In the side sheet the content fills the height and the apply button
-  /// sits at the bottom; in the bottom sheet it wraps its content, at most
-  /// 70% of the window tall.
-  final bool fillHeight;
+  /// The bottom sheet shows a grabber; the side sheet has none.
+  final bool showHandle;
 
   const BooksFilterSheet({
     super.key,
@@ -41,7 +40,7 @@ class BooksFilterSheet extends StatefulWidget {
     required this.loadTags,
     required this.loadAuthors,
     this.isOffline = false,
-    this.fillHeight = false,
+    this.showHandle = true,
   });
 
   @override
@@ -117,18 +116,19 @@ class _BooksFilterSheetState extends State<BooksFilterSheet> {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
 
+    // Fills the height: the header and "Aplicar" stay put while the content
+    // scrolls between them.
     final column = Column(
-      mainAxisSize: widget.fillHeight ? MainAxisSize.max : MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (widget.showHandle) const AppSheetHandle(),
         BooksFilterHeader(onClear: widget.onClear),
         const Divider(),
         if (widget.isOffline) ...[
           const BooksOfflineNotice(),
           const SizedBox(height: 8),
         ],
-        Flexible(
-          fit: widget.fillHeight ? FlexFit.tight : FlexFit.loose,
+        Expanded(
           child: BooksFilterContent(
             options: _currentOptions,
             yearController: _yearController,
@@ -141,25 +141,18 @@ class _BooksFilterSheetState extends State<BooksFilterSheet> {
             onUpdate: _onUpdate,
           ),
         ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 8),
         AppButton(text: l10n.booksApplyFilters, onPressed: widget.onApply),
       ],
     );
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-        maxHeight: widget.fillHeight
-            ? double.infinity
-            : MediaQuery.of(context).size.height * 0.7,
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 16,
+        right: 16,
+        top: widget.showHandle ? 0 : 16,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 16,
       ),
-      child: Container(
-        padding: EdgeInsets.only(
-          left: 16,
-          right: 16,
-          top: 16,
-          bottom: MediaQuery.of(context).viewInsets.bottom + 16,
-        ),
-        child: column,
-      ),
+      child: column,
     );
   }
 }

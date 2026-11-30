@@ -25,11 +25,12 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 - Load-more footer (#228): `App/Atom/Indicador de carregamento` Small, or a message with `Core/Atom/Botão` Outline "Tentar novamente"
 - `Core/Atom/Botão` → search/filter actions
 - `Core/Molecule/Seletor cíclico/Fonte` → source selector
-- `Core/Molecule/Seletor cíclico/Visualização` → `features/books/presentation/components/molecules/books_view_mode_selector.dart` (grid / list / covers; built on `shared/components/molecules/app_icon_segmented_control.dart`). Figma (#228) puts it inside the view options sheet; code still shows it in the body toolbar (`organisms/books_view_toolbar.dart`) until #229
+- `Core/Molecule/Seletor cíclico/Visualização` → `features/books/presentation/components/molecules/books_view_mode_selector.dart` (grid / list / covers; built on `shared/components/molecules/app_icon_segmented_control.dart`). inside the view options sheet in Figma and in code since #229
 - `Core/Organism/Livros/Filtros avançados` → `features/books/presentation/components/`
-- `Core/Atom/Filtro/Ativo` → active filter chip
+- `Core/Atom/Filtro/Ativo` → `atoms/books_filter_chip.dart`, laid out by `molecules/books_active_filters.dart` (tag and author names come from `BooksViewModel.filterLabels`)
+- Control row → `molecules/books_controls_row.dart` (sort, view options and filter atoms; filter has the count badge); sort sheet → `organisms/books_sort_sheet.dart`; load-more error → `molecules/books_load_more_error.dart`
 - `Core/Molecule/Livro/Card` → `molecules/book_card.dart` (grid, title below the cover), `molecules/book_cover_card.dart` (cover mode, title over the art), `molecules/book_list_item.dart` (list)
-- `Core/Atom/Paginação/Página` → `shared/components/molecules/pagination.dart` (not on the phone frames since #228; the tablet frames keep it)
+- `Core/Atom/Paginação/Página` → no code since #229 (`pagination.dart` was removed; infinite scroll on every window size); the tablet frames still draw it until #324
 
 ## Code
 `lib/features/books/presentation/views/books_screen.dart`.
@@ -75,7 +76,7 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 ## Gaps (Figma vs code)
 - Mobile has no empty/no-results frame (web has `920:5605`).
 - Cover view mode is drawn on web only; the mobile implementation (issue #6) reuses the web card.
-- Closed by #228 (Figma): the view-options sheet, the infinite-scroll load-more footer and the sort, filter and view sheets now have frames. Code differs and #229 closes it: sort is still a `PopupMenuButton` in the app bar beside the filter button; code has no online/downloaded source selector; the body toolbar holds the view selector and the view options button, which Figma moves into the view options sheet; the view options sheet still has the Pages/Infinite option and the list a fixed pagination bar (the phone design is infinite only, so #229 removes both); the filter button has no count badge; the load-more footer has no error with retry state; the filter sheet wraps its content up to 70% of the window instead of filling it, reads "Aplicar Filtros" and has no grabber (see `books-controls-code-differences` in DESIGN.md).
+- Closed by #229 (code): sort, filter and view options are sheets over a control row of three icon buttons; the filter button has the count badge with removable chips under the row; the load-more footer has loading and error with retry; the filter sheet is full height with a grabber, "Limpar" and a pinned "Aplicar"; the Pages/Infinite option and the pagination bar are gone on every size (a stored "pages" preference is ignored). Open: the online/downloaded source selector is not built (#325); the tablet frames still draw pagination (#324); the control row scrolls away with the list (Figma draws it under the search field, not pinned); a tag or author chip shows its id until its name loads (or when it cannot load).
 - The phone frames no longer draw the random-book actions as a body row: shuffle and dice stay in the Root top bar.
 
 ## Implementation status (#251)
