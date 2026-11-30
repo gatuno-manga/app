@@ -10,6 +10,10 @@ import '../molecules/book_list_item.dart';
 class BookListView extends StatelessWidget {
   static const double rowExtent = 116;
 
+  /// The grids' side inset and the gap between two columns (Figma).
+  static const double gridSidePadding = 24;
+  static const double gridGap = 16;
+
   final List<Book> books;
   final double? minRowWidth;
   final Widget? footer;
@@ -25,7 +29,12 @@ class BookListView extends StatelessWidget {
   Widget build(BuildContext context) {
     final minWidth = minRowWidth;
     final delegate = SliverChildBuilderDelegate(
-      (context, index) => BookListItem(book: books[index]),
+      (context, index) => BookListItem(
+        book: books[index],
+        horizontalPadding: minWidth == null
+            ? BookListItem.phoneHorizontalPadding
+            : 0,
+      ),
       childCount: books.length,
     );
     return SliverMainAxisGroup(
@@ -33,19 +42,18 @@ class BookListView extends StatelessWidget {
         if (minWidth == null)
           SliverFixedExtentList(itemExtent: rowExtent, delegate: delegate)
         else
-          // Each row already pads itself 16 dp, so 8 dp here gives the 24 dp
-          // side inset of the grids.
           SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            padding: const EdgeInsets.symmetric(horizontal: gridSidePadding),
             sliver: SliverLayoutBuilder(
               builder: (context, constraints) => SliverGrid(
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: adaptiveColumnCount(
                     availableWidth: constraints.crossAxisExtent,
                     minItemWidth: minWidth,
-                    gap: 0,
+                    gap: gridGap,
                   ),
                   mainAxisExtent: rowExtent,
+                  crossAxisSpacing: gridGap,
                 ),
                 delegate: delegate,
               ),

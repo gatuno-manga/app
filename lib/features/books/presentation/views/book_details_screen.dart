@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
+import '../../../../core/layout/window_size_class.dart';
 import '../../../../shared/components/atoms/app_text_button.dart';
 import '../../../downloads/domain/entities/download_state.dart';
 import '../../domain/entities/book.dart';
@@ -31,6 +33,11 @@ class _BookDetailsPageState extends State<BookDetailsPage> {
   late final BookDownloadsFlows _flows;
   late final StreamSubscription<BookDownloadsNotice?> _notices;
   final ScrollController _scrollController = ScrollController();
+  final ScrollController _infoScrollController = ScrollController();
+  final GlobalKey _chaptersAnchorKey = GlobalKey();
+
+  /// The layout of the last build, to notice a rotation that swaps the panes.
+  bool? _wasExpanded;
 
   @override
   void initState() {
@@ -53,6 +60,7 @@ class _BookDetailsPageState extends State<BookDetailsPage> {
     unawaited(_notices.cancel());
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
+    _infoScrollController.dispose();
     super.dispose();
   }
 
@@ -61,6 +69,41 @@ class _BookDetailsPageState extends State<BookDetailsPage> {
         _scrollController.position.maxScrollExtent - 200) {
       _viewModel.loadMoreChapters();
     }
+  }
+
+  /// Where the chapters section starts in the scroll view, or null when it is
+  /// not on screen.
+  double? _chaptersAnchorOffset() {
+    final box = _chaptersAnchorKey.currentContext?.findRenderObject();
+    if (box == null || !box.attached || !_scrollController.hasClients) {
+      return null;
+    }
+    return RenderAbstractViewport.maybeOf(
+      box,
+    )?.getOffsetToReveal(box, 0).offset;
+  }
+
+  /// Keeps the chapters where the person was reading them when a rotation
+  /// moves them between one column and the side pane: the offset inside the
+  /// chapter list carries over, not the raw pixels.
+  void _carryScrollOver(bool expanded) {
+    final previous = _wasExpanded;
+    _wasExpanded = expanded;
+    if (previous == null || previous == expanded) return;
+    final anchor = _chaptersAnchorOffset();
+    if (anchor == null) return;
+    final inChapters = (_scrollController.offset - anchor).clamp(
+      0.0,
+      double.infinity,
+    );
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      final next = expanded ? 0.0 : (_chaptersAnchorOffset() ?? 0.0);
+      final position = _scrollController.position;
+      _scrollController.jumpTo(
+        (next + inChapters).clamp(0.0, position.maxScrollExtent),
+      );
+    });
   }
 
   void _showNotice(BookDownloadsNotice? notice) {
@@ -135,6 +178,7 @@ class _BookDetailsPageState extends State<BookDetailsPage> {
         if (c.isReadable) c.id,
     ];
     final selecting = downloads.selecting;
+    _carryScrollOver(context.windowSizeClass == WindowSizeClass.expanded);
 
     // Back leaves selection mode before it leaves the page.
     return PopScope(
@@ -146,6 +190,8 @@ class _BookDetailsPageState extends State<BookDetailsPage> {
         viewModel: _viewModel,
         book: book,
         scrollController: _scrollController,
+        infoScrollController: _infoScrollController,
+        chaptersAnchorKey: _chaptersAnchorKey,
         onMenuPressed: () => _flows.openBookOptions(context),
         selectionBar: selecting
             ? ChapterSelectionBar(

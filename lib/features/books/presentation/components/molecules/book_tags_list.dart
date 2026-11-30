@@ -5,14 +5,21 @@ import 'package:gatuno/features/books/presentation/components/atoms/book_tag.dar
 class BookTagsList extends StatelessWidget {
   final List<Tag> tags;
 
-  const BookTagsList({super.key, required this.tags});
+  /// Where the rows start; centered on phones.
+  final WrapAlignment alignment;
+
+  const BookTagsList({
+    super.key,
+    required this.tags,
+    this.alignment = WrapAlignment.center,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Wrap(
       spacing: 8,
       runSpacing: 8,
-      alignment: WrapAlignment.center,
+      alignment: alignment,
       children: tags.map((tag) => BookTag(label: tag.name.value)).toList(),
     );
   }

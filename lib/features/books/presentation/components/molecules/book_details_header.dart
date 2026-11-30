@@ -8,12 +8,17 @@ class BookDetailsHeader extends StatelessWidget {
   final int? totalChapters;
   final int? publicationYear;
 
+  /// Centers the text (phones and the expanded pane); false aligns it to the
+  /// start, beside the cover.
+  final bool centered;
+
   const BookDetailsHeader({
     super.key,
     required this.title,
     required this.authors,
     this.totalChapters,
     this.publicationYear,
+    this.centered = true,
   });
 
   @override
@@ -22,7 +27,12 @@ class BookDetailsHeader extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context)!;
 
+    final textAlign = centered ? TextAlign.center : TextAlign.start;
+
     return Column(
+      crossAxisAlignment: centered
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
       children: [
         Text(
           title,
@@ -30,7 +40,7 @@ class BookDetailsHeader extends StatelessWidget {
             fontWeight: FontWeight.bold,
             color: colorScheme.onSurface,
           ),
-          textAlign: TextAlign.center,
+          textAlign: textAlign,
         ),
         const SizedBox(height: 8),
         Text(
@@ -39,7 +49,7 @@ class BookDetailsHeader extends StatelessWidget {
             fontWeight: FontWeight.w600,
             color: colorScheme.onSurface.withValues(alpha: 0.8),
           ),
-          textAlign: TextAlign.center,
+          textAlign: textAlign,
         ),
         const SizedBox(height: 12),
         if (totalChapters != null) ...[
