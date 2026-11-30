@@ -6,9 +6,18 @@ import 'book_info.dart';
 import '../../../../../core/router/shell_navigation.dart';
 
 class BookListItem extends StatelessWidget {
-  final Book book;
+  /// The side padding of phone rows; grids set it to 0 and space the cells
+  /// themselves, so two columns are 16 dp apart as in Figma.
+  static const double phoneHorizontalPadding = 16;
 
-  const BookListItem({super.key, required this.book});
+  final Book book;
+  final double horizontalPadding;
+
+  const BookListItem({
+    super.key,
+    required this.book,
+    this.horizontalPadding = phoneHorizontalPadding,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -17,7 +26,10 @@ class BookListItem extends StatelessWidget {
     return InkWell(
       onTap: () => context.pushInTab('/books/${book.id}'),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        padding: EdgeInsets.symmetric(
+          horizontal: horizontalPadding,
+          vertical: 8,
+        ),
         child: SizedBox(
           height: 100,
           child: Row(
