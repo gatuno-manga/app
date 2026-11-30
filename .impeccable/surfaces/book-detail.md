@@ -95,7 +95,7 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 
 - Medium: `1104:9365` /books/:id — tablet médio (one column, wide header). Expanded: `1104:9629` /books/:id — tablet expandido (two panes).
 - Components: `App/Organism/Shell/Trilho de navegação` (`1112:9248`, 80 dp, three destinations, replaces the bottom bar from 600 dp up) with Livros selected; `App/Organism/Shell/Barra superior` Stacked; `Core/Atom/Livro/Capa`, `Core/Atom/Tag`, `Core/Atom/Botão`, `Core/Atom/Leitor/Botão ícone`, `Core/Atom/Livro/Aba`, `Core/Molecule/Capítulo/Item` (Layout Mobile at medium, Padrão at expanded).
-- Code: #253.
+- Code: resolved in #253 (`BookDetailsTemplate`, `BookDetailsPanel`). Remaining differences: the action row keeps the ⋮ and sync buttons beside the read button, and the tablet frames' tabs (Capítulos, art, info) are web-only, so code has no tab row.
 - Not drawn: the downloads, options and selection states and sheets of the phone frames; sheets follow the 640 dp rule in DESIGN.md.
 
 ## Gaps (Figma vs code)
