@@ -235,4 +235,4 @@ screenshot name:
 
 # Verify repo settings, labels and milestones against tools.toml (needs a token that can read merge settings)
 repo-check:
-    repo-sync --check
+    tools repo check

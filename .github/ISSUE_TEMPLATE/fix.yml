@@ -1,6 +1,7 @@
 name: Bug
 description: Something is broken
 labels: ["type:fix"]
+title: "fix: "
 body:
   - type: dropdown
     id: area

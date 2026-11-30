@@ -1,6 +1,7 @@
 name: Feature
 description: New behaviour or capability
 labels: ["type:feat"]
+title: "feat: "
 body:
   - type: dropdown
     id: area

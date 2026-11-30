@@ -1,6 +1,7 @@
 name: Epic
 description: A parent issue that groups related work
 labels: ["type:feat"]
+title: "epic: "
 body:
   - type: dropdown
     id: area

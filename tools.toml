@@ -1,4 +1,4 @@
-# Configuration for jaoppb/tools (repo-sync, issues-check).
+# Configuration for jaoppb/tools (`tools` CLI).
 
 [github.repository]
 owner = "gatuno-manga"
@@ -13,6 +13,7 @@ merge_commit_title = "PR_TITLE"
 merge_commit_message = "PR_BODY"
 
 [github.labels]
+docs = ["AGENTS.md", "CONTRIBUTING.md"]
 deprecated = [
     "bug",
     "documentation",
@@ -48,6 +49,17 @@ bug = "type:fix"
 enhancement = "type:feat"
 documentation = "type:docs"
 
+[github.issue_templates]
+require_label = true
+items = [
+    { file = "chore.yml", label = "type:chore", title = "chore: " },
+    { file = "design.yml", label = "type:design", title = "design: " },
+    { file = "docs.yml", label = "type:docs", title = "docs: " },
+    { file = "epic.yml", label = "type:feat", title = "epic: " },
+    { file = "feat.yml", label = "type:feat", title = "feat: " },
+    { file = "fix.yml", label = "type:fix", title = "fix: " },
+]
+
 [github.milestones]
 items = [
     { title = "v0.1.0", description = "Initial milestone", state = "open" },
@@ -59,6 +71,4 @@ labels = true
 membership = false
 milestone = false
 parent = false
-references = false
 release = false
-text = false

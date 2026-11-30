@@ -32,7 +32,7 @@ Claude Code permissions and the Figma plugin are preconfigured in
 
 Git hooks (`lefthook.yml`): pre-commit runs `just fmt` and `just fix` on staged
 `lib/` and `test/` Dart files, then `just analyze`; pre-push runs
-`issues-check`.
+`tools issues check`.
 
 ## Workflow
 
@@ -46,6 +46,27 @@ Follow [CONTRIBUTING.md](CONTRIBUTING.md):
 4. Run `just check`.
 5. Open a pull request with a conventional title and `Closes #N` in the body.
    Merges are merge commits only.
+
+The labels, as declared in `tools.toml` (`tools repo check` fails when this
+list drifts from it):
+
+<!-- labels:start -->
+- `type:feat`: New behaviour or capability
+- `type:fix`: Something is broken
+- `type:docs`: Documentation, guides, specifications
+- `type:chore`: Tooling, housekeeping, dependencies
+- `type:refactor`: Restructure without changing behaviour
+- `type:test`: Tests and test infrastructure
+- `type:ci`: CI/CD pipelines and workflows
+- `type:design`: Figma design work: frames, components, variables
+- `area:app`: General app code, cross-cutting or uncategorised
+- `area:reader`: Chapter readers (image, PDF, EPUB)
+- `area:library`: Book listing, collections, downloads
+- `area:auth`: Authentication, MFA, profile and security
+- `area:sync`: Real-time and reading progress sync
+- `area:ci`: CI/CD, build and release tooling
+- `area:docs`: Documentation and specifications
+<!-- labels:end -->
 
 When you file an issue for Figma work (frames, components, variables), use
 `type:design` with the area of the feature being designed, or `area:app` for

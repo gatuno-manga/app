@@ -134,14 +134,31 @@ description or a comment). Do not commit the `screenshots/` folder.
 
 Open an issue with one of the forms in `.github/ISSUE_TEMPLATE/`. Each form
 sets a `type:*` label; add one `area:*` label too. The labels are defined in
-`tools.toml`:
+`tools.toml`; `tools repo check` fails when this list drifts from it:
 
-- Types: `type:feat`, `type:fix`, `type:docs`, `type:chore`, `type:refactor`,
-  `type:test`, `type:ci`, `type:design`
-- Areas: `area:app`, `area:reader`, `area:library`, `area:auth`, `area:sync`,
-  `area:ci`, `area:docs`
+<!-- labels:start -->
+- `type:feat`: New behaviour or capability
+- `type:fix`: Something is broken
+- `type:docs`: Documentation, guides, specifications
+- `type:chore`: Tooling, housekeeping, dependencies
+- `type:refactor`: Restructure without changing behaviour
+- `type:test`: Tests and test infrastructure
+- `type:ci`: CI/CD pipelines and workflows
+- `type:design`: Figma design work: frames, components, variables
+- `area:app`: General app code, cross-cutting or uncategorised
+- `area:reader`: Chapter readers (image, PDF, EPUB)
+- `area:library`: Book listing, collections, downloads
+- `area:auth`: Authentication, MFA, profile and security
+- `area:sync`: Real-time and reading progress sync
+- `area:ci`: CI/CD, build and release tooling
+- `area:docs`: Documentation and specifications
+<!-- labels:end -->
 
 The `epic` form applies `type:feat`, since there is no epic label.
+
+Each form pre-fills a `<type>: ` title prefix, which `tools repo check`
+requires. It marks the issue title only; it is not a commit or pull request
+type.
 
 ### Design issues
 
@@ -162,7 +179,7 @@ form.
   close it by hand; when a `docs` pull request closes it, post the comment
   before merging.
 
-The pre-push hook runs `issues-check`, which validates the label and cycle rules.
+The pre-push hook runs `tools issues check`, which validates the label and cycle rules.
 
 ## Branches and commits
 

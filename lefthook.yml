@@ -21,4 +21,4 @@ pre-commit:
 pre-push:
   commands:
     issues-check:
-      run: issues-check
+      run: tools issues check

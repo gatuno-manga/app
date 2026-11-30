@@ -1,6 +1,7 @@
 name: Design
 description: Figma design work (frames, components, variables)
 labels: ["type:design"]
+title: "design: "
 body:
   - type: dropdown
     id: area

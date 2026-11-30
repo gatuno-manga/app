@@ -5,7 +5,7 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     flake-utils.url = "github:numtide/flake-utils";
     jaoppb-tools = {
-      url = "github:jaoppb/tools/v0.2.0";
+      url = "github:jaoppb/tools/v0.3.1";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.flake-utils.follows = "flake-utils";
     };
@@ -132,8 +132,7 @@
               pkgs.just
               pkgs.lefthook
               pkgs.python3
-              jaoppb-tools.packages.${system}.issues-check
-              jaoppb-tools.packages.${system}.repo-sync
+              jaoppb-tools.packages.${system}.tools
             ];
 
             JAVA_HOME = jdk.home;
