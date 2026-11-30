@@ -4,32 +4,34 @@ import 'package:gatuno/l10n/app_localizations.dart';
 import '../../../../../shared/components/atoms/app_fill_sliver.dart';
 import '../../../../../shared/components/atoms/app_load_more_footer.dart';
 import '../../../../../shared/components/molecules/app_offline_empty_view.dart';
-import '../../../../../shared/components/molecules/pagination.dart';
 import '../../../../../shared/utils/load_more_listener.dart';
 import '../../../../../shared/components/templates/app_top_bar_scaffold.dart';
-import '../../../domain/entities/books_view_preferences.dart';
+import '../../../domain/entities/book_page_options.dart';
+import '../../models/books_active_filter.dart';
 import '../../view_models/books_view_model.dart';
 import '../atoms/books_list_note.dart';
+import '../molecules/books_controls_row.dart';
+import '../molecules/books_load_more_error.dart';
 import '../molecules/books_offline_notice.dart';
 import 'books_collection.dart';
 import 'books_view_options_sheet.dart';
-import 'books_view_toolbar.dart';
+import 'books_active_filters_bar.dart';
+import 'books_sort_sheet.dart';
 
-/// Livros: the top bar over the toolbar and the book list, with pull to
+/// Livros: the top bar over the controls row and the book list, with pull to
 /// refresh and infinite loading around the list. The placeholders (loading,
 /// error, offline miss, no books) fill the screen and do not pull.
 class BooksContent extends StatelessWidget {
   final BooksViewModel viewModel;
   final Widget topBar;
+  final VoidCallback onOpenFilters;
 
   const BooksContent({
     super.key,
     required this.viewModel,
     required this.topBar,
+    required this.onOpenFilters,
   });
-
-  bool get _infinite =>
-      viewModel.preferences.navigation == BooksNavigationMode.infinite;
 
   bool get _hasBooks => viewModel.bookList?.data.isNotEmpty ?? false;
 
@@ -38,11 +40,26 @@ class BooksContent extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final header = [
       SliverToBoxAdapter(
-        child: BooksViewToolbar(
-          layout: viewModel.preferences.layout,
-          onLayoutChanged: viewModel.setLayoutMode,
-          onOptionsPressed: () =>
-              BooksViewOptionsSheet.show(context, viewModel),
+        child: BooksControlsRow(
+          activeFilterCount: BooksActiveFilter.of(viewModel.options).length,
+          onSort: () => BooksSortSheet.show(
+            context,
+            selected: SortOption(
+              viewModel.options.orderBy,
+              viewModel.options.order,
+            ),
+            onSelected: (o) => viewModel.setSort(o.orderBy, o.order),
+          ),
+          onViewOptions: () => BooksViewOptionsSheet.show(context, viewModel),
+          onFilters: onOpenFilters,
+        ),
+      ),
+      SliverToBoxAdapter(
+        child: BooksActiveFiltersBar(
+          options: viewModel.options,
+          onRemove: viewModel.removeFilter,
+          loadTags: viewModel.loadTagOptions,
+          loadAuthors: viewModel.loadAuthorOptions,
         ),
       ),
       if (viewModel.isCacheList)
@@ -70,12 +87,11 @@ class BooksContent extends StatelessWidget {
           footer: _footer(l10n),
         ),
       ],
-      bottomBar: _bottomBar(l10n),
       wrap: (scrollView) => LoadMoreListener(
         enabled:
-            _infinite &&
             viewModel.hasMore &&
             !viewModel.isLoading &&
+            !viewModel.loadMoreFailed &&
             !viewModel.isPagingPaused,
         onLoadMore: viewModel.loadMore,
         child: RefreshIndicator(
@@ -108,25 +124,14 @@ class BooksContent extends StatelessWidget {
     );
   }
 
-  /// The page controls, fixed under the list in pages mode.
-  Widget? _bottomBar(AppLocalizations l10n) {
-    if (_infinite) return null;
-    return viewModel.isPagingPaused
-        ? _pausedNote(l10n, announce: true)
-        : Pagination(
-            currentPage: viewModel.options.page.value,
-            totalPages: viewModel.bookList?.totalPages.value ?? 1,
-            isLoading: viewModel.isLoading,
-            onPageChanged: viewModel.setPage,
-          );
-  }
-
   /// Pull to refresh has no accessibility action, so the note offers the
-  /// refresh itself to screen readers.
-  Widget _pausedNote(AppLocalizations l10n, {required bool announce}) {
+  /// refresh itself to screen readers. Reached by scrolling, so it is read
+  /// in order; announcing it again each time it is rebuilt would only repeat
+  /// the shell's banner.
+  Widget _pausedNote(AppLocalizations l10n) {
     return BooksListNote(
       message: l10n.booksOfflinePagingPaused,
-      announce: announce,
+      announce: false,
       onAction: viewModel.refresh,
       actionHint: l10n.booksOfflineRefreshAction,
     );
@@ -134,10 +139,11 @@ class BooksContent extends StatelessWidget {
 
   Widget? _footer(AppLocalizations l10n) {
     if (viewModel.isLoadingMore) return const AppLoadMoreFooter();
-    if (!_infinite) return null;
-    // Reached by scrolling, so it is read in order; announcing it again
-    // each time it is rebuilt would only repeat the shell's banner.
-    if (viewModel.isPagingPaused) return _pausedNote(l10n, announce: false);
+    // Not auto-retried on scroll: the user retries, or it would loop offline.
+    if (viewModel.loadMoreFailed) {
+      return BooksLoadMoreError(onRetry: viewModel.loadMore);
+    }
+    if (viewModel.isPagingPaused) return _pausedNote(l10n);
     if (viewModel.isCacheList && !viewModel.hasMore) {
       return BooksListNote(message: l10n.booksOfflineEndOfList);
     }

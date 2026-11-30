@@ -7,6 +7,7 @@ import 'package:gatuno/features/books/domain/entities/book_type.dart';
 import 'package:gatuno/features/books/presentation/components/molecules/books_offline_notice.dart';
 import 'package:gatuno/features/books/presentation/components/organisms/books_filter_sheet.dart';
 import 'package:gatuno/shared/components/atoms/app_button.dart';
+import 'package:gatuno/shared/components/atoms/app_sheet_handle.dart';
 import 'package:gatuno/features/books/presentation/models/filter_option.dart';
 import '../../../../../helpers/pump_app.dart';
 import '../../../../../helpers/test_injection.dart';
@@ -102,6 +103,32 @@ void main() {
         ),
       );
       expect(mangaChip.selected, true);
+    });
+
+    testWidgets('fills the height with a grabber, Clear and a plain Apply', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 800);
+      addTearDown(tester.view.reset);
+      await tester.pumpApp(
+        Scaffold(
+          body: _Host(
+            initial: const BookPageOptions(),
+            onApply: (_) {},
+            onClear: () {},
+            loadTags: _tags,
+            loadAuthors: _authors,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AppSheetHandle), findsOneWidget);
+      expect(find.text('Clear'), findsOneWidget);
+      expect(find.text('Apply'), findsOneWidget);
+      // The apply button stays at the bottom however short the content is.
+      expect(tester.getBottomLeft(find.byType(AppButton)).dy, greaterThan(700));
     });
 
     testWidgets('calls onClear when clear button is pressed', (tester) async {

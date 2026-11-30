@@ -14,6 +14,8 @@ import '../../domain/entities/books_view_preferences.dart';
 import '../../domain/repositories/books_repository.dart';
 import '../../domain/repositories/books_view_preferences_repository.dart';
 import 'package:equatable/equatable.dart';
+
+import '../models/books_active_filter.dart';
 import '../models/filter_option.dart';
 
 /// Where the list on screen came from.
@@ -32,6 +34,10 @@ class BooksState extends Equatable {
 
   /// True while a page is being appended after the current books.
   final bool isLoadingMore;
+
+  /// The last append failed; the page was rolled back, so [loadMore] retries
+  /// it. Cleared by the next fetch.
+  final bool loadMoreFailed;
   final String? error;
   final BooksViewPreferences preferences;
   final BookPageOptions options;
@@ -52,6 +58,7 @@ class BooksState extends Equatable {
     this.bookList,
     required this.isLoading,
     this.isLoadingMore = false,
+    this.loadMoreFailed = false,
     this.error,
     required this.preferences,
     required this.options,
@@ -86,6 +93,7 @@ class BooksState extends Equatable {
     BookList? Function()? bookList,
     bool? isLoading,
     bool? isLoadingMore,
+    bool? loadMoreFailed,
     String? Function()? error,
     BooksViewPreferences? preferences,
     BookPageOptions? options,
@@ -98,6 +106,7 @@ class BooksState extends Equatable {
       bookList: bookList != null ? bookList() : this.bookList,
       isLoading: isLoading ?? this.isLoading,
       isLoadingMore: isLoadingMore ?? this.isLoadingMore,
+      loadMoreFailed: loadMoreFailed ?? this.loadMoreFailed,
       error: error != null ? error() : this.error,
       preferences: preferences ?? this.preferences,
       options: options ?? this.options,
@@ -113,6 +122,7 @@ class BooksState extends Equatable {
     bookList,
     isLoading,
     isLoadingMore,
+    loadMoreFailed,
     error,
     preferences,
     options,
@@ -228,6 +238,7 @@ class BooksViewModel extends BaseStreamViewModel<BooksState> {
   bool get isLoading => state.isLoading;
   String? get error => state.error;
   bool get isLoadingMore => state.isLoadingMore;
+  bool get loadMoreFailed => state.loadMoreFailed;
   BooksViewPreferences get preferences => state.preferences;
   bool get hasMore => state.hasMore;
   BookPageOptions get options => state.options;
@@ -237,16 +248,12 @@ class BooksViewModel extends BaseStreamViewModel<BooksState> {
   bool get isOfflineMiss => state.isOfflineMiss;
   bool get isRefreshing => state.isRefreshing;
 
-  bool get _infinite =>
-      state.preferences.navigation == BooksNavigationMode.infinite;
-
   bool _fetchQueued = false;
 
   /// Fetches the list. A call made while a fetch is in flight is not dropped:
   /// one follow-up fetch runs afterwards with the options then in state, and
   /// the in-flight result is discarded because state no longer describes it.
-  /// In infinite navigation the list holds pages 1..N, so a plain fetch
-  /// restarts from page 1; with [append] the result is added after the
+  /// The list holds pages 1..N, so a plain fetch restarts from page 1; with [append] the result is added after the
   /// current books and, on failure, the page is rolled back so the next
   /// attempt retries it.
   Future<void> fetchBooks({bool append = false}) {
@@ -264,7 +271,7 @@ class BooksViewModel extends BaseStreamViewModel<BooksState> {
     );
 
     var newOptions = state.options;
-    if (!append && _infinite) {
+    if (!append) {
       newOptions = newOptions.copyWith(page: const PositiveInt(1));
     }
     final requestedPage = newOptions.page;
@@ -273,6 +280,7 @@ class BooksViewModel extends BaseStreamViewModel<BooksState> {
       state.copyWith(
         isLoading: true,
         isLoadingMore: append,
+        loadMoreFailed: false,
         error: () => null,
         options: newOptions,
       ),
@@ -354,11 +362,14 @@ class BooksViewModel extends BaseStreamViewModel<BooksState> {
       if (_takeQueued()) return await _fetch(append: false);
 
       final rolledBack = append ? _undoPageBump(requestedPage) : state.options;
+      // A failed append shows in the list footer with a retry, not as a
+      // snackbar over a list that is still on screen.
       emit(
         state.copyWith(
           isLoading: false,
           isLoadingMore: false,
-          error: () => e.toString(),
+          loadMoreFailed: append,
+          error: () => append ? null : e.toString(),
           isOfflineMiss: false,
           options: rolledBack,
         ),
@@ -413,28 +424,11 @@ class BooksViewModel extends BaseStreamViewModel<BooksState> {
     return true;
   }
 
-  /// Pages mode only: infinite mode appends through [loadMore].
-  void setPage(int page) {
-    if (_infinite ||
-        state.isPagingPaused ||
-        page < 1 ||
-        (state.bookList != null && page > state.bookList!.totalPages.value)) {
-      return;
-    }
-    AppLogger.i('Setting page to: $page', _logTag);
-    emit(
-      state.copyWith(options: state.options.copyWith(page: PositiveInt(page))),
-    );
-    fetchBooks();
-  }
-
-  /// Appends the next page in infinite mode; a no-op otherwise, while a fetch
-  /// is in flight, or when the last page is already loaded.
+  /// Appends the next page; a no-op while a fetch is in flight, paging is
+  /// paused or the last page is already loaded. Also the retry after a
+  /// failed append.
   Future<void> loadMore() async {
-    if (!_infinite ||
-        state.isLoading ||
-        state.isPagingPaused ||
-        !state.hasMore) {
+    if (state.isLoading || state.isPagingPaused || !state.hasMore) {
       return;
     }
     final next = state.options.page.value + 1;
@@ -471,23 +465,6 @@ class BooksViewModel extends BaseStreamViewModel<BooksState> {
     );
     AppLogger.i('Setting columns to: $clamped', _logTag);
     _updatePreferences(state.preferences.copyWith(columns: clamped));
-  }
-
-  /// Switching mode drops the loaded list and starts again from page 1.
-  void setNavigationMode(BooksNavigationMode mode) {
-    if (mode == state.preferences.navigation) return;
-    AppLogger.i('Setting navigation mode to: $mode', _logTag);
-    final preferences = state.preferences.copyWith(navigation: mode);
-    emit(
-      state.copyWith(
-        preferences: preferences,
-        bookList: () => null,
-        source: () => null,
-        options: state.options.copyWith(page: const PositiveInt(1)),
-      ),
-    );
-    _save(preferences);
-    fetchBooks();
   }
 
   void setSearch(String? search) {
@@ -566,6 +543,43 @@ class BooksViewModel extends BaseStreamViewModel<BooksState> {
         ),
       ),
     );
+    fetchBooks();
+  }
+
+  /// Drops one applied filter value (its chip) and reloads from page 1.
+  void removeFilter(BooksActiveFilter filter) {
+    AppLogger.i('Removing filter: ${filter.kind.name}', _logTag);
+    final o = state.options;
+    List<String>? without(List<String>? values) {
+      final rest = values?.where((v) => v != filter.id).toList();
+      return rest == null || rest.isEmpty ? null : rest;
+    }
+
+    final types = o.type?.where((t) => t.name != filter.id).toList();
+    final next = switch (filter.kind) {
+      BooksFilterKind.type => o.copyWith(
+        type: Optional.ofNullable(
+          types == null || types.isEmpty ? null : types,
+        ),
+      ),
+      BooksFilterKind.publication => o.copyWith(
+        publication: const Optional.empty(),
+        publicationOperator: const Optional.empty(),
+      ),
+      BooksFilterKind.tag => o.copyWith(
+        tags: Optional.ofNullable(without(o.tags)),
+      ),
+      BooksFilterKind.excludeTag => o.copyWith(
+        excludeTags: Optional.ofNullable(without(o.excludeTags)),
+      ),
+      BooksFilterKind.author => o.copyWith(
+        authors: Optional.ofNullable(without(o.authors)),
+      ),
+      BooksFilterKind.sensitive => o.copyWith(
+        sensitiveContent: Optional.ofNullable(without(o.sensitiveContent)),
+      ),
+    };
+    emit(state.copyWith(options: next.copyWith(page: const PositiveInt(1))));
     fetchBooks();
   }
 

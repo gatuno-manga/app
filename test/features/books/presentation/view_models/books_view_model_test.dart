@@ -15,6 +15,8 @@ import 'package:gatuno/features/books/domain/repositories/books_repository.dart'
 import 'package:gatuno/features/books/domain/repositories/books_view_preferences_repository.dart';
 import 'package:gatuno/features/books/domain/value_objects/book_id.dart';
 import 'package:gatuno/features/books/domain/value_objects/book_title.dart';
+import 'package:gatuno/features/books/domain/entities/book_type.dart';
+import 'package:gatuno/features/books/presentation/models/books_active_filter.dart';
 import 'package:gatuno/features/books/presentation/view_models/books_view_model.dart';
 import 'package:gatuno/features/settings/domain/use_cases/settings_service.dart';
 import 'package:mocktail/mocktail.dart';
@@ -304,7 +306,6 @@ void main() {
       const stored = BooksViewPreferences(
         layout: BooksLayoutMode.list,
         columns: 3,
-        navigation: BooksNavigationMode.pages,
       );
       when(() => mockPrefsRepository.current).thenReturn(stored);
 
@@ -344,84 +345,69 @@ void main() {
       verify(() => mockPrefsRepository.save(any())).called(3);
       verifyNever(() => mockRepository.getBooks(any()));
     });
+  });
 
-    test('setNavigationMode with the current value is a no-op', () async {
-      viewModel.setNavigationMode(BooksNavigationMode.infinite);
-      await flush();
-
-      verifyNever(() => mockPrefsRepository.save(any()));
-      verifyNever(() => mockRepository.getBooks(any()));
-    });
-
-    test(
-      'switching infinite to pages drops the list and fetches page 1',
-      () async {
-        when(
-          () => mockSettingsService.sensitiveContentEnabled,
-        ).thenReturn(true);
-        final seen = <int>[];
-        when(() => mockRepository.getBooks(any())).thenAnswer((inv) async {
-          final o = inv.positionalArguments.first as BookPageOptions;
-          seen.add(o.page.value);
-          return page(number: o.page.value, totalPages: 3, ids: ['p${o.page}']);
-        });
-        await viewModel.fetchBooks();
-        await viewModel.loadMore();
-        expect(viewModel.options.page.value, 2);
-        final states = <BooksState>[];
-        final sub = viewModel.stateStream.listen(states.add);
-
-        viewModel.setNavigationMode(BooksNavigationMode.pages);
-        await flush();
-        await sub.cancel();
-
-        expect(viewModel.preferences.navigation, BooksNavigationMode.pages);
-        expect(states.any((s) => s.bookList == null), isTrue);
-        expect(seen.last, 1);
-        expect(viewModel.options.page.value, 1);
-        expect(viewModel.bookList!.data.length, 1);
-      },
-    );
-
-    test(
-      'switching pages to infinite drops the page and fetches page 1',
-      () async {
-        when(
-          () => mockSettingsService.sensitiveContentEnabled,
-        ).thenReturn(true);
-        final seen = <int>[];
-        when(() => mockRepository.getBooks(any())).thenAnswer((inv) async {
-          final o = inv.positionalArguments.first as BookPageOptions;
-          seen.add(o.page.value);
-          return page(number: o.page.value, totalPages: 3, ids: ['p${o.page}']);
-        });
-        viewModel.setNavigationMode(BooksNavigationMode.pages);
-        await flush();
-        viewModel.setPage(2);
-        await flush();
-        expect(seen.last, 2);
-
-        viewModel.setNavigationMode(BooksNavigationMode.infinite);
-        await flush();
-
-        expect(seen.last, 1);
-        expect(viewModel.options.page.value, 1);
-      },
-    );
-
-    test('setPage is ignored in infinite mode', () async {
+  group('BooksViewModel removeFilter', () {
+    setUp(() {
       when(() => mockSettingsService.sensitiveContentEnabled).thenReturn(true);
       when(
         () => mockRepository.getBooks(any()),
-      ).thenAnswer((_) async => page(number: 1, totalPages: 3, ids: ['a']));
-      await viewModel.fetchBooks();
-      clearInteractions(mockRepository);
+      ).thenAnswer((_) async => page(number: 1, totalPages: 1, ids: ['a']));
+    });
 
-      viewModel.setPage(3);
+    test('drops one tag and keeps the rest, from page 1', () async {
+      viewModel.updateFilters(tags: ['t1', 't2'], type: [TypeBook.manga]);
       await flush();
 
+      viewModel.removeFilter(
+        const BooksActiveFilter(BooksFilterKind.tag, 't1'),
+      );
+      await flush();
+
+      expect(viewModel.options.tags, ['t2']);
+      expect(viewModel.options.type, [TypeBook.manga]);
       expect(viewModel.options.page.value, 1);
-      verifyNever(() => mockRepository.getBooks(any()));
+    });
+
+    test('the last value of a list leaves the filter unset', () async {
+      viewModel.updateFilters(type: [TypeBook.manga]);
+      await flush();
+
+      viewModel.removeFilter(
+        const BooksActiveFilter(BooksFilterKind.type, 'manga'),
+      );
+      await flush();
+
+      expect(viewModel.options.type, isNull);
+    });
+
+    test('removing the year drops its operator too', () async {
+      viewModel.updateFilters(publication: 2020, publicationOperator: 'gte');
+      await flush();
+
+      viewModel.removeFilter(
+        const BooksActiveFilter(BooksFilterKind.publication, ''),
+      );
+      await flush();
+
+      expect(viewModel.options.publication, isNull);
+      expect(viewModel.options.publicationOperator, isNull);
+    });
+
+    test('refetches without the removed value', () async {
+      viewModel.updateFilters(authors: ['a1']);
+      await flush();
+      clearInteractions(mockRepository);
+
+      viewModel.removeFilter(
+        const BooksActiveFilter(BooksFilterKind.author, 'a1'),
+      );
+      await flush();
+
+      final sent =
+          verify(() => mockRepository.getBooks(captureAny())).captured.single
+              as BookPageOptions;
+      expect(sent.authors, isNull);
     });
   });
 
@@ -459,7 +445,7 @@ void main() {
       final states = <BooksState>[];
       final sub = viewModel.stateStream.listen(states.add);
 
-      viewModel.setNavigationMode(BooksNavigationMode.pages);
+      viewModel.setSort('title', SortOrder.asc);
       second.complete(page(number: 2, totalPages: 3, ids: ['stale']));
       await append;
       await flush();
@@ -469,20 +455,6 @@ void main() {
       expect(shown.map((b) => b.id.value), isNot(contains('stale')));
       expect(viewModel.bookList!.data.map((b) => b.id.value), ['a']);
       expect(viewModel.isLoading, isFalse);
-    });
-
-    test('is ignored in pages mode', () async {
-      when(
-        () => mockRepository.getBooks(any()),
-      ).thenAnswer((_) async => page(number: 1, totalPages: 2, ids: ['a']));
-      viewModel.setNavigationMode(BooksNavigationMode.pages);
-      await flush();
-      clearInteractions(mockRepository);
-
-      await viewModel.loadMore();
-
-      verifyNever(() => mockRepository.getBooks(any()));
-      expect(viewModel.options.page.value, 1);
     });
 
     test('is ignored when there are no more pages', () async {
@@ -520,13 +492,14 @@ void main() {
     });
 
     test(
-      'failure keeps the books, rolls the page back and sets error',
+      'failure keeps the books, rolls the page back and flags the footer',
       () async {
         var calls = 0;
         when(() => mockRepository.getBooks(any())).thenAnswer((_) async {
           calls++;
           if (calls == 1) return page(number: 1, totalPages: 3, ids: ['a']);
-          throw Exception('offline');
+          if (calls == 2) throw Exception('offline');
+          return page(number: 2, totalPages: 3, ids: ['b']);
         });
         await viewModel.fetchBooks();
 
@@ -534,8 +507,17 @@ void main() {
 
         expect(viewModel.bookList!.data.map((b) => b.id.value), ['a']);
         expect(viewModel.options.page.value, 1);
-        expect(viewModel.error, 'Exception: offline');
+        expect(viewModel.loadMoreFailed, isTrue);
+        // The footer carries the failure; no snackbar over the list.
+        expect(viewModel.error, isNull);
         expect(viewModel.isLoading, isFalse);
+
+        // loadMore is the retry: it asks for the same page again.
+        await viewModel.loadMore();
+
+        expect(viewModel.loadMoreFailed, isFalse);
+        expect(viewModel.bookList!.data.map((b) => b.id.value), ['a', 'b']);
+        expect(viewModel.options.page.value, 2);
       },
     );
   });
@@ -543,24 +525,6 @@ void main() {
   group('BooksViewModel fetch queueing and preferences', () {
     setUp(() {
       when(() => mockSettingsService.sensitiveContentEnabled).thenReturn(true);
-    });
-
-    test('setNavigationMode emits one state with the reset list', () async {
-      when(
-        () => mockRepository.getBooks(any()),
-      ).thenAnswer((_) async => page(number: 1, totalPages: 2, ids: ['a']));
-      await viewModel.fetchBooks();
-      final states = <BooksState>[];
-      final sub = viewModel.stateStream.skip(1).listen(states.add);
-
-      viewModel.setNavigationMode(BooksNavigationMode.pages);
-      await flush();
-      await sub.cancel();
-
-      final first = states.first;
-      expect(first.preferences.navigation, BooksNavigationMode.pages);
-      expect(first.bookList, isNull);
-      expect(first.options.page.value, 1);
     });
 
     test('a plain fetch in infinite mode restarts from page 1', () async {
@@ -578,23 +542,6 @@ void main() {
       expect(seen, [1, 2, 1]);
       expect(viewModel.bookList!.data.length, 1);
       expect(viewModel.options.page.value, 1);
-    });
-
-    test('a plain fetch in pages mode keeps the current page', () async {
-      final seen = <int>[];
-      when(() => mockRepository.getBooks(any())).thenAnswer((inv) async {
-        final o = inv.positionalArguments.first as BookPageOptions;
-        seen.add(o.page.value);
-        return page(number: o.page.value, totalPages: 3, ids: ['p${o.page}']);
-      });
-      viewModel.setNavigationMode(BooksNavigationMode.pages);
-      await flush();
-      viewModel.setPage(2);
-      await flush();
-
-      await viewModel.fetchBooks();
-
-      expect(seen.last, 2);
     });
 
     test(
@@ -705,19 +652,6 @@ void main() {
         (call as BookPageOptions).page.value,
     ];
 
-    BooksViewModel inPagesMode() {
-      when(() => mockPrefsRepository.current).thenReturn(
-        const BooksViewPreferences(navigation: BooksNavigationMode.pages),
-      );
-      viewModel.dispose();
-      return viewModel = BooksViewModel(
-        repository: mockRepository,
-        settingsService: mockSettingsService,
-        viewPreferencesRepository: mockPrefsRepository,
-        connectivity: connectivity,
-      );
-    }
-
     test('marks a list fetched online as coming from the server', () async {
       stubPages();
       await viewModel.fetchBooks();
@@ -775,15 +709,13 @@ void main() {
     });
 
     test('a server list pauses page changes while offline', () async {
-      inPagesMode();
       stubPages();
       await viewModel.fetchBooks();
       clearInteractions(mockRepository);
       connectivity.goOffline();
       await flush();
 
-      viewModel.setPage(2);
-      await flush();
+      await viewModel.loadMore();
 
       verifyNever(() => mockRepository.getBooks(any()));
       expect(viewModel.options.page.value, 1);
@@ -849,11 +781,9 @@ void main() {
     test(
       'a page change answered by the cache keeps the server page, paused',
       () async {
-        inPagesMode();
         stubPages(totalPages: 5);
         await viewModel.fetchBooks();
-        viewModel.setPage(2);
-        await flush();
+        await viewModel.loadMore();
         when(() => mockRepository.getBooks(any())).thenAnswer((inv) async {
           // The request for page 3 drops and the cache answers it.
           connectivity.reportUnreachable();
@@ -862,13 +792,12 @@ void main() {
         });
         clearInteractions(mockRepository);
 
-        viewModel.setPage(3);
-        await flush();
+        await viewModel.loadMore();
         await flush();
 
         expect(requestedPages(), [3]);
         expect(viewModel.options.page.value, 2);
-        expect(viewModel.bookList!.data.single.id.value, 'server-2');
+        expect(viewModel.bookList!.data.last.id.value, 'server-2');
         expect(viewModel.state.source, BooksListSource.server);
         expect(viewModel.isPagingPaused, isTrue);
         expect(viewModel.isLoading, isFalse);
@@ -896,21 +825,18 @@ void main() {
     test(
       'an empty cache on a page change keeps the server page, paused',
       () async {
-        inPagesMode();
         stubPages(totalPages: 5);
         await viewModel.fetchBooks();
-        viewModel.setPage(2);
-        await flush();
+        await viewModel.loadMore();
         when(() => mockRepository.getBooks(any())).thenAnswer((_) async {
           connectivity.reportUnreachable();
           throw OfflineException();
         });
 
-        viewModel.setPage(3);
-        await flush();
+        await viewModel.loadMore();
         await flush();
 
-        expect(viewModel.bookList!.data.single.id.value, 'server-2');
+        expect(viewModel.bookList!.data.last.id.value, 'server-2');
         expect(viewModel.options.page.value, 2);
         expect(viewModel.isOfflineMiss, isFalse);
         expect(viewModel.isPagingPaused, isTrue);
@@ -948,27 +874,6 @@ void main() {
       expect(viewModel.isPagingPaused, isTrue);
     });
 
-    test(
-      'switching navigation mode forgets the source with the list',
-      () async {
-        stubPages();
-        connectivity.goOffline();
-        await flush();
-        await viewModel.fetchBooks();
-        final states = <BooksState>[];
-        final sub = viewModel.stateStream.listen(states.add);
-
-        viewModel.setNavigationMode(BooksNavigationMode.pages);
-        await flush();
-        await sub.cancel();
-
-        expect(
-          states.any((s) => s.bookList == null && s.source == null),
-          isTrue,
-        );
-      },
-    );
-
     test('the picker reset runs even when a fetch saw offline first', () async {
       when(() => mockRepository.getTags()).thenAnswer(
         (_) async => [const Tag(id: TagId('t'), name: TagName('T'))],
@@ -987,11 +892,9 @@ void main() {
     });
 
     test('an offline refresh probes the server, then loads page 1', () async {
-      inPagesMode();
       stubPages();
       await viewModel.fetchBooks();
-      viewModel.setPage(2);
-      await flush();
+      await viewModel.loadMore();
       connectivity.goOffline();
       await flush();
       clearInteractions(mockRepository);

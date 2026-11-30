@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatuno/features/books/domain/entities/books_view_preferences.dart';
 import 'package:gatuno/features/books/presentation/components/molecules/books_columns_picker.dart';
+import 'package:gatuno/features/books/presentation/components/molecules/books_view_mode_selector.dart';
 import 'package:gatuno/features/books/presentation/components/organisms/books_view_options_sheet.dart';
 
 import '../../../../../helpers/pump_app.dart';
@@ -23,7 +24,7 @@ void main() {
     double width = phoneWidth,
     BooksViewPreferences prefs = const BooksViewPreferences(),
     ValueChanged<int>? onColumnsChanged,
-    ValueChanged<BooksNavigationMode>? onNavigationChanged,
+    ValueChanged<BooksLayoutMode>? onLayoutChanged,
   }) {
     setWindowSize(tester, Size(width, 844));
     return tester.pumpApp(
@@ -32,32 +33,35 @@ void main() {
           preferences: states.stream,
           initial: prefs,
           onColumnsChanged: onColumnsChanged ?? (_) {},
-          onNavigationChanged: onNavigationChanged ?? (_) {},
+          onLayoutChanged: onLayoutChanged ?? (_) {},
         ),
       ),
     );
   }
 
-  testWidgets('shows the title and both pickers', (tester) async {
+  testWidgets('shows the title, the layout selector and the Columns picker', (
+    tester,
+  ) async {
     await pump(tester);
 
     expect(find.text('View options'), findsOneWidget);
     expect(find.text('Columns'), findsOneWidget);
-    expect(find.text('Navigation'), findsOneWidget);
-    expect(find.text('Pages'), findsOneWidget);
-    expect(find.text('Infinite scroll'), findsOneWidget);
+    expect(find.byType(BooksViewModeSelector), findsOneWidget);
+    expect(find.text('Navigation'), findsNothing);
+    expect(find.text('Pages'), findsNothing);
   });
 
   for (final width in [tabletPortraitWidth, tabletLandscapeWidth]) {
-    testWidgets('hides the Columns picker at $width dp, keeps Navigation', (
-      tester,
-    ) async {
-      await pump(tester, width: width);
+    testWidgets(
+      'hides the Columns picker at $width dp, keeps the layout selector',
+      (tester) async {
+        await pump(tester, width: width);
 
-      expect(find.byType(BooksColumnsPicker), findsNothing);
-      expect(find.text('Columns'), findsNothing);
-      expect(find.text('Navigation'), findsOneWidget);
-    });
+        expect(find.byType(BooksColumnsPicker), findsNothing);
+        expect(find.text('Columns'), findsNothing);
+        expect(find.byType(BooksViewModeSelector), findsOneWidget);
+      },
+    );
   }
 
   testWidgets('shows the Columns picker on a phone', (tester) async {
@@ -75,13 +79,13 @@ void main() {
     expect(columns, 3);
   });
 
-  testWidgets('tapping a navigation mode reports it', (tester) async {
-    BooksNavigationMode? mode;
-    await pump(tester, onNavigationChanged: (v) => mode = v);
+  testWidgets('tapping a layout reports it', (tester) async {
+    BooksLayoutMode? layout;
+    await pump(tester, onLayoutChanged: (v) => layout = v);
 
-    await tester.tap(find.text('Pages'));
+    await tester.tap(find.bySemanticsLabel('List'));
 
-    expect(mode, BooksNavigationMode.pages);
+    expect(layout, BooksLayoutMode.list);
   });
 
   testWidgets('columns picker is disabled in list layout', (tester) async {

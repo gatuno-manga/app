@@ -1426,7 +1426,7 @@
     },
     {
       "id": "books-controls-code-differences",
-      "summary": "The #228 frames draw the phone books list as one control row with sheets, so code differs and #229 closes each item: sort is a `PopupMenuButton` in the app bar (`books_sort_action.dart`) and the filter button sits beside it, not in a row of three icon buttons under the search field; code has no online/downloaded source selector at all (the Figma `Core/Molecule/Seletor cíclico/Fonte` in the row is a design decision for a later code task); the body toolbar (`books_view_toolbar.dart`) holds the view selector and the view options button, while Figma puts the view selector inside the view options sheet; that sheet still offers the Pages or Infinite option and the list still has a fixed pagination bar (Figma phone frames have neither: the phone is infinite scroll only); the filter button has no active-count badge; the load-more footer has no error with retry state; the filter sheet wraps its content up to 70% of the window height instead of filling it, reads \"Aplicar Filtros\" where Figma says \"Aplicar\", and has no grabber (the pinned apply button and the \"Limpar\" header already match). The tablet frames (#171) keep `Paginação/Página`, the old toolbar and the side sheet, untouched by #228."
+      "summary": "The #228 frames draw the phone books list as one control row with sheets; #229 built them in code: sort, view options and filters are three icon buttons in `BooksControlsRow` (`books_controls_row.dart`) under the search field, the sort opens `BooksSortSheet` (radio rows), the view selector lives in the view options sheet, the filter button carries the active-filter count badge and removable chips (`BooksActiveFiltersBar`) sit under the row, the load-more footer has an error state with \"Tentar novamente\" (`BooksLoadMoreError`), and the filter sheet fills the height with a grabber, \"Limpar\" and a pinned \"Aplicar\". Still differing: code has no online/downloaded source selector (the Figma `Core/Molecule/Seletor cíclico/Fonte` in the row; follow-up #325); the control row scrolls with the list, so it leaves the screen when the list is scrolled (the floating bar hides the row until the list is back near the top); the pagination bar and the Pages or Infinite option were removed on every window size, while the tablet frames (#171) still draw `Paginação/Página` (follow-up #324 redraws them without it)."
     }
   ],
   "components": {
@@ -1610,7 +1610,7 @@
       "figmaNode": "1124:9594",
       "variants": "text properties Label, Value; added in #265 to replace hand-drawn copies in the frames, no shared widget yet",
       "code": [
-        "lib/features/books/presentation/components/molecules/books_sort_action.dart"
+        "lib/features/books/presentation/components/atoms/books_sort_action.dart"
       ],
       "issue": 265
     },

@@ -8,12 +8,16 @@ import 'package:gatuno/features/books/domain/entities/book.dart';
 import 'package:gatuno/features/books/domain/entities/book_page_options.dart';
 import 'package:gatuno/features/books/domain/entities/books_view_preferences.dart';
 import 'package:gatuno/features/books/presentation/view_models/books_view_model.dart';
-import 'package:gatuno/features/books/presentation/components/organisms/books_view_toolbar.dart';
+import 'package:gatuno/features/books/presentation/models/books_active_filter.dart';
+import 'package:gatuno/features/books/presentation/components/molecules/books_controls_row.dart';
+import 'package:gatuno/features/books/presentation/components/molecules/books_load_more_error.dart';
+import 'package:gatuno/features/books/presentation/components/organisms/books_sort_sheet.dart';
+import 'package:gatuno/features/books/presentation/components/organisms/books_view_options_sheet.dart';
+import 'package:gatuno/features/books/domain/entities/book_type.dart';
 import 'package:gatuno/features/books/presentation/components/molecules/books_view_mode_selector.dart';
 import 'package:gatuno/features/books/presentation/views/books_screen.dart';
 import 'package:gatuno/shared/components/atoms/app_load_more_footer.dart';
 import 'package:gatuno/shared/components/molecules/app_offline_empty_view.dart';
-import 'package:gatuno/shared/components/molecules/pagination.dart';
 import 'package:gatuno/features/books/presentation/components/molecules/books_offline_notice.dart';
 import 'package:gatuno/features/books/books_launch_intent.dart';
 import 'package:go_router/go_router.dart';
@@ -41,6 +45,7 @@ void main() {
     registerFallbackValue(BookId('dummy'));
     registerFallbackValue(const BookPageOptions());
     registerFallbackValue(SortOrder.asc);
+    registerFallbackValue(const BooksActiveFilter(BooksFilterKind.tag, ''));
   });
 
   late StreamController<BooksState> stateController;
@@ -64,6 +69,13 @@ void main() {
     ).thenReturn(const BooksViewPreferences());
     when(() => mockViewModel.hasMore).thenReturn(false);
     when(() => mockViewModel.isLoadingMore).thenReturn(false);
+    when(() => mockViewModel.loadMoreFailed).thenReturn(false);
+    when(
+      () => mockViewModel.loadTagOptions(),
+    ).thenAnswer((_) async => const []);
+    when(
+      () => mockViewModel.loadAuthorOptions(),
+    ).thenAnswer((_) async => const []);
     when(() => mockViewModel.isOffline).thenReturn(false);
     when(() => mockViewModel.isCacheList).thenReturn(false);
     when(() => mockViewModel.isPagingPaused).thenReturn(false);
@@ -177,6 +189,7 @@ void main() {
     when(() => mockViewModel.preferences).thenReturn(state.preferences);
     when(() => mockViewModel.hasMore).thenReturn(state.hasMore);
     when(() => mockViewModel.isLoadingMore).thenReturn(state.isLoadingMore);
+    when(() => mockViewModel.loadMoreFailed).thenReturn(state.loadMoreFailed);
     when(() => mockViewModel.options).thenReturn(state.options);
     when(() => mockViewModel.isOffline).thenReturn(state.isOffline);
     when(() => mockViewModel.isCacheList).thenReturn(state.isCacheList);
@@ -186,45 +199,22 @@ void main() {
   }
 
   group('view options', () {
-    testWidgets('shows the view toolbar with the mode selector', (
+    testWidgets('shows the controls row, with the mode selector in a sheet', (
       tester,
     ) async {
       stubState(BooksState.initial().copyWith(bookList: () => listOf(1)));
 
       await tester.pumpApp(createWidgetUnderTest());
 
-      expect(find.byType(BooksViewToolbar), findsOneWidget);
+      expect(find.byType(BooksControlsRow), findsOneWidget);
+      expect(find.byType(PopupMenuButton<SortOption>), findsNothing);
+      expect(find.byType(BooksViewModeSelector), findsNothing);
+
+      await tester.tap(find.byTooltip('View options'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BooksViewOptionsSheet), findsOneWidget);
       expect(find.byType(BooksViewModeSelector), findsOneWidget);
-    });
-
-    testWidgets('hides the pagination bar in infinite mode', (tester) async {
-      stubState(
-        BooksState.initial().copyWith(
-          bookList: () => listOf(1, totalPages: 5),
-          preferences: const BooksViewPreferences(
-            navigation: BooksNavigationMode.infinite,
-          ),
-        ),
-      );
-
-      await tester.pumpApp(createWidgetUnderTest());
-
-      expect(find.byType(Pagination), findsNothing);
-    });
-
-    testWidgets('shows the pagination bar in pages mode', (tester) async {
-      stubState(
-        BooksState.initial().copyWith(
-          bookList: () => listOf(1, totalPages: 5),
-          preferences: const BooksViewPreferences(
-            navigation: BooksNavigationMode.pages,
-          ),
-        ),
-      );
-
-      await tester.pumpApp(createWidgetUnderTest());
-
-      expect(find.byType(Pagination), findsOneWidget);
     });
 
     testWidgets('shows the load-more footer while appending', (tester) async {
@@ -233,10 +223,7 @@ void main() {
           bookList: () => listOf(1, totalPages: 5),
           isLoading: true,
           isLoadingMore: true,
-          preferences: const BooksViewPreferences(
-            navigation: BooksNavigationMode.infinite,
-            columns: 4,
-          ),
+          preferences: const BooksViewPreferences(columns: 4),
         ),
       );
 
@@ -294,6 +281,8 @@ void main() {
       stubState(BooksState.initial().copyWith(bookList: () => listOf(1)));
 
       await tester.pumpApp(createWidgetUnderTest());
+      await tester.tap(find.byTooltip('View options'));
+      await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Covers'));
 
       verify(
@@ -316,13 +305,102 @@ void main() {
     });
   });
 
+  group('controls', () {
+    testWidgets('the sort sheet marks the current sort and applies a pick', (
+      tester,
+    ) async {
+      when(() => mockViewModel.setSort(any(), any())).thenReturn(null);
+      stubState(BooksState.initial().copyWith(bookList: () => listOf(1)));
+      await tester.pumpApp(createWidgetUnderTest());
+
+      await tester.tap(find.byTooltip('Sort'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(BooksSortSheet), findsOneWidget);
+      expect(find.byType(RadioListTile<SortOption>), findsNothing);
+      final group = tester.widget<RadioGroup<SortOption>>(
+        find.byType(RadioGroup<SortOption>),
+      );
+      expect(group.groupValue, const SortOption('createdAt', SortOrder.desc));
+
+      await tester.tap(find.text('Alphabetical A-Z'));
+      await tester.pumpAndSettle();
+
+      verify(() => mockViewModel.setSort('title', SortOrder.asc)).called(1);
+      expect(find.byType(BooksSortSheet), findsNothing);
+    });
+
+    testWidgets('the filter button counts the applied filters', (tester) async {
+      stubState(
+        BooksState.initial().copyWith(
+          bookList: () => listOf(1),
+          options: const BookPageOptions(
+            type: [TypeBook.manga],
+            sensitiveContent: ['Gore'],
+          ),
+        ),
+      );
+
+      await tester.pumpApp(createWidgetUnderTest());
+
+      expect(
+        find.descendant(of: find.byType(Badge), matching: find.text('2')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('no badge when no filter applies', (tester) async {
+      stubState(BooksState.initial().copyWith(bookList: () => listOf(1)));
+
+      await tester.pumpApp(createWidgetUnderTest());
+
+      expect(tester.widget<Badge>(find.byType(Badge)).isLabelVisible, isFalse);
+    });
+
+    testWidgets('applied filters show as chips that remove one value', (
+      tester,
+    ) async {
+      when(() => mockViewModel.removeFilter(any())).thenReturn(null);
+      stubState(
+        BooksState.initial().copyWith(
+          bookList: () => listOf(1),
+          options: const BookPageOptions(type: [TypeBook.manga]),
+        ),
+      );
+      await tester.pumpApp(createWidgetUnderTest());
+
+      expect(find.widgetWithText(InputChip, 'Manga'), findsOneWidget);
+      await tester.tap(find.byTooltip('Remove filter Manga'));
+
+      final removed =
+          verify(() => mockViewModel.removeFilter(captureAny())).captured.single
+              as BooksActiveFilter;
+      expect(removed.kind, BooksFilterKind.type);
+      expect(removed.id, 'manga');
+    });
+
+    testWidgets('a failed append shows the error footer and retries', (
+      tester,
+    ) async {
+      stubState(
+        BooksState.initial().copyWith(
+          bookList: () => listOf(1, totalPages: 3),
+          loadMoreFailed: true,
+          preferences: const BooksViewPreferences(columns: 4),
+        ),
+      );
+      await tester.pumpApp(createWidgetUnderTest());
+
+      expect(find.byType(BooksLoadMoreError), findsOneWidget);
+      await tester.tap(find.text('Try again'));
+
+      verify(() => mockViewModel.loadMore()).called(1);
+    });
+  });
+
   group('offline', () {
     // Four columns keep the end of the list on the test screen.
-    const infinite = BooksViewPreferences(
-      navigation: BooksNavigationMode.infinite,
-      columns: 4,
-    );
-    const pages = BooksViewPreferences(navigation: BooksNavigationMode.pages);
+    const infinite = BooksViewPreferences(columns: 4);
 
     testWidgets('a cache list shows the offline notice', (tester) async {
       stubState(
@@ -373,24 +451,6 @@ void main() {
       expect(find.textContaining('Pull to refresh'), findsOneWidget);
     });
 
-    testWidgets('pages mode replaces the pagination with the hint offline', (
-      tester,
-    ) async {
-      stubState(
-        BooksState.initial().copyWith(
-          bookList: () => listOf(1, totalPages: 3),
-          source: () => BooksListSource.server,
-          isOffline: true,
-          preferences: pages,
-        ),
-      );
-
-      await tester.pumpApp(createWidgetUnderTest());
-
-      expect(find.byType(Pagination), findsNothing);
-      expect(find.textContaining('Pull to refresh'), findsOneWidget);
-    });
-
     testWidgets('the paused hint offers the refresh to screen readers', (
       tester,
     ) async {
@@ -400,7 +460,6 @@ void main() {
           bookList: () => listOf(1, totalPages: 3),
           source: () => BooksListSource.server,
           isOffline: true,
-          preferences: pages,
         ),
       );
 
@@ -410,7 +469,6 @@ void main() {
         tester.getSemantics(hint),
         matchesSemantics(
           label: 'Pull to refresh to see the books saved on this device.',
-          isLiveRegion: true,
           isButton: true,
           hasTapAction: true,
           onTapHint: 'show the books saved on this device',

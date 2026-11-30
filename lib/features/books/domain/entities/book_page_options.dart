@@ -17,6 +17,13 @@ class SortOption {
   final String orderBy;
   final SortOrder order;
   const SortOption(this.orderBy, this.order);
+
+  @override
+  bool operator ==(Object other) =>
+      other is SortOption && other.orderBy == orderBy && other.order == order;
+
+  @override
+  int get hashCode => Object.hash(orderBy, order);
 }
 
 @JsonSerializable(includeIfNull: false)

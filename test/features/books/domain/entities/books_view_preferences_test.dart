@@ -3,12 +3,11 @@ import 'package:gatuno/features/books/domain/entities/books_view_preferences.dar
 
 void main() {
   group('BooksViewPreferences', () {
-    test('defaults are grid, 2 columns, infinite', () {
+    test('defaults are grid, 2 columns', () {
       const prefs = BooksViewPreferences();
 
       expect(prefs.layout, BooksLayoutMode.grid);
       expect(prefs.columns, 2);
-      expect(prefs.navigation, BooksNavigationMode.infinite);
     });
 
     test('copyWith replaces only the given field', () {
@@ -18,7 +17,6 @@ void main() {
 
       expect(changed.columns, 3);
       expect(changed.layout, prefs.layout);
-      expect(changed.navigation, prefs.navigation);
     });
 
     test('equality is by value', () {

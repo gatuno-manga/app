@@ -281,7 +281,7 @@ abstract class AppLocalizations {
   /// No description provided for @booksApplyFilters.
   ///
   /// In en, this message translates to:
-  /// **'Apply Filters'**
+  /// **'Apply'**
   String get booksApplyFilters;
 
   /// No description provided for @booksClearFilters.
@@ -596,29 +596,29 @@ abstract class AppLocalizations {
   /// **'Covers'**
   String get booksViewCover;
 
+  /// No description provided for @booksLoadMoreError.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load more books'**
+  String get booksLoadMoreError;
+
+  /// No description provided for @booksFilterRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove filter {name}'**
+  String booksFilterRemove(String name);
+
+  /// No description provided for @booksFilterExcluded.
+  ///
+  /// In en, this message translates to:
+  /// **'Not {name}'**
+  String booksFilterExcluded(String name);
+
   /// No description provided for @booksViewColumns.
   ///
   /// In en, this message translates to:
   /// **'Columns'**
   String get booksViewColumns;
-
-  /// No description provided for @booksViewNavigation.
-  ///
-  /// In en, this message translates to:
-  /// **'Navigation'**
-  String get booksViewNavigation;
-
-  /// No description provided for @booksViewNavigationPages.
-  ///
-  /// In en, this message translates to:
-  /// **'Pages'**
-  String get booksViewNavigationPages;
-
-  /// No description provided for @booksViewNavigationInfinite.
-  ///
-  /// In en, this message translates to:
-  /// **'Infinite scroll'**
-  String get booksViewNavigationInfinite;
 
   /// No description provided for @scrapingStatusReady.
   ///
