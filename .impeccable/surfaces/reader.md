@@ -128,6 +128,6 @@ Accessibility for the implementation: stepper buttons and selectors are below 48
 Rules in DESIGN.md (Layout, "System bars, edge to edge and immersive reading"); built in #233 and #234.
 - Shown frames (`874:2`, `874:69`, `874:585`, `874:643`, and the sheet and Creme frames) carry `App/Atom/Barra de status` and `App/Atom/Barra de gestos` overlays; the top bar is 80 dp (inset + 56) and the bottom bar 96 dp (72 + inset).
 - Immersive frames (all chrome hidden): `1158:10162` image, `1158:10252` text, `1158:10317` PDF, `1158:10418` EPUB; the rule note is `1158:10480`.
-- Toggle: tap on the central third shows or hides all chrome; scroll never does; bars overlay without reflow.
+- Toggle: tap on the central third shows or hides all chrome (the reader opens with it shown); scroll never does; bars overlay without reflow, so content does not read the live inset.
 - Bars return on the centre tap, at the end of the chapter and when the settings sheet opens (closing restores the previous state).
-- Status bar icons follow the reader theme background (Padrão light icons; Sépia, Creme, Alto contraste dark icons).
+- Status bar icons follow the resolved reader background (`ReaderPalette.background`) by luminance: Padrão follows the app theme, Sépia and Creme are light (dark icons), Alto contraste is black (light icons). No scrim in readers.
