@@ -68,3 +68,7 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 - Sign-up validation errors (the password rules above) and server errors are not drawn; no web frame exists (web section `859:27` is empty).
 - Neither Figma nor code has a show/hide control on the password field (`obscureText: true`).
 - Autofill hints and the go-back action (pop, falling back to `/home`, for guest use) are not visible in Figma; the frames have no guest back affordance.
+
+## System bars (issue #232)
+
+Rules in DESIGN.md (Layout, "System bars, edge to edge and immersive reading"). Sign in, sign up and MFA frames carry the status bar and gesture bar overlays; their content starts 24 dp lower, below the status bar, and no hero draws under it.

@@ -64,3 +64,7 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 - Code bolds the title (`headlineMedium` is `Título/1` at w600; `fontWeight: FontWeight.bold` makes it w700); Figma uses `Título/1` as is.
 - The empty-URL message appears in the same slot as the connection message; only the connection one is drawn.
 - No web frame exists.
+
+## System bars (issue #232)
+
+Rules in DESIGN.md (Layout, "System bars, edge to edge and immersive reading"). The welcome frames carry the status bar and gesture bar overlays; the column keeps its centering inside the area between the two insets.

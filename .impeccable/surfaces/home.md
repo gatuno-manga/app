@@ -64,3 +64,7 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 
 ## Implementation status (#251)
 - #251: Home uses `AppTopBar` (logo, `AppProfileAction` for guests and signed-in users, opening `/settings` in the Home tab) over sliver sections; "Ver tudo" links go through `context.goToBooks` (nonce query param, so the same link twice works). "Ver tudo" on Continue reading stays hidden until #132.
+
+## System bars (issue #232)
+
+Rules in DESIGN.md (Layout, "System bars, edge to edge and immersive reading"). `913:1380` and its states carry the status bar and gesture bar overlays; the top bar fill extends under the status bar (24 dp more padding on top, 24 dp at the bottom). The carousel is below the top bar, so it is not a status bar hero. `1158:10002` is the Light sample with dark status bar icons.

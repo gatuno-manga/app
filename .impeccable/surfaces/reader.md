@@ -122,3 +122,12 @@ Gaps:
 - Page theme as a colour filter is a proposal; the PDF renderer in #19 decides whether it is feasible.
 
 Accessibility for the implementation: stepper buttons and selectors are below 48 dp in the Figma components, so code must pad the hit area to at least 48 dp. Give each stepper button a separate label (decrease and increase) with the current value in the row title, and expose each selector with its row title as the label.
+
+## System bars and immersive reading (issue #232)
+
+Rules in DESIGN.md (Layout, "System bars, edge to edge and immersive reading"); built in #233 and #234.
+- Shown frames (`874:2`, `874:69`, `874:585`, `874:643`, and the sheet and Creme frames) carry `App/Atom/Barra de status` and `App/Atom/Barra de gestos` overlays; the top bar is 80 dp (inset + 56) and the bottom bar 96 dp (72 + inset).
+- Immersive frames (all chrome hidden): `1158:10162` image, `1158:10252` text, `1158:10317` PDF, `1158:10418` EPUB; the rule note is `1158:10480`.
+- Toggle: tap on the central third shows or hides all chrome; scroll never does; bars overlay without reflow.
+- Bars return on the centre tap, at the end of the chapter and when the settings sheet opens (closing restores the previous state).
+- Status bar icons follow the reader theme background (Padrão light icons; Sépia, Creme, Alto contraste dark icons).
