@@ -3,14 +3,14 @@
 Anchors a single app surface for `/impeccable critique` and related commands. Facts come from the Gatuno Figma file (page "04 · Telas Mobile (App)", file key `QlUrvomONqwfefHCwTg0Hh`) and the repo; the download controls of issue #165 are new design in the section "Livro — ficha do livro (/books/:id)" (`1037:7224`). Token keys refer to `.impeccable/design.json`.
 
 ## Route
-- Figma: /books/:id — Capítulos (mobile), Mais opções, Capítulos agrupados, Downloads (#165)
+- Figma: /books/:id — Capítulos (mobile), Capítulos agrupados, Downloads (#165)
 - Code: `/books/:bookId` (`lib/features/books`)
 
 ## Figma frames
 - `903:637` /books/:id — Capítulos (mobile)
-- `903:928` /books/:id — Mais opções aberto (mobile)
+- `903:928` /books/:id — Mais opções aberto (mobile): archived in #230 (page "Arquivo · Exploração redesign")
 - `906:1075` /books/:id — Capítulos agrupados (mobile)
-- The three frames above carry `App/Organism/Shell/Barra superior` Type=Stacked (back, title "Livro", more) with a transparent fill over the cover, and `App/Organism/Shell/Barra inferior` with Início selected, as opened from Home (#170). Opened from Books the same screen selects Livros.
+- The two live frames above (`903:637`, `906:1075`) carry `App/Organism/Shell/Barra superior` Type=Stacked (back, title "Livro", more) with a transparent fill over the cover, and `App/Organism/Shell/Barra inferior` with Início selected, as opened from Home (#170). Opened from Books the same screen selects Livros.
 - `App/Organism/Livro/Cabeçalho` (#265, `1125:9063`): the cover, title, authors, continue button and small actions panel on every book detail frame
 - `1023:5698` /books/:id — Downloads · estados dos capítulos (#165): download summary and one tile per indicator state
 - `1023:6647` /books/:id — Downloads · resumo (#165): the five summary states
@@ -38,7 +38,7 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 - `Core/Molecule/Capítulo/Grupo` → grouped chapters (multi-language)
 - `Core/Atom/Botão`
 - `Core/Atom/Leitor/Botão ícone`
-- `Core/Organism/Menu de contexto/Livro · mais opções` → glass menu in `903:928` (superseded by the Opções do livro sheet)
+- `Core/Organism/Menu de contexto/Livro · mais opções` → glass menu in `903:928` (archived in #230 with `903:928`, replaced by the Opções do livro sheet)
 
 ## Code
 `lib/features/books/presentation/views/book_details_screen.dart`.
@@ -99,7 +99,8 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 - Not drawn: the downloads, options and selection states and sheets of the phone frames; sheets follow the 640 dp rule in DESIGN.md.
 
 ## Gaps (Figma vs code)
-- `903:928` still shows the earlier floating ⋮ menu proposal; the app's ⋮ opens the "Opções do livro" sheet (`1025:5929`).
+- ⋮ is one pattern, the "Opções do livro" sheet (`1025:5929`); the floating menu frame `903:928` was archived in #230. The sheet has no Adicionar à Coleção (#35) or Compartilhar because the app has neither.
+- The tab row (Capítulos, Artes, Informações extras, Páginas) scrolls in `903:637` and `906:1075` (#230). Code has no book-detail tab row yet; the rule is in DESIGN.md ("Book detail options and tabs").
 - The book sheet's switch row is `AppSwitchRow` (`Core/Molecule/Interruptor/Item`; it was the reader's `Core/Molecule/Leitor/Item de ajuste` before #126) and "Excluir download" is `AppButton` with `AppButtonVariant.outlinedDanger` at 48 dp; the shell's `AppOfflineBanner` is not drawn in the offline frame.
 - Mobile frames cover only the chapters tab; other tabs (art, info, related, ratings) are web-only.
 - Admin tools and batch selection are web-only in Figma.
