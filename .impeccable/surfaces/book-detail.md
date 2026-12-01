@@ -8,7 +8,7 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 
 ## Figma frames
 - `903:637` /books/:id — Capítulos (mobile)
-- `903:928` /books/:id — Mais opções aberto (mobile)
+- `903:928` /books/:id — Mais opções aberto (mobile): archived in #230 (page "Arquivo · Exploração redesign")
 - `906:1075` /books/:id — Capítulos agrupados (mobile)
 - The three frames above carry `App/Organism/Shell/Barra superior` Type=Stacked (back, title "Livro", more) with a transparent fill over the cover, and `App/Organism/Shell/Barra inferior` with Início selected, as opened from Home (#170). Opened from Books the same screen selects Livros.
 - `App/Organism/Livro/Cabeçalho` (#265, `1125:9063`): the cover, title, authors, continue button and small actions panel on every book detail frame
@@ -99,7 +99,8 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 - Not drawn: the downloads, options and selection states and sheets of the phone frames; sheets follow the 640 dp rule in DESIGN.md.
 
 ## Gaps (Figma vs code)
-- `903:928` still shows the earlier floating ⋮ menu proposal; the app's ⋮ opens the "Opções do livro" sheet (`1025:5929`).
+- ⋮ is one pattern, the "Opções do livro" sheet (`1025:5929`); the floating menu frame `903:928` was archived in #230. The sheet has no Adicionar à Coleção (#35) or Compartilhar because the app has neither.
+- The tab row (Capítulos, Artes, Informações extras, Páginas) scrolls in `903:637` and `906:1075` (#230): start-aligned, bleeds to the right edge, 40 dp edge fade. Code has no book-detail tab row yet; when added, use `isScrollable: true` with `TabAlignment.start` (rule in DESIGN.md).
 - The book sheet's switch row is `AppSwitchRow` (`Core/Molecule/Interruptor/Item`; it was the reader's `Core/Molecule/Leitor/Item de ajuste` before #126) and "Excluir download" is `AppButton` with `AppButtonVariant.outlinedDanger` at 48 dp; the shell's `AppOfflineBanner` is not drawn in the offline frame.
 - Mobile frames cover only the chapters tab; other tabs (art, info, related, ratings) are web-only.
 - Admin tools and batch selection are web-only in Figma.
