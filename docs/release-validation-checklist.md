@@ -69,13 +69,13 @@ Use this checklist to collect objective evidence for Phase 1 requirements: **TRI
 ## TRIG-05 — Re-running a release for the same tag is safe
 
 1. Let a release run for a valid tag (for example `v1.2.5`) finish successfully, then note the tag commit and the `chore: bump version to 1.2.5+N` commit on `main`.
-2. Optionally edit the release notes by hand.
+2. Optionally edit the release notes on GitHub; the next step overwrites them.
 3. In **Actions → Release**, re-run all jobs of that run.
 
 **Expected evidence**
 - `Update version and commit` logs `Skipping bump` and pushes nothing: `main` gets no second bump commit and the tag stays on the bump commit.
 - The build number in `pubspec.yaml` is unchanged.
-- `Publish GitHub Release` logs `Release already exists`, replaces the assets and `checksums.txt`, and regenerates the release notes (hand edits are overwritten).
+- `Publish GitHub Release` logs `Release already exists`, replaces the assets and `checksums.txt`, and rebuilds the release notes from `docs/releases/<tag>.md` (when present) plus the generated changelog (edits made on GitHub are overwritten).
 - If an earlier run was interrupted after the bump reached `main` but before the tag moved, the re-run logs `Reusing bump commit` and only moves the tag.
 
 ## Tag protection
