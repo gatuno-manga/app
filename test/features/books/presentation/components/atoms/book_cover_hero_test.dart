@@ -36,6 +36,18 @@ void main() {
     expect(overlayStyleAt(tester, const Offset(10, 200)), isNull);
   });
 
+  testWidgets('the scrim stays solid through the icon row', (tester) async {
+    await pump(tester, AppTheme.lightTheme);
+
+    final box = tester.widget<DecoratedBox>(
+      find.byKey(const ValueKey('book-cover-hero-scrim')),
+    );
+    final gradient =
+        (box.decoration as BoxDecoration).gradient as LinearGradient;
+    expect(gradient.stops, [0, 40 / 48, 1]);
+    expect(gradient.colors[0], gradient.colors[1]);
+  });
+
   testWidgets('the hero is as tall as asked', (tester) async {
     await pump(tester, AppTheme.darkTheme);
 

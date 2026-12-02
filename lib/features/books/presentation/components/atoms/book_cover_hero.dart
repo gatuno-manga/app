@@ -85,9 +85,18 @@ class BookCoverHero extends StatelessWidget {
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
+                        // Solid through the icon row, then a fade over the
+                        // extra 8 dp, so light icons stay readable on a
+                        // bright cover.
                         colors: [
                           OnImageColors.scrim.withValues(alpha: 0.45),
+                          OnImageColors.scrim.withValues(alpha: 0.45),
                           OnImageColors.scrim.withValues(alpha: 0),
+                        ],
+                        stops: [
+                          0,
+                          statusBarInset / (statusBarInset + scrimExtra),
+                          1,
                         ],
                       ),
                     ),

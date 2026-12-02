@@ -32,10 +32,15 @@ class BookDetailsTemplate extends StatelessWidget {
   final Widget? chapterControls;
   final Widget chapterList;
 
-  /// The blurred cover that draws under the status bar on compact and
-  /// medium, or null when the book has no cover. It scrolls away with the
-  /// content, and the status bar follows the theme again once it is gone.
-  final Widget? hero;
+  /// Builds the blurred cover that draws under the status bar on compact and
+  /// medium, given its height (from the top of the window to the bottom of
+  /// the cover). Null when there is no hero: a book without a cover, or the
+  /// selection bar in place of the top bar. The hero scrolls away with the
+  /// content.
+  final Widget Function(double height)? heroBuilder;
+
+  /// Height of the cover in [cover], which sizes the hero.
+  final double coverHeight;
 
   /// A bar fixed to the bottom (selection actions).
   final Widget? bottomBar;
@@ -61,7 +66,8 @@ class BookDetailsTemplate extends StatelessWidget {
     this.downloadSummary,
     this.chapterControls,
     required this.chapterList,
-    this.hero,
+    this.heroBuilder,
+    required this.coverHeight,
     this.bottomBar,
     this.scrollController,
     this.infoScrollController,
@@ -98,14 +104,27 @@ class BookDetailsTemplate extends StatelessWidget {
   /// Paints [hero] from the top of the window, behind [child]: the content
   /// starts below the pinned bar, so the hero is lifted by the bar's height
   /// (the status bar inset plus its row).
-  Widget _withHero(BuildContext context, Widget child) {
-    final hero = this.hero;
-    if (hero == null) return child;
+  ///
+  /// [above] is the space between the bar and this child; [gap] is the space
+  /// between the top of the content and the cover.
+  Widget _withHero(
+    BuildContext context,
+    Widget child, {
+    required double above,
+    required double gap,
+  }) {
+    final heroBuilder = this.heroBuilder;
+    if (heroBuilder == null) return child;
     final barHeight = MediaQuery.paddingOf(context).top + AppTopBar.rowHeight;
     return Stack(
       clipBehavior: Clip.none,
       children: [
-        Positioned(top: -barHeight, left: 0, right: 0, child: hero),
+        Positioned(
+          top: -(barHeight + above),
+          left: 0,
+          right: 0,
+          child: heroBuilder(barHeight + above + gap + coverHeight),
+        ),
         child,
       ],
     );
@@ -140,6 +159,8 @@ class BookDetailsTemplate extends StatelessWidget {
         SliverToBoxAdapter(
           child: _withHero(
             context,
+            above: 0,
+            gap: 16,
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
               child: Column(
@@ -175,6 +196,8 @@ class BookDetailsTemplate extends StatelessWidget {
           sliver: SliverToBoxAdapter(
             child: _withHero(
               context,
+              above: 8,
+              gap: 0,
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [

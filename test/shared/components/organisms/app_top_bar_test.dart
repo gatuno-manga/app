@@ -3,7 +3,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:gatuno/core/theme/theme.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
+
+import '../../../helpers/overlay_style.dart';
 import 'package:gatuno/shared/components/atoms/app_logo.dart';
 import 'package:gatuno/shared/components/organisms/app_top_bar.dart';
 import 'package:gatuno/shared/components/templates/app_top_bar_scaffold.dart';
@@ -263,5 +266,86 @@ void main() {
 
       expect(find.text('Selection').hitTestable(), findsOneWidget);
     });
+  });
+
+  testWidgets('a transparent bar takes the page color once content scrolls '
+      'under it', (tester) async {
+    final theme = ThemeData(scaffoldBackgroundColor: const Color(0xFF123456));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme,
+        home: Scaffold(
+          body: CustomScrollView(
+            slivers: [
+              const AppTopBar(title: 'Title', transparent: true, pinned: true),
+              SliverList.builder(
+                itemCount: 60,
+                itemBuilder: (_, i) => SizedBox(height: 80, child: Text('$i')),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    Color? fill() => tester
+        .widget<Material>(
+          find
+              .descendant(
+                of: find.byType(AppBar),
+                matching: find.byType(Material),
+              )
+              .first,
+        )
+        .color;
+
+    expect(fill(), anyOf(isNull, Colors.transparent));
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+
+    expect(fill(), theme.scaffoldBackgroundColor);
+  });
+
+  Future<void> pumpTransparent(WidgetTester tester, {required bool overHero}) =>
+      tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.lightTheme,
+          home: Scaffold(
+            body: CustomScrollView(
+              slivers: [
+                AppTopBar(
+                  title: 'Title',
+                  transparent: true,
+                  pinned: true,
+                  overHero: overHero,
+                ),
+                SliverList.builder(
+                  itemCount: 60,
+                  itemBuilder: (_, i) =>
+                      SizedBox(height: 80, child: Text('$i')),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  testWidgets('a transparent bar not over a hero follows the theme icons', (
+    tester,
+  ) async {
+    await pumpTransparent(tester, overHero: false);
+
+    expect(overlayStyleAt(tester)?.statusBarIconBrightness, Brightness.dark);
+  });
+
+  testWidgets('a transparent bar over a hero has light icons until scrolled '
+      'under', (tester) async {
+    await pumpTransparent(tester, overHero: true);
+    expect(overlayStyleAt(tester)?.statusBarIconBrightness, Brightness.light);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+
+    expect(overlayStyleAt(tester)?.statusBarIconBrightness, Brightness.dark);
   });
 }

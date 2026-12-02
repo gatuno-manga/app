@@ -21,6 +21,27 @@ void main() {
       expect(find.byKey(const Key('form')), findsOneWidget);
     });
 
+    testWidgets('keeps its content below the status bar', (tester) async {
+      // FakeViewPadding is in physical pixels; keep the ratio at 1.
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(top: 40);
+      tester.view.viewPadding = const FakeViewPadding(top: 40);
+      addTearDown(tester.view.reset);
+
+      await tester.pumpApp(
+        AuthTemplate(
+          logo: const Icon(Icons.logo_dev, key: Key('logo')),
+          title: const Text('Welcome'),
+          form: const Text('Form Area'),
+        ),
+      );
+
+      expect(
+        tester.getTopLeft(find.byKey(const Key('logo'))).dy,
+        greaterThanOrEqualTo(40),
+      );
+    });
+
     testWidgets('is scrollable', (WidgetTester tester) async {
       await tester.pumpApp(
         Scaffold(
