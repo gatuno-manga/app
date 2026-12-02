@@ -101,9 +101,9 @@ class BookDetailsTemplate extends StatelessWidget {
     );
   }
 
-  /// Paints the hero from [heroBuilder], from the top of the window, behind [child]: the content
-  /// starts below the pinned bar, so the hero is lifted by the bar's height
-  /// (the status bar inset plus its row).
+  /// Paints the hero built by [heroBuilder] from the top of the window,
+  /// behind [child]: the content starts below the pinned bar, so the hero is
+  /// lifted by the bar's height (the status bar inset plus its row).
   ///
   /// [above] is the space between the bar and this child; [gap] is the space
   /// between the top of the content and the cover.
