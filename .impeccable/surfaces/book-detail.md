@@ -107,3 +107,7 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 
 ## Implementation status (#251)
 - #251: book detail uses a pinned, transparent `AppTopBar` (Stacked); selection mode swaps in the selection bar through `AppPinnedBarSliver`.
+
+## System bars (issue #232)
+
+Rules in DESIGN.md (Layout, "System bars, edge to edge and immersive reading"). `903:637` draws the blurred cover under the status bar with `App/Atom/Barra de status` Scrim=On (always light icons); the top bar sits below the inset and the bottom bar extends under the gesture inset.

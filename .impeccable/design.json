@@ -14,7 +14,8 @@
     },
     "variableCollections": [
       "Gatuno / Tokens (código)",
-      "Gatuno / Leitura (temas)"
+      "Gatuno / Leitura (temas)",
+      "Gatuno / Barras do sistema"
     ],
     "excludedCollections": [
       "Gatuno / The Cheap Weekly (exploration page, not product tokens)"
