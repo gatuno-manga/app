@@ -9,13 +9,13 @@
 Milestone v1.0.0 rewrites Gatuno as an Android-only app: a Rust core behind
 UniFFI and Kotlin Jetpack Compose screens (decisions in #331). The Flutter app
 takes both levels from the Flutter Gradle plugin (`flutter.minSdkVersion`,
-`flutter.targetSdkVersion` in `android/app/build.gradle.kts`), so no value was
-ever chosen on purpose. The new Gradle project has to pick them.
+`flutter.targetSdkVersion` in `android/app/build.gradle.kts`; minSdk is 24),
+so no value was ever chosen on purpose. The new Gradle project has to pick
+them.
 
-The choice sets which platform APIs the code can call without compatibility
-branches, and which Android behaviour changes the app must honour. The app is
-self-hosted and has no iOS users to carry, so reach matters less than a small,
-uniform code path.
+minSdk sets which platform APIs the code can call without a version check or a
+fallback library. targetSdk sets which Android behaviour changes the app must
+honour. v1.0.0 drops iOS, so only Android reach is in question.
 
 ## Decision
 
@@ -25,42 +25,57 @@ uniform code path.
   target-API deadline, in its own change, after checking the behaviour changes
   of that release. minSdk only moves up, and only by a new decision record.
 
-## What it enables
+## What minSdk 34 enables
 
-At minSdk 34 the platform APIs below exist on every supported device, so none
-needs a version check, a fallback library or a second code path.
+These APIs exist on every supported device, so none needs a version check.
 
 - **BiometricPrompt.** The framework `android.hardware.biometrics.BiometricPrompt`
-  and its authenticator-strength constants (`BIOMETRIC_STRONG`,
-  `DEVICE_CREDENTIAL`) are present. The app lock (`app_lock` feature) needs no
-  legacy fingerprint path. `androidx.biometric` stays optional.
-- **Photo picker.** The system photo picker (`ACTION_PICK_IMAGES`, or the
-  `PickVisualMedia` contract) is built in, and Android 14 adds selected-photos
-  access (`READ_MEDIA_VISUAL_USER_SELECTED`). Picking an image (avatar, cover)
-  needs no storage permission and no Play services backport.
-- **Foreground services (dataSync).** Android 14 makes a foreground service
-  type mandatory and requires the matching permission
-  (`FOREGROUND_SERVICE_DATA_SYNC`). Downloads and sync use one declared
-  `dataSync` service, with no untyped variant for older devices. At targetSdk
-  35 and above the system also caps `dataSync` services at six hours of runtime
-  per 24 hours and calls `Service.onTimeout`. Long download queues therefore
-  must stop cleanly on timeout and resume from a WorkManager job, which fits
-  decision 3 of #331 (Rust owns orchestration; Android services only keep the
-  process alive and schedule work).
-- **Edge-to-edge.** At targetSdk 35 and above the app is drawn edge-to-edge
-  and system bar insets must be handled; at targetSdk 36 the opt-out attribute
-  no longer works. Compose screens use `enableEdgeToEdge()` and apply
-  `WindowInsets` from the start. There is no legacy non-edge-to-edge layout.
-- **Other behaviour at targetSdk 36.** Predictive back is on by default, and
-  the app must not lock orientation or resizability on large screens (tablet
-  layouts follow the Figma frames).
+  is present, with the `BiometricManager.Authenticators` constants
+  (`BIOMETRIC_STRONG`, `DEVICE_CREDENTIAL`, API 30). The app lock (`app_lock`
+  feature) needs no legacy fingerprint path. `androidx.biometric` stays
+  optional.
+- **Photo picker.** The system picker (`ACTION_PICK_IMAGES`, or the
+  `PickVisualMedia` contract) is native from API 33, so it needs no Play
+  services backport. API 34 adds selected-photos access
+  (`READ_MEDIA_VISUAL_USER_SELECTED`). Picking an image (avatar, cover) needs
+  no storage permission.
+- **Runtime notification permission.** `POST_NOTIFICATIONS` (API 33) is always
+  a runtime permission, so there is one notification-permission flow.
+
+## What targetSdk 36 requires
+
+These follow from the target level, not the minimum.
+
+- **Foreground services (dataSync).** Since targetSdk 34 every foreground
+  service declares a type and the matching permission
+  (`FOREGROUND_SERVICE_DATA_SYNC`). From targetSdk 35 the system caps
+  `dataSync` services at six hours of runtime per 24 hours and calls
+  `Service.onTimeout`. A long download queue must stop cleanly on timeout. The
+  cap counts a WorkManager worker running as a `dataSync` foreground service
+  too, and once it is hit the app cannot start another `dataSync` service
+  until the user brings it to the foreground. Work after the timeout therefore
+  resumes as a non-foreground WorkManager job or when the user returns. User
+  initiated data transfer jobs (API 34, exempt from the cap) are the
+  alternative to evaluate for user-started downloads. This fits decision 3 of
+  #331: Rust owns orchestration, and Android services only schedule work and
+  keep the process alive.
+- **Edge-to-edge.** From targetSdk 35 the app is drawn edge-to-edge and must
+  handle system bar insets; at targetSdk 36 the opt-out attribute no longer
+  works. Compose screens call `enableEdgeToEdge()` and apply `WindowInsets`
+  from the start.
+- **Other behaviour at targetSdk 36.** Predictive back is on by default. The
+  system ignores orientation and resizability locks on large screens (sw600dp
+  and up), so tablet layouts follow the Figma frames instead of a locked
+  orientation.
 
 ## Consequences
 
-- **Reach.** Android 8 to 13 devices cannot install v1.0.0. This is accepted:
-  a smaller test matrix, no API desugaring and no per-version branches are
-  worth more here than those older devices. The Flutter build keeps its lower
-  floor, so v0.x users on those devices stay on v0.x.
+- **Reach.** Android 7 to 13 devices (API 24 to 33) cannot install v1.0.0.
+  This is accepted: a smaller test matrix, no API desugaring and one
+  permission flow per feature are worth more here than those older devices.
+  The Flutter build keeps its lower floor, so v0.x users on those devices stay
+  on v0.x. The install-base share of those versions has not been measured for
+  this record.
 - **Testing.** CI and the emulator target API 34 (minimum) and API 36
   (target), the two levels that matter. Intermediate levels are not tested.
 - **TLS and user CAs.** The spike in decision 9 of #331 must pass at minSdk
@@ -71,12 +86,14 @@ needs a version check, a fallback library or a second code path.
 
 ## Alternatives considered
 
-- **minSdk 26 (Android 8).** Widest reach, but needs notification-channel
-  guards, an untyped foreground service path for pre-34 devices and a
-  photo-picker backport or storage permission. Rejected: compat code in a
+- **minSdk 26 (Android 8).** Widest reach, but needs `POST_NOTIFICATIONS`
+  branches for devices below API 33, a photo-picker backport or a storage
+  permission, and the pre-34 media permission flow. Rejected: compat code in a
   codebase that values strictness.
 - **minSdk 24 (today's Flutter default).** Same costs plus API desugaring.
-- **minSdk 33.** Adds the photo picker but not mandatory foreground service
-  types or selected-photos access.
+- **minSdk 33.** Keeps the native photo picker and the notification
+  permission, and differs from 34 mainly in selected-photos access
+  (`READ_MEDIA_VISUAL_USER_SELECTED`). Close call; 34 was chosen for a
+  uniform baseline.
 - **targetSdk 35.** One release behind. Rejected: it would force a second
   bump, with its own behaviour review, soon after launch.
