@@ -75,7 +75,7 @@ Use this checklist to collect objective evidence for Phase 1 requirements: **TRI
 **Expected evidence**
 - `Update version and commit` logs `Skipping bump` and pushes nothing: `main` gets no second bump commit and the tag stays on the bump commit.
 - The build number in `pubspec.yaml` is unchanged.
-- `Publish GitHub Release` logs `Release already exists`, replaces the assets and `checksums.txt`, and rebuilds the release notes from `docs/releases/<tag>.md` (when present) plus the generated changelog (edits made on GitHub are overwritten).
+- `Publish GitHub Release` logs `Release already exists`, replaces the assets and `checksums.txt`, and rebuilds the release notes from `docs/releases/<tag>.md` (when present) plus the generated changelog. The file is read from the tagged commit, so a later change to it on `main` is not picked up; edit the release on GitHub (a re-run overwrites that) or cut a new tag.
 - If an earlier run was interrupted after the bump reached `main` but before the tag moved, the re-run logs `Reusing bump commit` and only moves the tag.
 
 ## Tag protection
