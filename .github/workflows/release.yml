@@ -263,18 +263,27 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
+          # Hand-written notes live in the repo so a re-run keeps them: the
+          # generated changelog is appended after them.
+          NOTES_FILE="docs/releases/${TAG}.md"
+          GENERATED="$(gh api --method POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
+            -f tag_name="${TAG}" --jq .body)"
+          if [[ -f "${NOTES_FILE}" ]]; then
+            NOTES="$(cat "${NOTES_FILE}")"$'\n\n'"${GENERATED}"
+          else
+            NOTES="${GENERATED}"
+          fi
+
           if gh release view "${TAG}" &>/dev/null; then
             echo "Release already exists. Updating artifacts and notes..."
             gh release upload "${TAG}" artifacts/* --clobber
-            NOTES="$(gh api --method POST "repos/${GITHUB_REPOSITORY}/releases/generate-notes" \
-              -f tag_name="${TAG}" --jq .body)"
             gh release edit "${TAG}" --notes "${NOTES}"
           else
             echo "Creating new release..."
             gh release create "${TAG}" \
               artifacts/* \
               --title "Release ${TAG}" \
-              --generate-notes \
+              --notes "${NOTES}" \
               --draft=false \
               --prerelease=false
           fi
