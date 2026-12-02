@@ -9,9 +9,10 @@
 Milestone v1.0.0 rewrites Gatuno as an Android-only app: a Rust core behind
 UniFFI and Kotlin Jetpack Compose screens (decisions in #331). The Flutter app
 takes both levels from the Flutter Gradle plugin (`flutter.minSdkVersion`,
-`flutter.targetSdkVersion` in `android/app/build.gradle.kts`; minSdk is 24),
-so no value was ever chosen on purpose. The new Gradle project has to pick
-them.
+`flutter.targetSdkVersion` in `android/app/build.gradle.kts`; with the pinned
+Flutter 3.47.4, minSdk is 24 and targetSdk is 36), so neither value was chosen
+on purpose. The new Gradle project has to pick them. Only minSdk moves; the
+target level stays where it is.
 
 minSdk sets which platform APIs the code can call without a version check or a
 fallback library. targetSdk sets which Android behaviour changes the app must
@@ -95,5 +96,8 @@ These follow from the target level, not the minimum.
   permission, and differs from 34 mainly in selected-photos access
   (`READ_MEDIA_VISUAL_USER_SELECTED`). Close call; 34 was chosen for a
   uniform baseline.
-- **targetSdk 35.** One release behind. Rejected: it would force a second
-  bump, with its own behaviour review, soon after launch.
+- **targetSdk 35.** One release behind the latest stable API. Rejected:
+  Google Play requires updates to target a recent API level, so a build
+  targeting 35 risks being unpublishable (check the current Play target-API
+  requirement before release), and it would force a second bump, with its own
+  behaviour review, soon after launch.
