@@ -63,6 +63,7 @@ void main() {
       final bar = tester.getRect(find.byType(AppBottomNavBar));
       final row = tester.getRect(find.text('Home'));
       expect(bar.bottom, screenBottom);
+      expect(bar.height, greaterThanOrEqualTo(AppBottomNavBar.height + 34));
       expect(screenBottom - row.bottom, greaterThanOrEqualTo(34));
     });
 

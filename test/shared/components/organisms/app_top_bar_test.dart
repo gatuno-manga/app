@@ -5,11 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:gatuno/core/theme/theme.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
-
-import '../../../helpers/overlay_style.dart';
 import 'package:gatuno/shared/components/atoms/app_logo.dart';
 import 'package:gatuno/shared/components/organisms/app_top_bar.dart';
 import 'package:gatuno/shared/components/templates/app_top_bar_scaffold.dart';
+
+import '../../../helpers/overlay_style.dart';
 
 Widget _app(Widget home, {List<RouteBase> extra = const []}) {
   return MaterialApp.router(

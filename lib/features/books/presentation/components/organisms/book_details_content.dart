@@ -66,16 +66,15 @@ class BookDetailsContent extends StatelessWidget {
     final sizeClass = context.windowSizeClass;
     final tablet = sizeClass.isMediumUp;
     final coverHeight = tablet ? 240.0 : 360.0;
+    // Expanded stays below the status bar; so does a book without a cover.
+    final hasHero = book.cover != null && sizeClass != WindowSizeClass.expanded;
 
     return BookDetailsTemplate(
       scrollController: scrollController,
       infoScrollController: infoScrollController,
       chaptersAnchorKey: chaptersAnchorKey,
       coverHeight: coverHeight,
-      heroBuilder:
-          book.cover == null ||
-              selectionBar != null ||
-              sizeClass == WindowSizeClass.expanded
+      heroBuilder: selectionBar != null || !hasHero
           ? null
           : (height) => BookCoverHero(
               coverUrl: book.cover!.value,
@@ -87,8 +86,7 @@ class BookDetailsContent extends StatelessWidget {
               showBack: true,
               transparent: true,
               pinned: true,
-              overHero:
-                  book.cover != null && sizeClass != WindowSizeClass.expanded,
+              overHero: hasHero,
             )
           : AppPinnedBarSliver(bar: selectionBar!),
       cover: tablet

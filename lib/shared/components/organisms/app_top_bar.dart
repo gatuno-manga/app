@@ -1,8 +1,7 @@
 import 'package:flutter/material.dart';
-
-import '../../../core/theme/system_ui.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/system_ui.dart';
 import '../atoms/app_icon_button.dart';
 import '../atoms/app_logo.dart';
 
@@ -67,14 +66,14 @@ class AppTopBar extends StatelessWidget {
       titleSpacing: showBack ? 0 : 16,
       scrolledUnderElevation: 0,
       surfaceTintColor: Colors.transparent,
-      // A transparent bar sits on a hero; once content scrolls under it the
-      // bar takes the page color, so nothing reads through the status bar.
       // Over a hero the AppBar derives the icons from its resolved fill:
       // transparent reads as dark (light icons), the page color once scrolled
       // under. Anywhere else the theme decides.
       systemOverlayStyle: overHero
           ? null
           : SystemUi.overlayStyleFor(theme.brightness),
+      // A transparent bar sits on a hero; once content scrolls under it the
+      // bar takes the page color, so nothing reads through the status bar.
       backgroundColor: transparent
           ? WidgetStateColor.resolveWith(
               (states) => states.contains(WidgetState.scrolledUnder)
