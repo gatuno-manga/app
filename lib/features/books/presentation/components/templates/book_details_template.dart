@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:gatuno/core/layout/window_size_class.dart';
 import 'package:gatuno/core/theme/theme.dart';
 
+import '../../../../../shared/components/organisms/app_top_bar.dart';
 import '../molecules/book_details_panel.dart';
 
 /// Lays out the book detail by window size class (DESIGN.md, "Window size
@@ -31,6 +32,11 @@ class BookDetailsTemplate extends StatelessWidget {
   final Widget? chapterControls;
   final Widget chapterList;
 
+  /// The blurred cover that draws under the status bar on compact and
+  /// medium, or null when the book has no cover. It scrolls away with the
+  /// content, and the status bar follows the theme again once it is gone.
+  final Widget? hero;
+
   /// A bar fixed to the bottom (selection actions).
   final Widget? bottomBar;
 
@@ -55,6 +61,7 @@ class BookDetailsTemplate extends StatelessWidget {
     this.downloadSummary,
     this.chapterControls,
     required this.chapterList,
+    this.hero,
     this.bottomBar,
     this.scrollController,
     this.infoScrollController,
@@ -81,8 +88,26 @@ class BookDetailsTemplate extends StatelessWidget {
       bottomNavigationBar: bottomBar,
       body: Container(
         decoration: BoxDecoration(gradient: gatunoColors?.degrader),
-        child: sizeClass == WindowSizeClass.medium ? _medium() : _compact(),
+        child: sizeClass == WindowSizeClass.medium
+            ? _medium(context)
+            : _compact(context),
       ),
+    );
+  }
+
+  /// Paints [hero] from the top of the window, behind [child]: the content
+  /// starts below the pinned bar, so the hero is lifted by the bar's height
+  /// (the status bar inset plus its row).
+  Widget _withHero(BuildContext context, Widget child) {
+    final hero = this.hero;
+    if (hero == null) return child;
+    final barHeight = MediaQuery.paddingOf(context).top + AppTopBar.rowHeight;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned(top: -barHeight, left: 0, right: 0, child: hero),
+        child,
+      ],
     );
   }
 
@@ -107,28 +132,31 @@ class BookDetailsTemplate extends StatelessWidget {
     );
   }
 
-  Widget _compact() {
+  Widget _compact(BuildContext context) {
     return CustomScrollView(
       controller: scrollController,
       slivers: [
         topBar,
         SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-            child: Column(
-              children: [
-                Center(child: cover),
-                const SizedBox(height: 32),
-                header,
-                const SizedBox(height: 24),
-                actionButtons,
-                const SizedBox(height: 24),
-                tags,
-                const SizedBox(height: 24),
-                description,
-                const SizedBox(height: 32),
-                _chaptersHeader(),
-              ],
+          child: _withHero(
+            context,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+              child: Column(
+                children: [
+                  Center(child: cover),
+                  const SizedBox(height: 32),
+                  header,
+                  const SizedBox(height: 24),
+                  actionButtons,
+                  const SizedBox(height: 24),
+                  tags,
+                  const SizedBox(height: 24),
+                  description,
+                  const SizedBox(height: 32),
+                  _chaptersHeader(),
+                ],
+              ),
             ),
           ),
         ),
@@ -137,7 +165,7 @@ class BookDetailsTemplate extends StatelessWidget {
     );
   }
 
-  Widget _medium() {
+  Widget _medium(BuildContext context) {
     return CustomScrollView(
       controller: scrollController,
       slivers: [
@@ -145,17 +173,24 @@ class BookDetailsTemplate extends StatelessWidget {
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
           sliver: SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                BookDetailsPanel(horizontal: true, cover: cover, info: _info()),
-                const SizedBox(height: 20),
-                tags,
-                const SizedBox(height: 20),
-                description,
-                const SizedBox(height: 24),
-                _chaptersHeader(),
-              ],
+            child: _withHero(
+              context,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  BookDetailsPanel(
+                    horizontal: true,
+                    cover: cover,
+                    info: _info(),
+                  ),
+                  const SizedBox(height: 20),
+                  tags,
+                  const SizedBox(height: 20),
+                  description,
+                  const SizedBox(height: 24),
+                  _chaptersHeader(),
+                ],
+              ),
             ),
           ),
         ),

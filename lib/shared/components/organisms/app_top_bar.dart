@@ -59,7 +59,15 @@ class AppTopBar extends StatelessWidget {
       titleSpacing: showBack ? 0 : 16,
       scrolledUnderElevation: 0,
       surfaceTintColor: Colors.transparent,
-      backgroundColor: transparent ? Colors.transparent : null,
+      // A transparent bar sits on a hero; once content scrolls under it the
+      // bar takes the page color, so nothing reads through the status bar.
+      backgroundColor: transparent
+          ? WidgetStateColor.resolveWith(
+              (states) => states.contains(WidgetState.scrolledUnder)
+                  ? theme.scaffoldBackgroundColor
+                  : Colors.transparent,
+            )
+          : null,
       leading: showBack ? _backButton(context, theme) : null,
       title: showLogo
           ? MergeSemantics(
