@@ -64,9 +64,9 @@ items = [
 deprecated = ["v0.1.0"]
 items = [
     { title = "v0.4.1", description = "Flutter bug fixes until the v1 freeze; the last v0.x release", state = "open" },
-    { title = "v0.5.0", description = "Unreleased, retriaged into v1.0.0 and v1.1.0 (#334): Fixes, stream-based state migration and matching the screens to their Figma frames", state = "closed" },
-    { title = "v0.6.0", description = "Unreleased, retriaged into v1.0.0 and v1.1.0 (#334): Native feel on phones, reader features and the Figma alignment epics", state = "closed" },
-    { title = "v0.7.0", description = "Unreleased, retriaged into v1.0.0 and v1.1.0 (#334): Own background downloader plugin and download management", state = "closed" },
+    { title = "v0.5.0", description = "Unreleased, retriaged into v1.0.0, v1.1.0 and backlog (#334): Fixes, stream-based state migration and matching the screens to their Figma frames", state = "closed" },
+    { title = "v0.6.0", description = "Unreleased, retriaged into v1.0.0, v1.1.0 and backlog (#334): Native feel on phones, reader features and the Figma alignment epics", state = "closed" },
+    { title = "v0.7.0", description = "Unreleased, retriaged into v1.0.0, v1.1.0 and backlog (#334): Own background downloader plugin and download management", state = "closed" },
     { title = "v1.0.0", description = "Android-only rewrite: Rust core behind UniFFI, Kotlin/Compose screens with Atomic Design, refined Figma frames; behaviour parity with the freeze tag", state = "open" },
     { title = "v1.1.0", description = "Feature work deferred from v0.5.0-v0.7.0, built on the v1 stack", state = "open" },
     { title = "backlog", description = "Unscheduled work, promoted to a release when planned", state = "open" },
