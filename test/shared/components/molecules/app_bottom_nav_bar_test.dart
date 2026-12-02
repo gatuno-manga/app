@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gatuno/shared/components/molecules/app_bottom_nav_bar.dart';
+
 import '../../../helpers/pump_app.dart';
 
 void main() {
@@ -47,6 +48,23 @@ void main() {
         matching: find.byType(SizedBox),
       );
       expect(tester.getSize(row.first).height, AppBottomNavBar.height);
+    });
+
+    testWidgets('clears the gesture inset below its row', (tester) async {
+      // FakeViewPadding is in physical pixels; keep the ratio at 1.
+      tester.view.devicePixelRatio = 1;
+      tester.view.padding = const FakeViewPadding(bottom: 34);
+      tester.view.viewPadding = const FakeViewPadding(bottom: 34);
+      addTearDown(tester.view.reset);
+
+      await pumpBar(tester);
+
+      final screenBottom = tester.view.physicalSize.height;
+      final bar = tester.getRect(find.byType(AppBottomNavBar));
+      final row = tester.getRect(find.text('Home'));
+      expect(bar.bottom, screenBottom);
+      expect(bar.height, greaterThanOrEqualTo(AppBottomNavBar.height + 34));
+      expect(screenBottom - row.bottom, greaterThanOrEqualTo(34));
     });
 
     testWidgets('marks only the current item as selected', (tester) async {

@@ -14,6 +14,7 @@ import 'package:gatuno/features/books/domain/value_objects/book_title.dart';
 import 'package:gatuno/features/books/domain/value_objects/chapter_id.dart';
 import 'package:gatuno/features/books/domain/value_objects/chapter_index.dart';
 import 'package:gatuno/features/books/domain/value_objects/chapter_title.dart';
+import 'package:gatuno/features/books/presentation/components/atoms/book_cover_hero.dart';
 import 'package:gatuno/features/books/presentation/components/molecules/book_details_panel.dart';
 import 'package:gatuno/features/books/presentation/components/molecules/chapter_selection_bar.dart';
 import 'package:gatuno/features/books/presentation/view_models/book_details_view_model.dart';
@@ -152,6 +153,8 @@ void main() {
     expect(chapter.left, greaterThanOrEqualTo(side.right));
     // Level with the panel, not under it.
     expect(chapter.top, lessThan(side.bottom));
+    // Expanded stays below the status bar: no hero.
+    expect(find.byType(BookCoverHero), findsNothing);
   });
 
   testWidgets('the panes scroll on their own', (tester) async {

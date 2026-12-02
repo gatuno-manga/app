@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/theme/system_ui.dart';
 import '../atoms/app_icon_button.dart';
 import '../atoms/app_logo.dart';
 
@@ -43,7 +44,13 @@ class AppTopBar extends StatelessWidget {
     this.searchField,
     this.transparent = false,
     this.pinned = false,
+    this.overHero = false,
   });
+
+  /// A [transparent] bar that floats over a hero image (the book detail's
+  /// blurred cover). Its status bar icons are light, as over the scrim, until
+  /// content scrolls under it and the bar takes the page color.
+  final bool overHero;
 
   @override
   Widget build(BuildContext context) {
@@ -59,7 +66,21 @@ class AppTopBar extends StatelessWidget {
       titleSpacing: showBack ? 0 : 16,
       scrolledUnderElevation: 0,
       surfaceTintColor: Colors.transparent,
-      backgroundColor: transparent ? Colors.transparent : null,
+      // Over a hero the AppBar derives the icons from its resolved fill:
+      // transparent reads as dark (light icons), the page color once scrolled
+      // under. Anywhere else the theme decides.
+      systemOverlayStyle: overHero
+          ? null
+          : SystemUi.overlayStyleFor(theme.brightness),
+      // A transparent bar sits on a hero; once content scrolls under it the
+      // bar takes the page color, so nothing reads through the status bar.
+      backgroundColor: transparent
+          ? WidgetStateColor.resolveWith(
+              (states) => states.contains(WidgetState.scrolledUnder)
+                  ? theme.scaffoldBackgroundColor
+                  : Colors.transparent,
+            )
+          : null,
       leading: showBack ? _backButton(context, theme) : null,
       title: showLogo
           ? MergeSemantics(

@@ -4,6 +4,7 @@ import 'package:gatuno/features/books/domain/value_objects/book_id.dart';
 import 'package:gatuno/features/books/domain/value_objects/book_title.dart';
 import 'package:gatuno/features/books/domain/value_objects/book_description.dart';
 import 'package:gatuno/features/books/domain/value_objects/book_cover.dart';
+import 'package:gatuno/features/books/presentation/components/atoms/book_cover_hero.dart';
 import 'package:gatuno/features/books/domain/value_objects/author_id.dart';
 import 'package:gatuno/features/books/domain/value_objects/author_name.dart';
 import 'package:gatuno/features/books/domain/value_objects/chapter_id.dart';
@@ -212,6 +213,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Test Book'), findsOneWidget);
+    expect(find.byType(BookCoverHero), findsOneWidget);
     expect(find.text('Test Author'), findsOneWidget);
     expect(find.text('Test Description'), findsOneWidget);
 

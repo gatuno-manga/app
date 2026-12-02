@@ -111,3 +111,7 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 ## System bars (issue #232)
 
 Rules in DESIGN.md (Layout, "System bars, edge to edge and immersive reading"). `903:637` draws the blurred cover under the status bar with `App/Atom/Barra de status` Scrim=On (always light icons); the top bar sits below the inset and the bottom bar extends under the gesture inset.
+
+## Edge to edge (#233)
+
+Code: `SystemUi` (`lib/core/theme/system_ui.dart`) enables edge to edge once in `main` and `ThemedSystemUi` sets the bar icons from the app theme. `BookCoverHero` draws the blurred cover under the status bar on compact and medium (not on expanded, and not when the book has no cover); only its scrim sets the icons (light), so they follow the theme again once it scrolls away. The transparent pinned top bar takes the page color once content scrolls under it. The hero fades out with a mask because the page behind it is a gradient. Not drawn in Figma: the hero's height (code: inset + bar + the cover) and the 35% page tint over the blur.

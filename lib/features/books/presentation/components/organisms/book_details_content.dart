@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:gatuno/l10n/app_localizations.dart';
+
 import '../../../../../core/layout/window_size_class.dart';
 import '../../../../../shared/components/organisms/app_top_bar.dart';
 import '../../../domain/entities/book.dart';
 import '../../models/download_display.dart';
 import '../../view_models/book_details_view_model.dart';
+import '../atoms/book_cover_hero.dart';
 import '../atoms/book_cover_large.dart';
 import '../molecules/book_action_buttons.dart';
 import '../molecules/book_details_header.dart';
@@ -63,17 +65,37 @@ class BookDetailsContent extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final sizeClass = context.windowSizeClass;
     final tablet = sizeClass.isMediumUp;
+    final coverHeight = tablet ? 240.0 : 360.0;
+    // Expanded stays below the status bar; so does a book without a cover.
+    final hasHero = book.cover != null && sizeClass != WindowSizeClass.expanded;
 
     return BookDetailsTemplate(
       scrollController: scrollController,
       infoScrollController: infoScrollController,
       chaptersAnchorKey: chaptersAnchorKey,
+      coverHeight: coverHeight,
+      heroBuilder: selectionBar != null || !hasHero
+          ? null
+          : (height) => BookCoverHero(
+              coverUrl: book.cover!.value,
+              statusBarInset: MediaQuery.paddingOf(context).top,
+              height: height,
+            ),
       topBar: selectionBar == null
-          ? const AppTopBar(showBack: true, transparent: true, pinned: true)
+          ? AppTopBar(
+              showBack: true,
+              transparent: true,
+              pinned: true,
+              overHero: hasHero,
+            )
           : AppPinnedBarSliver(bar: selectionBar!),
       cover: tablet
-          ? BookCoverLarge(coverUrl: book.cover?.value, width: 160, height: 240)
-          : BookCoverLarge(coverUrl: book.cover?.value),
+          ? BookCoverLarge(
+              coverUrl: book.cover?.value,
+              width: 160,
+              height: coverHeight,
+            )
+          : BookCoverLarge(coverUrl: book.cover?.value, height: coverHeight),
       header: BookDetailsHeader(
         title: book.title.value,
         authors: book.authors,

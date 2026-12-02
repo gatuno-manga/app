@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:gatuno/core/layout/window_size_class.dart';
 import 'package:gatuno/core/theme/theme.dart';
 
+import '../../../../../shared/components/organisms/app_top_bar.dart';
 import '../molecules/book_details_panel.dart';
 
 /// Lays out the book detail by window size class (DESIGN.md, "Window size
@@ -31,6 +32,16 @@ class BookDetailsTemplate extends StatelessWidget {
   final Widget? chapterControls;
   final Widget chapterList;
 
+  /// Builds the blurred cover that draws under the status bar on compact and
+  /// medium, given its height (from the top of the window to the bottom of
+  /// the cover). Null when there is no hero: a book without a cover, or the
+  /// selection bar in place of the top bar. The hero scrolls away with the
+  /// content.
+  final Widget Function(double height)? heroBuilder;
+
+  /// Height of the cover in [cover], which sizes the hero.
+  final double coverHeight;
+
   /// A bar fixed to the bottom (selection actions).
   final Widget? bottomBar;
 
@@ -55,6 +66,8 @@ class BookDetailsTemplate extends StatelessWidget {
     this.downloadSummary,
     this.chapterControls,
     required this.chapterList,
+    this.heroBuilder,
+    required this.coverHeight,
     this.bottomBar,
     this.scrollController,
     this.infoScrollController,
@@ -81,8 +94,39 @@ class BookDetailsTemplate extends StatelessWidget {
       bottomNavigationBar: bottomBar,
       body: Container(
         decoration: BoxDecoration(gradient: gatunoColors?.degrader),
-        child: sizeClass == WindowSizeClass.medium ? _medium() : _compact(),
+        child: sizeClass == WindowSizeClass.medium
+            ? _medium(context)
+            : _compact(context),
       ),
+    );
+  }
+
+  /// Paints the hero built by [heroBuilder] from the top of the window,
+  /// behind [child]: the content starts below the pinned bar, so the hero is
+  /// lifted by the bar's height (the status bar inset plus its row).
+  ///
+  /// [above] is the space between the bar and this child; [gap] is the space
+  /// between the top of the content and the cover.
+  Widget _withHero(
+    BuildContext context,
+    Widget child, {
+    required double above,
+    required double gap,
+  }) {
+    final heroBuilder = this.heroBuilder;
+    if (heroBuilder == null) return child;
+    final barHeight = MediaQuery.paddingOf(context).top + AppTopBar.rowHeight;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned(
+          top: -(barHeight + above),
+          left: 0,
+          right: 0,
+          child: heroBuilder(barHeight + above + gap + coverHeight),
+        ),
+        child,
+      ],
     );
   }
 
@@ -107,28 +151,33 @@ class BookDetailsTemplate extends StatelessWidget {
     );
   }
 
-  Widget _compact() {
+  Widget _compact(BuildContext context) {
     return CustomScrollView(
       controller: scrollController,
       slivers: [
         topBar,
         SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
-            child: Column(
-              children: [
-                Center(child: cover),
-                const SizedBox(height: 32),
-                header,
-                const SizedBox(height: 24),
-                actionButtons,
-                const SizedBox(height: 24),
-                tags,
-                const SizedBox(height: 24),
-                description,
-                const SizedBox(height: 32),
-                _chaptersHeader(),
-              ],
+          child: _withHero(
+            context,
+            above: 0,
+            gap: 16,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+              child: Column(
+                children: [
+                  Center(child: cover),
+                  const SizedBox(height: 32),
+                  header,
+                  const SizedBox(height: 24),
+                  actionButtons,
+                  const SizedBox(height: 24),
+                  tags,
+                  const SizedBox(height: 24),
+                  description,
+                  const SizedBox(height: 32),
+                  _chaptersHeader(),
+                ],
+              ),
             ),
           ),
         ),
@@ -137,7 +186,7 @@ class BookDetailsTemplate extends StatelessWidget {
     );
   }
 
-  Widget _medium() {
+  Widget _medium(BuildContext context) {
     return CustomScrollView(
       controller: scrollController,
       slivers: [
@@ -145,17 +194,26 @@ class BookDetailsTemplate extends StatelessWidget {
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(24, 8, 24, 0),
           sliver: SliverToBoxAdapter(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                BookDetailsPanel(horizontal: true, cover: cover, info: _info()),
-                const SizedBox(height: 20),
-                tags,
-                const SizedBox(height: 20),
-                description,
-                const SizedBox(height: 24),
-                _chaptersHeader(),
-              ],
+            child: _withHero(
+              context,
+              above: 8,
+              gap: 0,
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  BookDetailsPanel(
+                    horizontal: true,
+                    cover: cover,
+                    info: _info(),
+                  ),
+                  const SizedBox(height: 20),
+                  tags,
+                  const SizedBox(height: 20),
+                  description,
+                  const SizedBox(height: 24),
+                  _chaptersHeader(),
+                ],
+              ),
             ),
           ),
         ),

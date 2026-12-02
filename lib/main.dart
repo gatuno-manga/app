@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
+
 import 'l10n/app_localizations.dart';
 import 'core/theme/app_theme_choice.dart';
+import 'core/theme/system_ui.dart';
 import 'core/theme/theme.dart';
 import 'core/di/injection.dart';
 import 'features/app_lock/domain/use_cases/app_lock_service.dart';
@@ -15,6 +17,7 @@ import 'router.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await SystemUi.enableEdgeToEdge();
   await initDI();
 
   final settingsService = sl<SettingsService>();
@@ -57,8 +60,9 @@ class App extends StatelessWidget {
             routerConfig: router,
             // Above the router so the route stack survives a lock, below the
             // localizations so the cover and prompt reason are translated.
-            builder: (context, child) =>
-                AppLockGate(service: sl<AppLockService>(), child: child!),
+            builder: (context, child) => ThemedSystemUi(
+              child: AppLockGate(service: sl<AppLockService>(), child: child!),
+            ),
             localizationsDelegates: const [
               AppLocalizations.delegate,
               GlobalMaterialLocalizations.delegate,
