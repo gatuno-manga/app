@@ -1,6 +1,7 @@
 package com.gatuno.detekt
 
 import io.gitlab.arturbosch.detekt.api.Config
+import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 
@@ -16,8 +17,6 @@ class HardcodedColor(config: Config = Config.empty) :
     DesignSystemRule(config, "HardcodedColor", "A literal Color outside the theme package.") {
     override fun visitCallExpression(expression: KtCallExpression) {
         super.visitCallExpression(expression)
-        // `Color.hsv(...)` is reported by the dot-qualified visit, not here.
-        if (expression.parent is KtDotQualifiedExpression) return
         if (expression.calleeExpression?.text == COLOR && applies(expression)) {
             flag(expression, "Literal Color(...); use a theme color token.")
         }
@@ -31,7 +30,7 @@ class HardcodedColor(config: Config = Config.empty) :
         if (member !in NEUTRAL) flag(expression, "Literal Color.$member; use a theme color token.")
     }
 
-    private fun applies(element: org.jetbrains.kotlin.com.intellij.psi.PsiElement) =
+    private fun applies(element: PsiElement) =
         !element.isInThemePackage() && !element.isInTestSource()
 
     private companion object {

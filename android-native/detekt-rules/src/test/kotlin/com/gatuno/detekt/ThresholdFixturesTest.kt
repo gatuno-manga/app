@@ -5,9 +5,11 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 
 /**
- * One fixture per side of each limit and per exemption of the design-system rules: the at-limit file is clean for the rule,
- * the one-over file trips exactly that rule. Both sides together catch an
- * off-by-one in `config/detekt/detekt.yml`.
+ * Each limit has an at-limit fixture, clean for the rule, and a one-over fixture
+ * that trips exactly that rule; both sides together catch an off-by-one in
+ * `config/detekt/detekt.yml`. Each design-system rule has a violation fixture
+ * plus one fixture per exemption (theme or atoms package, test source, a
+ * compliant call), and each must stay clean.
  */
 class ThresholdFixturesTest {
     @ParameterizedTest(name = "{0} -> {1}")

@@ -17,6 +17,8 @@ class SmallTapTarget(config: Config = Config.empty) :
         if (expression.calleeExpression?.text !in CLICK_MODIFIERS) return
         if (expression.isInAtomsPackage() || expression.isInTestSource()) return
         val chain = chainOf(expression)
+        // One report per chain, even with two click modifiers.
+        if (chain.callsNamed(*CLICK_MODIFIERS.toTypedArray()).first() != expression) return
         if (chain.callsNamed("minimumInteractiveComponentSize").isNotEmpty()) return
         chain.callsNamed(*SIZING).forEach { sizing ->
             if (sizing.valueArguments.any { smallDp(it.getArgumentName()?.asName?.asString(), it.getArgumentExpression()?.text) }) {
