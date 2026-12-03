@@ -64,7 +64,7 @@ l10n-check:
 flutter-check: fmt-check analyze test test-lints design-tokens l10n-check
 
 # New stack gate: Rust, Kotlin lints and tests, android:process guard (needs the default or `ci-native` nix shell: cargo-ndk, NDK)
-native-check: rust-check kotlin-lint kotlin-test check-android-process
+native-check: rust-check kotlin-lint kotlin-test check-android-process feature-sample-check
 
 # Full local gate: both stacks (the Compose theme generator's stale check joins native-check when the generator lands)
 check: flutter-check native-check
@@ -326,6 +326,10 @@ kotlin-fmt:
 kotlin-detekt:
     cd android-native && ./gradlew detekt
 
-# Gradle unit tests of the app modules; none exist yet, so it runs no tests today but still builds the Rust core
+# Gradle unit tests of the app modules (feature contract tests, registry tests); also builds the Rust core
 kotlin-test:
     cd android-native && ./gradlew testDebugUnitTest
+
+# Add a throwaway Kotlin feature module in a temp copy and check it is discovered with no shared-file edit
+feature-sample-check:
+    tool/check-feature-discovery.sh
