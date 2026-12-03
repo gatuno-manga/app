@@ -37,6 +37,22 @@ gatuno:
     active: true
   SmallTapTarget:
     active: true
+  NoDelayInViewModel:
+    active: true
+  NoTimeoutInViewModel:
+    active: true
+  NoRetryInViewModel:
+    active: true
+  NoTimerInViewModel:
+    active: true
+  NoInfiniteLoopInViewModel:
+    active: true
+  NoMutableDomainStateInViewModel:
+    active: true
+    # Provisional until #365 fixes the UniFFI package_name.
+    domainPackages:
+      - uniffi.gatuno
+      - com.gatuno.core
 
 Compose:
   ComposableAnnotationNaming:

@@ -1,6 +1,7 @@
 package com.gatuno.detekt
 
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
+import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtFile
 
 private val TEST_SOURCE_DIRS = listOf("/src/test/kotlin/", "/src/androidTest/")
@@ -23,4 +24,19 @@ internal fun PsiElement.isInAtomsPackage(): Boolean =
 internal fun PsiElement.isInTestSource(): Boolean {
     val path = containingFile.virtualFile?.path ?: containingFile.originalFile.virtualFile?.path ?: return false
     return TEST_SOURCE_DIRS.any { path.contains(it) }
+}
+
+/**
+ * True inside any class, object or companion whose name ends in `ViewModel`
+ * (#353). Any enclosing one counts, so a companion, a nested class or an object
+ * expression inside a ViewModel is covered. Top-level extension functions on a
+ * ViewModel are not.
+ */
+internal fun PsiElement.isInViewModel(): Boolean {
+    var node: PsiElement? = parent
+    while (node != null) {
+        if (node is KtClassOrObject && node.name?.endsWith("ViewModel") == true) return true
+        node = node.parent
+    }
+    return false
 }

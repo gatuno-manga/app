@@ -9,7 +9,7 @@ import io.gitlab.arturbosch.detekt.api.Rule
 import io.gitlab.arturbosch.detekt.api.Severity
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 
-/** Shared shell of the design-system rules: one maintainability issue, one `flag` helper. */
+/** Shared shell of the gatuno rules: one maintainability issue, one `flag` helper. */
 abstract class DesignSystemRule(
     config: Config,
     id: String,

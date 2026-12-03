@@ -9,7 +9,8 @@ import org.junit.jupiter.params.provider.CsvSource
  * that trips exactly that rule; both sides together catch an off-by-one in
  * `config/detekt/detekt.yml`. Each design-system rule has a violation fixture
  * plus one fixture per exemption (theme or atoms package, test source, a
- * compliant call), and each must stay clean.
+ * compliant call), and each must stay clean. The ViewModel bans (#353) follow the
+ * same shape: one violation fixture per ban, plus a clean one per exemption.
  */
 class ThresholdFixturesTest {
     @ParameterizedTest(name = "{0} -> {1}")
@@ -53,6 +54,26 @@ class ThresholdFixturesTest {
         "tap-target-at-limit,",
         "tap-target-minimum,",
         "tap-target-not-clickable,",
+        "vm-delay,NoDelayInViewModel",
+        "vm-timeout,NoTimeoutInViewModel",
+        "vm-retry,NoRetryInViewModel",
+        "vm-timer,NoTimerInViewModel",
+        "vm-infinite-loop,NoInfiniteLoopInViewModel",
+        "vm-infinite-do-while,NoInfiniteLoopInViewModel",
+        "vm-companion-nested,NoDelayInViewModel",
+        "vm-mutable-domain,NoMutableDomainStateInViewModel",
+        "vm-mutable-domain-nested,NoMutableDomainStateInViewModel",
+        "vm-mutable-domain-fq,NoMutableDomainStateInViewModel",
+        "vm-mutable-domain-alias,NoMutableDomainStateInViewModel",
+        "vm-clean-not-viewmodel,",
+        "vm-clean-retry-forward,",
+        "vm-clean-timer-lookalike,",
+        "vm-clean-ui-state,",
+        "vm-clean-prefix,",
+        "vm-clean-star-import,",
+        "vm-clean-local,",
+        "vm-clean-immutable,",
+        "src/test/kotlin/vm-test-source,",
     )
     fun `fixture trips only the expected rule`(
         fixture: String,
@@ -69,7 +90,8 @@ class ThresholdFixturesTest {
         val GATUNO_RULES =
             setOf(
                 "HardcodedColor", "InlineTextStyle", "RawMaterialWidgetOutsideAtoms",
-                "MissingClickSemantics", "SmallTapTarget",
+                "MissingClickSemantics", "SmallTapTarget", "NoDelayInViewModel", "NoTimeoutInViewModel",
+                "NoRetryInViewModel", "NoTimerInViewModel", "NoInfiniteLoopInViewModel", "NoMutableDomainStateInViewModel",
             )
         val COMPOSE_PROBE = setOf("ModifierMissing")
     }
