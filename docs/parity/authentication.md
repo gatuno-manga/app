@@ -44,8 +44,8 @@ Email and password sign-in, sign-up with automatic sign-in, the TOTP/backup-code
 
 - [ ] **AUTH-A1** MFA error text is a live region so TalkBack announces it. Source: `lib/features/authentication/presentation/views/mfa_challenge_screen.dart:125`
 - [ ] **AUTH-A2** `AppButton` keeps the label as a disabled button semantics node while loading. Source: `lib/shared/components/atoms/app_button.dart:54`
-- [ ] **AUTH-A3** The text-button links (create account, already have an account) use the Material `TextButton`; no custom `Semantics` is added to the auth forms or fields beyond the field labels. Source: `lib/features/authentication/presentation/components/organisms/signin_form.dart:89`
-- [ ] **AUTH-A4** Sign-in and sign-up errors appear only in a SnackBar (no inline field error or live-region), and the MFA code field takes autofocus. Source: `lib/features/authentication/presentation/views/signup_screen.dart:41`
+- [ ] **AUTH-A3** The email, password and code fields keep their visible labels as accessible names, and the create-account and already-have-an-account links are Material `TextButton`s with text. Source: `lib/features/authentication/presentation/components/organisms/signin_form.dart:51`
+- [ ] **AUTH-A4** The MFA code field takes autofocus when the challenge opens. Source: `lib/features/authentication/presentation/views/mfa_challenge_screen.dart:115`
 
 ## Known gaps
 
@@ -54,4 +54,5 @@ Email and password sign-in, sign-up with automatic sign-in, the TOTP/backup-code
 | AUTH-G1 | Debug-build HTTP logs print `Authorization`, `Cookie`/`Set-Cookie` values, sign-in/sign-up bodies (email, password) and `accessToken`, and the log export can share them (release builds are not affected). | issue #199 | fix in v1 | default | Credentials in shareable logs hand over a working session. |
 | AUTH-G2 | `AppButton` while loading replaces its label with a spinner; the label is kept for screen readers but the busy state is not announced (no "loading" hint or live region). | issue #181 | fix in v1 | default | Screen reader users get no feedback that sign-in is in progress. |
 | AUTH-G3 | Sign-in and sign-up failures show the raw server message in English, not a localized string. | `lib/features/authentication/presentation/view_models/signin_view_model.dart:72` | fix in v1 | default | Portuguese users see English errors. |
-| AUTH-G5 | The MFA challenge is lost on process death (token only in route `extra`); the user falls back to sign-in. | `lib/features/authentication/auth_router.dart:27` | fix in v1 | default | Re-enter email and password after the app is killed. |
+| AUTH-G4 | The MFA challenge is lost on process death (token only in route `extra`); the user falls back to sign-in. | `lib/features/authentication/auth_router.dart:27` | fix in v1 | default | Re-enter email and password after the app is killed. |
+| AUTH-G5 | Sign-in and sign-up errors appear only in a SnackBar: no inline field error and no live region, and the auth forms add no `Semantics` beyond the field labels. | `lib/features/authentication/presentation/views/signup_screen.dart:41` | fix in v1 | default | Screen reader users may miss why sign-in or sign-up failed. |

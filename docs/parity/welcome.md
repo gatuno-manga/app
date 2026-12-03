@@ -26,9 +26,9 @@ First-run screen where the user enters the server (API) URL before anything else
 
 ## Accessibility
 
-- [ ] **WELC-A1** The URL field is a plain `TextField` with a label, hint and inline error text; the title is not marked as a header. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:64`
-- [ ] **WELC-A2** The Connect button swaps its label for an unlabelled spinner while loading, so a screen reader loses the action name (same cause as issue #181, but this screen builds its own button). Source: `lib/features/welcome/presentation/views/welcome_screen.dart:93`
-- [ ] **WELC-A3** The connection error is shown only as the field's error text; it is not a live region. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:69`
+- [ ] **WELC-A1** The URL field is a `TextField` with a visible label, hint and inline error text, which TalkBack reads as the field's name and error. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:64`
+- [ ] **WELC-A2** The Connect button keeps an accessible name (its label) while loading. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:93`
+- [ ] **WELC-A3** The connection error is shown as the URL field's error text. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:69`
 
 ## Known gaps
 
@@ -37,3 +37,6 @@ First-run screen where the user enters the server (API) URL before anything else
 | WELC-G1 | Error messages are hardcoded English strings, not localized. | `lib/features/welcome/presentation/view_models/welcome_view_model.dart:34` | fix in v1 | default | Portuguese users see English errors. |
 | WELC-G2 | The URL field is prefilled with a localhost development URL, which is useless on a phone. | `lib/features/welcome/presentation/views/welcome_screen.dart:16` | fix in v1 | default | A real server URL must be typed. |
 | WELC-G3 | The failure message does not say whether the URL, the network or the certificate failed, and there is no way to trust a self-signed certificate from this screen. | `lib/features/welcome/presentation/view_models/welcome_view_model.dart:52` | fix in v1 | default | The error only hints at the certificate. |
+| WELC-G4 | This screen builds its own `ElevatedButton` (not `AppButton`) and swaps the label for an unlabelled `CircularProgressIndicator` while loading, so a screen reader loses the action name. | `lib/features/welcome/presentation/views/welcome_screen.dart:78` | fix in v1 | default | Same cause as issue #181, with no `Semantics` at all. |
+| WELC-G5 | The title is not marked as a header. | `lib/features/welcome/presentation/views/welcome_screen.dart:53` | fix in v1 | default | TalkBack heading navigation skips it. |
+| WELC-G6 | The connection error is only the field's error text, not a live region. | `lib/features/welcome/presentation/views/welcome_screen.dart:69` | fix in v1 | default | A failed connect may not be announced. |

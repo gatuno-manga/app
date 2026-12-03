@@ -11,12 +11,12 @@ An optional lock that covers the app with the OS biometric or device-credential 
 - [ ] **LOCK-C5** The device PIN/pattern/passcode fallback is a switch, on by default; turning it off makes prompts biometric-only and first proves a biometric works so the user cannot lock themselves out. Source: `lib/features/app_lock/domain/use_cases/app_lock_service.dart:197`
 - [ ] **LOCK-C6** The locked cover shows the logo, "locked" title, a description (PIN or biometric-only wording), an error line for the last failed outcome and an Unlock button (Retry after a failure). Source: `lib/features/app_lock/presentation/views/app_lock_screen.dart:39`
 - [ ] **LOCK-C7** Prompt outcomes map to messages: cancelled, locked out, no screen lock, no biometrics enrolled, no sensor, unavailable, failed; a user cancel is shown in a neutral colour, others in the error colour. Source: `lib/features/app_lock/presentation/app_lock_texts.dart:7`
-- [ ] **LOCK-C8** While the lock is on, Android blocks screenshots and blanks the app-switcher thumbnail (`FLAG_SECURE`) and iOS covers the app in the switcher. Source: `android/app/src/main/kotlin/com/gatuno/app/MainActivity.kt:37`
+- [ ] **LOCK-C8** While the lock is on, Android blocks screenshots and blanks the app-switcher thumbnail (`FLAG_SECURE`). Source: `android/app/src/main/kotlin/com/gatuno/app/MainActivity.kt:37`
 - [ ] **LOCK-C9** The preferences (enabled, grace seconds, device-credential allowed) persist in secure storage; an unreadable value falls back to off, 1 minute, fallback on, without discarding the others. Source: `lib/features/app_lock/data/data_sources/app_lock_local_data_source.dart:5`
 - [ ] **LOCK-C10** Device support is re-probed on each resume, so adding or removing a screen lock updates the page while it is open. Source: `lib/features/app_lock/domain/use_cases/app_lock_service.dart:157`
 - [ ] **LOCK-C11** The settings entry and page are hidden on devices without a screen lock, unless the lock is already on (so it can be turned off); the page then explains the device has no screen lock. Source: `lib/features/app_lock/presentation/components/molecules/app_lock_settings_tile.dart:9`
 - [ ] **LOCK-C12** A failed preference save shows a "could not save" SnackBar and leaves the state unchanged. Source: `lib/features/app_lock/presentation/views/app_lock_settings_screen.dart:100`
-- [ ] **LOCK-C13** The OS prompt is localized (reason, title, hint, cancel); on iOS biometric-only hides the "Enter Password" fallback button. Source: `lib/features/app_lock/data/local_auth_device_authenticator.dart:24`
+- [ ] **LOCK-C13** The OS prompt is localized (reason, title, hint, cancel). Source: `lib/features/app_lock/data/local_auth_device_authenticator.dart:24`
 - [ ] **LOCK-C14** While locked the route stack is kept (the user returns to the same screen) and the hardware back button is swallowed; focus and the keyboard are dropped. Source: `lib/features/app_lock/presentation/components/organisms/app_lock_gate.dart:87`
 - [ ] **LOCK-C15** Only one OS prompt runs at a time: concurrent unlock requests share it and settings changes are ignored while a prompt is open. Source: `lib/features/app_lock/domain/use_cases/app_lock_service.dart:257`
 
@@ -34,10 +34,12 @@ An optional lock that covers the app with the OS biometric or device-credential 
 - [ ] **LOCK-A1** The locked title is a header and live region, so TalkBack announces the lock; the logo is excluded from semantics. Source: `lib/features/app_lock/presentation/views/app_lock_screen.dart:50`
 - [ ] **LOCK-A2** The error line and the "device has no screen lock" notice are live regions. Source: `lib/features/app_lock/presentation/views/app_lock_screen.dart:71`
 - [ ] **LOCK-A3** The locked content is offstage, excluded from focus and dropped from semantics, so TalkBack cannot reach the hidden app. Source: `lib/features/app_lock/presentation/components/organisms/app_lock_gate.dart:97`
-- [ ] **LOCK-A4** The unlock button shows a loader while the prompt is open, with its label kept for screen readers (see issue #181 for the missing busy state). Source: `lib/shared/components/atoms/app_button.dart:54`
+- [ ] **LOCK-A4** The unlock button keeps its label as an accessible name (disabled button node) while the prompt is open and the loader shows. Source: `lib/shared/components/atoms/app_button.dart:54`
 
 ## Known gaps
 
 | ID | Gap | Source | v1 decision | Status | Reason |
 |----|-----|--------|-------------|--------|--------|
-| LOCK-G1 | While the lock is on, screenshots and screen recording are blocked on Android; there is no separate setting for it. | `android/app/src/main/kotlin/com/gatuno/app/MainActivity.kt:37` | fix in v1 | default | Users cannot screenshot books at all while locked-on; keep or make optional. |
+| LOCK-G1 | Note: while the lock is on, screenshots and screen recording are blocked on Android and there is no separate setting for it. | `android/app/src/main/kotlin/com/gatuno/app/MainActivity.kt:37` | keep as v0.4.1 | default | Security behaviour of the lock; kept as is. |
+| LOCK-G2 | The unlock button shows a spinner while the prompt is open but the busy state is not announced (no loading hint or live region). | issue #181 | fix in v1 | default | Screen reader users get no feedback that the prompt is opening. |
+| LOCK-G3 | On iOS an app-switcher cover hid the app while locked, and biometric-only hid the "Enter Password" fallback button. | `ios/Runner/AppDelegate.swift:40` | drop (iOS dropped) | confirmed | iOS is dropped for v1.0.0 (#331 decision 1). |

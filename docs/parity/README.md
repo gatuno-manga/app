@@ -59,10 +59,28 @@ tables therefore come from three other sources, each cited in the row:
 - user-observable limits visible in the v0.4.1 code, cited as `path:line`.
 
 The superseded bugs are known bugs v1 must not repeat, not behaviour to copy.
-The **v1 decision** column defaults to `fix in v1`. The **Status** column is
-`default` until the author confirms the row, then `confirmed`. A default row is
-a proposal, not a decision: the open question in #331 (replicate or fix each
-buggy behaviour) is settled per row.
+
+The **v1 decision** column follows one policy:
+
+- defects and accessibility or localization fixes default to `fix in v1`;
+- features v0.4.1 never had are non-goals for v1.0.0 (#331), so the default is
+  `defer to v1.1.0 (non-goal, #331)`;
+- security behaviour such as blocking screenshots defaults to
+  `keep as v0.4.1`;
+- iOS-only behaviour is `drop (iOS dropped)`.
+
+The **Status** column moves `default` (a proposal), then `confirmed` (the
+author settled the replicate-or-fix question for the row, the open question in
+#331), then `done` (implemented and verified). Rows #331 already decided start
+as `confirmed` and cite the decision. A feature story closes only when its gap
+rows are `confirmed` and, for `fix` and `drop` decisions, `done`. Gap rows are
+not checkboxes: the `done` status is their tick, and the release soak (#331
+decision 15a) needs every checklist row ticked and every gap row `done` or a
+confirmed keep or defer.
+
+The accessibility checklist holds the positive requirements v1 must meet, and
+deficiencies of v0.4.1 are gap rows, so TalkBack parity is not a row that is
+satisfied by reproducing a defect.
 
 ### Release-pipeline gaps (issue #501)
 

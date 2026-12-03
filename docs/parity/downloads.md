@@ -20,10 +20,10 @@ Downloads let a signed-in user save chapters for offline reading, with a native 
 - [ ] **DOWN-C14** Per-book automatic download of new chapters (toggle in book options): turning it on downloads nothing now; chapters that exist at that moment are recorded as already seen. Source: `lib/features/downloads/domain/use_cases/new_chapter_detection.dart`
 - [ ] **DOWN-C15** New-chapter check queues chapters not yet seen once they are ready; a new chapter that already has a download is only recorded, never resumed; chapters still scraping wait for the next check. Source: `lib/features/downloads/domain/use_cases/new_chapter_detection.dart:21`
 - [ ] **DOWN-C16** New-chapter check limits: up to 50 books per request, least recently checked first; foreground triggers are app start, app resume and server reachable again, skipped when a check ran in the last 1 hour. Source: `lib/features/downloads/domain/use_cases/new_chapter_check_triggers.dart:9`
-- [ ] **DOWN-C17** Background check through WorkManager every 6 hours, only while some book has automatic download on, needs a connected network, run budget 8 minutes on Android; skipped when signed out or no server. Source: `lib/features/downloads/data/data_sources/workmanager_check_scheduler.dart:31`
+- [ ] **DOWN-C17** Android background check through WorkManager every 6 hours, only while some book has automatic download on, needs a connected network, run budget 8 minutes; skipped when signed out or no server. Source: `lib/features/downloads/data/data_sources/workmanager_check_scheduler.dart:31`
 - [ ] **DOWN-C18** Downloads belong to the configured server and are all deleted when the server URL changes; they survive sign-out. Source: `lib/features/downloads/domain/repositories/download_service.dart`
 - [ ] **DOWN-C19** Downloaded chapters are read from disk; page images load from the local file; a downloaded book keeps its cover and cached book row pinned. Source: `lib/features/downloads/data/repositories/downloaded_content_impl.dart`
-- [ ] **DOWN-C20** Total downloaded count and size is available for display. Source: `lib/features/downloads/domain/repositories/download_service.dart:35`
+- [ ] **DOWN-C20** Total downloaded count and size is available for display. Source: `lib/features/downloads/domain/repositories/download_service.dart:40`
 - [ ] **DOWN-C21** After a backup restore (records without files) planned chapters are detected as lost: done becomes paused, active ones are planned again. Source: `lib/features/downloads/data/repositories/download_manager.dart`
 
 ## Routes and guards
@@ -49,10 +49,10 @@ Downloads let a signed-in user save chapters for offline reading, with a native 
 
 | ID | Gap | Source | v1 decision | Status | Reason |
 |----|-----|--------|-------------|--------|--------|
-| DOWN-G1 | iOS BGAppRefreshTask scheduling and iOS background URLSession behaviour | `lib/features/downloads/data/data_sources/workmanager_check_scheduler.dart` | drop (iOS dropped) | default | iOS is dropped in v1 |
+| DOWN-G1 | Decision: iOS BGAppRefreshTask scheduling (20 s budget) and iOS background URLSession behaviour are not carried over | issue #331 decision 1 | drop (iOS dropped) | confirmed | iOS is dropped in v1 |
 | DOWN-G2 | The native queue is a temporary third-party adapter; an Android file running over 9 minutes fails and restarts from scratch (no pause or resume) | `lib/features/downloads/data/data_sources/background_downloader_transfer_queue.dart` | fix in v1 | default | none |
 | DOWN-G3 | "Waiting for Wi-Fi" label assumes Wi-Fi; on older Android the rule is any unmetered network | `lib/features/downloads/data/data_sources/background_downloader_transfer_queue.dart` | fix in v1 | default | none |
 | DOWN-G4 | Switching a type to Wi-Fi only restarts half-downloaded files on mobile data | `lib/l10n/app_en.arb` (settingsDownloadNetworkNotice) | fix in v1 | default | none |
-| DOWN-G5 | No global downloads screen (a per-book view only); no storage limit or "delete all downloads" setting | `lib/features/settings/presentation/views/download_settings_screen.dart` | fix in v1 | default | none |
+| DOWN-G5 | No global downloads screen (a per-book view only); no storage limit or "delete all downloads" setting | `lib/features/settings/presentation/views/download_settings_screen.dart` | defer to v1.1.0 (non-goal, #331) | default | feature addition v0.4.1 never had |
 | DOWN-G6 | Guests cannot download | `lib/features/books/presentation/view_models/book_downloads_view_model.dart:231` | fix in v1 | default | none |
-| DOWN-G7 | Document (PDF, EPUB) chapters download but the reader shows a placeholder | `lib/features/downloads/domain/use_cases/chapter_file_plan.dart` | keep placeholder (non-goal, #331) | default | see READ-G1 |
+| DOWN-G7 | Decision: document (PDF, EPUB) chapters download but the reader shows a placeholder | issue #331 non-goals | keep placeholder (non-goal, #331) | confirmed | see READ-G1 |

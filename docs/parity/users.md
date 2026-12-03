@@ -10,7 +10,7 @@ The signed-in user's profile: the profile page with avatar and banner upload, th
 - [ ] **USER-C4** The last `/me` profile is cached in `user_profile.json`; it is reused only when its id matches the token user, and deleted on sign-out. Source: `lib/features/users/data/data_sources/user_local_data_source.dart:10`
 - [ ] **USER-C5** One `/me` fetch runs on every sign-in so avatars elsewhere stay current; a failed fetch keeps the cached user. Source: `lib/features/users/domain/use_cases/user_service.dart:52`
 - [ ] **USER-C6** A profile stream publishes guest until sign-in, then cached user, then each refresh or upload; results arriving after a sign-out are dropped. Source: `lib/features/users/domain/use_cases/user_service.dart:31`
-- [ ] **USER-C7** Change avatar and banner with an edit button on each; on Android and iOS a sheet offers gallery or camera, elsewhere gallery only. Source: `lib/features/users/presentation/views/me_screen.dart:40`
+- [ ] **USER-C7** Change avatar and banner with an edit button on each; on Android a sheet offers gallery or camera. Source: `lib/features/users/presentation/views/me_screen.dart:40`
 - [ ] **USER-C8** Picked images are downscaled (avatar max width 1024, banner 2048) at JPEG quality 85 before upload. Source: `lib/features/users/presentation/views/me_screen.dart:71`
 - [ ] **USER-C9** Upload accepts only png, jpg, jpeg and webp (by file extension); avatar is limited to 5 MB and banner to 10 MB, checked client-side before sending. Source: `lib/features/users/domain/value_objects/profile_image_failure.dart:26`
 - [ ] **USER-C10** Avatar uploads `PATCH /users/me/avatar` and banner `PATCH /users/me/banner` as multipart `file`, with 60 s send and 30 s receive timeouts. Source: `lib/features/users/data/data_sources/user_remote_data_source.dart:20`
@@ -37,14 +37,16 @@ The signed-in user's profile: the profile page with avatar and banner upload, th
 
 - [ ] **USER-A1** The avatar is a button with the "edit avatar" label while editable, and becomes a live region while uploading. Source: `lib/shared/components/atoms/app_avatar.dart:112`
 - [ ] **USER-A2** The banner edit button is an icon button with a tooltip (the "edit banner" label); the banner image itself is excluded from semantics. Source: `lib/features/users/presentation/components/molecules/user_banner.dart:53`
-- [ ] **USER-A3** The banner spinner while uploading has no label and is not a live region (unlike the avatar). Source: `lib/features/users/presentation/components/molecules/user_banner.dart:44`
-- [ ] **USER-A4** The Logout button uses the Material button with text and icon; no extra `Semantics`. Source: `lib/features/users/presentation/views/me_screen.dart:147`
+- [ ] **USER-A3** While the banner uploads, a scrim with a spinner covers it and its edit button is hidden. Source: `lib/features/users/presentation/components/molecules/user_banner.dart:44`
+- [ ] **USER-A4** The Logout button is a Material button whose visible text label (and icon) gives it its accessible name. Source: `lib/features/users/presentation/views/me_screen.dart:147`
 
 ## Known gaps
 
 | ID | Gap | Source | v1 decision | Status | Reason |
 |----|-----|--------|-------------|--------|--------|
-| USER-G1 | No way to edit display name, username, email or password, nor to delete the account; only avatar and banner are editable. | `lib/features/users/presentation/views/me_screen.dart:125` | fix in v1 | default | The page is read-only apart from images. |
+| USER-G1 | No way to edit display name, username, email or password, nor to delete the account; only avatar and banner are editable. | `lib/features/users/presentation/views/me_screen.dart:125` | defer to v1.1.0 (non-goal, #331) | default | v0.4.1 never had it; a feature addition outside #331 scope. |
 | USER-G2 | Image type is judged by file name extension only, so a renamed file passes the client check. | `lib/features/users/domain/value_objects/profile_image_failure.dart:34` | fix in v1 | default | The API still rejects it (400), with a generic type error. |
 | USER-G3 | The banner loads with a plain network image (no certificate or header handling), unlike the avatar. | `lib/features/users/presentation/components/molecules/user_banner.dart:36` | fix in v1 | default | A banner on a self-signed server may not load. |
-| USER-G4 | Ban/suspension status is parsed but never shown to the user. | `lib/features/users/domain/value_objects/user_ban_status.dart:23` | fix in v1 | default | Users do not learn why access is blocked. |
+| USER-G4 | Ban/suspension status is parsed but never shown to the user. | `lib/features/users/domain/value_objects/user_ban_status.dart:23` | defer to v1.1.0 (non-goal, #331) | default | v0.4.1 never showed it; a feature addition outside #331 scope. |
+| USER-G5 | The banner upload spinner has no label and is not a live region (the avatar's is), so TalkBack does not announce the upload. | `lib/features/users/presentation/components/molecules/user_banner.dart:44` | fix in v1 | default | Screen reader users get no feedback while a banner uploads. |
+| USER-G6 | On iOS the image sheet offered camera as well as gallery. | `lib/features/users/presentation/views/me_screen.dart:40` | drop (iOS dropped) | confirmed | iOS is dropped for v1.0.0 (#331 decision 1). |
