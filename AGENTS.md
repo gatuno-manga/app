@@ -103,13 +103,13 @@ lib/
 test/                      Mirrors lib/ (test/core, test/features, test/shared);
                            helpers in test/helpers/
 specs/                     Feature specifications
-docs/                      Reports, checklists, decisions (ADRs), parity/
+docs/                      Reports, checklists, decisions (ADRs), parity/ (checklists)
 tool/                      Repository scripts (design token check) and the
                            gatuno_lints analyzer plugin
 android-native/            New stack, Kotlin: :app, :core, :feature-api, :testing,
                            features/<name>/, detekt-rules/, build-logic/
 crates/                    New stack, Rust: core/ (registration contract),
-                           features/<name>/, ffi/ (UniFFI), testkit/
+                           features/<name>/, ffi/ (UniFFI), testkit/, uniffi-bindgen/
 ```
 
 A feature folder:
@@ -341,14 +341,15 @@ matching checkbox):
 - Add or update tests with every behaviour change, and run `just test` (or
   `just check`) before you finish.
 
-<!-- ai-memory:start -->
 ## Native stack (Rust core + Compose)
 
 Until the cutover, `android-native/` and `crates/` hold the app that replaces
-Flutter; the architecture, code style, UI and test sections above are Flutter-only. Plan and decision
-numbers are in epic #331. Flutter takes no fixes and no features (decision 12),
-so work on `lib/` is limited to the cutover itself. A rule tagged *(planned: #N)*
-is binding but not enforced yet; remove the tag when that issue merges.
+Flutter; the architecture, code style, UI and test sections above are
+Flutter-only. Plan and decision numbers refer to the body of epic #331. Flutter
+takes no fixes and no features (decision 12): v0.4.1 is its last release, a bug
+found since is fixed in the native app only, and work on `lib/` is limited to
+the cutover itself. A rule tagged *(planned: #N)* is binding but not enforced
+yet; remove the tag when that issue merges.
 
 - **Layers.** A Rust feature crate has `domain`, `application` and `adapters`
   modules; `domain` imports only core and std, `application` never imports
@@ -369,13 +370,14 @@ is binding but not enforced yet; remove the tag when that issue merges.
   `NoMutableDomainStateInViewModel` (`android-native/config/detekt/detekt.yml`);
   the rest is review.
 - **Errors.** Rust returns typed error codes; Kotlin maps each code to a string
-  resource and never shows the code *(planned: #365; decision 6)*.
+  resource (the localization pipeline, #391) and never shows the code
+  *(planned: #366; #331 decision 6)*.
 - **Network and credentials.** Every request (API, covers, images, downloads,
   GraphQL, MQTT) goes through the Rust client; Kotlin never opens HTTP. The
   bearer token, cookies and device id go only to the configured server (its API
   origin and the MQTT broker derived from the server URL); other-host images are
-  fetched without them and a redirect off the server drops them *(planned: #376;
-  decisions 7 and 9a)*.
+  fetched without them and a redirect off the server drops them *(planned: #368,
+  #369, and #378 for MQTT; #331 decisions 7 and 9a)*.
 - **Single process.** No component sets `android:process`, and there is one
   `Core`, initialised headless without an Activity (decision 8). CI checks the
   source and the merged manifests (`just native-check`, `ci / native-build`).
@@ -387,6 +389,7 @@ is binding but not enforced yet; remove the tag when that issue merges.
 - **Checks.** `just native-check` (also part of `just check`); Compose tests
   use `:testing` and assert on semantics ([ADR 0003](docs/decisions/0003-compose-screenshot-tests.md)).
 
+<!-- ai-memory:start -->
 ## Long-term memory (ai-memory)
 
 This project uses [ai-memory](https://github.com/akitaonrails/ai-memory) for cross-session and cross-harness continuity. The installed `ai-memory-*` Agent Skills own the detailed routing for retrieval, handoffs, durable pages, learning maintenance and refreshing this block: load the one a task matches before calling memory tools.
