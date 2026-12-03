@@ -25,6 +25,14 @@ v1.x releases are signed with a keystore held as CI secrets. See
 [docs/release-signing.md](docs/release-signing.md) for the secrets, backup and
 rotation. v0.x releases are unaffected.
 
+### CI checks for the native stack
+
+`ci.yml` also runs `ci / native-check` (`just native-check`) and
+`ci / native-build` (debug build of `android-native`, the merged-manifest
+`android:process` guard, and the `android-native-debug-apk` artifact, kept for
+7 days) in the `ci-native` shell. They run on every pull request, whatever
+files it changes.
+
 ## Claude Code setup
 
 The repo ships `.claude/settings.json` for [Claude Code](https://claude.com/claude-code).

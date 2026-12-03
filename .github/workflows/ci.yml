@@ -66,3 +66,100 @@ jobs:
 
       - name: Run tests
         run: nix develop .#ci --command flutter test
+
+  # New stack (android-native + Rust core), in the lean `ci-native` shell
+  # (JDK 17, Android SDK/NDK, cargo-ndk; no Flutter). release.yml is unaffected.
+  native-check:
+    name: ci / native-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # lfs: gradle-wrapper.jar is an LFS object; without it ./gradlew fails.
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
+
+      - name: Restore Gradle cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-native-check-gradle-${{ hashFiles('android-native/**/*.gradle.kts', 'android-native/gradle/libs.versions.toml', 'android-native/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-native-check-gradle-
+
+      - name: Restore cargo cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-native-check-cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-native-check-cargo-
+
+      # Rust gate, Kotlin lints and tests, android:process guard on source manifests.
+      - name: Run native checks
+        run: nix develop .#ci-native --command just native-check
+
+  native-build:
+    name: ci / native-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # lfs: gradle-wrapper.jar is an LFS object; without it ./gradlew fails.
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
+        with:
+          extra_nix_config: access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
+
+      - name: Restore Gradle cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-native-build-gradle-${{ hashFiles('android-native/**/*.gradle.kts', 'android-native/gradle/libs.versions.toml', 'android-native/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-native-build-gradle-
+
+      - name: Restore cargo cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-native-build-cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-native-build-cargo-
+
+      # The only step that is not a just recipe: no recipe builds :app and its
+      # merged manifests yet (the justfile is shared with other tasks).
+      - name: Build debug APK and merged manifests
+        run: >-
+          nix develop .#ci-native --command bash -c
+          'cd android-native && ./gradlew :app:assembleDebug :app:processDebugManifest :app:processReleaseManifest'
+
+      # A dependency can add android:process through manifest merging.
+      - name: Check merged manifests for android:process
+        run: nix develop .#ci-native --command just check-android-process --require-merged
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-native-debug-apk
+          path: android-native/app/build/outputs/apk/debug/*.apk
+          retention-days: 7
+          if-no-files-found: error
