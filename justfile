@@ -50,8 +50,24 @@ test-lints:
 design-tokens:
     python3 tool/check_design_tokens.py
 
-# Full local gate: format check, analysis, tests, lint-rule tests, design tokens and Kotlin lints
-check: fmt-check analyze test test-lints design-tokens kotlin-lint
+# Fail when `flutter gen-l10n` changes or adds files under lib/l10n (run `just l10n` and commit)
+l10n-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    flutter gen-l10n
+    if ! git diff --quiet -- lib/l10n || [ -n "$(git ls-files --others --exclude-standard lib/l10n)" ]; then
+        echo "lib/l10n differs from the committed output: commit the regenerated files (just l10n)." >&2
+        exit 1
+    fi
+
+# Flutter gate: format check, analysis, tests, lint-rule tests, design tokens and l10n staleness
+flutter-check: fmt-check analyze test test-lints design-tokens l10n-check
+
+# New stack gate: Rust, Kotlin lints and tests, android:process guard (needs the default or `ci-native` nix shell: cargo-ndk, NDK)
+native-check: rust-check kotlin-lint kotlin-test check-android-process
+
+# Full local gate: both stacks (the Compose theme generator's stale check joins native-check when the generator lands)
+check: flutter-check native-check
 
 # Apply automated Dart fixes (defaults to the whole project)
 # `dart fix` accepts a single path, so run it once per argument.
@@ -305,3 +321,11 @@ kotlin-lint:
 # Fix the Kotlin formatting ktlint reports
 kotlin-fmt:
     cd android-native && ./gradlew ktlintFormat
+
+# detekt only (no ktlint), for the pre-commit hook
+kotlin-detekt:
+    cd android-native && ./gradlew detekt
+
+# Gradle unit tests of the app modules; none exist yet, so it runs no tests today but still builds the Rust core
+kotlin-test:
+    cd android-native && ./gradlew testDebugUnitTest
