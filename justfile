@@ -260,11 +260,26 @@ rust-test:
 rust-arch:
     cargo run --locked -q -p gatuno-architecture -- .
 
-# Rust gate: format check, clippy, tests and architecture boundaries
-rust-check: rust-fmt-check rust-clippy rust-test rust-arch
+# Clippy for the Android target, which compiles the JNI entry that host clippy skips
+rust-clippy-android:
+    cargo ndk -t arm64-v8a clippy --locked -p gatuno-ffi --all-features -- -D warnings
+
+# Fail when a Cargo manifest or .cargo/config sets panic=abort: the FFI boundary needs
+# unwinding so a Rust panic reaches Kotlin as an exception (#347)
+rust-check-unwind:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if grep -rnE 'panic *= *"abort"|panic=abort' --include=Cargo.toml --include='config*' Cargo.toml crates tools .cargo 2>/dev/null; then
+        echo 'panic=abort breaks the FFI panic boundary' >&2
+        exit 1
+    fi
+
+# Rust gate: format check, clippy (host and Android), tests, unwind guard and architecture boundaries
+rust-check: rust-fmt-check rust-clippy rust-clippy-android rust-test rust-check-unwind rust-arch
 
 # Generate the Kotlin bindings from the built ffi library into target/bindings/kotlin.
-# Linux host only (reads target/debug/libgatuno_ffi.so); the Android build recipes arrive with #345-#347.
+# Linux host only (reads target/debug/libgatuno_ffi.so); the Android build generates its own
+# bindings per variant through the `:core` Gradle tasks (`just native-build`).
 rust-bindgen:
     cargo build --locked -p gatuno-ffi
     cargo run -q -p uniffi-bindgen -- generate --library target/debug/libgatuno_ffi.so --language kotlin --out-dir target/bindings/kotlin
@@ -272,6 +287,10 @@ rust-bindgen:
 # Fail when a manifest of android-native/ sets android:process (add --require-merged in CI)
 check-android-process *args:
     tool/check-no-android-process.sh {{args}}
+
+# Build the Rust core for arm64-v8a and x86_64 and package it (debug) into the :core library
+native-build:
+    cd android-native && ./gradlew :core:assembleDebug
 
 # detekt and ktlint on android-native/ (cosmo limits, #331 decision 5), plus the tests
 # of the custom detekt rules in android-native/detekt-rules. Any finding fails.
