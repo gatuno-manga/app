@@ -26,14 +26,17 @@ Run `just` to list every task. The ones you need most:
 | `just kotlin-lint` / `just kotlin-fmt` | You changed Kotlin under `android-native/` (detekt, ktlint, custom rules); `kotlin-fmt` fixes formatting |
 | `just design-tokens` | You touched `DESIGN.md`, `PRODUCT.md`, anything under `.impeccable/`, or `lib/core/theme/` |
 | `just emulator` / `just screenshot <name>` | You need to see the app run or attach a screenshot; inside `nix develop .#emulator` (run `just avd` once). See "Running on an emulator" in `CONTRIBUTING.md`; for a local api to run it against, use the `api-stack` skill (`.agents/skills/api-stack/`) |
-| `just check` | Before pushing: analyze, tests, lint-rule tests, design tokens and Kotlin lints |
+| `just check` | Before pushing: `just flutter-check` (format, analyze, tests, lint-rule tests, design tokens, l10n staleness) and `just native-check` (Rust fmt, clippy, tests, arch-lint; detekt, ktlint, Gradle tests; android:process guard). Needs the default `nix develop` shell (NDK); the `ci` shell runs only `flutter-check` |
 
 Claude Code permissions and the Figma plugin are preconfigured in
 `.claude/settings.json`; see "Claude Code setup" in `CONTRIBUTING.md`.
 
-Git hooks (`lefthook.yml`): pre-commit runs `just fmt` and `just fix` on staged
-`lib/` and `test/` Dart files, then `just analyze`; pre-push runs
-`tools issues check`.
+Git hooks (`lefthook.yml`): pre-commit runs `just fmt`, `just fix` and
+`just analyze` for staged `lib/` and `test/` Dart files, `just rust-fmt` and
+`just rust-clippy` for staged Rust under `crates/` or `tools/`, and
+`just kotlin-fmt` and `just kotlin-detekt` for staged Kotlin under
+`android-native/` (the format recipes rewrite the whole tree); a commit that
+touches none of those starts no tool. Pre-push runs `tools issues check`.
 
 ## Workflow
 

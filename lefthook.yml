@@ -16,7 +16,28 @@ pre-commit:
       stage_fixed: true
     analyze:
       priority: 3
+      glob: "{lib,test}/**/*.dart"
       run: just analyze
+    # The format recipes below rewrite the whole tree (cargo fmt and ktlintFormat take no
+    # file list); stage_fixed re-stages only the files in this commit.
+    rust-fmt:
+      priority: 1
+      glob: "{crates,tools}/**/*.rs"
+      run: just rust-fmt
+      stage_fixed: true
+    rust-clippy:
+      priority: 3
+      glob: "{crates,tools}/**/*.rs"
+      run: just rust-clippy
+    kotlin-fmt:
+      priority: 1
+      glob: "android-native/**/*.{kt,kts}"
+      run: just kotlin-fmt
+      stage_fixed: true
+    kotlin-detekt:
+      priority: 3
+      glob: "android-native/**/*.{kt,kts}"
+      run: just kotlin-detekt
 
 pre-push:
   commands:

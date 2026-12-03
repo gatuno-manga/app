@@ -237,15 +237,27 @@ milestone and release rules.
 
 ## Checks
 
-Run `just check` before pushing. It runs `dart analyze` (which, unlike
-`flutter analyze`, reports the `gatuno_lints` plugin diagnostics), the tests, the
-lint-rule tests, the design token check and `just kotlin-lint` (detekt and ktlint
-on `android-native/` with the cosmo limits, and the tests of the custom rules in
-`android-native/detekt-rules/`). `just kotlin-fmt` fixes ktlint's formatting
-findings. The thresholds live in `android-native/config/detekt/detekt.yml`; the
-`@Composable` functions are bounded by the `ComposableParameterCount` rule
-(`modifier` does not count, 4 other parameters at most) and are exempt from the
-no-Boolean-parameter rule because `enabled: Boolean` is how Compose APIs look.
+Run `just check` before pushing. It runs two gates, each also available alone:
+
+- `just flutter-check`: format check, `dart analyze` (which, unlike
+  `flutter analyze`, reports the `gatuno_lints` plugin diagnostics), the tests,
+  the lint-rule tests, the design token check and `just l10n-check` (fails when
+  `lib/l10n` is not what `flutter gen-l10n` generates).
+- `just native-check`: `just rust-check` (format, clippy for host and Android,
+  tests, unwind guard, architecture boundaries), `just kotlin-lint` (detekt and
+  ktlint on `android-native/` with the cosmo limits, and the tests of the custom
+  rules in `android-native/detekt-rules/`), `just kotlin-test` (Gradle unit
+  tests; no module has any yet, so it runs none today but builds the Rust core)
+  and the `android:process` guard. It needs the default `nix develop` shell
+  (cargo-ndk and the NDK); the `ci` shell can only run `flutter-check`.
+
+`just kotlin-fmt` fixes ktlint's formatting findings. The thresholds live in
+`android-native/config/detekt/detekt.yml`; the `@Composable` functions are
+bounded by the `ComposableParameterCount` rule (`modifier` does not count, 4
+other parameters at most) and are exempt from the no-Boolean-parameter rule
+because `enabled: Boolean` is how Compose APIs look. The Compose theme
+generator's stale check is not wired yet; it joins `native-check` with the
+generator.
 
 If you add or change user-facing strings, run `just l10n`. If you change
 generated code inputs, run `just gen`.
