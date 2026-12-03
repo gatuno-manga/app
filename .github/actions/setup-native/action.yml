@@ -1,0 +1,39 @@
+name: Set up the native stack
+description: Gradle wrapper validation, Nix and the Gradle and cargo caches shared by the ci-native jobs. Run after actions/checkout.
+
+inputs:
+  github-token:
+    description: Token for Nix, to avoid the unauthenticated GitHub API rate limit when fetching flake inputs.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # gradle-wrapper.jar comes from the checkout and runs on the runner.
+    - name: Validate Gradle wrapper
+      uses: gradle/actions/wrapper-validation@v6
+
+    - name: Install Nix
+      uses: cachix/install-nix-action@v31
+      with:
+        extra_nix_config: access-tokens = github.com=${{ inputs.github-token }}
+
+    - name: Restore Gradle cache
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.gradle/caches
+          ~/.gradle/wrapper
+        key: ${{ runner.os }}-native-gradle-${{ hashFiles('android-native/**/*.gradle.kts', 'android-native/gradle/libs.versions.toml', 'android-native/gradle/wrapper/gradle-wrapper.properties') }}
+        restore-keys: |
+          ${{ runner.os }}-native-gradle-
+
+    - name: Restore cargo cache
+      uses: actions/cache@v6
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/git
+        key: ${{ runner.os }}-native-cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+        restore-keys: |
+          ${{ runner.os }}-native-cargo-
