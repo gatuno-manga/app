@@ -157,6 +157,26 @@ instrumented test).
 - `just rust-check` also runs `rust-clippy-android`, which lints the JNI code the host
   build skips, and `rust-check-unwind`, which rejects `panic = "abort"`.
 
+## Adding a feature to the native app
+
+The 13 features are pre-registered as stubs, so filling one in edits only its own files:
+`crates/features/<name>/` in Rust and `android-native/features/<name>/` in Kotlin.
+
+- **Kotlin** discovers features on its own. `settings.gradle.kts` includes every directory
+  under `android-native/features/` that has a `build.gradle.kts`, `:app` depends on all of
+  them, and a module's `FeatureEntry` (routes, settings rows, wipe hook) is found by
+  `ServiceLoader` through `META-INF/services/com.gatuno.featureapi.FeatureEntry` inside the
+  module. A module's build file is one line (`id("gatuno.android.feature")`); the plugin
+  wires Compose, navigation, `:feature-api` and the shared contract test. `just
+  feature-sample-check` adds a throwaway module and proves nothing else needs editing.
+- **Rust** keeps the list explicit because Cargo cannot glob dependencies. A brand-new
+  feature crate (not one of the 13) adds itself to the workspace `members`, to the
+  `crates/ffi` dependencies and to `crates/ffi/src/registry.rs`; a host test fails when the
+  Rust and Kotlin feature directories differ.
+- Replace the stub by implementing `gatuno_core::Feature` in the crate (return it from
+  `feature()`) and a `FeatureEntry` in the module (replace the `PlaceholderFeature`
+  delegate).
+
 ## Issues
 
 Open an issue with one of the forms in `.github/ISSUE_TEMPLATE/`. Each form

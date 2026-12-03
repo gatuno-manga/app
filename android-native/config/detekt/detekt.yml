@@ -21,6 +21,12 @@ complexity:
     active: true
     threshold: 3 # depth 2 allowed
 
+naming:
+  FunctionNaming:
+    active: true
+    ignoreAnnotated:
+      - Composable # composables are PascalCase nouns (compose-rules ComposableNaming owns the check)
+
 gatuno:
   ComposableParameterCount:
     active: true

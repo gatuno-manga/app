@@ -1102,6 +1102,7 @@ dependencies = [
  "reqwest",
  "rumqttc",
  "rusqlite",
+ "thiserror 2.0.21",
  "tokio",
 ]
 
@@ -1132,6 +1133,7 @@ dependencies = [
  "gatuno-welcome",
  "jni",
  "rustls-platform-verifier",
+ "thiserror 2.0.21",
  "uniffi",
 ]
 

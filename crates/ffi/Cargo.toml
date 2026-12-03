@@ -29,6 +29,7 @@ gatuno-settings = { path = "../features/settings", version = "0.1.0" }
 gatuno-sync = { path = "../features/sync", version = "0.1.0" }
 gatuno-users = { path = "../features/users", version = "0.1.0" }
 gatuno-welcome = { path = "../features/welcome", version = "0.1.0" }
+thiserror.workspace = true
 uniffi.workspace = true
 
 [features]

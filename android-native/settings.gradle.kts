@@ -1,5 +1,3 @@
-// Temporary explicit module list: #346 owns the scaffold, #348 replaces it with
-// discovery so a new feature no longer edits this file.
 pluginManagement {
     includeBuild("build-logic")
     repositories {
@@ -30,18 +28,12 @@ includeBuild("detekt-rules")
 
 rootProject.name = "gatuno-native"
 
-include(":app", ":core")
+include(":app", ":core", ":feature-api")
 
-include(":features:app-lock")
-include(":features:authentication")
-include(":features:book-requests")
-include(":features:books")
-include(":features:certificates")
-include(":features:downloads")
-include(":features:home")
-include(":features:library")
-include(":features:reading")
-include(":features:settings")
-include(":features:sync")
-include(":features:users")
-include(":features:welcome")
+// Every directory under features/ with a build file is a feature module, so a new
+// feature adds its own directory and edits no shared file (#331 decision 2).
+file("features")
+    .listFiles { dir -> dir.isDirectory && File(dir, "build.gradle.kts").exists() }
+    .orEmpty()
+    .sortedBy { it.name }
+    .forEach { include(":features:${it.name}") }
