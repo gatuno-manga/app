@@ -126,7 +126,12 @@
               "35"
               "36"
             ];
-            buildToolsVersions = [ "35.0.0" ];
+            # Keep in step with BUILD_TOOLS in android-native/build-logic/Sdk.kt: the
+            # store is read-only, so AGP cannot download another version.
+            buildToolsVersions = [
+              "35.0.0"
+              "36.0.0"
+            ];
             extraLicenses = androidLicenses;
             includeNDK = true;
             ndkVersions = [ nativeNdkVersion ];
@@ -191,6 +196,8 @@
               rustToolchain
               pkgs.cargo-ndk
               pkgs.just
+              # tool/check-no-android-process.sh
+              pkgs.python3
               jdk
               nativeAndroidComposition.androidsdk
             ];
