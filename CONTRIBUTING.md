@@ -185,6 +185,19 @@ The 13 features are pre-registered as stubs, so filling one in edits only its ow
   `feature()`) and a `FeatureEntry` in the module (replace the `PlaceholderFeature`
   delegate).
 
+## Compose tests
+
+Compose UI tests are JVM unit tests run by Robolectric (SDK 34, set once in
+`:testing`'s `robolectric.properties`), so `just kotlin-test` runs them with no device.
+
+- Add `testImplementation(project(":testing"))` to a non-feature module; feature
+  modules get it from `gatuno.android.feature`. It brings `createComposeRule`,
+  Robolectric, navigation and two helpers: `stringRes(id)` and
+  `ComposeContentTestRule.setContentWithNavHost(start) { navController -> ... }`.
+- `FeatureNavigationTest` in `:feature-api` is the sample: render, click a tagged
+  node, assert on text. Assert on semantics, not pixels.
+- There are no screenshot tests yet; see `docs/decisions/0003-compose-screenshot-tests.md`.
+
 ## Issues
 
 Open an issue with one of the forms in `.github/ISSUE_TEMPLATE/`. Each form

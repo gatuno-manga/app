@@ -13,6 +13,8 @@ android {
     buildFeatures {
         compose = true
     }
+
+    testOptions.unitTests.isIncludeAndroidResources = true
 }
 
 dependencies {
@@ -21,5 +23,5 @@ dependencies {
     implementation(libs.compose.material3)
     api(libs.androidx.navigation.compose)
 
-    testImplementation(libs.junit4)
+    testImplementation(project(":testing"))
 }

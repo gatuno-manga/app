@@ -1,0 +1,61 @@
+package com.gatuno.featureapi
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.navigation.compose.composable
+import com.gatuno.testing.setContentWithNavHost
+import com.gatuno.testing.stringRes
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * The sample for Compose UI tests: render a screen under Robolectric, click, assert on
+ * semantics. Copy this shape for a screen's test; assert on text, tags and roles, not pixels
+ * (docs/decisions/0003).
+ */
+@RunWith(RobolectricTestRunner::class)
+class FeatureNavigationTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun clicking_the_button_navigates_to_the_second_route() {
+        compose.setContentWithNavHost(startDestination = "a") { navController ->
+            composable("a") { RouteA(onNext = { navController.navigate("b") }) }
+            composable("b") { Text(text = "route b") }
+        }
+
+        compose.onNodeWithText("route a").assertExists()
+        compose.onNodeWithTag("next").performClick()
+        compose.onNodeWithText("route b").assertExists()
+        compose.onNodeWithText("route a").assertDoesNotExist()
+    }
+
+    @Test
+    fun a_placeholder_screen_shows_its_title() {
+        compose.setContent { PlaceholderScreen(titleRes = android.R.string.ok) }
+
+        compose.onNodeWithText(stringRes(android.R.string.ok)).assertExists()
+    }
+}
+
+@Composable
+private fun RouteA(
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier) {
+        Text(text = "route a")
+        Button(onClick = onNext, modifier = Modifier.testTag("next")) { Text(text = "next") }
+    }
+}
