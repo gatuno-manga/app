@@ -1,11 +1,9 @@
 package com.gatuno.featureapi
 
-import android.content.Context
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.rememberNavController
-import androidx.test.core.app.ApplicationProvider
+import com.gatuno.testing.setContentWithNavHost
+import com.gatuno.testing.string
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -41,15 +39,11 @@ class FeatureEntryContractTest {
 
     @Test
     fun the_route_renders_its_title() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
         val row = registry.settingsRows.single()
-        compose.setContent {
-            val navController = rememberNavController()
-            NavHost(navController = navController, startDestination = row.route) {
-                registry.registerRoutes(this, navController)
-            }
+        compose.setContentWithNavHost(row.route) { navController ->
+            registry.registerRoutes(this, navController)
         }
-        compose.onNodeWithText(context.getString(row.titleRes)).assertExists()
+        compose.onNodeWithText(string(row.titleRes)).assertExists()
     }
 
     @Test

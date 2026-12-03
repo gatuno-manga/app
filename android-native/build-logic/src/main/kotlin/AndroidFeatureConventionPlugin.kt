@@ -42,6 +42,7 @@ class AndroidFeatureConventionPlugin : Plugin<Project> {
             add("implementation", versionCatalog("compose-ui"))
             add("implementation", versionCatalog("compose-material3"))
             add("implementation", versionCatalog("androidx-navigation-compose"))
+            add("testImplementation", project(":testing"))
             add("testImplementation", versionCatalog("junit4"))
             add("testImplementation", versionCatalog("robolectric"))
             add("testImplementation", platform(versionCatalog("compose-bom")))
