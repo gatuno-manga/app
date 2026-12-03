@@ -5,7 +5,10 @@ Instructions for coding agents working on this repository. Humans should read
 adds the conventions an agent needs to change code safely.
 
 Gatuno is the Flutter client (Android and iOS) for Gatuno Manga, a self-hosted
-reader for manga and books. Product context: [PRODUCT.md](PRODUCT.md). Design
+reader for manga and books. It is being rewritten as an Android-only app (Rust
+core, Kotlin Compose) beside the Flutter code until one cutover pull request
+removes Flutter (epic #331); "Native stack" below covers that half, and every
+other section covers Flutter. Product context: [PRODUCT.md](PRODUCT.md). Design
 system: [DESIGN.md](DESIGN.md). Dependencies and versions: `pubspec.yaml`.
 
 ## Environment and commands
@@ -100,9 +103,13 @@ lib/
 test/                      Mirrors lib/ (test/core, test/features, test/shared);
                            helpers in test/helpers/
 specs/                     Feature specifications
-docs/                      Reports and checklists
+docs/                      Reports, checklists, decisions (ADRs), parity/
 tool/                      Repository scripts (design token check) and the
                            gatuno_lints analyzer plugin
+android-native/            New stack, Kotlin: :app, :core, :feature-api, :testing,
+                           features/<name>/, detekt-rules/, build-logic/
+crates/                    New stack, Rust: core/ (registration contract),
+                           features/<name>/, ffi/ (UniFFI), testkit/
 ```
 
 A feature folder:
@@ -335,6 +342,51 @@ matching checkbox):
   `just check`) before you finish.
 
 <!-- ai-memory:start -->
+## Native stack (Rust core + Compose)
+
+Until the cutover, `android-native/` and `crates/` hold the app that replaces
+Flutter; the architecture, code style, UI and test sections above are Flutter-only. Plan and decision
+numbers are in epic #331. Flutter takes no fixes and no features (decision 12),
+so work on `lib/` is limited to the cutover itself. A rule tagged *(planned: #N)*
+is binding but not enforced yet; remove the tag when that issue merges.
+
+- **Layers.** A Rust feature crate has `domain`, `application` and `adapters`
+  modules; `domain` imports only core and std, `application` never imports
+  `adapters` (`arch-lint.toml`, `just rust-arch`). Only the `ffi` crate
+  (UniFFI) crosses into Kotlin. Newtypes cross as Kotlin value classes
+  ([ADR 0002](docs/decisions/0002-newtypes-across-uniffi.md)).
+- **Feature registration.** A feature edits only its own crate
+  (`crates/features/<name>/`) and module (`android-native/features/<name>/`).
+  Kotlin discovers modules and their `FeatureEntry` automatically; the Rust list
+  is explicit in `crates/ffi/src/registry.rs`. Steps: "Adding a feature to the
+  native app" in `CONTRIBUTING.md`. Never add a line to a shared file for a
+  stubbed feature.
+- **Orchestration.** Rust owns all orchestration: sync, downloads, token
+  refresh, connectivity, pagination cursors, offline read-through, realtime
+  (decision 3). Kotlin ViewModels hold presentation state only. detekt bans in
+  `*ViewModel` enforce it: `NoDelayInViewModel`, `NoTimeoutInViewModel`,
+  `NoRetryInViewModel`, `NoTimerInViewModel`, `NoInfiniteLoopInViewModel` and
+  `NoMutableDomainStateInViewModel` (`android-native/config/detekt/detekt.yml`);
+  the rest is review.
+- **Errors.** Rust returns typed error codes; Kotlin maps each code to a string
+  resource and never shows the code *(planned: #365; decision 6)*.
+- **Network and credentials.** Every request (API, covers, images, downloads,
+  GraphQL, MQTT) goes through the Rust client; Kotlin never opens HTTP. The
+  bearer token, cookies and device id go only to the configured server (its API
+  origin and the MQTT broker derived from the server URL); other-host images are
+  fetched without them and a redirect off the server drops them *(planned: #376;
+  decisions 7 and 9a)*.
+- **Single process.** No component sets `android:process`, and there is one
+  `Core`, initialised headless without an Activity (decision 8). CI checks the
+  source and the merged manifests (`just native-check`, `ci / native-build`).
+- **Parity rows.** The behaviour to match is the v0.4.1 release, in
+  `docs/parity/<feature>.md`. A design or decision that changes a row edits that
+  file in the same issue and gives the reason in the row or its gap entry; #488
+  verifies against the amended checklists (decision 13, and "Amending a row" in
+  `docs/parity/README.md`). Ticking a row is the feature story's job.
+- **Checks.** `just native-check` (also part of `just check`); Compose tests
+  use `:testing` and assert on semantics ([ADR 0003](docs/decisions/0003-compose-screenshot-tests.md)).
+
 ## Long-term memory (ai-memory)
 
 This project uses [ai-memory](https://github.com/akitaonrails/ai-memory) for cross-session and cross-harness continuity. The installed `ai-memory-*` Agent Skills own the detailed routing for retrieval, handoffs, durable pages, learning maintenance and refreshing this block: load the one a task matches before calling memory tools.

@@ -167,6 +167,9 @@ instrumented test).
 
 ## Adding a feature to the native app
 
+The rules these steps serve (layers, orchestration, errors, credentials, single
+process) are in the "Native stack" section of `AGENTS.md`.
+
 The 13 features are pre-registered as stubs, so filling one in edits only its own files:
 `crates/features/<name>/` in Rust and `android-native/features/<name>/` in Kotlin.
 
@@ -288,7 +291,8 @@ Run `just check` before pushing. It runs two gates, each also available alone:
   tests, unwind guard, architecture boundaries), `just kotlin-lint` (detekt and
   ktlint on `android-native/` with the cosmo limits, and the tests of the custom
   rules in `android-native/detekt-rules/`), `just kotlin-test` (Gradle unit
-  tests; no module has any yet, so it runs none today but builds the Rust core)
+  tests, including the Compose tests, which run on the JVM with no device; it also
+  builds the Rust core)
   and the `android:process` guard. It needs cargo-ndk and the NDK: use the
   default or the `ci-native` nix shell.
 
@@ -302,6 +306,15 @@ generator.
 
 If you add or change user-facing strings, run `just l10n`. If you change
 generated code inputs, run `just gen`.
+
+### Changing behaviour that has a parity row
+
+The native app must match the v0.4.1 behaviour listed in `docs/parity/`. When an
+issue deliberately changes a row (a design or a decision), edit the matching
+`docs/parity/<feature>.md` in the same pull request: change the row, or add a
+gap entry, with the reason, and cite the row ID (for example `AUTH-C3`) in the
+pull request body. Never renumber or reuse an ID. See "Amending a row" in
+`docs/parity/README.md`.
 
 ## Pull requests
 
