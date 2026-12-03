@@ -17,6 +17,10 @@ Two GitHub environments hold the same four secrets, each with its own keystore:
 | `production` | Plain `vMAJOR.MINOR.PATCH` tags with major 1 or higher |
 | `staging` | `v1.x.y-rc.N` prerelease tags |
 
+Staging builds use a different package name from production, so an rc install
+sits beside the production app and never upgrades it in place. That is why the
+two environments can hold different keys.
+
 | Secret | Content |
 | --- | --- |
 | `ANDROID_KEYSTORE_BASE64` | The keystore file, base64 encoded on one line |
