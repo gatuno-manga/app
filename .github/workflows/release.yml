@@ -165,7 +165,7 @@ jobs:
   build_android:
     name: Build Android (APK & AAB)
     needs: [validate_and_gate, require_v1_signing]
-    # The guards are skipped for v0.x, and a skipped need would skip this job.
+    # The guard is skipped for v0.x, and a skipped need would skip this job.
     if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     steps:

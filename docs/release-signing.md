@@ -27,10 +27,11 @@ Two GitHub environments hold the same four secrets, each with its own keystore:
 Restrict the `production` environment to protected tags and require a reviewer
 before a job reads it.
 
-`release.yml` runs a temporary guard for these tags: the job for the matching
-environment fails when any of the four secrets is empty. The `staging` guard only
-takes effect once rc tags pass the tag format check (#497). Task #493 replaces
-the guard with the signed v1 build job.
+`release.yml` runs a temporary guard for these tags: the guard job runs in the
+environment that matches the tag (`-rc` selects `staging`, otherwise
+`production`) and fails when any of the four secrets is empty. The `staging`
+branch only takes effect once rc tags pass the tag format check (#497). Task
+#493 replaces the guard with the signed v1 build job.
 
 ## Create a keystore
 
