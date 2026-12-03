@@ -130,9 +130,59 @@ jobs:
       - name: Test lint rules
         run: cd tool/gatuno_lints && dart pub get && dart test
 
+  # TODO(#493): temporary guard. #493 adds the signed v1 build job and removes
+  # these two jobs. Until then no v1 build exists, so this only proves that a
+  # v1 tag cannot reach a release without the keystore secrets. v0.x tags skip
+  # both jobs and keep their current signing (see docs/release-signing.md).
+  require_v1_signing_production:
+    name: Require v1 production signing secrets
+    needs: validate_and_gate
+    # Plain vMAJOR.MINOR.PATCH with major >= 1. The tag format is validated above.
+    if: ${{ !startsWith(github.ref_name, 'v0.') && !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Require the keystore secrets
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: .github/scripts/require-signing-secrets.sh production
+
+  # Only takes effect once rc tags pass the tag format check (#497).
+  require_v1_signing_staging:
+    name: Require v1 staging signing secrets
+    needs: validate_and_gate
+    if: ${{ !startsWith(github.ref_name, 'v0.') && contains(github.ref_name, '-rc') }}
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - name: Git checkout
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.ref_name }}
+
+      - name: Require the keystore secrets
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: .github/scripts/require-signing-secrets.sh staging
+
   build_android:
     name: Build Android (APK & AAB)
-    needs: validate_and_gate
+    needs: [validate_and_gate, require_v1_signing_production, require_v1_signing_staging]
+    # The guards are skipped for v0.x, and a skipped need would skip this job.
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     steps:
       - name: Git checkout

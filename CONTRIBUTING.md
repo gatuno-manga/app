@@ -19,6 +19,12 @@ unverified on macOS), so it pins `flutter-version` literally. When a flake bump
 changes Flutter (check `flutter --version` in `nix develop`), update the pin in
 `release.yml` too.
 
+### Release signing
+
+v1.x releases are signed with a keystore held as CI secrets. See
+[docs/release-signing.md](docs/release-signing.md) for the secrets, backup and
+rotation. v0.x releases are unaffected.
+
 ## Claude Code setup
 
 The repo ships `.claude/settings.json` for [Claude Code](https://claude.com/claude-code).
