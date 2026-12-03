@@ -3,7 +3,6 @@ package spike.c
 import spike.harness.Candidate
 import spike.harness.Op
 
-
 private fun mkId(value: ULong): RecId = RecId(value)
 
 private fun idVal(id: RecId): ULong = id.value

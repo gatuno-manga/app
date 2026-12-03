@@ -32,6 +32,7 @@ for cand in a b c d; do
         timed "$cand,cargo-build" cargo build --release --locked --lib --features "$feature"
     done
     lib="$CARGO_TARGET_DIR/release/libnewtype_spike.so"
+    rm -rf "$OUT/gen-$cand" "$OUT/classes-$cand"
     timed "$cand,bindgen" "$OUT/uniffi-bindgen" \
         generate --no-format --library "$lib" --language kotlin --config "uniffi-$cand.toml" --out-dir "$OUT/gen-$cand"
     timed "$cand,kotlinc" "$KOTLINC" -nowarn -cp "$JNA_JAR" -d "$OUT/classes-$cand" \
