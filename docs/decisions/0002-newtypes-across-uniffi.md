@@ -55,8 +55,9 @@ a record costs about 75 times a primitive. (a) passes but is ranked below (b).
 ## Measurements
 
 Setup: release build, 30 timed runs of N calls (100k for scalar shapes, fewer
-for the heavy ones), median of the per-call time. Warmup is two chunks of min(N,
-10k) calls, so about 20k calls for the scalar shapes. The fixture returns or
+for the heavy ones), median of the per-call time. Warmup is one chunk of min(N,
+10k) calls, then 10k more calls in chunks of that size: about 20k calls for the
+scalar shapes, about 10k plus one chunk for the others. The fixture returns or
 echoes the value, so the numbers are mostly boundary cost. All tables come from
 the fixture as first written, before the lint-driven renames listed under
 Caveats.
@@ -156,7 +157,8 @@ two are single runs), for every candidate. The candidates do not differ here.
   domain-facing signatures.
 - Rust-side records still go through the buffer path, so a hot call that crosses
   a single id should take the newtype, not a one-field record.
-- Moving to (a) later is mechanical (drop the `uniffi.toml` mapping); moving to
+- Moving to (a) later is mechanical (drop the `uniffi.toml` mapping and unwrap
+  the call sites the compiler flags); moving to
   (d) means rewriting the exported Rust signatures. Moving from (a) or (d) to
   (b) later touches every call site, so choosing (b) now is the cheap order.
 

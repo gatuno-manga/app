@@ -31,8 +31,9 @@ private fun percentile(sorted: List<Double>, fraction: Double): Double =
 
 /**
  * Prints `label,op,median_ns_per_call,p99_ns_per_call` rows as CSV. With [RUNS] = 30 the "p99" is the
- * second-largest run, so treat it as a worst-case indicator. Warmup is two chunks of `min(calls, 10k)`
- * calls (one priming call plus the `repeat`), about 20k calls for the scalar shapes.
+ * second-largest run, so treat it as a worst-case indicator. Warmup is one chunk of
+ * `min(calls, 10k)` calls, then 10k more calls in chunks of that size: about 20k calls for the scalar
+ * shapes, about 10k plus one chunk for the others.
  */
 fun bench(candidate: Candidate) {
     for (op in Op.values()) {
