@@ -1,7 +1,6 @@
 package com.gatuno.detekt
 
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 
@@ -26,6 +25,7 @@ class ThresholdFixturesTest {
         "composable-over-limit,ComposableParameterCount",
         "boolean-param,NoBooleanParameter",
         "boolean-param-nullable,NoBooleanParameter",
+        "boolean-param-qualified,NoBooleanParameter",
         "boolean-exempt,",
         "compose-modifier-missing,ModifierMissing",
     )
@@ -36,13 +36,6 @@ class ThresholdFixturesTest {
         val fired = FixtureLinter.ruleIds(fixture)
         val rules = LIMIT_RULES + COMPOSE_PROBE
         assertEquals(setOfNotNull(expected?.ifBlank { null }), fired.filter { it in rules }.toSet())
-    }
-
-    @org.junit.jupiter.api.Test
-    fun `the plugins are on the classpath`() {
-        // A fixture that fires nothing would also pass above if the rule sets failed to load.
-        assertTrue("ModifierMissing" in FixtureLinter.ruleIds("compose-modifier-missing"))
-        assertTrue("ComposableParameterCount" in FixtureLinter.ruleIds("composable-over-limit"))
     }
 
     private companion object {

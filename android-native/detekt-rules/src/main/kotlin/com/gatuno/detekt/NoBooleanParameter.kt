@@ -16,7 +16,7 @@ import org.jetbrains.kotlin.psi.KtNamedFunction
  *
  * Out of scope on purpose: `@Composable` functions (`enabled: Boolean` is how
  * Compose APIs are shaped), `override`s (the signature is not ours to change),
- * function-type parameters, and constructors and data-class properties (the
+ * function-type parameters, typealiases of Boolean (matched by name only), and constructors and data-class properties (the
  * rule only visits named functions).
  */
 class NoBooleanParameter(config: Config = Config.empty) : Rule(config) {
@@ -45,6 +45,6 @@ class NoBooleanParameter(config: Config = Config.empty) : Rule(config) {
     }
 
     private companion object {
-        val BOOLEAN_TYPES = setOf("Boolean", "Boolean?")
+        val BOOLEAN_TYPES = setOf("Boolean", "Boolean?", "kotlin.Boolean", "kotlin.Boolean?")
     }
 }

@@ -25,12 +25,13 @@ class KotlinLintConventionPlugin : Plugin<Project> {
         }
         target.extensions.configure<KtlintExtension> {
             android.set(true)
+            version.set(target.versionString("ktlint"))
         }
         target.dependencies {
             add("detektPlugins", "com.gatuno:detekt-rules")
             add("detektPlugins", target.versionCatalog("compose-rules-detekt"))
         }
-        // detekt's own jvmTarget default is lower than the toolchain's.
+        // detekt's default jvmTarget is lower than the Java level the code compiles to.
         target.tasks.withType<Detekt>().configureEach { jvmTarget = "17" }
 
         target.tasks.register("kotlinLint") {

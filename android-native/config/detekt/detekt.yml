@@ -10,7 +10,7 @@ complexity:
     functionThreshold: 4 # 3 allowed
     constructorThreshold: 4 # 3 allowed
     ignoreDefaultParameters: false
-    ignoreDataClasses: true # data classes and UI-state holders are the escape hatch
+    ignoreDataClasses: true # data classes are the escape hatch (UI-state holders are data classes)
     ignoreAnnotated:
       - Composable # ComposableParameterCount owns the Compose limit
   LongMethod:
