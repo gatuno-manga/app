@@ -13,6 +13,11 @@ on:
 permissions:
   contents: read
 
+# Superseded pull request runs stop; pushes to main and develop always finish.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   # Named `ci` so the check keeps its historical name `ci / test-and-analyze`.
   # The Flutter version comes from flake.lock (devShells.ci in flake.nix), the
@@ -66,3 +71,57 @@ jobs:
 
       - name: Run tests
         run: nix develop .#ci --command flutter test
+
+  # New stack (android-native + Rust core), in the lean `ci-native` shell
+  # (JDK 17, Android SDK/NDK, cargo-ndk; no Flutter). release.yml is unaffected.
+  native-check:
+    name: ci / native-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # lfs: gradle-wrapper.jar is an LFS object; without it ./gradlew fails.
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+
+      - uses: ./.github/actions/setup-native
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Rust gate, Kotlin lints and tests, android:process guard on source manifests.
+      - name: Run native checks
+        run: nix develop .#ci-native --command just native-check
+
+  native-build:
+    name: ci / native-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # lfs: gradle-wrapper.jar is an LFS object; without it ./gradlew fails.
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+
+      - uses: ./.github/actions/setup-native
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # The only step that is not a just recipe: no recipe builds :app and its
+      # merged manifests yet. TODO: replace it with that recipe once the justfile
+      # owner adds one.
+      - name: Build debug APK and merged manifests
+        run: >-
+          nix develop .#ci-native --command bash -c
+          'cd android-native && ./gradlew :app:assembleDebug :app:processDebugManifest :app:processReleaseManifest'
+
+      # A dependency can add android:process through manifest merging.
+      - name: Check merged manifests for android:process
+        run: nix develop .#ci-native --command just check-android-process --require-merged
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-native-debug-apk
+          path: android-native/app/build/outputs/apk/debug/*.apk
+          retention-days: 7
+          if-no-files-found: error
