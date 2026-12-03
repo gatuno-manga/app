@@ -19,7 +19,7 @@ trap 'rm -rf "$work"' EXIT
 # The working tree, not HEAD, so the check also covers edits not yet committed. Files
 # tracked but deleted on disk are skipped.
 git -C "$repo" ls-files -z --cached --others --exclude-standard \
-    | while IFS= read -r -d '' file; do [ -e "$repo/$file" ] && printf '%s\0' "$file"; done \
+    | while IFS= read -r -d '' file; do if [ -e "$repo/$file" ]; then printf '%s\0' "$file"; fi; done \
     | tar -C "$repo" --null -T - -cf - \
     | tar -C "$work" -xf -
 
