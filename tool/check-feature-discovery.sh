@@ -16,15 +16,18 @@ repo="$(git rev-parse --show-toplevel)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+# The working tree, not HEAD, so the check also covers edits not yet committed. Files
+# tracked but deleted on disk are skipped.
 git -C "$repo" ls-files -z --cached --others --exclude-standard \
-    | tar -C "$repo" --null --ignore-failed-read -T - -cf - \
+    | while IFS= read -r -d '' file; do [ -e "$repo/$file" ] && printf '%s\0' "$file"; done \
+    | tar -C "$repo" --null -T - -cf - \
     | tar -C "$work" -xf -
 
 sample="$work/android-native/features/zz-sample"
 kotlin="$sample/src/main/kotlin/com/gatuno/features/zzsample"
 mkdir -p "$kotlin" "$sample/src/main/res/values" "$sample/src/main/resources/META-INF/services"
-cp "$repo/android-native/features/books/build.gradle.kts" "$sample/build.gradle.kts"
-cp "$repo/android-native/features/books/src/main/AndroidManifest.xml" "$sample/src/main/AndroidManifest.xml"
+echo 'plugins { id("gatuno.android.feature") }' > "$sample/build.gradle.kts"
+echo '<manifest />' > "$sample/src/main/AndroidManifest.xml"
 cat > "$sample/src/main/res/values/strings.xml" <<'XML'
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
@@ -47,8 +50,10 @@ echo "com.gatuno.features.zzsample.ZzSampleFeature" \
     > "$sample/src/main/resources/META-INF/services/com.gatuno.featureapi.FeatureEntry"
 
 cd "$work/android-native"
-if ! ./gradlew --no-daemon -q :app:dependencies --configuration debugRuntimeClasspath \
-    | grep -q ':features:zz-sample'; then
+# Read the output to the end before grepping: `grep -q` would close the pipe early and
+# Gradle could die of SIGPIPE under pipefail.
+dependencies="$(./gradlew --no-daemon -q :app:dependencies --configuration debugRuntimeClasspath)"
+if ! grep -q ':features:zz-sample' <<<"$dependencies"; then
     echo ":app does not depend on :features:zz-sample: discovery is broken." >&2
     exit 1
 fi

@@ -35,14 +35,15 @@ mod tests {
 
     use super::all;
 
-    fn dir_names(relative: &str) -> BTreeSet<String> {
+    /// Directories of `relative` that hold `manifest`, as Gradle and Cargo count modules.
+    fn dir_names(relative: &str, manifest: &str) -> BTreeSet<String> {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
             .join(relative);
         std::fs::read_dir(root)
             .unwrap()
             .map(|entry| entry.unwrap())
-            .filter(|entry| entry.path().is_dir())
+            .filter(|entry| entry.path().join(manifest).is_file())
             .map(|entry| entry.file_name().into_string().unwrap())
             .collect()
     }
@@ -64,7 +65,7 @@ mod tests {
 
     #[test]
     fn registrar_matches_the_rust_feature_crates() {
-        assert_eq!(registered(), dir_names("crates/features"));
+        assert_eq!(registered(), dir_names("crates/features", "Cargo.toml"));
     }
 
     // Kotlin picks up new feature directories on its own; Rust needs the registrar edit.
@@ -72,8 +73,8 @@ mod tests {
     #[test]
     fn rust_and_kotlin_feature_sets_agree() {
         assert_eq!(
-            dir_names("crates/features"),
-            dir_names("android-native/features")
+            dir_names("crates/features", "Cargo.toml"),
+            dir_names("android-native/features", "build.gradle.kts")
         );
     }
 }

@@ -7,6 +7,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,6 +54,7 @@ class FeatureEntryContractTest {
 
     @Test
     fun wiping_a_stub_succeeds() {
-        assert(registry.wipeAll().isSuccess)
+        val result = registry.wipeAll()
+        assertTrue(result.exceptionOrNull()?.toString(), result.isSuccess)
     }
 }

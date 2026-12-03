@@ -69,7 +69,9 @@ mod tests {
     #[test]
     fn lists_the_registered_features() {
         let names = Core::new().unwrap().features();
-        assert_eq!(names.first().map(String::as_str), Some("app-lock"));
+        let mut sorted = names.clone();
+        sorted.sort();
+        assert_eq!(names, sorted);
         assert_eq!(names.len(), 13);
     }
 

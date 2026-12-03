@@ -6,6 +6,10 @@ plugins {
 android {
     namespace = "com.gatuno.featureapi"
 
+    defaultConfig {
+        consumerProguardFiles("consumer-rules.pro")
+    }
+
     buildFeatures {
         compose = true
     }
