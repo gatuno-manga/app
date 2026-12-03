@@ -268,3 +268,7 @@ rust-check: rust-fmt-check rust-clippy rust-test rust-arch
 rust-bindgen:
     cargo build --locked -p gatuno-ffi
     cargo run -q -p uniffi-bindgen -- generate --library target/debug/libgatuno_ffi.so --language kotlin --out-dir target/bindings/kotlin
+
+# Fail when a manifest of android-native/ sets android:process (add --require-merged in CI)
+check-android-process *args:
+    tool/check-no-android-process.sh {{args}}
