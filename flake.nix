@@ -74,7 +74,8 @@
                 set ndkVersions to the value of `flutter.ndkVersion` by hand.
               '';
 
-          # Flutter's doctor checks every license sdkmanager knows about.
+          # Flutter's doctor checks every license (the native composition reuses the
+          # list so both SDKs accept the same set) sdkmanager knows about.
           # List = repo.json licenses in nixpkgs androidenv minus the default
           # android-sdk-license; refresh it when `flutter doctor` reports
           # unaccepted licenses.
@@ -118,6 +119,7 @@
           # SDK for the native (Rust + Compose) stack. Unlike androidComposition it
           # pins the NDK literally, so it does not depend on pkgs.flutter (and its
           # import-from-derivation) and the native stack picks its own NDK.
+          # Bump it together with the native stack's Gradle `ndkVersion` (#345).
           nativeNdkVersion = "29.0.14206865";
           nativeAndroidComposition = pkgs.androidenv.composeAndroidPackages {
             platformVersions = [
@@ -169,7 +171,9 @@
             JAVA_HOME = jdk.home;
             ANDROID_HOME = androidSdkRoot;
             ANDROID_SDK_ROOT = androidSdkRoot;
-            # cargo-ndk reads this; Flutter and Gradle keep the SDK above.
+            # cargo-ndk reads this. It points into the native SDK on purpose, so the
+            # default shell holds two SDK roots; Flutter and Gradle keep the SDK
+            # above (`flutter build apk --debug` still builds with it set).
             ANDROID_NDK_HOME = nativeNdkRoot;
           };
 
