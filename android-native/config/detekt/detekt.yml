@@ -27,6 +27,16 @@ gatuno:
     maxParameters: 4 # `modifier` is not counted
   NoBooleanParameter:
     active: true
+  HardcodedColor:
+    active: true
+  InlineTextStyle:
+    active: true
+  RawMaterialWidgetOutsideAtoms:
+    active: true
+  MissingClickSemantics:
+    active: true
+  SmallTapTarget:
+    active: true
 
 Compose:
   ComposableAnnotationNaming:
