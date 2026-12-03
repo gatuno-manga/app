@@ -4,6 +4,10 @@
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     flake-utils.url = "github:numtide/flake-utils";
+    rust-overlay = {
+      url = "github:oxalica/rust-overlay";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
     jaoppb-tools = {
       url = "github:jaoppb/tools/v0.3.1";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -17,6 +21,7 @@
       nixpkgs,
       flake-utils,
       jaoppb-tools,
+      rust-overlay,
       ...
     }:
     flake-utils.lib.eachSystem
@@ -31,11 +36,15 @@
         let
           pkgs = import nixpkgs {
             inherit system;
+            overlays = [ rust-overlay.overlays.default ];
             config = {
               allowUnfree = true;
               android_sdk.accept_license = true;
             };
           };
+
+          # rust-toolchain.toml is the single version pin for the Rust toolchain.
+          rustToolchain = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
 
           # Gradle files in android/ target Java 17.
           jdk = pkgs.jdk17;
@@ -106,6 +115,26 @@
           androidSdk = androidComposition.androidsdk;
           androidSdkRoot = "${androidSdk}/libexec/android-sdk";
 
+          # SDK for the native (Rust + Compose) stack. Unlike androidComposition it
+          # pins the NDK literally, so it does not depend on pkgs.flutter (and its
+          # import-from-derivation) and the native stack picks its own NDK.
+          nativeNdkVersion = "29.0.14206865";
+          nativeAndroidComposition = pkgs.androidenv.composeAndroidPackages {
+            platformVersions = [
+              "35"
+              "36"
+            ];
+            buildToolsVersions = [ "35.0.0" ];
+            extraLicenses = androidLicenses;
+            includeNDK = true;
+            ndkVersions = [ nativeNdkVersion ];
+            includeCmake = false;
+            includeEmulator = false;
+            includeSystemImages = false;
+          };
+          nativeSdkRoot = "${nativeAndroidComposition.androidsdk}/libexec/android-sdk";
+          nativeNdkRoot = "${nativeSdkRoot}/ndk/${nativeNdkVersion}";
+
           # Emulator and one system image, kept apart from the build SDK above:
           # nixpkgs adds an image per platform version, so reusing that
           # composition would pull three. Only the `emulator` shell evaluates it.
@@ -130,6 +159,8 @@
               jdk
               androidSdk
               pkgs.just
+              rustToolchain
+              pkgs.cargo-ndk
               pkgs.lefthook
               pkgs.python3
               jaoppb-tools.packages.${system}.tools
@@ -138,6 +169,8 @@
             JAVA_HOME = jdk.home;
             ANDROID_HOME = androidSdkRoot;
             ANDROID_SDK_ROOT = androidSdkRoot;
+            # cargo-ndk reads this; Flutter and Gradle keep the SDK above.
+            ANDROID_NDK_HOME = nativeNdkRoot;
           };
 
           # Lean shell for CI analyze/test: Flutter only (Dart ships with it). Nix evaluates
@@ -145,6 +178,23 @@
           # import-from-derivation above.
           devShells.ci = pkgs.mkShell {
             packages = [ pkgs.flutter ];
+          };
+
+          # Native stack CI shell: Rust toolchain, cargo-ndk, JDK 17 and its own
+          # Android SDK/NDK. No Flutter.
+          devShells.ci-native = pkgs.mkShell {
+            packages = [
+              rustToolchain
+              pkgs.cargo-ndk
+              pkgs.just
+              jdk
+              nativeAndroidComposition.androidsdk
+            ];
+
+            JAVA_HOME = jdk.home;
+            ANDROID_HOME = nativeSdkRoot;
+            ANDROID_SDK_ROOT = nativeSdkRoot;
+            ANDROID_NDK_HOME = nativeNdkRoot;
           };
 
           # `nix develop .#emulator`: the default shell plus a headless emulator,
