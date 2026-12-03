@@ -9,11 +9,13 @@ import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
+import java.security.MessageDigest
 import javax.inject.Inject
 
 /** ABIs the Rust core ships for: devices (arm64-v8a) and the emulator and CI (x86_64). */
@@ -43,7 +45,8 @@ abstract class CargoNdkBuildTask
         abstract val platform: Property<Int>
 
         /** The NDK from `ANDROID_NDK_HOME`; the Nix store is read-only so AGP cannot fetch one. */
-        @get:Internal
+        @get:Input
+        @get:Optional
         abstract val ndkHome: Property<String>
 
         @get:OutputDirectory
@@ -84,7 +87,7 @@ abstract class GenerateUniffiKotlinTask
         @get:PathSensitive(PathSensitivity.NONE)
         abstract val config: RegularFileProperty
 
-        /** A symbol that must not appear in the bindings (the release build must not export the probe). */
+        /** Symbols that must not appear in the bindings (the release build must not export the probe). */
         @get:Input
         abstract val forbidden: ListProperty<String>
 
@@ -113,3 +116,30 @@ abstract class GenerateUniffiKotlinTask
             }
         }
     }
+
+/** Checks the verifier AAR against `<version> <sha256>` in a pinned file, so a rewritten upstream branch cannot swap it. */
+abstract class VerifyChecksumTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val artifact: ConfigurableFileCollection
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val pinned: RegularFileProperty
+
+    @get:Input
+    abstract val expectedVersion: Property<String>
+
+    @TaskAction
+    fun verify() {
+        val pin = pinned.get().asFile.readText().trim().split(Regex("\\s+"))
+        val file = artifact.singleFile
+        val actual = MessageDigest.getInstance("SHA-256").digest(file.readBytes()).joinToString("") { "%02x".format(it) }
+        if (pin.size != 2 || pin[0] != expectedVersion.get() || pin[1] != actual) {
+            throw GradleException(
+                "${file.name} is ${expectedVersion.get()} $actual but ${pinned.get().asFile.name} pins " +
+                    "${pin.joinToString(" ")}. After a verifier bump, review the AAR and re-pin.",
+            )
+        }
+    }
+}

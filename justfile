@@ -268,8 +268,12 @@ rust-clippy-android:
 # unwinding so a Rust panic reaches Kotlin as an exception (#347)
 rust-check-unwind:
     #!/usr/bin/env bash
-    set -euo pipefail
-    if grep -rnE 'panic *= *"abort"|panic=abort' --include=Cargo.toml --include='config*' Cargo.toml crates tools .cargo 2>/dev/null; then
+    set -uo pipefail
+    # Test the output, not grep's status: grep exits 2 for a missing path (no .cargo/)
+    # even when it matched.
+    found=$(grep -rsnE 'panic *= *"abort"|panic=abort' --include=Cargo.toml --include='config*' Cargo.toml crates tools .cargo)
+    if [ -n "$found" ]; then
+        echo "$found" >&2
         echo 'panic=abort breaks the FFI panic boundary' >&2
         exit 1
     fi

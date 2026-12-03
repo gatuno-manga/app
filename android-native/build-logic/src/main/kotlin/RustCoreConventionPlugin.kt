@@ -3,11 +3,13 @@ import com.android.build.api.variant.LibraryAndroidComponentsExtension
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
 import org.gradle.api.Project
-import org.gradle.api.provider.Provider
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.dependencies
 import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.register
+import java.io.File
+
+private const val VERIFIER_GROUP_MODULE = "org.rustls:rustls-platform-verifier"
 
 /**
  * Builds the Rust core (`crates/ffi`) for Android with cargo-ndk, generates its Kotlin
@@ -16,24 +18,52 @@ import org.gradle.kotlin.dsl.register
  * instrumented test); release builds never do.
  *
  * Also pulls the Android half of rustls-platform-verifier at the version of the matching
- * crate in Cargo.lock, since a mismatch breaks the JNI lookups at runtime.
+ * crate in Cargo.lock (a mismatch breaks the JNI lookups at runtime) and fails the build
+ * when its AAR does not match the checksum pinned in `gradle/rustls-platform-verifier.sha256`.
  */
 class RustCoreConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) {
         target.pluginManager.apply("gatuno.android.library")
-        target.extensions.getByType<LibraryAndroidComponentsExtension>().onVariants { variant ->
-            registerForVariant(target, variant.name, variant.buildType == "debug").let { (build, generate) ->
-                variant.sources.jniLibs?.addGeneratedSourceDirectory(build, CargoNdkBuildTask::jniLibsDir)
-                variant.sources.kotlin?.addGeneratedSourceDirectory(generate, GenerateUniffiKotlinTask::outputDir)
-            }
-        }
+        val workspace = target.rootDir.parentFile
+        val coreVersion = cargoVersion(workspace.resolve("Cargo.toml"), "[workspace.package]")
+        val verifierVersion = cargoVersion(workspace.resolve("Cargo.lock"), "name = \"rustls-platform-verifier-android\"")
+
         target.extensions.configure<LibraryExtension> {
             defaultConfig.ndk.abiFilters += RUST_ABIS
+            defaultConfig.testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+            defaultConfig.consumerProguardFiles("consumer-rules.pro")
+            defaultConfig.buildConfigField("String", "RUST_CORE_VERSION", "\"$coreVersion\"")
+            buildFeatures.buildConfig = true
         }
+        target.extensions.getByType<LibraryAndroidComponentsExtension>().onVariants { variant ->
+            val (build, generate) = registerForVariant(target, variant.name, variant.buildType == "debug")
+            variant.sources.jniLibs?.addGeneratedSourceDirectory(build, CargoNdkBuildTask::jniLibsDir)
+            variant.sources.kotlin?.addGeneratedSourceDirectory(generate, GenerateUniffiKotlinTask::outputDir)
+        }
+        val verifier = "$VERIFIER_GROUP_MODULE:$verifierVersion"
         target.dependencies {
-            add("implementation", verifierVersion(target).map { "org.rustls:rustls-platform-verifier:$it" })
+            add("implementation", verifier)
             add("implementation", "${target.versionCatalog("jna").get().module}:${target.versionString("jna")}@aar")
         }
+        registerChecksumCheck(target, verifier, verifierVersion)
+    }
+
+    private fun registerChecksumCheck(
+        project: Project,
+        notation: String,
+        version: String,
+    ) {
+        val aar = project.configurations.detachedConfiguration(project.dependencies.create("$notation@aar"))
+        aar.isTransitive = false
+        val check =
+            project.tasks.register<VerifyChecksumTask>("verifyRustlsPlatformVerifierChecksum") {
+                group = "verification"
+                description = "Fails when the rustls-platform-verifier AAR differs from its pinned checksum."
+                artifact.from(aar)
+                pinned.set(project.rootProject.file("gradle/rustls-platform-verifier.sha256"))
+                expectedVersion.set(version)
+            }
+        project.tasks.named("preBuild") { dependsOn(check) }
     }
 
     private fun registerForVariant(
@@ -71,17 +101,20 @@ class RustCoreConventionPlugin : Plugin<Project> {
             }
         build to generate
     }
+}
 
-    private fun verifierVersion(project: Project): Provider<String> =
-        project.providers.provider {
-            val lock = project.rootDir.parentFile.resolve("Cargo.lock").readLines()
-            val name = lock.indexOfFirst { it.trim() == "name = \"rustls-platform-verifier-android\"" }
-            lock
-                .drop(name + 1)
-                .firstOrNull { it.startsWith("version = ") }
-                ?.substringAfter('"')
-                ?.substringBefore('"')
-                ?.takeIf { name >= 0 && it.isNotEmpty() }
-                ?: throw GradleException("rustls-platform-verifier-android is not in Cargo.lock")
-        }
+/** The first `version = "x"` after the line [marker] in a Cargo manifest or lockfile. */
+private fun cargoVersion(
+    file: File,
+    marker: String,
+): String {
+    val lines = file.readLines()
+    val start = lines.indexOfFirst { it.trim() == marker }
+    if (start < 0) throw GradleException("`$marker` not found in $file")
+    return lines
+        .drop(start + 1)
+        .firstOrNull { it.startsWith("version = ") }
+        ?.substringAfter('"')
+        ?.substringBefore('"')
+        ?: throw GradleException("no version after `$marker` in $file")
 }

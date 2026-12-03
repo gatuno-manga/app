@@ -4,7 +4,8 @@ import android.content.Context
 
 /**
  * Hands the application [Context] to rustls-platform-verifier, which then validates TLS
- * certificates through Android (system and user-installed CAs).
+ * certificates through Android, following the host app's network security config for
+ * which CAs (system, user-installed) are trusted.
  */
 object PlatformVerifier {
     init {

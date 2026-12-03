@@ -149,7 +149,9 @@ instrumented test).
   (the shell sets it) and fails with a message when the NDK is missing. A Gradle daemon
   started outside the shell has no `cargo`: run `./gradlew --stop` first.
 - The Android half of rustls-platform-verifier comes from its GitHub Maven repo at the
-  version of the `rustls-platform-verifier-android` crate in `Cargo.lock`.
+  version of the `rustls-platform-verifier-android` crate in `Cargo.lock`. The AAR is
+  checked against `android-native/gradle/rustls-platform-verifier.sha256`: after a
+  verifier bump, the build fails with the new checksum; review the AAR, then re-pin.
 - The instrumented test needs a device: `cd android-native && ./gradlew :core:connectedDebugAndroidTest`
   (see "Running on an emulator"). CI does not run it yet.
 - `just rust-check` also runs `rust-clippy-android`, which lints the JNI code the host
