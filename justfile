@@ -236,3 +236,30 @@ screenshot name:
 # Verify repo settings, labels and milestones against tools.toml (needs a token that can read merge settings)
 repo-check:
     tools repo check
+
+# Rust workspace (crates/). Run inside `nix develop` or `nix develop .#ci-native`.
+# The `rust-` prefix keeps these apart from the Flutter recipes above.
+
+# Format the Rust workspace
+rust-fmt:
+    cargo fmt --all
+
+# Fail when Rust files are not formatted
+rust-fmt-check:
+    cargo fmt --all --check
+
+# Run clippy on every target; warnings are errors
+rust-clippy:
+    cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+# Run the Rust tests
+rust-test:
+    cargo test --workspace
+
+# Rust gate: format check, clippy and tests
+rust-check: rust-fmt-check rust-clippy rust-test
+
+# Generate the Kotlin bindings from the built ffi library into target/bindings/kotlin
+rust-bindgen:
+    cargo build -p gatuno-ffi
+    cargo run -q -p uniffi-bindgen -- generate --library target/debug/libgatuno_ffi.so --language kotlin --out-dir target/bindings/kotlin
