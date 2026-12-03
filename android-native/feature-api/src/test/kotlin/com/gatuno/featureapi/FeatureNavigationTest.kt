@@ -12,7 +12,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.navigation.compose.composable
 import com.gatuno.testing.setContentWithNavHost
-import com.gatuno.testing.string
+import com.gatuno.testing.stringRes
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,13 +38,14 @@ class FeatureNavigationTest {
         compose.onNodeWithText("route a").assertExists()
         compose.onNodeWithTag("next").performClick()
         compose.onNodeWithText("route b").assertExists()
+        compose.onNodeWithText("route a").assertDoesNotExist()
     }
 
     @Test
     fun a_placeholder_screen_shows_its_title() {
         compose.setContent { PlaceholderScreen(titleRes = android.R.string.ok) }
 
-        compose.onNodeWithText(string(android.R.string.ok)).assertExists()
+        compose.onNodeWithText(stringRes(android.R.string.ok)).assertExists()
     }
 }
 

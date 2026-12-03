@@ -26,8 +26,6 @@ class AndroidFeatureConventionPlugin : Plugin<Project> {
             // The shared contract test lives in :feature-api and runs in every feature.
             sourceSets.getByName("test").kotlin.directories
                 .add(target.rootProject.file("feature-api/src/contractTest/kotlin").path)
-            sourceSets.getByName("test").resources.directories
-                .add(target.rootProject.file("feature-api/src/contractTest/resources").path)
         }
         target.addDependencies()
         target.tasks.withType<Test>().configureEach {
@@ -42,12 +40,8 @@ class AndroidFeatureConventionPlugin : Plugin<Project> {
             add("implementation", versionCatalog("compose-ui"))
             add("implementation", versionCatalog("compose-material3"))
             add("implementation", versionCatalog("androidx-navigation-compose"))
+            // The test stack (compose ui-test, Robolectric, junit4) comes through :testing.
             add("testImplementation", project(":testing"))
-            add("testImplementation", versionCatalog("junit4"))
-            add("testImplementation", versionCatalog("robolectric"))
-            add("testImplementation", platform(versionCatalog("compose-bom")))
-            add("testImplementation", versionCatalog("compose-ui-test-junit4"))
-            add("testImplementation", versionCatalog("compose-ui-test-manifest"))
         }
     }
 }

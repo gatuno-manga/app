@@ -14,7 +14,7 @@ whether to add screenshot tests (Roborazzi) on top of semantic tests.
 
 - **Semantic tests only for now.** UI tests render a composable with
   `createComposeRule` under Robolectric and assert on text, test tags and
-  roles. `:testing` holds the shared helpers (`string`, `setContentWithNavHost`)
+  roles. `:testing` holds the shared helpers (`stringRes`, `setContentWithNavHost`)
   and `FeatureNavigationTest` in `:feature-api` is the sample to copy.
 - **Roborazzi is deferred, not rejected.** No plugin, library or baseline image
   is added.

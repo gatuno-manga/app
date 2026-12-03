@@ -10,7 +10,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.test.core.app.ApplicationProvider
 
 /** Resolves a string resource the way the screen under test does, for assertions. */
-fun string(
+fun stringRes(
     @StringRes id: Int,
 ): String = ApplicationProvider.getApplicationContext<Context>().getString(id)
 

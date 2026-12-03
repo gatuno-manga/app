@@ -12,7 +12,8 @@ android {
 }
 
 // Test-only helpers shared by every module's unit tests. Everything is `api` so a module
-// needs just `testImplementation(project(":testing"))`. It must not depend on :feature-api.
+// needs just `testImplementation(project(":testing"))`. It ships the shared robolectric.properties (SDK 34)
+// and must not depend on :feature-api. Consume it as testImplementation only, never from :app.
 dependencies {
     api(platform(libs.compose.bom))
     api(libs.androidx.navigation.compose)

@@ -3,7 +3,7 @@ package com.gatuno.featureapi
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import com.gatuno.testing.setContentWithNavHost
-import com.gatuno.testing.string
+import com.gatuno.testing.stringRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -43,7 +43,7 @@ class FeatureEntryContractTest {
         compose.setContentWithNavHost(row.route) { navController ->
             registry.registerRoutes(this, navController)
         }
-        compose.onNodeWithText(string(row.titleRes)).assertExists()
+        compose.onNodeWithText(stringRes(row.titleRes)).assertExists()
     }
 
     @Test
