@@ -40,13 +40,14 @@ for each:
 ```sh
 keytool -genkeypair -v -keystore gatuno-production.jks -storetype PKCS12 \
   -alias gatuno -keyalg RSA -keysize 4096 -validity 9125
-base64 -w0 gatuno-production.jks
+base64 -w0 gatuno-production.jks | gh secret set ANDROID_KEYSTORE_BASE64 --env production
 ```
 
-Store the output of the second command as `ANDROID_KEYSTORE_BASE64`, with the
-passwords and alias as the other secrets. Use `gh secret set <name> --env
-<environment>` or the repository settings. Delete the plain and base64 copies
-from the machine afterwards.
+The second command pipes the encoded keystore straight into the secret, so it
+never lands in the terminal scrollback. Set the passwords and alias the same way
+(`gh secret set <name> --env <environment>`, which prompts for the value) or in
+the repository settings. Delete the `.jks` copy from the machine once the
+backups below exist.
 
 ## Back up
 
