@@ -17,6 +17,7 @@ members = [
     "crates/features/sync",
     "crates/features/users",
     "crates/features/welcome",
+    "tools/architecture",
 ]
 
 [workspace.package]
@@ -32,6 +33,11 @@ publish = false
 
 [workspace.dependencies]
 uniffi = "=0.33.0"
+arch-lint = "=0.6.0"
+thiserror = "=2.0.21"
+toml = "=0.8.23"
+walkdir = "=2.5.0"
+tempfile = "=3.27.0"
 
 [workspace.lints.rust]
 unused = { level = "deny", priority = -1 }
