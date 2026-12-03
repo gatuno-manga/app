@@ -22,6 +22,10 @@ gradlePlugin {
             id = "gatuno.kotlin.lint"
             implementationClass = "KotlinLintConventionPlugin"
         }
+        register("rustCore") {
+            id = "gatuno.rust.core"
+            implementationClass = "RustCoreConventionPlugin"
+        }
         register("androidFeature") {
             id = "gatuno.android.feature"
             implementationClass = "AndroidFeatureConventionPlugin"

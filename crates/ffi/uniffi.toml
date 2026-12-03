@@ -1,5 +1,5 @@
-# Newtypes that cross the boundary add one `custom_types` block each here and a Kotlin
-# value class (ADR 0002, #365).
-[bindings.kotlin]
+# Newtypes that cross the boundary add one `custom_types` block each under this table and
+# a Kotlin value class (ADR 0002, #365).
+[crates.gatuno_ffi.bindings.kotlin]
 package_name = "com.gatuno.core.ffi"
 cdylib_name = "gatuno_ffi"
