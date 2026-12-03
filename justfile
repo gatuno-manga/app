@@ -54,19 +54,16 @@ design-tokens:
 l10n-check:
     #!/usr/bin/env bash
     set -euo pipefail
-    before="$(cat lib/l10n/app_localizations*.dart | sha256sum; ls lib/l10n)"
     flutter gen-l10n
-    after="$(cat lib/l10n/app_localizations*.dart | sha256sum; ls lib/l10n)"
-    untracked="$(git ls-files --others --exclude-standard lib/l10n)"
-    if [ "$before" != "$after" ] || [ -n "$untracked" ]; then
-        echo "lib/l10n is stale: run 'just l10n' and commit the result." >&2
+    if ! git diff --quiet -- lib/l10n || [ -n "$(git ls-files --others --exclude-standard lib/l10n)" ]; then
+        echo "lib/l10n differs from the committed output: commit the regenerated files (just l10n)." >&2
         exit 1
     fi
 
 # Flutter gate: format check, analysis, tests, lint-rule tests, design tokens and l10n staleness
 flutter-check: fmt-check analyze test test-lints design-tokens l10n-check
 
-# New stack gate: Rust, Kotlin lints and tests, android:process guard (needs the default `nix develop` shell: cargo-ndk, NDK)
+# New stack gate: Rust, Kotlin lints and tests, android:process guard (needs the default or `ci-native` nix shell: cargo-ndk, NDK)
 native-check: rust-check kotlin-lint kotlin-test check-android-process
 
 # Full local gate: both stacks (the Compose theme generator's stale check joins native-check when the generator lands)

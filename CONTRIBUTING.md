@@ -248,8 +248,8 @@ Run `just check` before pushing. It runs two gates, each also available alone:
   ktlint on `android-native/` with the cosmo limits, and the tests of the custom
   rules in `android-native/detekt-rules/`), `just kotlin-test` (Gradle unit
   tests; no module has any yet, so it runs none today but builds the Rust core)
-  and the `android:process` guard. It needs the default `nix develop` shell
-  (cargo-ndk and the NDK); the `ci` shell can only run `flutter-check`.
+  and the `android:process` guard. It needs cargo-ndk and the NDK: use the
+  default or the `ci-native` nix shell.
 
 `just kotlin-fmt` fixes ktlint's formatting findings. The thresholds live in
 `android-native/config/detekt/detekt.yml`; the `@Composable` functions are
