@@ -2,7 +2,8 @@
 //!
 //! Runs arch-lint with the root `arch-lint.toml` (layer direction, domain and
 //! core imports, slice isolation) and the manifest rules arch-lint cannot
-//! express (no slice depends on another, only `ffi` depends on every slice).
+//! express (only `ffi` may depend on feature crates, and it depends on all of
+//! them).
 
 pub mod error;
 pub mod manifests;

@@ -9,7 +9,7 @@ use walkdir::WalkDir;
 use crate::error::CheckError;
 use crate::report::Violation;
 
-/// Rule name reported when a feature crate depends on another one.
+/// Rule name reported when a crate other than `ffi` depends on a feature crate.
 pub const SLICE_DEPENDENCY: &str = "slice-dependency";
 /// Rule name reported when `ffi` does not depend on a feature crate.
 pub const FFI_MISSING_SLICE: &str = "ffi-missing-slice";
