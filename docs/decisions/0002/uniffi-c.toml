@@ -1,0 +1,3 @@
+# Candidate (c): newtype as a UniFFI record (Kotlin data class).
+[crates.newtype_spike.bindings.kotlin]
+package_name = "spike.c"
