@@ -13,7 +13,12 @@ class GatunoRuleSetProvider : RuleSetProvider {
             ruleSetId,
             listOf(
                 ComposableParameterCount(config),
+                HardcodedColor(config),
+                InlineTextStyle(config),
+                MissingClickSemantics(config),
                 NoBooleanParameter(config),
+                RawMaterialWidgetOutsideAtoms(config),
+                SmallTapTarget(config),
             ),
         )
 }
