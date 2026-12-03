@@ -31,6 +31,15 @@ gatuno-users = { path = "../features/users", version = "0.1.0" }
 gatuno-welcome = { path = "../features/welcome", version = "0.1.0" }
 uniffi.workspace = true
 
+[features]
+# Exports `Core::probe_panic` so an instrumented test can check that a Rust panic reaches
+# Kotlin as an exception. Off by default; only the Android debug build enables it.
+test-probes = []
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni.workspace = true
+rustls-platform-verifier.workspace = true
+
 # Mirrors the root [workspace.lints] (cosmo d268c85f) except `deny` instead of `forbid` for
 # unsafe_code, missing_docs and unreachable_pub (generated UniFFI code, JNI entry). Edit both together.
 [lints.rust]

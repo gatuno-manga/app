@@ -14,6 +14,14 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // The Android half of rustls-platform-verifier is published only here, as a
+        // GitHub-hosted Maven repo; nothing else may come from it.
+        exclusiveContent {
+            forRepository {
+                maven("https://github.com/rustls/rustls-platform-verifier/raw/maven-archive/android-release-support/maven/")
+            }
+            filter { includeGroup("org.rustls") }
+        }
     }
 }
 

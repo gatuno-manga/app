@@ -136,6 +136,27 @@ For a screen change, take the screenshot with `just screenshot <name>`, then
 attach it to the pull request next to the Figma frame (drag the PNG into the
 description or a comment). Do not commit the `screenshots/` folder.
 
+## Building the Rust core for Android
+
+The native app in `android-native/` loads the Rust core (`crates/ffi`) through UniFFI.
+Gradle builds it: `just native-build` (or any `assemble*` task) runs `cargo ndk` for
+`arm64-v8a` and `x86_64`, then generates the Kotlin bindings from that build, so nothing
+generated is committed. Debug and release each build their own library and bindings;
+only debug enables the `test-probes` feature (`Core.probePanic()`, used by the
+instrumented test).
+
+- Run inside `nix develop`: the build needs `cargo`, `cargo-ndk` and `ANDROID_NDK_HOME`
+  (the shell sets it) and fails with a message when the NDK is missing. A Gradle daemon
+  started outside the shell has no `cargo`: run `./gradlew --stop` first.
+- The Android half of rustls-platform-verifier comes from its GitHub Maven repo at the
+  version of the `rustls-platform-verifier-android` crate in `Cargo.lock`. The AAR is
+  checked against `android-native/gradle/rustls-platform-verifier.sha256`: after a
+  verifier bump, the build fails with the new checksum; review the AAR, then re-pin.
+- The instrumented test needs a device: `cd android-native && ./gradlew :core:connectedDebugAndroidTest`
+  (see "Running on an emulator"). CI does not run it yet.
+- `just rust-check` also runs `rust-clippy-android`, which lints the JNI code the host
+  build skips, and `rust-check-unwind`, which rejects `panic = "abort"`.
+
 ## Issues
 
 Open an issue with one of the forms in `.github/ISSUE_TEMPLATE/`. Each form
