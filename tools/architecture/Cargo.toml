@@ -1,0 +1,30 @@
+[package]
+name = "gatuno-architecture"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Architecture boundary checks for the Gatuno workspace"
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "gatuno-architecture"
+path = "src/main.rs"
+
+[dependencies]
+arch-lint.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+walkdir.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

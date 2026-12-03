@@ -1,0 +1,8 @@
+[package]
+name = "gatuno-ffi"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gatuno-books = { path = "../features/books", version = "0.1.0" }
+gatuno-library = { path = "../features/library", version = "0.1.0" }

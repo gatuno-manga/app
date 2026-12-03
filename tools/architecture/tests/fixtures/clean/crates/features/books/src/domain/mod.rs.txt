@@ -1,0 +1,4 @@
+//! domain
+use std::fmt::Debug;
+use thiserror::Error;
+use gatuno_core as _;

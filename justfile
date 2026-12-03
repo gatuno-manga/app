@@ -256,8 +256,12 @@ rust-clippy:
 rust-test:
     cargo test --locked --workspace
 
-# Rust gate: format check, clippy and tests
-rust-check: rust-fmt-check rust-clippy rust-test
+# Check the architecture boundaries (arch-lint.toml and the crate manifests)
+rust-arch:
+    cargo run --locked -q -p gatuno-architecture -- .
+
+# Rust gate: format check, clippy, tests and architecture boundaries
+rust-check: rust-fmt-check rust-clippy rust-test rust-arch
 
 # Generate the Kotlin bindings from the built ffi library into target/bindings/kotlin.
 # Linux host only (reads target/debug/libgatuno_ffi.so); the Android build recipes arrive with #345-#347.

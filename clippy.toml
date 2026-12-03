@@ -17,4 +17,6 @@ allow-dbg-in-tests = true
 allowed-duplicate-crates = [
     # uniffi 0.33 pulls syn 3 (uniffi_parse_rs) beside syn 2 from the proc-macro stack.
     "syn",
+    # arch-lint pulls clap and miette, which want unicode-width 0.1 and 0.2 side by side.
+    "unicode-width",
 ]
