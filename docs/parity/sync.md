@@ -41,8 +41,8 @@ Keeps reading progress in step between devices and the server for signed-in user
 | SYNC-G1 | Reading progress sync compares server time with device time, so a skewed device clock picks the wrong winner. | issue #167 | fix in v1 | default | |
 | SYNC-G2 | A slow request shows the offline view without reloading when the server answers again. | issue #179 | fix in v1 | default | v0.4.1 suppresses the reconnect event after a false alarm (SYNC-O4), which is what leaves screens without a reload. |
 | SYNC-G3 | Sync pull fails with "Invalid timestamp format: null" when the response has no `syncedAt`, so sync never completes. | issue #200 | fix in v1 | default | |
-| SYNC-G4 | MQTT connection is refused: the port is hardcoded to 8883 and the client uses no TLS. | issue #201 | fix in v1 | default | |
+| SYNC-G4 | MQTT connection is refused: the port is hardcoded to 8883 and the client uses no TLS. | issue #201 | fix in v1 | confirmed | Per #331 decision 9a (MQTT follows the server scheme; see SYNC-G5). |
 | SYNC-G5 | Decision: v1 uses MQTT over TLS for https servers on a new port; plain 8883 stays for http servers. | issue #331 decision 9a | fix in v1 | confirmed | Decision #331 9a already fixes this outcome (MQTT TLS). |
 | SYNC-G6 | Decision: v1 falls back to HTTP-only sync with a typed "broker TLS unavailable" result when the TLS broker cannot be reached. | issue #331 decision 9a | fix in v1 | confirmed | Decision #331 9a already fixes this outcome (typed broker-TLS fallback). |
 | SYNC-G7 | A failed sync gives no user feedback and no retry control; only the log shows it. | `lib/features/sync/domain/use_cases/app_sync_coordinator.dart:87` | fix in v1 | default | |
-| SYNC-G8 | The log and the connect call mention broker port 1883 while the client uses 8883. | `lib/core/network/app_mqtt_service.dart:89` | fix in v1 | default | Folded into SYNC-G4. |
+| SYNC-G8 | The log and the connect call mention broker port 1883 while the client uses 8883. | `lib/core/network/app_mqtt_service.dart:89` | fix in v1 | confirmed | Folded into SYNC-G4, per #331 decision 9a. |

@@ -41,5 +41,5 @@ An optional lock that covers the app with the OS biometric or device-credential 
 | ID | Gap | Source | v1 decision | Status | Reason |
 |----|-----|--------|-------------|--------|--------|
 | LOCK-G1 | Note: while the lock is on, screenshots and screen recording are blocked on Android and there is no separate setting for it. | `android/app/src/main/kotlin/com/gatuno/app/MainActivity.kt:37` | keep as v0.4.1 | default | Security behaviour of the lock; kept as is. |
-| LOCK-G2 | The unlock button shows a spinner while the prompt is open but the busy state is not announced (no loading hint or live region). | issue #181 | fix in v1 | default | Screen reader users get no feedback that the prompt is opening. |
+| LOCK-G2 | The unlock button shows a spinner while the prompt is open but the busy state is not announced (no loading hint or live region). | `lib/shared/components/atoms/app_button.dart:54` | fix in v1 | default | Same cause as AUTH-G2 (#181). Screen reader users get no feedback that the prompt is opening. |
 | LOCK-G3 | On iOS an app-switcher cover hid the app while locked, and biometric-only hid the "Enter Password" fallback button. | `ios/Runner/AppDelegate.swift:40` | drop (iOS dropped) | confirmed | iOS is dropped for v1.0.0 (#331 decision 1). |

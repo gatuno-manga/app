@@ -16,7 +16,7 @@ The merged profile and settings screen: appearance, sensitive content, reading p
 - [ ] **SET-C10** A Book requests entry shows only when signed in and opens `/requests`. Source: `lib/features/settings/presentation/views/settings_screen.dart:127`
 - [ ] **SET-C11** A Security entry (MFA) shows only when signed in; the MFA page enables, reconfigures and disables TOTP, copies the secret, opens an authenticator app, and shows, copies and shares backup codes (the user must confirm saving them). Source: `lib/features/settings/presentation/views/mfa_settings_screen.dart`
 - [ ] **SET-C12** The app lock entry opens the app lock settings sub-page (feature `app_lock`). Source: `lib/features/settings/settings_router.dart:78`
-- [ ] **SET-C13** A Certificates entry opens the in-app certificates list. Source: `lib/features/settings/presentation/views/settings_screen.dart:196`
+- [ ] **SET-C13** A Certificates entry opens the in-app certificates list (conditional on CERT-G2: waived if spike #426 drops the feature). Source: `lib/features/settings/presentation/views/settings_screen.dart:196`
 - [ ] **SET-C14** Diagnostics: export the log file through the share sheet, and open the log file in an external viewer. Source: `lib/features/settings/presentation/views/settings_screen.dart:87`
 - [ ] **SET-C15** Settings stored in secure storage by older versions (server URL, sensitive content, last sync times) are moved once to shared preferences so users keep them. Source: `lib/features/settings/data/data_sources/settings_migration.dart`
 - [ ] **SET-C16** On expanded width the list and the open sub-page show side by side (list 400 dp, detail up to 720 dp); the detail keeps form input when the width changes. Source: `lib/features/settings/presentation/views/settings_route_frame.dart:51`
@@ -53,7 +53,7 @@ All routes are relative to a tab root and mounted in every tab branch (pushed th
 | ID | Gap | Source | v1 decision | Status | Reason |
 |----|-----|--------|-------------|--------|--------|
 | SET-G1 | In the light theme, primary and danger action text on context menu surfaces is below AA contrast. | issue #174 | fix in v1 | default | |
-| SET-G2 | The theme picker offers six choices but only system, light and dark are the baseline set; dracula, slate and true dark have no contrast audit. | `lib/core/theme/app_theme_choice.dart:7` | fix in v1 | default | |
+| SET-G2 | The theme picker offers six choices but only system, light and dark are the baseline set; dracula, slate and true dark have no contrast audit. | `lib/core/theme/app_theme_choice.dart:7` | keep as v0.4.1 | default | Keep the six choices until the author decides whether to audit or drop the extra three (a scope call). |
 | SET-G3 | A failed theme write is only logged; the user gets no message and the selection just does not change. | `lib/features/settings/presentation/view_models/settings_view_model.dart:147` | fix in v1 | default | |
 | SET-G4 | Export and open logs fail silently when no app can open the file. | `lib/features/settings/presentation/views/settings_screen.dart:87` | fix in v1 | default | |
 | SET-G5 | The MFA status line ("enabled" or "disabled") is plain text, not marked as a header like the backup codes title. | `lib/features/settings/presentation/views/mfa_settings_screen.dart:181` | fix in v1 | default | |

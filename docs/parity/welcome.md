@@ -27,7 +27,7 @@ First-run screen where the user enters the server (API) URL before anything else
 ## Accessibility
 
 - [ ] **WELC-A1** The URL field is a `TextField` with a visible label, hint and inline error text, which TalkBack reads as the field's name and error. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:64`
-- [ ] **WELC-A2** The Connect button keeps an accessible name (its label) while loading. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:93`
+- [ ] **WELC-A2** v1 keeps an accessible name and a busy state on the Connect button while it connects (v0.4.1 does not: see WELC-G4). Source: `lib/features/welcome/presentation/views/welcome_screen.dart:93`
 - [ ] **WELC-A3** The connection error is shown as the URL field's error text. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:69`
 
 ## Known gaps

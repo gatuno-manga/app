@@ -39,10 +39,15 @@ Each file has four checklists and a gap table:
 - **Accessibility**: the semantics and TalkBack behaviour the app implements.
 - **Known gaps**: behaviour that was wrong or missing in v0.4.1.
 
-Rows are checkboxes with stable IDs (`AUTH-C1`, `-R`, `-O`, `-A`, `-G`).
-A feature story ticks a row when the Compose implementation matches it. IDs are
-never renumbered or reused, so issues and #488 can cite them. All rows start
-unticked: the release soak (#331 decision 15a) needs every row ticked.
+Capability, route, offline and accessibility rows are checkboxes with stable
+IDs (`AUTH-C1`, `-R`, `-O`, `-A`). Gap rows (`-G`) are table rows whose Status
+is their tick, see "Known gaps". A feature story ticks a row when the Compose
+implementation matches it. IDs are never renumbered or reused, so issues and
+#488 can cite them. All checkboxes start unticked: the release soak (#331
+decision 15a) needs every checkbox ticked, except a row that is not a
+checkbox (it records behaviour v1 drops, such as `CERT-C10`) and rows marked
+conditional on a spike (the certificates rows and `SET-C13`, conditional on
+`CERT-G2`), which are waived if spike #426 drops the feature.
 
 ## Known gaps
 
@@ -67,12 +72,16 @@ The **v1 decision** column follows one policy:
   `defer to v1.1.0 (non-goal, #331)`;
 - security behaviour such as blocking screenshots defaults to
   `keep as v0.4.1`;
-- iOS-only behaviour is `drop (iOS dropped)`.
+- iOS-only behaviour is `drop (iOS dropped)`;
+- a behaviour #331 already settled uses its own value
+  (`keep placeholder (non-goal, #331)`, `drop (decision #331 9)`), and one that
+  waits on a spike is `open (spike #426)`.
 
 The **Status** column moves `default` (a proposal), then `confirmed` (the
 author settled the replicate-or-fix question for the row, the open question in
 #331), then `done` (implemented and verified). Rows #331 already decided start
-as `confirmed` and cite the decision. A feature story closes only when its gap
+as `confirmed` and cite the decision; the `defer to v1.1.0` rows are this
+policy applied by default, not a #331 decision, so they start as `default`. A feature story closes only when its gap
 rows are `confirmed` and, for `fix` and `drop` decisions, `done`. Gap rows are
 not checkboxes: the `done` status is their tick, and the release soak (#331
 decision 15a) needs every checklist row ticked and every gap row `done` or a
