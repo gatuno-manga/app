@@ -1,0 +1,89 @@
+# Cosmo limits for Kotlin (#331 decision 5). Every number is the MAXIMUM allowed;
+# detekt 1.23 reports at `>= threshold`, so each key below is limit + 1.
+# Layered on detekt's defaults (buildUponDefaultConfig).
+build:
+  maxIssues: 0
+
+complexity:
+  LongParameterList:
+    active: true
+    functionThreshold: 4 # 3 allowed
+    constructorThreshold: 4 # 3 allowed
+    ignoreDefaultParameters: false
+    ignoreDataClasses: true # data classes and UI-state holders are the escape hatch
+    ignoreAnnotated:
+      - Composable # ComposableParameterCount owns the Compose limit
+  LongMethod:
+    active: true
+    threshold: 26 # 25 lines allowed
+    ignoreAnnotated: []
+  NestedBlockDepth:
+    active: true
+    threshold: 3 # depth 2 allowed
+
+gatuno:
+  ComposableParameterCount:
+    active: true
+    maxParameters: 4 # `modifier` is not counted
+  NoBooleanParameter:
+    active: true
+
+Compose:
+  ComposableAnnotationNaming:
+    active: true
+  ComposableNaming:
+    active: true
+  ComposableParamOrder:
+    active: true
+  CompositionLocalAllowlist:
+    active: true
+  CompositionLocalNaming:
+    active: true
+  ContentEmitterReturningValues:
+    active: true
+  ContentTrailingLambda:
+    active: true
+  DefaultsVisibility:
+    active: true
+  LambdaParameterEventTrailing:
+    active: true
+  LambdaParameterInRestartableEffect:
+    active: true
+  Material2:
+    active: true
+  ModifierClickableOrder:
+    active: true
+  ModifierComposable:
+    active: true
+  ModifierMissing:
+    active: true
+  ModifierNaming:
+    active: true
+  ModifierNotUsedAtRoot:
+    active: true
+  ModifierReused:
+    active: true
+  ModifierWithoutDefault:
+    active: true
+  MultipleEmitters:
+    active: true
+  MutableParams:
+    active: true
+  MutableStateAutoboxing:
+    active: true
+  MutableStateParam:
+    active: true
+  PreviewAnnotationNaming:
+    active: true
+  PreviewPublic:
+    active: true
+  RememberMissing:
+    active: true
+  RememberContentMissing:
+    active: true
+  UnstableCollections:
+    active: true
+  ViewModelForwarding:
+    active: true
+  ViewModelInjection:
+    active: true

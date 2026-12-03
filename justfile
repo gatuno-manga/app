@@ -50,8 +50,8 @@ test-lints:
 design-tokens:
     python3 tool/check_design_tokens.py
 
-# Full local gate: format check, analysis, tests, lint-rule tests and design tokens
-check: fmt-check analyze test test-lints design-tokens
+# Full local gate: format check, analysis, tests, lint-rule tests, design tokens and Kotlin lints
+check: fmt-check analyze test test-lints design-tokens kotlin-lint
 
 # Apply automated Dart fixes (defaults to the whole project)
 # `dart fix` accepts a single path, so run it once per argument.
@@ -272,3 +272,13 @@ rust-bindgen:
 # Fail when a manifest of android-native/ sets android:process (add --require-merged in CI)
 check-android-process *args:
     tool/check-no-android-process.sh {{args}}
+
+# detekt and ktlint on android-native/ (cosmo limits, #331 decision 5), plus the tests
+# of the custom detekt rules in android-native/detekt-rules. Any finding fails.
+kotlin-lint:
+    cd android-native && ./gradlew kotlinLint
+    cd android-native/detekt-rules && ../gradlew test
+
+# Fix the Kotlin formatting ktlint reports
+kotlin-fmt:
+    cd android-native && ./gradlew ktlintFormat

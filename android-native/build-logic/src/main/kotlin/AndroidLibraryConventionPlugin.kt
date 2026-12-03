@@ -7,6 +7,7 @@ import org.gradle.kotlin.dsl.configure
 class AndroidLibraryConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) {
         target.pluginManager.apply("com.android.library")
+        target.pluginManager.apply("gatuno.kotlin.lint")
         target.extensions.configure<LibraryExtension> {
             compileSdk = COMPILE_SDK
             buildToolsVersion = BUILD_TOOLS

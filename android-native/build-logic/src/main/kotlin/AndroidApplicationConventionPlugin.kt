@@ -7,6 +7,7 @@ import org.gradle.kotlin.dsl.configure
 class AndroidApplicationConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) {
         target.pluginManager.apply("com.android.application")
+        target.pluginManager.apply("gatuno.kotlin.lint")
         target.extensions.configure<ApplicationExtension> {
             compileSdk = COMPILE_SDK
             buildToolsVersion = BUILD_TOOLS

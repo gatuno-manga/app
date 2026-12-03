@@ -218,7 +218,13 @@ milestone and release rules.
 
 Run `just check` before pushing. It runs `dart analyze` (which, unlike
 `flutter analyze`, reports the `gatuno_lints` plugin diagnostics), the tests, the
-lint-rule tests and the design token check.
+lint-rule tests, the design token check and `just kotlin-lint` (detekt and ktlint
+on `android-native/` with the cosmo limits, and the tests of the custom rules in
+`android-native/detekt-rules/`). `just kotlin-fmt` fixes ktlint's formatting
+findings. The thresholds live in `android-native/config/detekt/detekt.yml`; the
+`@Composable` functions are bounded by the `ComposableParameterCount` rule
+(`modifier` does not count, 4 other parameters at most) and are exempt from the
+no-Boolean-parameter rule because `enabled: Boolean` is how Compose APIs look.
 
 If you add or change user-facing strings, run `just l10n`. If you change
 generated code inputs, run `just gen`.
