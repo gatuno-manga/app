@@ -1,0 +1,13 @@
+/// Failure while setting up a fixture.
+#[derive(Debug, thiserror::Error)]
+pub enum TestkitError {
+    /// A file or socket operation failed.
+    #[error("io error: {0}")]
+    IoFailure(#[from] std::io::Error),
+    /// Generating a test certificate failed.
+    #[error("certificate error: {0}")]
+    Certificate(#[from] rcgen::Error),
+    /// The broker did not accept connections in time or stopped early.
+    #[error("broker did not become ready after {0} attempts")]
+    BrokerNotReady(usize),
+}

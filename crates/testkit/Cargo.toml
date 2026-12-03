@@ -1,0 +1,22 @@
+[package]
+name = "gatuno-testkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Test fixtures for the Gatuno workspace: HTTP mock, MQTT broker and temp SQLite"
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rcgen.workspace = true
+rumqttd.workspace = true
+tempfile.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+wiremock.workspace = true
