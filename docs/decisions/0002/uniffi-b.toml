@@ -1,0 +1,13 @@
+# Candidate (b): custom newtypes surface as @JvmInline value classes declared in the harness.
+[crates.newtype_spike.bindings.kotlin]
+package_name = "spike.b"
+
+[crates.newtype_spike.bindings.kotlin.custom_types.NtId]
+type_name = "Id"
+into_custom = "Id({})"
+from_custom = "{}.value"
+
+[crates.newtype_spike.bindings.kotlin.custom_types.NtSlug]
+type_name = "Slug"
+into_custom = "Slug({})"
+from_custom = "{}.value"

@@ -1,0 +1,6 @@
+# Build outputs of the fixture (cargo default and the run scripts)
+/target/
+/out/
+*.class
+*.dex
+*.so

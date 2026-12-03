@@ -1,0 +1,67 @@
+[package]
+name = "newtype-spike"
+version = "0.0.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "Throwaway fixture for ADR 0002: newtypes across UniFFI"
+publish = false
+
+# Own workspace on purpose: this crate is a measurement fixture, not a member of the root workspace.
+[workspace]
+
+[lib]
+name = "newtype_spike"
+crate-type = ["cdylib", "lib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[dependencies]
+uniffi = { version = "=0.33.0", features = ["cli"] }
+
+# One feature per candidate so binding size and build time are measured per candidate.
+# (a) and (b) share `nt`: they differ only in the bindings config.
+[features]
+nt = []
+rec = []
+raw = []
+
+# Copied from crates/ffi (cosmo d268c85f lints with deny for unsafe_code, missing_docs, unreachable_pub), so
+# the fixture is held to the lints the real ffi crate will face. Edit both together.
+[lints.rust]
+unused = { level = "deny", priority = -1 }
+rust_2018_idioms = { level = "deny", priority = -1 }
+future_incompatible = { level = "deny", priority = -1 }
+unsafe_code = "deny"
+missing_docs = "deny"
+unreachable_pub = "deny"
+missing_debug_implementations = "forbid"
+
+[lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+nursery = { level = "deny", priority = -1 }
+cargo = { level = "deny", priority = -1 }
+allow_attributes = "forbid"
+allow_attributes_without_reason = "forbid"
+unwrap_used = "forbid"
+expect_used = "forbid"
+panic = "forbid"
+unwrap_in_result = "forbid"
+panic_in_result_fn = "forbid"
+get_unwrap = "forbid"
+indexing_slicing = "forbid"
+string_slice = "forbid"
+as_conversions = "forbid"
+float_arithmetic = "forbid"
+arithmetic_side_effects = "forbid"
+print_stdout = "forbid"
+print_stderr = "forbid"
+dbg_macro = "forbid"
+todo = "forbid"
+unimplemented = "forbid"
+unreachable = "forbid"
+cognitive_complexity = "forbid"
+min_ident_chars = "forbid"
+self_named_module_files = "forbid"
