@@ -20,7 +20,7 @@ impl TempSqlite {
     ///
     /// # Errors
     ///
-    /// Returns [`TestkitError::Io`] when the directory or file cannot be created.
+    /// Returns [`TestkitError::IoFailure`] when the directory or file cannot be created.
     pub fn new() -> Result<Self, TestkitError> {
         let dir = TempDir::new()?;
         let path = dir.path().join("gatuno-test.db");
