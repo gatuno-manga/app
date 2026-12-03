@@ -250,16 +250,17 @@ rust-fmt-check:
 
 # Run clippy on every target; warnings are errors
 rust-clippy:
-    cargo clippy --workspace --all-targets --all-features -- -D warnings
+    cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
 # Run the Rust tests
 rust-test:
-    cargo test --workspace
+    cargo test --locked --workspace
 
 # Rust gate: format check, clippy and tests
 rust-check: rust-fmt-check rust-clippy rust-test
 
-# Generate the Kotlin bindings from the built ffi library into target/bindings/kotlin
+# Generate the Kotlin bindings from the built ffi library into target/bindings/kotlin.
+# Linux host only (reads target/debug/libgatuno_ffi.so); the Android build recipes arrive with #345-#347.
 rust-bindgen:
-    cargo build -p gatuno-ffi
+    cargo build --locked -p gatuno-ffi
     cargo run -q -p uniffi-bindgen -- generate --library target/debug/libgatuno_ffi.so --language kotlin --out-dir target/bindings/kotlin

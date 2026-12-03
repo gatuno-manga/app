@@ -31,6 +31,8 @@ gatuno-users = { path = "../features/users", version = "0.1.0" }
 gatuno-welcome = { path = "../features/welcome", version = "0.1.0" }
 uniffi.workspace = true
 
+# Mirrors the root [workspace.lints] (cosmo d268c85f) except `deny` instead of `forbid` for
+# unsafe_code, missing_docs and unreachable_pub (generated UniFFI code, JNI entry). Edit both together.
 [lints.rust]
 unused = { level = "deny", priority = -1 }
 rust_2018_idioms = { level = "deny", priority = -1 }
