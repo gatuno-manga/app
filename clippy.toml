@@ -19,4 +19,30 @@ allowed-duplicate-crates = [
     "syn",
     # arch-lint pulls clap and miette, which want unicode-width 0.1 and 0.2 side by side.
     "unicode-width",
+    # gatuno-testkit (dev-only): rumqttd 0.20 is built on an older stack than the
+    # rest of the tree. It pulls hyper 0.14 / http 0.2 / http-body 0.4 / socket2 0.5
+    # (prometheus exporter), thiserror 1, rand 0.8 / rand_core 0.6 / getrandom 0.2,
+    # base64 0.21 and hashbrown 0.14 (config, metrics), and x509-parser 0.15 with
+    # its asn1-rs 0.5 / der-parser 8 / oid-registry 0.6 / asn1-rs-derive 0.4 /
+    # asn1-rs-impl 0.1 / synstructure 0.12 chain, beside the newer ones from
+    # wiremock, rcgen, reqwest and rumqttc. Remove an entry once rumqttd moves on.
+    "asn1-rs",
+    "asn1-rs-derive",
+    "asn1-rs-impl",
+    "base64",
+    "der-parser",
+    "getrandom",
+    "hashbrown",
+    "http",
+    "http-body",
+    "hyper",
+    "oid-registry",
+    "rand",
+    "rand_core",
+    "socket2",
+    "synstructure",
+    "thiserror",
+    "thiserror-impl",
+    "windows-sys",
+    "x509-parser",
 ]

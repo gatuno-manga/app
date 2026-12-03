@@ -47,10 +47,23 @@ check-inline = false
 
 [[restrict-use]]
 name = "core-imports-std-only"
-files = ["crates/core/**"]
+files = ["crates/core/src/**"]
 deny = ["**"]
 except = ["std::**", "core::**", "alloc::**", "thiserror::**", "crate::**"]
 message = "gatuno-core may import only std and thiserror"
+severity = "error"
+check-inline = false
+
+# Sample tests drive the shared fixtures (crates/testkit) with real clients. This
+# rule replaces the std-only rule for tests/ only: src/ keeps the strict one, and
+# gatuno-core's [dependencies] stay std and thiserror. benches/, examples/ and
+# build.rs do not exist; add them to core-imports-std-only if one appears.
+[[restrict-use]]
+name = "core-tests-imports"
+files = ["crates/core/tests/**"]
+deny = ["**"]
+except = ["std::**", "core::**", "alloc::**", "thiserror::**", "crate::**", "gatuno_core::**", "gatuno_testkit::**", "reqwest::**", "rumqttc::**", "rusqlite::**", "tokio::**"]
+message = "gatuno-core tests may import only std, the test fixtures and their clients"
 severity = "error"
 check-inline = false
 
