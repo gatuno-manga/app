@@ -1,0 +1,39 @@
+# Welcome parity (v0.4.1)
+
+First-run screen where the user enters the server (API) URL before anything else works. Code lives in `lib/features/welcome/`. The baseline is tag v0.4.1.
+
+## Capabilities
+
+- [ ] **WELC-C1** Shows the logo icon, title, instructions, a server URL field prefilled with `http://localhost:3000/api` and a Connect button. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:16`
+- [ ] **WELC-C2** An empty URL shows the inline error "Please enter a URL" (English, not localized) without a request. Source: `lib/features/welcome/presentation/view_models/welcome_view_model.dart:33`
+- [ ] **WELC-C3** Connect checks the server with `GET <url>` + the liveness health endpoint and requires HTTP 200; only a 200 saves the URL. Source: `lib/features/settings/domain/use_cases/settings_service.dart:156`
+- [ ] **WELC-C4** A trailing slash on the URL is removed before checking and saving. Source: `lib/features/welcome/presentation/view_models/welcome_view_model.dart:44`
+- [ ] **WELC-C5** On success the URL is saved in settings and the app goes to `/home`. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:86`
+- [ ] **WELC-C6** A failed check shows the inline error "Could not connect to the server. Please check the URL and certificate." (English); an unexpected error shows "An unexpected error occurred while saving the URL." Source: `lib/features/welcome/presentation/view_models/welcome_view_model.dart:50`
+- [ ] **WELC-C7** While connecting, the field is disabled and the button shows a spinner and is disabled. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:73`
+- [ ] **WELC-C8** The URL field uses the URL keyboard; the URL is not trimmed or scheme-checked client-side. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:72`
+- [ ] **WELC-C9** The app opens on this screen only when no server URL is saved; otherwise it opens on `/home`. Source: `lib/main.dart:24`
+- [ ] **WELC-C10** Content is capped to a max width, centred and scrollable. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:41`
+
+## Routes and guards
+
+- [ ] **WELC-R1** `/welcome`, top-level (outside the tab shell, defined once), no redirect or guard; the initial location is chosen in `main.dart` by whether a server URL exists. Source: `lib/features/welcome/welcome_router.dart:10`
+- [ ] **WELC-R2** Nothing forces the user back to `/welcome` later; the server URL is changed afterwards in settings. Source: `lib/router.dart:31`
+
+## Offline behaviour
+
+- [ ] **WELC-O1** Needs the server: with it unreachable the check fails and the user sees the "Could not connect" inline error; there is no offline path and nothing is saved. Source: `lib/features/welcome/presentation/view_models/welcome_view_model.dart:50`
+
+## Accessibility
+
+- [ ] **WELC-A1** The URL field is a plain `TextField` with a label, hint and inline error text; the title is not marked as a header. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:64`
+- [ ] **WELC-A2** The Connect button swaps its label for an unlabelled spinner while loading, so a screen reader loses the action name (same cause as issue #181, but this screen builds its own button). Source: `lib/features/welcome/presentation/views/welcome_screen.dart:93`
+- [ ] **WELC-A3** The connection error is shown only as the field's error text; it is not a live region. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:69`
+
+## Known gaps
+
+| ID | Gap | Source | v1 decision | Status | Reason |
+|----|-----|--------|-------------|--------|--------|
+| WELC-G1 | Error messages are hardcoded English strings, not localized. | `lib/features/welcome/presentation/view_models/welcome_view_model.dart:34` | fix in v1 | default | Portuguese users see English errors. |
+| WELC-G2 | The URL field is prefilled with a localhost development URL, which is useless on a phone. | `lib/features/welcome/presentation/views/welcome_screen.dart:16` | fix in v1 | default | A real server URL must be typed. |
+| WELC-G3 | The failure message does not say whether the URL, the network or the certificate failed, and there is no way to trust a self-signed certificate from this screen. | `lib/features/welcome/presentation/view_models/welcome_view_model.dart:52` | fix in v1 | default | The error only hints at the certificate. |

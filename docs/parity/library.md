@@ -1,0 +1,27 @@
+# Library parity (v0.4.1)
+
+The library feature is the Biblioteca tab. In v0.4.1 it is a placeholder screen ("coming soon") shown identically to guests and signed-in users, pending issue #130. Code lives in `lib/features/library/`; the baseline is tag v0.4.1.
+
+## Capabilities
+
+- [ ] **LIB-C1** The Biblioteca tab shows a title bar with the profile action and a centered empty view (bookmark icon, "coming soon" title and body); it has no data, no list and no actions. Source: `lib/features/library/presentation/views/library_screen.dart`
+- [ ] **LIB-C2** The screen is identical for guests and signed-in users and does not depend on connectivity. Source: `lib/features/library/presentation/views/library_screen.dart`
+
+## Routes and guards
+
+- [ ] **LIB-R1** `/library` is the Biblioteca tab root (shell branch `libraryBranch`), with no guard and no view model. Source: `lib/features/library/library_router.dart:14`
+- [ ] **LIB-R2** The branch mounts the shared pushed routes (settings, requests, book details) under `/library/...` with the book at `books/:bookId`; the routes themselves are owned by their features. Source: `lib/features/library/library_router.dart:16`
+
+## Offline behaviour
+
+- [ ] **LIB-O1** Nothing to load: the placeholder renders the same with the server unreachable, and no cache, queue or offline view is involved. Source: `lib/features/library/presentation/views/library_screen.dart`
+
+## Accessibility
+
+- [ ] **LIB-A1** The page relies on the shared top bar and empty view atoms; the code adds no `Semantics` of its own. Source: `lib/features/library/presentation/views/library_screen.dart`
+
+## Known gaps
+
+| ID | Gap | Source | v1 decision | Status | Reason |
+|----|-----|--------|-------------|--------|--------|
+| LIB-G1 | The Biblioteca tab is only a "coming soon" placeholder; there is no library content. | `lib/features/library/presentation/views/library_screen.dart` | fix in v1 | default | |
