@@ -23,9 +23,10 @@ Run `just` to list every task. The ones you need most:
 | `just analyze` | Static analysis (`dart analyze`, including the `gatuno_lints` UI rules) |
 | `just test` | Unit and widget tests |
 | `just test-lints` | You changed the `gatuno_lints` plugin in `tool/gatuno_lints/` |
+| `just kotlin-lint` / `just kotlin-fmt` | You changed Kotlin under `android-native/` (detekt, ktlint, custom rules); `kotlin-fmt` fixes formatting |
 | `just design-tokens` | You touched `DESIGN.md`, `PRODUCT.md`, anything under `.impeccable/`, or `lib/core/theme/` |
 | `just emulator` / `just screenshot <name>` | You need to see the app run or attach a screenshot; inside `nix develop .#emulator` (run `just avd` once). See "Running on an emulator" in `CONTRIBUTING.md`; for a local api to run it against, use the `api-stack` skill (`.agents/skills/api-stack/`) |
-| `just check` | Before pushing: analyze, tests, lint-rule tests and design tokens |
+| `just check` | Before pushing: analyze, tests, lint-rule tests, design tokens and Kotlin lints |
 
 Claude Code permissions and the Figma plugin are preconfigured in
 `.claude/settings.json`; see "Claude Code setup" in `CONTRIBUTING.md`.

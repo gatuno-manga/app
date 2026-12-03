@@ -17,6 +17,9 @@ dependencyResolutionManagement {
     }
 }
 
+// Custom detekt rules, consumed as `com.gatuno:detekt-rules` by gatuno.kotlin.lint.
+includeBuild("detekt-rules")
+
 rootProject.name = "gatuno-native"
 
 include(":app", ":core")

@@ -1,0 +1,19 @@
+package com.gatuno.detekt
+
+import io.gitlab.arturbosch.detekt.api.Config
+import io.gitlab.arturbosch.detekt.api.RuleSet
+import io.gitlab.arturbosch.detekt.api.RuleSetProvider
+
+/** Gatuno's own detekt rules, for the gaps stock detekt and compose-rules leave. */
+class GatunoRuleSetProvider : RuleSetProvider {
+    override val ruleSetId: String = "gatuno"
+
+    override fun instance(config: Config): RuleSet =
+        RuleSet(
+            ruleSetId,
+            listOf(
+                ComposableParameterCount(config),
+                NoBooleanParameter(config),
+            ),
+        )
+}
