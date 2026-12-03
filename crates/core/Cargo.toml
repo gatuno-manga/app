@@ -16,6 +16,9 @@ name = "gatuno_core"
 [lints]
 workspace = true
 
+[dependencies]
+thiserror.workspace = true
+
 # Sample tests under tests/ use the shared fixtures; arch-lint scopes them in `core-tests-imports`.
 [dev-dependencies]
 gatuno-testkit = { path = "../testkit", version = "0.1.0" }
