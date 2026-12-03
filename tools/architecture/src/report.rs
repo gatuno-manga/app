@@ -9,6 +9,7 @@ pub struct Violation {
     path: PathBuf,
     line: usize,
     rule: String,
+    message: String,
 }
 
 impl Violation {
@@ -16,6 +17,7 @@ impl Violation {
     #[must_use]
     pub fn new(rule: &str, path: &Path, line: usize) -> Self {
         Self {
+            message: String::new(),
             path: path.to_path_buf(),
             line,
             rule: rule.to_owned(),
@@ -23,10 +25,23 @@ impl Violation {
     }
 }
 
+impl Violation {
+    /// The same violation, explained by `message`.
+    #[must_use]
+    pub fn explained(mut self, message: &str) -> Self {
+        message.clone_into(&mut self.message);
+        self
+    }
+}
+
 impl fmt::Display for Violation {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let place = self.path.display();
-        write!(formatter, "{place}:{}: [{}]", self.line, self.rule)
+        write!(
+            formatter,
+            "{place}:{}: [{}] {}",
+            self.line, self.rule, self.message
+        )
     }
 }
 

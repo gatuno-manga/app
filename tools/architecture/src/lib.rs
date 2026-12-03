@@ -29,22 +29,24 @@ pub fn check(root: &Path) -> Result<Report, CheckError> {
 }
 
 fn run_arch_lint(root: &Path) -> Result<Vec<Violation>, CheckError> {
+    let result = session(root)?.run().map_err(|error| CheckError::ArchLint {
+        reason: error.to_string(),
+    })?;
+    Ok(result.violations.iter().map(convert).collect())
+}
+
+fn session(root: &Path) -> Result<arch_lint::Session, CheckError> {
     let config_path = root.join(CONFIG_FILE);
     let config = std::fs::read_to_string(&config_path).map_err(|source| CheckError::Read {
         path: config_path,
         source,
     })?;
-    let session = arch_lint::Session::from_config_str(root, &config).map_err(|error| {
-        CheckError::ArchLint {
-            reason: error.to_string(),
-        }
-    })?;
-    let result = session.run().map_err(|error| CheckError::ArchLint {
+    arch_lint::Session::from_config_str(root, &config).map_err(|error| CheckError::ArchLint {
         reason: error.to_string(),
-    })?;
-    Ok(result
-        .violations
-        .iter()
-        .map(|found| Violation::new(&found.rule, &found.location.file, found.location.line))
-        .collect())
+    })
+}
+
+fn convert(found: &arch_lint::Violation) -> Violation {
+    let message = format!("{} {}", found.code, found.message);
+    Violation::new(&found.rule, &found.location.file, found.location.line).explained(&message)
 }

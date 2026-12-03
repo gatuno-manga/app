@@ -1,5 +1,5 @@
-//! Manifest rules: no feature crate depends on another, and only `ffi`
-//! depends on every feature crate.
+//! Manifest rules: only `ffi` depends on feature crates, and it depends on
+//! every one of them; no other crate, feature crates included, does.
 
 use std::path::{Path, PathBuf};
 
@@ -48,25 +48,30 @@ impl Manifest {
 ///
 /// # Errors
 ///
-/// Returns [`CheckError`] when a manifest cannot be read or parsed.
+/// Returns [`CheckError`] when a manifest cannot be read or parsed, or when
+/// `crates/ffi/Cargo.toml` is missing.
 pub fn check(root: &Path) -> Result<Vec<Violation>, CheckError> {
     let manifests = load(root)?;
-    let slices: Vec<(&Manifest, &str)> = manifests
+    let ffi_path = Path::new(FFI_MANIFEST);
+    let ffi = manifests
+        .iter()
+        .find(|manifest| manifest.path == ffi_path)
+        .ok_or_else(|| CheckError::Read {
+            path: root.join(ffi_path),
+            source: std::io::ErrorKind::NotFound.into(),
+        })?;
+    let names: Vec<&str> = manifests
         .iter()
         .filter(|manifest| is_slice(manifest))
-        .filter_map(|manifest| manifest.package().map(|name| (manifest, name)))
+        .filter_map(Manifest::package)
         .collect();
-    let names: Vec<&str> = slices.iter().map(|(_, name)| *name).collect();
-    let mut found: Vec<Violation> = slices
+    let mut found = missing_slices(ffi, &names);
+    for manifest in manifests
         .iter()
-        .flat_map(|(manifest, name)| slice_edges(manifest, name, &names))
-        .collect();
-    found.extend(
-        manifests
-            .iter()
-            .filter(|manifest| manifest.path == Path::new(FFI_MANIFEST))
-            .flat_map(|manifest| missing_slices(manifest, &names)),
-    );
+        .filter(|manifest| manifest.path != ffi_path)
+    {
+        found.extend(slice_edges(manifest, &names));
+    }
     Ok(found)
 }
 
@@ -108,12 +113,22 @@ fn is_slice(manifest: &Manifest) -> bool {
     manifest.path.starts_with("crates/features")
 }
 
-fn slice_edges(manifest: &Manifest, name: &str, slices: &[&str]) -> Vec<Violation> {
-    manifest
+/// Edges from a crate other than `ffi` to a feature crate: a feature crate
+/// may not depend on another one, and no other crate may depend on one.
+fn slice_edges(manifest: &Manifest, slices: &[&str]) -> Vec<Violation> {
+    let mut edges: Vec<String> = manifest
         .dependencies()
+        .into_iter()
+        .filter(|dependency| slices.contains(&dependency.as_str()))
+        .collect();
+    edges.sort();
+    edges.dedup();
+    edges
         .iter()
-        .filter(|dependency| dependency.as_str() != name && slices.contains(&dependency.as_str()))
-        .map(|_| Violation::new(SLICE_DEPENDENCY, &manifest.path, 1))
+        .map(|dependency| {
+            let message = format!("depends on feature crate {dependency}; only ffi may");
+            Violation::new(SLICE_DEPENDENCY, &manifest.path, 1).explained(&message)
+        })
         .collect()
 }
 
@@ -122,7 +137,10 @@ fn missing_slices(ffi: &Manifest, slices: &[&str]) -> Vec<Violation> {
     slices
         .iter()
         .filter(|slice| !dependencies.iter().any(|dependency| dependency == *slice))
-        .map(|_| Violation::new(FFI_MISSING_SLICE, &ffi.path, 1))
+        .map(|slice| {
+            let message = format!("ffi must depend on feature crate {slice}");
+            Violation::new(FFI_MISSING_SLICE, &ffi.path, 1).explained(&message)
+        })
         .collect()
 }
 

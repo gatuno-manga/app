@@ -89,6 +89,11 @@ fn slice_depending_on_another_slice_is_reported() -> TestResult {
 }
 
 #[test]
+fn non_slice_crate_depending_on_a_slice_is_reported() -> TestResult {
+    assert_reports("manifest_core_depends_on_slice", "slice-dependency")
+}
+
+#[test]
 fn ffi_missing_a_slice_is_reported() -> TestResult {
     assert_reports("manifest_ffi_missing_slice", "ffi-missing-slice")
 }
