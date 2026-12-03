@@ -58,3 +58,6 @@ app.*.map.json
 
 # Emulator screenshots (just screenshot)
 /screenshots/
+
+# Rust
+/target/
