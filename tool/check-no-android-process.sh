@@ -8,19 +8,20 @@
 #   component with android:process through manifest merging, so the merged
 #   manifests are the authoritative input when they exist.
 #   --require-merged: also fail when the :app debug and release merged manifests
-#   are missing. CI must run `:app:processDebugMainManifest` and
-#   `:app:processReleaseMainManifest` first.
+#   are missing. CI must run `:app:processDebugManifest` and
+#   `:app:processReleaseManifest` first.
 # exit: 0 clean; 1 android:process or unparseable manifest; 2 usage or missing
 #   merged manifests.
 set -euo pipefail
 
+usage() { echo "usage: $0 [--require-merged]" >&2; exit 2; }
+
 require_merged=0
-case "${1:-}" in
-  "") ;;
-  --require-merged) require_merged=1 ;;
-  *) echo "usage: $0 [--require-merged]" >&2; exit 2 ;;
+case "$#:${1:-}" in
+  0:) ;;
+  1:--require-merged) require_merged=1 ;;
+  *) usage ;;
 esac
-[ "$#" -le 1 ] || { echo "usage: $0 [--require-merged]" >&2; exit 2; }
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 native="$root/android-native"
@@ -32,10 +33,11 @@ while IFS= read -r f; do manifests+=("$f"); done < <(
 )
 
 if [ "$require_merged" -eq 1 ]; then
-  for variant in debug release; do
-    found=$(find "$native/app/build/intermediates/merged_manifests" -path "*/$variant*" -name AndroidManifest.xml 2>/dev/null | head -n 1)
-    if [ -z "$found" ]; then
-      echo "missing merged manifest for the :app $variant variant; run :app:process${variant^}MainManifest first" >&2
+  for task in Debug Release; do
+    variant="$(echo "$task" | tr '[:upper:]' '[:lower:]')"
+    merged="$native/app/build/intermediates/merged_manifests/$variant/process${task}Manifest/AndroidManifest.xml"
+    if [ ! -f "$merged" ]; then
+      echo "missing merged manifest for the :app $variant variant; run :app:process${task}Manifest first" >&2
       exit 2
     fi
   done

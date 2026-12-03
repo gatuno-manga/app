@@ -126,7 +126,7 @@
               "35"
               "36"
             ];
-            # Keep in step with BUILD_TOOLS in android-native/build-logic: the
+            # Keep in step with BUILD_TOOLS in android-native/build-logic/Sdk.kt: the
             # store is read-only, so AGP cannot download another version.
             buildToolsVersions = [
               "35.0.0"

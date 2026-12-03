@@ -8,6 +8,10 @@ dependencies {
 
 gradlePlugin {
     plugins {
+        register("androidApplication") {
+            id = "gatuno.android.application"
+            implementationClass = "AndroidApplicationConventionPlugin"
+        }
         register("androidLibrary") {
             id = "gatuno.android.library"
             implementationClass = "AndroidLibraryConventionPlugin"
