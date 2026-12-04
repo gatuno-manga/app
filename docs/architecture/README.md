@@ -209,7 +209,7 @@ the store was already open):
 
 A protected value that cannot be read (for example after a keystore reset)
 falls back to the safe default; for the lock that is "still locked". This
-keeps `LOCK-C9`.
+amends `LOCK-C9`: v0.4.1 falls back to "off".
 
 Still open: where the log file lives, and whether the certificate trust list
 (if the feature is kept) survives a server change as it does in v0.4.1.
@@ -228,7 +228,7 @@ recovery, with nothing else running (d49). Owner per step:
 | 5 | Call the old server's logout, best effort, 5 s | app crate, `session` |
 | 6 | Cancel Workers and the foreground service, and wait for the result | shell |
 | 7 | Relaunch the app and exit the process | shell |
-| 8 | Recovery: move the wiped directories to the trash, clear the secret store, then switch the URL and clear the marker in one atomic write | app crate |
+| 8 | Recovery: move the wiped directories to the trash, clear the session secrets (the protected settings stay), then switch the URL and clear the marker in one atomic write | app crate |
 | 9 | Land on sign-in | app crate |
 
 **Proposed** hardening:
