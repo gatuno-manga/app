@@ -9,7 +9,7 @@ rows that did not are listed in "Rows that tested the rules".
 The four rules, asked in order, stopping at the first yes:
 
 1. It talks to the outside world and has no app meaning: a **capability**.
-2. It owns data or rules that more than one screen needs: a **domain**.
+2. It owns data or rules that more than one feature needs: a **domain**.
 3. It is one place the user navigates to, with its own use cases: a
    **feature**.
 4. It spans or hosts features: the **app** tier, rendered by the **platform
@@ -17,7 +17,8 @@ The four rules, asked in order, stopping at the first yes:
 
 The crate lists are the current output of those rules, not a fixed input:
 
-- Capabilities: `http`, `session`, `store`, `realtime`, `images`, `logging`.
+- Capabilities: `http`, `session`, `store`, `realtime`, `images`, `logging`,
+  `device` (added after this test; see the design document).
 - Domains: `content`, `progress`, `downloads`, `preferences`, `account`.
 - Features: `welcome`, `authentication`, `profile`, `settings`, `app-lock`,
   `home`, `browse`, `book-details`, `reader`, `library`, `book-requests`,

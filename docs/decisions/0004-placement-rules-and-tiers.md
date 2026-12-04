@@ -32,11 +32,11 @@ the first yes:
 
 1. Does it talk to the outside world and have no app meaning (HTTP, SQLite,
    MQTT, files, secrets, TLS)? It is a **capability** crate.
-2. Does it own data or rules that more than one screen needs? It is a
+2. Does it own data or rules that more than one feature needs? It is a
    **domain** crate. A new one is created when the data has its own life
    cycle, not because a list says so.
 3. Is it one place the user navigates to, with its own use cases? It is a
-   **feature**.
+   **feature**: its Rust crate plus its Compose screen.
 4. Does it span or host features (start destination, redirects, global
    states, sign-out, server change)? It belongs to the **app** tier.
 

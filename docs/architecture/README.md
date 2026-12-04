@@ -18,7 +18,8 @@ Two kinds of statement appear below:
 - Unmarked text was decided with the author and is recorded in #331.
 - Text marked **Proposed** comes from the fifth plan-review round. The
   reviewers agreed on it, and the author has not confirmed it yet. Merging
-  this document confirms it.
+  this document confirms it. The findings of the parity test are not in this
+  group: the author decided each of them.
 
 ## Placement rules
 
@@ -27,10 +28,10 @@ the first yes (d66):
 
 1. Does it talk to the outside world and have no app meaning (HTTP, SQLite,
    MQTT, files, secrets, TLS)? It is a **capability** crate.
-2. Does it own data or rules that more than one screen needs? It is a
+2. Does it own data or rules that more than one feature needs? It is a
    **domain** crate, created when the data has its own life cycle.
 3. Is it one place the user navigates to, with its own use cases? It is a
-   **feature**.
+   **feature**: its Rust crate plus its Compose screen.
 4. Does it span or host features? It belongs to the **app** tier.
 
 The lists in the next section are the rules' output. They change here, by
@@ -49,27 +50,36 @@ each other (d59, d63).
 | core | `gatuno-core` | ids, primitives, error codes; std only | |
 | capability | `logging` | log sink | |
 | capability | `store` | SQLite, per-crate migration sets | |
-| capability | `session` | tokens, cookie jar, auth state, generation | |
+| capability | `session` | tokens, cookie jar, auth state with the user's id and roles, generation | |
 | capability | `http` | client, credential attach, refresh call, reachability | `session` |
 | capability | `realtime` | MQTT client | `session` |
-| capability | `images` | cover store, page cache, eviction | `http`, `store` |
-| domain | `preferences` | the kept settings file, typed watchable values | |
-| domain | `account` | the signed-in user's profile cache and fetch | |
-| domain | `content` | cached books and chapters, chapter manifest, read-through fetch, cover pins | |
+| capability | `images` | authenticated image loading and caching: covers, pages, avatars, banners; eviction | `http`, `store` |
+| capability | `device` | ports the shell implements: biometric prompt, intents, share, file picker, camera | |
+| domain | `preferences` | the kept settings file, protected values in the secret store, typed watchable values | |
+| domain | `account` | everything fetched from the profile endpoint: cache and fetch | |
+| domain | `content` | cached books and chapters, chapter manifest, read-through fetch, cover pins, the sensitive-content filter | `preferences` |
 | domain | `progress` | reading progress, read marks, merge, push and pull, MQTT handling | `content` |
 | domain | `downloads` | queue, files, storage counts, auto-download, new-chapter ledger | `content`, `preferences` |
 | feature | `welcome`, `authentication`, `profile`, `settings`, `app-lock`, `home`, `browse`, `book-details`, `reader`, `library`, `book-requests` | screen-level use cases; private data nobody else reads | none |
 | feature | `certificates` | only if the #433/#434 spike says keep | none |
-| app | app crate | start destination, redirects, global states, sign-out, server change, recovery | |
+| app | app crate | destination table and guards, start destination, redirects, global states, the lock state machine, sign-out, server change, recovery | |
 | ffi | `gatuno-ffi` | bindings only | |
-| shell | `android-native` | rendering, back stack, tab state, permissions, notifications, Workers | |
+| shell | `android-native` | the host, back stack, tab state, list-detail layout, permissions, notifications, Workers, the `device` port implementations | |
 
 Notes on the table:
 
-- **Features in Rust** are crates of screen-level use cases over the domains
-  (pagination, the reader's page pipeline, the book details join). A feature
-  may own private data; when a second feature needs it, the data is promoted
-  to a domain (d62).
+- **A feature** is its Rust crate plus its Compose screen, so a feature's
+  accessibility and layout rows belong to the feature. The Rust crate holds
+  screen-level use cases over the domains (pagination, the reader's page
+  pipeline, the book details join). A feature may own private data and keeps
+  its own persisted choices in `store`; when a second feature needs the data,
+  it is promoted to a domain (d62).
+- **The shell** is what is left: the host, the back stack, the tabs, and
+  list-detail as a rendering mode. No feature hosts another. Shared components
+  and the theme belong to the design-system module.
+- **OS services** go through the `device` capability: a Rust crate defines a
+  port per service and the shell implements it, as it does the secret store.
+  A feature calls Rust only.
 - **There is no `sync` feature and no `downloads` feature.** Sync lives in
   `progress` (d61). v0.4.1 has no downloads screen: the download UI is part of
   `book-details` and the rules are edited in `settings` (d71).
@@ -90,10 +100,16 @@ crate with the same edges as `images`.
 
 A Rust app crate above the features holds everything that spans them (d67):
 
+- the destination table: every destination, where it is mounted, and whether
+  it needs a signed-in user. Features declare nothing; the app tier enforces
+  the guards;
 - the start destination (welcome, locked, sign-in or home);
 - forced redirects: locked, signed out, changing server;
 - the global states every screen reacts to: offline, fatal error;
-- the list of top-level destinations;
+- the lock state machine: start locked, re-lock after the grace period, one
+  prompt at a time. It reads its settings from `preferences` and prompts
+  through the `device` port. The `app-lock` feature is the settings page and
+  the cover screen;
 - the cross-feature flows: first server set-up, sign-out, server change,
   startup recovery.
 
@@ -101,6 +117,11 @@ Rust decides where the app must be. The platform shell holds the back stack
 and tab state, and reconciles them when Rust says the destination changed.
 The shell also keeps what differs per platform: the back gesture, windows,
 permissions, notification display and Workers. `ffi` contains no logic.
+
+**Flows are commands.** The app crate exposes its flows over FFI: sign out,
+probe a server, start a server change, set the first server. A feature's
+Compose screen may call them directly, beside its own feature's use cases. It
+never calls another feature. No feature crate depends on the app crate.
 
 Why Rust: a second shell could reuse every decision. A desktop app is possible
 later. It is not planned and not a requirement, so nothing is built for it
@@ -155,10 +176,11 @@ the store was already open):
 | Location | Holds | On a server change | On sign-out |
 | --- | --- | --- | --- |
 | Bootstrap file (app tier) | server URL, marker, device id | kept, rewritten | kept |
-| Settings file (`preferences`) | app lock, reader, theme, sensitive-content flag, download rules | kept | kept |
+| Settings file (`preferences`) | reader, theme, sensitive-content flag, download rules | kept | kept |
+| Protected settings (`preferences`, in the secret store) | app lock: enabled, grace period, device-credential fallback | kept | kept |
 | Store directory | every SQLite file | wiped | kept |
 | Cover, page cache and download directories | images and chapters | wiped | kept |
-| Secret store (`session`) | tokens, cookies | cleared | cleared |
+| Session secrets (`session`, in the secret store) | tokens, cookies | cleared | cleared |
 
 - **The wipe moves whole directories** to a trash directory and deletes them
   in the background. There are no wipe hooks and no Rust `Feature` trait
@@ -184,6 +206,10 @@ the store was already open):
   asks Rust what to do), Coil's disk cache is off, and after a recovery the
   shell cancels all work and notifications and drops saved navigation state
   before any screen is shown. An instrumented test asserts this.
+
+A protected value that cannot be read (for example after a keystore reset)
+falls back to the safe default; for the lock that is "still locked". This
+keeps `LOCK-C9`.
 
 Still open: where the log file lives, and whether the certificate trust list
 (if the feature is kept) survives a server change as it does in v0.4.1.
@@ -250,6 +276,11 @@ sign the user back in:
 
 **Proposed:** the sync single-flight is keyed by (generation, user id), so a
 second user cannot join the first user's cancelled run.
+
+**Session and account.** `session` exposes identity (user id and roles,
+decoded from the token) as part of the auth state; `account` owns everything
+fetched from the profile endpoint. When a refresh is refused, `session` only
+reports "session ended"; the app tier runs the sign-out flow.
 
 **Session rules** (d45): credentials are attached only to the origin that
 issued them. Only a 401 or 403 from the refresh endpoint signs the user out;
@@ -319,27 +350,30 @@ All 416 rows of `docs/parity/` were run through the rules: 252 land in a
 feature, 71 in a domain, 46 in the app tier, 29 in a capability and 18 in the
 platform shell. Most placed without argument. The ones that did not are
 listed, with their row IDs, in
-[parity-placement.md](parity-placement.md#rows-that-tested-the-rules). They
-point at gaps in the rules or the lists. Each line below is **Proposed** and
-is confirmed or changed in review of this document.
+[parity-placement.md](parity-placement.md#rows-that-tested-the-rules). The
+author decided each one; the decisions are worked into the sections above.
 
-| Finding | Proposed change |
+| Finding | Decision |
 | --- | --- |
-| A feature's accessibility and layout rows exist only in Compose code | A feature is its Rust crate plus its Compose screen. The shell is what is left: the host, the stack, the tabs. Shared components and the theme belong to the design-system module |
-| The biometric prompt, intents, the file picker, the camera and the share sheet need the OS, and no capability lists them | A Rust crate defines a port and the shell implements it, as the secret store already does. A `device` capability holds those ports |
-| App lock settings and the certificate trust list were in secure storage; `preferences` is a plain file | Say which settings are secret. Those go through the secret-store port, not the settings file |
+| A feature's accessibility and layout rows exist only in Compose code | A feature is its Rust crate plus its Compose screen. The shell is what is left |
+| The biometric prompt, intents, the file picker, the camera and the share sheet need the OS | A `device` capability defines a port per service; the shell implements them |
+| App lock settings were in secure storage; `preferences` is a plain file | `preferences` stores protected values through the secret-store port. Today those are the three app lock values |
 | The app lock is a settings page and a global cover with a re-lock rule | The lock state machine is app-tier logic. `app-lock` is the settings page and the cover screen |
+| Screens start app-tier flows (log out, change server, probe) | The app crate exposes flows as commands; a screen may call them |
 | On wide windows, settings shows other features' pages beside its list | List-detail is a rendering mode of the shell. No feature hosts another |
-| Route rows mix a screen's inputs, where it is mounted and its guard | Inputs belong to the feature. A feature declares "needs a signed-in user"; the app tier enforces it and owns mounting |
-| Rule 2 says "more than one screen"; book requests has two screens and one feature | Rule 2 reads "more than one feature", which is what the promotion rule already says |
-| A feature's own persisted choice (the browse layout) has no stated home | A feature keeps private persisted state in `store`. `preferences` holds only what a second crate reads |
-| "A downloaded chapter always opens" composes `downloads` and `content`, and was placed in the reader | It stays in `reader` while the reader is the only caller. It is promoted if a second feature opens chapters |
-| The sensitive-content filter is applied by the browse screen only | Decide whether it holds everywhere. If so it is a `content` rule, and the home rows are incomplete |
-| The trust store was placed in `http`, but `images` and `realtime` need it | If spike #433/#434 keeps the feature, a `trust` capability is shared by the three |
-| `session` decodes the user's id, name and roles from the token; `account` owns the profile | `session` exposes identity (id, roles) as part of the auth state. `account` owns everything fetched from the profile endpoint |
-| A refused refresh has `session` signing the user out, which is an app flow | `session` reports "session ended"; the app tier runs the sign-out flow |
-| `images` is described as covers and pages, but avatars and banners use it | `images` is authenticated image loading and caching; covers and pages are two users |
-| Three rows describe go_router URLs (`REQ-R3`, `HOME-R5`, `READ-C13`) | Amend the rows: the native app has destinations, not URL paths |
+| Route rows mix a screen's inputs, where it is mounted and its guard | The app crate owns the destination table with mounting and guards. Inputs belong to the feature |
+| Rule 2 said "more than one screen" | Rule 2 reads "more than one feature" |
+| A feature's own persisted choice (the browse layout) had no home | A feature keeps private persisted state in `store` |
+| "A downloaded chapter always opens" composes `downloads` and `content` | It stays in `reader` while the reader is the only feature that opens chapters, by rule 2 |
+| The sensitive-content filter was applied by the browse screen only | It is a `content` rule for every book list. Continue reading and a book opened directly are exempt. A gap fix, with new parity rows for home |
+| `session` decodes the user's id and roles; `account` owns the profile | `session` exposes identity; `account` owns what the profile endpoint returns |
+| A refused refresh had `session` signing the user out | `session` reports "session ended"; the app tier runs sign-out |
+| `images` was described as covers and pages only | `images` is authenticated image loading and caching |
+| Three rows describe go_router URLs (`REQ-R3`, `HOME-R5`, `READ-C13`) | The rows are amended: the native app has destinations, not URL paths |
+
+Still conditional: the trust store was placed in `http`, but `images` and
+`realtime` need it too. If spike #433/#434 keeps the certificates feature, a
+`trust` capability is shared by the three.
 
 One fact the test found at the `v0.4.1` tag: the sync button on book details
 (`BOOK-G6`) is never wired, so `SYNC-C12` ("no sync button") and `BOOK-G6`
