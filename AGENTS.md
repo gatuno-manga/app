@@ -103,7 +103,8 @@ lib/
 test/                      Mirrors lib/ (test/core, test/features, test/shared);
                            helpers in test/helpers/
 specs/                     Feature specifications
-docs/                      Reports, checklists, decisions (ADRs), parity/ (checklists)
+docs/                      Reports, checklists, decisions (ADRs), parity/ (checklists),
+                           architecture/ (current design of the rewrite)
 tool/                      Repository scripts (design token check) and the
                            gatuno_lints analyzer plugin
 android-native/            New stack, Kotlin: :app, :core, :feature-api, :testing,
