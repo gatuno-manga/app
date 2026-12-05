@@ -6,6 +6,11 @@ of the placement rules, not a design of its own: if the rules are good, every
 behaviour of Flutter v0.4.1 lands in exactly one place without argument. The
 rows that did not are listed in "Rows that tested the rules".
 
+When this table and an issue disagree on a row's home, the issue that cites
+the row is the authority. The table was brought in line with the design on
+2026-12-04, after the second plan review; an issue written later may move a
+row again.
+
 The four rules, asked in order, stopping at the first yes:
 
 1. It talks to the outside world and has no app meaning: a **capability**.
@@ -18,11 +23,15 @@ The four rules, asked in order, stopping at the first yes:
 The crate lists are the current output of those rules, not a fixed input:
 
 - Capabilities: `http`, `session`, `store`, `realtime`, `images`, `logging`,
-  `device` (added after this test; see the design document).
+  `device` (the biometric prompt gate, "device can authenticate", the
+  lifecycle and network values).
 - Domains: `content`, `progress`, `downloads`, `preferences`, `account`.
 - Features: `welcome`, `authentication`, `profile`, `settings`, `app-lock`,
   `home`, `browse`, `book-details`, `reader`, `library`, `book-requests`,
-  `certificates` (conditional on spike #433/#434).
+  `certificates` (conditional on spike #433/#434). `welcome` and `library`
+  are Kotlin modules with no Rust crate: a row placed there is implemented by
+  the Compose screen, and its rule, if it has one, is in a row placed in
+  `app`.
 - App tier: the Rust app crate (`app`) and the Kotlin `platform shell`.
 
 How to read the tables:
@@ -31,6 +40,10 @@ How to read the tables:
   row describes. A row about what a screen shows or does goes to that
   feature; a row about a rule that holds whatever screen is open goes to the
   domain or capability.
+- A feature is its Rust crate plus its Compose screen. A row whose note says
+  "the screen starts" is done by the screen with the platform's own APIs (an
+  intent, the share sheet, a picker, the camera), and Rust gets the result.
+  There is no port for it.
 - **Uses** lists the other crates the row needs.
 - **Note** is filled only where the placement is not obvious. "See tests"
   points at the section "Rows that tested the rules".
@@ -41,24 +54,24 @@ How to read the tables:
 
 | Row | Home | Uses | Note |
 | --- | --- | --- | --- |
-| LOCK-C1 | feature: app-lock | preferences | OS prompt has no capability; see tests |
-| LOCK-C2 | app | app-lock, preferences | Start locked is a forced redirect |
+| LOCK-C1 | feature: app-lock | preferences, device | Proves the user through the prompt gate of `device`; see tests |
+| LOCK-C2 | app | preferences, device | Lock state machine; start locked is a forced redirect |
 | LOCK-C3 | feature: app-lock | preferences | Values and default live in `preferences` |
-| LOCK-C4 | feature: app-lock | preferences | Re-lock rule; `app` applies the redirect; see tests |
-| LOCK-C5 | feature: app-lock | preferences | Default lives in `preferences` |
-| LOCK-C6 | feature: app-lock | | |
-| LOCK-C7 | feature: app-lock | | |
+| LOCK-C4 | app | preferences, device | Lock state machine; a pause while "prompt showing" is true is ignored; see tests |
+| LOCK-C5 | feature: app-lock | preferences, device | Default lives in `preferences`; the biometric proof goes through the gate |
+| LOCK-C6 | feature: app-lock | app | Cover screen; Unlock is an `app` command |
+| LOCK-C7 | feature: app-lock | device | The outcomes are the port's |
 | LOCK-C8 | platform shell | preferences | Window flag, driven by the enabled value |
-| LOCK-C9 | domain: preferences | store | v0.4.1 used secure storage; see tests |
-| LOCK-C10 | feature: app-lock | | Device probe has no capability; see tests |
-| LOCK-C11 | feature: app-lock | preferences | Split: the tile sits in `settings`; see tests |
+| LOCK-C9 | domain: preferences | | Protected values in the secret store; amended: unreadable means locked; see tests |
+| LOCK-C10 | capability: device | | "Device can authenticate"; the shell supplies it again on each resume; see tests |
+| LOCK-C11 | feature: settings | device, preferences | The hub reads "device can authenticate"; the notice on the page is `app-lock`; see tests |
 | LOCK-C12 | feature: app-lock | preferences | |
-| LOCK-C13 | platform shell | | The prompt is an OS surface |
+| LOCK-C13 | platform shell | device | The shell implements the prompt port |
 | LOCK-C14 | platform shell | app | Keeps the back stack under the cover |
-| LOCK-C15 | feature: app-lock | | |
+| LOCK-C15 | capability: device | | The prompt gate; `app` and `app-lock` both call it; see tests |
 | LOCK-R1 | app | app-lock | Global cover, not a destination |
 | LOCK-R2 | feature: app-lock | | Linked from `settings`; mounted by `app` |
-| LOCK-O1 | feature: app-lock | preferences | |
+| LOCK-O1 | feature: app-lock | preferences, device | The lock rules of the row are `app` (LOCK-C2, LOCK-C4) |
 | LOCK-A1 | feature: app-lock | | |
 | LOCK-A2 | feature: app-lock | | |
 | LOCK-A3 | platform shell | | Hides the app under the cover |
@@ -84,13 +97,13 @@ How to read the tables:
 | AUTH-C11 | capability: session | | |
 | AUTH-C12 | capability: session | http | Local sign-out overlaps the `app` flow; see tests |
 | AUTH-C13 | capability: session | http | When to refresh; see tests |
-| AUTH-C14 | capability: session | | Lifecycle events come from the shell |
+| AUTH-C14 | capability: session | | `app` calls the pause and resume entries from the `device` lifecycle value |
 | AUTH-C15 | capability: http | session | The refresh call itself; see tests |
 | AUTH-C16 | capability: http | session | |
 | AUTH-C17 | capability: http | | |
 | AUTH-C18 | app | session, http | Sign-out flow |
 | AUTH-C19 | capability: session | | Identity has app meaning; see tests |
-| AUTH-C20 | capability: session | http | Listens to reachability |
+| AUTH-C20 | capability: session | | `app` calls the entry when `http` reports the server reachable |
 | AUTH-C21 | feature: authentication | | Fallback destination comes from `app` |
 | AUTH-C22 | feature: authentication | | |
 | AUTH-R1 | feature: authentication | | Entry contract; `app` mounts it outside tabs |
@@ -117,7 +130,7 @@ How to read the tables:
 | REQ-C1 | feature: book-requests | http | No domain: one feature owns the data |
 | REQ-C2 | feature: book-requests | http | |
 | REQ-C3 | feature: book-requests | | |
-| REQ-C4 | feature: book-requests | | External intent has no home; see tests |
+| REQ-C4 | feature: book-requests | | The screen starts the intent; see tests |
 | REQ-C5 | feature: book-requests | | |
 | REQ-C6 | feature: book-requests | | |
 | REQ-C7 | feature: book-requests | http | |
@@ -152,7 +165,7 @@ How to read the tables:
 | BOOK-C6 | feature: browse | content | |
 | BOOK-C7 | feature: browse | | |
 | BOOK-C8 | feature: browse | preferences | One-screen setting; see tests |
-| BOOK-C9 | feature: browse | preferences, content | Could be a `content` rule; see tests |
+| BOOK-C9 | domain: content | preferences | A `content` rule for every book list; see tests |
 | BOOK-C10 | feature: browse | | Entry contract; callers go through `app` |
 | BOOK-C11 | feature: browse | | Opens `book-details` in the current tab |
 | BOOK-C12 | feature: book-details | content, images | |
@@ -201,7 +214,7 @@ Every row here is conditional on spike #433/#434 (`CERT-G2`).
 | CERT-C3 | capability: http | | |
 | CERT-C4 | capability: http | | |
 | CERT-C5 | feature: certificates | http | |
-| CERT-C6 | feature: certificates | http | File picker has no home; see tests |
+| CERT-C6 | feature: certificates | http | The screen starts the file picker and passes Rust the file; see tests |
 | CERT-C7 | feature: certificates | | |
 | CERT-C8 | feature: certificates | http | |
 | CERT-C9 | capability: http | | Trust store persistence; see tests |
@@ -236,10 +249,10 @@ Every row here is conditional on spike #433/#434 (`CERT-G2`).
 | DOWN-C10 | domain: downloads | | Shell hosts the Worker and shows the notification |
 | DOWN-C11 | platform shell | | Permission request |
 | DOWN-C12 | domain: downloads | http | |
-| DOWN-C13 | domain: downloads | preferences | Split: value in `preferences`; see tests |
+| DOWN-C13 | domain: downloads | preferences, device | Split: value in `preferences`; the network value is `device`; see tests |
 | DOWN-C14 | domain: downloads | content | |
 | DOWN-C15 | domain: downloads | content | |
-| DOWN-C16 | domain: downloads | http | `app` forwards start and resume |
+| DOWN-C16 | domain: downloads | http, device | Watches the `device` lifecycle and `http` reachability itself |
 | DOWN-C17 | domain: downloads | session | Shell hosts the Worker |
 | DOWN-C18 | app | downloads | Server change and sign-out flows |
 | DOWN-C19 | domain: downloads | content, images | Composition with `content`; see tests |
@@ -313,7 +326,7 @@ Every row here is conditional on spike #433/#434 (`CERT-G2`).
 
 | Row | Home | Uses | Note |
 | --- | --- | --- | --- |
-| LIB-C1 | feature: library | account | Profile action as on home |
+| LIB-C1 | feature: library | account | Profile action as on home; Kotlin module only |
 | LIB-C2 | feature: library | | |
 | LIB-R1 | app | library | Tab root |
 | LIB-R2 | app | | Pushed-route mounting |
@@ -395,10 +408,10 @@ Every row here is conditional on spike #433/#434 (`CERT-G2`).
 | SET-C8 | feature: settings | preferences | `downloads` applies the rule |
 | SET-C9 | feature: settings | account, session | Opens `profile` or `authentication` |
 | SET-C10 | feature: settings | session | Opens `book-requests` |
-| SET-C11 | feature: authentication | session, http | Split: the entry is `settings`; see tests |
+| SET-C11 | feature: authentication | session, http | Split: the entry is `settings`; the screen starts the authenticator and the share sheet; see tests |
 | SET-C12 | feature: settings | | Opens `app-lock` |
 | SET-C13 | feature: settings | | Opens `certificates`; conditional |
-| SET-C14 | feature: settings | logging | Share sheet has no home; see tests |
+| SET-C14 | feature: settings | logging | The screen starts the share sheet and the viewer; see tests |
 | SET-C15 | app | preferences, progress | Three owners; may not apply to v1; see tests |
 | SET-C16 | platform shell | | Settings hosts other features; see tests |
 | SET-C17 | app | session | Default detail destination; see tests |
@@ -427,7 +440,7 @@ Every row here is conditional on spike #433/#434 (`CERT-G2`).
 
 | Row | Home | Uses | Note |
 | --- | --- | --- | --- |
-| SYNC-C1 | domain: progress | session, http | Triggers arrive as events; see tests |
+| SYNC-C1 | domain: progress | session, http | Watches the `session` and `http` values itself; see tests |
 | SYNC-C2 | domain: progress | http, store | |
 | SYNC-C3 | domain: progress | store | |
 | SYNC-C4 | domain: progress | session | |
@@ -435,25 +448,25 @@ Every row here is conditional on spike #433/#434 (`CERT-G2`).
 | SYNC-C6 | domain: progress | | |
 | SYNC-C7 | domain: progress | | |
 | SYNC-C8 | domain: progress | http | |
-| SYNC-C9 | domain: progress | realtime, session | |
-| SYNC-C10 | domain: progress | realtime, session | Connection policy has app meaning |
+| SYNC-C9 | domain: progress | realtime, session, device | |
+| SYNC-C10 | domain: progress | realtime, session, device | Connection policy has app meaning; watches the `device` lifecycle itself |
 | SYNC-C11 | domain: progress | | |
-| SYNC-C12 | feature: reader | progress | Visible status; see tests |
+| SYNC-C12 | feature: reader | progress | Indicator and sheet in the reader overlay bar; see tests |
 | SYNC-R1 | domain: progress | | |
 | SYNC-O1 | domain: progress | store | |
 | SYNC-O2 | domain: progress | http | The 2 s debounce is `http`'s reconnect event |
-| SYNC-O3 | capability: http | | Reachability, not sync; see tests |
+| SYNC-O3 | capability: http | | Reachability, not sync; `app` calls the network-changed and resumed entries; see tests |
 | SYNC-O4 | capability: http | | Reachability, not sync |
 | SYNC-O5 | domain: progress | | |
 | SYNC-O6 | capability: http | | Timeouts |
-| SYNC-A1 | app | http | The only visible state is the offline banner |
+| SYNC-A1 | feature: reader | progress | Amended: the indicator is announced; the offline banner is HOME-A6; see tests |
 | SYNC-G1 | domain: progress | | |
 | SYNC-G2 | capability: http | | Suppressed reconnect event |
 | SYNC-G3 | domain: progress | http | |
 | SYNC-G4 | capability: realtime | | |
 | SYNC-G5 | capability: realtime | | Needs the trust store too; see tests |
 | SYNC-G6 | domain: progress | realtime | Fallback is a sync rule |
-| SYNC-G7 | feature: reader | progress | Visible status; see tests |
+| SYNC-G7 | feature: reader | progress | The sheet's status text and Retry; see tests |
 | SYNC-G8 | capability: realtime | logging | |
 
 ## Users
@@ -466,7 +479,7 @@ Every row here is conditional on spike #433/#434 (`CERT-G2`).
 | USER-C4 | domain: account | store | `app` sign-out flow clears it |
 | USER-C5 | domain: account | session, http | Sign-in fan-out; see tests |
 | USER-C6 | domain: account | session | |
-| USER-C7 | feature: profile | | Camera and gallery have no home; see tests |
+| USER-C7 | feature: profile | | The screen starts the gallery picker and the camera; see tests |
 | USER-C8 | feature: profile | | Done by the platform picker |
 | USER-C9 | domain: account | | Upload rule; `account` owns the upload |
 | USER-C10 | domain: account | http | |
@@ -499,7 +512,7 @@ Every row here is conditional on spike #433/#434 (`CERT-G2`).
 | --- | --- | --- | --- |
 | WELC-C1 | feature: welcome | | |
 | WELC-C2 | feature: welcome | | |
-| WELC-C3 | app | http | Probe and save, shared with `settings` |
+| WELC-C3 | app | http | Probe and save, shared with `settings`; amended by the minimum api |
 | WELC-C4 | app | | Same normalisation as SET-C5 |
 | WELC-C5 | app | | First server set-up flow |
 | WELC-C6 | feature: welcome | | |
@@ -509,7 +522,7 @@ Every row here is conditional on spike #433/#434 (`CERT-G2`).
 | WELC-C10 | feature: welcome | | |
 | WELC-R1 | app | welcome | Start destination |
 | WELC-R2 | app | | No forced redirect back |
-| WELC-O1 | feature: welcome | http | |
+| WELC-O1 | feature: welcome | app | Shows the typed failure of the `app` probe |
 | WELC-A1 | feature: welcome | | |
 | WELC-A2 | feature: welcome | | |
 | WELC-A3 | feature: welcome | | |
@@ -524,7 +537,9 @@ Every row here is conditional on spike #433/#434 (`CERT-G2`).
 
 Most rows placed without argument. The ones below did not. They are grouped
 by the question they raise, because the same question usually came from
-several rows.
+several rows. Each group keeps the text of the test. Where the author then
+decided, the group ends with a "Decided" line, and the tables above follow
+the decision, not the text of the test.
 
 ### 1. Things that talk to the OS and are not in the capability list
 
@@ -551,6 +566,13 @@ OS and found no capability:
   which silently drops the "secure" part. The rules should say whether
   `store` has a protected area or whether only `session` may hold secrets.
 
+Decided: Rust owns a port only when a Rust rule decides when it fires. That
+is the biometric prompt, in the `device` capability, with one prompt gate
+(`LOCK-C15`) and the "device can authenticate" value (`LOCK-C10`). A screen
+starts intents, the share sheet, the file picker and the camera itself and
+passes Rust the result, so those rows stay at their feature. `preferences`
+keeps protected values through the secret-store port (`LOCK-C9`).
+
 ### 2. The app lock is two things
 
 `LOCK-C2`, `LOCK-C4`, `LOCK-C14`, `LOCK-R1` and `LOCK-A3` describe a global
@@ -564,6 +586,9 @@ state, and `LOCK-C2` in `app`, which splits one state machine over two
 tiers. Either the lock state machine is named as app-tier logic, leaving
 `app-lock` as a settings page plus a cover screen, or the rules allow a
 feature to export a state the app tier reads.
+
+Decided: the lock state machine is app-tier logic, so `LOCK-C2` and `LOCK-C4`
+are in `app`. `app-lock` is the settings page and the cover screen.
 
 ### 3. Settings hosts other features
 
@@ -584,6 +609,10 @@ the entry is `settings`), `LOCK-C11` (placed in `app-lock`, the hidden tile
 is `settings`) and `SET-O3` (MFA and profile in one row, placed in
 `authentication`). `REQ-C9` is the same with two entries (`home` and
 `settings`) and was placed in `home`.
+
+Decided: list-detail is a rendering mode of the shell, and no feature hosts
+another. `LOCK-C11` moves to `settings`: the hub reads "device can
+authenticate" from `device`.
 
 ### 4. Route rows and who owns a route
 
@@ -611,6 +640,10 @@ the URL on each page) describe go_router URLs. A Compose app with a Rust
 app crate may have no URL paths at all; these rows probably need a parity
 amendment, not a home.
 
+Decided: the app crate owns the destination table with mounting and guards.
+A screen's inputs travel in the destination of `open(destination)`. The three
+URL rows are amended.
+
 ### 5. Shell tabs: which part is app and which is shell
 
 `HOME-C13` to `HOME-C16`, `HOME-A4` to `HOME-A6`, `HOME-G6`. The guidance
@@ -633,7 +666,7 @@ Every accessibility row and several capability rows (`AUTH-C7` autofill,
 behaviour that exists only in Compose code: semantics, tooltips, 48 dp
 targets, live regions, adaptive widths. They were placed at the feature,
 reading "feature" as the Rust crate plus its Compose screen. If "feature"
-means only the Rust crate, at least the 41 accessibility rows placed at
+means only the Rust crate, at least the 42 accessibility rows placed at
 features have no Rust home and would move to `platform shell`, which
 contradicts "the shell only renders and keeps the back stack". The rules
 need one sentence: a feature's Compose screen is part of the feature, and
@@ -653,6 +686,10 @@ Kotlin side would give these one home.
 from the lifetime side: placed at the feature, but who ends a feature's
 state when its screen leaves the back stack is a shell and app contract the
 rules do not describe.
+
+Decided: a feature is its Rust crate plus its Compose screen. Shared
+components and the theme belong to the design-system module. A screen's state
+is one object that its ViewModel closes in `onCleared`.
 
 ### 7. The `http` and `session` boundary
 
@@ -694,6 +731,10 @@ The same applies to app start, resume and reconnect triggers (`SYNC-C1`,
 reachability events, and the rules do not say whether `app` pushes them or
 the domains subscribe.
 
+Decided: there is no sign-in flow. Domains watch the `device`, `session` and
+`http` values themselves. `session` and `http` cannot watch `device`, so the
+app crate calls their entries (`AUTH-C14`, `AUTH-C20`, `SYNC-O3`).
+
 ### 9. The server URL has no owner
 
 `SET-C5`, `SET-C7`, `SET-O2`, `WELC-C3` to `WELC-C5`, `WELC-G3`,
@@ -708,6 +749,10 @@ are `settings`, the probe, the save and the wipe are `app`.
 preference and the last sync times, so three owners; it went to `app` as
 startup recovery. Since no v0.x build upgrades in place (parity README,
 release-pipeline gap 3), the row may not apply to v1 at all.
+
+Decided: the app crate owns the bootstrap file that holds the URL, and is its
+only reader and writer. `welcome` has no Rust crate: its screen calls the
+probe and first set-up commands of `app`.
 
 ### 10. Certificates are three things, and the trust store is not only HTTP
 
@@ -754,6 +799,10 @@ makes `CERT-C12` ("HTTP only") a row to amend.
   offline queue, the flush on reconnect runs with no screen open, and the
   data would then need a domain.
 
+Decided: the sensitive-content filter is a `content` rule for every book
+list, so `BOOK-C9` is in `content`. Rule 2 reads "more than one feature". A
+feature keeps private persisted state in `store`.
+
 ### 12. Reading a chapter composes two domains
 
 `READ-O1`, `READ-C28`, `DOWN-O1`, `DOWN-C19`, `READ-O5`: "downloaded copy
@@ -778,9 +827,11 @@ one sync control v0.4.1 draws is an unwired button on book details
 disagree about whether a button exists). A failed-sync message with a
 retry (`SYNC-G7`) is closer to a global state like offline, which is app
 tier. Where the status goes is a design decision that the rules cannot
-make. #331 decision 34 made it for v1.0.0: the status is a row in the reader
-settings sheet. `SYNC-C12`, `SYNC-G7` and `SYNC-A1` are placed on that basis
-and must be amended to say so.
+make. #331 decision 34 made it for v1.0.0 as a row in the reader settings
+sheet, and the second plan review moved it: the status is an indicator in the
+shared reader overlay bar, shown when sync failed or live sync is off, with a
+sheet that has the status text and Retry. `SYNC-C12`, `SYNC-G7` and `SYNC-A1`
+are placed in `reader` on that basis and must be amended to say so.
 
 `SYNC-O3`, `SYNC-O4`, `SYNC-O6` and `SYNC-G2` are reachability rows filed
 under sync. They went to `capability: http` by rule 1, against the
@@ -822,9 +873,9 @@ parity files, once each.
 
 | Tier | Rows |
 | --- | --- |
-| Capability | 29 |
-| Domain | 71 |
-| Feature | 252 |
+| Capability | 31 |
+| Domain | 72 |
+| Feature | 249 |
 | App | 46 |
 | Platform shell | 18 |
 | Total | 416 |
@@ -834,6 +885,7 @@ parity files, once each.
 | capability: http | 17 |
 | capability: session | 7 |
 | capability: realtime | 3 |
+| capability: device | 2 |
 | capability: images | 1 |
 | capability: logging | 1 |
 | capability: store | 0 |
@@ -841,26 +893,30 @@ parity files, once each.
 | domain: downloads | 23 |
 | domain: preferences | 10 |
 | domain: account | 8 |
-| domain: content | 3 |
-| feature: reader | 42 |
+| domain: content | 4 |
+| feature: reader | 43 |
 | feature: authentication | 28 |
 | feature: book-details | 26 |
 | feature: home | 26 |
-| feature: browse | 21 |
-| feature: settings | 21 |
+| feature: settings | 22 |
+| feature: browse | 20 |
 | feature: profile | 20 |
 | feature: book-requests | 18 |
-| feature: app-lock | 17 |
 | feature: welcome | 15 |
+| feature: app-lock | 13 |
 | feature: certificates | 12 |
 | feature: library | 6 |
 | app | 46 |
 | platform shell | 18 |
 
-Three things the counts show. `store` is nobody's primary home (it appears
+The 21 rows of `welcome` and `library` are implemented in Kotlin only: those
+features have no Rust crate.
+
+Four things the counts show. `store` is nobody's primary home (it appears
 only under Uses), which is right for a capability no parity row describes
-directly. `content` has only 3 rows although 31 rows use it: v0.4.1 wrote
-its cache behaviour per screen, so the domain's rules are spread over
-`browse`, `home` and `book-details` rows. And 10 of the 17 `http` rows are
-the certificate trust store, which is the case for a separate capability
-made in "Rows that tested the rules".
+directly. `device` is the home of 2 rows and is used by 12 more. `content`
+has only 4 rows although 30 rows use it: v0.4.1 wrote its cache behaviour per
+screen, so the domain's rules are spread over `browse`, `home` and
+`book-details` rows. And 10 of the 17 `http` rows are the certificate trust
+store, which is the case for a separate capability made in "Rows that tested
+the rules".

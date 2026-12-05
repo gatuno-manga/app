@@ -40,6 +40,11 @@ the first yes:
 4. Does it span or host features (start destination, redirects, global
    states, sign-out, server change)? It belongs to the **app** tier.
 
+Two rules bound the output. A feature gets a Rust crate only when it has a use
+case; a feature that is only a screen is a Kotlin module. Rust owns a port to
+the OS only when a Rust rule decides when it fires; anything else that needs
+the OS is started by the screen, which passes Rust the result.
+
 The tiers, lowest first: `gatuno-core`, capability, domain, feature, app,
 `ffi`, platform shell. A crate depends on lower tiers through plain Cargo
 dependencies, and on a crate of its own tier only where the crate table in
@@ -73,10 +78,11 @@ keeps the back stack and renders. `ffi` holds bindings only.
   document lists the touchpoints.
 - `tools/architecture` checks tiers from a crate table instead of "only `ffi`
   depends on a feature crate". `arch-lint.toml` keeps the layer rules inside a
-  crate.
+  crate. The directory check asks that every Rust feature crate has a Kotlin
+  module, not the reverse.
 - "Domain" already names the innermost layer of a crate in `arch-lint.toml`.
-  The tier or the layer must be renamed; this is an open question in the
-  design document.
+  The tier keeps the name. Whether the layer is renamed is an open question
+  in the design document.
 - The parity checklists in `docs/parity/` stay per v0.4.1 feature. They
   describe behaviour to match, not structure.
   [parity-placement.md](../architecture/parity-placement.md) gives every row
