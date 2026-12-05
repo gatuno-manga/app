@@ -91,7 +91,10 @@ Notes on the table:
   crate that has it. It is enabled through `[dev-dependencies]` only: a
   crate's own `tests/` get it from a dev-dependency of the crate on itself
   with `features = ["test-support"]`, and a dependant's `tests/` from its
-  dev-dependency on the capability crate with the same feature.
+  dev-dependency on the capability crate with the same feature. #539 declares
+  the app crate's lines once, one per capability crate, and the app-crate
+  tasks add none. No manifest enables the feature outside
+  `[dev-dependencies]`.
   `just rust-test` needs no flag. The release check fails when the release
   build of `gatuno-ffi` resolves `test-support` or `test-roots` in any crate
   (#562).
@@ -144,7 +147,11 @@ Notes on the table:
   file picker and the camera itself, with the platform's own APIs, and passes
   Rust the result: a URI, a path or an outcome. The `FileProvider` for log
   files is declared once, in `android-native/app` (#564), and the log export
-  of `settings` reuses it (#425); `profile` declares its own, limited to one
+  of `settings` reuses it (#425). A helper in `:core` builds the content URI
+  of a log file, the share intent and the view intent, each with the read
+  grant. Its Robolectric test is in `:app`, where the provider is declared,
+  and is the one place where the URIs and the read grant are asserted (#564).
+  `profile` declares its own, limited to one
   cache subdirectory (#574).
 - **`device`** holds no feature rule (#544). The port has one call. It shows
   the prompt, with "device credential allowed" as an input, and returns one
@@ -166,6 +173,11 @@ Notes on the table:
     resumed.
   - The network is none, metered or unmetered. It changes on every network
     change, also when the kind stays the same.
+- **`http`** decodes no response body (#369). The workspace pins reqwest with
+  default features off, and `gatuno-http` enables none of its decompression
+  features. A response that carries a `Content-Encoding` reaches the caller as
+  the bytes the server sent, with its `Content-Encoding` and `Content-Length`
+  headers kept.
 - **There is no `sync` feature and no `downloads` feature.** Sync lives in
   `progress` (d61). v0.4.1 has no downloads screen: the download UI is part of
   `book-details` and the rules are edited in `settings` (d71).
@@ -273,13 +285,50 @@ applies each one (#398):
   user on a destination open to guests stays there. Nothing answers sign-in.
   See "After sign-out" in [Sign-in and sign-out](#sign-in-and-sign-out).
 - **(d) Start destination.** The start destination is a watchable value:
-  welcome, home, or home with sign-in above it. The shell starts on it when
-  it has no saved stack. When the value changes while the app runs, the shell
-  resets every tab's stack to it: welcome to home after first set-up, and
-  home with sign-in above it after a server change.
+  welcome, home, or home with sign-in above it. The shell starts on the
+  current value when it has no saved stack, also when the Activity is
+  recreated with no saved stack. The forced sign-in after a server change has
+  one rule, the five points below:
+  - The landing input (sign-in or home) comes from the server change: #554
+    writes it in the marker, and the recovery of #552 copies it to the landing
+    field of the bootstrap file (#402). The filesystem-only entry (#402) reads it once
+    at start, and the app crate holds it in memory for the process. Nothing
+    reads the file for it again.
+  - The value is "home with sign-in above it" only while the held input says
+    sign-in and the auth state is signed out. It becomes "home" when the auth
+    state first becomes signed in, or when the user closes the sign-in screen,
+    which the shell reports with the "sign-in closed" command. It never goes
+    back to "home with sign-in above it" in that process, also after a later
+    sign-out.
+  - The acknowledge of the shell (#573) clears the landing field and the
+    "shell clean-up pending" field in the file only. It does not change the
+    input held in memory, so it does not change the value.
+  - Stack reset. The shell resets every tab's stack only on the change from
+    welcome to home, which is first set-up finished in a running app. The
+    change from "home with sign-in above it" to "home" resets nothing: the
+    sign-in screen was closed by the user or removed by case (b) already.
+  - A server change restarts the process, so "home with sign-in above it" is
+    always a value read at start and never a change in a running app. An
+    Activity recreated with no saved stack shows sign-in again only when the
+    user is still signed out and has not closed it.
 - **(e) A saved destination that no longer decodes.** A saved back-stack entry
   whose route does not convert to a destination never reaches Rust. The shell
   drops it and shows the root of the tab it was in. No error screen shows.
+
+**"Sign-in closed"** is the third command of the contract, beside `open` and
+"signed in" (#551). It has no input and is not async. The shell calls it when
+the sign-in screen that the start value put on the stack is removed (#398). A
+call when the value is not "home with sign-in above it" changes nothing.
+
+**The stacks.** Each tab has its own `NavController` and its own host, under
+a root host that holds the tab area and the destinations mounted outside the
+tabs (#398). The three tab controllers exist while the root host does, shown
+or not, so case (c) can remove destinations from a tab that is not shown.
+
+**Back with nothing to pop** is one host-wide rule, applied by #593: when the
+screen shown is not the root of a tab and nothing is under it, the host shows
+the pop fallback of #571 in its place. A screen asks the shell for back and
+holds no fallback of its own.
 
 **The error destination** is a variant of the closed type, and every
 destination has a "can be shown" mark (#408). `open` answers the error
@@ -290,15 +339,20 @@ shown (#551). #571 raises the fatal error global state only.
 memory in `gatuno-authentication` only and is never written to saved state
 (#408). The challenge destination carries the return target only. After
 process death the challenge screen cannot be rebuilt, and the user lands on
-sign-in. This amends `AUTH-R3`; `AUTH-G4` is `keep` for that reason.
+sign-in. This amends `AUTH-R3` and `AUTH-C8` (#407); `AUTH-G4` is `keep` for
+that reason.
 
 **The Kotlin side of a destination** is #585's. The UniFFI `Destination`
 cannot be a navigation-compose route. So `:feature-api` has one
 `@Serializable` Kotlin route type per destination variant, with the same
 inputs, and a two-way codec between a route and the UniFFI `Destination`. The
 codec is exhaustive over the variants. A route that fails to convert gives "no
-destination" and no exception: that is case (e). A back-stack entry is a
-navigation-compose `NavBackStackEntry` whose route is one of these types. It
+destination" and no exception: that is case (e). Route fields are flat: a
+primitive, a string or an enum, which navigation-compose saves and restores
+with no custom `NavType`. A nested closed type, such as the return target, is
+flattened into such fields in the route that carries it. So no route needs a
+`typeMap`. A back-stack entry is a navigation-compose `NavBackStackEntry`
+whose route is one of these types. It
 is the `ViewModelStoreOwner` and the saved-state owner that the screen-state
 handle uses (#587). The host (#398) and the handle build on this and define no
 stack, entry type or codec of their own.
@@ -306,23 +360,27 @@ stack, entry type or codec of their own.
 **Locked, cannot prompt.** The lock state has a third value beside locked and
 unlocked (#429). It is reported when the app is locked and the gate of
 `device` answers an unlock request with an outcome that says the prompt cannot
-run: no screen lock, no biometrics enrolled with the fallback off, no sensor,
-unavailable. The stored lock values do not matter, readable or not. The
-outcomes cancelled, failed, locked out and "no UI" keep the state locked. The
-state leaves "locked, cannot prompt" only by a later unlock request with
-another outcome, or by Reset.
+run: no screen lock, no biometrics enrolled, no sensor, unavailable. The port
+returns "no biometrics enrolled" only when no prompt was shown, so it is
+always a "cannot run" outcome, with the fallback on or off. The stored lock
+values do not matter, readable or not. The outcomes cancelled, failed, locked
+out and "no UI" keep the state locked. The state leaves "locked, cannot
+prompt" only by a later unlock request with another outcome, or by Reset.
 
 **Reset** is a command for that state only; in any other state it fails with
 a typed error. The cover shows it from the state, not from an outcome it keeps
 itself (#431). Reset first runs the sign-out sequence of
-[Sign-in and sign-out](#sign-in-and-sign-out) as it is, with its best-effort
-logout call; a failed logout does not fail the reset. Then it writes the lock values as "off" through the recover entry
-of `preferences`, and the state is unlocked. It writes "off" only after the
-session is signed out in memory and the stored tokens are cleared or marked by
-the "clear session pending" field. Downloads, caches, progress rows and
-settings stay. No path opens a signed-in session without a passed device
-authentication: Reset is the only one that writes the lock as off without it,
-and it signs out. This amends `LOCK-C6` and `LOCK-C9`.
+[Sign-in and sign-out](#sign-in-and-sign-out) as it is, from any auth state,
+with its best-effort logout call; a failed logout does not fail the reset. It
+reads the result of the sequence. On "cleared" or "marked pending" it writes
+the lock values as "off" through the recover entry of `preferences`, and the
+state is unlocked. On "may remain" it writes nothing, returns a typed error
+and the app stays locked. The cover has a "reset running" state, kept by the
+screen from the confirm until the reset command returns: the Reset action is
+busy, Retry and Reset take no tap, and back is swallowed (#431). Downloads,
+caches, progress rows and settings stay. No path opens a signed-in session
+without a passed device authentication: Reset is the only one that writes the
+lock as off without it, and it signs out. This amends `LOCK-C6` and `LOCK-C9`.
 
 **Flows are commands.** The app crate exposes its flows over FFI: sign out,
 set the first server, start a server change. A feature's Compose screen may
@@ -399,8 +457,8 @@ the store was already open):
    error, so the next start runs recovery again.
 3. **The bootstrap entry** (#402), a filesystem-only function of the config
    record, reads the bootstrap file and returns the server URL or none, the
-   device id and the value of the "clear session pending" field. It opens no
-   database and builds no crate.
+   device id, the value of the "clear session pending" field and the landing
+   input (none, sign-in or home). It opens no database and builds no crate.
 4. **A pending session clear** (#555, called by the start order of #380). When
    step 3 returned "clear session pending" as pending, the session entries
    (tokens, cookies) are cleared in the secret store and the field is reset,
@@ -409,8 +467,11 @@ the store was already open):
    init error "secret store unavailable", so no start restores the old
    tokens.
 5. Capability crates are built, then domains, then features, then the app
-   crate. `ffi` hands the answer of step 3 to the `build()` of `gatuno-http`.
-   No domain task starts before recovery has returned.
+   crate. `ffi` hands the URL and the device id of step 3 to the `build()` of
+   `gatuno-http`, and the landing input to the `build()` of the app crate,
+   which holds it in memory for the process (#380; case (d) of
+   [The app tier](#the-app-tier)). No domain task starts before recovery has
+   returned.
 
 **The config record** lives in the app crate, in its `config` module. It
 cannot live in `gatuno-core`, because it holds ports whose traits are in
@@ -429,20 +490,35 @@ call time and returns the outcome "no UI" when there is none.
 
 **The bootstrap file** has one reader and one writer, the Rust app crate. The
 shell never opens it. It is read once per process, in step 3. Every write is a
-write to a temporary file followed by an atomic rename. Its fields (#402):
+write to a temporary file followed by an atomic rename. Several tasks rewrite
+the file, and some can run at any time. So every rewrite goes through one
+in-process lock of the `bootstrap` module, held from the read to the rename,
+and no caller writes the file another way. Its fields (#402):
 
 - a version, an integer, 1 in v1.0.0;
 - the server URL, or none;
 - the device id;
 - the pending-change marker: none, or the new URL with the landing after
   recovery (sign-in or home);
+- the landing field: none, sign-in or home. #554 writes the landing in the
+  marker at confirm, and the write of recovery that clears the marker copies
+  it to the landing field (#552). Step 3 reads the field once and returns it
+  as the landing input;
 - "shell clean-up pending": none or pending. Recovery sets it (#552) and the
   shell clears it with an acknowledge command after its clean-up (#573). It is
   in the file because recovery can run in a Worker process that dies before
   any Activity starts;
 - "clear session pending": none or pending. The sign-out sequence sets it when
   the clear of the persisted tokens fails (#555). The next start honours it
-  in step 4 and resets it.
+  in step 4 and resets it. So does a later sign-in whose tokens are saved
+  (see [Sign-in and sign-out](#sign-in-and-sign-out)).
+
+**The acknowledge** is one call of `bootstrap.rs` (#402): one atomic rewrite
+sets the landing field and the "shell clean-up pending" field to none and
+changes no other field. The acknowledge command of #552 is its only caller,
+and the shell calls that command in #573. The call changes the file only. It
+does not change the landing input that the entry returned at start, so the
+screen shown is left alone.
 
 A missing file means first start: no server and no marker. An unreadable file,
 or a version above the one the app knows, fails start with a typed init error
@@ -474,15 +550,21 @@ minimum with a typed "server too old" error. The minimum is the first api
 release that contains api#176, api#177, api#178 and the status per pushed
 row. It is one named constant in the `bootstrap` module. #402 names it, with a
 provisional value, and #496 sets the final value and checks the release notes
-against it. The probe takes the minimum as an argument, so its rule is tested
-for any value. Later code assumes
+against it. The provisional value is not above the newest api release that
+exists when #402 lands, so the probe refuses no server that device
+verification (#490) can use. The probe with the final value is checked once
+on the release candidate (#497). The probe takes the minimum as an argument,
+so its rule is tested for any value. Later code assumes
 what that release gives (server stamps, a status per pushed row, the broker
 fields) and has no path for a server without them.
 
 The api version is checked at first set-up and at a server change only. It is
 not checked again at a later start; the "Risks" list accepts this. Whether the
 liveness answer already carries the version, and the constant's value, are in
-[Open questions](#open-questions).
+[Open questions](#open-questions). The first is #496's open point and does
+not block #402: #402 fixes the shape of the field the probe reads and tests
+against `HttpMock`. If the api lacks the field, the author files an api issue
+and it blocks #496.
 
 **Proposed** init contract:
 
@@ -598,6 +680,14 @@ across a server change. `SET-C6` is amended.
 **Sign-in** stores the tokens and changes the auth state. Nothing else is
 ordered: `progress` reacts to the state and pulls (d70).
 
+**The MFA challenge.** A pending challenge does not outlive its screen. The
+screen-state handle closes the challenge object when its back-stack entry is
+removed, and closing it clears the pending challenge. A configuration change
+does not close the object, so a rotation keeps the challenge (#411). On an
+expired challenge the challenge screen asks the shell for back once and shows
+no message itself. The sign-in screen under it shows the message once, from a
+one-shot notice that `gatuno-authentication` holds in memory (#411, #412).
+
 **Guest rows** are adopted inside the pull, in the same transaction that
 stores the pulled rows. A guest row is adopted only for a chapter where the
 account has no row, on the server or locally; otherwise it is dropped. Until
@@ -621,13 +711,32 @@ teardown that hangs or a process stop cannot sign the user back in:
    is tried once more. When it fails again, the sequence sets the "clear
    session pending" field of the bootstrap file (see [Startup](#startup)) and
    goes on: the session in memory stays signed out, steps 3 and 4 still run,
-   and the command returns a typed error after them. When the write of the
-   field fails as well, steps 3 and 4 still run and the typed error says that
-   the stored tokens may remain.
+   and the command returns "marked pending" after them. When the write of the
+   field fails as well, steps 3 and 4 still run and the command returns "may
+   remain".
 3. Disconnect realtime, cancel sync and clear the cached profile. Each of the
    three waits 2 s at most, and the sequence goes on when one fails or runs
    out of time.
 4. Call logout with the detached token, no refresh, 5 s at most, best effort.
+
+The sequence runs from any auth state, because the lock reset of #429 can run
+it for a guest and again after a reset that failed. On a session already
+signed out, step 2 still clears the persisted session entries, with the same
+second try and the same "clear session pending" rule. Step 3 runs as usual.
+Step 4 sends no logout request, because there is no detached token. Two runs
+at once are serialised: the second starts step 1 after the first has
+returned.
+
+The command returns one result of a closed type, after step 4: "cleared" (no
+session entry is stored), "marked pending" (the clear failed and the bootstrap
+field is set) or "may remain" (the clear failed and the field could not be
+set). The secret-store error behind the last two is logged with its typed code
+and is not shown to the user: the session is signed out in memory and the next
+start clears. So the Logout button of #574 shows nothing for any of the three.
+
+A later sign-in overwrites the old entries. When `session` reports the tokens
+of a sign-in as saved while the field is pending, the `sign_out` module resets
+the field, so the next cold start does not clear the new session.
 
 A "session ended" report from `session` runs the same sequence. So does the
 Reset of the lock cover (#429; see [The app tier](#the-app-tier)). It is the
@@ -1104,7 +1213,7 @@ It does not edit this table: #494 removes the answered rows.
 
 | Question | Decided by | Blocks |
 | --- | --- | --- |
-| Whether the liveness answer of the api already carries its version | the author, on #402: a check against gatuno-manga/api, and an api issue if it does not | the probe task (#402) |
+| Whether the liveness answer of the api already carries its version | the author, on #496: a check against gatuno-manga/api, and an api issue if it does not; #402 fixes the shape of the field and is not blocked | the release notes (#496) |
 | The final value of the minimum api version constant; #402 names it with a provisional value | #496, once the first api release with api#176, api#177, api#178 and the status per pushed row exists | the release notes (#496) |
 | Whether the bootstrap file and the settings file keep two rules for a higher version: the bootstrap file fails start (#402), the settings file is read (#420) | the author, on #420, in the review of the later task | the first release after v1.0.0 |
 | Whether `gatuno-lifecycle` is the app crate or a crate inside the app tier, and the package name of the app crate | the scaffold task (#539) | the app crate |
@@ -1172,7 +1281,9 @@ row by row (d13). Two things connect it to this design:
 | Minimum api at the probe | `WELC-C3`, `WELC-G3`, `SET-C5` |
 | Unreadable lock value means locked; the recover values; Reset on the cover | `LOCK-C9`, `LOCK-C6` |
 | Sign-in with no return target closes the authentication screens | `AUTH-C1` |
+| A verified challenge with no return target closes the authentication screens (#412) | `AUTH-C9` |
 | MFA challenge token in memory only, not a destination input | `AUTH-R3` |
+| Only the return target is pushed with the challenge (#407) | `AUTH-C8` |
 | Destinations, not URL paths | `REQ-R3`, `HOME-R5`, `READ-C13` |
 | Refresh failure policy | `AUTH-C12`, `AUTH-C13`, `AUTH-C15`, `AUTH-C16` |
 | Clean slate, no v0.x data | `SET-C15`, `DOWN-C21` |
