@@ -84,6 +84,17 @@ Notes on the table:
   may list `gatuno-testkit`. A dev-dependency on a higher tier, or on a
   same-tier crate the table does not list, fails the check. Fakes are used
   from `tests/` directories only (#591).
+- **Test support.** A test constructor of a capability crate, and the seam it
+  fills (the scripted transport of `gatuno-http`, the scripted connect
+  function of `gatuno-realtime`), exist only under one cargo feature,
+  `test-support` (#591). It is off by default and has the same name in every
+  crate that has it. It is enabled through `[dev-dependencies]` only: a
+  crate's own `tests/` get it from a dev-dependency of the crate on itself
+  with `features = ["test-support"]`, and a dependant's `tests/` from its
+  dev-dependency on the capability crate with the same feature.
+  `just rust-test` needs no flag. The release check fails when the release
+  build of `gatuno-ffi` resolves `test-support` or `test-roots` in any crate
+  (#562).
 - **Layers inside a crate.** The tier keeps the name "domain", and so does the
   innermost layer of a crate; nothing is renamed (#541). The layer order rules
   run for every crate that has the layer directories; a capability crate and
@@ -117,15 +128,24 @@ Notes on the table:
   the `common`, `error` and `offline` strings with the error-code helper. The
   feature convention plugin adds `:design-system` and `:core` to every feature
   module, the Kotlin-only ones included. `:app` depends on `:design-system`;
-  `:design-system` depends on `:core` and on no feature module. Feature code
-  names the interface that UniFFI generates for an object, never the class, so
-  a JVM test passes a fake. The fake of `Core` is `FakeCore` in `:testing`.
+  `:design-system` depends on `:core` and on no feature module.
+- **Generated objects and fakes** (#586). Only `Core` has a UniFFI
+  constructor. Kotlin gets every other object from a `Core` accessor or from a
+  method of another object. Feature code names the generated classes as types
+  and never constructs one. The bindings type a method that returns an object
+  with the generated class, not with its interface. So a fake subclasses the
+  generated class through its no-handle constructor and overrides its methods,
+  and a JVM test passes it. The fake of `Core` is `FakeCore` in `:testing`,
+  written the same way. The no-handle constructor is used only in `:testing`.
 - **OS services.** Rust owns a port only when a Rust rule decides when it
   fires. That is the biometric prompt: the lock state machine decides when to
   prompt, so `device` defines the port and the shell implements it, as it does
   the secret store. A screen starts external intents, the share sheet, the
   file picker and the camera itself, with the platform's own APIs, and passes
-  Rust the result: a URI, a path or an outcome.
+  Rust the result: a URI, a path or an outcome. The `FileProvider` for log
+  files is declared once, in `android-native/app` (#564), and the log export
+  of `settings` reuses it (#425); `profile` declares its own, limited to one
+  cache subdirectory (#574).
 - **`device`** holds no feature rule (#544). The port has one call. It shows
   the prompt, with "device credential allowed" as an input, and returns one
   outcome of a closed type: success, cancelled, locked out, no screen lock, no
@@ -159,6 +179,11 @@ Notes on the table:
   records, objects and error mapping. The app crate has one file per module,
   `crates/ffi/src/app_<module>.rs` (see [The app tier](#the-app-tier)). A task
   edits only its own crate's file. `welcome` and `library` have no file.
+  Two capability and domain files have a caller in the shell:
+  `crates/ffi/src/images.rs` exports the path request, with its typed
+  failures, that the Coil fetcher calls (#375, #396), and
+  `crates/ffi/src/account.rs` exports the watchable profile summary that the
+  home and library top bars read (#415).
 - **Tests.** A feature is tested against the real domain crates on an
   in-memory store with `testkit` (d63).
 
@@ -223,13 +248,81 @@ screen's object. Previous and Next chapter are the "change chapter" command of
 the reader object: the neighbour loads in the same reader and the back stack
 does not change (`READ-C12`, #583).
 
-**Signed in.** A sign-in, sign-up or MFA challenge screen that reports success
-calls one "signed in" command, with its return target or none (#551). The
-command is not async. Its answer is a closed value the shell applies. With a
-return target it is "replace the authentication screens with" that
-destination, checked by the guard. With none it is "close the authentication
-screens": the shell shows what was under them, or home when nothing was. This
-is the one case where Rust tells the shell to replace.
+**The navigation contract** has five cases. #551 states them and the shell
+applies each one (#398):
+
+- **(a) Open.** A screen asks with `open(destination)`. The shell pushes the
+  destination the command answers, also when it is not the one asked for. The
+  asking screen stays on the stack.
+- **(b) Signed in.** When the screen object of a sign-in, sign-up or MFA
+  challenge screen reports a success, that screen calls one "signed in"
+  command, once, with its return target or none. The command is not async.
+  Its answer is a closed value with two cases. With a return target it is
+  "replace the authentication screens with" that destination, checked by the
+  guard: the shell removes every authentication screen and pushes the
+  destination in their place, so back does not return to them. With none it
+  is "close the authentication screens": the shell removes them and shows
+  what was under them. Something is always under them: the screen they were
+  opened from (the settings hub after the profile card), or home when sign-in
+  was forced at start (case d). This is the one case where Rust tells the
+  shell to replace. It amends `AUTH-C1`: v0.4.1 always goes to home.
+- **(c) Signed out.** When the auth state changes to signed out, or is signed
+  out when a saved stack is restored, the shell removes every signed-in-only
+  destination from every tab's stack. When the destination shown was one of
+  them, the shell replaces it with the settings hub in the current tab. A
+  user on a destination open to guests stays there. Nothing answers sign-in.
+  See "After sign-out" in [Sign-in and sign-out](#sign-in-and-sign-out).
+- **(d) Start destination.** The start destination is a watchable value:
+  welcome, home, or home with sign-in above it. The shell starts on it when
+  it has no saved stack. When the value changes while the app runs, the shell
+  resets every tab's stack to it: welcome to home after first set-up, and
+  home with sign-in above it after a server change.
+- **(e) A saved destination that no longer decodes.** A saved back-stack entry
+  whose route does not convert to a destination never reaches Rust. The shell
+  drops it and shows the root of the tab it was in. No error screen shows.
+
+**The error destination** is a variant of the closed type, and every
+destination has a "can be shown" mark (#408). `open` answers the error
+destination when the table marks the asked destination as one that cannot be
+shown (#551). #571 raises the fatal error global state only.
+
+**No secret is a destination input.** The MFA challenge token is kept in
+memory in `gatuno-authentication` only and is never written to saved state
+(#408). The challenge destination carries the return target only. After
+process death the challenge screen cannot be rebuilt, and the user lands on
+sign-in. This amends `AUTH-R3`; `AUTH-G4` is `keep` for that reason.
+
+**The Kotlin side of a destination** is #585's. The UniFFI `Destination`
+cannot be a navigation-compose route. So `:feature-api` has one
+`@Serializable` Kotlin route type per destination variant, with the same
+inputs, and a two-way codec between a route and the UniFFI `Destination`. The
+codec is exhaustive over the variants. A route that fails to convert gives "no
+destination" and no exception: that is case (e). A back-stack entry is a
+navigation-compose `NavBackStackEntry` whose route is one of these types. It
+is the `ViewModelStoreOwner` and the saved-state owner that the screen-state
+handle uses (#587). The host (#398) and the handle build on this and define no
+stack, entry type or codec of their own.
+
+**Locked, cannot prompt.** The lock state has a third value beside locked and
+unlocked (#429). It is reported when the app is locked and the gate of
+`device` answers an unlock request with an outcome that says the prompt cannot
+run: no screen lock, no biometrics enrolled with the fallback off, no sensor,
+unavailable. The stored lock values do not matter, readable or not. The
+outcomes cancelled, failed, locked out and "no UI" keep the state locked. The
+state leaves "locked, cannot prompt" only by a later unlock request with
+another outcome, or by Reset.
+
+**Reset** is a command for that state only; in any other state it fails with
+a typed error. The cover shows it from the state, not from an outcome it keeps
+itself (#431). Reset first runs the sign-out sequence of
+[Sign-in and sign-out](#sign-in-and-sign-out) as it is, with its best-effort
+logout call; a failed logout does not fail the reset. Then it writes the lock values as "off" through the recover entry
+of `preferences`, and the state is unlocked. It writes "off" only after the
+session is signed out in memory and the stored tokens are cleared or marked by
+the "clear session pending" field. Downloads, caches, progress rows and
+settings stay. No path opens a signed-in session without a passed device
+authentication: Reset is the only one that writes the lock as off without it,
+and it signs out. This amends `LOCK-C6` and `LOCK-C9`.
 
 **Flows are commands.** The app crate exposes its flows over FFI: sign out,
 set the first server, start a server change. A feature's Compose screen may
@@ -305,9 +398,17 @@ the store was already open):
    finish, the marker and the old URL stay and start fails with a typed init
    error, so the next start runs recovery again.
 3. **The bootstrap entry** (#402), a filesystem-only function of the config
-   record, reads the bootstrap file and returns the server URL or none and the
-   device id. It opens no database and builds no crate.
-4. Capability crates are built, then domains, then features, then the app
+   record, reads the bootstrap file and returns the server URL or none, the
+   device id and the value of the "clear session pending" field. It opens no
+   database and builds no crate.
+4. **A pending session clear** (#555, called by the start order of #380). When
+   step 3 returned "clear session pending" as pending, the session entries
+   (tokens, cookies) are cleared in the secret store and the field is reset,
+   before `gatuno-session` is built. The session then starts signed out. When
+   that clear fails, the field stays pending and start fails with the typed
+   init error "secret store unavailable", so no start restores the old
+   tokens.
+5. Capability crates are built, then domains, then features, then the app
    crate. `ffi` hands the answer of step 3 to the `build()` of `gatuno-http`.
    No domain task starts before recovery has returned.
 
@@ -338,7 +439,10 @@ write to a temporary file followed by an atomic rename. Its fields (#402):
 - "shell clean-up pending": none or pending. Recovery sets it (#552) and the
   shell clears it with an acknowledge command after its clean-up (#573). It is
   in the file because recovery can run in a Worker process that dies before
-  any Activity starts.
+  any Activity starts;
+- "clear session pending": none or pending. The sign-out sequence sets it when
+  the clear of the persisted tokens fails (#555). The next start honours it
+  in step 4 and resets it.
 
 A missing file means first start: no server and no marker. An unreadable file,
 or a version above the one the app knows, fails start with a typed init error
@@ -361,12 +465,17 @@ file. A later server change does not use the setter: it restarts (see
 **The probe** is a function of the app crate (#402). The welcome screen
 reaches it through the first set-up command, which validates, probes and
 saves. The change-server form reaches it through the server-change commands
-(#572). It calls the liveness endpoint of the candidate URL without changing
+(#572). An empty or malformed URL fails with a typed "invalid URL" error
+before any request is sent. It calls the liveness endpoint of the candidate
+URL without changing
 the base URL of `http` and without credentials, and passes only on HTTP 200.
 It reads the api version from the answer and refuses a server below one stated
 minimum with a typed "server too old" error. The minimum is the first api
-release that contains api#176, api#177 and api#178. It is one named constant
-in the `bootstrap` module, set by the probe task (#402). Later code assumes
+release that contains api#176, api#177, api#178 and the status per pushed
+row. It is one named constant in the `bootstrap` module. #402 names it, with a
+provisional value, and #496 sets the final value and checks the release notes
+against it. The probe takes the minimum as an argument, so its rule is tested
+for any value. Later code assumes
 what that release gives (server stamps, a status per pushed row, the broker
 fields) and has no path for a server without them.
 
@@ -436,10 +545,16 @@ liveness answer already carries the version, and the constant's value, are in
 
 A protected value that cannot be read (for example after a keystore reset)
 falls back to the safe default; for the lock that is "still locked". This
-amends `LOCK-C9`: v0.4.1 falls back to "off".
+amends `LOCK-C9`: v0.4.1 falls back to "off". The way out is decided (#420,
+#429). After a Keystore invalidation followed by a passed device
+authentication, recover rewrites under a fresh key the values the user had
+where they are readable, and otherwise lock on with the default grace period
+(60 s) and the default fallback (allowed). That path never writes the lock as
+off. When the prompt cannot run, the Reset of the cover signs out and writes
+the lock as off (see [The app tier](#the-app-tier)). Reset is the only path
+that writes "off" without authentication.
 
-Still open, in [Open questions](#open-questions): which values are written
-back after the key of a protected value is gone, and whether the certificate
+Still open, in [Open questions](#open-questions): whether the certificate
 trust list (if the feature is kept) survives a server change as it does in
 v0.4.1.
 
@@ -503,14 +618,20 @@ teardown that hangs or a process stop cannot sign the user back in:
 2. In one step: take the tokens out of the session, clear the persisted copy
    and bump the generation. Steps 1 and 2 run with no await between them and
    wait on no network and no other crate. A failed clear of the persisted copy
-   is tried once more and then returned as a typed error; the session in
-   memory stays signed out.
+   is tried once more. When it fails again, the sequence sets the "clear
+   session pending" field of the bootstrap file (see [Startup](#startup)) and
+   goes on: the session in memory stays signed out, steps 3 and 4 still run,
+   and the command returns a typed error after them. When the write of the
+   field fails as well, steps 3 and 4 still run and the typed error says that
+   the stored tokens may remain.
 3. Disconnect realtime, cancel sync and clear the cached profile. Each of the
    three waits 2 s at most, and the sequence goes on when one fails or runs
    out of time.
 4. Call logout with the detached token, no refresh, 5 s at most, best effort.
 
-A "session ended" report from `session` runs the same sequence.
+A "session ended" report from `session` runs the same sequence. So does the
+Reset of the lock cover (#429; see [The app tier](#the-app-tier)). It is the
+one sign-out path of the app.
 
 **Cancel and generation capture in `progress`** (#592). The crate has one
 scope value, (generation, user id), read from `session` when an operation
@@ -572,6 +693,11 @@ the MQTT handling. A save triggers its sync by a plain call (d61).
 - A 400, 404, 410 or 422 for the whole batch drops no row. The rows of that
   batch are sent again one row per request, and a row is dropped only when the
   request that carries it alone gets one of those codes (#487).
+- An answer that carries no status for a row it was sent fails the run with a
+  typed error and drops nothing: no row of that push is dropped or
+  acknowledged, every one stays unsynced, and the last sync time is not
+  stored. An accepted row whose answer has no server stamp also fails the run
+  with a typed error and stays unsynced (#487).
 - Read marks follow the same revision rule.
 - `progress` syncs on a transition into "signed in and reachable", including
   at start, at most once per minimum interval, and a failed run retries with
@@ -583,8 +709,10 @@ transition, and a retry after 30 s, doubling, up to 5 min. The author confirms
 or changes them; see [Open questions](#open-questions).
 
 **Minimum api.** The probe of [Startup](#startup) refuses a server below the
-minimum api, so sync assumes the server stamp on push and pull and the status
-per row. There is no fallback: no sync and no merge path exists for a server
+minimum api: the first api release that contains api#176, api#177, api#178
+and the status per pushed row. So sync assumes the server stamp on push and
+pull and the status per row. There is no fallback: no sync and no merge path
+exists for a server
 without them. The stamp is api#178. The status per row has no api issue yet
 (#487); see [Open questions](#open-questions).
 
@@ -600,6 +728,9 @@ without them. The stamp is api#178. The status per row has no api issue yet
   `realtime` has no edge to `http`. `progress` asks for a connect only while
   the auth state is signed in and the lifecycle value is foreground
   (`SYNC-C10`, #549).
+- `realtime` is built and tested against the broker of `testkit` and waits on
+  no api release (#378). api#176 and api#177 block #549, which fetches the
+  fields. api#176 blocks the spike on real servers (#434).
 - The connect authenticates with the user's access token as the password, as
   v0.4.1 does (`SYNC-C10`). The access token is the only credential.
   `realtime` gets it through the single-flight entry of `session`, again for
@@ -614,32 +745,48 @@ without them. The stamp is api#178. The status per row has no api issue yet
 **Where the status shows.** The status is an indicator in the shared reader
 overlay bar, so it covers every chapter type. The indicator shows only when
 sync failed or live sync is off. It opens a sheet with the status text and
-Retry. There is no banner, no snackbar and no notification. A guest is never
-synced, so a guest sees no indicator. This amends d34, `SYNC-C12` and
-`SYNC-A1`. `READ-G2` stays deferred: the image reader gets no settings sheet.
+Retry. The open sheet always shows the text of the current status, and it has
+no Retry button for a status whose Retry does nothing. The indicator is in the
+top bar. There is no banner, no snackbar and no notification. A guest is never
+synced, so a guest sees no indicator. This amends d34, `SYNC-C12`, `SYNC-A1`
+and `READ-C10`. `READ-G2` stays deferred: the image reader gets no settings
+sheet.
 Task #596 owns the indicator, the sheet and the strings.
 
 **The statuses** are one closed table. The rows from "idle" to "rejected" are
-values of `realtime`, and task #597 owns them, the timeouts and the reconnect
-rule. `progress` (#549) adds the last two rows, which only it can know, and
-owns the Retry call. The sync status of `progress` is one watchable value with
-two parts: the outcome of the last HTTP run and the live-sync status of
+values of `realtime`, and task #597 owns them, the precedence rule, the
+timeouts and the reconnect rule. `progress` (#549) adds the last two rows,
+which only it can know, applies the precedence rule and owns the Retry call.
+The sync status of `progress` is one watchable value. It exports the one
+resulting status, chosen by the precedence rule, with what Retry does for it;
+the reader reads only those. It also carries the two raw parts, for tests and
+for the log: the outcome of the last HTTP run and the live-sync status of
 `realtime`, unchanged. Each status has its own en and pt string (d34). The
 "Text says" column fixes what each string must tell the user, not its wording.
 
 | Status | Cause | Text says | The crate retries by itself | What Retry does | Indicator |
 | --- | --- | --- | --- | --- | --- |
-| idle | no connect call yet, or disconnect was called | live sync is not running | no | connect | open |
-| connecting | an attempt is running, or the crate waits to retry after a lost connection, a network error or a first or second timeout | live sync is connecting | yes, with backoff | nothing | open |
+| idle | no connect call yet, or disconnect was called | live sync is not running | no | connect | hidden (open) |
+| connecting | an attempt is running, or the crate waits to retry after a lost connection, a network error or a first or second timeout | live sync is connecting | yes, with backoff | nothing | hidden (open) |
 | live | the broker accepted the connect and the subscriptions | progress syncs live | n/a | nothing | hidden |
-| no broker | the caller passed "no broker": the api advertises none | this server has no live sync; progress still syncs | no | fetch the fields again, connect | shown (open) |
+| no broker | the caller passed "no broker": the api advertises none | this server has no live sync; progress still syncs | no | fetch the fields again, connect | shown |
 | insecure broker refused | an https server with the TLS flag off; no attempt is made (d33, d54) | the server offers live sync without encryption, so it is off; progress still syncs | no | fetch the fields again, connect | shown |
 | broker unreachable | the third consecutive connect timeout (d26) | the live-sync service does not answer; progress still syncs | open | connect, count reset | shown |
 | connection refused | the host refused the connection on the port | the live-sync service refused the connection; progress still syncs | no | connect | shown |
 | TLS failed | the TLS handshake failed | the certificate of the live-sync service is not trusted; progress still syncs | no | connect | shown |
 | rejected | the broker refused the connect: bad credentials or not authorised | the live-sync service did not accept the session; progress still syncs | no | connect with a token taken again from the session | shown |
-| offline (#549) | the reachability of `http` is "unreachable"; it replaces every row above while it holds | the server cannot be reached; progress is saved on the device | n/a | probe the server; sync and connect when it answers | open |
-| sync failed (#549) | the last HTTP push or pull failed while the server is reachable (`SYNC-G7`) | progress could not be synced | `progress` retries with its own backoff (#568) | run the HTTP sync now | shown |
+| offline (#549) | the reachability of `http` is "unreachable" | the server cannot be reached; progress is saved on the device | n/a | probe the server; sync and connect when it answers | hidden (open) |
+| sync failed (#549) | the last HTTP push or pull failed while the server is reachable | progress could not be synced | `progress` retries with its own backoff (#568) | run the HTTP sync now | shown |
+
+**Precedence.** The reader gets one status at a time. "Offline" comes first:
+it replaces every other row while it holds. Then "sync failed": it replaces
+every live-sync row, "live" included, until an HTTP run succeeds. Otherwise
+the status is the live-sync row of `realtime`. The text, the Retry action and
+the indicator are those of the row that wins. `progress` applies the rule
+(#549); `realtime` reports its own rows only.
+
+"No broker" is shown: live sync is off. The three cells marked "hidden (open)"
+stay hidden until the author decides.
 
 There is no "api too old" status: the probe refuses such a server, and the
 minimum api carries the fields. There is no host check: the api advertises no
@@ -768,7 +915,10 @@ What the first tasks change on `main`:
 - **Kotlin `:feature-api`** (#585): `FeatureEntry` becomes "the screens for
   app-crate destinations". Its `settingsRows`, `wipe()` and
   `registerRoutes(navController)` on string routes go, with
-  `FeatureRegistry.wipeAll` and `PlaceholderFeature`. The contract test, the
+  `FeatureRegistry.wipeAll`. `PlaceholderFeature` stays, reshaped as an entry:
+  `tool/check-feature-discovery.sh` builds its sample module from it.
+  `:feature-api` gains the route types and the codec of
+  [The app tier](#the-app-tier). The contract test, the
   start route in `MainActivity` and `tool/check-feature-discovery.sh` follow.
 - **Design-system module** (#586): a new Kotlin module holds the theme, the
   shared components and the common, error and offline strings. The feature
@@ -879,6 +1029,7 @@ Sync and data:
 ## Decisions of the second plan review
 
 Taken on 2026-12-04, after the first review round of the rewritten issues.
+Items 13 to 15 were taken on 2026-12-05, after the second round.
 The sections above state them. This list says where.
 
 ### Decisions
@@ -911,6 +1062,21 @@ The sections above state them. This list says where.
     blockers; it may start when its own blockers are closed. This refines
     decision 7. It was made during the issue revision (#590), and the author
     has not confirmed it yet.
+13. **Lock Reset** (2026-12-05). Reset is available whenever the app is locked
+    and the gate of `device` answers that the prompt cannot run, whatever the
+    stored lock values. It signs out, then writes the lock values as "off".
+    Downloads, cache, progress rows and settings stay. After a Keystore
+    invalidation and a passed device authentication, recover rewrites the
+    values the user had where they are readable, and otherwise lock on with
+    the default grace period. `LOCK-C6` and `LOCK-C9` are amended. See
+    [The app tier](#the-app-tier) and [Storage and wipe](#storage-and-wipe).
+14. **Sign-in with no return target** (2026-12-05) closes the authentication
+    screens and shows what was under them. `AUTH-C1` is amended. See
+    [The app tier](#the-app-tier).
+15. **MFA challenge token** (2026-12-05). It is kept in memory in
+    `gatuno-authentication` only and is never a destination input. After
+    process death the user lands on sign-in. `AUTH-G4` is `keep`; `AUTH-R3`
+    is amended. See [The app tier](#the-app-tier).
 
 ### Non-goals
 
@@ -939,24 +1105,22 @@ It does not edit this table: #494 removes the answered rows.
 | Question | Decided by | Blocks |
 | --- | --- | --- |
 | Whether the liveness answer of the api already carries its version | the author, on #402: a check against gatuno-manga/api, and an api issue if it does not | the probe task (#402) |
-| The value of the minimum api version constant | the probe task (#402), once api#176, api#177 and api#178 are released | the "server too old" error |
+| The final value of the minimum api version constant; #402 names it with a provisional value | #496, once the first api release with api#176, api#177, api#178 and the status per pushed row exists | the release notes (#496) |
 | Whether the bootstrap file and the settings file keep two rules for a higher version: the bootstrap file fails start (#402), the settings file is read (#420) | the author, on #420, in the review of the later task | the first release after v1.0.0 |
 | Whether `gatuno-lifecycle` is the app crate or a crate inside the app tier, and the package name of the app crate | the scaffold task (#539) | the app crate |
 | Relaunch-and-exit on Android with a foreground service running and a Worker pending, at minSdk and the latest API, single process | a spike with that pass rule | the server-change task |
 | The watch type for the state streams and the tokio features it needs | the `session` task (#370) | `session`, `http` |
 | Whether rotated tokens that could not be written stay in memory until the process ends, or are thrown away | the author, on #370 | the `session` task (#370) |
 | The reachability value while `http` is in the "no server" state | the author, on #377, with #571 | the offline state (#571) |
-| Which api response carries the broker port and TLS flag | gatuno-manga/api#177 | the `realtime` task (#378) |
+| Which api response carries the broker port and TLS flag | gatuno-manga/api#177 | the fetch of the fields (#549) |
 | The username of the broker connect: `jwt`, as v0.4.1 and api#176 say, or the token's `sub`, which the api's `mqtt-auth.controller.ts` requires | the author, on #378 | the `realtime` task (#378) |
 | Length of the connect timeout to the broker | the author, on #597 | "broker unreachable" |
 | The reconnect backoff of `realtime`: first delay, factor and cap | the author, on #597 | the live-sync statuses task (#597) |
 | Whether `realtime` keeps retrying after it reports "broker unreachable", or stops until the next connect call | the author, on #597 | the live-sync statuses task (#597) |
-| Whether the sync indicator shows for "offline", for "idle" and "connecting", and for "no broker" | the author, on #597; #596 and #549 follow | the indicator and its sheet (#596) |
-| Which gatuno-manga/api issue gives the status per pushed row; none is named | the author, on #487 | the push task (#487) |
+| Whether the sync indicator shows for "offline" and for "idle" and "connecting"; the table marks the three hidden until then | the author, on #597; #596 and #549 follow | the indicator and its sheet (#596) |
+| Which gatuno-manga/api issue gives the status per pushed row; none exists | the author, who files it and adds it as a blocker of #487 | the push task (#487), the final minimum api value (#496) |
 | The minimum interval between two sync runs and the retry backoff; #568 proposes 30 s, and 30 s doubling up to 5 min | the author, in the review of #568 | the sync triggers (#568) |
 | The maximum size per image file; v0.4.1 has no limit | the author, on #375; #545 uses the same value | the cover store (#375), the page cache (#545) |
-| Which values are written back after the key of the lock values is gone: the defaults, which turn the lock off, or lock on with the default grace period | the author, on #429; #420 follows | the lock state machine (#429) |
-| What the reset on the lock cover removes: the session and the lock values, or all app data | the author, on #429; #431 follows | the lock state machine (#429), the cover (#431) |
 | What raises the fatal error state after start | the author, on #571, written in "The app tier" | the global states (#571) |
 | Whether the fatal error screen needs Retry or a log export beside the button to home | the author, on #571 and #593 | the error screen (#593) |
 | Whether system and user CAs replace the certificates feature | spike #433/#434 | `certificates` |
@@ -981,8 +1145,11 @@ row by row (d13). Two things connect it to this design:
   pass. Device verification is a separate "device-verified" mark. #542 defines
   the mark and its waiver and writes both in `docs/parity/README.md`:
   - The mark on a checklist row is the suffix `(device: <build>)` at the end
-    of the row's line. `<build>` is the tag of the build that was checked, for
-    example `v1.0.0-rc.1`. On a gap row it is the same text after the status,
+    of the row's line. `<build>` names the build that was checked: a tag, for
+    example `v1.0.0-rc.1`, or the short commit hash of `main` when no tag
+    exists yet (7 to 12 lower-case hexadecimal digits, for example
+    `05c0ba7`). One regular expression accepts both forms. On a gap row it is
+    the same text after the status,
     in the Status cell: `done (device: <build>)`.
   - A waiver is `(device: waived, #N)` in the same place. #N is the issue that
     records the reason and the author's agreement. A waiver with no issue
@@ -1001,9 +1168,11 @@ row by row (d13). Two things connect it to this design:
 | Guest rows at sign-in | `SYNC-C4`, `SYNC-C5`, `READ-C26` |
 | Merge on server time, push acknowledgement | `SYNC-C2`, `SYNC-C5`, `SYNC-C8`, `SYNC-G1`, `SYNC-G3` |
 | Broker port and TLS flag from the api | `SYNC-C9`, `SYNC-C10`, `SYNC-G4`, `SYNC-G5`, `SYNC-G6`, `SYNC-G8` |
-| Sync status indicator in the reader overlay bar, with a sheet and Retry | `SYNC-C12`, `SYNC-A1`, `SYNC-G7`; `READ-C10` or `READ-C11`, whichever bar gets the indicator |
+| Sync status indicator in the reader overlay bar, with a sheet and Retry | `SYNC-C12`, `SYNC-A1`, `SYNC-G7`; `READ-C10`, the top bar that holds the indicator |
 | Minimum api at the probe | `WELC-C3`, `WELC-G3`, `SET-C5` |
-| Unreadable lock value means locked | `LOCK-C9` |
+| Unreadable lock value means locked; the recover values; Reset on the cover | `LOCK-C9`, `LOCK-C6` |
+| Sign-in with no return target closes the authentication screens | `AUTH-C1` |
+| MFA challenge token in memory only, not a destination input | `AUTH-R3` |
 | Destinations, not URL paths | `REQ-R3`, `HOME-R5`, `READ-C13` |
 | Refresh failure policy | `AUTH-C12`, `AUTH-C13`, `AUTH-C15`, `AUTH-C16` |
 | Clean slate, no v0.x data | `SET-C15`, `DOWN-C21` |

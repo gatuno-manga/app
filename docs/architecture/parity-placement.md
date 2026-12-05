@@ -120,7 +120,7 @@ How to read the tables:
 | AUTH-G1 | capability: logging | http | Redaction rule belongs to the logger |
 | AUTH-G2 | feature: authentication | | Shared button; see tests |
 | AUTH-G3 | feature: authentication | | |
-| AUTH-G4 | feature: authentication | | Needs saved state from the shell |
+| AUTH-G4 | feature: authentication | | `keep`: the challenge token stays in memory, so the screen is not rebuilt after process death |
 | AUTH-G5 | feature: authentication | | |
 
 ## Book requests
