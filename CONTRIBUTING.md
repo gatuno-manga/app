@@ -30,8 +30,19 @@ rotation. v0.x releases are unaffected.
 `ci.yml` also runs `ci / native-check` (`just native-check`) and
 `ci / native-build` (debug build of `android-native`, the merged-manifest
 `android:process` guard, and the `android-native-debug-apk` artifact, kept for
-7 days) in the `ci-native` shell. They run on every pull request, whatever
+7 days) in the `ci-native` shell; `native-build` also compiles the androidTest
+sources (`assembleDebugAndroidTest`). They run on every pull request, whatever
 files it changes.
+
+`ci / native-instrumented` runs the instrumented tests of every module on an
+emulator (`just native-instrumented`, in the `ci-native-emulator` shell). It
+always starts, but its first step compares the changed files with `android-native/`,
+`crates/`, `Cargo.toml`, `Cargo.lock`, `flake.nix`, `flake.lock`, the `justfile` and
+`.github/`, and when none matches it ends green without an emulator. It enables KVM for the
+runner user and fails when `/dev/kvm` is still not writable, runs the suite once
+(no retry) on the API level of `just avd`, and uploads the test report and the
+logcat as artifacts when it fails. A criterion that names another API level is a run
+by hand, recorded in its pull request.
 
 ## Claude Code setup
 
@@ -160,8 +171,10 @@ instrumented test).
   version of the `rustls-platform-verifier-android` crate in `Cargo.lock`. The AAR is
   checked against `android-native/gradle/rustls-platform-verifier.sha256`: after a
   verifier bump, the build fails with the new checksum; review the AAR, then re-pin.
-- The instrumented test needs a device: `cd android-native && ./gradlew :core:connectedDebugAndroidTest`
-  (see "Running on an emulator"). CI does not run it yet.
+- The instrumented tests need a device. With an emulator running (`just avd`, then
+  `just emulator`, inside `nix develop .#ci-native-emulator` or `.#emulator`; see
+  "Running on an emulator"), `just native-instrumented` runs those of every module.
+  CI runs it in the `ci / native-instrumented` job.
 - `just rust-check` also runs `rust-clippy-android`, which lints the JNI code the host
   build skips, and `rust-check-unwind`, which rejects `panic = "abort"`.
 

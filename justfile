@@ -312,6 +312,18 @@ check-android-process *args:
 native-build:
     cd android-native && ./gradlew :core:assembleDebug
 
+# Instrumented tests of every module under android-native/ on the device adb sees (a running
+# emulator: `just avd` then `just emulator`, inside `nix develop .#ci-native-emulator` or `.#emulator`).
+# Runs the suite once and fails when a test fails; it neither boots nor stops the emulator.
+native-instrumented:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if ! adb devices | grep -qE '^[^[:space:]]+[[:space:]]+device$'; then
+        echo "No device attached to adb. Run 'just avd' and 'just emulator' first." >&2
+        exit 1
+    fi
+    cd android-native && ./gradlew connectedDebugAndroidTest
+
 # detekt and ktlint on android-native/ (cosmo limits, #331 decision 5), plus the tests
 # of the custom detekt rules in android-native/detekt-rules. Any finding fails.
 kotlin-lint:
