@@ -183,6 +183,10 @@ instrumented test).
 The rules these steps serve (layers, orchestration, errors, credentials, single
 process) are in the "Native stack" section of `AGENTS.md`.
 
+The native app is laid out in tiers: features, capabilities, domains and the app crate,
+and a Kotlin module per feature. Which crate a feature or a parity row belongs to is in
+[`docs/architecture/README.md`](docs/architecture/README.md) ("Tiers and crates").
+
 Filling a feature in edits only its own files: `crates/features/<name>/` in Rust and
 `android-native/features/<name>/` in Kotlin.
 
