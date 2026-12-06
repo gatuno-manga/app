@@ -285,6 +285,23 @@ declaring it in `tools.toml` and running `tools repo milestones sync`.
 The pre-push hook runs `tools issues check`, which validates the label, cycle,
 milestone and release rules.
 
+### Starting a task
+
+A task may start only when it has no open blocker and none of its ancestors
+(its story, its epic) has one. A blocker on a story or an epic is inherited by
+every issue under it and is not repeated on them. A blocker in another
+repository counts while it is open. A `type:design` task is the exception: it
+does not inherit its ancestors' blockers and may start when its own blockers
+are closed.
+
+A coordinator or a contributor picks work from the ready query,
+`tools issues ready` (a `tools` subcommand, tracked in
+[jaoppb/tools#209](https://github.com/jaoppb/tools/issues/209)), and does not
+open a pull request for an issue the query does not list. Until the flake
+carries a `tools` version that has it, apply the rule by hand: read the
+blockers of the task, of its story and of its epic (`gh issue view`, or the
+blocked-by list of each issue) and start only when none is open.
+
 ## Branches and commits
 
 - Branch from `main`, named `<type>/<issue>` (for example `docs/42`).
