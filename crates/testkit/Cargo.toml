@@ -14,9 +14,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+gatuno-device = { path = "../capabilities/device", version = "0.1.0" }
+gatuno-session = { path = "../capabilities/session", version = "0.1.0" }
+gatuno-store = { path = "../capabilities/store", version = "0.1.0" }
 rcgen.workspace = true
 rumqttd.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "time", "test-util"] }
 wiremock.workspace = true

@@ -67,6 +67,18 @@ message = "gatuno-core tests may import only std, the test fixtures and their cl
 severity = "error"
 check-inline = false
 
+# The fakes depend on the crate that owns a trait, so a fake used from an in-file test
+# module meets a second copy of that trait. Tests that use the testkit live in tests/
+# (crates/testkit/README.md).
+[[restrict-use]]
+name = "testkit-only-in-tests"
+# Every crate directory except crates/testkit (arch-lint globs cannot negate): add a new
+# top-level directory under crates/ here.
+files = ["crates/app/src/**", "crates/core/src/**", "crates/ffi/src/**", "crates/uniffi-bindgen/src/**", "crates/capabilities/**/src/**", "crates/domains/**/src/**", "crates/features/**/src/**"]
+deny = ["gatuno_testkit::**"]
+message = "gatuno_testkit may be used from tests/ only, never from src/ (crates/testkit/README.md)"
+severity = "error"
+
 [[restrict-use]]
 name = "slice-app-lock-is-isolated"
 files = ["**/features/app-lock/src/**"]

@@ -1291,6 +1291,9 @@ dependencies = [
 name = "gatuno-testkit"
 version = "0.1.0"
 dependencies = [
+ "gatuno-device",
+ "gatuno-session",
+ "gatuno-store",
  "rcgen",
  "rumqttd",
  "tempfile",
