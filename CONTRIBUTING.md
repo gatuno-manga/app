@@ -183,8 +183,8 @@ instrumented test).
 The rules these steps serve (layers, orchestration, errors, credentials, single
 process) are in the "Native stack" section of `AGENTS.md`.
 
-The 13 features are pre-registered as stubs, so filling one in edits only its own files:
-`crates/features/<name>/` in Rust and `android-native/features/<name>/` in Kotlin.
+Filling a feature in edits only its own files: `crates/features/<name>/` in Rust and
+`android-native/features/<name>/` in Kotlin.
 
 - **Kotlin** discovers features on its own. `settings.gradle.kts` includes every directory
   under `android-native/features/` that has a `build.gradle.kts`, `:app` depends on all of
@@ -193,13 +193,11 @@ The 13 features are pre-registered as stubs, so filling one in edits only its ow
   module. A module's build file is one line (`id("gatuno.android.feature")`); the plugin
   wires Compose, navigation, `:feature-api` and the shared contract test. `just
   feature-sample-check` adds a throwaway module and proves nothing else needs editing.
-- **Rust** keeps the list explicit because Cargo cannot glob dependencies. A brand-new
-  feature crate (not one of the 13) adds itself to the workspace `members`, to the
-  `crates/ffi` dependencies and to `crates/ffi/src/registry.rs`; a host test fails when the
-  Rust and Kotlin feature directories differ.
-- Replace the stub by implementing `gatuno_core::Feature` in the crate (return it from
-  `feature()`) and a `FeatureEntry` in the module (replace the `PlaceholderFeature`
-  delegate).
+- **Rust** has no feature registry: a feature crate is plain `domain`, `application` and
+  `adapters` modules. A brand-new feature crate adds itself to the workspace `members` and to
+  the `crates/ffi` dependencies.
+- Implement the feature in its crate and a `FeatureEntry` in the module (replace the
+  `PlaceholderFeature` delegate).
 
 ## Compose tests
 
