@@ -4,7 +4,7 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 
 ## Route
 - Figma: /home — mobile
-- Code: `/home` (`lib/features/home`)
+- Code: `/home` (module `home`, rows `HOME-*`)
 
 ## Figma frames
 - `913:1380` /home — mobile
@@ -13,17 +13,16 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 - The drawer variant `913:1538` was removed in #169. Frames carry `App/Organism/Shell/Barra superior` Type=Root with Show logo=True and `App/Organism/Shell/Barra inferior` since #170.
 
 ## Figma components used
-- `App/Organism/Shell/Barra superior` (Type=Root, Show logo=True: logo, search and an avatar action, `Core/Atom/Avatar/Perfil` State=Guest for guests) → target of `features/home/presentation/components/organisms/home_app_bar.dart` (shared top bar from #251). The avatar action opens the merged profile and settings screen (see `settings.md`).
-- `App/Organism/Shell/Barra inferior` (Items=3: Início selected, Biblioteca, Livros) → `shared/components/molecules/app_bottom_nav_bar.dart`
-- `Core/Organism/Home/Destaque` → `.../organisms/featured_carousel.dart`
-- `Core/Molecule/Seção/Cabeçalho` → `.../molecules/home_section_header.dart`
+- `App/Organism/Shell/Barra superior` (Type=Root, Show logo=True: logo, search and an avatar action, `Core/Atom/Avatar/Perfil` State=Guest for guests) → `HomeAppBar` (shared top bar from #251). The avatar action opens the merged profile and settings screen (see `settings.md`).
+- `App/Organism/Shell/Barra inferior` (Items=3: Início selected, Biblioteca, Livros) → `AppBottomNavBar`
+- `Core/Organism/Home/Destaque` → `FeaturedCarousel`
+- `Core/Molecule/Seção/Cabeçalho` → `HomeSectionHeader`
 - `Core/Molecule/Livro/Card` → `features/books/presentation/components/molecules/`
 - `Web/Organism/Shell web/Menu lateral` is web only; the app has no drawer.
 
 ## Code
-`lib/features/home/presentation/views/home_screen.dart`, template `home_template.dart`.
+Kotlin module `android-native/features/home` (its Rust crate, when it has one, is `crates/features/home`). The behaviour to match is `docs/parity/home.md` (rows `HOME-*`); the frames above are the visual source of truth. Shared atoms and molecules come from `android-native/design-system` (once #586 lands).
 
-Shell (#172): `/home` is the first branch of the `StatefulShellRoute` (`home_router.dart`); the bottom bar is `AppBottomNavBar` (Início, Biblioteca, Livros, 80 dp with labels). The profile button pushes the merged profile and settings screen under the Home tab (`/home/settings`); the avatar action itself is #251.
 
 ## Tokens used
 - `color/app-background`
@@ -55,15 +54,12 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 
 - Medium 834×1194: `1101:469` /home — tablet médio. Expanded 1194×834: `1101:625` /home — tablet expandido.
 - Components: `App/Organism/Shell/Trilho de navegação` (`1112:9248`, 80 dp, three destinations, replaces the bottom bar from 600 dp up) with Início selected; `App/Organism/Shell/Barra superior` Root with Show logo=True across the content width, with the profile avatar (`Core/Atom/Avatar/Perfil`) in the last action slot (opens the merged profile and settings screen); `Core/Organism/Home/Destaque` Platform=Tablet (`1100:8359`) capped at 360 dp; `Core/Molecule/Seção/Cabeçalho`; `Core/Molecule/Livro/Card` Grade in rows of 4 (medium) or 6 (expanded) cards.
-- Layout rules: see DESIGN.md Layout, "Window size classes and tablets". Code: #255 (rail in #173). Remaining gap: Figma insets the carousel with 24 dp side margins from medium up, code draws it full width (#316).
+- Layout rules: see DESIGN.md Layout, "Window size classes and tablets". Remaining gap: Figma insets the carousel with 24 dp side margins from medium up, v0.4.1 drew it full width (#316).
 - Not drawn: the requests call-to-action card and the loading, empty and error states (the phone frame has none either).
 
 ## Gaps (Figma vs code)
-- Frame `913:1380` draws `App/Organism/Shell/Barra superior` (logo, search, avatar; 64 dp, hides on scroll) and `App/Organism/Shell/Barra inferior` (80 dp, labels, three tabs); code has a 48 dp icons-only bar with Home, Books and Settings and builds its own `AppBar` (gap `navigation-shell-code-differences`). `Core/Molecule/Seção/Cabeçalho` shows "Ver tudo" on "Continue a sua leitura", opening `/latest-reads`.
-- Book requests: the call-to-action card stays on Home and the merged profile and settings screen gets a row for `/requests`. The phone frames draw the card (`App/Molecule/Cartão de chamada`, wrapper `home-cta · pedidos de livros`, 16 dp inset, after the last book row) since #260: signed in with the button "Pedidos de Livros" (`1114:9091`), guest with "Faça Login para Solicitar" (`1114:9101`) and offline (`State=Disabled`, `Note=Yes`; `1114:9166`). Copy follows `homeCta*` and `bookRequestsTitle` in `lib/l10n/app_pt.arb`. The icon library has no `library_add` or login icon, so both buttons show `Core/Atom/Ícone/plus`.
-
-## Implementation status (#251)
-- #251: Home uses `AppTopBar` (logo, `AppProfileAction` for guests and signed-in users, opening `/settings` in the Home tab) over sliver sections; "Ver tudo" links go through `context.goToBooks` (nonce query param, so the same link twice works). "Ver tudo" on Continue reading stays hidden until #132.
+- Frame `913:1380` draws `App/Organism/Shell/Barra superior` (logo, search, avatar; 64 dp, hides on scroll) and `App/Organism/Shell/Barra inferior` (80 dp, labels, three tabs); v0.4.1 had a 48 dp icons-only bar with Home, Books and Settings (gap `navigation-shell-code-differences`). `Core/Molecule/Seção/Cabeçalho` shows "Ver tudo" on "Continue a sua leitura", opening `/latest-reads`.
+- Book requests: the call-to-action card stays on Home and the merged profile and settings screen gets a row for `/requests`. The phone frames draw the card (`App/Molecule/Cartão de chamada`, wrapper `home-cta · pedidos de livros`, 16 dp inset, after the last book row) since #260: signed in with the button "Pedidos de Livros" (`1114:9091`), guest with "Faça Login para Solicitar" (`1114:9101`) and offline (`State=Disabled`, `Note=Yes`; `1114:9166`). Copy follows the Portuguese string resources (v0.4.1 keys `homeCta*` and `bookRequestsTitle`). The icon library has no `library_add` or login icon, so both buttons show `Core/Atom/Ícone/plus`.
 
 ## System bars (issue #232)
 

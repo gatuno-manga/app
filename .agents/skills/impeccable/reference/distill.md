@@ -49,9 +49,9 @@ Systematically remove complexity across these dimensions:
 
 ### Visual Simplification
 - **Reduce color palette**: Use 1-2 `ColorScheme` accent roles plus neutrals, not 5-7 colors
-- **Limit typography**: One font family, 3-4 `TextTheme` roles maximum, 2-3 weights
+- **Limit typography**: One font family, 3-4 `Typography` roles maximum, 2-3 weights
 - **Remove decorations**: Eliminate borders, elevation, backgrounds that don't serve hierarchy or function
-- **Flatten structure**: Reduce widget nesting, remove unnecessary containers; never nest cards inside cards
+- **Flatten structure**: Reduce composable nesting, remove unnecessary containers; never nest cards inside cards
 - **Remove unnecessary cards**: `Card`s aren't needed for basic layout; use spacing and alignment instead
 - **Consistent spacing**: Use one spacing scale from the theme, remove arbitrary gaps
 
@@ -78,14 +78,14 @@ Systematically remove complexity across these dimensions:
 - **Remove redundant copy**: No headers restating intros, no repeated explanations, say it once
 
 ### Code Simplification
-- **Remove unused code**: Dead code, unused widgets, orphaned files, unused imports
-- **Flatten widget trees**: Reduce nesting depth; extract `const` widgets rather than deep `build` methods
-- **Consolidate styles**: Merge similar styles into theme roles; reuse shared components (`AppButton`, ...) instead of one-offs
-- **Reduce variants**: Does that widget need 12 variations, or can 3 cover 90% of cases?
+- **Remove unused code**: Dead code, unused composables, orphaned files, unused imports
+- **Flatten composable trees**: Reduce nesting depth; extract small composables rather than deep inline lambdas (detekt `NestedBlockDepth`, `LongMethod`)
+- **Consolidate styles**: Merge similar styles into theme roles; reuse shared components (an atom of `android-native/design-system`) instead of one-offs
+- **Reduce variants**: Does that composable need 12 variations, or can 3 cover 90% of cases?
 
 **Avoid**:
 - Remove necessary functionality (simplicity ≠ feature-less)
-- Sacrifice accessibility for simplicity (clear labels, `Semantics`, and 48dp tap targets still required)
+- Sacrifice accessibility for simplicity (clear labels, `Modifier.semantics`, and 48dp tap targets still required)
 - Make things so simple they're unclear (mystery ≠ minimalism)
 - Remove information users need to make decisions
 - Eliminate hierarchy completely (some things should stand out)

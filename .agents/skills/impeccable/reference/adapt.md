@@ -1,6 +1,6 @@
 > **Additional context needed**: target platforms/devices and usage contexts.
 
-Adapt an existing Flutter design to a different context: another device class, window size, orientation, platform, or use case. The trap is treating adaptation as scaling. The job is rethinking the experience for the new context, inside the platform conventions of [android.md](android.md) and [ios.md](ios.md); read the target platform's reference first.
+Adapt an existing Compose design to a different context: another device class, window size, orientation, platform, or use case. The trap is treating adaptation as scaling. The job is rethinking the experience for the new context, inside the platform conventions of [android.md](android.md); read the target platform's reference first.
 
 ---
 
@@ -19,7 +19,7 @@ Adaptation is rethinking the experience for the new context, not scaling logical
 
 ## Adaptation Strategies
 
-Drive structure from **window size classes** (compact, medium, expanded) computed with `LayoutBuilder` or `MediaQuery.sizeOf(context)`, never from device-model checks. Keep one shared size-class helper rather than scattering magic widths across widgets.
+Drive structure from **window size classes** (compact, medium, expanded) computed with `BoxWithConstraints` or `currentWindowAdaptiveInfo()`, never from device-model checks. Keep one shared size-class helper rather than scattering magic widths across widgets.
 
 ### Phone (compact)
 
@@ -27,17 +27,17 @@ Drive structure from **window size classes** (compact, medium, expanded) compute
 - Bottom navigation bar (3-5 destinations); back via system Back / edge swipe
 - Thumb-first: primary controls in the lower half; bottom sheets instead of dropdowns
 - Progressive disclosure; primary content first, secondary behind tabs or expansion
-- Tap targets 48x48dp minimum (44pt on iOS), with spacing
-- Body text never below the theme's `bodyMedium`; honor `textScaler`
+- Tap targets 48x48dp minimum with spacing
+- Body text never below the theme's `bodyMedium`; honor the system font scale (`sp`)
 
 ### Tablet and foldable (medium / expanded)
 
 - **Restructure, don't stretch.** A scaled-up phone UI is the failure mode.
-- Navigation changes shape: navigation bar becomes a `NavigationRail` (medium) or drawer/sidebar (expanded)
+- Navigation changes shape: navigation bar becomes a `NavigationRail` (medium) or a permanent drawer (expanded)
 - Use the width: list-detail panes, two or three column grids, popovers or side sheets where phones used full-screen sheets
-- Cap content width on very wide windows with `ConstrainedBox`/`Center`; do not stretch lines of text to full width
+- Cap content width on very wide windows with `Modifier.widthIn(max = ...)` and centering; do not stretch lines of text to full width
 - Multitasking is a size, not an edge case: split-screen can hand a phone-width window to a tablet; size-class-driven layout handles it for free
-- Foldables: react to posture and hinge via `MediaQuery.displayFeatures`; test folded, unfolded, and tabletop
+- Foldables: react to posture and hinge via Jetpack WindowManager (`WindowInfoTracker`, `FoldingFeature`); test folded, unfolded, and tabletop
 
 ### Orientation
 
@@ -46,41 +46,29 @@ Landscape restructures (side-by-side panes, repositioned controls); never clip o
 ### Desktop (optional target)
 
 - Multi-column layouts, persistent side navigation, multiple panels at once
-- Hover is an optional enhancement (tooltips, `InkWell` hover color via `WidgetState.hovered`), never required for function
-- Hardware keyboard: `Shortcuts`/`Actions`, `FocusTraversalGroup`, visible focus states
+- Hover is an optional enhancement (tooltips, hover state via `MutableInteractionSource` and `collectIsHoveredAsState()`), never required for function
+- Hardware keyboard: `Modifier.onKeyEvent`, `focusProperties`/`focusGroup`, visible focus states
 - Context menus, drag and drop, multi-select where useful
 - Show more information upfront (denser tables, richer detail) than on phones
 
-### Platform to platform (iOS and Android)
+### Android to Android
 
-Translate idioms; never transplant them. Prefer Flutter's adaptive widgets (`Switch.adaptive`, `showAdaptiveDialog`, `CupertinoPage` transitions via `PageTransitionsTheme`) where the platform difference is idiomatic.
-
-| iOS | Android |
-|---|---|
-| Tab bar | Navigation bar / rail / drawer |
-| Edge-swipe back, back chevron | Predictive Back gesture / button |
-| Switch, segmented control, system pickers | Material switch, chips, Material pickers |
-| Action sheet | Bottom sheet / Material dialog |
-| SF Symbols, SF Pro, Dynamic Type | Material Symbols, Roboto, system font scale |
-| Semantic system colors, materials | Material color roles, tonal elevation |
-| System push/sheet transitions | Container transform, shared-axis, fade-through |
-
-Rebuild navigation and controls in the target's vocabulary; carry the brand's expressive layer (palette intent, type accent, motion personality) through `ThemeData`.
+Android is the only platform, so there is no cross-platform idiom to translate. Stay inside Material 3: follow [android.md](android.md) for navigation, Back, insets and motion on every device class, and carry the brand's expressive layer (palette intent, type accent, motion personality) through `MaterialTheme`.
 
 ## Implement Adaptations
 
-- Reuse shared components (`AppButton`, `AppTextField`, `AppSkeleton`, `AppErrorView`, ...) and make them adaptive, rather than forking per-size copies. Layout differences belong in templates under `lib/features/<feature>/presentation/components/templates/`; the screen picks the template by size class.
-- Respect `SafeArea` and `MediaQuery.viewInsetsOf` (keyboard) in every new configuration: notch, hinge, status bar, keyboard.
-- Progressive enhancement: core content first, richer treatment as space grows. Avoid building widgets only to hide them; build lazily (`ListView.builder`, conditional widgets).
-- Images: size to the displayed dimensions (`cacheWidth`/`cacheHeight`), not the largest asset.
-- Touch feedback: ink ripples and pressed states (`InkWell`, `WidgetState.pressed`); thumb-reachable controls.
+- Reuse the atoms and molecules of `android-native/design-system` (once #586 lands) and make them adaptive, rather than forking per-size copies. Layout differences belong in the feature's screen composable, which picks the layout by size class; the ViewModel never knows the size.
+- Respect `WindowInsets.safeDrawing` and `WindowInsets.ime` (keyboard) in every new configuration: notch, hinge, status bar, keyboard.
+- Progressive enhancement: core content first, richer treatment as space grows. Avoid composing content only to hide it; build lazily (`LazyColumn`, conditional composition).
+- Images: request the displayed dimensions from the image atom, not the largest asset.
+- Touch feedback: ripples and pressed states (`Modifier.clickable` with the default indication); thumb-reachable controls.
 - Keep the information architecture the same across contexts; change presentation, not where things live.
-- Add goldens at compact and expanded widths for adapted screens (`flutter test --update-goldens` when intended).
+- Add Compose semantic tests at compact and expanded widths for adapted screens (`:testing`, Robolectric).
 
 ## Verify Adaptations
 
-Emulators and `flutter run` give breadth; hardware gives truth. Test on:
-- At least one phone and one tablet per shipped platform (a cheap Android phone reveals performance you will never see on an emulator)
+Emulators (`just emulator`) give breadth; hardware gives truth. Test on:
+- At least one phone and one tablet (a cheap Android phone reveals performance you will never see on an emulator)
 - Portrait and landscape, split-screen where supported, a resizable desktop window if desktop is a target
 - Touch, plus keyboard and mouse where relevant
 - Smallest supported width (about 320dp) and very wide windows
@@ -90,7 +78,7 @@ Emulators and `flutter run` give breadth; hardware gives truth. Test on:
 **Custom controls** (sliders, drag surfaces, scrollable control strips): a before/after slider can pass every size check and still refuse to drag inside a scroll view, so exercise each one in scope:
 - **Primary gesture**: tap it and confirm it responds, then drag it; the drag must complete, not just start
 - **Scroll across it**: a swipe along the scroll axis across the control scrolls the parent without activating it; a drag starting on the control along its axis moves the control, not the parent. Neither failure throws an error, so try both
-- **Evidence**: say what produced it (widget test with `tester.drag`, emulator, physical device). Goldens and screenshots verify layout, never a gesture. Name what stayed untested; unreachable hardware is a reported gap, not a blocker
+- **Evidence**: say what produced it (a Compose semantic test with `performTouchInput { swipe... }`, emulator, physical device). Screenshots verify layout, never a gesture. Name what stayed untested; unreachable hardware is a reported gap, not a blocker
 
 When the adaptation feels native to each context, hand off to `/impeccable polish` for the final pass.
 
@@ -113,6 +101,6 @@ When the adaptation feels native to each context, hand off to `/impeccable polis
 - **Size classes**: choose thresholds where the design actually breaks (start narrow, widen until it fails, add a class there). Two or three classes usually suffice; define them once in a shared helper.
 - **Navigation**: three stages: bottom navigation bar on compact, `NavigationRail` on medium, full drawer or sidebar with labels on expanded.
 - **Tables to cards**: on compact, render rows as stacked cards; on expanded, a real data table.
-- **Fluid values**: scale spacing or type smoothly between a min and max with `lerpDouble` over the available width instead of hard steps, but keep text on `textTheme` roles.
-- **Safe areas**: `SafeArea` for system insets; `MediaQuery.viewPaddingOf` for custom handling; `Scaffold` resizes for the keyboard by default, so verify long forms scroll.
-- **Detect input, not just size**: a tablet may have a keyboard and a laptop a touchscreen. Branch on `MediaQuery`/`defaultTargetPlatform` and available pointers for density and hover affordances, never on size alone; never rely on hover for function.
+- **Fluid values**: scale spacing or type smoothly between a min and max with `lerp` over the available width instead of hard steps, but keep text on `MaterialTheme.typography` roles.
+- **Safe areas**: `WindowInsets.safeDrawing` for system insets (edge-to-edge); `Scaffold` content padding for bars; the IME inset for the keyboard, so verify long forms scroll.
+- **Detect input, not just size**: a tablet may have a keyboard and a laptop a touchscreen. Branch on the input devices present (pointer, hardware keyboard via `LocalConfiguration`) for density and hover affordances, never on size alone; never rely on hover for function.

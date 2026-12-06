@@ -4,7 +4,7 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 
 ## Route
 - Figma: /books — mobile (grade, filtros avançados, lista)
-- Code: `/books` (`lib/features/books`)
+- Code: `/books` (module `books`, rows `BOOK-*`)
 
 ## Figma frames
 - `922:1714` /books — mobile · grade (control row, loading footer; no pagination)
@@ -25,17 +25,16 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 - Load-more footer (#228): `App/Atom/Indicador de carregamento` Small, or a message with `Core/Atom/Botão` Outline "Tentar novamente"
 - `Core/Atom/Botão` → search/filter actions
 - `Core/Molecule/Seletor cíclico/Fonte` → source selector
-- `Core/Molecule/Seletor cíclico/Visualização` → `features/books/presentation/components/molecules/books_view_mode_selector.dart` (grid / list / covers; built on `shared/components/molecules/app_icon_segmented_control.dart`). inside the view options sheet in Figma and in code since #229
+- `Core/Molecule/Seletor cíclico/Visualização` → `BooksViewModeSelector` (grid / list / covers; built on `shared/components/molecules/app_icon_segmented_control.dart`). inside the view options sheet in Figma and in code since #229
 - `Core/Organism/Livros/Filtros avançados` → `features/books/presentation/components/`
-- `Core/Atom/Filtro/Ativo` → `atoms/books_filter_chip.dart`, laid out by `molecules/books_active_filters.dart` (tag and author names come from `BooksViewModel.filterLabels`)
-- Control row → `molecules/books_controls_row.dart` (sort, view options and filter atoms; filter has the count badge); sort sheet → `organisms/books_sort_sheet.dart`; load-more error → `molecules/books_load_more_error.dart`
-- `Core/Molecule/Livro/Card` → `molecules/book_card.dart` (grid, title below the cover), `molecules/book_cover_card.dart` (cover mode, title over the art), `molecules/book_list_item.dart` (list)
+- `Core/Atom/Filtro/Ativo` → `BooksFilterChip`, laid out by `molecules/books_active_filters.dart` (tag and author names come from `BooksViewModel.filterLabels`)
+- Control row → `BooksControlsRow` (sort, view options and filter atoms; filter has the count badge); sort sheet → `BooksSortSheet`; load-more error → `BooksLoadMoreError`
+- `Core/Molecule/Livro/Card` → `BookCard` (grid, title below the cover), `molecules/book_cover_card.dart` (cover mode, title over the art), `molecules/book_list_item.dart` (list)
 - `Core/Atom/Paginação/Página` → no code since #229 (`pagination.dart` was removed; infinite scroll on every window size); the tablet frames still draw it until #324
 
 ## Code
-`lib/features/books/presentation/views/books_screen.dart`.
+Kotlin module `android-native/features/books` (its Rust crate, when it has one, is `crates/features/books`). The behaviour to match is `docs/parity/books.md` (rows `BOOK-*`); the frames above are the visual source of truth. Shared atoms and molecules come from `android-native/design-system` (once #586 lands).
 
-Shell (#172): `/books` is the third branch (Livros); re-tapping the active tab pops to the root, then scrolls the list to the top (`TabRootScrollScope` in `books_router.dart`).
 
 ## Tokens used
 - `color/app-background`
@@ -56,7 +55,7 @@ Shell (#172): `/books` is the third branch (Livros); re-tapping the active tab p
 
 ## States in Figma
 - Grid (loading footer), list (load-more error with retry), filter sheet (empty, with selections, scrolled), sort sheet, view options sheet, filters applied (badge and chips). Dark first; Light, True-dark, Dracula and Slate checked on the sheets and the list.
-- Web only: no results, filter combinations (`919:3451` section). Cover mode is drawn on web only (`920:5249`) but the mobile selector carries the segment, so code implements it on mobile too.
+- Web only: no results, filter combinations (`919:3451` section). Cover mode is drawn on web only (`920:5249`) but the mobile selector carries the segment, so the Compose build implements it on mobile too.
 
 ## Accessibility
 - #228 surfaces (not measured here): the selected columns segment is `color/text` and a check on `color/primary-40`, the sort rows reuse the `App/Molecule/Rádio/Item` pairs, and the filter button in Style=Primary repeats the `color/primary` fill pairs, all listed under `figma-contrast` in DESIGN.md; the count badge is `color/app-background` on `color/text`. Icon buttons are 44 dp, the control row 46 dp.
@@ -70,15 +69,9 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 - Grid: `1103:680` medium, `1103:873` expanded. List: `1103:1035` medium, `1103:1210` expanded. Filters: `1103:1424` medium (bottom sheet, 640 dp at most, centered), `1103:1607` expanded (modal side sheet, 360 dp, from the right).
 - Components: `App/Organism/Shell/Trilho de navegação` (`1112:9248`, 80 dp, three destinations, replaces the bottom bar from 600 dp up) with Livros selected; `App/Organism/Shell/Barra superior` Root with search with the profile avatar in the third action slot; `Core/Molecule/Seletor cíclico/Visualização`, `Core/Atom/Paginação/Página`, `Core/Atom/Botão` Outline "Filtros"; `Core/Molecule/Livro/Card` Grade (4 columns medium, 6 expanded, minimum 160 dp) or Lista (2 and 3 columns, minimum 320 dp); `Core/Organism/Livros/Filtros avançados` Platform=Mobile inside the sheets.
 - Side sheet layout (#278): the sheet's inner frame is the sheet's 832 dp height (it was 990 dp and clipped the footer). Title fixed at the top, the filters card `Core/Organism/Livros/Filtros avançados` in a scrolling region (`filtros (rolagem)`, vertical overflow, 684 dp) and a `Core/Atom/Botão` "Aplicar Filtros" pinned below, as the code pins its `AppButton`. The organism's own footer button is hidden in this instance so the button is not drawn twice. The medium bottom sheet frame `1103:1424` was not touched (its content fits).
-- Code: #252.
 - Not drawn: loading and empty states.
 
 ## Gaps (Figma vs code)
 - Mobile has no empty/no-results frame (web has `920:5605`).
 - Cover view mode is drawn on web only; the mobile implementation (issue #6) reuses the web card.
-- Closed by #229 (code): sort, filter and view options are sheets over a control row of three icon buttons; the filter button has the count badge with removable chips under the row; the load-more footer has loading and error with retry; the filter sheet is full height with a grabber, "Limpar" and a pinned "Aplicar"; the Pages/Infinite option and the pagination bar are gone on every size (a stored "pages" preference is ignored). Open: the online/downloaded source selector is not built (#325); the tablet frames still draw pagination (#324); the control row scrolls away with the list (Figma draws it under the search field, not pinned); a tag or author chip shows its id until its name loads (or when it cannot load).
 - The phone frames no longer draw the random-book actions as a body row: shuffle and dice stay in the Root top bar.
-
-## Implementation status (#251)
-- #251: Livros uses `AppTopBar` with the search row (hides with the bar) and `TabRootProfileAction`; the list is a sliver. `BooksPage` applies a `BooksLaunchIntent` (`focus`, `orderBy`, `order`, `n`) on open and whenever the nonce changes.
-- #251 device fixes: the search field follows the `campo de busca` frame (48 dp, `color/secondary-60` fill, 1 dp `color/border`, radius 12, a 20 dp search icon, Corpo/Pequeno), and `AppTopBarScaffold` keeps the scroll view below the status bar (`SafeArea`), so a focused field never scrolls under the system icons.

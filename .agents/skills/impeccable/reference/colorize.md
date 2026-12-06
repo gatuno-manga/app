@@ -11,7 +11,7 @@ Introduce color as hierarchy, meaning, and atmosphere. Preserve confirmed brand 
 
 ## Audit before choosing
 
-Read DESIGN.md directly if it exists (never invent it), plus `AppTheme`, `ColorScheme` definitions, assets, current light and dark themes, and representative states. Identify:
+Read DESIGN.md directly if it exists (never invent it), plus the theme in `android-native/design-system` (once #586 lands) and its `ColorScheme` definitions, assets, current light and dark themes, and representative states. Identify:
 
 - which colors are confirmed brand commitments;
 - current surface, text, action, and semantic roles;
@@ -32,10 +32,10 @@ Build roles, not a bag of swatches, as Material 3 `ColorScheme` roles:
 - primary and secondary text (`onSurface`, `onSurfaceVariant`);
 - action, focus, and selection (`primary`, `secondary`, `tertiary` and their containers);
 - borders and separators (`outline`, `outlineVariant`);
-- success, warning, error, and information (`error` plus a `ThemeExtension` for the rest);
-- data categories or scales when needed (also a `ThemeExtension`).
+- success, warning, error, and information (`error` plus a the Gatuno theme extensions for the rest);
+- data categories or scales when needed (also a the Gatuno theme extensions).
 
-Use the project's existing scheme generation (e.g. `ColorScheme.fromSeed`) and adjust the seed or specific roles rather than overriding colors in widgets. Choose hue from product meaning and visual direction, never from a default category association.
+Use the project's existing scheme generation (the fixed Gatuno palettes of `.impeccable/design.json`; Compose has no built-in seed generator, so any seed tooling is the project's own) and adjust the seed or specific roles rather than overriding colors in composables. Choose hue from product meaning and visual direction, never from a default category association.
 
 ## Apply at system scale
 
@@ -46,7 +46,7 @@ Use the project's existing scheme generation (e.g. `ColorScheme.fromSeed`) and a
 - Keep semantic meanings consistent, but respect platform and domain conventions instead of assuming fixed hues.
 - For data, use distinct lightness, chroma, shape, label, or pattern so color is not the only code.
 - In dark mode, design surface elevation and contrast explicitly; do not invert the light theme mechanically.
-- Never hardcode `Color(0x...)` in widgets; read `Theme.of(context).colorScheme` or the theme extension. Theme changes should normally remap roles in one place.
+- Never hardcode `Color(0x...)` in composables; read `MaterialTheme.colorScheme` or the theme extension. Theme changes should normally remap roles in one place.
 
 Decoration without a relationship to hierarchy, state, content, or the visual world is not a color strategy.
 

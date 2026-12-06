@@ -6,11 +6,11 @@ An open direction round owns the word first: "bolder" said while a direction dec
 
 ## Scope is sovereign
 
-"Everything else stays" is a literal instruction. Touch only the named target. Do not restyle its neighbors, do not migrate the screen to a new idea, do not add colors, fonts, radii, elevations, or theme primitives the app does not already own. If the existing `ThemeData` genuinely cannot express the direction, do not expand it on your own. Ask the user directly to clarify what you cannot infer. Name the exact addition and the job it would do.
+"Everything else stays" is a literal instruction. Touch only the named target. Do not restyle its neighbors, do not migrate the screen to a new idea, do not add colors, fonts, radii, elevations, or theme primitives the app does not already own. If the existing `MaterialTheme` genuinely cannot express the direction, do not expand it on your own. Ask the user directly to clarify what you cannot infer. Name the exact addition and the job it would do.
 
 ## Why it reads flat
 
-A section usually reads flat for reasons its neighbors have already solved. Look at what the rest of the screen does that this section does not: the display type at full strength, the structural devices that carry meaning, the signature motif, the density and pacing. A flat section is typically one that quietly opts out of the system's own strongest moves. The most reliable bolder pass brings the target up to the expressive level its neighbors already reach, in the system's own vocabulary (`TextTheme` roles, `ColorScheme` roles, existing shared components) rather than a new one.
+A section usually reads flat for reasons its neighbors have already solved. Look at what the rest of the screen does that this section does not: the display type at full strength, the structural devices that carry meaning, the signature motif, the density and pacing. A flat section is typically one that quietly opts out of the system's own strongest moves. The most reliable bolder pass brings the target up to the expressive level its neighbors already reach, in the system's own vocabulary (`Typography` roles, `ColorScheme` roles, existing shared components) rather than a new one.
 
 ## The amplification
 
@@ -26,7 +26,7 @@ Strip the copy out of your planned section and study the bare structure. Does th
 ## Before you finish
 
 - Everything outside the named target is unchanged.
-- No new color, font, or theme primitive appeared without being asked for; nothing hardcoded in the widget.
+- No new color, font, or theme primitive appeared without being asked for; nothing hardcoded in the composable.
 - The conventions the section carried, including anything that drives an action, still work the same way.
 - The section is unmistakably the same brand, only more sure of itself.
 

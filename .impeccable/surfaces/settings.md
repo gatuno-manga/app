@@ -4,7 +4,7 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 
 ## Route
 - Figma: /user (mobile section `859:38`, "Configurações — /user", grown in #266 so the 1058 dp `/settings` frames fit; the guest frame `1112:8331` is inside it); app lock frames in the section "Bloqueio do app (/settings/app-lock)" (`1052:38698`)
-- Code: `/settings` (`lib/features/settings`), certificates under `/settings/certificates`, download network rules under `/settings/download` (issue #95, `download_settings_screen.dart`), app lock under `/settings/app-lock` plus the lock cover (issue #127, `lib/features/app_lock`)
+- Code: `/settings` (module `settings`, rows `SET-*`), certificates under `/settings/certificates`, download network rules under `/settings/download` (issue #95), app lock under `/settings/app-lock` plus the lock cover (issue #127, module `app-lock`, rows `LOCK-*`)
 
 ## Figma frames
 - `997:5052` /settings — mobile: the merged profile and settings screen, "Perfil e configurações", pushed from the avatar action of any tab root (profile card, general, downloads, API, a "Solicitações de livros" row for `/requests`, certificates, diagnostics; replaced `954:2732` in issue #162 and grows to show every tile; redrawn in #170 with `App/Organism/Shell/Barra superior` Type=Stacked and `App/Organism/Shell/Barra inferior` with Início selected)
@@ -39,9 +39,8 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 - `Core/Atom/Botão` Primary and `Core/Atom/Marca/Logo` (96 dp) → lock cover; `App/Molecule/Aviso/Snackbar` → refused prompt or failed save
 
 ## Code
-`lib/features/settings/presentation/views/settings_screen.dart`, settings components under `presentation/components/{molecules,organisms,templates}`; certificates in `lib/features/certificates`; app lock in `lib/features/app_lock/presentation/{views/app_lock_settings_screen.dart,views/app_lock_screen.dart,components/molecules/app_lock_settings_tile.dart}`; grace choices use the shared `AppRadioRow` (#225).
+Kotlin module `android-native/features/settings` (its Rust crate, when it has one, is `crates/features/settings`). The behaviour to match is `docs/parity/settings.md` (rows `SET-*`); the frames above are the visual source of truth. Shared atoms and molecules come from `android-native/design-system` (once #586 lands).
 
-Shell (#172): Settings is no longer a tab. The screen is pushed from a tab root and mounted under each (`/home/settings`, `/library/settings`, `/books/settings`, with `download`, `app-lock`, `mfa`, `certificates` and `profile` below it); `/settings` redirects to the Home copy. It still renders `SettingsPage` until the merged content lands (#251).
 
 ## Tokens used
 - `color/app-background`
@@ -77,9 +76,9 @@ Shell (#172): Settings is no longer a tab. The screen is pushed from a tab root 
 - `Interface/Legenda`
 
 ## States in Figma
-- /settings: default only. /settings/download: default, the other choice (Livro on "Wi-Fi e dados") and a failed save; the disabled control (initial load) exists only as a component variant. Copy follows `lib/l10n/app_pt.arb` (`settingsTitle`, `settingsGeneralSection`, `settingsApiSection`, `settingsDiagnosticsSection`), plus the `settingsDownload*` keys for the download screen.
+- /settings: default only. /settings/download: default, the other choice (Livro on "Wi-Fi e dados") and a failed save; the disabled control (initial load) exists only as a component variant. Copy follows the Portuguese string resources (v0.4.1 keys `settingsTitle`, `settingsGeneralSection`, `settingsApiSection`, `settingsDiagnosticsSection`), plus the `settingsDownload*` keys for the download screen.
 - No frames for API-URL saved/error feedback (`settingsApiUrlSuccess`, `settingsApiUrlError`).
-- /settings/app-lock: lock on, lock off, unsupported device and failed save. The enabled-but-unsupported text (`appLockUnsupportedEnabledDesc`), the biometric-only descriptions and the other refusal messages of `appLockOutcomeText` are not drawn. The lock cover: default, error (`appLockErrorFailed`), cancelled (`appLockErrorCancelled`) and authenticating; the biometric-only description (`appLockLockedDescBiometricOnly`) is not drawn. Copy follows `lib/l10n/app_pt.arb` (`appLock*`), with the button labels in capitals as the other `Core/Atom/Botão` frames.
+- /settings/app-lock: lock on, lock off, unsupported device and failed save. The enabled-but-unsupported text (`appLockUnsupportedEnabledDesc`), the biometric-only descriptions and the other refusal messages of `appLockOutcomeText` are not drawn. The lock cover: default, error (`appLockErrorFailed`), cancelled (`appLockErrorCancelled`) and authenticating; the biometric-only description (`appLockLockedDescBiometricOnly`) is not drawn. Copy follows the Portuguese string resources (v0.4.1 keys `appLock*`), with the button labels in capitals as the other `Core/Atom/Botão` frames.
 
 ## Accessibility
 - Measured in Figma against `color/app-background` (Dark): secondary text about 5.0:1 (AA, little headroom). `App/Molecule/Lista/Item` rows are about 69 dp high and `Core/Molecule/Interruptor/Item` is 64 dp, both above the 44 dp minimum tap target.
@@ -94,25 +93,20 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 - Medium: `1105:9225` /settings (the merged profile and settings screen, pushed, one column) and `1105:9370` /settings/download (pushed). Expanded list-detail: `1105:9489` (profile preselected) and `1105:9653` (downloads selected).
 - Components: `App/Organism/Shell/Trilho de navegação` (`1112:9248`, 80 dp, three destinations, replaces the bottom bar from 600 dp up) with Início selected (the tab the screen was opened from; there is no Settings tab); `App/Organism/Shell/Barra superior` Stacked with the title "Perfil e configurações", since profile and settings are one pushed screen opened from the avatar action of the tab-root top bars; `App/Atom/Avatar/Perfil`, `Core/Molecule/Interruptor/Item`, `App/Molecule/Lista/Item` (including the new "Solicitar livro" row for `/requests`), `App/Atom/Campo/Texto`, `App/Molecule/Seletor segmentado`, `Core/Atom/Botão`. The selected list row has a `color/primary-15` fill.
 - Layout rules: list pane 400 dp, detail pane fills the rest with content 720 dp at most; the first entry is selected on open (profile for signed-in users, Downloads for guests).
-- Code: #254. Remaining tablet gaps: the expanded list keeps the phone's inline content (theme picker, reading controls, server address) where Figma lists only sub-page rows, and the detail pane has no bordered card (#315).
+- Remaining tablet gap: the v0.4.1 expanded list kept the phone's inline content (theme picker, reading controls, server address) where Figma lists only sub-page rows, and the detail pane has no bordered card (#315).
 - Not drawn: the API URL field and the diagnostics rows beyond "Exportar Logs", the server-change dialogs, and the app lock, MFA and certificates sub-pages in the detail pane (they follow the same pane rules).
 
 ## Gaps (Figma vs code)
-- Figma `997:5052` has no Leitura section; code orders Geral, Leitura, Downloads, API, Certificados, Diagnósticos.
+- Figma `997:5052` has no Leitura section; v0.4.1 ordered Geral, Leitura, Downloads, API, Certificados, Diagnósticos.
 - The API field shows only a placeholder (`http://sua-api.com/api`) and no save action, although the server URL is always set at first launch; the stored-value and save states are not drawn.
-- The guest frame `1112:8331` shows a sign-in card in place of the profile card; code shows the profile card as `commonGuest` ("Visitante") with no email, and tapping it opens `/auth/signin` (`settings_screen.dart`).
-- The page header has no subtitle, unlike library and profile; code does not show one either.
-- Section label "Configuração da API" and field label "URL Base da API" both come from l10n keys and overlap in meaning.
-- Figma route /user differs from code `/settings`.
+- The guest frame `1112:8331` shows a sign-in card in place of the profile card; v0.4.1 showed the profile card as "Visitante" with no email, and tapping it opened `/auth/signin`.
+- The page header has no subtitle, unlike library and profile; v0.4.1 did not show one either.
+- Section label "Configuração da API" and field label "URL Base da API" both come from string resources and overlap in meaning.
+- Figma route /user differs from the `/settings` route.
 - `/settings/certificates` is drawn in issue #62; see `certificates.md`.
-- `/settings/app-lock` and the lock cover are drawn (issue #127); the code differences are listed in `app-lock-code-differences` in DESIGN.md. The entry row is drawn on `997:5052` with a description cut to one line.
+- `/settings/app-lock` and the lock cover are drawn (issue #127); the differences from v0.4.1 are listed in `app-lock-code-differences` in DESIGN.md. The entry row is drawn on `997:5052` with a description cut to one line.
 - No web frame exists (web section `859:28` is empty).
 - Allowed-URLs list from `settingsAllowedUrlsSection` is not drawn on this screen.
-- Book requests: the decision (#169, changed in #170) is a row on this screen as well as the card on Home; it is drawn on `997:5052` and the two #147 dialog frames. Code has no such row and still has Settings as the third tab (#172, #251). The profile edit screen (`/settings/profile`) is pushed above this one and keeps whichever tab was selected.
-
-## Implementation status (#124)
-- Rows are `AppListItem` (`lib/shared/components/molecules/app_list_item.dart`, `App/Molecule/Lista/Item`); the API form is `AppTextField` plus `AppButton` with its loading state; sections are separated by 24 dp gaps instead of dividers. The profile card keeps its `ListTile` (it is `App/Molecule/Perfil/Cartão`, not a list row). The guest frame `1112:8331` was not redrawn with the new sections.
-- The theme picker in Figma reuses `Core/Atom/Leitor/Tema de leitura`; the code's five app palettes (`ThemeSwatchGrid`) are not drawn one for one.
-
-## Implementation status (#251)
-- #251: `/settings` is the merged "Perfil e configurações" screen: `AppTopBar` (Stacked, back), profile card with `AppAvatar`, settings, and a "Solicitar livro" row for signed-in users. Sub-pages use the same bar.
+- Book requests: the decision (#169, changed in #170) is a row on this screen as well as the card on Home; it is drawn on `997:5052` and the two #147 dialog frames. v0.4.1 had no such row and Settings was the third tab. The profile edit screen (`/settings/profile`) is pushed above this one and keeps whichever tab was selected.
+- The theme picker in Figma reuses `Core/Atom/Leitor/Tema de leitura`; the five app palettes are not drawn one for one. Sections are separated by 24 dp gaps instead of dividers, and the guest frame `1112:8331` was not redrawn with the new sections.
+- `/settings` is the merged "Perfil e configurações" screen: profile card, settings, and a "Solicitar livro" row for signed-in users; sub-pages share its top bar.

@@ -37,13 +37,13 @@ Derive the treatment from product mechanism and visual world, not a stock catalo
 ## Build for the emotional moment
 
 - **Success:** match the response to the effort and consequence. Major milestones can expand; routine saves should simply feel certain.
-- **Waiting:** show truthful progress, useful context, or product-specific activity (prefer `AppSkeleton` over spinners where shape is known). Never fake work or delay completion to stage a flourish.
+- **Waiting:** show truthful progress, useful context, or product-specific activity (prefer the skeleton atom over spinners where shape is known). Never fake work or delay completion to stage a flourish.
 - **Empty and first use:** make the next action clear before adding personality.
-- **Error and recovery:** lead with the problem and recovery (`AppErrorView` with retry). Warmth may reduce stress; jokes must not trivialize loss, money, privacy, or blocked work.
+- **Error and recovery:** lead with the problem and recovery (the shared error molecule with retry). Warmth may reduce stress; jokes must not trivialize loss, money, privacy, or blocked work.
 - **Repeated interaction:** keep the response satisfying after the hundredth use. Variation is useful only when it remains coherent and predictable enough to trust.
 - **Discovery:** reward curiosity without hiding required functionality.
 
-Copy must use the product's language and live in the ARB files (EN and PT, feature-prefixed keys). Generic whimsy is worse than neutral clarity.
+Copy must use the product's language and live in string resources (EN and PT). Generic whimsy is worse than neutral clarity.
 
 ## Protect the experience
 
@@ -56,7 +56,7 @@ Delight must not:
 - become mandatory, unskippable, or exhausting on repeat;
 - add a package or asset cost disproportionate to the moment.
 
-For authored motion, load [animate.md](animate.md). Respect screen readers (TalkBack/VoiceOver), reduced motion, touch, localization, and cultural context. Nonessential loops stop when the screen is hidden. Make celebration intensity proportional to frequency and consequence.
+For authored motion, load [animate.md](animate.md). Respect screen readers (TalkBack), reduced motion, touch, localization, and cultural context. Nonessential loops stop when the screen is hidden. Make celebration intensity proportional to frequency and consequence.
 
 ## Verify
 

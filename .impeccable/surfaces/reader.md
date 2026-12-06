@@ -4,7 +4,7 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 
 ## Route
 - Figma: Leitor · Imagem, Texto, PDF, EPUB, Ajustes, Acessibilidade, menu de contexto
-- Code: `/chapters/:id` and `/chapters/:id/page/:index` (`lib/features/reading`)
+- Code: `/chapters/:id` and `/chapters/:id/page/:index` (module `reading`, rows `READ-*`)
 
 ## Figma frames
 - `874:2` Leitor · Imagem (scroll contínuo)
@@ -18,18 +18,19 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 - `983:3725` section Leitor · Documento (PDF e EPUB) · Ajustes (#72): six frames, see "Document reader settings (issue #72)"
 
 ## Figma components used
-- `Core/Organism/Leitor/Barra superior` → `.../molecules/reading_top_bar.dart`
-- `App/Organism/Leitor/Barra inferior` → `.../molecules/reading_bottom_bar.dart`
+- `Core/Organism/Leitor/Barra superior` → `ReadingTopBar`
+- `App/Organism/Leitor/Barra inferior` → `ReadingBottomBar`
 - `Core/Organism/Leitor/Progresso por página`
 - `Core/Atom/Leitor/Indicador de página`
-- `Core/Molecule/Leitor/Item de ajuste` → `.../molecules/reader_setting_row.dart` (settings sheet row)
-- `Core/Atom/Leitor/Tema de leitura` → `.../atoms/reader_theme_swatch.dart` (reader theme swatch, 4; label in `color/text` in both states, selected adds a 4 dp `color/primary` dot, #114)
+- `Core/Molecule/Leitor/Item de ajuste` → `ReaderSettingRow` (settings sheet row)
+- `Core/Atom/Leitor/Tema de leitura` → `ReaderThemeSwatch` (reader theme swatch, 4; label in `color/text` in both states, selected adds a 4 dp `color/primary` dot, #114)
 - `Core/Molecule/Leitor/Predefinição · Modo dislexia`
 - `Core/Atom/Leitor/Régua de leitura` → reading ruler
 - `Core/Organism/Menu de contexto/Leitor · página de imagem` → long-press menu
 
 ## Code
-`lib/features/reading/presentation/views/reading_screen.dart`; organisms `image_reader.dart`, `text_reader.dart`, `document_reader.dart`, `reader_settings_sheet.dart`, `text_reader_settings_section.dart`; templates `reading_template.dart`. Reader themes: `lib/core/theme/reader_palette.dart`; preferences: `features/reading/domain/entities/reader_preferences.dart`.
+Kotlin module `android-native/features/reading` (its Rust crate, when it has one, is `crates/features/reading`). The behaviour to match is `docs/parity/reading.md` (rows `READ-*`); the frames above are the visual source of truth. Shared atoms and molecules come from `android-native/design-system` (once #586 lands).
+
 
 ## Tokens used
 - `leitura/fundo`
@@ -67,12 +68,11 @@ Image and text reader against `874:2`, `874:69`, `874:694`, `882:910`, `882:959`
 - Bottom bar: icon over label items (`ReaderBarItem`: Anterior, Ajustes, Próximo; the Próximo icon in `color/primary` and its label in `color/text` (primary is under 4.5:1 as small text), a disabled one muted), on a translucent surface. The fourth item, Capítulos, waits for its destination (#294).
 - Top bar: `AppIconButton` back, serif book title, thin progress line (`ReaderPageProgress`, drawn with `ReaderProgressBar`) for the image reader, from the current page. The top bar keeps its gear, as in the frames, next to the bottom bar's Ajustes.
 - Page pill (`ReaderPagePill`, "Pág. 12 de 19 · 63%") in the image reader's bottom bar. The text reader has no scroll progress in its state, so its "34% · ~9 min restantes" pill is not built yet.
-- Raw widgets replaced: `Switch` by `AppSwitch`, `ElevatedButton` by `AppButton`, `InkWell` by `AppTappable` (theme swatch, navigation row).
 - Split out: long-press menu (#292), settings tabs and Modo noturno (#293), Capítulos destination (#294).
 
 ## Gaps (Figma vs code)
 - Reader themes and the text settings sheet (font, size, line spacing, alignment) are implemented for the text reader only; the accessibility sheet (dyslexia preset, word spacing, reading ruler), the `Geral`/`Aparência`/`Privacidade` tabs and `Modo noturno` are not.
-- PDF and EPUB are proposals in Figma; code has `document_reader.dart` and its scope is not audited.
+- PDF and EPUB are proposals in Figma; the v0.4.1 document reader is a placeholder; its scope is `docs/parity/reading.md`.
 
 ## Image reader settings (issue #70)
 
@@ -88,9 +88,9 @@ Decisions: the background is the shared theme picker (`Core/Atom/Leitor/Tema de 
 Gaps:
 - A disabled stepper button is drawn with 38% opacity on the `Core/Atom/Leitor/Botão ícone` instance; the component has no disabled variant.
 - Paged mode, reading direction (LTR/RTL) and fit width/height (fit height needs paged mode) are not designed; a follow-up issue is pending.
-- "Manter a tela ligada" needs a wakelock dependency in code; the image reader does not apply the reader theme yet (`ReaderThemeScope`).
+- "Manter a tela ligada" needs the keep-screen-on window flag; the image reader does not apply the reader theme yet.
 
-Accessibility for the implementation: the stepper buttons (32 dp) and switches in the Figma components are below 48 dp, so code must pad the hit area to at least 48 dp (`gatuno_lints` small tap target rule). Give the two stepper buttons separate labels (decrease and increase page gap; the current value is in the row title) and expose each switch with its row title as the label. The rows reuse the code molecules `reader_stepper_row.dart` and `reader_setting_row.dart`.
+Accessibility for the implementation: the stepper buttons (32 dp) and switches in the Figma components are below 48 dp, so code must pad the hit area to at least 48 dp (detekt `SmallTapTarget`). Give the two stepper buttons separate labels (decrease and increase page gap; the current value is in the row title) and expose each switch with its row title as the label. The rows reuse the code molecules `reader_stepper_row.dart` and `reader_setting_row.dart`.
 
 ## Document reader settings (issue #72)
 
@@ -109,7 +109,7 @@ Decisions:
 - Components reused (the notes list above omits `Core/Atom/Leitor/Botão ícone`, also used by #70): `Core/Molecule/Leitor/Item de ajuste` (Steps, Selector), `Core/Atom/Leitor/Tema de leitura`, `Core/Atom/Leitor/Botão ícone`. No new tokens; the theme comes from the `leitura/*` tokens.
 - Non-goals: PDF crop margins and an EPUB publisher-styles toggle.
 
-Dependencies on #19 (the PDF and EPUB reader; `document_reader.dart` is still a placeholder): every option here acts on the reader, so none can be applied before #19 exists. The sheet, its preferences model and persistence can be built first.
+Dependencies on #19 (the PDF and EPUB reader; the document reader is still a placeholder): every option here acts on the reader, so none can be applied before #19 exists. The sheet, its preferences model and persistence can be built first.
 
 Gaps:
 - Selectors have no open (dropdown) state in Figma; the implementation can use a bottom sheet or menu, as for the other selector rows.
@@ -130,4 +130,4 @@ Rules in DESIGN.md (Layout, "System bars, edge to edge and immersive reading"); 
 - Immersive frames (all chrome hidden): `1158:10162` image, `1158:10252` text, `1158:10317` PDF, `1158:10418` EPUB; the rule note is `1158:10480`.
 - Toggle: tap on the central third shows or hides all chrome (the reader opens with it shown); scroll never does; bars overlay without reflow, so content does not read the live inset.
 - Bars return on the centre tap, at the end of the chapter and when the settings sheet opens (closing restores the previous state).
-- Status bar icons follow the resolved reader background (`ReaderPalette.background`) by luminance: Padrão follows the app theme, Sépia and Creme are light (dark icons), Alto contraste is black (light icons). No scrim in readers. Code gaps for #234: the bars take the reader palette fill only inside a `ReaderThemeScope` (today `TextReader` alone), so the scope goes around the whole `ReaderOverlayWrapper` in the image, PDF and EPUB readers, which use Padrão until they get a palette.
+- Status bar icons follow the resolved reader background (the resolved reader background) by luminance: Padrão follows the app theme, Sépia and Creme are light (dark icons), Alto contraste is black (light icons). No scrim in readers. Code gaps for #234: the bars take the reader palette fill only inside a `ReaderThemeScope` (today `TextReader` alone), so the scope goes around the whole `ReaderOverlayWrapper` in the image, PDF and EPUB readers, which use Padrão until they get a palette.

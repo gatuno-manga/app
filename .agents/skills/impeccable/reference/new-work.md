@@ -1,10 +1,10 @@
 # New visual work
 
-Use this flow for a new screen or a replacement visual identity in this Flutter app. PRODUCT.md (when it exists) owns product truth. DESIGN.md (when it exists) owns durable visual decisions. The theme code in `lib/core/theme` is the implemented authority. There is no context CLI and no image generation step: read the files directly, and build in code. Complete [init.md](init.md) first when PRODUCT.md is missing; a missing DESIGN.md does not route back to init.
+Use this flow for a new screen or a replacement visual identity in this Compose app. PRODUCT.md (when it exists) owns product truth. DESIGN.md (when it exists) owns durable visual decisions. The theme code in `android-native/design-system` (once #586 lands) is the implemented authority; the feature's `docs/parity/<feature>.md` and `.impeccable/surfaces/` file say what to match. There is no context CLI and no image generation step: read the files directly, and build in code. Complete [init.md](init.md) first when PRODUCT.md is missing; a missing DESIGN.md does not route back to init.
 
 ## 1. Decide what is already true
 
-Read DESIGN.md (if present), `lib/core/theme`, shared components, and a representative screen in the nearest feature.
+Read DESIGN.md (if present), the theme and shared components of `android-native/design-system`, and a representative screen in the nearest feature.
 
 - **Redesign:** preserve product truth, content, function, constraints, and explicit brand commitments; replace the old visual world rather than polishing it.
 - **Established world:** inherit it. A missing DESIGN.md does not erase a coherent identity already in the theme; record it with [document.md](document.md) instead of inventing a replacement.
@@ -46,9 +46,9 @@ Truth binds claims, not demonstrations. In greenfield work, author illustrative 
 
 ## 4. Commit the world
 
-Pick a color strategy before picking colors: Restrained (tinted neutrals plus one accent; the usual choice on screens people operate or read), Committed (one saturated color carries 30-60% of the screen), Full palette (3-4 named roles), or Drenched (the screen is the color). Persuade and Experience screens may take the bolder strategies. Express the strategy through `ColorScheme` roles and ThemeExtensions, not scattered constants. Dark or light is never a default: write one sentence of physical scene and let it force the answer, then make both themes work.
+Pick a color strategy before picking colors: Restrained (tinted neutrals plus one accent; the usual choice on screens people operate or read), Committed (one saturated color carries 30-60% of the screen), Full palette (3-4 named roles), or Drenched (the screen is the color). Persuade and Experience screens may take the bolder strategies. Express the strategy through `ColorScheme` roles and the Gatuno theme extensions, not scattered constants. Dark or light is never a default: write one sentence of physical scene and let it force the answer, then make both themes work.
 
-Choose type from the subject's world, in the screen's register. The app default (Inknut Antiqua via AppTheme) is the established voice; change or add faces only with a reason and a theme-level change, never per widget. On Operate and Read screens a workhorse face is often right. The training-data defaults mean you stopped looking: Fraunces, Playfair Display, Cormorant, Lora, Crimson, Newsreader, Syne, Space Grotesk, Space Mono, IBM Plex, Inter-as-display, DM Sans, DM Serif, Outfit, Plus Jakarta Sans, Instrument Sans.
+Choose type from the subject's world, in the screen's register. The app default (Inknut Antiqua through the theme typography) is the established voice; change or add faces only with a reason and a theme-level change, never per composable. On Operate and Read screens a workhorse face is often right. The training-data defaults mean you stopped looking: Fraunces, Playfair Display, Cormorant, Lora, Crimson, Newsreader, Syne, Space Grotesk, Space Mono, IBM Plex, Inter-as-display, DM Sans, DM Serif, Outfit, Plus Jakarta Sans, Instrument Sans.
 
 Calibration: AI-generated interfaces cluster around a few looks regardless of subject: warm cream ground with a high-contrast serif and terracotta accent; near-black with one neon accent and glowing edges; editorial hairlines with italic display serif and tiny tracked labels; flat saturated ink with black boxes and hard offset shadows. All are legitimate when the brief calls for them. Where the brief leaves the aesthetic free, landing in one means the self-check failed: if someone could guess your aesthetic from the category alone, rework until neither answer is obvious.
 
@@ -66,34 +66,32 @@ For `shape`, return the selected direction to [shape.md](shape.md) and stop befo
 
 Build the chosen direction, not a safer interpretation. The form supplies structure and reading order; the product supplies every fact. Land the first build fully committed; later passes make the committed thing clear, never diluted.
 
-### Atomic Design placement
+### Placement
 
-Decide the level of every piece before writing it.
+Decide where every piece lives before writing it.
 
-| Level | Reusable across features | Feature-specific |
-| --- | --- | --- |
-| Atoms (button, field, badge, skeleton) | `lib/shared/components/atoms/` | `lib/features/<feature>/presentation/components/atoms/` |
-| Molecules (atoms working together) | `lib/shared/components/molecules/` | `lib/features/<feature>/presentation/components/molecules/` |
-| Organisms (self-contained sections) | `lib/shared/components/organisms/` | `lib/features/<feature>/presentation/components/organisms/` |
-| Templates (page layout skeletons) | n/a | `lib/features/<feature>/presentation/components/templates/` |
-| Pages | n/a | `lib/features/<feature>/presentation/views/*_screen.dart` |
+| Piece | Where |
+| --- | --- |
+| Theme, atoms (button, field, badge, skeleton), molecules (atoms working together), image atom | `android-native/design-system` (once #586 lands) |
+| Feature-private composables, the screen composable and its ViewModel | `android-native/features/<feature>/` |
+| Shell, navigation host | `android-native/app/` |
 
 Rules:
 
-- **Reuse first.** Check `lib/shared/components` (AppButton, AppTextField, AppSkeleton, AppErrorView, AppStatusBadge, AppBottomNavBar, ...) before creating anything. Extend an existing component with a variant before adding a near-duplicate.
+- **Reuse first.** Check the atoms and molecules of `android-native/design-system` before creating anything. Extend an existing component with a variant before adding a near-duplicate.
 - **Promote on second use.** A feature component needed by another feature moves to shared.
-- **State lives in ViewModels** (`presentation/view_models`), not in widgets. Components are presentational and take data and callbacks.
-- **All strings through l10n ARB** (`lib/l10n`, EN and PT, feature-prefixed keys). No literals in widgets.
-- **Style from the theme only:** `Theme.of(context).colorScheme`, `textTheme`, and ThemeExtensions. A new token goes into the theme, not into the widget.
-- Use `const` constructors, lazy lists (`ListView.builder`), and keep `setState` scope small.
+- **State lives in ViewModels**, not in composables, and a ViewModel holds presentation state only (Rust owns orchestration). Components are presentational and take data and callbacks.
+- **All strings through string resources** (EN and PT). No literals in composables.
+- **Style from the theme only:** `MaterialTheme.colorScheme`, `MaterialTheme.typography`, and the Gatuno theme extensions. A new token goes into the theme, not into the composable.
+- Use lazy lists (`LazyColumn`), stable parameters, and read state in the narrowest scope.
 
 ### Build order
 
-1. Theme changes first, if the world needs new tokens (`ColorScheme`, `TextTheme`, a ThemeExtension field with `copyWith` and `lerp`, both light and dark).
+1. Theme changes first, if the world needs new tokens (`ColorScheme`, `Typography`, a theme extension field, both light and dark).
 2. New atoms and molecules, each with its states.
 3. Organisms and the template.
-4. The screen and its ViewModel wiring; handle loading (skeleton), empty, error (AppErrorView), offline.
-5. Adaptive layout across window size classes (`LayoutBuilder` or `MediaQuery`, `SafeArea`), then the one motion moment (implicit or explicit animations, `Hero`, honoring `MediaQuery.disableAnimationsOf(context)`).
+4. The screen and its ViewModel wiring; handle loading (skeleton), empty, error (the error molecule), offline.
+5. Adaptive layout across window size classes (`BoxWithConstraints` or `currentWindowAdaptiveInfo()`, `WindowInsets`), then the one motion moment (`animate*AsState`, `Animatable`, shared-element transitions, honoring the system Remove animations setting).
 6. Localization and semantics pass.
 
 ### Principles for every build
@@ -107,8 +105,8 @@ Rules:
 
 ## 7. Inspect and finish
 
-1. Run `flutter analyze` and fix what is mechanical; run existing tests, and add a widget or golden test for new components when the project has them.
-2. Run the app (`flutter run`, hot reload) on the shipped device classes: a small phone, a large phone, and a tablet or desktop window when supported; light and dark; largest text scale; EN and PT. Drive every reachable state (loading, empty, error, offline, long content, pressed, focused). Settle or disable entrance motion before judging a capture, and confirm each screenshot shows what it claims.
-3. Check against [flutter-checklist.md](flutter-checklist.md) and the brief: every requirement present and findable within seconds.
+1. Run `just kotlin-lint` and fix what is mechanical; run existing tests, and add Compose semantic tests for new components.
+2. Run the app (`just emulator`, `just screenshot <name>`) on the shipped device classes: a small phone, a large phone, and a tablet or desktop window when supported; light and dark; largest font scale; EN and PT. Drive every reachable state (loading, empty, error, offline, long content, pressed, focused). Settle or disable entrance motion before judging a capture, and confirm each screenshot shows what it claims.
+3. Check against [compose-checklist.md](compose-checklist.md) and the brief: every requirement present and findable within seconds.
 4. After two inspection rounds stop polishing; report what remains rather than hunting more defects.
 5. For a new or replaced world, offer to record it with [document.md](document.md). Report the final status at its actual scope: do not claim "no issues remain" when only a fix list was checked, and list any synthetic content the user must replace.
