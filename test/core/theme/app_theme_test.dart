@@ -17,6 +17,15 @@ String hex(Color c) {
   return a == 'ff' ? '#$rgb' : '#$rgb$a';
 }
 
+/// Flutter is frozen at v0.4.1 (#331 decision 12) and design.json now tracks
+/// the native theme (Light primary and danger, the badge colours and the
+/// Roboto Mono style came with #387), so the checks that compare it with the
+/// Flutter theme are skipped. #389 and #390 check design.json against the
+/// native theme.
+const _frozenFlutterSkip =
+    'Flutter is frozen at v0.4.1 (#331 decision 12); design.json now tracks '
+    'the native theme, checked by #389/#390';
+
 void main() {
   final design =
       jsonDecode(File('.impeccable/design.json').readAsStringSync())
@@ -82,24 +91,28 @@ void main() {
   test('every design.json color token has a code counterpart', () {
     final code = tokens(AppTheme.lightTheme).keys.map((k) => 'color/$k');
     expect(colors.keys.toSet(), code.toSet());
-  });
+  }, skip: _frozenFlutterSkip);
 
   for (final entry in themes.entries) {
     group('${entry.key} theme', () {
       final theme = entry.value();
 
-      test('palette matches every Figma color token', () {
-        final actual = tokens(theme);
-        for (final key in colors.keys) {
-          final expected =
-              ((colors[key] as Map)['values'] as Map)[entry.key] as String;
-          expect(
-            hex(actual[key.substring('color/'.length)]!),
-            expected,
-            reason: '$key in ${entry.key}',
-          );
-        }
-      });
+      test(
+        'palette matches every Figma color token',
+        skip: _frozenFlutterSkip,
+        () {
+          final actual = tokens(theme);
+          for (final key in colors.keys) {
+            final expected =
+                ((colors[key] as Map)['values'] as Map)[entry.key] as String;
+            expect(
+              hex(actual[key.substring('color/'.length)]!),
+              expected,
+              reason: '$key in ${entry.key}',
+            );
+          }
+        },
+      );
 
       test('ThemeData roles use the Figma tokens', () {
         final p = theme.extension<GatunoColors>()!.palette;
@@ -199,30 +212,34 @@ void main() {
     }
   });
 
-  test('every Figma font family is declared in pubspec.yaml', () {
-    final pubspec = File('pubspec.yaml').readAsStringSync();
-    final families = typography.values
-        .map((t) => (t as Map)['family'] as String)
-        .toSet();
-    for (final f in families) {
-      expect(pubspec, contains('- family: $f\n'));
-    }
-    final assets = RegExp(
-      r'asset: (assets/fonts/\S+\.ttf)',
-    ).allMatches(pubspec).map((m) => m.group(1)!);
-    expect(assets, isNotEmpty);
-    for (final a in assets) {
-      expect(File(a).existsSync(), isTrue, reason: a);
-    }
-    for (final t in typography.values.cast<Map<String, dynamic>>()) {
-      final family = t['family'] as String;
-      final weight = t['weight'] as int;
-      final block = pubspec
-          .split('- family: ')
-          .firstWhere((b) => b.startsWith('$family\n'));
-      expect(block, contains('weight: $weight'), reason: '$family $weight');
-    }
-  });
+  test(
+    'every Figma font family is declared in pubspec.yaml',
+    skip: _frozenFlutterSkip,
+    () {
+      final pubspec = File('pubspec.yaml').readAsStringSync();
+      final families = typography.values
+          .map((t) => (t as Map)['family'] as String)
+          .toSet();
+      for (final f in families) {
+        expect(pubspec, contains('- family: $f\n'));
+      }
+      final assets = RegExp(
+        r'asset: (assets/fonts/\S+\.ttf)',
+      ).allMatches(pubspec).map((m) => m.group(1)!);
+      expect(assets, isNotEmpty);
+      for (final a in assets) {
+        expect(File(a).existsSync(), isTrue, reason: a);
+      }
+      for (final t in typography.values.cast<Map<String, dynamic>>()) {
+        final family = t['family'] as String;
+        final weight = t['weight'] as int;
+        final block = pubspec
+            .split('- family: ')
+            .firstWhere((b) => b.startsWith('$family\n'));
+        expect(block, contains('weight: $weight'), reason: '$family $weight');
+      }
+    },
+  );
 }
 
 void _expectStyle(TextStyle style, Map<String, dynamic> tok, String name) {
