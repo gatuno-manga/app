@@ -1,1 +1,1 @@
-//! Application layer: use cases of the book requests slice.
+//! Application layer of the book-requests feature: use cases.

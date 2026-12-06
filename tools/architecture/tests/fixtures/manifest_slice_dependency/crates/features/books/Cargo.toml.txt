@@ -1,8 +1,0 @@
-[package]
-name = "gatuno-books"
-version = "0.1.0"
-edition = "2024"
-
-[dependencies]
-gatuno-core = { path = "../../core", version = "0.1.0" }
-gatuno-library = { path = "../library", version = "0.1.0" }

@@ -1,1 +1,1 @@
-//! Domain layer: entities, value objects and ports of the authentication slice.
+//! Domain layer of the authentication feature: entities, value objects and ports.

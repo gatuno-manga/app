@@ -2,22 +2,32 @@
 resolver = "3"
 members = [
     "crates/core",
+    "crates/app",
     "crates/ffi",
     "crates/testkit",
     "crates/uniffi-bindgen",
+    "crates/capabilities/logging",
+    "crates/capabilities/store",
+    "crates/capabilities/session",
+    "crates/capabilities/http",
+    "crates/capabilities/realtime",
+    "crates/capabilities/images",
+    "crates/capabilities/device",
+    "crates/domains/preferences",
+    "crates/domains/account",
+    "crates/domains/content",
+    "crates/domains/progress",
+    "crates/domains/downloads",
     "crates/features/app-lock",
     "crates/features/authentication",
+    "crates/features/book-details",
     "crates/features/book-requests",
-    "crates/features/books",
+    "crates/features/browse",
     "crates/features/certificates",
-    "crates/features/downloads",
     "crates/features/home",
-    "crates/features/library",
-    "crates/features/reading",
+    "crates/features/profile",
+    "crates/features/reader",
     "crates/features/settings",
-    "crates/features/sync",
-    "crates/features/users",
-    "crates/features/welcome",
     "tools/architecture",
 ]
 
@@ -48,6 +58,12 @@ rustls-platform-verifier = { version = "=0.7.1", default-features = false }
 jni = "=0.22.4"
 reqwest = { version = "=0.13.5", default-features = false }
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
+tracing = "=0.1.44"
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.156"
+html5ever = "=0.40.1"
+pulldown-cmark = { version = "=0.13.6", default-features = false }
+proptest = "=1.12.0"
 
 [workspace.lints.rust]
 unused = { level = "deny", priority = -1 }
@@ -63,6 +79,8 @@ all = { level = "deny", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
 nursery = { level = "deny", priority = -1 }
 cargo = { level = "deny", priority = -1 }
+# The feature name `test-support` is the one #591 decided for every capability crate.
+redundant_feature_names = "allow"
 allow_attributes = "forbid"
 allow_attributes_without_reason = "forbid"
 unwrap_used = "forbid"

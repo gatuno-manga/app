@@ -1,1 +1,1 @@
-//! Adapters layer: implementations of the certificates ports.
+//! Adapters layer of the certificates feature: implementations of the ports.

@@ -44,5 +44,12 @@ allowed-duplicate-crates = [
     "thiserror",
     "thiserror-impl",
     "windows-sys",
+    # proptest (#539, a dev-dependency of the crates that use it) pulls bit-vec 0.9 beside
+    # 0.10 from rusty-fork's stack, and toml_datetime / toml_edit / winnow in a second
+    # version beside the ones that toml 0.8 pulls.
+    "bit-vec",
+    "toml_datetime",
+    "toml_edit",
+    "winnow",
     "x509-parser",
 ]

@@ -1,0 +1,23 @@
+[package]
+name = "gatuno-realtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+gatuno-core = { path = "../../core", version = "0.1.0" }
+gatuno-session = { path = "../session", version = "0.1.0" }
+
+# Test constructors and seams live behind this feature (#591). Off by default; enabled
+# through [dev-dependencies] only.
+[features]
+test-support = []

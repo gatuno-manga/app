@@ -1,1 +1,1 @@
-//! Application layer: use cases of the home slice.
+//! Application layer of the home feature: use cases.

@@ -70,90 +70,69 @@ check-inline = false
 [[restrict-use]]
 name = "slice-app-lock-is-isolated"
 files = ["**/features/app-lock/src/**"]
-deny = ["gatuno_authentication::**", "gatuno_book_requests::**", "gatuno_books::**", "gatuno_certificates::**", "gatuno_downloads::**", "gatuno_home::**", "gatuno_library::**", "gatuno_reading::**", "gatuno_settings::**", "gatuno_sync::**", "gatuno_users::**", "gatuno_welcome::**", "gatuno_ffi::**"]
+deny = ["gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice app-lock must not use another slice or gatuno-ffi"
 severity = "error"
 
 [[restrict-use]]
 name = "slice-authentication-is-isolated"
 files = ["**/features/authentication/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_book_requests::**", "gatuno_books::**", "gatuno_certificates::**", "gatuno_downloads::**", "gatuno_home::**", "gatuno_library::**", "gatuno_reading::**", "gatuno_settings::**", "gatuno_sync::**", "gatuno_users::**", "gatuno_welcome::**", "gatuno_ffi::**"]
+deny = ["gatuno_app_lock::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice authentication must not use another slice or gatuno-ffi"
+severity = "error"
+
+[[restrict-use]]
+name = "slice-book-details-is-isolated"
+files = ["**/features/book-details/src/**"]
+deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
+message = "slice book-details must not use another slice or gatuno-ffi"
 severity = "error"
 
 [[restrict-use]]
 name = "slice-book-requests-is-isolated"
 files = ["**/features/book-requests/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_books::**", "gatuno_certificates::**", "gatuno_downloads::**", "gatuno_home::**", "gatuno_library::**", "gatuno_reading::**", "gatuno_settings::**", "gatuno_sync::**", "gatuno_users::**", "gatuno_welcome::**", "gatuno_ffi::**"]
+deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice book-requests must not use another slice or gatuno-ffi"
 severity = "error"
 
 [[restrict-use]]
-name = "slice-books-is-isolated"
-files = ["**/features/books/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_requests::**", "gatuno_certificates::**", "gatuno_downloads::**", "gatuno_home::**", "gatuno_library::**", "gatuno_reading::**", "gatuno_settings::**", "gatuno_sync::**", "gatuno_users::**", "gatuno_welcome::**", "gatuno_ffi::**"]
-message = "slice books must not use another slice or gatuno-ffi"
+name = "slice-browse-is-isolated"
+files = ["**/features/browse/src/**"]
+deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
+message = "slice browse must not use another slice or gatuno-ffi"
 severity = "error"
 
 [[restrict-use]]
 name = "slice-certificates-is-isolated"
 files = ["**/features/certificates/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_requests::**", "gatuno_books::**", "gatuno_downloads::**", "gatuno_home::**", "gatuno_library::**", "gatuno_reading::**", "gatuno_settings::**", "gatuno_sync::**", "gatuno_users::**", "gatuno_welcome::**", "gatuno_ffi::**"]
+deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice certificates must not use another slice or gatuno-ffi"
-severity = "error"
-
-[[restrict-use]]
-name = "slice-downloads-is-isolated"
-files = ["**/features/downloads/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_requests::**", "gatuno_books::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_library::**", "gatuno_reading::**", "gatuno_settings::**", "gatuno_sync::**", "gatuno_users::**", "gatuno_welcome::**", "gatuno_ffi::**"]
-message = "slice downloads must not use another slice or gatuno-ffi"
 severity = "error"
 
 [[restrict-use]]
 name = "slice-home-is-isolated"
 files = ["**/features/home/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_requests::**", "gatuno_books::**", "gatuno_certificates::**", "gatuno_downloads::**", "gatuno_library::**", "gatuno_reading::**", "gatuno_settings::**", "gatuno_sync::**", "gatuno_users::**", "gatuno_welcome::**", "gatuno_ffi::**"]
+deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice home must not use another slice or gatuno-ffi"
 severity = "error"
 
 [[restrict-use]]
-name = "slice-library-is-isolated"
-files = ["**/features/library/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_requests::**", "gatuno_books::**", "gatuno_certificates::**", "gatuno_downloads::**", "gatuno_home::**", "gatuno_reading::**", "gatuno_settings::**", "gatuno_sync::**", "gatuno_users::**", "gatuno_welcome::**", "gatuno_ffi::**"]
-message = "slice library must not use another slice or gatuno-ffi"
+name = "slice-profile-is-isolated"
+files = ["**/features/profile/src/**"]
+deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
+message = "slice profile must not use another slice or gatuno-ffi"
 severity = "error"
 
 [[restrict-use]]
-name = "slice-reading-is-isolated"
-files = ["**/features/reading/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_requests::**", "gatuno_books::**", "gatuno_certificates::**", "gatuno_downloads::**", "gatuno_home::**", "gatuno_library::**", "gatuno_settings::**", "gatuno_sync::**", "gatuno_users::**", "gatuno_welcome::**", "gatuno_ffi::**"]
-message = "slice reading must not use another slice or gatuno-ffi"
+name = "slice-reader-is-isolated"
+files = ["**/features/reader/src/**"]
+deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_settings::**", "gatuno_ffi::**"]
+message = "slice reader must not use another slice or gatuno-ffi"
 severity = "error"
 
 [[restrict-use]]
 name = "slice-settings-is-isolated"
 files = ["**/features/settings/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_requests::**", "gatuno_books::**", "gatuno_certificates::**", "gatuno_downloads::**", "gatuno_home::**", "gatuno_library::**", "gatuno_reading::**", "gatuno_sync::**", "gatuno_users::**", "gatuno_welcome::**", "gatuno_ffi::**"]
+deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_ffi::**"]
 message = "slice settings must not use another slice or gatuno-ffi"
-severity = "error"
-
-[[restrict-use]]
-name = "slice-sync-is-isolated"
-files = ["**/features/sync/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_requests::**", "gatuno_books::**", "gatuno_certificates::**", "gatuno_downloads::**", "gatuno_home::**", "gatuno_library::**", "gatuno_reading::**", "gatuno_settings::**", "gatuno_users::**", "gatuno_welcome::**", "gatuno_ffi::**"]
-message = "slice sync must not use another slice or gatuno-ffi"
-severity = "error"
-
-[[restrict-use]]
-name = "slice-users-is-isolated"
-files = ["**/features/users/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_requests::**", "gatuno_books::**", "gatuno_certificates::**", "gatuno_downloads::**", "gatuno_home::**", "gatuno_library::**", "gatuno_reading::**", "gatuno_settings::**", "gatuno_sync::**", "gatuno_welcome::**", "gatuno_ffi::**"]
-message = "slice users must not use another slice or gatuno-ffi"
-severity = "error"
-
-[[restrict-use]]
-name = "slice-welcome-is-isolated"
-files = ["**/features/welcome/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_requests::**", "gatuno_books::**", "gatuno_certificates::**", "gatuno_downloads::**", "gatuno_home::**", "gatuno_library::**", "gatuno_reading::**", "gatuno_settings::**", "gatuno_sync::**", "gatuno_users::**", "gatuno_ffi::**"]
-message = "slice welcome must not use another slice or gatuno-ffi"
 severity = "error"

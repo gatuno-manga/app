@@ -1,1 +1,1 @@
-//! Application layer: use cases of the authentication slice.
+//! Application layer of the authentication feature: use cases.

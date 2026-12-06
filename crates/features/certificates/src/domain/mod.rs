@@ -1,1 +1,1 @@
-//! Domain layer: entities, value objects and ports of the certificates slice.
+//! Domain layer of the certificates feature: entities, value objects and ports.

@@ -80,7 +80,7 @@ fn core_third_party_import_is_reported() -> TestResult {
 
 #[test]
 fn cross_slice_use_is_reported() -> TestResult {
-    assert_reports("cross_slice_use", "slice-books-is-isolated")
+    assert_reports("cross_slice_use", "slice-browse-is-isolated")
 }
 
 #[test]
