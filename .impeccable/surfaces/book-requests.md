@@ -4,7 +4,7 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 
 ## Route
 - Figma: frames in the section "Solicitações — /requests e /requests/create (#129)" (`1052:38112`); the Figma route map has no entry for these routes
-- Code: `/requests` (list) and `/requests/create` (form), `lib/features/book_requests`; home links to `/requests` for signed-in users and to `/auth/signin?redirect=/requests` for guests
+- Code: `/requests` (list) and `/requests/create` (form), module `book-requests`, rows `REQ-*`; home links to `/requests` for signed-in users and to `/auth/signin?redirect=/requests` for guests
 
 ## Figma frames
 - `1052:38263` /requests — mobile (three cards, one per status)
@@ -28,9 +28,8 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 - `App/Organism/Shell/Barra superior` Type=Stacked (back, left-aligned "Solicitações", "+" action) and `App/Organism/Shell/Barra inferior` with Início selected on the five `/requests` frames, drawn in #170 (code in #251 and #172); the five `/requests/create` frames draw `App/Organism/Shell/Barra superior` Type=Stacked (back, left-aligned "Novo Pedido", no actions) and `App/Organism/Shell/Barra inferior` with Início selected, redrawn in #260 (code in #251 and #172)
 
 ## Code
-`lib/features/book_requests/presentation/views/{book_requests_list_page,create_book_request_page}.dart`, `components/molecules/book_request_card.dart`, `components/organisms/create_book_request_form.dart`; `lib/shared/components/atoms/app_status_badge.dart`.
+Kotlin module `android-native/features/book-requests` (its Rust crate, when it has one, is `crates/features/book-requests`). The behaviour to match is `docs/parity/book_requests.md` (rows `REQ-*`); the frames above are the visual source of truth. Shared atoms and molecules come from `android-native/design-system` (once #586 lands).
 
-Shell (#172): `/requests` and `/requests/create` are mounted under every tab root (`/home/requests`, `/library/requests`, `/books/requests`), keep the bar and the opener's tab; the old top-level paths redirect to the Home copy.
 
 ## Tokens used
 - `color/app-background`
@@ -67,7 +66,7 @@ Shell (#172): `/requests` and `/requests/create` are mounted under every tab roo
 
 ## Accessibility
 - Measured by computing the pairs over the card (`color/secondary-60` over `color/app-background`): `color/text` is 10.3:1 or more in every theme. See `figma-contrast` in DESIGN.md for the status tags (1.2-8.7:1 on their tints; `color/warning` in Light is the worst at 1.2:1, `color/success` is 2.2-2.8:1 in Dark, True-dark and Light and `color/danger` 2.5-3.0:1 in Light and Dracula), the link in `color/primary` (3.2:1 in Light) and `color/text-muted` metadata (2.5-4.48:1).
-- The "+" action and the back button are 48 dp targets; the code "+" is an `IconButton` without a tooltip or semantic label.
+- The "+" action and the back button are 48 dp targets; give the "+" a `contentDescription`.
 
 ## Tablet frames (issue #171)
 
@@ -76,12 +75,4 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 - Not drawn. `/requests` and `/requests/create` are reached from the Home card and from a Settings row; they are pushed screens, so on tablets they keep the rail and use `App/Organism/Shell/Barra superior` Stacked with text content 720 dp wide at most.
 
 ## Gaps (Figma vs code)
-- First load, error and empty are drawn in the intended look; code uses a bare `CircularProgressIndicator`, an icon with red text and a raw `ElevatedButton.icon`, and a `Icons.inbox_outlined` empty state.
-- `BookRequestCard` is a Material `Card` (elevation 2); Figma uses the flat `color/secondary-60` card with a `color/border` outline.
-- Code status badge is `labelSmall` bold on a 20% tint with a 50% border; Figma `Core/Atom/Tag` uses `Interface/Rótulo` on 15% and 40% tint tokens.
-- The reason row uses `Core/Atom/Ícone/info` and the date `Core/Atom/Ícone/calendar` (added in #248, Lucide style) where code uses `Icons.info_outline` and `Icons.calendar_today`.
-- Code `AppButton` and Figma `Core/Atom/Botão` are both 48 dp high (#275).
 - The `/requests` frames draw the native `App/Organism/Shell/Barra superior` and `App/Organism/Shell/Barra inferior` of #169 (#170); the `/requests/create` frames draw them too since #260. Entry points are the Home card and a row in the merged profile and settings screen.
-
-## Implementation status (#251)
-- #251: the list and create screens use `AppTopBar` (Stacked); the entries are the Home card and the row on `/settings`.

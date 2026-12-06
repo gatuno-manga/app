@@ -4,7 +4,7 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 
 ## Route
 - Figma: /books/:id — Capítulos (mobile), Capítulos agrupados, Downloads (#165)
-- Code: `/books/:bookId` (`lib/features/books`)
+- Code: `/books/:bookId` (module `books`, rows `BOOK-*`)
 
 ## Figma frames
 - `903:637` /books/:id — Capítulos (mobile)
@@ -41,9 +41,8 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 - `Core/Organism/Menu de contexto/Livro · mais opções` → glass menu in `903:928` (archived in #230 with `903:928`, replaced by the Opções do livro sheet)
 
 ## Code
-`lib/features/books/presentation/views/book_details_screen.dart`.
+Kotlin module `android-native/features/books` (its Rust crate, when it has one, is `crates/features/books`). The behaviour to match is `docs/parity/books.md` (rows `BOOK-*`); the frames above are the visual source of truth. Shared atoms and molecules come from `android-native/design-system` (once #586 lands).
 
-Shell (#172): book detail is pushed inside the tab it was opened from (`/home/books/:bookId`, `/library/books/:bookId`, `/books/:bookId`; `book_details_route.dart`), so the bar stays and Início stays selected when Home opens a book. Links use `context.pushInTab('/books/<id>')`.
 
 ## Tokens used
 - `color/app-background`
@@ -95,23 +94,15 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 
 - Medium: `1104:9365` /books/:id — tablet médio (one column, wide header). Expanded: `1104:9629` /books/:id — tablet expandido (two panes).
 - Components: `App/Organism/Shell/Trilho de navegação` (`1112:9248`, 80 dp, three destinations, replaces the bottom bar from 600 dp up) with Livros selected; `App/Organism/Shell/Barra superior` Stacked; `Core/Atom/Livro/Capa`, `Core/Atom/Tag`, `Core/Atom/Botão`, `Core/Atom/Leitor/Botão ícone`, `Core/Atom/Livro/Aba`, `Core/Molecule/Capítulo/Item` (Layout Mobile at medium, Padrão at expanded).
-- Code: resolved in #253 (`BookDetailsTemplate`, `BookDetailsPanel`). Remaining differences: the action row keeps the ⋮ and sync buttons beside the read button, and the tablet frames' tabs (Capítulos, art, info) are web-only, so code has no tab row.
+- Remaining differences from v0.4.1: the action row keeps the ⋮ and sync buttons beside the read button, and the tablet frames' tabs (Capítulos, art, info) are web-only, so code has no tab row.
 - Not drawn: the downloads, options and selection states and sheets of the phone frames; sheets follow the 640 dp rule in DESIGN.md.
 
 ## Gaps (Figma vs code)
 - ⋮ is one pattern, the "Opções do livro" sheet (`1025:5929`); the floating menu frame `903:928` was archived in #230. The sheet has no Adicionar à Coleção (#35) or Compartilhar because the app has neither.
-- The tab row (Capítulos, Artes, Informações extras, Páginas) scrolls in `903:637` and `906:1075` (#230). Code has no book-detail tab row yet; the rule is in DESIGN.md ("Book detail options and tabs").
-- The book sheet's switch row is `AppSwitchRow` (`Core/Molecule/Interruptor/Item`; it was the reader's `Core/Molecule/Leitor/Item de ajuste` before #126) and "Excluir download" is `AppButton` with `AppButtonVariant.outlinedDanger` at 48 dp; the shell's `AppOfflineBanner` is not drawn in the offline frame.
+- The tab row (Capítulos, Artes, Informações extras, Páginas) scrolls in `903:637` and `906:1075` (#230). v0.4.1 had no book-detail tab row; the rule is in DESIGN.md ("Book detail options and tabs").
 - Mobile frames cover only the chapters tab; other tabs (art, info, related, ratings) are web-only.
 - Admin tools and batch selection are web-only in Figma.
-
-## Implementation status (#251)
-- #251: book detail uses a pinned, transparent `AppTopBar` (Stacked); selection mode swaps in the selection bar through `AppPinnedBarSliver`.
 
 ## System bars (issue #232)
 
 Rules in DESIGN.md (Layout, "System bars, edge to edge and immersive reading"). `903:637` draws the blurred cover under the status bar with `App/Atom/Barra de status` Scrim=On (always light icons); the top bar sits below the inset and the bottom bar extends under the gesture inset.
-
-## Edge to edge (#233)
-
-Code: `SystemUi` (`lib/core/theme/system_ui.dart`) enables edge to edge once in `main` and `ThemedSystemUi` sets the bar icons from the app theme. `BookCoverHero` draws the blurred cover under the status bar on compact and medium (not on expanded, and not when the book has no cover); only its scrim sets the icons (light), so they follow the theme again once it scrolls away. The transparent pinned top bar takes the page color once content scrolls under it. The hero fades out with a mask because the page behind it is a gradient. Not drawn in Figma: the hero's height (code: inset + bar + the cover) and the 35% page tint over the blur.

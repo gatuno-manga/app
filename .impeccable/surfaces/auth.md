@@ -4,7 +4,7 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 
 ## Route
 - Figma: /auth/login, /auth/register (mobile section `859:37`, "Autenticação — login, cadastro")
-- Code: `/auth/signin`, `/auth/signup` (`lib/features/authentication`); `/welcome` (API URL setup) has its own surface file, `welcome.md`
+- Code: `/auth/signin`, `/auth/signup` (module `authentication`, rows `AUTH-*`); `/welcome` (API URL setup) has its own surface file, `welcome.md`
 
 ## Figma frames
 - `954:2559` /auth/signin — mobile
@@ -14,12 +14,13 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 
 ## Figma components used
 - `Core/Atom/Marca/Logo`
-- `App/Atom/Campo/Texto` (new local component, `951:869`; State=Default / Focus / Error) → `lib/shared/components/atoms/app_text_field.dart`
-- `Core/Atom/Botão` (Primary, Text) → `lib/shared/components/atoms/app_button.dart`
+- `App/Atom/Campo/Texto` (new local component, `951:869`; State=Default / Focus / Error) → `AppTextField`
+- `Core/Atom/Botão` (Primary, Text) → `AppButton`
 - `Core/Atom/Ícone/loader` → loading action
 
 ## Code
-`lib/features/authentication/presentation/views/{signin_screen,signup_screen}.dart`, templates and organisms under `presentation/components`; shared `app_text_field.dart`, `app_button.dart`. Welcome: see `welcome.md`.
+Kotlin module `android-native/features/authentication` (its Rust crate, when it has one, is `crates/features/authentication`). The behaviour to match is `docs/parity/authentication.md` (rows `AUTH-*`); the frames above are the visual source of truth. Shared atoms and molecules come from `android-native/design-system` (once #586 lands).
+
 
 ## Tokens used
 - `color/app-background`
@@ -42,10 +43,10 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 ## States in Figma
 - Hints: sign-in password shows "Informe a senha da sua conta."; sign-up shows the full rule. The loading frame dims the action but leaves fields looking active.
 - Default, error and loading for sign-in; default for sign-up. The `Focus` field state exists in the component but no frame shows it.
-- Titles, labels, button text and error messages follow `lib/l10n/app_pt.arb` (`authSignInTitle`, `authEmailLabel`, `authPasswordError`, and so on). Helper hints ("Use o email da sua conta.", "Informe a senha da sua conta.", the sign-up rule hint) and the subtitle are placeholder copy with no l10n key.
+- Titles, labels, button text and error messages follow the Portuguese string resources of the module (the v0.4.1 keys were `authSignInTitle`, `authEmailLabel`, `authPasswordError`, and so on). Helper hints ("Use o email da sua conta.", "Informe a senha da sua conta.", the sign-up rule hint) and the subtitle are placeholder copy with no l10n key.
 
 ## Accessibility
-- Code supports password-manager autofill (autofillHints) and a 'go back' action that pops the route, falling back to `/home`; preserve both when implementing. `/home` is also the post-login destination unless a redirect URL is set.
+- The v0.4.1 app supports password-manager autofill and a 'go back' action that pops the route, falling back to `/home`; preserve both when implementing. `/home` is also the post-login destination unless a redirect URL is set.
 - Sign-up password rules: 8+ characters, uppercase, digit, symbol. Sign-in only checks that the password is not empty (`authPasswordError`).
 - Error text uses `color/danger` (about 4.9:1 on `color/app-background`) and also a red field border and message copy, so color is not the only cue.
 - `color/on-primary` on `color/primary` is about 2.5:1 (see `on-primary-dark` in DESIGN.md); it affects the ENTRAR and CRIAR CONTA buttons.
@@ -59,14 +60,13 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 - Sign in: `1109:10267` medium, `1109:10308` expanded. Sign up: `1109:10345` medium, `1109:10387` expanded.
 - Layout: no rail (auth hides the shell); a centered form 480 dp wide at most with left-aligned title and subtitle; fields and buttons fill the form width.
 - Components: `Core/Atom/Marca/Logo`, `App/Atom/Campo/Texto`, `Core/Atom/Botão` (Primary and Text).
-- Code: #256 (resolved: `AppMaxWidth.form` caps the form at 480 dp, side padding included).
 - Not drawn: the error and loading states (they follow the phone frames inside the same 480 dp form).
 
 ## Gaps (Figma vs code)
-- The Figma section title names the routes /auth/login and /auth/register; code uses `/auth/signin` and `/auth/signup`. The new frames are named after the code routes.
+- The Figma section title names the routes /auth/login and /auth/register; v0.4.1 used `/auth/signin` and `/auth/signup`. The new frames are named after the code routes.
 - `/welcome` (API URL setup) has no frame; tracked in a follow-up issue.
 - Sign-up validation errors (the password rules above) and server errors are not drawn; no web frame exists (web section `859:27` is empty).
-- Neither Figma nor code has a show/hide control on the password field (`obscureText: true`).
+- Neither Figma nor v0.4.1 has a show/hide control on the password field .
 - Autofill hints and the go-back action (pop, falling back to `/home`, for guest use) are not visible in Figma; the frames have no guest back affordance.
 
 ## System bars (issue #232)

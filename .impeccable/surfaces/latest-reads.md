@@ -4,7 +4,7 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 
 ## Route
 - Figma: /latest-reads — mobile
-- Code: no code route (`/latest-reads` does not exist in `lib/`)
+- Code: no route (`/latest-reads` is not a route of the v0.4.1 release; see `docs/parity/home.md`)
 
 ## Figma frames
 - `926:7037` /latest-reads — mobile
@@ -21,7 +21,8 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 - `Core/Atom/Ícone/clock` → empty-state icon
 
 ## Code
-Not implemented in code. Web frames exist too (`925:4328` history, `925:4590` sensitive visible, `925:4849` empty, `925:4955` loading).
+Kotlin module `android-native/features/home` (its Rust crate, when it has one, is `crates/features/home`). The behaviour to match is `docs/parity/home.md` (rows `HOME-*`); the frames above are the visual source of truth. Shared atoms and molecules come from `android-native/design-system` (once #586 lands).
+
 
 ## Tokens used
 - `color/app-background`
@@ -50,5 +51,5 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 - Reference for #132; no code task in #168 builds it.
 
 ## Gaps (Figma vs code)
-- Surface is designed in Figma but has no route or code.
+- Surface is designed in Figma but has no route.
 - Mobile has no loading or sensitive-visible frame (web does).
