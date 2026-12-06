@@ -31,7 +31,7 @@ Run only for material unresolved decisions:
 - Which states and transitions matter: first-run, empty, loading, error, success, permissions, offline, overflow?
 - What fidelity and breadth: exploration, production-ready screen, full flow?
 - What must remain untouched? What would make the result feel wrong even if it looked polished?
-- Which constraints are binding: platform behavior, accessibility, localization (EN and PT), or an existing ViewModel/API?
+- Which constraints are binding: platform behavior, accessibility, localization (EN and PT), or an existing ViewModel or Rust state object?
 
 Never ask for raw color or size values or canned aesthetic lanes. New-work owns visual and structural direction.
 
@@ -48,8 +48,8 @@ Write the smallest useful brief:
 3. **Selected direction:** visual authority, structural thesis, focal moment, implementation consequence.
 4. **Scope and boundaries:** fidelity, breadth, interactivity, named target, what stays untouched, anti-goals.
 5. **States and ranges:** realistic content ranges and material states.
-6. **Interaction and layout:** hierarchy, structure across phone/tablet/desktop size classes, affordances, feedback, transitions; intent, not widget code.
-7. **Placement and constraints:** which shared components to reuse (AppButton, AppTextField, AppSkeleton, AppErrorView, ...), which new atoms/molecules/organisms are needed and where they sit, the ViewModel involved, l10n keys, accessibility needs, and choices a builder must not invent.
+6. **Interaction and layout:** hierarchy, structure across phone/tablet/desktop size classes, affordances, feedback, transitions; intent, not composable code.
+7. **Placement and constraints:** which shared components of `android-native/design-system` to reuse, which new atoms or molecules are needed and where they sit, the ViewModel and the feature's parity rows involved, string resources, accessibility needs, and choices a builder must not invent.
 
 Use three to five bullets when the task is settled; use the full structure only for ambiguous, multi-screen, or standalone planning. Do not restate the conversation.
 

@@ -195,11 +195,11 @@ Illustration or icon (not just text on a blank screen)
 
 **Tooltips and hints**: `Tooltip`, `OverlayEntry`/`CompositedTransformFollower` for anchored coach marks
 **Tours**: a lightweight overlay driven by a ViewModel; avoid adding a package for a few steps
-**Sheets and dialogs**: `showModalBottomSheet`, `showDialog`; support back/dismiss and TalkBack/VoiceOver focus
+**Sheets and dialogs**: `showModalBottomSheet`, `showDialog`; support back/dismiss and TalkBack focus
 **Progress tracking**: persist "seen" flags through the app's existing local storage layer, exposed via a ViewModel
 **Analytics**: Track completion and drop-off points if the app already has analytics
 
-Show onboarding once: track completion and respect dismissals. All copy goes through l10n ARB (`lib/l10n`, EN and PT, feature-prefixed keys). Reuse shared components (`AppButton`, ...) and respect `MediaQuery.disableAnimationsOf(context)` for any animated steps.
+Show onboarding once: track completion and respect dismissals. All copy goes through string resources (EN and PT). Reuse the atoms of `android-native/design-system` and respect the system Remove animations setting for any animated steps.
 
 **Avoid**:
 - Force users through long onboarding before they can use product

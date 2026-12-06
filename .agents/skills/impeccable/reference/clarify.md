@@ -40,7 +40,7 @@ For destructive actions, name the object and consequence. Prefer undo over confi
 
 Use persistent labels; placeholders are examples, not labels. Put format and eligibility requirements before submission. Explain why information is requested only when it is not obvious. Required and optional treatment should be consistent.
 
-Validation says what needs attention and how to correct it without blaming the user. Keep related instructions near the field (`errorText`, `helperText` on `AppTextField`) and expose errors to screen readers via `Semantics`.
+Validation says what needs attention and how to correct it without blaming the user. Keep related instructions near the field (`supportingText` and `isError` on the text field atom) and expose errors to screen readers via `Modifier.semantics`.
 
 ### Errors and permissions
 
@@ -62,19 +62,19 @@ Success confirms the completed outcome and mentions the next consequence only wh
 
 ### Help and instructional text
 
-Helper text answers an implicit question instead of restating the control. Use progressive disclosure for uncommon detail. Tappable text must make sense out of context; icon-only buttons need a `tooltip` or `Semantics` label.
+Helper text answers an implicit question instead of restating the control. Use progressive disclosure for uncommon detail. Tappable text must make sense out of context; icon-only buttons need a `contentDescription` or `Modifier.semantics` label.
 
 ## Voice, accessibility, and localization
 
-All user-facing strings live in the ARB files (`lib/l10n`, EN and PT, feature-prefixed keys); never hardcode them in widgets.
+All user-facing strings live in string resources (EN and PT); never hardcode them in composables. Rust returns typed error codes and Kotlin maps each to a string resource; never show the code.
 
 Voice stays consistent; tone adapts to the moment. Use plain language without flattening terminology the audience genuinely knows.
 
 - Write complete translatable messages rather than concatenated fragments.
-- Use ARB placeholders and ICU plural/select syntax so translators can reorder variables and numbers.
+- Use string resource placeholders and `pluralStringResource` so translators can reorder variables and numbers.
 - Allow expansion instead of abbreviating prematurely.
-- Make `semanticLabel` convey the image's information; exclude decoration with `ExcludeSemantics`.
-- Keep TalkBack/VoiceOver names aligned with visible labels and outcomes.
+- Make `contentDescription` convey the image's information; mark decoration with `contentDescription = null`.
+- Keep TalkBack names aligned with visible labels and outcomes.
 - Do not rely on punctuation, color, or iconography to carry the message alone.
 
 Maintain a short terminology glossary when inconsistency spans the product. Do not vary words for literary effect in an interface.

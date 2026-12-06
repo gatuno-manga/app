@@ -48,7 +48,7 @@ Subtlety requires precision. Quiet without intent collapses to generic.
 Systematically reduce intensity across these dimensions:
 
 ### Color Refinement
-- **Reduce saturation**: Shift from fully saturated to roughly 70-85% saturation (adjust the seed or role in `ColorScheme`, not per widget)
+- **Reduce saturation**: Shift from fully saturated to roughly 70-85% saturation (adjust the seed or role in `ColorScheme`, not per composable)
 - **Soften palette**: Replace bright colors with muted container roles (`primaryContainer`, `surfaceContainer*`)
 - **Reduce color variety**: Use fewer colors more thoughtfully
 - **Neutral dominance**: Let neutrals do more work, use color as accent (10% rule)
@@ -57,10 +57,10 @@ Systematically reduce intensity across these dimensions:
 - **Never gray on color**: Gray text on a colored background reads muddy; use the matching `on*` role or a darker shade of that color
 
 ### Visual Weight Reduction
-- **Typography**: Reduce font weights (w900 to w600, w700 to w500) and decrease sizes where appropriate, by choosing a lighter `TextTheme` role
+- **Typography**: Reduce font weights (`FontWeight.Black` to `SemiBold`, `Bold` to `Medium`) and decrease sizes where appropriate, by choosing a lighter `Typography` role
 - **Hierarchy through subtlety**: Use weight, size, and space instead of color and boldness
 - **White space**: Increase breathing room, reduce density
-- **Borders & lines**: Reduce thickness, lower opacity, or remove entirely (`Divider`, `BorderSide`)
+- **Borders & lines**: Reduce thickness, lower opacity, or remove entirely (`HorizontalDivider`, `BorderStroke`)
 
 ### Simplification
 - **Remove decorative elements**: Gradients, shadows, patterns, textures that don't serve purpose
@@ -72,8 +72,8 @@ Systematically reduce intensity across these dimensions:
 - **Reduce animation intensity**: Shorter distances (10-20dp instead of 40dp), gentler curves
 - **Remove decorative animations**: Keep functional motion, remove flourishes
 - **Subtle micro-interactions**: Replace dramatic effects with gentle feedback
-- **Refined easing**: Use `Curves.easeOutCubic` or `Curves.easeOutQuart` for smooth, understated motion. Never bounce or elastic
-- **Remove animations entirely** if they're not serving a clear purpose, and always honor `MediaQuery.disableAnimationsOf(context)`
+- **Refined easing**: Use `EaseOutCubic` or `EaseOutQuart` for smooth, understated motion. Never bounce or elastic
+- **Remove animations entirely** if they're not serving a clear purpose, and always honor the system Remove animations setting
 
 ### Composition Refinement
 - **Reduce scale jumps**: Smaller contrast between sizes creates a calmer feeling

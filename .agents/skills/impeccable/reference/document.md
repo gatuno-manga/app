@@ -1,8 +1,8 @@
 # Document
 
-Describe how to write a `DESIGN.md` at the repo root that captures the current visual design system of this Flutter app, so agents building new screens stay on-brand. This file only describes the process: do not create DESIGN.md while merely reading it, and never invent one from memory. Write it only when the user asked for `document` (or approved it at the end of new-work).
+Describe how to write a `DESIGN.md` at the repo root that captures the current visual design system of this Compose app, so agents building new screens stay on-brand. This file only describes the process: do not create DESIGN.md while merely reading it, and never invent one from memory. Write it only when the user asked for `document` (or approved it at the end of new-work).
 
-The source of truth for tokens is code: `ThemeData`, `ColorScheme` (Material 3), `TextTheme`, and `ThemeExtension` classes, normally under `lib/core/theme` (here `lib/core/theme/theme.dart`: `AppColors` palette, `AppTheme.lightTheme` / `darkTheme`, and extensions such as `GatunoColors`). **The theme code is normative; DESIGN.md prose explains how to apply it.** Never restate a color value in prose with a different value than the code holds.
+The source of truth for tokens is code: `MaterialTheme`, `ColorScheme` (Material 3), `Typography`, and the Gatuno theme extensions, in the theme of `android-native/design-system` (once #586 lands: the palettes, the light and dark schemes, and extensions such as the Gatuno colors). Until then the fixed palettes are in `.impeccable/design.json`. **The theme code is normative; DESIGN.md prose explains how to apply it.** Never restate a color value in prose with a different value than the code holds.
 
 ## When to run
 
@@ -26,25 +26,25 @@ Decide by scanning first. If there is no theme and no components, offer seed mod
 
 In priority order:
 
-1. **Theme files:** `lib/core/theme/*` (`ThemeData`, `ColorScheme` construction, `ColorScheme.fromSeed` seed and overrides, `TextTheme`, component themes such as `ElevatedButtonThemeData`, `InputDecorationTheme`, `CardTheme`).
+1. **Theme files:** the theme package of `android-native/design-system` (`MaterialTheme`, `ColorScheme` construction, `Typography`, `Shapes`, component defaults such as `ButtonDefaults` and `CardDefaults`).
 2. **ThemeExtensions:** custom semantic tokens (status colors, badge colors, overlays, gradients, spacing). Record `copyWith` / `lerp` coverage and whether light and dark both define them.
 3. **Palette classes:** raw `Color` constants (like `AppColors`). Note which are mapped into the scheme and which are only used directly, since direct use is drift to flag.
-4. **Fonts and assets:** `pubspec.yaml` font families and weights (default is Inknut Antiqua), icon set, image assets.
-5. **Shared components:** `lib/shared/components/{atoms,molecules,organisms}` (AppButton, AppTextField, AppSkeleton, AppErrorView, ...). Note variant APIs and default styles.
-6. **Feature components and screens:** representative ones under `lib/features/<feature>/presentation/components` and `views`.
-7. **Running app:** if useful, screenshots from `flutter run` or golden tests catch values the theme does not show.
+4. **Fonts and assets:** font resources and weights in the app module (default is Inknut Antiqua), icon set, image assets.
+5. **Shared components:** the atoms and molecules of `android-native/design-system`. Note variant APIs and default styles.
+6. **Feature components and screens:** representative ones under `android-native/features/<feature>/`.
+7. **Running app:** if useful, screenshots from the emulator (`just emulator`) or Compose tests tests catch values the theme does not show.
 
 ### Step 2: Auto-extract
 
 For each token class:
 
-- **Colors:** group by Material roles (primary, secondary, tertiary, error, surface and containers, outline) plus the ThemeExtension semantic colors. If the project has one accent, document Primary plus Neutral and omit the rest rather than inventing roles. Note light versus dark.
-- **Typography:** map `TextTheme` roles (display, headline, title, body, label) to observed families, sizes (in logical pixels, dp), weights, and line heights; note scale ratio and the default font.
+- **Colors:** group by Material roles (primary, secondary, tertiary, error, surface and containers, outline) plus the Gatuno theme extension semantic colors. If the project has one accent, document Primary plus Neutral and omit the rest rather than inventing roles. Note light versus dark.
+- **Typography:** map `Typography` roles (display, headline, title, body, label) to observed families, sizes (in logical pixels, dp), weights, and line heights; note scale ratio and the default font.
 - **Elevation:** list the elevation vocabulary (Material surface tint, tonal containers, explicit shadows). Flat and tonal is a valid answer; state it.
 - **Shapes:** corner radii (`BorderRadius`, `shape` in component themes), borders, clipping.
-- **Layout and spacing:** spacing scale, screen padding, `SafeArea` use, density, adaptive behavior (phone, tablet, desktop size classes).
+- **Layout and spacing:** spacing scale, screen padding, `WindowInsets` use, density, adaptive behavior (phone, tablet, desktop size classes).
 - **Components:** for each common component, shape, color roles used, pressed/focused/disabled treatment, internal padding.
-- **Motion:** durations and curves actually used.
+- **Motion:** durations and easings actually used.
 
 Skip anything the project does not have. Do not extract every value; stop at what is reused, since one-offs pollute the system.
 
@@ -62,17 +62,17 @@ Carry a line from PRODUCT.md only when it is a durable brand commitment that con
 
 ### Step 4: Write DESIGN.md
 
-Optional frontmatter names the project and maps the key Flutter tokens, then eight sections in this fixed order. Omit irrelevant sections; do not rename them.
+Optional frontmatter names the project and maps the key theme tokens, then eight sections in this fixed order. Omit irrelevant sections; do not rename them.
 
 ```markdown
 ---
 name: [Project Title]
 description: [one-line tagline]
 theme:
-  source: lib/core/theme/theme.dart
-  seed: "[seed color token, e.g. AppColors.lilac]"
+  source: android-native/design-system/[theme file]
+  palette: "[palette or seed token]"
   fontFamily: "[default family]"
-  extensions: [GatunoColors]
+  extensions: [Gatuno colors]
 ---
 
 # Design System: [Project Title]
@@ -84,16 +84,16 @@ theme:
 ## Colors
 [One sentence on palette character.]
 ### Primary / Secondary / Tertiary / Neutral
-- **[Descriptive Name]** (`colorScheme.primary`, #HEX): [where and why it is used]
+- **[Descriptive Name]** (`MaterialTheme.colorScheme.primary`, #HEX): [where and why it is used]
 ### Semantic (ThemeExtension)
-- **[Name]** (`GatunoColors.x`): [role]
+- **[Name]** (the Gatuno colors extension field): [role]
 ### Named Rules (optional)
 **The [Rule Name] Rule.** [Short doctrine, e.g. accent used on 10% or less of any screen.]
 
 ## Typography
-**Default Font:** [Family] via AppTheme. **Character:** [1-2 sentences.]
+**Default Font:** [Family] through the theme typography. **Character:** [1-2 sentences.]
 ### Hierarchy
-- **Headline** (`textTheme.headlineSmall`, [weight], [size]dp, [line height]): [purpose]
+- **Headline** (`MaterialTheme.typography.headlineSmall`, [weight], [size]dp, [line height]): [purpose]
 - **Title / Body / Label:** [same pattern]
 
 ## Layout
@@ -106,7 +106,7 @@ theme:
 [Corner radius strategy, borders, clipping, recurring silhouettes.]
 
 ## Components
-For each: character line, shape, color roles, states (pressed, focused, disabled, loading, error), distinctive behavior. Name the file (for example `lib/shared/components/atoms/app_button.dart`).
+For each: character line, shape, color roles, states (pressed, focused, disabled, loading, error), distinctive behavior. Name the composable (for example `AppButton`).
 ### Buttons / Inputs / Cards / Navigation / [Signature Component]
 
 ## Do's and Don'ts
@@ -118,7 +118,7 @@ For each: character line, shape, color roles, states (pressed, focused, disabled
 
 ### Step 5: Confirm and refine
 
-Show the user the full file and highlight the non-obvious creative choices (names, rules). Offer to revise a section or add components you missed. Also report theme drift you found (hardcoded colors in widgets, tokens defined but unused) as follow-ups for `extract` or `audit`; do not fix them as part of documenting.
+Show the user the full file and highlight the non-obvious creative choices (names, rules). Offer to revise a section or add components you missed. Also report theme drift you found (hardcoded colors in composables, tokens defined but unused) as follow-ups for `extract` or `audit`; do not fix them as part of documenting.
 
 ## Seed mode
 
@@ -142,7 +142,7 @@ For projects with no visual system yet. Produces a user-chosen scaffold, not fab
 
 ## Pitfalls
 
-- Do not paste raw widget code; translate to descriptive language.
+- Do not paste raw composable code; translate to descriptive language.
 - Do not invent components that do not exist.
 - Do not overwrite an existing DESIGN.md without asking.
 - Do not rename canonical sections.

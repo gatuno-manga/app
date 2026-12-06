@@ -2,7 +2,7 @@
 
 `init` captures durable product truth in PRODUCT.md. It does not invent a visual world and does not write DESIGN.md; [new-work.md](new-work.md) creates or expands one, and [document.md](document.md) records an incumbent one.
 
-This project is a native Flutter app (Material 3, Dart). There is no context CLI: read PRODUCT.md and DESIGN.md directly from the repo root if they exist. They may not exist yet; never invent them from memory.
+This project is a native Android (Jetpack Compose) app (Material 3, Kotlin). There is no context CLI: read PRODUCT.md and DESIGN.md directly from the repo root if they exist. They may not exist yet; never invent them from memory.
 
 ## Step 1: Load current state
 
@@ -17,11 +17,11 @@ Never silently overwrite an existing file or offer DESIGN.md during init. If ano
 
 ## Step 2: Explore the project
 
-Before asking, scan enough to avoid making the user repeat known facts: README and docs; `pubspec.yaml`; feature folders under `lib/features/`; screens under `presentation/views/`; the existing theme in `lib/core/theme`; l10n ARB strings in `lib/l10n` (they reveal product voice and terminology); logos and assets; and accessibility signals (Semantics usage, text scaling handling).
+Before asking, scan enough to avoid making the user repeat known facts: README and docs; `android-native/features/` (one module per feature); the parity checklists in `docs/parity/`; the existing theme in `android-native/design-system` (once #586 lands); string resources (they reveal product voice and terminology); logos and assets; and accessibility signals (semantics usage, font scale handling).
 
 Treat repository evidence as a hypothesis, not user approval. Note visual maturity without documenting, extending, or replacing the world.
 
-Platform is Android and iOS, with desktop optional. Confirm only if the repo contradicts that.
+Platform is Android only (iOS is a non-goal), phones and tablets. Confirm only if the repo contradicts that.
 
 ## Step 3: Interview for product truth
 
@@ -57,7 +57,7 @@ Write only confirmed facts and explicitly marked open decisions. Omit irrelevant
 # Product
 
 ## Platform
-Flutter (Material 3, Dart): Android, iOS, desktop optional.
+Android (Kotlin, Jetpack Compose, Material 3): phones and tablets.
 
 ## Users
 [Primary users, their situation, and job. Add other audiences only when confirmed.]
@@ -87,7 +87,7 @@ Flutter (Material 3, Dart): Android, iOS, desktop optional.
 [Known user needs or required standard. Omit when none was established.]
 ```
 
-New files go at the repo root as `PRODUCT.md`. Write it before any visual-world or screen-concept work. Also load [android.md](android.md) and [ios.md](ios.md) before design work.
+New files go at the repo root as `PRODUCT.md`. Write it before any visual-world or screen-concept work. Also load [android.md](android.md) before design work.
 
 ### Completion gate
 
