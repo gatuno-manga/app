@@ -52,7 +52,7 @@ All routes are relative to a tab root and mounted in every tab branch (pushed th
 
 | ID | Gap | Source | v1 decision | Status | Reason |
 |----|-----|--------|-------------|--------|--------|
-| SET-G1 | In the light theme, primary and danger action text on context menu surfaces is below AA contrast. | issue #174 | fix in v1 | default | |
+| SET-G1 | In the light theme, primary and danger action text on context menu surfaces is below AA contrast. | issue #174 | fix in v1 | default | Provisional until #543. #387 fixed it in the Figma tokens: Light `color/primary` `#cc5e00` becomes `#b65400` and `color/danger` `#ff0000` becomes `#e30000`, both 4.6:1 or more on `color/context-menu-bg` (v0.4.1: 3.8:1 and 3.7:1); #390 checks it in code. |
 | SET-G2 | The theme picker offers six choices but only system, light and dark are the baseline set; dracula, slate and true dark have no contrast audit. | `lib/core/theme/app_theme_choice.dart:7` | keep as v0.4.1 | default | Keep the six choices until the author decides whether to audit or drop the extra three (a scope call). |
 | SET-G3 | A failed theme write is only logged; the user gets no message and the selection just does not change. | `lib/features/settings/presentation/view_models/settings_view_model.dart:147` | fix in v1 | default | |
 | SET-G4 | Export and open logs fail silently when no app can open the file. | `lib/features/settings/presentation/views/settings_screen.dart:87` | fix in v1 | default | |
