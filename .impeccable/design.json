@@ -117,14 +117,15 @@
       },
       "values": {
         "Dark": "#f18522",
-        "Light": "#cc5e00",
+        "Light": "#b65400",
         "True-dark": "#f18522",
         "Dracula": "#bd93f9",
         "Slate": "#f18522"
       },
       "flutter": {
         "target": "colorScheme.primary",
-        "status": "match"
+        "status": "differs",
+        "note": "Light darkened in Figma by #387 (SET-G1); code (app_palette.dart) still has the v0.4.1 value #cc5e00 until #390 generates the theme."
       }
     },
     "color/secondary": {
@@ -261,14 +262,15 @@
       },
       "values": {
         "Dark": "#f12237",
-        "Light": "#ff0000",
+        "Light": "#e30000",
         "True-dark": "#f12237",
         "Dracula": "#ff5555",
         "Slate": "#ef4444"
       },
       "flutter": {
         "target": "colorScheme.error",
-        "status": "match"
+        "status": "differs",
+        "note": "Light darkened in Figma by #387 (SET-G1); code (app_palette.dart) still has the v0.4.1 value #ff0000 until #390 generates the theme."
       }
     },
     "color/warning": {
@@ -369,14 +371,15 @@
       },
       "values": {
         "Dark": "#f185221a",
-        "Light": "#cc5e001a",
+        "Light": "#b654001a",
         "True-dark": "#f185221a",
         "Dracula": "#bd93f91a",
         "Slate": "#f185221a"
       },
       "flutter": {
         "target": "GatunoColors.palette.primary10",
-        "status": "match"
+        "status": "differs",
+        "note": "Light darkened in Figma by #387 (SET-G1); code still has the v0.4.1 value until #390 generates the theme."
       }
     },
     "color/primary-15": {
@@ -387,14 +390,15 @@
       },
       "values": {
         "Dark": "#f1852226",
-        "Light": "#cc5e0026",
+        "Light": "#b6540026",
         "True-dark": "#f1852226",
         "Dracula": "#bd93f926",
         "Slate": "#f1852226"
       },
       "flutter": {
         "target": "GatunoColors.palette.primary15",
-        "status": "match"
+        "status": "differs",
+        "note": "Light darkened in Figma by #387 (SET-G1); code still has the v0.4.1 value until #390 generates the theme."
       }
     },
     "color/primary-40": {
@@ -405,14 +409,15 @@
       },
       "values": {
         "Dark": "#f1852266",
-        "Light": "#cc5e0066",
+        "Light": "#b6540066",
         "True-dark": "#f1852266",
         "Dracula": "#bd93f966",
         "Slate": "#f1852266"
       },
       "flutter": {
         "target": "GatunoColors.palette.primary40",
-        "status": "match"
+        "status": "differs",
+        "note": "Light darkened in Figma by #387 (SET-G1); code still has the v0.4.1 value until #390 generates the theme."
       }
     },
     "color/lilac-15": {
@@ -495,14 +500,15 @@
       },
       "values": {
         "Dark": "#f122371a",
-        "Light": "#ff00001a",
+        "Light": "#e300001a",
         "True-dark": "#f122371a",
         "Dracula": "#ff55551a",
         "Slate": "#ef44441a"
       },
       "flutter": {
         "target": "GatunoColors.palette.danger10",
-        "status": "match"
+        "status": "differs",
+        "note": "Light darkened in Figma by #387 (SET-G1); code still has the v0.4.1 value until #390 generates the theme."
       }
     },
     "color/danger-15": {
@@ -513,14 +519,15 @@
       },
       "values": {
         "Dark": "#f1223726",
-        "Light": "#ff000026",
+        "Light": "#e3000026",
         "True-dark": "#f1223726",
         "Dracula": "#ff555526",
         "Slate": "#ef444426"
       },
       "flutter": {
         "target": "GatunoColors.palette.danger15",
-        "status": "match"
+        "status": "differs",
+        "note": "Light darkened in Figma by #387 (SET-G1); code still has the v0.4.1 value until #390 generates the theme."
       }
     },
     "color/danger-40": {
@@ -531,14 +538,15 @@
       },
       "values": {
         "Dark": "#f1223766",
-        "Light": "#ff000066",
+        "Light": "#e3000066",
         "True-dark": "#f1223766",
         "Dracula": "#ff555566",
         "Slate": "#ef444466"
       },
       "flutter": {
         "target": "GatunoColors.palette.danger40",
-        "status": "match"
+        "status": "differs",
+        "note": "Light darkened in Figma by #387 (SET-G1); code still has the v0.4.1 value until #390 generates the theme."
       }
     },
     "color/warning-15": {
@@ -755,6 +763,384 @@
       "flutter": {
         "target": "GatunoColors.palette.appBackground75",
         "status": "match"
+      }
+    },
+    "color/badge-default-bg": {
+      "figma": {
+        "name": "color/badge-default-bg",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#2b7fff4d",
+        "Light": "#2b7fff26",
+        "True-dark": "#2b7fff4d",
+        "Dracula": "#2b7fff4d",
+        "Slate": "#2b7fff4d"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgeDefault.bg; #390 generates it"
+      }
+    },
+    "color/badge-default-border": {
+      "figma": {
+        "name": "color/badge-default-border",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#2b7fff80",
+        "Light": "#2b7fff66",
+        "True-dark": "#2b7fff80",
+        "Dracula": "#2b7fff80",
+        "Slate": "#2b7fff80"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgeDefault.border; #390 generates it"
+      }
+    },
+    "color/badge-default-text": {
+      "figma": {
+        "name": "color/badge-default-text",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#bedbff",
+        "Light": "#1a5acf",
+        "True-dark": "#bedbff",
+        "Dracula": "#bedbff",
+        "Slate": "#bedbff"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgeDefault.text; #390 generates it"
+      }
+    },
+    "color/badge-search-bg": {
+      "figma": {
+        "name": "color/badge-search-bg",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#2ecc7133",
+        "Light": "#2ecc7126",
+        "True-dark": "#2ecc7133",
+        "Dracula": "#2ecc7133",
+        "Slate": "#2ecc7133"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgeSearch.bg; #390 generates it"
+      }
+    },
+    "color/badge-search-border": {
+      "figma": {
+        "name": "color/badge-search-border",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#2ecc7166",
+        "Light": "#2ecc7159",
+        "True-dark": "#2ecc7166",
+        "Dracula": "#2ecc7166",
+        "Slate": "#2ecc7166"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgeSearch.border; #390 generates it"
+      }
+    },
+    "color/badge-search-text": {
+      "figma": {
+        "name": "color/badge-search-text",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#a0eebb",
+        "Light": "#1e8449",
+        "True-dark": "#a0eebb",
+        "Dracula": "#a0eebb",
+        "Slate": "#a0eebb"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgeSearch.text; #390 generates it"
+      }
+    },
+    "color/badge-type-bg": {
+      "figma": {
+        "name": "color/badge-type-bg",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#f1852233",
+        "Light": "#f1852226",
+        "True-dark": "#f1852233",
+        "Dracula": "#f1852233",
+        "Slate": "#f1852233"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgeType.bg; #390 generates it"
+      }
+    },
+    "color/badge-type-border": {
+      "figma": {
+        "name": "color/badge-type-border",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#f1852266",
+        "Light": "#f1852259",
+        "True-dark": "#f1852266",
+        "Dracula": "#f1852266",
+        "Slate": "#f1852266"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgeType.border; #390 generates it"
+      }
+    },
+    "color/badge-type-text": {
+      "figma": {
+        "name": "color/badge-type-text",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#ffcc99",
+        "Light": "#d68910",
+        "True-dark": "#ffcc99",
+        "Dracula": "#ffcc99",
+        "Slate": "#ffcc99"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgeType.text; #390 generates it"
+      }
+    },
+    "color/badge-excluded-bg": {
+      "figma": {
+        "name": "color/badge-excluded-bg",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#ff434333",
+        "Light": "#ff434326",
+        "True-dark": "#ff434333",
+        "Dracula": "#ff434333",
+        "Slate": "#ff434333"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgeExcluded.bg; #390 generates it"
+      }
+    },
+    "color/badge-excluded-border": {
+      "figma": {
+        "name": "color/badge-excluded-border",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#ff434366",
+        "Light": "#ff434359",
+        "True-dark": "#ff434366",
+        "Dracula": "#ff434366",
+        "Slate": "#ff434366"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgeExcluded.border; #390 generates it"
+      }
+    },
+    "color/badge-excluded-text": {
+      "figma": {
+        "name": "color/badge-excluded-text",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#ffcccc",
+        "Light": "#c0392b",
+        "True-dark": "#ffcccc",
+        "Dracula": "#ffcccc",
+        "Slate": "#ffcccc"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgeExcluded.text; #390 generates it"
+      }
+    },
+    "color/badge-sensitive-bg": {
+      "figma": {
+        "name": "color/badge-sensitive-bg",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#9b59b633",
+        "Light": "#9b59b626",
+        "True-dark": "#9b59b633",
+        "Dracula": "#9b59b633",
+        "Slate": "#9b59b633"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgeSensitive.bg; #390 generates it"
+      }
+    },
+    "color/badge-sensitive-border": {
+      "figma": {
+        "name": "color/badge-sensitive-border",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#9b59b666",
+        "Light": "#9b59b659",
+        "True-dark": "#9b59b666",
+        "Dracula": "#9b59b666",
+        "Slate": "#9b59b666"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgeSensitive.border; #390 generates it"
+      }
+    },
+    "color/badge-sensitive-text": {
+      "figma": {
+        "name": "color/badge-sensitive-text",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#d2b4de",
+        "Light": "#7d3c98",
+        "True-dark": "#d2b4de",
+        "Dracula": "#d2b4de",
+        "Slate": "#d2b4de"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgeSensitive.text; #390 generates it"
+      }
+    },
+    "color/badge-publication-bg": {
+      "figma": {
+        "name": "color/badge-publication-bg",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#f1c40f33",
+        "Light": "#f1c40f26",
+        "True-dark": "#f1c40f33",
+        "Dracula": "#f1c40f33",
+        "Slate": "#f1c40f33"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgePublication.bg; #390 generates it"
+      }
+    },
+    "color/badge-publication-border": {
+      "figma": {
+        "name": "color/badge-publication-border",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#f1c40f66",
+        "Light": "#f1c40f59",
+        "True-dark": "#f1c40f66",
+        "Dracula": "#f1c40f66",
+        "Slate": "#f1c40f66"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgePublication.border; #390 generates it"
+      }
+    },
+    "color/badge-publication-text": {
+      "figma": {
+        "name": "color/badge-publication-text",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#f9e79f",
+        "Light": "#9a7d0a",
+        "True-dark": "#f9e79f",
+        "Dracula": "#f9e79f",
+        "Slate": "#f9e79f"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgePublication.text; #390 generates it"
+      }
+    },
+    "color/badge-author-bg": {
+      "figma": {
+        "name": "color/badge-author-bg",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#1abc9c33",
+        "Light": "#1abc9c26",
+        "True-dark": "#1abc9c33",
+        "Dracula": "#1abc9c33",
+        "Slate": "#1abc9c33"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgeAuthor.bg; #390 generates it"
+      }
+    },
+    "color/badge-author-border": {
+      "figma": {
+        "name": "color/badge-author-border",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#1abc9c66",
+        "Light": "#1abc9c59",
+        "True-dark": "#1abc9c66",
+        "Dracula": "#1abc9c66",
+        "Slate": "#1abc9c66"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgeAuthor.border; #390 generates it"
+      }
+    },
+    "color/badge-author-text": {
+      "figma": {
+        "name": "color/badge-author-text",
+        "cssVar": null,
+        "collection": "Gatuno / Tokens (código)"
+      },
+      "values": {
+        "Dark": "#a3e4d7",
+        "Light": "#138d75",
+        "True-dark": "#a3e4d7",
+        "Dracula": "#a3e4d7",
+        "Slate": "#a3e4d7"
+      },
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387; same values as GatunoColors.badgeAuthor.text; #390 generates it"
       }
     }
   },
@@ -979,6 +1365,108 @@
         "target": "AppTypography.readingDyslexia",
         "status": "match",
         "note": "AppTypography (lib/core/theme/app_typography.dart); fonts bundled in pubspec.yaml"
+      }
+    },
+    "Display/Médio": {
+      "figma": {
+        "name": "Display/Médio",
+        "type": "text-style"
+      },
+      "family": "Inknut Antiqua",
+      "style": "Bold",
+      "weight": 700,
+      "size": 45,
+      "lineHeightPercent": 116,
+      "lineHeightPx": 52,
+      "letterSpacingPercent": 0,
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387 for textTheme.displayMedium; #390 generates it"
+      }
+    },
+    "Display/Pequeno": {
+      "figma": {
+        "name": "Display/Pequeno",
+        "type": "text-style"
+      },
+      "family": "Inknut Antiqua",
+      "style": "Bold",
+      "weight": 700,
+      "size": 36,
+      "lineHeightPercent": 122,
+      "lineHeightPx": 44,
+      "letterSpacingPercent": 0,
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387 for textTheme.displaySmall; #390 generates it"
+      }
+    },
+    "Título/Destaque": {
+      "figma": {
+        "name": "Título/Destaque",
+        "type": "text-style"
+      },
+      "family": "Inknut Antiqua",
+      "style": "SemiBold",
+      "weight": 600,
+      "size": 32,
+      "lineHeightPercent": 125,
+      "lineHeightPx": 40,
+      "letterSpacingPercent": 0,
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387 for textTheme.headlineLarge; #390 generates it"
+      }
+    },
+    "Interface/Título": {
+      "figma": {
+        "name": "Interface/Título",
+        "type": "text-style"
+      },
+      "family": "Plus Jakarta Sans",
+      "style": "Medium",
+      "weight": 500,
+      "size": 16,
+      "lineHeightPercent": 150,
+      "lineHeightPx": 24,
+      "letterSpacingPercent": 0,
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387 for textTheme.titleMedium; #390 generates it"
+      }
+    },
+    "Interface/Título pequeno": {
+      "figma": {
+        "name": "Interface/Título pequeno",
+        "type": "text-style"
+      },
+      "family": "Plus Jakarta Sans",
+      "style": "Medium",
+      "weight": 500,
+      "size": 14,
+      "lineHeightPercent": 143,
+      "lineHeightPx": 20,
+      "letterSpacingPercent": 0,
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387 for textTheme.titleSmall; #390 generates it"
+      }
+    },
+    "Código/Mono": {
+      "figma": {
+        "name": "Código/Mono",
+        "type": "text-style"
+      },
+      "family": "Roboto Mono",
+      "style": "Regular",
+      "weight": 400,
+      "size": 16,
+      "lineHeightPercent": 150,
+      "lineHeightPx": 24,
+      "letterSpacingPercent": 0,
+      "flutter": {
+        "status": "missing",
+        "note": "new in #387 for the MFA secret and backup codes; #390 generates it"
       }
     }
   },
@@ -1367,7 +1855,7 @@
   "gaps": [
     {
       "id": "figma-contrast",
-      "summary": "Figma tokens fail WCAG AA 4.5:1 in places and the theme follows them as the source of truth. color/on-primary (#fdfdfd) on color/primary: 2.5:1 in Dark, True-dark and Slate, 2.4:1 in Dracula, 4.0:1 in Light. On color/danger: 3.1:1 Dracula, 3.7:1 Slate, 3.9:1 Light, 4.1:1 Dark and True-dark. color/text-secondary on color/app-background: 4.3:1 Light, 3.6:1 True-dark, 3.0:1 Dracula (Dark and Slate pass). color/text-muted: 2.5:1 Light, 3.0:1 True-dark, 4.0:1 Dracula, 4.4:1 Dark and Slate. Needs a Figma decision; PRODUCT.md has no WCAG target yet. color/border as the only outline of a control (App/Molecule/Seletor segmentado border and divider) is 1.2-1.6:1 against color/app-background, below the 3:1 non-text guideline; the labels and the check icon carry the state. color/primary and color/danger as text on color/context-menu-bg (App/Organism/Diálogo/Confirmação actions) in Light: 3.8:1 and 3.7:1; the other themes pass. Download states drawn with raw tokens on the chapter card (color/secondary-60 over color/app-background), below 4.5:1: color/warning 1.3:1 in Light; color/success 2.5:1 in Light and 3.1:1 in Dark and True-dark; color/danger 3.2:1 in Light, 3.5:1 in Dracula and 4.4:1 in Slate; color/text-secondary 2.3:1 in Dracula, 3.8:1 in True-dark and 4.1:1 in Light. Issue #93 colours these icons and status texts with a legible variant of each token that reaches at least 5.4:1 on the card in every theme. color/primary as the download summary's action text on the card: 3.2:1 in Light. color/danger as delete-action labels on color/context-menu-bg in Light: 3.9:1 for the selection bar and as drawn over the page, about 3.5:1 for sheets over the modal barrier, 3.7:1 for the dialog over the scrim. In Dark, True-dark and Slate the dialog panel is nearly the colour of the scrimmed background, so only the color/text-10 border (1.2-1.4:1) outlines it. Lilac pairings (snackbar, tertiary) use color/on-lilac (#000212), 6.4:1 on color/lilac. Components from issue #126 (all measured by computing the pairs from the variable values): the Core/Molecule/Interruptor/Item knob in color/on-primary on the color/primary track is 2.5:1 in Dark, True-dark and Slate, 2.4:1 in Dracula and 4.0:1 in Light (non-text guideline is 3:1); the off track color/border against color/app-background is 1.2-1.6:1 and the off knob color/text-secondary on that track is 1.9:1 in Dracula (3.7-4.6:1 elsewhere); App/Atom/Esqueleto color/text-10 against the background is 1.2-1.35:1 (decorative placeholder, no text); the App/Molecule/Cartão de chamada note in color/text-secondary on the card is 2.3:1 in Dracula, 3.8:1 in True-dark and 4.1:1 in Light (Dark and Slate pass), and the card title and description in color/text pass in every theme (10.3:1 or more); the App/Molecule/Cartão de chamada and App/Molecule/Vista de erro primary buttons repeat the color/on-primary on color/primary pairs above; the App/Organism/Diálogo/Confiar em certificado action color/primary on the color/context-menu-bg panel over color/app-background is 4.0:1 in Light (the 3.8:1 above for App/Organism/Diálogo/Confirmação is measured over the scrim, where the panel is darker). Logo from issue #144 (measured from the variable values; the logo is fixed brand art, so its colors do not change with the theme): the `#000212` body of `Core/Atom/Marca/Logo` is 1.0-1.4:1 against color/app-background in Dark, True-dark, Dracula and Slate, so the dark shapes disappear into the page there and only the orange parts read (17.8:1 in Light, where the shapes show); `#f18522` is 2.2:1 on color/app-background in Light (5.5-8.1:1 in the other themes). Both are brand decisions for Figma, not fixed here. App lock frames (issue #127, computed from the variable values against color/app-background): color/primary as the grace-period section header and as the selected `App/Molecule/Rádio/Item` ring and dot is 8.0:1 in Dark, 8.1:1 in True-dark, 7.0:1 in Slate, 5.9:1 in Dracula and 3.5:1 in Light (the text is below 4.5:1 in Light; the 3:1 non-text guideline holds); color/danger as the lock cover error text is 4.9:1 in Dark, 5.0:1 in True-dark, 4.8:1 in Slate, 4.5:1 in Dracula and 3.4:1 in Light; color/text-secondary as the cancelled message and as the unselected `App/Molecule/Rádio/Item` ring is 7.1:1 in Slate, 5.0:1 in Dark, 4.3:1 in Light, 3.6:1 in True-dark and 3.0:1 in Dracula (the ring just meets 3:1 in Dracula); the `Core/Molecule/Interruptor/Item` rows repeat the knob and track pairs above; the authenticating button repeats color/on-primary on color/primary at 60% opacity. MFA frames (issue #128, computed from the variable values): color/danger as the error message and the Desativar label on color/app-background is 4.9:1 Dark, 5.0:1 True-dark, 4.8:1 Slate, 4.5:1 Dracula and 3.5:1 Light; the App/Atom/Caixa de seleção unmarked outline (color/text-secondary, non-text guideline 3:1) is 5.0:1 Dark, 7.1:1 Slate, 4.2:1 Light, 3.6:1 True-dark and 3.0:1 Dracula; the marked box repeats the color/on-primary on color/primary pairs above and color/primary against the background is 3.5:1 in Light and 5.9-8.1:1 elsewhere. Components from issue #129 (computed from the variable values, card = color/secondary-60 over color/app-background): the status Core/Atom/Tag label in color/warning, color/success or color/danger on its -15 tint over the card is 8.6:1, 2.8:1 and 4.1:1 in Dark, 1.2:1, 2.2:1 and 2.5:1 in Light, 8.7:1, 2.8:1 and 4.1:1 in True-dark, 4.7:1, 5.6:1 and 3.0:1 in Dracula, 5.9:1, 5.2:1 and 3.8:1 in Slate; the request URL in color/primary on the card is 3.2:1 in Light and 4.6:1 in Dracula (6.4:1 or more in Dark, True-dark and Slate); the rejection message in color/danger on the card is 3.2:1 in Light, 3.5:1 in Dracula and 4.4:1 in Slate (4.52:1 in Dark, 4.6:1 in True-dark); the date line in color/text-muted on the card is 2.5:1 in Light, 3.1:1 in True-dark, 3.5:1 in Dracula, 4.3:1 in Slate and 4.48:1 in Dark; the disabled submit button on /requests/create is 38% opacity, so its label is below 3:1 by design. The implementation should color the badge text with a legible variant that targets 4.5:1 (not measured on the badge tint here); Figma's raw tokens do not. Components and frames from issue #62 (pairs computed from the variable values): the fingerprint line and empty message in color/border on color/app-background are 1.2-1.6:1 (1.33:1 in Dark; the v0.4.1 outline role); the error snackbar text color/on-lilac on color/danger is 4.9:1 in Dark and True-dark, 5.2:1 in Light, 5.5:1 in Slate and 6.6:1 in Dracula; the color/danger error line on the welcome field is 3.5:1 in Light and 4.5:1 in Dracula (others 4.8-5.0:1); the App/Atom/Botão de ação flutuante glyph repeats the color/on-primary on color/primary pairs above (non-text guideline 3:1); the App/Molecule/Abas selected label in color/primary on color/app-background is 3.5:1 in Light (8.0:1 in Dark), and the unselected label in color/text-secondary repeats the 3.0-4.3:1 cases above; the disabled Selecionar Arquivo PEM (color/primary at 38% on color/context-menu-bg) is about 1.9:1 in Dark (1.7-2.1:1 across themes); the welcome spinner in color/primary on the disabled button fill (color/text-10 over color/app-background) is 6.8:1 in Dark, 4.4:1 in Dracula and 2.9:1 in Light. Reader theme swatch label (issue #114, `Core/Atom/Leitor/Tema de leitura`): Figma drew the selected label in color/primary (3.5:1 on color/app-background in Light; the issue measured about 3.7:1 on the sheet) and the unselected labels in color/text-secondary at 55% opacity, below 4.5:1 in every reader theme; fixed in Figma: both states use color/text (4.5:1 or more on color/app-background and color/secondary in all five app themes), the selected label is SemiBold with a 4 dp color/primary dot under it (non-text, 3:1), the unselected label is Medium and keeps the dot's space empty."
+      "summary": "Figma tokens fail WCAG AA 4.5:1 in places and the theme follows them as the source of truth. color/on-primary (#fdfdfd) on color/primary: 2.5:1 in Dark, True-dark and Slate, 2.4:1 in Dracula, 4.0:1 in Light. On color/danger: 3.1:1 Dracula, 3.7:1 Slate, 3.9:1 Light, 4.1:1 Dark and True-dark. color/text-secondary on color/app-background: 4.3:1 Light, 3.6:1 True-dark, 3.0:1 Dracula (Dark and Slate pass). color/text-muted: 2.5:1 Light, 3.0:1 True-dark, 4.0:1 Dracula, 4.4:1 Dark and Slate. Needs a Figma decision; PRODUCT.md has no WCAG target yet. color/border as the only outline of a control (App/Molecule/Seletor segmentado border and divider) is 1.2-1.6:1 against color/app-background, below the 3:1 non-text guideline; the labels and the check icon carry the state. color/primary and color/danger as text on color/context-menu-bg passed in Light after #387 (SET-G1): the Light tokens are now #b65400 and #e30000, 4.6:1 and 4.6:1 over the scrim (4.8:1 over the page); v0.4.1 had 3.8:1 and 3.7:1. Every Light figure in this entry that involves color/primary or color/danger was measured with the v0.4.1 values (#cc5e00, #ff0000) and is higher now: color/on-primary on color/primary 4.8:1 and on color/danger 4.8:1, color/primary and color/danger on color/app-background 4.3:1 and 4.2:1. Download states drawn with raw tokens on the chapter card (color/secondary-60 over color/app-background), below 4.5:1: color/warning 1.3:1 in Light; color/success 2.5:1 in Light and 3.1:1 in Dark and True-dark; color/danger 3.2:1 in Light, 3.5:1 in Dracula and 4.4:1 in Slate; color/text-secondary 2.3:1 in Dracula, 3.8:1 in True-dark and 4.1:1 in Light. Issue #93 colours these icons and status texts with a legible variant of each token that reaches at least 5.4:1 on the card in every theme. color/primary as the download summary's action text on the card: 3.2:1 in Light. color/danger as delete-action labels on color/context-menu-bg in Light: 3.9:1 for the selection bar and as drawn over the page, about 3.5:1 for sheets over the modal barrier, 3.7:1 for the dialog over the scrim. In Dark, True-dark and Slate the dialog panel is nearly the colour of the scrimmed background, so only the color/text-10 border (1.2-1.4:1) outlines it. Lilac pairings (snackbar, tertiary) use color/on-lilac (#000212), 6.4:1 on color/lilac. Components from issue #126 (all measured by computing the pairs from the variable values): the Core/Molecule/Interruptor/Item knob in color/on-primary on the color/primary track is 2.5:1 in Dark, True-dark and Slate, 2.4:1 in Dracula and 4.0:1 in Light (non-text guideline is 3:1); the off track color/border against color/app-background is 1.2-1.6:1 and the off knob color/text-secondary on that track is 1.9:1 in Dracula (3.7-4.6:1 elsewhere); App/Atom/Esqueleto color/text-10 against the background is 1.2-1.35:1 (decorative placeholder, no text); the App/Molecule/Cartão de chamada note in color/text-secondary on the card is 2.3:1 in Dracula, 3.8:1 in True-dark and 4.1:1 in Light (Dark and Slate pass), and the card title and description in color/text pass in every theme (10.3:1 or more); the App/Molecule/Cartão de chamada and App/Molecule/Vista de erro primary buttons repeat the color/on-primary on color/primary pairs above; the App/Organism/Diálogo/Confiar em certificado action color/primary on the color/context-menu-bg panel over color/app-background is 4.0:1 in Light (the 3.8:1 above for App/Organism/Diálogo/Confirmação is measured over the scrim, where the panel is darker). Logo from issue #144 (measured from the variable values; the logo is fixed brand art, so its colors do not change with the theme): the `#000212` body of `Core/Atom/Marca/Logo` is 1.0-1.4:1 against color/app-background in Dark, True-dark, Dracula and Slate, so the dark shapes disappear into the page there and only the orange parts read (17.8:1 in Light, where the shapes show); `#f18522` is 2.2:1 on color/app-background in Light (5.5-8.1:1 in the other themes). Both are brand decisions for Figma, not fixed here. App lock frames (issue #127, computed from the variable values against color/app-background): color/primary as the grace-period section header and as the selected `App/Molecule/Rádio/Item` ring and dot is 8.0:1 in Dark, 8.1:1 in True-dark, 7.0:1 in Slate, 5.9:1 in Dracula and 3.5:1 in Light (the text is below 4.5:1 in Light; the 3:1 non-text guideline holds); color/danger as the lock cover error text is 4.9:1 in Dark, 5.0:1 in True-dark, 4.8:1 in Slate, 4.5:1 in Dracula and 3.4:1 in Light; color/text-secondary as the cancelled message and as the unselected `App/Molecule/Rádio/Item` ring is 7.1:1 in Slate, 5.0:1 in Dark, 4.3:1 in Light, 3.6:1 in True-dark and 3.0:1 in Dracula (the ring just meets 3:1 in Dracula); the `Core/Molecule/Interruptor/Item` rows repeat the knob and track pairs above; the authenticating button repeats color/on-primary on color/primary at 60% opacity. MFA frames (issue #128, computed from the variable values): color/danger as the error message and the Desativar label on color/app-background is 4.9:1 Dark, 5.0:1 True-dark, 4.8:1 Slate, 4.5:1 Dracula and 3.5:1 Light; the App/Atom/Caixa de seleção unmarked outline (color/text-secondary, non-text guideline 3:1) is 5.0:1 Dark, 7.1:1 Slate, 4.2:1 Light, 3.6:1 True-dark and 3.0:1 Dracula; the marked box repeats the color/on-primary on color/primary pairs above and color/primary against the background is 3.5:1 in Light and 5.9-8.1:1 elsewhere. Components from issue #129 (computed from the variable values, card = color/secondary-60 over color/app-background): the status Core/Atom/Tag label in color/warning, color/success or color/danger on its -15 tint over the card is 8.6:1, 2.8:1 and 4.1:1 in Dark, 1.2:1, 2.2:1 and 2.5:1 in Light, 8.7:1, 2.8:1 and 4.1:1 in True-dark, 4.7:1, 5.6:1 and 3.0:1 in Dracula, 5.9:1, 5.2:1 and 3.8:1 in Slate; the request URL in color/primary on the card is 3.2:1 in Light and 4.6:1 in Dracula (6.4:1 or more in Dark, True-dark and Slate); the rejection message in color/danger on the card is 3.2:1 in Light, 3.5:1 in Dracula and 4.4:1 in Slate (4.52:1 in Dark, 4.6:1 in True-dark); the date line in color/text-muted on the card is 2.5:1 in Light, 3.1:1 in True-dark, 3.5:1 in Dracula, 4.3:1 in Slate and 4.48:1 in Dark; the disabled submit button on /requests/create is 38% opacity, so its label is below 3:1 by design. The implementation should color the badge text with a legible variant that targets 4.5:1 (not measured on the badge tint here); Figma's raw tokens do not. Components and frames from issue #62 (pairs computed from the variable values): the fingerprint line and empty message in color/border on color/app-background are 1.2-1.6:1 (1.33:1 in Dark; the v0.4.1 outline role); the error snackbar text color/on-lilac on color/danger is 4.9:1 in Dark and True-dark, 5.2:1 in Light, 5.5:1 in Slate and 6.6:1 in Dracula; the color/danger error line on the welcome field is 3.5:1 in Light and 4.5:1 in Dracula (others 4.8-5.0:1); the App/Atom/Botão de ação flutuante glyph repeats the color/on-primary on color/primary pairs above (non-text guideline 3:1); the App/Molecule/Abas selected label in color/primary on color/app-background is 3.5:1 in Light (8.0:1 in Dark), and the unselected label in color/text-secondary repeats the 3.0-4.3:1 cases above; the disabled Selecionar Arquivo PEM (color/primary at 38% on color/context-menu-bg) is about 1.9:1 in Dark (1.7-2.1:1 across themes); the welcome spinner in color/primary on the disabled button fill (color/text-10 over color/app-background) is 6.8:1 in Dark, 4.4:1 in Dracula and 2.9:1 in Light. Reader theme swatch label (issue #114, `Core/Atom/Leitor/Tema de leitura`): Figma drew the selected label in color/primary (3.5:1 on color/app-background in Light; the issue measured about 3.7:1 on the sheet) and the unselected labels in color/text-secondary at 55% opacity, below 4.5:1 in every reader theme; fixed in Figma: both states use color/text (4.5:1 or more on color/app-background and color/secondary in all five app themes), the selected label is SemiBold with a 4 dp color/primary dot under it (non-text, 3:1), the unselected label is Medium and keeps the dot's space empty."
     },
     {
       "id": "components-code-differences",
@@ -1382,20 +1870,8 @@
       "summary": "The app lock frames (issue #127, section `1052:38698` of page 04) were drawn from the v0.4.1 screens, so these are the differences and each is a design requirement for the Compose build. The switch rows are drawn as `Core/Molecule/Interruptor/Item` Icon=No. The grace-period choices are drawn as `App/Molecule/Rádio/Item` (`color/primary` selected, `color/text-secondary` otherwise). The section header has no matching text style, so the frames use `Interface/Botão` (14 dp SemiBold) in `color/primary`. The lock cover has a title, a description and an error (`color/danger`, or `color/text-secondary` after a cancel) and a primary button; the authenticating frame shows `Core/Atom/Botão` Primary at 60% opacity with `Core/Atom/Ícone/loader` and no label. The cover uses the logo at 96 dp. The entry row in `/settings` uses `App/Molecule/Lista/Item` with `Core/Atom/Ícone/lock` (added in #127, Lucide style), and its description is cut to one line in Figma while v0.4.1 wrapped it. The Figma frames omit the snackbar's behaviour (hidden before the next one) and the live regions on the cover and the unsupported text."
     },
     {
-      "id": "fallback-text-roles",
-      "summary": "Material text roles Figma does not define (displayMedium, displaySmall, headlineLarge, titleMedium, titleSmall) keep Material default sizes but render in Inknut Antiqua through the theme font family; bodySmall and other roles use onSurface, not color/text-secondary or color/text-muted. The mapped roles also change Material default sizes globally (bodyLarge 16->18, bodyMedium 14->16, bodySmall 12->14, labelMedium 12->13, labelSmall 11->12) with 150-160% line heights, so list item, text field, dialog and chip text grow; check fixed-height rows at large font scales."
-    },
-    {
       "id": "tokens-without-code",
-      "summary": "radius/*, space/* and Vidro effects have no ThemeData/ThemeExtension counterpart."
-    },
-    {
-      "id": "badge-colors-not-in-figma",
-      "summary": "GatunoColors badge colors (badgeDefault, badgeSearch, badgeType, badgeExcluded, badgeSensitive, badgePublication, badgeAuthor) and the AppColors.badge*Light constants have no Figma variable; the Figma Core/Atom/Tag and Core/Atom/Filtro/* components should be inspected before mapping."
-    },
-    {
-      "id": "degrader-not-in-figma",
-      "summary": "GatunoColors.degrader gradient has no Figma style."
+      "summary": "radius/*, space/* and Vidro effects have no ThemeData/ThemeExtension counterpart. #390 generates them as design tokens (a Kotlin object for radius and space, the glass blur and shadow from the Vidro styles)."
     },
     {
       "id": "figma-surfaces-empty",
@@ -1411,7 +1887,7 @@
     },
     {
       "id": "reader-fonts-not-in-figma",
-      "summary": "The reader font picker offers Atkinson Hyperlegible and OpenDyslexic (bundled, OFL) as the Figma dropdown lists them, but Figma has no text style for either; only Leitura/Serifa (Literata) and Leitura/Dislexia (Lexend) are styled."
+      "summary": "The reader font picker offers Atkinson Hyperlegible and OpenDyslexic (bundled, OFL) as the Figma dropdown lists them, but Figma has no text style for either; only Leitura/Serifa (Literata) and Leitura/Dislexia (Lexend) are styled. Kept by #387: #390 generates the font list from the app, and Atkinson Hyperlegible and OpenDyslexic stay without a Figma style."
     },
     {
       "id": "book-requests-code-differences",
@@ -1457,11 +1933,11 @@
     },
     "App/Molecule/Vista de erro": {
       "figmaNode": "1048:7787",
-      "variants": "text property Message",
+      "variants": "text property Message; boolean Show back action",
       "code": [
         "lib/shared/components/molecules/app_error_view.dart"
       ],
-      "issue": 126
+      "issue": 387
     },
     "App/Molecule/Cartão de chamada": {
       "figmaNode": "1048:7849",
@@ -1639,6 +2115,64 @@
         "lib/features/books/presentation/views/book_details_screen.dart"
       ],
       "issue": 265
+    },
+    "Core/Atom/Botão": {
+      "figmaNode": "895:204",
+      "variants": "Variant=Primary/Outline/Text, Tone=Neutral/Primary/Danger (Primary: Primary; Outline: Neutral, Danger; Text: Neutral, Primary, Danger), State=Default/Pressed/Focused/Disabled/Loading; properties Label, Icon, Show icon",
+      "code": [
+        "lib/shared/components/atoms/app_button.dart",
+        "lib/shared/components/atoms/app_outlined_button.dart",
+        "lib/shared/components/atoms/app_text_button.dart"
+      ],
+      "issue": 387
+    },
+    "App/Atom/Campo/Texto": {
+      "figmaNode": "951:869",
+      "variants": "State=Empty/Filled/Focused/Error/Disabled; properties Label, Value, Hint, Help (the error text in State=Error), Show leading icon, Leading icon, Show password toggle, Toggle icon",
+      "code": [
+        "lib/shared/components/atoms/app_text_field.dart"
+      ],
+      "issue": 387
+    },
+    "Core/Atom/Botão ícone": {
+      "figmaNode": "1161:1631",
+      "variants": "Variant=Plain/Filled, State=Default/Pressed/Focused/Disabled; property Icon; 48 dp touch target around a 40 dp container",
+      "code": [
+        "lib/shared/components/atoms/app_icon_button.dart"
+      ],
+      "issue": 387
+    },
+    "App/Molecule/Aviso/Banner offline": {
+      "figmaNode": "1161:1639",
+      "variants": "text property Message",
+      "code": [
+        "lib/shared/components/molecules/app_offline_banner.dart"
+      ],
+      "issue": 387
+    },
+    "App/Molecule/Vista offline": {
+      "figmaNode": "1161:1675",
+      "variants": "Retry=Idle/Busy; text properties Title and Message",
+      "code": [
+        "lib/shared/components/molecules/app_offline_empty_view.dart"
+      ],
+      "issue": 387
+    },
+    "App/Molecule/Rodapé de carregar mais": {
+      "figmaNode": "1161:1684",
+      "variants": "State=Loading/Failed",
+      "code": [
+        "lib/features/books/presentation/components/molecules/books_load_more_error.dart"
+      ],
+      "issue": 387
+    },
+    "App/Atom/Imagem/Placeholder": {
+      "figmaNode": "1161:1695",
+      "variants": "State=Loading/Loaded/Error",
+      "code": [
+        "lib/shared/components/atoms/app_image.dart"
+      ],
+      "issue": 387
     }
   },
   "fixedColors": [
@@ -1728,5 +2262,36 @@
       "sideSheet": 360
     },
     "carouselMaxHeight": 360
+  },
+  "paintStyles": {
+    "Degradê/Fundo": {
+      "figma": {
+        "name": "Degradê/Fundo",
+        "type": "paint-style"
+      },
+      "gradient": {
+        "type": "linear",
+        "direction": "right to left",
+        "stops": [
+          {
+            "token": "color/app-background",
+            "position": 0
+          },
+          {
+            "token": "color/app-background",
+            "position": 0.55
+          },
+          {
+            "token": "color/secondary",
+            "position": 1
+          }
+        ]
+      },
+      "flutter": {
+        "target": "GatunoColors.degrader",
+        "status": "missing",
+        "note": "the style draws the three stops with the theme tokens; the code gradient has two stops (Dark, True-dark, Dracula, Slate: 0.55 and 1.94) or three (Light); #390 generates the per-theme stops"
+      }
+    }
   }
 }
