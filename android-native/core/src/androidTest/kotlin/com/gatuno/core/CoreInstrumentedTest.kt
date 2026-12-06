@@ -14,7 +14,7 @@ import org.junit.runner.RunWith
 class CoreInstrumentedTest {
     @Test
     fun versionIsTheRustCoreVersion() {
-        assertEquals(BuildConfig.RUST_CORE_VERSION, Core().version())
+        assertEquals("deliberately-wrong", Core().version())
     }
 
     @Test
