@@ -208,6 +208,17 @@
             ANDROID_NDK_HOME = nativeNdkRoot;
           };
 
+          # `nix develop .#ci-native-emulator`: the `ci-native` packages and variables
+          # plus the emulator variables, for `just avd`, `just emulator` and
+          # `just native-instrumented` in CI. No Flutter, so it avoids the
+          # import-from-derivation the `emulator` shell inherits from the default
+          # shell. #527 renames it with the other CI names.
+          devShells.ci-native-emulator = pkgs.mkShell {
+            inputsFrom = [ self.devShells.${system}.ci-native ];
+            EMULATOR_SDK_ROOT = emulatorSdkRoot;
+            EMULATOR_SYSTEM_IMAGE = "system-images;android-${emulatorApi};google_apis;${emulatorAbi}";
+          };
+
           # `nix develop .#emulator`: the default shell plus a headless emulator,
           # for `just avd`, `just emulator` and `just screenshot`. Kept separate so
           # the default and CI shells do not download the emulator or the image.

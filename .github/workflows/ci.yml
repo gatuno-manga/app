@@ -109,7 +109,8 @@ jobs:
       # The only step that is not a just recipe: no recipe builds :app and its
       # merged manifests yet. TODO: replace it with that recipe once the justfile
       # owner adds one.
-      - name: Build debug APK and merged manifests
+      # assembleDebugAndroidTest compiles the androidTest sources without an emulator.
+      - name: Build debug APK, androidTest APKs and merged manifests
         run: >-
           nix develop .#ci-native --command bash -c
           'cd android-native && ./gradlew :app:assembleDebug :app:processDebugManifest :app:processReleaseManifest'
@@ -125,3 +126,87 @@ jobs:
           path: android-native/app/build/outputs/apk/debug/*.apk
           retention-days: 7
           if-no-files-found: error
+
+  # Instrumented tests on an emulator. The job always starts (a required check that
+  # a workflow-level `paths` filter skips never reports); the first step decides
+  # whether any emulator step runs, and the job ends green when none does.
+  native-instrumented:
+    name: ci / native-instrumented
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # lfs: gradle-wrapper.jar is an LFS object; without it ./gradlew fails.
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+          fetch-depth: 0
+
+      - name: List changed files
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          run=true
+          # A new branch or a force push has no usable base: run the emulator.
+          if [ -n "$BASE_SHA" ] && ! [[ "$BASE_SHA" =~ ^0+$ ]] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            files="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
+            echo "Changed files:"; echo "$files"
+            if grep -qE '^(android-native/|crates/|Cargo\.toml$|Cargo\.lock$|flake\.nix$|flake\.lock$|justfile$|\.github/)' <<< "$files"; then
+              run=true
+            else
+              run=false
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          [ "$run" = true ] || echo "No native path changed: the emulator steps are skipped."
+
+      - uses: ./.github/actions/setup-native
+        if: steps.changes.outputs.run == 'true'
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # /dev/kvm exists on ubuntu-latest but the runner user cannot open it.
+      - name: Enable KVM for the runner user
+        if: steps.changes.outputs.run == 'true'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          # No fallback to software emulation.
+          test -w /dev/kvm || { echo "::error::/dev/kvm is not writable"; exit 1; }
+
+      - name: Create the AVD
+        if: steps.changes.outputs.run == 'true'
+        run: nix develop .#ci-native-emulator --command just avd
+
+      - name: Boot the emulator
+        if: steps.changes.outputs.run == 'true'
+        run: nix develop .#ci-native-emulator --command just emulator
+
+      # One run, no retry: a failing test fails the job.
+      - name: Run instrumented tests
+        if: steps.changes.outputs.run == 'true'
+        run: nix develop .#ci-native-emulator --command just native-instrumented
+
+      - name: Collect logcat
+        if: failure() && steps.changes.outputs.run == 'true'
+        run: nix develop .#ci-native-emulator --command adb logcat -d > logcat.txt || true
+
+      - name: Upload test report and logcat
+        if: failure() && steps.changes.outputs.run == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-instrumented-report
+          path: |
+            android-native/**/build/reports/androidTests/
+            android-native/**/build/outputs/androidTest-results/
+            logcat.txt
+            /tmp/gatuno-emulator.log
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Stop the emulator
+        if: always() && steps.changes.outputs.run == 'true'
+        run: nix develop .#ci-native-emulator --command just emulator-stop

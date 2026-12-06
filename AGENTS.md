@@ -29,6 +29,7 @@ Run `just` to list every task. The ones you need most:
 | `just kotlin-lint` / `just kotlin-fmt` | You changed Kotlin under `android-native/` (detekt, ktlint, custom rules); `kotlin-fmt` fixes formatting |
 | `just design-tokens` | You touched `DESIGN.md`, `PRODUCT.md`, anything under `.impeccable/`, or `lib/core/theme/` |
 | `just emulator` / `just screenshot <name>` | You need to see the app run or attach a screenshot; inside `nix develop .#emulator` (run `just avd` once). See "Running on an emulator" in `CONTRIBUTING.md`; for a local api to run it against, use the `api-stack` skill (`.agents/skills/api-stack/`) |
+| `just native-instrumented` | You changed native code or an androidTest and need the instrumented tests of every module; needs a running emulator, from `nix develop .#ci-native-emulator` (`just avd`, then `just emulator`; no Flutter) or `.#emulator`. CI runs it as `ci / native-instrumented` |
 | `just check` | Before pushing: `just flutter-check` (format, analyze, tests, lint-rule tests, design tokens, l10n staleness) and `just native-check` (Rust fmt, clippy, tests, arch-lint; detekt, ktlint, Gradle tests; android:process guard). `native-check` needs the NDK: use the default or `ci-native` nix shell |
 
 Claude Code permissions and the Figma plugin are preconfigured in
