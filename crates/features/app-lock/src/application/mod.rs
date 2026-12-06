@@ -1,1 +1,1 @@
-//! Application layer: use cases of the app lock slice.
+//! Application layer of the app-lock feature: use cases.

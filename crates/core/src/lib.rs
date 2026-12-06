@@ -2,3 +2,25 @@
 //!
 //! This crate has no I/O dependencies. Domain layers may import only this
 //! crate and the standard library.
+
+/// The core tier object, built first by `gatuno-ffi`. It carries nothing yet.
+#[derive(Debug)]
+pub struct CoreInfo {}
+
+impl CoreInfo {
+    /// Builds the object.
+    #[must_use]
+    pub const fn build() -> Self {
+        Self {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::CoreInfo;
+
+    #[test]
+    fn build_returns_the_stub() {
+        assert_eq!(format!("{:?}", CoreInfo::build()), "CoreInfo");
+    }
+}

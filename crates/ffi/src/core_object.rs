@@ -1,8 +1,82 @@
 //! The `Core` object exposed to Kotlin.
 
-/// Entry point of the Rust core. One instance lives for the whole process.
-#[derive(Debug, Default, uniffi::Object)]
-pub struct Core {}
+use std::sync::Arc;
+
+use crate::{
+    account, app, app_lock, authentication, book_details, book_requests, browse, certificates,
+    content, core, device, downloads, home, http, images, logging, preferences, profile, progress,
+    reader, realtime, session, settings, store,
+};
+
+/// Declares the typed fields of `Core`, their accessors and the one function that builds them,
+/// all from the list below, which is the tier order: core, capabilities, domains, features,
+/// then the app crate.
+macro_rules! crates {
+    ($($field:ident: $module:ident::$object:ident),+ $(,)?) => {
+        /// Entry point of the Rust core. One instance lives for the whole process. It holds
+        /// one object per crate, built once in tier order.
+        #[derive(Debug, uniffi::Object)]
+        pub struct Core {
+            $($field: Arc<$module::$object>,)+
+        }
+
+        impl Core {
+            /// Builds every crate's object in tier order and records each crate's name.
+            fn assemble(order: &mut Vec<&'static str>) -> Self {
+                Self {
+                    $($field: {
+                        order.push(stringify!($field));
+                        Arc::new($module::$object::build())
+                    },)+
+                }
+            }
+        }
+
+        #[uniffi::export]
+        impl Core {
+            $(
+                /// The crate's object, held by `Core`.
+                #[must_use]
+                pub fn $field(&self) -> Arc<$module::$object> {
+                    Arc::clone(&self.$field)
+                }
+            )+
+        }
+    };
+}
+
+crates! {
+    core_info: core::CoreInfo,
+    logging: logging::Logging,
+    store: store::Store,
+    session: session::Session,
+    http: http::Http,
+    realtime: realtime::Realtime,
+    images: images::Images,
+    device: device::Device,
+    preferences: preferences::Preferences,
+    account: account::Account,
+    content: content::Content,
+    progress: progress::Progress,
+    downloads: downloads::Downloads,
+    authentication: authentication::Authentication,
+    profile: profile::Profile,
+    settings: settings::Settings,
+    app_lock: app_lock::AppLock,
+    home: home::Home,
+    browse: browse::Browse,
+    book_details: book_details::BookDetails,
+    reader: reader::Reader,
+    book_requests: book_requests::BookRequests,
+    certificates: certificates::Certificates,
+    app: app::App,
+}
+
+impl Default for Core {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 
 #[uniffi::export]
 impl Core {
@@ -10,7 +84,7 @@ impl Core {
     #[uniffi::constructor]
     #[must_use]
     pub fn new() -> Self {
-        Self::default()
+        Self::assemble(&mut Vec::new())
     }
 
     /// The version of the Rust core, the `gatuno-ffi` crate version.
@@ -36,6 +110,40 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::Core;
+
+    const TIER_ORDER: [&str; 24] = [
+        "core_info",
+        "logging",
+        "store",
+        "session",
+        "http",
+        "realtime",
+        "images",
+        "device",
+        "preferences",
+        "account",
+        "content",
+        "progress",
+        "downloads",
+        "authentication",
+        "profile",
+        "settings",
+        "app_lock",
+        "home",
+        "browse",
+        "book_details",
+        "reader",
+        "book_requests",
+        "certificates",
+        "app",
+    ];
+
+    #[test]
+    fn crates_are_built_once_in_tier_order() {
+        let mut order = Vec::new();
+        let _core = Core::assemble(&mut order);
+        assert_eq!(order, TIER_ORDER);
+    }
 
     #[test]
     fn version_is_the_crate_version() {

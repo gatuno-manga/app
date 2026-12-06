@@ -16,19 +16,29 @@ crate-type = ["cdylib", "lib"]
 
 [dependencies]
 gatuno-core = { path = "../core", version = "0.1.0" }
+gatuno-app = { path = "../app", version = "0.1.0" }
+gatuno-logging = { path = "../capabilities/logging", version = "0.1.0" }
+gatuno-store = { path = "../capabilities/store", version = "0.1.0" }
+gatuno-session = { path = "../capabilities/session", version = "0.1.0" }
+gatuno-http = { path = "../capabilities/http", version = "0.1.0" }
+gatuno-realtime = { path = "../capabilities/realtime", version = "0.1.0" }
+gatuno-images = { path = "../capabilities/images", version = "0.1.0" }
+gatuno-device = { path = "../capabilities/device", version = "0.1.0" }
+gatuno-preferences = { path = "../domains/preferences", version = "0.1.0" }
+gatuno-account = { path = "../domains/account", version = "0.1.0" }
+gatuno-content = { path = "../domains/content", version = "0.1.0" }
+gatuno-progress = { path = "../domains/progress", version = "0.1.0" }
+gatuno-downloads = { path = "../domains/downloads", version = "0.1.0" }
 gatuno-app-lock = { path = "../features/app-lock", version = "0.1.0" }
 gatuno-authentication = { path = "../features/authentication", version = "0.1.0" }
+gatuno-book-details = { path = "../features/book-details", version = "0.1.0" }
 gatuno-book-requests = { path = "../features/book-requests", version = "0.1.0" }
-gatuno-books = { path = "../features/books", version = "0.1.0" }
+gatuno-browse = { path = "../features/browse", version = "0.1.0" }
 gatuno-certificates = { path = "../features/certificates", version = "0.1.0" }
-gatuno-downloads = { path = "../features/downloads", version = "0.1.0" }
 gatuno-home = { path = "../features/home", version = "0.1.0" }
-gatuno-library = { path = "../features/library", version = "0.1.0" }
-gatuno-reading = { path = "../features/reading", version = "0.1.0" }
+gatuno-profile = { path = "../features/profile", version = "0.1.0" }
+gatuno-reader = { path = "../features/reader", version = "0.1.0" }
 gatuno-settings = { path = "../features/settings", version = "0.1.0" }
-gatuno-sync = { path = "../features/sync", version = "0.1.0" }
-gatuno-users = { path = "../features/users", version = "0.1.0" }
-gatuno-welcome = { path = "../features/welcome", version = "0.1.0" }
 thiserror.workspace = true
 uniffi.workspace = true
 
@@ -57,6 +67,7 @@ all = { level = "deny", priority = -1 }
 pedantic = { level = "deny", priority = -1 }
 nursery = { level = "deny", priority = -1 }
 cargo = { level = "deny", priority = -1 }
+redundant_feature_names = "allow"
 allow_attributes = "forbid"
 allow_attributes_without_reason = "forbid"
 unwrap_used = "forbid"

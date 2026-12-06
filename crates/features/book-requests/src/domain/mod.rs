@@ -1,1 +1,1 @@
-//! Domain layer: entities, value objects and ports of the book requests slice.
+//! Domain layer of the book-requests feature: entities, value objects and ports.

@@ -1,1 +1,1 @@
-//! Domain layer: entities, value objects and ports of the home slice.
+//! Domain layer of the home feature: entities, value objects and ports.

@@ -1,1 +1,1 @@
-//! Domain layer: entities, value objects and ports of the app lock slice.
+//! Domain layer of the app-lock feature: entities, value objects and ports.

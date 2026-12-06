@@ -1,1 +1,1 @@
-//! Adapters layer: implementations of the authentication ports.
+//! Adapters layer of the authentication feature: implementations of the ports.

@@ -1,1 +1,1 @@
-//! Application layer: use cases of the certificates slice.
+//! Application layer of the certificates feature: use cases.

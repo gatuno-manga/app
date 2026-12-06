@@ -1049,6 +1049,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "gatuno-account"
+version = "0.1.0"
+dependencies = [
+ "gatuno-core",
+]
+
+[[package]]
+name = "gatuno-app"
+version = "0.1.0"
+dependencies = [
+ "gatuno-account",
+ "gatuno-content",
+ "gatuno-core",
+ "gatuno-device",
+ "gatuno-downloads",
+ "gatuno-http",
+ "gatuno-images",
+ "gatuno-logging",
+ "gatuno-preferences",
+ "gatuno-progress",
+ "gatuno-realtime",
+ "gatuno-session",
+ "gatuno-store",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "gatuno-app-lock"
 version = "0.1.0"
 dependencies = [
@@ -1074,6 +1101,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "gatuno-book-details"
+version = "0.1.0"
+dependencies = [
+ "gatuno-core",
+]
+
+[[package]]
 name = "gatuno-book-requests"
 version = "0.1.0"
 dependencies = [
@@ -1081,7 +1115,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "gatuno-books"
+name = "gatuno-browse"
 version = "0.1.0"
 dependencies = [
  "gatuno-core",
@@ -1092,6 +1126,14 @@ name = "gatuno-certificates"
 version = "0.1.0"
 dependencies = [
  "gatuno-core",
+]
+
+[[package]]
+name = "gatuno-content"
+version = "0.1.0"
+dependencies = [
+ "gatuno-core",
+ "gatuno-preferences",
 ]
 
 [[package]]
@@ -1107,30 +1149,49 @@ dependencies = [
 ]
 
 [[package]]
-name = "gatuno-downloads"
+name = "gatuno-device"
 version = "0.1.0"
 dependencies = [
  "gatuno-core",
 ]
 
 [[package]]
+name = "gatuno-downloads"
+version = "0.1.0"
+dependencies = [
+ "gatuno-content",
+ "gatuno-core",
+ "gatuno-preferences",
+]
+
+[[package]]
 name = "gatuno-ffi"
 version = "0.1.0"
 dependencies = [
+ "gatuno-account",
+ "gatuno-app",
  "gatuno-app-lock",
  "gatuno-authentication",
+ "gatuno-book-details",
  "gatuno-book-requests",
- "gatuno-books",
+ "gatuno-browse",
  "gatuno-certificates",
+ "gatuno-content",
  "gatuno-core",
+ "gatuno-device",
  "gatuno-downloads",
  "gatuno-home",
- "gatuno-library",
- "gatuno-reading",
+ "gatuno-http",
+ "gatuno-images",
+ "gatuno-logging",
+ "gatuno-preferences",
+ "gatuno-profile",
+ "gatuno-progress",
+ "gatuno-reader",
+ "gatuno-realtime",
+ "gatuno-session",
  "gatuno-settings",
- "gatuno-sync",
- "gatuno-users",
- "gatuno-welcome",
+ "gatuno-store",
  "jni",
  "rustls-platform-verifier",
  "thiserror 2.0.21",
@@ -1145,14 +1206,68 @@ dependencies = [
 ]
 
 [[package]]
-name = "gatuno-library"
+name = "gatuno-http"
+version = "0.1.0"
+dependencies = [
+ "gatuno-core",
+ "gatuno-session",
+]
+
+[[package]]
+name = "gatuno-images"
+version = "0.1.0"
+dependencies = [
+ "gatuno-core",
+ "gatuno-http",
+ "gatuno-store",
+]
+
+[[package]]
+name = "gatuno-logging"
 version = "0.1.0"
 dependencies = [
  "gatuno-core",
 ]
 
 [[package]]
-name = "gatuno-reading"
+name = "gatuno-preferences"
+version = "0.1.0"
+dependencies = [
+ "gatuno-core",
+]
+
+[[package]]
+name = "gatuno-profile"
+version = "0.1.0"
+dependencies = [
+ "gatuno-core",
+]
+
+[[package]]
+name = "gatuno-progress"
+version = "0.1.0"
+dependencies = [
+ "gatuno-content",
+ "gatuno-core",
+]
+
+[[package]]
+name = "gatuno-reader"
+version = "0.1.0"
+dependencies = [
+ "gatuno-core",
+]
+
+[[package]]
+name = "gatuno-realtime"
+version = "0.1.0"
+dependencies = [
+ "gatuno-core",
+ "gatuno-session",
+]
+
+[[package]]
+name = "gatuno-session"
 version = "0.1.0"
 dependencies = [
  "gatuno-core",
@@ -1166,7 +1281,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "gatuno-sync"
+name = "gatuno-store"
 version = "0.1.0"
 dependencies = [
  "gatuno-core",
@@ -1182,20 +1297,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "wiremock",
-]
-
-[[package]]
-name = "gatuno-users"
-version = "0.1.0"
-dependencies = [
- "gatuno-core",
-]
-
-[[package]]
-name = "gatuno-welcome"
-version = "0.1.0"
-dependencies = [
- "gatuno-core",
 ]
 
 [[package]]
@@ -2843,9 +2944,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.156"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "5ff6772e1658675ee7446b4443a9723add91340a1081c4e31432767c910f7cc3"
 dependencies = [
  "itoa",
  "memchr",

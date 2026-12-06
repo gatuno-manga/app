@@ -1,1 +1,1 @@
-//! Adapters layer: implementations of the app lock ports.
+//! Adapters layer of the app-lock feature: implementations of the ports.

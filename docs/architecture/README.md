@@ -74,8 +74,8 @@ Notes on the table:
 - **Names.** Every package is named `gatuno-<name>`, after its directory
   (#539). A lib named `http` would collide with the `http` crate that reqwest
   uses, so no crate drops the prefix. The text of this document also uses the
-  short name: `http` is `gatuno-http`. The name of the app crate's package is
-  in [Open questions](#open-questions).
+  short name: `http` is `gatuno-http`. The app crate is `gatuno-app`
+  ([The app tier](#the-app-tier)).
 - **The tool tier** is outside the tier order (#541). A crate of the app tiers
   never lists a tool crate in `[dependencies]` or `[build-dependencies]`.
   `gatuno-testkit` may depend on any crate below `ffi`. `uniffi-bindgen` and
@@ -237,6 +237,12 @@ Rust decides where the app must be. The platform shell holds the back stack
 and tab state, and reconciles them when Rust says the destination changed.
 The shell also keeps what differs per platform: the back gesture, windows,
 permissions, notification display and Workers. `ffi` contains no logic.
+
+**The crate.** The app tier is one crate, in `crates/app`, with the package
+name `gatuno-app` (lib `gatuno_app`), after its directory like every other
+package (#539). There is no `gatuno-lifecycle`: the lifecycle and network
+wiring is the `wiring` module of this crate, not a crate of its own, and the
+app tier has no second crate.
 
 **Modules.** The app crate has one module per flow (#539), each filled by one
 task: `config` (#384), `bootstrap` (#402), `destinations` (#408), `navigation`

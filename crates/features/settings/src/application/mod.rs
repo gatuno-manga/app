@@ -1,1 +1,1 @@
-//! Application layer: use cases of the settings slice.
+//! Application layer of the settings feature: use cases.

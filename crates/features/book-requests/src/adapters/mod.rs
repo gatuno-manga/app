@@ -1,1 +1,1 @@
-//! Adapters layer: implementations of the book requests ports.
+//! Adapters layer of the book-requests feature: implementations of the ports.

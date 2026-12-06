@@ -1,1 +1,1 @@
-//! Domain layer: entities, value objects and ports of the settings slice.
+//! Domain layer of the settings feature: entities, value objects and ports.
