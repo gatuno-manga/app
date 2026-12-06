@@ -359,8 +359,8 @@ yet; remove the tag when that issue merges.
   ([ADR 0002](docs/decisions/0002-newtypes-across-uniffi.md)).
 - **Feature registration.** A feature edits only its own crate
   (`crates/features/<name>/`) and module (`android-native/features/<name>/`).
-  Kotlin discovers modules and their `FeatureEntry` automatically; the Rust list
-  is explicit in `crates/ffi/src/registry.rs`. Steps: "Adding a feature to the
+  Kotlin discovers modules and their `FeatureEntry` automatically; Rust has no
+  feature registry. Steps: "Adding a feature to the
   native app" in `CONTRIBUTING.md`. Never add a line to a shared file for a
   stubbed feature.
 - **Orchestration.** Rust owns all orchestration: sync, downloads, token
