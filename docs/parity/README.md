@@ -3,9 +3,19 @@
 Gatuno v1.0.0 is a rewrite as an Android-only app (Rust core, Kotlin Compose
 screens). Its definition of done is behaviour parity with the Flutter release
 **v0.4.1** for all 13 features: capabilities, routes, offline behaviour and
-accessibility including TalkBack. Visuals follow the refined Figma frames, not
+accessibility including TalkBack. The checklists are grouped by v0.4.1 feature
+folder and describe behaviour, not structure: they do not say which crate or
+Kotlin module implements a row. Visuals follow the refined Figma frames, not
 the Flutter look. Context and decisions: epic #331 (decisions 12 and 13),
 checklists #360, this skeleton #361.
+
+The design of the app is [docs/architecture/README.md](../architecture/README.md).
+[parity-placement.md](../architecture/parity-placement.md) is the record of the
+first placement run, which gave each row a home. It predates later decisions
+(it still places `LOCK-C1`, `LOCK-C4`, `LOCK-C10` and `LOCK-C15` in `app-lock`
+and has no `device` rows), so it is not the authority: when it disagrees with
+the open issue that cites a row, that issue decides the row's home and its
+implementer.
 
 Every file here was written from the `v0.4.1` tag, not from `main`.
 
@@ -41,13 +51,54 @@ Each file has four checklists and a gap table:
 
 Capability, route, offline and accessibility rows are checkboxes with stable
 IDs (`AUTH-C1`, `-R`, `-O`, `-A`). Gap rows (`-G`) are table rows whose Status
-is their tick, see "Known gaps". A feature story ticks a row when the Compose
-implementation matches it. IDs are never renumbered or reused, so issues and
+is their tick, see "Known gaps". The task that cites a row ticks it when its tests
+pass, whatever tier the task is in. The tick is not device verification, see
+"Device verification". IDs are never renumbered or reused, so issues and
 #488 can cite them. All checkboxes start unticked: the release soak (#331
 decision 15a) needs every checkbox ticked, except a row that is not a
 checkbox (it records behaviour v1 drops, such as `CERT-C10`) and rows marked
 conditional on a spike (the certificates rows and `SET-C13`, conditional on
-`CERT-G2`), which are waived if spike #426 drops the feature.
+`CERT-G2`), which are waived if spikes #433 and #434 drop the feature.
+
+## Device verification
+
+A row has two records with two owners. The tick says the tests of the task that
+cites the row pass. The **device-verified mark** says the row was seen on a
+device against a real server.
+
+- **Mark.** On a checklist row it is the suffix `(device: <build>)` at the end
+  of the row's line. `<build>` names the build that was checked: a tag, or the
+  short commit hash of `main` when no tag exists yet (7 to 12 lower-case
+  hexadecimal digits). On a gap row it is the same text after the status, in the
+  Status cell.
+- **Waiver.** `(device: waived, #N)` in the same place, where `#N` is the issue
+  that records the reason and the author's agreement. A waiver with no issue
+  number is invalid. A row carries at most one suffix, a mark or a waiver.
+- **Who writes it.** Only #490 sets a mark or a waiver. A story or a task never
+  sets, edits or removes one, except that a task that changes a marked row's
+  behaviour removes the mark in the same pull request.
+- **Who reads it.** The release gate: #497 and #504 need every row marked or
+  waived, except the rows they already exempt (rows that are not checkboxes,
+  rows waived by a spike, confirmed `keep` and `defer` gap rows). The tick alone
+  does not pass the gate. `just parity-check` (added by #504) lists the rows that
+  are ticked and neither marked nor waived.
+
+#490, #497 and #504 parse the suffix with these regular expressions. The mark
+has one expression that accepts both forms of `<build>`:
+
+```text
+mark:   \(device: (v\d+\.\d+\.\d+(-rc\.\d+)?|[0-9a-f]{7,12})\)
+waiver: \(device: waived, #[1-9]\d*\)
+```
+
+Examples:
+
+```text
+- [x] **AUTH-C1** Sign-in works. (device: v1.0.0-rc.1)
+- [x] **AUTH-C2** Sign-in works. (device: 05c0ba7)
+- [ ] **CERT-C1** The list opens. (device: waived, #433)
+| AUTH-G1 | ... | ... | fix in v1 | done (device: 05c0ba7) | ... |
+```
 
 ## Known gaps
 
@@ -75,7 +126,7 @@ The **v1 decision** column follows one policy:
 - iOS-only behaviour is `drop (iOS dropped)`;
 - a behaviour #331 already settled uses its own value
   (`keep placeholder (non-goal, #331)`, `drop (decision #331 9)`), and one that
-  waits on a spike is `open (spike #426)`.
+  waits on a spike is `open (spikes #433, #434)`.
 
 The **Status** column moves `default` (a proposal), then `confirmed` (the
 author settled the replicate-or-fix question for the row, the open question in
