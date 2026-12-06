@@ -72,12 +72,8 @@ items = [
     { title = "backlog", description = "Unscheduled work, promoted to a release when planned", state = "open" },
 ]
 
-[github.issues.rules]
-cycle = true
-labels = true
-membership = false
-milestone = true
-parent = false
-release = true
-# Releases (vX.Y.Z) plus the unscheduled bucket; backlog has no release order, so the release rule skips it.
-milestone_format = "^(v\\d+\\.\\d+\\.\\d+|backlog)$"
+[workflow]
+extends = "builtin:tools"
+
+[workflow.params]
+milestone_format = '^(v\d+\.\d+\.\d+|backlog)$'

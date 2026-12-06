@@ -280,7 +280,7 @@ An epic goes in the release of its latest child, or a later one when something
 blocks it. The `release` rule fails when a child sits in a later release than
 its open parent, or a blocker in a later release than the issue it blocks;
 `backlog` has no release order, so it is exempt. Add a new release milestone by
-declaring it in `tools.toml` and running `tools repo sync --milestones`.
+declaring it in `tools.toml` and running `tools repo milestones sync`.
 
 The pre-push hook runs `tools issues check`, which validates the label, cycle,
 milestone and release rules.
