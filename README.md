@@ -55,10 +55,10 @@ so commit from inside the dev shell.
 ### CI
 
 The CI workflow runs the shared Flutter pipeline (`just check` is a local gate,
-not a CI mirror: the design token check does not run in CI). The Tools workflow's
-`tools repo check` step only checks labels and milestones: the default CI token cannot read repository
-merge settings. Verify those locally with `just repo-check` (needs a token that
-can read them).
+not a CI mirror: the design token check does not run in CI). The Tools workflow runs `tools issues check` and
+`tools repo check` with the `TOOLS_TOKEN` secret, a fine-grained token that can
+read repository merge settings (the default CI token cannot). Locally,
+`just repo-check` needs a token that can read them.
 
 ## Project structure
 
