@@ -1099,6 +1099,7 @@ dependencies = [
  "gatuno-realtime",
  "gatuno-session",
  "gatuno-store",
+ "tempfile",
  "thiserror 2.0.21",
 ]
 

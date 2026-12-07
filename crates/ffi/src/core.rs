@@ -9,6 +9,9 @@
 //! `uniffi.toml` and a value class to `android-native/core`; the test below fails until all
 //! three agree.
 
+use gatuno_app::config::{
+    BootstrapDir, CoverDir, DownloadDir, LogDir, PageCacheDir, SettingsFile, StoreDir, TrashDir,
+};
 use gatuno_core::{BookId, ChapterId, DeviceId, ErrorCode, Generation, ServerOrigin, UserId};
 
 /// The `core` object, held by `Core` and returned by its accessor. It has no `UniFFI`
@@ -51,6 +54,14 @@ crossing_newtypes! {
     DeviceId: String, try_lift: |text| Ok(DeviceId::new(&text)?), lower: |value| value.as_str().to_owned();
     ServerOrigin: String, try_lift: |text| Ok(ServerOrigin::new(&text)?), lower: |value| value.as_str().to_owned();
     Generation: u64, try_lift: |number| Ok(Generation::new(number)), lower: |value| value.value();
+    BootstrapDir: String, try_lift: |text| Ok(BootstrapDir::new(text)), lower: |value| value.as_path().to_string_lossy().into_owned();
+    SettingsFile: String, try_lift: |text| Ok(SettingsFile::new(text)), lower: |value| value.as_path().to_string_lossy().into_owned();
+    StoreDir: String, try_lift: |text| Ok(StoreDir::new(text)), lower: |value| value.as_path().to_string_lossy().into_owned();
+    CoverDir: String, try_lift: |text| Ok(CoverDir::new(text)), lower: |value| value.as_path().to_string_lossy().into_owned();
+    PageCacheDir: String, try_lift: |text| Ok(PageCacheDir::new(text)), lower: |value| value.as_path().to_string_lossy().into_owned();
+    DownloadDir: String, try_lift: |text| Ok(DownloadDir::new(text)), lower: |value| value.as_path().to_string_lossy().into_owned();
+    LogDir: String, try_lift: |text| Ok(LogDir::new(text)), lower: |value| value.as_path().to_string_lossy().into_owned();
+    TrashDir: String, try_lift: |text| Ok(TrashDir::new(text)), lower: |value| value.as_path().to_string_lossy().into_owned();
 }
 
 /// The shared error codes. Declared again here so `UniFFI` implements its traits for the core

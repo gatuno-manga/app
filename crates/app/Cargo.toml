@@ -35,6 +35,7 @@ thiserror.workspace = true
 # One line per capability crate, written once so the app-crate tasks add none (#539).
 
 [dev-dependencies]
+tempfile.workspace = true
 gatuno-logging = { path = "../capabilities/logging", version = "0.1.0", features = ["test-support"] }
 gatuno-store = { path = "../capabilities/store", version = "0.1.0", features = ["test-support"] }
 gatuno-session = { path = "../capabilities/session", version = "0.1.0", features = ["test-support"] }
