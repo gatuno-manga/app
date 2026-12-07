@@ -10,12 +10,15 @@
       "webScreens": "857:6124",
       "components": "857:6123",
       "standards": "857:6122",
-      "tabletScreens": "1100:8297"
+      "tabletScreens": "1100:8297",
+      "shellFramesMobile": "1164:14533",
+      "shellFramesTablet": "1165:17157"
     },
     "variableCollections": [
       "Gatuno / Tokens (código)",
       "Gatuno / Leitura (temas)",
-      "Gatuno / Barras do sistema"
+      "Gatuno / Barras do sistema",
+      "Gatuno / Tamanhos"
     ],
     "excludedCollections": [
       "Gatuno / The Cheap Weekly (exploration page, not product tokens)"
@@ -2220,6 +2223,68 @@
       "reason": "Canvas annotation chrome, not app UI."
     }
   ],
+  "sizes": {
+    "size/breakpoint-medium": {
+      "figma": {
+        "name": "size/breakpoint-medium",
+        "collection": "Gatuno / Tamanhos"
+      },
+      "value": 600,
+      "flutter": {
+        "target": "lib/core/layout/window_size_class.dart (WindowSizeClass.mediumMinWidth)",
+        "status": "match",
+        "note": "Material 3 medium window size class; Compose uses the same cut-off"
+      }
+    },
+    "size/breakpoint-expanded": {
+      "figma": {
+        "name": "size/breakpoint-expanded",
+        "collection": "Gatuno / Tamanhos"
+      },
+      "value": 840,
+      "flutter": {
+        "target": "lib/core/layout/window_size_class.dart (WindowSizeClass.expandedMinWidth)",
+        "status": "match",
+        "note": "Material 3 expanded window size class; Compose uses the same cut-off"
+      }
+    },
+    "size/rail": {
+      "figma": {
+        "name": "size/rail",
+        "collection": "Gatuno / Tamanhos"
+      },
+      "value": 80,
+      "flutter": {
+        "target": "lib/shared/components/molecules/app_navigation_rail.dart (AppNavigationRail.width)",
+        "status": "match",
+        "note": "navigation rail width, medium and expanded"
+      }
+    },
+    "size/pane-list": {
+      "figma": {
+        "name": "size/pane-list",
+        "collection": "Gatuno / Tamanhos"
+      },
+      "value": 400,
+      "flutter": {
+        "target": "lib/features/settings/presentation/views/settings_route_frame.dart (_listWidth)",
+        "status": "match",
+        "note": "list pane of list-detail on expanded"
+      }
+    },
+    "size/pane-detail-max": {
+      "figma": {
+        "name": "size/pane-detail-max",
+        "collection": "Gatuno / Tamanhos"
+      },
+      "value": 720,
+      "flutter": {
+        "target": "lib/features/settings/presentation/views/settings_route_frame.dart (_detailMaxWidth)",
+        "status": "match",
+        "note": "detail pane of list-detail on expanded, at most"
+      }
+    }
+  },
   "windowSizeClasses": {
     "note": "Material 3 window size classes, one set for the whole app (issues #168 and #171). The reader (#112) takes its breakpoints from here.",
     "classes": [
@@ -2235,14 +2300,16 @@
         "minWidth": 600,
         "maxWidth": 839,
         "navigation": "App/Organism/Shell/Trilho de navegação",
-        "frame": "834x1194 (page 05)"
+        "frame": "834x1194 (page 05)",
+        "figma": "size/breakpoint-medium"
       },
       {
         "name": "Expanded",
         "minWidth": 840,
         "maxWidth": null,
         "navigation": "App/Organism/Shell/Trilho de navegação",
-        "frame": "1194x834 (page 05)"
+        "frame": "1194x834 (page 05)",
+        "figma": "size/breakpoint-expanded"
       }
     ],
     "railWidth": 80,
@@ -2261,7 +2328,8 @@
       "bottomSheet": 640,
       "sideSheet": 360
     },
-    "carouselMaxHeight": 360
+    "carouselMaxHeight": 360,
+    "figmaRail": "size/rail"
   },
   "paintStyles": {
     "Degradê/Fundo": {
