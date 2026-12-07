@@ -127,7 +127,7 @@ fn is_dns_name(host: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::ServerOrigin;
+    use crate::origin::ServerOrigin;
 
     fn origin(text: &str) -> String {
         ServerOrigin::new(text).unwrap().as_str().to_owned()

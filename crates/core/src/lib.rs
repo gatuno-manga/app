@@ -8,10 +8,10 @@ mod generation;
 mod identifier;
 mod origin;
 
-pub use error_code::ErrorCode;
-pub use generation::{Generation, RequestScope};
-pub use identifier::{BookId, ChapterId, DeviceId, InvalidId, UserId};
-pub use origin::{InvalidOrigin, ServerOrigin};
+pub use crate::error_code::ErrorCode;
+pub use crate::generation::{Generation, RequestScope};
+pub use crate::identifier::{BookId, ChapterId, DeviceId, InvalidId, UserId};
+pub use crate::origin::{InvalidOrigin, ServerOrigin};
 
 /// The core tier object, built first by `gatuno-ffi`. It carries nothing yet.
 #[derive(Debug)]

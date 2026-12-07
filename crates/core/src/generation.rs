@@ -68,7 +68,7 @@ impl RequestScope {
 
 #[cfg(test)]
 mod tests {
-    use super::{Generation, RequestScope};
+    use crate::generation::{Generation, RequestScope};
     use crate::identifier::UserId;
 
     const SAMPLE: &str = "123e4567-e89b-12d3-a456-426614174000";
