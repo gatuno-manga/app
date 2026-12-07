@@ -15,6 +15,18 @@ workspace = true
 
 [dependencies]
 gatuno-core = { path = "../../core", version = "0.1.0" }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+
+# The logcat writer: android_logger holds the unsafe call into liblog, so this crate keeps
+# `unsafe_code = "forbid"`. It is built for Android only; hosts get no logcat sink.
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = { workspace = true }
+log = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
 
 # Test constructors and seams live behind this feature (#591). Off by default; enabled
 # through [dev-dependencies] only.
