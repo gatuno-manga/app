@@ -46,7 +46,10 @@ touches none of those starts no tool. Pre-push runs `tools issues check`.
 
 Follow [CONTRIBUTING.md](CONTRIBUTING.md):
 
-1. Work from a GitHub issue.
+1. Work from a GitHub issue that may start: it and its story and epic have no
+   open blocker (a `type:design` task ignores its ancestors' blockers). List
+   them with `tools issues ready`, or read the blockers by hand until that
+   query ships ([Starting a task](CONTRIBUTING.md#starting-a-task)).
 2. Branch from `main` as `<type>/<issue>` (for example `docs/42`).
 3. Commit with Conventional Commits: `type(scope): subject`, using the
    `type:*` label names (`feat`, `fix`, `docs`, `chore`, `refactor`, `test`,
