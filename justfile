@@ -49,6 +49,7 @@ test-lints:
 # Check design token consistency (DESIGN.md, .impeccable/design.json, theme)
 design-tokens:
     python3 tool/check_design_tokens.py
+    python3 -m unittest discover -s tool -p 'test_*.py'
 
 # Fail when `flutter gen-l10n` changes or adds files under lib/l10n (run `just l10n` and commit)
 l10n-check:

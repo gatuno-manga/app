@@ -46,6 +46,45 @@ def check_flutter(key, tok):
     return True
 
 
+def check_sizes(data, design):
+    """Validate the layout sizes (issue #388): breakpoints, rail and panes.
+
+    Each token has a Figma name equal to its key in the `Gatuno / Tamanhos`
+    collection, a positive number, a flutter mapping and a mention in
+    DESIGN.md; the breakpoints and the rail also agree with windowSizeClasses.
+    """
+    sizes = data.get("sizes", {})
+    required = [
+        "size/breakpoint-medium", "size/breakpoint-expanded", "size/rail",
+        "size/pane-list", "size/pane-detail-max",
+    ]
+    for key in required:
+        if key not in sizes:
+            err(f"sizes: missing token {key}")
+    for key, tok in sizes.items():
+        fig = tok.get("figma", {})
+        if fig.get("name") != key:
+            err(f"{key}: figma.name must equal the key")
+        if fig.get("collection") != "Gatuno / Tamanhos":
+            err(f"{key}: figma.collection must be Gatuno / Tamanhos")
+        val = tok.get("value")
+        if isinstance(val, bool) or not isinstance(val, (int, float)) or val <= 0:
+            err(f"{key}: value must be a positive number, got {val!r}")
+        check_flutter(key, tok)
+        if f"`{key}`" not in design:
+            err(f"DESIGN.md does not mention token `{key}`")
+    wsc = data.get("windowSizeClasses", {})
+    classes = {c.get("name"): c for c in wsc.get("classes", [])}
+    pairs = [
+        ("size/breakpoint-medium", classes.get("Medium", {}).get("minWidth")),
+        ("size/breakpoint-expanded", classes.get("Expanded", {}).get("minWidth")),
+        ("size/rail", wsc.get("railWidth")),
+    ]
+    for key, expected in pairs:
+        if key in sizes and sizes[key].get("value") != expected:
+            err(f"{key}: value {sizes[key].get('value')!r} differs from windowSizeClasses ({expected!r})")
+
+
 def theme_hexes():
     """Return every color literal in theme.dart as lowercase #rrggbb[aa]."""
     text = THEME_DART.read_text(encoding="utf-8")
@@ -131,6 +170,9 @@ def main():
         for theme in themes:
             if tok["values"][theme] not in design:
                 err(f"DESIGN.md table lacks {key} value {tok['values'][theme]} ({theme})")
+
+    check_sizes(data, design)
+    keys.extend(data.get("sizes", {}))
 
     # Surfaces.
     known = set(keys)
