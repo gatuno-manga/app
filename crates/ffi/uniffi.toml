@@ -40,3 +40,51 @@ type_name = "Generation"
 imports = ["com.gatuno.core.ids.Generation"]
 into_custom = "Generation({})"
 from_custom = "{}.value"
+
+[crates.gatuno_ffi.bindings.kotlin.custom_types.BootstrapDir]
+type_name = "BootstrapDir"
+imports = ["com.gatuno.core.config.BootstrapDir"]
+into_custom = "BootstrapDir({})"
+from_custom = "{}.value"
+
+[crates.gatuno_ffi.bindings.kotlin.custom_types.SettingsFile]
+type_name = "SettingsFile"
+imports = ["com.gatuno.core.config.SettingsFile"]
+into_custom = "SettingsFile({})"
+from_custom = "{}.value"
+
+[crates.gatuno_ffi.bindings.kotlin.custom_types.StoreDir]
+type_name = "StoreDir"
+imports = ["com.gatuno.core.config.StoreDir"]
+into_custom = "StoreDir({})"
+from_custom = "{}.value"
+
+[crates.gatuno_ffi.bindings.kotlin.custom_types.CoverDir]
+type_name = "CoverDir"
+imports = ["com.gatuno.core.config.CoverDir"]
+into_custom = "CoverDir({})"
+from_custom = "{}.value"
+
+[crates.gatuno_ffi.bindings.kotlin.custom_types.PageCacheDir]
+type_name = "PageCacheDir"
+imports = ["com.gatuno.core.config.PageCacheDir"]
+into_custom = "PageCacheDir({})"
+from_custom = "{}.value"
+
+[crates.gatuno_ffi.bindings.kotlin.custom_types.DownloadDir]
+type_name = "DownloadDir"
+imports = ["com.gatuno.core.config.DownloadDir"]
+into_custom = "DownloadDir({})"
+from_custom = "{}.value"
+
+[crates.gatuno_ffi.bindings.kotlin.custom_types.LogDir]
+type_name = "LogDir"
+imports = ["com.gatuno.core.config.LogDir"]
+into_custom = "LogDir({})"
+from_custom = "{}.value"
+
+[crates.gatuno_ffi.bindings.kotlin.custom_types.TrashDir]
+type_name = "TrashDir"
+imports = ["com.gatuno.core.config.TrashDir"]
+into_custom = "TrashDir({})"
+from_custom = "{}.value"

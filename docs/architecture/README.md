@@ -479,12 +479,17 @@ the store was already open):
    [The app tier](#the-app-tier)). No domain task starts before recovery has
    returned.
 
-**The config record** lives in the app crate, in its `config` module. It
-cannot live in `gatuno-core`, because it holds ports whose traits are in
-`gatuno-session` and `gatuno-device`. The record that crosses the FFI is
-declared in `ffi` (`crates/ffi/src/app_config.rs`) and converted to the app
-crate's record. The crates below the app crate never see the record: `ffi`
-passes each `build()` the fields it needs.
+**The config record** lives in the app crate (`gatuno-app`), in its `config`
+module. It cannot live in `gatuno-core`, because it holds ports whose traits are
+in `gatuno-session` and `gatuno-device`. It holds no logic: each directory is a
+newtype over a path, and the device id candidate is a `DeviceId`. The record
+that crosses the FFI is declared in `ffi` (`crates/ffi/src/app_config.rs`) and
+converted to the app crate's record. Every interface that Kotlin implements is
+declared in `ffi` too, with an adapter to the Rust trait. The crates below the
+app crate never see the record: `ffi` passes each `build()` the fields it
+needs. On the Kotlin side `StoragePaths` (package `com.gatuno.core.config`)
+builds the paths under `Context.noBackupFilesDir/gatuno`, and
+`DeviceIdCandidate` derives the candidate from `ANDROID_ID`.
 
 **Ports.** An interface that Kotlin implements is declared in `ffi`, with an
 adapter to the Rust trait. The biometric prompt port is an async interface. It
