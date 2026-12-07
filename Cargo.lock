@@ -1195,6 +1195,7 @@ dependencies = [
  "jni",
  "rustls-platform-verifier",
  "thiserror 2.0.21",
+ "toml 0.8.23",
  "uniffi",
 ]
 
