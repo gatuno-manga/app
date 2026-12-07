@@ -207,6 +207,20 @@ Filling a feature in edits only its own files: `crates/features/<name>/` in Rust
 - **Rust** has no feature registry: a feature crate is plain `domain`, `application` and
   `adapters` modules. A brand-new feature crate adds itself to the workspace `members` and to
   the `crates/ffi` dependencies.
+- **Errors** are of two kinds and do not mix. The *shared* set is one closed enum,
+  `ErrorCode` in `gatuno-core`, for codes more than one crate returns (offline, unauthorized,
+  and so on); its strings live in `:design-system` (#392). An error only one crate can
+  produce (a wrong MFA code, storage full, "server too old", an init error, a prompt
+  outcome) is an enum in that crate, crosses the FFI through that crate's own file under
+  `crates/ffi/src/`, and has its strings in the Kotlin module that shows it. A per-crate
+  error wraps a shared code when the operation can also fail with one. A new shared variant
+  comes with its `ffi` mapping and its string in both languages. No message string crosses
+  the FFI to be parsed or shown: Kotlin maps a code to a string resource and never shows
+  the code.
+- **Ids** that more than one crate uses are newtypes in `gatuno-core`. One that crosses the
+  FFI is a name in `crossing_newtypes!` in `crates/ffi/src/core.rs`, a `custom_types` block
+  in `crates/ffi/uniffi.toml` and a `@JvmInline value class` in
+  `android-native/core/.../ids/`; a test fails when the three differ.
 - Implement the feature in its crate and a `FeatureEntry` in the module (replace the
   `PlaceholderFeature` delegate).
 
