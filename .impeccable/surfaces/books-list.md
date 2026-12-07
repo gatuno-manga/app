@@ -75,3 +75,5 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 - Mobile has no empty/no-results frame (web has `920:5605`).
 - Cover view mode is drawn on web only; the mobile implementation (issue #6) reuses the web card.
 - The phone frames no longer draw the random-book actions as a body row: shuffle and dice stay in the Root top bar.
+
+- #437 state frames (section "Livros — card, capa e linha (#437)", phone `1165:15868`, tablets `1165:18030`): see "Book card, cover and list row (#437)" in DESIGN.md. Phone grade `1165:15869` default, `1165:15944` carregando, `1165:16080` capa com erro, `1165:16216` erro, `1165:16299` atualizando, `1165:16378` folha de ações; lista `1165:16485` default and `1165:16561` carregando. Tablet médio grade `1165:18031`, `1165:18106`, `1165:18271`, `1165:18354`, `1165:18433`, lista `1165:18540`, `1165:18615`; expandido grade `1165:18789`, `1165:18863`, `1165:19027`, lista `1165:19109`, `1165:19181`.
