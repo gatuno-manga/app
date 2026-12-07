@@ -294,8 +294,19 @@ rust-check-unwind:
         exit 1
     fi
 
-# Rust gate: format check, clippy (host and Android), tests, unwind guard and architecture boundaries
-rust-check: rust-fmt-check rust-clippy rust-clippy-android rust-test rust-check-unwind rust-arch
+# Fail when the release build of gatuno-ffi resolves tokio's test-util or a crate's
+# test-support feature: both are for tests and enter only through [dev-dependencies] (#591)
+rust-feature-guard:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tree=$(cargo tree --locked -p gatuno-ffi -e normal,build -f '{p} {f}')
+    if printf '%s\n' "$tree" | grep -nE 'test-util|test-support'; then
+        echo 'a test-only feature reached the release build of gatuno-ffi' >&2
+        exit 1
+    fi
+
+# Rust gate: format check, clippy (host and Android), tests, unwind guard, feature guard and architecture boundaries
+rust-check: rust-fmt-check rust-clippy rust-clippy-android rust-test rust-check-unwind rust-feature-guard rust-arch
 
 # Generate the Kotlin bindings from the built ffi library into target/bindings/kotlin.
 # Linux host only (reads target/debug/libgatuno_ffi.so); the Android build generates its own

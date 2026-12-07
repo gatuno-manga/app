@@ -74,6 +74,11 @@ fn domain_third_party_import_is_reported() -> TestResult {
 }
 
 #[test]
+fn testkit_import_in_src_is_reported() -> TestResult {
+    assert_reports("testkit_import_in_src", "testkit-only-in-tests")
+}
+
+#[test]
 fn core_third_party_import_is_reported() -> TestResult {
     assert_reports("core_third_party", "core-imports-std-only")
 }

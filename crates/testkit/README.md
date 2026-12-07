@@ -9,6 +9,7 @@ on it from `[dependencies]`.
 | `MqttBroker` | An in-process rumqttd broker: `start_plain()` or `start_tls()`; `addr()` and, for TLS, `ca_pem()` for clients to trust. |
 | `TestCa` | A generated CA and a server certificate for `localhost` / `127.0.0.1`, as PEM strings. |
 | `TempSqlite` | An empty database file in a temp directory, removed on drop. Path only, so the store crate picks its own driver. |
+| `block_on_paused` | Runs a future on a current-thread runtime with the clock paused from the start; `gatuno_testkit::time` re-exports `advance`, `sleep`, `timeout` and `Instant`. |
 | `block_on` | Runs a future on a multi-thread tokio runtime. Use it instead of `#[tokio::test]`, which expands to an `allow` the workspace lints forbid. |
 
 Usage examples live in `crates/core/tests/`.
@@ -24,3 +25,45 @@ Usage examples live in `crates/core/tests/`.
   are listed in `clippy.toml` with the reason.
 - Only plain HTTP is mocked. HTTPS trust tests (#426) will need their own
   listener; `TestCa` is the starting point.
+
+## Test-support rules
+
+- **Paused time.** Use `block_on_paused` for a test about timers, backoff or
+  timeouts: a sleep of an hour completes at once and `time::advance` moves the
+  clock by an exact duration. Use `block_on` for everything else. `test-util`
+  is enabled only in this crate's manifest.
+- **No fixture under paused time.** With the clock paused, tokio advances time
+  whenever the runtime is idle, so a reqwest timeout against `HttpMock` or a
+  client of `MqttBroker` can fire early. A test with controlled time uses an
+  injected clock or a fake transport.
+- **Fakes and scripted ports from `tests/` only.** This crate depends on the
+  crate that owns a trait (`gatuno-session`, `gatuno-device`, `gatuno-store`),
+  and that crate dev-depends on this one. An in-file `#[cfg(test)]` module is
+  compiled into a second copy of the crate, where the trait is a different
+  type from the one the fake implements. A test under `tests/` links the one
+  normal copy. `arch-lint.toml` (`testkit-only-in-tests`) fails
+  `just rust-arch` when `crates/**/src/**` imports `gatuno_testkit`. A scripted
+  port that only one crate needs lives in that crate's `tests/` directory;
+  neither kind is ever in `src/`.
+- **No fake of a concrete capability crate.** A test above the capability tier
+  uses the real crate over the fixtures (`HttpMock`, `MqttBroker`, the fake
+  secret store) or a test constructor that the capability crate provides.
+- **The `test-support` feature.** Every capability crate declares
+  `test-support = []`, off by default, with that exact name. Test constructors
+  (public functions taking ports and start values) and every other item in
+  `src/` that exists for tests (a scripted transport, call recorders) are behind
+  `#[cfg(feature = "test-support")]`, never `#[cfg(test)]`, because another
+  crate's tests call them. Enable it from `[dev-dependencies]` only:
+
+  ```toml
+  # a crate's own tests/: a dev-dependency on itself
+  [dev-dependencies]
+  gatuno-http = { path = ".", features = ["test-support"] }
+  # a dependant's tests/: a dev-dependency on the capability crate
+  [dev-dependencies]
+  gatuno-http = { path = "../http", features = ["test-support"] }
+  ```
+
+  Never put it in `[dependencies]` or `[build-dependencies]`: `just
+  rust-feature-guard` (part of `just rust-check`) fails when the release build
+  of `gatuno-ffi` resolves `test-support` or `test-util`.

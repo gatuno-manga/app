@@ -178,6 +178,13 @@ instrumented test).
 - `just rust-check` also runs `rust-clippy-android`, which lints the JNI code the host
   build skips, and `rust-check-unwind`, which rejects `panic = "abort"`.
 
+## Rust tests
+
+Rust tests use the fixtures and the paused-time runner of `crates/testkit`, from `tests/`
+directories only. The rules (paused time, no fixture under paused time, fakes, the
+`test-support` feature) are in [`crates/testkit/README.md`](crates/testkit/README.md);
+`just rust-arch` and `just rust-feature-guard` enforce the parts that can be checked.
+
 ## Adding a feature to the native app
 
 The rules these steps serve (layers, orchestration, errors, credentials, single
