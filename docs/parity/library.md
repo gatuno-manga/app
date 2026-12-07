@@ -25,4 +25,4 @@ The library feature is the Biblioteca tab. In v0.4.1 it is a placeholder screen 
 | ID | Gap | Source | v1 decision | Status | Reason |
 |----|-----|--------|-------------|--------|--------|
 | LIB-G1 | The Biblioteca tab is only a "coming soon" placeholder; there is no library content. | issue #130; `lib/features/library/presentation/views/library_screen.dart` | defer to v1.1.0 (non-goal, #331) | default | Building library content is an addition v0.4.1 never had. |
-| LIB-G2 | The placeholder code adds no `Semantics` of its own (no heading role on the title, none on the empty view), relying on the shared widgets. | `lib/features/library/presentation/views/library_screen.dart:18-31` | fix in v1 | default | |
+| LIB-G2 | The placeholder code adds no `Semantics` of its own (no heading role on the title, none on the empty view), relying on the shared widgets. | `lib/features/library/presentation/views/library_screen.dart:18-31` | fix | confirmed | The placeholder title has a heading role and the empty view is described to TalkBack. Implemented by #454. |

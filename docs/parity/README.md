@@ -128,6 +128,22 @@ The **v1 decision** column follows one policy:
   (`keep placeholder (non-goal, #331)`, `drop (decision #331 9)`), and one that
   waits on a spike is `open (spikes #433, #434)`.
 
+After the triage (#543) no gap row of the per-feature tables reads `fix in v1`
+with status `default`: each is one of three values, set by the author, with
+status `confirmed`:
+
+- `fix`: v1 does not repeat the defect. The Notes cell states the fixed
+  behaviour in one sentence a test or a device check can decide, and names the
+  open issue that implements it. The story's "Done when" needs the row `done`.
+- `keep`: v1 keeps the v0.4.1 behaviour on purpose. The Notes cell gives the
+  reason. The story's "Done when" needs only `confirmed`, and its tests assert
+  the kept behaviour.
+- `defer to v1.1.0`: the row is outside v1.0.0. The Notes cell gives the
+  reason. The story's "Done when" needs only `confirmed`.
+
+The certificates rows (`CERT-G3` to `CERT-G5`) are `fix` conditional on
+`CERT-G2`: they are waived if spikes #433 and #434 drop the feature.
+
 The **Status** column moves `default` (a proposal), then `confirmed` (the
 author settled the replicate-or-fix question for the row, the open question in
 #331), then `done` (implemented and verified). Rows #331 already decided start
