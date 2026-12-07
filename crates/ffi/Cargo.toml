@@ -42,6 +42,9 @@ gatuno-settings = { path = "../features/settings", version = "0.1.0" }
 thiserror.workspace = true
 uniffi.workspace = true
 
+[dev-dependencies]
+toml.workspace = true
+
 [features]
 # Exports `Core::probe_panic` so an instrumented test can check that a Rust panic reaches
 # Kotlin as an exception. Off by default; only the Android debug build enables it.

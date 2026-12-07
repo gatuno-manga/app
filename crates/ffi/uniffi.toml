@@ -1,5 +1,42 @@
-# Newtypes that cross the boundary add one `custom_types` block each under this table and
-# a Kotlin value class (ADR 0002, #365).
+# Newtypes that cross the boundary add one `custom_types` block each under this table, a Kotlin
+# value class in android-native/core (package com.gatuno.core.ids) and a name in
+# `crossing_newtypes!` in src/core.rs (ADR 0002, #365, #366). A test fails when the three differ.
 [crates.gatuno_ffi.bindings.kotlin]
 package_name = "com.gatuno.core.ffi"
 cdylib_name = "gatuno_ffi"
+
+[crates.gatuno_ffi.bindings.kotlin.custom_types.UserId]
+type_name = "UserId"
+imports = ["com.gatuno.core.ids.UserId"]
+into_custom = "UserId({})"
+from_custom = "{}.value"
+
+[crates.gatuno_ffi.bindings.kotlin.custom_types.BookId]
+type_name = "BookId"
+imports = ["com.gatuno.core.ids.BookId"]
+into_custom = "BookId({})"
+from_custom = "{}.value"
+
+[crates.gatuno_ffi.bindings.kotlin.custom_types.ChapterId]
+type_name = "ChapterId"
+imports = ["com.gatuno.core.ids.ChapterId"]
+into_custom = "ChapterId({})"
+from_custom = "{}.value"
+
+[crates.gatuno_ffi.bindings.kotlin.custom_types.DeviceId]
+type_name = "DeviceId"
+imports = ["com.gatuno.core.ids.DeviceId"]
+into_custom = "DeviceId({})"
+from_custom = "{}.value"
+
+[crates.gatuno_ffi.bindings.kotlin.custom_types.ServerOrigin]
+type_name = "ServerOrigin"
+imports = ["com.gatuno.core.ids.ServerOrigin"]
+into_custom = "ServerOrigin({})"
+from_custom = "{}.value"
+
+[crates.gatuno_ffi.bindings.kotlin.custom_types.Generation]
+type_name = "Generation"
+imports = ["com.gatuno.core.ids.Generation"]
+into_custom = "Generation({})"
+from_custom = "{}.value"

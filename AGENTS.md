@@ -375,8 +375,12 @@ yet; remove the tag when that issue merges.
   `NoMutableDomainStateInViewModel` (`android-native/config/detekt/detekt.yml`);
   the rest is review.
 - **Errors.** Rust returns typed error codes; Kotlin maps each code to a string
-  resource (the localization pipeline, #391) and never shows the code
-  *(planned: #366; #331 decision 6)*.
+  resource (the localization pipeline, #391) and never shows the code (#331
+  decision 6). Codes more than one crate returns are the one closed `ErrorCode`
+  enum in `gatuno-core`; an error only one crate can produce is an enum in that
+  crate, crossing through its own file under `crates/ffi/src/`, and wraps a shared
+  code when the operation can also fail with one. No message string crosses the
+  FFI. See "Adding a feature to the native app" in `CONTRIBUTING.md`.
 - **Network and credentials.** Every request (API, covers, images, downloads,
   GraphQL, MQTT) goes through the Rust client; Kotlin never opens HTTP. The
   bearer token, cookies and device id go only to the configured server (its API

@@ -3,6 +3,16 @@
 //! This crate has no I/O dependencies. Domain layers may import only this
 //! crate and the standard library.
 
+mod error_code;
+mod generation;
+mod identifier;
+mod origin;
+
+pub use crate::error_code::ErrorCode;
+pub use crate::generation::{Generation, RequestScope};
+pub use crate::identifier::{BookId, ChapterId, DeviceId, InvalidId, UserId};
+pub use crate::origin::{InvalidOrigin, ServerOrigin};
+
 /// The core tier object, built first by `gatuno-ffi`. It carries nothing yet.
 #[derive(Debug)]
 pub struct CoreInfo {}

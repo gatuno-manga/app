@@ -2,6 +2,9 @@
 
 use std::sync::Arc;
 
+#[cfg(feature = "test-probes")]
+use gatuno_core::{ErrorCode, UserId};
+
 use crate::{
     account, app, app_lock, authentication, book_details, book_requests, browse, certificates,
     content, core, device, downloads, home, http, images, logging, preferences, profile, progress,
@@ -104,6 +107,21 @@ impl Core {
     /// workspace forbids `clippy::panic`, and unwinding is exactly what the probe checks.
     pub fn probe_panic(&self) {
         std::panic::resume_unwind(Box::new("gatuno-probe"));
+    }
+
+    /// Echoes an id back, so an instrumented test can check the round trip as a value class.
+    #[must_use]
+    pub const fn probe_echo_user_id(&self, user_id: UserId) -> UserId {
+        user_id
+    }
+
+    /// Fails with `code`, so an instrumented test can check it arrives as its typed subclass.
+    ///
+    /// # Errors
+    ///
+    /// Always returns `code`.
+    pub const fn probe_fail_with(&self, code: ErrorCode) -> Result<(), ErrorCode> {
+        Err(code)
     }
 }
 
