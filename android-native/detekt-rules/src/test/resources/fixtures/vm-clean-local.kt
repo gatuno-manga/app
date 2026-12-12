@@ -3,9 +3,9 @@ package fixtures
 import uniffi.gatuno.Book
 
 class LocalViewModel {
-    fun sorted(books: List<Book>): List<Book> {
+    fun sorted(titles: List<Book>): List<Book> {
         val copy = mutableListOf<Book>()
-        copy.addAll(books)
+        copy.addAll(titles)
         return copy
     }
 }

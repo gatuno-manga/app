@@ -364,7 +364,10 @@ yet; remove the tag when that issue merges.
 - **Feature registration.** A feature edits only its own crate
   (`crates/features/<name>/`) and module (`android-native/features/<name>/`).
   Kotlin discovers modules and their `FeatureEntry` automatically; Rust has no
-  feature registry. Steps: "Adding a feature to the
+  feature registry. The modules are `welcome`, `authentication`, `profile`,
+  `settings`, `app-lock`, `home`, `browse`, `book-details`, `reader`, `library`,
+  `book-requests` and `certificates`; a feature has a Rust crate only when it has
+  a use case. Steps: "Adding a feature to the
   native app" in `CONTRIBUTING.md`. Never add a line to a shared file for a
   stubbed feature.
 - **Orchestration.** Rust owns all orchestration: sync, downloads, token

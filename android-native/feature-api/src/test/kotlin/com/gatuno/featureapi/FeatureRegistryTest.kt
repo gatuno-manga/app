@@ -36,7 +36,7 @@ class FeatureRegistryTest {
 
     @Test
     fun a_non_kebab_id_is_rejected() {
-        listOf("Books", "-a", "a-", "a--b", "a_b", "").forEach { bad ->
+        listOf("Upper", "-a", "a-", "a--b", "a_b", "").forEach { bad ->
             assertThrows(bad, IllegalArgumentException::class.java) { FeatureRegistry(listOf(Fake(bad))) }
         }
     }
