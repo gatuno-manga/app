@@ -64,7 +64,7 @@ each other (d59, d63).
 | feature | `gatuno-authentication`, `gatuno-profile`, `gatuno-settings`, `gatuno-app-lock`, `gatuno-home`, `gatuno-browse`, `gatuno-book-details`, `gatuno-reader`, `gatuno-book-requests` | `crates/features/<name>` | screen-level use cases; private data nobody else reads | none |
 | feature | `gatuno-certificates` | `crates/features/certificates` | a stub; kept only if the #433/#434 spike says keep | none |
 | feature | no crate: `welcome`, `library` | | a Kotlin module only; the feature has no use case | |
-| app | app crate | `crates/app` | destination table and guards, `open(destination)`, start destination, redirects, global states, the lock state machine, the bootstrap file, the server probe, lifecycle and network wiring, sign-out, server change, recovery | |
+| app | `gatuno-app` | `crates/app` | destination table and guards, `open(destination)`, start destination, redirects, global states, the lock state machine, the bootstrap file, the server probe, lifecycle and network wiring, sign-out, server change, recovery | |
 | ffi | `gatuno-ffi` | `crates/ffi` | bindings only | |
 | tool | `gatuno-testkit`, `uniffi-bindgen`, `gatuno-architecture` | `crates/testkit`, `crates/uniffi-bindgen`, `tools/architecture` | test fixtures and fakes, the binding generator, the tier check; not part of the app | |
 | shell | `android-native` | `android-native` | the host, back stack, tab state, list-detail layout, permissions, notifications, Workers, the biometric prompt and the values behind `gatuno-device` | |
@@ -103,9 +103,20 @@ Notes on the table:
   run for every crate that has the layer directories; a capability crate and
   `ffi` need not have them. The import rule of the `domain` layer is generated
   per crate: `src/domain/` may import `gatuno_core`, std, `thiserror` and the
-  domain-tier crates that the crate's manifest lists. Only `src/adapters/` of
-  a domain, feature or app crate imports capability crates (d19). #541 decides
-  where the machine-readable copy of the table lives.
+  domain-tier crates the crate may depend on: its same-tier edges for a domain
+  crate, every domain-tier crate for a feature or the app crate. Only
+  `src/adapters/` of a domain, feature or app crate imports capability crates
+  (d19); a generated rule denies them from `src/domain/` and `src/application/`.
+- **The machine-readable table** is `architecture.toml` at the repository root,
+  one `[[crate]]` row per workspace crate with its package, directory, tier and
+  same-tier edges (#541). `tools/architecture` compares it with the `members` of
+  the root `Cargo.toml`, judges each manifest by it (`[dependencies]`,
+  `[build-dependencies]` and `[dev-dependencies]` apart), checks that each
+  feature crate has a Kotlin module under `android-native/features/`, and
+  generates the whole of `arch-lint.toml` from it: `just rust-arch-gen` writes
+  the file and `just rust-arch` fails when the committed file differs. This
+  table stays prose; a test fails when its packages or tiers differ from
+  `architecture.toml`.
 - **A feature** is its Rust crate plus its Compose screen, so a feature's
   accessibility and layout rows belong to the feature. The Rust crate holds
   screen-level use cases over the domains (pagination, the reader's page
