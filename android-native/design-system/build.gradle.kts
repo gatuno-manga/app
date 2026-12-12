@@ -1,0 +1,25 @@
+plugins {
+    id("gatuno.android.library")
+    alias(libs.plugins.kotlin.compose)
+}
+
+android {
+    namespace = "com.gatuno.designsystem"
+
+    buildFeatures {
+        compose = true
+    }
+
+    testOptions.unitTests.isIncludeAndroidResources = true
+}
+
+// The one home of the theme, the atoms and molecules, the image atom and the shared strings.
+// It depends on :core and on no feature module.
+dependencies {
+    implementation(project(":core"))
+    implementation(platform(libs.compose.bom))
+    implementation(libs.compose.ui)
+    implementation(libs.compose.material3)
+
+    testImplementation(project(":testing"))
+}

@@ -13,8 +13,10 @@ android {
 
 // Test-only helpers shared by every module's unit tests. Everything is `api` so a module
 // needs just `testImplementation(project(":testing"))`. It ships the shared robolectric.properties (SDK 34)
-// and must not depend on :feature-api. Consume it as testImplementation only, never from :app.
+// and must not depend on :feature-api or :design-system. Consume it as testImplementation only, never from :app.
 dependencies {
+    // The fakes subclass the generated bindings of :core, which are part of their API.
+    api(project(":core"))
     api(platform(libs.compose.bom))
     api(libs.androidx.navigation.compose)
     api(libs.compose.ui.test.junit4)

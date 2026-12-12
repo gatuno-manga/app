@@ -36,6 +36,10 @@ class AndroidFeatureConventionPlugin : Plugin<Project> {
     private fun Project.addDependencies() {
         dependencies {
             add("implementation", project(":feature-api"))
+            // Every feature, the Kotlin-only ones included, calls the bindings in :core and
+            // composes the design system.
+            add("implementation", project(":core"))
+            add("implementation", project(":design-system"))
             add("implementation", platform(versionCatalog("compose-bom")))
             add("implementation", versionCatalog("compose-ui"))
             add("implementation", versionCatalog("compose-material3"))
