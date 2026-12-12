@@ -2,15 +2,15 @@ package fixtures
 
 class ForwardViewModel(private val core: Core) {
     fun retry(id: String) {
-        core.downloads.retry(id)
-        core.downloads.retry()
+        core.queue.retry(id)
+        core.queue.retry()
     }
 }
 
 class Core {
-    val downloads = Downloads()
+    val queue = Queue()
 }
 
-class Downloads {
+class Queue {
     fun retry(id: String = "") = Unit
 }

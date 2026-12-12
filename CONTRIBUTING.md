@@ -197,6 +197,11 @@ and a Kotlin module per feature. Which crate a feature or a parity row belongs t
 Filling a feature in edits only its own files: `crates/features/<name>/` in Rust and
 `android-native/features/<name>/` in Kotlin.
 
+The Kotlin modules under `android-native/features/` are `welcome`, `authentication`,
+`profile`, `settings`, `app-lock`, `home`, `browse`, `book-details`, `reader`, `library`,
+`book-requests` and `certificates`. A feature has a Rust crate only when it has a use case:
+`welcome` and `library` are Kotlin modules alone.
+
 - **Kotlin** discovers features on its own. `settings.gradle.kts` includes every directory
   under `android-native/features/` that has a `build.gradle.kts`, `:app` depends on all of
   them, and a module's `FeatureEntry` (routes, settings rows, wipe hook) is found by

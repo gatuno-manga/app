@@ -1,4 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Manifest fragment for this feature. Components and permissions it needs go
-     here, never in :app. Never set android:process (single process, #331). -->
-<manifest />

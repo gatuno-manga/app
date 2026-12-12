@@ -46,7 +46,7 @@ class NoTimeoutInViewModel(config: Config = Config.empty) :
 
 /**
  * `retry` and `retryWhen` in a ViewModel. A qualified call with no lambda and no
- * number argument (`core.downloads.retry(id)`) forwards a user action to Rust
+ * number argument (`core.queue.retry(id)`) forwards a user action to Rust
  * and stays legal; `flow.retry(3)`, `retryWhen { }` and a bare `retry { }` are
  * flagged. `flow.retry()` with no arguments (retries forever) is a known miss.
  */

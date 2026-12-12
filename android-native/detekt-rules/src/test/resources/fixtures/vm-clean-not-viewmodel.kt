@@ -4,7 +4,7 @@ import kotlinx.coroutines.delay
 import uniffi.gatuno.Book
 
 class Poller {
-    val books = mutableListOf<Book>()
+    val titles = mutableListOf<Book>()
 
     suspend fun poll() {
         delay(1000)

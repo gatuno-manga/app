@@ -2,7 +2,7 @@
 
 Gatuno v1.0.0 is a rewrite as an Android-only app (Rust core, Kotlin Compose
 screens). Its definition of done is behaviour parity with the Flutter release
-**v0.4.1** for all 13 features: capabilities, routes, offline behaviour and
+**v0.4.1** for all 13 parity areas: capabilities, routes, offline behaviour and
 accessibility including TalkBack. The checklists are grouped by v0.4.1 feature
 folder and describe behaviour, not structure: they do not say which crate or
 Kotlin module implements a row. Visuals follow the refined Figma frames, not
