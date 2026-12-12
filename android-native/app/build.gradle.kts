@@ -23,6 +23,7 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    implementation(project(":design-system"))
     implementation(project(":feature-api"))
     // Every feature module is a dependency; its entry is found by ServiceLoader at runtime.
     rootProject

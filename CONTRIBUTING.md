@@ -209,6 +209,26 @@ The Kotlin modules under `android-native/features/` are `welcome`, `authenticati
   module. A module's build file is one line (`id("gatuno.android.feature")`); the plugin
   wires Compose, navigation, `:feature-api` and the shared contract test. `just
   feature-sample-check` adds a throwaway module and proves nothing else needs editing.
+  The plugin also gives every feature, the Kotlin-only ones included, `:core` (the UniFFI
+  bindings) and `:design-system`, and `:testing` for its tests.
+- **`:design-system`** (`android-native/design-system`, namespace `com.gatuno.designsystem`)
+  is the one shared UI module: the theme (`...designsystem.theme`), atoms
+  (`...designsystem.components.atoms`), molecules (`...designsystem.components.molecules`),
+  the book molecules two features share (`...designsystem.components.molecules.book`), the
+  image atom, and the `common`, `error` and `offline` strings. It depends on `:core` and on no
+  feature. The package names matter: the detekt rules exempt code by package segment (`theme`
+  for tokens, `components.atoms` for raw Material widgets). A feature's own atoms go in
+  `<feature namespace>.components.atoms` for the same reason.
+- **Generated objects and fakes.** Feature code gets a generated UniFFI object from `Core` or
+  from a method of another object and never constructs one; only `Core` has a UniFFI
+  constructor (a test in `crates/ffi` fails otherwise), and `Core` itself is built only by its
+  accessor (#564). JVM and Robolectric tests cannot load the Rust library, so a test passes
+  `FakeCore` from `:testing`, whose accessors return fakes. A fake subclasses the generated
+  class through its `NoHandle` constructor, overrides what the test needs, and lives in
+  `:testing` (`FakeCore`, `fakes/`); a method it does not override fails the test. Fakes name
+  no member that only the debug bindings have. The detekt rule
+  `NoGeneratedObjectConstruction` fails `NoHandle` and `Core(...)` outside `:testing`, and a
+  star import of `com.gatuno.core.ffi`.
 - **Rust** has no feature registry: a feature crate is plain `domain`, `application` and
   `adapters` modules. A brand-new feature crate adds itself to the workspace `members` and to
   the `crates/ffi` dependencies.
