@@ -2,23 +2,29 @@
 //! from a `Core` accessor or from a method of another object, so a screen test replaces them with
 //! fakes of the generated classes. A second constructor would let feature code build one.
 
+#![cfg(test)]
+
 use std::fs::{read_dir, read_to_string};
 use std::path::{Path, PathBuf};
 
 const CONSTRUCTOR: &str = "#[uniffi::constructor";
 const ALLOWED_TYPE: &str = "Core";
 
+/// `<T> Store<T>` without the generic parameter list the header opens with.
+fn without_generics(target: &str) -> &str {
+    target
+        .trim_start()
+        .strip_prefix('<')
+        .and_then(|rest| rest.split_once("> "))
+        .map_or(target, |(_, tail)| tail)
+}
+
 /// The type an `impl` header is for: `impl Core {` and `impl<T> Trait for Core {` give `Core`.
 fn impl_type(line: &str) -> Option<&str> {
     let header = line.trim().strip_prefix("impl")?;
     let header = header.split('{').next().unwrap_or(header);
     let target = header.rsplit(" for ").next().unwrap_or(header);
-    // `<T> Store<T>`: drop the generic parameter list the header opens with.
-    let target = if target.trim_start().starts_with('<') {
-        target.split_once("> ").map_or(target, |(_, rest)| rest)
-    } else {
-        target
-    };
+    let target = without_generics(target);
     target
         .split(|letter: char| !(letter.is_alphanumeric() || letter == '_'))
         .find(|word| !word.is_empty())
@@ -56,8 +62,10 @@ fn expand(path: PathBuf) -> Vec<PathBuf> {
 
 fn rust_files(directory: &Path) -> Vec<PathBuf> {
     read_dir(directory)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
         .flat_map(expand)
         .filter(|path| path.extension().is_some_and(|extension| extension == "rs"))
         .collect()
@@ -65,7 +73,9 @@ fn rust_files(directory: &Path) -> Vec<PathBuf> {
 
 #[test]
 fn only_core_has_a_uniffi_constructor() {
-    let found: Vec<String> = rust_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"))
+    let files = rust_files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
+    assert!(files.len() > 1, "the scan found no sources: {files:?}");
+    let found: Vec<String> = files
         .iter()
         .flat_map(|path| {
             offending_constructors(&read_to_string(path).unwrap())

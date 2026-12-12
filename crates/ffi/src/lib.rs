@@ -22,7 +22,6 @@ mod book_details;
 mod book_requests;
 mod browse;
 mod certificates;
-#[cfg(test)]
 mod constructor_guard;
 mod content;
 mod core;
