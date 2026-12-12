@@ -1,0 +1,174 @@
+# The crate table: every workspace crate with its package, directory, tier and
+# same-tier edges. tools/architecture checks the manifests against it and
+# generates arch-lint.toml from it (`just rust-arch-gen`). The prose table in
+# docs/architecture/README.md ("Tiers and crates") names the same crates and
+# tiers; a test keeps the two equal. Tiers, lowest first: core, capability,
+# domain, feature, app, ffi; `tool` is outside the order.
+
+[[crate]]
+package = "gatuno-core"
+dir = "crates/core"
+tier = "core"
+edges = []
+
+[[crate]]
+package = "gatuno-logging"
+dir = "crates/capabilities/logging"
+tier = "capability"
+edges = []
+
+[[crate]]
+package = "gatuno-store"
+dir = "crates/capabilities/store"
+tier = "capability"
+edges = []
+
+[[crate]]
+package = "gatuno-session"
+dir = "crates/capabilities/session"
+tier = "capability"
+edges = []
+
+[[crate]]
+package = "gatuno-http"
+dir = "crates/capabilities/http"
+tier = "capability"
+edges = ["gatuno-session"]
+
+[[crate]]
+package = "gatuno-realtime"
+dir = "crates/capabilities/realtime"
+tier = "capability"
+edges = ["gatuno-session"]
+
+[[crate]]
+package = "gatuno-images"
+dir = "crates/capabilities/images"
+tier = "capability"
+edges = ["gatuno-http", "gatuno-store"]
+
+[[crate]]
+package = "gatuno-device"
+dir = "crates/capabilities/device"
+tier = "capability"
+edges = []
+
+[[crate]]
+package = "gatuno-preferences"
+dir = "crates/domains/preferences"
+tier = "domain"
+edges = []
+
+[[crate]]
+package = "gatuno-account"
+dir = "crates/domains/account"
+tier = "domain"
+edges = []
+
+[[crate]]
+package = "gatuno-content"
+dir = "crates/domains/content"
+tier = "domain"
+edges = ["gatuno-preferences"]
+
+[[crate]]
+package = "gatuno-progress"
+dir = "crates/domains/progress"
+tier = "domain"
+edges = ["gatuno-content"]
+
+[[crate]]
+package = "gatuno-downloads"
+dir = "crates/domains/downloads"
+tier = "domain"
+edges = ["gatuno-content", "gatuno-preferences"]
+
+[[crate]]
+package = "gatuno-app-lock"
+dir = "crates/features/app-lock"
+tier = "feature"
+edges = []
+
+[[crate]]
+package = "gatuno-authentication"
+dir = "crates/features/authentication"
+tier = "feature"
+edges = []
+
+[[crate]]
+package = "gatuno-book-details"
+dir = "crates/features/book-details"
+tier = "feature"
+edges = []
+
+[[crate]]
+package = "gatuno-book-requests"
+dir = "crates/features/book-requests"
+tier = "feature"
+edges = []
+
+[[crate]]
+package = "gatuno-browse"
+dir = "crates/features/browse"
+tier = "feature"
+edges = []
+
+[[crate]]
+package = "gatuno-certificates"
+dir = "crates/features/certificates"
+tier = "feature"
+edges = []
+
+[[crate]]
+package = "gatuno-home"
+dir = "crates/features/home"
+tier = "feature"
+edges = []
+
+[[crate]]
+package = "gatuno-profile"
+dir = "crates/features/profile"
+tier = "feature"
+edges = []
+
+[[crate]]
+package = "gatuno-reader"
+dir = "crates/features/reader"
+tier = "feature"
+edges = []
+
+[[crate]]
+package = "gatuno-settings"
+dir = "crates/features/settings"
+tier = "feature"
+edges = []
+
+[[crate]]
+package = "gatuno-app"
+dir = "crates/app"
+tier = "app"
+edges = []
+
+[[crate]]
+package = "gatuno-ffi"
+dir = "crates/ffi"
+tier = "ffi"
+edges = []
+
+[[crate]]
+package = "gatuno-testkit"
+dir = "crates/testkit"
+tier = "tool"
+edges = []
+
+[[crate]]
+package = "uniffi-bindgen"
+dir = "crates/uniffi-bindgen"
+tier = "tool"
+edges = []
+
+[[crate]]
+package = "gatuno-architecture"
+dir = "tools/architecture"
+tier = "tool"
+edges = []

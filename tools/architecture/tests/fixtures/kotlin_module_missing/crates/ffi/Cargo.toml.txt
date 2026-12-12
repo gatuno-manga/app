@@ -1,0 +1,10 @@
+[package]
+name = "gatuno-ffi"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gatuno-app = { path = "../app" }
+gatuno-browse = { path = "../features/browse" }
+gatuno-home = { path = "../features/home" }
+gatuno-extra = { path = "../features/extra" }

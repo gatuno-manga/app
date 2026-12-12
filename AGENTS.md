@@ -356,9 +356,17 @@ found since is fixed in the native app only, and work on `lib/` is limited to
 the cutover itself. A rule tagged *(planned: #N)* is binding but not enforced
 yet; remove the tag when that issue merges.
 
-- **Layers.** A Rust feature crate has `domain`, `application` and `adapters`
-  modules; `domain` imports only core and std, `application` never imports
-  `adapters` (`arch-lint.toml`, `just rust-arch`). Only the `ffi` crate
+- **Layers.** Every Rust crate has a tier in `architecture.toml` (core,
+  capability, domain, feature, app, ffi; the tool crates sit outside the order)
+  and depends only on lower tiers and its listed same-tier edges; features
+  never depend on each other, only `ffi` depends on features, and no other
+  crate depends on `ffi`. `just rust-arch` checks the manifests and the
+  Kotlin module of each feature crate. A domain, feature or app crate has
+  `domain`, `application` and `adapters` modules; `domain` imports only core,
+  std, `thiserror` and the domain-tier crates it may use, `application` never
+  imports `adapters`, and only `adapters` imports a capability crate.
+  `arch-lint.toml` is generated from `architecture.toml`: edit the table, run
+  `just rust-arch-gen` and commit both. Only the `ffi` crate
   (UniFFI) crosses into Kotlin. Newtypes cross as Kotlin value classes
   ([ADR 0002](docs/decisions/0002-newtypes-across-uniffi.md)).
 - **Feature registration.** A feature edits only its own crate

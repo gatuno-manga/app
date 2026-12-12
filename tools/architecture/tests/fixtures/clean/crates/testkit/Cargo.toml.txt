@@ -1,0 +1,9 @@
+[package]
+name = "gatuno-testkit"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gatuno-core = { path = "../core" }
+gatuno-session = { path = "../capabilities/session" }
+gatuno-app = { path = "../app" }

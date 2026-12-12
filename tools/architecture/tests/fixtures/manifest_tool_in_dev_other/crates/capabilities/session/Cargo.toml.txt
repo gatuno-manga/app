@@ -1,0 +1,10 @@
+[package]
+name = "gatuno-session"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gatuno-core = { path = "../../core" }
+
+[dev-dependencies]
+uniffi-bindgen = { path = "../../uniffi-bindgen" }

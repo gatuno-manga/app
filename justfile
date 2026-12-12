@@ -277,6 +277,10 @@ rust-test:
 rust-arch:
     cargo run --locked -q -p gatuno-architecture -- .
 
+# Regenerate arch-lint.toml from architecture.toml; run it after changing the table
+rust-arch-gen:
+    cargo run --locked -q -p gatuno-architecture -- . --write
+
 # Clippy for the Android target, which compiles the JNI entry that host clippy skips
 rust-clippy-android:
     cargo ndk -t arm64-v8a clippy --locked -p gatuno-ffi --all-features -- -D warnings

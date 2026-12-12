@@ -4,4 +4,10 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-gatuno-core = { path = "../../core", version = "0.1.0" }
+gatuno-core = { path = "../../core" }
+gatuno-content = { path = "../../domains/content" }
+
+[dev-dependencies]
+gatuno-testkit = { path = "../../testkit" }
+gatuno-browse = { path = ".", features = ["test-support"] }
+gatuno-session = { path = "../../capabilities/session", features = ["test-support"] }
