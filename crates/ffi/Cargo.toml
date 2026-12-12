@@ -39,7 +39,9 @@ gatuno-home = { path = "../features/home", version = "0.1.0" }
 gatuno-profile = { path = "../features/profile", version = "0.1.0" }
 gatuno-reader = { path = "../features/reader", version = "0.1.0" }
 gatuno-settings = { path = "../features/settings", version = "0.1.0" }
+async-trait.workspace = true
 thiserror.workspace = true
+tokio = { workspace = true, features = ["rt"] }
 uniffi.workspace = true
 
 [dev-dependencies]

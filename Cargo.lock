@@ -1180,7 +1180,11 @@ dependencies = [
 name = "gatuno-device"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "gatuno-core",
+ "gatuno-device",
+ "gatuno-testkit",
+ "tokio",
 ]
 
 [[package]]
@@ -1196,6 +1200,7 @@ dependencies = [
 name = "gatuno-ffi"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "gatuno-account",
  "gatuno-app",
  "gatuno-app-lock",
@@ -1223,6 +1228,7 @@ dependencies = [
  "jni",
  "rustls-platform-verifier",
  "thiserror 2.0.21",
+ "tokio",
  "toml 0.8.23",
  "uniffi",
 ]

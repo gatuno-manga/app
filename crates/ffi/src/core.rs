@@ -13,6 +13,7 @@ use gatuno_app::config::{
     BootstrapDir, CoverDir, DownloadDir, LogDir, PageCacheDir, SettingsFile, StoreDir, TrashDir,
 };
 use gatuno_core::{BookId, ChapterId, DeviceId, ErrorCode, Generation, ServerOrigin, UserId};
+use gatuno_device::ElapsedRealtime;
 
 /// The `core` object, held by `Core` and returned by its accessor. It has no `UniFFI`
 /// constructor: Kotlin gets it from `Core`.
@@ -54,6 +55,7 @@ crossing_newtypes! {
     DeviceId: String, try_lift: |text| Ok(DeviceId::new(&text)?), lower: |value| value.as_str().to_owned();
     ServerOrigin: String, try_lift: |text| Ok(ServerOrigin::new(&text)?), lower: |value| value.as_str().to_owned();
     Generation: u64, try_lift: |number| Ok(Generation::new(number)), lower: |value| value.value();
+    ElapsedRealtime: u64, try_lift: |millis| Ok(ElapsedRealtime::from_millis(millis)), lower: |value| value.as_millis();
     BootstrapDir: String, try_lift: |text| Ok(BootstrapDir::new(text)), lower: |value| value.as_path().to_string_lossy().into_owned();
     SettingsFile: String, try_lift: |text| Ok(SettingsFile::new(text)), lower: |value| value.as_path().to_string_lossy().into_owned();
     StoreDir: String, try_lift: |text| Ok(StoreDir::new(text)), lower: |value| value.as_path().to_string_lossy().into_owned();

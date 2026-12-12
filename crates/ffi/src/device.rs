@@ -1,20 +1,260 @@
-//! `UniFFI` bindings of the `gatuno-device` crate.
+//! `UniFFI` bindings of the `gatuno-device` crate: the biometric prompt port Kotlin implements,
+//! the start values, and the entries through which the shell supplies the values later.
 //!
-//! Empty until the crate's own task fills it: records, objects and error mapping go here and
-//! in no other file.
+//! Only this file declares the interface. `PromptAdapter` turns it into the Rust trait of
+//! `gatuno-device`, so the crates never see `UniFFI` types. A change of a supplied value is a
+//! call on the [`Device`] object; the prompt itself is asked for by Rust crates only.
+
+use std::sync::Arc;
+
+use gatuno_device::{
+    AppState, CanAuthenticate, CredentialFallback, ElapsedRealtime, Lifecycle, NetworkKind,
+    PromptOutcome, StartValues,
+};
 
 /// The `device` object, held by `Core` and returned by its accessor. It has no `UniFFI`
 /// constructor: Kotlin gets it from `Core`.
 #[derive(Debug, uniffi::Object)]
 pub struct Device {
-    _inner: gatuno_device::Device,
+    inner: Arc<gatuno_device::Device>,
 }
 
 impl Device {
-    /// Builds the object over the crate's own.
-    pub(crate) const fn build() -> Self {
+    /// Builds the object with no Activity and nothing the device can authenticate with: the
+    /// port answers "no UI". `Core` builds it this way until it takes the config record, which
+    /// carries the shell's port and start values.
+    pub(crate) fn build() -> Self {
+        Self::over(
+            Arc::new(NoUi),
+            StartValues {
+                lifecycle: Lifecycle {
+                    state: AppState::Background,
+                    elapsed: ElapsedRealtime::from_millis(0),
+                },
+                network: NetworkKind::None,
+                can_authenticate: CanAuthenticate::Nothing,
+            },
+        )
+    }
+
+    /// Builds the object over a Rust port and start values.
+    pub(crate) fn over(port: Arc<dyn gatuno_device::BiometricPrompt>, start: StartValues) -> Self {
         Self {
-            _inner: gatuno_device::Device::build(),
+            inner: Arc::new(gatuno_device::Device::build(port, start)),
         }
+    }
+
+    /// The Rust port over the interface the shell handed over.
+    pub(crate) fn port(inner: Arc<dyn BiometricPrompt>) -> Arc<dyn gatuno_device::BiometricPrompt> {
+        Arc::new(PromptAdapter(inner))
+    }
+}
+
+#[uniffi::export]
+impl Device {
+    /// The app moved to the foreground or background; `elapsed` is the elapsed realtime read then.
+    pub fn set_lifecycle(&self, state: AppState, elapsed: ElapsedRealtime) {
+        self.inner.set_lifecycle(state, elapsed);
+    }
+
+    /// The network changed. Every call is a new value, also when the kind repeats.
+    pub fn set_network(&self, kind: NetworkKind) {
+        self.inner.set_network(kind);
+    }
+
+    /// What the device can authenticate with; the shell calls it on every resume.
+    pub fn set_can_authenticate(&self, value: CanAuthenticate) {
+        self.inner.set_can_authenticate(value);
+    }
+}
+
+/// How a prompt ended. Declared again here so `UniFFI` implements its traits for the crate's
+/// type itself; the compiler checks that the list matches.
+#[uniffi::remote(Enum)]
+pub enum PromptOutcome {
+    Success,
+    Cancelled,
+    LockedOut,
+    NoScreenLock,
+    NoBiometricsEnrolled,
+    NoSensor,
+    Unavailable,
+    Failed,
+    NoUi,
+}
+
+/// Whether the device credential may stand in for a biometric.
+#[uniffi::remote(Enum)]
+pub enum CredentialFallback {
+    Allowed,
+    Denied,
+}
+
+/// Whether the app is in the foreground.
+#[uniffi::remote(Enum)]
+pub enum AppState {
+    Foreground,
+    Background,
+}
+
+/// The kind of the current network.
+#[uniffi::remote(Enum)]
+pub enum NetworkKind {
+    None,
+    Metered,
+    Unmetered,
+}
+
+/// What the device can authenticate with.
+#[uniffi::remote(Enum)]
+pub enum CanAuthenticate {
+    Nothing,
+    DeviceCredentialOnly,
+    BiometricEnrolled,
+}
+
+/// The app lifecycle and the elapsed realtime of its last change.
+#[uniffi::remote(Record)]
+pub struct Lifecycle {
+    pub state: AppState,
+    pub elapsed: ElapsedRealtime,
+}
+
+/// The values the shell supplies at start.
+#[uniffi::remote(Record)]
+pub struct StartValues {
+    pub lifecycle: Lifecycle,
+    pub network: NetworkKind,
+    pub can_authenticate: CanAuthenticate,
+}
+
+/// The shell could not run the prompt call at all. An exception the Kotlin side did not map is
+/// this, and reads as "failed", never as a success.
+#[derive(Debug, Clone, Copy, thiserror::Error, uniffi::Error)]
+pub enum PromptFailure {
+    /// The call threw.
+    #[error("prompt call failed")]
+    Failed,
+}
+
+impl From<uniffi::UnexpectedUniFFICallbackError> for PromptFailure {
+    fn from(_: uniffi::UnexpectedUniFFICallbackError) -> Self {
+        Self::Failed
+    }
+}
+
+/// The biometric prompt the shell implements over `BiometricPrompt`. It keeps no Activity: it
+/// asks the shell's holder at call time and answers "no UI" when none is resumed.
+#[uniffi::export(with_foreign)]
+#[async_trait::async_trait]
+pub trait BiometricPrompt: Send + Sync + std::fmt::Debug {
+    /// Shows the prompt; `fallback` lets the screen lock stand in.
+    async fn prompt(&self, fallback: CredentialFallback) -> Result<PromptOutcome, PromptFailure>;
+}
+
+/// The Rust trait over the interface Kotlin implements.
+#[derive(Debug)]
+struct PromptAdapter(Arc<dyn BiometricPrompt>);
+
+#[async_trait::async_trait]
+impl gatuno_device::BiometricPrompt for PromptAdapter {
+    async fn prompt(&self, fallback: CredentialFallback) -> PromptOutcome {
+        self.0
+            .prompt(fallback)
+            .await
+            .unwrap_or(PromptOutcome::Failed)
+    }
+}
+
+/// The port of a `Core` with no config record yet: no Activity, so no prompt.
+#[derive(Debug)]
+struct NoUi;
+
+#[async_trait::async_trait]
+impl gatuno_device::BiometricPrompt for NoUi {
+    async fn prompt(&self, _: CredentialFallback) -> PromptOutcome {
+        PromptOutcome::NoUi
+    }
+}
+
+#[cfg(test)]
+#[cfg(test)]
+#[derive(Debug)]
+struct Scripted(Result<PromptOutcome, PromptFailure>);
+
+#[cfg(test)]
+#[async_trait::async_trait]
+impl BiometricPrompt for Scripted {
+    async fn prompt(&self, _: CredentialFallback) -> Result<PromptOutcome, PromptFailure> {
+        self.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use gatuno_device::Network;
+    use std::future::Future;
+
+    fn block_on<T>(future: impl Future<Output = T>) -> Result<T, std::io::Error> {
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .map(|runtime| runtime.block_on(future))
+    }
+
+    use super::*;
+
+    fn outcome_of(answer: Result<PromptOutcome, PromptFailure>) -> PromptOutcome {
+        let port = Device::port(Arc::new(Scripted(answer)));
+        block_on(port.prompt(CredentialFallback::Allowed)).unwrap()
+    }
+
+    #[test]
+    fn the_adapter_passes_an_outcome_through() {
+        assert_eq!(
+            outcome_of(Ok(PromptOutcome::LockedOut)),
+            PromptOutcome::LockedOut
+        );
+    }
+
+    #[test]
+    fn a_throwing_shell_reads_as_failed_never_as_success() {
+        assert_eq!(
+            outcome_of(Err(PromptFailure::Failed)),
+            PromptOutcome::Failed
+        );
+    }
+
+    #[test]
+    fn a_core_without_a_config_record_has_no_ui_and_a_background_start() {
+        let device = Device::build();
+        let outcome = block_on(device.inner.request_prompt(CredentialFallback::Allowed)).unwrap();
+        assert_eq!(outcome, PromptOutcome::NoUi);
+        assert_eq!(
+            device.inner.lifecycle().current().state,
+            AppState::Background
+        );
+        assert_eq!(
+            device.inner.network().current(),
+            Network {
+                kind: NetworkKind::None,
+                change: 0
+            }
+        );
+    }
+
+    #[test]
+    fn the_shell_entries_reach_the_values() {
+        let device = Device::build();
+        device.set_lifecycle(AppState::Foreground, ElapsedRealtime::from_millis(9));
+        device.set_network(NetworkKind::Metered);
+        device.set_can_authenticate(CanAuthenticate::DeviceCredentialOnly);
+        assert_eq!(device.inner.lifecycle().current().elapsed.as_millis(), 9);
+        assert_eq!(device.inner.network().current().kind, NetworkKind::Metered);
+        assert_eq!(
+            device.inner.can_authenticate().current(),
+            CanAuthenticate::DeviceCredentialOnly
+        );
     }
 }
