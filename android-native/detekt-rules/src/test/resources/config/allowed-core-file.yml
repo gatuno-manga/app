@@ -1,0 +1,5 @@
+gatuno:
+  NoGeneratedObjectConstruction:
+    active: true
+    allowedCoreFiles:
+      - fixtures/generated-core-allowed.kt

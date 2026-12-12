@@ -40,3 +40,12 @@ internal fun PsiElement.isInViewModel(): Boolean {
     }
     return false
 }
+
+private fun PsiElement.filePath(): String =
+    containingFile.virtualFile?.path ?: containingFile.originalFile.virtualFile?.path ?: ""
+
+/** True for files of the `:testing` module, the only place a fake of a generated object is built. */
+internal fun PsiElement.isInTestingModule(): Boolean = filePath().contains("/android-native/testing/")
+
+/** True when the file's path ends with one of [suffixes] (a path relative to the repository root). */
+internal fun PsiElement.pathEndsWithAny(suffixes: List<String>): Boolean = suffixes.any { filePath().endsWith(it) }

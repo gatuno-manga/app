@@ -17,7 +17,10 @@ internal object FixtureLinter {
     private val config: Path = Paths.get(System.getProperty("gatuno.detekt.config"))
     private val fixtures: Path = Paths.get(System.getProperty("gatuno.detekt.fixtures"))
 
-    fun ruleIds(fixture: String): Set<String> {
+    fun ruleIds(
+        fixture: String,
+        config: Path = this.config,
+    ): Set<String> {
         val spec =
             ProcessingSpec {
                 project { inputPaths = listOf(fixtures.resolve("$fixture.kt")) }

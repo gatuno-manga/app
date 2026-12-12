@@ -1,8 +1,10 @@
 package com.gatuno.detekt
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import java.nio.file.Paths
 
 /**
  * Each limit has an at-limit fixture, clean for the rule, and a one-over fixture
@@ -74,6 +76,18 @@ class ThresholdFixturesTest {
         "vm-clean-local,",
         "vm-clean-immutable,",
         "src/test/kotlin/vm-test-source,",
+        "ds-theme-color,",
+        "ds-atoms-button,",
+        "ds-molecules-color,HardcodedColor",
+        "ds-molecules-button,RawMaterialWidgetOutsideAtoms",
+        "generated-nohandle-import,NoGeneratedObjectConstruction",
+        "generated-nohandle-fq,NoGeneratedObjectConstruction",
+        "generated-core-call,NoGeneratedObjectConstruction",
+        "generated-core-alias,NoGeneratedObjectConstruction",
+        "generated-core-fq,NoGeneratedObjectConstruction",
+        "generated-star-import,NoGeneratedObjectConstruction",
+        "generated-clean,",
+        "android-native/testing/generated-fake,",
     )
     fun `fixture trips only the expected rule`(
         fixture: String,
@@ -84,13 +98,20 @@ class ThresholdFixturesTest {
         assertEquals(setOfNotNull(expected?.ifBlank { null }), fired.filter { it in rules }.toSet())
     }
 
+    @Test
+    fun `Core construction is allowed in the file the rule configuration names`() {
+        val config = Paths.get(System.getProperty("gatuno.detekt.fixtures")).resolve("../config/allowed-core-file.yml").normalize()
+        assertEquals(emptySet<String>(), FixtureLinter.ruleIds("generated-core-allowed", config))
+        assertEquals(setOf("NoGeneratedObjectConstruction"), FixtureLinter.ruleIds("generated-core-call", config))
+    }
+
     private companion object {
         val LIMIT_RULES =
             setOf("LongParameterList", "LongMethod", "NestedBlockDepth", "ComposableParameterCount", "NoBooleanParameter")
         val GATUNO_RULES =
             setOf(
                 "HardcodedColor", "InlineTextStyle", "RawMaterialWidgetOutsideAtoms",
-                "MissingClickSemantics", "SmallTapTarget", "NoDelayInViewModel", "NoTimeoutInViewModel",
+                "MissingClickSemantics", "SmallTapTarget", "NoGeneratedObjectConstruction", "NoDelayInViewModel", "NoTimeoutInViewModel",
                 "NoRetryInViewModel", "NoTimerInViewModel", "NoInfiniteLoopInViewModel", "NoMutableDomainStateInViewModel",
             )
         val COMPOSE_PROBE = setOf("ModifierMissing")

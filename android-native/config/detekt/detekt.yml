@@ -43,6 +43,10 @@ gatuno:
     active: true
   SmallTapTarget:
     active: true
+  NoGeneratedObjectConstruction:
+    active: true
+    # Files outside :testing that may call Core(...); #564 adds its accessor here.
+    allowedCoreFiles: []
   NoDelayInViewModel:
     active: true
   NoTimeoutInViewModel:
