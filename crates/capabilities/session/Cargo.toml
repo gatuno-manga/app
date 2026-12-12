@@ -15,8 +15,13 @@ workspace = true
 
 [dependencies]
 gatuno-core = { path = "../../core", version = "0.1.0" }
+thiserror.workspace = true
+zeroize.workspace = true
 
 # Test constructors and seams live behind this feature (#591). Off by default; enabled
 # through [dev-dependencies] only.
 [features]
 test-support = []
+
+[dev-dependencies]
+gatuno-testkit = { path = "../../testkit", version = "0.1.0" }

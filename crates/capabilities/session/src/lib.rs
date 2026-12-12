@@ -2,6 +2,12 @@
 //!
 //! A stub: it holds no behaviour yet. The task that owns this crate fills it.
 
+mod secret_store;
+
+pub use secret_store::{
+    InvalidSecretName, Owner, Secret, SecretId, SecretName, SecretStore, SecretStoreError,
+};
+
 /// The session capability object, built once by `gatuno-ffi` in tier order.
 #[derive(Debug)]
 pub struct Session {}
