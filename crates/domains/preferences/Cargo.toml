@@ -15,3 +15,11 @@ workspace = true
 
 [dependencies]
 gatuno-core = { path = "../../core", version = "0.1.0" }
+gatuno-session = { path = "../../capabilities/session", version = "0.1.0" }
+serde_json.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+
+[dev-dependencies]
+gatuno-testkit = { path = "../../testkit", version = "0.1.0" }
+tempfile.workspace = true

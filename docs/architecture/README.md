@@ -672,6 +672,16 @@ off. When the prompt cannot run, the Reset of the cover signs out and writes
 the lock as off (see [The app tier](#the-app-tier)). Reset is the only path
 that writes "off" without authentication.
 
+`preferences` reports a read of a protected value as one of four results: the
+value, missing (the default), unreadable for now (the store failed in a way
+that may pass: nothing is rewritten or deleted and the next read asks again)
+and key gone (the key is invalidated, or the stored bytes cannot be parsed).
+For the lock, both unreadable results read as "still locked", a state apart
+from "on", so the app tier keeps the app locked and can tell the cause. After a
+key is gone each of the three values is read by itself. The recover call
+replaces the three values with the values its caller gives; the crate never
+calls it by itself and holds no rule for the values.
+
 Still open, in [Open questions](#open-questions): whether the certificate
 trust list (if the feature is kept) survives a server change as it does in
 v0.4.1.
