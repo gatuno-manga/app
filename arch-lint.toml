@@ -1,7 +1,8 @@
 # Architecture boundaries checked by arch-lint, run through tools/architecture
-# (`just rust-arch`). Rules follow cosmo d268c85f. Scope globs use the
-# **/src/<layer>/** form: arch-lint resolves crate:: paths against
-# src/<module>/mod.rs files. Fixtures under tools/architecture/tests/fixtures
+# (`just rust-arch`). GENERATED from architecture.toml: do not edit; run
+# `just rust-arch-gen` after changing the table. Rules follow cosmo d268c85f.
+# Scope globs use the **/src/<layer>/** form: arch-lint resolves crate:: paths
+# against src/<module>/mod.rs files. Fixtures under tools/architecture/tests/fixtures
 # hold only *.txt files, so no glob here reaches them.
 preset = "minimal"
 
@@ -35,17 +36,6 @@ message = "application must not depend on adapters"
 severity = "error"
 
 [[restrict-use]]
-name = "domain-imports-core-and-std-only"
-scope = "domain"
-deny = ["**"]
-except = ["gatuno_core::**", "std::**", "core::**", "alloc::**", "thiserror::**", "crate::domain::**"]
-message = "domain may import only gatuno-core, std and thiserror"
-severity = "error"
-# Only `use` items: inline paths such as `fmt::Display` or `Self::new` are
-# resolved through those imports.
-check-inline = false
-
-[[restrict-use]]
 name = "core-imports-std-only"
 files = ["crates/core/src/**"]
 deny = ["**"]
@@ -56,8 +46,9 @@ check-inline = false
 
 # Sample tests drive the shared fixtures (crates/testkit) with real clients. This
 # rule replaces the std-only rule for tests/ only: src/ keeps the strict one, and
-# gatuno-core's [dependencies] stay std and thiserror. benches/, examples/ and
+# the core crate's [dependencies] stay std and thiserror. benches/, examples/ and
 # build.rs do not exist; add them to core-imports-std-only if one appears.
+
 [[restrict-use]]
 name = "core-tests-imports"
 files = ["crates/core/tests/**"]
@@ -70,81 +61,363 @@ check-inline = false
 # The fakes depend on the crate that owns a trait, so a fake used from an in-file test
 # module meets a second copy of that trait. Tests that use the testkit live in tests/
 # (crates/testkit/README.md).
+
 [[restrict-use]]
 name = "testkit-only-in-tests"
-# Every crate directory except crates/testkit (arch-lint globs cannot negate): add a new
-# top-level directory under crates/ here.
-files = ["crates/app/src/**", "crates/core/src/**", "crates/ffi/src/**", "crates/uniffi-bindgen/src/**", "crates/capabilities/**/src/**", "crates/domains/**/src/**", "crates/features/**/src/**"]
+files = ["crates/core/src/**", "crates/capabilities/logging/src/**", "crates/capabilities/store/src/**", "crates/capabilities/session/src/**", "crates/capabilities/http/src/**", "crates/capabilities/realtime/src/**", "crates/capabilities/images/src/**", "crates/capabilities/device/src/**", "crates/domains/preferences/src/**", "crates/domains/account/src/**", "crates/domains/content/src/**", "crates/domains/progress/src/**", "crates/domains/downloads/src/**", "crates/features/app-lock/src/**", "crates/features/authentication/src/**", "crates/features/book-details/src/**", "crates/features/book-requests/src/**", "crates/features/browse/src/**", "crates/features/certificates/src/**", "crates/features/home/src/**", "crates/features/profile/src/**", "crates/features/reader/src/**", "crates/features/settings/src/**", "crates/app/src/**", "crates/ffi/src/**", "crates/uniffi-bindgen/src/**", "tools/architecture/src/**"]
 deny = ["gatuno_testkit::**"]
 message = "gatuno_testkit may be used from tests/ only, never from src/ (crates/testkit/README.md)"
 severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "account-domain-layer-imports"
+files = ["crates/domains/account/src/domain/**"]
+deny = ["**"]
+except = ["gatuno_core::**", "thiserror::**", "crate::domain::**", "std::**", "core::**", "alloc::**"]
+message = "the domain layer of gatuno-account may import only gatuno-core, std, thiserror and domain-tier crates"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "account-capabilities-only-in-adapters"
+files = ["crates/domains/account/src/domain/**", "crates/domains/account/src/application/**"]
+deny = ["gatuno_device::**", "gatuno_http::**", "gatuno_images::**", "gatuno_logging::**", "gatuno_realtime::**", "gatuno_session::**", "gatuno_store::**"]
+message = "only src/adapters/ of gatuno-account imports a capability crate"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "content-domain-layer-imports"
+files = ["crates/domains/content/src/domain/**"]
+deny = ["**"]
+except = ["gatuno_core::**", "thiserror::**", "crate::domain::**", "std::**", "core::**", "alloc::**", "gatuno_preferences::**"]
+message = "the domain layer of gatuno-content may import only gatuno-core, std, thiserror and domain-tier crates"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "content-capabilities-only-in-adapters"
+files = ["crates/domains/content/src/domain/**", "crates/domains/content/src/application/**"]
+deny = ["gatuno_device::**", "gatuno_http::**", "gatuno_images::**", "gatuno_logging::**", "gatuno_realtime::**", "gatuno_session::**", "gatuno_store::**"]
+message = "only src/adapters/ of gatuno-content imports a capability crate"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "downloads-domain-layer-imports"
+files = ["crates/domains/downloads/src/domain/**"]
+deny = ["**"]
+except = ["gatuno_core::**", "thiserror::**", "crate::domain::**", "std::**", "core::**", "alloc::**", "gatuno_content::**", "gatuno_preferences::**"]
+message = "the domain layer of gatuno-downloads may import only gatuno-core, std, thiserror and domain-tier crates"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "downloads-capabilities-only-in-adapters"
+files = ["crates/domains/downloads/src/domain/**", "crates/domains/downloads/src/application/**"]
+deny = ["gatuno_device::**", "gatuno_http::**", "gatuno_images::**", "gatuno_logging::**", "gatuno_realtime::**", "gatuno_session::**", "gatuno_store::**"]
+message = "only src/adapters/ of gatuno-downloads imports a capability crate"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "preferences-domain-layer-imports"
+files = ["crates/domains/preferences/src/domain/**"]
+deny = ["**"]
+except = ["gatuno_core::**", "thiserror::**", "crate::domain::**", "std::**", "core::**", "alloc::**"]
+message = "the domain layer of gatuno-preferences may import only gatuno-core, std, thiserror and domain-tier crates"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "preferences-capabilities-only-in-adapters"
+files = ["crates/domains/preferences/src/domain/**", "crates/domains/preferences/src/application/**"]
+deny = ["gatuno_device::**", "gatuno_http::**", "gatuno_images::**", "gatuno_logging::**", "gatuno_realtime::**", "gatuno_session::**", "gatuno_store::**"]
+message = "only src/adapters/ of gatuno-preferences imports a capability crate"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "progress-domain-layer-imports"
+files = ["crates/domains/progress/src/domain/**"]
+deny = ["**"]
+except = ["gatuno_core::**", "thiserror::**", "crate::domain::**", "std::**", "core::**", "alloc::**", "gatuno_content::**"]
+message = "the domain layer of gatuno-progress may import only gatuno-core, std, thiserror and domain-tier crates"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "progress-capabilities-only-in-adapters"
+files = ["crates/domains/progress/src/domain/**", "crates/domains/progress/src/application/**"]
+deny = ["gatuno_device::**", "gatuno_http::**", "gatuno_images::**", "gatuno_logging::**", "gatuno_realtime::**", "gatuno_session::**", "gatuno_store::**"]
+message = "only src/adapters/ of gatuno-progress imports a capability crate"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "app-lock-domain-layer-imports"
+files = ["crates/features/app-lock/src/domain/**"]
+deny = ["**"]
+except = ["gatuno_core::**", "thiserror::**", "crate::domain::**", "std::**", "core::**", "alloc::**", "gatuno_account::**", "gatuno_content::**", "gatuno_downloads::**", "gatuno_preferences::**", "gatuno_progress::**"]
+message = "the domain layer of gatuno-app-lock may import only gatuno-core, std, thiserror and domain-tier crates"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "app-lock-capabilities-only-in-adapters"
+files = ["crates/features/app-lock/src/domain/**", "crates/features/app-lock/src/application/**"]
+deny = ["gatuno_device::**", "gatuno_http::**", "gatuno_images::**", "gatuno_logging::**", "gatuno_realtime::**", "gatuno_session::**", "gatuno_store::**"]
+message = "only src/adapters/ of gatuno-app-lock imports a capability crate"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "authentication-domain-layer-imports"
+files = ["crates/features/authentication/src/domain/**"]
+deny = ["**"]
+except = ["gatuno_core::**", "thiserror::**", "crate::domain::**", "std::**", "core::**", "alloc::**", "gatuno_account::**", "gatuno_content::**", "gatuno_downloads::**", "gatuno_preferences::**", "gatuno_progress::**"]
+message = "the domain layer of gatuno-authentication may import only gatuno-core, std, thiserror and domain-tier crates"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "authentication-capabilities-only-in-adapters"
+files = ["crates/features/authentication/src/domain/**", "crates/features/authentication/src/application/**"]
+deny = ["gatuno_device::**", "gatuno_http::**", "gatuno_images::**", "gatuno_logging::**", "gatuno_realtime::**", "gatuno_session::**", "gatuno_store::**"]
+message = "only src/adapters/ of gatuno-authentication imports a capability crate"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "book-details-domain-layer-imports"
+files = ["crates/features/book-details/src/domain/**"]
+deny = ["**"]
+except = ["gatuno_core::**", "thiserror::**", "crate::domain::**", "std::**", "core::**", "alloc::**", "gatuno_account::**", "gatuno_content::**", "gatuno_downloads::**", "gatuno_preferences::**", "gatuno_progress::**"]
+message = "the domain layer of gatuno-book-details may import only gatuno-core, std, thiserror and domain-tier crates"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "book-details-capabilities-only-in-adapters"
+files = ["crates/features/book-details/src/domain/**", "crates/features/book-details/src/application/**"]
+deny = ["gatuno_device::**", "gatuno_http::**", "gatuno_images::**", "gatuno_logging::**", "gatuno_realtime::**", "gatuno_session::**", "gatuno_store::**"]
+message = "only src/adapters/ of gatuno-book-details imports a capability crate"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "book-requests-domain-layer-imports"
+files = ["crates/features/book-requests/src/domain/**"]
+deny = ["**"]
+except = ["gatuno_core::**", "thiserror::**", "crate::domain::**", "std::**", "core::**", "alloc::**", "gatuno_account::**", "gatuno_content::**", "gatuno_downloads::**", "gatuno_preferences::**", "gatuno_progress::**"]
+message = "the domain layer of gatuno-book-requests may import only gatuno-core, std, thiserror and domain-tier crates"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "book-requests-capabilities-only-in-adapters"
+files = ["crates/features/book-requests/src/domain/**", "crates/features/book-requests/src/application/**"]
+deny = ["gatuno_device::**", "gatuno_http::**", "gatuno_images::**", "gatuno_logging::**", "gatuno_realtime::**", "gatuno_session::**", "gatuno_store::**"]
+message = "only src/adapters/ of gatuno-book-requests imports a capability crate"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "browse-domain-layer-imports"
+files = ["crates/features/browse/src/domain/**"]
+deny = ["**"]
+except = ["gatuno_core::**", "thiserror::**", "crate::domain::**", "std::**", "core::**", "alloc::**", "gatuno_account::**", "gatuno_content::**", "gatuno_downloads::**", "gatuno_preferences::**", "gatuno_progress::**"]
+message = "the domain layer of gatuno-browse may import only gatuno-core, std, thiserror and domain-tier crates"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "browse-capabilities-only-in-adapters"
+files = ["crates/features/browse/src/domain/**", "crates/features/browse/src/application/**"]
+deny = ["gatuno_device::**", "gatuno_http::**", "gatuno_images::**", "gatuno_logging::**", "gatuno_realtime::**", "gatuno_session::**", "gatuno_store::**"]
+message = "only src/adapters/ of gatuno-browse imports a capability crate"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "certificates-domain-layer-imports"
+files = ["crates/features/certificates/src/domain/**"]
+deny = ["**"]
+except = ["gatuno_core::**", "thiserror::**", "crate::domain::**", "std::**", "core::**", "alloc::**", "gatuno_account::**", "gatuno_content::**", "gatuno_downloads::**", "gatuno_preferences::**", "gatuno_progress::**"]
+message = "the domain layer of gatuno-certificates may import only gatuno-core, std, thiserror and domain-tier crates"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "certificates-capabilities-only-in-adapters"
+files = ["crates/features/certificates/src/domain/**", "crates/features/certificates/src/application/**"]
+deny = ["gatuno_device::**", "gatuno_http::**", "gatuno_images::**", "gatuno_logging::**", "gatuno_realtime::**", "gatuno_session::**", "gatuno_store::**"]
+message = "only src/adapters/ of gatuno-certificates imports a capability crate"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "home-domain-layer-imports"
+files = ["crates/features/home/src/domain/**"]
+deny = ["**"]
+except = ["gatuno_core::**", "thiserror::**", "crate::domain::**", "std::**", "core::**", "alloc::**", "gatuno_account::**", "gatuno_content::**", "gatuno_downloads::**", "gatuno_preferences::**", "gatuno_progress::**"]
+message = "the domain layer of gatuno-home may import only gatuno-core, std, thiserror and domain-tier crates"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "home-capabilities-only-in-adapters"
+files = ["crates/features/home/src/domain/**", "crates/features/home/src/application/**"]
+deny = ["gatuno_device::**", "gatuno_http::**", "gatuno_images::**", "gatuno_logging::**", "gatuno_realtime::**", "gatuno_session::**", "gatuno_store::**"]
+message = "only src/adapters/ of gatuno-home imports a capability crate"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "profile-domain-layer-imports"
+files = ["crates/features/profile/src/domain/**"]
+deny = ["**"]
+except = ["gatuno_core::**", "thiserror::**", "crate::domain::**", "std::**", "core::**", "alloc::**", "gatuno_account::**", "gatuno_content::**", "gatuno_downloads::**", "gatuno_preferences::**", "gatuno_progress::**"]
+message = "the domain layer of gatuno-profile may import only gatuno-core, std, thiserror and domain-tier crates"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "profile-capabilities-only-in-adapters"
+files = ["crates/features/profile/src/domain/**", "crates/features/profile/src/application/**"]
+deny = ["gatuno_device::**", "gatuno_http::**", "gatuno_images::**", "gatuno_logging::**", "gatuno_realtime::**", "gatuno_session::**", "gatuno_store::**"]
+message = "only src/adapters/ of gatuno-profile imports a capability crate"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "reader-domain-layer-imports"
+files = ["crates/features/reader/src/domain/**"]
+deny = ["**"]
+except = ["gatuno_core::**", "thiserror::**", "crate::domain::**", "std::**", "core::**", "alloc::**", "gatuno_account::**", "gatuno_content::**", "gatuno_downloads::**", "gatuno_preferences::**", "gatuno_progress::**"]
+message = "the domain layer of gatuno-reader may import only gatuno-core, std, thiserror and domain-tier crates"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "reader-capabilities-only-in-adapters"
+files = ["crates/features/reader/src/domain/**", "crates/features/reader/src/application/**"]
+deny = ["gatuno_device::**", "gatuno_http::**", "gatuno_images::**", "gatuno_logging::**", "gatuno_realtime::**", "gatuno_session::**", "gatuno_store::**"]
+message = "only src/adapters/ of gatuno-reader imports a capability crate"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "settings-domain-layer-imports"
+files = ["crates/features/settings/src/domain/**"]
+deny = ["**"]
+except = ["gatuno_core::**", "thiserror::**", "crate::domain::**", "std::**", "core::**", "alloc::**", "gatuno_account::**", "gatuno_content::**", "gatuno_downloads::**", "gatuno_preferences::**", "gatuno_progress::**"]
+message = "the domain layer of gatuno-settings may import only gatuno-core, std, thiserror and domain-tier crates"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "settings-capabilities-only-in-adapters"
+files = ["crates/features/settings/src/domain/**", "crates/features/settings/src/application/**"]
+deny = ["gatuno_device::**", "gatuno_http::**", "gatuno_images::**", "gatuno_logging::**", "gatuno_realtime::**", "gatuno_session::**", "gatuno_store::**"]
+message = "only src/adapters/ of gatuno-settings imports a capability crate"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "app-domain-layer-imports"
+files = ["crates/app/src/domain/**"]
+deny = ["**"]
+except = ["gatuno_core::**", "thiserror::**", "crate::domain::**", "std::**", "core::**", "alloc::**", "gatuno_account::**", "gatuno_content::**", "gatuno_downloads::**", "gatuno_preferences::**", "gatuno_progress::**"]
+message = "the domain layer of gatuno-app may import only gatuno-core, std, thiserror and domain-tier crates"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "app-capabilities-only-in-adapters"
+files = ["crates/app/src/domain/**", "crates/app/src/application/**"]
+deny = ["gatuno_device::**", "gatuno_http::**", "gatuno_images::**", "gatuno_logging::**", "gatuno_realtime::**", "gatuno_session::**", "gatuno_store::**"]
+message = "only src/adapters/ of gatuno-app imports a capability crate"
+severity = "error"
+check-inline = false
 
 [[restrict-use]]
 name = "slice-app-lock-is-isolated"
-files = ["**/features/app-lock/src/**"]
+files = ["crates/features/app-lock/src/**"]
 deny = ["gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice app-lock must not use another slice or gatuno-ffi"
 severity = "error"
+check-inline = false
 
 [[restrict-use]]
 name = "slice-authentication-is-isolated"
-files = ["**/features/authentication/src/**"]
+files = ["crates/features/authentication/src/**"]
 deny = ["gatuno_app_lock::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice authentication must not use another slice or gatuno-ffi"
 severity = "error"
+check-inline = false
 
 [[restrict-use]]
 name = "slice-book-details-is-isolated"
-files = ["**/features/book-details/src/**"]
+files = ["crates/features/book-details/src/**"]
 deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice book-details must not use another slice or gatuno-ffi"
 severity = "error"
+check-inline = false
 
 [[restrict-use]]
 name = "slice-book-requests-is-isolated"
-files = ["**/features/book-requests/src/**"]
+files = ["crates/features/book-requests/src/**"]
 deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice book-requests must not use another slice or gatuno-ffi"
 severity = "error"
+check-inline = false
 
 [[restrict-use]]
 name = "slice-browse-is-isolated"
-files = ["**/features/browse/src/**"]
+files = ["crates/features/browse/src/**"]
 deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice browse must not use another slice or gatuno-ffi"
 severity = "error"
+check-inline = false
 
 [[restrict-use]]
 name = "slice-certificates-is-isolated"
-files = ["**/features/certificates/src/**"]
+files = ["crates/features/certificates/src/**"]
 deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice certificates must not use another slice or gatuno-ffi"
 severity = "error"
+check-inline = false
 
 [[restrict-use]]
 name = "slice-home-is-isolated"
-files = ["**/features/home/src/**"]
+files = ["crates/features/home/src/**"]
 deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice home must not use another slice or gatuno-ffi"
 severity = "error"
+check-inline = false
 
 [[restrict-use]]
 name = "slice-profile-is-isolated"
-files = ["**/features/profile/src/**"]
+files = ["crates/features/profile/src/**"]
 deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice profile must not use another slice or gatuno-ffi"
 severity = "error"
+check-inline = false
 
 [[restrict-use]]
 name = "slice-reader-is-isolated"
-files = ["**/features/reader/src/**"]
+files = ["crates/features/reader/src/**"]
 deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice reader must not use another slice or gatuno-ffi"
 severity = "error"
+check-inline = false
 
 [[restrict-use]]
 name = "slice-settings-is-isolated"
-files = ["**/features/settings/src/**"]
+files = ["crates/features/settings/src/**"]
 deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_ffi::**"]
 message = "slice settings must not use another slice or gatuno-ffi"
 severity = "error"
+check-inline = false

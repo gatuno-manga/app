@@ -21,6 +21,12 @@ pub enum CheckError {
         /// The parse error.
         source: toml::de::Error,
     },
+    /// `architecture.toml` is not a valid table.
+    #[error("invalid {}: {reason}", crate::table::TABLE_FILE)]
+    Table {
+        /// Why the table is rejected.
+        reason: String,
+    },
     /// arch-lint rejected its configuration or failed while analysing.
     #[error("arch-lint failed: {reason}")]
     ArchLint {

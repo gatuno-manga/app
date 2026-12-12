@@ -1,2 +1,0 @@
-//! domain
-use crate::adapters::Store;

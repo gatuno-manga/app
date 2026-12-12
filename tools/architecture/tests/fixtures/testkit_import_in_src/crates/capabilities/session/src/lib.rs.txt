@@ -1,2 +1,0 @@
-//! session
-use gatuno_testkit::HttpMock;
