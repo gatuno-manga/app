@@ -6,8 +6,12 @@
 //! crates below the app crate never see the record, `ffi` passes each `build()` what it needs.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use gatuno_core::DeviceId;
+use gatuno_session::SecretStore;
+#[cfg(test)]
+use gatuno_session::{Owner, Secret, SecretId, SecretStoreError};
 
 /// Declares a newtype over a path, so a field cannot take another field's path.
 macro_rules! path_newtype {
@@ -54,7 +58,7 @@ path_newtype! {
 }
 
 /// What the shell hands to `Core` at start.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Config {
     /// The directory of the bootstrap file.
     pub bootstrap_dir: BootstrapDir,
@@ -83,11 +87,34 @@ pub struct Config {
     /// A device id the shell derived from the platform. Stored in the bootstrap file on the
     /// first start; from then on the stored one is used and this is ignored.
     pub device_id_candidate: DeviceId,
+    /// The secret store the shell implements; `ffi` hands it to the crates that use it.
+    pub secret_store: Arc<dyn SecretStore>,
+}
+
+#[cfg(test)]
+#[derive(Debug)]
+struct EmptyStore;
+
+#[cfg(test)]
+impl SecretStore for EmptyStore {
+    fn read(&self, _: &SecretId) -> Result<Option<Secret>, SecretStoreError> {
+        Ok(None)
+    }
+    fn write(&self, _: &SecretId, _: &Secret) -> Result<(), SecretStoreError> {
+        Ok(())
+    }
+    fn delete(&self, _: &SecretId) -> Result<(), SecretStoreError> {
+        Ok(())
+    }
+    fn clear_owner(&self, _: Owner) -> Result<(), SecretStoreError> {
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::Path;
+    use std::sync::Arc;
 
     use gatuno_core::DeviceId;
     use tempfile::tempdir;
@@ -114,6 +141,7 @@ mod tests {
             download_trash: TrashDir::new(root.join("downloads.trash")),
             log_trash: TrashDir::new(root.join("logs.trash")),
             device_id_candidate: DeviceId::new(CANDIDATE).unwrap(),
+            secret_store: Arc::new(super::EmptyStore),
         }
     }
 

@@ -7,7 +7,13 @@ use gatuno_app::config::{
     BootstrapDir, Config, CoverDir, DownloadDir, LogDir, PageCacheDir, SettingsFile, StoreDir,
     TrashDir,
 };
+use std::sync::Arc;
+
 use gatuno_core::DeviceId;
+
+#[cfg(test)]
+use crate::session::{SecretAddress, SecretOwner, SecretStoreFailure};
+use crate::session::{SecretStore, Session};
 
 /// The paths and the device id candidate the shell hands to `Core`.
 #[derive(Debug, Clone, uniffi::Record)]
@@ -38,6 +44,8 @@ pub struct AppConfig {
     pub log_trash: TrashDir,
     /// The device id the shell derived from the platform; used on the first start only.
     pub device_id_candidate: DeviceId,
+    /// The secret store over the Android Keystore (#383).
+    pub secret_store: Arc<dyn SecretStore>,
 }
 
 impl From<AppConfig> for Config {
@@ -56,7 +64,28 @@ impl From<AppConfig> for Config {
             download_trash: record.download_trash,
             log_trash: record.log_trash,
             device_id_candidate: record.device_id_candidate,
+            secret_store: Session::secret_store(record.secret_store),
         }
+    }
+}
+
+#[cfg(test)]
+#[derive(Debug)]
+struct NoStore;
+
+#[cfg(test)]
+impl SecretStore for NoStore {
+    fn read(&self, _: SecretAddress) -> Result<Option<Vec<u8>>, SecretStoreFailure> {
+        Ok(None)
+    }
+    fn write(&self, _: SecretAddress, _: Vec<u8>) -> Result<(), SecretStoreFailure> {
+        Ok(())
+    }
+    fn delete(&self, _: SecretAddress) -> Result<(), SecretStoreFailure> {
+        Ok(())
+    }
+    fn clear_owner(&self, _: SecretOwner) -> Result<(), SecretStoreFailure> {
+        Ok(())
     }
 }
 
@@ -80,6 +109,7 @@ mod tests {
             download_trash: TrashDir::new("/d/downloads.trash"),
             log_trash: TrashDir::new("/d/logs.trash"),
             device_id_candidate: DeviceId::new("123e4567-e89b-12d3-a456-426614174000").unwrap(),
+            secret_store: Arc::new(super::NoStore),
         };
         let config = Config::from(record.clone());
         assert_eq!(config.store_dir, record.store_dir);

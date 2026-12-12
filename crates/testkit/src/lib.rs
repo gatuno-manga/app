@@ -26,6 +26,7 @@ pub use error::TestkitError;
 pub use http::HttpMock;
 pub use mqtt::MqttBroker;
 pub use runtime::{block_on, block_on_paused};
+pub use secret_store::FakeSecretStore;
 pub use sqlite::TempSqlite;
 pub use tls::TestCa;
 /// Re-exported so tests mount stubs with the same wiremock version as the fixture.
