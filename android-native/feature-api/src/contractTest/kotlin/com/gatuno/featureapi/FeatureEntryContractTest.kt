@@ -1,12 +1,8 @@
 package com.gatuno.featureapi
 
-import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithText
-import com.gatuno.testing.setContentWithNavHost
-import com.gatuno.testing.stringRes
+import com.gatuno.core.ffi.Destination
+import com.gatuno.featureapi.slot.FeatureSlot
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -18,9 +14,6 @@ import java.util.ServiceLoader
  */
 @RunWith(RobolectricTestRunner::class)
 class FeatureEntryContractTest {
-    @get:Rule
-    val compose = createComposeRule()
-
     private val moduleId = requireNotNull(System.getProperty("gatuno.feature.id"))
 
     private val registry =
@@ -32,23 +25,14 @@ class FeatureEntryContractTest {
     }
 
     @Test
-    fun every_settings_row_points_at_a_route() {
+    fun the_entry_answers_a_screen_or_no_screen_for_every_destination_without_throwing() {
         val entry = registry.entries.single()
-        assertEquals(listOf(entry.id), entry.settingsRows.map { it.route })
+        Destination.entries.forEach { entry.screen(it) }
     }
 
     @Test
-    fun the_route_renders_its_title() {
-        val row = registry.settingsRows.single()
-        compose.setContentWithNavHost(row.route) { navController ->
-            registry.registerRoutes(this, navController)
-        }
-        compose.onNodeWithText(stringRes(row.titleRes)).assertExists()
-    }
-
-    @Test
-    fun wiping_a_stub_succeeds() {
-        val result = registry.wipeAll()
-        assertTrue(result.exceptionOrNull()?.toString(), result.isSuccess)
+    fun the_entry_answers_a_composable_or_none_for_every_slot_without_throwing() {
+        val entry = registry.entries.single()
+        FeatureSlot.entries.forEach { entry.slot(it) }
     }
 }

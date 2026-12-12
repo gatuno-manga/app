@@ -4,6 +4,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -11,8 +16,11 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.navigation.compose.composable
+import com.gatuno.core.ffi.Destination
 import com.gatuno.testing.setContentWithNavHost
 import com.gatuno.testing.stringRes
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,6 +54,35 @@ class FeatureNavigationTest {
         compose.setContent { PlaceholderScreen(titleRes = android.R.string.ok) }
 
         compose.onNodeWithText(stringRes(android.R.string.ok)).assertExists()
+    }
+
+    @Test
+    fun a_placeholder_shows_its_title_for_its_destinations_and_no_screen_for_others() {
+        val owner = PlaceholderFeature("a", android.R.string.ok, setOf(Destination.HOME))
+        val none = PlaceholderFeature("b", android.R.string.ok)
+        assertNull(none.screen(Destination.HOME))
+        val screen = requireNotNull(owner.screen(Destination.HOME))
+        compose.setContent { screen(TabReselected.None) }
+        compose.onNodeWithText(stringRes(android.R.string.ok)).assertExists()
+    }
+
+    @Test
+    fun a_tab_root_screen_receives_one_reselected_signal() {
+        val seen = mutableListOf<Int>()
+        val root: FeatureScreen = { signal ->
+            LaunchedEffect(signal.count) { seen += signal.count }
+            Text(text = "root")
+        }
+        compose.setContent {
+            var count by remember { mutableIntStateOf(0) }
+            Column {
+                root(TabReselected(count))
+                Button(onClick = { count++ }, modifier = Modifier.testTag("reselect")) { Text(text = "tap") }
+            }
+        }
+        compose.onNodeWithTag("reselect").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(0, 1), seen)
     }
 }
 

@@ -1,27 +1,27 @@
 package com.gatuno.featureapi
 
-import androidx.navigation.NavController
-import androidx.navigation.NavGraphBuilder
+import androidx.compose.runtime.Composable
+import com.gatuno.core.ffi.Destination
+import com.gatuno.featureapi.slot.FeatureSlot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FeatureRegistryTest {
+    private val screenA: FeatureScreen = {}
+    private val screenB: FeatureScreen = {}
+    private val cover: @Composable () -> Unit = {}
+
     private class Fake(
         override val id: String,
-        private val outcome: Result<Unit> = Result.success(Unit),
-        private val wiped: MutableList<String> = mutableListOf(),
+        private val screen: FeatureScreen? = null,
+        private val cover: (@Composable () -> Unit)? = null,
     ) : FeatureEntry {
-        override val settingsRows: List<SettingsRow> = listOf(SettingsRow(id, titleRes = 0, route = id))
+        override fun screen(destination: Destination): FeatureScreen? = screen
 
-        override fun NavGraphBuilder.registerRoutes(navController: NavController) = Unit
-
-        override fun wipe(): Result<Unit> {
-            wiped += id
-            return outcome
-        }
+        override fun slot(slot: FeatureSlot): (@Composable () -> Unit)? = cover
     }
 
     @Test
@@ -42,30 +42,36 @@ class FeatureRegistryTest {
     }
 
     @Test
-    fun settings_rows_are_collected_from_every_entry() {
-        assertEquals(listOf("a", "b"), FeatureRegistry(listOf(Fake("b"), Fake("a"))).settingsRows.map { it.id })
+    fun a_destination_with_one_owner_returns_its_screen() {
+        val registry = FeatureRegistry(listOf(Fake("a"), Fake("b", screen = screenA)))
+        assertSame(screenA, registry.screen(Destination.HOME))
     }
 
     @Test
-    fun wipe_all_runs_every_entry_and_reports_the_first_failure() {
-        val wiped = mutableListOf<String>()
-        val first = IllegalStateException("first")
-        val registry =
-            FeatureRegistry(
-                listOf(
-                    Fake("a", wiped = wiped),
-                    Fake("b", Result.failure(first), wiped),
-                    Fake("c", Result.failure(IllegalStateException("second")), wiped),
-                    Fake("d", wiped = wiped),
-                ),
-            )
-        val result = registry.wipeAll()
-        assertEquals(listOf("a", "b", "c", "d"), wiped)
-        assertSame(first, result.exceptionOrNull())
+    fun a_destination_with_no_owner_has_no_screen() {
+        assertNull(FeatureRegistry(listOf(Fake("a"), Fake("b"))).screen(Destination.HOME))
     }
 
     @Test
-    fun wipe_all_of_clean_entries_succeeds() {
-        assertTrue(FeatureRegistry(listOf(Fake("a"))).wipeAll().isSuccess)
+    fun a_destination_with_two_owners_fails() {
+        val registry = FeatureRegistry(listOf(Fake("a", screen = screenA), Fake("b", screen = screenB)))
+        assertThrows(IllegalStateException::class.java) { registry.screen(Destination.HOME) }
+    }
+
+    @Test
+    fun a_slot_with_one_owner_returns_its_composable() {
+        val registry = FeatureRegistry(listOf(Fake("a"), Fake("b", cover = cover)))
+        assertSame(cover, registry.slot(FeatureSlot.LockCover))
+    }
+
+    @Test
+    fun a_slot_with_no_owner_has_none() {
+        assertNull(FeatureRegistry(listOf(Fake("a"))).slot(FeatureSlot.LockCover))
+    }
+
+    @Test
+    fun a_slot_with_two_owners_fails() {
+        val registry = FeatureRegistry(listOf(Fake("a", cover = cover), Fake("b", cover = cover)))
+        assertThrows(IllegalStateException::class.java) { registry.slot(FeatureSlot.LockCover) }
     }
 }
