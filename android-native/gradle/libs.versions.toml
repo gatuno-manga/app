@@ -15,6 +15,8 @@ ktlint-gradle = "14.2.0"
 # The ktlint engine the plugin runs; pinned so a plugin bump does not change the rules.
 ktlint = "1.5.0"
 jna = "5.17.0"
+# The UniFFI Kotlin bindings of an async interface (the biometric prompt port) suspend on it.
+kotlinx-coroutines = "1.10.2"
 androidx-test-runner = "1.7.0"
 androidx-test-ext-junit = "1.3.0"
 # navigation-compose is not in the Compose BOM; keep it on a release that builds at compileSdk 36.
@@ -40,6 +42,7 @@ detekt-core = { module = "io.gitlab.arturbosch.detekt:detekt-core", version.ref 
 detekt-tooling = { module = "io.gitlab.arturbosch.detekt:detekt-tooling", version.ref = "detekt" }
 compose-rules-detekt = { module = "io.nlopez.compose.rules:detekt", version.ref = "compose-rules" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinx-coroutines" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidx-test-runner" }
 androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "androidx-test-ext-junit" }
 compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }

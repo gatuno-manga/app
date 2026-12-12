@@ -497,7 +497,21 @@ travels in the config record with the start values of `device`; a later change
 of a value is a call on the object of `crates/ffi/src/device.rs`. `Core` can
 be built first by a Worker, with no Activity. So a port implementation never
 keeps an Activity: it asks the shell's one holder of the resumed Activity at
-call time and returns the outcome "no UI" when there is none.
+call time and returns the outcome "no UI" when there is none (`ResumedActivityHolder`
+in `:core`, registered by the application class).
+
+How the implementations reach Rust: the shell builds the implementation (the
+Keystore secret store; later the `BiometricPrompt` shell of #430) and puts it
+in the config record, and `ffi` wraps it in an adapter and hands the Rust trait
+to the crate. An implementation never calls the `Core` accessor, because it can
+run while `Core` is still being built. The values `device` watches go the other
+way: the shell's `DeviceValues` (lifecycle from the started Activities with the
+elapsed realtime it read, the network from the connectivity callback, "device
+can authenticate" again on every resume) calls the setters of the `Device`
+object, which `Core` holds, and `device` counts every network change itself so
+a change between two networks of the same kind is a new value. The gate spawns
+the port call on the Rust runtime, so a prompt finishes whatever happens to the
+caller that asked for it.
 
 **The bootstrap file** has one reader and one writer, the Rust app crate. The
 shell never opens it. It is read once per process, in step 3. Every write is a
