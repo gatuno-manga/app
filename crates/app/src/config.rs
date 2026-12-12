@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gatuno_core::DeviceId;
+use gatuno_device::{BiometricPrompt, StartValues};
 use gatuno_session::SecretStore;
 #[cfg(test)]
 use gatuno_session::{Owner, Secret, SecretId, SecretStoreError};
@@ -89,6 +90,10 @@ pub struct Config {
     pub device_id_candidate: DeviceId,
     /// The secret store the shell implements; `ffi` hands it to the crates that use it.
     pub secret_store: Arc<dyn SecretStore>,
+    /// The biometric prompt the shell implements; `ffi` hands it to `gatuno-device`.
+    pub biometric_prompt: Arc<dyn BiometricPrompt>,
+    /// The lifecycle, network and "device can authenticate" values at start.
+    pub device_start: StartValues,
 }
 
 #[cfg(test)]
@@ -112,11 +117,26 @@ impl SecretStore for EmptyStore {
 }
 
 #[cfg(test)]
+#[derive(Debug)]
+struct NoPrompt;
+
+#[cfg(test)]
+#[gatuno_device::async_trait]
+impl BiometricPrompt for NoPrompt {
+    async fn prompt(&self, _: gatuno_device::CredentialFallback) -> gatuno_device::PromptOutcome {
+        gatuno_device::PromptOutcome::NoUi
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use std::path::Path;
     use std::sync::Arc;
 
     use gatuno_core::DeviceId;
+    use gatuno_device::{
+        AppState, CanAuthenticate, ElapsedRealtime, Lifecycle, NetworkKind, StartValues,
+    };
     use tempfile::tempdir;
 
     use super::{
@@ -142,6 +162,15 @@ mod tests {
             log_trash: TrashDir::new(root.join("logs.trash")),
             device_id_candidate: DeviceId::new(CANDIDATE).unwrap(),
             secret_store: Arc::new(super::EmptyStore),
+            biometric_prompt: Arc::new(super::NoPrompt),
+            device_start: StartValues {
+                lifecycle: Lifecycle {
+                    state: AppState::Background,
+                    elapsed: ElapsedRealtime::from_millis(0),
+                },
+                network: NetworkKind::None,
+                can_authenticate: CanAuthenticate::Nothing,
+            },
         }
     }
 

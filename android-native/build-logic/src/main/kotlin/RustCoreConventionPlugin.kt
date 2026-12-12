@@ -43,6 +43,7 @@ class RustCoreConventionPlugin : Plugin<Project> {
         val verifier = "$VERIFIER_GROUP_MODULE:$verifierVersion"
         target.dependencies {
             add("implementation", verifier)
+            add("implementation", "${target.versionCatalog("kotlinx-coroutines-android").get().module}:${target.versionString("kotlinx-coroutines")}")
             add("implementation", "${target.versionCatalog("jna").get().module}:${target.versionString("jna")}@aar")
         }
         registerChecksumCheck(target, verifier, verifierVersion)

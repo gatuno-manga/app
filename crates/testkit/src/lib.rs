@@ -22,6 +22,7 @@ mod store;
 pub mod time;
 mod tls;
 
+pub use biometric::{FakeBiometricPrompt, PendingPrompt};
 pub use error::TestkitError;
 pub use http::HttpMock;
 pub use mqtt::MqttBroker;

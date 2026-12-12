@@ -88,3 +88,9 @@ type_name = "TrashDir"
 imports = ["com.gatuno.core.config.TrashDir"]
 into_custom = "TrashDir({})"
 from_custom = "{}.value"
+
+[crates.gatuno_ffi.bindings.kotlin.custom_types.ElapsedRealtime]
+type_name = "ElapsedRealtime"
+imports = ["com.gatuno.core.device.ElapsedRealtime"]
+into_custom = "ElapsedRealtime({})"
+from_custom = "{}.value"
