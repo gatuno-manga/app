@@ -1,0 +1,78 @@
+[[crate]]
+package = "gatuno-core"
+dir = "crates/core"
+tier = "core"
+edges = []
+
+[[crate]]
+package = "gatuno-session"
+dir = "crates/capabilities/session"
+tier = "capability"
+edges = []
+
+[[crate]]
+package = "gatuno-http"
+dir = "crates/capabilities/http"
+tier = "capability"
+edges = ["gatuno-session"]
+
+[[crate]]
+package = "gatuno-content"
+dir = "crates/domains/content"
+tier = "domain"
+edges = []
+
+[[crate]]
+package = "gatuno-progress"
+dir = "crates/domains/progress"
+tier = "domain"
+edges = ["gatuno-content"]
+
+[[crate]]
+package = "gatuno-browse"
+dir = "crates/features/browse"
+tier = "feature"
+edges = []
+
+[[crate]]
+package = "gatuno-home"
+dir = "crates/features/home"
+tier = "feature"
+edges = []
+
+[[crate]]
+package = "gatuno-app"
+dir = "crates/app"
+tier = "app"
+edges = []
+
+[[crate]]
+package = "gatuno-ffi"
+dir = "crates/ffi"
+tier = "ffi"
+edges = []
+
+[[crate]]
+package = "gatuno-testkit"
+dir = "crates/testkit"
+tier = "tool"
+edges = []
+
+[[crate]]
+package = "uniffi-bindgen"
+dir = "crates/uniffi-bindgen"
+tier = "tool"
+edges = []
+
+[[crate]]
+package = "gatuno-architecture"
+dir = "tools/architecture"
+tier = "tool"
+edges = []
+
+[[crate]]
+package = "gatuno-ghost"
+dir = "crates/domains/ghost"
+tier = "domain"
+edges = []
+

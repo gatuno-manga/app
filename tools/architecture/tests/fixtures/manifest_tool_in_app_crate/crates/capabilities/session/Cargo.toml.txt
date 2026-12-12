@@ -1,0 +1,11 @@
+[package]
+name = "gatuno-session"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+gatuno-core = { path = "../../core" }
+gatuno-testkit = { path = "../../testkit" }
+
+[dev-dependencies]
+gatuno-session = { path = ".", features = ["test-support"] }

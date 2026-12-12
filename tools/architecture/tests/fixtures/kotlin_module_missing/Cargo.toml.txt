@@ -1,0 +1,17 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/core",
+    "crates/capabilities/session",
+    "crates/capabilities/http",
+    "crates/domains/content",
+    "crates/domains/progress",
+    "crates/features/browse",
+    "crates/features/home",
+    "crates/app",
+    "crates/testkit",
+    "crates/uniffi-bindgen",
+    "tools/architecture",
+    "crates/features/extra",
+    "crates/ffi",
+]
