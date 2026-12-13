@@ -23,9 +23,8 @@ object DestinationCodec {
         }
 
     fun toDestination(route: Route): Destination? =
-        runCatching {
-            when (route) {
-                HomeRoute -> Destination.HOME
-            }
-        }.getOrNull()
+        when (route) {
+            HomeRoute -> Destination.HOME
+            else -> null
+        }
 }

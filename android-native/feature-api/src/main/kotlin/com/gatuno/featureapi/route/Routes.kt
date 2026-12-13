@@ -8,7 +8,7 @@ import kotlinx.serialization.Serializable
  * navigation-compose route; these are. #408 adds a type here, and a case in [DestinationCodec],
  * for each variant it adds.
  */
-sealed interface Route
+interface Route
 
 /** The home screen. */
 @Serializable
