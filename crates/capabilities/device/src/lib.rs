@@ -76,11 +76,15 @@ impl Shared {
     }
 
     /// Counts a request that joined the open prompt, for the tests.
+    #[cfg(feature = "test-support")]
     fn note_joiner(&self) {
-        #[cfg(feature = "test-support")]
         self.joiners
             .send_modify(|joined| *joined = joined.saturating_add(1));
     }
+
+    #[cfg(not(feature = "test-support"))]
+    #[expect(clippy::unused_self, reason = "the counter exists only for the tests")]
+    const fn note_joiner(&self) {}
 
     fn join_or_open(self: &Arc<Self>, fallback: CredentialFallback) -> Open {
         let mut slot = self.open.lock().unwrap_or_else(PoisonError::into_inner);
