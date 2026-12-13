@@ -77,3 +77,24 @@ extends = "builtin:tools"
 
 [workflow.params]
 milestone_format = '^(v\d+\.\d+\.\d+|backlog)$'
+
+[design]
+tokens = ".impeccable/tokens.json"
+themes = ["Dark", "Light", "True-dark", "Dracula", "Slate"]
+docs = ["DESIGN.md"]
+product = "PRODUCT.md"
+
+[design.surfaces]
+dir = ".impeccable/surfaces"
+required = ["app-lock", "authentication", "book-details", "book-requests", "browse", "certificates", "home", "library", "profile", "reader", "settings", "shell", "welcome"]
+sections = ["Route", "Figma frames", "Tokens used", "Gaps"]
+
+[design.groups.readerThemes]
+kind = "color"
+modes = ["Padrão", "Sépia", "Creme", "Alto contraste"]
+collection = "Gatuno / Leitura (temas)"
+
+[design.groups.sizes]
+kind = "number"
+required = ["size/breakpoint-expanded", "size/breakpoint-medium", "size/pane-detail-max", "size/pane-list", "size/rail"]
+collection = "Gatuno / Tamanhos"
