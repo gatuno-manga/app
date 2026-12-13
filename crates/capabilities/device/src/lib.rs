@@ -28,6 +28,9 @@ struct Shared {
     port: Arc<dyn BiometricPrompt>,
     open: Mutex<Option<Open>>,
     showing: watch::Sender<PromptShowing>,
+    /// Requests that joined the open prompt; a test waits on it instead of sleeping.
+    #[cfg(feature = "test-support")]
+    joiners: watch::Sender<usize>,
 }
 
 /// Opens at most one prompt at a time and exposes whether one is showing.
@@ -66,13 +69,27 @@ impl Shared {
         let (sender, receiver) = watch::channel(None);
         *slot = Some(receiver.clone());
         self.showing.send_replace(PromptShowing::Showing);
+        #[cfg(feature = "test-support")]
+        self.joiners.send_replace(0);
         tokio::spawn(run_prompt(Arc::clone(self), fallback, sender));
         receiver
     }
 
+    /// Counts a request that joined the open prompt, for the tests.
+    #[cfg(feature = "test-support")]
+    fn note_joiner(&self) {
+        self.joiners
+            .send_modify(|joined| *joined = joined.saturating_add(1));
+    }
+
+    #[cfg(not(feature = "test-support"))]
+    #[expect(clippy::unused_self, reason = "the counter exists only for the tests")]
+    const fn note_joiner(&self) {}
+
     fn join_or_open(self: &Arc<Self>, fallback: CredentialFallback) -> Open {
         let mut slot = self.open.lock().unwrap_or_else(PoisonError::into_inner);
         slot.clone()
+            .inspect(|_| self.note_joiner())
             .unwrap_or_else(|| self.open_new(&mut slot, fallback))
     }
 }
@@ -84,6 +101,8 @@ impl Gate {
                 port,
                 open: Mutex::new(None),
                 showing: watch::Sender::new(PromptShowing::NotShowing),
+                #[cfg(feature = "test-support")]
+                joiners: watch::Sender::new(0),
             }),
         }
     }
@@ -166,6 +185,14 @@ impl Device {
     #[must_use]
     pub fn can_authenticate(&self) -> Watch<CanAuthenticate> {
         Watch::new(self.can_authenticate.subscribe())
+    }
+
+    /// How many requests joined the open prompt after the one that opened it; 0 again when
+    /// the next prompt opens. Lets a test know a request joined without a sleep.
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn prompt_joiners(&self) -> Watch<usize> {
+        Watch::new(self.gate.shared.joiners.subscribe())
     }
 
     /// Whether a prompt is showing.
