@@ -1,5 +1,5 @@
 {
-  "$schema-note": "Defined by issue #40 (Impeccable base context). Not an Impeccable-upstream schema. Validated by tool/check_design_tokens.py.",
+  "$schema-note": "Defined by issue #40 (Impeccable base context). Not an Impeccable-upstream schema. Validated by `just design-tokens` (gatuno-design-tokens and `tools design check`).",
   "version": 1,
   "source": {
     "figmaFile": "https://www.figma.com/design/QlUrvomONqwfefHCwTg0Hh/Gatuno",

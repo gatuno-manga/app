@@ -9,7 +9,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     jaoppb-tools = {
-      url = "github:jaoppb/tools/v0.4.0";
+      url = "github:jaoppb/tools/v0.5.0";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.flake-utils.follows = "flake-utils";
     };
@@ -196,6 +196,8 @@
               rustToolchain
               pkgs.cargo-ndk
               pkgs.just
+              # `just design-tokens` runs `tools design check`
+              jaoppb-tools.packages.${system}.tools
               # tool/check-no-android-process.sh
               pkgs.python3
               jdk

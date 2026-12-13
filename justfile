@@ -46,13 +46,24 @@ fmt-check:
 test-lints:
     cd tool/gatuno_lints && dart pub get && dart test
 
-# Check the design context: the committed Compose theme is what the generator writes from .impeccable/design.json, DESIGN.md and design.json agree, and the surface files name real tokens
+# Check the design context: the DTCG copy .impeccable/tokens.json is current, `tools design check` passes, the committed Compose theme is what the generator writes from .impeccable/design.json, DESIGN.md and design.json agree, and the surface files name real tokens
 design-tokens:
+    #!/usr/bin/env bash
+    set -euo pipefail
     cargo run --locked -q -p gatuno-design-tokens -- .
+    tmp="$(mktemp)"
+    trap 'rm -f "$tmp"' EXIT
+    tools design migrate .impeccable/design.json --out "$tmp" --force >/dev/null 2>&1
+    if ! diff -q "$tmp" .impeccable/tokens.json >/dev/null; then
+        echo ".impeccable/tokens.json is stale: run just design-tokens-gen and commit it." >&2
+        exit 1
+    fi
+    tools design check
 
 # Regenerate the Compose theme in :design-system from .impeccable/design.json; commit the output
 design-tokens-gen:
     cargo run --locked -q -p gatuno-design-tokens -- . --write
+    tools design migrate .impeccable/design.json --out .impeccable/tokens.json --force >/dev/null 2>&1
 
 # Fail when `flutter gen-l10n` changes or adds files under lib/l10n (run `just l10n` and commit)
 l10n-check:
