@@ -1,0 +1,193 @@
+//! The settings file and the typed values, on a temporary directory (#420).
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use gatuno_preferences::{
+    BookType, DownloadNetwork, PreferencesError, SensitiveContent, Settings, SettingsFile, Theme,
+    open,
+};
+use gatuno_testkit::FakeSecretStore;
+use serde_json::Value;
+use tempfile::TempDir;
+
+fn fresh() -> Result<(TempDir, PathBuf, Settings), Box<dyn std::error::Error>> {
+    let dir = TempDir::new()?;
+    let path = dir.path().join("settings.json");
+    let settings = open(path.clone(), Arc::new(FakeSecretStore::new()));
+    Ok((dir, path, settings))
+}
+
+fn json(path: &Path) -> Result<Value, Box<dyn std::error::Error>> {
+    Ok(serde_json::from_str(&std::fs::read_to_string(path)?)?)
+}
+
+#[test]
+fn a_missing_file_gives_the_defaults() {
+    let (_dir, _path, settings) = fresh().expect("ok");
+    assert_eq!(settings.theme().get(), Theme::System);
+    assert_eq!(settings.sensitive_content().get(), SensitiveContent::Hidden);
+    assert_eq!(
+        settings.downloads().get().get(BookType::Manga),
+        DownloadNetwork::WifiOnly
+    );
+}
+
+#[test]
+fn a_value_persists_across_a_reopen() {
+    let (_dir, path, settings) = fresh().expect("ok");
+    settings.set_theme(Theme::Light).expect("ok");
+    settings
+        .set_sensitive_content(SensitiveContent::Shown)
+        .expect("ok");
+    settings
+        .set_download_rule(BookType::Manhwa, DownloadNetwork::WifiAndMobile)
+        .expect("ok");
+    let reopened = open(path, Arc::new(FakeSecretStore::new()));
+    assert_eq!(reopened.theme().get(), Theme::Light);
+    assert_eq!(reopened.sensitive_content().get(), SensitiveContent::Shown);
+    let rules = reopened.downloads().get();
+    assert_eq!(rules.get(BookType::Manhwa), DownloadNetwork::WifiAndMobile);
+    assert_eq!(rules.get(BookType::Manga), DownloadNetwork::WifiOnly);
+}
+
+#[test]
+fn the_first_write_stamps_version_one() {
+    let (_dir, path, settings) = fresh().expect("ok");
+    settings.set_theme(Theme::Dark).expect("ok");
+    assert_eq!(json(&path).expect("ok")["version"], 1);
+}
+
+#[test]
+fn a_late_subscriber_sees_the_current_value_and_a_change_wakes_it() {
+    let (_dir, _path, settings) = fresh().expect("ok");
+    settings.set_theme(Theme::Dark).expect("ok");
+    let mut late = settings.theme().subscribe();
+    assert_eq!(*late.borrow_and_update(), Theme::Dark);
+    settings.set_theme(Theme::Light).expect("ok");
+    assert!(late.has_changed().expect("ok"));
+    assert_eq!(*late.borrow_and_update(), Theme::Light);
+}
+
+#[test]
+fn an_unknown_theme_value_reads_as_system() {
+    let dir = TempDir::new().expect("ok");
+    let path = dir.path().join("settings.json");
+    std::fs::write(&path, r#"{"version":1,"appearance":{"theme":"sepia"}}"#).expect("ok");
+    let settings = open(path, Arc::new(FakeSecretStore::new()));
+    assert_eq!(settings.theme().get(), Theme::System);
+}
+
+#[test]
+fn a_corrupt_file_reads_as_defaults_and_the_next_write_replaces_it() {
+    let dir = TempDir::new().expect("ok");
+    let path = dir.path().join("settings.json");
+    std::fs::write(&path, "{ not json").expect("ok");
+    let settings = open(path.clone(), Arc::new(FakeSecretStore::new()));
+    assert_eq!(settings.theme().get(), Theme::System);
+    settings.set_theme(Theme::Dark).expect("ok");
+    assert_eq!(json(&path).expect("ok")["appearance"]["theme"], "dark");
+}
+
+#[test]
+fn a_missing_value_does_not_discard_the_others() {
+    let dir = TempDir::new().expect("ok");
+    let path = dir.path().join("settings.json");
+    std::fs::write(
+        &path,
+        r#"{"version":1,"content":{"sensitive_content":"shown"}}"#,
+    )
+    .expect("ok");
+    let settings = open(path, Arc::new(FakeSecretStore::new()));
+    assert_eq!(settings.sensitive_content().get(), SensitiveContent::Shown);
+    assert_eq!(settings.theme().get(), Theme::System);
+}
+
+#[test]
+fn an_unknown_field_and_value_survive_a_rewrite() {
+    let dir = TempDir::new().expect("ok");
+    let path = dir.path().join("settings.json");
+    std::fs::write(
+        &path,
+        r#"{"version":1,"future":{"a":1},"appearance":{"theme":"sepia","accent":"red"}}"#,
+    )
+    .expect("ok");
+    let settings = open(path.clone(), Arc::new(FakeSecretStore::new()));
+    settings
+        .set_sensitive_content(SensitiveContent::Shown)
+        .expect("ok");
+    let after = json(&path).expect("ok");
+    assert_eq!(after["future"]["a"], 1);
+    assert_eq!(after["appearance"]["theme"], "sepia");
+    assert_eq!(after["appearance"]["accent"], "red");
+    assert_eq!(after["content"]["sensitive_content"], "shown");
+}
+
+#[test]
+fn a_higher_version_is_read_by_the_same_rule_and_not_lowered() {
+    let dir = TempDir::new().expect("ok");
+    let path = dir.path().join("settings.json");
+    std::fs::write(
+        &path,
+        r#"{"version":7,"appearance":{"theme":"dark"},"later":true}"#,
+    )
+    .expect("ok");
+    let settings = open(path.clone(), Arc::new(FakeSecretStore::new()));
+    assert_eq!(settings.theme().get(), Theme::Dark);
+    settings.set_theme(Theme::Light).expect("ok");
+    let after = json(&path).expect("ok");
+    assert_eq!(after["version"], 7);
+    assert_eq!(after["later"], true);
+}
+
+#[test]
+fn the_version_one_fixture_reads_to_its_values() {
+    let dir = TempDir::new().expect("ok");
+    let path = dir.path().join("settings.json");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/settings_v1.json"),
+        &path,
+    )
+    .expect("ok");
+    let settings = open(path.clone(), Arc::new(FakeSecretStore::new()));
+    assert_eq!(settings.theme().get(), Theme::Dark);
+    assert_eq!(settings.sensitive_content().get(), SensitiveContent::Shown);
+    let rules = settings.downloads().get();
+    assert_eq!(rules.get(BookType::Book), DownloadNetwork::WifiAndMobile);
+    assert_eq!(rules.get(BookType::Manhua), DownloadNetwork::WifiOnly);
+    settings.set_theme(Theme::System).expect("ok");
+    assert_eq!(json(&path).expect("ok")["version"], 1);
+}
+
+#[test]
+fn a_failed_write_restores_the_previous_value_and_returns_a_typed_error() {
+    let dir = TempDir::new().expect("ok");
+    let blocker = dir.path().join("blocker");
+    std::fs::write(&blocker, "a file, not a directory").expect("ok");
+    let settings = open(
+        blocker.join("settings.json"),
+        Arc::new(FakeSecretStore::new()),
+    );
+    let mut watcher = settings.theme().subscribe();
+    assert_eq!(
+        settings.set_theme(Theme::Dark),
+        Err(PreferencesError::FileWrite)
+    );
+    assert_eq!(settings.theme().get(), Theme::System);
+    assert!(!watcher.has_changed().expect("ok"));
+    assert_eq!(*watcher.borrow_and_update(), Theme::System);
+}
+
+#[test]
+fn a_kill_between_the_temporary_write_and_the_rename_leaves_the_old_file() {
+    let dir = TempDir::new().expect("ok");
+    let path = dir.path().join("settings.json");
+    std::fs::write(&path, r#"{"version":1,"appearance":{"theme":"dark"}}"#).expect("ok");
+    let temp = SettingsFile::new(path.clone()).temp_path();
+    std::fs::write(&temp, r#"{"version":1,"appearan"#).expect("ok");
+    let settings = open(path.clone(), Arc::new(FakeSecretStore::new()));
+    assert_eq!(settings.theme().get(), Theme::Dark);
+    settings.set_theme(Theme::Light).expect("ok");
+    assert_eq!(json(&path).expect("ok")["appearance"]["theme"], "light");
+    assert!(!temp.exists());
+}

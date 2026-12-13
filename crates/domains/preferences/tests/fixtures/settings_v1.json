@@ -1,0 +1,13 @@
+{
+  "appearance": {
+    "theme": "dark"
+  },
+  "content": {
+    "sensitive_content": "shown"
+  },
+  "downloads": {
+    "book": "wifi_and_mobile",
+    "manga": "wifi_only"
+  },
+  "version": 1
+}
