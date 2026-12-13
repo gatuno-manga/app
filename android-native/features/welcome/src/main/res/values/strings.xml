@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="welcome_title">Welcome</string>
+    <string name="welcome_welcome_title">Welcome to Gatuno</string>
+    <string name="welcome_welcome_instructions">Please enter your server API URL to continue.</string>
 </resources>

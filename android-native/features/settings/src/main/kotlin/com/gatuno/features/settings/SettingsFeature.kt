@@ -10,5 +10,5 @@ import com.gatuno.featureapi.PlaceholderFeature
 class SettingsFeature :
     FeatureEntry by PlaceholderFeature(
         id = "settings",
-        titleRes = R.string.settings_title,
+        titleRes = R.string.settings_settings_title,
     )

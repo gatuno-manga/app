@@ -11,6 +11,6 @@ import com.gatuno.featureapi.PlaceholderFeature
 class HomeFeature :
     FeatureEntry by PlaceholderFeature(
         id = "home",
-        titleRes = R.string.home_title,
+        titleRes = R.string.home_home_title,
         destinations = setOf(Destination.HOME),
     )

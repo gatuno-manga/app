@@ -1,4 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="book_requests_title">Book Requests</string>
+    <string name="book_requests_book_requests_title">Book Requests</string>
+    <string name="book_requests_book_requests_empty">No requests found.</string>
+    <string name="book_requests_book_requests_create_title">New Request</string>
+    <string name="book_requests_book_requests_form_title">Book Title</string>
+    <string name="book_requests_book_requests_form_submit">Submit Request</string>
+    <string name="book_requests_book_requests_success">Request created successfully!</string>
+    <string name="book_requests_book_requests_form_url">URL</string>
+    <string name="book_requests_book_requests_form_reason">Reason (optional)</string>
+    <string name="book_requests_book_requests_form_title_required">Please enter a title</string>
+    <string name="book_requests_book_requests_form_url_required">Please enter a URL</string>
+    <string name="book_requests_book_requests_form_url_invalid">Please enter a valid URL</string>
+    <string name="book_requests_book_requests_card_reason">Reason</string>
+    <string name="book_requests_book_requests_card_rejection">Rejection Message</string>
+    <string name="book_requests_book_requests_card_date">Requested on %1$s</string>
+    <string name="book_requests_book_request_status_pending">PENDING</string>
+    <string name="book_requests_book_request_status_approved">APPROVED</string>
+    <string name="book_requests_book_request_status_rejected">REJECTED</string>
 </resources>

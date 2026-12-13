@@ -10,5 +10,5 @@ import com.gatuno.featureapi.PlaceholderFeature
 class LibraryFeature :
     FeatureEntry by PlaceholderFeature(
         id = "library",
-        titleRes = R.string.library_title,
+        titleRes = R.string.library_library_title,
     )

@@ -10,5 +10,5 @@ import com.gatuno.featureapi.PlaceholderFeature
 class BrowseFeature :
     FeatureEntry by PlaceholderFeature(
         id = "browse",
-        titleRes = R.string.browse_title,
+        titleRes = R.string.browse_books_title,
     )

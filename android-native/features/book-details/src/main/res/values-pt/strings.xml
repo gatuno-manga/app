@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="book_details_title">Detalhes do livro</string>
+    <string name="book_details_books_chapter_count">Capítulos</string>
+    <string name="book_details_books_chapter_label">Capítulo %1$s</string>
+    <string name="book_details_scraping_status_ready">Pronto</string>
+    <string name="book_details_scraping_status_process">Processando</string>
+    <string name="book_details_scraping_status_error">Erro</string>
+    <string name="book_details_scraping_status_process_warning">Este capítulo ainda está sendo processado e ainda não está disponível para leitura.</string>
+    <string name="book_details_scraping_status_error_warning">Este capítulo encontrou um erro durante o processamento e não pode ser lido.</string>
+    <string name="book_details_books_start_reading">Começar a ler</string>
+    <string name="book_details_books_continue_reading">Continuar a ler</string>
+    <string name="book_details_books_document_format">Formato: %1$s</string>
+    <string name="book_details_books_unknown_format">Desconhecido</string>
+    <string name="book_details_books_select">Selecionar</string>
+    <string name="book_details_books_more_options">Mais opções</string>
+    <plurals name="book_details_books_downloads_summary_of_total">
+        <item quantity="one">%2$d de %1$d capítulo baixado · %3$s</item>
+        <item quantity="many">%2$d de %1$d capítulos baixados · %3$s</item>
+        <item quantity="other">%2$d de %1$d capítulos baixados · %3$s</item>
+    </plurals>
+    <plurals name="book_details_books_downloads_summary">
+        <item quantity="one">%1$d capítulo baixado · %2$s</item>
+        <item quantity="many">%1$d capítulos baixados · %2$s</item>
+        <item quantity="other">%1$d capítulos baixados · %2$s</item>
+    </plurals>
+    <plurals name="book_details_books_downloads_phase_active">
+        <item quantity="one">Baixando %1$d capítulo</item>
+        <item quantity="many">Baixando %1$d capítulos</item>
+        <item quantity="other">Baixando %1$d capítulos</item>
+    </plurals>
+    <string name="book_details_books_downloads_phase_waiting_wifi">Aguardando Wi-Fi</string>
+    <string name="book_details_books_downloads_phase_waiting_connection">Aguardando conexão</string>
+    <plurals name="book_details_books_downloads_phase_paused">
+        <item quantity="one">%1$d capítulo pausado</item>
+        <item quantity="many">%1$d capítulos pausados</item>
+        <item quantity="other">%1$d capítulos pausados</item>
+    </plurals>
+    <plurals name="book_details_books_downloads_phase_failed">
+        <item quantity="one">%1$d capítulo falhou</item>
+        <item quantity="many">%1$d capítulos falharam</item>
+        <item quantity="other">%1$d capítulos falharam</item>
+    </plurals>
+    <string name="book_details_books_downloads_pause_all">Pausar tudo</string>
+    <string name="book_details_books_downloads_resume_all">Retomar</string>
+    <string name="book_details_books_downloads_retry_failed">Tentar de novo (%1$d)</string>
+    <string name="book_details_books_selection_count_none">Nenhum selecionado</string>
+    <plurals name="book_details_books_selection_count">
+        <item quantity="one">%1$d selecionado</item>
+        <item quantity="many">%1$d selecionados</item>
+        <item quantity="other">%1$d selecionados</item>
+    </plurals>
+    <string name="book_details_books_selection_close">Sair da seleção</string>
+    <string name="book_details_books_selection_select_loaded">Selecionar capítulos carregados</string>
+    <string name="book_details_books_selection_download">Baixar</string>
+    <string name="book_details_books_selection_delete">Excluir</string>
+    <string name="book_details_books_selection_pause">Pausar</string>
+    <string name="book_details_books_selection_resume">Retomar</string>
+    <string name="book_details_books_selection_retry">Tentar</string>
+    <string name="book_details_books_options_title">Opções do livro</string>
+    <string name="book_details_books_options_downloads">Downloads</string>
+    <string name="book_details_books_download_all">Baixar todos</string>
+    <string name="book_details_books_download_all_subtitle">Inclui capítulos ainda não carregados</string>
+    <string name="book_details_books_download_all_offline">Precisa de conexão com o servidor</string>
+    <string name="book_details_books_delete_all_downloads">Excluir todos os downloads</string>
+    <plurals name="book_details_books_delete_all_downloads_subtitle">
+        <item quantity="one">%1$d capítulo · %2$s</item>
+        <item quantity="many">%1$d capítulos · %2$s</item>
+        <item quantity="other">%1$d capítulos · %2$s</item>
+    </plurals>
+    <string name="book_details_books_auto_download">Baixar novos capítulos</string>
+    <string name="book_details_books_auto_download_subtitle">Baixa automaticamente os capítulos novos deste livro</string>
+    <string name="book_details_books_chapter_download_failed">O download falhou</string>
+    <string name="book_details_books_chapter_downloaded">Baixado · %1$s</string>
+    <string name="book_details_books_chapter_download_retry">Tentar novamente</string>
+    <string name="book_details_books_chapter_download_delete">Excluir download</string>
+    <string name="book_details_books_download_error_sign_in">Entre de novo para baixar este capítulo.</string>
+    <string name="book_details_books_download_error_storage_full">Não há espaço livre suficiente neste aparelho.</string>
+    <string name="book_details_books_download_error_not_found">O servidor não tem mais este capítulo.</string>
+    <string name="book_details_books_download_error_timed_out">Um arquivo demorou demais para baixar.</string>
+    <string name="book_details_books_download_error_server">O servidor não conseguiu enviar este capítulo.</string>
+    <string name="book_details_books_download_error_unknown">Algo deu errado durante o download.</string>
+    <plurals name="book_details_books_delete_chapters_title">
+        <item quantity="one">Excluir %1$d capítulo?</item>
+        <item quantity="many">Excluir %1$d capítulos?</item>
+        <item quantity="other">Excluir %1$d capítulos?</item>
+    </plurals>
+    <plurals name="book_details_books_delete_chapters_body">
+        <item quantity="one">O capítulo será excluído deste aparelho e liberará %2$s. Você pode baixá-lo de novo depois.</item>
+        <item quantity="many">Os %1$d capítulos serão excluídos deste aparelho e liberarão %2$s. Você pode baixá-los de novo depois.</item>
+        <item quantity="other">Os %1$d capítulos serão excluídos deste aparelho e liberarão %2$s. Você pode baixá-los de novo depois.</item>
+    </plurals>
+    <string name="book_details_books_delete_all_title">Excluir todos os downloads deste livro?</string>
+    <string name="book_details_books_delete_confirm">Excluir</string>
+    <string name="book_details_books_download_sign_in_required">Entre para baixar capítulos.</string>
+    <string name="book_details_books_download_sign_in">Entrar</string>
+    <string name="book_details_books_download_action_failed">Não foi possível atualizar os downloads. Tente de novo.</string>
+    <string name="book_details_books_download_status_none">Não baixado</string>
+    <string name="book_details_books_download_status_queued">Na fila</string>
+    <string name="book_details_books_download_status_running">Baixando, %1$d%%</string>
+    <string name="book_details_books_download_status_waiting_wifi">Aguardando Wi-Fi</string>
+    <string name="book_details_books_download_status_waiting_connection">Aguardando conexão</string>
+    <string name="book_details_books_download_status_paused">Pausado</string>
+    <string name="book_details_books_download_status_failed">O download falhou</string>
+    <string name="book_details_books_download_status_done">Baixado</string>
+    <string name="book_details_books_download_hint_download">Toque para baixar</string>
+    <string name="book_details_books_download_hint_pause">Toque para pausar</string>
+    <string name="book_details_books_download_hint_resume">Toque para retomar</string>
+    <string name="book_details_books_download_hint_options">Toque para ver opções</string>
+</resources>

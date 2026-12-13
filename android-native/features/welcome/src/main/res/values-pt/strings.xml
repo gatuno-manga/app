@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="welcome_welcome_title">Bem-vindo ao Gatuno</string>
+    <string name="welcome_welcome_instructions">Por favor, insira a URL da API do seu servidor para continuar.</string>
+</resources>

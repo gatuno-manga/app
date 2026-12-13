@@ -10,5 +10,5 @@ import com.gatuno.featureapi.PlaceholderFeature
 class WelcomeFeature :
     FeatureEntry by PlaceholderFeature(
         id = "welcome",
-        titleRes = R.string.welcome_title,
+        titleRes = R.string.welcome_welcome_title,
     )

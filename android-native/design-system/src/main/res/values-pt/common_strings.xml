@@ -1,3 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The `common` strings of the design system; the entries arrive with #392. -->
-<resources />
+<resources>
+    <string name="book_type_manga">Mangá</string>
+    <string name="book_type_manhwa">Manhwa</string>
+    <string name="book_type_manhua">Manhua</string>
+    <string name="book_type_book">Livro</string>
+    <string name="book_type_other">Outro</string>
+    <string name="book_type_unknown">Desconhecido</string>
+    <string name="books_no_chapters_found">Nenhum capítulo encontrado</string>
+    <string name="settings_api_url_label">URL Base da API</string>
+    <string name="settings_api_url_hint">http://sua-api.com/api</string>
+    <string name="welcome_connect">Conectar</string>
+    <string name="common_logout">Sair</string>
+    <string name="common_logo_label">Gatuno</string>
+    <string name="common_guest">Visitante</string>
+    <string name="common_delete">Excluir</string>
+    <string name="common_cancel">Cancelar</string>
+    <string name="reading_theme_title">Tema de leitura</string>
+    <string name="mfa_code_label">Código de autenticação</string>
+</resources>

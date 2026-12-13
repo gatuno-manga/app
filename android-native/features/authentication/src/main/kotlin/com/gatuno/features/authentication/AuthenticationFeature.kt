@@ -10,5 +10,5 @@ import com.gatuno.featureapi.PlaceholderFeature
 class AuthenticationFeature :
     FeatureEntry by PlaceholderFeature(
         id = "authentication",
-        titleRes = R.string.authentication_title,
+        titleRes = R.string.authentication_auth_sign_in_title,
     )

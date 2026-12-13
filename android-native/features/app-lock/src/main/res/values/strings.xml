@@ -1,4 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_lock_title">App Lock</string>
+    <string name="app_lock_app_lock_title">App lock</string>
+    <string name="app_lock_app_lock_switch_title">Lock Gatuno</string>
+    <string name="app_lock_app_lock_switch_desc">Ask for your fingerprint, face or device PIN when you open the app</string>
+    <string name="app_lock_app_lock_switch_desc_biometric_only">Ask for your fingerprint or face when you open the app</string>
+    <string name="app_lock_app_lock_unsupported_desc">This device has no screen lock, so Gatuno cannot be locked.</string>
+    <string name="app_lock_app_lock_unsupported_enabled_desc">This device has no screen lock. Set one in the system settings to unlock Gatuno or turn the lock off.</string>
+    <string name="app_lock_app_lock_grace_title">Lock after leaving the app</string>
+    <string name="app_lock_app_lock_grace_immediately">Immediately</string>
+    <string name="app_lock_app_lock_grace_thirty_seconds">After 30 seconds</string>
+    <string name="app_lock_app_lock_grace_one_minute">After 1 minute</string>
+    <string name="app_lock_app_lock_grace_five_minutes">After 5 minutes</string>
+    <string name="app_lock_app_lock_grace_fifteen_minutes">After 15 minutes</string>
+    <string name="app_lock_app_lock_fallback_title">Allow device PIN, pattern or passcode</string>
+    <string name="app_lock_app_lock_fallback_on_desc">Used when your fingerprint or face is unavailable. Turning this off can lock you out of Gatuno after a biometric lockout.</string>
+    <string name="app_lock_app_lock_fallback_off_desc">If biometrics get locked out, Gatuno stays locked until the device allows them again.</string>
+    <string name="app_lock_app_lock_confirm_reason">Confirm it\'s you to change the app lock</string>
+    <string name="app_lock_app_lock_fallback_needs_biometric">Enroll a fingerprint or face in the system settings before turning off the device PIN.</string>
+    <string name="app_lock_app_lock_fallback_no_sensor">This device has no fingerprint or face sensor, so the device PIN must stay allowed.</string>
+    <string name="app_lock_app_lock_enable_needs_biometric">Allow the device PIN below, or enroll a fingerprint or face in the system settings.</string>
+    <string name="app_lock_app_lock_prompt_hint">Use your fingerprint or face</string>
+    <string name="app_lock_app_lock_prompt_hint_with_credential">Use your fingerprint, face or device PIN</string>
+    <string name="app_lock_app_lock_prompt_reason">Unlock Gatuno</string>
+    <string name="app_lock_app_lock_locked_title">Gatuno is locked</string>
+    <string name="app_lock_app_lock_locked_desc">Use your fingerprint, face or device PIN to continue</string>
+    <string name="app_lock_app_lock_locked_desc_biometric_only">Use your fingerprint or face to continue</string>
+    <string name="app_lock_app_lock_unlock_button">Unlock</string>
+    <string name="app_lock_app_lock_retry_button">Try again</string>
+    <string name="app_lock_app_lock_error_cancelled">Unlock cancelled</string>
+    <string name="app_lock_app_lock_error_locked_out">Too many attempts. Biometrics are locked for now.</string>
+    <string name="app_lock_app_lock_error_no_credentials">No screen lock is set on this device. Set one in the system settings.</string>
+    <string name="app_lock_app_lock_error_no_biometrics">No fingerprint or face is enrolled on this device. Enroll one in the system settings to unlock Gatuno.</string>
+    <string name="app_lock_app_lock_error_no_biometric_hardware">No fingerprint or face sensor is available on this device.</string>
+    <string name="app_lock_app_lock_error_save">Could not save the setting. Try again.</string>
+    <string name="app_lock_app_lock_error_unavailable">Device authentication is not available right now. Try again in a moment.</string>
+    <string name="app_lock_app_lock_error_failed">Could not verify it\'s you. Try again.</string>
 </resources>

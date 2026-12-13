@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="profile_user_me_title">Meu Perfil</string>
+    <string name="profile_user_me_sensitive_content">Conteúdo Sensível</string>
+    <string name="profile_user_me_sensitive_content_desc">Mostrar livros com conteúdo sensível</string>
+    <string name="profile_user_image_edit_avatar">Alterar foto de perfil</string>
+    <string name="profile_user_image_edit_banner">Alterar imagem do banner</string>
+    <string name="profile_user_image_source_gallery">Escolher da galeria</string>
+    <string name="profile_user_image_source_camera">Tirar uma foto</string>
+    <string name="profile_user_image_error_type">Use uma imagem PNG, JPEG ou WebP.</string>
+    <string name="profile_user_image_error_too_large">Esta imagem é grande demais. O limite é %1$d MB.</string>
+    <string name="profile_user_image_error_forbidden">Você não tem permissão para alterar esta imagem.</string>
+    <string name="profile_user_image_error_network">Não foi possível enviar a imagem. Verifique sua conexão e tente novamente.</string>
+    <string name="profile_user_image_error_unknown">Algo deu errado com esta imagem. Tente novamente.</string>
+    <string name="profile_mfa_title">Autenticação em dois fatores</string>
+    <string name="profile_mfa_status_enabled">A autenticação em dois fatores está ativada</string>
+    <string name="profile_mfa_status_disabled">A autenticação em dois fatores está desativada</string>
+    <string name="profile_mfa_backup_codes_remaining_none">Nenhum código de backup restante</string>
+    <plurals name="profile_mfa_backup_codes_remaining">
+        <item quantity="one">%1$d código de backup restante</item>
+        <item quantity="many">%1$d códigos de backup restantes</item>
+        <item quantity="other">%1$d códigos de backup restantes</item>
+    </plurals>
+    <string name="profile_mfa_enable_button">Ativar</string>
+    <string name="profile_mfa_disable_button">Desativar</string>
+    <string name="profile_mfa_reconfigure_button">Reconfigurar</string>
+    <string name="profile_mfa_reconfigure_title">Reconfigurar a autenticação em dois fatores?</string>
+    <string name="profile_mfa_reconfigure_warning">Seu autenticador atual e todos os códigos de backup deixarão de funcionar imediatamente.</string>
+    <string name="profile_mfa_reconfigure_confirm">Reconfigurar</string>
+    <string name="profile_mfa_disable_title">Desativar autenticação em dois fatores</string>
+    <string name="profile_mfa_disable_description">Informe um código do seu aplicativo autenticador ou um código de backup.</string>
+    <string name="profile_mfa_disable_confirm">Desativar</string>
+    <string name="profile_mfa_setup_instructions">Adicione este segredo ao seu aplicativo autenticador (ou gerenciador de senhas) e informe o código de 6 dígitos exibido.</string>
+    <string name="profile_mfa_copy_secret">Copiar segredo</string>
+    <string name="profile_mfa_open_authenticator">Abrir no aplicativo autenticador</string>
+    <string name="profile_mfa_copied">Copiado</string>
+    <string name="profile_mfa_confirm_button">Confirmar</string>
+    <string name="profile_mfa_backup_codes_title">Guarde seus códigos de backup</string>
+    <string name="profile_mfa_backup_codes_warning">Cada código funciona uma vez caso você perca o acesso ao autenticador. Eles não serão exibidos novamente.</string>
+    <string name="profile_mfa_share_codes">Salvar ou compartilhar</string>
+    <string name="profile_mfa_copy_codes">Copiar todos</string>
+    <string name="profile_mfa_saved_confirm">Eu guardei estes códigos</string>
+    <string name="profile_mfa_done_button">Concluir</string>
+    <string name="profile_mfa_retry_button">Tentar novamente</string>
+    <string name="profile_mfa_no_authenticator_app">Não foi possível abrir um aplicativo autenticador. Copie o segredo e adicione manualmente.</string>
+    <string name="profile_mfa_save_codes_first">Guarde seus códigos de backup antes de sair desta tela.</string>
+</resources>

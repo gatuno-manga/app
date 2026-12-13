@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_library_title">Biblioteca</string>
+    <string name="library_library_coming_soon_title">Em breve</string>
+    <string name="library_library_coming_soon_body">A sua biblioteca chega em breve.</string>
+</resources>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_home_title">Início</string>
+    <string name="home_home_featured_read_now">Ler agora</string>
+    <string name="home_home_continue_reading_title">Continue a sua leitura</string>
+    <string name="home_home_latest_updates_title">Atualizações Recentes</string>
+    <string name="home_home_recently_added_title">Novidades no Gatuno</string>
+    <string name="home_home_view_all">Ver tudo</string>
+    <string name="home_home_profile">Perfil</string>
+    <string name="home_home_sign_in">Entrar</string>
+    <string name="home_home_cta_title">Não encontrou o que procura?</string>
+    <string name="home_home_cta_description">Solicite a adição de um novo livro ao nosso acervo. Avaliaremos o mais breve possível.</string>
+    <string name="home_home_cta_sign_in_button">Faça Login para Solicitar</string>
+    <string name="home_home_cta_offline_note">Disponível quando você estiver online de novo.</string>
+</resources>
