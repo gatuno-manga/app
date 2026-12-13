@@ -196,6 +196,8 @@
               rustToolchain
               pkgs.cargo-ndk
               pkgs.just
+              # `just design-tokens` runs `tools design check`
+              jaoppb-tools.packages.${system}.tools
               # tool/check-no-android-process.sh
               pkgs.python3
               jdk
