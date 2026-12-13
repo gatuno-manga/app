@@ -29,6 +29,7 @@ members = [
     "crates/features/reader",
     "crates/features/settings",
     "tools/architecture",
+    "tools/design-tokens",
 ]
 
 [workspace.package]

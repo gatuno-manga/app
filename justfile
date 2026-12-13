@@ -46,10 +46,13 @@ fmt-check:
 test-lints:
     cd tool/gatuno_lints && dart pub get && dart test
 
-# Check design token consistency (DESIGN.md, .impeccable/design.json, theme)
+# Check the design context: the committed Compose theme is what the generator writes from .impeccable/design.json, DESIGN.md and design.json agree, and the surface files name real tokens
 design-tokens:
-    python3 tool/check_design_tokens.py
-    python3 -m unittest discover -s tool -p 'test_*.py'
+    cargo run --locked -q -p gatuno-design-tokens -- .
+
+# Regenerate the Compose theme in :design-system from .impeccable/design.json; commit the output
+design-tokens-gen:
+    cargo run --locked -q -p gatuno-design-tokens -- . --write
 
 # Fail when `flutter gen-l10n` changes or adds files under lib/l10n (run `just l10n` and commit)
 l10n-check:
@@ -61,13 +64,13 @@ l10n-check:
         exit 1
     fi
 
-# Flutter gate: format check, analysis, tests, lint-rule tests, design tokens and l10n staleness
-flutter-check: fmt-check analyze test test-lints design-tokens l10n-check
+# Flutter gate: format check, analysis, tests, lint-rule tests and l10n staleness
+flutter-check: fmt-check analyze test test-lints l10n-check
 
-# New stack gate: Rust, Kotlin lints and tests, android:process guard (needs the default or `ci-native` nix shell: cargo-ndk, NDK)
-native-check: rust-check kotlin-lint kotlin-test check-android-process feature-sample-check
+# New stack gate: Rust, design tokens (the generated theme is current), Kotlin lints and tests, android:process guard (needs the default or `ci-native` nix shell: cargo-ndk, NDK)
+native-check: rust-check design-tokens kotlin-lint kotlin-test check-android-process feature-sample-check
 
-# Full local gate: both stacks (the Compose theme generator's stale check joins native-check when the generator lands)
+# Full local gate: both stacks
 check: flutter-check native-check
 
 # Apply automated Dart fixes (defaults to the whole project)

@@ -1,0 +1,56 @@
+{
+  "themes": ["Dark", "Light"],
+  "colors": {
+    "color/bg": {
+      "figma": { "name": "color/bg" },
+      "values": { "Dark": "#000212", "Light": "#eeeeee" },
+      "compose": { "target": "colorScheme.surface + colorScheme.background" }
+    },
+    "color/menu": {
+      "figma": { "name": "color/menu" },
+      "values": { "Dark": "#000212cc", "Light": "#ffffffe5" },
+      "compose": { "target": "GatunoColors.menu" }
+    }
+  },
+  "typography": {
+    "Corpo/Padrão": {
+      "figma": { "name": "Corpo/Padrão" },
+      "family": "Manrope",
+      "weight": 400,
+      "size": 16,
+      "lineHeightPercent": 160,
+      "letterSpacingPercent": 0,
+      "compose": { "target": "typography.bodyMedium" }
+    }
+  },
+  "radius": {
+    "radius/sm": { "figma": { "name": "radius/sm" }, "value": 4, "compose": { "target": "GatunoRadius.sm" } }
+  },
+  "spacing": {
+    "space/xs": { "figma": { "name": "space/xs" }, "value": 4, "compose": { "target": "GatunoSpacing.xs" } }
+  },
+  "sizes": {
+    "size/rail": { "figma": { "name": "size/rail" }, "value": 80, "compose": { "target": "GatunoSizes.rail" } }
+  },
+  "effects": {},
+  "readerThemes": {
+    "modes": ["Padrão"],
+    "tokens": {
+      "leitura/fundo": {
+        "figma": { "name": "leitura/fundo" },
+        "values": { "Padrão": "#000212" },
+        "compose": { "target": "ReaderPalette.background" }
+      }
+    }
+  },
+  "paintStyles": {
+    "Degradê/Fundo": {
+      "figma": { "name": "Degradê/Fundo" },
+      "gradient": { "stops": [{ "token": "color/bg", "position": 0 }, { "token": "color/bg", "position": 0.55 }] },
+      "compose": { "target": "GatunoColors.backgroundGradient" }
+    }
+  },
+  "fonts": { "Manrope": [{ "weight": 400, "resource": "manrope_regular" }] },
+  "gaps": [{ "id": "figma-contrast" }],
+  "windowSizeClasses": { "classes": [], "railWidth": 80 }
+}
