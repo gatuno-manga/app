@@ -204,13 +204,25 @@ The Kotlin modules under `android-native/features/` are `welcome`, `authenticati
 
 - **Kotlin** discovers features on its own. `settings.gradle.kts` includes every directory
   under `android-native/features/` that has a `build.gradle.kts`, `:app` depends on all of
-  them, and a module's `FeatureEntry` (routes, settings rows, wipe hook) is found by
+  them, and a module's `FeatureEntry` is found by
   `ServiceLoader` through `META-INF/services/com.gatuno.featureapi.FeatureEntry` inside the
   module. A module's build file is one line (`id("gatuno.android.feature")`); the plugin
   wires Compose, navigation, `:feature-api` and the shared contract test. `just
   feature-sample-check` adds a throwaway module and proves nothing else needs editing.
   The plugin also gives every feature, the Kotlin-only ones included, `:core` (the UniFFI
   bindings) and `:design-system`, and `:testing` for its tests.
+- **Destinations and routes.** A `FeatureEntry` is the screens for the app crate's destinations:
+  `screen(destination)` returns the screen (`FeatureScreen`, which takes the `TabReselected`
+  signal) or `null` for a destination the module does not own, and `slot(slot)` returns the
+  composable of a `FeatureSlot` (today the lock cover) or `null`; `FeatureRegistry` fails when
+  two entries answer for the same destination or slot. A back-stack entry is a navigation-compose
+  `NavBackStackEntry` whose route is one of the `@Serializable` types in
+  `com.gatuno.featureapi.route`; it is the `ViewModelStoreOwner` and saved-state owner of a
+  screen. A new destination variant needs its route type and its case in `DestinationCodec`
+  (`toRoute` is a `when` with no `else`; `toDestination` answers `null` for a route that does not
+  convert). Route fields are flat: a primitive, a string or an enum, a nested closed type is
+  flattened into such fields, and no route has a field of another route type, so no `NavType`
+  and no `typeMap`.
 - **`:design-system`** (`android-native/design-system`, namespace `com.gatuno.designsystem`)
   is the one shared UI module: the theme (`...designsystem.theme`), atoms
   (`...designsystem.components.atoms`), molecules (`...designsystem.components.molecules`),

@@ -1,33 +1,25 @@
 package com.gatuno.featureapi
 
-import androidx.annotation.StringRes
-import androidx.navigation.NavController
-import androidx.navigation.NavGraphBuilder
+import androidx.compose.runtime.Composable
+import com.gatuno.core.ffi.Destination
+import com.gatuno.featureapi.slot.FeatureSlot
 
 /**
- * What a feature module contributes to the app. Implement it as a public class with a
- * no-argument constructor and list it in `META-INF/services/com.gatuno.featureapi.FeatureEntry`
- * inside the module: [FeatureRegistry] finds it with `ServiceLoader`, so the app never names it.
+ * What a feature module contributes to the app: the screens for app-crate destinations and,
+ * optionally, the composable of a slot. Implement it as a public class with a no-argument
+ * constructor and list it in `META-INF/services/com.gatuno.featureapi.FeatureEntry` inside the
+ * module: [FeatureRegistry] finds it with `ServiceLoader`, so the app never names it.
  *
- * [id] is the module's directory name (lowercase kebab-case) and doubles as the route
- * of the feature's start destination.
+ * [id] is the module's directory name (lowercase kebab-case). Both functions answer `null` by
+ * default, so a module with no screen yet implements [id] only and a new destination variant
+ * breaks no module.
  */
 interface FeatureEntry {
     val id: String
 
-    /** Rows this feature adds to the settings screen. */
-    val settingsRows: List<SettingsRow>
+    /** The screen for [destination], or `null` when this module does not own it. */
+    fun screen(destination: Destination): FeatureScreen? = null
 
-    /** Adds this feature's destinations to the app navigation graph. */
-    fun NavGraphBuilder.registerRoutes(navController: NavController)
-
-    /** Deletes what the feature stored for the signed-in account; see [FeatureRegistry.wipeAll]. */
-    fun wipe(): Result<Unit>
+    /** The composable that fills [slot], or `null` when this module does not fill it. */
+    fun slot(slot: FeatureSlot): (@Composable () -> Unit)? = null
 }
-
-/** A row on the settings screen; [route] is the destination it opens. */
-data class SettingsRow(
-    val id: String,
-    @param:StringRes val titleRes: Int,
-    val route: String,
-)

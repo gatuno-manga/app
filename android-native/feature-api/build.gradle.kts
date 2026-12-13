@@ -1,6 +1,7 @@
 plugins {
     id("gatuno.android.library")
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -22,6 +23,8 @@ dependencies {
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
     api(libs.androidx.navigation.compose)
+    api(project(":core"))
+    api(libs.kotlinx.serialization.json)
 
     testImplementation(project(":testing"))
 }
