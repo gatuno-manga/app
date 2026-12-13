@@ -295,6 +295,10 @@ rust-arch:
 rust-arch-gen:
     cargo run --locked -q -p gatuno-architecture -- . --write
 
+# Rewrite the schema snapshot of the previous release; run it at each release tag
+store-snapshot:
+    cargo run --locked -q -p gatuno-store --features test-support --example snapshot -- crates/capabilities/store/snapshots/previous-release.sql
+
 # Clippy for the Android target, which compiles the JNI entry that host clippy skips
 rust-clippy-android:
     cargo ndk -t arm64-v8a clippy --locked -p gatuno-ffi --all-features -- -D warnings

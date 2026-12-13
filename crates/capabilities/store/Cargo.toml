@@ -15,8 +15,19 @@ workspace = true
 
 [dependencies]
 gatuno-core = { path = "../../core", version = "0.1.0" }
+rusqlite.workspace = true
+thiserror.workspace = true
 
 # Test constructors and seams live behind this feature (#591). Off by default; enabled
-# through [dev-dependencies] only.
+# through [dev-dependencies] only, and by `gatuno-testkit`. It holds the in-memory open, the
+# fixture migration sets and the snapshot writer and reader.
 [features]
 test-support = []
+
+[dev-dependencies]
+gatuno-store = { path = ".", version = "0.1.0", features = ["test-support"] }
+gatuno-testkit = { path = "../../testkit", version = "0.1.0" }
+
+[[example]]
+name = "snapshot"
+required-features = ["test-support"]

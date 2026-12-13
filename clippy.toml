@@ -33,6 +33,8 @@ allowed-duplicate-crates = [
     "der-parser",
     "getrandom",
     "hashbrown",
+    # hashlink 0.8 comes from rumqttd (its own storage), beside the 0.12 that rusqlite 0.43 pulls.
+    "hashlink",
     "http",
     "http-body",
     "hyper",
