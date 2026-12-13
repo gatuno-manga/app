@@ -33,11 +33,11 @@
     "Slate"
   ],
   "themeImplementation": {
-    "Dark": "Dark color scheme of the Compose theme (android-native/design-system, once #586 lands)",
-    "Light": "Light color scheme of the Compose theme (android-native/design-system, once #586 lands)",
-    "True-dark": "True-dark color scheme of the Compose theme (android-native/design-system, once #586 lands)",
-    "Dracula": "Dracula color scheme of the Compose theme (android-native/design-system, once #586 lands)",
-    "Slate": "Slate color scheme of the Compose theme (android-native/design-system, once #586 lands)"
+    "Dark": "Dark color scheme of the Compose theme (android-native/design-system, generated)",
+    "Light": "Light color scheme of the Compose theme (android-native/design-system, generated)",
+    "True-dark": "True-dark color scheme of the Compose theme (android-native/design-system, generated)",
+    "Dracula": "Dracula color scheme of the Compose theme (android-native/design-system, generated)",
+    "Slate": "Slate color scheme of the Compose theme (android-native/design-system, generated)"
   },
   "colors": {
     "color/app-background": {
@@ -53,9 +53,8 @@
         "Dracula": "#282a36",
         "Slate": "#15161a"
       },
-      "flutter": {
-        "target": "colorScheme.surface + scaffoldBackgroundColor",
-        "status": "match"
+      "compose": {
+        "target": "colorScheme.surface + colorScheme.background"
       }
     },
     "color/text": {
@@ -71,9 +70,8 @@
         "Dracula": "#f8f8f2",
         "Slate": "#f8fafc"
       },
-      "flutter": {
-        "target": "colorScheme.onSurface",
-        "status": "match"
+      "compose": {
+        "target": "colorScheme.onSurface"
       }
     },
     "color/text-secondary": {
@@ -89,9 +87,8 @@
         "Dracula": "#6272a4",
         "Slate": "#94a3b8"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.textSecondary",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.textSecondary"
       }
     },
     "color/text-muted": {
@@ -107,9 +104,8 @@
         "Dracula": "#f8f8f273",
         "Slate": "#f8fafc73"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.textMuted",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.textMuted"
       }
     },
     "color/primary": {
@@ -125,10 +121,8 @@
         "Dracula": "#bd93f9",
         "Slate": "#f18522"
       },
-      "flutter": {
-        "target": "colorScheme.primary",
-        "status": "differs",
-        "note": "Light darkened in Figma by #387 (SET-G1); code (app_palette.dart) still has the v0.4.1 value #cc5e00 until #390 generates the theme."
+      "compose": {
+        "target": "colorScheme.primary"
       }
     },
     "color/secondary": {
@@ -144,9 +138,8 @@
         "Dracula": "#44475a",
         "Slate": "#212329"
       },
-      "flutter": {
-        "target": "colorScheme.surfaceContainerHighest",
-        "status": "match"
+      "compose": {
+        "target": "colorScheme.surfaceContainerHighest"
       }
     },
     "color/border": {
@@ -162,9 +155,8 @@
         "Dracula": "#f8f8f226",
         "Slate": "#f8fafc26"
       },
-      "flutter": {
-        "target": "colorScheme.outline",
-        "status": "match"
+      "compose": {
+        "target": "colorScheme.outline"
       }
     },
     "color/hover": {
@@ -180,9 +172,8 @@
         "Dracula": "#f8f8f214",
         "Slate": "#f8fafc14"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.hover",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.hover"
       }
     },
     "color/divider": {
@@ -198,9 +189,8 @@
         "Dracula": "#f8f8f21a",
         "Slate": "#f8fafc1a"
       },
-      "flutter": {
-        "target": "dividerTheme.color",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.divider"
       }
     },
     "color/context-menu-bg": {
@@ -216,9 +206,8 @@
         "Dracula": "#282a36e5",
         "Slate": "#15161ae5"
       },
-      "flutter": {
-        "target": "GatunoColors.contextMenuBackground",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.contextMenuBg"
       }
     },
     "color/overlay": {
@@ -234,9 +223,8 @@
         "Dracula": "#000000bf",
         "Slate": "#000000b2"
       },
-      "flutter": {
-        "target": "GatunoColors.overlayBackground",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.overlay"
       }
     },
     "color/on-primary": {
@@ -252,9 +240,8 @@
         "Dracula": "#fdfdfd",
         "Slate": "#fdfdfd"
       },
-      "flutter": {
-        "target": "colorScheme.onPrimary",
-        "status": "match"
+      "compose": {
+        "target": "colorScheme.onPrimary"
       }
     },
     "color/danger": {
@@ -270,10 +257,8 @@
         "Dracula": "#ff5555",
         "Slate": "#ef4444"
       },
-      "flutter": {
-        "target": "colorScheme.error",
-        "status": "differs",
-        "note": "Light darkened in Figma by #387 (SET-G1); code (app_palette.dart) still has the v0.4.1 value #ff0000 until #390 generates the theme."
+      "compose": {
+        "target": "colorScheme.error"
       }
     },
     "color/warning": {
@@ -289,9 +274,8 @@
         "Dracula": "#ffb86c",
         "Slate": "#f59e0b"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.warning",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.warning"
       }
     },
     "color/success": {
@@ -307,9 +291,8 @@
         "Dracula": "#50fa7b",
         "Slate": "#10b981"
       },
-      "flutter": {
-        "target": "GatunoColors.scrapingStatusReady",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.success"
       }
     },
     "color/lilac": {
@@ -325,9 +308,8 @@
         "Dracula": "#a972ff",
         "Slate": "#a972ff"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.lilac",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.lilac"
       }
     },
     "color/cyan": {
@@ -343,9 +325,8 @@
         "Dracula": "#17a2b8",
         "Slate": "#17a2b8"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.cyan",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.cyan"
       }
     },
     "color/on-lilac": {
@@ -361,9 +342,8 @@
         "Dracula": "#000212",
         "Slate": "#000212"
       },
-      "flutter": {
-        "target": "AppPalette.onLilac",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.onLilac"
       }
     },
     "color/primary-10": {
@@ -379,10 +359,8 @@
         "Dracula": "#bd93f91a",
         "Slate": "#f185221a"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.primary10",
-        "status": "differs",
-        "note": "Light darkened in Figma by #387 (SET-G1); code still has the v0.4.1 value until #390 generates the theme."
+      "compose": {
+        "target": "GatunoColors.primary10"
       }
     },
     "color/primary-15": {
@@ -398,10 +376,8 @@
         "Dracula": "#bd93f926",
         "Slate": "#f1852226"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.primary15",
-        "status": "differs",
-        "note": "Light darkened in Figma by #387 (SET-G1); code still has the v0.4.1 value until #390 generates the theme."
+      "compose": {
+        "target": "GatunoColors.primary15"
       }
     },
     "color/primary-40": {
@@ -417,10 +393,8 @@
         "Dracula": "#bd93f966",
         "Slate": "#f1852266"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.primary40",
-        "status": "differs",
-        "note": "Light darkened in Figma by #387 (SET-G1); code still has the v0.4.1 value until #390 generates the theme."
+      "compose": {
+        "target": "GatunoColors.primary40"
       }
     },
     "color/lilac-15": {
@@ -436,9 +410,8 @@
         "Dracula": "#a972ff26",
         "Slate": "#a972ff26"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.lilac15",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.lilac15"
       }
     },
     "color/lilac-40": {
@@ -454,9 +427,8 @@
         "Dracula": "#a972ff66",
         "Slate": "#a972ff66"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.lilac40",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.lilac40"
       }
     },
     "color/success-15": {
@@ -472,9 +444,8 @@
         "Dracula": "#50fa7b26",
         "Slate": "#10b98126"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.success15",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.success15"
       }
     },
     "color/success-40": {
@@ -490,9 +461,8 @@
         "Dracula": "#50fa7b66",
         "Slate": "#10b98166"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.success40",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.success40"
       }
     },
     "color/danger-10": {
@@ -508,10 +478,8 @@
         "Dracula": "#ff55551a",
         "Slate": "#ef44441a"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.danger10",
-        "status": "differs",
-        "note": "Light darkened in Figma by #387 (SET-G1); code still has the v0.4.1 value until #390 generates the theme."
+      "compose": {
+        "target": "GatunoColors.danger10"
       }
     },
     "color/danger-15": {
@@ -527,10 +495,8 @@
         "Dracula": "#ff555526",
         "Slate": "#ef444426"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.danger15",
-        "status": "differs",
-        "note": "Light darkened in Figma by #387 (SET-G1); code still has the v0.4.1 value until #390 generates the theme."
+      "compose": {
+        "target": "GatunoColors.danger15"
       }
     },
     "color/danger-40": {
@@ -546,10 +512,8 @@
         "Dracula": "#ff555566",
         "Slate": "#ef444466"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.danger40",
-        "status": "differs",
-        "note": "Light darkened in Figma by #387 (SET-G1); code still has the v0.4.1 value until #390 generates the theme."
+      "compose": {
+        "target": "GatunoColors.danger40"
       }
     },
     "color/warning-15": {
@@ -565,9 +529,8 @@
         "Dracula": "#ffb86c26",
         "Slate": "#f59e0b26"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.warning15",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.warning15"
       }
     },
     "color/warning-40": {
@@ -583,9 +546,8 @@
         "Dracula": "#ffb86c66",
         "Slate": "#f59e0b66"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.warning40",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.warning40"
       }
     },
     "color/cyan-15": {
@@ -601,9 +563,8 @@
         "Dracula": "#17a2b826",
         "Slate": "#17a2b826"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.cyan15",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.cyan15"
       }
     },
     "color/cyan-40": {
@@ -619,9 +580,8 @@
         "Dracula": "#17a2b866",
         "Slate": "#17a2b866"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.cyan40",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.cyan40"
       }
     },
     "color/secondary-45": {
@@ -637,9 +597,8 @@
         "Dracula": "#44475a73",
         "Slate": "#21232973"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.secondary45",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.secondary45"
       }
     },
     "color/secondary-60": {
@@ -655,9 +614,8 @@
         "Dracula": "#44475a99",
         "Slate": "#21232999"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.secondary60",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.secondary60"
       }
     },
     "color/text-10": {
@@ -673,9 +631,8 @@
         "Dracula": "#f8f8f21a",
         "Slate": "#f8fafc1a"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.text10",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.text10"
       }
     },
     "color/text-40": {
@@ -691,9 +648,8 @@
         "Dracula": "#f8f8f266",
         "Slate": "#f8fafc66"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.text40",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.text40"
       }
     },
     "color/app-background-2": {
@@ -709,9 +665,8 @@
         "Dracula": "#282a3605",
         "Slate": "#15161a05"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.appBackground2",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.appBackground2"
       }
     },
     "color/app-background-3": {
@@ -727,9 +682,8 @@
         "Dracula": "#282a3608",
         "Slate": "#15161a08"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.appBackground3",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.appBackground3"
       }
     },
     "color/app-background-40": {
@@ -745,9 +699,8 @@
         "Dracula": "#282a3666",
         "Slate": "#15161a66"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.appBackground40",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.appBackground40"
       }
     },
     "color/app-background-75": {
@@ -763,9 +716,8 @@
         "Dracula": "#282a36bf",
         "Slate": "#15161abf"
       },
-      "flutter": {
-        "target": "GatunoColors.palette.appBackground75",
-        "status": "match"
+      "compose": {
+        "target": "GatunoColors.appBackground75"
       }
     },
     "color/badge-default-bg": {
@@ -781,9 +733,8 @@
         "Dracula": "#2b7fff4d",
         "Slate": "#2b7fff4d"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgeDefault.bg; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgeDefaultBg"
       }
     },
     "color/badge-default-border": {
@@ -799,9 +750,8 @@
         "Dracula": "#2b7fff80",
         "Slate": "#2b7fff80"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgeDefault.border; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgeDefaultBorder"
       }
     },
     "color/badge-default-text": {
@@ -817,9 +767,8 @@
         "Dracula": "#bedbff",
         "Slate": "#bedbff"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgeDefault.text; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgeDefaultText"
       }
     },
     "color/badge-search-bg": {
@@ -835,9 +784,8 @@
         "Dracula": "#2ecc7133",
         "Slate": "#2ecc7133"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgeSearch.bg; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgeSearchBg"
       }
     },
     "color/badge-search-border": {
@@ -853,9 +801,8 @@
         "Dracula": "#2ecc7166",
         "Slate": "#2ecc7166"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgeSearch.border; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgeSearchBorder"
       }
     },
     "color/badge-search-text": {
@@ -871,9 +818,8 @@
         "Dracula": "#a0eebb",
         "Slate": "#a0eebb"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgeSearch.text; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgeSearchText"
       }
     },
     "color/badge-type-bg": {
@@ -889,9 +835,8 @@
         "Dracula": "#f1852233",
         "Slate": "#f1852233"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgeType.bg; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgeTypeBg"
       }
     },
     "color/badge-type-border": {
@@ -907,9 +852,8 @@
         "Dracula": "#f1852266",
         "Slate": "#f1852266"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgeType.border; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgeTypeBorder"
       }
     },
     "color/badge-type-text": {
@@ -925,9 +869,8 @@
         "Dracula": "#ffcc99",
         "Slate": "#ffcc99"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgeType.text; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgeTypeText"
       }
     },
     "color/badge-excluded-bg": {
@@ -943,9 +886,8 @@
         "Dracula": "#ff434333",
         "Slate": "#ff434333"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgeExcluded.bg; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgeExcludedBg"
       }
     },
     "color/badge-excluded-border": {
@@ -961,9 +903,8 @@
         "Dracula": "#ff434366",
         "Slate": "#ff434366"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgeExcluded.border; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgeExcludedBorder"
       }
     },
     "color/badge-excluded-text": {
@@ -979,9 +920,8 @@
         "Dracula": "#ffcccc",
         "Slate": "#ffcccc"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgeExcluded.text; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgeExcludedText"
       }
     },
     "color/badge-sensitive-bg": {
@@ -997,9 +937,8 @@
         "Dracula": "#9b59b633",
         "Slate": "#9b59b633"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgeSensitive.bg; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgeSensitiveBg"
       }
     },
     "color/badge-sensitive-border": {
@@ -1015,9 +954,8 @@
         "Dracula": "#9b59b666",
         "Slate": "#9b59b666"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgeSensitive.border; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgeSensitiveBorder"
       }
     },
     "color/badge-sensitive-text": {
@@ -1033,9 +971,8 @@
         "Dracula": "#d2b4de",
         "Slate": "#d2b4de"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgeSensitive.text; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgeSensitiveText"
       }
     },
     "color/badge-publication-bg": {
@@ -1051,9 +988,8 @@
         "Dracula": "#f1c40f33",
         "Slate": "#f1c40f33"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgePublication.bg; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgePublicationBg"
       }
     },
     "color/badge-publication-border": {
@@ -1069,9 +1005,8 @@
         "Dracula": "#f1c40f66",
         "Slate": "#f1c40f66"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgePublication.border; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgePublicationBorder"
       }
     },
     "color/badge-publication-text": {
@@ -1087,9 +1022,8 @@
         "Dracula": "#f9e79f",
         "Slate": "#f9e79f"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgePublication.text; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgePublicationText"
       }
     },
     "color/badge-author-bg": {
@@ -1105,9 +1039,8 @@
         "Dracula": "#1abc9c33",
         "Slate": "#1abc9c33"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgeAuthor.bg; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgeAuthorBg"
       }
     },
     "color/badge-author-border": {
@@ -1123,9 +1056,8 @@
         "Dracula": "#1abc9c66",
         "Slate": "#1abc9c66"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgeAuthor.border; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgeAuthorBorder"
       }
     },
     "color/badge-author-text": {
@@ -1141,9 +1073,8 @@
         "Dracula": "#a3e4d7",
         "Slate": "#a3e4d7"
       },
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387; same values as GatunoColors.badgeAuthor.text; #390 generates it"
+      "compose": {
+        "target": "GatunoColors.badgeAuthorText"
       }
     }
   },
@@ -1159,10 +1090,8 @@
       "size": 48,
       "lineHeightPercent": 120,
       "letterSpacingPercent": 0,
-      "flutter": {
-        "target": "textTheme.displayLarge",
-        "status": "match",
-        "note": "AppTypography (lib/core/theme/app_typography.dart); fonts bundled in pubspec.yaml"
+      "compose": {
+        "target": "typography.displayLarge"
       }
     },
     "Título/1": {
@@ -1176,10 +1105,8 @@
       "size": 32,
       "lineHeightPercent": 130,
       "letterSpacingPercent": 0,
-      "flutter": {
-        "target": "textTheme.headlineMedium",
-        "status": "match",
-        "note": "AppTypography (lib/core/theme/app_typography.dart); fonts bundled in pubspec.yaml"
+      "compose": {
+        "target": "typography.headlineMedium"
       }
     },
     "Título/2": {
@@ -1193,10 +1120,8 @@
       "size": 24,
       "lineHeightPercent": 135,
       "letterSpacingPercent": 0,
-      "flutter": {
-        "target": "textTheme.headlineSmall",
-        "status": "match",
-        "note": "AppTypography (lib/core/theme/app_typography.dart); fonts bundled in pubspec.yaml"
+      "compose": {
+        "target": "typography.headlineSmall"
       }
     },
     "Título/3": {
@@ -1210,10 +1135,8 @@
       "size": 20,
       "lineHeightPercent": 140,
       "letterSpacingPercent": 0,
-      "flutter": {
-        "target": "textTheme.titleLarge",
-        "status": "match",
-        "note": "AppTypography (lib/core/theme/app_typography.dart); fonts bundled in pubspec.yaml"
+      "compose": {
+        "target": "typography.titleLarge"
       }
     },
     "Corpo/Grande": {
@@ -1227,10 +1150,8 @@
       "size": 18,
       "lineHeightPercent": 160,
       "letterSpacingPercent": 0,
-      "flutter": {
-        "target": "textTheme.bodyLarge",
-        "status": "match",
-        "note": "AppTypography (lib/core/theme/app_typography.dart); fonts bundled in pubspec.yaml"
+      "compose": {
+        "target": "typography.bodyLarge"
       }
     },
     "Corpo/Padrão": {
@@ -1244,10 +1165,8 @@
       "size": 16,
       "lineHeightPercent": 160,
       "letterSpacingPercent": 0,
-      "flutter": {
-        "target": "textTheme.bodyMedium",
-        "status": "match",
-        "note": "AppTypography (lib/core/theme/app_typography.dart); fonts bundled in pubspec.yaml"
+      "compose": {
+        "target": "typography.bodyMedium"
       }
     },
     "Corpo/Pequeno": {
@@ -1261,10 +1180,8 @@
       "size": 14,
       "lineHeightPercent": 150,
       "letterSpacingPercent": 0,
-      "flutter": {
-        "target": "textTheme.bodySmall",
-        "status": "match",
-        "note": "AppTypography (lib/core/theme/app_typography.dart); fonts bundled in pubspec.yaml"
+      "compose": {
+        "target": "typography.bodySmall"
       }
     },
     "Interface/Botão": {
@@ -1278,10 +1195,8 @@
       "size": 14,
       "lineHeightPercent": 120,
       "letterSpacingPercent": 0,
-      "flutter": {
-        "target": "textTheme.labelLarge",
-        "status": "match",
-        "note": "AppTypography (lib/core/theme/app_typography.dart); fonts bundled in pubspec.yaml"
+      "compose": {
+        "target": "typography.labelLarge"
       }
     },
     "Interface/Rótulo": {
@@ -1295,10 +1210,8 @@
       "size": 13,
       "lineHeightPercent": 130,
       "letterSpacingPercent": 0,
-      "flutter": {
-        "target": "textTheme.labelMedium",
-        "status": "match",
-        "note": "AppTypography (lib/core/theme/app_typography.dart); fonts bundled in pubspec.yaml"
+      "compose": {
+        "target": "typography.labelMedium"
       }
     },
     "Interface/Legenda": {
@@ -1312,10 +1225,8 @@
       "size": 12,
       "lineHeightPercent": 130,
       "letterSpacingPercent": 0,
-      "flutter": {
-        "target": "textTheme.labelSmall",
-        "status": "match",
-        "note": "AppTypography (lib/core/theme/app_typography.dart); fonts bundled in pubspec.yaml"
+      "compose": {
+        "target": "typography.labelSmall"
       }
     },
     "Interface/Sobrelinha": {
@@ -1330,10 +1241,8 @@
       "lineHeightPercent": 130,
       "letterSpacingPercent": 12,
       "textCase": "UPPER",
-      "flutter": {
-        "target": "AppTypography.overline",
-        "status": "match",
-        "note": "AppTypography (lib/core/theme/app_typography.dart); fonts bundled in pubspec.yaml"
+      "compose": {
+        "target": "typography.overline"
       }
     },
     "Leitura/Serifa": {
@@ -1347,10 +1256,8 @@
       "size": 19,
       "lineHeightPercent": 180,
       "letterSpacingPercent": 0,
-      "flutter": {
-        "target": "AppTypography.readingSerif",
-        "status": "match",
-        "note": "AppTypography (lib/core/theme/app_typography.dart); fonts bundled in pubspec.yaml"
+      "compose": {
+        "target": "typography.readingSerif"
       }
     },
     "Leitura/Dislexia": {
@@ -1364,10 +1271,8 @@
       "size": 20,
       "lineHeightPercent": 180,
       "letterSpacingPercent": 5,
-      "flutter": {
-        "target": "AppTypography.readingDyslexia",
-        "status": "match",
-        "note": "AppTypography (lib/core/theme/app_typography.dart); fonts bundled in pubspec.yaml"
+      "compose": {
+        "target": "typography.readingDyslexia"
       }
     },
     "Display/Médio": {
@@ -1382,9 +1287,8 @@
       "lineHeightPercent": 116,
       "lineHeightPx": 52,
       "letterSpacingPercent": 0,
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387 for textTheme.displayMedium; #390 generates it"
+      "compose": {
+        "target": "typography.displayMedium"
       }
     },
     "Display/Pequeno": {
@@ -1399,9 +1303,8 @@
       "lineHeightPercent": 122,
       "lineHeightPx": 44,
       "letterSpacingPercent": 0,
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387 for textTheme.displaySmall; #390 generates it"
+      "compose": {
+        "target": "typography.displaySmall"
       }
     },
     "Título/Destaque": {
@@ -1416,9 +1319,8 @@
       "lineHeightPercent": 125,
       "lineHeightPx": 40,
       "letterSpacingPercent": 0,
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387 for textTheme.headlineLarge; #390 generates it"
+      "compose": {
+        "target": "typography.headlineLarge"
       }
     },
     "Interface/Título": {
@@ -1433,9 +1335,8 @@
       "lineHeightPercent": 150,
       "lineHeightPx": 24,
       "letterSpacingPercent": 0,
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387 for textTheme.titleMedium; #390 generates it"
+      "compose": {
+        "target": "typography.titleMedium"
       }
     },
     "Interface/Título pequeno": {
@@ -1450,9 +1351,8 @@
       "lineHeightPercent": 143,
       "lineHeightPx": 20,
       "letterSpacingPercent": 0,
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387 for textTheme.titleSmall; #390 generates it"
+      "compose": {
+        "target": "typography.titleSmall"
       }
     },
     "Código/Mono": {
@@ -1467,9 +1367,8 @@
       "lineHeightPercent": 150,
       "lineHeightPx": 24,
       "letterSpacingPercent": 0,
-      "flutter": {
-        "status": "missing",
-        "note": "new in #387 for the MFA secret and backup codes; #390 generates it"
+      "compose": {
+        "target": "typography.mono"
       }
     }
   },
@@ -1480,10 +1379,8 @@
         "collection": "Gatuno / Tokens (código)"
       },
       "value": 4,
-      "flutter": {
-        "target": null,
-        "status": "missing",
-        "note": "no shared radius token in code"
+      "compose": {
+        "target": "GatunoRadius.sm"
       }
     },
     "radius/md": {
@@ -1492,10 +1389,8 @@
         "collection": "Gatuno / Tokens (código)"
       },
       "value": 8,
-      "flutter": {
-        "target": null,
-        "status": "missing",
-        "note": "code only uses literal BorderRadius.circular(8) in snackBarTheme"
+      "compose": {
+        "target": "GatunoRadius.md"
       }
     },
     "radius/lg": {
@@ -1504,10 +1399,8 @@
         "collection": "Gatuno / Tokens (código)"
       },
       "value": 12,
-      "flutter": {
-        "target": null,
-        "status": "missing",
-        "note": "no shared radius token in code"
+      "compose": {
+        "target": "GatunoRadius.lg"
       }
     },
     "radius/xl": {
@@ -1516,10 +1409,8 @@
         "collection": "Gatuno / Tokens (código)"
       },
       "value": 16,
-      "flutter": {
-        "target": null,
-        "status": "missing",
-        "note": "no shared radius token in code"
+      "compose": {
+        "target": "GatunoRadius.xl"
       }
     },
     "radius/pill": {
@@ -1528,10 +1419,8 @@
         "collection": "Gatuno / Tokens (código)"
       },
       "value": 999,
-      "flutter": {
-        "target": null,
-        "status": "missing",
-        "note": "no shared radius token in code"
+      "compose": {
+        "target": "GatunoRadius.pill"
       }
     }
   },
@@ -1542,10 +1431,8 @@
         "collection": "Gatuno / Tokens (código)"
       },
       "value": 4,
-      "flutter": {
-        "target": null,
-        "status": "missing",
-        "note": "no spacing token in code"
+      "compose": {
+        "target": "GatunoSpacing.xs"
       }
     },
     "space/sm": {
@@ -1554,10 +1441,8 @@
         "collection": "Gatuno / Tokens (código)"
       },
       "value": 8,
-      "flutter": {
-        "target": null,
-        "status": "missing",
-        "note": "no spacing token in code"
+      "compose": {
+        "target": "GatunoSpacing.sm"
       }
     },
     "space/md": {
@@ -1566,10 +1451,8 @@
         "collection": "Gatuno / Tokens (código)"
       },
       "value": 12,
-      "flutter": {
-        "target": null,
-        "status": "missing",
-        "note": "no spacing token in code"
+      "compose": {
+        "target": "GatunoSpacing.md"
       }
     },
     "space/lg": {
@@ -1578,10 +1461,8 @@
         "collection": "Gatuno / Tokens (código)"
       },
       "value": 16,
-      "flutter": {
-        "target": null,
-        "status": "missing",
-        "note": "no spacing token in code"
+      "compose": {
+        "target": "GatunoSpacing.lg"
       }
     },
     "space/xl": {
@@ -1590,10 +1471,8 @@
         "collection": "Gatuno / Tokens (código)"
       },
       "value": 20,
-      "flutter": {
-        "target": null,
-        "status": "missing",
-        "note": "no spacing token in code"
+      "compose": {
+        "target": "GatunoSpacing.xl"
       }
     },
     "space/2xl": {
@@ -1602,10 +1481,8 @@
         "collection": "Gatuno / Tokens (código)"
       },
       "value": 24,
-      "flutter": {
-        "target": null,
-        "status": "missing",
-        "note": "no spacing token in code"
+      "compose": {
+        "target": "GatunoSpacing.x2l"
       }
     },
     "space/3xl": {
@@ -1614,10 +1491,8 @@
         "collection": "Gatuno / Tokens (código)"
       },
       "value": 40,
-      "flutter": {
-        "target": null,
-        "status": "missing",
-        "note": "no spacing token in code"
+      "compose": {
+        "target": "GatunoSpacing.x3l"
       }
     }
   },
@@ -1632,12 +1507,7 @@
           "type": "BACKGROUND_BLUR",
           "radius": 4
         }
-      ],
-      "flutter": {
-        "target": null,
-        "status": "missing",
-        "note": "no BackdropFilter/shadow tokens in code; only GatunoColors.shadowColor"
-      }
+      ]
     },
     "Vidro/Médio": {
       "figma": {
@@ -1649,12 +1519,7 @@
           "type": "BACKGROUND_BLUR",
           "radius": 8
         }
-      ],
-      "flutter": {
-        "target": null,
-        "status": "missing",
-        "note": "no BackdropFilter/shadow tokens in code; only GatunoColors.shadowColor"
-      }
+      ]
     },
     "Vidro/Dropdown": {
       "figma": {
@@ -1675,12 +1540,7 @@
           ],
           "color": "#00001280"
         }
-      ],
-      "flutter": {
-        "target": null,
-        "status": "missing",
-        "note": "no BackdropFilter/shadow tokens in code; only GatunoColors.shadowColor"
-      }
+      ]
     },
     "Vidro/Overlay": {
       "figma": {
@@ -1692,12 +1552,7 @@
           "type": "BACKGROUND_BLUR",
           "radius": 12
         }
-      ],
-      "flutter": {
-        "target": null,
-        "status": "missing",
-        "note": "no BackdropFilter/shadow tokens in code; only GatunoColors.shadowColor"
-      }
+      ]
     },
     "Vidro/Painel": {
       "figma": {
@@ -1718,12 +1573,7 @@
           ],
           "color": "#00000066"
         }
-      ],
-      "flutter": {
-        "target": null,
-        "status": "missing",
-        "note": "no BackdropFilter/shadow tokens in code; only GatunoColors.shadowColor"
-      }
+      ]
     }
   },
   "readerThemes": {
@@ -1745,10 +1595,8 @@
           "Creme": "#faf4e1",
           "Alto contraste": "#000000"
         },
-        "flutter": {
-          "target": "ReaderPalette.background",
-          "status": "match",
-          "note": "lib/core/theme/reader_palette.dart; Padrão is built from the active AppPalette (ReaderPalette.fromAppPalette), the other modes are constants"
+        "compose": {
+          "target": "ReaderPalette.background"
         }
       },
       "leitura/superficie": {
@@ -1762,10 +1610,8 @@
           "Creme": "#f0e8d0",
           "Alto contraste": "#111111"
         },
-        "flutter": {
-          "target": "ReaderPalette.surface",
-          "status": "match",
-          "note": "lib/core/theme/reader_palette.dart; Padrão is built from the active AppPalette (ReaderPalette.fromAppPalette), the other modes are constants"
+        "compose": {
+          "target": "ReaderPalette.surface"
         }
       },
       "leitura/texto": {
@@ -1779,10 +1625,8 @@
           "Creme": "#1f2430",
           "Alto contraste": "#ffffff"
         },
-        "flutter": {
-          "target": "ReaderPalette.text",
-          "status": "match",
-          "note": "lib/core/theme/reader_palette.dart; Padrão is built from the active AppPalette (ReaderPalette.fromAppPalette), the other modes are constants"
+        "compose": {
+          "target": "ReaderPalette.text"
         }
       },
       "leitura/texto-suave": {
@@ -1796,10 +1640,8 @@
           "Creme": "#4a5060",
           "Alto contraste": "#e6e6e6"
         },
-        "flutter": {
-          "target": "ReaderPalette.textSoft",
-          "status": "match",
-          "note": "lib/core/theme/reader_palette.dart; Padrão is built from the active AppPalette (ReaderPalette.fromAppPalette), the other modes are constants"
+        "compose": {
+          "target": "ReaderPalette.textSoft"
         }
       },
       "leitura/acento": {
@@ -1813,10 +1655,8 @@
           "Creme": "#1b5fad",
           "Alto contraste": "#ffd600"
         },
-        "flutter": {
-          "target": "ReaderPalette.accent",
-          "status": "match",
-          "note": "lib/core/theme/reader_palette.dart; Padrão is built from the active AppPalette (ReaderPalette.fromAppPalette), the other modes are constants"
+        "compose": {
+          "target": "ReaderPalette.accent"
         }
       },
       "leitura/destaque": {
@@ -1830,10 +1670,8 @@
           "Creme": "#1b5fad1f",
           "Alto contraste": "#ffd60038"
         },
-        "flutter": {
-          "target": "ReaderPalette.highlight",
-          "status": "match",
-          "note": "lib/core/theme/reader_palette.dart; Padrão is built from the active AppPalette (ReaderPalette.fromAppPalette), the other modes are constants"
+        "compose": {
+          "target": "ReaderPalette.highlight"
         }
       },
       "leitura/borda": {
@@ -1847,10 +1685,8 @@
           "Creme": "#1f243029",
           "Alto contraste": "#ffffff99"
         },
-        "flutter": {
-          "target": "ReaderPalette.border",
-          "status": "match",
-          "note": "lib/core/theme/reader_palette.dart; Padrão is built from the active AppPalette (ReaderPalette.fromAppPalette), the other modes are constants"
+        "compose": {
+          "target": "ReaderPalette.border"
         }
       }
     }
@@ -1874,7 +1710,7 @@
     },
     {
       "id": "tokens-without-code",
-      "summary": "radius/*, space/* and Vidro effects have no ThemeData/ThemeExtension counterpart. #390 generates them as design tokens (a Kotlin object for radius and space, the glass blur and shadow from the Vidro styles)."
+      "summary": "are exposed in `GatunoTextStyles` (`overline`, `readingSerif`, `readingDyslexia`, `mono`);"
     },
     {
       "id": "figma-surfaces-empty",
@@ -1913,268 +1749,166 @@
     "Core/Molecule/Interruptor/Item": {
       "figmaNode": "1047:1388",
       "variants": "Icon=Yes/No, State=On/Off, boolean Show description",
-      "code": [
-        "lib/shared/components/molecules/app_switch_row.dart"
-      ],
       "issue": 126
     },
     "App/Atom/Esqueleto": {
       "figmaNode": "1048:1822",
       "variants": "Shape=Block/Text line",
-      "code": [
-        "lib/shared/components/atoms/app_skeleton.dart"
-      ],
       "issue": 126
     },
     "App/Atom/Indicador de carregamento": {
       "figmaNode": "1048:1829",
       "variants": "Size=Small/Default/Large",
-      "code": [
-        "lib/shared/components/atoms/app_loading_indicator.dart"
-      ],
       "issue": 126
     },
     "App/Molecule/Vista de erro": {
       "figmaNode": "1048:7787",
       "variants": "text property Message; boolean Show back action",
-      "code": [
-        "lib/shared/components/molecules/app_error_view.dart"
-      ],
       "issue": 387
     },
     "App/Molecule/Cartão de chamada": {
       "figmaNode": "1048:7849",
       "variants": "Note=Yes/No, State=Default/Disabled",
-      "code": [
-        "lib/shared/components/molecules/app_cta_card.dart"
-      ],
       "issue": 126
     },
     "App/Organism/Diálogo/Confiar em certificado": {
       "figmaNode": "1048:7850",
       "variants": "single state",
-      "code": [
-        "lib/shared/components/organisms/certificate_trust_dialog.dart"
-      ],
       "issue": 126
     },
     "App/Molecule/Rádio/Item": {
       "figmaNode": "1052:37854",
       "variants": "Selected=Yes/No, text property Label",
-      "code": [
-        "lib/features/app_lock/presentation/views/app_lock_settings_screen.dart (RadioListTile; no shared atom yet)"
-      ],
       "issue": 127
     },
     "App/Atom/Caixa de seleção": {
       "figmaNode": "1052:37844",
       "variants": "Checked=Yes/No, boolean Show label",
-      "code": [
-        "Material Checkbox / CheckboxListTile (no atom yet; used in lib/features/settings/presentation/views/mfa_settings_screen.dart)"
-      ],
       "issue": 128
     },
     "Core/Atom/Botão (Outline)": {
       "figmaNode": "895:194",
       "variants": "Core/Atom/Botão Variant=Outline (existing variant)",
-      "code": [
-        "AppOutlinedButton in lib/shared/components/atoms/app_outlined_button.dart (#101); raw OutlinedButton in lib/features/settings/presentation/views/mfa_settings_screen.dart"
-      ],
       "issue": 128
     },
     "Core/Atom/Tag": {
       "figmaNode": "895:209",
       "variants": "Type=Tag/Sensitive, plus Type=Pending/Approved/Rejected added in #129",
-      "code": [
-        "lib/shared/components/atoms/app_status_badge.dart"
-      ],
       "issue": 129
     },
     "App/Molecule/Solicitação/Cartão": {
       "figmaNode": "1052:38038",
       "variants": "Status=Pending/Approved/Rejected, text properties Title/URL/Reason/Rejection/Date, booleans Show reason/Show rejection",
-      "code": [
-        "lib/features/book_requests/presentation/components/molecules/book_request_card.dart"
-      ],
       "issue": 129
     },
     "App/Molecule/Abas": {
       "figmaNode": "1052:39159",
       "variants": "Selected=First/Second",
-      "code": [
-        "lib/features/certificates/presentation/components/templates/certificates_template.dart"
-      ],
       "issue": 62
     },
     "App/Atom/Botão de ação flutuante": {
       "figmaNode": "1052:39160",
       "variants": "single state",
-      "code": [
-        "lib/features/certificates/presentation/components/templates/certificates_template.dart"
-      ],
       "issue": 62
     },
     "App/Molecule/Certificado/Item": {
       "figmaNode": "1052:39702",
       "variants": "Fingerprint=Yes/No",
-      "code": [
-        "lib/features/certificates/presentation/components/molecules/certificate_item_tile.dart"
-      ],
       "issue": 62
     },
     "App/Molecule/Shell/Item da barra inferior": {
       "figmaNode": "1095:1453",
       "variants": "State=Selected/Default, Badge=Yes/No; properties Label, Icon, Count",
-      "code": [
-        "lib/shared/components/atoms/app_nav_bar_item.dart"
-      ],
       "issue": 169
     },
     "App/Organism/Shell/Barra inferior": {
       "figmaNode": "1095:1500",
       "variants": "Items=3/4; 80 dp tall; the selected tab is the State of each nested item; frames draw Items=3 (Início, Biblioteca, Livros)",
-      "code": [
-        "lib/shared/components/molecules/app_bottom_nav_bar.dart",
-        "lib/shared/components/organisms/navigation_shell.dart"
-      ],
       "issue": 169
     },
     "App/Organism/Shell/Barra superior": {
       "figmaNode": "1096:1580",
       "variants": "Type=Root (64 dp; Show logo=True swaps the title for the logo), Stacked (64), Root with search (120: the Root row plus a 56 dp search row); every bar is one 64 dp row since #266, plus the 56 dp search row on Root with search; properties Title, Show action 2, Show action 3, Show back (Stacked only, #265)",
-      "code": [
-        "lib/features/home/presentation/components/organisms/home_app_bar.dart"
-      ],
       "issue": 169
     },
     "App/Organism/Shell/Trilho de navegação": {
       "figmaNode": "1112:9248",
       "variants": "Single component, 80 dp wide, three items (Início, Biblioteca, Livros), resized to the window height; same destinations as App/Organism/Shell/Barra inferior Items=3",
-      "code": [],
       "issue": 171
     },
     "Core/Organism/Home/Destaque": {
       "figmaNode": "911:669",
       "variants": "Platform=Web/Mobile; the Tablet variant (690x420 default, capped at 360 dp tall in frames) was added in #171",
-      "code": [
-        "lib/features/home/presentation/components/organisms/featured_carousel.dart"
-      ],
       "issue": 171
     },
     "App/Molecule/Solicitação/Cartão de esqueleto": {
       "figmaNode": "1124:9446",
       "variants": "no properties; added in #265 to replace hand-drawn copies in the frames, no shared component yet",
-      "code": [
-        "lib/features/book_requests/presentation/views/book_requests_list_page.dart"
-      ],
       "issue": 265
     },
     "App/Molecule/Vista vazia": {
       "figmaNode": "1124:9491",
       "variants": "text property Message; the icon and the action label are overridden on the instance; added in #265 to replace hand-drawn copies in the frames; the v0.4.1 empty view also had a title line the frames omit",
-      "code": [
-        "lib/shared/components/molecules/app_empty_view.dart",
-        "lib/features/library/presentation/views/library_screen.dart"
-      ],
       "issue": 265
     },
     "App/Molecule/Perfil/Cartão": {
       "figmaNode": "1124:9549",
       "variants": "text properties Name, Email; added in #265 to replace hand-drawn copies in the frames, no shared component yet",
-      "code": [
-        "lib/features/settings/presentation/views/settings_screen.dart"
-      ],
       "issue": 265
     },
     "App/Molecule/Ordenação/Seletor": {
       "figmaNode": "1124:9594",
       "variants": "text properties Label, Value; added in #265 to replace hand-drawn copies in the frames, no shared component yet",
-      "code": [
-        "lib/features/books/presentation/components/atoms/books_sort_action.dart"
-      ],
       "issue": 265
     },
     "App/Molecule/Configurações/Linha de tipo": {
       "figmaNode": "1124:9624",
       "variants": "text property Label; added in #265 to replace hand-drawn copies in the frames, no shared component yet",
-      "code": [
-        "lib/shared/components/molecules/app_labeled_segmented_button.dart",
-        "lib/features/settings/presentation/views/download_settings_screen.dart"
-      ],
       "issue": 265
     },
     "App/Molecule/Página/Cabeçalho": {
       "figmaNode": "1125:8991",
       "variants": "text property Title, boolean Show action; added in #265 to replace hand-drawn copies in the frames, no shared component yet",
-      "code": [
-        "lib/features/library/presentation/views/library_screen.dart"
-      ],
       "issue": 265
     },
     "App/Organism/Livro/Cabeçalho": {
       "figmaNode": "1125:9063",
       "variants": "text properties Title, Authors, Chapters, Release; added in #265 to replace hand-drawn copies in the frames, no shared component yet",
-      "code": [
-        "lib/features/books/presentation/views/book_details_screen.dart"
-      ],
       "issue": 265
     },
     "Core/Atom/Botão": {
       "figmaNode": "895:204",
       "variants": "Variant=Primary/Outline/Text, Tone=Neutral/Primary/Danger (Primary: Primary; Outline: Neutral, Danger; Text: Neutral, Primary, Danger), State=Default/Pressed/Focused/Disabled/Loading; properties Label, Icon, Show icon",
-      "code": [
-        "lib/shared/components/atoms/app_button.dart",
-        "lib/shared/components/atoms/app_outlined_button.dart",
-        "lib/shared/components/atoms/app_text_button.dart"
-      ],
       "issue": 387
     },
     "App/Atom/Campo/Texto": {
       "figmaNode": "951:869",
       "variants": "State=Empty/Filled/Focused/Error/Disabled; properties Label, Value, Hint, Help (the error text in State=Error), Show leading icon, Leading icon, Show password toggle, Toggle icon",
-      "code": [
-        "lib/shared/components/atoms/app_text_field.dart"
-      ],
       "issue": 387
     },
     "Core/Atom/Botão ícone": {
       "figmaNode": "1161:1631",
       "variants": "Variant=Plain/Filled, State=Default/Pressed/Focused/Disabled; property Icon; 48 dp touch target around a 40 dp container",
-      "code": [
-        "lib/shared/components/atoms/app_icon_button.dart"
-      ],
       "issue": 387
     },
     "App/Molecule/Aviso/Banner offline": {
       "figmaNode": "1161:1639",
       "variants": "text property Message",
-      "code": [
-        "lib/shared/components/molecules/app_offline_banner.dart"
-      ],
       "issue": 387
     },
     "App/Molecule/Vista offline": {
       "figmaNode": "1161:1675",
       "variants": "Retry=Idle/Busy; text properties Title and Message",
-      "code": [
-        "lib/shared/components/molecules/app_offline_empty_view.dart"
-      ],
       "issue": 387
     },
     "App/Molecule/Rodapé de carregar mais": {
       "figmaNode": "1161:1684",
       "variants": "State=Loading/Failed",
-      "code": [
-        "lib/features/books/presentation/components/molecules/books_load_more_error.dart"
-      ],
       "issue": 387
     },
     "App/Atom/Imagem/Placeholder": {
       "figmaNode": "1161:1695",
       "variants": "State=Loading/Loaded/Error",
-      "code": [
-        "lib/shared/components/atoms/app_image.dart"
-      ],
       "issue": 387
     }
   },
@@ -2230,10 +1964,8 @@
         "collection": "Gatuno / Tamanhos"
       },
       "value": 600,
-      "flutter": {
-        "target": "lib/core/layout/window_size_class.dart (WindowSizeClass.mediumMinWidth)",
-        "status": "match",
-        "note": "Material 3 medium window size class; Compose uses the same cut-off"
+      "compose": {
+        "target": "GatunoSizes.breakpointMedium"
       }
     },
     "size/breakpoint-expanded": {
@@ -2242,10 +1974,8 @@
         "collection": "Gatuno / Tamanhos"
       },
       "value": 840,
-      "flutter": {
-        "target": "lib/core/layout/window_size_class.dart (WindowSizeClass.expandedMinWidth)",
-        "status": "match",
-        "note": "Material 3 expanded window size class; Compose uses the same cut-off"
+      "compose": {
+        "target": "GatunoSizes.breakpointExpanded"
       }
     },
     "size/rail": {
@@ -2254,10 +1984,8 @@
         "collection": "Gatuno / Tamanhos"
       },
       "value": 80,
-      "flutter": {
-        "target": "lib/shared/components/molecules/app_navigation_rail.dart (AppNavigationRail.width)",
-        "status": "match",
-        "note": "navigation rail width, medium and expanded"
+      "compose": {
+        "target": "GatunoSizes.rail"
       }
     },
     "size/pane-list": {
@@ -2266,10 +1994,8 @@
         "collection": "Gatuno / Tamanhos"
       },
       "value": 400,
-      "flutter": {
-        "target": "lib/features/settings/presentation/views/settings_route_frame.dart (_listWidth)",
-        "status": "match",
-        "note": "list pane of list-detail on expanded"
+      "compose": {
+        "target": "GatunoSizes.paneList"
       }
     },
     "size/pane-detail-max": {
@@ -2278,10 +2004,8 @@
         "collection": "Gatuno / Tamanhos"
       },
       "value": 720,
-      "flutter": {
-        "target": "lib/features/settings/presentation/views/settings_route_frame.dart (_detailMaxWidth)",
-        "status": "match",
-        "note": "detail pane of list-detail on expanded, at most"
+      "compose": {
+        "target": "GatunoSizes.paneDetailMax"
       }
     }
   },
@@ -2355,11 +2079,118 @@
           }
         ]
       },
-      "flutter": {
-        "target": "GatunoColors.degrader",
-        "status": "missing",
-        "note": "the style draws the three stops with the theme tokens; the code gradient has two stops (Dark, True-dark, Dracula, Slate: 0.55 and 1.94) or three (Light); #390 generates the per-theme stops"
+      "compose": {
+        "target": "GatunoColors.backgroundGradient"
       }
     }
+  },
+  "fonts": {
+    "Inknut Antiqua": [
+      {
+        "weight": 300,
+        "resource": "inknut_antiqua_light"
+      },
+      {
+        "weight": 400,
+        "resource": "inknut_antiqua_regular"
+      },
+      {
+        "weight": 500,
+        "resource": "inknut_antiqua_medium"
+      },
+      {
+        "weight": 600,
+        "resource": "inknut_antiqua_semi_bold"
+      },
+      {
+        "weight": 700,
+        "resource": "inknut_antiqua_bold"
+      },
+      {
+        "weight": 800,
+        "resource": "inknut_antiqua_extra_bold"
+      },
+      {
+        "weight": 900,
+        "resource": "inknut_antiqua_black"
+      }
+    ],
+    "Manrope": [
+      {
+        "weight": 400,
+        "resource": "manrope_regular"
+      },
+      {
+        "weight": 500,
+        "resource": "manrope_medium"
+      },
+      {
+        "weight": 600,
+        "resource": "manrope_semi_bold"
+      },
+      {
+        "weight": 700,
+        "resource": "manrope_bold"
+      }
+    ],
+    "Plus Jakarta Sans": [
+      {
+        "weight": 400,
+        "resource": "plus_jakarta_sans_regular"
+      },
+      {
+        "weight": 500,
+        "resource": "plus_jakarta_sans_medium"
+      },
+      {
+        "weight": 600,
+        "resource": "plus_jakarta_sans_semi_bold"
+      },
+      {
+        "weight": 700,
+        "resource": "plus_jakarta_sans_bold"
+      }
+    ],
+    "Literata": [
+      {
+        "weight": 400,
+        "resource": "literata_regular"
+      },
+      {
+        "weight": 700,
+        "resource": "literata_bold"
+      }
+    ],
+    "Lexend": [
+      {
+        "weight": 400,
+        "resource": "lexend_regular"
+      },
+      {
+        "weight": 700,
+        "resource": "lexend_bold"
+      }
+    ],
+    "Atkinson Hyperlegible": [
+      {
+        "weight": 400,
+        "resource": "atkinson_hyperlegible_regular"
+      },
+      {
+        "weight": 700,
+        "resource": "atkinson_hyperlegible_bold"
+      }
+    ],
+    "OpenDyslexic": [
+      {
+        "weight": 400,
+        "resource": "open_dyslexic_regular"
+      },
+      {
+        "weight": 700,
+        "resource": "open_dyslexic_bold"
+      }
+    ],
+    "Roboto Mono": "monospace"
   }
 }

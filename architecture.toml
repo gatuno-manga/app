@@ -172,3 +172,9 @@ package = "gatuno-architecture"
 dir = "tools/architecture"
 tier = "tool"
 edges = []
+
+[[crate]]
+package = "gatuno-design-tokens"
+dir = "tools/design-tokens"
+tier = "tool"
+edges = []

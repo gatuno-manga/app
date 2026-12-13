@@ -230,7 +230,10 @@ The Kotlin modules under `android-native/features/` are `welcome`, `authenticati
   image atom, and the `common`, `error` and `offline` strings. It depends on `:core` and on no
   feature. The package names matter: the detekt rules exempt code by package segment (`theme`
   for tokens, `components.atoms` for raw Material widgets). A feature's own atoms go in
-  `<feature namespace>.components.atoms` for the same reason.
+  `<feature namespace>.components.atoms` for the same reason. The colour schemes, typography,
+  fonts and dimensions of the theme are generated from `.impeccable/design.json`: change a token
+  there, run `just design-tokens-gen` and commit the output; `just design-tokens` (also in
+  `just native-check`) fails when it is stale.
 - **Generated objects and fakes.** Feature code gets a generated UniFFI object from `Core` or
   from a method of another object and never constructs one; only `Core` has a UniFFI
   constructor (a test in `crates/ffi` fails otherwise), and `Core` itself is built only by its

@@ -163,7 +163,7 @@ void main() {
         }
         expect(checked, roles.length);
         expect(theme.textTheme.bodyMedium!.color, theme.colorScheme.onSurface);
-      });
+      }, skip: _frozenFlutterSkip);
     });
   }
 

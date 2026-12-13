@@ -26,13 +26,18 @@ class KotlinLintConventionPlugin : Plugin<Project> {
         target.extensions.configure<KtlintExtension> {
             android.set(true)
             version.set(target.versionString("ktlint"))
+            // The token generator (tools/design-tokens) writes `generated/`; its stale check guards it.
+            filter { exclude("**/generated/**") }
         }
         target.dependencies {
             add("detektPlugins", "com.gatuno:detekt-rules")
             add("detektPlugins", target.versionCatalog("compose-rules-detekt"))
         }
         // detekt's default jvmTarget is lower than the Java level the code compiles to.
-        target.tasks.withType<Detekt>().configureEach { jvmTarget = "17" }
+        target.tasks.withType<Detekt>().configureEach {
+            jvmTarget = "17"
+            exclude("**/generated/**")
+        }
 
         target.tasks.register("kotlinLint") {
             group = "verification"
