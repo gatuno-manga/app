@@ -10,5 +10,5 @@ import com.gatuno.featureapi.PlaceholderFeature
 class ProfileFeature :
     FeatureEntry by PlaceholderFeature(
         id = "profile",
-        titleRes = R.string.profile_title,
+        titleRes = R.string.profile_user_me_title,
     )

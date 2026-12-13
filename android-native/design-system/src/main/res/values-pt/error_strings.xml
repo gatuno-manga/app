@@ -1,3 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The `error` strings of the design system; the entries arrive with #392. -->
-<resources />
+<resources>
+    <string name="error_title">Algo deu errado</string>
+    <string name="error_message">Ocorreu um erro inesperado.</string>
+    <string name="error_retry">Tentar novamente</string>
+    <string name="error_back">Voltar</string>
+
+    <string name="error_code_offline">Você está offline e nada disso está salvo neste dispositivo.</string>
+    <string name="error_code_transient">Algo deu errado. Tente novamente.</string>
+    <string name="error_code_unauthorized">Você precisa entrar para fazer isso.</string>
+    <string name="error_code_session_ended">Sua sessão terminou. Entre novamente.</string>
+    <string name="error_code_validation">O servidor não aceitou isso. Confira o que você digitou.</string>
+    <string name="error_code_too_many_requests">Muitas solicitações. Aguarde um instante e tente novamente.</string>
+    <string name="error_code_server_error">O servidor teve um problema. Tente novamente mais tarde.</string>
+    <string name="error_code_not_found">Isso não foi encontrado.</string>
+    <string name="error_code_changing_server">O app está trocando de servidor. Aguarde.</string>
+    <string name="error_code_no_server">Nenhum servidor definido ainda. Informe o endereço do servidor primeiro.</string>
+    <string name="error_code_tls">O certificado do servidor não é confiável.</string>
+</resources>

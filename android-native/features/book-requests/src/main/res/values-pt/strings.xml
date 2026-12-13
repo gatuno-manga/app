@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="book_requests_book_requests_title">Pedidos de Livros</string>
+    <string name="book_requests_book_requests_empty">Nenhum pedido encontrado.</string>
+    <string name="book_requests_book_requests_create_title">Novo Pedido</string>
+    <string name="book_requests_book_requests_form_title">Título do Livro</string>
+    <string name="book_requests_book_requests_form_submit">Enviar Pedido</string>
+    <string name="book_requests_book_requests_success">Solicitação criada com sucesso!</string>
+    <string name="book_requests_book_requests_form_url">URL</string>
+    <string name="book_requests_book_requests_form_reason">Motivo (opcional)</string>
+    <string name="book_requests_book_requests_form_title_required">Por favor, insira um título</string>
+    <string name="book_requests_book_requests_form_url_required">Por favor, insira uma URL</string>
+    <string name="book_requests_book_requests_form_url_invalid">Por favor, insira uma URL válida</string>
+    <string name="book_requests_book_requests_card_reason">Motivo</string>
+    <string name="book_requests_book_requests_card_rejection">Mensagem de Rejeição</string>
+    <string name="book_requests_book_requests_card_date">Solicitado em %1$s</string>
+    <string name="book_requests_book_request_status_pending">PENDENTE</string>
+    <string name="book_requests_book_request_status_approved">APROVADO</string>
+    <string name="book_requests_book_request_status_rejected">REJEITADO</string>
+</resources>

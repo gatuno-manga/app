@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="authentication_auth_sign_in_title">Gatuno</string>
+    <string name="authentication_auth_sign_up_title">Junte-se ao Gatuno</string>
+    <string name="authentication_auth_email_label">Email</string>
+    <string name="authentication_auth_email_error">Por favor, insira seu email</string>
+    <string name="authentication_auth_email_invalid">Por favor, insira um email válido</string>
+    <string name="authentication_auth_password_label">Senha</string>
+    <string name="authentication_auth_password_error">Por favor, insira sua senha</string>
+    <string name="authentication_auth_password_too_short">A senha deve ter pelo menos 8 caracteres</string>
+    <string name="authentication_auth_password_no_uppercase">A senha deve conter pelo menos uma letra maiúscula</string>
+    <string name="authentication_auth_password_no_number">A senha deve conter pelo menos um número</string>
+    <string name="authentication_auth_password_no_symbol">A senha deve conter pelo menos um símbolo</string>
+    <string name="authentication_auth_confirm_password_label">Confirmar Senha</string>
+    <string name="authentication_auth_confirm_password_error">Por favor, confirme sua senha</string>
+    <string name="authentication_auth_passwords_do_not_match">As senhas não coincidem</string>
+    <string name="authentication_auth_sign_in_button">ENTRAR</string>
+    <string name="authentication_auth_create_account_button">CRIAR CONTA</string>
+    <string name="authentication_auth_do_not_have_account">Não tem uma conta? Cadastre-se</string>
+    <string name="authentication_auth_already_have_account">Já tem uma conta? Entrar</string>
+    <string name="authentication_mfa_code_required">Informe seu código de autenticação</string>
+    <string name="authentication_mfa_challenge_title">Confirme que é você</string>
+    <string name="authentication_mfa_challenge_description">Informe o código de 6 dígitos do seu aplicativo autenticador ou um código de backup.</string>
+    <string name="authentication_mfa_verify_button">Verificar</string>
+    <string name="authentication_mfa_error_invalid_code">Código inválido. Tente novamente.</string>
+    <string name="authentication_mfa_error_too_many_attempts">Muitas tentativas. Aguarde um minuto e tente novamente.</string>
+    <string name="authentication_mfa_error_challenge_expired">A verificação expirou. Entre novamente.</string>
+    <string name="authentication_mfa_error_network">Não foi possível acessar o servidor. Verifique sua conexão.</string>
+    <string name="authentication_mfa_error_unknown">Algo deu errado. Tente novamente.</string>
+</resources>

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="library_title">Library</string>
+    <string name="library_library_title">Library</string>
+    <string name="library_library_coming_soon_title">Coming soon</string>
+    <string name="library_library_coming_soon_body">Your library is coming soon.</string>
 </resources>

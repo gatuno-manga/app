@@ -10,5 +10,5 @@ import com.gatuno.featureapi.PlaceholderFeature
 class BookRequestsFeature :
     FeatureEntry by PlaceholderFeature(
         id = "book-requests",
-        titleRes = R.string.book_requests_title,
+        titleRes = R.string.book_requests_book_requests_title,
     )

@@ -10,5 +10,5 @@ import com.gatuno.featureapi.PlaceholderFeature
 class AppLockFeature :
     FeatureEntry by PlaceholderFeature(
         id = "app-lock",
-        titleRes = R.string.app_lock_title,
+        titleRes = R.string.app_lock_app_lock_title,
     )

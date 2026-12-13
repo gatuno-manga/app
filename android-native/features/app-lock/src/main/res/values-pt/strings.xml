@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_lock_app_lock_title">Bloqueio do app</string>
+    <string name="app_lock_app_lock_switch_title">Bloquear o Gatuno</string>
+    <string name="app_lock_app_lock_switch_desc">Pedir sua digital, rosto ou PIN do aparelho ao abrir o app</string>
+    <string name="app_lock_app_lock_switch_desc_biometric_only">Pedir sua digital ou rosto ao abrir o app</string>
+    <string name="app_lock_app_lock_unsupported_desc">Este aparelho não tem bloqueio de tela, então o Gatuno não pode ser bloqueado.</string>
+    <string name="app_lock_app_lock_unsupported_enabled_desc">Este aparelho não tem bloqueio de tela. Defina um nos ajustes do sistema para desbloquear o Gatuno ou desativar o bloqueio.</string>
+    <string name="app_lock_app_lock_grace_title">Bloquear depois de sair do app</string>
+    <string name="app_lock_app_lock_grace_immediately">Imediatamente</string>
+    <string name="app_lock_app_lock_grace_thirty_seconds">Após 30 segundos</string>
+    <string name="app_lock_app_lock_grace_one_minute">Após 1 minuto</string>
+    <string name="app_lock_app_lock_grace_five_minutes">Após 5 minutos</string>
+    <string name="app_lock_app_lock_grace_fifteen_minutes">Após 15 minutos</string>
+    <string name="app_lock_app_lock_fallback_title">Permitir PIN, padrão ou senha do aparelho</string>
+    <string name="app_lock_app_lock_fallback_on_desc">Usado quando sua digital ou rosto não estiver disponível. Desativar isto pode deixar você sem acesso ao Gatuno após um bloqueio da biometria.</string>
+    <string name="app_lock_app_lock_fallback_off_desc">Se a biometria for bloqueada, o Gatuno fica bloqueado até o aparelho liberá-la de novo.</string>
+    <string name="app_lock_app_lock_confirm_reason">Confirme que é você para alterar o bloqueio do app</string>
+    <string name="app_lock_app_lock_fallback_needs_biometric">Cadastre uma digital ou rosto nos ajustes do sistema antes de desativar o PIN do aparelho.</string>
+    <string name="app_lock_app_lock_fallback_no_sensor">Este aparelho não tem sensor de digital ou rosto, então o PIN do aparelho precisa continuar permitido.</string>
+    <string name="app_lock_app_lock_enable_needs_biometric">Permita o PIN do aparelho abaixo ou cadastre uma digital ou rosto nos ajustes do sistema.</string>
+    <string name="app_lock_app_lock_prompt_hint">Use sua digital ou rosto</string>
+    <string name="app_lock_app_lock_prompt_hint_with_credential">Use sua digital, rosto ou PIN do aparelho</string>
+    <string name="app_lock_app_lock_prompt_reason">Desbloquear o Gatuno</string>
+    <string name="app_lock_app_lock_locked_title">O Gatuno está bloqueado</string>
+    <string name="app_lock_app_lock_locked_desc">Use sua digital, rosto ou PIN do aparelho para continuar</string>
+    <string name="app_lock_app_lock_locked_desc_biometric_only">Use sua digital ou rosto para continuar</string>
+    <string name="app_lock_app_lock_unlock_button">Desbloquear</string>
+    <string name="app_lock_app_lock_retry_button">Tentar novamente</string>
+    <string name="app_lock_app_lock_error_cancelled">Desbloqueio cancelado</string>
+    <string name="app_lock_app_lock_error_locked_out">Muitas tentativas. A biometria está bloqueada por enquanto.</string>
+    <string name="app_lock_app_lock_error_no_credentials">Este aparelho não tem bloqueio de tela. Defina um nos ajustes do sistema.</string>
+    <string name="app_lock_app_lock_error_no_biometrics">Nenhuma digital ou rosto está cadastrado neste aparelho. Cadastre um nos ajustes do sistema para desbloquear o Gatuno.</string>
+    <string name="app_lock_app_lock_error_no_biometric_hardware">Nenhum sensor de digital ou rosto está disponível neste aparelho.</string>
+    <string name="app_lock_app_lock_error_save">Não foi possível salvar a configuração. Tente novamente.</string>
+    <string name="app_lock_app_lock_error_unavailable">A autenticação do aparelho não está disponível agora. Tente novamente em instantes.</string>
+    <string name="app_lock_app_lock_error_failed">Não foi possível confirmar que é você. Tente novamente.</string>
+</resources>
