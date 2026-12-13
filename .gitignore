@@ -50,6 +50,7 @@ app.*.map.json
 # Impeccable: keep context files, ignore runtime/cache files
 .impeccable/*
 !.impeccable/design.json
+!.impeccable/tokens.json
 !.impeccable/surfaces/
 !.impeccable/critique/
 
