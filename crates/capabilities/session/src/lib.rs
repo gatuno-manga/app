@@ -1,31 +1,29 @@
-//! The session capability crate: tokens, the cookie jar and the auth state.
+//! The session capability crate: tokens, the cookie jar, the auth state and the generation.
 //!
-//! A stub: it holds no behaviour yet. The task that owns this crate fills it.
+//! The tokens and the cookies live behind the secret-store port ([`SecretStore`]) and in memory.
+//! Both record the origin that issued them and are handed out only for that origin. The auth
+//! state is a [`Watch`] decoded from the access token (the user id and the roles, nothing else).
+//! The generation counter and the user id make the [`RequestScope`] a caller reads when a
+//! request starts. [`Session::detach`] is the one step of the sign-out order that takes the
+//! tokens out, clears the persisted copy and bumps the generation.
+//!
+//! No token or cookie value is part of a type that crosses the FFI: the crate exports none.
 
 mod secret_store;
+mod session;
+mod stored;
+mod token;
+mod watch;
+
+#[cfg(feature = "test-support")]
+mod test_support;
 
 pub use secret_store::{
     InvalidSecretName, Owner, Secret, SecretId, SecretName, SecretStore, SecretStoreError,
 };
-
-/// The session capability object, built once by `gatuno-ffi` in tier order.
-#[derive(Debug)]
-pub struct Session {}
-
-impl Session {
-    /// Builds the object. It takes no input until the crate's own task gives it some.
-    #[must_use]
-    pub const fn build() -> Self {
-        Self {}
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Session;
-
-    #[test]
-    fn build_returns_the_stub() {
-        assert_eq!(format!("{:?}", Session::build()), "Session");
-    }
-}
+pub use session::{Detached, Session, SessionError};
+pub use stored::{Cookies, Credentials};
+#[cfg(feature = "test-support")]
+pub use test_support::TestAuth;
+pub use token::{AuthState, Identity, Token};
+pub use watch::Watch;

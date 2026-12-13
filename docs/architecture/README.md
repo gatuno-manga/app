@@ -430,6 +430,16 @@ value as something a higher tier can watch:
 
 A late subscriber sees the current value, so nothing is missed.
 
+**The watch type** (#370). Each value is a `tokio::sync::watch` channel behind
+a small `Watch<T>` handle of the owning crate (`current()` and an async
+`changed()`), so the tokio type is not public API. The only tokio feature a
+crate needs for it is `sync`; the value is set with `send_replace` or
+`send_if_modified`, so a late subscriber sees the current value and a change is
+announced only when the value differs. `session` has two: the auth state, and a
+count of sign-ins whose tokens the secret store accepted (the app crate's
+sign-out module watches it to reset "clear session pending"; it holds no token).
+`http` and `realtime` use the same shape.
+
 **Who calls the entries.** `session`, `http` and `device` cannot depend on
 each other, so the lifecycle entries of `session` and `http` need a caller.
 The app crate is that caller, in its `wiring` module (#588). It watches the

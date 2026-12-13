@@ -1,0 +1,389 @@
+//! The session object: tokens and cookies in memory and in the secret store, the auth state, the
+//! generation and the saved-sign-in count.
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use gatuno_core::{Generation, RequestScope, ServerOrigin};
+use tokio::sync::watch;
+
+use crate::secret_store::{Owner, Secret, SecretId, SecretName, SecretStore, SecretStoreError};
+use crate::stored::{Cookies, Credentials};
+use crate::token::{AuthState, Token};
+use crate::watch::Watch;
+
+/// Why a session call failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum SessionError {
+    /// The secret store refused or could not answer. `Transient` may pass; `Invalidated` ended
+    /// the session (signed out, persisted copy cleared).
+    #[error("secret store failed: {0}")]
+    Store(#[from] SecretStoreError),
+    /// A value could not be turned into bytes for the store. Nothing was written.
+    #[error("session value could not be encoded")]
+    Encoding,
+}
+
+/// What [`Session::detach`] took out.
+#[derive(Debug)]
+pub struct Detached {
+    credentials: Option<Credentials>,
+    cleared: Result<(), SessionError>,
+}
+
+impl Detached {
+    /// The tokens the session held, for the logout call. `None` when it held none.
+    #[must_use]
+    pub const fn credentials(&self) -> Option<&Credentials> {
+        self.credentials.as_ref()
+    }
+
+    /// Whether the persisted copy is gone. On an error the caller tries once more.
+    ///
+    /// # Errors
+    /// [`SessionError::Store`] when an entry may remain.
+    pub const fn cleared(&self) -> Result<(), SessionError> {
+        self.cleared
+    }
+}
+
+/// Whether the value in a slot is written to the store.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pending {
+    Written,
+    Unwritten,
+}
+
+/// One persisted entry: the value in memory, and whether the store holds it.
+#[derive(Debug)]
+struct Slot<T> {
+    value: Option<T>,
+    pending: Pending,
+    address: SecretId,
+    encode: fn(&T) -> Option<Secret>,
+}
+
+impl<T> Slot<T> {
+    const fn new(address: SecretId, value: Option<T>, encode: fn(&T) -> Option<Secret>) -> Self {
+        Self {
+            value,
+            pending: Pending::Written,
+            address,
+            encode,
+        }
+    }
+
+    fn set(&mut self, value: T) {
+        self.value = Some(value);
+        self.pending = Pending::Unwritten;
+    }
+
+    const fn take(&mut self) -> Option<T> {
+        self.pending = Pending::Written;
+        self.value.take()
+    }
+
+    /// Writes the value when the store does not hold it yet.
+    fn flush(&mut self, store: &dyn SecretStore) -> Result<(), SecretStoreError> {
+        match (self.pending, self.value.as_ref().and_then(self.encode)) {
+            (Pending::Written, _) => Ok(()),
+            (Pending::Unwritten, None) => Err(SecretStoreError::Transient),
+            (Pending::Unwritten, Some(bytes)) => self.write(store, &bytes),
+        }
+    }
+
+    fn write(&mut self, store: &dyn SecretStore, bytes: &Secret) -> Result<(), SecretStoreError> {
+        store.write(&self.address, bytes)?;
+        self.pending = Pending::Written;
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+struct Inner {
+    tokens: Slot<Credentials>,
+    cookies: Slot<Cookies>,
+    generation: Generation,
+}
+
+fn entry_id(name: &str) -> Result<SecretId, SessionError> {
+    let name = SecretName::new(name).map_err(|_| SessionError::Encoding)?;
+    Ok(SecretId::new(Owner::Session, name))
+}
+
+/// The session capability object, built once by `gatuno-ffi` in tier order.
+#[derive(Debug)]
+pub struct Session {
+    store: Arc<dyn SecretStore>,
+    inner: Mutex<Inner>,
+    auth: watch::Sender<AuthState>,
+    saved: watch::Sender<u64>,
+}
+
+impl Session {
+    /// Restores the session from the secret store.
+    ///
+    /// An invalidated key ends the session cleanly: the owner is cleared and the state is signed
+    /// out. Stored bytes that cannot be read count as no session.
+    ///
+    /// # Errors
+    /// [`SessionError::Store`] with `Transient` when the store could not answer. Nothing is
+    /// cleared and the user is not signed out; the caller reports an init error with Retry.
+    pub fn build(store: Arc<dyn SecretStore>) -> Result<Self, SessionError> {
+        let (tokens_id, cookies_id) = (entry_id("tokens")?, entry_id("cookies")?);
+        let (tokens, cookies) = restore(store.as_ref(), &tokens_id, &cookies_id)?;
+        let state = state_of(tokens.as_ref());
+        let inner = Inner {
+            tokens: Slot::new(tokens_id, tokens, Credentials::encode),
+            cookies: Slot::new(cookies_id, cookies, Cookies::encode),
+            generation: Generation::new(0),
+        };
+        Ok(Self {
+            store,
+            auth: watch::Sender::new(state),
+            saved: watch::Sender::new(0),
+            inner: Mutex::new(inner),
+        })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The auth state. A late subscriber sees the current value.
+    #[must_use]
+    pub fn auth_state(&self) -> Watch<AuthState> {
+        Watch::new(self.auth.subscribe())
+    }
+
+    /// How many sign-ins have had their tokens saved. It rises only after the secret store
+    /// accepted the write.
+    #[must_use]
+    pub fn saved_sign_ins(&self) -> Watch<u64> {
+        Watch::new(self.saved.subscribe())
+    }
+
+    /// The generation and the user id, read when a request starts.
+    #[must_use]
+    pub fn scope(&self) -> RequestScope {
+        let inner = self.lock();
+        let scope = RequestScope::new(inner.generation, self.auth.borrow().user_id().cloned());
+        drop(inner);
+        scope
+    }
+
+    /// The tokens, only for the origin that issued them.
+    #[must_use]
+    pub fn credentials_for(&self, origin: &ServerOrigin) -> Option<Credentials> {
+        let inner = self.lock();
+        let held = inner.tokens.value.clone();
+        drop(inner);
+        held.filter(|held| held.origin() == origin)
+    }
+
+    /// The access token, only for the origin that issued it.
+    #[must_use]
+    pub fn access_token_for(&self, origin: &ServerOrigin) -> Option<Token> {
+        self.credentials_for(origin)
+            .map(|held| held.access().clone())
+    }
+
+    /// The refresh token, only for the origin that issued it.
+    #[must_use]
+    pub fn refresh_token_for(&self, origin: &ServerOrigin) -> Option<Token> {
+        self.credentials_for(origin)
+            .map(|held| held.refresh().clone())
+    }
+
+    /// When the access token expires, in seconds since the Unix epoch, if it says.
+    #[must_use]
+    pub fn access_expires_at(&self) -> Option<u64> {
+        let inner = self.lock();
+        let held = inner.tokens.value.clone();
+        drop(inner);
+        held?.access().claims()?.1
+    }
+
+    /// The cookie jar, only for the origin that set it.
+    #[must_use]
+    pub fn cookies_for(&self, origin: &ServerOrigin) -> Option<Secret> {
+        let inner = self.lock();
+        let held = inner.cookies.value.clone();
+        drop(inner);
+        held.filter(|held| held.origin() == origin)
+            .map(|held| held.jar().clone())
+    }
+
+    /// Stores the tokens of a sign-in. The saved count rises only when the store accepted the
+    /// write.
+    ///
+    /// # Errors
+    /// [`SessionError`] when the write was refused. The tokens stay in memory and the next
+    /// store call writes them again. An invalidation ends the session instead.
+    pub fn store_sign_in(&self, credentials: Credentials) -> Result<(), SessionError> {
+        self.store_rotated(credentials)?;
+        self.saved
+            .send_modify(|count| *count = count.saturating_add(1));
+        Ok(())
+    }
+
+    /// Stores rotated tokens. It does not count as a sign-in.
+    ///
+    /// # Errors
+    /// As [`Session::store_sign_in`].
+    pub fn store_rotated(&self, credentials: Credentials) -> Result<(), SessionError> {
+        let mut inner = self.lock();
+        inner.tokens.set(credentials);
+        self.publish(&inner);
+        let tokens = self.flush_tokens(&mut inner);
+        // A cookie write that fails stays pending and is logged; it is not this call's result.
+        self.flush_cookies(&mut inner).ok();
+        drop(inner);
+        tokens.map_err(SessionError::from)
+    }
+
+    /// Stores the cookie jar the origin set.
+    ///
+    /// # Errors
+    /// As [`Session::store_sign_in`].
+    pub fn store_cookies(&self, cookies: Cookies) -> Result<(), SessionError> {
+        let mut inner = self.lock();
+        inner.cookies.set(cookies);
+        let cookies = self.flush_cookies(&mut inner);
+        self.flush_tokens(&mut inner).ok();
+        drop(inner);
+        cookies.map_err(SessionError::from)
+    }
+
+    /// The one step of sign-out: takes the tokens and the cookies out of the session, clears the
+    /// persisted copy and bumps the generation. It never waits on the network.
+    pub fn detach(&self) -> Detached {
+        let mut inner = self.lock();
+        let credentials = inner.tokens.take();
+        inner.cookies.take();
+        self.bump(&mut inner);
+        let cleared = clear_persisted(self.store.as_ref(), &inner);
+        drop(inner);
+        Detached {
+            credentials,
+            cleared: cleared.map_err(SessionError::from),
+        }
+    }
+
+    fn publish(&self, inner: &Inner) {
+        let state = state_of(inner.tokens.value.as_ref());
+        self.auth
+            .send_if_modified(|current| replace_if_changed(current, state));
+    }
+
+    fn bump(&self, inner: &mut Inner) {
+        inner.generation = inner.generation.next().unwrap_or(inner.generation);
+        self.publish(inner);
+    }
+
+    fn flush_tokens(&self, inner: &mut Inner) -> Result<(), SecretStoreError> {
+        let result = inner.tokens.flush(self.store.as_ref());
+        self.after_write(inner, result)
+    }
+
+    fn flush_cookies(&self, inner: &mut Inner) -> Result<(), SecretStoreError> {
+        let result = inner.cookies.flush(self.store.as_ref());
+        self.after_write(inner, result)
+    }
+
+    /// An invalidation ends the session; any other failure keeps the value in memory, pending.
+    fn after_write(
+        &self,
+        inner: &mut Inner,
+        result: Result<(), SecretStoreError>,
+    ) -> Result<(), SecretStoreError> {
+        match result {
+            Err(SecretStoreError::Invalidated) => self.end(inner),
+            Err(error) => log_refused(error),
+            Ok(()) => (),
+        }
+        result
+    }
+
+    /// Ends the session after an invalidation: signed out, memory and owner cleared.
+    fn end(&self, inner: &mut Inner) {
+        log_ended();
+        inner.tokens.take();
+        inner.cookies.take();
+        self.bump(inner);
+        self.store
+            .clear_owner(Owner::Session)
+            .unwrap_or_else(log_clear_failed);
+    }
+}
+
+fn log_refused(error: SecretStoreError) {
+    tracing::warn!(?error, "session write refused; kept in memory");
+}
+
+fn log_ended() {
+    tracing::warn!("secret store key invalidated; session ended");
+}
+
+fn log_clear_failed(error: SecretStoreError) {
+    tracing::warn!(?error, "clearing the session owner failed");
+}
+
+fn replace_if_changed(current: &mut AuthState, state: AuthState) -> bool {
+    let changed = *current != state;
+    *current = state;
+    changed
+}
+
+fn state_of(credentials: Option<&Credentials>) -> AuthState {
+    credentials
+        .and_then(|held| held.access().claims())
+        .map_or(AuthState::SignedOut, |(identity, _)| {
+            AuthState::SignedIn(identity)
+        })
+}
+
+type Restored = (Option<Credentials>, Option<Cookies>);
+
+fn read_entry<T>(
+    store: &dyn SecretStore,
+    address: &SecretId,
+    parse: fn(&Secret) -> Option<T>,
+) -> Result<Option<T>, SecretStoreError> {
+    // Bytes that cannot be parsed count as no entry.
+    Ok(store.read(address)?.as_ref().and_then(parse))
+}
+
+fn read_both(
+    store: &dyn SecretStore,
+    tokens: &SecretId,
+    cookies: &SecretId,
+) -> Result<Restored, SecretStoreError> {
+    let tokens = read_entry(store, tokens, Credentials::decode)?;
+    Ok((tokens, read_entry(store, cookies, Cookies::decode)?))
+}
+
+fn restore(
+    store: &dyn SecretStore,
+    tokens: &SecretId,
+    cookies: &SecretId,
+) -> Result<Restored, SessionError> {
+    match read_both(store, tokens, cookies) {
+        Ok(restored) => Ok(restored),
+        Err(SecretStoreError::Invalidated) => {
+            log_ended();
+            store.clear_owner(Owner::Session)?;
+            Ok((None, None))
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
+fn clear_persisted(store: &dyn SecretStore, inner: &Inner) -> Result<(), SecretStoreError> {
+    let result = store
+        .delete(&inner.tokens.address)
+        .and_then(|()| store.delete(&inner.cookies.address));
+    match result {
+        Err(SecretStoreError::Invalidated) => store.clear_owner(Owner::Session),
+        other => other,
+    }
+}

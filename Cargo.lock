@@ -1327,9 +1327,15 @@ dependencies = [
 name = "gatuno-session"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "gatuno-core",
+ "gatuno-session",
  "gatuno-testkit",
+ "serde",
+ "serde_json",
  "thiserror 2.0.21",
+ "tokio",
+ "tracing",
  "zeroize",
 ]
 
