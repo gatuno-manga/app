@@ -1,8 +1,8 @@
 ---
 name: Gatuno
-description: Flutter client for the self-hosted Gatuno Manga reader; tokens sourced from the Gatuno Figma file.
+description: Android client for the self-hosted Gatuno Manga reader; tokens sourced from the Gatuno Figma file.
 theme:
-  source: lib/core/theme/theme.dart
+  source: android-native/design-system (generated from .impeccable/design.json)
   figma: https://www.figma.com/design/QlUrvomONqwfefHCwTg0Hh/Gatuno
   tokens: .impeccable/design.json
   seed: "palette.primary of each theme"
@@ -12,7 +12,7 @@ theme:
 
 # Design System: Gatuno
 
-**Source of truth: the Figma file, not the code.** Values below come from the Figma variable collections `Gatuno / Tokens (código)`, `Gatuno / Leitura (temas)`, `Gatuno / Barras do sistema` (the system bars only) and the Figma text and effect styles. `AppTheme` (`lib/core/theme/theme.dart`, palettes in `app_palette.dart`, text styles in `app_typography.dart`) implements it; remaining drifts are collected in [Figma vs code gaps](#figma-vs-code-gaps). This intentionally overrides the `document` reference's "theme code is normative" rule for this repository (issue #40). Machine-readable tokens, with Figma names, live in `.impeccable/design.json`; the two files must agree (`python3 tool/check_design_tokens.py`).
+**Source of truth: the Figma file, not the code.** Values below come from the Figma variable collections `Gatuno / Tokens (código)`, `Gatuno / Leitura (temas)`, `Gatuno / Barras do sistema` (the system bars only) and the Figma text and effect styles. The Compose theme in `android-native/design-system` (`GatunoTheme`, generated from `design.json` by `just design-tokens-gen`) implements it; remaining drifts are collected in [Figma vs code gaps](#figma-vs-code-gaps). This intentionally overrides the `document` reference's "theme code is normative" rule for this repository (issue #40). Machine-readable tokens, with Figma names, live in `.impeccable/design.json`; the two files must agree (`just design-tokens` fails when they differ, or when the committed Kotlin is stale).
 
 ## Overview
 
@@ -28,28 +28,28 @@ The Figma system is dark-first: warm cream text (`#e9e1d1`) on near-black blue (
 
 ## Colors
 
-Five themes (Figma modes of `Gatuno / Tokens (código)`, table at node `884:104`). All five are implemented as `AppTheme` builders (`lightTheme`, `darkTheme`, `trueDarkTheme`, `draculaTheme`, `slateTheme`); `main.dart` applies the choice persisted from the Settings swatch grid (System, Light, Dark, True-dark, Dracula, Slate; System follows the OS).
+Five themes (Figma modes of `Gatuno / Tokens (código)`, table at node `884:104`). All five are generated as Material colour schemes (`LightColorScheme`, `DarkColorScheme`, `TrueDarkColorScheme`, `DraculaColorScheme`, `SlateColorScheme`); `GatunoTheme(choice, systemInDarkTheme)` applies the choice persisted from the Settings swatch grid (System, Light, Dark, True-dark, Dracula, Slate; System follows the OS).
 
-| Token (Figma) | CSS var | Dark | Light | True-dark | Dracula | Slate | Flutter target | Code vs Figma |
-|---|---|---|---|---|---|---|---|---|
-| `color/app-background` | `--app-background-color` | `#000212` | `#eeeeee` | `#000000` | `#282a36` | `#15161a` | `colorScheme.surface + scaffoldBackgroundColor` | match |
-| `color/text` | `--app-text-color` | `#e9e1d1` | `#2b2d31` | `#e9e1d1` | `#f8f8f2` | `#f8fafc` | `colorScheme.onSurface` | match |
-| `color/text-secondary` | `--app-text-color-secondary` | `#e9e1d18c` | `#2b2d31a6` | `#e9e1d173` | `#6272a4` | `#94a3b8` | `GatunoColors.palette.textSecondary` | match |
-| `color/text-muted` | `--app-text-color-muted` | `#fdfdfd73` | `#2b2d3173` | `#fdfdfd59` | `#f8f8f273` | `#f8fafc73` | `GatunoColors.palette.textMuted` | match |
-| `color/primary` | `--primary-color` | `#f18522` | `#b65400` | `#f18522` | `#bd93f9` | `#f18522` | `colorScheme.primary` | differs in Light: code has `#cc5e00` until #390 |
-| `color/secondary` | `--secondary-color` | `#181a1f` | `#e0e0e0` | `#181a1f` | `#44475a` | `#212329` | `colorScheme.surfaceContainerHighest` | match |
-| `color/border` | `--border-color` | `#e9e1d126` | `#2b2d311f` | `#e9e1d11a` | `#f8f8f226` | `#f8fafc26` | `colorScheme.outline` | match |
-| `color/hover` | `--hover-color` | `#e9e1d114` | `#2b2d310f` | `#e9e1d10f` | `#f8f8f214` | `#f8fafc14` | `GatunoColors.palette.hover` | match |
-| `color/divider` | (none) | `#e9e1d11a` | `#2b2d311a` | `#e9e1d112` | `#f8f8f21a` | `#f8fafc1a` | `dividerTheme.color` | match |
-| `color/context-menu-bg` | `--context-menu-bg` | `#000212cc` | `#ffffffe5` | `#000000e5` | `#282a36e5` | `#15161ae5` | `GatunoColors.contextMenuBackground` | match |
-| `color/overlay` | `--overlay-bg` | `#000000b2` | `#0000004d` | `#000000d9` | `#000000bf` | `#000000b2` | `GatunoColors.overlayBackground` | match |
-| `color/on-primary` | `--white` | `#fdfdfd` | `#fdfdfd` | `#fdfdfd` | `#fdfdfd` | `#fdfdfd` | `colorScheme.onPrimary` | match |
-| `color/danger` | `--danger-color` | `#f12237` | `#e30000` | `#f12237` | `#ff5555` | `#ef4444` | `colorScheme.error` | differs in Light: code has `#ff0000` until #390 |
-| `color/warning` | `--warning-color` | `#ffc107` | `#ffc107` | `#ffc107` | `#ffb86c` | `#f59e0b` | `GatunoColors.palette.warning` | match |
-| `color/success` | `--success-color` | `#157219` | `#28a745` | `#157219` | `#50fa7b` | `#10b981` | `GatunoColors.scrapingStatusReady` | match |
-| `color/lilac` | `--lilac` | `#a972ff` | `#a972ff` | `#a972ff` | `#a972ff` | `#a972ff` | `GatunoColors.palette.lilac` | match |
-| `color/cyan` | `--cyan` | `#17a2b8` | `#17a2b8` | `#17a2b8` | `#17a2b8` | `#17a2b8` | `GatunoColors.palette.cyan` | match |
-| `color/on-lilac` | (none) | `#000212` | `#000212` | `#000212` | `#000212` | `#000212` | `AppPalette.onLilac` | match |
+| Token (Figma) | CSS var | Dark | Light | True-dark | Dracula | Slate | Compose target |
+|---|---|---|---|---|---|---|---|
+| `color/app-background` | `--app-background-color` | `#000212` | `#eeeeee` | `#000000` | `#282a36` | `#15161a` | `colorScheme.surface + colorScheme.background` |
+| `color/text` | `--app-text-color` | `#e9e1d1` | `#2b2d31` | `#e9e1d1` | `#f8f8f2` | `#f8fafc` | `colorScheme.onSurface` |
+| `color/text-secondary` | `--app-text-color-secondary` | `#e9e1d18c` | `#2b2d31a6` | `#e9e1d173` | `#6272a4` | `#94a3b8` | `GatunoColors.textSecondary` |
+| `color/text-muted` | `--app-text-color-muted` | `#fdfdfd73` | `#2b2d3173` | `#fdfdfd59` | `#f8f8f273` | `#f8fafc73` | `GatunoColors.textMuted` |
+| `color/primary` | `--primary-color` | `#f18522` | `#b65400` | `#f18522` | `#bd93f9` | `#f18522` | `colorScheme.primary` |
+| `color/secondary` | `--secondary-color` | `#181a1f` | `#e0e0e0` | `#181a1f` | `#44475a` | `#212329` | `colorScheme.surfaceContainerHighest` |
+| `color/border` | `--border-color` | `#e9e1d126` | `#2b2d311f` | `#e9e1d11a` | `#f8f8f226` | `#f8fafc26` | `colorScheme.outline` |
+| `color/hover` | `--hover-color` | `#e9e1d114` | `#2b2d310f` | `#e9e1d10f` | `#f8f8f214` | `#f8fafc14` | `GatunoColors.hover` |
+| `color/divider` | (none) | `#e9e1d11a` | `#2b2d311a` | `#e9e1d112` | `#f8f8f21a` | `#f8fafc1a` | `GatunoColors.divider` |
+| `color/context-menu-bg` | `--context-menu-bg` | `#000212cc` | `#ffffffe5` | `#000000e5` | `#282a36e5` | `#15161ae5` | `GatunoColors.contextMenuBg` |
+| `color/overlay` | `--overlay-bg` | `#000000b2` | `#0000004d` | `#000000d9` | `#000000bf` | `#000000b2` | `GatunoColors.overlay` |
+| `color/on-primary` | `--white` | `#fdfdfd` | `#fdfdfd` | `#fdfdfd` | `#fdfdfd` | `#fdfdfd` | `colorScheme.onPrimary` |
+| `color/danger` | `--danger-color` | `#f12237` | `#e30000` | `#f12237` | `#ff5555` | `#ef4444` | `colorScheme.error` |
+| `color/warning` | `--warning-color` | `#ffc107` | `#ffc107` | `#ffc107` | `#ffb86c` | `#f59e0b` | `GatunoColors.warning` |
+| `color/success` | `--success-color` | `#157219` | `#28a745` | `#157219` | `#50fa7b` | `#10b981` | `GatunoColors.success` |
+| `color/lilac` | `--lilac` | `#a972ff` | `#a972ff` | `#a972ff` | `#a972ff` | `#a972ff` | `GatunoColors.lilac` |
+| `color/cyan` | `--cyan` | `#17a2b8` | `#17a2b8` | `#17a2b8` | `#17a2b8` | `#17a2b8` | `GatunoColors.cyan` |
+| `color/on-lilac` | (none) | `#000212` | `#000212` | `#000212` | `#000212` | `#000212` | `GatunoColors.onLilac` |
 
 Alpha ramps (same hue as their base token, fixed opacity; values per theme in `design.json`): `color/primary-10`, `color/primary-15`, `color/primary-40`, `color/lilac-15`, `color/lilac-40`, `color/success-15`, `color/success-40`, `color/danger-10`, `color/danger-15`, `color/danger-40`, `color/warning-15`, `color/warning-40`, `color/cyan-15`, `color/cyan-40`, `color/secondary-45`, `color/secondary-60`, `color/text-10`, `color/text-40`, `color/app-background-2`, `color/app-background-3`, `color/app-background-40`, `color/app-background-75`.
 
@@ -79,10 +79,10 @@ SET-G1 (#387, provisional until #543): Light `color/primary` is `#b65400` and Li
 | `badgePublication` | `color/badge-publication-bg` | `#f1c40f33` | `#f1c40f26` | `color/badge-publication-border` | `#f1c40f66` | `#f1c40f59` | `color/badge-publication-text` | `#f9e79f` | `#9a7d0a` |
 | `badgeAuthor` | `color/badge-author-bg` | `#1abc9c33` | `#1abc9c26` | `color/badge-author-border` | `#1abc9c66` | `#1abc9c59` | `color/badge-author-text` | `#a3e4d7` | `#138d75` |
 
-**Background gradient (#387).** The paint style `Degradê/Fundo` draws `GatunoColors.degrader` with three variable-bound stops, `color/app-background` at 0, `color/app-background` at 55% and `color/secondary` at 100%, from right to left. Code uses two stops in the dark themes and three in Light; #390 generates the per-theme stops.
+**Background gradient (#387).** The paint style `Degradê/Fundo` draws `GatunoColors.backgroundGradient` with three variable-bound stops, `color/app-background` at 0, `color/app-background` at 55% and `color/secondary` at 100%, from right to left. The generator writes the three stops of every theme.
 
 ### Reader themes
-`Gatuno / Leitura (temas)` has four modes (Padrão, Sépia, Creme, Alto contraste) with `leitura/fundo`, `leitura/superficie`, `leitura/texto`, `leitura/texto-suave`, `leitura/acento`, `leitura/destaque`, `leitura/borda`. They apply only inside the reader (frame `882:910` uses Creme with the dyslexia preset). Code: `ReaderPalette` (`lib/core/theme/reader_palette.dart`, a `ThemeExtension`) holds Sépia, Creme and Alto contraste as constants; Padrão is built from the active `AppPalette` (`ReaderPalette.fromAppPalette`), so it follows the chosen app theme. The text reader applies the chosen palette to its own subtree through `ReaderThemeScope` (`features/reading/presentation/theme/`), which overrides `colorScheme.surface`, `onSurface`, `primary`, `outline` and the container roles; the image reader does not use it yet.
+`Gatuno / Leitura (temas)` has four modes (Padrão, Sépia, Creme, Alto contraste) with `leitura/fundo`, `leitura/superficie`, `leitura/texto`, `leitura/texto-suave`, `leitura/acento`, `leitura/destaque`, `leitura/borda`. They apply only inside the reader (frame `882:910` uses Creme with the dyslexia preset). Code: `ReaderPalettes` (generated) holds one `ReaderPalette` per mode, Padrão included. The text reader applies the chosen palette to its own subtree through `ReaderThemeScope` (`features/reading/presentation/theme/`), which overrides `colorScheme.surface`, `onSurface`, `primary`, `outline` and the container roles; the image reader does not use it yet.
 
 ### Intentionally fixed colors
 Raw (unbound) solid paints in the mobile frames of page "04 · Telas Mobile (App)" that stay fixed on purpose, so a later check for unbound paints does not flag them again. Machine-readable list: `fixedColors` in `.impeccable/design.json`. As of issue #144 no other unbound solid paint was found in these frames.
@@ -100,32 +100,32 @@ Raw (unbound) solid paints in the mobile frames of page "04 · Telas Mobile (App
 
 ## Typography
 
-**Figma families:** Inknut Antiqua (titles), Manrope (body), Plus Jakarta Sans (interface). Reader only: Literata (serif reading), Lexend (dyslexia preset); the reader font picker also offers Atkinson Hyperlegible and OpenDyslexic (see gap `reader-fonts-not-in-figma`). **Code:** all five families are bundled (`assets/fonts/`, declared in `pubspec.yaml`, OFL licences alongside; Manrope also at 500/600/700 and Literata/Lexend at 700 so Material bold does not synthesize). Inknut Antiqua stays the `ThemeData.fontFamily` fallback for roles Figma does not define; `AppTypography.textTheme` maps the Figma styles.
+**Figma families:** Inknut Antiqua (titles), Manrope (body), Plus Jakarta Sans (interface). Reader only: Literata (serif reading), Lexend (dyslexia preset); the reader font picker also offers Atkinson Hyperlegible and OpenDyslexic (see gap `reader-fonts-not-in-figma`). **Code:** every family is a font resource of `:design-system` (`res/font`; the `fonts` map of `design.json` lists the files and weights, so Material bold does not synthesize) and `GatunoFontFamilies` names them; `GatunoTypography` maps the Figma styles.
 
 ### Hierarchy
-Styles without a Material role (target column below) are exposed as `AppTypography.overline`, `readingSerif` and `readingDyslexia`; `overline` also needs upper-casing by the caller.
+Styles without a Material role (target column below) are exposed in `GatunoTextStyles` (`overline`, `readingSerif`, `readingDyslexia`, `mono`); `overline` also needs upper-casing by the caller.
 
-| Style (Figma) | Family | Weight | Size dp | Line height | Letter spacing | Flutter target |
+| Style (Figma) | Family | Weight | Size dp | Line height | Letter spacing | Compose target |
 |---|---|---|---|---|---|---|
-| `Display/Hero` | Inknut Antiqua Bold | 700 | 48 | 120% | 0% | `textTheme.displayLarge` |
-| `Título/1` | Inknut Antiqua SemiBold | 600 | 32 | 130% | 0% | `textTheme.headlineMedium` |
-| `Título/2` | Inknut Antiqua SemiBold | 600 | 24 | 135% | 0% | `textTheme.headlineSmall` |
-| `Título/3` | Inknut Antiqua Medium | 500 | 20 | 140% | 0% | `textTheme.titleLarge` |
-| `Corpo/Grande` | Manrope Regular | 400 | 18 | 160% | 0% | `textTheme.bodyLarge` |
-| `Corpo/Padrão` | Manrope Regular | 400 | 16 | 160% | 0% | `textTheme.bodyMedium` |
-| `Corpo/Pequeno` | Manrope Regular | 400 | 14 | 150% | 0% | `textTheme.bodySmall` |
-| `Interface/Botão` | Plus Jakarta Sans SemiBold | 600 | 14 | 120% | 0% | `textTheme.labelLarge` |
-| `Interface/Rótulo` | Plus Jakarta Sans Medium | 500 | 13 | 130% | 0% | `textTheme.labelMedium` |
-| `Interface/Legenda` | Plus Jakarta Sans Medium | 500 | 12 | 130% | 0% | `textTheme.labelSmall` |
-| `Interface/Sobrelinha` | Plus Jakarta Sans Bold | 700 | 11 | 130% | 12% | `AppTypography.overline` |
-| `Display/Médio` | Inknut Antiqua Bold | 700 | 45 | 52 dp (116%) | 0% | `textTheme.displayMedium` |
-| `Display/Pequeno` | Inknut Antiqua Bold | 700 | 36 | 44 dp (122%) | 0% | `textTheme.displaySmall` |
-| `Título/Destaque` | Inknut Antiqua SemiBold | 600 | 32 | 40 dp (125%) | 0% | `textTheme.headlineLarge` |
-| `Interface/Título` | Plus Jakarta Sans Medium | 500 | 16 | 24 dp (150%) | 0% | `textTheme.titleMedium` |
-| `Interface/Título pequeno` | Plus Jakarta Sans Medium | 500 | 14 | 20 dp (143%) | 0% | `textTheme.titleSmall` |
-| `Código/Mono` | Roboto Mono Regular | 400 | 16 | 24 dp (150%) | 0% | the MFA secret and backup codes |
-| `Leitura/Serifa` | Literata Regular | 400 | 19 | 180% | 0% | `AppTypography.readingSerif` |
-| `Leitura/Dislexia` | Lexend Regular | 400 | 20 | 180% | 5% | `AppTypography.readingDyslexia` |
+| `Display/Hero` | Inknut Antiqua Bold | 700 | 48 | 120% | 0% | `typography.displayLarge` |
+| `Título/1` | Inknut Antiqua SemiBold | 600 | 32 | 130% | 0% | `typography.headlineMedium` |
+| `Título/2` | Inknut Antiqua SemiBold | 600 | 24 | 135% | 0% | `typography.headlineSmall` |
+| `Título/3` | Inknut Antiqua Medium | 500 | 20 | 140% | 0% | `typography.titleLarge` |
+| `Corpo/Grande` | Manrope Regular | 400 | 18 | 160% | 0% | `typography.bodyLarge` |
+| `Corpo/Padrão` | Manrope Regular | 400 | 16 | 160% | 0% | `typography.bodyMedium` |
+| `Corpo/Pequeno` | Manrope Regular | 400 | 14 | 150% | 0% | `typography.bodySmall` |
+| `Interface/Botão` | Plus Jakarta Sans SemiBold | 600 | 14 | 120% | 0% | `typography.labelLarge` |
+| `Interface/Rótulo` | Plus Jakarta Sans Medium | 500 | 13 | 130% | 0% | `typography.labelMedium` |
+| `Interface/Legenda` | Plus Jakarta Sans Medium | 500 | 12 | 130% | 0% | `typography.labelSmall` |
+| `Interface/Sobrelinha` | Plus Jakarta Sans Bold | 700 | 11 | 130% | 12% | `typography.overline` |
+| `Display/Médio` | Inknut Antiqua Bold | 700 | 45 | 52 dp (116%) | 0% | `typography.displayMedium` |
+| `Display/Pequeno` | Inknut Antiqua Bold | 700 | 36 | 44 dp (122%) | 0% | `typography.displaySmall` |
+| `Título/Destaque` | Inknut Antiqua SemiBold | 600 | 32 | 40 dp (125%) | 0% | `typography.headlineLarge` |
+| `Interface/Título` | Plus Jakarta Sans Medium | 500 | 16 | 24 dp (150%) | 0% | `typography.titleMedium` |
+| `Interface/Título pequeno` | Plus Jakarta Sans Medium | 500 | 14 | 20 dp (143%) | 0% | `typography.titleSmall` |
+| `Código/Mono` | Roboto Mono Regular | 400 | 16 | 24 dp (150%) | 0% | `typography.mono` |
+| `Leitura/Serifa` | Literata Regular | 400 | 19 | 180% | 0% | `typography.readingSerif` |
+| `Leitura/Dislexia` | Lexend Regular | 400 | 20 | 180% | 5% | `typography.readingDyslexia` |
 
 The six styles from `Display/Médio` to `Código/Mono` (#387) are the Material text roles Figma did not define (`displayMedium`, `displaySmall`, `headlineLarge`, `titleMedium`, `titleSmall`) at their Material 3 default sizes, plus the monospace the MFA secret and backup codes use. Roles that take `color/text-secondary` or `color/text-muted` do so in the component, not in the style.
 
@@ -553,8 +553,8 @@ States: only states drawn in Figma are specified. Figma defines the tokens `colo
 - **navigation-shell-code-differences**: The #169 components draw the target shell, so code differs and each item is a code follow-up. `AppBottomNavBar` is 48 dp with icons only (tooltips) and three items; Figma is 80 dp with labels, an indicator pill and an optional badge, and a Biblioteca item (a placeholder screen until #130 ships) in place of Settings (#172). Every shell screen uses the shared `AppTopBar` since #251; Figma's `App/Organism/Shell/Barra superior` is: a single 64 dp row on tab roots and pushed screens alike (title or logo left, actions right, the profile avatar `Core/Atom/Avatar/Perfil` in the last tab-root slot), plus a search row on Livros, which hides and returns on scroll (#266, #251). Home keeps the `/books?...` links and a requests card; Figma adds a row for `/requests` to the merged profile and settings screen, which both Figma and code (#251) open from an avatar action on every tab root. Phone frames (#260): the pushed sub-pages `/settings/download`, `/settings/app-lock`, `/settings/mfa` and `/requests/create` draw the same bars as the other pushed screens (their code lands with #251 and #172), and Home draws the requests card, with a guest and an offline frame (the icon library has no `library_add` or login icon, so the buttons show `Core/Atom/Ícone/plus`). The app lock cover, the auth screens and welcome stay without a shell by design. Figma contrast: the unselected item icon and label in `color/text-secondary` repeat the 3.0-4.3:1 cases of `figma-contrast`; the badge text `color/on-primary` on `color/danger` repeats 3.1-4.1:1; the logo's `#000212` body in the Home bar disappears into the dark themes (see the logo note in `figma-contrast`).
 - **books-controls-code-differences**: The #228 frames draw the phone books list as one control row with sheets; #229 built them in code: sort, view options and filters are three icon buttons in `BooksControlsRow` (`books_controls_row.dart`) under the search field, the sort opens `BooksSortSheet` (radio rows), the view selector lives in the view options sheet, the filter button carries the active-filter count badge and removable chips (`BooksActiveFilters`) sit under the row, the load-more footer has an error state with "Tentar novamente" (`BooksLoadMoreError`), and the filter sheet fills the height with a grabber, "Limpar" and a pinned "Aplicar". Still differing: code has no online/downloaded source selector (the Figma `Core/Molecule/Seletor cíclico/Fonte` in the row; follow-up #325); the control row scrolls with the list, so it leaves the screen when the list is scrolled (the floating bar hides the row until the list is back near the top); the pagination bar and the Pages or Infinite option were removed on every window size, while the tablet frames (#171) still draw `Paginação/Página` (follow-up #324 redraws them without it).
 - **tablet-code-differences**: The #171 frames draw the tablet layouts, so code differs and each item is a code follow-up. Resolved: the window size classes, the 80 dp rail and the 640 dp cap on bottom sheets (#173; the reader in #112 takes its breakpoints from `WindowSizeClass`); the books list (#252): `BookGrid` and `BookListView` take their column count from a minimum card width (160 dp cards, 320 dp list rows, `adaptiveColumnCount` in `core/layout/adaptive_columns.dart`), ignore the stored column preference (its picker is hidden from medium up), and the grid cells sit 16 dp apart between 24 dp side insets (#253); the books filters open as the 360 dp side sheet (`AppSideSheet`) on expanded and as the bottom sheet below it, with the open state and draft kept by `BooksPage` so a rotation swaps the form, and its scrolling region with the pinned "Aplicar Filtros" matches the frame (`1103:1607`, #278); book detail (#253): `BookDetailsTemplate` keeps the phone column on compact; on medium it is one column with the cover beside the info in a card (`BookDetailsPanel`) and 24 dp side padding; on expanded it is two panes that scroll on their own, a 384 dp metadata pane and the chapters in the other, and a rotation carries the chapter scroll position over; the cover is 160×240 from medium up; settings (#254): the profile and settings screen is list-detail on expanded, as described under "Profile and settings" in "Window size classes and tablets"; Home (#255): the carousel is capped at 360 dp from medium up (350 dp on phones) with a centered glass panel of at most 646 dp, the book rows show 4 (medium) or 6 (expanded) cards between 24 dp side paddings (`HomeLayout`), and the request card is capped at 720 dp by `AppMaxWidth.text`; sign in, sign up, the MFA challenge and welcome are capped at 480 dp including their side padding and centered by `AppMaxWidth.form` (#256). Remaining: the settings list keeps the phone's inline content (theme picker, reading controls, server address) where Figma lists only sub-page rows, and Figma draws the detail pane as a bordered card where code has none (#315); Figma insets the Home carousel hero with 24 dp side margins from medium up, and code draws it full width (#316); the book detail action row keeps the ⋮ and sync buttons beside the read button instead of Figma's row of three icon buttons under it (#317), the tablet frames' tabs row (Capítulos, art, info) is web-only so code has none (no issue; the options and tabs pattern is #230), and the phone frame's top bar, chapter row cards and title size differ (#121); welcome keeps its 32 dp phone padding, so its column is 416 dp against Figma's 432 (#249). Frames are Dark first with the other four modes checked on a sample; Library and Latest reads frames (references for #130 and #132) are drawn without the routes existing in code.
-- **tokens-without-code**: radius/*, space/* and Vidro effects have no ThemeData/ThemeExtension counterpart. #390 generates them as design tokens (a Kotlin object for radius and space, the glass blur and shadow from the Vidro styles).
-- **reader-fonts-not-in-figma**: The reader font picker offers Atkinson Hyperlegible and OpenDyslexic (bundled, OFL) as the Figma dropdown lists them, but Figma has no text style for either; only Leitura/Serifa (Literata) and Leitura/Dislexia (Lexend) are styled. Kept by #387: #390 generates the font list from the app, and Atkinson Hyperlegible and OpenDyslexic stay without a Figma style.
+- **tokens-without-code**: Vidro effects have no code counterpart. radius/* and space/* are generated by #390 as Kotlin objects (`GatunoRadius`, `GatunoSpacing`); the glass blur and shadow are not generated yet.
+- **reader-fonts-not-in-figma**: The reader font picker offers Atkinson Hyperlegible and OpenDyslexic (bundled, OFL) as the Figma dropdown lists them, but Figma has no text style for either; only Leitura/Serifa (Literata) and Leitura/Dislexia (Lexend) are styled. Kept by #387: #390 lists the font files in the `fonts` map of `design.json`, and Atkinson Hyperlegible and OpenDyslexic stay without a Figma style.
 - **figma-surfaces-empty**: Figma mobile sections 3 (Library/Profile), 4 (Auth) and 5 (Settings) have frames since issue #52 (Dark theme only, key states). Welcome (`/welcome`) and certificates (`/settings/certificates`) have mobile frames since issue #62. Still without frames: web sections 3 (Auth) and 4 (Settings), web /library and /users/:userId, and the code-only routes listed under `routes-differ`. The MFA screens (`/auth/mfa`, `/settings/mfa`) have frames since issue #128, in their own sections on the same page (`1052:38039`, `1052:39164`); see `.impeccable/surfaces/mfa.md`.
 - **routes-differ**: Figma routes /library, /users/:userId and /latest-reads have no matching code routes; Figma /auth/login, /auth/register, /user and /users/:userId map to code /auth/signin, /auth/signup, /settings and /settings/profile under different names. Code-only routes without Figma frames: /chapters/:id and /chapters/:id/page/:index.
 - **app-lock-code-differences**: Resolved in #225. The grace-period choices are `AppRadioRow` (`lib/shared/components/molecules/app_radio_row.dart`) under a `RadioGroup`, drawn as `App/Molecule/Rádio/Item`; it keeps Material's `Radio` ring (the frame's 20 dp ring is not pixel-matched). `SettingsSectionHeader` now uses `labelLarge` (`Interface/Botão`, 14 dp SemiBold) in `color/primary`, for every section. The lock cover already used the theme roles of the frames (`headlineSmall`, `bodyMedium`, `color/danger`, or `color/text-secondary` after a cancel). `AppButton` while loading shows `color/primary` at 60% with the 20 dp loader and no label (`Core/Atom/Botão` authenticating), for every screen. The entry row uses `AppIcons.lock` (Lucide, `lucide_icons_flutter`, exposed only through `lib/shared/icons/icons.dart`). The description of the `/settings` entry row wraps in code, so Figma row `1052:39980` was redrawn to wrap instead of clipping to one line. The Figma frames omit the SnackBar's behaviour (hidden before the next one) and the `Semantics` live regions on the cover and the unsupported text.
