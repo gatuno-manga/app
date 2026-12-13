@@ -1351,6 +1351,10 @@ name = "gatuno-store"
 version = "0.1.0"
 dependencies = [
  "gatuno-core",
+ "gatuno-store",
+ "gatuno-testkit",
+ "rusqlite",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

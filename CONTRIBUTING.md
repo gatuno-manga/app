@@ -185,6 +185,15 @@ directories only. The rules (paused time, no fixture under paused time, fakes, t
 `test-support` feature) are in [`crates/testkit/README.md`](crates/testkit/README.md);
 `just rust-arch` and `just rust-feature-guard` enforce the parts that can be checked.
 
+### Store migrations and the release snapshot
+
+A crate that owns tables implements `gatuno_store::Migrations` and returns one
+`MigrationSet`; no foreign key may leave the set (point at another crate's row by id).
+`crates/capabilities/store/snapshots/previous-release.sql` is the schema of the previous
+release, and the upgrade test migrates a store built from it. At each release tag, run
+`just store-snapshot` and commit the file, so the next release's migrations are tested
+against the schema users have. Until the first crate owns a table it writes the fixture sets.
+
 ## Adding a feature to the native app
 
 The rules these steps serve (layers, orchestration, errors, credentials, single
