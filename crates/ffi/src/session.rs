@@ -12,16 +12,13 @@ use gatuno_session::{Owner, Secret, SecretId, SecretStoreError};
 /// The session object, held by `Core` and returned by its accessor. It has no `UniFFI`
 /// constructor: Kotlin gets it from `Core`.
 #[derive(Debug, uniffi::Object)]
-pub struct Session {
-    _inner: gatuno_session::Session,
-}
+pub struct Session {}
 
 impl Session {
-    /// Builds the object over the crate's own.
+    /// Builds the object. It wraps nothing yet: `gatuno_session::Session::build` needs the
+    /// secret store and can fail, and `Core` (#380) wires that.
     pub(crate) const fn build() -> Self {
-        Self {
-            _inner: gatuno_session::Session::build(),
-        }
+        Self {}
     }
 
     /// The Rust secret store over the interface the shell handed over.
