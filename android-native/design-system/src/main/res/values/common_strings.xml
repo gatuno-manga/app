@@ -17,4 +17,7 @@
     <string name="common_cancel">Cancel</string>
     <string name="reading_theme_title">Reading theme</string>
     <string name="mfa_code_label">Authentication code</string>
+    <string name="common_loading">Loading</string>
+    <string name="common_show_password">Show password</string>
+    <string name="common_hide_password">Hide password</string>
 </resources>
