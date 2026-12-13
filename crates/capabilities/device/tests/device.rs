@@ -35,6 +35,14 @@ async fn until_showing(device: &Device) -> PromptShowing {
     watcher.current()
 }
 
+/// Waits until `count` requests joined the open prompt, with no sleep.
+async fn until_joined(device: &Device, count: usize) {
+    let mut joiners = device.prompt_joiners();
+    while joiners.current() < count {
+        joiners.changed().await;
+    }
+}
+
 async fn ask_in_turn(device: &Device, times: usize) -> Vec<PromptOutcome> {
     let mut seen = Vec::new();
     for _ in 0..times {
@@ -122,7 +130,7 @@ fn two_concurrent_requests_share_one_prompt_and_its_outcome() {
         let first = ask(&device, ALLOWED);
         until_showing(&device).await;
         let second = ask(&device, CredentialFallback::Denied);
-        tokio::time::sleep(Duration::from_millis(50)).await;
+        until_joined(&device, 1).await;
         release.release(PromptOutcome::Success);
         (first.await.unwrap(), second.await.unwrap())
     })
