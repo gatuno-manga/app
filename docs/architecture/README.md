@@ -66,7 +66,7 @@ each other (d59, d63).
 | feature | no crate: `welcome`, `library` | | a Kotlin module only; the feature has no use case | |
 | app | `gatuno-app` | `crates/app` | destination table and guards, `open(destination)`, start destination, redirects, global states, the lock state machine, the bootstrap file, the server probe, lifecycle and network wiring, sign-out, server change, recovery | |
 | ffi | `gatuno-ffi` | `crates/ffi` | bindings only | |
-| tool | `gatuno-testkit`, `uniffi-bindgen`, `gatuno-architecture` | `crates/testkit`, `crates/uniffi-bindgen`, `tools/architecture` | test fixtures and fakes, the binding generator, the tier check; not part of the app | |
+| tool | `gatuno-testkit`, `uniffi-bindgen`, `gatuno-architecture`, `gatuno-design-tokens` | `crates/testkit`, `crates/uniffi-bindgen`, `tools/architecture`, `tools/design-tokens` | test fixtures and fakes, the binding generator, the tier check, the theme generator and design check; not part of the app | |
 | shell | `android-native` | `android-native` | the host, back stack, tab state, list-detail layout, permissions, notifications, Workers, the biometric prompt and the values behind `gatuno-device` | |
 
 Notes on the table:
@@ -143,6 +143,15 @@ Notes on the table:
   feature convention plugin adds `:design-system` and `:core` to every feature
   module, the Kotlin-only ones included. `:app` depends on `:design-system`;
   `:design-system` depends on `:core` and on no feature module.
+- **The theme is generated** (#390). `tools/design-tokens` (`gatuno-design-tokens`)
+  reads `.impeccable/design.json` and writes the colour schemes of the five
+  themes, the extra Gatuno colours, the reader palettes, the typography, the
+  font families, and the radius, spacing and size values into
+  `...designsystem.theme.generated`. `just design-tokens-gen` writes them;
+  `just design-tokens` (part of `native-check`) fails when the committed Kotlin
+  differs, when `DESIGN.md` and `design.json` disagree, or when a surface file
+  in `.impeccable/surfaces/` (one per feature module, plus `shell`) names a
+  token that does not exist. The fonts and the logo are resources of the module.
 - **Generated objects and fakes** (#586). Only `Core` has a UniFFI
   constructor. Kotlin gets every other object from a `Core` accessor or from a
   method of another object. Feature code names the generated classes as types

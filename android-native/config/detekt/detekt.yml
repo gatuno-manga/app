@@ -73,6 +73,7 @@ Compose:
     active: true
   CompositionLocalAllowlist:
     active: true
+    allowedCompositionLocals: LocalGatunoColors
   CompositionLocalNaming:
     active: true
   ContentEmitterReturningValues:
