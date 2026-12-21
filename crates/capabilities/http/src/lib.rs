@@ -1,25 +1,31 @@
-//! The http capability crate: the HTTP client and the base URL.
+//! The http capability crate: the one HTTP client of the app.
 //!
-//! A stub: it holds no behaviour yet. The task that owns this crate fills it.
+//! reqwest with rustls-platform-verifier. The bearer token, the cookies and `x-device-id` go
+//! only to the server origin, also across redirects; every request captures the session's
+//! (generation, user id) when it starts and a result of an older one is dropped. Until a base
+//! URL is set the client is in the "no server" state: a request to a server path fails with
+//! [`HttpError::NoServer`] and opens no connection.
+//!
+//! No response body is decoded: no decompression feature of reqwest is enabled, so a
+//! `Content-Encoding` the server sets reaches the caller with the bytes as sent.
+//!
+//! The refresh call and the retry after a 401 are not here (#563).
 
-/// The http capability object, built once by `gatuno-ffi` in tier order.
-#[derive(Debug)]
-pub struct Http {}
+mod client;
+pub mod constants;
+mod error;
+#[doc(hidden)]
+pub mod request;
+mod response;
+#[doc(hidden)]
+pub mod transport;
 
-impl Http {
-    /// Builds the object. It takes no input until the crate's own task gives it some.
-    #[must_use]
-    pub const fn build() -> Self {
-        Self {}
-    }
-}
+#[cfg(feature = "test-support")]
+mod test_support;
 
-#[cfg(test)]
-mod tests {
-    use super::Http;
-
-    #[test]
-    fn build_returns_the_stub() {
-        assert_eq!(format!("{:?}", Http::build()), "Http");
-    }
-}
+pub use client::{Config, Http};
+pub use constants::endpoint;
+pub use error::{BaseUrlAlreadySet, BuildError, HttpError};
+pub use request::{RequestBuilder, Target};
+pub use response::Response;
+pub use transport::{Reply, ReplyFuture, SentRequest, TransportFailure, WireResponse};

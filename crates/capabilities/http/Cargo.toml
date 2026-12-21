@@ -13,11 +13,25 @@ publish.workspace = true
 [lints]
 workspace = true
 
+# No decompression feature of reqwest (`gzip`, `brotli`, `zstd`, `deflate`) is enabled here: a
+# response reaches the caller as the bytes the server sent, with `Content-Encoding` kept.
+# `rustls` makes reqwest verify certificates with rustls-platform-verifier.
 [dependencies]
 gatuno-core = { path = "../../core", version = "0.1.0" }
 gatuno-session = { path = "../session", version = "0.1.0" }
+bytes = "=1.12.2"
+http = "=1.6.0"
+reqwest = { workspace = true, features = ["rustls"] }
+thiserror.workspace = true
+url = "=2.5.9"
 
 # Test constructors and seams live behind this feature (#591). Off by default; enabled
 # through [dev-dependencies] only.
 [features]
 test-support = []
+
+[dev-dependencies]
+gatuno-http = { path = ".", version = "0.1.0", features = ["test-support"] }
+gatuno-session = { path = "../session", version = "0.1.0", features = ["test-support"] }
+gatuno-testkit = { path = "../../testkit", version = "0.1.0" }
+tokio = { workspace = true, features = ["time"] }

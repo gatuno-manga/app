@@ -1,0 +1,257 @@
+//! The client over reqwest, against the `HttpMock` of the testkit: real sockets, plain http.
+
+use std::error::Error;
+use std::future::Future;
+use std::sync::Arc;
+
+use gatuno_core::{ErrorCode, ServerOrigin, UserId};
+use gatuno_http::{Config, Http, HttpError};
+use gatuno_session::{Cookies, Secret, Session, TestAuth};
+use gatuno_testkit::wiremock::matchers::{method, path};
+use gatuno_testkit::wiremock::{Mock, MockServer, ResponseTemplate};
+use gatuno_testkit::{FakeSecretStore, HttpMock, block_on};
+
+const USER: &str = "123e4567-e89b-12d3-a456-426614174000";
+const GZIP: &[u8] = &[0x1f, 0x8b, 0x08, 0x00, 0x01, 0x02];
+
+fn try_session(server: &HttpMock) -> Result<Arc<Session>, Box<dyn Error>> {
+    let origin = ServerOrigin::new(&server.uri())?;
+    let auth = TestAuth::SignedIn {
+        user_id: UserId::new(USER)?,
+        roles: Vec::new(),
+        expires_at: 4_000_000_000,
+    };
+    let session =
+        Session::with_auth_state(Arc::new(FakeSecretStore::new()), origin.clone(), &auth)?;
+    session.store_cookies(Cookies::new(origin, Secret::new(b"sid=abc".to_vec())))?;
+    Ok(Arc::new(session))
+}
+
+/// A client signed in on `server`, with `base` as its server URL, or none.
+fn try_client(server: &HttpMock, base: Option<&str>) -> Result<Http, Box<dyn Error>> {
+    let origin = base.map(ServerOrigin::new).transpose()?;
+    Ok(Http::build(Config::new(
+        try_session(server)?,
+        origin,
+        "device-1",
+    ))?)
+}
+
+fn try_run<T>(future: impl Future<Output = T>) -> Result<T, Box<dyn Error>> {
+    Ok(block_on(future)?)
+}
+
+/// The helpers return `Result`; a test unwraps them here, where `expect` is allowed.
+macro_rules! run {
+    ($future:expr) => {
+        try_run($future).expect("runtime")
+    };
+}
+macro_rules! client {
+    ($server:expr, $base:expr) => {
+        try_client($server, $base).expect("setup")
+    };
+}
+
+async fn serve(server: &MockServer, route: &str, template: ResponseTemplate) {
+    Mock::given(method("GET"))
+        .and(path(route))
+        .respond_with(template)
+        .mount(server)
+        .await;
+}
+
+async fn headers_of(server: &MockServer, route: &str) -> Vec<String> {
+    let seen = server.received_requests().await.unwrap_or_default();
+    seen.iter()
+        .filter(|request| request.url.path() == route)
+        .flat_map(|request| request.headers.iter().map(|(name, _)| name.to_string()))
+        .collect()
+}
+
+fn assert_absent(headers: &[String], names: &[&str]) {
+    let sent: Vec<_> = names.iter().filter(|name| has(headers, name)).collect();
+    assert!(sent.is_empty(), "sent: {sent:?}");
+}
+
+fn assert_present(headers: &[String], names: &[&str]) {
+    let missing: Vec<_> = names.iter().filter(|name| !has(headers, name)).collect();
+    assert!(missing.is_empty(), "missing: {missing:?}");
+}
+
+fn has(headers: &[String], name: &str) -> bool {
+    headers.iter().any(|seen| seen.eq_ignore_ascii_case(name))
+}
+
+#[test]
+fn a_request_goes_through_reqwest_with_the_credentials() {
+    run!(async {
+        let (api, _other) = (HttpMock::start().await, ());
+        serve(
+            api.server(),
+            "/books",
+            ResponseTemplate::new(200).set_body_string("[]"),
+        )
+        .await;
+        let http = client!(&api, Some(&api.uri()));
+        let reply = http.get("/books").send().await.expect("sent");
+        assert_eq!(reply.body().as_ref(), b"[]");
+        let headers = headers_of(api.server(), "/books").await;
+        assert_present(
+            &headers,
+            &[
+                "authorization",
+                "cookie",
+                "x-device-id",
+                "x-client-platform",
+                "referer",
+            ],
+        );
+        assert!(!has(&headers, "accept-encoding"));
+    });
+}
+
+#[test]
+fn a_401_maps_to_unauthorized_over_reqwest() {
+    run!(async {
+        let api = HttpMock::start().await;
+        serve(api.server(), "/books", ResponseTemplate::new(401)).await;
+        let error = client!(&api, Some(&api.uri()))
+            .get("/books")
+            .send()
+            .await
+            .expect_err("401");
+        assert_eq!(error.code(), ErrorCode::Unauthorized);
+    });
+}
+
+#[test]
+fn in_the_no_server_state_a_path_fails_and_a_full_url_is_sent_bare() {
+    run!(async {
+        let api = HttpMock::start().await;
+        serve(api.server(), "/health/liveness", ResponseTemplate::new(200)).await;
+        let http = client!(&api, None);
+        let error = http.get("/books").send().await.expect_err("no server");
+        assert_eq!(error, HttpError::NoServer);
+        let probe = format!("{}/health/liveness", api.uri());
+        http.get(&probe).send().await.expect("probe");
+        let headers = headers_of(api.server(), "/health/liveness").await;
+        assert_absent(&headers, &["authorization", "cookie", "x-device-id"]);
+    });
+}
+
+#[test]
+fn the_setter_moves_a_no_server_client_to_the_server() {
+    run!(async {
+        let api = HttpMock::start().await;
+        serve(api.server(), "/books", ResponseTemplate::new(200)).await;
+        let http = client!(&api, None);
+        let origin = ServerOrigin::new(&api.uri()).expect("origin");
+        http.set_base_url(origin.clone()).expect("first");
+        assert!(http.set_base_url(origin).is_err());
+        http.get("/books").send().await.expect("sent");
+    });
+}
+
+#[test]
+fn an_image_on_another_host_gets_no_credentials() {
+    run!(async {
+        let (api, images) = (HttpMock::start().await, HttpMock::start().await);
+        serve(images.server(), "/cover.png", ResponseTemplate::new(200)).await;
+        let http = client!(&api, Some(&api.uri()));
+        http.get(&format!("{}/cover.png", images.uri()))
+            .send()
+            .await
+            .expect("image");
+        let headers = headers_of(images.server(), "/cover.png").await;
+        assert_absent(
+            &headers,
+            &[
+                "authorization",
+                "cookie",
+                "x-device-id",
+                "x-client-platform",
+            ],
+        );
+        assert!(has(&headers, "referer"));
+    });
+}
+
+#[test]
+fn a_redirect_that_leaves_the_server_origin_drops_the_credentials() {
+    run!(async {
+        let (api, images) = (HttpMock::start().await, HttpMock::start().await);
+        let target = format!("{}/cover.png", images.uri());
+        serve(
+            api.server(),
+            "/go",
+            ResponseTemplate::new(302).insert_header("location", target.as_str()),
+        )
+        .await;
+        serve(images.server(), "/cover.png", ResponseTemplate::new(200)).await;
+        client!(&api, Some(&api.uri()))
+            .get("/go")
+            .send()
+            .await
+            .expect("followed");
+        assert!(has(&headers_of(api.server(), "/go").await, "authorization"));
+        let headers = headers_of(images.server(), "/cover.png").await;
+        assert_absent(&headers, &["authorization", "cookie", "x-device-id"]);
+    });
+}
+
+#[test]
+fn a_gzip_response_is_not_decoded() {
+    run!(async {
+        let api = HttpMock::start().await;
+        let template = ResponseTemplate::new(200)
+            .insert_header("content-encoding", "gzip")
+            .set_body_raw(GZIP.to_vec(), "application/octet-stream");
+        serve(api.server(), "/books", template).await;
+        let reply = client!(&api, Some(&api.uri()))
+            .get("/books")
+            .send()
+            .await
+            .expect("sent");
+        assert_eq!(reply.body().as_ref(), GZIP);
+        assert_eq!(
+            reply
+                .headers()
+                .get("content-encoding")
+                .map(gatuno_testkit::wiremock::http::HeaderValue::as_bytes),
+            Some(&b"gzip"[..])
+        );
+        assert!(reply.headers().get("content-length").is_some());
+    });
+}
+
+#[test]
+fn a_refused_connection_is_offline() {
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("port");
+    let uri = format!("http://{}", closed.local_addr().expect("addr"));
+    drop(closed);
+    run!(async {
+        let api = HttpMock::start().await;
+        let error = client!(&api, Some(&uri))
+            .get("/books")
+            .send()
+            .await
+            .expect_err("refused");
+        assert_eq!(error, HttpError::Offline);
+    });
+}
+
+#[test]
+fn a_response_slower_than_the_receive_timeout_is_transient() {
+    run!(async {
+        let api = HttpMock::start().await;
+        let slow = ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(4));
+        serve(api.server(), "/slow", slow).await;
+        let error = client!(&api, Some(&api.uri()))
+            .get("/slow")
+            .send()
+            .await
+            .expect_err("timed out");
+        assert_eq!(error, HttpError::Transient);
+    });
+}

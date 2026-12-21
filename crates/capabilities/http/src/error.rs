@@ -1,0 +1,76 @@
+//! What a request can fail with, and the error code each failure maps to.
+
+use gatuno_core::ErrorCode;
+
+/// Why a request failed. [`HttpError::code`] is what crosses to the shell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum HttpError {
+    /// A server path was requested and no base URL is set. Nothing was sent.
+    #[error("no server")]
+    NoServer,
+    /// The session ended or changed user while the request ran; its result was dropped.
+    #[error("the result belongs to an older session")]
+    Stale,
+    /// The target or a header is not valid. Nothing was sent.
+    #[error("invalid request")]
+    InvalidRequest,
+    /// The server answered with a status outside 2xx.
+    #[error("status {status}")]
+    Status {
+        /// The HTTP status.
+        status: u16,
+        /// The code the status maps to.
+        code: ErrorCode,
+    },
+    /// The server could not be reached.
+    #[error("offline")]
+    Offline,
+    /// The connection broke or timed out after it opened.
+    #[error("transient failure")]
+    Transient,
+    /// The verifier refused the server's certificate.
+    #[error("untrusted certificate")]
+    Tls,
+    /// A redirect chain did not end.
+    #[error("too many redirects")]
+    TooManyRedirects,
+}
+
+impl HttpError {
+    /// The error code of this failure.
+    #[must_use]
+    pub const fn code(self) -> ErrorCode {
+        match self {
+            Self::NoServer => ErrorCode::NoServer,
+            Self::Stale => ErrorCode::SessionEnded,
+            Self::InvalidRequest => ErrorCode::Validation,
+            Self::Status { code, .. } => code,
+            Self::Offline => ErrorCode::Offline,
+            Self::Transient => ErrorCode::Transient,
+            Self::Tls => ErrorCode::Tls,
+            Self::TooManyRedirects => ErrorCode::ServerError,
+        }
+    }
+
+    /// The failure for a status outside 2xx.
+    pub(crate) const fn from_status(status: u16) -> Self {
+        let code = match status {
+            401 => ErrorCode::Unauthorized,
+            404 => ErrorCode::NotFound,
+            429 => ErrorCode::TooManyRequests,
+            400..=499 => ErrorCode::Validation,
+            _ => ErrorCode::ServerError,
+        };
+        Self::Status { status, code }
+    }
+}
+
+/// [`crate::Http::set_base_url`] was called when a base URL is already set. Nothing changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the base URL is already set")]
+pub struct BaseUrlAlreadySet;
+
+/// The HTTP client could not be built.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the HTTP client could not be built")]
+pub struct BuildError;
