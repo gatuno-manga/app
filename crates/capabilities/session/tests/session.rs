@@ -41,7 +41,11 @@ impl World {
     }
 
     fn restart(&self) -> Result<Session, SessionError> {
-        Session::build(self.store.clone())
+        Session::with_auth_state(
+            self.store.clone(),
+            self.origin.clone(),
+            &TestAuth::SignedOut,
+        )
     }
 
     fn credentials(&self, access: &str) -> Credentials {
