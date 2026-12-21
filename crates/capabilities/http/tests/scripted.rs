@@ -1,0 +1,466 @@
+//! The client over the scripted transport, on the paused-time runner (#591): the origin rule,
+//! the generation rule and the error mapping run around a function the test supplies.
+
+use std::error::Error;
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+
+use bytes::Bytes;
+use gatuno_core::{ErrorCode, ServerOrigin, UserId};
+use gatuno_http::{
+    Config, Http, HttpError, Reply, ReplyFuture, SentRequest, TransportFailure, WireResponse,
+};
+use gatuno_session::{Cookies, Credentials, Secret, Session, TestAuth, Token};
+use gatuno_testkit::{FakeSecretStore, block_on_paused};
+use http::{HeaderMap, HeaderValue, StatusCode};
+
+const USER: &str = "123e4567-e89b-12d3-a456-426614174000";
+const OTHER_TOKEN: &str = "eyJhbGciOiJub25lIn0.eyJzdWIiOiIyMjNlNDU2Ny1lODliLTEyZDMtYTQ1Ni00MjY2MTQxNzQwMDAiLCJyb2xlcyI6W119.sig";
+const SERVER: &str = "https://gatuno.example";
+const IMAGE_HOST: &str = "https://images.example/cover.png";
+
+fn try_origin() -> Result<ServerOrigin, Box<dyn Error>> {
+    Ok(ServerOrigin::new(SERVER)?)
+}
+
+fn try_session(user: &str) -> Result<Arc<Session>, Box<dyn Error>> {
+    let auth = TestAuth::SignedIn {
+        user_id: UserId::new(user)?,
+        roles: Vec::new(),
+        expires_at: 4_000_000_000,
+    };
+    let store = Arc::new(FakeSecretStore::new());
+    let session = Session::with_auth_state(store, try_origin()?, &auth)?;
+    session.store_cookies(Cookies::new(
+        try_origin()?,
+        Secret::new(b"sid=abc".to_vec()),
+    ))?;
+    Ok(Arc::new(session))
+}
+
+fn response(status: u16) -> WireResponse {
+    WireResponse {
+        status: StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+        headers: HeaderMap::new(),
+        body: Bytes::from_static(b"body"),
+    }
+}
+
+fn redirect_to(location: &str) -> WireResponse {
+    let mut wire = response(302);
+    wire.headers.insert(
+        "location",
+        HeaderValue::from_str(location).unwrap_or(HeaderValue::from_static("/")),
+    );
+    wire
+}
+
+fn answer(reply: Reply) -> ReplyFuture {
+    Box::pin(async move { reply })
+}
+
+fn always(status: u16) -> impl Fn(SentRequest) -> ReplyFuture + Send + Sync + 'static {
+    move |_sent| answer(Ok(response(status)))
+}
+
+fn failing(
+    failure: TransportFailure,
+) -> impl Fn(SentRequest) -> ReplyFuture + Send + Sync + 'static {
+    move |_sent| answer(Err(failure))
+}
+
+fn try_client(
+    base: Option<ServerOrigin>,
+    script: impl Fn(SentRequest) -> ReplyFuture + Send + Sync + 'static,
+) -> Result<Http, Box<dyn Error>> {
+    Ok(Http::with_transport(
+        Config::new(try_session(USER)?, base, "device-1"),
+        script,
+    ))
+}
+
+fn try_run<T>(future: impl Future<Output = T>) -> Result<T, Box<dyn Error>> {
+    Ok(block_on_paused(future)?)
+}
+
+fn try_error_of(http: &Http, path: &str) -> Result<HttpError, Box<dyn Error>> {
+    try_run(http.get(path).send())?
+        .err()
+        .ok_or_else(|| "expected a failure".into())
+}
+
+/// The helpers return `Result`; a test unwraps them here, where `expect` is allowed.
+macro_rules! origin {
+    () => {
+        try_origin().expect("setup")
+    };
+}
+macro_rules! session {
+    ($user:expr) => {
+        try_session($user).expect("setup")
+    };
+}
+macro_rules! client {
+    ($base:expr, $script:expr) => {
+        try_client($base, $script).expect("setup")
+    };
+}
+macro_rules! on_server {
+    ($script:expr) => {
+        client!(Some(origin!()), $script)
+    };
+}
+macro_rules! run {
+    ($future:expr) => {
+        try_run($future).expect("runtime")
+    };
+}
+macro_rules! error_of {
+    ($http:expr, $path:expr) => {
+        try_error_of($http, $path).expect("a failure")
+    };
+}
+
+macro_rules! status_maps_to {
+    ($status:expr, $code:expr) => {{
+        let http = on_server!(always($status));
+        let error = error_of!(&http, "/books");
+        assert_eq!(error.code(), $code);
+        assert_eq!(
+            error,
+            HttpError::Status {
+                status: $status,
+                code: $code
+            }
+        );
+    }};
+}
+
+#[test]
+fn status_401_is_unauthorized() {
+    status_maps_to!(401, ErrorCode::Unauthorized);
+}
+
+#[test]
+fn status_400_is_validation() {
+    status_maps_to!(400, ErrorCode::Validation);
+}
+
+#[test]
+fn status_422_is_validation() {
+    status_maps_to!(422, ErrorCode::Validation);
+}
+
+#[test]
+fn status_404_is_not_found() {
+    status_maps_to!(404, ErrorCode::NotFound);
+}
+
+#[test]
+fn status_429_is_too_many_requests() {
+    status_maps_to!(429, ErrorCode::TooManyRequests);
+}
+
+#[test]
+fn status_500_is_server_error() {
+    status_maps_to!(500, ErrorCode::ServerError);
+}
+
+#[test]
+fn status_503_is_server_error() {
+    status_maps_to!(503, ErrorCode::ServerError);
+}
+
+#[test]
+fn an_unfollowable_redirect_is_a_server_error() {
+    status_maps_to!(304, ErrorCode::ServerError);
+}
+
+#[test]
+fn a_success_returns_status_headers_and_body() {
+    let http = on_server!(always(200));
+    let reply = run!(http.get("/books").send()).expect("sent");
+    assert_eq!(reply.status(), StatusCode::OK);
+    assert_eq!(reply.body().as_ref(), b"body");
+}
+
+#[test]
+fn a_failed_connection_is_offline() {
+    let http = on_server!(failing(TransportFailure::Offline));
+    let error = error_of!(&http, "/books");
+    assert_eq!(error, HttpError::Offline);
+    assert_eq!(error.code(), ErrorCode::Offline);
+}
+
+#[test]
+fn a_broken_connection_is_transient() {
+    let http = on_server!(failing(TransportFailure::Transient));
+    assert_eq!(error_of!(&http, "/books").code(), ErrorCode::Transient);
+}
+
+#[test]
+fn a_refused_certificate_is_tls_and_not_offline() {
+    let http = on_server!(failing(TransportFailure::Tls));
+    let error = error_of!(&http, "/books");
+    assert_eq!(error, HttpError::Tls);
+    assert_eq!(error.code(), ErrorCode::Tls);
+    assert_ne!(error.code(), ErrorCode::Offline);
+}
+
+#[test]
+fn an_invalid_header_fails_before_sending() {
+    let http = on_server!(always(200));
+    let result = run!(http.get("/books").header("bad name", "x").send());
+    assert_eq!(result.err(), Some(HttpError::InvalidRequest));
+    assert!(http.recorded().is_empty());
+}
+
+#[test]
+fn the_record_holds_two_requests_in_order() {
+    let http = on_server!(always(200));
+    run!(http.get("/books").send()).expect("sent");
+    run!(http.post("/auth/logout").body("{}").send()).expect("sent");
+    let record = http.recorded();
+    let seen: Vec<_> = record
+        .iter()
+        .map(|sent| (sent.method.as_str(), sent.url.path()))
+        .collect();
+    assert_eq!(seen, [("GET", "/books"), ("POST", "/auth/logout")]);
+    assert_eq!(
+        record.get(1).and_then(|sent| sent.body.clone()),
+        Some(Bytes::from("{}"))
+    );
+}
+
+#[test]
+fn a_request_with_no_answer_ends_with_the_callers_time_bound() {
+    let http = on_server!(|_sent| Box::pin(std::future::pending()));
+    let bounded =
+        async { tokio::time::timeout(Duration::from_secs(60), http.get("/books").send()).await };
+    assert!(run!(bounded).is_err());
+    assert_eq!(http.recorded().len(), 1);
+}
+
+#[test]
+fn with_no_server_a_path_fails_at_once_and_sends_nothing() {
+    let http = client!(None, always(200));
+    assert_eq!(error_of!(&http, "/books"), HttpError::NoServer);
+    assert_eq!(HttpError::NoServer.code(), ErrorCode::NoServer);
+    assert!(http.recorded().is_empty());
+}
+
+#[test]
+fn with_no_server_a_full_url_is_sent_without_credentials() {
+    let http = client!(None, always(200));
+    run!(http.get("https://gatuno.example/health/liveness").send()).expect("sent");
+    let record = http.recorded();
+    let headers = &record.first().expect("nothing was sent").headers;
+    assert!(headers.get("authorization").is_none());
+    assert!(headers.get("cookie").is_none());
+    assert!(headers.get("x-device-id").is_none());
+}
+
+#[test]
+fn the_setter_moves_the_client_from_no_server_to_the_server() {
+    let http = client!(None, always(200));
+    http.set_base_url(origin!()).expect("first");
+    run!(http.get("/books").send()).expect("sent");
+    assert_eq!(http.base_url(), Some(&origin!()));
+    assert_eq!(
+        http.recorded().first().map(|sent| sent.url.as_str()),
+        Some("https://gatuno.example/books")
+    );
+}
+
+#[test]
+fn the_setter_called_twice_fails_and_changes_nothing() {
+    let http = client!(None, always(200));
+    http.set_base_url(origin!()).expect("first");
+    let other = ServerOrigin::new("https://other.example").expect("origin");
+    assert!(http.set_base_url(other).is_err());
+    assert_eq!(http.base_url(), Some(&origin!()));
+}
+
+#[test]
+fn the_server_origin_gets_the_credentials_and_the_headers() {
+    let http = on_server!(always(200));
+    run!(http.get("/books").send()).expect("sent");
+    let record = http.recorded();
+    let headers = &record.first().expect("nothing was sent").headers;
+    let text = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+    assert!(text("authorization").is_some_and(|value| value.starts_with("Bearer ")));
+    assert_eq!(text("cookie"), Some("sid=abc"));
+    assert_eq!(text("x-device-id"), Some("device-1"));
+    assert_eq!(text("x-client-platform"), Some("mobile"));
+    assert_eq!(text("referer"), Some("https://gatuno.canto.internal/"));
+    assert!(headers.get("accept-encoding").is_none());
+}
+
+#[test]
+fn an_image_on_another_host_gets_no_credentials() {
+    let http = on_server!(always(200));
+    run!(
+        http.get(IMAGE_HOST)
+            .header("authorization", "Bearer mine")
+            .send()
+    )
+    .expect("sent");
+    let record = http.recorded();
+    let headers = &record.first().expect("nothing was sent").headers;
+    for name in [
+        "authorization",
+        "cookie",
+        "x-device-id",
+        "x-client-platform",
+    ] {
+        assert!(headers.get(name).is_none(), "{name} was sent");
+    }
+    assert!(headers.get("referer").is_some());
+}
+
+#[test]
+fn a_redirect_off_the_server_origin_drops_the_credentials() {
+    let http = on_server!(|sent| match sent.url.host_str() {
+        Some("gatuno.example") => answer(Ok(redirect_to(IMAGE_HOST))),
+        _ => answer(Ok(response(200))),
+    });
+    run!(http.get("/s3/cover").send()).expect("sent");
+    let record = http.recorded();
+    let (first, second) = (
+        record.first().expect("no hop"),
+        record.get(1).expect("one hop"),
+    );
+    assert!(first.headers.get("authorization").is_some());
+    assert_eq!(second.url.as_str(), IMAGE_HOST);
+    for name in ["authorization", "cookie", "x-device-id"] {
+        assert!(
+            second.headers.get(name).is_none(),
+            "{name} followed the redirect"
+        );
+    }
+}
+
+#[test]
+fn a_redirect_inside_the_server_origin_keeps_the_credentials() {
+    let http = on_server!(|sent| match sent.url.path() {
+        "/old" => answer(Ok(redirect_to("/new"))),
+        _ => answer(Ok(response(200))),
+    });
+    run!(http.get("/old").send()).expect("sent");
+    let record = http.recorded();
+    let second = record.get(1).expect("one hop");
+    assert_eq!(second.url.path(), "/new");
+    assert!(second.headers.get("authorization").is_some());
+}
+
+#[test]
+fn a_303_turns_a_post_into_a_get_without_its_body() {
+    let http = on_server!(|sent| match sent.url.path() {
+        "/submit" => answer(Ok(WireResponse {
+            status: StatusCode::SEE_OTHER,
+            ..redirect_to("/done")
+        })),
+        _ => answer(Ok(response(200))),
+    });
+    run!(
+        http.post("/submit")
+            .header("content-type", "application/json")
+            .body("{}")
+            .send()
+    )
+    .expect("sent");
+    let record = http.recorded();
+    let second = record.get(1).expect("one hop");
+    assert_eq!(second.method.as_str(), "GET");
+    assert!(second.body.is_none());
+    assert!(second.headers.get("content-type").is_none());
+}
+
+#[test]
+fn a_redirect_loop_ends_with_a_typed_error() {
+    let http = on_server!(|_sent| answer(Ok(redirect_to("/again"))));
+    assert_eq!(error_of!(&http, "/loop"), HttpError::TooManyRedirects);
+    assert_eq!(http.recorded().len(), 11);
+}
+
+#[test]
+fn a_content_encoded_response_keeps_its_bytes_and_headers() {
+    let gzip: &[u8] = &[0x1f, 0x8b, 0x08, 0x00, 0x01, 0x02];
+    let http = on_server!(move |_sent| {
+        let mut wire = response(200);
+        wire.body = Bytes::from_static(gzip);
+        wire.headers
+            .insert("content-encoding", HeaderValue::from_static("gzip"));
+        wire.headers
+            .insert("content-length", HeaderValue::from_static("6"));
+        answer(Ok(wire))
+    });
+    let reply = run!(http.get("/books").send()).expect("sent");
+    assert_eq!(reply.body().as_ref(), gzip);
+    assert_eq!(
+        reply.headers().get("content-encoding"),
+        Some(&HeaderValue::from_static("gzip"))
+    );
+    assert_eq!(
+        reply.headers().get("content-length"),
+        Some(&HeaderValue::from_static("6"))
+    );
+}
+
+#[test]
+fn a_result_from_an_older_generation_is_dropped() {
+    let held = session!(USER);
+    let config = Config::new(Arc::clone(&held), Some(origin!()), "device-1");
+    let http = Http::with_transport(config, move |_sent| {
+        held.detach();
+        answer(Ok(response(200)))
+    });
+    assert_eq!(error_of!(&http, "/books"), HttpError::Stale);
+}
+
+#[test]
+fn a_failure_from_an_older_generation_is_dropped_too() {
+    let held = session!(USER);
+    let config = Config::new(Arc::clone(&held), Some(origin!()), "device-1");
+    let http = Http::with_transport(config, move |_sent| {
+        held.detach();
+        answer(Err(TransportFailure::Offline))
+    });
+    assert_eq!(error_of!(&http, "/books"), HttpError::Stale);
+}
+
+#[test]
+fn a_result_for_another_user_is_dropped() {
+    let held = session!(USER);
+    let config = Config::new(Arc::clone(&held), Some(origin!()), "device-1");
+    let server = origin!();
+    let http = Http::with_transport(config, move |_sent| {
+        let other = Credentials::new(
+            server.clone(),
+            Token::new(OTHER_TOKEN),
+            Token::new("refresh"),
+        );
+        held.store_rotated(other).ok();
+        answer(Ok(response(200)))
+    });
+    assert_eq!(error_of!(&http, "/books"), HttpError::Stale);
+}
+
+#[test]
+fn the_timeouts_are_five_seconds_to_connect_and_three_to_receive() {
+    assert_eq!(
+        gatuno_http::constants::CONNECT_TIMEOUT,
+        Duration::from_secs(5)
+    );
+    assert_eq!(
+        gatuno_http::constants::RECEIVE_TIMEOUT,
+        Duration::from_secs(3)
+    );
+}
+
+#[test]
+fn the_endpoints_are_constants() {
+    assert_eq!(gatuno_http::endpoint::AUTH_REFRESH, "/auth/refresh");
+    assert_eq!(gatuno_http::endpoint::HEALTH_LIVENESS, "/health/liveness");
+}

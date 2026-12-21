@@ -328,8 +328,22 @@ rust-feature-guard:
         exit 1
     fi
 
-# Rust gate: format check, clippy (host and Android), tests, unwind guard, feature guard and architecture boundaries
-rust-check: rust-fmt-check rust-clippy rust-clippy-android rust-test rust-check-unwind rust-feature-guard rust-arch
+# Fail when Cargo.lock holds a second version of rustls-platform-verifier or of its Android
+# half: the JNI init in gatuno-ffi sets up one, and a second copy would verify with a verifier
+# nobody initialised (#369)
+rust-verifier-guard:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for name in rustls-platform-verifier rustls-platform-verifier-android; do
+        count=$(grep -c "^name = \"$name\"\$" Cargo.lock || true)
+        if [ "$count" -ne 1 ]; then
+            echo "Cargo.lock holds $count versions of $name, expected exactly 1" >&2
+            exit 1
+        fi
+    done
+
+# Rust gate: format check, clippy (host and Android), tests, unwind guard, feature guard, verifier guard and architecture boundaries
+rust-check: rust-fmt-check rust-clippy rust-clippy-android rust-test rust-check-unwind rust-feature-guard rust-verifier-guard rust-arch
 
 # Generate the Kotlin bindings from the built ffi library into target/bindings/kotlin.
 # Linux host only (reads target/debug/libgatuno_ffi.so); the Android build generates its own

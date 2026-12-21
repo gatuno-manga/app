@@ -1,0 +1,96 @@
+//! The builder a caller fills in and sends.
+
+use bytes::Bytes;
+use http::{HeaderMap, HeaderName, HeaderValue, Method};
+
+use crate::client::Http;
+use crate::error::HttpError;
+use crate::response::Response;
+
+/// Where a request goes: a path of the server, or a full URL.
+#[derive(Debug, Clone)]
+pub enum Target {
+    /// A path such as `/books`, joined to the server origin.
+    Path(String),
+    /// A full URL, sent as it is. It gets credentials only when it is the server origin.
+    Url(String),
+}
+
+/// A target starting with `/` is a path, anything else is a full URL.
+fn target_of(text: &str) -> Target {
+    if text.starts_with('/') {
+        Target::Path(text.to_owned())
+    } else {
+        Target::Url(text.to_owned())
+    }
+}
+
+/// Everything about a request except the credentials, which the client adds.
+#[derive(Debug, Clone)]
+pub struct Spec {
+    pub(crate) method: Method,
+    pub(crate) target: Target,
+    pub(crate) headers: HeaderMap,
+    pub(crate) body: Option<Bytes>,
+    /// The first thing wrong with the request, reported by `send`.
+    pub(crate) failure: Option<HttpError>,
+}
+
+fn parse_header(name: &str, value: &str) -> Result<(HeaderName, HeaderValue), HttpError> {
+    let name = HeaderName::from_bytes(name.as_bytes()).map_err(|_| HttpError::InvalidRequest)?;
+    let value = HeaderValue::from_str(value).map_err(|_| HttpError::InvalidRequest)?;
+    Ok((name, value))
+}
+
+fn set_header(spec: &mut Spec, name: &str, value: &str) {
+    match parse_header(name, value) {
+        Ok((key, content)) => spec.headers.insert(key, content).map_or((), drop),
+        Err(error) => spec.failure = Some(error),
+    }
+}
+
+/// A request being built. Nothing is sent until [`RequestBuilder::send`].
+#[derive(Debug)]
+pub struct RequestBuilder<'client> {
+    http: &'client Http,
+    spec: Spec,
+}
+
+impl<'client> RequestBuilder<'client> {
+    pub(crate) fn new(http: &'client Http, method: Method, target: &str) -> Self {
+        Self {
+            http,
+            spec: Spec {
+                method,
+                target: target_of(target),
+                headers: HeaderMap::new(),
+                body: None,
+                failure: None,
+            },
+        }
+    }
+
+    /// Sets a header. One that is not valid makes [`RequestBuilder::send`] fail with
+    /// [`HttpError::InvalidRequest`].
+    #[must_use]
+    pub fn header(mut self, name: &str, value: &str) -> Self {
+        set_header(&mut self.spec, name, value);
+        self
+    }
+
+    /// Sets the body.
+    #[must_use]
+    pub fn body(mut self, body: impl Into<Bytes>) -> Self {
+        self.spec.body = Some(body.into());
+        self
+    }
+
+    /// Sends the request.
+    ///
+    /// # Errors
+    /// [`HttpError`]; [`HttpError::code`] is the error code of the failure.
+    pub async fn send(self) -> Result<Response, HttpError> {
+        self.spec.failure.map_or(Ok(()), Err)?;
+        self.http.execute(self.spec).await
+    }
+}

@@ -1,0 +1,63 @@
+//! The constants of the client: timeouts, headers and the endpoints of the API.
+
+use std::time::Duration;
+
+/// How long a connection may take to open (`SYNC-O6`).
+pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long the client waits for the next bytes of a response (`SYNC-O6`).
+pub const RECEIVE_TIMEOUT: Duration = Duration::from_secs(3);
+/// The most redirects one request follows.
+pub const MAX_REDIRECTS: usize = 10;
+
+/// The `Referer` of every request, as in v0.4.1.
+pub const REFERER: &str = "https://gatuno.canto.internal/";
+/// The `x-client-platform` header, sent to the server origin.
+pub const CLIENT_PLATFORM_HEADER: &str = "x-client-platform";
+/// The value of `x-client-platform`.
+pub const CLIENT_PLATFORM: &str = "mobile";
+/// The per-device id header, sent to the server origin.
+pub const DEVICE_ID_HEADER: &str = "x-device-id";
+
+/// The paths of the API, relative to the server origin.
+pub mod endpoint {
+    /// Health check, the connectivity probe.
+    pub const HEALTH_LIVENESS: &str = "/health/liveness";
+    /// Sign in.
+    pub const SIGN_IN: &str = "/auth/signin";
+    /// Sign up.
+    pub const SIGN_UP: &str = "/auth/signup";
+    /// Token refresh.
+    pub const AUTH_REFRESH: &str = "/auth/refresh";
+    /// Logout.
+    pub const LOGOUT: &str = "/auth/logout";
+    /// MFA: verify a login.
+    pub const MFA_VERIFY_LOGIN: &str = "/auth/mfa/verify-login";
+    /// MFA: status.
+    pub const MFA_STATUS: &str = "/auth/mfa/status";
+    /// MFA: start TOTP set-up.
+    pub const MFA_TOTP_SETUP: &str = "/auth/mfa/totp/setup";
+    /// MFA: verify TOTP set-up.
+    pub const MFA_TOTP_VERIFY_SETUP: &str = "/auth/mfa/totp/verify-setup";
+    /// MFA: disable TOTP.
+    pub const MFA_TOTP_DISABLE: &str = "/auth/mfa/totp/disable";
+    /// Books.
+    pub const BOOKS: &str = "/books";
+    /// Tags, a filter lookup.
+    pub const TAGS: &str = "/tags";
+    /// Authors, a filter lookup.
+    pub const AUTHORS: &str = "/authors";
+    /// Chapters.
+    pub const CHAPTERS: &str = "/chapters";
+    /// Mark many chapters read.
+    pub const CHAPTERS_BATCH_READ: &str = "/chapters/batch/read";
+    /// Reading progress.
+    pub const READING_PROGRESS: &str = "/users/me/reading-progress";
+    /// Reading progress sync.
+    pub const READING_PROGRESS_SYNC: &str = "/users/me/reading-progress/sync";
+    /// The unified sync route.
+    pub const SYNC_UNIFIED: &str = "/sync";
+    /// GraphQL.
+    pub const GRAPHQL: &str = "/graphql";
+    /// Object storage prefix.
+    pub const S3_PREFIX: &str = "/s3/";
+}
