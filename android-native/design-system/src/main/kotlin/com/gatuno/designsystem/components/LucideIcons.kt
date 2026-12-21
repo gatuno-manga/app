@@ -1,0 +1,55 @@
+package com.gatuno.designsystem.components
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.unit.dp
+
+private const val VIEWPORT = 24f
+private const val STROKE = 2f
+
+// The icon is tinted by its host, so the paint colour is unspecified.
+private val Ink = SolidColor(Color.Unspecified)
+
+private fun lucide(
+    name: String,
+    vararg paths: String,
+): ImageVector =
+    ImageVector
+        .Builder(name, 24.dp, 24.dp, VIEWPORT, VIEWPORT)
+        .apply {
+            paths.forEach {
+                addPath(
+                    pathData = addPathNodes(it),
+                    stroke = Ink,
+                    strokeLineWidth = STROKE,
+                    strokeLineCap = StrokeCap.Round,
+                    strokeLineJoin = StrokeJoin.Round,
+                )
+            }
+        }.build()
+
+/** Lucide `wifi-off` (ISC), for the offline empty view. */
+internal val WifiOffIcon: ImageVector =
+    lucide(
+        "WifiOff",
+        "M12 20h.01",
+        "M8.5 16.429a5 5 0 0 1 7 0",
+        "M5 12.859a10 10 0 0 1 5.17-2.69",
+        "M19 12.859a10 10 0 0 0-2.007-1.523",
+        "M2 8.82a15 15 0 0 1 4.177-2.643",
+        "M22 8.82a15 15 0 0 0-11.288-3.764",
+        "m2 2 20 20",
+    )
+
+/** Lucide `cloud-off` (ISC), for the offline banner. */
+internal val CloudOffIcon: ImageVector =
+    lucide(
+        "CloudOff",
+        "M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057",
+        "M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78",
+        "m2 2 20 20",
+    )
