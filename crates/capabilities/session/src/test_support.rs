@@ -6,6 +6,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use gatuno_core::{ServerOrigin, UserId};
 
+use crate::refresh::{Clock, RefreshOutcome, RefreshPort};
 use crate::secret_store::SecretStore;
 use crate::session::{Session, SessionError};
 use crate::stored::Credentials;
@@ -49,9 +50,51 @@ fn credentials(origin: ServerOrigin, auth: &TestAuth) -> Option<Credentials> {
     }
 }
 
+/// The origin, the refresh port and the clock a test gives the session.
+#[derive(Debug)]
+pub struct TestWiring {
+    origin: ServerOrigin,
+    port: Arc<dyn RefreshPort>,
+    clock: Arc<dyn Clock>,
+}
+
+impl TestWiring {
+    /// Groups the three.
+    #[must_use]
+    pub fn new(origin: ServerOrigin, port: Arc<dyn RefreshPort>, clock: Arc<dyn Clock>) -> Self {
+        Self {
+            origin,
+            port,
+            clock,
+        }
+    }
+}
+
+/// A port that never renews: every refresh is transient.
+#[derive(Debug)]
+struct IdlePort;
+
+#[async_trait::async_trait]
+impl RefreshPort for IdlePort {
+    async fn refresh(&self, _origin: &ServerOrigin, _refresh_token: &Token) -> RefreshOutcome {
+        RefreshOutcome::Transient
+    }
+}
+
+/// A clock stuck at zero.
+#[derive(Debug)]
+struct StoppedClock;
+
+impl Clock for StoppedClock {
+    fn now_secs(&self) -> u64 {
+        0
+    }
+}
+
 impl Session {
-    /// Builds a session over `store` in the chosen auth state. A signed-in session has its tokens
-    /// written through the store, as after a sign-in that was saved earlier.
+    /// Builds a session over `store` in the chosen auth state, with a port whose refresh is
+    /// always transient and a clock at zero. A signed-in session has its tokens written through
+    /// the store, as after a sign-in that was saved earlier.
     ///
     /// # Errors
     /// [`SessionError`] when the store refuses the build or the write.
@@ -60,8 +103,21 @@ impl Session {
         origin: ServerOrigin,
         auth: &TestAuth,
     ) -> Result<Self, SessionError> {
-        let session = Self::build(store)?;
-        match credentials(origin, auth) {
+        let wiring = TestWiring::new(origin, Arc::new(IdlePort), Arc::new(StoppedClock));
+        Self::with_refresh(store, auth, wiring)
+    }
+
+    /// As [`Session::with_auth_state`], with the refresh port and the clock the test scripts.
+    ///
+    /// # Errors
+    /// [`SessionError`] when the store refuses the build or the write.
+    pub fn with_refresh(
+        store: Arc<dyn SecretStore>,
+        auth: &TestAuth,
+        wiring: TestWiring,
+    ) -> Result<Self, SessionError> {
+        let session = Self::build(store, wiring.port, wiring.clock)?;
+        match credentials(wiring.origin, auth) {
             Some(held) => session.store_rotated(held).map(|()| session),
             None => Ok(session),
         }

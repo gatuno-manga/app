@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use gatuno_core::{Generation, RequestScope, ServerOrigin};
 use tokio::sync::watch;
 
+use crate::refresh::{Clock, Flights, RefreshError, RefreshOutcome, RefreshPort};
 use crate::secret_store::{Owner, Secret, SecretId, SecretName, SecretStore, SecretStoreError};
 use crate::stored::{Cookies, Credentials};
 use crate::token::{AuthState, Token};
@@ -21,6 +22,23 @@ pub enum SessionError {
     /// A value could not be turned into bytes for the store. Nothing was written.
     #[error("session value could not be encoded")]
     Encoding,
+}
+
+/// The generation and the tokens a refresh starts from.
+#[derive(Debug)]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "unreachable_pub forbids `pub` here, and this type is not exported"
+)]
+pub(crate) struct RefreshStart {
+    generation: Generation,
+    held: Credentials,
+}
+
+impl RefreshStart {
+    pub(crate) const fn held(&self) -> &Credentials {
+        &self.held
+    }
 }
 
 /// What [`Session::detach`] took out.
@@ -114,9 +132,13 @@ fn entry_id(name: &str) -> Result<SecretId, SessionError> {
 #[derive(Debug)]
 pub struct Session {
     store: Arc<dyn SecretStore>,
+    pub(super) port: Arc<dyn RefreshPort>,
+    pub(super) clock: Arc<dyn Clock>,
+    pub(super) flights: Flights,
     inner: Mutex<Inner>,
     auth: watch::Sender<AuthState>,
     saved: watch::Sender<u64>,
+    ended: watch::Sender<u64>,
 }
 
 impl Session {
@@ -128,7 +150,11 @@ impl Session {
     /// # Errors
     /// [`SessionError::Store`] with `Transient` when the store could not answer. Nothing is
     /// cleared and the user is not signed out; the caller reports an init error with Retry.
-    pub fn build(store: Arc<dyn SecretStore>) -> Result<Self, SessionError> {
+    pub fn build(
+        store: Arc<dyn SecretStore>,
+        port: Arc<dyn RefreshPort>,
+        clock: Arc<dyn Clock>,
+    ) -> Result<Self, SessionError> {
         let (tokens_id, cookies_id) = (entry_id("tokens")?, entry_id("cookies")?);
         let (tokens, cookies) = restore(store.as_ref(), &tokens_id, &cookies_id)?;
         let state = state_of(tokens.as_ref());
@@ -139,6 +165,10 @@ impl Session {
         };
         Ok(Self {
             store,
+            port,
+            clock,
+            flights: Flights::default(),
+            ended: watch::Sender::new(0),
             auth: watch::Sender::new(state),
             saved: watch::Sender::new(0),
             inner: Mutex::new(inner),
@@ -160,6 +190,13 @@ impl Session {
     #[must_use]
     pub fn saved_sign_ins(&self) -> Watch<u64> {
         Watch::new(self.saved.subscribe())
+    }
+
+    /// How many times a refresh was refused. The app tier watches it and runs the sign-out flow;
+    /// this crate does not.
+    #[must_use]
+    pub fn session_ended(&self) -> Watch<u64> {
+        Watch::new(self.ended.subscribe())
     }
 
     /// The generation and the user id, read when a request starts.
@@ -232,13 +269,62 @@ impl Session {
     /// As [`Session::store_sign_in`].
     pub fn store_rotated(&self, credentials: Credentials) -> Result<(), SessionError> {
         let mut inner = self.lock();
+        self.rotate(&mut inner, credentials)
+            .map_err(SessionError::from)
+    }
+
+    fn rotate(&self, inner: &mut Inner, credentials: Credentials) -> Result<(), SecretStoreError> {
         inner.tokens.set(credentials);
-        self.publish(&inner);
-        let tokens = self.flush_tokens(&mut inner);
+        self.publish(inner);
+        let tokens = self.flush_tokens(inner);
         // A cookie write that fails stays pending and is logged; it is not this call's result.
-        self.flush_cookies(&mut inner).ok();
+        self.flush_cookies(inner).ok();
+        tokens
+    }
+
+    /// The generation and the tokens a refresh starts from. `None` when there is no session.
+    pub(super) fn refresh_start(&self) -> Option<RefreshStart> {
+        let inner = self.lock();
+        let held = inner.tokens.value.clone();
+        let generation = inner.generation;
         drop(inner);
-        tokens.map_err(SessionError::from)
+        held.map(|held| RefreshStart { generation, held })
+    }
+
+    /// Applies the answer of the port, unless a sign-out bumped the generation meanwhile. The
+    /// check and the write happen under one lock.
+    pub(super) fn refresh_finish(
+        &self,
+        start: &RefreshStart,
+        outcome: RefreshOutcome,
+    ) -> Result<(), RefreshError> {
+        let verdict = verdict(start, outcome);
+        let mut inner = self.lock();
+        let current = (inner.generation == start.generation)
+            .then_some(())
+            .ok_or(RefreshError::SignedOut);
+        let result = current.and_then(|()| self.apply(&mut inner, verdict));
+        drop(inner);
+        result
+    }
+
+    fn apply(
+        &self,
+        inner: &mut Inner,
+        verdict: Result<Credentials, RefreshError>,
+    ) -> Result<(), RefreshError> {
+        match verdict {
+            Ok(renewed) => Ok(self.rotate(inner, renewed)?),
+            Err(RefreshError::SessionEnded) => self.report_ended(),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn report_ended(&self) -> Result<(), RefreshError> {
+        tracing::warn!("refresh refused; session ended");
+        self.ended
+            .send_modify(|count| *count = count.saturating_add(1));
+        Err(RefreshError::SessionEnded)
     }
 
     /// Stores the cookie jar the origin set.
@@ -313,6 +399,18 @@ impl Session {
         self.store
             .clear_owner(Owner::Session)
             .unwrap_or_else(log_clear_failed);
+    }
+}
+
+fn verdict(start: &RefreshStart, outcome: RefreshOutcome) -> Result<Credentials, RefreshError> {
+    match outcome {
+        RefreshOutcome::Renewed(tokens) => Ok(Credentials::new(
+            start.held.origin().clone(),
+            tokens.access,
+            tokens.refresh,
+        )),
+        RefreshOutcome::Refused => Err(RefreshError::SessionEnded),
+        RefreshOutcome::Transient => Err(RefreshError::Transient),
     }
 }
 

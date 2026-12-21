@@ -15,6 +15,7 @@ workspace = true
 
 [dependencies]
 gatuno-core = { path = "../../core", version = "0.1.0" }
+async-trait.workspace = true
 base64 = { version = "=0.22.1", default-features = false, features = ["std"] }
 serde.workspace = true
 serde_json.workspace = true
@@ -31,3 +32,4 @@ test-support = []
 [dev-dependencies]
 gatuno-session = { path = ".", version = "0.1.0", features = ["test-support"] }
 gatuno-testkit = { path = "../../testkit", version = "0.1.0" }
+tokio = { workspace = true, features = ["sync", "macros"] }

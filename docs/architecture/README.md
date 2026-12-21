@@ -836,9 +836,12 @@ fetched from the profile endpoint. When a refresh is refused, `session` only
 reports "session ended"; the app tier runs the sign-out flow.
 
 **Session rules** (d45): credentials are attached only to the origin that
-issued them. Only a 401 or 403 from the refresh endpoint signs the user out;
-a timeout, network error or 5xx keeps the tokens and fails the waiting
-requests with a typed transient error. New tokens are saved before the
+issued them. Only a refused refresh ends the session: a 401, or a 403 with the
+api's JSON error body, from the refresh endpoint (the `http` side decides this
+and answers `session` through a port with three outcomes: new tokens, refused,
+transient). A timeout, network error, 429, 5xx or a 403 without the api's
+error body keeps the tokens and fails the waiting requests with a typed
+transient error (#560). New tokens are saved before the
 waiting requests are released. `realtime` gets its token through the same
 single-flight entry.
 
