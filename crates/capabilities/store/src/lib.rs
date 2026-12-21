@@ -13,6 +13,7 @@ pub mod fixture;
 pub mod foreign_keys;
 pub mod migration;
 pub mod order;
+pub mod read_through;
 #[cfg(feature = "test-support")]
 pub mod snapshot;
 
@@ -20,6 +21,7 @@ pub use database::{DATABASE_FILE, Database};
 pub use error::StoreError;
 pub use migration::{Migration, MigrationSet, Migrations, Tier};
 pub use order::composition_order;
+pub use read_through::{CacheWrite, HasErrorCode, Read, ReadError, Source, read_through};
 /// Re-exported so callers query through the version the store links.
 pub use rusqlite;
 
