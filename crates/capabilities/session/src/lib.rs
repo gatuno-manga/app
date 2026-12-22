@@ -10,9 +10,14 @@
 //! [`Session::refresh`] is the single-flight refresh entry over the [`RefreshPort`]; only a
 //! refused refresh ends the session, and it is reported through [`Session::session_ended`].
 //!
+//! The session refreshes the token on its own before it expires, on the runtime given to
+//! [`Session::build`]. [`Session::pause_refresh`], [`Session::resume_refresh`] and
+//! [`Session::server_reachable_again`] are the entries the app tier calls.
+//!
 //! No token or cookie value is part of a type that crosses the FFI: the crate exports none.
 
 mod refresh;
+mod schedule;
 mod secret_store;
 mod session;
 mod stored;
@@ -26,7 +31,7 @@ pub use refresh::{Clock, RefreshError, RefreshOutcome, RefreshPort, RefreshedTok
 pub use secret_store::{
     InvalidSecretName, Owner, Secret, SecretId, SecretName, SecretStore, SecretStoreError,
 };
-pub use session::{Detached, Session, SessionError};
+pub use session::{Detached, Session, SessionError, SessionWiring};
 pub use stored::{Cookies, Credentials};
 #[cfg(feature = "test-support")]
 pub use test_support::{TestAuth, TestWiring};

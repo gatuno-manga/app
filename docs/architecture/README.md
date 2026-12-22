@@ -848,6 +848,15 @@ under it. The same rule covers the Logout button, a "session ended" report and
 a stack restored after process death. A user on a destination open to guests
 stays there. None of the three cases answers sign-in.
 
+**Scheduled refresh** (#561). `Session::build` starts one task on the runtime it
+is given. It refreshes 1 minute before expiry, backs off from 30 s to 5 min after
+a failure, and never starts a timed refresh less than 30 s after the one before.
+The delay is computed from the wall clock when it is planned: on new tokens and
+on resume, not when the clock changes. Sign-out leaves it idle. After a refused
+refresh the timer, the resume entry and the "server is reachable again" entry do
+nothing until the tokens change. That last entry also refreshes an expired token
+while paused, once, and starts no timer.
+
 **Session and account.** `session` exposes identity (user id and roles,
 decoded from the token) as part of the auth state; `account` owns everything
 fetched from the profile endpoint. When a refresh is refused, `session` only

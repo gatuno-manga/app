@@ -130,7 +130,7 @@ impl Session {
     /// [`Session::session_ended`] and the app tier signs out, `SignedOut` when there was no
     /// session or it ended during the refresh, `Store` when the new tokens were not saved.
     pub async fn refresh(&self) -> Result<(), RefreshError> {
-        match self.flights.join() {
+        match self.state().flights.join() {
             Role::Follower(receiver) => Flights::follow(receiver).await,
             Role::Leader(sender) => self.lead(sender).await,
         }
@@ -143,13 +143,13 @@ impl Session {
     /// As [`Session::refresh`].
     pub async fn refresh_if_expired(&self) -> Result<(), RefreshError> {
         match self.access_expires_at() {
-            Some(expires_at) if self.clock.now_secs() >= expires_at => self.refresh().await,
+            Some(expires_at) if self.state().clock.now_secs() >= expires_at => self.refresh().await,
             _ => Ok(()),
         }
     }
 
     async fn lead(&self, sender: watch::Sender<Answer>) -> Result<(), RefreshError> {
-        let _landing = Landing(&self.flights);
+        let _landing = Landing(&self.state().flights);
         let result = self.run().await;
         sender.send_replace(Some(result));
         result
@@ -158,7 +158,11 @@ impl Session {
     async fn run(&self) -> Result<(), RefreshError> {
         let start = self.refresh_start().ok_or(RefreshError::SignedOut)?;
         let held = start.held();
-        let outcome = self.port.refresh(held.origin(), held.refresh()).await;
+        let outcome = self
+            .state()
+            .port
+            .refresh(held.origin(), held.refresh())
+            .await;
         self.refresh_finish(&start, outcome)
     }
 }
