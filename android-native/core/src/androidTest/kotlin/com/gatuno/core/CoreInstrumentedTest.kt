@@ -22,6 +22,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import java.io.File
 
 @RunWith(AndroidJUnit4::class)
 class CoreInstrumentedTest {
@@ -31,8 +32,7 @@ class CoreInstrumentedTest {
     val temporary = TemporaryFolder(context.cacheDir)
 
     /** A `Core` built from a record over paths under a temporary directory. */
-    private fun core(): Core {
-        val root = temporary.newFolder()
+    private fun core(root: File = temporary.newFolder()): Core {
         val paths = StoragePaths.under(root)
         return Core(
             AppConfig(
@@ -58,7 +58,10 @@ class CoreInstrumentedTest {
 
     @Test
     fun aCoreIsBuiltFromARecordOverTemporaryPaths() {
-        core().use { assertTrue(it.logging().logFiles().isNotEmpty()) }
+        val root = temporary.newFolder()
+        core(root).use {
+            assertTrue(File(StoragePaths.under(root).storeDir.value, "gatuno.db").isFile)
+        }
     }
 
     @Test
