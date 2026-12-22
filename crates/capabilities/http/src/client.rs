@@ -4,9 +4,9 @@ use std::sync::{Arc, OnceLock};
 
 use bytes::Bytes;
 use gatuno_core::{RequestScope, ServerOrigin};
-use gatuno_session::Session;
+use gatuno_session::{RefreshPort, Session, Token};
 use http::header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, LOCATION, REFERER};
-use http::{HeaderMap, HeaderName, HeaderValue, Method};
+use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use tokio::task::AbortHandle;
 use url::Url;
 
@@ -16,6 +16,7 @@ use crate::constants::{
 };
 use crate::error::{BaseUrlAlreadySet, BuildError, HttpError};
 use crate::reachability::{Health, Link, Monitor, Reachability, drive};
+use crate::refresh::{HttpRefresh, carries_bearer, renew, retries_after_401};
 use crate::request::{RequestBuilder, Spec, Target};
 use crate::response::Response;
 use crate::transport::{Reply, SentRequest, Transport, WireResponse};
@@ -53,6 +54,15 @@ pub struct Http {
     device_id: String,
     link: Arc<Link>,
     probe: AbortHandle,
+}
+
+/// The response a request ended on.
+#[derive(Debug)]
+struct Landed {
+    wire: WireResponse,
+    /// The session's access token the server answered 401 to, when a refresh and one retry
+    /// may help.
+    expired: Option<Token>,
 }
 
 /// One step of a request: the first, or a redirect.
@@ -98,6 +108,16 @@ impl Http {
     #[cfg(feature = "test-support")]
     pub(crate) fn link(&self) -> &Link {
         &self.link
+    }
+
+    /// The refresh call of this client, for the session (`AUTH-C15`). It holds the transport
+    /// and the device id, never the client or the session, so the session can own it.
+    #[must_use]
+    pub fn refresh_port(&self) -> Arc<dyn RefreshPort> {
+        Arc::new(HttpRefresh::new(
+            Arc::clone(&self.link),
+            self.device_id.clone(),
+        ))
     }
 
     /// Whether the server answers. It is reachable until disproved, also with no server set.
@@ -167,9 +187,17 @@ impl Http {
     /// session is dropped, success or failure.
     pub(crate) async fn execute(&self, spec: Spec) -> Result<Response, HttpError> {
         let scope = self.session.scope();
-        let outcome = follow(self, spec, &scope).await;
+        let outcome = exchange(self, spec, &scope).await;
         self.ensure_current(&scope)?;
         outcome
+    }
+
+    /// Gets a token newer than the refused one, through the session's single-flight entry.
+    async fn renew_after(&self, refused: Token) -> Result<(), HttpError> {
+        match self.base_url() {
+            Some(origin) => renew(Arc::clone(&self.session), origin.clone(), refused).await,
+            None => Err(HttpError::NoServer),
+        }
     }
 
     /// Only the server says anything about reachability.
@@ -199,13 +227,26 @@ impl Http {
         }
     }
 
-    fn sent_by(&self, hop: &Hop) -> Result<SentRequest, HttpError> {
-        Ok(SentRequest {
+    /// The request of a hop, and the session's access token it carries, if it carries one.
+    fn sent_by(&self, hop: &Hop) -> Result<(SentRequest, Option<Token>), HttpError> {
+        let mut headers = self.headers_for(&hop.url, &hop.headers)?;
+        let bearer = self.bearer_for(hop);
+        insert_bearer(&mut headers, bearer.as_ref())?;
+        let sent = SentRequest {
             method: hop.method.clone(),
             url: hop.url.clone(),
-            headers: self.headers_for(&hop.url, &hop.headers)?,
+            headers,
             body: hop.body.clone(),
-        })
+        };
+        Ok((sent, bearer))
+    }
+
+    /// The access token a hop gets: only on the server origin, not on an excluded URL
+    /// (`AUTH-C16`), and not when the caller set its own `Authorization`.
+    fn bearer_for(&self, hop: &Hop) -> Option<Token> {
+        self.server_origin_of(&hop.url)
+            .filter(|_| !hop.headers.contains_key(AUTHORIZATION) && carries_bearer(&hop.url))
+            .and_then(|origin| self.session.access_token_for(&origin))
     }
 
     /// The origin rule: the bearer token, the cookies and `x-device-id` go to the server origin
@@ -244,11 +285,6 @@ impl Http {
             HeaderName::from_static(DEVICE_ID_HEADER),
             Some(self.device_id.as_bytes()),
         )?;
-        let bearer = self
-            .session
-            .access_token_for(origin)
-            .map(|token| [b"Bearer ", token.expose().as_bytes()].concat());
-        insert_secret(headers, AUTHORIZATION, bearer.as_deref())?;
         let jar = self.session.cookies_for(origin);
         insert_secret(
             headers,
@@ -274,6 +310,52 @@ impl Link {
             Err(_) => Health::Missed,
         }
     }
+}
+
+impl Link {
+    /// Sends a request to the server and follows the redirects that stay on it, so nothing but
+    /// the server answers for it. Every reply counts for reachability. `None` when there is no
+    /// answer of the server.
+    pub async fn ask_server(
+        &self,
+        base: &ServerOrigin,
+        request: SentRequest,
+    ) -> Option<WireResponse> {
+        ask_from(self, base, request).await
+    }
+}
+
+async fn ask_from(link: &Link, base: &ServerOrigin, request: SentRequest) -> Option<WireResponse> {
+    let mut hop = Hop {
+        method: request.method,
+        url: request.url,
+        headers: request.headers,
+        body: request.body,
+    };
+    for _redirect in 0..=MAX_REDIRECTS {
+        let reply = link.transport.send(as_sent(&hop)).await;
+        link.monitor.observe(&reply);
+        let wire = reply.ok()?;
+        match redirect(&hop, &wire) {
+            Some(next) if is_on(base, &next.url) => hop = next,
+            Some(_) => return None,
+            None => return Some(wire),
+        }
+    }
+    None
+}
+
+fn as_sent(hop: &Hop) -> SentRequest {
+    SentRequest {
+        method: hop.method.clone(),
+        url: hop.url.clone(),
+        headers: hop.headers.clone(),
+        body: hop.body.clone(),
+    }
+}
+
+fn is_on(base: &ServerOrigin, url: &Url) -> bool {
+    ServerOrigin::new(&url.origin().ascii_serialization()).is_ok_and(|origin| origin == *base)
 }
 
 /// The probe and the redirects it follows.
@@ -315,24 +397,45 @@ fn health_of(wire: &WireResponse) -> Health {
     }
 }
 
-async fn follow(http: &Http, spec: Spec, scope: &RequestScope) -> Result<Response, HttpError> {
+/// The request, and after a 401 to the session's token one refresh and one retry of the whole
+/// request, body included: the server did not act on the refused one.
+async fn exchange(http: &Http, spec: Spec, scope: &RequestScope) -> Result<Response, HttpError> {
+    let first = follow(http, &spec, scope).await?;
+    let Some(refused) = first.expired else {
+        return finish(first.wire);
+    };
+    http.ensure_current(scope)?;
+    http.renew_after(refused).await?;
+    finish(follow(http, &spec, scope).await?.wire)
+}
+
+async fn follow(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<Landed, HttpError> {
     let mut hop = Hop {
         url: http.resolve(&spec.target)?,
-        method: spec.method,
-        headers: spec.headers,
-        body: spec.body,
+        method: spec.method.clone(),
+        headers: spec.headers.clone(),
+        body: spec.body.clone(),
     };
     for _redirect in 0..=MAX_REDIRECTS {
         http.ensure_current(scope)?;
-        let reply = http.link.transport.send(http.sent_by(&hop)?).await;
+        let (sent, bearer) = http.sent_by(&hop)?;
+        let reply = http.link.transport.send(sent).await;
         http.observe(&hop.url, &reply);
         let wire = reply?;
         match redirect(&hop, &wire) {
             Some(next) => hop = next,
-            None => return finish(wire),
+            None => return Ok(land(&hop.url, wire, bearer)),
         }
     }
     Err(HttpError::TooManyRedirects)
+}
+
+fn land(url: &Url, wire: WireResponse, bearer: Option<Token>) -> Landed {
+    let refused = wire.status == StatusCode::UNAUTHORIZED && retries_after_401(url);
+    Landed {
+        wire,
+        expired: bearer.filter(|_| refused),
+    }
 }
 
 fn parse_http(text: &str) -> Result<Url, HttpError> {
@@ -368,6 +471,11 @@ fn insert_secret(
     secret.set_sensitive(true);
     keep_or_insert(headers, name, secret);
     Ok(())
+}
+
+fn insert_bearer(headers: &mut HeaderMap, token: Option<&Token>) -> Result<(), HttpError> {
+    let bearer = token.map(|token| [b"Bearer ", token.expose().as_bytes()].concat());
+    insert_secret(headers, AUTHORIZATION, bearer.as_deref())
 }
 
 fn strip_credentials(headers: &mut HeaderMap) {

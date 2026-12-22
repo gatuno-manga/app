@@ -11,13 +11,16 @@
 //!
 //! Whether the server answers is a watchable value, [`Http::reachability`].
 //!
-//! The refresh call and the retry after a 401 are not here (#563).
+//! A 401 to the session's access token is refreshed once through the session and the request is
+//! retried once. The refresh call itself is [`Http::refresh_port`].
 
 mod client;
 pub mod constants;
 mod error;
 #[doc(hidden)]
 pub mod reachability;
+#[doc(hidden)]
+pub mod refresh;
 #[doc(hidden)]
 pub mod request;
 mod response;
