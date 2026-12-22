@@ -527,6 +527,29 @@ the store was already open):
    [The app tier](#the-app-tier)). No domain task starts before recovery has
    returned.
 
+**The start in `ffi`** (#380). `Core::new()` takes the config record and returns
+the `Core` or a typed init error. The error is `ffi`'s own, not a shared code,
+and has one variant per cause: recovery failed (with recovery's cause: storage
+full, I/O error or secret store), bootstrap file unreadable, storage
+unavailable, migration failed, secret store unavailable, and network
+unavailable (the async runtime or the TLS client cannot be set up).
+
+- The runtime, with its time driver, is created before step 2 and the crates are
+  built inside it, so a `build()` may spawn: `session` starts its refresh
+  schedule there and `http` its reachability probe. When a step fails, what was built is dropped and the
+  runtime is stopped, with a 5 s bound, before the error returns.
+- The log sinks are installed right after step 2, because recovery moves the log
+  directory: Info, or Debug in a debug build. A recovery failure is therefore
+  not in the log file.
+- `gatuno-session` needs the refresh call, which `gatuno-http` implements and is
+  built after it. `ffi` gives the session a port with an empty slot that answers
+  "transient" (the tokens are kept) until `Core` fills it (#563).
+- **One gate.** `Core` hands every `ffi` object the same gate, and every exported
+  command and subscription passes it; a source-scan test fails an export that
+  does not. The "changing server" state of #554 is added to the gate. The
+  accessors of `Core`, `version`, the value setters of `device` and the log file
+  list never refuse.
+
 **The config record** lives in the app crate (`gatuno-app`), in its `config`
 module. It cannot live in `gatuno-core`, because it holds ports whose traits are
 in `gatuno-session` and `gatuno-device`. It holds no logic: each directory is a
