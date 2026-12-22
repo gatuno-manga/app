@@ -14,6 +14,10 @@ pub const TABLE_FILE: &str = "architecture.toml";
 /// list in `[dev-dependencies]`.
 pub const TESTKIT: &str = "gatuno-testkit";
 
+/// The package of this check, the one tool crate the testkit may depend on, so that
+/// it can compare migration sets with the table (#634).
+pub const ARCHITECTURE: &str = "gatuno-architecture";
+
 /// The package of the bindings crate, the only one that depends on every
 /// feature crate.
 pub const FFI: &str = "gatuno-ffi";

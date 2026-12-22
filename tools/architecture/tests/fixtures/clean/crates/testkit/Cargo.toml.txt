@@ -7,3 +7,4 @@ edition = "2024"
 gatuno-core = { path = "../core" }
 gatuno-session = { path = "../capabilities/session" }
 gatuno-app = { path = "../app" }
+gatuno-architecture = { path = "../../tools/architecture" }
