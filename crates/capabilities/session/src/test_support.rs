@@ -5,10 +5,11 @@ use std::sync::Arc;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use gatuno_core::{ServerOrigin, UserId};
+use tokio::runtime::Handle;
 
 use crate::refresh::{Clock, RefreshOutcome, RefreshPort};
 use crate::secret_store::SecretStore;
-use crate::session::{Session, SessionError};
+use crate::session::{Session, SessionError, SessionWiring};
 use crate::stored::Credentials;
 use crate::token::Token;
 
@@ -56,6 +57,7 @@ pub struct TestWiring {
     origin: ServerOrigin,
     port: Arc<dyn RefreshPort>,
     clock: Arc<dyn Clock>,
+    schedule: Option<Handle>,
 }
 
 impl TestWiring {
@@ -66,7 +68,16 @@ impl TestWiring {
             origin,
             port,
             clock,
+            schedule: None,
         }
+    }
+
+    /// Runs the scheduled refresh on `runtime`, as `Session::build` does. Without this call
+    /// nothing is scheduled.
+    #[must_use]
+    pub fn scheduled_on(mut self, runtime: &Handle) -> Self {
+        self.schedule = Some(runtime.clone());
+        self
     }
 }
 
@@ -116,10 +127,16 @@ impl Session {
         auth: &TestAuth,
         wiring: TestWiring,
     ) -> Result<Self, SessionError> {
-        let session = Self::build(store, wiring.port, wiring.clock)?;
-        match credentials(wiring.origin, auth) {
-            Some(held) => session.store_rotated(held).map(|()| session),
-            None => Ok(session),
-        }
+        let ports = SessionWiring {
+            port: wiring.port,
+            clock: wiring.clock,
+        };
+        let session = Self::restored(store, ports)?;
+        credentials(wiring.origin, auth).map_or(Ok(()), |held| session.store_rotated(held))?;
+        wiring
+            .schedule
+            .iter()
+            .for_each(|runtime| session.start_schedule(runtime));
+        Ok(session)
     }
 }

@@ -4,9 +4,11 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gatuno_core::{Generation, RequestScope, ServerOrigin};
+use tokio::runtime::Handle;
 use tokio::sync::watch;
 
 use crate::refresh::{Clock, Flights, RefreshError, RefreshOutcome, RefreshPort};
+use crate::schedule::Events;
 use crate::secret_store::{Owner, Secret, SecretId, SecretName, SecretStore, SecretStoreError};
 use crate::stored::{Cookies, Credentials};
 use crate::token::{AuthState, Token};
@@ -116,11 +118,19 @@ impl<T> Slot<T> {
     }
 }
 
+/// Whether the held tokens may still be refreshed by the session on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Standing {
+    Usable,
+    Refused,
+}
+
 #[derive(Debug)]
 struct Inner {
     tokens: Slot<Credentials>,
     cookies: Slot<Cookies>,
     generation: Generation,
+    standing: Standing,
 }
 
 fn entry_id(name: &str) -> Result<SecretId, SessionError> {
@@ -128,9 +138,22 @@ fn entry_id(name: &str) -> Result<SecretId, SessionError> {
     Ok(SecretId::new(Owner::Session, name))
 }
 
-/// The session capability object, built once by `gatuno-ffi` in tier order.
+/// The refresh port and the clock `build` takes.
 #[derive(Debug)]
-pub struct Session {
+pub struct SessionWiring {
+    /// The refresh request.
+    pub port: Arc<dyn RefreshPort>,
+    /// The wall clock the expiry of a token is compared with.
+    pub clock: Arc<dyn Clock>,
+}
+
+/// What the session and its schedule task share.
+#[derive(Debug)]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "unreachable_pub forbids `pub` here, and this type is not exported"
+)]
+pub(crate) struct State {
     store: Arc<dyn SecretStore>,
     pub(super) port: Arc<dyn RefreshPort>,
     pub(super) clock: Arc<dyn Clock>,
@@ -139,10 +162,19 @@ pub struct Session {
     auth: watch::Sender<AuthState>,
     saved: watch::Sender<u64>,
     ended: watch::Sender<u64>,
+    pub(super) events: watch::Sender<Events>,
+}
+
+/// The session capability object, built once by `gatuno-ffi` in tier order.
+#[derive(Debug)]
+pub struct Session {
+    state: Arc<State>,
 }
 
 impl Session {
-    /// Restores the session from the secret store.
+    /// Restores the session from the secret store and starts the scheduled refresh on
+    /// `runtime`, which must have its time driver enabled. The task ends when the session is
+    /// dropped.
     ///
     /// An invalidated key ends the session cleanly: the owner is cleared and the state is signed
     /// out. Stored bytes that cannot be read count as no session.
@@ -152,58 +184,92 @@ impl Session {
     /// cleared and the user is not signed out; the caller reports an init error with Retry.
     pub fn build(
         store: Arc<dyn SecretStore>,
-        port: Arc<dyn RefreshPort>,
-        clock: Arc<dyn Clock>,
+        wiring: SessionWiring,
+        runtime: &Handle,
+    ) -> Result<Self, SessionError> {
+        let session = Self::restored(store, wiring)?;
+        session.start_schedule(runtime);
+        Ok(session)
+    }
+
+    /// The session without its schedule.
+    pub(super) fn restored(
+        store: Arc<dyn SecretStore>,
+        wiring: SessionWiring,
     ) -> Result<Self, SessionError> {
         let (tokens_id, cookies_id) = (entry_id("tokens")?, entry_id("cookies")?);
         let (tokens, cookies) = restore(store.as_ref(), &tokens_id, &cookies_id)?;
-        let state = state_of(tokens.as_ref());
+        let auth = state_of(tokens.as_ref());
         let inner = Inner {
             tokens: Slot::new(tokens_id, tokens, Credentials::encode),
             cookies: Slot::new(cookies_id, cookies, Cookies::encode),
             generation: Generation::new(0),
+            standing: Standing::Usable,
         };
-        Ok(Self {
+        Ok(Self::over(Arc::new(State {
             store,
-            port,
-            clock,
+            port: wiring.port,
+            clock: wiring.clock,
             flights: Flights::default(),
             ended: watch::Sender::new(0),
-            auth: watch::Sender::new(state),
+            auth: watch::Sender::new(auth),
             saved: watch::Sender::new(0),
+            events: watch::Sender::new(Events::default()),
             inner: Mutex::new(inner),
-        })
+        })))
+    }
+
+    pub(super) const fn over(state: Arc<State>) -> Self {
+        Self { state }
+    }
+
+    pub(super) const fn state(&self) -> &Arc<State> {
+        &self.state
+    }
+
+    /// Seconds until the access token expires, zero once it has. `None` when there is no token
+    /// to refresh: signed out, refused, or no expiry claim.
+    pub(super) fn seconds_left(&self) -> Option<u64> {
+        let usable = self.lock().standing == Standing::Usable;
+        let expires_at = self.access_expires_at().filter(|_| usable)?;
+        Some(expires_at.saturating_sub(self.state.clock.now_secs()))
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+        self.state
+            .inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The auth state. A late subscriber sees the current value.
     #[must_use]
     pub fn auth_state(&self) -> Watch<AuthState> {
-        Watch::new(self.auth.subscribe())
+        Watch::new(self.state.auth.subscribe())
     }
 
     /// How many sign-ins have had their tokens saved. It rises only after the secret store
     /// accepted the write.
     #[must_use]
     pub fn saved_sign_ins(&self) -> Watch<u64> {
-        Watch::new(self.saved.subscribe())
+        Watch::new(self.state.saved.subscribe())
     }
 
     /// How many times a refresh was refused. The app tier watches it and runs the sign-out flow;
     /// this crate does not.
     #[must_use]
     pub fn session_ended(&self) -> Watch<u64> {
-        Watch::new(self.ended.subscribe())
+        Watch::new(self.state.ended.subscribe())
     }
 
     /// The generation and the user id, read when a request starts.
     #[must_use]
     pub fn scope(&self) -> RequestScope {
         let inner = self.lock();
-        let scope = RequestScope::new(inner.generation, self.auth.borrow().user_id().cloned());
+        let scope = RequestScope::new(
+            inner.generation,
+            self.state.auth.borrow().user_id().cloned(),
+        );
         drop(inner);
         scope
     }
@@ -258,7 +324,8 @@ impl Session {
     /// store call writes them again. An invalidation ends the session instead.
     pub fn store_sign_in(&self, credentials: Credentials) -> Result<(), SessionError> {
         self.store_rotated(credentials)?;
-        self.saved
+        self.state
+            .saved
             .send_modify(|count| *count = count.saturating_add(1));
         Ok(())
     }
@@ -275,6 +342,7 @@ impl Session {
 
     fn rotate(&self, inner: &mut Inner, credentials: Credentials) -> Result<(), SecretStoreError> {
         inner.tokens.set(credentials);
+        inner.standing = Standing::Usable;
         self.publish(inner);
         let tokens = self.flush_tokens(inner);
         // A cookie write that fails stays pending and is logged; it is not this call's result.
@@ -315,14 +383,16 @@ impl Session {
     ) -> Result<(), RefreshError> {
         match verdict {
             Ok(renewed) => Ok(self.rotate(inner, renewed)?),
-            Err(RefreshError::SessionEnded) => self.report_ended(),
+            Err(RefreshError::SessionEnded) => self.report_ended(inner),
             Err(error) => Err(error),
         }
     }
 
-    fn report_ended(&self) -> Result<(), RefreshError> {
+    fn report_ended(&self, inner: &mut Inner) -> Result<(), RefreshError> {
+        inner.standing = Standing::Refused;
         tracing::warn!("refresh refused; session ended");
-        self.ended
+        self.state
+            .ended
             .send_modify(|count| *count = count.saturating_add(1));
         Err(RefreshError::SessionEnded)
     }
@@ -347,7 +417,7 @@ impl Session {
         let credentials = inner.tokens.take();
         inner.cookies.take();
         self.bump(&mut inner);
-        let cleared = clear_persisted(self.store.as_ref(), &inner);
+        let cleared = clear_persisted(self.state.store.as_ref(), &inner);
         drop(inner);
         Detached {
             credentials,
@@ -357,22 +427,25 @@ impl Session {
 
     fn publish(&self, inner: &Inner) {
         let state = state_of(inner.tokens.value.as_ref());
-        self.auth
+        self.state
+            .auth
             .send_if_modified(|current| replace_if_changed(current, state));
+        self.state.events.send_modify(Events::tokens_changed);
     }
 
     fn bump(&self, inner: &mut Inner) {
         inner.generation = inner.generation.next().unwrap_or(inner.generation);
+        inner.standing = Standing::Usable;
         self.publish(inner);
     }
 
     fn flush_tokens(&self, inner: &mut Inner) -> Result<(), SecretStoreError> {
-        let result = inner.tokens.flush(self.store.as_ref());
+        let result = inner.tokens.flush(self.state.store.as_ref());
         self.after_write(inner, result)
     }
 
     fn flush_cookies(&self, inner: &mut Inner) -> Result<(), SecretStoreError> {
-        let result = inner.cookies.flush(self.store.as_ref());
+        let result = inner.cookies.flush(self.state.store.as_ref());
         self.after_write(inner, result)
     }
 
@@ -396,7 +469,8 @@ impl Session {
         inner.tokens.take();
         inner.cookies.take();
         self.bump(inner);
-        self.store
+        self.state
+            .store
             .clear_owner(Owner::Session)
             .unwrap_or_else(log_clear_failed);
     }
