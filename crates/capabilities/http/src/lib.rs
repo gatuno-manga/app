@@ -9,16 +9,21 @@
 //! No response body is decoded: no decompression feature of reqwest is enabled, so a
 //! `Content-Encoding` the server sets reaches the caller with the bytes as sent.
 //!
+//! Whether the server answers is a watchable value, [`Http::reachability`].
+//!
 //! The refresh call and the retry after a 401 are not here (#563).
 
 mod client;
 pub mod constants;
 mod error;
 #[doc(hidden)]
+pub mod reachability;
+#[doc(hidden)]
 pub mod request;
 mod response;
 #[doc(hidden)]
 pub mod transport;
+mod watch;
 
 #[cfg(feature = "test-support")]
 mod test_support;
@@ -26,6 +31,8 @@ mod test_support;
 pub use client::{Config, Http};
 pub use constants::endpoint;
 pub use error::{BaseUrlAlreadySet, BuildError, HttpError};
+pub use reachability::Reachability;
 pub use request::{RequestBuilder, Target};
 pub use response::Response;
 pub use transport::{Reply, ReplyFuture, SentRequest, TransportFailure, WireResponse};
+pub use watch::Watch;
