@@ -1376,6 +1376,7 @@ dependencies = [
 name = "gatuno-testkit"
 version = "0.1.0"
 dependencies = [
+ "gatuno-architecture",
  "gatuno-device",
  "gatuno-session",
  "gatuno-store",

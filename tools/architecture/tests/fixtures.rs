@@ -197,6 +197,11 @@ fn tool_crate_depending_on_a_workspace_crate_is_reported() -> TestResult {
 }
 
 #[test]
+fn tool_crate_other_than_testkit_depending_on_architecture_is_reported() -> TestResult {
+    assert_reports("manifest_tool_depends_on_architecture", "tool-dependency")
+}
+
+#[test]
 fn test_support_in_dependencies_is_reported() -> TestResult {
     assert_reports(
         "manifest_test_support_in_dependencies",

@@ -10,7 +10,7 @@ use toml::{Table as TomlTable, Value};
 
 use crate::error::CheckError;
 use crate::report::Violation;
-use crate::table::{Crate, FFI, TABLE_FILE, TESTKIT, Table, Tier};
+use crate::table::{ARCHITECTURE, Crate, FFI, TABLE_FILE, TESTKIT, Table, Tier};
 
 /// A workspace crate has no row in the table.
 pub const TABLE_MISSING_CRATE: &str = "table-missing-crate";
@@ -239,7 +239,8 @@ fn judge(source: &Crate, target: &Crate, kind: Kind) -> Option<&'static str> {
 }
 
 fn from_tool(source: &Crate, target: &Crate) -> Option<&'static str> {
-    let allowed = source.package == TESTKIT && target.tier < Tier::Ffi;
+    let testkit = source.package == TESTKIT;
+    let allowed = testkit && (target.tier < Tier::Ffi || target.package == ARCHITECTURE);
     (!allowed).then_some(TOOL_DEPENDENCY)
 }
 

@@ -11,6 +11,7 @@
 //! - [`block_on_paused`]: the same on a current-thread runtime with the clock paused; see [`time`].
 //! - [`TempSqlite`]: a database file in a temporary directory.
 //! - [`in_memory_store`]: an in-memory store with a chosen list of migration sets.
+//! - [`check_sets_against_table`]: compares migration sets with `architecture.toml`.
 
 mod biometric;
 mod error;
@@ -20,6 +21,7 @@ mod runtime;
 mod secret_store;
 mod sqlite;
 mod store;
+mod table_check;
 pub mod time;
 mod tls;
 
@@ -31,6 +33,7 @@ pub use runtime::{block_on, block_on_paused};
 pub use secret_store::FakeSecretStore;
 pub use sqlite::TempSqlite;
 pub use store::in_memory_store;
+pub use table_check::{check_sets_against_table, declared};
 pub use tls::TestCa;
 /// Re-exported so tests mount stubs with the same wiremock version as the fixture.
 pub use wiremock;

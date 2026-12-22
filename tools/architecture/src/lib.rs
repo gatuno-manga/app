@@ -4,12 +4,14 @@
 //! and same-tier edges. From it the tool generates `arch-lint.toml`, checks
 //! that the committed file equals the output, runs arch-lint with it, checks
 //! the manifests against the tier rules and checks that every Rust feature
-//! crate has a Kotlin module.
+//! crate has a Kotlin module. [`migrations`] compares the migration sets a crate
+//! declares with the table; the crates that own sets call it from a test.
 
 pub mod error;
 pub mod generate;
 pub mod kotlin;
 pub mod manifests;
+pub mod migrations;
 pub mod report;
 pub mod table;
 

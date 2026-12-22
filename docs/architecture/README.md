@@ -78,8 +78,10 @@ Notes on the table:
   ([The app tier](#the-app-tier)).
 - **The tool tier** is outside the tier order (#541). A crate of the app tiers
   never lists a tool crate in `[dependencies]` or `[build-dependencies]`.
-  `gatuno-testkit` may depend on any crate below `ffi`. `uniffi-bindgen` and
-  `gatuno-architecture` depend on no workspace crate.
+  `gatuno-testkit` may depend on any crate below `ffi`, and on
+  `gatuno-architecture`, so that it can compare migration sets with the table
+  (#634). `uniffi-bindgen` and `gatuno-architecture` depend on no workspace
+  crate.
 - **Dev-dependencies** follow the same tier rules with one addition: any crate
   may list `gatuno-testkit`. A dev-dependency on a higher tier, or on a
   same-tier crate the table does not list, fails the check. Fakes are used
