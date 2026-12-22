@@ -470,8 +470,24 @@ watches the lifecycle value itself.
 
 **Proposed:** reachability is owned by `http` and is defined as: request
 outcomes, plus a probe with backoff while unreachable, and "reachable" is
-reported only after it has held for a short stable period. The stable period
-and the probe interval are set by the task that builds it.
+reported only after it has held for a short stable period. As built (#377):
+
+- The value is reachable until something disproves it, also with no server
+  set, where no probe runs.
+- Only the server origin counts. A request that cannot connect, breaks or
+  times out flips the value at once and a probe confirms. A 502, 503 or 504
+  only triggers a probe. A refused certificate and any other status do not
+  flip it.
+- The probe is `GET /health/liveness` with no credentials, and only a 2xx
+  passes. It runs at start, when the base URL is set, on "network changed" and
+  on "resumed".
+- While unreachable it runs after 2, 4, 8 and 16 s, then every 30 s. "Network
+  changed" and "resumed" probe at once and restart these steps.
+- The stable period is 2 s. A passed probe, or any answer to a request other
+  than 502, 503 or 504, starts it, and a second probe at its end must pass. A
+  failure inside it cancels it.
+- `http` spawns the probe task when it is built, so `build()` is called inside
+  the tokio runtime; the task stops when the object is dropped.
 
 ## Startup
 

@@ -9,6 +9,17 @@ pub const RECEIVE_TIMEOUT: Duration = Duration::from_secs(3);
 /// The most redirects one request follows.
 pub const MAX_REDIRECTS: usize = 10;
 
+/// How long the server must keep answering before it is reported reachable again.
+pub const STABLE_PERIOD: Duration = Duration::from_secs(2);
+/// The delays between probes while the server is unreachable; the last one repeats.
+pub const PROBE_BACKOFF: [Duration; 5] = [
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+    Duration::from_secs(8),
+    Duration::from_secs(16),
+    Duration::from_secs(30),
+];
+
 /// The `Referer` of every request, as in v0.4.1.
 pub const REFERER: &str = "https://gatuno.canto.internal/";
 /// The `x-client-platform` header, sent to the server origin.

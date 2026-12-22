@@ -7,16 +7,19 @@ use gatuno_core::{RequestScope, ServerOrigin};
 use gatuno_session::Session;
 use http::header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, LOCATION, REFERER};
 use http::{HeaderMap, HeaderName, HeaderValue, Method};
+use tokio::task::AbortHandle;
 use url::Url;
 
 use crate::constants::{
     CLIENT_PLATFORM, CLIENT_PLATFORM_HEADER, DEVICE_ID_HEADER, MAX_REDIRECTS,
-    REFERER as REFERER_VALUE,
+    REFERER as REFERER_VALUE, endpoint,
 };
 use crate::error::{BaseUrlAlreadySet, BuildError, HttpError};
+use crate::reachability::{Health, Link, Monitor, Reachability, drive};
 use crate::request::{RequestBuilder, Spec, Target};
 use crate::response::Response;
-use crate::transport::{SentRequest, Transport, WireResponse};
+use crate::transport::{Reply, SentRequest, Transport, WireResponse};
+use crate::watch::Watch;
 
 /// What the client is built from, all values: `Core` (#380) reads the bootstrap file and the
 /// device id and passes them in. This crate reads no file.
@@ -47,9 +50,9 @@ impl Config {
 #[derive(Debug)]
 pub struct Http {
     session: Arc<Session>,
-    base: OnceLock<ServerOrigin>,
     device_id: String,
-    transport: Transport,
+    link: Arc<Link>,
+    probe: AbortHandle,
 }
 
 /// One step of a request: the first, or a redirect.
@@ -65,30 +68,58 @@ impl Http {
     /// Builds the client. Without a base URL it is in the "no server" state until
     /// [`Http::set_base_url`].
     ///
+    /// It spawns the reachability probe on the current tokio runtime; the task stops when the
+    /// client is dropped.
+    ///
+    /// # Panics
+    /// When it is called outside a tokio runtime.
+    ///
     /// # Errors
     /// [`BuildError`] when the TLS client cannot be set up.
     pub fn build(config: Config) -> Result<Self, BuildError> {
-        Ok(Self::over(config, Transport::network()?))
+        Ok(Self::over(config, Transport::network()?, Monitor::new()))
     }
 
-    pub(crate) fn over(config: Config, transport: Transport) -> Self {
+    pub(crate) fn over(config: Config, transport: Transport, monitor: Monitor) -> Self {
+        let link = Arc::new(Link {
+            base: config.base_url.map_or_else(OnceLock::new, OnceLock::from),
+            transport,
+            monitor,
+        });
+        let probe = tokio::spawn(drive(Arc::clone(&link))).abort_handle();
         Self {
             session: config.session,
-            base: config.base_url.map_or_else(OnceLock::new, OnceLock::from),
             device_id: config.device_id,
-            transport,
+            link,
+            probe,
         }
     }
 
     #[cfg(feature = "test-support")]
-    pub(crate) const fn transport(&self) -> &Transport {
-        &self.transport
+    pub(crate) fn link(&self) -> &Link {
+        &self.link
+    }
+
+    /// Whether the server answers. It is reachable until disproved, also with no server set.
+    #[must_use]
+    pub fn reachability(&self) -> Watch<Reachability> {
+        self.link.monitor.watch()
+    }
+
+    /// The device's network changed: probe the server now.
+    pub fn network_changed(&self) {
+        self.link.monitor.check();
+    }
+
+    /// The app is in the foreground again: probe the server now.
+    pub fn resumed(&self) {
+        self.link.monitor.check();
     }
 
     /// The server origin, `None` in the "no server" state.
     #[must_use]
     pub fn base_url(&self) -> Option<&ServerOrigin> {
-        self.base.get()
+        self.link.base.get()
     }
 
     /// Sets the server for first set-up. It is not for a server change, which restarts the
@@ -97,7 +128,9 @@ impl Http {
     /// # Errors
     /// [`BaseUrlAlreadySet`] when a base URL is set; nothing changes.
     pub fn set_base_url(&self, origin: ServerOrigin) -> Result<(), BaseUrlAlreadySet> {
-        self.base.set(origin).map_err(|_| BaseUrlAlreadySet)
+        self.link.base.set(origin).map_err(|_| BaseUrlAlreadySet)?;
+        self.link.monitor.check();
+        Ok(())
     }
 
     /// A `GET`. `target` is a path of the server (starts with `/`) or a full URL.
@@ -139,6 +172,13 @@ impl Http {
         outcome
     }
 
+    /// Only the server says anything about reachability.
+    fn observe(&self, url: &Url, reply: &Reply) {
+        self.server_origin_of(url)
+            .into_iter()
+            .for_each(|_| self.link.monitor.observe(reply));
+    }
+
     fn ensure_current(&self, scope: &RequestScope) -> Result<(), HttpError> {
         scope
             .is_current(&self.session.scope())
@@ -149,6 +189,7 @@ impl Http {
     fn resolve(&self, target: &Target) -> Result<Url, HttpError> {
         match target {
             Target::Path(path) => self
+                .link
                 .base
                 .get()
                 .map(|base| format!("{base}{path}"))
@@ -185,7 +226,7 @@ impl Http {
     fn server_origin_of(&self, url: &Url) -> Option<ServerOrigin> {
         ServerOrigin::new(&url.origin().ascii_serialization())
             .ok()
-            .filter(|origin| self.base.get() == Some(origin))
+            .filter(|origin| self.base_url() == Some(origin))
     }
 
     fn add_server_headers(
@@ -217,6 +258,63 @@ impl Http {
     }
 }
 
+impl Drop for Http {
+    fn drop(&mut self) {
+        self.probe.abort();
+    }
+}
+
+impl Link {
+    /// Asks the health endpoint. It goes straight to the transport, so it carries no token, no
+    /// cookie and no device id, never refreshes a token and is not observed as a request.
+    pub async fn probe(&self, base: &ServerOrigin) -> Health {
+        let url = parse_http(&format!("{base}{}", endpoint::HEALTH_LIVENESS));
+        match url {
+            Ok(first) => probe_from(&self.transport, first).await,
+            Err(_) => Health::Missed,
+        }
+    }
+}
+
+/// The probe and the redirects it follows.
+async fn probe_from(transport: &Transport, url: Url) -> Health {
+    let mut hop = Hop {
+        method: Method::GET,
+        url,
+        headers: HeaderMap::new(),
+        body: None,
+    };
+    for _redirect in 0..=MAX_REDIRECTS {
+        let reply = transport.send(bare(&hop)).await;
+        match reply.map(|wire| (redirect(&hop, &wire), health_of(&wire))) {
+            Ok((Some(next), _)) => hop = next,
+            Ok((None, health)) => return health,
+            Err(_) => return Health::Missed,
+        }
+    }
+    Health::Missed
+}
+
+/// A probe request: the `Referer` and nothing else.
+fn bare(hop: &Hop) -> SentRequest {
+    let mut headers = HeaderMap::new();
+    headers.insert(REFERER, HeaderValue::from_static(REFERER_VALUE));
+    SentRequest {
+        method: hop.method.clone(),
+        url: hop.url.clone(),
+        headers,
+        body: None,
+    }
+}
+
+fn health_of(wire: &WireResponse) -> Health {
+    if wire.status.is_success() {
+        Health::Passed
+    } else {
+        Health::Missed
+    }
+}
+
 async fn follow(http: &Http, spec: Spec, scope: &RequestScope) -> Result<Response, HttpError> {
     let mut hop = Hop {
         url: http.resolve(&spec.target)?,
@@ -226,7 +324,9 @@ async fn follow(http: &Http, spec: Spec, scope: &RequestScope) -> Result<Respons
     };
     for _redirect in 0..=MAX_REDIRECTS {
         http.ensure_current(scope)?;
-        let wire = http.transport.send(http.sent_by(&hop)?).await?;
+        let reply = http.link.transport.send(http.sent_by(&hop)?).await;
+        http.observe(&hop.url, &reply);
+        let wire = reply?;
         match redirect(&hop, &wire) {
             Some(next) => hop = next,
             None => return finish(wire),

@@ -74,10 +74,17 @@ fn try_client(
     base: Option<ServerOrigin>,
     script: impl Fn(SentRequest) -> ReplyFuture + Send + Sync + 'static,
 ) -> Result<Http, Box<dyn Error>> {
-    Ok(Http::with_transport(
-        Config::new(try_session(USER)?, base, "device-1"),
-        script,
-    ))
+    let config = Config::new(try_session(USER)?, base, "device-1");
+    try_over(config, script)
+}
+
+/// The constructor spawns the probe task, so it needs a runtime. This one ends before the task
+/// runs: these tests see only their own requests.
+fn try_over(
+    config: Config,
+    script: impl Fn(SentRequest) -> ReplyFuture + Send + Sync + 'static,
+) -> Result<Http, Box<dyn Error>> {
+    try_run(async { Http::with_transport(config, script) })
 }
 
 fn try_run<T>(future: impl Future<Output = T>) -> Result<T, Box<dyn Error>> {
@@ -412,10 +419,11 @@ fn a_content_encoded_response_keeps_its_bytes_and_headers() {
 fn a_result_from_an_older_generation_is_dropped() {
     let held = session!(USER);
     let config = Config::new(Arc::clone(&held), Some(origin!()), "device-1");
-    let http = Http::with_transport(config, move |_sent| {
+    let http = try_over(config, move |_sent| {
         held.detach();
         answer(Ok(response(200)))
-    });
+    })
+    .expect("setup");
     assert_eq!(error_of!(&http, "/books"), HttpError::Stale);
 }
 
@@ -423,10 +431,11 @@ fn a_result_from_an_older_generation_is_dropped() {
 fn a_failure_from_an_older_generation_is_dropped_too() {
     let held = session!(USER);
     let config = Config::new(Arc::clone(&held), Some(origin!()), "device-1");
-    let http = Http::with_transport(config, move |_sent| {
+    let http = try_over(config, move |_sent| {
         held.detach();
         answer(Err(TransportFailure::Offline))
-    });
+    })
+    .expect("setup");
     assert_eq!(error_of!(&http, "/books"), HttpError::Stale);
 }
 
@@ -435,7 +444,7 @@ fn a_result_for_another_user_is_dropped() {
     let held = session!(USER);
     let config = Config::new(Arc::clone(&held), Some(origin!()), "device-1");
     let server = origin!();
-    let http = Http::with_transport(config, move |_sent| {
+    let http = try_over(config, move |_sent| {
         let other = Credentials::new(
             server.clone(),
             Token::new(OTHER_TOKEN),
@@ -443,7 +452,8 @@ fn a_result_for_another_user_is_dropped() {
         );
         held.store_rotated(other).ok();
         answer(Ok(response(200)))
-    });
+    })
+    .expect("setup");
     assert_eq!(error_of!(&http, "/books"), HttpError::Stale);
 }
 
