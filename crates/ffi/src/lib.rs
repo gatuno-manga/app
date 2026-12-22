@@ -28,9 +28,12 @@ mod core;
 mod core_object;
 mod device;
 mod downloads;
+pub mod gate;
+mod gate_guard;
 mod home;
 mod http;
 mod images;
+mod init_error;
 mod logging;
 #[cfg(target_os = "android")]
 pub mod platform_verifier;
@@ -39,10 +42,13 @@ mod profile;
 mod progress;
 mod reader;
 mod realtime;
+pub mod refresh_port;
 mod session;
 mod settings;
+pub mod start;
 mod store;
 
 pub use core_object::Core;
+pub use init_error::InitError;
 
 uniffi::setup_scaffolding!();

@@ -7,18 +7,44 @@ use std::sync::Arc;
 #[cfg(test)]
 use std::sync::{Mutex, PoisonError};
 
-use gatuno_session::{Owner, Secret, SecretId, SecretStoreError};
+use gatuno_session::{Owner, RefreshPort, Secret, SecretId, SecretStoreError, SessionWiring};
+use tokio::runtime::Handle;
+
+use crate::gate::Gate;
+use crate::init_error::InitError;
+use crate::refresh_port::SystemClock;
 
 /// The session object, held by `Core` and returned by its accessor. It has no `UniFFI`
 /// constructor: Kotlin gets it from `Core`.
 #[derive(Debug, uniffi::Object)]
-pub struct Session {}
+pub struct Session {
+    inner: Arc<gatuno_session::Session>,
+    _gate: Gate,
+}
 
 impl Session {
-    /// Builds the object. It wraps nothing yet: `gatuno_session::Session::build` needs the
-    /// secret store and can fail, and `Core` (#380) wires that.
-    pub(crate) const fn build() -> Self {
-        Self {}
+    /// Builds the object over the persisted session. The one place `gatuno_session` is built.
+    /// It runs inside the runtime of `Core`, where the refresh schedule is spawned.
+    pub(crate) fn open(
+        gate: Gate,
+        store: Arc<dyn gatuno_session::SecretStore>,
+        port: Arc<dyn RefreshPort>,
+    ) -> Result<Self, InitError> {
+        let wiring = SessionWiring {
+            port,
+            clock: Arc::new(SystemClock),
+        };
+        let inner = gatuno_session::Session::build(store, wiring, &Handle::current())
+            .map_err(|_| InitError::SecretStoreUnavailable)?;
+        Ok(Self {
+            inner: Arc::new(inner),
+            _gate: gate,
+        })
+    }
+
+    /// The crate's object, for the crates built over it.
+    pub(crate) fn inner(&self) -> Arc<gatuno_session::Session> {
+        Arc::clone(&self.inner)
     }
 
     /// The Rust secret store over the interface the shell handed over.

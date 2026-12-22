@@ -15,18 +15,22 @@ use gatuno_app::config::{
 use gatuno_core::{BookId, ChapterId, DeviceId, ErrorCode, Generation, ServerOrigin, UserId};
 use gatuno_device::ElapsedRealtime;
 
+use crate::gate::Gate;
+
 /// The `core` object, held by `Core` and returned by its accessor. It has no `UniFFI`
 /// constructor: Kotlin gets it from `Core`.
 #[derive(Debug, uniffi::Object)]
 pub struct CoreInfo {
     _inner: gatuno_core::CoreInfo,
+    _gate: Gate,
 }
 
 impl CoreInfo {
     /// Builds the object over the crate's own.
-    pub(crate) const fn build() -> Self {
+    pub(crate) const fn build(gate: Gate) -> Self {
         Self {
             _inner: gatuno_core::CoreInfo::build(),
+            _gate: gate,
         }
     }
 }

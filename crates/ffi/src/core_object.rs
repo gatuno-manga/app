@@ -4,90 +4,111 @@ use std::sync::Arc;
 
 #[cfg(feature = "test-probes")]
 use gatuno_core::{ErrorCode, UserId};
+use tokio::runtime::Runtime;
 
+use crate::app_config::AppConfig;
+use crate::gate::Gate;
+use crate::init_error::InitError;
+use crate::start::{Steps, start};
 use crate::{
     account, app, app_lock, authentication, book_details, book_requests, browse, certificates,
     content, core, device, downloads, home, http, images, logging, preferences, profile, progress,
     reader, realtime, session, settings, store,
 };
 
-/// Declares the typed fields of `Core`, their accessors and the one function that builds them,
-/// all from the list below, which is the tier order: core, capabilities, domains, features,
-/// then the app crate.
-macro_rules! crates {
-    ($($field:ident: $module:ident::$object:ident),+ $(,)?) => {
-        /// Entry point of the Rust core. One instance lives for the whole process. It holds
-        /// one object per crate, built once in tier order.
-        #[derive(Debug, uniffi::Object)]
-        pub struct Core {
-            $($field: Arc<$module::$object>,)+
-        }
+/// Entry point of the Rust core. One instance lives for the whole process. It holds one object
+/// per crate, built once in tier order, and owns the async runtime.
+#[derive(Debug, uniffi::Object)]
+pub struct Core {
+    crates: crate::start::Crates,
+    #[cfg_attr(
+        not(feature = "test-probes"),
+        expect(
+            dead_code,
+            reason = "only the probes run a command through Core itself"
+        )
+    )]
+    gate: Gate,
+    /// Last, so the objects are dropped while it still runs.
+    _runtime: Runtime,
+}
 
-        impl Core {
-            /// Builds every crate's object in tier order and records each crate's name.
-            fn assemble(order: &mut Vec<&'static str>) -> Self {
-                Self {
-                    $($field: {
-                        order.push(stringify!($field));
-                        Arc::new($module::$object::build())
-                    },)+
-                }
-            }
-        }
-
+/// Declares the accessor of each crate's object, by tier group.
+macro_rules! accessors {
+    ($($group:ident { $($field:ident: $module:ident::$object:ident),+ $(,)? })+) => {
         #[uniffi::export]
         impl Core {
-            $(
+            $($(
                 /// The crate's object, held by `Core`.
                 #[must_use]
                 pub fn $field(&self) -> Arc<$module::$object> {
-                    Arc::clone(&self.$field)
+                    Arc::clone(&self.crates.$group.$field)
                 }
-            )+
+            )+)+
+
+            /// The app crate's object, held by `Core`.
+            #[must_use]
+            pub fn app(&self) -> Arc<app::App> {
+                Arc::clone(&self.crates.app)
+            }
         }
     };
 }
 
-crates! {
-    core_info: core::CoreInfo,
-    logging: logging::Logging,
-    store: store::Store,
-    session: session::Session,
-    http: http::Http,
-    realtime: realtime::Realtime,
-    images: images::Images,
-    device: device::Device,
-    preferences: preferences::Preferences,
-    account: account::Account,
-    content: content::Content,
-    progress: progress::Progress,
-    downloads: downloads::Downloads,
-    authentication: authentication::Authentication,
-    profile: profile::Profile,
-    settings: settings::Settings,
-    app_lock: app_lock::AppLock,
-    home: home::Home,
-    browse: browse::Browse,
-    book_details: book_details::BookDetails,
-    reader: reader::Reader,
-    book_requests: book_requests::BookRequests,
-    certificates: certificates::Certificates,
-    app: app::App,
+accessors! {
+    capabilities {
+        core_info: core::CoreInfo,
+        logging: logging::Logging,
+        store: store::Store,
+        session: session::Session,
+        http: http::Http,
+        realtime: realtime::Realtime,
+        images: images::Images,
+        device: device::Device,
+    }
+    domains {
+        preferences: preferences::Preferences,
+        account: account::Account,
+        content: content::Content,
+        progress: progress::Progress,
+        downloads: downloads::Downloads,
+    }
+    features {
+        authentication: authentication::Authentication,
+        profile: profile::Profile,
+        settings: settings::Settings,
+        app_lock: app_lock::AppLock,
+        home: home::Home,
+        browse: browse::Browse,
+        book_details: book_details::BookDetails,
+        reader: reader::Reader,
+        book_requests: book_requests::BookRequests,
+        certificates: certificates::Certificates,
+    }
 }
 
-impl Default for Core {
-    fn default() -> Self {
-        Self::new()
+impl Core {
+    fn with_steps(config: AppConfig, steps: &Steps) -> Result<Self, InitError> {
+        let started = start(config.into(), steps)?;
+        Ok(Self {
+            crates: started.crates,
+            gate: started.gate,
+            _runtime: started.runtime,
+        })
     }
 }
 
 #[uniffi::export]
 impl Core {
-    /// Creates the core.
+    /// Builds the core from the config record, in the startup order. Call it off the main
+    /// thread, once per process.
+    ///
+    /// # Errors
+    ///
+    /// The cause of the first step that failed; nothing is left running then.
     #[uniffi::constructor]
-    #[must_use]
-    pub fn new() -> Self {
-        Self::assemble(&mut Vec::new())
+    pub fn new(config: AppConfig) -> Result<Self, InitError> {
+        Self::with_steps(config, &Steps::real())
     }
 
     /// The version of the Rust core, the `gatuno-ffi` crate version.
@@ -123,56 +144,22 @@ impl Core {
     pub const fn probe_fail_with(&self, code: ErrorCode) -> Result<(), ErrorCode> {
         Err(code)
     }
+
+    /// Sends a `GET` to `url` through the built client, so an instrumented test can check what
+    /// the device's verifier answers.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate or of the failed request.
+    pub async fn probe_request(&self, url: String) -> Result<(), ErrorCode> {
+        let http = self.crates.capabilities.http.inner();
+        self.gate.run(get(http, url)).await
+    }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::Core;
-
-    const TIER_ORDER: [&str; 24] = [
-        "core_info",
-        "logging",
-        "store",
-        "session",
-        "http",
-        "realtime",
-        "images",
-        "device",
-        "preferences",
-        "account",
-        "content",
-        "progress",
-        "downloads",
-        "authentication",
-        "profile",
-        "settings",
-        "app_lock",
-        "home",
-        "browse",
-        "book_details",
-        "reader",
-        "book_requests",
-        "certificates",
-        "app",
-    ];
-
-    #[test]
-    fn crates_are_built_once_in_tier_order() {
-        let mut order = Vec::new();
-        let _core = Core::assemble(&mut order);
-        assert_eq!(order, TIER_ORDER);
-    }
-
-    #[test]
-    fn version_is_the_crate_version() {
-        assert_eq!(Core::new().version(), env!("CARGO_PKG_VERSION"));
-    }
-
-    #[cfg(feature = "test-probes")]
-    #[test]
-    fn probe_unwinds_with_its_payload() {
-        let caught = std::panic::catch_unwind(|| Core::new().probe_panic());
-        let payload = caught.err().and_then(|boxed| boxed.downcast::<&str>().ok());
-        assert_eq!(payload.as_deref(), Some(&"gatuno-probe"));
-    }
+/// The request of the probe.
+#[cfg(feature = "test-probes")]
+async fn get(http: Arc<gatuno_http::Http>, url: String) -> Result<(), ErrorCode> {
+    let answer = http.get(&url).send().await;
+    answer.map(drop).map_err(gatuno_http::HttpError::code)
 }

@@ -12,35 +12,26 @@ use gatuno_device::{
     PromptOutcome, StartValues,
 };
 
+use crate::gate::Gate;
+
 /// The `device` object, held by `Core` and returned by its accessor. It has no `UniFFI`
 /// constructor: Kotlin gets it from `Core`.
 #[derive(Debug, uniffi::Object)]
 pub struct Device {
     inner: Arc<gatuno_device::Device>,
+    _gate: Gate,
 }
 
 impl Device {
-    /// Builds the object with no Activity and nothing the device can authenticate with: the
-    /// port answers "no UI". `Core` builds it this way until it takes the config record, which
-    /// carries the shell's port and start values.
-    pub(crate) fn build() -> Self {
-        Self::over(
-            Arc::new(NoUi),
-            StartValues {
-                lifecycle: Lifecycle {
-                    state: AppState::Background,
-                    elapsed: ElapsedRealtime::from_millis(0),
-                },
-                network: NetworkKind::None,
-                can_authenticate: CanAuthenticate::Nothing,
-            },
-        )
-    }
-
     /// Builds the object over a Rust port and start values.
-    pub(crate) fn over(port: Arc<dyn gatuno_device::BiometricPrompt>, start: StartValues) -> Self {
+    pub(crate) fn over(
+        gate: Gate,
+        port: Arc<dyn gatuno_device::BiometricPrompt>,
+        start: StartValues,
+    ) -> Self {
         Self {
             inner: Arc::new(gatuno_device::Device::build(port, start)),
+            _gate: gate,
         }
     }
 
@@ -166,10 +157,12 @@ impl gatuno_device::BiometricPrompt for PromptAdapter {
     }
 }
 
-/// The port of a `Core` with no config record yet: no Activity, so no prompt.
+/// A port with no Activity, so no prompt.
+#[cfg(test)]
 #[derive(Debug)]
 struct NoUi;
 
+#[cfg(test)]
 #[async_trait::async_trait]
 impl gatuno_device::BiometricPrompt for NoUi {
     async fn prompt(&self, _: CredentialFallback) -> PromptOutcome {
@@ -177,7 +170,6 @@ impl gatuno_device::BiometricPrompt for NoUi {
     }
 }
 
-#[cfg(test)]
 #[cfg(test)]
 #[derive(Debug)]
 struct Scripted(Result<PromptOutcome, PromptFailure>);
@@ -194,7 +186,6 @@ impl BiometricPrompt for Scripted {
 mod tests {
     use std::sync::Arc;
 
-    use gatuno_device::Network;
     use std::future::Future;
 
     fn block_on<T>(future: impl Future<Output = T>) -> Result<T, std::io::Error> {
@@ -204,6 +195,24 @@ mod tests {
     }
 
     use super::*;
+
+    fn device() -> Device {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        Device::over(
+            Gate::new(runtime.handle().clone()),
+            Arc::new(NoUi),
+            StartValues {
+                lifecycle: Lifecycle {
+                    state: AppState::Background,
+                    elapsed: ElapsedRealtime::from_millis(0),
+                },
+                network: NetworkKind::None,
+                can_authenticate: CanAuthenticate::Nothing,
+            },
+        )
+    }
 
     fn outcome_of(answer: Result<PromptOutcome, PromptFailure>) -> PromptOutcome {
         let port = Device::port(Arc::new(Scripted(answer)));
@@ -227,26 +236,8 @@ mod tests {
     }
 
     #[test]
-    fn a_core_without_a_config_record_has_no_ui_and_a_background_start() {
-        let device = Device::build();
-        let outcome = block_on(device.inner.request_prompt(CredentialFallback::Allowed)).unwrap();
-        assert_eq!(outcome, PromptOutcome::NoUi);
-        assert_eq!(
-            device.inner.lifecycle().current().state,
-            AppState::Background
-        );
-        assert_eq!(
-            device.inner.network().current(),
-            Network {
-                kind: NetworkKind::None,
-                change: 0
-            }
-        );
-    }
-
-    #[test]
     fn the_shell_entries_reach_the_values() {
-        let device = Device::build();
+        let device = device();
         device.set_lifecycle(AppState::Foreground, ElapsedRealtime::from_millis(9));
         device.set_network(NetworkKind::Metered);
         device.set_can_authenticate(CanAuthenticate::DeviceCredentialOnly);
