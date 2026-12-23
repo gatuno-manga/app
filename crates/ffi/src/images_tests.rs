@@ -66,7 +66,11 @@ fn images(runtime: &Runtime, directory: &TempDir, gate: Gate) -> Images {
     let http = Http::with_reachability(config, Reachability::Reachable, |sent| png(&sent));
     let database = Database::open_in_memory(&[gatuno_images::Images::set()]).unwrap();
     let database = Arc::new(database);
-    let inner = gatuno_images::Images::build(directory.path(), database, Arc::new(http));
+    let directories = gatuno_images::Directories {
+        covers: directory.path().join("covers"),
+        pages: directory.path().join("pages"),
+    };
+    let inner = gatuno_images::Images::build(directories, database, Arc::new(http));
     Images::over(gate, inner)
 }
 

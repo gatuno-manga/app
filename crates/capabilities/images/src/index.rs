@@ -1,5 +1,6 @@
-//! The files of the store and their rows. Each call holds the database lock from its first
-//! statement to its last file operation, so eviction never meets a half-written file.
+//! The files of a store and their rows: the one implementation the cover store and the page
+//! cache share. Each call holds the database lock from its first statement to its last file
+//! operation, so eviction never meets a half-written file.
 
 use std::collections::HashSet;
 use std::fs::{create_dir_all, read_dir, remove_file, rename, write};
@@ -11,13 +12,8 @@ use gatuno_store::Database;
 use gatuno_store::rusqlite::types::FromSql;
 use gatuno_store::rusqlite::{self, Connection, OptionalExtension, Row};
 
+use crate::bound::Bound;
 use crate::{CoverError, ImageError};
-
-/// The next value of the recency order. A counter, so it does not depend on the clock.
-const NEXT_USE: &str = "(SELECT COALESCE(MAX(used), 0) + 1 FROM image_files)";
-
-const UNPINNED_OLDEST_FIRST: &str = "SELECT id, bytes FROM image_files \
-    WHERE key NOT IN (SELECT key FROM image_pins) ORDER BY used";
 
 /// A stored file and the source it was downloaded from.
 #[derive(Debug, Clone)]
@@ -59,33 +55,49 @@ pub struct Download<'bytes> {
     pub body: &'bytes [u8],
 }
 
-/// The cover directory and its index.
+/// Where a store keeps its files and its rows. Two stores share neither.
+#[derive(Debug, Clone)]
+pub struct Shelf {
+    /// The directory of the files.
+    pub directory: PathBuf,
+    /// The table of the rows, one of the crate's migration set.
+    pub table: &'static str,
+}
+
+/// The directory of a store and its index.
 #[derive(Debug)]
 pub struct Index {
-    directory: PathBuf,
+    shelf: Shelf,
     database: Arc<Database>,
-    cap: u64,
+    bound: Bound,
 }
 
 impl Index {
-    /// The index of `directory`, whose unpinned files may have `cap` bytes together.
+    /// The index of `shelf`, whose unpinned files may have `bound` bytes together.
     #[must_use]
-    pub const fn new(directory: PathBuf, database: Arc<Database>, cap: u64) -> Self {
+    pub const fn new(shelf: Shelf, database: Arc<Database>, bound: Bound) -> Self {
         Self {
-            directory,
+            shelf,
             database,
-            cap,
+            bound,
         }
     }
 
-    /// Replaces the cap.
+    /// Replaces the bound.
     #[cfg(feature = "test-support")]
-    pub const fn set_cap(&mut self, cap: u64) {
-        self.cap = cap;
+    pub fn set_bound(&mut self, bound: Bound) {
+        self.bound = bound;
     }
 
     fn file(&self, row_id: i64) -> PathBuf {
-        self.directory.join(row_id.to_string())
+        self.shelf.directory.join(row_id.to_string())
+    }
+
+    const fn rows<'lock>(&self, connection: &'lock Connection) -> Rows<'lock> {
+        Rows {
+            connection,
+            table: self.shelf.table,
+        }
     }
 
     /// The stored file of `key`, marked as used. A row whose file is gone is dropped.
@@ -96,7 +108,7 @@ impl Index {
     }
 
     fn look_up(&self, connection: &Connection, key: &str) -> Result<Option<Stored>, Failure> {
-        let row = row_of(connection, key)?;
+        let row = self.rows(connection).row_of(key)?;
         row.map_or(Ok(None), |row| self.stored(connection, row))
     }
 
@@ -106,21 +118,37 @@ impl Index {
         (row_id, source): (i64, String),
     ) -> Result<Option<Stored>, Failure> {
         let path = self.file(row_id);
-        let present = settle(connection, row_id, &path)?;
+        let present = settle(self.rows(connection), row_id, &path)?;
         Ok(present.then_some(Stored { path, source }))
     }
 
-    /// Stores a download as the file of its key, then evicts down to the cap.
+    /// Drops the row of `key` when its file is gone, so the next request downloads it. A file
+    /// that is there is kept, and so is its place in the recency order.
+    pub fn forget_missing(&self, key: &str) {
+        let dropped = self.drop_missing(&self.database.connection(), key);
+        dropped.unwrap_or_else(|failure| logged(&failure));
+    }
+
+    fn drop_missing(&self, connection: &Connection, key: &str) -> Result<(), Failure> {
+        let rows = self.rows(connection);
+        let row_id = rows.id_of(key)?;
+        let gone = row_id.filter(|row_id| !self.file(*row_id).is_file());
+        gone.map_or(Ok(()), |row_id| rows.delete_row(row_id))
+    }
+
+    /// Stores a download as the file of its key, then evicts down to the bound.
     ///
     /// # Errors
-    /// [`ImageError::Miss`] when the file or the row cannot be written; nothing is left.
+    /// [`ImageError::Miss`] when the file or the row cannot be written, and when the bound has
+    /// no room for the file; nothing is left of it.
     pub fn keep(&self, download: Download<'_>) -> Result<PathBuf, ImageError> {
         let mut connection = self.database.connection();
         let written = self.write(&mut connection, download);
         self.evict(&connection)
             .unwrap_or_else(|failure| logged(&failure));
+        let kept = written.map_err(|failure| missed(&failure)).and_then(held);
         drop(connection);
-        written.map_err(|failure| missed(&failure))
+        kept
     }
 
     fn write(
@@ -129,27 +157,31 @@ impl Index {
         download: Download<'_>,
     ) -> Result<PathBuf, Failure> {
         let transaction = connection.transaction()?;
-        let old = id_of(&transaction, download.key)?;
-        let path = self.file(insert(&transaction, download)?);
+        let rows = self.rows(&transaction);
+        let old = rows.id_of(download.key)?;
+        let path = self.file(rows.insert(download)?);
         write_file(&path, download.body)?;
         transaction.commit().inspect_err(|_| discard(&path))?;
         discard_old(old.map(|row_id| self.file(row_id)));
         Ok(path)
     }
 
+    /// Removes unpinned files, least recently used first, until the rest is within the bound
+    /// of this moment.
     fn evict(&self, connection: &Connection) -> Result<(), Failure> {
-        let sizes = unpinned(connection)?;
+        let cap = self.bound.bytes(&self.shelf.directory);
+        let sizes = self.rows(connection).unpinned()?;
         let total = sizes
             .iter()
             .fold(0_u64, |sum, (_, bytes)| sum.saturating_add(*bytes));
         sizes
             .into_iter()
-            .scan(total, |left, row| next_victim(left, self.cap, row))
+            .scan(total, |left, row| next_victim(left, cap, row))
             .try_for_each(|row_id| self.forget(connection, row_id))
     }
 
     fn forget(&self, connection: &Connection, row_id: i64) -> Result<(), Failure> {
-        delete_row(connection, row_id)?;
+        self.rows(connection).delete_row(row_id)?;
         discard(&self.file(row_id));
         Ok(())
     }
@@ -169,7 +201,7 @@ impl Index {
             .map_err(|error| storage(&error.into()))
     }
 
-    /// Removes the pin of one owner, and evicts what the cap no longer holds.
+    /// Removes the pin of one owner, and evicts what the bound no longer holds.
     ///
     /// # Errors
     /// [`CoverError::Storage`].
@@ -199,7 +231,7 @@ impl Index {
     }
 
     fn delete(&self, connection: &Connection, key: &str) -> Result<(), Failure> {
-        let row_id = id_of(connection, key)?;
+        let row_id = self.rows(connection).id_of(key)?;
         row_id.map_or(Ok(()), |row_id| self.forget(connection, row_id))
     }
 
@@ -210,11 +242,13 @@ impl Index {
     }
 
     fn sweep_with(&self, connection: &Connection) -> Result<(), Failure> {
-        let known: HashSet<PathBuf> = ids(connection)?
+        let known: HashSet<PathBuf> = self
+            .rows(connection)
+            .ids()?
             .into_iter()
             .map(|row_id| self.file(row_id))
             .collect();
-        discard_unknown(&known, &entries(&self.directory)?);
+        discard_unknown(&known, &entries(&self.shelf.directory)?);
         Ok(())
     }
 }
@@ -224,10 +258,104 @@ fn missed(failure: &Failure) -> ImageError {
     ImageError::Miss
 }
 
-fn row_of(connection: &Connection, key: &str) -> Result<Option<(i64, String)>, Failure> {
-    let sql = "SELECT id, source FROM image_files WHERE key = ?1";
-    let row = connection.query_row(sql, [key], pair);
-    Ok(row.optional()?)
+/// The file, unless the eviction that followed its write took it: then the bound is smaller
+/// than the file, and a path to nothing is not an answer.
+fn held(path: PathBuf) -> Result<PathBuf, ImageError> {
+    if path.is_file() {
+        return Ok(path);
+    }
+    tracing::warn!("the bound has no room for the image");
+    Err(ImageError::Miss)
+}
+
+/// The rows of one store, through a connection whose lock the caller holds.
+#[derive(Debug, Clone, Copy)]
+struct Rows<'lock> {
+    connection: &'lock Connection,
+    table: &'static str,
+}
+
+impl Rows<'_> {
+    /// The next value of the recency order. A counter, so it does not depend on the clock.
+    fn next_use(self) -> String {
+        let table = self.table;
+        format!("(SELECT COALESCE(MAX(used), 0) + 1 FROM {table})")
+    }
+
+    fn row_of(self, key: &str) -> Result<Option<(i64, String)>, Failure> {
+        let table = self.table;
+        let sql = format!("SELECT id, source FROM {table} WHERE key = ?1");
+        let row = self.connection.query_row(&sql, [key], pair);
+        Ok(row.optional()?)
+    }
+
+    fn id_of(self, key: &str) -> Result<Option<i64>, Failure> {
+        let table = self.table;
+        let sql = format!("SELECT id FROM {table} WHERE key = ?1");
+        let row_id = self.connection.query_row(&sql, [key], first);
+        Ok(row_id.optional()?)
+    }
+
+    fn touch(self, row_id: i64) -> Result<(), Failure> {
+        let (table, next_use) = (self.table, self.next_use());
+        let sql = format!("UPDATE {table} SET used = {next_use} WHERE id = ?1");
+        self.connection.execute(&sql, [row_id])?;
+        Ok(())
+    }
+
+    /// Replaces the row of the download's key, and answers the id of the new one.
+    fn insert(self, download: Download<'_>) -> Result<i64, Failure> {
+        let (table, next_use) = (self.table, self.next_use());
+        let select = format!("SELECT {next_use}");
+        let used: i64 = self.connection.query_row(&select, [], first)?;
+        let delete = format!("DELETE FROM {table} WHERE key = ?1");
+        self.connection.execute(&delete, [download.key])?;
+        let bytes = i64::try_from(download.body.len()).unwrap_or(i64::MAX);
+        let insert =
+            format!("INSERT INTO {table} (key, source, bytes, used) VALUES (?1, ?2, ?3, ?4)");
+        let row = (download.key, download.source, bytes, used);
+        self.connection.execute(&insert, row)?;
+        Ok(self.connection.last_insert_rowid())
+    }
+
+    /// The id and size of every unpinned file, least recently used first.
+    fn unpinned(self) -> Result<Vec<(i64, u64)>, Failure> {
+        let table = self.table;
+        let sql = format!(
+            "SELECT id, bytes FROM {table} \
+             WHERE key NOT IN (SELECT key FROM image_pins) ORDER BY used"
+        );
+        let mut statement = self.connection.prepare(&sql)?;
+        let rows = statement.query_map([], pair::<i64, i64>)?;
+        let sizes = rows.map(|row| row.map(sized));
+        Ok(sizes.collect::<Result<_, _>>()?)
+    }
+
+    fn ids(self) -> Result<Vec<i64>, Failure> {
+        let table = self.table;
+        let mut statement = self
+            .connection
+            .prepare(&format!("SELECT id FROM {table}"))?;
+        let rows = statement.query_map([], first)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    fn delete_row(self, row_id: i64) -> Result<(), Failure> {
+        let table = self.table;
+        let sql = format!("DELETE FROM {table} WHERE id = ?1");
+        self.connection.execute(&sql, [row_id])?;
+        Ok(())
+    }
+}
+
+/// Marks the row as used, or drops it when its file is gone. Answers whether the file is there.
+fn settle(rows: Rows<'_>, row_id: i64, path: &Path) -> Result<bool, Failure> {
+    if !path.is_file() {
+        rows.delete_row(row_id)?;
+        return Ok(false);
+    }
+    rows.touch(row_id)?;
+    Ok(true)
 }
 
 fn pair<A: FromSql, B: FromSql>(row: &Row<'_>) -> rusqlite::Result<(A, B)> {
@@ -236,32 +364,6 @@ fn pair<A: FromSql, B: FromSql>(row: &Row<'_>) -> rusqlite::Result<(A, B)> {
 
 fn first<T: FromSql>(row: &Row<'_>) -> rusqlite::Result<T> {
     row.get(0)
-}
-
-fn touch(connection: &Connection, row_id: i64) -> Result<(), Failure> {
-    let sql = format!("UPDATE image_files SET used = {NEXT_USE} WHERE id = ?1");
-    connection.execute(&sql, [row_id])?;
-    Ok(())
-}
-
-/// Replaces the row of the download's key, and answers the id of the new one.
-fn insert(connection: &Connection, download: Download<'_>) -> Result<i64, Failure> {
-    let used: i64 = connection.query_row(&format!("SELECT {NEXT_USE}"), [], first)?;
-    connection.execute("DELETE FROM image_files WHERE key = ?1", [download.key])?;
-    let bytes = i64::try_from(download.body.len()).unwrap_or(i64::MAX);
-    connection.execute(
-        "INSERT INTO image_files (key, source, bytes, used) VALUES (?1, ?2, ?3, ?4)",
-        (download.key, download.source, bytes, used),
-    )?;
-    Ok(connection.last_insert_rowid())
-}
-
-/// The id and size of every unpinned file, least recently used first.
-fn unpinned(connection: &Connection) -> Result<Vec<(i64, u64)>, Failure> {
-    let mut statement = connection.prepare(UNPINNED_OLDEST_FIRST)?;
-    let rows = statement.query_map([], pair::<i64, i64>)?;
-    let sizes = rows.map(|row| row.map(sized));
-    Ok(sizes.collect::<Result<_, _>>()?)
 }
 
 fn sized((row_id, bytes): (i64, i64)) -> (i64, u64) {
@@ -275,12 +377,6 @@ const fn next_victim(left: &mut u64, cap: u64, (row_id, bytes): (i64, u64)) -> O
     }
     *left = left.saturating_sub(bytes);
     Some(row_id)
-}
-
-fn ids(connection: &Connection) -> Result<Vec<i64>, Failure> {
-    let mut statement = connection.prepare("SELECT id FROM image_files")?;
-    let rows = statement.query_map([], first)?;
-    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// The files of `directory`, none when it does not exist yet.
@@ -301,30 +397,9 @@ fn discard_unknown(known: &HashSet<PathBuf>, paths: &[PathBuf]) {
     }
 }
 
-/// Marks the row as used, or drops it when its file is gone. Answers whether the file is there.
-fn settle(connection: &Connection, row_id: i64, path: &Path) -> Result<bool, Failure> {
-    if !path.is_file() {
-        delete_row(connection, row_id)?;
-        return Ok(false);
-    }
-    touch(connection, row_id)?;
-    Ok(true)
-}
-
-fn id_of(connection: &Connection, key: &str) -> Result<Option<i64>, Failure> {
-    let sql = "SELECT id FROM image_files WHERE key = ?1";
-    let row_id = connection.query_row(sql, [key], first);
-    Ok(row_id.optional()?)
-}
-
 fn is_pinned(connection: &Connection, key: &str) -> Result<bool, Failure> {
     let sql = "SELECT EXISTS (SELECT 1 FROM image_pins WHERE key = ?1)";
     Ok(connection.query_row(sql, [key], first)?)
-}
-
-fn delete_row(connection: &Connection, row_id: i64) -> Result<(), Failure> {
-    connection.execute("DELETE FROM image_files WHERE id = ?1", [row_id])?;
-    Ok(())
 }
 
 /// Writes under another name and renames, so no reader sees half a file.

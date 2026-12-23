@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use bytes::Bytes;
 use gatuno_core::ServerOrigin;
 use gatuno_http::{Config, Http, Reachability, ReplyFuture, SentRequest, WireResponse};
-use gatuno_images::{ImageError, ImageResource, Images};
+use gatuno_images::{Directories, ImageError, ImageResource, Images};
 use gatuno_store::Migrations;
 use gatuno_testkit::{block_on_paused, in_memory_store, signed_in_session};
 use http::header::CONTENT_TYPE;
@@ -52,7 +52,11 @@ fn scripted(
     let config = Config::new(session, Some(origin.into()), "device-1");
     let http = Http::with_reachability(config, Reachability::Reachable, script);
     let database = Arc::new(in_memory_store(&[Images::set()]).expect("store"));
-    Arc::new(Images::build(directory.path(), database, Arc::new(http)))
+    let directories = Directories {
+        covers: directory.path().to_path_buf(),
+        pages: directory.path().join("pages"),
+    };
+    Arc::new(Images::build(directories, database, Arc::new(http)))
 }
 
 fn images(directory: &TempDir, server: &Arc<Server>) -> Arc<Images> {

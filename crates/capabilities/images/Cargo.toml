@@ -18,6 +18,11 @@ gatuno-core = { path = "../../core", version = "0.1.0" }
 gatuno-http = { path = "../http", version = "0.1.0" }
 gatuno-store = { path = "../store", version = "0.1.0" }
 futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
+# The free space of the page cache's filesystem, without `unsafe`. The version is the one
+# `tempfile` already resolves.
+rustix = { version = "=1.1.6", default-features = false, features = ["fs", "std"] }
+# The key of a cached page is a hash that must not change between releases.
+sha2 = { version = "=0.11.3", default-features = false }
 thiserror.workspace = true
 tracing.workspace = true
 
