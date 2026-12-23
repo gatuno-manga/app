@@ -1,9 +1,9 @@
 //! The preferences domain crate: the kept settings file and typed watchable values.
 //!
-//! The file holds the settings a second crate reads (theme, sensitive content, download rules);
-//! the lock values are protected and live in the secret store. Both are kept on a server change
-//! and on sign-out. Nothing here is exported over `UniFFI`; `Preferences` below is the tier object
-//! `gatuno-ffi` still builds, and #483 wires [`Settings`] into it.
+//! The file holds the settings a second crate reads (theme, sensitive content, download rules)
+//! and the reader values; the lock values are protected and live in the secret store. Both are
+//! kept on a server change and on sign-out. [`Settings`], opened with [`open`], is the tier
+//! object `gatuno-ffi` builds; `crates/ffi/src/preferences.rs` exports what crosses to Kotlin.
 
 pub mod adapters;
 pub mod application;
@@ -12,8 +12,11 @@ pub mod domain;
 pub use adapters::{SecretProtected, SettingsFile};
 pub use application::{Setting, Settings};
 pub use domain::{
-    BookType, DeviceCredential, DownloadNetwork, DownloadRules, LockMode, LockSnapshot, LockState,
-    LockValues, PreferencesError, ProtectedRead, SensitiveContent, Theme, Unreadable,
+    BookType, DeviceCredential, DownloadNetwork, DownloadRules, DyslexiaPreset, FontFamily,
+    FontSize, Italics, LetterSpacing, LineChars, LineHeight, LineWidth, LockMode, LockSnapshot,
+    LockState, LockValues, PreferencesError, ProtectedRead, ReaderNumber, ReaderStyle, ReaderTheme,
+    ReaderValues, ReadingRuler, SensitiveContent, StepDirection, StepLimit, TextAlignment, Theme,
+    Unreadable, WordSpacing,
 };
 
 use std::path::PathBuf;
@@ -28,26 +31,4 @@ pub fn open(path: PathBuf, secrets: Arc<dyn SecretStore>) -> Settings {
         Arc::new(SettingsFile::new(path)),
         Arc::new(SecretProtected::new(secrets)),
     )
-}
-
-/// The preferences domain object, built once by `gatuno-ffi` in tier order.
-#[derive(Debug)]
-pub struct Preferences {}
-
-impl Preferences {
-    /// Builds the object. It takes no input until #483 gives it some.
-    #[must_use]
-    pub const fn build() -> Self {
-        Self {}
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Preferences;
-
-    #[test]
-    fn build_returns_the_stub() {
-        assert_eq!(format!("{:?}", Preferences::build()), "Preferences");
-    }
 }

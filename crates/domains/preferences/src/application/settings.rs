@@ -8,9 +8,10 @@ use tokio::sync::watch;
 use super::document::Document;
 use super::setting::Setting;
 use crate::domain::{
-    BookType, DeviceCredential, DownloadNetwork, DownloadRules, LockMode, LockSnapshot, LockValues,
-    PreferencesError, ProtectedFailure, ProtectedKey, ProtectedRead, ProtectedValues,
-    SensitiveContent, SettingsText, Theme,
+    BookType, DeviceCredential, DownloadNetwork, DownloadRules, DyslexiaPreset, FontFamily,
+    Italics, LockMode, LockSnapshot, LockValues, PreferencesError, ProtectedFailure, ProtectedKey,
+    ProtectedRead, ProtectedValues, ReaderNumber, ReaderStyle, ReaderTheme, ReaderValues,
+    ReadingRuler, SensitiveContent, SettingsText, StepDirection, TextAlignment, Theme,
 };
 
 /// The grace period when none is stored, in whole seconds.
@@ -25,6 +26,7 @@ pub struct Settings {
     theme: Setting<Theme>,
     sensitive_content: Setting<SensitiveContent>,
     downloads: Setting<DownloadRules>,
+    reader: Setting<ReaderValues>,
     lock: Setting<LockSnapshot>,
 }
 
@@ -40,6 +42,7 @@ impl Settings {
             theme: Setting::new(document.theme()),
             sensitive_content: Setting::new(document.sensitive_content()),
             downloads: Setting::new(document.download_rules()),
+            reader: Setting::new(document.reader()),
             lock: Setting::new(lock),
             document: Mutex::new(document),
             file,
@@ -63,6 +66,13 @@ impl Settings {
     #[must_use]
     pub const fn downloads(&self) -> &Setting<DownloadRules> {
         &self.downloads
+    }
+
+    /// The reader values (`READ-C16` to `READ-C22`): one value, so a watcher sees every change
+    /// of the reader and the state of the dyslexia preset together.
+    #[must_use]
+    pub const fn reader(&self) -> &Setting<ReaderValues> {
+        &self.reader
     }
 
     /// The three protected lock values, each read by itself (`LOCK-C9`).
@@ -117,6 +127,79 @@ impl Settings {
         *guard = next;
         drop(guard);
         Ok(())
+    }
+
+    /// Stores the reader theme.
+    ///
+    /// # Errors
+    /// [`PreferencesError::FileWrite`]; the previous value stays.
+    pub fn set_reader_theme(&self, theme: ReaderTheme) -> Result<(), PreferencesError> {
+        let style = |was: ReaderStyle| ReaderStyle { theme, ..was };
+        change_reader(self, |values| values.with_style(style(values.style)))
+    }
+
+    /// Stores the font family of the reader.
+    ///
+    /// # Errors
+    /// [`PreferencesError::FileWrite`]; the previous value stays.
+    pub fn set_font_family(&self, family: FontFamily) -> Result<(), PreferencesError> {
+        let style = |was: ReaderStyle| ReaderStyle {
+            font_family: family,
+            ..was
+        };
+        change_reader(self, |values| values.with_style(style(values.style)))
+    }
+
+    /// Stores the paragraph alignment of the reader.
+    ///
+    /// # Errors
+    /// [`PreferencesError::FileWrite`]; the previous value stays.
+    pub fn set_text_alignment(&self, alignment: TextAlignment) -> Result<(), PreferencesError> {
+        let style = |was: ReaderStyle| ReaderStyle { alignment, ..was };
+        change_reader(self, |values| values.with_style(style(values.style)))
+    }
+
+    /// Stores whether the reader draws italics.
+    ///
+    /// # Errors
+    /// [`PreferencesError::FileWrite`]; the previous value stays.
+    pub fn set_italics(&self, italics: Italics) -> Result<(), PreferencesError> {
+        let style = |was: ReaderStyle| ReaderStyle { italics, ..was };
+        change_reader(self, |values| values.with_style(style(values.style)))
+    }
+
+    /// Stores whether the reading ruler is on.
+    ///
+    /// # Errors
+    /// [`PreferencesError::FileWrite`]; the previous value stays.
+    pub fn set_reading_ruler(&self, ruler: ReadingRuler) -> Result<(), PreferencesError> {
+        let style = |was: ReaderStyle| ReaderStyle {
+            reading_ruler: ruler,
+            ..was
+        };
+        change_reader(self, |values| values.with_style(style(values.style)))
+    }
+
+    /// Moves one number of the reader by one step. A step at a limit changes nothing and
+    /// writes nothing.
+    ///
+    /// # Errors
+    /// [`PreferencesError::FileWrite`]; the previous value stays.
+    pub fn step_reader(
+        &self,
+        number: ReaderNumber,
+        direction: StepDirection,
+    ) -> Result<(), PreferencesError> {
+        change_reader(self, |values| values.stepped(number, direction))
+    }
+
+    /// Turns the dyslexia preset on or off (`READ-C21`). A call for the state it already has
+    /// changes nothing and writes nothing.
+    ///
+    /// # Errors
+    /// [`PreferencesError::FileWrite`]; the previous values and the previous state stay.
+    pub fn set_dyslexia_preset(&self, preset: DyslexiaPreset) -> Result<(), PreferencesError> {
+        change_reader(self, |values| values.with_preset(preset))
     }
 
     /// Reads the three protected values again and publishes them. A value that was unreadable
@@ -192,6 +275,31 @@ impl Settings {
     pub fn watch_lock(&self) -> watch::Receiver<LockSnapshot> {
         self.lock.subscribe()
     }
+}
+
+/// Applies `change` to the reader values and stores what differs, in one write. The lock is held
+/// from the read of the current values to their replacement, so two commands at once never lose
+/// a change; values equal to the current ones are not written at all.
+fn change_reader(
+    settings: &Settings,
+    change: impl FnOnce(ReaderValues) -> ReaderValues,
+) -> Result<(), PreferencesError> {
+    let mut guard = settings
+        .document
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let current = settings.reader.get();
+    let next = change(current);
+    if next == current {
+        return Ok(());
+    }
+    let document = guard.with_reader(&current, &next);
+    let written = settings.file.write(&document.render());
+    written.map_err(|_| PreferencesError::FileWrite)?;
+    *guard = document;
+    settings.reader.publish(next);
+    drop(guard);
+    Ok(())
 }
 
 /// How to read one entry: its key, its default and how its text parses.

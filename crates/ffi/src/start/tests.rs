@@ -182,6 +182,17 @@ fn recovery_runs_before_any_database_or_crate() {
     assert_eq!(entries(&journal).first().unwrap(), "recovery");
 }
 
+#[test]
+fn preferences_is_opened_over_the_settings_file_of_the_config_record() {
+    let directory = TempDir::new().unwrap();
+    let text = r#"{"version":1,"appearance":{"theme":"dark"},"reader":{"font_size":24}}"#;
+    std::fs::write(directory.path().join("settings.json"), text).unwrap();
+    let started = start(config_under(&directory), &Steps::real()).unwrap();
+    let settings = started.crates.domains.preferences.settings();
+    assert_eq!(settings.theme().get(), gatuno_preferences::Theme::Dark);
+    assert_eq!(settings.reader().get().font_size.get(), 24);
+}
+
 /// A bootstrap entry that answers values of its own, and a sign-out step that notes its input.
 fn stand_ins(journal: &Journal, clear: Result<(), InitError>) -> Steps {
     let (at_bootstrap, at_clear) = (Arc::clone(journal), Arc::clone(journal));
