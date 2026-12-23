@@ -1,0 +1,122 @@
+//! The repository port over the HTTP client and the cached books: `GET /books` and
+//! `GET /books/:id` through the read-through helper of the store.
+
+use std::sync::Arc;
+
+use gatuno_core::{BookId, ErrorCode};
+use gatuno_http::{Http, HttpError, endpoint};
+use gatuno_session::Session;
+use gatuno_store::{Database, HasErrorCode, Read, ReadError, Source, read_through};
+
+use super::cache::Cache;
+use super::request::list_target;
+use super::wire;
+use crate::domain::{
+    Book, BookPage, BookRepository, CacheError, ContentError, ListQuery, Loaded, Origin, PortFuture,
+};
+
+/// The book endpoints of the server and the cached books.
+#[derive(Debug, Clone)]
+pub struct ServerBooks {
+    http: Arc<Http>,
+    cache: Cache,
+}
+
+/// A failed request, as the read-through helper wants it: with its shared code.
+#[derive(Debug, Clone, Copy)]
+struct Failure(HttpError);
+
+impl HasErrorCode for Failure {
+    fn error_code(&self) -> ErrorCode {
+        self.0.code()
+    }
+}
+
+impl ServerBooks {
+    /// The repository over the client, and over the store and the session a write is checked
+    /// against.
+    #[must_use]
+    pub const fn new(http: Arc<Http>, database: Arc<Database>, session: Arc<Session>) -> Self {
+        Self {
+            http,
+            cache: Cache::new(database, session),
+        }
+    }
+
+    async fn fetch_page(&self, query: &ListQuery) -> Result<BookPage, Failure> {
+        let target = list_target(endpoint::BOOKS, query);
+        let reply = self.http.get(&target).send().await.map_err(Failure)?;
+        wire::page(reply.body(), query).ok_or(Failure(HttpError::Malformed))
+    }
+
+    async fn fetch_book(&self, book: &BookId) -> Result<Book, Failure> {
+        let target = format!("{}/{book}", endpoint::BOOKS);
+        let reply = self.http.get(&target).send().await.map_err(Failure)?;
+        wire::details(reply.body())
+            .filter(|found| found.book_id == *book)
+            .ok_or(Failure(HttpError::Malformed))
+    }
+
+    async fn load_page(&self, query: &ListQuery) -> Result<Loaded<BookPage>, ContentError> {
+        let scope = self.cache.scope();
+        let read = read_through(
+            || self.fetch_page(query),
+            // A cache that cannot be read counts as nothing cached.
+            || Ok(self.cache.read_page(query).unwrap_or(None)),
+            // A write that fails is logged by the cache; the page is still good.
+            |page| self.cache.store_page(&scope, page).or(Ok(())),
+        )
+        .await;
+        loaded(read)
+    }
+
+    async fn load_book(&self, book: &BookId) -> Result<Loaded<Book>, ContentError> {
+        let scope = self.cache.scope();
+        let read = read_through(
+            || self.fetch_book(book),
+            || Ok(self.cache.read_book(book).unwrap_or(None)),
+            |book| self.cache.store_book(&scope, book).or(Ok(())),
+        )
+        .await;
+        loaded(read)
+    }
+}
+
+impl BookRepository for ServerBooks {
+    fn list<'port>(
+        &'port self,
+        query: &'port ListQuery,
+    ) -> PortFuture<'port, Result<Loaded<BookPage>, ContentError>> {
+        Box::pin(self.load_page(query))
+    }
+
+    fn details<'port>(
+        &'port self,
+        book: &'port BookId,
+    ) -> PortFuture<'port, Result<Loaded<Book>, ContentError>> {
+        Box::pin(self.load_book(book))
+    }
+
+    fn cached(&self, book: &BookId) -> Result<Option<Book>, CacheError> {
+        self.cache.read_book(book)
+    }
+}
+
+/// What the helper answered, as the port says it.
+fn loaded<T>(read: Result<Read<T>, ReadError<Failure>>) -> Result<Loaded<T>, ContentError> {
+    match read {
+        Ok(read) => Ok(Loaded {
+            value: read.value,
+            origin: origin_of(read.source),
+        }),
+        Err(ReadError::Offline) => Err(ContentError::Offline),
+        Err(ReadError::Failed(failure)) => Err(ContentError::Failed(failure.0.code())),
+    }
+}
+
+const fn origin_of(source: Source) -> Origin {
+    match source {
+        Source::Network => Origin::Server,
+        Source::Cache => Origin::Cache,
+    }
+}

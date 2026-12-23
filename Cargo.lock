@@ -1238,7 +1238,15 @@ name = "gatuno-content"
 version = "0.1.0"
 dependencies = [
  "gatuno-core",
- "gatuno-preferences",
+ "gatuno-http",
+ "gatuno-session",
+ "gatuno-store",
+ "gatuno-testkit",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

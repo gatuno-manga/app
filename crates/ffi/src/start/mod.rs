@@ -66,7 +66,11 @@ impl Steps {
 
 /// The sets of the crates that own tables.
 fn migration_sets() -> Vec<MigrationSet> {
-    vec![gatuno_images::Images::set(), gatuno_account::Account::set()]
+    vec![
+        gatuno_images::Images::set(),
+        gatuno_account::Account::set(),
+        gatuno_content::Content::set(),
+    ]
 }
 
 fn recover(config: &Config) -> Result<(), InitError> {
@@ -291,6 +295,15 @@ fn account_wiring(built: &Capabilities) -> gatuno_account::Wiring {
     }
 }
 
+/// What `content` is built over: the store, the session and the client.
+fn content_wiring(built: &Capabilities) -> gatuno_content::Wiring {
+    gatuno_content::Wiring {
+        database: built.store.database(),
+        session: built.session.inner(),
+        http: built.http.inner(),
+    }
+}
+
 /// The settings file and the secret store, which is where `preferences` keeps its values.
 type SettingsHome = (SettingsFile, Arc<dyn gatuno_session::SecretStore>);
 
@@ -305,7 +318,10 @@ fn domains(built: &Capabilities, each: &Order<'_>, settings: &SettingsHome) -> D
     Domains {
         preferences: Arc::new(preferences),
         account: Arc::new(account),
-        content: Arc::new(content::Content::build(each.gate_for("content"))),
+        content: Arc::new(content::Content::build(
+            each.gate_for("content"),
+            content_wiring(built),
+        )),
         progress: Arc::new(progress::Progress::build(each.gate_for("progress"))),
         downloads: Arc::new(downloads::Downloads::build(each.gate_for("downloads"))),
     }
