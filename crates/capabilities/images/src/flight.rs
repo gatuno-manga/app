@@ -1,0 +1,74 @@
+//! One download per image, shared by everyone who asks while it runs.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use futures_util::FutureExt;
+use futures_util::future::{BoxFuture, Shared, WeakShared};
+
+use crate::ImageError;
+
+type Answer = Result<PathBuf, ImageError>;
+type Flight = Shared<BoxFuture<'static, Answer>>;
+/// The key of an image and the source asked for.
+type Route = (String, String);
+
+type Weak = WeakShared<BoxFuture<'static, Answer>>;
+type Running = HashMap<Route, Weak>;
+
+/// The downloads in progress. It holds no flight alive: each caller holds one handle, and the
+/// download is dropped with the last of them.
+#[derive(Debug, Default)]
+pub struct Flights {
+    running: Mutex<Running>,
+}
+
+impl Flights {
+    fn running(&self) -> MutexGuard<'_, Running> {
+        self.running.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Waits for the running flight of `route`, or starts `download` when there is none.
+    pub async fn join<F>(self: &Arc<Self>, route: Route, download: F) -> Answer
+    where
+        F: Future<Output = Answer> + Send + 'static,
+    {
+        self.handle(route, download).await
+    }
+
+    fn handle<F>(self: &Arc<Self>, route: Route, download: F) -> Flight
+    where
+        F: Future<Output = Answer> + Send + 'static,
+    {
+        let mut running = self.running();
+        running.retain(alive);
+        let found = running.get(&route).and_then(Weak::upgrade);
+        let flight = found.unwrap_or_else(|| self.start(route.clone(), download));
+        running.extend(flight.downgrade().map(|weak| (route, weak)));
+        flight
+    }
+
+    fn start<F>(self: &Arc<Self>, route: Route, download: F) -> Flight
+    where
+        F: Future<Output = Answer> + Send + 'static,
+    {
+        landing(Arc::clone(self), route, download).boxed().shared()
+    }
+}
+
+fn alive(_: &Route, flight: &mut Weak) -> bool {
+    flight.upgrade().is_some()
+}
+
+/// The download, taken off the list when it ends, so a later request starts again.
+async fn landing(
+    flights: Arc<Flights>,
+    route: Route,
+    download: impl Future<Output = Answer>,
+) -> Answer {
+    let answer = download.await;
+    flights.running().remove(&route);
+    answer
+}

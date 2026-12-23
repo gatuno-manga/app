@@ -11,7 +11,7 @@ use gatuno_app::bootstrap::{self, Bootstrap};
 use gatuno_app::config::Config;
 use gatuno_app::recovery;
 use gatuno_app::sign_out::{self, ClearSessionPending};
-use gatuno_store::MigrationSet;
+use gatuno_store::{MigrationSet, Migrations};
 use tokio::runtime::{Builder, Runtime};
 
 use crate::gate::Gate;
@@ -58,7 +58,7 @@ impl Steps {
             recovery: Box::new(recover),
             bootstrap: Box::new(read_bootstrap),
             pending_clear: Box::new(clear_pending),
-            migrations: Box::new(Vec::new),
+            migrations: Box::new(|| vec![gatuno_images::Images::set()]),
             building: Box::new(drop),
         }
     }
@@ -235,6 +235,8 @@ fn capabilities(
     let http = http::Http::open(each.gate_for("http"), client)?;
     port.fill(http.inner().refresh_port());
     let (prompt, start) = (config.biometric_prompt, config.device_start);
+    let covers = config.cover_dir.as_path();
+    let images = gatuno_images::Images::build(covers, store.database(), http.inner());
 
     Ok(Capabilities {
         core_info,
@@ -243,7 +245,7 @@ fn capabilities(
         session: Arc::new(session),
         http: Arc::new(http),
         realtime: Arc::new(realtime::Realtime::build(each.gate_for("realtime"))),
-        images: Arc::new(images::Images::build(each.gate_for("images"))),
+        images: Arc::new(images::Images::over(each.gate_for("images"), images)),
         device: Arc::new(device::Device::over(each.gate_for("device"), prompt, start)),
     })
 }

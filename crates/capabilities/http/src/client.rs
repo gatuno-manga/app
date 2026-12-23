@@ -419,7 +419,7 @@ async fn follow(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<Landed
     for _redirect in 0..=MAX_REDIRECTS {
         http.ensure_current(scope)?;
         let (sent, bearer) = http.sent_by(&hop)?;
-        let reply = http.link.transport.send(sent).await;
+        let reply = http.link.transport.send_capped(sent, spec.max_body).await;
         http.observe(&hop.url, &reply);
         let wire = reply?;
         match redirect(&hop, &wire) {

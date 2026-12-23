@@ -4,6 +4,7 @@
 //! in no other file.
 
 use std::path::Path;
+use std::sync::Arc;
 
 use gatuno_store::{Database, MigrationSet};
 
@@ -14,7 +15,7 @@ use crate::init_error::InitError;
 /// constructor: Kotlin gets it from `Core`.
 #[derive(Debug, uniffi::Object)]
 pub struct Store {
-    _database: Database,
+    database: Arc<Database>,
     _gate: Gate,
 }
 
@@ -26,8 +27,13 @@ impl Store {
         sets: &[MigrationSet],
     ) -> Result<Self, InitError> {
         Ok(Self {
-            _database: Database::open(directory, sets)?,
+            database: Arc::new(Database::open(directory, sets)?),
             _gate: gate,
         })
+    }
+
+    /// The open store, for the crates that own tables.
+    pub(crate) fn database(&self) -> Arc<Database> {
+        Arc::clone(&self.database)
     }
 }

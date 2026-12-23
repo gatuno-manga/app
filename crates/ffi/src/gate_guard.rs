@@ -24,7 +24,7 @@ const EXEMPT: &[(&str, &str)] = &[
 ];
 
 const EXPORT: &str = "#[uniffi::export";
-const GATES: [&str; 2] = ["gate.run(", "gate.enter("];
+const GATES: [&str; 3] = ["gate.run(", "gate.run_cancellable(", "gate.enter("];
 
 /// The brace depth after `letter`.
 fn depth_after(depth: usize, letter: char) -> usize {

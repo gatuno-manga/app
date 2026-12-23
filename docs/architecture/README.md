@@ -1063,8 +1063,21 @@ column; and the username of the connect.
   `image/*` is refused with a typed error. A response that declares, or
   reaches, more than the maximum size per file is aborted with a typed error.
   Nothing of a refused, aborted or failed download is stored. Covers, pages,
-  avatars and banners go through this path (#545). The maximum size is in
-  [Open questions](#open-questions).
+  avatars and banners go through this path (#545).
+- The maximum size per file is 20 MiB (`MAX_FILE_BYTES`), and `http` stops
+  reading a body at it. A response with no `Content-Type`, or with
+  `application/octet-stream` (a raw upload the server has not processed), is
+  stored when its first bytes are those of a JPEG, PNG, GIF, WebP or AVIF file.
+- The path request takes a cover (book id and source), kept as one file per
+  book, or any other image by its source. A cover whose new source fails to
+  load answers with the old file. A request fails only when nothing is stored:
+  too large, not an image, unreachable, or a miss for every other cause.
+- Requests for one image share one download. A cancelled call stops it only
+  when no other call waits for it: the request runs through
+  `Gate::run_cancellable`, while every other command finishes whatever happens
+  to its caller.
+- `images` keeps the pin owners of each cover. Only unpinned files count toward
+  the 200 MB.
 - The page cache is bounded at the smaller of 512 MB and one tenth of the free
   space of its filesystem, in integer bytes, evaluated on each write. Its key
   is a hash of (server origin, resource id). A file missing at decode time is

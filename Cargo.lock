@@ -1217,6 +1217,7 @@ name = "gatuno-ffi"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "bytes",
  "gatuno-account",
  "gatuno-app",
  "gatuno-app-lock",
@@ -1241,6 +1242,7 @@ dependencies = [
  "gatuno-session",
  "gatuno-settings",
  "gatuno-store",
+ "http 1.6.0",
  "jni",
  "rustls-platform-verifier",
  "tempfile",
@@ -1279,9 +1281,18 @@ dependencies = [
 name = "gatuno-images"
 version = "0.1.0"
 dependencies = [
+ "bytes",
+ "futures-util",
  "gatuno-core",
  "gatuno-http",
+ "gatuno-images",
  "gatuno-store",
+ "gatuno-testkit",
+ "http 1.6.0",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -1380,7 +1391,9 @@ name = "gatuno-testkit"
 version = "0.1.0"
 dependencies = [
  "gatuno-architecture",
+ "gatuno-core",
  "gatuno-device",
+ "gatuno-images",
  "gatuno-session",
  "gatuno-store",
  "rcgen",

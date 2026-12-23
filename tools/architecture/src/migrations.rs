@@ -3,9 +3,12 @@
 //! `gatuno-store` orders the migration sets by the tier and the `after` names each set
 //! declares (#373). A set that declares another tier or other edges than its crate has in
 //! the table would migrate in the wrong order unnoticed, so the declarations are compared
-//! with the table (#634). The tool depends on no workspace crate: the caller turns each of
+//! with the table (#634). A set can only run after another set, so the edges expected of a
+//! set are those to crates that own one in the judged list; an edge to a crate without a set
+//! is followed to that crate's own edges (#375). Judge the whole list at once. The tool depends on no workspace crate: the caller turns each of
 //! its sets into a [`DeclaredSet`].
 
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use crate::report::Violation;
@@ -15,7 +18,7 @@ use crate::table::{TABLE_FILE, Table, Tier};
 pub const MIGRATION_SET_UNKNOWN_CRATE: &str = "migration-set-unknown-crate";
 /// A set declares another tier than its crate has in the table.
 pub const MIGRATION_SET_TIER: &str = "migration-set-tier";
-/// A set declares other `after` names than its crate's same-tier edges in the table.
+/// A set declares other `after` names than the sets its crate's same-tier edges lead to.
 pub const MIGRATION_SET_EDGES: &str = "migration-set-edges";
 
 /// What a migration set declares about itself.
@@ -29,14 +32,53 @@ pub struct DeclaredSet {
     pub after: Vec<String>,
 }
 
-/// Compares every declared set with its row in `table`.
+/// Compares every declared set with its row in `table`. `sets` is every set of the app: which
+/// edges a set must list depends on which crates own one.
 #[must_use]
 pub fn check_sets(table: &Table, sets: &[DeclaredSet]) -> Vec<Violation> {
-    sets.iter().flat_map(|set| check_set(table, set)).collect()
+    let owners = sets.iter().map(|set| set.name.as_str()).collect();
+    let judged = Judged { table, owners };
+    sets.iter()
+        .flat_map(|set| check_set(&judged, set))
+        .collect()
 }
 
-fn check_set(table: &Table, set: &DeclaredSet) -> Vec<Violation> {
-    let Some(row) = table.get(&set.name) else {
+/// The table and the crates that own a set.
+struct Judged<'sets> {
+    table: &'sets Table,
+    owners: BTreeSet<&'sets str>,
+}
+
+impl Judged<'_> {
+    /// The crates with a set that `edges` lead to: each edge itself when it owns one, or else
+    /// what its own edges lead to. `seen` keeps a cycle in the table from looping.
+    fn expected<'row>(
+        &'row self,
+        edges: &'row [String],
+        seen: &mut BTreeSet<&'row str>,
+    ) -> BTreeSet<&'row str> {
+        edges
+            .iter()
+            .flat_map(|edge| self.behind(edge, seen))
+            .collect()
+    }
+
+    fn behind<'row>(
+        &'row self,
+        edge: &'row str,
+        seen: &mut BTreeSet<&'row str>,
+    ) -> BTreeSet<&'row str> {
+        let fresh = seen.insert(edge);
+        match self.table.get(edge) {
+            _ if self.owners.contains(edge) => BTreeSet::from([edge]),
+            Some(row) if fresh => self.expected(&row.edges, seen),
+            _ => BTreeSet::new(),
+        }
+    }
+}
+
+fn check_set(judged: &Judged<'_>, set: &DeclaredSet) -> Vec<Violation> {
+    let Some(row) = judged.table.get(&set.name) else {
         let message = format!("migration set {} names no crate of the table", set.name);
         return vec![violation(MIGRATION_SET_UNKNOWN_CRATE, &message)];
     };
@@ -50,21 +92,16 @@ fn check_set(table: &Table, set: &DeclaredSet) -> Vec<Violation> {
         );
         found.push(violation(MIGRATION_SET_TIER, &message));
     }
-    if sorted(&set.after) != sorted(&row.edges) {
+    let after: BTreeSet<&str> = set.after.iter().map(String::as_str).collect();
+    let wanted = judged.expected(&row.edges, &mut BTreeSet::new());
+    if after != wanted {
         let message = format!(
-            "migration set {} runs after {:?}, the table lists the edges {:?}",
-            set.name, set.after, row.edges
+            "migration set {} runs after {:?}, the table's edges lead to the sets of {wanted:?}",
+            set.name, set.after
         );
         found.push(violation(MIGRATION_SET_EDGES, &message));
     }
     found
-}
-
-fn sorted(names: &[String]) -> Vec<&str> {
-    let mut names: Vec<&str> = names.iter().map(String::as_str).collect();
-    names.sort_unstable();
-    names.dedup();
-    names
 }
 
 fn violation(rule: &str, message: &str) -> Violation {
@@ -93,6 +130,12 @@ package = "gatuno-content"
 dir = "crates/domains/content"
 tier = "domain"
 edges = ["gatuno-preferences"]
+
+[[crate]]
+package = "gatuno-progress"
+dir = "crates/domains/progress"
+tier = "domain"
+edges = ["gatuno-content"]
 "#;
 
     fn table() -> Table {
@@ -142,8 +185,25 @@ edges = ["gatuno-preferences"]
 
     #[test]
     fn a_missing_edge_is_reported() {
-        let sets = [set("gatuno-content", Tier::Domain, &[])];
+        let sets = [
+            set("gatuno-preferences", Tier::Domain, &[]),
+            set("gatuno-content", Tier::Domain, &[]),
+        ];
         assert_eq!(rules(&sets), [MIGRATION_SET_EDGES]);
+    }
+
+    #[test]
+    fn an_edge_to_a_crate_without_a_set_is_not_expected() {
+        assert!(rules(&[set("gatuno-content", Tier::Domain, &[])]).is_empty());
+    }
+
+    #[test]
+    fn an_order_passes_through_a_crate_without_a_set() {
+        let preferences = set("gatuno-preferences", Tier::Domain, &[]);
+        let listed = set("gatuno-progress", Tier::Domain, &["gatuno-preferences"]);
+        assert!(rules(&[preferences.clone(), listed]).is_empty());
+        let omitted = set("gatuno-progress", Tier::Domain, &[]);
+        assert_eq!(rules(&[preferences, omitted]), [MIGRATION_SET_EDGES]);
     }
 
     #[test]
@@ -160,7 +220,10 @@ edges = ["gatuno-preferences"]
 
     #[test]
     fn a_tier_and_an_edge_mismatch_are_both_reported() {
-        let sets = [set("gatuno-content", Tier::App, &[])];
+        let sets = [
+            set("gatuno-preferences", Tier::Domain, &[]),
+            set("gatuno-content", Tier::App, &[]),
+        ];
         assert_eq!(rules(&sets), [MIGRATION_SET_TIER, MIGRATION_SET_EDGES]);
     }
 

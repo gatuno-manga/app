@@ -32,6 +32,8 @@ pub struct Spec {
     pub(crate) target: Target,
     pub(crate) headers: HeaderMap,
     pub(crate) body: Option<Bytes>,
+    /// The most bytes of response body to read, if limited.
+    pub(crate) max_body: Option<u64>,
     /// The first thing wrong with the request, reported by `send`.
     pub(crate) failure: Option<HttpError>,
 }
@@ -65,6 +67,7 @@ impl<'client> RequestBuilder<'client> {
                 target: target_of(target),
                 headers: HeaderMap::new(),
                 body: None,
+                max_body: None,
                 failure: None,
             },
         }
@@ -82,6 +85,14 @@ impl<'client> RequestBuilder<'client> {
     #[must_use]
     pub fn body(mut self, body: impl Into<Bytes>) -> Self {
         self.spec.body = Some(body.into());
+        self
+    }
+
+    /// Limits the response body to `bytes`. A response that declares or reaches more is not
+    /// read to the end, and [`RequestBuilder::send`] fails with [`HttpError::TooLarge`].
+    #[must_use]
+    pub const fn max_body(mut self, bytes: u64) -> Self {
+        self.spec.max_body = Some(bytes);
         self
     }
 

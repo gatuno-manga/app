@@ -17,8 +17,21 @@ workspace = true
 gatuno-core = { path = "../../core", version = "0.1.0" }
 gatuno-http = { path = "../http", version = "0.1.0" }
 gatuno-store = { path = "../store", version = "0.1.0" }
+futures-util = { version = "=0.3.34", default-features = false, features = ["std"] }
+thiserror.workspace = true
+tracing.workspace = true
 
 # Test constructors and seams live behind this feature (#591). Off by default; enabled
 # through [dev-dependencies] only.
 [features]
 test-support = []
+
+[dev-dependencies]
+bytes = "=1.12.2"
+gatuno-http = { path = "../http", version = "0.1.0", features = ["test-support"] }
+gatuno-images = { path = ".", version = "0.1.0", features = ["test-support"] }
+gatuno-store = { path = "../store", version = "0.1.0", features = ["test-support"] }
+gatuno-testkit = { path = "../../testkit", version = "0.1.0" }
+http = "=1.6.0"
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
