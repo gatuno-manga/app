@@ -239,7 +239,10 @@ The Kotlin modules under `android-native/features/` are `welcome`, `authenticati
   (`...designsystem.components.atoms`), molecules (`...designsystem.components.molecules`),
   the book molecules two features share (`...designsystem.components.molecules.book`), the
   image atom, and the `common`, `error` and `offline` strings. It depends on `:core` and on no
-  feature. The package names matter: the detekt rules exempt code by package segment (`theme`
+  feature. An image of the server is drawn with `AppImage` (`...designsystem.components.atoms`)
+  and never with Coil directly: its loader (`...designsystem.image`) has the one fetcher that
+  asks the Rust core for a file, no disk cache and no network artifact ("Images" in
+  `docs/architecture/README.md`). The package names matter: the detekt rules exempt code by package segment (`theme`
   for tokens, `components.atoms` for raw Material widgets). A feature's own atoms go in
   `<feature namespace>.components.atoms` for the same reason. The colour schemes, typography,
   fonts and dimensions of the theme are generated from `.impeccable/design.json`: change a token
