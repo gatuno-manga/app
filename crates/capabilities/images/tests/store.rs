@@ -2,6 +2,10 @@
 
 #![cfg(test)]
 
+// Public for the reason the modules of the crate are: the lints forbid both `pub(crate)` and an
+// unreachable `pub` in a private module.
+pub mod common;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -14,12 +18,11 @@ use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
 use gatuno_testkit::{HttpMock, block_on, in_memory_store, signed_in_session};
 use tempfile::TempDir;
 
+use common::{PNG, Recovered, downloaded_again, leave};
+
 const OTHER_BOOK: &str = "223e4567-e89b-12d3-a456-426614174000";
 const THIRD_BOOK: &str = "323e4567-e89b-12d3-a456-426614174000";
 const BOOK: &str = "123e4567-e89b-12d3-a456-426614174000";
-
-/// Bytes that start as a PNG.
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\npixels";
 
 fn image() -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_raw(PNG.to_vec(), "image/png")
@@ -225,20 +228,6 @@ fn a_missing_file_is_fetched_again() {
     });
 }
 
-/// Leaves `bytes` in the file, as a power loss does to a file that was never synced.
-fn leave(file: &Path, bytes: &[u8]) {
-    std::fs::write(file, bytes).expect("rewritten");
-}
-
-/// What a store holds after an image was asked again: the bytes of the file answered, the
-/// other files, the rows, and the requests the server saw.
-type Recovered = (Vec<u8>, usize, i64, usize);
-
-/// A whole file that is the only one, with one row, after a second download.
-fn downloaded_again() -> Recovered {
-    (PNG.to_vec(), 0, 1, 2)
-}
-
 /// Stores `/a.png`, leaves `left` in its file, and asks again.
 async fn asked_again_with(left: &[u8]) -> Recovered {
     let api = HttpMock::start().await;
@@ -259,7 +248,11 @@ fn a_file_that_has_not_the_bytes_of_its_row_is_fetched_again() {
         let longer = [PNG, b"more"].concat();
         assert_eq!(asked_again_with(cut).await, downloaded_again(), "cut");
         assert_eq!(asked_again_with(b"").await, downloaded_again(), "empty");
-        assert_eq!(asked_again_with(&longer).await, downloaded_again());
+        assert_eq!(
+            asked_again_with(&longer).await,
+            downloaded_again(),
+            "longer"
+        );
     })
     .expect("runtime");
 }

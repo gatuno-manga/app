@@ -1127,11 +1127,10 @@ column; and the username of the connect.
   page, compare the length of the file with the row: on a difference the row
   and the file are dropped and the image is downloaded again. The pins of a
   cover are kept by its key, so a pinned cover recovers the same way and
-  stays pinned. There is no `fsync` because the files can be downloaded again
-  and the write holds the lock of the store: a sync per page would stall
-  every other reader of the store on flash, to protect what a length check
-  already recovers. A file of the right length with the wrong bytes is not
-  detected.
+  stays pinned. There is no `fsync`: the files can be downloaded again, a
+  sync does not heal the other ways a file loses bytes, and the check is
+  needed either way. A file of the right length with the wrong bytes is not
+  detected (#663).
 - The page cache is read only while the server answers: while `http` says
   "unreachable", a page request fails as unreachable, reads no file and sends
   no request. Offline reading means downloads, as in v0.4.1 (d53).

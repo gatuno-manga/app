@@ -3,6 +3,10 @@
 
 #![cfg(test)]
 
+// Public for the reason the modules of the crate are: the lints forbid both `pub(crate)` and an
+// unreachable `pub` in a private module.
+pub mod common;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -20,10 +24,9 @@ use gatuno_testkit::{HttpMock, block_on, block_on_paused, in_memory_store, signe
 use http::header::CONTENT_TYPE;
 use http::{HeaderMap, HeaderValue, StatusCode};
 use tempfile::TempDir;
-use tokio::sync::Notify;
 
-/// Bytes that start as a PNG.
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\npixels";
+use common::{PNG, Recovered, downloaded_again, leave};
+use tokio::sync::Notify;
 
 /// The bytes of one page, and room for two.
 const ONE: u64 = 14;
@@ -444,20 +447,6 @@ fn a_file_reported_missing_is_a_miss_and_is_fetched_again_once() {
     });
 }
 
-/// Leaves `bytes` in the file, as a power loss does to a file that was never synced.
-fn leave(file: &Path, bytes: &[u8]) {
-    std::fs::write(file, bytes).expect("rewritten");
-}
-
-/// What the cache holds after a page was asked again: the bytes of the file answered, the
-/// other files, the rows, and the requests the server saw.
-type Recovered = (Vec<u8>, usize, i64, usize);
-
-/// A whole file that is the only one, with one row, after a second download.
-fn downloaded_again() -> Recovered {
-    (PNG.to_vec(), 0, 1, 2)
-}
-
 async fn asked_again(api: &HttpMock, rig: &Rig) -> Recovered {
     let again = rig.fetch("p1").await;
     let others = rig.files().iter().filter(|file| **file != again).count();
@@ -481,7 +470,11 @@ fn a_page_that_has_not_the_bytes_of_its_row_is_fetched_again() {
         let longer = [PNG, b"more"].concat();
         assert_eq!(asked_again_with(cut).await, downloaded_again(), "cut");
         assert_eq!(asked_again_with(b"").await, downloaded_again(), "empty");
-        assert_eq!(asked_again_with(&longer).await, downloaded_again());
+        assert_eq!(
+            asked_again_with(&longer).await,
+            downloaded_again(),
+            "longer"
+        );
     })
     .expect("runtime");
 }
