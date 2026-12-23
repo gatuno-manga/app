@@ -81,6 +81,37 @@ const MIGRATIONS: &[Migration] = &[
                   bytes INTEGER NOT NULL, \
                   used INTEGER NOT NULL);",
     },
+    // The recency order and the total of each table, so that a hit and an eviction read a
+    // few rows whatever the table holds (#668). `MAX(used)` is one seek of the index, and an
+    // eviction walks it from the oldest file. The triggers keep the total with every insert
+    // and delete of a row, in the transaction of the statement. The index replaces rows with
+    // a DELETE and an INSERT, never with `INSERT OR REPLACE`, whose delete fires no trigger.
+    Migration {
+        version: 3,
+        sql: "CREATE INDEX image_files_used ON image_files (used); \
+              CREATE INDEX page_files_used ON page_files (used); \
+              CREATE TABLE image_totals (\
+                  store TEXT PRIMARY KEY NOT NULL, \
+                  bytes INTEGER NOT NULL) WITHOUT ROWID; \
+              INSERT INTO image_totals (store, bytes) \
+                  SELECT 'image_files', COALESCE(SUM(bytes), 0) FROM image_files; \
+              INSERT INTO image_totals (store, bytes) \
+                  SELECT 'page_files', COALESCE(SUM(bytes), 0) FROM page_files; \
+              CREATE TRIGGER image_files_added AFTER INSERT ON image_files BEGIN \
+                  UPDATE image_totals SET bytes = bytes + NEW.bytes WHERE store = 'image_files'; END; \
+              CREATE TRIGGER image_files_removed AFTER DELETE ON image_files BEGIN \
+                  UPDATE image_totals SET bytes = bytes - OLD.bytes WHERE store = 'image_files'; END; \
+              CREATE TRIGGER image_files_resized AFTER UPDATE OF bytes ON image_files BEGIN \
+                  UPDATE image_totals SET bytes = bytes + NEW.bytes - OLD.bytes \
+                  WHERE store = 'image_files'; END; \
+              CREATE TRIGGER page_files_added AFTER INSERT ON page_files BEGIN \
+                  UPDATE image_totals SET bytes = bytes + NEW.bytes WHERE store = 'page_files'; END; \
+              CREATE TRIGGER page_files_removed AFTER DELETE ON page_files BEGIN \
+                  UPDATE image_totals SET bytes = bytes - OLD.bytes WHERE store = 'page_files'; END; \
+              CREATE TRIGGER page_files_resized AFTER UPDATE OF bytes ON page_files BEGIN \
+                  UPDATE image_totals SET bytes = bytes + NEW.bytes - OLD.bytes \
+                  WHERE store = 'page_files'; END;",
+    },
 ];
 
 /// The image asked for. A `source` is a path of the server or a full URL.
