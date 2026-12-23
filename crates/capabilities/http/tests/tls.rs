@@ -10,7 +10,8 @@ use gatuno_core::{ErrorCode, ServerOrigin, UserId};
 use gatuno_http::{Config, Http, HttpError};
 use gatuno_session::{Session, TestAuth};
 use gatuno_testkit::{
-    FakeSecretStore, HttpsListener, ReceivedRequest, Refusal, ScriptedResponse, TestCa, block_on,
+    FakeSecretStore, FixedReplyListener, HttpsListener, ReceivedRequest, Refusal, ScriptedResponse,
+    TestCa, Validity, block_on,
 };
 
 const USER: &str = "123e4567-e89b-12d3-a456-426614174000";
@@ -28,15 +29,21 @@ macro_rules! run {
     };
 }
 
+fn answer(request: &ReceivedRequest) -> ScriptedResponse {
+    match request.path.as_str() {
+        "/books" => ScriptedResponse::new(200, "[]"),
+        _ => ScriptedResponse::new(404, ""),
+    }
+}
+
 /// A listener whose certificate `authority` issued for `name`, answering `/books` with a body.
 async fn listener(authority: &TestCa, name: &str) -> Result<HttpsListener, Box<dyn Error>> {
-    Ok(
-        HttpsListener::start(authority, name, |request| match request.path.as_str() {
-            "/books" => ScriptedResponse::new(200, "[]"),
-            _ => ScriptedResponse::new(404, ""),
-        })
-        .await?,
-    )
+    Ok(HttpsListener::start(authority, name, answer).await?)
+}
+
+/// The same for [`HOST`], with a certificate outside its validity period.
+async fn dated(authority: &TestCa, validity: Validity) -> Result<HttpsListener, Box<dyn Error>> {
+    Ok(HttpsListener::start_dated(authority, (HOST, validity), answer).await?)
 }
 
 /// What a signed-in client of `https://localhost:<port>` is built from.
@@ -161,6 +168,83 @@ fn without_a_root_the_test_ca_is_unknown() {
         let server = listener(&authority, HOST).await.expect("listener");
         let seen = refused(&server, &[]).await.expect("setup");
         assert_eq!(seen, refused_as(Refusal::UnknownIssuer));
+    });
+}
+
+/// The root is trusted and the name is right, but the certificate ended in 2001. rustls
+/// answers a certificate outside its validity period with `certificate_expired`.
+#[test]
+fn an_expired_certificate_is_refused() {
+    run!(async {
+        let authority = TestCa::generate().expect("authority");
+        let server = dated(&authority, Validity::Expired)
+            .await
+            .expect("listener");
+        let seen = refused(&server, &[server.ca_pem()]).await.expect("setup");
+        assert_eq!(seen, refused_as(Refusal::OutsideValidity));
+        assert_eq!(seen.failure.map(HttpError::code), Some(ErrorCode::Tls));
+    });
+}
+
+/// The same for a certificate that starts in the year 4000.
+#[test]
+fn a_certificate_that_is_not_valid_yet_is_refused() {
+    run!(async {
+        let authority = TestCa::generate().expect("authority");
+        let server = dated(&authority, Validity::NotYetValid)
+            .await
+            .expect("listener");
+        let seen = refused(&server, &[server.ca_pem()]).await.expect("setup");
+        assert_eq!(seen, refused_as(Refusal::OutsideValidity));
+        assert_eq!(seen.failure.map(HttpError::code), Some(ErrorCode::Tls));
+    });
+}
+
+/// A fatal TLS alert as one record on the wire: type alert, version 1.2, two bytes, level
+/// fatal, then the description.
+const fn fatal_alert(description: u8) -> [u8; 7] {
+    [0x15, 0x03, 0x03, 0x00, 0x02, 0x02, description]
+}
+
+/// `bad_certificate`: the alert a server sends about a certificate of the client.
+const BAD_CERTIFICATE: u8 = 42;
+/// `protocol_version`: the server speaks no version of TLS the client offers.
+const PROTOCOL_VERSION: u8 = 70;
+
+/// What a `GET /books` reports when the server at the `https` address answers the first bytes
+/// of the handshake with `reply` and closes.
+async fn failure_against(reply: &[u8]) -> Result<Option<HttpError>, Box<dyn Error>> {
+    let server = FixedReplyListener::start(reply).await?;
+    let http = Http::build_with_roots(try_config(server.addr().port())?, &[])?;
+    Ok(http.get("/books").send().await.err())
+}
+
+/// The server ends the handshake with an alert that names a certificate. The client refused
+/// nothing: no certificate reached it. rustls words the failure "received fatal alert:
+/// `BadCertificate`", which a match on the word "certificate" took for a refusal.
+#[test]
+fn an_alert_of_the_server_that_names_a_certificate_is_not_a_refused_certificate() {
+    run!(async {
+        let failure = failure_against(&fatal_alert(BAD_CERTIFICATE)).await;
+        assert_eq!(failure.expect("setup"), Some(HttpError::Offline));
+    });
+}
+
+#[test]
+fn a_server_without_a_common_tls_version_is_offline() {
+    run!(async {
+        let failure = failure_against(&fatal_alert(PROTOCOL_VERSION)).await;
+        assert_eq!(failure.expect("setup"), Some(HttpError::Offline));
+    });
+}
+
+/// A server of plain HTTP at an `https` address: its answer is not a TLS record.
+#[test]
+fn a_plain_http_server_at_an_https_address_is_offline() {
+    run!(async {
+        let reply = b"HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\n\r\n";
+        let failure = failure_against(reply).await;
+        assert_eq!(failure.expect("setup"), Some(HttpError::Offline));
     });
 }
 

@@ -236,51 +236,211 @@ fn within(wire: WireResponse, limit: u64) -> Reply {
 }
 
 fn failure_of(error: &reqwest::Error) -> TransportFailure {
-    match (mentions_certificate(error), error.is_connect()) {
+    match (refuses_certificate(error), error.is_connect()) {
         (true, _) => TransportFailure::Tls,
         (false, true) => TransportFailure::Offline,
         (false, false) => TransportFailure::Transient,
     }
 }
 
-/// Whether a failure or one of its causes is a certificate the verifier refused. rustls words
-/// every such refusal as "invalid peer certificate: <reason>".
-pub fn mentions_certificate(error: &(dyn Error + 'static)) -> bool {
-    std::iter::successors(Some(error), |&cause| cause.source()).any(|cause| {
-        cause
-            .to_string()
-            .to_ascii_lowercase()
-            .contains("certificate")
+/// Whether a failure or one of its causes is a certificate the verifier refused.
+///
+/// That is the rustls error `InvalidCertificate`, whatever its reason: unknown issuer, another
+/// name, expired, not valid yet, revoked, bad signature, bad encoding, or a reason of the
+/// platform verifier. The text of a cause decides nothing. Any other TLS failure, also one that
+/// names a certificate (an alert of the server, no certificate presented, a verifier that could
+/// not run), is not a refusal.
+pub fn refuses_certificate(error: &(dyn Error + 'static)) -> bool {
+    std::iter::successors(Some(error), |&cause| cause_of(cause)).any(|cause| {
+        matches!(
+            cause.downcast_ref::<rustls::Error>(),
+            Some(rustls::Error::InvalidCertificate(_))
+        )
     })
+}
+
+/// The next cause in the chain.
+///
+/// An `io::Error` that wraps another error reports that error's source as its own and so skips
+/// the error itself; tokio-rustls hands the rustls error over wrapped that way, so the wrapped
+/// error is taken from the `io::Error` directly.
+fn cause_of<'chain>(error: &'chain (dyn Error + 'static)) -> Option<&'chain (dyn Error + 'static)> {
+    error
+        .downcast_ref::<std::io::Error>()
+        .and_then(std::io::Error::get_ref)
+        .map(plain)
+        .or_else(|| error.source())
+}
+
+/// The same error without the marker traits, as `Error::source` gives a cause.
+fn plain<'chain>(
+    error: &'chain (dyn Error + Send + Sync + 'static),
+) -> &'chain (dyn Error + 'static) {
+    error
 }
 
 #[cfg(test)]
 mod tests {
-    use super::mentions_certificate;
+    use std::error::Error;
+    use std::io::{Error as IoError, ErrorKind};
+    use std::sync::Arc;
+    use std::time::Duration;
 
+    use rustls::pki_types::UnixTime;
+    use rustls::{
+        AlertDescription, CertRevocationListError, CertificateError, Error as TlsError,
+        InvalidMessage, OtherError, PeerIncompatible,
+    };
+
+    use super::refuses_certificate;
+
+    /// What reqwest and hyper-util put above a cause: an error that names it as its source.
+    #[derive(Debug, thiserror::Error)]
+    #[error("error sending request")]
+    struct Sending(#[source] Box<dyn Error + Send + Sync>);
+
+    /// An error that only reads like a refusal: the words of rustls, and no rustls error.
     #[derive(Debug, thiserror::Error)]
     #[error("invalid peer certificate: UnknownIssuer")]
-    struct Refused;
+    struct Worded;
 
-    #[derive(Debug, thiserror::Error)]
-    #[error("tcp connect error: connection refused")]
-    struct Closed;
+    /// The chain of a failed handshake as reqwest reports it: the request error, the connect
+    /// error of hyper-util, then the `io::Error` in which tokio-rustls hands over the cause.
+    fn handshake(cause: TlsError) -> Sending {
+        let wrapped = IoError::new(ErrorKind::InvalidData, cause);
+        Sending(Box::new(Sending(Box::new(wrapped))))
+    }
 
-    #[derive(Debug, thiserror::Error)]
-    #[error("error sending request")]
-    struct SendingRefused(#[source] Refused);
+    fn second(seconds: u64) -> UnixTime {
+        UnixTime::since_unix_epoch(Duration::from_secs(seconds))
+    }
 
-    #[derive(Debug, thiserror::Error)]
-    #[error("error sending request")]
-    struct SendingClosed(#[source] Closed);
+    /// The reasons the webpki verifier of the host gives.
+    fn reasons_of_the_host() -> Vec<CertificateError> {
+        vec![
+            CertificateError::UnknownIssuer,
+            CertificateError::NotValidForName,
+            CertificateError::Expired,
+            CertificateError::ExpiredContext {
+                time: second(2),
+                not_after: second(1),
+            },
+            CertificateError::NotValidYet,
+            CertificateError::NotValidYetContext {
+                time: second(1),
+                not_before: second(2),
+            },
+            CertificateError::BadSignature,
+            CertificateError::UnhandledCriticalExtension,
+            CertificateError::InvalidPurpose,
+            CertificateError::UnknownRevocationStatus,
+            CertificateError::ExpiredRevocationList,
+            CertificateError::InvalidOcspResponse,
+            CertificateError::ApplicationVerificationFailure,
+        ]
+    }
 
-    #[test]
-    fn a_certificate_refusal_in_the_chain_is_recognised() {
-        assert!(mentions_certificate(&SendingRefused(Refused)));
+    /// The reasons the Android verifier of rustls-platform-verifier 0.7 gives for the statuses
+    /// of the platform (expired, unknown, revoked, bad encoding, bad extension), and the one of
+    /// the name check it runs itself. The bad extension comes as `Other` around its own error.
+    fn reasons_of_android() -> Vec<CertificateError> {
+        vec![
+            CertificateError::Expired,
+            CertificateError::UnknownIssuer,
+            CertificateError::Revoked,
+            CertificateError::BadEncoding,
+            CertificateError::Other(OtherError(Arc::new(Worded))),
+            CertificateError::NotValidForName,
+        ]
+    }
+
+    /// TLS failures that are not a refused certificate, though their text holds the word.
+    fn failures_that_name_a_certificate() -> Vec<TlsError> {
+        vec![
+            TlsError::General("No CA certificates were loaded from the system".to_owned()),
+            TlsError::NoCertificatesPresented,
+            TlsError::InvalidCertRevocationList(CertRevocationListError::BadSignature),
+            TlsError::AlertReceived(AlertDescription::BadCertificate),
+            TlsError::AlertReceived(AlertDescription::CertificateRequired),
+            TlsError::AlertReceived(AlertDescription::CertificateExpired),
+        ]
+    }
+
+    /// TLS failures that have nothing to do with a certificate. The two `General` ones are what
+    /// the Android verifier answers when it cannot run at all.
+    fn other_failures() -> Vec<TlsError> {
+        vec![
+            TlsError::AlertReceived(AlertDescription::ProtocolVersion),
+            TlsError::AlertReceived(AlertDescription::HandshakeFailure),
+            TlsError::PeerIncompatible(PeerIncompatible::Tls12NotOffered),
+            TlsError::InvalidMessage(InvalidMessage::InvalidContentType),
+            TlsError::General("No system trust stores available".to_owned()),
+            TlsError::General("failed to call native verifier: Error".to_owned()),
+            TlsError::FailedToGetCurrentTime,
+        ]
+    }
+
+    fn is_refusal(cause: &TlsError) -> bool {
+        refuses_certificate(&handshake(cause.clone()))
+    }
+
+    fn names_a_certificate(cause: &TlsError) -> bool {
+        cause
+            .to_string()
+            .to_ascii_lowercase()
+            .contains("certificate")
+    }
+
+    /// Those of `causes` that are taken for a refused certificate.
+    fn refusals_among(causes: Vec<TlsError>) -> Vec<TlsError> {
+        causes.into_iter().filter(is_refusal).collect()
     }
 
     #[test]
-    fn a_refused_connection_is_not_a_certificate_refusal() {
-        assert!(!mentions_certificate(&SendingClosed(Closed)));
+    fn every_reason_of_a_refused_certificate_is_recognised() {
+        let reasons = reasons_of_the_host()
+            .into_iter()
+            .chain(reasons_of_android())
+            .map(TlsError::InvalidCertificate);
+        let missed: Vec<_> = reasons.filter(|cause| !is_refusal(cause)).collect();
+        assert_eq!(missed, Vec::new());
+    }
+
+    #[test]
+    fn a_tls_failure_that_only_names_a_certificate_is_not_a_refusal() {
+        let causes = failures_that_name_a_certificate();
+        assert!(causes.iter().all(names_a_certificate), "{causes:?}");
+        assert_eq!(refusals_among(causes), Vec::new());
+    }
+
+    #[test]
+    fn another_tls_failure_is_not_a_refusal() {
+        assert_eq!(refusals_among(other_failures()), Vec::new());
+    }
+
+    /// The text match this replaced took any cause with the word for a refusal.
+    #[test]
+    fn the_words_of_a_refusal_without_the_typed_error_are_not_a_refusal() {
+        let worded = IoError::other(Worded);
+        assert!(!refuses_certificate(&Sending(Box::new(Worded))));
+        assert!(!refuses_certificate(&Sending(Box::new(worded))));
+    }
+
+    #[test]
+    fn the_typed_error_is_found_wherever_it_sits_in_the_chain() {
+        let refusal = || TlsError::InvalidCertificate(CertificateError::UnknownIssuer);
+        let twice = IoError::other(IoError::other(refusal()));
+        assert!(refuses_certificate(&refusal()));
+        assert!(refuses_certificate(&Sending(Box::new(refusal()))));
+        assert!(refuses_certificate(&IoError::other(refusal())));
+        assert!(refuses_certificate(&Sending(Box::new(twice))));
+    }
+
+    #[test]
+    fn a_failure_with_no_tls_cause_is_not_a_refusal() {
+        let closed = IoError::from(ErrorKind::ConnectionRefused);
+        let reset = IoError::other(IoError::from(ErrorKind::ConnectionReset));
+        assert!(!refuses_certificate(&Sending(Box::new(closed))));
+        assert!(!refuses_certificate(&Sending(Box::new(reset))));
     }
 }

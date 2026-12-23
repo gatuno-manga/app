@@ -354,7 +354,9 @@ rust-feature-guard-test:
 
 # Fail when Cargo.lock holds a second version of rustls-platform-verifier or of its Android
 # half: the JNI init in gatuno-ffi sets up one, and a second copy would verify with a verifier
-# nobody initialised (#369)
+# nobody initialised (#369). Also fail when the dependencies of gatuno-http hold more than one
+# rustls: it reads a refused certificate from the rustls error of reqwest by type, and with its
+# own rustls in another version than reqwest's it would never find one (#659)
 rust-verifier-guard:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -365,6 +367,11 @@ rust-verifier-guard:
             exit 1
         fi
     done
+    versions=$(cargo tree --locked -p gatuno-http -e normal --target all --prefix none -f '{p}' | grep -c '^rustls v[^ ]*$' || true)
+    if [ "$versions" -ne 1 ]; then
+        echo "the dependencies of gatuno-http hold $versions versions of rustls, expected exactly 1: pin rustls in Cargo.toml to the version reqwest builds" >&2
+        exit 1
+    fi
 
 # Fail when the release build of gatuno-ffi would not get the LTO of [profile.release]: cargo
 # skips it, with no warning, unless the unit is a cdylib alone, which the `--crate-type` of the

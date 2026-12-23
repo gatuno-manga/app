@@ -547,6 +547,14 @@ reported only after it has held for a short stable period. As built (#377):
   times out flips the value at once and a probe confirms. A 502, 503 or 504
   only triggers a probe. A refused certificate and any other status do not
   flip it.
+- A refused certificate is the rustls error `InvalidCertificate`, found by
+  type in the causes of the failed request, whatever its reason (unknown
+  issuer, another name, expired, not valid yet, revoked, bad signature, or a
+  reason of the platform verifier); it is the `Tls` error code. The text of an
+  error decides nothing (#659). Every other failure of the TLS handshake is
+  "cannot connect", the `Offline` code: a server of plain HTTP at an https
+  address, no common TLS version, an alert of the server (also one that names
+  a certificate), or a verifier that could not run.
 - The probe is `GET /health/liveness` with no credentials, and only a 2xx
   passes. It runs at start, when the server address is set, on "network changed" and
   on "resumed".
