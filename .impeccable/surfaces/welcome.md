@@ -68,7 +68,7 @@ Rules in DESIGN.md (Layout, "System bars, edge to edge and immersive reading"). 
 
 ## Compose frames (issue #401)
 
-Every state the Compose screen (#403) shows, in two sections named "Boas-vindas — /welcome · estados (#401)". Rules and the error table are in DESIGN.md ("Welcome states (#401)"). Frames only: built from existing components, every fill, stroke and text style bound; no token or component was added or changed. Layer names are Portuguese like the rest of the file; the copy in the frames is the English string resources.
+Every state the Compose screen (#403) shows, in two sections named "Boas-vindas — /welcome · estados (#401)". Rules and the error table are in DESIGN.md ("Welcome states (#401)"). Frames only: built from existing components, every fill, stroke and text style bound; no token or component was added or changed. Layer names and the copy in the frames are Portuguese, like the rest of the file; the table under "Copy" has both languages.
 
 Compact, page "04 · Telas Mobile (App)", section `1179:12347` (390×844):
 
@@ -111,7 +111,7 @@ Medium and expanded, page "05 · Telas Tablet (App)", section `1181:6595`:
 | error: server too old | This server is too old for this app. Update the Gatuno server, then connect again. | Este servidor é antigo demais para este app. Atualize o servidor Gatuno e conecte de novo. |
 | error: could not save | Could not save the server URL on this device. Try again. | Não foi possível salvar a URL do servidor neste aparelho. Tente de novo. |
 
-The Portuguese texts are not drawn. They are longer than the English ones, and the Help text wraps, so the column grows by a line where needed.
+The frames draw the Portuguese column, the longer of the two. At 342 dp the title and the instructions take two lines each, the TLS message four and the other messages two; at 432 dp the title takes one line, the TLS message three and the unreachable message one. The Help text wraps to the field width.
 
 ### Components and tokens
 - `Core/Atom/Marca/Logo` (80 dp), `App/Atom/Campo/Texto` (State=Empty, Focused, Disabled, Error), `Core/Atom/Botão` Primary (State=Default, Loading, Disabled), `App/Atom/Barra de status`, `App/Atom/Barra de gestos`, `Core/Atom/Ícone/arrow-up`, `arrow-left` and `arrow-right` (keyboard stand-in).

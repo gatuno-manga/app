@@ -539,20 +539,20 @@ Issue #401 drew every state the Compose welcome screen (#403) shows. Frames only
 
 **Connecting (`WELC-C7`).** The field is `App/Atom/Campo/Texto` State=Disabled with the typed URL kept, and the button is Loading.
 
-**Errors (`WELC-C2`, `WELC-C6`, `WELC-O1`, `WELC-G3`, `WELC-A3`).** One frame for each typed failure of the first set-up command (#402). The message is the Help text of the field in State=Error (`Interface/Legenda`, `color/danger`), it wraps to the field width, and the typed URL stays in the field. The English text is below; the Portuguese text is in `.impeccable/surfaces/welcome.md`. An empty URL shows the "invalid URL" message.
+**Errors (`WELC-C2`, `WELC-C6`, `WELC-O1`, `WELC-G3`, `WELC-A3`).** One frame for each typed failure of the first set-up command (#402). The message is the Help text of the field in State=Error (`Interface/Legenda`, `color/danger`), it wraps to the field width, and the typed URL stays in the field. The frames draw the Portuguese text, as every frame of the file does (see "Naming scheme"); both languages are below and in `.impeccable/surfaces/welcome.md`. An empty URL shows the "invalid URL" message.
 
-| Failure | Message (English) | Compact frame |
-|---|---|---|
-| Invalid URL (also an empty one) | Enter a valid server URL, for example https://example.com/api. | `1179:12584` |
-| Unreachable | Could not reach the server. Check the URL and your connection. | `1179:12635` |
-| Not a Gatuno server | The server answered, but it is not a Gatuno server. Check the URL. | `1179:12682` |
-| TLS (**provisional**) | The server's certificate is not trusted. If the server uses its own certificate, install it as a CA certificate in this device's security settings, then connect again. | `1179:12729` |
-| Server too old (the minimum api rule) | This server is too old for this app. Update the Gatuno server, then connect again. | `1179:12776` |
-| Could not save | Could not save the server URL on this device. Try again. | `1179:12823` |
+| Failure | Message (Portuguese, drawn) | Message (English) | Compact frame |
+|---|---|---|---|
+| Invalid URL (also an empty one) | Digite uma URL de servidor válida, por exemplo https://example.com/api. | Enter a valid server URL, for example https://example.com/api. | `1179:12584` |
+| Unreachable | Não foi possível acessar o servidor. Verifique a URL e a sua conexão. | Could not reach the server. Check the URL and your connection. | `1179:12635` |
+| Not a Gatuno server | O servidor respondeu, mas não é um servidor Gatuno. Verifique a URL. | The server answered, but it is not a Gatuno server. Check the URL. | `1179:12682` |
+| TLS (**provisional**) | O certificado do servidor não é confiável. Se o servidor usa um certificado próprio, instale-o como certificado de CA nas configurações de segurança deste aparelho e conecte de novo. | The server's certificate is not trusted. If the server uses its own certificate, install it as a CA certificate in this device's security settings, then connect again. | `1179:12729` |
+| Server too old (the minimum api rule) | Este servidor é antigo demais para este app. Atualize o servidor Gatuno e conecte de novo. | This server is too old for this app. Update the Gatuno server, then connect again. | `1179:12776` |
+| Could not save | Não foi possível salvar a URL do servidor neste aparelho. Tente de novo. | Could not save the server URL on this device. Try again. | `1179:12823` |
 
 **The TLS recovery text is provisional.** #434 has not decided whether the in-app certificates feature is kept. The text above assumes the platform trust store (a user CA), which is what `docs/architecture/README.md` states today, and it offers no in-app trust action. When #434 decides, #401 is reopened for the final text and the frames named "TLS (provisório)" are redrawn.
 
-**Keyboard open.** The window is resized by the keyboard (`imePadding`): the column centres in the space between the status bar and the keyboard and scrolls when it does not fit, so the field and Connect stay visible above the keyboard. Drawn with the field focused (`1179:12401`) and with the longest error, the worst case for height (`1179:12870`; expanded `1181:7292`, where 834 dp of height leaves the least room). The keyboard in the frames is a local stand-in built from tokens (`color/secondary`, `color/text-10`, `color/hover`, `color/primary`), not a component: the system draws the real one, and the field asks for the URL keyboard (`WELC-C8`).
+**Keyboard open.** The window is resized by the keyboard (`imePadding`): the column centres in the space between the status bar and the keyboard and scrolls when it does not fit, so the field and Connect stay visible above the keyboard. Drawn with the field focused (`1179:12401`) and with the longest error, the worst case for height (`1179:12870`; expanded `1181:7292`, where 834 dp of height leaves the least room). With the Portuguese text, the longest case, no frame needs to scroll: the column with the TLS error is 525 dp in the 564 dp above the keyboard at compact, and 467 dp in 554 dp at expanded. The keyboard in the frames is a local stand-in built from tokens (`color/secondary`, `color/text-10`, `color/hover`, `color/primary`), not a component: the system draws the real one, and the field asks for the URL keyboard (`WELC-C8`).
 
 Frames, section "Boas-vindas — /welcome · estados (#401)" on page "04 · Telas Mobile (App)" (`1179:12347`, 390×844): padrão `1179:12348`, teclado aberto `1179:12401`, conectando `1179:12528`, the six error frames of the table, erro TLS com teclado aberto `1179:12870`; Light: padrão `1179:12993`, conectando `1179:13040`, erro TLS `1179:13089`; the button states `1179:13136`.
 
