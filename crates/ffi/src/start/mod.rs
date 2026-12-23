@@ -58,10 +58,15 @@ impl Steps {
             recovery: Box::new(recover),
             bootstrap: Box::new(read_bootstrap),
             pending_clear: Box::new(clear_pending),
-            migrations: Box::new(|| vec![gatuno_images::Images::set()]),
+            migrations: Box::new(migration_sets),
             building: Box::new(drop),
         }
     }
+}
+
+/// The sets of the crates that own tables.
+fn migration_sets() -> Vec<MigrationSet> {
+    vec![gatuno_images::Images::set(), gatuno_account::Account::set()]
 }
 
 fn recover(config: &Config) -> Result<(), InitError> {
@@ -208,9 +213,11 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
 
     let each = Order { steps, gate };
     let landing = found.landing;
+    let capabilities = capabilities(config, &found, &each)?;
+    let domains = domains(&capabilities, &each);
     Ok(Crates {
-        capabilities: capabilities(config, &found, &each)?,
-        domains: domains(&each),
+        capabilities,
+        domains,
         features: features(&each),
         app: Arc::new(app::App::build(each.gate_for("app"), landing)),
     })
@@ -258,12 +265,21 @@ fn image_directories(covers: &CoverDir, pages: &PageCacheDir) -> gatuno_images::
     }
 }
 
-fn domains(each: &Order<'_>) -> Domains {
+/// What `account` is built over: the store, the session and the client.
+fn account_wiring(built: &Capabilities) -> gatuno_account::Wiring {
+    gatuno_account::Wiring {
+        database: built.store.database(),
+        session: built.session.inner(),
+        http: built.http.inner(),
+    }
+}
+
+fn domains(built: &Capabilities, each: &Order<'_>) -> Domains {
+    let preferences = preferences::Preferences::build(each.gate_for("preferences"));
+    let account = account::Account::open(each.gate_for("account"), account_wiring(built));
     Domains {
-        preferences: Arc::new(preferences::Preferences::build(
-            each.gate_for("preferences"),
-        )),
-        account: Arc::new(account::Account::build(each.gate_for("account"))),
+        preferences: Arc::new(preferences),
+        account: Arc::new(account),
         content: Arc::new(content::Content::build(each.gate_for("content"))),
         progress: Arc::new(progress::Progress::build(each.gate_for("progress"))),
         downloads: Arc::new(downloads::Downloads::build(each.gate_for("downloads"))),

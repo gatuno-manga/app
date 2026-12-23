@@ -1144,7 +1144,19 @@ dependencies = [
 name = "gatuno-account"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "gatuno-core",
+ "gatuno-http",
+ "gatuno-session",
+ "gatuno-store",
+ "gatuno-testkit",
+ "http 1.6.0",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -1458,6 +1470,7 @@ dependencies = [
 name = "gatuno-testkit"
 version = "0.1.0"
 dependencies = [
+ "gatuno-account",
  "gatuno-architecture",
  "gatuno-core",
  "gatuno-device",

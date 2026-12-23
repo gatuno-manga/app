@@ -107,7 +107,8 @@ fn repository_root() -> PathBuf {
 
 /// The sets of the app, one entry per crate that owns tables. A crate that adds a
 /// `Migrations` impl adds `<Crate>::set` here, so the real table covers it.
-const REGISTERED: &[fn() -> MigrationSet] = &[gatuno_images::Images::set];
+const REGISTERED: &[fn() -> MigrationSet] =
+    &[gatuno_images::Images::set, gatuno_account::Account::set];
 
 #[test]
 fn every_registered_set_matches_architecture_toml() -> TestResult {
