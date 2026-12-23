@@ -2,7 +2,9 @@
 # Shows that tool/check-release-features.sh fails when it must (#562): on a build that enables
 # `test-roots` of gatuno-http, on a fixture where a crate other than gatuno-http declares
 # `test-roots` and a sibling enables it, and on a fixture where a [dependencies] entry enables
-# `test-support`. A control fixture that enables both through [dev-dependencies] only must pass.
+# `test-support`. A fourth fixture has a non-default feature of gatuno-ffi that forwards to
+# `test-roots` of a dependency: only the resolution with every feature of gatuno-ffi sees it.
+# A control fixture that enables both through [dev-dependencies] only must pass.
 # The fixtures are the small workspaces under tool/fixtures/release-features/.
 #
 # usage: tool/test-release-features.sh
@@ -33,15 +35,23 @@ expect() {
   fi
 }
 
-expect 1 '^gatuno-http v[^|]*: test-roots$' \
+expect 1 '^default features: gatuno-http v[^|]*: test-roots$' \
   'a build that enables test-roots of gatuno-http fails' \
   --features gatuno-http/test-roots
-expect 1 '^fixture-transport v[^|]*: test-roots$' \
+expect 1 '^default features: fixture-transport v[^|]*: test-roots$' \
   'a crate other than gatuno-http with test-roots enabled fails' \
   --manifest-path "$fixtures/unified-test-roots/Cargo.toml"
-expect 1 '^fixture-capability v[^|]*: test-support$' \
+expect 1 '^default features: fixture-capability v[^|]*: test-support$' \
   'a [dependencies] entry that enables test-support fails' \
   --manifest-path "$fixtures/dependency-test-support/Cargo.toml"
+expect 1 '^all features of gatuno-ffi: fixture-transport v[^|]*: test-roots$' \
+  'a non-default feature of gatuno-ffi that forwards to test-roots fails' \
+  --manifest-path "$fixtures/forwarding-feature/Cargo.toml"
+forwarded=$("$guard" --manifest-path "$fixtures/forwarding-feature/Cargo.toml" 2>&1)
+if grep -q '^default features:' <<< "$forwarded"; then
+  echo 'FAIL the forwarding fixture is caught with default features, so it proves nothing' >&2
+  failed=1
+fi
 expect 0 '' \
   'test-roots and test-support through [dev-dependencies] only pass' \
   --manifest-path "$fixtures/dev-only/Cargo.toml"

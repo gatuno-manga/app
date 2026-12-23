@@ -103,7 +103,10 @@ Notes on the table:
 - **Test roots.** `gatuno-http` accepts extra root certificates only under the
   cargo feature `test-roots` (d35, #562): one constructor,
   `Http::build_with_roots`, whose verifier is the platform verifier with the
-  roots of the test added. It is off by default and no manifest enables it,
+  roots of the test added. On the host, where these tests run, that verifier
+  is webpki over the native roots plus the extra ones; on Android it is the
+  JNI verifier, which takes no extra root and is covered by device tests, not
+  by these. It is off by default and no manifest enables it,
   not even `[dev-dependencies]`: `just rust-test` runs the tests of every
   workspace crate that declares the feature a second time with it on. Without
   the feature no public item of the crate takes a root certificate or a
@@ -112,8 +115,10 @@ Notes on the table:
   reqwest call that adds a root, swaps the TLS configuration or switches a
   check off. The release check is `just rust-feature-guard`
   (`tool/check-release-features.sh`): it reads the features cargo resolves
-  for `gatuno-ffi` over normal and build dependencies, for every target, and
-  fails on `test-roots`, `test-support` or tokio's `test-util` in any crate.
+  for `gatuno-ffi` over normal and build dependencies, for every target, once
+  with its default features and once with all of them, and fails on
+  `test-roots`, `test-support` or tokio's `test-util` in any crate. It cannot
+  see a `--features <dependency>/<feature>` typed on a cargo command line.
   `just rust-feature-guard-test` shows it failing on a build with
   `test-roots` of `gatuno-http` and on the fixtures under
   `tool/fixtures/release-features/`; both run in `just rust-check`.

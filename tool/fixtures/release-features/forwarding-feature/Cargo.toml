@@ -1,0 +1,6 @@
+# A fixture of `tool/test-release-features.sh` (#562). gatuno-ffi has a feature that is off by
+# default and forwards to `test-roots` of a dependency, so the default build is clean and a
+# build with that feature is not. The guard must fail, in its all-features resolution only.
+[workspace]
+resolver = "3"
+members = ["ffi", "transport"]

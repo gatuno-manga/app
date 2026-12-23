@@ -329,14 +329,16 @@ rust-check-unwind:
         exit 1
     fi
 
-# Fail when the release build of gatuno-ffi resolves a test-only feature in any crate:
-# test-roots (#562), test-support (#591) or tokio's test-util. They enter only through
-# [dev-dependencies] or the command line of a test run. Arguments go to `cargo tree`.
+# Fail when the release build of gatuno-ffi resolves a test-only feature in any crate, with its
+# default features or with all of them: test-roots (#562), test-support (#591) or tokio's
+# test-util. They enter only through [dev-dependencies] or the command line of a test run.
+# Arguments go to `cargo tree`.
 rust-feature-guard *args:
     tool/check-release-features.sh {{args}}
 
 # Show the feature guard failing on a build with test-roots of gatuno-http and on the fixtures
-# of tool/fixtures/release-features/, and passing on the dev-dependencies-only control (#562)
+# of tool/fixtures/release-features/ (feature unification, a [dependencies] entry, a forwarding
+# feature of gatuno-ffi), and passing on the dev-dependencies-only control (#562)
 rust-feature-guard-test:
     tool/test-release-features.sh
 
