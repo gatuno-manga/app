@@ -47,6 +47,7 @@ mod session;
 mod settings;
 pub mod start;
 mod store;
+pub mod stream;
 
 pub use core_object::Core;
 pub use init_error::InitError;
