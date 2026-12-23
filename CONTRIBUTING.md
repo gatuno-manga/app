@@ -161,8 +161,8 @@ The native app in `android-native/` loads the Rust core (`crates/ffi`) through U
 Gradle builds it: `just native-build` (or any `assemble*` task) runs `cargo ndk` for
 `arm64-v8a` and `x86_64`, then generates the Kotlin bindings from that build, so nothing
 generated is committed. Debug and release each build their own library and bindings;
-only debug enables the `test-probes` feature (`Core.probePanic()`, used by the
-instrumented test).
+only debug enables the `test-probes` feature (`Core.probePanic()` and the probe screen
+object of `Core.probeScreen()`, used by the instrumented tests).
 
 - Run inside `nix develop`: the build needs `cargo`, `cargo-ndk` and `ANDROID_NDK_HOME`
   (the shell sets it) and fails with a message when the NDK is missing. A Gradle daemon
@@ -289,6 +289,39 @@ The Kotlin modules under `android-native/features/` are `welcome`, `authenticati
   no member that only the debug bindings have. The detekt rule
   `NoGeneratedObjectConstruction` fails `NoHandle` and `Core(...)` outside `:testing`, and a
   star import of `com.gatuno.core.ffi`.
+- **Screen state** (#587). The Rust core owns the state of a screen, in one object per
+  screen. On the Rust side a feature crate exports one UniFFI object per screen, built from
+  the inputs of the screen's destination by a method of the feature's object (it has no
+  UniFFI constructor), with a method that answers the current state, a state stream
+  (`subscribe_state(listener)` over the bridge of `crates/ffi/src/stream.rs`) and commands;
+  every one of them passes the gate. Nothing of it is saved: after process death the object
+  is built again from the inputs. `crates/ffi/src/probe_screen.rs` is the sample, behind
+  `test-probes`. On the Kotlin side there is one ViewModel per screen, not per task, and it
+  extends `ScreenViewModel<Route>` of `:feature-api` (`com.gatuno.featureapi.screen`); the
+  detekt rule `ViewModelBaseClass` fails any other `ViewModel` or `AndroidViewModel`
+  supertype under `android-native/features/`. The screen gets it with
+  `screenViewModel(core, ::MyViewModel)`, whose owner is the `NavBackStackEntry`: a
+  configuration change keeps it, and removing the entry clears it. In the ViewModel,
+  `handle(create, current, updates)` creates the object (`create` is the one place it comes
+  from: a call of a `Core` accessor or of an object method, with what it needs from the
+  route), starts its `StateFlow` at the current state, so the first composition has a state
+  and the base class has no loading state, follows the stream (a `watchFlow` the feature
+  writes over `subscribeState`) and closes the object in `onCleared`. A screen with two
+  independent parts calls `handle` twice; a Kotlin-only feature calls it never and still
+  gets `Core` and its route. A command goes through `handle.command { it.retry() }` (or
+  `command { }` with no handle), which does nothing once the ViewModel is cleared; catch the
+  typed error of a command there and keep it as presentation state. The inputs are the
+  route, read from the saved state of the entry with `toRoute` and no `typeMap`; a screen
+  whose inputs change while it is open (the reader's chapter and page) saves them with
+  `replaceInputs(route)`, and they are all that is saved: no secret, no Rust state.
+  `ProbeScreenViewModel` (debug source set of `:feature-api`) is the sample. In a test, the
+  fake of a screen object subclasses the generated class through `NoHandle` and hands its
+  overrides to a `FakeScreenObject` of `:testing` (set the state, read the commands, script
+  an answer, read whether it was closed); build the ViewModel with
+  `screenInputsOf(route)` and end the test with `assertClosesItsHandles(viewModel, fakes...)`,
+  which clears the ViewModel and fails when an object is still open, was closed twice or
+  still has a subscription. A fake of a member only the debug bindings have goes in
+  `android-native/testing/src/debug/`, never in the main source set.
 - **The `Core` accessor.** `Core` is reached through `awaitCore(context)` in `:core`
   (`com.gatuno.core.start`), a suspend function that builds it once per process and answers
   `CoreInit.Ready` or `CoreInit.Failed` with the typed init error. Never block on it: the
