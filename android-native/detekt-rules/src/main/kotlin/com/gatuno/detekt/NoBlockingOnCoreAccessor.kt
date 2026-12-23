@@ -3,6 +3,7 @@ package com.gatuno.detekt
 import io.gitlab.arturbosch.detekt.api.Config
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtImportDirective
 import org.jetbrains.kotlin.psi.KtSimpleNameExpression
 import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
 
@@ -12,11 +13,13 @@ import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
  * would wait for itself. Two patterns, outside test source sets:
  *
  * - a `runBlocking` call whose arguments name the accessor function, by its own name or by
- *   the alias the file imports it under;
- * - a file that imports both `kotlinx.coroutines.runBlocking` and the accessor.
+ *   the alias the file imports it under; a member of that name counts, so the shell's
+ *   `CoreStart.awaitCore()` is covered;
+ * - a file that imports both `kotlinx.coroutines.runBlocking` and the accessor, each by name
+ *   or through a star import of its package.
  *
  * `accessors` holds the fully qualified name of the accessor function. Syntactic: no type
- * resolution, so a member function with the accessor's name counts as the accessor.
+ * resolution, so any function with the accessor's name counts as the accessor.
  */
 class NoBlockingOnCoreAccessor(config: Config = Config.empty) :
     DesignSystemRule(config, "NoBlockingOnCoreAccessor", "Code blocks a thread on the Core accessor.") {
@@ -25,10 +28,18 @@ class NoBlockingOnCoreAccessor(config: Config = Config.empty) :
     override fun visitKtFile(file: KtFile) {
         super.visitKtFile(file)
         if (file.isInTestSource()) return
-        val blocking = file.importDirectives.firstOrNull { it.importedFqName?.asString() == RUN_BLOCKING }
-        val importsAccessor = file.importDirectives.any { it.importedFqName?.asString() in accessors }
-        if (blocking != null && importsAccessor) {
+        val blocking = file.importOf(listOf(RUN_BLOCKING))
+        if (blocking != null && file.importOf(accessors) != null) {
             flag(blocking, "This file imports runBlocking and the Core accessor; call the accessor from a coroutine.")
+        }
+    }
+
+    /** The import of one of [functions]: by name, or a star import of its package. */
+    private fun KtFile.importOf(functions: List<String>): KtImportDirective? {
+        val packages = functions.map { it.substringBeforeLast('.') }
+        return importDirectives.firstOrNull { directive ->
+            val path = directive.importedFqName?.asString()
+            if (directive.isAllUnder) path in packages else path in functions
         }
     }
 
