@@ -4,9 +4,9 @@ import android.content.Context
 import android.provider.Settings
 import com.gatuno.core.config.DeviceIdCandidate
 import com.gatuno.core.config.StoragePaths
-import com.gatuno.core.device.DeviceValues
 import com.gatuno.core.device.NoUiBiometricPrompt
 import com.gatuno.core.ffi.AppConfig
+import com.gatuno.core.ffi.StartValues
 import com.gatuno.core.secrets.KeystoreSecretStore
 import java.io.File
 
@@ -18,13 +18,17 @@ private const val SECRETS_DIRECTORY = "gatuno/secrets"
  * id candidate, the ports and the start values of `device`. It needs no Activity, so a Worker
  * can build `Core` first.
  *
- * The start values are the ones of this moment: the lifecycle is "foreground" when an Activity
- * is already started, as it is when the Activity is the one that asks for `Core`.
+ * [deviceStart] holds the values of this moment, which the accessor read right before: the
+ * lifecycle is "foreground" when an Activity is already started, as it is when the Activity is
+ * the one that asks for `Core`.
  *
  * The callbacks of the record (the secret store, the biometric prompt) never call [awaitCore]:
  * Rust calls them while `Core` is still being built, so the call would wait for itself.
  */
-internal fun startConfig(context: Context): AppConfig {
+internal fun startConfig(
+    context: Context,
+    deviceStart: StartValues,
+): AppConfig {
     val paths = StoragePaths.under(context.noBackupFilesDir)
     return AppConfig(
         bootstrapDir = paths.bootstrapDir,
@@ -42,7 +46,7 @@ internal fun startConfig(context: Context): AppConfig {
         deviceIdCandidate = DeviceIdCandidate.from(androidId(context)),
         secretStore = KeystoreSecretStore(secretsDirectory(context)),
         biometricPrompt = NoUiBiometricPrompt,
-        deviceStart = DeviceValues.startValues(context),
+        deviceStart = deviceStart,
     )
 }
 

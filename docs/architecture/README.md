@@ -656,7 +656,12 @@ of started Activities before any Activity starts. The accessor builds `Core`
 with the lifecycle of that moment as its start value and then hands the
 `Device` object to `DeviceValues`, once per process, on the thread that built
 `Core` and whoever asked first, a Worker or an Activity. A change that happened
-during the build is reported then, with the time it happened at. The gate spawns
+during the build is reported then, with the time it happened at. An Activity
+the system recreates for a configuration change (a rotation, the dark theme)
+is no change of the lifecycle: the stop of its old instance is held back and
+the start of its new one takes its place, and a held stop whose start never
+comes counts once the main thread has handled the events of that moment. The
+gate spawns
 the port call on the Rust runtime, so a prompt finishes whatever happens to the
 caller that asked for it.
 

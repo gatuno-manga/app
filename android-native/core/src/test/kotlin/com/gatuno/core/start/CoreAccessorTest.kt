@@ -302,12 +302,13 @@ class CoreAccessorTest {
         val suppliedTo = CopyOnWriteArrayList<Core>()
         val factory =
             supplied(
+                read = {},
                 build = {
                     // Holds the build until every thread has gone into the accessor.
                     called.await(WAIT_SECONDS, TimeUnit.SECONDS)
                     FakeCore()
                 },
-                supply = { suppliedTo += it },
+                supply = { core, _ -> suppliedTo += core },
             )
         val accessor = CoreAccessor(factory)
 
@@ -321,7 +322,8 @@ class CoreAccessorTest {
     fun theValuesAreSuppliedBeforeACallerGetsCore() =
         runTest {
             var suppliedTo: Core? = null
-            val accessor = accessor(supplied(build = { FakeCore() }, supply = { suppliedTo = it }))
+            val factory = supplied(read = {}, build = { FakeCore() }, supply = { core, _ -> suppliedTo = core })
+            val accessor = accessor(factory)
             val waiting = async(start = CoroutineStart.UNDISPATCHED) { accessor.await() }
             assertEquals(null, suppliedTo)
 
@@ -331,19 +333,48 @@ class CoreAccessorTest {
         }
 
     @Test
-    fun aFailedInitSuppliesNothingAndTheRetrySuppliesTheCoreItBuilt() =
+    fun theValuesCoreWasBuiltFromAreTheOnesHandedOverWithIt() =
         runTest {
+            val reads = AtomicInteger()
+            val builtFrom = mutableListOf<Int>()
+            val handedOver = mutableListOf<Int>()
+            val factory =
+                supplied(
+                    read = { reads.incrementAndGet() },
+                    build = { values ->
+                        builtFrom += values
+                        FakeCore()
+                    },
+                    supply = { _, values -> handedOver += values },
+                )
+
+            accessor(factory).await()
+
+            assertEquals(listOf(1), builtFrom)
+            assertEquals(listOf(1), handedOver)
+        }
+
+    @Test
+    fun aFailedInitSuppliesNothingAndTheRetrySuppliesTheCoreItBuiltWithValuesReadAgain() =
+        runTest {
+            val reads = AtomicInteger()
             val builds = ScriptedFactory({ throw InitException.StorageUnavailable() }, { FakeCore() })
-            val suppliedTo = mutableListOf<Core>()
-            val accessor = accessor(supplied(build = builds::build, supply = { suppliedTo += it }))
+            val supplies = mutableListOf<Pair<Core, Int>>()
+            val factory =
+                supplied(
+                    read = { reads.incrementAndGet() },
+                    build = { builds.build() },
+                    supply = { core, values -> supplies += core to values },
+                )
+            val accessor = accessor(factory)
 
             assertTrue(accessor.await() is CoreInit.Failed)
-            assertEquals(emptyList<Core>(), suppliedTo)
+            assertEquals(emptyList<Pair<Core, Int>>(), supplies)
             accessor.retry()
             val retried = core(accessor.await())
             accessor.await()
 
-            assertEquals(listOf(retried), suppliedTo)
+            assertEquals(listOf(retried to 2), supplies)
         }
 
     private companion object {

@@ -49,17 +49,23 @@ internal fun interface CoreFactory {
 }
 
 /**
- * A factory that hands each `Core` it built to [supply] before any caller gets it, so the
- * shell starts supplying its values to that `Core` exactly once, on the thread that built it
- * and whoever asked first (#652). A build that failed supplies nothing.
+ * A factory that reads the start values, builds `Core` from them and hands that `Core`, with
+ * the values it was built from, to [supply] before any caller gets it. So the shell starts
+ * supplying its values to that `Core` exactly once, on the thread that built it and whoever
+ * asked first (#652). A build that failed supplies nothing, and a retry reads the values again.
  *
  * A [supply] that throws is a mistake of the build (a permission missing from the manifest):
  * the accessor throws it to every caller, as any failure that is no init error.
  */
-internal fun supplied(
-    build: () -> Core,
-    supply: (Core) -> Unit,
-): CoreFactory = CoreFactory { build().also(supply) }
+internal fun <T> supplied(
+    read: () -> T,
+    build: (T) -> Core,
+    supply: (Core, T) -> Unit,
+): CoreFactory =
+    CoreFactory {
+        val values = read()
+        build(values).also { supply(it, values) }
+    }
 
 /**
  * Builds `Core` once through [factory], on [dispatcher], and hands the same answer to every
@@ -117,7 +123,8 @@ private object ProcessCore {
     /** `Core::new()` over the config record; the `Device` object it holds then gets the shell's values. */
     private fun factory(application: Context): CoreFactory =
         supplied(
-            build = { Core(startConfig(application)) },
-            supply = { core -> DeviceValues.start(application, core.device()) },
+            read = { DeviceValues.startValues(application) },
+            build = { values -> Core(startConfig(application, values)) },
+            supply = { core, values -> DeviceValues.start(application, core.device(), values) },
         )
 }
