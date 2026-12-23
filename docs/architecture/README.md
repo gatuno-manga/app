@@ -683,15 +683,40 @@ not block #402: #402 fixes the shape of the field the probe reads and tests
 against `HttpMock`. If the api lacks the field, the author files an api issue
 and it blocks #496.
 
-**Proposed** init contract:
+**Proposed** init contract, built in #564:
 
-- The accessor is a suspend function that returns ready or a typed init
-  error. Blocking on it is banned by detekt.
-- A failed init is retried only on an explicit Retry or in a new process.
-- The Activity shows a splash, then the app or an error screen with Retry and
-  "clear app data". A Worker returns "retry with backoff". A foreground
-  service calls `startForeground` before it waits.
-- Callbacks passed in the config record never call the accessor.
+- The accessor is one suspend function, `awaitCore(context)` in `:core`
+  (package `com.gatuno.core.start`). The first call builds `Core` on the IO
+  dispatcher; every caller of the process gets the same answer: ready with the
+  `Core`, or the typed init error. Its file is the one place outside `:testing`
+  that calls `Core(...)`. Blocking on it is banned by the detekt rule
+  `NoBlockingOnCoreAccessor`.
+- A failed init is retried only on an explicit Retry (`retryCoreInit`, which
+  the Retry button of the init-error screen calls) or in a new process. A
+  failure that is not an init error (the library cannot be loaded, a Rust
+  panic) is thrown to every caller and is never retried.
+- The Activity keeps the system splash until the accessor answers, then shows
+  the app or the init-error screen. The screen shows one string per cause and
+  offers, in this order, the log export, Retry and "clear app data". It works
+  with no `Core`: the export reads the log directory, whose path the shell
+  built, and "clear app data" asks the system to clear the app's storage after
+  a confirmation that lists what is lost.
+- A Worker extends `CoreWorker` and a foreground service
+  `CoreForegroundService` (both in `:app`). A Worker that gets an init error
+  returns "retry with backoff". A foreground service calls `startForeground`
+  before it waits.
+- Callbacks passed in the config record never call the accessor. A test in
+  `:core` finds every Kotlin implementation of an interface of the record and
+  fails when a file of its package names the accessor.
+
+**Log files leave the app through one provider** (#564): `LogFileProvider` in
+the manifest of `:app`, a `FileProvider` subclass with the authority
+`<applicationId>.logs`, not exported, whose paths file names the log directory
+only. `LogFileIntents` in `:core` (package `com.gatuno.core.logs`) builds the
+content URI of a log file, the share intent and the view intent, each with the
+read grant and no write grant, and refuses a file outside the log directory
+with a typed result. The init-error screen and the log export of settings
+(#425) both use it, so no second provider for log files exists.
 
 ## Storage and wipe
 

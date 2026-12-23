@@ -378,6 +378,14 @@ yet; remove the tag when that issue merges.
   a use case. Steps: "Adding a feature to the
   native app" in `CONTRIBUTING.md`. Never add a line to a shared file for a
   stubbed feature.
+- **Core accessor.** Kotlin reaches `Core` only through the suspend function
+  `awaitCore(context)` of `:core`, which builds it once per process and answers
+  ready or the typed init error; a failed init is retried only by the Retry of
+  the init-error screen or in a new process. Never block on it (detekt:
+  `NoBlockingOnCoreAccessor`), and never call it from a callback passed in the
+  config record. A Worker extends `CoreWorker` and a foreground service
+  `CoreForegroundService`. See "Adding a feature to the native app" in
+  `CONTRIBUTING.md`.
 - **Orchestration.** Rust owns all orchestration: sync, downloads, token
   refresh, connectivity, pagination cursors, offline read-through, realtime
   (decision 3). Kotlin ViewModels hold presentation state only. detekt bans in
