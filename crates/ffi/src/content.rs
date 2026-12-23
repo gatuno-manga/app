@@ -1,7 +1,8 @@
 //! `UniFFI` bindings of the `gatuno-content` crate.
 //!
-//! Empty until the crate's own task fills it: records, objects and error mapping go here and
-//! in no other file.
+//! Empty until a feature needs a book over the FFI: `gatuno-content` has Rust callers only
+//! (`progress`, `downloads`, the features), and records, objects and error mapping for Kotlin
+//! go here and in no other file.
 
 use crate::gate::Gate;
 
@@ -15,9 +16,9 @@ pub struct Content {
 
 impl Content {
     /// Builds the object over the crate's own.
-    pub(crate) const fn build(gate: Gate) -> Self {
+    pub(crate) fn build(gate: Gate, wiring: gatuno_content::Wiring) -> Self {
         Self {
-            _inner: gatuno_content::Content::build(),
+            _inner: gatuno_content::Content::build(wiring),
             _gate: gate,
         }
     }

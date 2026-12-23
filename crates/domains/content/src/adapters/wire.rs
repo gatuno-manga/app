@@ -1,0 +1,197 @@
+//! The JSON of the book endpoints, read from `gatuno-manga/api` at
+//! `1bddf0d48a1db8288c8bfcd128ac03ac799d8cee`:
+//!
+//! - `GET /books` answers `PageDto` (`common/pagination/page.dto.ts`):
+//!   `{"data": [book], "metadata": {"total", "page", "lastPage"}}`. `DataEnvelopeInterceptor`
+//!   leaves a body with `data` and `metadata` as it is. The list carries no `limit`: the page
+//!   size is the one asked for.
+//! - `GET /books/:id` answers the book in the envelope `{"data": book, "meta": null, ...}`.
+//! - A book is the `Book` entity (`books/domain/entities/book.ts`) without `covers`, with
+//!   `cover` (a URL) and `coverMetadata` (`ImageMetadata`). `BookQueryService.toListItems` and
+//!   `loadListRelations` give a list item its `authors`, `tags` and `sensitiveContent` too.
+//!
+//! A relation the body leaves out is unknown, not empty: the cache keeps what it has.
+
+use gatuno_core::BookId;
+use serde::{Deserialize, Serialize};
+
+use crate::domain::{
+    Book, BookPage, BookType, CoverMetadata, ListQuery, Named, Relations, Timestamp,
+};
+
+#[derive(Deserialize)]
+struct Details {
+    data: BookWire,
+}
+
+#[derive(Deserialize)]
+struct Listing {
+    data: Vec<BookWire>,
+    metadata: Option<Meta>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Meta {
+    total: Option<u32>,
+    last_page: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BookWire {
+    #[serde(rename = "id")]
+    identifier: String,
+    title: String,
+    description: Option<String>,
+    cover: Option<String>,
+    cover_metadata: Option<CoverWire>,
+    #[serde(rename = "type")]
+    book_type: Option<String>,
+    publication: Option<u32>,
+    total_chapters: Option<u32>,
+    created_at: Option<String>,
+    updated_at: Option<String>,
+    authors: Option<Vec<NamedWire>>,
+    tags: Option<Vec<NamedWire>>,
+    sensitive_content: Option<Vec<SensitiveWire>>,
+}
+
+#[derive(Deserialize)]
+struct NamedWire {
+    #[serde(rename = "id")]
+    identifier: String,
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct SensitiveWire {
+    name: Option<String>,
+}
+
+/// The cover metadata, as the server writes it and as the cache keeps it.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct CoverWire {
+    width: u32,
+    height: u32,
+    size_bytes: Option<u64>,
+    mime_type: Option<String>,
+    blur_hash: Option<String>,
+    dominant_color: Option<String>,
+    p_hash: Option<String>,
+    entropy: Option<f64>,
+    format_origin: Option<String>,
+}
+
+impl From<CoverWire> for CoverMetadata {
+    fn from(wire: CoverWire) -> Self {
+        Self {
+            width: wire.width,
+            height: wire.height,
+            size_bytes: wire.size_bytes,
+            mime_type: wire.mime_type,
+            blur_hash: wire.blur_hash,
+            dominant_color: wire.dominant_color,
+            p_hash: wire.p_hash,
+            entropy: wire.entropy,
+            format_origin: wire.format_origin,
+        }
+    }
+}
+
+impl From<&CoverMetadata> for CoverWire {
+    fn from(cover: &CoverMetadata) -> Self {
+        Self {
+            width: cover.width,
+            height: cover.height,
+            size_bytes: cover.size_bytes,
+            mime_type: cover.mime_type.clone(),
+            blur_hash: cover.blur_hash.clone(),
+            dominant_color: cover.dominant_color.clone(),
+            p_hash: cover.p_hash.clone(),
+            entropy: cover.entropy,
+            format_origin: cover.format_origin.clone(),
+        }
+    }
+}
+
+/// The book of a details answer. `None` when the body is not one.
+pub(super) fn details(body: &[u8]) -> Option<Book> {
+    let parsed: Details = serde_json::from_slice(body).ok()?;
+    book(parsed.data)
+}
+
+/// The page of a list answer to `query`. `None` when the body is not one.
+pub(super) fn page(body: &[u8], query: &ListQuery) -> Option<BookPage> {
+    let parsed: Listing = serde_json::from_slice(body).ok()?;
+    let books = parsed
+        .data
+        .into_iter()
+        .map(book)
+        .collect::<Option<Vec<_>>>()?;
+    let counted = u32::try_from(books.len()).unwrap_or(u32::MAX);
+    let meta = parsed.metadata;
+    let total = meta
+        .as_ref()
+        .and_then(|found| found.total)
+        .unwrap_or(counted);
+    let last = meta.and_then(|found| found.last_page);
+    Some(BookPage {
+        books,
+        total,
+        page: query.page,
+        limit: query.limit,
+        total_pages: last.unwrap_or_else(|| total.div_ceil(query.limit.max(1))),
+    })
+}
+
+fn book(wire: BookWire) -> Option<Book> {
+    let relations = relations(&wire);
+    Some(Book {
+        book_id: BookId::new(&wire.identifier).ok()?,
+        title: wire.title,
+        description: wire.description,
+        cover: wire.cover,
+        cover_metadata: wire.cover_metadata.map(CoverMetadata::from),
+        book_type: wire.book_type.as_deref().map(BookType::from_name),
+        publication: wire.publication,
+        total_chapters: wire.total_chapters,
+        created_at: wire.created_at.map(Timestamp::new),
+        updated_at: wire.updated_at.map(Timestamp::new),
+        relations,
+    })
+}
+
+/// The relations, when the body has all three.
+fn relations(wire: &BookWire) -> Option<Relations> {
+    let (authors, tags) = (wire.authors.as_ref()?, wire.tags.as_ref()?);
+    let sensitive = wire.sensitive_content.as_ref()?;
+    Some(Relations {
+        authors: authors.iter().map(named).collect(),
+        tags: tags.iter().map(named).collect(),
+        sensitive_content: sensitive
+            .iter()
+            .filter_map(|each| each.name.clone())
+            .collect(),
+    })
+}
+
+fn named(wire: &NamedWire) -> Named {
+    Named {
+        identifier: wire.identifier.clone(),
+        name: wire.name.clone(),
+    }
+}
+
+/// The text the cache keeps of the cover metadata.
+pub(super) fn cover_text(cover: &CoverMetadata) -> Option<String> {
+    serde_json::to_string(&CoverWire::from(cover)).ok()
+}
+
+/// The cover metadata of cached text. `None` when the text is not what [`cover_text`] writes.
+pub(super) fn cover_of(text: &str) -> Option<CoverMetadata> {
+    serde_json::from_str::<CoverWire>(text)
+        .ok()
+        .map(CoverMetadata::from)
+}
