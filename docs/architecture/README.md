@@ -1193,6 +1193,10 @@ column; and the username of the connect.
   error placeholder for every failure. The fetcher starts no coroutine: it
   suspends in the one of the Coil request, so cancelling the request cancels
   the call and drops the Rust future.
+  The open file has a price: Coil decodes a stream with `BitmapFactory` and
+  not with `ImageDecoder`, and the bytes read stay in memory for the time of
+  the decode, at most one file of the maximum size. Handing the path is not
+  safe: the decoder opens it again, after an eviction may have removed it.
 - Coil has no network artifact and no disk cache. Its memory cache is keyed by
   the resource (kind, book id, source) and not by the server, which Kotlin
   does not know. It belongs to the one image loader of the process, which is
