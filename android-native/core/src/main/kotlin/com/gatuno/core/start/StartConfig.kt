@@ -18,6 +18,9 @@ private const val SECRETS_DIRECTORY = "gatuno/secrets"
  * id candidate, the ports and the start values of `device`. It needs no Activity, so a Worker
  * can build `Core` first.
  *
+ * The start values are the ones of this moment: the lifecycle is "foreground" when an Activity
+ * is already started, as it is when the Activity is the one that asks for `Core`.
+ *
  * The callbacks of the record (the secret store, the biometric prompt) never call [awaitCore]:
  * Rust calls them while `Core` is still being built, so the call would wait for itself.
  */

@@ -1,6 +1,7 @@
 package com.gatuno.core.start
 
 import android.content.Context
+import com.gatuno.core.device.DeviceValues
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.InitException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -46,6 +47,19 @@ fun retryCoreInit(context: Context) = ProcessCore.accessor(context).retry()
 internal fun interface CoreFactory {
     fun build(): Core
 }
+
+/**
+ * A factory that hands each `Core` it built to [supply] before any caller gets it, so the
+ * shell starts supplying its values to that `Core` exactly once, on the thread that built it
+ * and whoever asked first (#652). A build that failed supplies nothing.
+ *
+ * A [supply] that throws is a mistake of the build (a permission missing from the manifest):
+ * the accessor throws it to every caller, as any failure that is no init error.
+ */
+internal fun supplied(
+    build: () -> Core,
+    supply: (Core) -> Unit,
+): CoreFactory = CoreFactory { build().also(supply) }
 
 /**
  * Builds `Core` once through [factory], on [dispatcher], and hands the same answer to every
@@ -97,6 +111,13 @@ private object ProcessCore {
     @Synchronized
     fun accessor(context: Context): CoreAccessor {
         val application = context.applicationContext
-        return accessor ?: CoreAccessor({ Core(startConfig(application)) }).also { accessor = it }
+        return accessor ?: CoreAccessor(factory(application)).also { accessor = it }
     }
+
+    /** `Core::new()` over the config record; the `Device` object it holds then gets the shell's values. */
+    private fun factory(application: Context): CoreFactory =
+        supplied(
+            build = { Core(startConfig(application)) },
+            supply = { core -> DeviceValues.start(application, core.device()) },
+        )
 }

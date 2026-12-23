@@ -3,17 +3,12 @@ package com.gatuno.core.device
 import android.app.Activity
 import android.app.Application
 import android.content.Context
-import android.hardware.biometrics.BiometricManager
-import android.hardware.biometrics.BiometricManager.Authenticators
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.SystemClock
-import com.gatuno.core.ffi.AppState
-import com.gatuno.core.ffi.CanAuthenticate
 import com.gatuno.core.ffi.DeviceInterface
-import com.gatuno.core.ffi.Lifecycle
 import com.gatuno.core.ffi.NetworkKind
 import com.gatuno.core.ffi.StartValues
 
@@ -21,43 +16,85 @@ import com.gatuno.core.ffi.StartValues
  * Supplies the values behind `gatuno-device`: the lifecycle from the started Activities, the
  * network from the connectivity callback, and "device can authenticate" again on every resume.
  *
- * It talks to the `Device` object only; it never calls the `Core` accessor, so it can run before
- * `Core` is built by a Worker or an Activity. Nothing starts it yet: the code that builds `Core`
- * calls [start] once with the object it holds.
+ * It has two steps, because the first Activity starts before `Core` is built (#652):
+ *
+ * 1. The application class calls [register], before any Activity starts. From then on the
+ *    started Activities are counted, with nobody to tell yet.
+ * 2. The code that builds `Core` takes [startValues] for the config record and, once `Core`
+ *    is built, calls [start] with the `Device` object `Core` holds, once per process. It is
+ *    the same code whether a Worker or an Activity asked for `Core` first.
+ *
+ * It talks to the `Device` object it is given and never calls the `Core` accessor. Nothing
+ * here waits: every call is safe on the main thread, and [start] runs on the thread that built
+ * `Core`.
  */
-class DeviceValues(
-    private val context: Context,
-    private val device: DeviceInterface,
-) : Application.ActivityLifecycleCallbacks {
-    private val foreground =
-        ForegroundTracker(clock = { SystemClock.elapsedRealtime().toULong() }, onChange = device::setLifecycle)
-    private var lastKind: NetworkKind? = null
-    private var lastNetwork: Network? = null
+object DeviceValues : Application.ActivityLifecycleCallbacks {
+    private val foreground = ForegroundTracker(clock = { SystemClock.elapsedRealtime().toULong() })
+    private var registered = false
 
-    /** Starts supplying values; the current ones go out at once. */
-    fun start(application: Application) {
+    @Volatile
+    private var device: DeviceInterface? = null
+
+    /**
+     * Starts counting the started Activities. The application class calls it in `onCreate`: an
+     * Activity that started before the call is never counted. Safe to call again: it registers
+     * once.
+     */
+    @Synchronized
+    fun register(application: Application) {
+        if (registered) return
         application.registerActivityLifecycleCallbacks(this)
+        registered = true
+    }
+
+    /**
+     * The values at start: the lifecycle the started Activities give now (background in a
+     * process a Worker started), no network known yet, and what the device can do now.
+     *
+     * [start] reports the lifecycle only when it is no longer the one given here, so the code
+     * that builds the `Core` of the process takes the values right before it builds.
+     */
+    fun startValues(context: Context): StartValues =
+        StartValues(
+            lifecycle = foreground.startValue(),
+            network = NetworkKind.NONE,
+            canAuthenticate = DeviceAuthentication.read(context),
+        )
+
+    /**
+     * Starts supplying values to [device], the object the `Core` of this process holds. The
+     * lifecycle goes out when it changed since [startValues]; the network and "device can
+     * authenticate" go out at once.
+     *
+     * Only the code that built `Core` calls it, once per process: a second call fails.
+     */
+    fun start(
+        context: Context,
+        device: DeviceInterface,
+    ) {
+        foreground.attach(device::setLifecycle)
+        this.device = device
         val connectivity = context.getSystemService(ConnectivityManager::class.java)
-        connectivity.registerDefaultNetworkCallback(NetworkWatch())
-        device.setCanAuthenticate(readCanAuthenticate(context))
+        connectivity.registerDefaultNetworkCallback(NetworkWatch(device))
+        device.setCanAuthenticate(DeviceAuthentication.read(context))
     }
 
     override fun onActivityStarted(activity: Activity) = foreground.activityStarted()
 
     override fun onActivityStopped(activity: Activity) = foreground.activityStopped()
 
-    override fun onActivityResumed(activity: Activity) = device.setCanAuthenticate(readCanAuthenticate(context))
-
-    private fun report(
-        kind: NetworkKind,
-        network: Network?,
-    ) {
-        lastKind = kind
-        lastNetwork = network
-        device.setNetwork(kind)
+    /** Before [start] there is nobody to tell; [start] reads the value itself. */
+    override fun onActivityResumed(activity: Activity) {
+        device?.setCanAuthenticate(DeviceAuthentication.read(activity.applicationContext))
     }
 
-    private inner class NetworkWatch : ConnectivityManager.NetworkCallback() {
+    /** The system calls it on one thread, in order, so the last network needs no lock. */
+    private class NetworkWatch(
+        private val device: DeviceInterface,
+    ) : ConnectivityManager.NetworkCallback() {
+        private var lastKind: NetworkKind? = null
+        private var lastNetwork: Network? = null
+
         override fun onAvailable(network: Network) = Unit
 
         override fun onCapabilitiesChanged(
@@ -69,6 +106,15 @@ class DeviceValues(
         }
 
         override fun onLost(network: Network) = report(NetworkKind.NONE, null)
+
+        private fun report(
+            kind: NetworkKind,
+            network: Network?,
+        ) {
+            lastKind = kind
+            lastNetwork = network
+            device.setNetwork(kind)
+        }
     }
 
     override fun onActivityCreated(
@@ -84,26 +130,4 @@ class DeviceValues(
     ) = Unit
 
     override fun onActivityDestroyed(activity: Activity) = Unit
-
-    companion object {
-        /** The values at start: background, no network known yet, and what the device can do now. */
-        fun startValues(context: Context): StartValues =
-            StartValues(
-                lifecycle = Lifecycle(AppState.BACKGROUND, ElapsedRealtime(SystemClock.elapsedRealtime().toULong())),
-                network = NetworkKind.NONE,
-                canAuthenticate = readCanAuthenticate(context),
-            )
-
-        /** Biometric enrolled, else the screen lock alone, else nothing. */
-        fun readCanAuthenticate(context: Context): CanAuthenticate {
-            val manager = context.getSystemService(BiometricManager::class.java)
-            return when {
-                manager.canAuthenticate(Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS ->
-                    CanAuthenticate.BIOMETRIC_ENROLLED
-                manager.canAuthenticate(Authenticators.DEVICE_CREDENTIAL) == BiometricManager.BIOMETRIC_SUCCESS ->
-                    CanAuthenticate.DEVICE_CREDENTIAL_ONLY
-                else -> CanAuthenticate.NOTHING
-            }
-        }
-    }
 }

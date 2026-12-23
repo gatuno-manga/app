@@ -22,6 +22,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
@@ -294,6 +295,56 @@ class CoreAccessorTest {
         assertThrows(UnsatisfiedLinkError::class.java) { runBlocking { accessor.await() } }
         assertEquals(1, factory.calls.get())
     }
+
+    @Test
+    fun theShellSuppliesItsValuesOnceToTheCoreEveryCallerGets() {
+        val called = CountDownLatch(CALLERS)
+        val suppliedTo = CopyOnWriteArrayList<Core>()
+        val factory =
+            supplied(
+                build = {
+                    // Holds the build until every thread has gone into the accessor.
+                    called.await(WAIT_SECONDS, TimeUnit.SECONDS)
+                    FakeCore()
+                },
+                supply = { suppliedTo += it },
+            )
+        val accessor = CoreAccessor(factory)
+
+        val cores = race(called) { accessor.await() }.map { core(it) }
+
+        assertEquals(1, suppliedTo.size)
+        assertSame(suppliedTo.single(), cores.distinct().single())
+    }
+
+    @Test
+    fun theValuesAreSuppliedBeforeACallerGetsCore() =
+        runTest {
+            var suppliedTo: Core? = null
+            val accessor = accessor(supplied(build = { FakeCore() }, supply = { suppliedTo = it }))
+            val waiting = async(start = CoroutineStart.UNDISPATCHED) { accessor.await() }
+            assertEquals(null, suppliedTo)
+
+            val got = core(waiting.await())
+
+            assertSame(got, suppliedTo)
+        }
+
+    @Test
+    fun aFailedInitSuppliesNothingAndTheRetrySuppliesTheCoreItBuilt() =
+        runTest {
+            val builds = ScriptedFactory({ throw InitException.StorageUnavailable() }, { FakeCore() })
+            val suppliedTo = mutableListOf<Core>()
+            val accessor = accessor(supplied(build = builds::build, supply = { suppliedTo += it }))
+
+            assertTrue(accessor.await() is CoreInit.Failed)
+            assertEquals(emptyList<Core>(), suppliedTo)
+            accessor.retry()
+            val retried = core(accessor.await())
+            accessor.await()
+
+            assertEquals(listOf(retried), suppliedTo)
+        }
 
     private companion object {
         const val CALLERS = 8
