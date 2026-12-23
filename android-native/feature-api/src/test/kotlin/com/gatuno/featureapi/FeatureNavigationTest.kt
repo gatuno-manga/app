@@ -16,11 +16,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.navigation.compose.composable
+import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.Destination
+import com.gatuno.testing.FakeCore
 import com.gatuno.testing.setContentWithNavHost
 import com.gatuno.testing.stringRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -62,21 +65,36 @@ class FeatureNavigationTest {
         val none = PlaceholderFeature("b", android.R.string.ok)
         assertNull(none.screen(Destination.HOME))
         val screen = requireNotNull(owner.screen(Destination.HOME))
-        compose.setContent { screen(TabReselected.None) }
+        compose.setContent { screen(ScreenContext(FakeCore())) }
         compose.onNodeWithText(stringRes(android.R.string.ok)).assertExists()
+    }
+
+    @Test
+    fun a_screen_receives_the_core_of_its_context() {
+        val core = FakeCore()
+        var received: Core? = null
+        val screen: FeatureScreen = { context ->
+            received = context.core
+            Text(text = "screen")
+        }
+        compose.setContent { screen(ScreenContext(core)) }
+        compose.waitForIdle()
+        assertSame(core, received)
+        assertEquals(TabReselected.None, ScreenContext(core).tabReselected)
     }
 
     @Test
     fun a_tab_root_screen_receives_one_reselected_signal() {
         val seen = mutableListOf<Int>()
-        val root: FeatureScreen = { signal ->
-            LaunchedEffect(signal.count) { seen += signal.count }
+        val core = FakeCore()
+        val root: FeatureScreen = { context ->
+            LaunchedEffect(context.tabReselected.count) { seen += context.tabReselected.count }
             Text(text = "root")
         }
         compose.setContent {
             var count by remember { mutableIntStateOf(0) }
             Column {
-                root(TabReselected(count))
+                root(ScreenContext(core, TabReselected(count)))
                 Button(onClick = { count++ }, modifier = Modifier.testTag("reselect")) { Text(text = "tap") }
             }
         }

@@ -16,7 +16,7 @@ import com.gatuno.app.startup.SystemAppDataCleaner
 import com.gatuno.app.startup.keepSplashWhile
 import com.gatuno.core.ffi.Destination
 import com.gatuno.featureapi.FeatureRegistry
-import com.gatuno.featureapi.TabReselected
+import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.HomeRoute
 
 /**
@@ -39,10 +39,10 @@ class MainActivity : ComponentActivity() {
         val startup =
             Startup(ProcessCoreStart(applicationContext), ShareSheetLogExport(this), SystemAppDataCleaner(this))
         setContent {
-            StartupHost(startup) {
+            StartupHost(startup) { core ->
                 val navController = rememberNavController()
                 NavHost(navController = navController, startDestination = HomeRoute) {
-                    composable<HomeRoute> { home(TabReselected.None) }
+                    composable<HomeRoute> { home(ScreenContext(core)) }
                 }
             }
         }
