@@ -1,9 +1,13 @@
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::{AbortHandle, JoinSet};
+use tokio::time::timeout;
 
 use crate::TestkitError;
 
@@ -16,8 +20,13 @@ use crate::TestkitError;
 #[derive(Debug)]
 pub struct FixedReplyListener {
     addr: SocketAddr,
+    answers: AsyncMutex<UnboundedReceiver<Vec<u8>>>,
     accepting: AbortHandle,
 }
+
+/// How long [`FixedReplyListener::answered`] waits. It guards a broken test against a hang; a
+/// test that passes never waits this long.
+const ANSWER_GUARD: Duration = Duration::from_secs(10);
 
 impl FixedReplyListener {
     /// Starts the server; every connection is answered with `reply`.
@@ -30,9 +39,11 @@ impl FixedReplyListener {
     pub async fn start(reply: impl Into<Vec<u8>>) -> Result<Self, TestkitError> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         let addr = listener.local_addr()?;
-        let accepting = tokio::spawn(accept(listener, Arc::from(reply.into())));
+        let (answered, answers) = unbounded_channel();
+        let accepting = tokio::spawn(accept(listener, Arc::from(reply.into()), answered));
         Ok(Self {
             addr,
+            answers: AsyncMutex::new(answers),
             accepting: accepting.abort_handle(),
         })
     }
@@ -41,6 +52,14 @@ impl FixedReplyListener {
     #[must_use]
     pub const fn addr(&self) -> SocketAddr {
         self.addr
+    }
+
+    /// The next connection that was sent the whole reply, as the first bytes its client sent
+    /// (at most 1024). It waits for one, so call it after the client reported its failure.
+    /// `None` when none came.
+    pub async fn answered(&self) -> Option<Vec<u8>> {
+        let mut answers = self.answers.lock().await;
+        timeout(ANSWER_GUARD, answers.recv()).await.ok().flatten()
     }
 }
 
@@ -52,29 +71,31 @@ impl Drop for FixedReplyListener {
 
 /// Accepts until the task is aborted or an accept fails. The connections live in the set, so
 /// they end with it.
-async fn accept(listener: TcpListener, reply: Arc<[u8]>) {
+async fn accept(listener: TcpListener, reply: Arc<[u8]>, answered: UnboundedSender<Vec<u8>>) {
     let mut connections = JoinSet::new();
     while let Ok((stream, _)) = listener.accept().await {
-        connections.spawn(serve(stream, Arc::clone(&reply)));
+        connections.spawn(serve(stream, Arc::clone(&reply), answered.clone()));
     }
 }
 
 /// One connection. The reply goes out once the client has spoken, and the connection is then
 /// read to its end: closing it with bytes of the client unread would reset it, and the client
 /// could lose the reply to the reset.
-async fn serve(mut stream: TcpStream, reply: Arc<[u8]>) {
-    if spoke(&mut stream).await && stream.write_all(&reply).await.is_ok() {
-        drain(stream).await;
+async fn serve(mut stream: TcpStream, reply: Arc<[u8]>, answered: UnboundedSender<Vec<u8>>) {
+    let first = heard(&mut stream).await;
+    if first.is_empty() || stream.write_all(&reply).await.is_err() {
+        return;
     }
-}
-
-/// Whether the client sent more; `false` once it closed or the connection broke.
-async fn spoke(stream: &mut TcpStream) -> bool {
-    let mut seen = [0_u8; 1024];
-    matches!(stream.read(&mut seen).await, Ok(count) if count > 0)
-}
-
-async fn drain(mut stream: TcpStream) {
+    // The receiver lives as long as the fixture; a send after it is gone has no reader.
+    answered.send(first).ok();
     stream.shutdown().await.ok();
-    while spoke(&mut stream).await {}
+    while !heard(&mut stream).await.is_empty() {}
+}
+
+/// What the client sent next, up to 1024 bytes; empty once it closed or the connection broke.
+async fn heard(stream: &mut TcpStream) -> Vec<u8> {
+    let mut seen = vec![0_u8; 1024];
+    let count = stream.read(&mut seen).await.unwrap_or(0);
+    seen.truncate(count);
+    seen
 }

@@ -356,8 +356,9 @@ rust-feature-guard-test:
 # half: the JNI init in gatuno-ffi sets up one, and a second copy would verify with a verifier
 # nobody initialised (#369). Also fail when the dependencies of gatuno-http hold more than one
 # rustls: it reads a refused certificate from the rustls error of reqwest by type, and with its
-# own rustls in another version than reqwest's it would never find one (#659)
-rust-verifier-guard:
+# own rustls in another version than reqwest's it would never find one (#659). The argument is
+# for showing the check fail: `just rust-verifier-guard gatuno-testkit` (rumqttd brings a second)
+rust-verifier-guard package="gatuno-http":
     #!/usr/bin/env bash
     set -euo pipefail
     for name in rustls-platform-verifier rustls-platform-verifier-android; do
@@ -367,9 +368,9 @@ rust-verifier-guard:
             exit 1
         fi
     done
-    versions=$(cargo tree --locked -p gatuno-http -e normal --target all --prefix none -f '{p}' | grep -c '^rustls v[^ ]*$' || true)
+    versions=$(cargo tree --locked -p {{package}} -e normal --target all --prefix none -f '{p}' | grep -c '^rustls v[^ ]*$' || true)
     if [ "$versions" -ne 1 ]; then
-        echo "the dependencies of gatuno-http hold $versions versions of rustls, expected exactly 1: pin rustls in Cargo.toml to the version reqwest builds" >&2
+        echo "the dependencies of {{package}} hold $versions versions of rustls, expected exactly 1: pin rustls in Cargo.toml to the version reqwest builds" >&2
         exit 1
     fi
 

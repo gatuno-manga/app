@@ -551,10 +551,17 @@ reported only after it has held for a short stable period. As built (#377):
   type in the causes of the failed request, whatever its reason (unknown
   issuer, another name, expired, not valid yet, revoked, bad signature, or a
   reason of the platform verifier); it is the `Tls` error code. The text of an
-  error decides nothing (#659). Every other failure of the TLS handshake is
-  "cannot connect", the `Offline` code: a server of plain HTTP at an https
-  address, no common TLS version, an alert of the server (also one that names
-  a certificate), or a verifier that could not run.
+  error decides nothing (#659). Every other TLS failure follows the rule of
+  the first bullet: `Offline` when it happens while connecting, `Transient`
+  once the connection has opened. While connecting: a server of plain HTTP at
+  an https address, no common TLS version, an alert of the server during the
+  handshake (also one that names a certificate), or a verifier that could not
+  run. After: a TLS 1.3 server that demands a client certificate, whose
+  `certificate_required` alert arrives when the answer is read (with TLS 1.2
+  the same server refuses during the handshake, so `Offline`). The app has no
+  client certificate and no code for "this server requires one": the user
+  reads "could not reach the server" or "try again", a known imprecise
+  message.
 - The probe is `GET /health/liveness` with no credentials, and only a 2xx
   passes. It runs at start, when the server address is set, on "network changed" and
   on "resumed".

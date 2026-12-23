@@ -286,7 +286,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use rustls::pki_types::UnixTime;
+    use rustls::pki_types::{DnsName, ServerName, UnixTime};
     use rustls::{
         AlertDescription, CertRevocationListError, CertificateError, Error as TlsError,
         InvalidMessage, OtherError, PeerIncompatible,
@@ -315,11 +315,20 @@ mod tests {
         UnixTime::since_unix_epoch(Duration::from_secs(seconds))
     }
 
-    /// The reasons the webpki verifier of the host gives.
+    /// Reasons the webpki verifier of the host gives. rustls 0.23.47 reports a wrong name as
+    /// `NotValidForNameContext` and the dates as `ExpiredContext` and `NotValidYetContext`; the
+    /// forms without context are what older versions and other verifiers give.
+    ///
+    /// This list and the next are examples, not a contract: the classifier matches
+    /// `InvalidCertificate(_)` and looks at no reason.
     fn reasons_of_the_host() -> Vec<CertificateError> {
         vec![
             CertificateError::UnknownIssuer,
             CertificateError::NotValidForName,
+            CertificateError::NotValidForNameContext {
+                expected: ServerName::DnsName(DnsName::try_from("localhost").expect("a name")),
+                presented: vec!["elsewhere.test".to_owned()],
+            },
             CertificateError::Expired,
             CertificateError::ExpiredContext {
                 time: second(2),
@@ -340,9 +349,10 @@ mod tests {
         ]
     }
 
-    /// The reasons the Android verifier of rustls-platform-verifier 0.7 gives for the statuses
-    /// of the platform (expired, unknown, revoked, bad encoding, bad extension), and the one of
-    /// the name check it runs itself. The bad extension comes as `Other` around its own error.
+    /// Reasons the Android verifier of rustls-platform-verifier 0.7.1 gives: for the statuses
+    /// of the platform, `Expired`, `UnknownIssuer`, `Revoked`, `BadEncoding`, and `Other`
+    /// around its own error for a bad extension; for the name check it leaves to rustls, what
+    /// rustls gives (`NotValidForNameContext` in 0.23.47).
     fn reasons_of_android() -> Vec<CertificateError> {
         vec![
             CertificateError::Expired,
@@ -350,7 +360,6 @@ mod tests {
             CertificateError::Revoked,
             CertificateError::BadEncoding,
             CertificateError::Other(OtherError(Arc::new(Worded))),
-            CertificateError::NotValidForName,
         ]
     }
 

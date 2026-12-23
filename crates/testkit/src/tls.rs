@@ -17,6 +17,7 @@ use crate::TestkitError;
 #[derive(Debug)]
 pub struct TestCa {
     authority: String,
+    authority_der: Vec<u8>,
     issuer: Issuer<'static, KeyPair>,
     server: IssuedCertificate,
 }
@@ -64,7 +65,8 @@ impl TestCa {
         ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
         let ca_key = KeyPair::generate()?;
         ca_params.distinguished_name = name(&format!("Gatuno test CA {}", tag_of(&ca_key)));
-        let authority = ca_params.self_signed(&ca_key)?.pem();
+        let certificate = ca_params.self_signed(&ca_key)?;
+        let (authority, authority_der) = (certificate.pem(), certificate.der().to_vec());
         let issuer = Issuer::new(ca_params, ca_key);
         let names = vec![
             SanType::DnsName("localhost".try_into()?),
@@ -73,6 +75,7 @@ impl TestCa {
         let server = sign(&issuer, "Gatuno test broker", (names, Validity::Current))?;
         Ok(Self {
             authority,
+            authority_der,
             issuer,
             server,
         })
@@ -117,6 +120,11 @@ impl TestCa {
     #[must_use]
     pub fn ca_pem(&self) -> &str {
         &self.authority
+    }
+
+    /// The CA certificate, as DER.
+    pub(crate) fn ca_der(&self) -> &[u8] {
+        &self.authority_der
     }
 
     /// The server certificate chain leaf.

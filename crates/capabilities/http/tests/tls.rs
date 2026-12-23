@@ -13,6 +13,7 @@ use gatuno_testkit::{
     FakeSecretStore, FixedReplyListener, HttpsListener, ReceivedRequest, Refusal, ScriptedResponse,
     TestCa, Validity, block_on,
 };
+use rustls::{AlertDescription, Error as TlsError};
 
 const USER: &str = "123e4567-e89b-12d3-a456-426614174000";
 /// The name the client connects under: it resolves to loopback everywhere.
@@ -202,39 +203,67 @@ fn a_certificate_that_is_not_valid_yet_is_refused() {
 
 /// A fatal TLS alert as one record on the wire: type alert, version 1.2, two bytes, level
 /// fatal, then the description.
-const fn fatal_alert(description: u8) -> [u8; 7] {
-    [0x15, 0x03, 0x03, 0x00, 0x02, 0x02, description]
+fn fatal_alert(description: AlertDescription) -> [u8; 7] {
+    [0x15, 0x03, 0x03, 0x00, 0x02, 0x02, description.into()]
 }
 
-/// `bad_certificate`: the alert a server sends about a certificate of the client.
-const BAD_CERTIFICATE: u8 = 42;
-/// `protocol_version`: the server speaks no version of TLS the client offers.
-const PROTOCOL_VERSION: u8 = 70;
+/// The first byte of a TLS record that carries a handshake message, as a `ClientHello` does.
+const HANDSHAKE_RECORD: u8 = 0x16;
 
-/// What a `GET /books` reports when the server at the `https` address answers the first bytes
-/// of the handshake with `reply` and closes.
-async fn failure_against(reply: &[u8]) -> Result<Option<HttpError>, Box<dyn Error>> {
+/// What both ends saw of a `GET /books` to a server that answers the first bytes of the
+/// handshake with fixed bytes and closes.
+#[derive(Debug, PartialEq, Eq)]
+struct Answered {
+    /// What the client reported, `None` for an answer.
+    failure: Option<HttpError>,
+    /// The first byte the client sent on the connection that got the whole reply. It shows
+    /// that the client reached the listener and began a TLS handshake there, so the failure is
+    /// the one the reply causes and not a connection that never opened.
+    began_with: Option<u8>,
+}
+
+async fn answered_with(reply: &[u8]) -> Result<Answered, Box<dyn Error>> {
     let server = FixedReplyListener::start(reply).await?;
     let http = Http::build_with_roots(try_config(server.addr().port())?, &[])?;
-    Ok(http.get("/books").send().await.err())
+    let failure = http.get("/books").send().await.err();
+    let heard = server.answered().await;
+    Ok(Answered {
+        failure,
+        began_with: heard.and_then(|bytes| bytes.first().copied()),
+    })
+}
+
+const fn offline_after_a_handshake_began() -> Answered {
+    Answered {
+        failure: Some(HttpError::Offline),
+        began_with: Some(HANDSHAKE_RECORD),
+    }
 }
 
 /// The server ends the handshake with an alert that names a certificate. The client refused
 /// nothing: no certificate reached it. rustls words the failure "received fatal alert:
-/// `BadCertificate`", which a match on the word "certificate" took for a refusal.
+/// `BadCertificate`", which a match on the word "certificate" took for a refusal; the first
+/// assertion pins that wording, so the test keeps standing for a failure that names one.
 #[test]
 fn an_alert_of_the_server_that_names_a_certificate_is_not_a_refused_certificate() {
     run!(async {
-        let failure = failure_against(&fatal_alert(BAD_CERTIFICATE)).await;
-        assert_eq!(failure.expect("setup"), Some(HttpError::Offline));
+        let alert = AlertDescription::BadCertificate;
+        let worded = TlsError::AlertReceived(alert).to_string();
+        assert!(
+            worded.to_ascii_lowercase().contains("certificate"),
+            "{worded}"
+        );
+        let seen = answered_with(&fatal_alert(alert)).await.expect("setup");
+        assert_eq!(seen, offline_after_a_handshake_began());
     });
 }
 
 #[test]
 fn a_server_without_a_common_tls_version_is_offline() {
     run!(async {
-        let failure = failure_against(&fatal_alert(PROTOCOL_VERSION)).await;
-        assert_eq!(failure.expect("setup"), Some(HttpError::Offline));
+        let reply = fatal_alert(AlertDescription::ProtocolVersion);
+        let seen = answered_with(&reply).await.expect("setup");
+        assert_eq!(seen, offline_after_a_handshake_began());
     });
 }
 
@@ -243,8 +272,27 @@ fn a_server_without_a_common_tls_version_is_offline() {
 fn a_plain_http_server_at_an_https_address_is_offline() {
     run!(async {
         let reply = b"HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\n\r\n";
-        let failure = failure_against(reply).await;
-        assert_eq!(failure.expect("setup"), Some(HttpError::Offline));
+        let seen = answered_with(reply).await.expect("setup");
+        assert_eq!(seen, offline_after_a_handshake_began());
+    });
+}
+
+/// A server of TLS 1.3 that demands a client certificate; the app has none. The handshake
+/// completes for the client, so the connection opened, and the `certificate_required` alert
+/// of the server reaches it when it reads the answer: a broken connection, not a refused
+/// certificate and not a server that cannot be reached. No error code says "this server
+/// wants a client certificate".
+#[test]
+fn a_server_that_demands_a_client_certificate_breaks_the_connection_after_it_opened() {
+    run!(async {
+        let authority = TestCa::generate().expect("authority");
+        let server = HttpsListener::start_demanding_client_certificate(&authority, HOST, answer)
+            .await
+            .expect("listener");
+        let seen = refused(&server, &[server.ca_pem()]).await.expect("setup");
+        assert_eq!(seen.failure, Some(HttpError::Transient));
+        assert_eq!(seen.alert, Some(Refusal::NoClientCertificate));
+        assert_eq!(seen.received, Vec::new());
     });
 }
 
