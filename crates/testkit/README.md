@@ -12,6 +12,8 @@ on it from `[dependencies]`.
 | `TempSqlite` | An empty database file in a temp directory, removed on drop. Path only, so the store crate picks its own driver. |
 | `block_on_paused` | Runs a future on a current-thread runtime with the clock paused from the start; `gatuno_testkit::time` re-exports `advance`, `sleep`, `timeout` and `Instant`. |
 | `block_on` | Runs a future on a multi-thread tokio runtime. Use it instead of `#[tokio::test]`, which expands to an `allow` the workspace lints forbid. |
+| `runtime` | The runtime of `block_on`, for a benchmark that builds it once and runs many futures on it. |
+| `bench::counted`, `bench::verdict` | The failure count of a benchmark: every result goes through `counted`, and `main` ends with `verdict`, which fails the process when one was an error. |
 
 Usage examples live in `crates/core/tests/`.
 

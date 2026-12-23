@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use tokio::runtime::Builder;
+use tokio::runtime::{Builder, Runtime};
 
 use crate::TestkitError;
 
@@ -15,8 +15,17 @@ use crate::TestkitError;
 ///
 /// Returns [`TestkitError::IoFailure`] when the runtime cannot be built.
 pub fn block_on<F: Future>(future: F) -> Result<F::Output, TestkitError> {
-    let runtime = Builder::new_multi_thread().enable_all().build()?;
-    Ok(runtime.block_on(future))
+    Ok(runtime()?.block_on(future))
+}
+
+/// The multi-thread tokio runtime of [`block_on`], for a caller that runs many futures on
+/// one: a benchmark builds it once and calls `block_on` on it in the measured loop.
+///
+/// # Errors
+///
+/// Returns [`TestkitError::IoFailure`] when the runtime cannot be built.
+pub fn runtime() -> Result<Runtime, TestkitError> {
+    Ok(Builder::new_multi_thread().enable_all().build()?)
 }
 
 /// Runs `future` to completion on a current-thread tokio runtime whose clock is

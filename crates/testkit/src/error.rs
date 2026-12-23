@@ -22,4 +22,12 @@ pub enum TestkitError {
     /// The test session could not be set up.
     #[error("test session error")]
     Session,
+    /// A benchmark's set-up or measured operation failed, so its timings are not a result.
+    #[error("{failures} benchmark operations failed, the first with: {first}")]
+    BenchFailed {
+        /// How many results were failures.
+        failures: usize,
+        /// The first failure, as its `Debug` text.
+        first: String,
+    },
 }
