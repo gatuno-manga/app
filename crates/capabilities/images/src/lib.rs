@@ -5,6 +5,11 @@
 //! only when it is an image of at most [`MAX_FILE_BYTES`]. Unpinned files share
 //! [`COVER_CAP_BYTES`] and leave least recently used first.
 //!
+//! [`Images::page`] does the same for a chapter page read online, in the page-cache directory.
+//! The page cache has its own table and its own bound, the smaller of [`PAGE_CAP_BYTES`] and one
+//! tenth of the free space of its filesystem, and it is read only while the server answers. The
+//! download path and the eviction are the cover store's: both are an `index::Index`.
+//!
 //! Callers that ask for one image at once share one download. It stops when the last of them
 //! is dropped.
 
@@ -12,21 +17,28 @@
 // `pub` in a private module; they are hidden from the documentation, and only the items
 // re-exported below are the API.
 #[doc(hidden)]
+pub mod bound;
+#[doc(hidden)]
 pub mod content;
 #[doc(hidden)]
 pub mod flight;
 #[doc(hidden)]
 pub mod index;
 
-use std::path::{Path, PathBuf};
+use std::fmt::Write;
+use std::path::PathBuf;
 use std::sync::Arc;
+#[cfg(feature = "test-support")]
+use std::sync::atomic::AtomicU64;
 
-use gatuno_core::BookId;
-use gatuno_http::{Http, HttpError};
+use gatuno_core::{BookId, ServerOrigin};
+use gatuno_http::{Http, HttpError, Reachability};
 use gatuno_store::{Database, Migration, MigrationSet, Migrations, Tier};
+use sha2::{Digest, Sha256};
 
-use flight::Flights;
-use index::{Download, Index, Stored};
+use bound::{Bound, FreeSpace};
+use flight::{Flights, Route};
+use index::{Download, Index, Shelf, Stored};
 
 /// The most bytes one image file may have: 20 MiB. The page cache uses the same value.
 pub const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
@@ -34,19 +46,39 @@ pub const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
 /// The most bytes the unpinned files of the cover store may have together: 200 MB.
 pub const COVER_CAP_BYTES: u64 = 200 * 1024 * 1024;
 
-const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    sql: "CREATE TABLE image_files (\
-              id INTEGER PRIMARY KEY AUTOINCREMENT, \
-              key TEXT NOT NULL UNIQUE, \
-              source TEXT NOT NULL, \
-              bytes INTEGER NOT NULL, \
-              used INTEGER NOT NULL); \
-          CREATE TABLE image_pins (\
-              key TEXT NOT NULL, \
-              owner TEXT NOT NULL, \
-              PRIMARY KEY (key, owner));",
-}];
+/// The most bytes the page cache may have, however much space is free: 512 MB.
+pub const PAGE_CAP_BYTES: u64 = 512 * 1024 * 1024;
+
+/// The table of the cover store.
+const COVER_TABLE: &str = "image_files";
+
+/// The table of the page cache. It has the columns of [`COVER_TABLE`], so one index reads both.
+const PAGE_TABLE: &str = "page_files";
+
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: "CREATE TABLE image_files (\
+                  id INTEGER PRIMARY KEY AUTOINCREMENT, \
+                  key TEXT NOT NULL UNIQUE, \
+                  source TEXT NOT NULL, \
+                  bytes INTEGER NOT NULL, \
+                  used INTEGER NOT NULL); \
+              CREATE TABLE image_pins (\
+                  key TEXT NOT NULL, \
+                  owner TEXT NOT NULL, \
+                  PRIMARY KEY (key, owner));",
+    },
+    Migration {
+        version: 2,
+        sql: "CREATE TABLE page_files (\
+                  id INTEGER PRIMARY KEY AUTOINCREMENT, \
+                  key TEXT NOT NULL UNIQUE, \
+                  source TEXT NOT NULL, \
+                  bytes INTEGER NOT NULL, \
+                  used INTEGER NOT NULL);",
+    },
+];
 
 /// The image asked for. A `source` is a path of the server or a full URL.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,6 +114,45 @@ impl ImageResource {
 
 fn cover_key(book_id: &BookId) -> String {
     format!("cover:{}", book_id.as_str())
+}
+
+/// A page of a chapter read online.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageResource {
+    /// The id of the page on its server. With the server origin it is the identity of the
+    /// cached file: a new source for the same id is still a hit.
+    pub resource_id: String,
+    /// Where the page is: a path of the server or a full URL.
+    pub source: String,
+}
+
+/// The key of a page: the SHA-256 of the server origin and the resource id, in hexadecimal.
+/// The two are separated by a NUL, which an origin never holds, so no two pairs give one input.
+fn page_key(origin: &ServerOrigin, resource_id: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(origin.as_str());
+    hasher.update([0]);
+    hasher.update(resource_id);
+    hex(&hasher.finalize())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().copied().fold(String::new(), with_byte)
+}
+
+/// Writing to a `String` does not fail.
+fn with_byte(mut text: String, byte: u8) -> String {
+    write!(text, "{byte:02x}").unwrap_or_default();
+    text
+}
+
+/// The directories of the config record that the crate writes in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Directories {
+    /// The cover directory.
+    pub covers: PathBuf,
+    /// The page-cache directory.
+    pub pages: PathBuf,
 }
 
 /// Why there is no file for an image.
@@ -130,7 +201,8 @@ pub enum CoverError {
 /// What the flights share.
 #[derive(Debug)]
 struct Inner {
-    index: Index,
+    covers: Index,
+    pages: Index,
     http: Arc<Http>,
 }
 
@@ -142,14 +214,23 @@ pub struct Images {
 }
 
 impl Images {
-    /// The store over `directory`, indexed in `database`, which holds [`Images::set`]. Files
-    /// the index does not know, left by a process that died, are removed.
+    /// The cover store and the page cache over `directories`, indexed in `database`, which
+    /// holds [`Images::set`]. Files an index does not know, left by a process that died, are
+    /// removed.
     #[must_use]
-    pub fn build(directory: &Path, database: Arc<Database>, http: Arc<Http>) -> Self {
-        let index = Index::new(directory.to_path_buf(), database, COVER_CAP_BYTES);
-        index.sweep();
+    pub fn build(directories: Directories, database: Arc<Database>, http: Arc<Http>) -> Self {
+        let Directories { covers, pages } = directories;
+        let covers = shelved(covers, COVER_TABLE);
+        let covers = Index::new(covers, Arc::clone(&database), Bound::Fixed(COVER_CAP_BYTES));
+        let pages = Index::new(shelved(pages, PAGE_TABLE), database, PAGE_BOUND);
+        covers.sweep();
+        pages.sweep();
         Self {
-            inner: Arc::new(Inner { index, http }),
+            inner: Arc::new(Inner {
+                covers,
+                pages,
+                http,
+            }),
             flights: Arc::default(),
         }
     }
@@ -159,7 +240,20 @@ impl Images {
     #[cfg(feature = "test-support")]
     #[must_use]
     pub fn with_cap(mut self, cap: u64) -> Self {
-        set_cap(Arc::get_mut(&mut self.inner), cap);
+        let covers = Arc::get_mut(&mut self.inner).map(|inner| &mut inner.covers);
+        set_bound(covers, Bound::Fixed(cap));
+        self
+    }
+
+    /// The same page cache with another ceiling and a filesystem that has `free` bytes left, so
+    /// a test neither writes [`PAGE_CAP_BYTES`] nor fills a disk. The test may change `free`
+    /// between two writes. Call it before the first request.
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn with_page_bound(mut self, ceiling: u64, free: Arc<AtomicU64>) -> Self {
+        let free = FreeSpace::Known(free);
+        let pages = Arc::get_mut(&mut self.inner).map(|inner| &mut inner.pages);
+        set_bound(pages, Bound::TenthOfFree { ceiling, free });
         self
     }
 
@@ -173,9 +267,57 @@ impl Images {
     /// # Errors
     /// [`ImageError`], only when no file is stored.
     pub async fn path(&self, resource: ImageResource) -> Result<PathBuf, ImageError> {
-        let flight = (resource.key(), resource.source().to_owned());
+        let flight = Route::Image {
+            key: resource.key(),
+            source: resource.source().to_owned(),
+        };
         let inner = Arc::clone(&self.inner);
         self.flights.join(flight, load(inner, resource)).await
+    }
+
+    /// The file of `page` in the page-cache directory: the cached one, or else a download by
+    /// the path of [`Images::path`], with its size limit and its content-type check.
+    ///
+    /// The cache is read only while the server answers: when it does not, nothing is read and
+    /// nothing is asked.
+    ///
+    /// Callers that ask for one page at once share one download, also when their sources
+    /// differ: the first source asked is the one downloaded. Dropping the future leaves the
+    /// download to the other callers; when there is none, it stops and nothing is stored.
+    ///
+    /// # Errors
+    /// [`ImageError::Unreachable`] while the server does not answer, also for a cached page.
+    /// [`ImageError::Miss`] when no server is set.
+    /// Otherwise the [`ImageError`] of the download.
+    pub async fn page(&self, page: PageResource) -> Result<PathBuf, ImageError> {
+        self.answering()?;
+        let key = self.page_key(&page.resource_id)?;
+        let flight = Route::Page { key: key.clone() };
+        let inner = Arc::clone(&self.inner);
+        let download = load_page(inner, key, page.source);
+        self.flights.join(flight, download).await
+    }
+
+    /// Takes note that the file [`Images::page`] answered for `page` was not there when it was
+    /// decoded. That is a miss: the next request for the page downloads it, once, whoever
+    /// reports it and however often. A file that is there is kept.
+    pub fn page_missing(&self, page: &PageResource) {
+        let key = self.page_key(&page.resource_id).ok();
+        forget_missing(&self.inner.pages, key.as_deref());
+    }
+
+    /// Whether the server answers, as `gatuno-http` knows it now.
+    fn answering(&self) -> Result<(), ImageError> {
+        match self.inner.http.reachability().current() {
+            Reachability::Reachable => Ok(()),
+            Reachability::Unreachable => Err(ImageError::Unreachable),
+        }
+    }
+
+    /// The key of a page on the server of the client. With no server there is no page.
+    fn page_key(&self, resource_id: &str) -> Result<String, ImageError> {
+        let address = self.inner.http.base_url().ok_or(HttpError::NoServer)?;
+        Ok(page_key(address.origin(), resource_id))
     }
 
     /// Keeps the cover of a book until every owner has unpinned it. The cover need not be
@@ -184,7 +326,7 @@ impl Images {
     /// # Errors
     /// [`CoverError::Storage`].
     pub fn pin(&self, book_id: &BookId, owner: &str) -> Result<(), CoverError> {
-        self.inner.index.pin(&cover_key(book_id), owner)
+        self.inner.covers.pin(&cover_key(book_id), owner)
     }
 
     /// Releases one owner's pin.
@@ -192,7 +334,7 @@ impl Images {
     /// # Errors
     /// [`CoverError::Storage`].
     pub fn unpin(&self, book_id: &BookId, owner: &str) -> Result<(), CoverError> {
-        self.inner.index.unpin(&cover_key(book_id), owner)
+        self.inner.covers.unpin(&cover_key(book_id), owner)
     }
 
     /// Removes the cover of a book and its row. There being none is success.
@@ -200,15 +342,33 @@ impl Images {
     /// # Errors
     /// [`CoverError::Pinned`] for a pinned cover, which is kept, and [`CoverError::Storage`].
     pub fn remove(&self, book_id: &BookId) -> Result<(), CoverError> {
-        self.inner.index.remove(&cover_key(book_id))
+        self.inner.covers.remove(&cover_key(book_id))
     }
 }
 
+/// The bound of the page cache, evaluated on each write.
+const PAGE_BOUND: Bound = Bound::TenthOfFree {
+    ceiling: PAGE_CAP_BYTES,
+    free: FreeSpace::Filesystem,
+};
+
+/// Replaces the bound of a store that nothing else holds yet.
 #[cfg(feature = "test-support")]
-const fn set_cap(inner: Option<&mut Inner>, cap: u64) {
-    if let Some(inner) = inner {
-        inner.index.set_cap(cap);
+fn set_bound(index: Option<&mut Index>, bound: Bound) {
+    if let Some(index) = index {
+        index.set_bound(bound);
     }
+}
+
+/// With no server there is no key, and no page to forget.
+fn forget_missing(pages: &Index, key: Option<&str>) {
+    if let Some(key) = key {
+        pages.forget_missing(key);
+    }
+}
+
+const fn shelved(directory: PathBuf, table: &'static str) -> Shelf {
+    Shelf { directory, table }
 }
 
 impl Migrations for Images {
@@ -220,19 +380,32 @@ impl Migrations for Images {
 /// The stored file, or the download that replaces it.
 async fn load(inner: Arc<Inner>, resource: ImageResource) -> Result<PathBuf, ImageError> {
     let key = resource.key();
-    let stored = inner.index.find(&key);
+    let stored = inner.covers.find(&key);
     if let Some(Stored { path, source }) = &stored
         && source == resource.source()
     {
         return Ok(path.clone());
     }
-    let fetched = fetch(&inner, &key, resource.source()).await;
+    let wanted = (key.as_str(), resource.source());
+    let fetched = fetch(&inner.http, &inner.covers, wanted).await;
     fetched.or_else(|error| stored.map(|old| old.path).ok_or(error))
 }
 
-async fn fetch(inner: &Inner, key: &str, source: &str) -> Result<PathBuf, ImageError> {
-    let response = inner
-        .http
+/// The cached page, or the download that fills the cache.
+async fn load_page(inner: Arc<Inner>, key: String, source: String) -> Result<PathBuf, ImageError> {
+    if let Some(cached) = inner.pages.find(&key) {
+        return Ok(cached.path);
+    }
+    fetch(&inner.http, &inner.pages, (&key, &source)).await
+}
+
+/// The one download path: the size limit, the content-type check, then the file in `index`.
+async fn fetch(
+    http: &Http,
+    index: &Index,
+    (key, source): (&str, &str),
+) -> Result<PathBuf, ImageError> {
+    let response = http
         .get(&target_of(source))
         .max_body(MAX_FILE_BYTES)
         .send()
@@ -242,7 +415,7 @@ async fn fetch(inner: &Inner, key: &str, source: &str) -> Result<PathBuf, ImageE
     if !content::is_image(content_type, response.body()) {
         return Err(ImageError::NotAnImage);
     }
-    inner.index.keep(Download {
+    index.keep(Download {
         key,
         source,
         body: response.body(),

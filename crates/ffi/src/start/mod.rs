@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gatuno_app::bootstrap::{self, Bootstrap};
-use gatuno_app::config::Config;
+use gatuno_app::config::{Config, CoverDir, PageCacheDir};
 use gatuno_app::recovery;
 use gatuno_app::sign_out::{self, ClearSessionPending};
 use gatuno_store::{MigrationSet, Migrations};
@@ -235,8 +235,8 @@ fn capabilities(
     let http = http::Http::open(each.gate_for("http"), client)?;
     port.fill(http.inner().refresh_port());
     let (prompt, start) = (config.biometric_prompt, config.device_start);
-    let covers = config.cover_dir.as_path();
-    let images = gatuno_images::Images::build(covers, store.database(), http.inner());
+    let directories = image_directories(&config.cover_dir, &config.page_cache_dir);
+    let images = gatuno_images::Images::build(directories, store.database(), http.inner());
 
     Ok(Capabilities {
         core_info,
@@ -248,6 +248,14 @@ fn capabilities(
         images: Arc::new(images::Images::over(each.gate_for("images"), images)),
         device: Arc::new(device::Device::over(each.gate_for("device"), prompt, start)),
     })
+}
+
+/// The two directories of the config record that `images` writes in.
+fn image_directories(covers: &CoverDir, pages: &PageCacheDir) -> gatuno_images::Directories {
+    gatuno_images::Directories {
+        covers: covers.as_path().to_path_buf(),
+        pages: pages.as_path().to_path_buf(),
+    }
 }
 
 fn domains(each: &Order<'_>) -> Domains {

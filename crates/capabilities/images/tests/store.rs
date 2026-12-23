@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use gatuno_core::{BookId, ServerAddress};
 use gatuno_http::{Config, Http};
-use gatuno_images::{CoverError, ImageError, ImageResource, Images};
+use gatuno_images::{CoverError, Directories, ImageError, ImageResource, Images};
 use gatuno_store::{Database, Migrations};
 use gatuno_testkit::wiremock::matchers::path;
 use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
@@ -64,6 +64,13 @@ fn client(server: &str) -> Arc<Http> {
     Arc::new(Http::build(config).expect("client"))
 }
 
+fn directories(root: &Path) -> Directories {
+    Directories {
+        covers: root.join("covers"),
+        pages: root.join("pages"),
+    }
+}
+
 struct Rig {
     images: Images,
     database: Arc<Database>,
@@ -76,7 +83,7 @@ impl Rig {
         let root = TempDir::new().expect("directory");
         let database = Arc::new(in_memory_store(&[Images::set()]).expect("store"));
         let images = Images::build(
-            &root.path().join("covers"),
+            directories(root.path()),
             Arc::clone(&database),
             client(&api.uri()),
         );
@@ -99,7 +106,11 @@ impl Rig {
 
     /// Another store whose client is on `server`.
     fn reopen_at(&self, server: &str) -> Images {
-        Images::build(&self.covers(), Arc::clone(&self.database), client(server))
+        Images::build(
+            directories(self.root()),
+            Arc::clone(&self.database),
+            client(server),
+        )
     }
 
     fn root(&self) -> &Path {

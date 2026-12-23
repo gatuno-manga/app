@@ -1099,12 +1099,29 @@ column; and the username of the connect.
   to its caller.
 - `images` keeps the pin owners of each cover. Only unpinned files count toward
   the 200 MB.
-- The page cache is bounded at the smaller of 512 MB and one tenth of the free
-  space of its filesystem, in integer bytes, evaluated on each write. Its key
-  is a hash of (server origin, resource id). A file missing at decode time is
-  a miss and is fetched again once (d47).
-- The page cache is read only while the server answers. Offline reading means
-  downloads, as in v0.4.1 (d53).
+- The page request takes a page (resource id and source) and answers with a
+  file of the page-cache directory, downloaded by the path above (#545). The
+  page cache has its own table in the migration set of `images`, and the same
+  index, and so the same eviction, as the cover store. No page is pinned.
+- The page cache is bounded at the smaller of 512 MB (`PAGE_CAP_BYTES`) and
+  one tenth of the free space of its filesystem, in integer bytes, evaluated
+  on each write. When the filesystem does not say how much is free, the 512 MB
+  alone bound it. Eviction never removes the file just written: the older
+  files leave first, and a page that alone is over the bound stays until the
+  next write, so the cache holds at most the larger of the bound and one file
+  of the maximum size. Otherwise a device with little free space would delete
+  every page as it arrived, and online reading would fail and download each
+  page again on every request. The cover store shares this rule and never
+  meets it, because its 200 MB are above one file. Its key is the SHA-256 of
+  (server origin, resource id), so a new source for the same id is still a
+  hit, requests for one page at once share one download whatever their
+  sources, and with no server set a request is a miss. A file missing at
+  decode time is a miss and is fetched again once: the caller reports it, the
+  row is dropped when the file is indeed gone, and the next request downloads
+  it (d47).
+- The page cache is read only while the server answers: while `http` says
+  "unreachable", a page request fails as unreachable, reads no file and sends
+  no request. Offline reading means downloads, as in v0.4.1 (d53).
 
 ## What the parity test found
 

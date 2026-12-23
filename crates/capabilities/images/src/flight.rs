@@ -12,8 +12,24 @@ use crate::ImageError;
 
 type Answer = Result<PathBuf, ImageError>;
 type Flight = Shared<BoxFuture<'static, Answer>>;
-/// The key of an image and the source asked for.
-type Route = (String, String);
+/// What one download is for. Requests with the same route share it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Route {
+    /// An image of the cover store: its key and the source asked for, because a new source
+    /// is a new image.
+    Image {
+        /// The key of the image.
+        key: String,
+        /// The source asked for.
+        source: String,
+    },
+    /// A page of the page cache: its key alone, because a page is one file whatever source
+    /// it is asked by.
+    Page {
+        /// The key of the page.
+        key: String,
+    },
+}
 
 type Weak = WeakShared<BoxFuture<'static, Answer>>;
 type Running = HashMap<Route, Weak>;
