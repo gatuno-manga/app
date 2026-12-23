@@ -319,7 +319,8 @@ Not now. Decided:
 | `404da71c` | 7,547,304 | 8,651,072 | 43,346,971 | `main`, default profile |
 | `404da71c` with this change | 4,340,040 | 4,758,704 | 36,236,315 | `[profile.release]` of #648 |
 | `18b4aa04` | 7,548,328 | 8,651,072 | not built | `main` after #656, #658 and #661, default profile |
-| `18b4aa04` with this change | 4,340,424 | 4,758,960 | 37,186,461 | what this change merges on, built with `rustc --crate-type cdylib`; the Kotlin of #656 added 0.95 MB to the APK |
+| `18b4aa04` with this change | 4,340,424 | 4,758,960 | 37,186,461 | built with `rustc --crate-type cdylib`, as every row below; the Kotlin of #656 added 0.95 MB to the APK |
+| `27fb91be` with this change | 4,381,392 | 4,799,416 | 38,417,126 | after #664 (`tracing` and the streams in `gatuno-ffi`), #675 and #676; under the ceiling of `just native-size`, which is unchanged |
 
 ## 5. Benchmarks
 
