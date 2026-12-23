@@ -386,12 +386,14 @@ rust-profile-guard:
 # Rust gate: format check, clippy (host and Android), tests, one run of each benchmark, unwind guard, release profile guard, feature guard and its self-test, verifier guard and architecture boundaries
 rust-check: rust-fmt-check rust-clippy rust-clippy-android rust-test rust-bench-check rust-check-unwind rust-profile-guard rust-feature-guard rust-feature-guard-test rust-verifier-guard rust-arch
 
-# Generate the Kotlin bindings from the built ffi library into target/bindings/kotlin.
+# Generate the Kotlin bindings from the built ffi library into target/bindings/kotlin, with the
+# crates/ffi/uniffi.toml that the `:core` Gradle task passes (package com.gatuno.core.ffi, newtypes
+# as value classes), so the output is what the app compiles against.
 # Linux host only (reads target/debug/libgatuno_ffi.so); the Android build generates its own
 # bindings per variant through the `:core` Gradle tasks (`just native-build`).
 rust-bindgen:
     cargo build --locked -p gatuno-ffi
-    cargo run -q -p uniffi-bindgen -- generate --library target/debug/libgatuno_ffi.so --language kotlin --out-dir target/bindings/kotlin
+    cargo run -q -p uniffi-bindgen -- generate --library target/debug/libgatuno_ffi.so --language kotlin --no-format --config crates/ffi/uniffi.toml --out-dir target/bindings/kotlin
 
 # Fail when a manifest of android-native/ sets android:process (add --require-merged in CI)
 check-android-process *args:
