@@ -3,6 +3,10 @@
 
 #![cfg(test)]
 
+// Public for the reason the modules of the crate are: the lints forbid both `pub(crate)` and an
+// unreachable `pub` in a private module.
+pub mod common;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -20,10 +24,9 @@ use gatuno_testkit::{HttpMock, block_on, block_on_paused, in_memory_store, signe
 use http::header::CONTENT_TYPE;
 use http::{HeaderMap, HeaderValue, StatusCode};
 use tempfile::TempDir;
-use tokio::sync::Notify;
 
-/// Bytes that start as a PNG.
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\npixels";
+use common::{PNG, Recovered, downloaded_again, leave};
+use tokio::sync::Notify;
 
 /// The bytes of one page, and room for two.
 const ONE: u64 = 14;
@@ -441,6 +444,75 @@ fn a_file_reported_missing_is_a_miss_and_is_fetched_again_once() {
             2,
             "a late report fetches nothing"
         );
+    });
+}
+
+async fn asked_again(api: &HttpMock, rig: &Rig) -> Recovered {
+    let again = rig.fetch("p1").await;
+    let others = rig.files().iter().filter(|file| **file != again).count();
+    let bytes = std::fs::read(&again).expect("file");
+    (bytes, others, rig.rows(), requests(api, "/p1").await)
+}
+
+/// Caches `p1`, leaves `left` in its file, and asks again with no report.
+async fn asked_again_with(left: &[u8]) -> Recovered {
+    let api = answering().await;
+    serve_images(&api, &["/p1"]).await;
+    let rig = Rig::new(&api);
+    leave(&rig.fetch("p1").await, left);
+    asked_again(&api, &rig).await
+}
+
+#[test]
+fn a_page_that_has_not_the_bytes_of_its_row_is_fetched_again() {
+    block_on(async {
+        let (cut, _) = PNG.split_at(PNG.len() / 2);
+        let longer = [PNG, b"more"].concat();
+        assert_eq!(asked_again_with(cut).await, downloaded_again(), "cut");
+        assert_eq!(asked_again_with(b"").await, downloaded_again(), "empty");
+        assert_eq!(
+            asked_again_with(&longer).await,
+            downloaded_again(),
+            "longer"
+        );
+    })
+    .expect("runtime");
+}
+
+/// Caches `p1`, leaves `left` in its file, and reports it as the decoder would. Answers the
+/// rows and the files the report left, then what asking again gives.
+async fn reported_with(left: &[u8]) -> ((i64, usize), Recovered) {
+    let api = answering().await;
+    serve_images(&api, &["/p1"]).await;
+    let rig = Rig::new(&api);
+    leave(&rig.fetch("p1").await, left);
+    rig.images.page_missing(&page("p1"));
+    let after_report = (rig.rows(), rig.files().len());
+    (after_report, asked_again(&api, &rig).await)
+}
+
+#[test]
+fn a_truncated_file_reported_missing_is_dropped_and_fetched_again() {
+    block_on(async {
+        let (cut, _) = PNG.split_at(PNG.len() / 2);
+        let dropped = ((0, 0), downloaded_again());
+        assert_eq!(reported_with(cut).await, dropped, "cut");
+        assert_eq!(reported_with(b"").await, dropped, "empty");
+    })
+    .expect("runtime");
+}
+
+#[test]
+fn a_truncated_page_is_fetched_again_after_a_restart() {
+    scenario!(|api| {
+        serve_images(&api, &["/p1"]).await;
+        let rig = Rig::new(&api);
+        let first = rig.fetch("p1").await;
+        leave(&first, b"");
+        let reopened = rig.reopen_at(&api.uri());
+        let again = reopened.page(page("p1")).await.expect("again");
+        assert_eq!(std::fs::read(&again).expect("file"), PNG);
+        assert_eq!(requests(&api, "/p1").await, 2);
     });
 }
 

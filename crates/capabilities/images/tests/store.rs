@@ -2,6 +2,10 @@
 
 #![cfg(test)]
 
+// Public for the reason the modules of the crate are: the lints forbid both `pub(crate)` and an
+// unreachable `pub` in a private module.
+pub mod common;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -14,12 +18,11 @@ use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
 use gatuno_testkit::{HttpMock, block_on, in_memory_store, signed_in_session};
 use tempfile::TempDir;
 
+use common::{PNG, Recovered, downloaded_again, leave};
+
 const OTHER_BOOK: &str = "223e4567-e89b-12d3-a456-426614174000";
 const THIRD_BOOK: &str = "323e4567-e89b-12d3-a456-426614174000";
 const BOOK: &str = "123e4567-e89b-12d3-a456-426614174000";
-
-/// Bytes that start as a PNG.
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\npixels";
 
 fn image() -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_raw(PNG.to_vec(), "image/png")
@@ -222,6 +225,83 @@ fn a_missing_file_is_fetched_again() {
         assert!(again.exists());
         assert_eq!(rig.files(), vec![again]);
         assert_eq!(requests(&api, "/a.png").await, 2);
+    });
+}
+
+/// Stores `/a.png`, leaves `left` in its file, and asks again.
+async fn asked_again_with(left: &[u8]) -> Recovered {
+    let api = HttpMock::start().await;
+    serve(&api, "/a.png", image()).await;
+    let rig = Rig::new(&api);
+    let first = rig.images.path(url("/a.png")).await.expect("miss");
+    leave(&first, left);
+    let again = rig.images.path(url("/a.png")).await.expect("again");
+    let others = rig.files().iter().filter(|file| **file != again).count();
+    let bytes = std::fs::read(&again).expect("file");
+    (bytes, others, rig.rows(), requests(&api, "/a.png").await)
+}
+
+#[test]
+fn a_file_that_has_not_the_bytes_of_its_row_is_fetched_again() {
+    block_on(async {
+        let (cut, _) = PNG.split_at(PNG.len() / 2);
+        let longer = [PNG, b"more"].concat();
+        assert_eq!(asked_again_with(cut).await, downloaded_again(), "cut");
+        assert_eq!(asked_again_with(b"").await, downloaded_again(), "empty");
+        assert_eq!(
+            asked_again_with(&longer).await,
+            downloaded_again(),
+            "longer"
+        );
+    })
+    .expect("runtime");
+}
+
+#[test]
+fn a_truncated_file_is_fetched_again_after_a_restart() {
+    scenario!(|api| {
+        serve(&api, "/a.png", image()).await;
+        let rig = Rig::new(&api);
+        let first = rig.images.path(url("/a.png")).await.expect("miss");
+        leave(&first, b"");
+        let reopened = rig.reopen(&api);
+        let again = reopened.path(url("/a.png")).await.expect("again");
+        assert_eq!(std::fs::read(&again).expect("file"), PNG);
+        assert_eq!(requests(&api, "/a.png").await, 2);
+    });
+}
+
+#[test]
+fn a_truncated_pinned_cover_is_fetched_again_and_stays_pinned() {
+    scenario!(|api| {
+        serve(&api, "/a.png", image()).await;
+        let rig = Rig::new(&api);
+        let owned = book(BOOK);
+        rig.images.pin(&owned, "download").expect("pin");
+        let first = rig.images.path(cover(BOOK, "/a.png")).await.expect("a");
+        leave(&first, b"\x89PNG");
+        let again = rig.images.path(cover(BOOK, "/a.png")).await.expect("again");
+        assert_eq!(std::fs::read(&again).expect("file"), PNG);
+        assert_eq!(rig.files(), vec![again.clone()]);
+        assert_eq!(requests(&api, "/a.png").await, 2);
+        assert_eq!(rig.images.remove(&owned), Err(CoverError::Pinned));
+        assert_eq!(rig.images.path(cover(BOOK, "/a.png")).await, Ok(again));
+        assert_eq!(requests(&api, "/a.png").await, 2, "and it is a hit again");
+    });
+}
+
+#[test]
+fn a_truncated_file_is_never_the_answer_when_the_download_fails() {
+    scenario!(|api| {
+        serve(&api, "/a.png", image()).await;
+        let rig = Rig::new(&api);
+        let first = rig.images.path(cover(BOOK, "/a.png")).await.expect("a");
+        leave(&first, b"");
+        api.server().reset().await;
+        let failed = rig.images.path(cover(BOOK, "/a.png")).await;
+        assert_eq!(failed, Err(ImageError::Miss));
+        assert!(rig.files().is_empty());
+        assert_eq!(rig.rows(), 0);
     });
 }
 

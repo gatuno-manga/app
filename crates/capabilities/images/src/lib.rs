@@ -5,6 +5,9 @@
 //! only when it is an image of at most [`MAX_FILE_BYTES`]. Unpinned files share
 //! [`COVER_CAP_BYTES`] and leave least recently used first.
 //!
+//! A stored file is a hit only while it has the bytes it was stored with: a file that is gone,
+//! empty or cut short is a miss, and is downloaded again.
+//!
 //! [`Images::page`] does the same for a chapter page read online, in the page-cache directory.
 //! The page cache has its own table and its own bound, the smaller of [`PAGE_CAP_BYTES`] and one
 //! tenth of the free space of its filesystem, and it is read only while the server answers. The
@@ -300,7 +303,8 @@ impl Images {
 
     /// Takes note that the file [`Images::page`] answered for `page` was not there when it was
     /// decoded. That is a miss: the next request for the page downloads it, once, whoever
-    /// reports it and however often. A file that is there is kept.
+    /// reports it and however often. A file that is there with the bytes it was stored with is
+    /// kept; one that was cut short, as a power loss can leave it, is dropped as a missing one.
     pub fn page_missing(&self, page: &PageResource) {
         let key = self.page_key(&page.resource_id).ok();
         forget_missing(&self.inner.pages, key.as_deref());
