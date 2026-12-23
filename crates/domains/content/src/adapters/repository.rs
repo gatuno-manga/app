@@ -24,7 +24,7 @@ pub struct ServerBooks {
 
 /// A failed request, as the read-through helper wants it: with its shared code.
 #[derive(Debug, Clone, Copy)]
-struct Failure(HttpError);
+pub(super) struct Failure(pub(super) HttpError);
 
 impl HasErrorCode for Failure {
     fn error_code(&self) -> ErrorCode {
@@ -103,7 +103,9 @@ impl BookRepository for ServerBooks {
 }
 
 /// What the helper answered, as the port says it.
-fn loaded<T>(read: Result<Read<T>, ReadError<Failure>>) -> Result<Loaded<T>, ContentError> {
+pub(super) fn loaded<T>(
+    read: Result<Read<T>, ReadError<Failure>>,
+) -> Result<Loaded<T>, ContentError> {
     match read {
         Ok(read) => Ok(Loaded {
             value: read.value,

@@ -1,0 +1,189 @@
+//! The JSON of the chapter endpoints, read from `gatuno-manga/api` at
+//! `1bddf0d48a1db8288c8bfcd128ac03ac799d8cee`:
+//!
+//! - `GET /books/:id/chapters` answers `BookChaptersCursorPageDto`
+//!   (`book-chapters-cursor-page.dto.ts`): `{"data": [item], "nextCursor", "hasNextPage",
+//!   "availableLanguages"}`; `DataEnvelopeInterceptor` leaves a body with `data` and
+//!   `hasNextPage` as it is. An item is `{id, title, index, languageCode, contentType,
+//!   scrapingStatus, read?}`; `read` belongs to `progress` and is not read here.
+//! - `GET /chapters/:id` answers the `Chapter` entity (`chapter.ts`) as `ChapterService.getChapter`
+//!   builds it, in the envelope `{"data": chapter, ...}`: `bookId`, `previous` and `next`
+//!   (ids, left out when there is none), and by `contentType` the `pages` (image: `{index, path,
+//!   metadata}` with `path` a full URL and `metadata` an `ImageMetadata` with `sizeBytes`),
+//!   `documentPath` and `documentFormat` (document), or `content` and `contentFormat` (text).
+//!   The api gives no size for a document file.
+
+use gatuno_core::{BookId, ChapterId};
+use serde::Deserialize;
+
+use super::wire::CoverWire;
+use crate::domain::{
+    Chapter, ChapterContent, ChapterKind, ChapterPage, DocumentFormat, Manifest, Neighbours,
+    PageImage, ScrapingStatus, TextFormat, Unfinished,
+};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Listing {
+    data: Vec<ItemWire>,
+    next_cursor: Option<String>,
+    has_next_page: Option<bool>,
+    available_languages: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ItemWire {
+    #[serde(rename = "id")]
+    identifier: String,
+    title: Option<String>,
+    index: f64,
+    language_code: String,
+    content_type: String,
+    scraping_status: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Details {
+    data: ChapterWire,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ChapterWire {
+    #[serde(rename = "id")]
+    identifier: String,
+    book_id: String,
+    title: Option<String>,
+    index: f64,
+    language_code: String,
+    content_type: String,
+    content: Option<String>,
+    content_format: Option<String>,
+    document_path: Option<String>,
+    document_format: Option<String>,
+    scraping_status: Option<String>,
+    pages: Option<Vec<PageWire>>,
+    previous: Option<String>,
+    next: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct PageWire {
+    index: u32,
+    path: String,
+    metadata: Option<CoverWire>,
+}
+
+/// The page of a chapter list answer for `book`. `None` when the body is not one.
+pub(super) fn page(body: &[u8], book: &BookId) -> Option<ChapterPage> {
+    let parsed: Listing = serde_json::from_slice(body).ok()?;
+    let chapters = parsed
+        .data
+        .into_iter()
+        .map(|item| item_chapter(item, book))
+        .collect::<Option<Vec<_>>>()?;
+    let has_next_page = parsed.has_next_page.unwrap_or(false);
+    Some(ChapterPage {
+        chapters,
+        next_cursor: parsed.next_cursor.filter(|_| has_next_page),
+        available_languages: parsed.available_languages.unwrap_or_default(),
+    })
+}
+
+fn item_chapter(item: ItemWire, book: &BookId) -> Option<Chapter> {
+    Some(Chapter {
+        chapter_id: ChapterId::new(&item.identifier).ok()?,
+        book_id: book.clone(),
+        title: item.title,
+        index: item.index,
+        language_code: item.language_code,
+        kind: ChapterKind::from_name(&item.content_type)?,
+        status: status_of(item.scraping_status.as_deref()).ok()?,
+        neighbours: None,
+    })
+}
+
+/// The status of an optional name, which is `Ok(None)` for no name. `Err` for a name that is
+/// not a status.
+fn status_of(name: Option<&str>) -> Result<Option<ScrapingStatus>, Unknown> {
+    name.map(|text| ScrapingStatus::from_name(text).ok_or(Unknown))
+        .transpose()
+}
+
+/// A name or an id the server sent that this crate does not know.
+struct Unknown;
+
+/// The manifest of a chapter answer. `None` when the body is not one, or a ready chapter lacks
+/// what its kind needs.
+pub(super) fn manifest(body: &[u8]) -> Option<Manifest> {
+    let parsed: Details = serde_json::from_slice(body).ok()?;
+    let wire = parsed.data;
+    let kind = ChapterKind::from_name(&wire.content_type)?;
+    let status = status_of(wire.scraping_status.as_deref()).ok()?;
+    let neighbours = Neighbours {
+        previous: optional_id(wire.previous.as_deref()).ok()?,
+        next: optional_id(wire.next.as_deref()).ok()?,
+    };
+    let chapter = Chapter {
+        chapter_id: ChapterId::new(&wire.identifier).ok()?,
+        book_id: BookId::new(&wire.book_id).ok()?,
+        title: wire.title.clone(),
+        index: wire.index,
+        language_code: wire.language_code.clone(),
+        kind,
+        status,
+        neighbours: Some(neighbours),
+    };
+    let content = content_of(wire, kind, status)?;
+    Some(Manifest { chapter, content })
+}
+
+fn optional_id(text: Option<&str>) -> Result<Option<ChapterId>, Unknown> {
+    text.map(|value| ChapterId::new(value).map_err(|_| Unknown))
+        .transpose()
+}
+
+fn content_of(
+    wire: ChapterWire,
+    kind: ChapterKind,
+    status: Option<ScrapingStatus>,
+) -> Option<ChapterContent> {
+    match status {
+        Some(ScrapingStatus::Processing) => {
+            return Some(ChapterContent::NotReady(Unfinished::Processing));
+        }
+        Some(ScrapingStatus::Failed) => return Some(ChapterContent::NotReady(Unfinished::Failed)),
+        Some(ScrapingStatus::Ready) | None => {}
+    }
+    match kind {
+        ChapterKind::Image => Some(ChapterContent::Images {
+            pages: pages_of(wire.pages.unwrap_or_default()),
+        }),
+        ChapterKind::Document => Some(ChapterContent::Document {
+            format: DocumentFormat::from_name(wire.document_format.as_deref()?)?,
+            url: wire.document_path?,
+            size_bytes: None,
+        }),
+        ChapterKind::Text => Some(ChapterContent::Text {
+            format: wire
+                .content_format
+                .as_deref()
+                .map_or(Some(TextFormat::Plain), TextFormat::from_name)?,
+            content: wire.content?,
+        }),
+    }
+}
+
+/// The pages in reading order.
+fn pages_of(mut wires: Vec<PageWire>) -> Vec<PageImage> {
+    wires.sort_by_key(|page| page.index);
+    wires
+        .into_iter()
+        .map(|page| PageImage {
+            index: page.index,
+            url: page.path,
+            metadata: page.metadata.map(Into::into),
+        })
+        .collect()
+}

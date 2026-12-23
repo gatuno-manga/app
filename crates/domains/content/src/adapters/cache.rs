@@ -14,9 +14,10 @@ use crate::domain::{Book, BookPage, CacheError, ListQuery};
 /// The migrations of the crate's set. A book keeps `relations_known` as 0 until a response
 /// carried its authors, tags and sensitive content; `last_accessed_at` is what the eviction of
 /// #547 reads.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    sql: "CREATE TABLE content_books (\
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: "CREATE TABLE content_books (\
               id TEXT PRIMARY KEY, \
               title TEXT NOT NULL, \
               description TEXT, \
@@ -49,7 +50,9 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
               book_id TEXT NOT NULL REFERENCES content_books (id) ON DELETE CASCADE, \
               name TEXT NOT NULL, \
               PRIMARY KEY (book_id, name));",
-}];
+    },
+    super::chapter_cache::MIGRATION,
+];
 
 /// The cached books, and the session a write is checked against.
 #[derive(Debug, Clone)]

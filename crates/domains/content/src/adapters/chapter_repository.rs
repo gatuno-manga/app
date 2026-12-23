@@ -1,0 +1,159 @@
+//! The chapter port over the HTTP client and the cached chapters: `GET /books/:id/chapters` and
+//! `GET /chapters/:id` through the read-through helper of the store.
+
+use std::sync::Arc;
+
+use gatuno_core::{BookId, ChapterId};
+use gatuno_http::{Http, HttpError, endpoint};
+use gatuno_session::Session;
+use gatuno_store::{Database, read_through};
+
+use super::chapter_cache::ChapterCache;
+use super::chapter_rows::Listing;
+use super::chapter_wire as wire;
+use super::repository::{Failure, loaded};
+use super::request::encode;
+use crate::domain::{
+    CacheError, Chapter, ChapterPage, ChapterQuery, ChapterRepository, ContentError, Loaded,
+    Manifest, PortFuture,
+};
+
+/// The chapter endpoints of the server and the cached chapters.
+#[derive(Debug, Clone)]
+pub struct ServerChapters {
+    http: Arc<Http>,
+    cache: ChapterCache,
+}
+
+impl ServerChapters {
+    /// The repository over the client, and over the store and the session a write is checked
+    /// against.
+    #[must_use]
+    pub const fn new(http: Arc<Http>, database: Arc<Database>, session: Arc<Session>) -> Self {
+        Self {
+            http,
+            cache: ChapterCache::new(database, session),
+        }
+    }
+
+    async fn fetch_page(&self, query: &ChapterQuery) -> Result<ChapterPage, Failure> {
+        let target = list_target(query);
+        let reply = self.http.get(&target).send().await.map_err(Failure)?;
+        wire::page(reply.body(), &query.book).ok_or(Failure(HttpError::Malformed))
+    }
+
+    async fn fetch_manifest(&self, chapter: &ChapterId) -> Result<Manifest, Failure> {
+        let target = format!("{}/{chapter}", endpoint::CHAPTERS);
+        let reply = self.http.get(&target).send().await.map_err(Failure)?;
+        wire::manifest(reply.body())
+            .filter(|found| found.chapter.chapter_id == *chapter)
+            .ok_or(Failure(HttpError::Malformed))
+    }
+
+    async fn load_page(&self, query: &ChapterQuery) -> Result<Loaded<ChapterPage>, ContentError> {
+        let (cache, book) = (&self.cache, &query.book);
+        let scope = cache.scope();
+        let store = |page: &ChapterPage| cache.store_page(&scope, &Listing::new(book, page));
+        let read = read_through(
+            || self.fetch_page(query),
+            // A cache that cannot be read counts as nothing cached.
+            || Ok(cache.read_page(query).unwrap_or(None)),
+            // A write that fails is logged by the cache; the page is still good.
+            |page| store(page).or(Ok(())),
+        )
+        .await;
+        loaded(read)
+    }
+
+    async fn load_manifest(&self, chapter: &ChapterId) -> Result<Loaded<Manifest>, ContentError> {
+        let scope = self.cache.scope();
+        let read = read_through(
+            || self.fetch_manifest(chapter),
+            || Ok(self.cache.read_manifest(chapter).unwrap_or(None)),
+            |manifest| self.cache.store_manifest(&scope, manifest).or(Ok(())),
+        )
+        .await;
+        loaded(read)
+    }
+}
+
+/// The path and the query of `GET /books/:id/chapters` for `query`.
+fn list_target(query: &ChapterQuery) -> String {
+    let mut target = format!(
+        "{}/{}/chapters?limit={}&order={}",
+        endpoint::BOOKS,
+        query.book,
+        query.limit,
+        query.order.name()
+    );
+    if let Some(cursor) = query.cursor.as_deref().filter(|text| !text.is_empty()) {
+        target.push_str("&cursor=");
+        target.push_str(&encode(cursor));
+    }
+    if let Some(code) = query.language_code.as_deref() {
+        target.push_str("&languageCode=");
+        target.push_str(&encode(code));
+    }
+    target
+}
+
+impl ChapterRepository for ServerChapters {
+    fn list<'port>(
+        &'port self,
+        query: &'port ChapterQuery,
+    ) -> PortFuture<'port, Result<Loaded<ChapterPage>, ContentError>> {
+        Box::pin(self.load_page(query))
+    }
+
+    fn manifest<'port>(
+        &'port self,
+        chapter: &'port ChapterId,
+    ) -> PortFuture<'port, Result<Loaded<Manifest>, ContentError>> {
+        Box::pin(self.load_manifest(chapter))
+    }
+
+    fn cached(&self, chapter: &ChapterId) -> Result<Option<Chapter>, CacheError> {
+        self.cache.read_chapter(chapter)
+    }
+
+    fn cached_of_book(&self, book: &BookId) -> Result<Vec<Chapter>, CacheError> {
+        self.cache.read_book(book)
+    }
+
+    fn cached_manifest(&self, chapter: &ChapterId) -> Result<Option<Manifest>, CacheError> {
+        self.cache.read_manifest(chapter)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gatuno_core::BookId;
+
+    use super::list_target;
+    use crate::domain::{ChapterQuery, Order};
+
+    const BOOK: &str = "123e4567-e89b-12d3-a456-426614174001";
+
+    #[test]
+    fn the_first_page_asks_for_the_servers_default_size_ascending() {
+        let query = ChapterQuery::new(BookId::new(BOOK).expect("id"));
+        assert_eq!(
+            list_target(&query),
+            format!("/books/{BOOK}/chapters?limit=200&order=ASC")
+        );
+    }
+
+    #[test]
+    fn a_cursor_and_a_language_are_encoded() {
+        let mut query = ChapterQuery::new(BookId::new(BOOK).expect("id"));
+        query.cursor = Some("MTAwLjA=".to_owned());
+        query.order = Order::Desc;
+        query.language_code = Some("pt-BR".to_owned());
+        assert_eq!(
+            list_target(&query),
+            format!(
+                "/books/{BOOK}/chapters?limit=200&order=DESC&cursor=MTAwLjA%3D&languageCode=pt-BR"
+            )
+        );
+    }
+}
