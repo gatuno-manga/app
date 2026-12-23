@@ -1,4 +1,7 @@
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gatuno_app::bootstrap::{Bootstrap, Landing};
@@ -13,7 +16,7 @@ use gatuno_device::{
     AppState, BiometricPrompt, CanAuthenticate, CredentialFallback, ElapsedRealtime, Lifecycle,
     NetworkKind, PromptOutcome, StartValues,
 };
-use gatuno_session::{Owner, Secret, SecretId, SecretStore, SecretStoreError};
+use gatuno_session::{Credentials, Owner, Secret, SecretId, SecretStore, SecretStoreError, Token};
 use gatuno_store::{DATABASE_FILE, Migration, MigrationSet, Tier};
 use tempfile::TempDir;
 
@@ -317,6 +320,87 @@ fn a_secret_store_that_cannot_answer_stops_before_http() {
         entries(&journal),
         ["core_info", "logging", "store", "session"]
     );
+}
+
+/// A request is complete at the end of its headers, or of the refresh call's `{}` body.
+fn is_complete(request: &[u8]) -> bool {
+    request.ends_with(b"\r\n\r\n{}")
+        || (request.starts_with(b"GET") && request.ends_with(b"\r\n\r\n"))
+}
+
+fn read_request(stream: &mut TcpStream) -> String {
+    let (mut request, mut chunk) = (Vec::new(), [0; 1024]);
+    let mut count = 1;
+    while count > 0 && !is_complete(&request) {
+        count = stream.read(&mut chunk).unwrap_or(0);
+        request.extend(chunk.iter().take(count));
+    }
+    String::from_utf8_lossy(&request).to_lowercase()
+}
+
+/// Answers with new tokens and hands the request to the test.
+fn answer(mut stream: TcpStream, seen: &Sender<String>) {
+    let request = read_request(&mut stream);
+    let body = r#"{"accessToken":"new-access","refreshToken":"rotated"}"#;
+    let length = body.len();
+    let reply = format!(
+        "HTTP/1.1 201 Created\r\ncontent-length: {length}\r\nconnection: close\r\n\r\n{body}"
+    );
+    stream.write_all(reply.as_bytes()).ok();
+    seen.send(request).ok();
+}
+
+fn serve(listener: &TcpListener, seen: &Sender<String>) {
+    for stream in listener.incoming().flatten() {
+        answer(stream, seen);
+    }
+}
+
+/// A server on this machine, and the requests it gets.
+fn local_server() -> (ServerOrigin, Receiver<String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (sender, receiver) = channel();
+    std::thread::spawn(move || serve(&listener, &sender));
+    let origin = ServerOrigin::new(&format!("http://{address}")).unwrap();
+    (origin, receiver)
+}
+
+/// The real steps, with `origin` as the saved server.
+fn on_server(origin: ServerOrigin) -> Steps {
+    Steps {
+        bootstrap: Box::new(move |config| {
+            Ok(Bootstrap {
+                server: Some(origin.clone()),
+                device_id: config.device_id_candidate.clone(),
+                clear_session: ClearSessionPending::None,
+                landing: Landing::None,
+            })
+        }),
+        ..Steps::real()
+    }
+}
+
+#[test]
+fn a_refresh_of_the_built_core_reaches_the_refresh_endpoint() {
+    let directory = TempDir::new().unwrap();
+    let (origin, requests) = local_server();
+    let steps = on_server(origin.clone());
+    let started = start(config_under(&directory), &steps).unwrap();
+    let session = started.crates.capabilities.session.inner();
+    let held = Credentials::new(origin.clone(), Token::new("access"), Token::new("held"));
+    session.store_sign_in(held).unwrap();
+    started.runtime.block_on(session.refresh()).unwrap();
+    assert_eq!(
+        session.refresh_token_for(&origin),
+        Some(Token::new("rotated"))
+    );
+    // The reachability probe of `http` reaches the server too.
+    let refresh = requests
+        .iter()
+        .find(|request| request.starts_with("post /auth/refresh "))
+        .unwrap();
+    assert!(refresh.contains("cookie: refreshtoken=held"));
 }
 
 /// Sets its flag when dropped, so a test sees a task was torn down.

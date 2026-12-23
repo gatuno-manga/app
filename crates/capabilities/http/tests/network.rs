@@ -115,9 +115,9 @@ fn a_request_goes_through_reqwest_with_the_credentials() {
 fn a_401_maps_to_unauthorized_over_reqwest() {
     run!(async {
         let api = HttpMock::start().await;
-        serve(api.server(), "/books", ResponseTemplate::new(401)).await;
+        serve(api.server(), "/auth/signin", ResponseTemplate::new(401)).await;
         let error = client!(&api, Some(&api.uri()))
-            .get("/books")
+            .get("/auth/signin")
             .send()
             .await
             .expect_err("401");

@@ -1261,6 +1261,7 @@ dependencies = [
 name = "gatuno-http"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "bytes",
  "gatuno-core",
  "gatuno-http",
@@ -1268,6 +1269,7 @@ dependencies = [
  "gatuno-testkit",
  "http 1.6.0",
  "reqwest",
+ "serde_json",
  "thiserror 2.0.21",
  "tokio",
  "url",

@@ -11,6 +11,10 @@ pub enum HttpError {
     /// The session ended or changed user while the request ran; its result was dropped.
     #[error("the result belongs to an older session")]
     Stale,
+    /// The request got a 401 and the refresh was refused, or there was no session left to
+    /// refresh. The app tier signs out.
+    #[error("the session ended")]
+    SessionEnded,
     /// The target or a header is not valid. Nothing was sent.
     #[error("invalid request")]
     InvalidRequest,
@@ -42,7 +46,7 @@ impl HttpError {
     pub const fn code(self) -> ErrorCode {
         match self {
             Self::NoServer => ErrorCode::NoServer,
-            Self::Stale => ErrorCode::SessionEnded,
+            Self::Stale | Self::SessionEnded => ErrorCode::SessionEnded,
             Self::InvalidRequest => ErrorCode::Validation,
             Self::Status { code, .. } => code,
             Self::Offline => ErrorCode::Offline,

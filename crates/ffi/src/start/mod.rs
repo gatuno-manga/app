@@ -225,13 +225,15 @@ fn capabilities(
     let logging = Arc::new(logging::Logging::build(each.gate_for("logging")));
     let sets = (each.steps.migrations)();
     let store = store::Store::open(each.gate_for("store"), config.store_dir.as_path(), &sets)?;
-    // The port's slot is filled after `http`, which implements it (#563).
+    // The port's slot is filled after `http`, which implements it.
     let port = Arc::new(LateRefreshPort::default());
     let secrets = config.secret_store;
-    let session = session::Session::open(each.gate_for("session"), secrets, port)?;
+    let slot = Arc::<LateRefreshPort>::clone(&port);
+    let session = session::Session::open(each.gate_for("session"), secrets, slot)?;
     let device_id = found.device_id.as_str();
     let client = gatuno_http::Config::new(session.inner(), found.server.clone(), device_id);
     let http = http::Http::open(each.gate_for("http"), client)?;
+    port.fill(http.inner().refresh_port());
     let (prompt, start) = (config.biometric_prompt, config.device_start);
 
     Ok(Capabilities {

@@ -1,8 +1,8 @@
 //! The ports `gatuno-session` needs from `Core`: the refresh call and the wall clock.
 //!
 //! The refresh call lives in `gatuno-http`, which is built after the session and needs it. So
-//! the session gets a port with an empty slot, and `Core` fills it once `http` implements the
-//! trait (#563). Until then a refresh answers "transient": the tokens are kept.
+//! the session gets a port with an empty slot, and `Core` fills it once `http` is built. Until
+//! then a refresh answers "transient": the tokens are kept.
 
 use std::sync::{Arc, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};

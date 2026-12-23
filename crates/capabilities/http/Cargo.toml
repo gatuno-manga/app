@@ -19,9 +19,11 @@ workspace = true
 [dependencies]
 gatuno-core = { path = "../../core", version = "0.1.0" }
 gatuno-session = { path = "../session", version = "0.1.0" }
+async-trait.workspace = true
 bytes = "=1.12.2"
 http = "=1.6.0"
 reqwest = { workspace = true, features = ["rustls"] }
+serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 url = "=2.5.9"

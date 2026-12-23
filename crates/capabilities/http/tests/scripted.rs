@@ -145,8 +145,10 @@ macro_rules! status_maps_to {
 }
 
 #[test]
-fn status_401_is_unauthorized() {
-    status_maps_to!(401, ErrorCode::Unauthorized);
+fn status_401_of_an_excluded_url_is_unauthorized() {
+    let http = on_server!(always(401));
+    let error = error_of!(&http, "/auth/signin");
+    assert_eq!(error.code(), ErrorCode::Unauthorized);
 }
 
 #[test]
@@ -332,7 +334,7 @@ fn a_redirect_off_the_server_origin_drops_the_credentials() {
         Some("gatuno.example") => answer(Ok(redirect_to(IMAGE_HOST))),
         _ => answer(Ok(response(200))),
     });
-    run!(http.get("/s3/cover").send()).expect("sent");
+    run!(http.get("/covers/1").send()).expect("sent");
     let record = http.recorded();
     let (first, second) = (
         record.first().expect("no hop"),
