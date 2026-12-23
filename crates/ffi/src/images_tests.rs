@@ -62,7 +62,7 @@ fn images(runtime: &Runtime, directory: &TempDir, gate: Gate) -> Images {
     let origin = ServerOrigin::new("https://gatuno.example").unwrap();
     let secrets = Arc::new(Empty);
     let session = Session::with_auth_state(secrets, origin.clone(), &TestAuth::SignedOut).unwrap();
-    let config = Config::new(Arc::new(session), Some(origin), "device-1");
+    let config = Config::new(Arc::new(session), Some(origin.into()), "device-1");
     let http = Http::with_reachability(config, Reachability::Reachable, |sent| png(&sent));
     let database = Database::open_in_memory(&[gatuno_images::Images::set()]).unwrap();
     let database = Arc::new(database);
