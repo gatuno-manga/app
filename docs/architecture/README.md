@@ -157,6 +157,18 @@ Notes on the table:
   screen's ViewModel is scoped to the back-stack entry: it creates the object,
   bridges the stream to `StateFlow` and closes the object in `onCleared`.
   Process death rebuilds it from the inputs. No Rust state is saved.
+  The ViewModel extends `ScreenViewModel` of `:feature-api` (#587), which does
+  the three for it: the `StateFlow` starts at the state the object answers when
+  it is created, and a command sent after the
+  ViewModel was cleared does nothing; a command the core refuses with an error
+  code reaches `refused` and is never an uncaught exception. The object's
+  constructor and first state read touch only memory (the ViewModel is built on
+  the main thread); anything that needs I/O is a loading variant of the
+  feature's own state. The inputs are the route of the entry; a
+  screen whose inputs change while it is open (the reader) saves the new ones
+  in the saved state of the entry, as a value of the same route type. A
+  factory the core refuses fails the ViewModel: the gate only refuses in the
+  terminal "changing server" state, when the shell shows its blocking screen.
 - **The shell** is what is left: the host, the back stack, the tabs, and
   list-detail as a rendering mode. No feature hosts another. Shared components
   and the theme belong to the design-system module.
@@ -1440,9 +1452,13 @@ What the first tasks change on `main`:
   shared components and the common, error and offline strings. The feature
   convention plugin adds it and `:core` to every feature module, and
   `:testing` gets the fake of `Core`.
-- **Screen state handle** (#587): the ViewModel base class that creates,
-  bridges and closes a screen's object, its fake in `:testing`, and the check
-  that the object is closed.
+- **Screen state handle** (#587): `ScreenViewModel` in `:feature-api`, the
+  ViewModel base class that creates, bridges and closes a screen's object;
+  `FakeScreenObject` in `:testing`, which a fake of a screen object is built
+  on, and `assertClosesItsHandles`, the check that the object is closed; the
+  detekt rule `ViewModelBaseClass`; and a probe screen object behind
+  `test-probes` (`crates/ffi/src/probe_screen.rs`) with its sample ViewModel,
+  since no feature crate has a screen object yet.
 - **Docs:** `docs/parity/` keeps its 13 files. The "13 features" lines in
   `docs/parity/README.md` and `CONTRIBUTING.md` are reworded.
 - **`Core::new()`** takes the config record of [Startup](#startup).

@@ -395,7 +395,10 @@ yet; remove the tag when that issue merges.
   `*ViewModel` enforce it: `NoDelayInViewModel`, `NoTimeoutInViewModel`,
   `NoRetryInViewModel`, `NoTimerInViewModel`, `NoInfiniteLoopInViewModel` and
   `NoMutableDomainStateInViewModel` (`android-native/config/detekt/detekt.yml`);
-  the rest is review.
+  the rest is review. A screen has one ViewModel, which extends `ScreenViewModel`
+  of `:feature-api`: it creates the screen's Rust object from the route, shows
+  its state and closes it (`ViewModelBaseClass` fails any other ViewModel
+  supertype in a feature; see "Screen state" in `CONTRIBUTING.md`).
 - **Errors.** Rust returns typed error codes; Kotlin maps each code to a string
   resource (the localization pipeline, #391) and never shows the code (#331
   decision 6). Codes more than one crate returns are the one closed `ErrorCode`

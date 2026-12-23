@@ -5,10 +5,14 @@ use std::sync::Arc;
 #[cfg(feature = "test-probes")]
 use gatuno_core::{ErrorCode, UserId};
 use tokio::runtime::Runtime;
+#[cfg(feature = "test-probes")]
+use tokio::sync::watch;
 
 use crate::app_config::AppConfig;
 use crate::gate::Gate;
 use crate::init_error::InitError;
+#[cfg(feature = "test-probes")]
+use crate::probe_screen::ProbeScreen;
 use crate::start::{Steps, start};
 use crate::{
     account, app, app_lock, authentication, book_details, book_requests, browse, certificates,
@@ -29,6 +33,9 @@ pub struct Core {
         )
     )]
     gate: Gate,
+    /// How many screen objects of the probe are alive (#587).
+    #[cfg(feature = "test-probes")]
+    probe_screens: watch::Sender<u32>,
     /// Last, so the objects are dropped while it still runs.
     _runtime: Runtime,
 }
@@ -93,6 +100,8 @@ impl Core {
         Ok(Self {
             crates: started.crates,
             gate: started.gate,
+            #[cfg(feature = "test-probes")]
+            probe_screens: watch::Sender::new(0),
             _runtime: started.runtime,
         })
     }
@@ -155,6 +164,50 @@ impl Core {
         let http = self.crates.capabilities.http.inner();
         self.gate.run(get(http, url)).await
     }
+
+    /// A screen object built from `start`, as a feature object builds one from the inputs of
+    /// its destination (#587). Kotlin closes it when the screen leaves the back stack.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn probe_screen(&self, start: i32) -> Result<Arc<ProbeScreen>, ErrorCode> {
+        self.gate.enter()?;
+        Ok(ProbeScreen::open(
+            self.gate.clone(),
+            &self.probe_screens,
+            start,
+        ))
+    }
+
+    /// How many probe screens are alive: an object that was not closed counts, and so does a
+    /// subscription to its state that was not cancelled.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn probe_screen_count(&self) -> Result<u32, ErrorCode> {
+        self.gate.enter()?;
+        Ok(*self.probe_screens.borrow())
+    }
+
+    /// Waits until no probe screen is alive. Rust drops a cancelled subscription on its own
+    /// runtime, so a test waits here instead of reading the count too early.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub async fn probe_screens_closed(&self) -> Result<(), ErrorCode> {
+        let live = self.probe_screens.clone();
+        self.gate.run_cancellable(none_left(live)).await
+    }
+}
+
+/// The wait of the probe.
+#[cfg(feature = "test-probes")]
+async fn none_left(live: watch::Sender<u32>) -> Result<(), ErrorCode> {
+    ProbeScreen::none_left(live).await;
+    Ok(())
 }
 
 /// The request of the probe.

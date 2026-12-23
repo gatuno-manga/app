@@ -27,6 +27,7 @@ class GatunoRuleSetProvider : RuleSetProvider {
                 NoBooleanParameter(config),
                 RawMaterialWidgetOutsideAtoms(config),
                 SmallTapTarget(config),
+                ViewModelBaseClass(config),
             ),
         )
 }

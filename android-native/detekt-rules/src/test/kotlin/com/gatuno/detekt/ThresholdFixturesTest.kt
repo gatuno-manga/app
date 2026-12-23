@@ -14,7 +14,9 @@ import java.nio.file.Paths
  * compliant call), and each must stay clean. The ViewModel bans (#353) follow the
  * same shape: one violation fixture per ban, plus a clean one per exemption. The
  * ban on blocking on the `Core` accessor (#564) has one fixture per pattern (the
- * call, the call under an alias, the pair of imports) and three clean ones.
+ * call, the call under an alias, the pair of imports) and three clean ones. The
+ * one ViewModel supertype of a feature (#587) has a fixture per way of naming
+ * `ViewModel` or `AndroidViewModel`, and three clean ones.
  */
 class ThresholdFixturesTest {
     @ParameterizedTest(name = "{0} -> {1}")
@@ -69,6 +71,7 @@ class ThresholdFixturesTest {
         "vm-mutable-domain-nested,NoMutableDomainStateInViewModel",
         "vm-mutable-domain-fq,NoMutableDomainStateInViewModel",
         "vm-mutable-domain-alias,NoMutableDomainStateInViewModel",
+        "vm-screen-delay,NoDelayInViewModel",
         "vm-clean-not-viewmodel,",
         "vm-clean-retry-forward,",
         "vm-clean-timer-lookalike,",
@@ -102,6 +105,19 @@ class ThresholdFixturesTest {
         "blocking-accessor-clean,",
         "blocking-other-clean,",
         "src/test/kotlin/blocking-accessor-test-source,",
+        "android-native/features/sample/viewmodel-import,ViewModelBaseClass",
+        "android-native/features/sample/viewmodel-android,ViewModelBaseClass",
+        "android-native/features/sample/viewmodel-alias,ViewModelBaseClass",
+        "android-native/features/sample/viewmodel-star,ViewModelBaseClass",
+        "android-native/features/sample/viewmodel-fq,ViewModelBaseClass",
+        "android-native/features/sample/viewmodel-object,ViewModelBaseClass",
+        "android-native/features/sample/viewmodel-typealias,ViewModelBaseClass",
+        // A feature's tests are covered too: a ViewModel of a test extends the base class as well.
+        "android-native/features/sample/src/test/kotlin/viewmodel-test-source,ViewModelBaseClass",
+        "android-native/features/sample/viewmodel-screen-clean,",
+        "android-native/features/sample/viewmodel-other-package-clean,",
+        // Outside a feature module the rule does not apply: `:feature-api` declares the base class.
+        "viewmodel-outside-features-clean,",
     )
     fun `fixture trips only the expected rule`(
         fixture: String,
@@ -126,7 +142,7 @@ class ThresholdFixturesTest {
             setOf(
                 "HardcodedColor", "InlineTextStyle", "RawMaterialWidgetOutsideAtoms",
                 "MissingClickSemantics", "SmallTapTarget", "NoGeneratedObjectConstruction", "NoBlockingOnCoreAccessor", "NoDelayInViewModel", "NoTimeoutInViewModel",
-                "NoRetryInViewModel", "NoTimerInViewModel", "NoInfiniteLoopInViewModel", "NoMutableDomainStateInViewModel",
+                "NoRetryInViewModel", "NoTimerInViewModel", "NoInfiniteLoopInViewModel", "NoMutableDomainStateInViewModel", "ViewModelBaseClass",
             )
         val COMPOSE_PROBE = setOf("ModifierMissing")
     }
