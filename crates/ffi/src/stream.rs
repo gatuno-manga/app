@@ -16,9 +16,16 @@
 //!   values in between and always gets the last one. An equal value can arrive twice in a row,
 //!   when the value changes while the subscription starts.
 //! - `closed` is the last call, made once when the value is gone for good: its owner was
-//!   dropped, or the runtime of `Core` stopped. It is not made after a cancellation. The
-//!   watched value is released before it. A subscription made after the runtime stopped is
-//!   told `closed` at once, inside the subscribing call: the one call on the subscriber's thread.
+//!   dropped, or the runtime of `Core` stopped. The watched value is released before it. A
+//!   subscription made after the runtime stopped is told `closed` at once, inside the
+//!   subscribing call: the one call on the subscriber's thread.
+//! - A cancellation stops the calls, with no `closed`. It takes no lock, so that it never waits
+//!   and a call may cancel its own subscription; the price is that one call the task was
+//!   already starting when `cancel` ran (a value or `closed`) may still arrive after `cancel`
+//!   returned. No second one does. A listener therefore accepts one late call: the sink of
+//!   `watchFlow` drops it (`aCallThatComesAfterTheCollectorStoppedIsDropped`).
+//! - A call that fails (the foreign side threw) is logged and the next value is told all the
+//!   same. A call that panics ends the subscription and releases the value, with no `closed`.
 //!
 //! What the bridge asks of a listener: return at once (hand the value on, do not work or wait
 //! in the call, since it holds a worker of the runtime meanwhile) and never call the accessor
@@ -88,9 +95,10 @@ pub struct Subscription {
 
 #[uniffi::export]
 impl Subscription {
-    /// Stops the subscription. It never waits, not even for a listener call in flight: no call
-    /// starts after it returns, and the watched value is released as soon as the runtime of
-    /// `Core` has dropped the task. Calling it again does nothing.
+    /// Stops the subscription. It never waits, not even for a listener call in flight. At most
+    /// one call that was already being started may still reach the listener after it returns;
+    /// the watched value is released as soon as the runtime of `Core` has dropped the task.
+    /// Calling it again does nothing.
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
         self.task.abort();
@@ -113,18 +121,32 @@ fn left<L: Listener>(delivery: &Delivery<L>) -> bool {
     delivery.cancelled.load(Ordering::Acquire)
 }
 
-/// Hands one value over, unless the subscriber left.
-fn tell<L: Listener>(delivery: &Delivery<L>, value: L::Value) {
-    if !left(delivery) {
-        // A listener that threw is told the next value all the same.
-        delivery.listener.value(value).ok();
+/// Notes a listener call that failed. It can only be a bug of the foreign listener, which is
+/// told the next value all the same. Neither the value nor the exception is logged.
+fn note(call: &'static str, outcome: Result<(), ListenerFailure>) {
+    if outcome.is_err() {
+        warn(call);
     }
 }
 
-/// Tells that no value follows, unless the subscriber left.
-fn close<L: Listener>(delivery: &Delivery<L>) {
+/// On its own, because the macro alone reaches the complexity limit of a function.
+fn warn(call: &'static str) {
+    tracing::warn!(call, "a listener of a watched value failed");
+}
+
+/// Hands one value over, unless the subscriber left.
+fn tell<L: Listener>(delivery: &Delivery<L>, value: L::Value) {
     if !left(delivery) {
-        delivery.listener.closed().ok();
+        note("value", delivery.listener.value(value));
+    }
+}
+
+/// Tells that no value follows, unless the subscriber left or a listener call is unwinding.
+fn close<L: Listener>(delivery: &Delivery<L>) {
+    // A listener that panicked in a call is not called again while that panic unwinds: a
+    // second panic there would abort the process.
+    if !left(delivery) && !std::thread::panicking() {
+        note("closed", delivery.listener.closed());
     }
 }
 

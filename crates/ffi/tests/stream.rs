@@ -435,6 +435,19 @@ fn a_listener_that_fails_is_told_the_next_value() {
 }
 
 #[test]
+fn a_listener_that_panics_is_not_called_again_and_releases_the_value() {
+    let runtime = runtime();
+    let value = watch::Sender::new(1);
+    // Every call panics. A `closed` told while the first panic unwinds would abort the process.
+    let (listener, told) = recorder(Box::new(|_| panic!("the listener of the test panics")));
+    let subscription = gate(&runtime).subscribe(Fake(value.subscribe()), listener);
+    released(&runtime, &value);
+    let calls: Vec<Told> = told.iter().map(|(call, _)| call).collect();
+    assert_eq!(calls, [Told::Value(1)]);
+    drop(subscription);
+}
+
+#[test]
 fn calls_come_on_the_runtime_never_on_the_thread_that_subscribed() {
     let runtime = runtime();
     let value = watch::Sender::new(1);

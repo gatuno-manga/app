@@ -4,8 +4,9 @@
 //! [`Gate::run`], which lets it finish whatever happens to its caller, or through
 //! [`Gate::run_cancellable`], which stops it with its caller; a synchronous one calls
 //! [`Gate::enter`] first; a subscription to a watchable value starts through
-//! [`Gate::subscribe`]; `gate_guard.rs` fails on an exported method that does none of these. A state that refuses everything (the "changing server"
-//! state of #554) is added here, so no other ffi file changes.
+//! [`Gate::subscribe`]; `gate_guard.rs` fails on an exported method that does none of these. A
+//! state that refuses everything (the "changing server" state of #554) is added here, so no
+//! other ffi file changes.
 
 use std::future::Future;
 use std::panic::resume_unwind;

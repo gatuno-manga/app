@@ -42,6 +42,7 @@ gatuno-settings = { path = "../features/settings", version = "0.1.0" }
 async-trait.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["net", "rt-multi-thread", "time"] }
+tracing.workspace = true
 uniffi.workspace = true
 
 [dev-dependencies]
