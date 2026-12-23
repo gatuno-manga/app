@@ -34,7 +34,7 @@ fn try_client(server: &HttpMock, base: Option<&str>) -> Result<Http, Box<dyn Err
     let origin = base.map(ServerOrigin::new).transpose()?;
     Ok(Http::build(Config::new(
         try_session(server)?,
-        origin,
+        origin.map(Into::into),
         "device-1",
     ))?)
 }
@@ -149,8 +149,8 @@ fn the_setter_moves_a_no_server_client_to_the_server() {
         serve(api.server(), "/books", ResponseTemplate::new(200)).await;
         let http = client!(&api, None);
         let origin = ServerOrigin::new(&api.uri()).expect("origin");
-        http.set_base_url(origin.clone()).expect("first");
-        assert!(http.set_base_url(origin).is_err());
+        http.set_base_url(origin.clone().into()).expect("first");
+        assert!(http.set_base_url(origin.into()).is_err());
         http.get("/books").send().await.expect("sent");
     });
 }

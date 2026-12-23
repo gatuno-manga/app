@@ -52,7 +52,7 @@ each other (d59, d63).
 | capability | `gatuno-logging` | `crates/capabilities/logging` | log sink | |
 | capability | `gatuno-store` | `crates/capabilities/store` | SQLite, per-crate migration sets, the read-through helper | |
 | capability | `gatuno-session` | `crates/capabilities/session` | tokens, cookie jar, auth state with the user's id and roles, generation | |
-| capability | `gatuno-http` | `crates/capabilities/http` | client, base URL with a typed "no server" state, credential attach, refresh call, reachability | `gatuno-session` |
+| capability | `gatuno-http` | `crates/capabilities/http` | client, server address with a typed "no server" state, credential attach, refresh call, reachability | `gatuno-session` |
 | capability | `gatuno-realtime` | `crates/capabilities/realtime` | MQTT client, the live-sync status | `gatuno-session` |
 | capability | `gatuno-images` | `crates/capabilities/images` | authenticated image loading and caching: covers, pages, avatars, banners; eviction | `gatuno-http`, `gatuno-store` |
 | capability | `gatuno-device` | `crates/capabilities/device` | the biometric prompt port; the gate that allows one prompt at a time; four watchable values: "prompt showing", set by the gate, and "device can authenticate", lifecycle and network, supplied by the shell | |
@@ -238,7 +238,7 @@ A Rust app crate above the features holds everything that spans them (d67):
 - the destination table: every destination, where it is mounted, and whether
   it needs a signed-in user. Features declare nothing; the app tier enforces
   the guards;
-- the start destination: welcome while no server URL is saved, home
+- the start destination: welcome while no server address is saved, home
   otherwise, with sign-in above home when the landing after a server change
   says so (#551);
 - the locked cover, the signed-out landing and the changing-server redirect.
@@ -479,7 +479,7 @@ reported only after it has held for a short stable period. As built (#377):
   only triggers a probe. A refused certificate and any other status do not
   flip it.
 - The probe is `GET /health/liveness` with no credentials, and only a 2xx
-  passes. It runs at start, when the base URL is set, on "network changed" and
+  passes. It runs at start, when the server address is set, on "network changed" and
   on "resumed".
 - While unreachable it runs after 2, 4, 8 and 16 s, then every 30 s. "Network
   changed" and "resumed" probe at once and restart these steps.
@@ -503,14 +503,14 @@ the store was already open):
    page-cache and download directories, the log directory, the trash sibling
    of each wiped root, a candidate device id, the secret-store port (#383),
    and the biometric prompt port with the start values of `device` (#544). It
-   carries no server URL, no marker and no stored device id.
+   carries no server address, no marker and no stored device id.
 2. **Recovery** (#552), a function of the config record only, runs first. It
    reads the bootstrap file, opens no database and builds no crate. If a
    marker exists it performs step 8 of the server change. When it cannot
-   finish, the marker and the old URL stay and start fails with a typed init
+   finish, the marker and the old address stay and start fails with a typed init
    error, so the next start runs recovery again.
 3. **The bootstrap entry** (#402), a filesystem-only function of the config
-   record, reads the bootstrap file and returns the server URL or none, the
+   record, reads the bootstrap file and returns the server address or none, the
    device id, the value of the "clear session pending" field and the landing
    input (none, sign-in or home). It opens no database and builds no crate.
 4. **A pending session clear** (#555, called by the start order of #380). When
@@ -521,7 +521,7 @@ the store was already open):
    init error "secret store unavailable", so no start restores the old
    tokens.
 5. Capability crates are built, then domains, then features, then the app
-   crate. `ffi` hands the URL and the device id of step 3 to the `build()` of
+   crate. `ffi` hands the address and the device id of step 3 to the `build()` of
    `gatuno-http`, and the landing input to the `build()` of the app crate,
    which holds it in memory for the process (#380; case (d) of
    [The app tier](#the-app-tier)). No domain task starts before recovery has
@@ -592,9 +592,9 @@ in-process lock of the `bootstrap` module, held from the read to the rename,
 and no caller writes the file another way. Its fields (#402):
 
 - a version, an integer, 1 in v1.0.0;
-- the server URL, or none;
+- the server address (see below), or none;
 - the device id;
-- the pending-change marker: none, or the new URL with the landing after
+- the pending-change marker: none, or the new address with the landing after
   recovery (sign-in or home);
 - the landing field: none, sign-in or home. #554 writes the landing in the
   marker at confirm, and the write of recovery that clears the marker copies
@@ -627,11 +627,24 @@ random v4 UUID when it is unavailable. Rust stores the candidate at the first
 write of the bootstrap file. From then on it uses the stored id and ignores
 the candidate.
 
-**No server yet.** When the bootstrap file holds no URL, `http` starts in a
+**The server address** is the server's origin and an optional base path, such
+as `https://host/api` (`ServerAddress` in `gatuno-core`). A trailing slash is
+removed; a query, a fragment and user information are refused, and so is a
+path segment that is empty, `.`, `..` or holds anything but letters, digits
+and `-` `.` `_` `~`. `http` puts the base path before every path that starts
+with `/` (an endpoint, the refresh call, the liveness probe, a relative file
+path) and never adds `/api` on its own. A full URL is sent as it is.
+Credentials and the device id are bound to the origin alone, so two base paths
+on one origin are the same server to them. The URLs that get no bearer token
+or no retry are matched on the path after the base path, which is taken off
+only at a segment boundary; a URL of the origin outside the base path is
+matched on its whole path.
+
+**No server yet.** When the bootstrap file holds no address, `http` starts in a
 typed "no server" state: a request fails with that state as its error and
-nothing is sent. `http` has a base-URL setter. First set-up calls it after a
-successful probe, in the same process, and writes the URL to the bootstrap
-file. A later server change does not use the setter: it restarts (see
+nothing is sent. `http` has a setter for the address. First set-up calls it
+after a successful probe, in the same process, and writes the address to the
+bootstrap file. A later server change does not use the setter: it restarts (see
 [Server change](#server-change)).
 
 **The probe** is a function of the app crate (#402). The welcome screen
@@ -640,7 +653,7 @@ saves. The change-server form reaches it through the server-change commands
 (#572). An empty or malformed URL fails with a typed "invalid URL" error
 before any request is sent. It calls the liveness endpoint of the candidate
 URL without changing
-the base URL of `http` and without credentials, and passes only on HTTP 200.
+the server address of `http` and without credentials, and passes only on HTTP 200.
 It reads the api version from the answer and refuses a server below one stated
 minimum with a typed "server too old" error. The minimum is the first api
 release that contains api#176, api#177, api#178 and the status per pushed
@@ -676,7 +689,7 @@ and it blocks #496.
 
 | Location | Holds | On a server change | On sign-out |
 | --- | --- | --- | --- |
-| Bootstrap file (app tier) | server URL, marker, device id | kept, rewritten | kept |
+| Bootstrap file (app tier) | server address, marker, device id | kept, rewritten | kept |
 | Settings file (`preferences`) | reader, theme, sensitive-content flag, download rules | kept | kept |
 | Protected settings (`preferences`, in the secret store) | app lock: enabled, grace period, device-credential fallback | kept | kept |
 | Store directory | every SQLite file | wiped | kept, except the cached profile row |
@@ -774,8 +787,8 @@ recovery, with nothing else running (d49). Owner per step:
   an in-process change.
 - The relaunch uses no second process (d8).
 - The first server set-up on the welcome screen has no previous server and no
-  restart: after a successful probe the app crate writes the URL to the
-  bootstrap file and calls the base-URL setter of `http`.
+  restart: after a successful probe the app crate writes the address to the
+  bootstrap file and calls the address setter of `http`.
 - A guest lands on home after a change, not on sign-in.
 
 A deliberate parity break: v0.4.1 keeps the session and the progress rows
@@ -946,7 +959,7 @@ without them. The stamp is api#178. The status per row has no api issue yet
 ## Live sync and the broker
 
 - The api advertises only the broker port and a TLS flag. The app always
-  connects to the server URL's own host (d54).
+  connects to the server address's own host (d54).
 - An https server that advertises a non-TLS broker is refused. A server that
   runs no broker leaves the fields out: that is the "no broker" status, a
   normal case, and progress still syncs over HTTP (d33).
@@ -1108,7 +1121,7 @@ author decided each one; the decisions are worked into the sections above.
 | Nothing said who ends a screen's state when it leaves the back stack (`HOME-G1`, `REQ-G5`) | One object per screen, closed by its ViewModel in `onCleared` (#587) |
 | Shared components and the theme had no home (the loading button, the avatar, the reader controls) | They belong to the design-system module (#586) |
 | Start, resume and reconnect triggers had no stated source (`AUTH-C14`, `AUTH-C20`, `SYNC-C1`, `DOWN-C16`) | The app crate calls the `session` and `http` entries. Domains watch the values themselves |
-| The server URL had no owner | The app crate owns the bootstrap file. `http` takes the URL from it, or starts in "no server" |
+| The server address had no owner | The app crate owns the bootstrap file. `http` takes the address from it, or starts in "no server" |
 | `welcome` and `library` have a screen and no use case | They are Kotlin modules with no Rust crate |
 | Visible sync status had no screen (`SYNC-C12`, `SYNC-A1`, `SYNC-G7`) | An indicator in the shared reader overlay bar, with a sheet and Retry |
 | Rule 2 said "more than one screen" | Rule 2 reads "more than one feature" |

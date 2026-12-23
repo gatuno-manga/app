@@ -74,7 +74,7 @@ fn try_client(
     base: Option<ServerOrigin>,
     script: impl Fn(SentRequest) -> ReplyFuture + Send + Sync + 'static,
 ) -> Result<Http, Box<dyn Error>> {
-    let config = Config::new(try_session(USER)?, base, "device-1");
+    let config = Config::new(try_session(USER)?, base.map(Into::into), "device-1");
     try_over(config, script)
 }
 
@@ -273,9 +273,9 @@ fn with_no_server_a_full_url_is_sent_without_credentials() {
 #[test]
 fn the_setter_moves_the_client_from_no_server_to_the_server() {
     let http = client!(None, always(200));
-    http.set_base_url(origin!()).expect("first");
+    http.set_base_url(origin!().into()).expect("first");
     run!(http.get("/books").send()).expect("sent");
-    assert_eq!(http.base_url(), Some(&origin!()));
+    assert_eq!(http.base_url(), Some(&origin!().into()));
     assert_eq!(
         http.recorded().first().map(|sent| sent.url.as_str()),
         Some("https://gatuno.example/books")
@@ -285,10 +285,10 @@ fn the_setter_moves_the_client_from_no_server_to_the_server() {
 #[test]
 fn the_setter_called_twice_fails_and_changes_nothing() {
     let http = client!(None, always(200));
-    http.set_base_url(origin!()).expect("first");
+    http.set_base_url(origin!().into()).expect("first");
     let other = ServerOrigin::new("https://other.example").expect("origin");
-    assert!(http.set_base_url(other).is_err());
-    assert_eq!(http.base_url(), Some(&origin!()));
+    assert!(http.set_base_url(other.into()).is_err());
+    assert_eq!(http.base_url(), Some(&origin!().into()));
 }
 
 #[test]
@@ -420,7 +420,7 @@ fn a_content_encoded_response_keeps_its_bytes_and_headers() {
 #[test]
 fn a_result_from_an_older_generation_is_dropped() {
     let held = session!(USER);
-    let config = Config::new(Arc::clone(&held), Some(origin!()), "device-1");
+    let config = Config::new(Arc::clone(&held), Some(origin!().into()), "device-1");
     let http = try_over(config, move |_sent| {
         held.detach();
         answer(Ok(response(200)))
@@ -432,7 +432,7 @@ fn a_result_from_an_older_generation_is_dropped() {
 #[test]
 fn a_failure_from_an_older_generation_is_dropped_too() {
     let held = session!(USER);
-    let config = Config::new(Arc::clone(&held), Some(origin!()), "device-1");
+    let config = Config::new(Arc::clone(&held), Some(origin!().into()), "device-1");
     let http = try_over(config, move |_sent| {
         held.detach();
         answer(Err(TransportFailure::Offline))
@@ -444,7 +444,7 @@ fn a_failure_from_an_older_generation_is_dropped_too() {
 #[test]
 fn a_result_for_another_user_is_dropped() {
     let held = session!(USER);
-    let config = Config::new(Arc::clone(&held), Some(origin!()), "device-1");
+    let config = Config::new(Arc::clone(&held), Some(origin!().into()), "device-1");
     let server = origin!();
     let http = try_over(config, move |_sent| {
         let other = Credentials::new(

@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use gatuno_core::{BookId, ServerOrigin};
+use gatuno_core::{BookId, ServerAddress};
 use gatuno_http::{Config, Http};
 use gatuno_images::{CoverError, ImageError, ImageResource, Images};
 use gatuno_store::{Database, Migrations};
@@ -58,9 +58,9 @@ fn url(source: &str) -> ImageResource {
 
 /// A client signed in on `server`, so a leak of credentials would show.
 fn client(server: &str) -> Arc<Http> {
-    let origin = ServerOrigin::new(server).expect("origin");
-    let session = signed_in_session(&origin).expect("session");
-    let config = Config::new(session, Some(origin), "device-1");
+    let address = ServerAddress::new(server).expect("address");
+    let session = signed_in_session(address.origin()).expect("session");
+    let config = Config::new(session, Some(address), "device-1");
     Arc::new(Http::build(config).expect("client"))
 }
 
@@ -94,11 +94,12 @@ impl Rig {
 
     /// Another store over the same directory and database, as after a restart.
     fn reopen(&self, api: &HttpMock) -> Images {
-        Images::build(
-            &self.covers(),
-            Arc::clone(&self.database),
-            client(&api.uri()),
-        )
+        self.reopen_at(&api.uri())
+    }
+
+    /// Another store whose client is on `server`.
+    fn reopen_at(&self, server: &str) -> Images {
+        Images::build(&self.covers(), Arc::clone(&self.database), client(server))
     }
 
     fn root(&self) -> &Path {
@@ -160,6 +161,18 @@ fn a_relative_source_is_a_path_of_the_server() {
         serve(&api, "/s3/a.png", image()).await;
         let rig = Rig::new(&api);
         rig.images.path(url("s3/a.png")).await.expect("joined");
+    });
+}
+
+#[test]
+fn a_relative_source_goes_under_the_base_path() {
+    scenario!(|api| {
+        serve(&api, "/api/data/a.png", image()).await;
+        serve(&api, "/api/s3/b.png", image()).await;
+        let mut rig = Rig::new(&api);
+        rig.images = rig.reopen_at(&format!("{}/api", api.uri()));
+        rig.images.path(url("/data/a.png")).await.expect("rooted");
+        rig.images.path(url("s3/b.png")).await.expect("bare");
     });
 }
 

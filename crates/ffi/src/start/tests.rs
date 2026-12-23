@@ -11,7 +11,7 @@ use gatuno_app::config::{
 };
 use gatuno_app::recovery::RecoveryError;
 use gatuno_app::sign_out::ClearSessionPending;
-use gatuno_core::{DeviceId, ServerOrigin};
+use gatuno_core::{DeviceId, ServerAddress, ServerOrigin};
 use gatuno_device::{
     AppState, BiometricPrompt, CanAuthenticate, CredentialFallback, ElapsedRealtime, Lifecycle,
     NetworkKind, PromptOutcome, StartValues,
@@ -25,7 +25,7 @@ use crate::init_error::InitError;
 
 /// A closed port of this machine: the probe `http` starts for a saved server stays local, and
 /// no test waits for its answer.
-const SERVER: &str = "https://127.0.0.1:9";
+const SERVER: &str = "https://127.0.0.1:9/api";
 
 const CANDIDATE: &str = "123e4567-e89b-12d3-a456-426614174000";
 
@@ -189,7 +189,7 @@ fn stand_ins(journal: &Journal, clear: Result<(), InitError>) -> Steps {
         bootstrap: Box::new(move |config| {
             note(&at_bootstrap, "bootstrap");
             Ok(Bootstrap {
-                server: Some(ServerOrigin::new(SERVER).unwrap()),
+                server: Some(ServerAddress::new(SERVER).unwrap()),
                 device_id: config.device_id_candidate.clone(),
                 clear_session: ClearSessionPending::Pending,
                 landing: Landing::SignIn,
@@ -215,14 +215,8 @@ fn the_bootstrap_values_reach_the_clear_step_http_and_the_app_crate() {
     );
     assert_eq!(seen.len(), TIER_ORDER.len().saturating_add(2));
     assert_eq!(
-        started
-            .crates
-            .capabilities
-            .http
-            .inner()
-            .base_url()
-            .map(ServerOrigin::as_str),
-        Some(SERVER)
+        started.crates.capabilities.http.inner().base_url(),
+        Some(&ServerAddress::new(SERVER).unwrap())
     );
     assert_eq!(started.crates.app.landing(), Landing::SignIn);
 }
@@ -371,7 +365,7 @@ fn on_server(origin: ServerOrigin) -> Steps {
     Steps {
         bootstrap: Box::new(move |config| {
             Ok(Bootstrap {
-                server: Some(origin.clone()),
+                server: Some(origin.clone().into()),
                 device_id: config.device_id_candidate.clone(),
                 clear_session: ClearSessionPending::None,
                 landing: Landing::None,

@@ -3,11 +3,13 @@
 //! This crate has no I/O dependencies. Domain layers may import only this
 //! crate and the standard library.
 
+mod address;
 mod error_code;
 mod generation;
 mod identifier;
 mod origin;
 
+pub use crate::address::{InvalidAddress, ServerAddress};
 pub use crate::error_code::ErrorCode;
 pub use crate::generation::{Generation, RequestScope};
 pub use crate::identifier::{BookId, ChapterId, DeviceId, InvalidId, UserId};

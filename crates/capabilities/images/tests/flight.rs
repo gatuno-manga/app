@@ -49,7 +49,7 @@ fn scripted(
 ) -> Arc<Images> {
     let origin = ServerOrigin::new("https://gatuno.example").expect("origin");
     let session = signed_in_session(&origin).expect("session");
-    let config = Config::new(session, Some(origin), "device-1");
+    let config = Config::new(session, Some(origin.into()), "device-1");
     let http = Http::with_reachability(config, Reachability::Reachable, script);
     let database = Arc::new(in_memory_store(&[Images::set()]).expect("store"));
     Arc::new(Images::build(directory.path(), database, Arc::new(http)))
