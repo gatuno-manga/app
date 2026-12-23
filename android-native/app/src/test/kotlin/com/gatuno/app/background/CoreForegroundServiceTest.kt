@@ -1,5 +1,6 @@
 package com.gatuno.app.background
 
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.content.pm.ServiceInfo
 import android.os.Looper
@@ -11,6 +12,7 @@ import com.gatuno.core.start.CoreInit
 import com.gatuno.testing.FakeCore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -44,6 +46,10 @@ class CoreForegroundServiceTest {
         ) {
             events += "failed $startId ${error::class.java.simpleName}"
             super.onInitFailed(error, startId)
+        }
+
+        override fun onForegroundRefused(startId: Int) {
+            events += "refused $startId"
         }
     }
 
@@ -107,6 +113,29 @@ class CoreForegroundServiceTest {
         assertEquals(listOf("wait in foreground", "failed $START_ID SecretStoreUnavailable"), events)
         assertTrue(shadowOf(service.get()).isStoppedBySelf)
         assertEquals(0, start.retries)
+    }
+
+    @Test
+    fun a_refused_foreground_start_ends_the_command_and_never_asks_the_accessor() {
+        service.create()
+        shadowOf(service.get()).setThrowInStartForeground(ForegroundServiceStartNotAllowedException("background"))
+
+        service.startCommand(0, START_ID)
+        start.answer(CoreInit.Ready(FakeCore()))
+        idle()
+
+        assertEquals(listOf("refused $START_ID"), events)
+        assertTrue(shadowOf(service.get()).isStoppedBySelf)
+        assertEquals(0, start.calls)
+    }
+
+    @Test
+    fun a_start_the_manifest_does_not_allow_is_left_to_crash() {
+        service.create()
+        shadowOf(service.get()).setThrowInStartForeground(SecurityException("no foregroundServiceType"))
+
+        assertThrows(SecurityException::class.java) { service.startCommand(0, START_ID) }
+        assertEquals(0, start.calls)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.gatuno.app.background
 
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.Service
 import android.content.Context
@@ -30,6 +31,17 @@ internal data class ForegroundNotice(
  * the system gives a started foreground service a few seconds to show its notification and
  * building `Core` can take longer.
  *
+ * The manifest entry of a subclass needs `android:foregroundServiceType` and the manifest the
+ * matching `FOREGROUND_SERVICE_*` permission: from API 34, the minimum here, `startForeground`
+ * throws without them. That is a mistake of the build and is left to crash.
+ *
+ * The system can refuse a start made from the background
+ * (`ForegroundServiceStartNotAllowedException`). The command then ends and [onForegroundRefused]
+ * is told; the accessor is not asked and nothing crashes.
+ *
+ * A failure of the accessor that is not an init error (the library cannot be loaded, a Rust
+ * panic) is not caught: it ends the process, as it does in an Activity.
+ *
  * A subclass has a constructor with no argument and passes nothing: [startOf] is there for a test.
  */
 internal abstract class CoreForegroundService(
@@ -54,13 +66,39 @@ internal abstract class CoreForegroundService(
         stopSelf(startId)
     }
 
+    /**
+     * The system refused to put the service in the foreground for the command with id
+     * [startId], which has already ended. By default nothing more happens: the work is still
+     * queued in Rust, and the caller that started the service decides when to try again.
+     */
+    protected open fun onForegroundRefused(startId: Int) = Unit
+
     final override fun onStartCommand(
         intent: Intent?,
         flags: Int,
         startId: Int,
     ): Int {
+        if (enterForeground()) {
+            awaitCore(startId)
+        } else {
+            stopSelf(startId)
+            onForegroundRefused(startId)
+        }
+        return START_NOT_STICKY
+    }
+
+    /** Shows the notification; false when the system does not allow a foreground start now. */
+    private fun enterForeground(): Boolean {
         val notice = foregroundNotice()
-        ServiceCompat.startForeground(this, notice.id, notice.notification, notice.type)
+        return try {
+            ServiceCompat.startForeground(this, notice.id, notice.notification, notice.type)
+            true
+        } catch (_: ForegroundServiceStartNotAllowedException) {
+            false
+        }
+    }
+
+    private fun awaitCore(startId: Int) {
         val start = startOf(applicationContext)
         scope.launch {
             when (val answer = start.awaitCore()) {
@@ -68,7 +106,6 @@ internal abstract class CoreForegroundService(
                 is CoreInit.Failed -> onInitFailed(answer.error, startId)
             }
         }
-        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
