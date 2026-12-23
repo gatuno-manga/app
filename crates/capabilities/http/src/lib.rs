@@ -13,10 +13,14 @@
 //!
 //! A 401 to the session's access token is refreshed once through the session and the request is
 //! retried once. The refresh call itself is [`Http::refresh_port`].
+//!
+//! A GraphQL operation is [`Http::graphql`]: the same request path, with typed variables and a
+//! typed answer.
 
 mod client;
 pub mod constants;
 mod error;
+mod graphql;
 #[doc(hidden)]
 pub mod reachability;
 #[doc(hidden)]
