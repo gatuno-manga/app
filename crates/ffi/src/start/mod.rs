@@ -230,8 +230,7 @@ fn capabilities(
     let secrets = config.secret_store;
     let slot = Arc::<LateRefreshPort>::clone(&port);
     let session = session::Session::open(each.gate_for("session"), secrets, slot)?;
-    let device_id = found.device_id.as_str();
-    let client = gatuno_http::Config::new(session.inner(), found.server.clone(), device_id);
+    let (client, broker) = clients(&session, found);
     let http = http::Http::open(each.gate_for("http"), client)?;
     port.fill(http.inner().refresh_port());
     let (prompt, start) = (config.biometric_prompt, config.device_start);
@@ -244,10 +243,23 @@ fn capabilities(
         store: Arc::new(store),
         session: Arc::new(session),
         http: Arc::new(http),
-        realtime: Arc::new(realtime::Realtime::build(each.gate_for("realtime"))),
+        realtime: Arc::new(realtime::Realtime::open(each.gate_for("realtime"), broker)?),
         images: Arc::new(images::Images::over(each.gate_for("images"), images)),
         device: Arc::new(device::Device::over(each.gate_for("device"), prompt, start)),
     })
+}
+
+/// What the two network clients are built from: the session, the server of the bootstrap file
+/// and the device id.
+fn clients(
+    session: &session::Session,
+    found: &Bootstrap,
+) -> (gatuno_http::Config, gatuno_realtime::Config) {
+    let (server, device_id) = (found.server.clone(), found.device_id.as_str());
+    (
+        gatuno_http::Config::new(session.inner(), server.clone(), device_id),
+        gatuno_realtime::Config::new(session.inner(), server, device_id),
+    )
 }
 
 /// The two directories of the config record that `images` writes in.

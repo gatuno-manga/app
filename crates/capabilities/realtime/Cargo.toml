@@ -13,11 +13,33 @@ publish.workspace = true
 [lints]
 workspace = true
 
+# rumqttc is the MQTT client the workspace pins (#378); its `use-rustls` feature builds on the
+# tokio-rustls 0.26 / rustls 0.23 that reqwest already builds, and this crate reaches rustls
+# through the re-export of rumqttc, so both always agree on the version. Certificates are
+# verified by rustls-platform-verifier, the one copy `gatuno-ffi` initialises on Android.
 [dependencies]
 gatuno-core = { path = "../../core", version = "0.1.0" }
 gatuno-session = { path = "../session", version = "0.1.0" }
+rumqttc.workspace = true
+rustls-platform-verifier.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "sync"] }
+tracing.workspace = true
 
-# Test constructors and seams live behind this feature (#591). Off by default; enabled
+# Test constructors and seams live behind `test-support` (#591). Off by default; enabled
 # through [dev-dependencies] only.
+# `test-roots` compiles the one constructor that takes root certificates (#378, #562, #331
+# decision 35). Off by default and enabled by no manifest: `just rust-test` passes it on the
+# command line, and `just rust-feature-guard` fails when the release build of gatuno-ffi
+# resolves either.
 [features]
 test-support = []
+test-roots = []
+
+[dev-dependencies]
+gatuno-realtime = { path = ".", version = "0.1.0", features = ["test-support"] }
+gatuno-session = { path = "../session", version = "0.1.0", features = ["test-support"] }
+gatuno-testkit = { path = "../../testkit", version = "0.1.0" }
+async-trait.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "sync", "time"] }
+tracing-subscriber.workspace = true
