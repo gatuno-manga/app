@@ -1,0 +1,8 @@
+[package]
+name = "fixture-sibling"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+fixture-transport = { path = "../transport", features = ["test-roots"] }

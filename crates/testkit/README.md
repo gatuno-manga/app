@@ -7,7 +7,8 @@ on it from `[dependencies]`.
 | --- | --- |
 | `HttpMock` | A wiremock server on a random loopback port (plain HTTP); mount stubs on `server()` with the re-exported `gatuno_testkit::wiremock`. |
 | `MqttBroker` | An in-process rumqttd broker: `start_plain()` or `start_tls()`; `addr()` and, for TLS, `ca_pem()` for clients to trust. |
-| `TestCa` | A generated CA and a server certificate for `localhost` / `127.0.0.1`, as PEM strings. |
+| `HttpsListener` | An HTTPS server (HTTP/1.1 over TLS) on a random loopback port: `start(&ca, host, script)` gives it a certificate the `TestCa` issues for `host` only; the script answers each request with a `ScriptedResponse`. `addr()`, `uri()` and `ca_pem()` for the client, `received()` for the requests that passed the handshake, `refusal().await` for the next handshake that did not complete and the alert the client gave (`Refusal::UnknownIssuer`, `Refusal::BadCertificate`). It stops on drop. |
+| `TestCa` | A generated CA and a server certificate for `localhost` / `127.0.0.1`, as PEM strings; `issue(host)` signs a certificate for another DNS name or IP address and refuses anything else. Each CA has its own subject name, so a client that trusts one does not know the issuer of another's certificates. |
 | `TempSqlite` | An empty database file in a temp directory, removed on drop. Path only, so the store crate picks its own driver. |
 | `block_on_paused` | Runs a future on a current-thread runtime with the clock paused from the start; `gatuno_testkit::time` re-exports `advance`, `sleep`, `timeout` and `Instant`. |
 | `block_on` | Runs a future on a multi-thread tokio runtime. Use it instead of `#[tokio::test]`, which expands to an `allow` the workspace lints forbid. |
@@ -23,8 +24,14 @@ Usage examples live in `crates/core/tests/`.
   return what they observed and assert in the `#[test]` function.
 - `rumqttd` pulls an older dependency stack; the resulting duplicate crates
   are listed in `clippy.toml` with the reason.
-- Only plain HTTP is mocked. HTTPS trust tests (#426) will need their own
-  listener; `TestCa` is the starting point.
+- `HttpMock` is plain HTTP; `HttpsListener` is the HTTPS fixture (#562). Start
+  it inside `block_on`: it runs on the runtime of the test. A client trusts
+  its CA only through a `test-roots` constructor (see below); usage is in
+  `crates/capabilities/http/tests/tls.rs`. A test of a refused certificate
+  asserts `refusal()` too: the client's typed error alone does not say why the
+  certificate was refused.
+- The listener uses tokio-rustls on the rustls version reqwest builds, beside
+  the older one of `rumqttd`; the duplicates are listed in `clippy.toml`.
 
 ## Test-support rules
 
@@ -66,4 +73,15 @@ Usage examples live in `crates/core/tests/`.
 
   Never put it in `[dependencies]` or `[build-dependencies]`: `just
   rust-feature-guard` (part of `just rust-check`) fails when the release build
-  of `gatuno-ffi` resolves `test-support` or `test-util`.
+  of `gatuno-ffi` resolves `test-support`, `test-roots` or `test-util`.
+- **The `test-roots` feature.** A crate that verifies server certificates
+  (`gatuno-http`; `gatuno-realtime` in #378) accepts extra root certificates
+  only in a constructor behind `test-roots = []`, off by default, with that
+  exact name (#331 decision 35). No manifest enables it, `[dev-dependencies]`
+  included: `just rust-test` runs the tests of every workspace crate that
+  declares the feature again with `--features test-roots`, so a TLS test starts
+  with `#![cfg(feature = "test-roots")]` and runs only there. To run one by
+  hand: `cargo test -p gatuno-http --features test-roots --test tls`. It is not
+  a trust hook: no runtime switch, no setter, no configuration field. The same
+  guard keeps it out of the release build, and `just rust-feature-guard-test`
+  shows the guard failing on the fixtures of `tool/fixtures/release-features/`.

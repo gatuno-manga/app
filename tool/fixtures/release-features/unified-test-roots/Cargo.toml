@@ -1,0 +1,6 @@
+# A fixture of `tool/test-release-features.sh` (#562). A crate other than gatuno-http
+# declares `test-roots` and a sibling in the release build enables it, so feature unification
+# turns it on for gatuno-ffi too. The guard must fail.
+[workspace]
+resolver = "3"
+members = ["ffi", "transport", "sibling"]

@@ -29,10 +29,14 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 url = "=2.5.9"
 
-# Test constructors and seams live behind this feature (#591). Off by default; enabled
+# Test constructors and seams live behind `test-support` (#591). Off by default; enabled
 # through [dev-dependencies] only.
+# `test-roots` compiles the one constructor that takes root certificates (#562, #331 decision
+# 35). Off by default and enabled by no manifest: `just rust-test` passes it on the command
+# line, and `just rust-feature-guard` fails when the release build of gatuno-ffi resolves either.
 [features]
 test-support = []
+test-roots = []
 
 [dev-dependencies]
 gatuno-http = { path = ".", version = "0.1.0", features = ["test-support"] }

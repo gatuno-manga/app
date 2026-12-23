@@ -1,0 +1,6 @@
+# A fixture of `tool/test-release-features.sh` (#562), the control. Both features are declared,
+# and enabled through `[dev-dependencies]` only, as the rule of #591 asks, so neither reaches the
+# release build. The guard must pass.
+[workspace]
+resolver = "3"
+members = ["ffi", "capability"]

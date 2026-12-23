@@ -54,6 +54,11 @@ tokio = { version = "=1.54.1", default-features = false }
 async-trait = "=0.1.92"
 wiremock = "=0.6.5"
 rcgen = "=0.14.10"
+# The HTTPS listener of gatuno-testkit (#562): the features reqwest and wiremock already build.
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
+hyper = { version = "=1.13.0", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
+http-body-util = "=0.1.5"
 rumqttd = { version = "=0.20.0", default-features = false, features = ["use-rustls"] }
 rumqttc = { version = "=0.25.1", default-features = false, features = ["use-rustls"] }
 rustls-platform-verifier = { version = "=0.7.1", default-features = false }

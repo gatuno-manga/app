@@ -1,0 +1,11 @@
+[package]
+name = "gatuno-ffi"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+fixture-capability = { path = "../capability" }
+
+[dev-dependencies]
+fixture-capability = { path = "../capability", features = ["test-roots", "test-support"] }

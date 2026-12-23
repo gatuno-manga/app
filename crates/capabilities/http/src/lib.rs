@@ -1,6 +1,8 @@
 //! The http capability crate: the one HTTP client of the app.
 //!
-//! reqwest with rustls-platform-verifier. The bearer token, the cookies and `x-device-id` go
+//! reqwest with rustls-platform-verifier, and nothing else decides trust: no public item takes a
+//! root certificate or a certificate verifier. The `test-roots` cargo feature, which no manifest
+//! enables, compiles the one exception for TLS tests, `Http::build_with_roots`. The bearer token, the cookies and `x-device-id` go
 //! only to the server origin, also across redirects; every request captures the session's
 //! (generation, user id) when it starts and a result of an older one is dropped. Until a base
 //! URL is set the client is in the "no server" state: a request to a server path fails with
@@ -32,6 +34,8 @@ mod response;
 pub mod transport;
 mod watch;
 
+#[cfg(feature = "test-roots")]
+mod test_roots;
 #[cfg(feature = "test-support")]
 mod test_support;
 
