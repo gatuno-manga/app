@@ -25,6 +25,8 @@ import com.gatuno.core.ffi.Realtime
 import com.gatuno.core.ffi.Session
 import com.gatuno.core.ffi.Settings
 import com.gatuno.core.ffi.Store
+import com.gatuno.core.ffi.Subscription
+import java.util.concurrent.atomic.AtomicInteger
 
 // One fake per generated object, written the same way: subclass the generated class through
 // the `NoHandle` constructor and override what a test needs. A method that is not overridden
@@ -103,3 +105,18 @@ open class FakeSettings : Settings(NoHandle)
 
 /** A [Store] with no Rust object behind it. */
 open class FakeStore : Store(NoHandle)
+
+/**
+ * A [Subscription] with no Rust object behind it, as a fake `subscribe…` call returns it. It
+ * counts the calls of [cancel], so a test can tell that a collector that stopped released it.
+ */
+open class FakeSubscription : Subscription(NoHandle) {
+    private val cancels = AtomicInteger(0)
+
+    /** How many times [cancel] was called. */
+    val cancelCount: Int get() = cancels.get()
+
+    override fun cancel() {
+        cancels.incrementAndGet()
+    }
+}
