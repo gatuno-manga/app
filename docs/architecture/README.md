@@ -200,6 +200,14 @@ Notes on the table:
   features. A response that carries a `Content-Encoding` reaches the caller as
   the bytes the server sent, with its `Content-Encoding` and `Content-Length`
   headers kept.
+- **`http`** has one GraphQL call (#371): a `POST` of the operation and its
+  typed variables to `/graphql` through the request path of every other
+  request, so the origin rule, the refresh after a 401, the generation rule,
+  the timeouts and the "no server" state are the same. It returns the `data`
+  of the answer as the type the caller names. A 2xx answer with a non-empty
+  `errors` list is a failure, also when it holds a part of the data, and so
+  is a 2xx body that is not the data asked for; both map to the "server
+  error" code, as the failed query does in v0.4.1.
 - **There is no `sync` feature and no `downloads` feature.** Sync lives in
   `progress` (d61). v0.4.1 has no downloads screen: the download UI is part of
   `book-details` and the rules are edited in `settings` (d71).
