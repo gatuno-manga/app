@@ -41,6 +41,13 @@ pub enum HttpError {
     /// A redirect chain did not end.
     #[error("too many redirects")]
     TooManyRedirects,
+    /// The server answered a GraphQL call with a list of errors. Any data beside them is
+    /// dropped.
+    #[error("the GraphQL answer lists errors")]
+    Graphql,
+    /// The server answered 2xx with a body that is not the answer asked for.
+    #[error("malformed response")]
+    Malformed,
 }
 
 impl HttpError {
@@ -55,7 +62,7 @@ impl HttpError {
             Self::Offline => ErrorCode::Offline,
             Self::Transient => ErrorCode::Transient,
             Self::Tls => ErrorCode::Tls,
-            Self::TooManyRedirects => ErrorCode::ServerError,
+            Self::TooManyRedirects | Self::Graphql | Self::Malformed => ErrorCode::ServerError,
         }
     }
 
