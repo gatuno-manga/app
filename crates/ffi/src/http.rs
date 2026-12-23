@@ -11,10 +11,6 @@ use crate::init_error::InitError;
 /// constructor: Kotlin gets it from `Core`.
 #[derive(Debug, uniffi::Object)]
 pub struct Http {
-    #[cfg_attr(
-        not(any(test, feature = "test-probes")),
-        expect(dead_code, reason = "only the probe and the tests send a request")
-    )]
     inner: Arc<gatuno_http::Http>,
     _gate: Gate,
 }
@@ -31,10 +27,6 @@ impl Http {
     }
 
     /// The crate's object.
-    #[cfg_attr(
-        not(any(test, feature = "test-probes")),
-        expect(dead_code, reason = "only the probe and the tests send a request")
-    )]
     pub(crate) fn inner(&self) -> Arc<gatuno_http::Http> {
         Arc::clone(&self.inner)
     }
