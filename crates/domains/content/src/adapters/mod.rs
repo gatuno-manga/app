@@ -4,6 +4,11 @@
 //! crate's own.
 
 mod cache;
+mod chapter_cache;
+mod chapter_repository;
+mod chapter_rows;
+mod chapter_wire;
+mod cursor;
 mod filter;
 mod repository;
 mod request;
@@ -11,4 +16,5 @@ mod rows;
 mod wire;
 
 pub use crate::adapters::cache::MIGRATIONS;
+pub use crate::adapters::chapter_repository::ServerChapters;
 pub use crate::adapters::repository::ServerBooks;

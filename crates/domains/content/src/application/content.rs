@@ -4,19 +4,22 @@ use std::sync::Arc;
 
 use gatuno_core::BookId;
 
-use crate::domain::{Book, BookPage, BookRepository, CacheError, ContentError, ListQuery, Loaded};
+use crate::domain::{
+    Book, BookPage, BookRepository, CacheError, ChapterRepository, ContentError, ListQuery, Loaded,
+};
 
 /// The cached books, read network first.
 #[derive(Debug, Clone)]
 pub struct Content {
-    books: Arc<dyn BookRepository>,
+    pub(super) books: Arc<dyn BookRepository>,
+    pub(super) chapters: Arc<dyn ChapterRepository>,
 }
 
 impl Content {
-    /// The object over a repository.
+    /// The object over the repositories.
     #[must_use]
-    pub fn new(books: Arc<dyn BookRepository>) -> Self {
-        Self { books }
+    pub fn new(books: Arc<dyn BookRepository>, chapters: Arc<dyn ChapterRepository>) -> Self {
+        Self { books, chapters }
     }
 
     /// One page of the list (`BOOK-C1`), fetched and cached; offline, the books this device has

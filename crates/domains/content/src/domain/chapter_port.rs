@@ -1,0 +1,46 @@
+//! The chapter port. `adapters` implements it over the HTTP client and the store.
+
+use std::fmt;
+
+use gatuno_core::{BookId, ChapterId};
+
+use crate::domain::chapter::{Chapter, ChapterPage, ChapterQuery, Manifest};
+use crate::domain::error::{CacheError, ContentError};
+use crate::domain::page::Loaded;
+use crate::domain::ports::PortFuture;
+
+/// The chapters on the server and in the cache.
+pub trait ChapterRepository: Send + Sync + fmt::Debug {
+    /// Fetches a page of a book's chapter list and caches it; when the server cannot be reached,
+    /// answers from the cached list of the book, or [`ContentError::Offline`] when the book's
+    /// list was never opened.
+    fn list<'port>(
+        &'port self,
+        query: &'port ChapterQuery,
+    ) -> PortFuture<'port, Result<Loaded<ChapterPage>, ContentError>>;
+
+    /// Fetches the manifest of a chapter and caches it; when the server cannot be reached,
+    /// answers the cached one.
+    fn manifest<'port>(
+        &'port self,
+        chapter: &'port ChapterId,
+    ) -> PortFuture<'port, Result<Loaded<Manifest>, ContentError>>;
+
+    /// The cached chapter, with no call to the server.
+    ///
+    /// # Errors
+    /// [`CacheError`] when the store could not answer.
+    fn cached(&self, chapter: &ChapterId) -> Result<Option<Chapter>, CacheError>;
+
+    /// The cached chapters of a book, ascending by index.
+    ///
+    /// # Errors
+    /// [`CacheError`] when the store could not answer.
+    fn cached_of_book(&self, book: &BookId) -> Result<Vec<Chapter>, CacheError>;
+
+    /// The cached manifest of a chapter.
+    ///
+    /// # Errors
+    /// [`CacheError`] when the store could not answer.
+    fn cached_manifest(&self, chapter: &ChapterId) -> Result<Option<Manifest>, CacheError>;
+}
