@@ -9,7 +9,55 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::timeout;
 
+use socket2::{Domain, Protocol, SockAddr, Socket, Type};
+
 use crate::TestkitError;
+
+fn not_inet() -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::Unsupported, "not an inet address")
+}
+
+/// A loopback port that refuses every connection for as long as the fixture lives.
+///
+/// The socket is bound and never listens: on Linux a connection to it is refused, and the
+/// system cannot hand the port to another server in the meantime. Binding, reading the port,
+/// dropping the socket and then using the port leaves a window in which a parallel test can be
+/// given it (#687).
+#[derive(Debug)]
+pub struct RefusedPort {
+    addr: SocketAddr,
+    // Held so the port stays taken; never read.
+    _socket: Socket,
+}
+
+impl RefusedPort {
+    /// Binds a random loopback port without listening on it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TestkitError::IoFailure`] when the socket cannot be created or bound.
+    pub fn bind() -> Result<Self, TestkitError> {
+        let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
+        socket.bind(&SockAddr::from(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))))?;
+        let addr = socket.local_addr()?.as_socket().ok_or_else(not_inet)?;
+        Ok(Self {
+            addr,
+            _socket: socket,
+        })
+    }
+
+    /// The loopback address that refuses connections.
+    #[must_use]
+    pub const fn addr(&self) -> SocketAddr {
+        self.addr
+    }
+
+    /// The address as a base URI such as `http://127.0.0.1:41234`.
+    #[must_use]
+    pub fn uri(&self) -> String {
+        format!("http://{}", self.addr)
+    }
+}
 
 /// A TCP server on a random loopback port that speaks no protocol: it waits for the first
 /// bytes of each connection, answers with the same fixed bytes and closes.

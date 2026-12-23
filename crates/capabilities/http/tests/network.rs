@@ -7,11 +7,12 @@ use std::net::TcpListener;
 use std::sync::Arc;
 
 use gatuno_core::{ErrorCode, ServerOrigin, UserId};
-use gatuno_http::{Config, Http, HttpError};
+use gatuno_http::endpoint::HEALTH_LIVENESS;
+use gatuno_http::{Config, Http, HttpError, Reachability, Watch};
 use gatuno_session::{Cookies, Secret, Session, TestAuth};
 use gatuno_testkit::wiremock::matchers::{method, path};
 use gatuno_testkit::wiremock::{Mock, MockServer, ResponseTemplate};
-use gatuno_testkit::{FakeSecretStore, HttpMock, block_on};
+use gatuno_testkit::{FakeSecretStore, HttpMock, RefusedPort, block_on};
 
 const USER: &str = "123e4567-e89b-12d3-a456-426614174000";
 const GZIP: &[u8] = &[0x1f, 0x8b, 0x08, 0x00, 0x01, 0x02];
@@ -229,9 +230,8 @@ fn a_gzip_response_is_not_decoded() {
 
 #[test]
 fn a_refused_connection_is_offline() {
-    let closed = std::net::TcpListener::bind("127.0.0.1:0").expect("port");
-    let uri = format!("http://{}", closed.local_addr().expect("addr"));
-    drop(closed);
+    let closed = RefusedPort::bind().expect("port");
+    let uri = closed.uri();
     run!(async {
         let api = HttpMock::start().await;
         let error = client!(&api, Some(&uri))
@@ -240,6 +240,69 @@ fn a_refused_connection_is_offline() {
             .await
             .expect_err("refused");
         assert_eq!(error, HttpError::Offline);
+    });
+}
+
+/// Waits until the mock has seen the probe of the start, which is sent right after the build.
+async fn probed(api: &HttpMock) {
+    while requests_to(api.server(), HEALTH_LIVENESS).await == 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+}
+
+async fn requests_to(server: &MockServer, route: &str) -> usize {
+    let seen = server.received_requests().await.unwrap_or_default();
+    seen.iter()
+        .filter(|request| request.url.path() == route)
+        .count()
+}
+
+/// Whether the client turns unreachable within a few seconds.
+async fn turns_unreachable(client: &Http) -> bool {
+    let turned = until_unreachable(client.reachability());
+    matches!(
+        tokio::time::timeout(std::time::Duration::from_secs(5), turned).await,
+        Ok(Some(()))
+    )
+}
+
+async fn until_unreachable(mut watch: Watch<Reachability>) -> Option<()> {
+    while watch.current() != Reachability::Unreachable {
+        watch.changed().await?;
+    }
+    Some(())
+}
+
+#[test]
+fn a_client_over_a_fresh_mock_stays_reachable() {
+    run!(async {
+        let api = HttpMock::start().await;
+        let client = client!(&api, Some(&api.uri()));
+        probed(&api).await;
+        // The verdict of the probe is applied after its answer; give it time to turn.
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert_eq!(client.reachability().current(), Reachability::Reachable);
+    });
+}
+
+#[test]
+fn a_mock_started_without_health_is_found_unreachable() {
+    run!(async {
+        let api = HttpMock::start_without_health().await;
+        let client = client!(&api, Some(&api.uri()));
+        probed(&api).await;
+        assert!(turns_unreachable(&client).await);
+    });
+}
+
+#[test]
+fn a_health_stub_of_the_test_wins_over_the_default() {
+    run!(async {
+        let api = HttpMock::start().await;
+        serve(api.server(), HEALTH_LIVENESS, ResponseTemplate::new(503)).await;
+        let client = client!(&api, Some(&api.uri()));
+        probed(&api).await;
+        assert!(turns_unreachable(&client).await);
     });
 }
 
