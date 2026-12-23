@@ -21,7 +21,9 @@ class KotlinLintConventionPlugin : Plugin<Project> {
         target.extensions.configure<DetektExtension> {
             buildUponDefaultConfig = true
             config.setFrom(target.rootProject.file("config/detekt/detekt.yml"))
-            source.setFrom("src/main/kotlin", "src/test/kotlin")
+            // The debug source set holds what names a member of the debug bindings only: the
+            // sample ViewModel over the probe screen object and the fake of that object (#587).
+            source.setFrom("src/main/kotlin", "src/test/kotlin", "src/debug/kotlin")
         }
         target.extensions.configure<KtlintExtension> {
             android.set(true)

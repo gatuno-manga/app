@@ -9,6 +9,7 @@ android {
 
     defaultConfig {
         consumerProguardFiles("consumer-rules.pro")
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildFeatures {
@@ -25,6 +26,10 @@ dependencies {
     api(libs.androidx.navigation.compose)
     api(project(":core"))
     api(libs.kotlinx.serialization.json)
+    // `ScreenViewModel` and `screenViewModel` are the API a screen builds its ViewModel with (#587).
+    api(libs.androidx.lifecycle.viewmodel.compose)
 
     testImplementation(project(":testing"))
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }
