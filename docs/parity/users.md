@@ -4,7 +4,7 @@ The signed-in user's profile: the profile page with avatar and banner upload, th
 
 ## Capabilities
 
-- [ ] **USER-C1** The profile page shows banner, avatar, display name and email of the signed-in user, with skeleton lines and a full-page loader while loading. Source: `lib/features/users/presentation/components/molecules/user_profile_header.dart:90`
+- [ ] **USER-C1** The profile page shows banner, avatar, display name and email of the signed-in user, with skeleton lines and a full-page loader while loading. Amended (#414): while loading, the banner, avatar, name and email are a skeleton and there is no full-page loader over it, because both say the same thing; Sair stays enabled. Source: `lib/features/users/presentation/components/molecules/user_profile_header.dart:90`
 - [ ] **USER-C2** Display name falls back in order: profile name, username, email local part; a guest is the guest user. Source: `lib/features/users/data/models/user_model.dart:166`
 - [ ] **USER-C3** Opening the page shows the JWT user (enriched with the cached `/me` profile for the same account), then refreshes from `GET /users/me` and updates the view. Source: `lib/features/users/presentation/view_models/me_view_model.dart:47`
 - [ ] **USER-C4** The last `/me` profile is cached in `user_profile.json`; it is reused only when its id matches the token user, and deleted on sign-out. Source: `lib/features/users/data/data_sources/user_local_data_source.dart:10`
@@ -14,7 +14,7 @@ The signed-in user's profile: the profile page with avatar and banner upload, th
 - [ ] **USER-C8** Picked images are downscaled (avatar max width 1024, banner 2048) at JPEG quality 85 before upload. Source: `lib/features/users/presentation/views/me_screen.dart:71`
 - [ ] **USER-C9** Upload accepts only png, jpg, jpeg and webp (by file extension); avatar is limited to 5 MB and banner to 10 MB, checked client-side before sending. Source: `lib/features/users/domain/value_objects/profile_image_failure.dart:26`
 - [ ] **USER-C10** Avatar uploads `PATCH /users/me/avatar` and banner `PATCH /users/me/banner` as multipart `file`, with 60 s send and 30 s receive timeouts. Source: `lib/features/users/data/data_sources/user_remote_data_source.dart:20`
-- [ ] **USER-C11** Upload failures show a SnackBar by reason: unsupported type (also 400), too large with the MB limit (413), forbidden (401/403), network (no response), unknown; sign-out during upload is silent. Source: `lib/features/users/presentation/views/me_screen.dart:96`
+- [ ] **USER-C11** Upload failures show a SnackBar by reason: unsupported type (also 400), too large with the MB limit (413), forbidden (401/403), network (no response), unknown; sign-out during upload is silent. Amended (#414): the failure is a message on the page, between the name and email and the Logout button, not a SnackBar, so it stays until the next upload starts (an upload can take a minute and a SnackBar is gone by the time the person looks back) and is the live region TalkBack announces. Source: `lib/features/users/presentation/views/me_screen.dart:96`
 - [ ] **USER-C12** While an image uploads, its avatar or banner is dimmed with a spinner, its edit button is hidden, and a second upload of the same kind is ignored; the old image stays on failure. Source: `lib/features/users/presentation/view_models/me_view_model.dart:74`
 - [ ] **USER-C13** Edit buttons are disabled for a guest. Source: `lib/features/users/presentation/views/me_screen.dart:137`
 - [ ] **USER-C14** A red Logout button on the profile clears the cached profile, drops the avatar immediately, signs out and navigates to `/settings` in the current tab. Source: `lib/features/users/domain/use_cases/user_service.dart:186`
@@ -31,7 +31,7 @@ The signed-in user's profile: the profile page with avatar and banner upload, th
 
 - [ ] **USER-O1** Offline, the profile page still shows the JWT user and the cached `/me` profile; the refresh failure is logged and ignored. Source: `lib/features/users/domain/use_cases/user_service.dart:148`
 - [ ] **USER-O2** Cached avatar and banner URLs may not render offline (the banner uses a plain network image, the avatar the app image pipeline); there is no offline view for the profile. Source: `lib/features/users/presentation/components/molecules/user_banner.dart:36`
-- [ ] **USER-O3** Image upload and sign-out backend call need the server; an upload offline reports the network error SnackBar, sign-out still clears locally. Source: `lib/features/users/data/data_sources/user_remote_data_source.dart:54`
+- [ ] **USER-O3** Image upload and sign-out backend call need the server; an upload offline reports the network error SnackBar, sign-out still clears locally. Amended (#414): the network error is the message on the page of `USER-C11`, not a SnackBar. Source: `lib/features/users/data/data_sources/user_remote_data_source.dart:54`
 
 ## Accessibility
 
