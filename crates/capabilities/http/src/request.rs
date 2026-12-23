@@ -50,6 +50,18 @@ pub struct Spec {
     pub(crate) timeouts: Option<Timeouts>,
     /// The first thing wrong with the request, reported by `send`.
     pub(crate) failure: Option<HttpError>,
+    /// Where a refused access token shows.
+    pub(crate) refusal: Refusal,
+}
+
+/// Where the server says an access token was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// In the status: a 401.
+    Status,
+    /// In the status, or as an `UNAUTHENTICATED` error in the body of a 2xx answer, which is how
+    /// a GraphQL answer says it (see `crate::graphql`).
+    StatusOrBody,
 }
 
 fn parse_header(name: &str, value: &str) -> Result<(HeaderName, HeaderValue), HttpError> {
@@ -84,8 +96,16 @@ impl<'client> RequestBuilder<'client> {
                 max_body: None,
                 timeouts: None,
                 failure: None,
+                refusal: Refusal::Status,
             },
         }
+    }
+
+    /// Reads an `UNAUTHENTICATED` error in the body of a 2xx answer as a 401.
+    #[must_use]
+    pub(crate) const fn refusal_in_body(mut self) -> Self {
+        self.spec.refusal = Refusal::StatusOrBody;
+        self
     }
 
     /// Sets a header. One that is not valid makes [`RequestBuilder::send`] fail with

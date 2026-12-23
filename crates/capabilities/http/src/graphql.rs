@@ -63,6 +63,7 @@ impl Http {
             .header("content-type", JSON)
             .header("accept", JSON)
             .body(body)
+            .refusal_in_body()
             .send()
             .await?;
         decode(response.body())

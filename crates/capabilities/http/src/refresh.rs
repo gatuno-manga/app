@@ -10,6 +10,7 @@ use gatuno_core::{ServerAddress, ServerOrigin};
 use gatuno_session::{RefreshError, RefreshOutcome, RefreshPort, RefreshedTokens, Session, Token};
 use http::header::{CONTENT_TYPE, COOKIE, REFERER, RETRY_AFTER};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
+use serde::Deserialize;
 use serde_json::Value;
 use url::Url;
 
@@ -226,4 +227,49 @@ fn renewed(body: &Value) -> Option<RefreshedTokens> {
         access: token_of(body, "accessToken")?,
         refresh: token_of(body, "refreshToken")?,
     })
+}
+
+/// The `extensions.code` the api gives a refused token.
+const UNAUTHENTICATED: &str = "UNAUTHENTICATED";
+
+#[derive(Debug, Deserialize)]
+struct Refusals {
+    errors: Option<Vec<Refusal>>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Refusal {
+    extensions: Option<Extensions>,
+}
+
+impl Refusal {
+    fn is_unauthenticated(&self) -> bool {
+        let code = self
+            .extensions
+            .as_ref()
+            .and_then(|extensions| extensions.code.as_deref());
+        code == Some(UNAUTHENTICATED)
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct Extensions {
+    code: Option<String>,
+}
+
+/// Whether a 2xx answer says the access token was refused: an `errors` entry whose
+/// `extensions.code` is `UNAUTHENTICATED`, which is how the api's GraphQL guards answer (the
+/// HTTP status stays 200).
+#[must_use]
+pub fn is_unauthenticated(body: &[u8]) -> bool {
+    let listed: Option<Refusals> = Some(body)
+        .filter(|bytes| body_is_object(bytes))
+        .and_then(|bytes| serde_json::from_slice(bytes).ok());
+    listed
+        .and_then(|answer| answer.errors)
+        .is_some_and(|errors| errors.iter().any(Refusal::is_unauthenticated))
+}
+
+fn body_is_object(body: &[u8]) -> bool {
+    body.trim_ascii_start().first() == Some(&b'{')
 }
