@@ -198,10 +198,85 @@ Kotlin module `android-native/features/authentication` (its Rust crate, when it 
 
 Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md (Layout).
 
-- Not drawn. On expanded, `/settings/mfa` opens in the settings detail pane (see surface `settings`, 720 dp content at most); on medium it is pushed. `/auth/mfa` follows the 480 dp form rule of the auth surface.
+- Not drawn. On expanded, `/settings/mfa` opens in the settings detail pane (see surface `settings`, 720 dp content at most); on medium it is pushed. `/auth/mfa` follows the 480 dp form rule of the auth surface. Drawn since #410: see "MFA: Compose frames (issue #410)" below.
 
 ### MFA: Gaps (Figma vs code)
 - The challenge and setup code fields have a leading shield icon; `App/Atom/Campo/Texto` has no icon slot, so the frames omit it (the disable dialog field has no icon either).
 - Outlined buttons carry icons (`copy`, `open_in_new`, `share`); the `Core/Atom/Botão` Outline instances here show the component's default icon because Figma has no icon swap on it.
 - The secret and the backup codes are `titleMedium` in a monospace family; Figma has no monospace text style, so the frames use `Título/3`. The status heading is also `titleMedium`, a role Figma does not define (`fallback-text-roles`), drawn as `Título/3`.
 - No web (1440 dp) frames, and no Light, True-dark, Dracula or Slate frames: those themes are a mode switch of the same frames.
+
+### MFA: Compose frames (issue #410)
+
+Every state the Compose challenge screen and MFA settings page (#412) show, plus the sign-in frame with the expired-challenge SnackBar, in two sections named "Autenticação — /auth/mfa e /settings/mfa · estados (#410)". Rules and the error table are in DESIGN.md ("MFA states (#410)"). Frames only: built from existing components, every fill, stroke and text style bound; no token or component was added or changed. These frames are the reference for #412; the frames listed under "MFA: Figma frames" above are the older drawing and are kept. Layer names and the copy in the frames are Portuguese; the table under "Copy" has both languages. Both screens are in the `authentication` module (#412).
+
+Compact, page "04 · Telas Mobile (App)", section `1344:13693` (390×844):
+
+- `/auth/mfa`: `1344:13695` padrão (teclado aberto, the field focused and empty), `1344:13819` código digitado, `1344:13939` código de backup, `1344:14059` teclado fechado, `1344:14111` verificando, `1344:14168` erro · código inválido (keyboard open), `1344:14290` erro · campo vazio, `1344:14410` erro · muitas tentativas, `1344:14466` offline
+- `/auth/mfa` tema Light: `1344:14522` padrão (teclado aberto), `1344:14651` erro · código inválido
+- `/auth/signin` with the expired-challenge SnackBar (`AUTH-C10`): `1344:14780`, tema Light `1344:14845`
+- `/settings/mfa`, loading and load failures: `1346:14105` carregando, `1346:14173` erro ao carregar, `1346:14256` offline, `1346:14346` offline · tentando de novo
+- `/settings/mfa`, off: `1346:14442` desativada, `1346:14514` ativando, `1346:14589` offline (enable failed)
+- `/settings/mfa`, set-up: `1346:14667` configuração, `1346:14775` teclado aberto (scrolled to the end), `1346:14953` confirmando, `1346:15066` erro · código inválido, `1346:15174` offline, `1346:15288` segredo copiado (SnackBar), `1346:15398` sem aplicativo autenticador (SnackBar)
+- `/settings/mfa`, backup codes: `1346:15508` códigos de backup (box unchecked, Concluir disabled), `1346:15615` confirmado, `1346:15721` tentativa de sair (SnackBar)
+- `/settings/mfa`, on: `1346:15830` ativada, `1346:15910` confirmar reconfiguração, `1346:16000` confirmar desativação (keyboard open), `1346:16167` desativando, `1346:16253` erro · código inválido
+- `/settings/mfa` tema Light: `1346:16337` configuração, `1346:16452` códigos de backup
+
+Medium and expanded, page "05 · Telas Tablet (App)", section `1349:8327`:
+
+- Medium (834×1194), `/auth/mfa`: `1349:8330` padrão (teclado aberto), `1349:8454` verificando, `1349:8511` erro · código inválido, `1349:8633` offline; `/auth/signin` with the SnackBar: `1349:8691`
+- Medium, `/settings/mfa`: `1349:8756` carregando, `1349:8855` erro ao carregar, `1349:8967` offline, `1349:9088` desativada, `1349:9191` configuração, `1349:9332` códigos de backup, `1349:9470` confirmado, `1349:9607` ativada
+- Expanded (1194×834), `/auth/mfa`: `1349:9718` padrão (teclado aberto), `1349:9838` verificando, `1349:9891` erro · código inválido, `1349:10011` offline; `/auth/signin` with the SnackBar: `1349:10067`
+- Expanded, `/settings/mfa` in the detail pane: `1349:10132` carregando, `1349:10248` erro ao carregar, `1349:10374` offline, `1349:10504` desativada, `1349:10627` configuração, `1349:10784` códigos de backup, `1349:10940` confirmado, `1349:11097` ativada
+- Not drawn on tablets: the dialogs, the page's SnackBars, the busy states and the action failures; they follow the compact frames inside the same column.
+
+#### Layout
+- Challenge: the sign-in layout of #405 (top bar with the back arrow only, one column of 480 dp at most, centred), with a title, a description, one field and one button. The keyboard is open from the start because the field takes focus.
+- Settings page: a shell sub-page. One column of 432 dp at most, start-aligned at the top of the page (compact), of the detail card (medium) or of the detail pane under its heading (expanded). Loading and the load failures are centred.
+- Buttons and the field fill the column. The secret and the backup codes sit in a bordered box in `Código/Mono`.
+
+#### Copy (string resources)
+
+The challenge strings exist in the module (`authentication_mfa_*`). The settings-page strings are the v0.4.1 keys (`mfaStatusEnabled`, `mfaSetupInstructions`, and so on), which #412 adds to the module with the same text. No new copy.
+
+| Key (v0.4.1 name) | English | Portuguese |
+|---|---|---|
+| `mfaChallengeTitle`, `mfaChallengeDescription` | Verify it's you; Enter the 6-digit code from your authenticator app, or a backup code. | Confirme que é você; Informe o código de 6 dígitos do seu aplicativo autenticador ou um código de backup. |
+| `mfaCodeLabel`, `mfaVerifyButton` | Authentication code; Verify | Código de autenticação; Verificar |
+| `mfaCodeRequired`, `mfaErrorInvalidCode` | Enter your authentication code; That code is not valid. Try again. | Informe seu código de autenticação; Código inválido. Tente novamente. |
+| `mfaErrorTooManyAttempts`, `mfaErrorNetwork`, `mfaErrorUnknown` | as in the sign-in table above | as in the sign-in table above |
+| `mfaErrorChallengeExpired` (SnackBar on sign-in) | Verification expired. Please sign in again. | A verificação expirou. Entre novamente. |
+| `mfaTitle` | Two-factor authentication | Autenticação em dois fatores |
+| `mfaStatusEnabled`, `mfaStatusDisabled` | Two-factor authentication is on / is off | A autenticação em dois fatores está ativada / está desativada |
+| `mfaBackupCodesRemaining` | 7 backup codes left | 7 códigos de backup restantes |
+| `mfaEnableButton`, `mfaReconfigureButton`, `mfaDisableButton` | Enable, Reconfigure, Disable | Ativar, Reconfigurar, Desativar |
+| `mfaSetupInstructions` | Add this secret to your authenticator app (or password manager), then enter the 6-digit code it shows. | Adicione este segredo ao seu aplicativo autenticador (ou gerenciador de senhas) e informe o código de 6 dígitos exibido. |
+| `mfaOpenAuthenticator`, `mfaCopySecret`, `mfaConfirmButton`, `commonCancel` | Open in authenticator app, Copy secret, Confirm, Cancel | Abrir no aplicativo autenticador, Copiar segredo, Confirmar, Cancelar |
+| `mfaBackupCodesTitle`, `mfaBackupCodesWarning` | Save your backup codes; Each code works once if you lose access to your authenticator. They will not be shown again. | Guarde seus códigos de backup; Cada código funciona uma vez caso você perca o acesso ao autenticador. Eles não serão exibidos novamente. |
+| `mfaShareCodes`, `mfaCopyCodes`, `mfaSavedConfirm`, `mfaDoneButton` | Save or share, Copy all, I saved these codes, Done | Salvar ou compartilhar, Copiar todos, Eu guardei estes códigos, Concluir |
+| `mfaCopied`, `mfaNoAuthenticatorApp`, `mfaSaveCodesFirst` (SnackBars) | Copied; Could not open an authenticator app. Copy the secret and add it manually.; Save your backup codes before leaving this screen. | Copiado; Não foi possível abrir um aplicativo autenticador. Copie o segredo e adicione manualmente.; Guarde seus códigos de backup antes de sair desta tela. |
+| `mfaReconfigureTitle`, `mfaReconfigureWarning`, `mfaDisableTitle`, `mfaDisableDescription` (dialogs) | unchanged | unchanged |
+| load failed, `App/Molecule/Vista de erro` and `Vista offline` | Something went wrong. Please try again. / You are offline; Could not reach the server. Check your connection.; Try again | Algo deu errado. Tente novamente. / Você está offline; Não foi possível acessar o servidor. Verifique sua conexão.; Tentar novamente |
+
+At 342 dp the description of the challenge takes two lines, the off status line two, the backup-codes title two and the two longer SnackBars two; at 432 dp the status line and the title take one.
+
+#### Components and tokens
+- `App/Organism/Shell/Barra superior` (Stacked; back only on the challenge, title and no actions on the page, Show back = No on the backup codes), `App/Organism/Shell/Barra inferior`, `App/Organism/Shell/Trilho de navegação`, `App/Molecule/Lista/Item` (the expanded list), `App/Atom/Campo/Texto` (Empty, Filled, Focused, Error, Disabled), `Core/Atom/Botão` (Primary; Outline Neutral and Danger; Text Neutral; Default, Loading, Disabled; icons `smartphone`, `copy`, `share`), `App/Atom/Caixa de seleção`, `App/Atom/Indicador de carregamento` Large, `App/Molecule/Vista de erro`, `App/Molecule/Vista offline`, `App/Molecule/Aviso/Snackbar`, `App/Organism/Diálogo/Confirmação` (Default, and Destructive with Show field), `App/Atom/Barra de status`, `App/Atom/Barra de gestos`, the keyboard stand-in of #401.
+- Local frames, not components: `mensagem do formulário · erro` (#405), `Core/Atom/Botão · Loading (largura total)` (#401), the bordered boxes of the secret and the codes (1 dp `color/border`, `radius/md`).
+- Text styles: `Título/2`, `Título/3`, `Interface/Título`, `Corpo/Padrão`, `Corpo/Pequeno`, `Código/Mono`, and those of the components. Besides the tokens above: `color/lilac`, `color/on-lilac`, `color/primary-15`.
+
+#### Accessibility
+- The field error and the inline message are live regions (`AUTH-A1`, `SET-A3`); the SnackBar on sign-in is one too. None relies on colour: each has text, and the inline message an icon. The pairs are the ones measured for #405 (`color/danger` on `color/app-background`, `color/text` on the tinted box); SnackBar text is `color/on-lilac` on `color/lilac`, 6.4:1.
+- The status line and the backup-codes title are headings (`SET-G5`, `SET-A3`); at expanded the pane heading is one too.
+- The challenge field keeps its label as its accessible name (`AUTH-A3`), takes focus on open (`AUTH-A4`) and offers one-time-code autofill; the set-up field asks for the number keyboard. Neither has a visual mark for it.
+- The secret is drawn in groups of four for reading; the accessible text and the copied text have no spaces. The secret and the codes stay selectable.
+- Concluir is disabled (38% opacity, below 3:1 by design) until the box is checked; the checkbox right above it is the reason. Every other button stays enabled and answers with a message.
+- Touch targets: fields, buttons, the checkbox row and the back arrow are 48 dp.
+- "Desativar" is `color/danger` on `color/app-background` with a `color/danger-40` outline: the pairs of "MFA: Accessibility" above (below 4.5:1 in Light, the `figma-contrast` case).
+
+#### Open
+- The expanded frames keep the list's back arrow and the list beside the backup codes. Keeping the person on the codes until they confirm (blocking the list rows and back) is behaviour for #412 and the list-detail layout of #594; the frames do not decide it.
+- No QR code: #411 returns the secret and the link only. On a tablet a QR code would help someone whose authenticator is on a phone; not drawn.
+- "Copiado" is shown by the app only below Android 13, where the system shows no confirmation of its own; the copied secret and codes should be marked sensitive on the clipboard.
+- The page and the set-up button use `smartphone` until the library has `shield` and `external-link` (#386).
+- Component gaps found while drawing are on #386 (see "MFA states (#410)" in DESIGN.md).
