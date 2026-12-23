@@ -3,10 +3,10 @@
 //! operation, so eviction never meets a half-written file.
 
 use std::collections::HashSet;
-use std::fs::{create_dir_all, metadata, read_dir, remove_file, rename, write};
-use std::io::{Error as FileError, ErrorKind};
+use std::fs::{File, create_dir_all, metadata, read_dir, remove_file, rename, write};
+use std::io::{Error as FileError, ErrorKind, Read};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use gatuno_store::Database;
 use gatuno_store::rusqlite::types::FromSql;
@@ -92,16 +92,20 @@ pub struct Index {
     shelf: Shelf,
     database: Arc<Database>,
     bound: Bound,
+    /// The keys whose file was dropped once as undecodable, so a file the server really serves
+    /// broken is downloaded once more and not in a loop. Kept for the life of the process.
+    undecodable: Mutex<HashSet<String>>,
 }
 
 impl Index {
     /// The index of `shelf`, whose unpinned files may have `bound` bytes together.
     #[must_use]
-    pub const fn new(shelf: Shelf, database: Arc<Database>, bound: Bound) -> Self {
+    pub fn new(shelf: Shelf, database: Arc<Database>, bound: Bound) -> Self {
         Self {
             shelf,
             database,
             bound,
+            undecodable: Mutex::default(),
         }
     }
 
@@ -146,14 +150,41 @@ impl Index {
         Ok(whole.then_some(Stored { path, source }))
     }
 
-    /// Whether the file of a row is there with the bytes the row says.
+    /// Whether the file of a row is there with the bytes the row says, and does not start with
+    /// zeros.
     ///
     /// The file is written and renamed with no `fsync`, and the row is committed after it, so a
     /// power loss can leave the row of a file that is empty or cut short. The length tells:
-    /// such a file is a miss, as a file that is gone is.
+    /// such a file is a miss, as a file that is gone is. A file of the right length whose
+    /// blocks were never written reads as zeros, and no image starts with a zero run, so a
+    /// zeroed head is a miss too. Bad blocks further in only show to a decoder: see
+    /// [`Index::forget_undecodable`].
     fn is_whole(&self, entry: Entry) -> bool {
-        metadata(self.file(entry.row_id))
-            .is_ok_and(|file| file.is_file() && i64::try_from(file.len()) == Ok(entry.bytes))
+        let path = self.file(entry.row_id);
+        let sized = metadata(&path)
+            .is_ok_and(|file| file.is_file() && i64::try_from(file.len()) == Ok(entry.bytes));
+        sized && !zeroed_head(&path)
+    }
+
+    /// Drops the row of `key` and its file because a decoder could not read it, so the next
+    /// request downloads it. It does so once per key: a file the server really serves broken
+    /// is not downloaded in a loop, so a second report for the key keeps what is there.
+    pub fn forget_undecodable(&self, key: &str) {
+        let connection = self.database.connection();
+        let first = self
+            .undecodable
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(key.to_owned());
+        let dropped = first.then(|| self.drop_row(&connection, key));
+        dropped
+            .unwrap_or(Ok(()))
+            .unwrap_or_else(|failure| logged(&failure));
+    }
+
+    fn drop_row(&self, connection: &Connection, key: &str) -> Result<(), Failure> {
+        let entry = self.rows(connection).entry_of(key)?;
+        entry.map_or(Ok(()), |entry| self.forget(connection, entry.row_id))
     }
 
     /// Drops the row of `key` when its file is gone or has not the bytes the row says, with
@@ -562,6 +593,15 @@ fn write_file(path: &Path, body: &[u8]) -> Result<(), FileError> {
     write(&partial, body)
         .and_then(|()| rename(&partial, path))
         .inspect_err(|_| discard(&partial))
+}
+
+/// Whether the file starts with a run of zeros, which no image does. An unreadable file does
+/// not: the length check owns that case.
+fn zeroed_head(path: &Path) -> bool {
+    let mut head = [0_u8; 16];
+    let read = File::open(path).and_then(|mut file| file.read(&mut head));
+    let read = read.ok().and_then(|count| head.get(..count));
+    read.is_some_and(|read| !read.is_empty() && read.iter().all(|byte| *byte == 0))
 }
 
 fn discard_old(path: Option<PathBuf>) {

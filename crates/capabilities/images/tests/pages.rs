@@ -675,3 +675,39 @@ fn the_key_of_a_page_is_the_same_in_every_release() {
     })
     .expect("runtime");
 }
+
+/// Same-length bytes that are not an image, with a PNG head so only a decoder sees it.
+fn bad_blocks() -> Vec<u8> {
+    let mut bytes = PNG.to_vec();
+    let head = 8;
+    bytes[head..].fill(0xA5);
+    bytes
+}
+
+#[test]
+fn a_zeroed_page_of_the_right_length_is_fetched_again() {
+    block_on(async {
+        let zeros = vec![0; PNG.len()];
+        assert_eq!(asked_again_with(&zeros).await, downloaded_again());
+    })
+    .expect("runtime");
+}
+
+#[test]
+fn a_page_that_does_not_decode_is_fetched_again_once() {
+    scenario!(|api| {
+        serve_images(&api, &["/p1"]).await;
+        let rig = Rig::new(&api);
+        let first = rig.fetch("p1").await;
+        leave(&first, &bad_blocks());
+        assert_eq!(rig.fetch("p1").await, first, "the length cannot tell");
+        rig.images.page_undecodable(&page("p1"));
+        let again = rig.fetch("p1").await;
+        assert_eq!(std::fs::read(&again).expect("file"), PNG);
+        assert_eq!(requests(&api, "/p1").await, 2);
+        leave(&again, &bad_blocks());
+        rig.images.page_undecodable(&page("p1"));
+        assert_eq!(rig.fetch("p1").await, again);
+        assert_eq!(requests(&api, "/p1").await, 2, "never in a loop");
+    });
+}
