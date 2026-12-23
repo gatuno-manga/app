@@ -1,5 +1,7 @@
 package com.gatuno.core.stream
 
+import com.gatuno.core.ffi.AppTheme
+import com.gatuno.core.ffi.AppThemeListener
 import com.gatuno.core.ffi.AuthState
 import com.gatuno.core.ffi.AuthStateListener
 import com.gatuno.core.ffi.Http
@@ -9,8 +11,6 @@ import com.gatuno.core.ffi.ReachabilityListener
 import com.gatuno.core.ffi.ReaderValues
 import com.gatuno.core.ffi.ReaderValuesListener
 import com.gatuno.core.ffi.Session
-import com.gatuno.core.ffi.Theme
-import com.gatuno.core.ffi.ThemeListener
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -22,8 +22,8 @@ fun Session.authState(): Flow<AuthState> = watchFlow { sink -> subscribeAuthStat
 /** Whether the server answers. See [watchFlow] for what the flow guarantees. */
 fun Http.reachability(): Flow<Reachability> = watchFlow { sink -> subscribeReachability(ReachabilityRelay(sink)) }
 
-/** The theme choice (`SET-C2`). See [watchFlow] for what the flow guarantees. */
-fun Preferences.theme(): Flow<Theme> = watchFlow { sink -> subscribeTheme(ThemeRelay(sink)) }
+/** The theme choice of the app (`SET-C2`). See [watchFlow] for what the flow guarantees. */
+fun Preferences.appTheme(): Flow<AppTheme> = watchFlow { sink -> subscribeAppTheme(AppThemeRelay(sink)) }
 
 /**
  * Every reader value in one record, with where each stepped number sits in its range. See
@@ -50,10 +50,10 @@ private class ReachabilityRelay(
     override fun closed() = sink.closed()
 }
 
-private class ThemeRelay(
-    private val sink: WatchSink<Theme>,
-) : ThemeListener {
-    override fun value(theme: Theme) = sink.value(theme)
+private class AppThemeRelay(
+    private val sink: WatchSink<AppTheme>,
+) : AppThemeListener {
+    override fun value(theme: AppTheme) = sink.value(theme)
 
     override fun closed() = sink.closed()
 }
