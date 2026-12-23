@@ -121,13 +121,27 @@ impl Transport {
     /// A reqwest client: platform verifier, no redirects (the client follows them itself),
     /// no decompression, and the timeouts of `SYNC-O6`.
     pub fn network() -> Result<Self, BuildError> {
-        reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(CONNECT_TIMEOUT)
-            .read_timeout(RECEIVE_TIMEOUT)
-            .build()
-            .map(Self::Network)
-            .map_err(|_| BuildError)
+        Self::built(builder())
+    }
+
+    /// [`Transport::network`] whose verifier also trusts `roots` (PEM), beside the platform's.
+    /// It is the only place a root certificate enters, and only the `test-roots` feature
+    /// compiles it.
+    #[cfg(feature = "test-roots")]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one place a root certificate enters, compiled for TLS tests only (#562)"
+    )]
+    pub(crate) fn trusting(roots: &[&str]) -> Result<Self, BuildError> {
+        let roots = roots
+            .iter()
+            .map(|pem| root_of(pem))
+            .collect::<Result<Vec<_>, _>>()?;
+        Self::built(builder().tls_certs_merge(roots))
+    }
+
+    fn built(builder: reqwest::ClientBuilder) -> Result<Self, BuildError> {
+        builder.build().map(Self::Network).map_err(|_| BuildError)
     }
 
     pub async fn send(&self, request: SentRequest) -> Reply {
@@ -143,6 +157,26 @@ impl Transport {
             #[cfg(feature = "test-support")]
             Self::Scripted(scripted) => within(scripted.send(request).await?, limit),
         }
+    }
+}
+
+/// What every network client is built from; trust is left to the platform verifier.
+fn builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(CONNECT_TIMEOUT)
+        .read_timeout(RECEIVE_TIMEOUT)
+}
+
+/// One root from PEM. reqwest reads PEM that holds no certificate as no root at all, so a text
+/// that is not exactly one certificate is refused here.
+#[cfg(feature = "test-roots")]
+fn root_of(pem: &str) -> Result<reqwest::Certificate, BuildError> {
+    let mut found =
+        reqwest::Certificate::from_pem_bundle(pem.as_bytes()).map_err(|_| BuildError)?;
+    match (found.pop(), found.is_empty()) {
+        (Some(root), true) => Ok(root),
+        _ => Err(BuildError),
     }
 }
 
