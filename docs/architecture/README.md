@@ -1319,7 +1319,10 @@ the count. A lost connection, a network error and a first or second timeout
 are retried with backoff, and the status is "connecting" meanwhile. The delays
 are named constants: 1 s first (`BACKOFF_FIRST`), times 2 each step
 (`BACKOFF_FACTOR`), capped at 60 s (`BACKOFF_CAP`): 1, 2, 4, 8, 16, 32, 60, 60
-s. A successful connect starts the delays again from the first. A reconnect
+s. A connection that stayed up for 30 s (`STABLE_AFTER`) starts the delays again
+from the first when it is lost; a shorter one carries the step on, so a broker that
+accepts and drops at once is retried at growing delays and not every second
+(#700). A reconnect
 subscribes again to the topics of the lost connection, and the status is
 "live" only once they are granted; the streams of the caller stay open across
 the reconnect, and end with a disconnect or the end of the session. "No

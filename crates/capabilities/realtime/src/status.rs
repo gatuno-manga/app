@@ -21,6 +21,12 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 /// decision 26).
 pub const UNREACHABLE_AFTER_TIMEOUTS: u32 = 3;
 
+/// How long a connection must stay up before a loss of it is retried from the first delay.
+///
+/// A shorter one carries the backoff on (#700): a broker that accepts and drops at once, for
+/// example a duplicate-client-id kick loop, would otherwise be retried every second.
+pub const STABLE_AFTER: Duration = Duration::from_secs(30);
+
 /// The wait before the first retry.
 pub const BACKOFF_FIRST: Duration = Duration::from_secs(1);
 

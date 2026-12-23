@@ -237,6 +237,10 @@ impl Realtime {
     /// future ends the attempt, and so do [`Realtime::disconnect`] and the end of the session:
     /// the attempt is dropped at once, and no refresh follows.
     ///
+    /// It is for tests and tools that drive the attempts themselves: it sets the status for
+    /// its own call and keeps no connection up on its own account, so it must not be mixed with
+    /// [`Realtime::connect`], whose run it would race for the status and the timeout count.
+    ///
     /// It needs a tokio runtime.
     pub async fn connect_once(&self, broker: Broker) -> ConnectOutcome {
         self.shared.lock().port = run::port_of(broker);

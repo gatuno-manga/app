@@ -12,7 +12,8 @@ use std::time::Duration;
 use gatuno_core::{ServerAddress, ServerOrigin, UserId};
 use gatuno_realtime::{
     BACKOFF_CAP, BACKOFF_FIRST, Broker, Config, ConnectFailure, ConnectFuture, ConnectReply, Link,
-    Realtime, Remote, Security, Status, Subscription, UNREACHABLE_AFTER_TIMEOUTS, backoff,
+    Realtime, Remote, STABLE_AFTER, Security, Status, Subscription, UNREACHABLE_AFTER_TIMEOUTS,
+    backoff,
 };
 use gatuno_session::{
     Clock, RefreshOutcome, RefreshPort, RefreshedTokens, Session, TestAuth, TestWiring, Token,
@@ -46,6 +47,16 @@ const PLAIN: Broker = Broker::Advertised {
 macro_rules! run {
     ($future:expr) => {
         block_on_paused($future).expect("runtime")
+    };
+}
+
+/// Waits for a status the test cannot do without.
+macro_rules! reach {
+    ($fixture:expr, $status:expr) => {
+        $fixture
+            .reaches($status)
+            .await
+            .expect("the status came in time")
     };
 }
 
@@ -462,10 +473,7 @@ fn a_reconnect_subscribes_again_to_the_topics_of_the_lost_connection() {
         let (second, mut again) = Link::scripted();
         let fixture = fixture!(vec![Reply::Accept(first), Reply::Accept(second)]);
         fixture.realtime.connect(TLS);
-        fixture
-            .reaches(Status::Live)
-            .await
-            .expect("the status came in time");
+        reach!(fixture, Status::Live);
         let mut stream = subscribed(&fixture.realtime, &mut remote)
             .await
             .expect("subscription");
@@ -474,11 +482,9 @@ fn a_reconnect_subscribes_again_to_the_topics_of_the_lost_connection() {
         drop(remote);
 
         // The stream stays open, and the status is "live" only once the topic is back.
+        reach!(fixture, Status::Connecting);
         assert_eq!(again.grant_next().await.as_deref(), Some(TOPIC));
-        fixture
-            .reaches(Status::Live)
-            .await
-            .expect("the status came in time");
+        reach!(fixture, Status::Live);
         again.deliver(TOPIC, b"after");
         assert_eq!(stream.next().await.as_deref(), Some("after"));
     });
@@ -696,5 +702,97 @@ fn a_payload_the_decode_function_rejects_leaves_the_stream_and_the_connection_up
         remote.deliver(TOPIC, b"fine");
         assert_eq!(stream.next().await.as_deref(), Some("fine"));
         assert_eq!(fixture.status(), Status::Live);
+    });
+}
+
+/// Every connection of the script is dropped by its broker as soon as it is accepted.
+fn dropped_at_once(count: usize) -> Vec<Reply> {
+    (0..count)
+        .map(|_| {
+            let (link, remote) = Link::scripted();
+            drop(remote);
+            Reply::Accept(link)
+        })
+        .collect()
+}
+
+#[test]
+fn a_broker_that_accepts_and_drops_at_once_is_retried_with_a_growing_delay() {
+    run!(async {
+        let fixture = fixture!(dropped_at_once(8));
+        fixture.realtime.connect(TLS);
+        // Attempts at 0 s, then after 1, 2, 4, 8 and 16 s, not every second.
+        sleep(Duration::from_secs(32)).await;
+        assert_eq!(fixture.offsets(), [0, 1, 3, 7, 15, 31]);
+        assert_eq!(fixture.status(), Status::Connecting);
+    });
+}
+
+#[test]
+fn a_connection_that_stayed_up_is_retried_from_the_first_delay() {
+    run!(async {
+        let (first, remote) = Link::scripted();
+        let (second, _remote) = Link::scripted();
+        let mut replies = dropped_at_once(2);
+        replies.extend([Reply::Accept(first), Reply::Accept(second)]);
+        let fixture = fixture!(replies);
+        fixture.realtime.connect(TLS);
+        // Two quick losses (0 s, 1 s), then the third attempt at 3 s is accepted and holds.
+        sleep(Duration::from_secs(4)).await;
+        assert_eq!(fixture.offsets(), [0, 1, 3]);
+        assert_eq!(fixture.status(), Status::Live);
+        sleep(STABLE_AFTER).await;
+        drop(remote);
+        reach!(fixture, Status::Connecting);
+        sleep(BACKOFF_FIRST + Duration::from_millis(1)).await;
+        // The step was reset: one second after the loss, not the four of the carried step.
+        assert_eq!(fixture.offsets().len(), 4);
+        assert_eq!(fixture.status(), Status::Live);
+    });
+}
+
+#[test]
+fn a_topic_the_broker_refuses_on_reconnect_ends_its_stream_and_the_others_go_on() {
+    run!(async {
+        let (first, mut remote) = Link::scripted();
+        let (second, mut again) = Link::scripted();
+        let fixture = fixture!(vec![Reply::Accept(first), Reply::Accept(second)]);
+        fixture.realtime.connect(TLS);
+        reach!(fixture, Status::Live);
+        let mut stream = subscribed(&fixture.realtime, &mut remote)
+            .await
+            .expect("subscription");
+        drop(remote);
+        assert_eq!(again.refuse_next().await.as_deref(), Some(TOPIC));
+        reach!(fixture, Status::Live);
+        assert_eq!(stream.next().await, None);
+        assert_eq!(fixture.attempts(), 2);
+    });
+}
+
+#[test]
+fn a_resubscribe_that_fails_closes_the_connection_and_retries() {
+    run!(async {
+        let (first, mut remote) = Link::scripted();
+        let (second, again) = Link::scripted();
+        let (third, mut last) = Link::scripted();
+        let fixture = fixture!(vec![
+            Reply::Accept(first),
+            Reply::Accept(second),
+            Reply::Accept(third),
+        ]);
+        fixture.realtime.connect(TLS);
+        reach!(fixture, Status::Live);
+        let mut stream = subscribed(&fixture.realtime, &mut remote)
+            .await
+            .expect("subscription");
+        // The second connection ends before it answers the subscription.
+        drop(again);
+        drop(remote);
+        assert_eq!(last.grant_next().await.as_deref(), Some(TOPIC));
+        reach!(fixture, Status::Live);
+        assert_eq!(fixture.attempts(), 3);
+        last.deliver(TOPIC, b"back");
+        assert_eq!(stream.next().await.as_deref(), Some("back"));
     });
 }
