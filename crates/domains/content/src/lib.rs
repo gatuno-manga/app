@@ -8,6 +8,10 @@
 //! [`Content::book`] is the read API for the Rust crates that need a book (`progress`,
 //! `downloads`, the features): the cache only, with no network call.
 //!
+//! [`Content::tags`] and [`Content::authors`] are the options of the tag and author filters,
+//! each list fetched network first and stored whole, so the pickers work offline after one
+//! load (`BOOK-G4`); a list never loaded gives [`ContentError::Offline`].
+//!
 //! The sensitive-content rule (`BOOK-C9`) holds for every list: with the value of `gatuno-preferences`
 //! at hidden, [`Content::books`] asks for `Safe` books only, on the server and in the cache, and
 //! [`Content::sensitive_content`] is the watchable value a caller that holds a list reloads on.
@@ -15,20 +19,20 @@
 //! reading reads, is exempt.
 //!
 //! The tables are the crate's own migration set ([`Content::set`]); they live in the store
-//! directory, so a server change removes them with no code here. Chapters and manifests,
-//! the tag and author lists belong to later tasks of the crate.
+//! directory, so a server change removes them with no code here. Chapters and manifests
+//! belong to later tasks of the crate.
 //! The crate exports nothing over `UniFFI`.
 
 pub mod adapters;
 pub mod application;
 pub mod domain;
 
-pub use adapters::ServerBooks;
+pub use adapters::{ServerBooks, ServerLabels};
 pub use application::Content;
 pub use domain::{
     Book, BookPage, BookRepository, BookType, CacheError, ContentError, CoverMetadata, IdFilter,
-    ListQuery, Loaded, Logic, Named, Order, OrderBy, Origin, Publication, PublicationOperator,
-    Relations, Timestamp,
+    LabelRepository, ListQuery, Loaded, Logic, Named, Order, OrderBy, Origin, Publication,
+    PublicationOperator, Relations, Timestamp,
 };
 pub use gatuno_preferences::{SensitiveContent, Watch};
 
@@ -58,8 +62,13 @@ impl Content {
     /// Builds the object over the store, the session and the client.
     #[must_use]
     pub fn build(wiring: Wiring) -> Self {
-        let books = ServerBooks::new(wiring.http, wiring.database, wiring.session);
-        Self::new(Arc::new(books), wiring.settings)
+        let books = ServerBooks::new(
+            Arc::clone(&wiring.http),
+            Arc::clone(&wiring.database),
+            Arc::clone(&wiring.session),
+        );
+        let labels = ServerLabels::new(wiring.http, wiring.database, wiring.session);
+        Self::new(Arc::new(books), Arc::new(labels), wiring.settings)
     }
 }
 

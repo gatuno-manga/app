@@ -6,22 +6,34 @@ use gatuno_core::BookId;
 use gatuno_preferences::{SensitiveContent, Settings, Watch};
 
 use super::rule;
-use crate::domain::{Book, BookPage, BookRepository, CacheError, ContentError, ListQuery, Loaded};
+use crate::domain::{
+    Book, BookPage, BookRepository, CacheError, ContentError, LabelRepository, ListQuery, Loaded,
+    Named,
+};
 
 /// The cached books, read network first. The rule on sensitive content applies to every list;
 /// a book read by its id is exempt.
 #[derive(Debug, Clone)]
 pub struct Content {
     books: Arc<dyn BookRepository>,
+    labels: Arc<dyn LabelRepository>,
     settings: Arc<Settings>,
 }
 
 impl Content {
-    /// The object over a repository, and over the settings whose sensitive-content value the
-    /// list rule follows.
+    /// The object over the book and the label repositories, and over the settings whose
+    /// sensitive-content value the list rule follows.
     #[must_use]
-    pub const fn new(books: Arc<dyn BookRepository>, settings: Arc<Settings>) -> Self {
-        Self { books, settings }
+    pub const fn new(
+        books: Arc<dyn BookRepository>,
+        labels: Arc<dyn LabelRepository>,
+        settings: Arc<Settings>,
+    ) -> Self {
+        Self {
+            books,
+            labels,
+            settings,
+        }
     }
 
     /// One page of the list (`BOOK-C1`), fetched and cached; offline, the books this device has
@@ -63,5 +75,27 @@ impl Content {
     /// [`CacheError`] when the store could not answer.
     pub fn book(&self, book: &BookId) -> Result<Option<Book>, CacheError> {
         self.books.cached(book)
+    }
+
+    /// The tag list, the options of the tag filters, fetched and stored (`BOOK-G4`); with the
+    /// server unreachable, the list stored by the last fetch, and [`Origin::Cache`] says so.
+    ///
+    /// [`Origin::Cache`]: crate::domain::Origin::Cache
+    ///
+    /// # Errors
+    /// [`ContentError::Offline`] when offline and the list was never loaded;
+    /// [`ContentError::Failed`] for any other failure.
+    pub async fn tags(&self) -> Result<Loaded<Vec<Named>>, ContentError> {
+        self.labels.tags().await
+    }
+
+    /// The author list, the options of the author filter, fetched and stored (`BOOK-G4`); with
+    /// the server unreachable, the list stored by the last fetch.
+    ///
+    /// # Errors
+    /// [`ContentError::Offline`] when offline and the list was never loaded;
+    /// [`ContentError::Failed`] for any other failure.
+    pub async fn authors(&self) -> Result<Loaded<Vec<Named>>, ContentError> {
+        self.labels.authors().await
     }
 }
