@@ -4,7 +4,7 @@ use std::error::Error;
 use std::path::{Path, PathBuf};
 
 use gatuno_store::fixture::{MARKS, NOTES};
-use gatuno_store::{MigrationSet, Tier};
+use gatuno_store::{MigrationSet, Migrations, Tier};
 use gatuno_testkit::check_sets_against_table;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -67,6 +67,7 @@ const fn marks(tier: Tier, after: &'static [&'static str]) -> MigrationSet {
 fn matching_sets_are_clean() -> TestResult {
     let sets = [
         MigrationSet::new(NOTES, Tier::Domain, NO_STEPS),
+        MigrationSet::new("fixture-more", Tier::Feature, NO_STEPS),
         marks(Tier::Feature, &["fixture-more"]),
     ];
     clean(&rules(&sets)?)
@@ -80,7 +81,8 @@ fn a_different_tier_is_reported() -> TestResult {
 
 #[test]
 fn different_after_names_are_reported() -> TestResult {
-    let found = rules(&[marks(Tier::Feature, &[])])?;
+    let more = MigrationSet::new("fixture-more", Tier::Feature, NO_STEPS);
+    let found = rules(&[more, marks(Tier::Feature, &[])])?;
     mentions(&found, "migration-set-edges")
 }
 
@@ -105,7 +107,7 @@ fn repository_root() -> PathBuf {
 
 /// The sets of the app, one entry per crate that owns tables. A crate that adds a
 /// `Migrations` impl adds `<Crate>::set` here, so the real table covers it.
-const REGISTERED: &[fn() -> MigrationSet] = &[];
+const REGISTERED: &[fn() -> MigrationSet] = &[gatuno_images::Images::set];
 
 #[test]
 fn every_registered_set_matches_architecture_toml() -> TestResult {

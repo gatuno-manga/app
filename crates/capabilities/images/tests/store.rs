@@ -1,0 +1,374 @@
+//! The cover store over the in-memory store, a temporary directory and `HttpMock`.
+
+#![cfg(test)]
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use gatuno_core::{BookId, ServerOrigin};
+use gatuno_http::{Config, Http};
+use gatuno_images::{CoverError, ImageError, ImageResource, Images};
+use gatuno_store::{Database, Migrations};
+use gatuno_testkit::wiremock::matchers::path;
+use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
+use gatuno_testkit::{HttpMock, block_on, in_memory_store, signed_in_session};
+use tempfile::TempDir;
+
+const OTHER_BOOK: &str = "223e4567-e89b-12d3-a456-426614174000";
+const THIRD_BOOK: &str = "323e4567-e89b-12d3-a456-426614174000";
+const BOOK: &str = "123e4567-e89b-12d3-a456-426614174000";
+
+/// Bytes that start as a PNG.
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\npixels";
+
+fn image() -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_raw(PNG.to_vec(), "image/png")
+}
+
+async fn serve(api: &HttpMock, route: &str, template: ResponseTemplate) {
+    Mock::given(path(route))
+        .respond_with(template)
+        .mount(api.server())
+        .await;
+}
+
+async fn requests(api: &HttpMock, route: &str) -> usize {
+    let seen = api.server().received_requests().await.unwrap_or_default();
+    seen.iter()
+        .filter(|request| request.url.path() == route)
+        .count()
+}
+
+fn book(uuid: &str) -> BookId {
+    BookId::new(uuid).expect("id")
+}
+
+fn cover(uuid: &str, source: &str) -> ImageResource {
+    ImageResource::Cover {
+        book_id: book(uuid),
+        source: source.to_owned(),
+    }
+}
+
+fn url(source: &str) -> ImageResource {
+    ImageResource::Url {
+        source: source.to_owned(),
+    }
+}
+
+/// A client signed in on `server`, so a leak of credentials would show.
+fn client(server: &str) -> Arc<Http> {
+    let origin = ServerOrigin::new(server).expect("origin");
+    let session = signed_in_session(&origin).expect("session");
+    let config = Config::new(session, Some(origin), "device-1");
+    Arc::new(Http::build(config).expect("client"))
+}
+
+struct Rig {
+    images: Images,
+    database: Arc<Database>,
+    root: TempDir,
+}
+
+impl Rig {
+    /// A store over an empty directory. It needs a runtime.
+    fn new(api: &HttpMock) -> Self {
+        let root = TempDir::new().expect("directory");
+        let database = Arc::new(in_memory_store(&[Images::set()]).expect("store"));
+        let images = Images::build(
+            &root.path().join("covers"),
+            Arc::clone(&database),
+            client(&api.uri()),
+        );
+        Self {
+            images,
+            database,
+            root,
+        }
+    }
+
+    fn with_cap(mut self, cap: u64) -> Self {
+        self.images = self.images.with_cap(cap);
+        self
+    }
+
+    /// Another store over the same directory and database, as after a restart.
+    fn reopen(&self, api: &HttpMock) -> Images {
+        Images::build(
+            &self.covers(),
+            Arc::clone(&self.database),
+            client(&api.uri()),
+        )
+    }
+
+    fn root(&self) -> &Path {
+        self.root.path()
+    }
+
+    fn covers(&self) -> PathBuf {
+        self.root.path().join("covers")
+    }
+
+    fn files(&self) -> Vec<PathBuf> {
+        std::fs::read_dir(self.covers()).map_or_else(
+            |_| Vec::new(),
+            |entries| entries.flatten().map(|entry| entry.path()).collect(),
+        )
+    }
+
+    fn rows(&self) -> i64 {
+        self.database
+            .connection()
+            .query_row("SELECT COUNT(*) FROM image_files", [], |row| row.get(0))
+            .expect("count")
+    }
+}
+
+macro_rules! scenario {
+    (|$api:ident| $body:block) => {
+        block_on(async {
+            let $api = HttpMock::start().await;
+            $body
+        })
+        .expect("runtime")
+    };
+}
+
+#[test]
+fn the_cap_and_the_size_limit_are_the_decided_bytes() {
+    assert_eq!(gatuno_images::COVER_CAP_BYTES, 209_715_200);
+    assert_eq!(gatuno_images::MAX_FILE_BYTES, 20_971_520);
+    assert_eq!(Images::set().name(), "gatuno-images");
+}
+
+#[test]
+fn a_miss_downloads_into_the_directory_and_a_hit_asks_nothing() {
+    scenario!(|api| {
+        serve(&api, "/a.png", image()).await;
+        let rig = Rig::new(&api);
+        let first = rig.images.path(url("/a.png")).await.expect("miss");
+        assert!(first.starts_with(rig.covers()));
+        assert_eq!(std::fs::read(&first).expect("file"), PNG);
+        assert_eq!(rig.images.path(url("/a.png")).await, Ok(first));
+        assert_eq!(requests(&api, "/a.png").await, 1);
+    });
+}
+
+#[test]
+fn a_relative_source_is_a_path_of_the_server() {
+    scenario!(|api| {
+        serve(&api, "/s3/a.png", image()).await;
+        let rig = Rig::new(&api);
+        rig.images.path(url("s3/a.png")).await.expect("joined");
+    });
+}
+
+#[test]
+fn a_new_cover_source_replaces_the_file() {
+    scenario!(|api| {
+        serve(&api, "/a.png", image()).await;
+        serve(&api, "/b.png", image()).await;
+        let rig = Rig::new(&api);
+        let old = rig.images.path(cover(BOOK, "/a.png")).await.expect("a");
+        let new = rig.images.path(cover(BOOK, "/b.png")).await.expect("b");
+        assert_ne!(old, new);
+        assert!(!old.exists());
+        assert_eq!(rig.files(), vec![new]);
+    });
+}
+
+#[test]
+fn a_new_cover_source_that_fails_answers_the_old_file() {
+    scenario!(|api| {
+        serve(&api, "/a.png", image()).await;
+        let rig = Rig::new(&api);
+        let old = rig.images.path(cover(BOOK, "/a.png")).await.expect("a");
+        assert_eq!(rig.images.path(cover(BOOK, "/gone.png")).await, Ok(old));
+    });
+}
+
+#[test]
+fn a_missing_file_is_fetched_again() {
+    scenario!(|api| {
+        serve(&api, "/a.png", image()).await;
+        let rig = Rig::new(&api);
+        let first = rig.images.path(url("/a.png")).await.expect("miss");
+        std::fs::remove_file(&first).expect("removed");
+        let again = rig.images.path(url("/a.png")).await.expect("again");
+        assert!(again.exists());
+        assert_eq!(rig.files(), vec![again]);
+        assert_eq!(requests(&api, "/a.png").await, 2);
+    });
+}
+
+#[test]
+fn a_file_with_no_row_is_removed_at_build() {
+    scenario!(|api| {
+        let rig = Rig::new(&api);
+        std::fs::create_dir_all(rig.covers()).expect("directory");
+        std::fs::write(rig.covers().join("9.part"), b"half").expect("orphan");
+        let _reopened = rig.reopen(&api);
+        assert!(rig.files().is_empty());
+    });
+}
+
+async fn refused(template: ResponseTemplate) -> ImageError {
+    let api = HttpMock::start().await;
+    serve(&api, "/a", template).await;
+    let rig = Rig::new(&api);
+    let error = rig.images.path(url("/a")).await.expect_err("refused");
+    assert!(rig.files().is_empty());
+    assert_eq!(rig.rows(), 0);
+    error
+}
+
+fn typed(content_type: &str, body: &[u8]) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_raw(body.to_vec(), content_type)
+}
+
+#[test]
+fn what_is_not_an_image_is_refused_and_not_stored() {
+    block_on(async {
+        let page = typed("text/html", PNG);
+        assert_eq!(refused(page).await, ImageError::NotAnImage);
+        let untyped = typed("application/octet-stream", b"<html>");
+        assert_eq!(refused(untyped).await, ImageError::NotAnImage);
+    })
+    .expect("runtime");
+}
+
+#[test]
+fn an_untyped_image_is_stored_by_its_signature() {
+    scenario!(|api| {
+        serve(&api, "/raw", typed("application/octet-stream", PNG)).await;
+        let rig = Rig::new(&api);
+        rig.images.path(url("/raw")).await.expect("stored");
+    });
+}
+
+#[test]
+fn an_over_size_response_is_too_large_and_not_stored() {
+    block_on(async {
+        let size = usize::try_from(gatuno_images::MAX_FILE_BYTES).expect("usize");
+        let big = typed("image/png", &vec![0; size.saturating_add(1)]);
+        assert_eq!(refused(big).await, ImageError::TooLarge);
+    })
+    .expect("runtime");
+}
+
+#[test]
+fn a_failed_status_is_a_miss_and_a_closed_port_is_unreachable() {
+    scenario!(|api| {
+        let rig = Rig::new(&api);
+        assert_eq!(rig.images.path(url("/none")).await, Err(ImageError::Miss));
+        let closed = "http://127.0.0.1:1/a.png";
+        assert_eq!(
+            rig.images.path(url(closed)).await,
+            Err(ImageError::Unreachable)
+        );
+    });
+}
+
+#[test]
+fn another_host_gets_no_credentials() {
+    scenario!(|api| {
+        let other = HttpMock::start().await;
+        serve(&other, "/a.png", image()).await;
+        let rig = Rig::new(&api);
+        let source = format!("{}/a.png", other.uri());
+        rig.images.path(url(&source)).await.expect("stored");
+        let seen = other.server().received_requests().await.unwrap_or_default();
+        let names: Vec<String> = seen
+            .iter()
+            .flat_map(|request| request.headers.keys().map(ToString::to_string))
+            .collect();
+        assert!(names.iter().any(|name| name == "referer"));
+        for secret in ["authorization", "cookie", "x-device-id"] {
+            assert!(!names.iter().any(|name| name == secret), "{secret} sent");
+        }
+    });
+}
+
+/// Room for two images.
+const TWO: u64 = 28;
+
+#[test]
+fn the_least_recently_used_unpinned_file_leaves_first() {
+    scenario!(|api| {
+        assert_eq!(u64::try_from(PNG.len()), Ok(TWO / 2));
+        for route in ["/a", "/b", "/c"] {
+            serve(&api, route, image()).await;
+        }
+        let rig = Rig::new(&api).with_cap(TWO);
+        let first = rig.images.path(cover(BOOK, "/a")).await.expect("a");
+        let second = rig.images.path(cover(OTHER_BOOK, "/b")).await.expect("b");
+        rig.images
+            .path(cover(BOOK, "/a"))
+            .await
+            .expect("used again");
+        let third = rig.images.path(cover(THIRD_BOOK, "/c")).await.expect("c");
+        assert!(first.exists() && third.exists() && !second.exists());
+    });
+}
+
+#[test]
+fn a_pinned_cover_is_neither_evicted_nor_counted() {
+    scenario!(|api| {
+        for route in ["/a", "/b", "/c"] {
+            serve(&api, route, image()).await;
+        }
+        let rig = Rig::new(&api).with_cap(TWO);
+        rig.images
+            .pin(&book(BOOK), "download")
+            .expect("before the file");
+        let pinned = rig.images.path(cover(BOOK, "/a")).await.expect("a");
+        let second = rig.images.path(cover(OTHER_BOOK, "/b")).await.expect("b");
+        let third = rig.images.path(cover(THIRD_BOOK, "/c")).await.expect("c");
+        assert!(pinned.exists() && second.exists() && third.exists());
+    });
+}
+
+#[test]
+fn a_cover_stays_pinned_until_every_owner_unpins_it_also_after_a_restart() {
+    scenario!(|api| {
+        serve(&api, "/a", image()).await;
+        let rig = Rig::new(&api);
+        let owned = book(BOOK);
+        let file = rig.images.path(cover(BOOK, "/a")).await.expect("a");
+        rig.images.pin(&owned, "download").expect("pin");
+        rig.images.pin(&owned, "library").expect("pin");
+        let images = rig.reopen(&api);
+        images.unpin(&owned, "download").expect("unpin");
+        assert_eq!(images.remove(&owned), Err(CoverError::Pinned));
+        assert!(file.exists());
+        images.unpin(&owned, "library").expect("unpin");
+        images.remove(&owned).expect("removed");
+        images.remove(&owned).expect("nothing left");
+        assert!(!file.exists());
+        assert_eq!(rig.rows(), 0);
+    });
+}
+
+#[test]
+fn nothing_is_written_outside_the_cover_and_store_directories() {
+    scenario!(|api| {
+        serve(&api, "/a", image()).await;
+        let rig = Rig::new(&api);
+        rig.images.path(url("/a")).await.expect("a");
+        let entries: Vec<_> = std::fs::read_dir(rig.root())
+            .expect("root")
+            .flatten()
+            .collect();
+        assert!(entries.iter().all(|entry| entry.path() == rig.covers()));
+        let resource = ImageResource::Url {
+            source: "/a".to_owned(),
+        };
+        assert!(
+            rig.images
+                .path(resource)
+                .await
+                .expect("hit")
+                .starts_with(rig.covers())
+        );
+    });
+}
