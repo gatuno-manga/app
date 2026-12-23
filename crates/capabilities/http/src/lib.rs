@@ -43,7 +43,7 @@ pub use client::{Config, Http};
 pub use constants::endpoint;
 pub use error::{BaseUrlAlreadySet, BuildError, HttpError};
 pub use reachability::Reachability;
-pub use request::{RequestBuilder, Target};
+pub use request::{RequestBuilder, Target, Timeouts};
 pub use response::Response;
 pub use transport::{Reply, ReplyFuture, SentRequest, TransportFailure, WireResponse};
 pub use watch::Watch;

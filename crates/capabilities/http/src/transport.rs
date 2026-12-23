@@ -7,6 +7,7 @@ use std::future::Future;
 use std::pin::Pin;
 #[cfg(feature = "test-support")]
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
 use http::header::CONTENT_LENGTH;
@@ -15,6 +16,7 @@ use url::Url;
 
 use crate::constants::{CONNECT_TIMEOUT, RECEIVE_TIMEOUT};
 use crate::error::{BuildError, HttpError};
+use crate::request::Timeouts;
 
 /// One request as it goes on the wire, after the origin rule.
 #[derive(Debug, Clone)]
@@ -145,27 +147,83 @@ impl Transport {
     }
 
     pub async fn send(&self, request: SentRequest) -> Reply {
-        self.send_capped(request, None).await
+        self.send_within(request, Limits::default()).await
     }
 
-    /// [`Transport::send`] with a limit on the body, in bytes. A response that declares more, or
-    /// reaches more, is dropped as [`TransportFailure::TooLarge`].
-    pub async fn send_capped(&self, request: SentRequest, limit: Option<u64>) -> Reply {
-        let limit = limit.unwrap_or(u64::MAX);
+    /// [`Transport::send`] under the limits of one request. A response that declares more
+    /// bytes than `max_body`, or reaches more, is dropped as [`TransportFailure::TooLarge`];
+    /// one that is slower than the timeouts is [`TransportFailure::Transient`].
+    pub async fn send_within(&self, request: SentRequest, limits: Limits) -> Reply {
         match self {
-            Self::Network(client) => send_over(client, request, limit).await,
+            Self::Network(client) => send_over(client, request, &Waits::of(limits)).await,
             #[cfg(feature = "test-support")]
-            Self::Scripted(scripted) => within(scripted.send(request).await?, limit),
+            Self::Scripted(scripted) => scripted_reply(scripted, request, limits).await,
         }
     }
 }
 
-/// What every network client is built from; trust is left to the platform verifier.
+/// The limits one request asks for; the default is no limit on the body and the timeouts of
+/// `SYNC-O6`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Limits {
+    /// The most bytes of response body to read, if limited.
+    pub max_body: Option<u64>,
+    /// The timeouts of the request, when it has its own.
+    pub timeouts: Option<Timeouts>,
+}
+
+/// How long one request over the network waits, and the most body bytes it reads.
+struct Waits {
+    /// Until the response starts: the connection, the request and the status line.
+    start: Duration,
+    /// For each next part of the response body.
+    read: Duration,
+    size: u64,
+}
+
+impl Waits {
+    fn of(limits: Limits) -> Self {
+        Self {
+            start: limits.timeouts.map_or(RECEIVE_TIMEOUT, start_limit),
+            read: limits
+                .timeouts
+                .map_or(RECEIVE_TIMEOUT, |timeouts| timeouts.receive),
+            size: limits.max_body.unwrap_or(u64::MAX),
+        }
+    }
+}
+
+/// reqwest does not say when the body of a request has gone out, so the time to send it and the
+/// wait for the answer share one limit: their sum.
+const fn start_limit(timeouts: Timeouts) -> Duration {
+    timeouts.send.saturating_add(timeouts.receive)
+}
+
+/// A wait that ran out is a connection that timed out.
+async fn timed<T>(limit: Duration, wait: impl Future<Output = T>) -> Result<T, TransportFailure> {
+    tokio::time::timeout(limit, wait)
+        .await
+        .map_err(|_| TransportFailure::Transient)
+}
+
+/// The scripted answer, under the same size limit as a real one. A request with its own
+/// timeouts gives up when the answer does not start in time, as over the network; any other
+/// request waits as long as its caller does.
+#[cfg(feature = "test-support")]
+async fn scripted_reply(scripted: &Scripted, request: SentRequest, limits: Limits) -> Reply {
+    let wire = match limits.timeouts {
+        Some(timeouts) => timed(start_limit(timeouts), scripted.send(request)).await?,
+        None => scripted.send(request).await,
+    };
+    within(wire?, limits.max_body.unwrap_or(u64::MAX))
+}
+
+/// What every network client is built from; trust is left to the platform verifier. The receive
+/// timeout is not set here: [`send_over`] applies it, so a request can bring its own.
 fn builder() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(CONNECT_TIMEOUT)
-        .read_timeout(RECEIVE_TIMEOUT)
 }
 
 /// One root from PEM. reqwest reads PEM that holds no certificate as no root at all, so a text
@@ -180,19 +238,20 @@ fn root_of(pem: &str) -> Result<reqwest::Certificate, BuildError> {
     }
 }
 
-async fn send_over(client: &reqwest::Client, request: SentRequest, limit: u64) -> Reply {
+async fn send_over(client: &reqwest::Client, request: SentRequest, waits: &Waits) -> Reply {
     let mut builder = client
         .request(request.method, request.url)
         .headers(request.headers);
     if let Some(body) = request.body {
         builder = builder.body(body);
     }
-    let response = builder.send().await.map_err(|error| failure_of(&error))?;
+    let sent = timed(waits.start, builder.send()).await?;
+    let response = sent.map_err(|error| failure_of(&error))?;
     let (status, headers) = (response.status(), response.headers().clone());
-    if declares_over(&headers, limit) {
+    if declares_over(&headers, waits.size) {
         return Err(TransportFailure::TooLarge);
     }
-    let body = read_body(response, limit).await?;
+    let body = read_body(response, waits).await?;
     Ok(WireResponse {
         status,
         headers,
@@ -200,13 +259,25 @@ async fn send_over(client: &reqwest::Client, request: SentRequest, limit: u64) -
     })
 }
 
-/// The body, chunk by chunk, given up as soon as it passes `limit`.
-async fn read_body(mut response: reqwest::Response, limit: u64) -> Result<Bytes, TransportFailure> {
+/// The body, chunk by chunk, given up as soon as it passes the size limit or a chunk is late.
+async fn read_body(
+    mut response: reqwest::Response,
+    waits: &Waits,
+) -> Result<Bytes, TransportFailure> {
     let mut body = BytesMut::new();
-    while let Some(chunk) = response.chunk().await.map_err(|error| failure_of(&error))? {
-        append(&mut body, &chunk, limit)?;
+    while let Some(chunk) = next_chunk(&mut response, waits.read).await? {
+        append(&mut body, &chunk, waits.size)?;
     }
     Ok(body.freeze())
+}
+
+async fn next_chunk(
+    response: &mut reqwest::Response,
+    limit: Duration,
+) -> Result<Option<Bytes>, TransportFailure> {
+    timed(limit, response.chunk())
+        .await?
+        .map_err(|error| failure_of(&error))
 }
 
 fn append(body: &mut BytesMut, chunk: &[u8], limit: u64) -> Result<(), TransportFailure> {

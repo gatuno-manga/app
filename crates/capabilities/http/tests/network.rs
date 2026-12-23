@@ -258,6 +258,38 @@ fn a_response_slower_than_the_receive_timeout_is_transient() {
     });
 }
 
+#[test]
+fn a_request_with_its_own_timeouts_outlasts_the_receive_timeout() {
+    run!(async {
+        let api = HttpMock::start().await;
+        let slow = ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(4));
+        serve(api.server(), "/slow", slow).await;
+        let patient = std::time::Duration::from_secs(30);
+        let reply = client!(&api, Some(&api.uri()))
+            .get("/slow")
+            .timeouts(patient, patient)
+            .send()
+            .await;
+        assert_eq!(reply.map(|reply| reply.status().as_u16()), Ok(200));
+    });
+}
+
+#[test]
+fn a_request_with_its_own_timeouts_is_transient_when_the_answer_starts_too_late() {
+    run!(async {
+        let api = HttpMock::start().await;
+        let slow = ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(4));
+        serve(api.server(), "/slow", slow).await;
+        let short = std::time::Duration::from_millis(500);
+        let reply = client!(&api, Some(&api.uri()))
+            .get("/slow")
+            .timeouts(short, short)
+            .send()
+            .await;
+        assert_eq!(reply.map(|_| ()), Err(HttpError::Transient));
+    });
+}
+
 const LIMIT: u64 = 1024;
 
 #[test]
