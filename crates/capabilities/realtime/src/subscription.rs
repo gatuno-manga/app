@@ -12,10 +12,10 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 /// The decoded messages of one topic, in the order the broker sent them.
 ///
-/// The stream ends when the connection ends: on [`crate::Realtime::disconnect`], on a lost
-/// connection, when the session ends or changes user, or when the broker grants another
-/// subscription to the same topic. Dropping it stops the decoding; the broker keeps the subscription until the
-/// connection ends.
+/// The stream stays open across a reconnect: the client subscribes again to its topic on the new
+/// connection. It ends on [`crate::Realtime::disconnect`], when the session ends or changes
+/// user, or when the broker grants another subscription to the same topic. Dropping it stops
+/// the decoding; the broker keeps the subscription until the connection ends.
 #[derive(Debug)]
 pub struct Subscription<T> {
     receiver: UnboundedReceiver<T>,
@@ -35,8 +35,10 @@ impl<T> Subscription<T> {
 /// What happened to one payload.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Delivery {
-    /// It went to the stream, or the decode function rejected it.
+    /// It went to the stream.
     Handled,
+    /// The decode function rejected it.
+    Rejected,
     /// Nobody reads the stream any more.
     Unread,
 }
@@ -54,7 +56,8 @@ where
     Arc::new(
         move |payload| match decode(payload).map(|message| sender.send(message)) {
             Some(Err(_)) => Delivery::Unread,
-            Some(Ok(())) | None => Delivery::Handled,
+            Some(Ok(())) => Delivery::Handled,
+            None => Delivery::Rejected,
         },
     )
 }
@@ -140,12 +143,43 @@ impl Routes {
         self.lock().clear();
     }
 
-    /// Hands a payload to the stream of its topic. A message on a topic nobody subscribed to is
-    /// dropped. The decode function runs outside the lock.
+    /// The topics with a granted subscription, to subscribe to again on a new connection.
+    pub(super) fn topics(&self) -> Vec<String> {
+        let slots = self.lock();
+        let mut topics: Vec<String> = slots
+            .iter()
+            .filter(|(_, slot)| slot.active.is_some())
+            .map(|(topic, _)| topic.clone())
+            .collect();
+        drop(slots);
+        topics.sort();
+        topics
+    }
+
+    /// Ends the stream of `topic`, for a subscription the broker refused on a reconnect.
+    pub(super) fn drop_topic(&self, topic: &str) {
+        self.lock().remove(topic);
+    }
+
+    /// Hands a payload to the stream of its topic. A message on a topic nobody subscribed to,
+    /// and a payload the decode function rejects, are dropped and logged with the topic, never
+    /// the content. The decode function runs outside the lock.
     pub(super) fn deliver(&self, topic: &str, payload: &[u8]) {
         let sink = target_in(&self.lock(), topic);
-        sink.filter(|sink| sink(payload) == Delivery::Unread)
-            .iter()
-            .for_each(|unread| self.remove(topic, unread));
+        let delivery = sink.map(|sink| (sink(payload), sink));
+        match delivery {
+            None => log_foreign(topic),
+            Some((Delivery::Rejected, _)) => log_rejected(topic),
+            Some((Delivery::Unread, sink)) => self.remove(topic, &sink),
+            Some((Delivery::Handled, _)) => (),
+        }
     }
+}
+
+fn log_foreign(topic: &str) {
+    tracing::warn!(topic, "dropped a message on a topic nobody subscribed to");
+}
+
+fn log_rejected(topic: &str) {
+    tracing::warn!(topic, "dropped a payload the decode function rejected");
 }

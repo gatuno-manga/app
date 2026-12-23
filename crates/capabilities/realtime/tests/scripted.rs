@@ -238,7 +238,7 @@ fn fixture_refreshing(
 async fn connected() -> Result<(Fixture, Remote), Failure> {
     let (link, remote) = Link::scripted();
     let fixture = fixture(vec![ready(Ok(link))])?;
-    match fixture.realtime.connect(TLS).await {
+    match fixture.realtime.connect_once(TLS).await {
         ConnectOutcome::Connected => Ok((fixture, remote)),
         other => Err(format!("not connected: {other:?}").into()),
     }
@@ -265,13 +265,13 @@ async fn subscribed(
 async fn attempts(realtime: &Realtime, count: usize) -> Vec<ConnectOutcome> {
     let mut outcomes = Vec::new();
     for _attempt in 0..count {
-        outcomes.push(realtime.connect(TLS).await);
+        outcomes.push(realtime.connect_once(TLS).await);
     }
     outcomes
 }
 
 async fn connecting(realtime: Arc<Realtime>) -> ConnectOutcome {
-    realtime.connect(TLS).await
+    realtime.connect_once(TLS).await
 }
 
 /// Why each of `topics` got no subscription, `None` for one that got it.
@@ -308,7 +308,7 @@ fn passwords(realtime: &Realtime) -> Vec<String> {
 fn the_connect_goes_to_the_host_of_the_server_on_the_advertised_port() {
     run!(async {
         let fixture = fixture(Vec::new()).expect("fixture");
-        fixture.realtime.connect(TLS).await;
+        fixture.realtime.connect_once(TLS).await;
         let sent = fixture.realtime.recorded();
         let request = sent.first().expect("one connect");
         assert_eq!(sent.len(), 1);
@@ -327,7 +327,7 @@ fn the_port_and_the_path_of_the_server_address_are_not_used() {
         let session = try_session("http://10.0.2.2:3000", &auth, port).expect("session");
         let (realtime, _calls) =
             fixture_over(session, Some("http://10.0.2.2:3000/api"), Vec::new()).expect("client");
-        realtime.connect(PLAIN).await;
+        realtime.connect_once(PLAIN).await;
         let sent = realtime.recorded();
         let request = sent.first().expect("one connect");
         assert_eq!((request.host.as_str(), request.port), ("10.0.2.2", 1883));
@@ -339,7 +339,7 @@ fn the_port_and_the_path_of_the_server_address_are_not_used() {
 fn the_connect_authenticates_with_the_user_id_and_the_access_token() {
     run!(async {
         let fixture = fixture(Vec::new()).expect("fixture");
-        fixture.realtime.connect(TLS).await;
+        fixture.realtime.connect_once(TLS).await;
         let sent = fixture.realtime.recorded();
         let request = sent.first().expect("one connect");
         assert_eq!(request.username, USER);
@@ -353,7 +353,7 @@ fn the_connect_authenticates_with_the_user_id_and_the_access_token() {
 fn the_debug_print_of_a_request_does_not_show_the_token() {
     run!(async {
         let fixture = fixture(Vec::new()).expect("fixture");
-        fixture.realtime.connect(TLS).await;
+        fixture.realtime.connect_once(TLS).await;
         let token = token_of(&fixture).expect("token");
         let printed = format!("{:?}", fixture.realtime.recorded());
         assert!(printed.contains("gatuno.example"));
@@ -388,7 +388,7 @@ fn every_failure_has_its_own_outcome() {
 fn no_broker_is_an_outcome_and_no_attempt() {
     run!(async {
         let fixture = fixture(Vec::new()).expect("fixture");
-        let outcome = fixture.realtime.connect(Broker::None).await;
+        let outcome = fixture.realtime.connect_once(Broker::None).await;
         assert_eq!(outcome, ConnectOutcome::NoBroker);
         assert!(fixture.realtime.recorded().is_empty());
     });
@@ -398,7 +398,7 @@ fn no_broker_is_an_outcome_and_no_attempt() {
 fn an_https_server_with_a_plain_broker_is_refused_without_an_attempt() {
     run!(async {
         let fixture = fixture(Vec::new()).expect("fixture");
-        let outcome = fixture.realtime.connect(PLAIN).await;
+        let outcome = fixture.realtime.connect_once(PLAIN).await;
         assert_eq!(outcome, ConnectOutcome::InsecureBrokerRefused);
         assert!(fixture.realtime.recorded().is_empty());
     });
@@ -413,8 +413,8 @@ fn an_http_server_connects_plain_or_over_tls() {
         let session = try_session("http://gatuno.lan", &auth, port).expect("session");
         let (realtime, _calls) =
             fixture_over(session, Some("http://gatuno.lan"), Vec::new()).expect("client");
-        realtime.connect(PLAIN).await;
-        realtime.connect(TLS).await;
+        realtime.connect_once(PLAIN).await;
+        realtime.connect_once(TLS).await;
         let sent = realtime.recorded();
         let asked: Vec<_> = sent.iter().map(|request| request.security).collect();
         assert_eq!(asked, [Security::Plain, Security::Tls]);
@@ -429,7 +429,7 @@ fn the_token_of_another_host_is_never_sent() {
         let auth = signed_in().expect("auth");
         let session = try_session("https://other.example", &auth, port).expect("session");
         let (realtime, _calls) = fixture_over(session, Some(SERVER), Vec::new()).expect("client");
-        assert_eq!(realtime.connect(TLS).await, ConnectOutcome::NoSession);
+        assert_eq!(realtime.connect_once(TLS).await, ConnectOutcome::NoSession);
         assert!(realtime.recorded().is_empty());
     });
 }
@@ -442,7 +442,7 @@ fn the_token_of_another_origin_of_the_host_is_never_sent() {
         let auth = signed_in().expect("auth");
         let session = try_session("http://gatuno.example", &auth, port).expect("session");
         let (realtime, _calls) = fixture_over(session, Some(SERVER), Vec::new()).expect("client");
-        assert_eq!(realtime.connect(TLS).await, ConnectOutcome::NoSession);
+        assert_eq!(realtime.connect_once(TLS).await, ConnectOutcome::NoSession);
         assert!(realtime.recorded().is_empty());
     });
 }
@@ -453,7 +453,7 @@ fn a_signed_out_session_makes_no_attempt() {
         let port = Arc::new(ScriptedPort::default());
         let session = try_session(SERVER, &TestAuth::SignedOut, port).expect("session");
         let (realtime, _calls) = fixture_over(session, Some(SERVER), Vec::new()).expect("client");
-        assert_eq!(realtime.connect(TLS).await, ConnectOutcome::NoSession);
+        assert_eq!(realtime.connect_once(TLS).await, ConnectOutcome::NoSession);
         assert!(realtime.recorded().is_empty());
     });
 }
@@ -465,14 +465,14 @@ fn without_a_server_no_attempt_is_made_until_one_is_set() {
         let auth = signed_in().expect("auth");
         let session = try_session(SERVER, &auth, port).expect("session");
         let (realtime, _calls) = fixture_over(session, None, Vec::new()).expect("client");
-        assert_eq!(realtime.connect(TLS).await, ConnectOutcome::NoSession);
+        assert_eq!(realtime.connect_once(TLS).await, ConnectOutcome::NoSession);
         assert!(realtime.recorded().is_empty());
 
         let address = ServerAddress::new(SERVER).expect("address");
         assert_eq!(realtime.set_server(address.clone()), Ok(()));
         assert_eq!(realtime.set_server(address.clone()), Err(ServerAlreadySet));
         assert_eq!(realtime.server(), Some(&address));
-        realtime.connect(TLS).await;
+        realtime.connect_once(TLS).await;
         assert_eq!(realtime.recorded().len(), 1);
     });
 }
@@ -487,7 +487,7 @@ fn the_client_never_connects_on_its_own() {
         assert!(fixture.realtime.recorded().is_empty());
 
         assert_eq!(
-            fixture.realtime.connect(TLS).await,
+            fixture.realtime.connect_once(TLS).await,
             ConnectOutcome::Connected
         );
         let mut remote = remote;
@@ -505,7 +505,7 @@ fn a_connect_while_connected_starts_no_second_connection() {
     run!(async {
         let (fixture, mut remote) = connected().await.expect("connected");
         assert_eq!(
-            fixture.realtime.connect(TLS).await,
+            fixture.realtime.connect_once(TLS).await,
             ConnectOutcome::Connected
         );
         assert_eq!(fixture.realtime.recorded().len(), 1);
@@ -545,12 +545,12 @@ fn a_rejected_token_is_refreshed_and_not_sent_twice() {
         let first = token_of(&fixture).expect("token");
 
         assert_eq!(
-            fixture.realtime.connect(TLS).await,
+            fixture.realtime.connect_once(TLS).await,
             ConnectOutcome::Rejected
         );
         assert_eq!(fixture.port.calls.load(Ordering::SeqCst), 1);
         assert_eq!(
-            fixture.realtime.connect(TLS).await,
+            fixture.realtime.connect_once(TLS).await,
             ConnectOutcome::Connected
         );
         assert_eq!(fixture.port.calls.load(Ordering::SeqCst), 1);
@@ -566,7 +566,7 @@ fn a_rejection_stays_a_rejection_when_the_refresh_fails() {
         let fixture =
             fixture_refreshing(replies, vec![RefreshOutcome::Transient]).expect("fixture");
         assert_eq!(
-            fixture.realtime.connect(TLS).await,
+            fixture.realtime.connect_once(TLS).await,
             ConnectOutcome::Rejected
         );
         assert_eq!(fixture.port.calls.load(Ordering::SeqCst), 1);
@@ -743,7 +743,7 @@ fn a_disconnect_that_comes_with_a_rejection_refreshes_nothing() {
         let reply = acting(&slot, disconnect, Err(ConnectFailure::Rejected));
         let fixture = fixture_refreshing(vec![reply], vec![renewed()]).expect("fixture");
         slot.set(Arc::clone(&fixture.realtime)).expect("empty slot");
-        let outcome = fixture.realtime.connect(TLS).await;
+        let outcome = fixture.realtime.connect_once(TLS).await;
         assert_eq!(outcome, ConnectOutcome::Disconnected);
         assert_eq!(fixture.port.calls.load(Ordering::SeqCst), 0);
     });
@@ -757,7 +757,7 @@ fn a_rejection_for_an_ended_session_refreshes_nothing() {
         let reply = acting(&slot, sign_out, Err(ConnectFailure::Rejected));
         let fixture = fixture_refreshing(vec![reply], vec![renewed()]).expect("fixture");
         slot.set(Arc::clone(&fixture.session)).expect("empty slot");
-        let outcome = fixture.realtime.connect(TLS).await;
+        let outcome = fixture.realtime.connect_once(TLS).await;
         assert_eq!(outcome, ConnectOutcome::NoSession);
         assert_eq!(fixture.port.calls.load(Ordering::SeqCst), 0);
     });
@@ -792,7 +792,7 @@ fn a_connection_made_for_an_older_generation_is_not_kept() {
         let fixture = fixture(vec![acting(&slot, sign_out, Ok(link))]).expect("fixture");
         slot.set(Arc::clone(&fixture.session)).expect("empty slot");
         assert_eq!(
-            fixture.realtime.connect(TLS).await,
+            fixture.realtime.connect_once(TLS).await,
             ConnectOutcome::NoSession
         );
         soon(remote.hung_up()).await.expect("hung up");
@@ -843,7 +843,7 @@ fn a_connect_after_a_sign_out_drops_the_connection_of_the_older_generation() {
         let stale = fixture.realtime.subscribe(TOPIC, text).await;
         assert_eq!(stale.err(), Some(SubscribeError::NotConnected));
         assert_eq!(
-            fixture.realtime.connect(TLS).await,
+            fixture.realtime.connect_once(TLS).await,
             ConnectOutcome::NoSession
         );
         soon(remote.hung_up()).await.expect("hung up");

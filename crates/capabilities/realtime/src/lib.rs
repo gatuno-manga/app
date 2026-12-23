@@ -1,9 +1,12 @@
 //! The realtime capability crate: the MQTT client of the app.
 //!
-//! One connect attempt per [`Realtime::connect`] call, to the broker the api advertises (a
-//! port and a TLS flag, or "no broker"), always on the host of the server address, with a
-//! typed [`ConnectOutcome`]. The client never connects on its own and never retries; the
-//! watchable status, the connect timeout and the reconnect are #597.
+//! [`Realtime::connect`] starts live sync against the broker the api advertises (a port and a
+//! TLS flag, or "no broker"), always on the host of the server address. The client never
+//! connects on its own. One attempt, [`Realtime::connect_once`], ends with a typed
+//! [`ConnectOutcome`] and is bounded by [`CONNECT_TIMEOUT`]; `connect` repeats attempts with
+//! a backoff after a lost connection, a network error and a first or second timeout, and
+//! reports [`Status`], a watchable value from a closed set ([`Realtime::status`]). Terminal
+//! statuses make no further attempt until the next connect call.
 //!
 //! The connect authenticates with the session's access token as the password and the user id
 //! as the username. The token is read from the session for every attempt, goes only to the
@@ -32,6 +35,8 @@ mod endpoint;
 mod link;
 mod network;
 mod outcome;
+mod run;
+mod status;
 mod subscription;
 mod tls;
 
@@ -45,6 +50,10 @@ pub use client::{Config, Realtime};
 pub use link::{ConnectFailure, ConnectFuture, ConnectReply, ConnectRequest, Link};
 pub use network::KEEP_ALIVE;
 pub use outcome::{Broker, BuildError, ConnectOutcome, Security, ServerAlreadySet, SubscribeError};
+pub use status::{
+    BACKOFF_CAP, BACKOFF_FACTOR, BACKOFF_FIRST, CONNECT_TIMEOUT, Status,
+    UNREACHABLE_AFTER_TIMEOUTS, backoff,
+};
 pub use subscription::Subscription;
 #[cfg(feature = "test-support")]
 pub use test_support::{LinkState, Remote};

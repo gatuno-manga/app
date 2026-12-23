@@ -23,7 +23,7 @@ gatuno-session = { path = "../session", version = "0.1.0" }
 rumqttc.workspace = true
 rustls-platform-verifier.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt", "sync"] }
+tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tracing.workspace = true
 
 # Test constructors and seams live behind `test-support` (#591). Off by default; enabled

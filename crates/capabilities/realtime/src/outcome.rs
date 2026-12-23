@@ -27,8 +27,8 @@ pub enum Security {
 
 /// How one connect call ended.
 ///
-/// The first seven are the set of #378. The last two say that no connection was kept because
-/// none was wanted any more; they map to the "idle" status of #597.
+/// The first seven are the set of #378, and `TimedOut` is added by #597. The last two say that
+/// no connection was kept because none was wanted any more; they map to the "idle" status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConnectOutcome {
     /// The broker accepted the connect, or a connection for this session is already up.
@@ -47,6 +47,8 @@ pub enum ConnectOutcome {
     /// Any other failure: the host was not found or not reached, the connection broke, or the
     /// broker answered something else than an accepted connect.
     NetworkError,
+    /// The broker did not answer within [`crate::CONNECT_TIMEOUT`]. The attempt was ended.
+    TimedOut,
     /// There is nobody to connect for: no server is set, nobody is signed in on it, or the
     /// session ended or changed user while the attempt ran. No credentials were sent in the
     /// first two cases; in the last the attempt was dropped where it stood, whatever it had
