@@ -223,51 +223,6 @@ fn a_transient_failure_keeps_the_tokens_and_fails_every_caller_with_a_typed_erro
 }
 
 #[test]
-fn a_network_failure_at_startup_keeps_the_stored_token_and_the_signed_in_state() {
-    // AUTH-O2: expired token, the refresh fails for a network reason.
-    let world = World::new().expect("setup");
-    let port = ScriptedPort::new(vec![RefreshOutcome::Transient], Gate::Open);
-    let session = world.session(&port, (100, 1_000)).expect("setup");
-    let result = block_on(session.refresh_if_expired()).expect("setup");
-    assert_eq!(result, Err(RefreshError::Transient));
-    assert!(signed_in(&session));
-    assert!(session.access_token_for(&world.origin).is_some());
-    assert_eq!(
-        world.stored_refresh().expect("setup").as_deref(),
-        Some("refresh")
-    );
-}
-
-#[test]
-fn an_expired_token_is_refreshed_at_startup() {
-    // AUTH-C12.
-    let world = World::new().expect("setup");
-    let port = ScriptedPort::new(vec![renewed()], Gate::Open);
-    let session = world.session(&port, (100, 1_000)).expect("setup");
-    assert_eq!(
-        block_on(session.refresh_if_expired()).expect("setup"),
-        Ok(())
-    );
-    assert_eq!(port.calls(), 1);
-    assert_eq!(
-        world.stored_refresh().expect("setup").as_deref(),
-        Some("rotated")
-    );
-}
-
-#[test]
-fn a_token_that_has_not_expired_is_not_refreshed_at_startup() {
-    let world = World::new().expect("setup");
-    let port = ScriptedPort::new(vec![renewed()], Gate::Open);
-    let session = world.session(&port, (2_000, 1_000)).expect("setup");
-    assert_eq!(
-        block_on(session.refresh_if_expired()).expect("setup"),
-        Ok(())
-    );
-    assert_eq!(port.calls(), 0);
-}
-
-#[test]
 fn a_refresh_with_no_session_fails_signed_out_without_calling_the_port() {
     let world = World::new().expect("setup");
     let port = ScriptedPort::new(vec![renewed()], Gate::Open);

@@ -136,18 +136,6 @@ impl Session {
         }
     }
 
-    /// Refreshes at startup when the stored access token has expired. Nothing happens when
-    /// there is no session or the token carries no expiry.
-    ///
-    /// # Errors
-    /// As [`Session::refresh`].
-    pub async fn refresh_if_expired(&self) -> Result<(), RefreshError> {
-        match self.access_expires_at() {
-            Some(expires_at) if self.state().clock.now_secs() >= expires_at => self.refresh().await,
-            _ => Ok(()),
-        }
-    }
-
     async fn lead(&self, sender: watch::Sender<Answer>) -> Result<(), RefreshError> {
         let _landing = Landing(&self.state().flights);
         let result = self.run().await;

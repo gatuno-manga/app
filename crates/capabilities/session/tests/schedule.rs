@@ -10,8 +10,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use gatuno_core::{ServerOrigin, UserId};
 use gatuno_session::{
-    Clock, Credentials, Owner, RefreshError, RefreshOutcome, RefreshPort, RefreshedTokens, Session,
-    SessionWiring, TestAuth, TestWiring, Token,
+    AuthState, Clock, Credentials, Owner, RefreshError, RefreshOutcome, RefreshPort,
+    RefreshedTokens, Session, SessionWiring, TestAuth, TestWiring, Token,
 };
 use gatuno_testkit::time::{Instant, sleep};
 use gatuno_testkit::{FakeSecretStore, block_on_paused};
@@ -420,4 +420,144 @@ fn build_schedules_on_the_runtime_it_is_given() {
     })
     .expect("scenario");
     assert_eq!(calls, [40]);
+}
+
+/// An expiry one hour before the start of a test: the token of a session left closed.
+const LONG_AGO: u64 = EPOCH - 3_600;
+/// An expiry 10 minutes after the start of a test.
+const IN_10_MIN: u64 = EPOCH + 600;
+
+/// A cold start: `Session::build` over a store that holds the tokens an earlier run saved. The
+/// access token expires `expires_at` seconds since the Unix epoch. Nothing but `build` and its
+/// schedule task touches the session.
+fn restarted(expires_at: u64, answers: Vec<RefreshOutcome>) -> Result<World, Box<dyn Error>> {
+    let store = Arc::new(FakeSecretStore::new());
+    let earlier = TestAuth::SignedIn {
+        user_id: UserId::new(USER)?,
+        roles: vec![],
+        expires_at,
+    };
+    drop(Session::with_auth_state(
+        store.clone(),
+        origin()?,
+        &earlier,
+    )?);
+    let port = port(answers, None);
+    let wiring = SessionWiring {
+        port: port.clone(),
+        clock: Arc::new(RuntimeClock(port.start)),
+    };
+    let session = Session::build(store.clone(), wiring, &Handle::try_current()?)?;
+    Ok(World {
+        session,
+        port,
+        store,
+    })
+}
+
+impl World {
+    fn signed_in(&self) -> bool {
+        matches!(self.session.auth_state().current(), AuthState::SignedIn(_))
+    }
+
+    /// The refresh token a later cold start reads back from the store.
+    fn stored_refresh(&self) -> Result<Option<Token>, Box<dyn Error>> {
+        let later = Session::with_auth_state(self.store.clone(), origin()?, &TestAuth::SignedOut)?;
+        Ok(later.refresh_token_for(&origin()?))
+    }
+}
+
+#[test]
+fn an_expired_token_is_refreshed_at_startup() {
+    // AUTH-C12: restored already expired; the schedule task refreshes it, once.
+    let (at_start, later, next, stored) = run(async {
+        let world = restarted(LONG_AGO, vec![renewed(10_000)])?;
+        settle().await;
+        let at_start = world.port.calls();
+        let stored = world.stored_refresh()?;
+        until(&world, 9_939).await;
+        let later = world.port.calls();
+        until(&world, 9_941).await;
+        Ok((at_start, later, world.port.calls(), stored))
+    })
+    .expect("scenario");
+    assert_eq!(at_start, [0]);
+    assert_eq!(stored, Some(Token::new("rotated")));
+    assert_eq!(later, [0]);
+    assert_eq!(next, [0, 9_940]);
+}
+
+#[test]
+fn a_token_that_has_not_expired_is_not_refreshed_at_startup() {
+    let (at_start, later) = run(async {
+        let world = restarted(IN_10_MIN, vec![renewed(10_000)])?;
+        settle().await;
+        let at_start = world.port.calls();
+        until(&world, 541).await;
+        Ok((at_start, world.port.calls()))
+    })
+    .expect("scenario");
+    assert!(at_start.is_empty());
+    assert_eq!(later, [540]);
+}
+
+#[test]
+fn a_refresh_refused_at_startup_ends_the_session_and_is_not_tried_again() {
+    // AUTH-C12 with the policy of #560: the session reports it ended and keeps the tokens for
+    // the sign-out flow of the app tier.
+    let (ended, signed_in, stored, calls) = run(async {
+        let world = restarted(LONG_AGO, vec![RefreshOutcome::Refused])?;
+        settle().await;
+        let ended = world.session.session_ended().current();
+        call_every_entry(&world).await;
+        until(&world, 1_000).await;
+        Ok((
+            ended,
+            world.signed_in(),
+            world.stored_refresh()?,
+            world.port.calls(),
+        ))
+    })
+    .expect("scenario");
+    assert_eq!(ended, 1);
+    assert!(signed_in);
+    assert_eq!(stored, Some(Token::new("refresh")));
+    assert_eq!(calls, [0]);
+}
+
+#[test]
+fn a_network_failure_at_startup_keeps_the_stored_token_and_the_signed_in_state() {
+    // AUTH-O2: restored already expired, the refresh fails for a reason that may pass.
+    let (ended, signed_in, stored, calls) = run(async {
+        let world = restarted(LONG_AGO, vec![])?;
+        until(&world, 100).await;
+        Ok((
+            world.session.session_ended().current(),
+            world.signed_in(),
+            world.stored_refresh()?,
+            world.port.calls(),
+        ))
+    })
+    .expect("scenario");
+    assert_eq!(ended, 0);
+    assert!(signed_in);
+    assert_eq!(stored, Some(Token::new("refresh")));
+    assert_eq!(calls, [0, 30, 90]);
+}
+
+#[test]
+fn a_start_in_the_background_refreshes_the_expired_token_on_resume() {
+    // The wiring of the app crate pauses at once when the process starts in the background.
+    let (paused, resumed) = run(async {
+        let world = restarted(LONG_AGO, vec![renewed(10_000)])?;
+        world.session.pause_refresh();
+        until(&world, 500).await;
+        let paused = world.port.calls();
+        world.session.resume_refresh();
+        settle().await;
+        Ok((paused, world.port.calls()))
+    })
+    .expect("scenario");
+    assert!(paused.is_empty());
+    assert_eq!(resumed, [500]);
 }

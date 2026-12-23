@@ -944,6 +944,10 @@ stays there. None of the three cases answers sign-in.
 **Scheduled refresh** (#561). `Session::build` starts one task on the runtime it
 is given. It refreshes 1 minute before expiry, backs off from 30 s to 5 min after
 a failure, and never starts a timed refresh less than 30 s after the one before.
+A token restored already expired is refreshed by that task as soon as it runs
+(`AUTH-C12`): the session has no separate startup refresh. A process that starts
+in the background is paused first, so it refreshes on resume or when the server
+is reachable.
 The delay is computed from the wall clock when it is planned: on new tokens and
 on resume, not when the clock changes. Sign-out leaves it idle. After a refused
 refresh the timer, the resume entry and the "server is reachable again" entry do
