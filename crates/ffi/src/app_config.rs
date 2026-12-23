@@ -18,6 +18,10 @@ use crate::session::{SecretAddress, SecretOwner, SecretStoreFailure};
 use crate::session::{SecretStore, Session};
 
 /// The paths and the device id candidate the shell hands to `Core`.
+///
+/// A callback of the record (`secret_store`, `biometric_prompt`) never calls the `Core`
+/// accessor of the shell: Rust calls it while `Core` is still being built, so the accessor
+/// would wait for the very start that is waiting for the callback (#564).
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct AppConfig {
     /// The directory of the bootstrap file.
