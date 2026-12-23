@@ -59,6 +59,8 @@ tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws
 hyper = { version = "=1.13.0", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
 http-body-util = "=0.1.5"
+# The refused port of gatuno-testkit (#687): a socket that is bound and never listens.
+socket2 = "=0.6.5"
 rumqttd = { version = "=0.20.0", default-features = false, features = ["use-rustls"] }
 rumqttc = { version = "=0.25.1", default-features = false, features = ["use-rustls"] }
 rustls-platform-verifier = { version = "=0.7.1", default-features = false }

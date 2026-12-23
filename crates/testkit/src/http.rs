@@ -1,8 +1,19 @@
-use wiremock::MockServer;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+/// The liveness endpoint `gatuno-http` probes at start (`endpoint::HEALTH_LIVENESS`; the testkit
+/// sits below that crate, and a test of the client pins the two together).
+const HEALTH_LIVENESS: &str = "/health/liveness";
+
+/// The lowest priority of wiremock (a higher number loses), so a test that mounts its own health
+/// stub is answered by that one.
+const DEFAULT_PRIORITY: u8 = u8::MAX;
 
 /// A plain-HTTP mock server on a random loopback port.
 ///
-/// Mount stubs on [`HttpMock::server`]; unmatched requests get a 404. The
+/// Mount stubs on [`HttpMock::server`]; unmatched requests get a 404, except `GET
+/// /health/liveness`, which answers 200 at the lowest priority so a client built over the mock
+/// stays reachable (#653). [`HttpMock::start_without_health`] leaves it out. The
 /// server stops when the fixture is dropped, and wiremock verifies the
 /// expectations of every mounted stub at that point.
 #[derive(Debug)]
@@ -11,8 +22,22 @@ pub struct HttpMock {
 }
 
 impl HttpMock {
-    /// Starts the server.
+    /// Starts the server with the health endpoint answering 200. A stub a test mounts for the
+    /// same path wins over it.
     pub async fn start() -> Self {
+        let this = Self::start_without_health().await;
+        Mock::given(method("GET"))
+            .and(path(HEALTH_LIVENESS))
+            .respond_with(ResponseTemplate::new(200))
+            .with_priority(DEFAULT_PRIORITY)
+            .mount(&this.server)
+            .await;
+        this
+    }
+
+    /// Starts the server with nothing mounted: the health endpoint gets a 404, for the tests of
+    /// the probe.
+    pub async fn start_without_health() -> Self {
         Self {
             server: MockServer::start().await,
         }

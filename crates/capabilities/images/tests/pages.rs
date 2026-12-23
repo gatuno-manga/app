@@ -12,7 +12,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use gatuno_core::{BookId, ServerAddress, ServerOrigin};
-use gatuno_http::endpoint::HEALTH_LIVENESS;
 use gatuno_http::{Config, Http, Reachability, ReplyFuture, SentRequest, WireResponse};
 use gatuno_images::bound::{Bound, FreeSpace};
 use gatuno_images::{Directories, ImageError, ImageResource, Images, PAGE_CAP_BYTES, PageResource};
@@ -48,13 +47,6 @@ async fn serve(api: &HttpMock, route: &str, template: ResponseTemplate) {
         .respond_with(template)
         .mount(api.server())
         .await;
-}
-
-/// A server whose health endpoint answers, so the probe of the client finds it reachable.
-async fn answering() -> HttpMock {
-    let api = HttpMock::start().await;
-    serve(&api, HEALTH_LIVENESS, ResponseTemplate::new(200)).await;
-    api
 }
 
 async fn serve_images(api: &HttpMock, routes: &[&str]) {
@@ -174,7 +166,7 @@ fn keys_of(connection: &Connection) -> Vec<String> {
 macro_rules! scenario {
     (|$api:ident| $body:block) => {
         block_on(async {
-            let $api = answering().await;
+            let $api = HttpMock::start().await;
             $body
         })
         .expect("runtime")
@@ -237,7 +229,7 @@ fn hexadecimal(key: &str) -> bool {
 #[test]
 fn the_key_is_a_hash_and_one_id_on_two_origins_is_two_entries() {
     scenario!(|api| {
-        let other = answering().await;
+        let other = HttpMock::start().await;
         serve_images(&api, &["/p1"]).await;
         serve_images(&other, &["/p1"]).await;
         let rig = Rig::new(&api);
@@ -271,7 +263,7 @@ fn the_key_is_the_same_after_a_restart_and_differs_by_id() {
 
 /// How many of two pages stay under a bound.
 async fn kept_of_two(ceiling: u64, free: u64) -> usize {
-    let api = answering().await;
+    let api = HttpMock::start().await;
     serve_images(&api, &["/p1", "/p2"]).await;
     let rig = Rig::new(&api).bounded(ceiling, free);
     rig.fetch("p1").await;
@@ -393,7 +385,7 @@ fn pages_and_covers_do_not_count_against_each_other() {
 }
 
 async fn refused(template: ResponseTemplate) -> ImageError {
-    let api = answering().await;
+    let api = HttpMock::start().await;
     serve(&api, "/p1", template).await;
     let rig = Rig::new(&api);
     let error = rig.images.page(page("p1")).await.expect_err("refused");
@@ -456,7 +448,7 @@ async fn asked_again(api: &HttpMock, rig: &Rig) -> Recovered {
 
 /// Caches `p1`, leaves `left` in its file, and asks again with no report.
 async fn asked_again_with(left: &[u8]) -> Recovered {
-    let api = answering().await;
+    let api = HttpMock::start().await;
     serve_images(&api, &["/p1"]).await;
     let rig = Rig::new(&api);
     leave(&rig.fetch("p1").await, left);
@@ -482,7 +474,7 @@ fn a_page_that_has_not_the_bytes_of_its_row_is_fetched_again() {
 /// Caches `p1`, leaves `left` in its file, and reports it as the decoder would. Answers the
 /// rows and the files the report left, then what asking again gives.
 async fn reported_with(left: &[u8]) -> ((i64, usize), Recovered) {
-    let api = answering().await;
+    let api = HttpMock::start().await;
     serve_images(&api, &["/p1"]).await;
     let rig = Rig::new(&api);
     leave(&rig.fetch("p1").await, left);
