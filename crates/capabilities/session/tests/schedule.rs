@@ -334,6 +334,18 @@ fn a_refused_refresh_stops_the_schedule_and_the_entries_until_new_tokens() {
 }
 
 #[test]
+fn a_refused_certificate_is_not_retried_on_a_timer_and_keeps_the_tokens() {
+    let (calls, signed_in) = run(async {
+        let world = world(600, vec![RefreshOutcome::Untrusted])?;
+        until(&world, 1_751).await;
+        Ok((world.port.calls(), world.session.session_ended().current()))
+    })
+    .expect("scenario");
+    assert_eq!(calls, [540]);
+    assert_eq!(signed_in, 0);
+}
+
+#[test]
 fn a_refusal_of_a_direct_refresh_also_stops_the_timer() {
     let calls = run(async {
         let world = world(600, vec![RefreshOutcome::Refused])?;

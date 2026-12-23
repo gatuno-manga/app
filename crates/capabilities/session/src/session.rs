@@ -484,6 +484,7 @@ fn verdict(start: &RefreshStart, outcome: RefreshOutcome) -> Result<Credentials,
             tokens.refresh,
         )),
         RefreshOutcome::Refused => Err(RefreshError::SessionEnded),
+        RefreshOutcome::Untrusted => Err(RefreshError::Untrusted),
         RefreshOutcome::Transient => Err(RefreshError::Transient),
     }
 }

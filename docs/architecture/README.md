@@ -1139,10 +1139,15 @@ until the first fetch answers.
 **Session rules** (d45): credentials are attached only to the origin that
 issued them. Only a refused refresh ends the session: a 401, or a 403 with the
 api's JSON error body, from the refresh endpoint (the `http` side decides this
-and answers `session` through a port with three outcomes: new tokens, refused,
-transient). A timeout, network error, 429, 5xx or a 403 without the api's
-error body keeps the tokens and fails the waiting requests with a typed
-transient error (#560). New tokens are saved before the
+and answers `session` through a port with four outcomes: new tokens, refused,
+untrusted, transient). A timeout, network error, 429, 5xx or a 403 without the
+api's error body keeps the tokens and fails the waiting requests with a typed
+transient error (#560). The transport failures of the refresh call map as
+follows (#686): a refused certificate is `untrusted`, the waiting requests
+fail with the TLS error code, and the scheduled refresh does not retry on a
+timer (resume, "reachable again", new tokens or a 401 on a request try
+again); offline, a broken connection or timeout, and an answer over the size
+limit are `transient`, with the backoff. New tokens are saved before the
 waiting requests are released. `realtime` gets its token through the same
 single-flight entry.
 

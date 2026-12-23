@@ -26,6 +26,9 @@ pub enum RefreshOutcome {
     /// The endpoint refused the refresh token: it answered 401, or 403 with the api's JSON
     /// error body. Only this outcome ends the session.
     Refused,
+    /// The verifier refused the server's certificate. The tokens are kept, and nothing retries
+    /// on its own: the same certificate would be refused again.
+    Untrusted,
     /// Anything else: a timeout, a network error, a 429, a 5xx, or a 403 without the api's
     /// error body (a reverse proxy, a firewall or a captive portal). The tokens are kept.
     Transient,
@@ -34,7 +37,7 @@ pub enum RefreshOutcome {
 /// The refresh request, implemented by the `http` side (#563).
 ///
 /// `Refused` means a 401, or a 403 with the api's error body, from the refresh endpoint. Every
-/// other failure is `Transient`.
+/// other failure is `Transient`, except a refused certificate, which is `Untrusted`.
 #[async_trait::async_trait]
 pub trait RefreshPort: Send + Sync + std::fmt::Debug {
     /// Exchanges `refresh_token` at the refresh endpoint of `origin`.
@@ -53,6 +56,10 @@ pub enum RefreshError {
     /// The refresh failed for a reason that may pass. The tokens are kept.
     #[error("refresh failed transiently")]
     Transient,
+    /// The certificate of the server was refused. The tokens are kept and the scheduled refresh
+    /// does not retry on a timer: the waiting requests fail with the TLS error.
+    #[error("untrusted certificate")]
+    Untrusted,
     /// The refresh was refused. The session reported it ended; the app tier signs out.
     #[error("session ended")]
     SessionEnded,

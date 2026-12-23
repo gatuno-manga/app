@@ -19,7 +19,7 @@ use crate::reachability::{Health, Link, Monitor, Reachability, drive};
 use crate::refresh::{HttpRefresh, carries_bearer, is_unauthenticated, renew, retries_after_401};
 use crate::request::{Refusal, RequestBuilder, Spec, Target};
 use crate::response::Response;
-use crate::transport::{Limits, Reply, SentRequest, Transport, WireResponse};
+use crate::transport::{Limits, Reply, SentRequest, Transport, TransportFailure, WireResponse};
 use crate::watch::Watch;
 
 /// What the client is built from, all values: `Core` (#380) reads the bootstrap file and the
@@ -318,18 +318,25 @@ impl Link {
 
 impl Link {
     /// Sends a request to the server and follows the redirects that stay on it, so nothing but
-    /// the server answers for it. Every reply counts for reachability. `None` when there is no
-    /// answer of the server.
+    /// the server answers for it. Every reply counts for reachability.
+    ///
+    /// # Errors
+    /// The [`TransportFailure`] of the call. `Ok(None)` when there is no answer of the server: a
+    /// redirect off it, or a chain that did not end.
     pub async fn ask_server(
         &self,
         base: &ServerOrigin,
         request: SentRequest,
-    ) -> Option<WireResponse> {
+    ) -> Result<Option<WireResponse>, TransportFailure> {
         ask_from(self, base, request).await
     }
 }
 
-async fn ask_from(link: &Link, base: &ServerOrigin, request: SentRequest) -> Option<WireResponse> {
+async fn ask_from(
+    link: &Link,
+    base: &ServerOrigin,
+    request: SentRequest,
+) -> Result<Option<WireResponse>, TransportFailure> {
     let mut hop = Hop {
         method: request.method,
         url: request.url,
@@ -339,14 +346,14 @@ async fn ask_from(link: &Link, base: &ServerOrigin, request: SentRequest) -> Opt
     for _redirect in 0..=MAX_REDIRECTS {
         let reply = link.transport.send(as_sent(&hop)).await;
         link.monitor.observe(&reply);
-        let wire = reply.ok()?;
+        let wire = reply?;
         match redirect(&hop, &wire) {
             Some(next) if is_on(base, &next.url) => hop = next,
-            Some(_) => return None,
-            None => return Some(wire),
+            Some(_) => return Ok(None),
+            None => return Ok(Some(wire)),
         }
     }
-    None
+    Ok(None)
 }
 
 fn as_sent(hop: &Hop) -> SentRequest {
