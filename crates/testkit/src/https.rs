@@ -21,7 +21,7 @@ use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs
 use tokio_rustls::rustls::{AlertDescription, Error as TlsError, ServerConfig};
 
 use crate::tls::IssuedCertificate;
-use crate::{TestCa, TestkitError};
+use crate::{TestCa, TestkitError, Validity};
 
 /// A request the listener got, after the TLS handshake.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +60,9 @@ pub enum Refusal {
     /// The client got the certificate and sent the `bad_certificate` alert, which rustls sends
     /// for a certificate that is not valid for the name the client connected under.
     BadCertificate,
+    /// The client got the certificate and sent the `certificate_expired` alert, which rustls
+    /// sends for a certificate whose validity period has ended or has not started.
+    OutsideValidity,
     /// Another alert, or the connection broke before the handshake ended.
     Other,
 }
@@ -70,8 +73,17 @@ impl Refusal {
             .get_ref()
             .and_then(|inner| inner.downcast_ref::<TlsError>());
         match cause {
-            Some(TlsError::AlertReceived(AlertDescription::UnknownCA)) => Self::UnknownIssuer,
-            Some(TlsError::AlertReceived(AlertDescription::BadCertificate)) => Self::BadCertificate,
+            Some(TlsError::AlertReceived(alert)) => Self::of_alert(*alert),
+            _ => Self::Other,
+        }
+    }
+
+    /// What the alert of the client says of the certificate.
+    const fn of_alert(alert: AlertDescription) -> Self {
+        match alert {
+            AlertDescription::UnknownCA => Self::UnknownIssuer,
+            AlertDescription::BadCertificate => Self::BadCertificate,
+            AlertDescription::CertificateExpired => Self::OutsideValidity,
             _ => Self::Other,
         }
     }
@@ -134,7 +146,21 @@ impl HttpsListener {
         host: &str,
         script: impl Fn(&ReceivedRequest) -> ScriptedResponse + Send + Sync + 'static,
     ) -> Result<Self, TestkitError> {
-        let acceptor = acceptor(&authority.issue(host)?)?;
+        Self::start_dated(authority, (host, Validity::Current), script).await
+    }
+
+    /// [`HttpsListener::start`] with the validity period of the certificate chosen: a server
+    /// whose certificate has expired or is not valid yet.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`HttpsListener::start`].
+    pub async fn start_dated(
+        authority: &TestCa,
+        (host, validity): (&str, Validity),
+        script: impl Fn(&ReceivedRequest) -> ScriptedResponse + Send + Sync + 'static,
+    ) -> Result<Self, TestkitError> {
+        let acceptor = acceptor(&authority.issue_dated(host, validity)?)?;
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         let addr = listener.local_addr()?;
         let (refused, refusals) = unbounded_channel();
