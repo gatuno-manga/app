@@ -29,12 +29,25 @@ impl SettingsFile {
         PathBuf::from(name)
     }
 
+    /// The copy of a corrupt file: the file name with `.corrupt` appended.
+    #[must_use]
+    pub fn corrupt_path(&self) -> PathBuf {
+        let mut name = OsString::from(self.path.as_os_str());
+        name.push(".corrupt");
+        PathBuf::from(name)
+    }
+
     fn store(&self, text: &str) -> std::io::Result<()> {
         make_parent(&self.path)?;
         let temp = self.temp_path();
         write_synced(&temp, text)?;
         std::fs::rename(&temp, &self.path)
     }
+}
+
+/// Not found, or a parent that is not a directory: either way no file can be there.
+fn is_absent(error: &std::io::Error) -> bool {
+    matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
 }
 
 fn make_parent(path: &Path) -> std::io::Result<()> {
@@ -51,7 +64,7 @@ impl SettingsText for SettingsFile {
     fn read(&self) -> Result<Option<String>, SettingsTextError> {
         match std::fs::read(&self.path) {
             Ok(bytes) => Ok(Some(String::from_utf8_lossy(&bytes).into_owned())),
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(error) if is_absent(&error) => Ok(None),
             Err(_) => Err(SettingsTextError),
         }
     }
@@ -59,5 +72,10 @@ impl SettingsText for SettingsFile {
     fn write(&self, text: &str) -> Result<(), SettingsTextError> {
         // A leftover temporary file after a failure is overwritten by the next write.
         self.store(text).map_err(|_| SettingsTextError)
+    }
+
+    fn set_aside(&self, text: &str) -> Result<(), SettingsTextError> {
+        let copy = self.corrupt_path();
+        write_synced(&copy, text).map_err(|_| SettingsTextError)
     }
 }

@@ -45,6 +45,11 @@ impl Document {
         Self(object_of(parsed))
     }
 
+    /// Whether `text` is a JSON object, the only shape that is a settings file.
+    pub(crate) fn is_object(text: &str) -> bool {
+        matches!(serde_json::from_str::<Value>(text), Ok(Value::Object(_)))
+    }
+
     pub(crate) fn render(&self) -> String {
         let map = stamped(self.0.clone());
         serde_json::to_string_pretty(&Value::Object(map)).unwrap_or_default()

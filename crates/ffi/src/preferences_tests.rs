@@ -349,12 +349,14 @@ fn each_error_of_the_crate_keeps_its_own_variant() {
     use gatuno_preferences::PreferencesError as Inner;
     let mapped = [
         Inner::FileWrite,
+        Inner::FileUnreadable,
         Inner::ProtectedTransient,
         Inner::ProtectedKeyGone,
     ]
     .map(PreferencesError::from);
     let expected = [
         PreferencesError::FileWrite,
+        PreferencesError::FileUnreadable,
         PreferencesError::ProtectedTransient,
         PreferencesError::ProtectedKeyGone,
     ];

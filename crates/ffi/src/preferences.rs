@@ -254,6 +254,10 @@ pub enum PreferencesError {
     /// The settings file could not be written.
     #[error("settings file write failed")]
     FileWrite,
+    /// The settings file exists but could not be read, so the write was refused to keep its
+    /// values; the next attempt reads it again.
+    #[error("settings file unreadable")]
+    FileUnreadable,
     /// The protected store failed in a way that may pass; try again.
     #[error("protected value store transient failure")]
     ProtectedTransient,
@@ -278,6 +282,7 @@ impl From<gatuno_preferences::PreferencesError> for PreferencesError {
     fn from(error: gatuno_preferences::PreferencesError) -> Self {
         match error {
             gatuno_preferences::PreferencesError::FileWrite => Self::FileWrite,
+            gatuno_preferences::PreferencesError::FileUnreadable => Self::FileUnreadable,
             gatuno_preferences::PreferencesError::ProtectedTransient => Self::ProtectedTransient,
             gatuno_preferences::PreferencesError::ProtectedKeyGone => Self::ProtectedKeyGone,
         }
