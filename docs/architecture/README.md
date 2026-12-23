@@ -1229,6 +1229,15 @@ column; and the username of the connect.
   file of the page-cache directory, downloaded by the path above (#545). The
   page cache has its own table in the migration set of `images`, and the same
   index, and so the same eviction, as the cover store. No page is pinned.
+- A hit and an eviction read a few rows, whatever the store holds (#668).
+  Each table has an index on its recency column, so the next value of the
+  recency counter is one seek and an eviction walks from the least recently
+  used file and stops at the first one it keeps. The bytes of each table are
+  a running total, one row per table in `image_totals`, kept by triggers on
+  every insert and delete of a row, so an eviction sums no table. The pinned
+  covers are summed only when the total is over the bound, by the pins and
+  not by the files. A test compares the plan `SQLite` gives each of these
+  statements, so a change that brings a scan back fails it.
 - The page cache is bounded at the smaller of 512 MB (`PAGE_CAP_BYTES`) and
   one tenth of the free space of its filesystem, in integer bytes, evaluated
   on each write. When the filesystem does not say how much is free, the 512 MB
