@@ -12,7 +12,7 @@ use std::future::pending;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use gatuno_core::ServerOrigin;
+use gatuno_core::ServerAddress;
 use tokio::sync::watch;
 
 use crate::constants::{PROBE_BACKOFF, STABLE_PERIOD};
@@ -275,7 +275,7 @@ impl Monitor {
 /// The probe itself is beside the redirect rule, in `client`.
 #[derive(Debug)]
 pub struct Link {
-    pub base: OnceLock<ServerOrigin>,
+    pub base: OnceLock<ServerAddress>,
     pub transport: Transport,
     pub monitor: Monitor,
 }

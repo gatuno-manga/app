@@ -3,7 +3,7 @@
 //! [`entry`] is the filesystem-only step of the start order. Until #402 fills it, it reads
 //! nothing and answers a first start.
 
-use gatuno_core::{DeviceId, ServerOrigin};
+use gatuno_core::{DeviceId, ServerAddress};
 
 use crate::config::Config;
 use crate::sign_out::ClearSessionPending;
@@ -22,8 +22,8 @@ pub enum Landing {
 /// What the start reads from the bootstrap file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bootstrap {
-    /// The server URL, `None` before first set-up.
-    pub server: Option<ServerOrigin>,
+    /// The server address, `None` before first set-up.
+    pub server: Option<ServerAddress>,
     /// The device id.
     pub device_id: DeviceId,
     /// Whether a sign-out could not clear the persisted session.

@@ -122,7 +122,7 @@ fn try_session(origin: &ServerOrigin) -> Result<Arc<Session>, Box<dyn Error>> {
 fn try_config(base: Option<&str>) -> Result<Config, Box<dyn Error>> {
     let session = try_session(&ServerOrigin::new(SERVER)?)?;
     let base = base.map(ServerOrigin::new).transpose()?;
-    Ok(Config::new(session, base, "device-1"))
+    Ok(Config::new(session, base.map(Into::into), "device-1"))
 }
 
 macro_rules! config {
@@ -435,7 +435,7 @@ fn with_no_server_nothing_probes_until_the_base_url_is_set() {
         sleep(Duration::from_secs(600)).await;
         assert_eq!(server.count(), 0);
         assert_eq!(now_of(&http), Reachability::Reachable);
-        http.set_base_url(ServerOrigin::new(SERVER).expect("origin"))
+        http.set_base_url(ServerOrigin::new(SERVER).expect("origin").into())
             .expect("first");
         sleep(TICK).await;
         assert_eq!(server.count(), 1);
@@ -470,7 +470,7 @@ fn a_client_started_unreachable_probes_after_the_first_step() {
         let http =
             Http::with_reachability(config!(None), Reachability::Unreachable, script(&server));
         assert_eq!(now_of(&http), Reachability::Unreachable);
-        http.set_base_url(ServerOrigin::new(SERVER).expect("origin"))
+        http.set_base_url(ServerOrigin::new(SERVER).expect("origin").into())
             .expect("first");
         let (value, waited) = next(&mut http.reachability()).await;
         assert_eq!(value, Some(Reachability::Reachable));
@@ -500,7 +500,7 @@ async fn serve(api: &HttpMock, route: &str, template: ResponseTemplate) {
 
 fn try_network_client(api: &HttpMock) -> Result<Http, Box<dyn Error>> {
     let origin = ServerOrigin::new(&api.uri())?;
-    let config = Config::new(try_session(&origin)?, Some(origin), "device-1");
+    let config = Config::new(try_session(&origin)?, Some(origin.into()), "device-1");
     Ok(Http::build(config)?)
 }
 

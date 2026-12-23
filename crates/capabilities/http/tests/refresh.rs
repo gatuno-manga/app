@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use bytes::Bytes;
-use gatuno_core::{ErrorCode, ServerOrigin, UserId};
+use gatuno_core::{ErrorCode, ServerAddress, ServerOrigin, UserId};
 use gatuno_http::{Config, Http, HttpError, Reachability, ReplyFuture, SentRequest, WireResponse};
 use gatuno_session::{
     Clock, Cookies, RefreshOutcome, RefreshPort, Secret, Session, TestAuth, TestWiring, Token,
@@ -77,18 +77,16 @@ fn try_app(
     auth: &TestAuth,
     build: impl FnOnce(Config) -> Result<Http, Box<dyn Error>>,
 ) -> Result<App, Box<dyn Error>> {
-    let origin = ServerOrigin::new(server)?;
+    let address = ServerAddress::new(server)?;
+    let origin = address.origin().clone();
     let late = Arc::new(LatePort::default());
     let wiring = TestWiring::new(origin.clone(), late.clone(), Arc::new(Stopped));
     let store = Arc::new(FakeSecretStore::new());
     let session = Arc::new(Session::with_refresh(store, auth, wiring)?);
-    session.store_cookies(Cookies::new(
-        origin.clone(),
-        Secret::new(b"sid=abc".to_vec()),
-    ))?;
+    session.store_cookies(Cookies::new(origin, Secret::new(b"sid=abc".to_vec())))?;
     let http = Arc::new(build(Config::new(
         Arc::clone(&session),
-        Some(origin),
+        Some(address),
         "device-1",
     ))?);
     let port = http.refresh_port();
@@ -203,6 +201,40 @@ async fn assert_all_200(calls: Vec<JoinHandle<Result<u16, HttpError>>>) {
     for call in calls {
         assert_eq!(call.await.ok(), Some(Ok(200)));
     }
+}
+
+#[test]
+fn with_a_base_path_the_refresh_call_and_the_retry_go_under_it() {
+    run!(async {
+        let api = HttpMock::start().await;
+        guarded(api.server(), "/api/books").await;
+        Mock::given(method("POST"))
+            .and(path("/api/auth/refresh"))
+            .respond_with(renewed())
+            .expect(1)
+            .mount(api.server())
+            .await;
+        let app = try_real(&format!("{}/api", api.uri()), &auth!()).expect("setup");
+        assert_eq!(status_of(&app.http, "/books").await, Ok(200));
+        assert_eq!(seen(api.server(), "/api/books").await.len(), 2);
+    });
+}
+
+#[test]
+fn with_a_base_path_a_wrong_code_is_still_not_retried() {
+    run!(async {
+        let api = HttpMock::start().await;
+        let route = "/api/auth/mfa/totp/disable";
+        answers(api.server(), route, ResponseTemplate::new(401)).await;
+        refresh_answers(api.server(), renewed(), 0).await;
+        let app = try_real(&format!("{}/api", api.uri()), &auth!()).expect("setup");
+        let refused = status_of(&app.http, "/auth/mfa/totp/disable").await;
+        assert_eq!(
+            refused.map_err(HttpError::code),
+            Err(ErrorCode::Unauthorized)
+        );
+        assert_eq!(seen(api.server(), route).await.len(), 1);
+    });
 }
 
 #[test]

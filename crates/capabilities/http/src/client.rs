@@ -3,7 +3,7 @@
 use std::sync::{Arc, OnceLock};
 
 use bytes::Bytes;
-use gatuno_core::{RequestScope, ServerOrigin};
+use gatuno_core::{RequestScope, ServerAddress, ServerOrigin};
 use gatuno_session::{RefreshPort, Session, Token};
 use http::header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, LOCATION, REFERER};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
@@ -27,16 +27,16 @@ use crate::watch::Watch;
 #[derive(Debug, Clone)]
 pub struct Config {
     session: Arc<Session>,
-    base_url: Option<ServerOrigin>,
+    base_url: Option<ServerAddress>,
     device_id: String,
 }
 
 impl Config {
-    /// The session, the server origin (`None` before first set-up) and the `x-device-id` value.
+    /// The session, the server address (`None` before first set-up) and the `x-device-id` value.
     #[must_use]
     pub fn new(
         session: Arc<Session>,
-        base_url: Option<ServerOrigin>,
+        base_url: Option<ServerAddress>,
         device_id: impl Into<String>,
     ) -> Self {
         Self {
@@ -136,9 +136,9 @@ impl Http {
         self.link.monitor.check();
     }
 
-    /// The server origin, `None` in the "no server" state.
+    /// The server address, `None` in the "no server" state.
     #[must_use]
-    pub fn base_url(&self) -> Option<&ServerOrigin> {
+    pub fn base_url(&self) -> Option<&ServerAddress> {
         self.link.base.get()
     }
 
@@ -147,13 +147,13 @@ impl Http {
     ///
     /// # Errors
     /// [`BaseUrlAlreadySet`] when a base URL is set; nothing changes.
-    pub fn set_base_url(&self, origin: ServerOrigin) -> Result<(), BaseUrlAlreadySet> {
-        self.link.base.set(origin).map_err(|_| BaseUrlAlreadySet)?;
+    pub fn set_base_url(&self, address: ServerAddress) -> Result<(), BaseUrlAlreadySet> {
+        self.link.base.set(address).map_err(|_| BaseUrlAlreadySet)?;
         self.link.monitor.check();
         Ok(())
     }
 
-    /// A `GET`. `target` is a path of the server (starts with `/`) or a full URL.
+    /// A `GET`. `target` is a path under the server address (starts with `/`) or a full URL.
     #[must_use]
     pub fn get(&self, target: &str) -> RequestBuilder<'_> {
         RequestBuilder::new(self, Method::GET, target)
@@ -195,14 +195,14 @@ impl Http {
     /// Gets a token newer than the refused one, through the session's single-flight entry.
     async fn renew_after(&self, refused: Token) -> Result<(), HttpError> {
         match self.base_url() {
-            Some(origin) => renew(Arc::clone(&self.session), origin.clone(), refused).await,
+            Some(base) => renew(Arc::clone(&self.session), base.origin().clone(), refused).await,
             None => Err(HttpError::NoServer),
         }
     }
 
     /// Only the server says anything about reachability.
     fn observe(&self, url: &Url, reply: &Reply) {
-        self.server_origin_of(url)
+        self.server_of(url)
             .into_iter()
             .for_each(|_| self.link.monitor.observe(reply));
     }
@@ -244,17 +244,23 @@ impl Http {
     /// The access token a hop gets: only on the server origin, not on an excluded URL
     /// (`AUTH-C16`), and not when the caller set its own `Authorization`.
     fn bearer_for(&self, hop: &Hop) -> Option<Token> {
-        self.server_origin_of(&hop.url)
-            .filter(|_| !hop.headers.contains_key(AUTHORIZATION) && carries_bearer(&hop.url))
-            .and_then(|origin| self.session.access_token_for(&origin))
+        self.server_of(&hop.url)
+            .filter(|base| may_carry_bearer(hop, base))
+            .and_then(|base| self.session.access_token_for(base.origin()))
+    }
+
+    /// Whether a 401 from this URL is refreshed and retried.
+    fn retriable(&self, url: &Url) -> bool {
+        self.base_url()
+            .is_some_and(|base| retries_after_401(url, base))
     }
 
     /// The origin rule: the bearer token, the cookies and `x-device-id` go to the server origin
     /// and nowhere else, whoever set them.
     fn headers_for(&self, url: &Url, caller: &HeaderMap) -> Result<HeaderMap, HttpError> {
         let mut headers = caller.clone();
-        match self.server_origin_of(url) {
-            Some(origin) => self.add_server_headers(&mut headers, &origin)?,
+        match self.server_of(url) {
+            Some(base) => self.add_server_headers(&mut headers, base.origin())?,
             None => strip_credentials(&mut headers),
         }
         headers
@@ -263,11 +269,9 @@ impl Http {
         Ok(headers)
     }
 
-    /// The origin of `url` when it is the server's.
-    fn server_origin_of(&self, url: &Url) -> Option<ServerOrigin> {
-        ServerOrigin::new(&url.origin().ascii_serialization())
-            .ok()
-            .filter(|origin| self.base_url() == Some(origin))
+    /// The server address when `url` is on the server origin, under the base path or not.
+    fn server_of(&self, url: &Url) -> Option<&ServerAddress> {
+        self.base_url().filter(|base| is_on(base.origin(), url))
     }
 
     fn add_server_headers(
@@ -303,7 +307,7 @@ impl Drop for Http {
 impl Link {
     /// Asks the health endpoint. It goes straight to the transport, so it carries no token, no
     /// cookie and no device id, never refreshes a token and is not observed as a request.
-    pub async fn probe(&self, base: &ServerOrigin) -> Health {
+    pub async fn probe(&self, base: &ServerAddress) -> Health {
         let url = parse_http(&format!("{base}{}", endpoint::HEALTH_LIVENESS));
         match url {
             Ok(first) => probe_from(&self.transport, first).await,
@@ -419,19 +423,26 @@ async fn follow(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<Landed
     for _redirect in 0..=MAX_REDIRECTS {
         http.ensure_current(scope)?;
         let (sent, bearer) = http.sent_by(&hop)?;
+        // Only a 401 of a retriable URL is worth a refresh.
+        let bearer = bearer.filter(|_| http.retriable(&hop.url));
         let reply = http.link.transport.send_capped(sent, spec.max_body).await;
         http.observe(&hop.url, &reply);
         let wire = reply?;
         match redirect(&hop, &wire) {
             Some(next) => hop = next,
-            None => return Ok(land(&hop.url, wire, bearer)),
+            None => return Ok(land(wire, bearer)),
         }
     }
     Err(HttpError::TooManyRedirects)
 }
 
-fn land(url: &Url, wire: WireResponse, bearer: Option<Token>) -> Landed {
-    let refused = wire.status == StatusCode::UNAUTHORIZED && retries_after_401(url);
+/// Not an excluded URL, and the caller set no `Authorization` of its own.
+fn may_carry_bearer(hop: &Hop, base: &ServerAddress) -> bool {
+    !hop.headers.contains_key(AUTHORIZATION) && carries_bearer(&hop.url, base)
+}
+
+fn land(wire: WireResponse, bearer: Option<Token>) -> Landed {
+    let refused = wire.status == StatusCode::UNAUTHORIZED;
     Landed {
         wire,
         expired: bearer.filter(|_| refused),

@@ -29,7 +29,7 @@ pub const CLIENT_PLATFORM: &str = "mobile";
 /// The per-device id header, sent to the server origin.
 pub const DEVICE_ID_HEADER: &str = "x-device-id";
 
-/// The paths of the API, relative to the server origin.
+/// The paths of the API, relative to the server address: its origin and base path.
 pub mod endpoint {
     /// Health check, the connectivity probe.
     pub const HEALTH_LIVENESS: &str = "/health/liveness";

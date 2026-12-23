@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use gatuno_core::ServerOrigin;
+use gatuno_core::{ServerAddress, ServerOrigin};
 use gatuno_session::{RefreshError, RefreshOutcome, RefreshPort, RefreshedTokens, Session, Token};
 use http::header::{CONTENT_TYPE, COOKIE, REFERER, RETRY_AFTER};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
@@ -21,7 +21,7 @@ use crate::reachability::Link;
 use crate::transport::{SentRequest, WireResponse};
 
 /// URLs that get no bearer token and are never refreshed for (`AUTH-C16`), by the end of the
-/// path. Object storage is excluded too.
+/// path. Object storage is excluded too. Both are matched on [`below_base`].
 const WITHOUT_BEARER: [&str; 4] = [
     endpoint::SIGN_IN,
     endpoint::SIGN_UP,
@@ -39,20 +39,30 @@ const IN_PROGRESS: &str = "REFRESH_IN_PROGRESS";
 const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(1);
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(5);
 
-fn ends_with_one_of(url: &Url, endpoints: &[&str]) -> bool {
-    endpoints.iter().any(|end| url.path().ends_with(end))
+/// The path of `url` after the base path, which is taken off only at a segment boundary. A URL
+/// of the server outside the base path keeps its whole path.
+fn below_base<'url>(url: &'url Url, base: &ServerAddress) -> &'url str {
+    url.path()
+        .strip_prefix(base.base_path())
+        .filter(|rest| rest.starts_with('/'))
+        .unwrap_or_else(|| url.path())
+}
+
+fn ends_with_one_of(path: &str, endpoints: &[&str]) -> bool {
+    endpoints.iter().any(|end| path.ends_with(end))
 }
 
 /// Whether the session's access token goes to this URL of the server.
 #[must_use]
-pub fn carries_bearer(url: &Url) -> bool {
-    !url.path().contains(endpoint::S3_PREFIX) && !ends_with_one_of(url, &WITHOUT_BEARER)
+pub fn carries_bearer(url: &Url, base: &ServerAddress) -> bool {
+    let path = below_base(url, base);
+    !path.contains(endpoint::S3_PREFIX) && !ends_with_one_of(path, &WITHOUT_BEARER)
 }
 
 /// Whether a 401 from this URL of the server is refreshed and retried.
 #[must_use]
-pub fn retries_after_401(url: &Url) -> bool {
-    !ends_with_one_of(url, &WITHOUT_RETRY)
+pub fn retries_after_401(url: &Url, base: &ServerAddress) -> bool {
+    !ends_with_one_of(below_base(url, base), &WITHOUT_RETRY)
 }
 
 /// Makes sure the access token of `origin` is no longer `refused`, refreshing when it still is.
@@ -107,10 +117,10 @@ impl HttpRefresh {
         Self { link, device_id }
     }
 
-    fn request(&self, origin: &ServerOrigin, token: &Token) -> Option<SentRequest> {
+    fn request(&self, base: &ServerAddress, token: &Token) -> Option<SentRequest> {
         Some(SentRequest {
             method: Method::POST,
-            url: Url::parse(&format!("{origin}{}", endpoint::AUTH_REFRESH)).ok()?,
+            url: Url::parse(&format!("{base}{}", endpoint::AUTH_REFRESH)).ok()?,
             headers: self.headers(token)?,
             body: Some(Bytes::from_static(b"{}")),
         })
@@ -133,16 +143,16 @@ impl HttpRefresh {
         ]))
     }
 
-    async fn ask(&self, origin: &ServerOrigin, token: &Token) -> Option<WireResponse> {
-        let request = self.request(origin, token)?;
-        self.link.ask_server(origin, request).await
+    async fn ask(&self, base: &ServerAddress, token: &Token) -> Option<WireResponse> {
+        let request = self.request(base, token)?;
+        self.link.ask_server(base.origin(), request).await
     }
 
     /// One call, and a second one after the wait the server asks for on a held lock.
-    async fn answer(&self, origin: &ServerOrigin, token: &Token) -> Option<WireResponse> {
-        let first = self.ask(origin, token).await?;
+    async fn answer(&self, base: &ServerAddress, token: &Token) -> Option<WireResponse> {
+        let first = self.ask(base, token).await?;
         match wait_of(&first) {
-            Some(wait) => after(wait, self.ask(origin, token)).await,
+            Some(wait) => after(wait, self.ask(base, token)).await,
             None => Some(first),
         }
     }
@@ -156,10 +166,11 @@ async fn after<T>(wait: Duration, next: impl Future<Output = T>) -> T {
 #[async_trait::async_trait]
 impl RefreshPort for HttpRefresh {
     async fn refresh(&self, origin: &ServerOrigin, refresh_token: &Token) -> RefreshOutcome {
-        if self.link.base.get() != Some(origin) {
+        let base = self.link.base.get().filter(|base| base.origin() == origin);
+        let Some(base) = base else {
             return RefreshOutcome::Transient;
-        }
-        let answer = self.answer(origin, refresh_token).await;
+        };
+        let answer = self.answer(base, refresh_token).await;
         answer.map_or(RefreshOutcome::Transient, |wire| outcome_of(&wire))
     }
 }
