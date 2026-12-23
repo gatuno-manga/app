@@ -1,25 +1,29 @@
-//! `UniFFI` bindings of the `gatuno-session` crate: the secret-store port Kotlin implements.
+//! `UniFFI` bindings of the `gatuno-session` crate: the secret-store port Kotlin implements,
+//! and the auth state Kotlin watches.
 //!
 //! Only this file declares the interface. `SecretStoreAdapter` turns it into the Rust trait of
-//! `gatuno-session`, so the crates never see `UniFFI` types.
+//! `gatuno-session`, so the crates never see `UniFFI` types. The auth state crosses as who is
+//! signed in, never as a token.
 
 use std::sync::Arc;
 #[cfg(test)]
 use std::sync::{Mutex, PoisonError};
 
+use gatuno_core::{ErrorCode, UserId};
 use gatuno_session::{Owner, RefreshPort, Secret, SecretId, SecretStoreError, SessionWiring};
 use tokio::runtime::Handle;
 
 use crate::gate::Gate;
 use crate::init_error::InitError;
 use crate::refresh_port::SystemClock;
+use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
 
 /// The session object, held by `Core` and returned by its accessor. It has no `UniFFI`
 /// constructor: Kotlin gets it from `Core`.
 #[derive(Debug, uniffi::Object)]
 pub struct Session {
     inner: Arc<gatuno_session::Session>,
-    _gate: Gate,
+    gate: Gate,
 }
 
 impl Session {
@@ -38,7 +42,7 @@ impl Session {
             .map_err(|_| InitError::SecretStoreUnavailable)?;
         Ok(Self {
             inner: Arc::new(inner),
-            _gate: gate,
+            gate,
         })
     }
 
@@ -52,6 +56,86 @@ impl Session {
         inner: Arc<dyn SecretStore>,
     ) -> Arc<dyn gatuno_session::SecretStore> {
         Arc::new(SecretStoreAdapter(inner))
+    }
+}
+
+#[uniffi::export]
+impl Session {
+    /// Tells `listener` the auth state now and then each change, until the subscription is
+    /// cancelled (`stream.rs`).
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn subscribe_auth_state(
+        &self,
+        listener: Arc<dyn AuthStateListener>,
+    ) -> Result<Arc<Subscription>, ErrorCode> {
+        let watched = self.inner.auth_state();
+        self.gate.subscribe(watched, AuthStateSink(listener))
+    }
+}
+
+/// The auth state: signed out, or signed in as a user. It names the user and never holds a
+/// token.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum AuthState {
+    /// No usable access token.
+    SignedOut,
+    /// The access token names this user.
+    SignedIn {
+        /// The user.
+        user_id: UserId,
+        /// The roles, as the server names them.
+        roles: Vec<String>,
+    },
+}
+
+impl From<gatuno_session::AuthState> for AuthState {
+    fn from(state: gatuno_session::AuthState) -> Self {
+        match state {
+            gatuno_session::AuthState::SignedOut => Self::SignedOut,
+            gatuno_session::AuthState::SignedIn(identity) => Self::SignedIn {
+                user_id: identity.user_id().clone(),
+                roles: identity.roles().to_vec(),
+            },
+        }
+    }
+}
+
+/// Who is told the auth state. A call returns at once and never calls the accessor of `Core`.
+#[uniffi::export(with_foreign)]
+pub trait AuthStateListener: Send + Sync + std::fmt::Debug {
+    /// The auth state: the current one first, then each change.
+    fn value(&self, state: AuthState) -> Result<(), ListenerFailure>;
+    /// The session is gone: no state follows.
+    fn closed(&self) -> Result<(), ListenerFailure>;
+}
+
+/// The bridge's listener over the interface Kotlin implements.
+struct AuthStateSink(Arc<dyn AuthStateListener>);
+
+impl Listener for AuthStateSink {
+    type Value = gatuno_session::AuthState;
+
+    fn value(&self, value: Self::Value) -> Result<(), ListenerFailure> {
+        self.0.value(value.into())
+    }
+
+    fn closed(&self) -> Result<(), ListenerFailure> {
+        self.0.closed()
+    }
+}
+
+impl<T: Clone + Send + Sync + 'static> Watched for gatuno_session::Watch<T> {
+    type Value = T;
+
+    fn current(&self) -> T {
+        Self::current(self)
+    }
+
+    async fn changed(&mut self) -> Option<T> {
+        Self::changed(self).await
     }
 }
 
@@ -176,6 +260,10 @@ impl SecretStore for Scripted {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "session_stream_tests.rs"]
+mod stream_tests;
 
 #[cfg(test)]
 mod tests {
