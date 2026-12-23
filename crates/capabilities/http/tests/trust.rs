@@ -9,7 +9,7 @@ use gatuno_core::{ErrorCode, ServerOrigin, UserId};
 use gatuno_http::{Config, Http, HttpError};
 use gatuno_session::{Session, TestAuth};
 use gatuno_testkit::{
-    FakeSecretStore, HttpsListener, ReceivedRequest, ScriptedResponse, TestCa, block_on,
+    FakeSecretStore, HttpsListener, ReceivedRequest, Refusal, ScriptedResponse, TestCa, block_on,
 };
 
 const USER: &str = "123e4567-e89b-12d3-a456-426614174000";
@@ -35,22 +35,37 @@ fn books(_: &ReceivedRequest) -> ScriptedResponse {
     ScriptedResponse::new(200, "[]")
 }
 
-/// What a request to a listener with a certificate of a fresh test CA, valid for the name the
-/// client uses, ends with, and what the listener got.
-async fn refusal() -> Result<(Option<HttpError>, Vec<ReceivedRequest>), Box<dyn Error>> {
+/// What both ends saw of one request.
+#[derive(Debug)]
+struct Seen {
+    failure: Option<HttpError>,
+    alert: Option<Refusal>,
+    received: Vec<ReceivedRequest>,
+}
+
+/// A request to a listener with a certificate of a fresh test CA, valid for the name the client
+/// uses.
+async fn refusal() -> Result<Seen, Box<dyn Error>> {
     let authority = TestCa::generate()?;
     let server = HttpsListener::start(&authority, "localhost", books).await?;
     let http = try_client(&server)?;
     let failure = http.get("/books").send().await.err();
-    Ok((failure, server.received()))
+    Ok(Seen {
+        failure,
+        alert: server.refusal().await,
+        received: server.received(),
+    })
 }
 
+/// The listener saw the client take the certificate and answer `unknown_ca`: the refusal is for
+/// the issuer, by a verifier that started with the roots of the platform.
 #[test]
 fn the_plain_client_refuses_a_certificate_of_the_test_ca() {
-    let (failure, received) = block_on(refusal()).expect("runtime").expect("setup");
-    assert_eq!(failure, Some(HttpError::Tls));
-    assert_eq!(failure.map(HttpError::code), Some(ErrorCode::Tls));
-    assert_eq!(received, Vec::new(), "nothing passes the handshake");
+    let seen = block_on(refusal()).expect("runtime").expect("setup");
+    assert_eq!(seen.failure, Some(HttpError::Tls));
+    assert_eq!(seen.failure.map(HttpError::code), Some(ErrorCode::Tls));
+    assert_eq!(seen.alert, Some(Refusal::UnknownIssuer));
+    assert_eq!(seen.received, Vec::new(), "nothing passes the handshake");
 }
 
 /// A compile-level check that the constructor taking root certificates is not compiled without

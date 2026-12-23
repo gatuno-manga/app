@@ -1,7 +1,8 @@
 use std::convert::Infallible;
-use std::future::ready;
+use std::future::{Future, ready};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use http_body_util::Full;
 use hyper::body::{Bytes, Incoming};
@@ -10,11 +11,14 @@ use hyper::service::service_fn;
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::task::{AbortHandle, JoinSet};
+use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::task::{AbortHandle, JoinSet, yield_now};
+use tokio::time::timeout;
 use tokio_rustls::TlsAcceptor;
-use tokio_rustls::rustls::ServerConfig;
 use tokio_rustls::rustls::crypto::aws_lc_rs::default_provider;
 use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use tokio_rustls::rustls::{AlertDescription, Error as TlsError, ServerConfig};
 
 use crate::tls::IssuedCertificate;
 use crate::{TestCa, TestkitError};
@@ -46,25 +50,67 @@ impl ScriptedResponse {
     }
 }
 
+/// Why a TLS handshake with the listener did not complete, as the listener saw it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// The client got the certificate and sent the `unknown_ca` alert: it knows no root with
+    /// the name of the issuer. (A root of the same name and another key is not this: the
+    /// signature check fails, with another alert. Every [`TestCa`] has its own name.)
+    UnknownIssuer,
+    /// The client got the certificate and sent the `bad_certificate` alert, which rustls sends
+    /// for a certificate that is not valid for the name the client connected under.
+    BadCertificate,
+    /// Another alert, or the connection broke before the handshake ended.
+    Other,
+}
+
+impl Refusal {
+    fn of(error: &std::io::Error) -> Self {
+        let cause = error
+            .get_ref()
+            .and_then(|inner| inner.downcast_ref::<TlsError>());
+        match cause {
+            Some(TlsError::AlertReceived(AlertDescription::UnknownCA)) => Self::UnknownIssuer,
+            Some(TlsError::AlertReceived(AlertDescription::BadCertificate)) => Self::BadCertificate,
+            _ => Self::Other,
+        }
+    }
+}
+
+/// How long [`HttpsListener::refusal`] waits. It guards a broken test against a hang; a test
+/// that passes never waits this long.
+const REFUSAL_GUARD: Duration = Duration::from_secs(10);
+
 type Script = Box<dyn Fn(&ReceivedRequest) -> ScriptedResponse + Send + Sync>;
 
 struct Shared {
     script: Script,
     received: Mutex<Vec<ReceivedRequest>>,
+    refused: UnboundedSender<Refusal>,
+}
+
+impl Shared {
+    /// Records a handshake that did not complete. The receiver lives as long as the fixture; a
+    /// send after it is gone has no reader and is dropped.
+    fn refuse(&self, error: &std::io::Error) {
+        self.refused.send(Refusal::of(error)).ok();
+    }
 }
 
 /// An HTTPS server (HTTP/1.1 over TLS) on a random loopback port.
 ///
 /// Its certificate is signed by the [`TestCa`] of the test for the host name the test chooses,
 /// and it holds no other name: a client that connects under another name must refuse it. Each
-/// request that passes the handshake is recorded and answered by the script. The server stops
-/// when the fixture is dropped.
+/// request that passes the handshake is recorded and answered by the script, and each handshake
+/// that does not complete is recorded with its reason. The server stops when the fixture is
+/// dropped.
 #[derive(Debug)]
 pub struct HttpsListener {
     addr: SocketAddr,
     host: String,
     ca_pem: String,
     shared: Arc<Shared>,
+    refusals: AsyncMutex<UnboundedReceiver<Refusal>>,
     accepting: AbortHandle,
 }
 
@@ -91,9 +137,11 @@ impl HttpsListener {
         let acceptor = acceptor(&authority.issue(host)?)?;
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         let addr = listener.local_addr()?;
+        let (refused, refusals) = unbounded_channel();
         let shared = Arc::new(Shared {
             script: Box::new(script),
             received: Mutex::new(Vec::new()),
+            refused,
         });
         let accepting = tokio::spawn(accept(listener, acceptor, Arc::clone(&shared)));
         Ok(Self {
@@ -101,6 +149,7 @@ impl HttpsListener {
             host: host.to_owned(),
             ca_pem: authority.ca_pem().to_owned(),
             shared,
+            refusals: AsyncMutex::new(refusals),
             accepting: accepting.abort_handle(),
         })
     }
@@ -134,6 +183,14 @@ impl HttpsListener {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
+
+    /// The next handshake that did not complete, in the order they ended, and why. It waits
+    /// for one, so call it after the client reported its failure: the listener may learn of
+    /// the refusal a moment later than the client. `None` when none came.
+    pub async fn refusal(&self) -> Option<Refusal> {
+        let mut refusals = self.refusals.lock().await;
+        timeout(REFUSAL_GUARD, refusals.recv()).await.ok().flatten()
+    }
 }
 
 impl Drop for HttpsListener {
@@ -154,18 +211,44 @@ fn acceptor(issued: &IssuedCertificate) -> Result<TlsAcceptor, TestkitError> {
     Ok(TlsAcceptor::from(Arc::new(config)))
 }
 
-/// Accepts until the task is aborted. The connections live in the set, so they end with it.
+/// Accepts until the task is aborted. The connections live in the set, so they end with it;
+/// the ended ones are taken out at each turn. A failed accept does not end the loop.
 async fn accept(listener: TcpListener, acceptor: TlsAcceptor, shared: Arc<Shared>) {
     let mut connections = JoinSet::new();
-    while let Ok((stream, _)) = listener.accept().await {
-        connections.spawn(serve(acceptor.clone(), stream, Arc::clone(&shared)));
+    loop {
+        let stream = accepted(&listener).await;
+        reap(&mut connections);
+        let task = stream.map(|stream| serve(acceptor.clone(), stream, Arc::clone(&shared)));
+        admit(&mut connections, task);
     }
 }
 
-/// One connection. A handshake the client gives up on (it refused the certificate) ends here.
+/// The next connection, or `None` for a failed accept (a connection reset before it was taken,
+/// no descriptor left): the other tasks run before the caller tries again.
+async fn accepted(listener: &TcpListener) -> Option<TcpStream> {
+    let stream = listener.accept().await.ok().map(|(stream, _)| stream);
+    if stream.is_none() {
+        yield_now().await;
+    }
+    stream
+}
+
+fn reap(connections: &mut JoinSet<()>) {
+    while connections.try_join_next().is_some() {}
+}
+
+fn admit(connections: &mut JoinSet<()>, task: Option<impl Future<Output = ()> + Send + 'static>) {
+    if let Some(task) = task {
+        connections.spawn(task);
+    }
+}
+
+/// One connection. A handshake that does not complete (the client refused the certificate) is
+/// recorded and ends here.
 async fn serve(acceptor: TlsAcceptor, stream: TcpStream, shared: Arc<Shared>) {
-    let Ok(tls) = acceptor.accept(stream).await else {
-        return;
+    let tls = match acceptor.accept(stream).await {
+        Ok(tls) => tls,
+        Err(error) => return shared.refuse(&error),
     };
     let service = service_fn(move |request| ready(Ok::<_, Infallible>(answer(&shared, &request))));
     drop(

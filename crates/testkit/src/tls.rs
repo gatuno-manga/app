@@ -8,6 +8,9 @@ use crate::TestkitError;
 
 /// A throwaway CA and a server certificate signed by it, as PEM strings.
 ///
+/// Each CA has its own subject name, so a client that trusts one does not know the issuer of
+/// another's certificates.
+///
 /// The server certificate is valid for `localhost` and `127.0.0.1`. [`TestCa::issue`] signs one
 /// for another host name.
 #[derive(Debug)]
@@ -18,7 +21,7 @@ pub struct TestCa {
 }
 
 /// A server certificate a [`TestCa`] signed, and its private key.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct IssuedCertificate {
     cert_pem: String,
     key_pem: String,
@@ -35,8 +38,8 @@ impl TestCa {
     pub fn generate() -> Result<Self, TestkitError> {
         let mut ca_params = CertificateParams::new(Vec::new())?;
         ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
-        ca_params.distinguished_name = name("Gatuno test CA");
         let ca_key = KeyPair::generate()?;
+        ca_params.distinguished_name = name(&format!("Gatuno test CA {}", tag_of(&ca_key)));
         let authority = ca_params.self_signed(&ca_key)?.pem();
         let issuer = Issuer::new(ca_params, ca_key);
         let names = vec![
@@ -51,16 +54,19 @@ impl TestCa {
         })
     }
 
-    /// Signs a server certificate valid for `host` only: an IP address, or else a DNS name.
+    /// Signs a server certificate valid for `host` only: an IP address (`127.0.0.1`, `::1`,
+    /// without brackets), or else a DNS name of letters, digits and hyphens in dot-separated
+    /// labels.
     ///
     /// # Errors
     ///
-    /// Returns [`TestkitError::Certificate`] when `host` is neither, or when key or certificate
-    /// generation fails.
+    /// Returns [`TestkitError::HostName`] when `host` is neither, and
+    /// [`TestkitError::Certificate`] when key or certificate generation fails.
     pub fn issue(&self, host: &str) -> Result<IssuedCertificate, TestkitError> {
         let subject = match host.parse::<IpAddr>() {
             Ok(address) => SanType::IpAddress(address),
-            Err(_) => SanType::DnsName(host.try_into()?),
+            Err(_) if is_dns_name(host) => SanType::DnsName(host.try_into()?),
+            Err(_) => return Err(TestkitError::HostName(host.to_owned())),
         };
         sign(&self.issuer, "Gatuno test server", vec![subject])
     }
@@ -81,6 +87,16 @@ impl TestCa {
     #[must_use]
     pub fn server_key_pem(&self) -> &str {
         self.server.key_pem()
+    }
+}
+
+/// The certificate only: the private key stays out of test logs.
+impl std::fmt::Debug for IssuedCertificate {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("IssuedCertificate")
+            .field("cert_pem", &self.cert_pem)
+            .finish_non_exhaustive()
     }
 }
 
@@ -124,6 +140,27 @@ fn sign(
         cert_der: cert.der().to_vec(),
         key_der: key.serialize_der(),
     })
+}
+
+/// A short name taken from the public key. Two generated CAs must not share a subject: a client
+/// that trusts one would then find "its" issuer for a certificate of the other and fail on the
+/// signature, where a test of an unknown root wants the issuer not to be found at all.
+fn tag_of(key: &KeyPair) -> String {
+    let bytes = key.public_key_raw().iter().rev().take(8);
+    bytes.fold(String::new(), |tag, byte| format!("{tag}{byte:02x}"))
+}
+
+/// Whether `host` is a DNS name as a certificate holds it: at most 253 characters, in labels
+/// of 1 to 63 letters, digits and hyphens that neither start nor end with a hyphen.
+fn is_dns_name(host: &str) -> bool {
+    host.len() <= 253 && host.split('.').all(is_dns_label)
+}
+
+fn is_dns_label(label: &str) -> bool {
+    let plain = label
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
+    plain && (1..=63).contains(&label.len()) && !label.starts_with('-') && !label.ends_with('-')
 }
 
 fn name(common_name: &str) -> DistinguishedName {

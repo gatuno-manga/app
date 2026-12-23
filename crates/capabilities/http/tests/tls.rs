@@ -10,7 +10,7 @@ use gatuno_core::{ErrorCode, ServerOrigin, UserId};
 use gatuno_http::{Config, Http, HttpError};
 use gatuno_session::{Session, TestAuth};
 use gatuno_testkit::{
-    FakeSecretStore, HttpsListener, ReceivedRequest, ScriptedResponse, TestCa, block_on,
+    FakeSecretStore, HttpsListener, ReceivedRequest, Refusal, ScriptedResponse, TestCa, block_on,
 };
 
 const USER: &str = "123e4567-e89b-12d3-a456-426614174000";
@@ -39,10 +39,9 @@ async fn listener(authority: &TestCa, name: &str) -> Result<HttpsListener, Box<d
     )
 }
 
-/// A signed-in client of `server`, reached as `https://localhost:<port>`, that trusts `roots`
-/// beside the platform's.
-fn try_client(server: &HttpsListener, roots: &[&str]) -> Result<Http, Box<dyn Error>> {
-    let origin = ServerOrigin::new(&format!("https://{HOST}:{}", server.addr().port()))?;
+/// What a signed-in client of `https://localhost:<port>` is built from.
+fn try_config(port: u16) -> Result<Config, Box<dyn Error>> {
+    let origin = ServerOrigin::new(&format!("https://{HOST}:{port}"))?;
     let auth = TestAuth::SignedIn {
         user_id: UserId::new(USER)?,
         roles: Vec::new(),
@@ -50,8 +49,49 @@ fn try_client(server: &HttpsListener, roots: &[&str]) -> Result<Http, Box<dyn Er
     };
     let session =
         Session::with_auth_state(Arc::new(FakeSecretStore::new()), origin.clone(), &auth)?;
-    let config = Config::new(Arc::new(session), Some(origin.into()), "device-1");
+    Ok(Config::new(
+        Arc::new(session),
+        Some(origin.into()),
+        "device-1",
+    ))
+}
+
+/// A signed-in client of `server`, reached as `https://localhost:<port>`, that trusts `roots`
+/// beside the platform's.
+fn try_client(server: &HttpsListener, roots: &[&str]) -> Result<Http, Box<dyn Error>> {
+    let config = try_config(server.addr().port())?;
     Ok(Http::build_with_roots(config, roots)?)
+}
+
+/// What both ends saw of a `GET /books` the client refused.
+#[derive(Debug, PartialEq, Eq)]
+struct Refused {
+    /// What the client reported, `None` for an answer.
+    failure: Option<HttpError>,
+    /// Why the listener's handshake did not complete: the alert the client answered the
+    /// certificate with. It shows that the client reached the listener and refused its
+    /// certificate for that reason, and not that the verifier failed some other way.
+    alert: Option<Refusal>,
+    /// The requests that passed the handshake.
+    received: Vec<ReceivedRequest>,
+}
+
+async fn refused(server: &HttpsListener, roots: &[&str]) -> Result<Refused, Box<dyn Error>> {
+    let http = try_client(server, roots)?;
+    let failure = http.get("/books").send().await.err();
+    Ok(Refused {
+        failure,
+        alert: server.refusal().await,
+        received: server.received(),
+    })
+}
+
+const fn refused_as(alert: Refusal) -> Refused {
+    Refused {
+        failure: Some(HttpError::Tls),
+        alert: Some(alert),
+        received: Vec::new(),
+    }
 }
 
 fn books(server: &HttpsListener) -> Vec<ReceivedRequest> {
@@ -81,15 +121,9 @@ fn a_certificate_for_another_hostname_is_refused() {
         let server = listener(&authority, "elsewhere.test")
             .await
             .expect("listener");
-        let http = try_client(&server, &[server.ca_pem()]).expect("client");
-        let failure = http.get("/books").send().await.expect_err("refused");
-        assert_eq!(failure, HttpError::Tls);
-        assert_eq!(failure.code(), ErrorCode::Tls);
-        assert_eq!(
-            server.received(),
-            Vec::new(),
-            "nothing passes the handshake"
-        );
+        let seen = refused(&server, &[server.ca_pem()]).await.expect("setup");
+        assert_eq!(seen, refused_as(Refusal::BadCertificate));
+        assert_eq!(seen.failure.map(HttpError::code), Some(ErrorCode::Tls));
     });
 }
 
@@ -99,14 +133,8 @@ fn a_certificate_for_the_address_does_not_cover_the_name() {
     run!(async {
         let authority = TestCa::generate().expect("authority");
         let server = listener(&authority, "127.0.0.1").await.expect("listener");
-        let http = try_client(&server, &[server.ca_pem()]).expect("client");
-        let failure = http.get("/books").send().await.expect_err("refused");
-        assert_eq!(failure, HttpError::Tls);
-        assert_eq!(
-            server.received(),
-            Vec::new(),
-            "nothing passes the handshake"
-        );
+        let seen = refused(&server, &[server.ca_pem()]).await.expect("setup");
+        assert_eq!(seen, refused_as(Refusal::BadCertificate));
     });
 }
 
@@ -118,37 +146,36 @@ fn a_certificate_of_an_unknown_root_is_refused_with_the_tls_error() {
             TestCa::generate().expect("other authority"),
         );
         let server = listener(&authority, HOST).await.expect("listener");
-        let http = try_client(&server, &[other.ca_pem()]).expect("client");
-        let failure = http.get("/books").send().await.expect_err("refused");
-        assert_eq!(failure, HttpError::Tls);
-        assert_eq!(failure.code(), ErrorCode::Tls);
-        assert_eq!(
-            server.received(),
-            Vec::new(),
-            "nothing passes the handshake"
-        );
+        let seen = refused(&server, &[other.ca_pem()]).await.expect("setup");
+        assert_eq!(seen, refused_as(Refusal::UnknownIssuer));
+        assert_eq!(seen.failure.map(HttpError::code), Some(ErrorCode::Tls));
     });
 }
 
-/// With no test root the constructor is the platform verifier alone, which knows no test CA.
+/// With no test root the constructor is the platform verifier alone, which knows no test CA:
+/// the client takes the certificate and answers `unknown_ca`.
 #[test]
 fn without_a_root_the_test_ca_is_unknown() {
     run!(async {
         let authority = TestCa::generate().expect("authority");
         let server = listener(&authority, HOST).await.expect("listener");
-        let http = try_client(&server, &[]).expect("client");
-        let failure = http.get("/books").send().await.expect_err("refused");
-        assert_eq!(failure, HttpError::Tls);
+        let seen = refused(&server, &[]).await.expect("setup");
+        assert_eq!(seen, refused_as(Refusal::UnknownIssuer));
     });
 }
 
+fn try_build(roots: &[&str]) -> Result<Http, Box<dyn Error>> {
+    Ok(Http::build_with_roots(try_config(443)?, roots)?)
+}
+
+/// No listener: a refused root fails the build before anything connects.
 #[test]
 fn a_root_that_is_not_one_certificate_fails_the_build() {
     run!(async {
         let authority = TestCa::generate().expect("authority");
-        let server = listener(&authority, HOST).await.expect("listener");
-        let twice = format!("{0}{0}", server.ca_pem());
-        assert!(try_client(&server, &["not a certificate"]).is_err());
-        assert!(try_client(&server, &[&twice]).is_err());
+        let twice = format!("{0}{0}", authority.ca_pem());
+        assert!(try_build(&["not a certificate"]).is_err());
+        assert!(try_build(&[&twice]).is_err());
+        assert!(try_build(&[authority.ca_pem()]).is_ok());
     });
 }

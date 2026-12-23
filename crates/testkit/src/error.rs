@@ -7,6 +7,9 @@ pub enum TestkitError {
     /// Generating a test certificate failed.
     #[error("certificate error: {0}")]
     Certificate(#[from] rcgen::Error),
+    /// A certificate was asked for a host that is neither an IP address nor a DNS name.
+    #[error("not an IP address or a DNS name: {0:?}")]
+    HostName(String),
     /// The TLS configuration of a listener was refused.
     #[error("tls error: {0}")]
     Tls(#[from] tokio_rustls::rustls::Error),

@@ -61,7 +61,8 @@ allowed-duplicate-crates = [
     "tokio-rustls",
 ]
 # Trust is the platform verifier only (#331 decisions 9 and 35). The calls of reqwest that add a
-# root certificate, swap the TLS configuration or switch a check off are banned; the one
+# root certificate, swap the TLS configuration, switch a check off or write out the session
+# keys are banned; the one
 # exception is the `test-roots` constructor of gatuno-http, with an `expect` and its reason.
 disallowed-methods = [
     { path = "reqwest::ClientBuilder::tls_certs_merge", reason = "root certificates enter only through the test-roots feature of gatuno-http (#562)" },
@@ -73,4 +74,6 @@ disallowed-methods = [
     { path = "reqwest::ClientBuilder::danger_accept_invalid_certs", reason = "no certificate check is switched off (#562)" },
     { path = "reqwest::ClientBuilder::tls_danger_accept_invalid_hostnames", reason = "a hostname mismatch is refused (CERT-G1)" },
     { path = "reqwest::ClientBuilder::danger_accept_invalid_hostnames", reason = "a hostname mismatch is refused (CERT-G1)" },
+    # Not a trust route: it writes the session keys to the file SSLKEYLOGFILE names.
+    { path = "reqwest::ClientBuilder::tls_sslkeylogfile", reason = "session keys are never written out (#562)" },
 ]

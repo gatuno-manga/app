@@ -33,7 +33,7 @@ mod tls;
 pub use biometric::{FakeBiometricPrompt, PendingPrompt};
 pub use error::TestkitError;
 pub use http::HttpMock;
-pub use https::{HttpsListener, ReceivedRequest, ScriptedResponse};
+pub use https::{HttpsListener, ReceivedRequest, Refusal, ScriptedResponse};
 pub use mqtt::MqttBroker;
 pub use runtime::{block_on, block_on_paused};
 pub use secret_store::FakeSecretStore;
