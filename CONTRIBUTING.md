@@ -182,8 +182,10 @@ instrumented test).
 
 Rust tests use the fixtures and the paused-time runner of `crates/testkit`, from `tests/`
 directories only. The rules (paused time, no fixture under paused time, fakes, the
-`test-support` feature) are in [`crates/testkit/README.md`](crates/testkit/README.md);
+`test-support` and `test-roots` features) are in [`crates/testkit/README.md`](crates/testkit/README.md);
 `just rust-arch` and `just rust-feature-guard` enforce the parts that can be checked.
+`just rust-test` runs the workspace tests, then the tests of every crate that declares
+`test-roots` again with that feature on (the TLS tests).
 
 ### Store migrations and the release snapshot
 
@@ -391,7 +393,8 @@ Run `just check` before pushing. It runs two gates, each also available alone:
   the lint-rule tests, the design token check and `just l10n-check` (fails when
   `lib/l10n` is not what `flutter gen-l10n` generates).
 - `just native-check`: `just rust-check` (format, clippy for host and Android,
-  tests, unwind guard, architecture boundaries), `just kotlin-lint` (detekt and
+  tests, unwind guard, the test-only feature guard and its self-test, verifier
+  guard, architecture boundaries), `just kotlin-lint` (detekt and
   ktlint on `android-native/` with the cosmo limits, and the tests of the custom
   rules in `android-native/detekt-rules/`), `just kotlin-test` (Gradle unit
   tests, including the Compose tests, which run on the JVM with no device; it also

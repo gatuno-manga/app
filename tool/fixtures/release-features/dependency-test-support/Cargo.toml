@@ -1,0 +1,5 @@
+# A fixture of `tool/test-release-features.sh` (#562). A `[dependencies]` entry enables
+# `test-support`. The guard must fail.
+[workspace]
+resolver = "3"
+members = ["ffi", "capability"]

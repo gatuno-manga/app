@@ -283,9 +283,21 @@ rust-fmt-check:
 rust-clippy:
     cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
-# Run the Rust tests
+# Run the Rust tests, then again with `test-roots` on for every workspace crate that declares
+# that feature: no manifest enables it, so the TLS tests behind it need it on the command line (#562)
 rust-test:
+    #!/usr/bin/env bash
+    set -euo pipefail
     cargo test --locked --workspace
+    crates=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c 'import json, sys; print("\n".join(p["name"] for p in json.load(sys.stdin)["packages"] if "test-roots" in p["features"]))')
+    if [ -z "$crates" ]; then
+        echo 'no workspace crate declares the test-roots feature; gatuno-http must' >&2
+        exit 1
+    fi
+    for crate in $crates; do
+        echo "tests of $crate with the test-roots feature"
+        cargo test --locked -p "$crate" --features test-roots
+    done
 
 # Check the architecture boundaries (arch-lint.toml and the crate manifests)
 rust-arch:
@@ -317,16 +329,16 @@ rust-check-unwind:
         exit 1
     fi
 
-# Fail when the release build of gatuno-ffi resolves tokio's test-util or a crate's
-# test-support feature: both are for tests and enter only through [dev-dependencies] (#591)
-rust-feature-guard:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    tree=$(cargo tree --locked -p gatuno-ffi -e normal,build -f '{p} {f}')
-    if printf '%s\n' "$tree" | grep -nE 'test-util|test-support'; then
-        echo 'a test-only feature reached the release build of gatuno-ffi' >&2
-        exit 1
-    fi
+# Fail when the release build of gatuno-ffi resolves a test-only feature in any crate:
+# test-roots (#562), test-support (#591) or tokio's test-util. They enter only through
+# [dev-dependencies] or the command line of a test run. Arguments go to `cargo tree`.
+rust-feature-guard *args:
+    tool/check-release-features.sh {{args}}
+
+# Show the feature guard failing on a build with test-roots of gatuno-http and on the fixtures
+# of tool/fixtures/release-features/, and passing on the dev-dependencies-only control (#562)
+rust-feature-guard-test:
+    tool/test-release-features.sh
 
 # Fail when Cargo.lock holds a second version of rustls-platform-verifier or of its Android
 # half: the JNI init in gatuno-ffi sets up one, and a second copy would verify with a verifier
@@ -342,8 +354,8 @@ rust-verifier-guard:
         fi
     done
 
-# Rust gate: format check, clippy (host and Android), tests, unwind guard, feature guard, verifier guard and architecture boundaries
-rust-check: rust-fmt-check rust-clippy rust-clippy-android rust-test rust-check-unwind rust-feature-guard rust-verifier-guard rust-arch
+# Rust gate: format check, clippy (host and Android), tests, unwind guard, feature guard and its self-test, verifier guard and architecture boundaries
+rust-check: rust-fmt-check rust-clippy rust-clippy-android rust-test rust-check-unwind rust-feature-guard rust-feature-guard-test rust-verifier-guard rust-arch
 
 # Generate the Kotlin bindings from the built ffi library into target/bindings/kotlin.
 # Linux host only (reads target/debug/libgatuno_ffi.so); the Android build generates its own

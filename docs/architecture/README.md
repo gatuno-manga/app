@@ -100,6 +100,23 @@ Notes on the table:
   `just rust-test` needs no flag. The release check fails when the release
   build of `gatuno-ffi` resolves `test-support` or `test-roots` in any crate
   (#562).
+- **Test roots.** `gatuno-http` accepts extra root certificates only under the
+  cargo feature `test-roots` (d35, #562): one constructor,
+  `Http::build_with_roots`, whose verifier is the platform verifier with the
+  roots of the test added. It is off by default and no manifest enables it,
+  not even `[dev-dependencies]`: `just rust-test` runs the tests of every
+  workspace crate that declares the feature a second time with it on. Without
+  the feature no public item of the crate takes a root certificate or a
+  verifier: a test compiled without it fails to build if the constructor
+  exists, and clippy (`disallowed-methods` in `clippy.toml`) refuses every
+  reqwest call that adds a root, swaps the TLS configuration or switches a
+  check off. The release check is `just rust-feature-guard`
+  (`tool/check-release-features.sh`): it reads the features cargo resolves
+  for `gatuno-ffi` over normal and build dependencies, for every target, and
+  fails on `test-roots`, `test-support` or tokio's `test-util` in any crate.
+  `just rust-feature-guard-test` shows it failing on a build with
+  `test-roots` of `gatuno-http` and on the fixtures under
+  `tool/fixtures/release-features/`; both run in `just rust-check`.
 - **Layers inside a crate.** The tier keeps the name "domain", and so does the
   innermost layer of a crate; nothing is renamed (#541). The layer order rules
   run for every crate that has the layer directories; a capability crate and
