@@ -45,6 +45,11 @@ tokio = { workspace = true, features = ["net", "rt-multi-thread", "time"] }
 uniffi.workspace = true
 
 [dev-dependencies]
+bytes = "=1.12.2"
+http = "=1.6.0"
+gatuno-http = { path = "../capabilities/http", version = "0.1.0", features = ["test-support"] }
+gatuno-session = { path = "../capabilities/session", version = "0.1.0", features = ["test-support"] }
+gatuno-store = { path = "../capabilities/store", version = "0.1.0", features = ["test-support"] }
 tempfile.workspace = true
 toml.workspace = true
 
