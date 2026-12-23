@@ -225,6 +225,93 @@ fn a_missing_file_is_fetched_again() {
     });
 }
 
+/// Leaves `bytes` in the file, as a power loss does to a file that was never synced.
+fn leave(file: &Path, bytes: &[u8]) {
+    std::fs::write(file, bytes).expect("rewritten");
+}
+
+/// What a store holds after an image was asked again: the bytes of the file answered, the
+/// other files, the rows, and the requests the server saw.
+type Recovered = (Vec<u8>, usize, i64, usize);
+
+/// A whole file that is the only one, with one row, after a second download.
+fn downloaded_again() -> Recovered {
+    (PNG.to_vec(), 0, 1, 2)
+}
+
+/// Stores `/a.png`, leaves `left` in its file, and asks again.
+async fn asked_again_with(left: &[u8]) -> Recovered {
+    let api = HttpMock::start().await;
+    serve(&api, "/a.png", image()).await;
+    let rig = Rig::new(&api);
+    let first = rig.images.path(url("/a.png")).await.expect("miss");
+    leave(&first, left);
+    let again = rig.images.path(url("/a.png")).await.expect("again");
+    let others = rig.files().iter().filter(|file| **file != again).count();
+    let bytes = std::fs::read(&again).expect("file");
+    (bytes, others, rig.rows(), requests(&api, "/a.png").await)
+}
+
+#[test]
+fn a_file_that_has_not_the_bytes_of_its_row_is_fetched_again() {
+    block_on(async {
+        let (cut, _) = PNG.split_at(PNG.len() / 2);
+        let longer = [PNG, b"more"].concat();
+        assert_eq!(asked_again_with(cut).await, downloaded_again(), "cut");
+        assert_eq!(asked_again_with(b"").await, downloaded_again(), "empty");
+        assert_eq!(asked_again_with(&longer).await, downloaded_again());
+    })
+    .expect("runtime");
+}
+
+#[test]
+fn a_truncated_file_is_fetched_again_after_a_restart() {
+    scenario!(|api| {
+        serve(&api, "/a.png", image()).await;
+        let rig = Rig::new(&api);
+        let first = rig.images.path(url("/a.png")).await.expect("miss");
+        leave(&first, b"");
+        let reopened = rig.reopen(&api);
+        let again = reopened.path(url("/a.png")).await.expect("again");
+        assert_eq!(std::fs::read(&again).expect("file"), PNG);
+        assert_eq!(requests(&api, "/a.png").await, 2);
+    });
+}
+
+#[test]
+fn a_truncated_pinned_cover_is_fetched_again_and_stays_pinned() {
+    scenario!(|api| {
+        serve(&api, "/a.png", image()).await;
+        let rig = Rig::new(&api);
+        let owned = book(BOOK);
+        rig.images.pin(&owned, "download").expect("pin");
+        let first = rig.images.path(cover(BOOK, "/a.png")).await.expect("a");
+        leave(&first, b"\x89PNG");
+        let again = rig.images.path(cover(BOOK, "/a.png")).await.expect("again");
+        assert_eq!(std::fs::read(&again).expect("file"), PNG);
+        assert_eq!(rig.files(), vec![again.clone()]);
+        assert_eq!(requests(&api, "/a.png").await, 2);
+        assert_eq!(rig.images.remove(&owned), Err(CoverError::Pinned));
+        assert_eq!(rig.images.path(cover(BOOK, "/a.png")).await, Ok(again));
+        assert_eq!(requests(&api, "/a.png").await, 2, "and it is a hit again");
+    });
+}
+
+#[test]
+fn a_truncated_file_is_never_the_answer_when_the_download_fails() {
+    scenario!(|api| {
+        serve(&api, "/a.png", image()).await;
+        let rig = Rig::new(&api);
+        let first = rig.images.path(cover(BOOK, "/a.png")).await.expect("a");
+        leave(&first, b"");
+        api.server().reset().await;
+        let failed = rig.images.path(cover(BOOK, "/a.png")).await;
+        assert_eq!(failed, Err(ImageError::Miss));
+        assert!(rig.files().is_empty());
+        assert_eq!(rig.rows(), 0);
+    });
+}
+
 #[test]
 fn a_file_with_no_row_is_removed_at_build() {
     scenario!(|api| {

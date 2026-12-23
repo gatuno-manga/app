@@ -3,7 +3,7 @@
 //! operation, so eviction never meets a half-written file.
 
 use std::collections::HashSet;
-use std::fs::{create_dir_all, read_dir, remove_file, rename, write};
+use std::fs::{create_dir_all, metadata, read_dir, remove_file, rename, write};
 use std::io::{Error as FileError, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -100,7 +100,8 @@ impl Index {
         }
     }
 
-    /// The stored file of `key`, marked as used. A row whose file is gone is dropped.
+    /// The stored file of `key`, marked as used. A row whose file is gone, or has not the bytes
+    /// the row says, is dropped with what is left of the file.
     #[must_use]
     pub fn find(&self, key: &str) -> Option<Stored> {
         let found = self.look_up(&self.database.connection(), key);
@@ -115,25 +116,35 @@ impl Index {
     fn stored(
         &self,
         connection: &Connection,
-        (row_id, source): (i64, String),
+        (entry, source): (Entry, String),
     ) -> Result<Option<Stored>, Failure> {
-        let path = self.file(row_id);
-        let present = settle(self.rows(connection), row_id, &path)?;
-        Ok(present.then_some(Stored { path, source }))
+        let path = self.file(entry.row_id);
+        let whole = settle(self, connection, entry)?;
+        Ok(whole.then_some(Stored { path, source }))
     }
 
-    /// Drops the row of `key` when its file is gone, so the next request downloads it. A file
-    /// that is there is kept, and so is its place in the recency order.
+    /// Whether the file of a row is there with the bytes the row says.
+    ///
+    /// The file is written and renamed with no `fsync`, and the row is committed after it, so a
+    /// power loss can leave the row of a file that is empty or cut short. The length tells:
+    /// such a file is a miss, as a file that is gone is.
+    fn is_whole(&self, entry: Entry) -> bool {
+        metadata(self.file(entry.row_id))
+            .is_ok_and(|file| file.is_file() && i64::try_from(file.len()) == Ok(entry.bytes))
+    }
+
+    /// Drops the row of `key` when its file is gone or has not the bytes the row says, with
+    /// what is left of the file, so the next request downloads it. A whole file is kept, and
+    /// so is its place in the recency order.
     pub fn forget_missing(&self, key: &str) {
         let dropped = self.drop_missing(&self.database.connection(), key);
         dropped.unwrap_or_else(|failure| logged(&failure));
     }
 
     fn drop_missing(&self, connection: &Connection, key: &str) -> Result<(), Failure> {
-        let rows = self.rows(connection);
-        let row_id = rows.id_of(key)?;
-        let gone = row_id.filter(|row_id| !self.file(*row_id).is_file());
-        gone.map_or(Ok(()), |row_id| rows.delete_row(row_id))
+        let entry = self.rows(connection).entry_of(key)?;
+        let broken = entry.filter(|entry| !self.is_whole(*entry));
+        broken.map_or(Ok(()), |entry| self.forget(connection, entry.row_id))
     }
 
     /// Stores a download as the file of its key, then evicts the older files down to the
@@ -259,6 +270,13 @@ fn missed(failure: &Failure) -> ImageError {
     ImageError::Miss
 }
 
+/// The row of a file: its id, which names the file, and the bytes the file had when stored.
+#[derive(Debug, Clone, Copy)]
+struct Entry {
+    row_id: i64,
+    bytes: i64,
+}
+
 /// The rows of one store, through a connection whose lock the caller holds.
 #[derive(Debug, Clone, Copy)]
 struct Rows<'lock> {
@@ -273,10 +291,17 @@ impl Rows<'_> {
         format!("(SELECT COALESCE(MAX(used), 0) + 1 FROM {table})")
     }
 
-    fn row_of(self, key: &str) -> Result<Option<(i64, String)>, Failure> {
+    fn row_of(self, key: &str) -> Result<Option<(Entry, String)>, Failure> {
         let table = self.table;
-        let sql = format!("SELECT id, source FROM {table} WHERE key = ?1");
-        let row = self.connection.query_row(&sql, [key], pair);
+        let sql = format!("SELECT id, bytes, source FROM {table} WHERE key = ?1");
+        let row = self.connection.query_row(&sql, [key], with_source);
+        Ok(row.optional()?)
+    }
+
+    fn entry_of(self, key: &str) -> Result<Option<Entry>, Failure> {
+        let table = self.table;
+        let sql = format!("SELECT id, bytes FROM {table} WHERE key = ?1");
+        let row = self.connection.query_row(&sql, [key], entry);
         Ok(row.optional()?)
     }
 
@@ -339,14 +364,26 @@ impl Rows<'_> {
     }
 }
 
-/// Marks the row as used, or drops it when its file is gone. Answers whether the file is there.
-fn settle(rows: Rows<'_>, row_id: i64, path: &Path) -> Result<bool, Failure> {
-    if !path.is_file() {
-        rows.delete_row(row_id)?;
+/// Marks the row as used, or forgets it when its file is not whole. Answers whether the file
+/// is whole.
+fn settle(index: &Index, connection: &Connection, entry: Entry) -> Result<bool, Failure> {
+    if !index.is_whole(entry) {
+        index.forget(connection, entry.row_id)?;
         return Ok(false);
     }
-    rows.touch(row_id)?;
+    index.rows(connection).touch(entry.row_id)?;
     Ok(true)
+}
+
+fn entry(row: &Row<'_>) -> rusqlite::Result<Entry> {
+    Ok(Entry {
+        row_id: row.get(0)?,
+        bytes: row.get(1)?,
+    })
+}
+
+fn with_source(row: &Row<'_>) -> rusqlite::Result<(Entry, String)> {
+    Ok((entry(row)?, row.get(2)?))
 }
 
 fn pair<A: FromSql, B: FromSql>(row: &Row<'_>) -> rusqlite::Result<(A, B)> {

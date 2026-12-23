@@ -1117,8 +1117,21 @@ column; and the username of the connect.
   hit, requests for one page at once share one download whatever their
   sources, and with no server set a request is a miss. A file missing at
   decode time is a miss and is fetched again once: the caller reports it, the
-  row is dropped when the file is indeed gone, and the next request downloads
-  it (d47).
+  row is dropped when the file is indeed gone or broken, and the next request
+  downloads it (d47).
+- A stored file is a hit only while it has the bytes its row says (#655). A
+  file is written under another name and renamed, with no `fsync`, and its
+  row is committed after it in a store that is WAL with `synchronous=NORMAL`,
+  so a power loss can leave the row of a file that is empty or cut short. A
+  read of the cover store or of the page cache, and the report of a missing
+  page, compare the length of the file with the row: on a difference the row
+  and the file are dropped and the image is downloaded again. The pins of a
+  cover are kept by its key, so a pinned cover recovers the same way and
+  stays pinned. There is no `fsync` because the files can be downloaded again
+  and the write holds the lock of the store: a sync per page would stall
+  every other reader of the store on flash, to protect what a length check
+  already recovers. A file of the right length with the wrong bytes is not
+  detected.
 - The page cache is read only while the server answers: while `http` says
   "unreachable", a page request fails as unreachable, reads no file and sends
   no request. Offline reading means downloads, as in v0.4.1 (d53).
