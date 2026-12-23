@@ -5,12 +5,10 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.gatuno.core.config.DeviceIdCandidate
 import com.gatuno.core.config.StoragePaths
 import com.gatuno.core.device.DeviceValues
+import com.gatuno.core.device.NoUiBiometricPrompt
 import com.gatuno.core.ffi.AppConfig
 import com.gatuno.core.ffi.AuthState
-import com.gatuno.core.ffi.BiometricPrompt
 import com.gatuno.core.ffi.Core
-import com.gatuno.core.ffi.CredentialFallback
-import com.gatuno.core.ffi.PromptOutcome
 import com.gatuno.core.ffi.Reachability
 import com.gatuno.core.secrets.KeystoreSecretStore
 import kotlinx.coroutines.CompletableDeferred
@@ -66,7 +64,7 @@ class StateFlowsInstrumentedTest {
                 logTrash = paths.logTrash,
                 deviceIdCandidate = DeviceIdCandidate.from(null),
                 secretStore = KeystoreSecretStore(root),
-                biometricPrompt = NoUiPrompt,
+                biometricPrompt = NoUiBiometricPrompt,
                 deviceStart = DeviceValues.startValues(context),
             ),
         )
@@ -116,9 +114,4 @@ class StateFlowsInstrumentedTest {
         /** Only reached when the bridge is broken. */
         val LIMIT = 30.seconds
     }
-}
-
-/** The port of a test with no Activity. */
-private object NoUiPrompt : BiometricPrompt {
-    override suspend fun prompt(fallback: CredentialFallback): PromptOutcome = PromptOutcome.NO_UI
 }
