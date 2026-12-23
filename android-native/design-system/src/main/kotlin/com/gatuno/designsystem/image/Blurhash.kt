@@ -19,6 +19,9 @@ private const val AC_QUANT_STEPS = 166.0
 private const val CHANNEL_BITS = 8
 private const val OPAQUE = 0xFF shl 24
 
+/** The longest blurhash there is: the header, the average colour and nine by nine components. */
+internal const val BLURHASH_MAX_LENGTH = DC_DIGITS + AC_DIGITS * COUNTS_PER_AXIS * COUNTS_PER_AXIS
+
 /** The side, in pixels, a blurhash is decoded at; the picture has no detail to gain from more. */
 internal const val BLURHASH_SIDE = 32
 
@@ -38,7 +41,8 @@ private class Linear(
 
 /**
  * Decodes [hash] into a picture of [width] by [height] pixels, or answers null when [hash] is not
- * a blurhash: a character outside the alphabet, or a length that does not match its header.
+ * a blurhash: a character outside the alphabet, a header that announces more than nine components
+ * on an axis, or a length that does not match its header.
  */
 internal fun decodeBlurhash(
     hash: String,
@@ -62,6 +66,7 @@ private class Counts(
 private fun wellFormed(digits: List<Int>): Boolean =
     digits.size >= HEADER_DIGITS + DC_DIGITS &&
         digits.none { it < 0 } &&
+        digits[0] < COUNTS_PER_AXIS * COUNTS_PER_AXIS &&
         digits.size == DC_DIGITS + AC_DIGITS * Counts(digits[0]).all
 
 private fun picture(

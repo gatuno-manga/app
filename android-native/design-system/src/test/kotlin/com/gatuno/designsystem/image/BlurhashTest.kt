@@ -74,10 +74,32 @@ class BlurhashTest {
     }
 
     @Test
+    fun the_largest_header_nine_by_nine_components_decodes() {
+        // Digit 80 is "|": nine columns and nine rows, so 4 + 2 * 81 digits.
+        val hash = "|0OZZy" + "00".repeat(80)
+        assertEquals(BLURHASH_MAX_LENGTH, hash.length)
+        assertNotNull(decodeBlurhash(hash))
+    }
+
+    @Test
     fun a_text_that_is_not_a_blurhash_decodes_to_nothing() {
         // Empty, shorter than the header, a length its header does not announce (one digit
-        // short, one too many), and a character outside the alphabet.
-        for (text in listOf("", "00OZZ", "LEHV6nWB2yk8pyo0adR*.7kCMdn", "00OZZy0", "LEHV6nWB2yk8pyo0adR*.7kCMd j")) {
+        // short, one too many), a character outside the alphabet, and headers that announce
+        // ten rows: digit 81 ("}", one column) and digit 82 ("~", two columns), each with the
+        // length it announces.
+        val tenRowsOfOne = "}0OZZy" + "00".repeat(9)
+        val tenRowsOfTwo = "~0OZZy" + "00".repeat(19)
+        val malformed =
+            listOf(
+                "",
+                "00OZZ",
+                "LEHV6nWB2yk8pyo0adR*.7kCMdn",
+                "00OZZy0",
+                "LEHV6nWB2yk8pyo0adR*.7kCMd j",
+                tenRowsOfOne,
+                tenRowsOfTwo,
+            )
+        for (text in malformed) {
             assertNull(text, decodeBlurhash(text))
         }
     }
