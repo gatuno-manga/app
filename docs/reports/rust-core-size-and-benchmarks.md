@@ -122,8 +122,9 @@ function symbols of the library against the symbols of the two archives the buil
 
 So half of the code is two C libraries, and the TLS and HTTP stack (aws-lc, `rustls`,
 `webpki`, `reqwest`, `hyper`) is about 2.1 MiB. The code of this repository is 5%.
-`gatuno-realtime` does not link `rumqttc` yet, and no crate links `html5ever` or
-`pulldown-cmark` yet: the library will grow as the features land.
+When this was measured `gatuno-realtime` did not link `rumqttc` (it does since #378, see the
+table of section 4), and no crate links `html5ever` or `pulldown-cmark` yet: the library will
+grow as the features land.
 
 cargo-bloat is not in the dev shell and cargo-ndk cannot run it (it passes a
 `--message-format` cargo-bloat rejects). To repeat it:
@@ -321,6 +322,7 @@ Not now. Decided:
 | `18b4aa04` | 7,548,328 | 8,651,072 | not built | `main` after #656, #658 and #661, default profile |
 | `18b4aa04` with this change | 4,340,424 | 4,758,960 | 37,186,461 | built with `rustc --crate-type cdylib`, as every row below; the Kotlin of #656 added 0.95 MB to the APK |
 | `27fb91be` with this change | 4,381,392 | 4,799,416 | 38,417,126 | after #664 (`tracing` and the streams in `gatuno-ffi`), #675 and #676; under the ceiling of `just native-size`, which is unchanged |
+| `452a5cd3` with #378 | 4,438,096 | 4,856,632 | 38,531,814 | `gatuno-realtime` links `rumqttc` and builds its TLS configuration: +56,704 and +57,216 over the row above. Nothing calls its connect yet, so LTO still drops most of the client; the rest shows when `progress` connects (#549). Under the ceiling, which is unchanged |
 
 ## 5. Benchmarks
 
