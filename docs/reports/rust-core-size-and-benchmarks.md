@@ -1,0 +1,383 @@
+# Rust core: release size and benchmark baseline
+
+- Issue: #648 (part of #364; history in #331)
+- Measured on `main` @ `404da71c` (after #651 and #654) unless a row names another commit,
+  on Linux x86_64, with the Nix dev shell of that commit: rustc 1.98.1 (LLVM 22.1.8), cargo 1.98.1, cargo-ndk 4.1.2, NDK
+  29.0.14206865, Android Gradle plugin 9.5.3, Gradle 9.9.3, platform level 34 (`MIN_SDK`).
+- Sizes are bytes and are exact: the same commit, toolchain and settings give the same file.
+  Times are not: other builds ran on the machine during every measurement (the load average
+  is beside each number). Read them as an order of magnitude, and rerun on a quiet machine
+  before comparing two of them.
+
+## 1. Result
+
+| | `main` | this change | |
+| --- | ---: | ---: | ---: |
+| `libgatuno_ffi.so` in the APK, arm64-v8a | 7,547,304 | 4,340,040 | -42.5% |
+| `libgatuno_ffi.so` in the APK, x86_64 | 8,651,072 | 4,758,704 | -45.0% |
+| `app-release-unsigned.apk` | 43,346,971 | 36,236,315 | -16.4% |
+
+The change is three lines of `[profile.release]` (`opt-level = "s"`, `lto = "fat"`,
+`codegen-units = 1`) and one of `crates/ffi/Cargo.toml` (`crate-type = ["cdylib"]`, without
+which cargo does not run the LTO). The benchmarks of the hot paths do not move outside their
+noise (§5), and the build of the library did not get measurably longer (§3).
+
+The two copies of the library were 37% of the APK and are 25% of it now. The larger findings are outside the Rust profile and have their own issues (§6): the APK is not
+minified (23 MB of dex), it ships the emulator ABI, and it ships JNA for five ABIs the app does
+not build for.
+
+## 2. Baseline
+
+### How the release library is built
+
+`./gradlew :app:assembleRelease` runs `cargoNdkBuildRelease`
+(`android-native/build-logic/src/main/kotlin/RustCoreTasks.kt`), which runs, from the
+workspace root:
+
+```sh
+cargo ndk -P 34 -t arm64-v8a -t x86_64 -o <jniLibs> build --locked -p gatuno-ffi --release
+```
+
+cargo-ndk copies the library as cargo wrote it, with its symbol table. The bindings generator
+reads that copy. The Android Gradle plugin then strips the copy that goes into the APK
+(`llvm-strip --strip-unneeded`), and stores it uncompressed and page-aligned, so the bytes in
+the APK are the bytes on the device. No CI job builds the release variant today: `ci /
+native-build` assembles the debug APK.
+
+`just native-size` builds the release APK and prints these numbers:
+
+```text
+$ just native-size        # main @ 404da71c
+  10501912  as cargo wrote it  arm64-v8a/libgatuno_ffi.so
+  10849600  as cargo wrote it  x86_64/libgatuno_ffi.so
+  43346971  app-release-unsigned.apk
+     10096  in the APK, stored  lib/arm64-v8a/libandroidx.graphics.path.so
+   7547304  in the APK, stored  lib/arm64-v8a/libgatuno_ffi.so
+    165992  in the APK, stored  lib/arm64-v8a/libjnidispatch.so
+      7252  in the APK, stored  lib/armeabi-v7a/libandroidx.graphics.path.so
+    116344  in the APK, stored  lib/armeabi-v7a/libjnidispatch.so
+    126980  in the APK, stored  lib/armeabi/libjnidispatch.so
+    130556  in the APK, stored  lib/mips/libjnidispatch.so
+    150256  in the APK, stored  lib/mips64/libjnidispatch.so
+      9284  in the APK, stored  lib/x86/libandroidx.graphics.path.so
+    116260  in the APK, stored  lib/x86/libjnidispatch.so
+     10760  in the APK, stored  lib/x86_64/libandroidx.graphics.path.so
+   8651072  in the APK, stored  lib/x86_64/libgatuno_ffi.so
+    116904  in the APK, stored  lib/x86_64/libjnidispatch.so
+```
+
+The APK is unsigned because the native app has no signing config yet, and it is not minified.
+
+### What is in the APK
+
+Compressed bytes per kind of entry, from the zip directory of the baseline APK:
+
+| Entry | Bytes | Share |
+| --- | ---: | ---: |
+| `classes*.dex` (no R8) | 23,193,136 | 53.7% |
+| `lib/x86_64` | 8,778,736 | 20.3% |
+| `lib/arm64-v8a` | 7,723,392 | 17.9% |
+| `res` and `resources.arsc` | 2,792,437 | 6.5% |
+| `lib/` for `armeabi`, `armeabi-v7a`, `mips`, `mips64`, `x86` (JNA and one AndroidX library) | 656,932 | 1.5% |
+| the rest | 57,808 | 0.1% |
+
+### What is in the library
+
+Sections of the arm64-v8a library as cargo wrote it: `.text` 5,327,152, `.rodata` 927,236,
+`.eh_frame` 692,796, `.gcc_except_table` 272,744 (the unwind tables the FFI panic boundary
+needs), and `.symtab` with `.strtab` 2,954,451, which is what stripping removes.
+
+Per crate, `cargo bloat --release -p gatuno-ffi --target aarch64-linux-android --crates`
+(cargo-bloat 0.12.1, the share of `.text`; it reports its numbers as an estimate):
+
+| Crate | `.text` | Share |
+| --- | ---: | ---: |
+| C code it cannot name (see below) | 1.9 MiB | 38.3% |
+| `std` | 552.1 KiB | 10.6% |
+| `aws_lc_sys` (the named part) | 509.9 KiB | 9.8% |
+| `rustls` | 447.0 KiB | 8.6% |
+| `reqwest` | 351.1 KiB | 6.8% |
+| `tokio` | 152.7 KiB | 2.9% |
+| `jni` | 118.1 KiB | 2.3% |
+| `libsqlite3_sys` (the named part) | 101.3 KiB | 1.9% |
+| `hyper`, `hyper_util` | 139.8 KiB | 2.7% |
+| `uniffi_core` | 78.4 KiB | 1.5% |
+| `webpki` | 73.1 KiB | 1.4% |
+| the seven `gatuno_*` crates it lists | 254.4 KiB | 4.9% |
+
+cargo-bloat cannot attribute the static functions of the two C libraries. Matching the
+function symbols of the library against the symbols of the two archives the build links
+(`libsqlite3.a`, `libaws_lc_0_47_0_crypto.a`, with `llvm-nm`) gives the split:
+
+| Origin | Function bytes | Share |
+| --- | ---: | ---: |
+| Rust, and the C runtime | 2,730,828 | 50.7% |
+| SQLite (bundled by `rusqlite`) | 1,540,496 | 28.6% |
+| aws-lc (the crypto provider of `rustls`) | 1,111,672 | 20.7% |
+
+So half of the code is two C libraries, and the TLS and HTTP stack (aws-lc, `rustls`,
+`webpki`, `reqwest`, `hyper`) is about 2.1 MiB. The code of this repository is 5%.
+`gatuno-realtime` does not link `rumqttc` yet, and no crate links `html5ever` or
+`pulldown-cmark` yet: the library will grow as the features land.
+
+cargo-bloat is not in the dev shell and cargo-ndk cannot run it (it passes a
+`--message-format` cargo-bloat rejects). To repeat it:
+
+```sh
+nix shell nixpkgs#cargo-bloat
+source <(cargo ndk-env -t arm64-v8a -P 34)
+export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android34-clang"
+cargo bloat --release -p gatuno-ffi --target aarch64-linux-android --crates -n 40
+```
+
+It needs `gatuno-ffi` to be a `cdylib` alone, which it is after this change.
+
+## 3. Candidates
+
+Each row is one full build of both ABIs with the command of §2, after removing
+`target/<triple>/release`, so every row compiles the same crates; the host build scripts and
+proc macros were already built. A setting was passed as `CARGO_PROFILE_RELEASE_<NAME>`, which
+cargo treats as the manifest key. "Stripped" is `llvm-strip --strip-unneeded` of the NDK, the
+bytes the APK gets (checked against the APK for the baseline and for the chosen profile).
+"gzip" is `gzip -9` of the stripped file: an estimate of a compressed download, not what the
+APK stores.
+
+### One setting at a time, against `main`
+
+| Setting | arm64 as built | arm64 stripped | | gzip | x86_64 stripped | | Build (s) | Load |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| none (baseline; `opt-level = 3`) | 10,501,912 | 7,547,304 | | 3,527,063 | 8,651,072 | | 103 | 3.5 |
+| `opt-level = "s"` | 9,123,472 | 5,542,856 | -26.6% | 2,481,560 | 5,898,184 | -31.8% | 67 | 15.9 |
+| `opt-level = "z"` | 10,606,760 | 5,308,328 | -29.7% | 2,506,025 | 5,751,752 | -33.5% | 81 | 16.8 |
+| `lto = "thin"` | 10,501,592 | 7,546,664 | -0.0% | 3,527,119 | 8,652,480 | +0.0% | 138 | 22.9 |
+| `lto = "fat"` | 10,498,816 | 7,546,664 | -0.0% | 3,528,229 | 8,650,432 | -0.0% | 95 | 22.3 |
+| `codegen-units = 1` | 8,782,888 | 6,802,472 | -9.9% | 3,331,225 | 7,934,024 | -8.3% | 95 | 14.7 |
+| `strip = "debuginfo"` | 10,501,912 | 7,547,304 | 0 | 3,527,063 | 8,651,072 | 0 | 96 | 11.0 |
+| `strip = "symbols"` | 7,547,312 | 7,547,304 | 0 | 3,527,168 | 8,652,608 | +0.0% | 132 | 16.1 |
+
+What the rows say:
+
+- **`opt-level`.** `"s"` is the largest single gain. `"z"` is 4% smaller than `"s"` on
+  arm64; it also turns off loop vectorisation and lowers the inlining threshold further.
+  The C libraries are built with the same level (`cc` passes `-Os` or `-Oz`).
+- **`lto` does nothing on `main`.** The files differ from the baseline by a few hundred
+  bytes. `gatuno-ffi` declared `crate-type = ["cdylib", "lib"]`, and for a package that also
+  builds an rlib cargo compiles without LTO and says nothing. No crate depends on
+  `gatuno-ffi` (the architecture check forbids it) and it has no doctest, so the `lib` type had
+  no user. The next table measures LTO with `crate-type = ["cdylib"]`.
+- **`strip`.** `"debuginfo"` changes nothing: the release profile writes none.
+  `"symbols"` gives the bytes the Gradle plugin already produces (8 bytes apart), so the APK
+  gains nothing, and it removes the symbols the bindings generator reads from the built
+  library (`GenerateUniffiKotlinTask` asks for an unstripped build). Not set.
+- **`panic = "abort"`** was not measured. It is forbidden: the FFI boundary turns a Rust
+  panic into a Kotlin exception (#347).
+
+### With `crate-type = ["cdylib"]`, and the combinations
+
+| Setting | arm64 as built | arm64 stripped | | gzip | x86_64 stripped | | Build (s) | Load |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| none | 10,481,944 | 7,543,336 | -0.1% | 3,524,881 | 8,642,240 | -0.1% | 115 | 21.4 |
+| `lto = "thin"` | 10,249,680 | 7,543,592 | -0.0% | 3,532,560 | 8,624,560 | -0.3% | 129 | 21.9 |
+| `lto = "fat"` | 8,290,056 | 6,769,320 | -10.3% | 3,349,356 | 7,940,656 | -8.2% | 177 | 24.7 |
+| `3`, fat, 1 unit | 7,962,304 | 6,543,656 | -13.3% | 3,254,187 | 7,681,968 | -11.2% | 163 | 10.4 |
+| `"s"`, 1 unit | 7,657,880 | 4,971,848 | -34.1% | 2,337,408 | 5,355,592 | -38.1% | 116 | 25.7 |
+| `"s"`, thin, 1 unit | 7,072,056 | 4,725,064 | -37.4% | 2,244,749 | 5,112,496 | -40.9% | 145 | 14.2 |
+| `"s"`, fat | 6,053,120 | 4,463,176 | -40.9% | 2,217,396 | 4,896,560 | -43.4% | 112 | 17.4 |
+| **`"s"`, fat, 1 unit (chosen)** | 5,841,464 | 4,340,040 | -42.5% | 2,168,427 | 4,758,704 | -45.0% | 159 | 12.0 |
+| `"z"`, fat, 1 unit | 6,326,728 | 4,002,984 | -47.0% | 2,116,138 | 4,538,544 | -47.5% | 92 | 16.1 |
+
+The percentages are against the baseline of `main`. Thin LTO alone gains nothing; fat LTO
+gains what one codegen unit gains, and the three settings add up.
+
+**Build time.** Every row took between 1 and 3 minutes for both ABIs, and the order of the
+rows follows the load of the machine more than the setting. The default and the chosen
+profile, built one after the other twice: 119 s and 88 s for the default, 139 s and 91 s for
+the chosen one (load 3 to 21). A cold build, with the host build scripts and proc macros,
+took 213 s. The chosen profile is not measurably slower here; on a machine with fewer cores
+`codegen-units = 1` and fat LTO cost more, because they use fewer of them.
+
+### Unused features of the heaviest dependencies
+
+Measured with `crate-type = ["cdylib"]` and no profile, so against 7,543,336 (arm64) and
+8,642,240 (x86_64):
+
+| Change | arm64 stripped | | x86_64 stripped | | Build (s) | Load |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| SQLite without FTS3, FTS5, R-Tree, `dbstat` and `soundex` (`LIBSQLITE3_FLAGS="-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_SOUNDEX"`) | 7,047,760 | -6.6% | 8,154,080 | -5.6% | 126 | 29.5 |
+| the same, with the chosen profile | 4,036,464 | -7.0% of 4,340,040 | 4,461,136 | -6.3% of 4,758,704 | 173 | 29.4 |
+| `android_logger` without its default `regex` feature | 7,489,832 | -0.7% | 8,588,352 | -0.6% | 98 | 22.0 |
+| `uniffi` without its default `cargo-metadata` feature | 7,543,720 | 0 | 8,642,112 | 0 | 163 | 17.0 |
+
+None of these lands here. Which SQLite features the store may use is a decision about the
+store, not about a profile; the other two are small. The crypto provider was not measured:
+replacing aws-lc (1.1 MiB of functions) with `ring` changes how `gatuno-http` and
+`gatuno-realtime` set up TLS. All four are in #666.
+
+## 4. Decision
+
+```toml
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+```
+
+and `crate-type = ["cdylib"]` in `crates/ffi/Cargo.toml`.
+
+| Setting | Gain alone | What it costs |
+| --- | --- | --- |
+| `opt-level = "s"` | -26.6% | Slower code where a loop would have been vectorised or a call inlined. The core waits on the network, SQLite and the disk; the benchmarks do not show it (§5). |
+| `lto = "fat"` | -10.3% | The link of `gatuno-ffi` is one single-threaded step over every crate. An incremental release build redoes it; nobody builds the release variant in a loop. |
+| `codegen-units = 1` | -9.9% | Each crate is compiled on one core. |
+| `crate-type = ["cdylib"]` | needed by `lto` | No rlib of `gatuno-ffi`: a doctest in that crate would not run, and no crate can depend on it, which the architecture check already forbids. |
+
+`"z"` instead of `"s"` would take another 337 KB (arm64). It is not chosen: the gain is 8%
+of the library and 1% of the APK, and it gives up vectorisation in the image and hash code
+that the next crates bring. It stays one line away if the size matters more later.
+
+**Debuggability.** Nothing is lost that `main` had. The release profile had no debug info
+before and has none now, and the APK had a stripped library before and has one now, so a
+native backtrace from a device is addresses and exported names in both. With LTO and
+`"s"` more functions are inlined or merged, so a frame may name a caller of the function that
+failed. No symbol file is uploaded anywhere today. When a crash reporter is added, the build
+should keep debug info in a separate file (`debug = "line-tables-only"`,
+`split-debuginfo = "packed"`) and archive it per release; that is noted in #666.
+
+**Unwinding.** The profile does not set `panic`, so it stays `unwind`: `.eh_frame` (420,084
+bytes) and `.gcc_except_table` (96,296 bytes) are in the chosen arm64 library.
+`just rust-check-unwind` passes, and fails when `panic = "abort"` is added to the new section
+(tried, then removed). The instrumented test that sees a Rust panic arrive in Kotlin
+(`CoreInstrumentedTest`) runs on the debug variant, the only one that exports the probe, so
+it does not exercise this profile. `gate::tests::a_panic_in_a_command_unwinds_out_of_the_gate`
+is new and does, on the host: `cargo test --locked --release -p gatuno-ffi --lib gate::`
+passes with the chosen profile. Run it after a change to `[profile.release]`.
+
+**The bindings.** `generateUniffiKotlinRelease` reads the LTO build of the library and the
+release APK assembles, so the metadata symbols survive LTO.
+
+### A size budget in CI
+
+Not now. Decided:
+
+- No CI job builds the release library today, so a budget would add a release build of both
+  ABIs (1.5 to 3.5 minutes on this machine, more on a runner) to every pull request.
+- The number is meant to grow until the cutover: `rumqttc`, `html5ever`, `pulldown-cmark`
+  and ten feature crates are not linked yet. A budget set today would be raised by most
+  feature pull requests, which trains everyone to raise it.
+- Until then the measurement is a recipe (`just native-size`) and this document. Add a row to
+  the table below when a dependency is added or a release is cut.
+- After the cutover (#488), when the dependency set is stable, the release workflow should
+  print the sizes in its summary and fail on a budget with headroom over the number of that
+  day. That is #667.
+
+| Commit | arm64-v8a in the APK | x86_64 in the APK | APK | Note |
+| --- | ---: | ---: | ---: | --- |
+| `404da71c` | 7,547,304 | 8,651,072 | 43,346,971 | `main`, default profile |
+| `404da71c` with this change | 4,340,040 | 4,758,704 | 36,236,315 | `[profile.release]` of #648 |
+| `18b4aa04` | 7,548,328 | 8,651,072 | not built | `main` after #656, #658 and #661, default profile |
+| `18b4aa04` with this change | 4,340,424 | 4,758,960 | 37,186,461 | what this change merges on; the Kotlin of #656 added 0.95 MB to the APK |
+
+## 5. Benchmarks
+
+The harness is [divan](https://docs.rs/divan) 0.1.21, as a dev-dependency of the three crates
+that have benchmarks. It adds four crates to `Cargo.lock` (`divan`, `divan-macros`,
+`condtype`, `regex-lite`); criterion 0.8 without its default features adds fourteen. Its
+attribute macro compiles under the workspace lints, `forbid(unsafe_code)` included (tried in
+a scratch crate with the lint table of the workspace).
+
+Every benchmark calls only the public API of its crate (with `test-support`, as the tests do)
+and the fixtures of `gatuno-testkit`.
+
+| File | Benchmark | What one iteration is |
+| --- | --- | --- |
+| `crates/capabilities/images/benches/eviction.rs` | `cover_download_into_a_full_store` | A cover store that holds N unpinned files at its cap gets one more: file and row written, the least recently used file evicted. Scripted transport, real files, in-memory index. |
+| | `cover_eviction_pass_at_the_cap` | The eviction alone on the same store (`unpin` of a pin nobody holds): every unpinned row is read, nothing is removed. |
+| | `page_download_into_a_full_cache` | The same download for the page cache, whose bound is worked out again on every write. |
+| | `page_hit` | A cached page is asked for again: key hashed, row found and marked as used. |
+| `crates/capabilities/store/benches/read_through.rs` | `online_fetch_and_cache_write` | `read_through` with a fetch that is ready at once and a 4 KiB value written to the in-memory store. |
+| | `offline_answer_from_the_cache` | The fetch fails as offline and the 4 KiB value is read from the store. |
+| | `offline_with_nothing_cached` | The fetch fails as offline and the cache is empty: the typed offline error. |
+| `crates/capabilities/http/benches/request.rs` | `get_from_the_local_mock` | One signed-in GET of a 4 KiB JSON body through reqwest to the `HttpMock` of the testkit: loopback, plain http, a kept-alive connection. |
+
+What they are not: none runs on a device or on ARM, none has TLS or a real network, and the
+store is in memory, so no number here contains a commit to flash storage. They show the cost
+of the code of this repository and how it scales, and they would show a regression in it.
+
+### Recipes
+
+- `just rust-bench` builds the benchmarks with the release profile and prints the timings.
+  Arguments go to divan: `just rust-bench page_hit`, `just rust-bench --sample-count 500`.
+- `just rust-bench-check` runs every benchmark once, as a test, with the dev profile. It is
+  part of `just rust-check`, so of `just native-check` and of `ci / native-check`. It reads no
+  timing: it fails when a benchmark does not compile or when an operation it measures
+  fails. Every result of a benchmark goes through `gatuno_testkit::bench::counted`, and its
+  `main` ends with `bench::verdict()`; without that a broken set-up would be timed and
+  reported as a fast result. (Tried: with the mock route of the http benchmark changed, the
+  run fails with `BenchFailed { failures: 1, first: "Status { status: 404, .. }" }`.)
+
+No job compares a timing with a threshold. A timing on a shared runner varies by more than
+any regression worth catching, so a threshold would fail at random or be too loose to mean
+anything.
+
+### Baseline
+
+`just rust-bench` on the machine of the size measurements (16 cores, x86_64), with other
+builds running: load average 6.8 at the start and 7.9 at the end. Chosen profile, `main` @
+`404da71c` with this change. Per iteration:
+
+| Benchmark | N | Fastest | Median | Slowest |
+| --- | ---: | ---: | ---: | ---: |
+| `get_from_the_local_mock` | | 79.09 µs | 90.1 µs | 114.4 µs |
+| `cover_download_into_a_full_store` | 100 | 206.2 µs | 229.3 µs | 285.1 µs |
+| | 1000 | 430.1 µs | 478.6 µs | 578.8 µs |
+| `cover_eviction_pass_at_the_cap` | 100 | 29.64 µs | 30.66 µs | 44.1 µs |
+| | 1000 | 226.6 µs | 236.9 µs | 403.1 µs |
+| `page_download_into_a_full_cache` | 100 | 204.7 µs | 211 µs | 246 µs |
+| | 1000 | 437 µs | 457.8 µs | 494.5 µs |
+| `page_hit` | 100 | 20.44 µs | 20.88 µs | 27.63 µs |
+| | 1000 | 60.65 µs | 61.98 µs | 76.51 µs |
+| `offline_answer_from_the_cache` | | 2.675 µs | 2.736 µs | 3.633 µs |
+| `offline_with_nothing_cached` | | 1.986 µs | 2.132 µs | 3.61 µs |
+| `online_fetch_and_cache_write` | | 5.215 µs | 5.305 µs | 7.101 µs |
+
+The same run with the profile of `main` (`opt-level = 3`, no LTO), taken a few minutes
+earlier under a higher load (21.6 at the start, 13.8 at the end), medians: request 146.2 µs;
+cover download 253.6 µs and 481.5 µs; eviction pass 29.82 µs and 236.9 µs; page download
+236.1 µs and 513.1 µs; page hit 22.83 µs and 62.29 µs; read-through 4.26 µs, 1.953 µs and
+4.269 µs. The two runs differ in both directions and by no more than the load does: the
+request and the downloads were faster with the chosen profile, the eviction pass and the page
+hit were equal within 10%, and the cache write was slower (4.3 µs to 5.3 µs). That is the
+evidence that `"s"` is affordable. It is not a measurement of what `"s"` costs: for that,
+run both profiles on a quiet machine, the default one with
+`CARGO_PROFILE_BENCH_OPT_LEVEL=3 CARGO_PROFILE_BENCH_LTO=false CARGO_PROFILE_BENCH_CODEGEN_UNITS=16 just rust-bench`.
+
+A third run, on `18b4aa04` with this change and the chosen profile, under a load of 16 to
+26, shows what the load does: the fastest iterations stayed within 25% of the table (206 µs
+and 450 µs for the cover download, 25 µs and 77 µs for the page hit), while the medians of
+the request and of the page download into 1000 files were 335 µs and 890 µs. Compare fastest
+with fastest when the machine is busy.
+
+Building the benchmarks took 1 min 30 s with the chosen profile and 2 min 24 s with the
+default one (under the higher load).
+
+### What the baseline shows
+
+- **A request** is about 0.1 ms of client, reqwest, hyper and mock on loopback. Any real
+  request is dominated by the network.
+- **Eviction is linear in the number of files.** A pass over 1000 rows costs 0.24 ms, and
+  every download pays one. A full cover store is 200 MB; at 30 KB a cover that is about 6,600
+  rows, so about 1.6 ms per stored cover, on a desktop CPU.
+- **A page hit is linear too**: 21 µs with 100 pages and 62 µs with 1000. A hit marks the row
+  as used with `(SELECT MAX(used) + 1 FROM <table>)`, and no index is on `used`, so every hit
+  reads the table. It is still far below a frame, and a phone is several times slower. Both
+  are #668.
+- **The read-through helper** costs 2 to 5 µs over the statement it wraps.
+
+## 6. Follow-up issues
+
+| Issue | Finding |
+| --- | --- |
+| #665 | The release APK is not minified (23 MB of dex), ships x86_64 beside arm64-v8a (8.8 MB before this change, 4.9 MB after) and ships `libjnidispatch.so` for five ABIs the app does not build for (0.65 MB). |
+| #666 | Dependency features: the SQLite compile options (-0.5 MB), the `regex` feature of `android_logger` (-54 KB), the `cargo-metadata` feature of `uniffi` (build time only), aws-lc against `ring`, and separate debug info once there is a crash reporter. |
+| #667 | Size report and budget in the release workflow, after the cutover. |
+| #668 | `gatuno-images`: an index on `used`, so that a hit and an eviction pass do not read the whole table. |

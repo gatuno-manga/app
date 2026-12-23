@@ -177,6 +177,12 @@ instrumented test).
   CI runs it in the `ci / native-instrumented` job.
 - `just rust-check` also runs `rust-clippy-android`, which lints the JNI code the host
   build skips, and `rust-check-unwind`, which rejects `panic = "abort"`.
+- The release library is built with the `[profile.release]` of the root `Cargo.toml`
+  (optimised for size, fat LTO). The reason for each setting is beside it; after changing
+  one, run `just native-size` and
+  `cargo test --locked --release -p gatuno-ffi --lib gate::`, and update
+  [`docs/reports/rust-core-size-and-benchmarks.md`](docs/reports/rust-core-size-and-benchmarks.md).
+  `gatuno-ffi` stays a `cdylib` alone: with an rlib beside it cargo skips the LTO silently.
 
 ## Rust tests
 
@@ -186,6 +192,21 @@ directories only. The rules (paused time, no fixture under paused time, fakes, t
 `just rust-arch` and `just rust-feature-guard` enforce the parts that can be checked.
 `just rust-test` runs the workspace tests, then the tests of every crate that declares
 `test-roots` again with that feature on (the TLS tests).
+
+### Benchmarks
+
+A hot path of a crate has a [divan](https://docs.rs/divan) benchmark under its `benches/`
+directory (a `[[bench]]` target with `harness = false`), written against the public API of
+the crate and the fixtures of the testkit. `just rust-bench` runs them with the release
+profile and prints the timings; `just rust-bench-check`, part of `just rust-check`, runs each
+once as a test, so they compile and their operations succeed. No gate reads a timing. A
+benchmark is not a test, so it has no `unwrap`: pass every result of the set-up and of the
+measured operation through `gatuno_testkit::bench::counted` and end `main` with
+`bench::verdict()`, or a failing operation is timed and reported as a result.
+
+The baseline, the size of the release library and the reasons for `[profile.release]` are in
+[`docs/reports/rust-core-size-and-benchmarks.md`](docs/reports/rust-core-size-and-benchmarks.md);
+`just native-size` prints the sizes again.
 
 ### Store migrations and the release snapshot
 
@@ -417,8 +438,8 @@ Run `just check` before pushing. It runs two gates, each also available alone:
   the lint-rule tests, the design token check and `just l10n-check` (fails when
   `lib/l10n` is not what `flutter gen-l10n` generates).
 - `just native-check`: `just rust-check` (format, clippy for host and Android,
-  tests, unwind guard, the test-only feature guard and its self-test, verifier
-  guard, architecture boundaries), `just kotlin-lint` (detekt and
+  tests, one run of each benchmark, unwind guard, the test-only feature guard and its
+  self-test, verifier guard, architecture boundaries), `just kotlin-lint` (detekt and
   ktlint on `android-native/` with the cosmo limits, and the tests of the custom
   rules in `android-native/detekt-rules/`), `just kotlin-test` (Gradle unit
   tests, including the Compose tests, which run on the JVM with no device; it also
