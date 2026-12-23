@@ -247,8 +247,8 @@ The Kotlin modules under `android-native/features/` are `welcome`, `authenticati
   The plugin also gives every feature, the Kotlin-only ones included, `:core` (the UniFFI
   bindings) and `:design-system`, and `:testing` for its tests.
 - **Destinations and routes.** A `FeatureEntry` is the screens for the app crate's destinations:
-  `screen(destination)` returns the screen (`FeatureScreen`, which takes the `TabReselected`
-  signal) or `null` for a destination the module does not own, and `slot(slot)` returns the
+  `screen(destination)` returns the screen (`FeatureScreen`, which takes a `ScreenContext(core,
+  tabReselected)`: build the ViewModel with `screenViewModel(context.core, ::MyViewModel)`) or `null` for a destination the module does not own, and `slot(slot)` returns the
   composable of a `FeatureSlot` (today the lock cover) or `null`; `FeatureRegistry` fails when
   two entries answer for the same destination or slot. A back-stack entry is a navigation-compose
   `NavBackStackEntry` whose route is one of the `@Serializable` types in
