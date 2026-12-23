@@ -270,6 +270,21 @@ fn a_sign_out_turns_the_profile_to_the_guest() {
     assert!(block_on(detached()).expect("runtime"));
 }
 
+/// The rows left after a sign-out alone, with no clear: the follower deletes the row of the
+/// user who left.
+async fn rows_after_detach() -> Vec<(String, Option<String>)> {
+    let rig = with_a_cached_profile().await;
+    assert_eq!(rig.rows().len(), 1);
+    drop(rig.session.detach());
+    assert!(shows(&rig.account, &ProfileState::Guest).await);
+    rig.rows()
+}
+
+#[test]
+fn a_sign_out_deletes_the_cached_profile_row_of_the_user_who_left() {
+    assert_eq!(block_on(rows_after_detach()).expect("runtime"), vec![]);
+}
+
 /// A rig that shows Ana, whose next answers for the profile are held back and carry a new
 /// avatar.
 async fn with_held_answers() -> (Arc<Rig>, Hold) {
@@ -302,8 +317,8 @@ async fn a_sign_out_during_a_fetch() -> (Option<RefreshError>, bool, Rows) {
 #[test]
 fn a_result_that_arrives_after_a_sign_out_is_dropped() {
     let seen = block_on(a_sign_out_during_a_fetch()).expect("runtime");
-    // The row is the one of before the sign-out: the late answer was not written over it.
-    assert_eq!(seen, (Some(RefreshError::SignedOut), true, ana_row()));
+    // The sign-out deleted the row of Ana, and the late answer was not written back.
+    assert_eq!(seen, (Some(RefreshError::SignedOut), true, vec![]));
 }
 
 /// The same with another user signed in before the answer comes: what the late refresh
@@ -326,5 +341,6 @@ async fn another_user_during_a_fetch() -> (Option<RefreshError>, bool, Rows) {
 #[test]
 fn a_result_for_another_user_is_dropped() {
     let seen = block_on(another_user_during_a_fetch()).expect("runtime");
-    assert_eq!(seen, (Some(RefreshError::SignedOut), true, ana_row()));
+    // The row of Ana is gone, and nothing was written for her or for Bruno.
+    assert_eq!(seen, (Some(RefreshError::SignedOut), true, vec![]));
 }

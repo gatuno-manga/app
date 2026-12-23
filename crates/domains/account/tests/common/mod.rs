@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
-use gatuno_account::{Account, BanState, BanStatus, Profile, ProfileState, Timestamp, Wiring};
+use gatuno_account::{Account, Profile, ProfileState, Timestamp, Wiring};
 use gatuno_core::{ServerAddress, UserId};
 use gatuno_http::{Config, Http};
 use gatuno_session::{Credentials, Session, TestAuth, Token};
@@ -55,34 +55,44 @@ pub fn ana() -> Profile {
         banner_url: Some("https://cdn.example/ana-banner.webp".to_owned()),
         roles: vec!["admin".to_owned(), "user".to_owned()],
         max_sensitive_content_weight: 4,
-        ban: Some(BanStatus {
-            state: BanState::NotBanned,
-            suspended_until: Some(Timestamp::new("2026-01-02T03:04:05.000Z")),
-            reason: Some("an old suspension".to_owned()),
-        }),
+        ban: None,
         created_at: Some(Timestamp::new("2024-05-06T07:08:09.000Z")),
         updated_at: Some(Timestamp::new("2025-06-07T08:09:10.000Z")),
     }
 }
 
-/// [`ana`] as the server sends it, in the envelope of the API.
+/// [`ana`] as the server sends it.
+///
+/// It is the body of `UsersController.getCurrentUser` of the api, in the envelope of `DataEnvelopeInterceptor`, with the fields `toUserProfile` writes
+/// (`users/application/mappers/user-resources.mapper.ts`) and `roles` as the `Role` entities
+/// the api loads. Read from gatuno-manga/api at 1bddf0d48a1db8288c8bfcd128ac03ac799d8cee.
 #[must_use]
 pub fn ana_json() -> Value {
     json!({"data": {
         "id": ANA,
-        "email": "ana.lima@example.com",
+        "userName": "ana",
         "name": "Ana Lima",
-        "username": "ana",
-        "profileImageUrl": AVATAR_URL,
-        "profileBannerUrl": "https://cdn.example/ana-banner.webp",
-        "roles": ["admin", "user"],
+        "email": "ana.lima@example.com",
+        "roles": [
+            {"id": "5f1c1c52-0000-4000-8000-000000000001", "name": "admin",
+             "maxWeightSensitiveContent": 4},
+            {"id": "5f1c1c52-0000-4000-8000-000000000002", "name": "user",
+             "maxWeightSensitiveContent": 0},
+        ],
+        "permissions": ["profile:view", "profile:manage"],
         "maxWeightSensitiveContent": 4,
-        "isBanned": false,
-        "suspendedUntil": "2026-01-02T03:04:05.000Z",
-        "suspensionReason": "an old suspension",
+        "profileImagePath": "ana.png",
+        "profileImageMetadata": {"width": 64, "height": 64},
+        "profileImageUrl": AVATAR_URL,
+        "profileBannerPath": "ana-banner.webp",
+        "profileBannerMetadata": null,
+        "profileBannerUrl": "https://cdn.example/ana-banner.webp",
+        "preferredLanguage": "pt-BR",
+        "contentLanguages": ["pt-BR", "en"],
+        "preferences": {},
         "createdAt": "2024-05-06T07:08:09.000Z",
         "updatedAt": "2025-06-07T08:09:10.000Z",
-    }})
+    }, "meta": null, "links": null})
 }
 
 /// [`ana`] with another avatar.

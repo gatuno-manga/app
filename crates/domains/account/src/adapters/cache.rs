@@ -43,6 +43,8 @@ const REPLACE: &str = "INSERT OR REPLACE INTO account_profile (slot, user_id, em
 
 const DELETE: &str = "DELETE FROM account_profile";
 
+const DELETE_OF: &str = "DELETE FROM account_profile WHERE user_id = :user_id";
+
 const BANNED: &str = "banned";
 const NOT_BANNED: &str = "not_banned";
 
@@ -93,6 +95,14 @@ impl Cache {
         written
             .map(|done| done.map_or(Stored::Stale, |()| Stored::Written))
             .map_err(|cause| failed(&cause))
+    }
+
+    /// Removes the row of `user`, when the row is theirs.
+    pub(super) fn forget(&self, user: &UserId) -> Result<(), CacheError> {
+        let connection = self.database.connection();
+        let deleted = connection.execute(DELETE_OF, named_params! {":user_id": user.as_str()});
+        drop(connection);
+        deleted.map(drop).map_err(|cause| failed(&cause))
     }
 
     /// Removes the row, whoever it belongs to.

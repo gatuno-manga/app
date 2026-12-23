@@ -106,7 +106,7 @@ enum Server {
 fn profile_with(avatar: &str) -> String {
     format!(
         r#"{{"data": {{"id": "{USER}", "email": "{EMAIL}", "name": "Ana Lima",
-        "roles": ["moderator"], "isBanned": true, "suspensionReason": "spam",
+        "roles": [{{"id": "r1", "name": "moderator", "maxWeightSensitiveContent": 0}}], "isBanned": true, "suspensionReason": "spam",
         "createdAt": "2024-05-06T07:08:09.000Z", "profileImageUrl": "{avatar}"}}}}"#
     )
 }
@@ -188,8 +188,15 @@ fn showing(avatar: &str) -> ProfileSummary {
     }
 }
 
+fn no_profile() -> ProfileSummary {
+    ProfileSummary::SignedIn {
+        display_name: None,
+        avatar_url: None,
+    }
+}
+
 #[test]
-fn the_summary_is_the_guest_then_the_cache_then_a_refresh_and_the_guest_after_a_sign_out() {
+fn a_sign_out_deletes_the_cache_so_the_summary_after_a_sign_in_with_no_server_shows_no_profile() {
     let runtime = runtime();
     let rig = rig(&runtime, Gate::new(runtime.handle().clone()));
     let (heard, told) = listener();
@@ -201,10 +208,11 @@ fn the_summary_is_the_guest_then_the_cache_then_a_refresh_and_the_guest_after_a_
     assert!(told_at_last(&told, &showing(FIRST_AVATAR)));
     rig.sign_out();
     assert!(told_at_last(&told, &ProfileSummary::Guest));
-    // Signed in again with the server down: the very next summary is the cached profile.
+    // Signed in again with the server down: the sign-out deleted the cached profile, so the
+    // summary is the signed-in user with nothing to show.
     rig.serve(Server::Down);
     rig.sign_in();
-    assert_eq!(next(&told), Some(showing(FIRST_AVATAR)));
+    assert_eq!(next(&told), Some(no_profile()));
     rig.serve(Server::Avatar(SECOND_AVATAR));
     runtime.block_on(rig.binding.inner.refresh()).unwrap();
     assert_eq!(next(&told), Some(showing(SECOND_AVATAR)));

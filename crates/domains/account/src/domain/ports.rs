@@ -75,6 +75,13 @@ pub trait ProfileRepository: Send + Sync + fmt::Debug {
         upload: Upload,
     ) -> PortFuture<'port, Result<Profile, UploadError>>;
 
+    /// Removes the cached profile of `user`, and no one else's: the row of a user who signed
+    /// out or was replaced by another.
+    ///
+    /// # Errors
+    /// [`CacheError`] when it may remain.
+    fn forget(&self, user: &UserId) -> Result<(), CacheError>;
+
     /// Removes the cached profile, whoever it belongs to.
     ///
     /// # Errors

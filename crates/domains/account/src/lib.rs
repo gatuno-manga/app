@@ -5,7 +5,9 @@
 //! watches the auth state of `gatuno-session` itself and fetches the profile once for each
 //! change to signed in; a result that arrives for an older session is dropped. The last
 //! profile is cached in the crate's own table of the store and reused only for the user it
-//! belongs to; [`Account::clear`] removes it, for the sign-out sequence of the app crate.
+//! belongs to. It follows the auth state, so the row of a user who signs out, or is replaced
+//! by another, is deleted at that change; [`Account::clear`] removes it for the sign-out
+//! sequence of the app crate.
 //!
 //! `gatuno-session` gives the identity (the user id and the roles); this crate owns what the
 //! profile endpoint returns. Only the summary of the profile crosses to Kotlin, through

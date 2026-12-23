@@ -203,11 +203,28 @@ fn settle(shared: &Shared) -> Option<RequestScope> {
     let mut settled = shared.hold();
     let scope = shared.ports.identity.scope();
     if settled.as_ref() != Some(&scope) {
+        forget_departed(shared, settled.as_ref(), &scope);
         shared.publish(shared.cached_state(&scope));
         *settled = Some(scope.clone());
     }
     drop(settled);
     Some(scope).filter(|scope| scope.user_id().is_some())
+}
+
+/// A user who signed out, or was replaced by another, leaves no profile row behind. The store
+/// is locked for the check of every write, so a write of the old session is either before this
+/// delete or dropped as stale.
+fn forget_departed(shared: &Shared, before: Option<&RequestScope>, now: &RequestScope) {
+    let Some(user) = before.and_then(RequestScope::user_id) else {
+        return;
+    };
+    if now.user_id() != Some(user) {
+        shared
+            .ports
+            .profiles
+            .forget(user)
+            .unwrap_or_else(|error| tracing::warn!(?error, "the profile of a departed user stays"));
+    }
 }
 
 fn commit(shared: &Shared, scope: &RequestScope, profile: Profile) -> Option<Profile> {

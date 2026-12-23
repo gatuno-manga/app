@@ -300,8 +300,8 @@ async fn a_sign_out_during_an_upload() -> (Option<UploadError>, bool, Vec<Option
 #[test]
 fn an_upload_that_ends_after_a_sign_out_is_neither_shown_nor_cached() {
     let seen = block_on(a_sign_out_during_an_upload()).expect("runtime");
-    let old = vec![Some(AVATAR_URL.to_owned())];
-    assert_eq!(seen, (Some(UploadError::SignedOut), true, old));
+    // The sign-out deleted the old row, and the late answer was not written back.
+    assert_eq!(seen, (Some(UploadError::SignedOut), true, vec![]));
 }
 
 #[test]

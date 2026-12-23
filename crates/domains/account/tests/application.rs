@@ -164,6 +164,10 @@ impl ProfileRepository for Server {
         Box::pin(std::future::ready(Err(UploadError::Unknown)))
     }
 
+    fn forget(&self, _user: &UserId) -> Result<(), CacheError> {
+        Ok(())
+    }
+
     fn clear(&self) -> Result<(), CacheError> {
         Ok(())
     }

@@ -115,6 +115,10 @@ impl ProfileRepository for ServerProfiles {
         Box::pin(self.send(scope, upload))
     }
 
+    fn forget(&self, user: &UserId) -> Result<(), CacheError> {
+        self.cache.forget(user)
+    }
+
     fn clear(&self) -> Result<(), CacheError> {
         self.cache.clear()
     }
