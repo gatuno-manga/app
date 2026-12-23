@@ -8,7 +8,8 @@ use std::pin::Pin;
 #[cfg(feature = "test-support")]
 use std::sync::{Arc, Mutex, PoisonError};
 
-use bytes::Bytes;
+use bytes::{Bytes, BytesMut};
+use http::header::CONTENT_LENGTH;
 use http::{HeaderMap, Method, StatusCode};
 use url::Url;
 
@@ -48,6 +49,8 @@ pub enum TransportFailure {
     Transient,
     /// The verifier refused the certificate.
     Tls,
+    /// The server answered with a body over the limit of the request; it was not read to the end.
+    TooLarge,
 }
 
 impl From<TransportFailure> for HttpError {
@@ -56,6 +59,7 @@ impl From<TransportFailure> for HttpError {
             TransportFailure::Offline => Self::Offline,
             TransportFailure::Transient => Self::Transient,
             TransportFailure::Tls => Self::Tls,
+            TransportFailure::TooLarge => Self::TooLarge,
         }
     }
 }
@@ -127,15 +131,22 @@ impl Transport {
     }
 
     pub async fn send(&self, request: SentRequest) -> Reply {
+        self.send_capped(request, None).await
+    }
+
+    /// [`Transport::send`] with a limit on the body, in bytes. A response that declares more, or
+    /// reaches more, is dropped as [`TransportFailure::TooLarge`].
+    pub async fn send_capped(&self, request: SentRequest, limit: Option<u64>) -> Reply {
+        let limit = limit.unwrap_or(u64::MAX);
         match self {
-            Self::Network(client) => send_over(client, request).await,
+            Self::Network(client) => send_over(client, request, limit).await,
             #[cfg(feature = "test-support")]
-            Self::Scripted(scripted) => scripted.send(request).await,
+            Self::Scripted(scripted) => within(scripted.send(request).await?, limit),
         }
     }
 }
 
-async fn send_over(client: &reqwest::Client, request: SentRequest) -> Reply {
+async fn send_over(client: &reqwest::Client, request: SentRequest, limit: u64) -> Reply {
     let mut builder = client
         .request(request.method, request.url)
         .headers(request.headers);
@@ -144,12 +155,50 @@ async fn send_over(client: &reqwest::Client, request: SentRequest) -> Reply {
     }
     let response = builder.send().await.map_err(|error| failure_of(&error))?;
     let (status, headers) = (response.status(), response.headers().clone());
-    let body = response.bytes().await.map_err(|error| failure_of(&error))?;
+    if declares_over(&headers, limit) {
+        return Err(TransportFailure::TooLarge);
+    }
+    let body = read_body(response, limit).await?;
     Ok(WireResponse {
         status,
         headers,
         body,
     })
+}
+
+/// The body, chunk by chunk, given up as soon as it passes `limit`.
+async fn read_body(mut response: reqwest::Response, limit: u64) -> Result<Bytes, TransportFailure> {
+    let mut body = BytesMut::new();
+    while let Some(chunk) = response.chunk().await.map_err(|error| failure_of(&error))? {
+        append(&mut body, &chunk, limit)?;
+    }
+    Ok(body.freeze())
+}
+
+fn append(body: &mut BytesMut, chunk: &[u8], limit: u64) -> Result<(), TransportFailure> {
+    body.extend_from_slice(chunk);
+    (!is_over(body.len(), limit))
+        .then_some(())
+        .ok_or(TransportFailure::TooLarge)
+}
+
+fn is_over(length: usize, limit: u64) -> bool {
+    u64::try_from(length).map_or(true, |length| length > limit)
+}
+
+/// Whether `Content-Length` announces more than `limit`.
+fn declares_over(headers: &HeaderMap, limit: u64) -> bool {
+    headers
+        .get(CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok()?.parse::<u64>().ok())
+        .is_some_and(|declared| declared > limit)
+}
+
+/// A scripted response under the same limit as a real one.
+#[cfg(feature = "test-support")]
+fn within(wire: WireResponse, limit: u64) -> Reply {
+    let over = declares_over(&wire.headers, limit) || is_over(wire.body.len(), limit);
+    (!over).then_some(wire).ok_or(TransportFailure::TooLarge)
 }
 
 fn failure_of(error: &reqwest::Error) -> TransportFailure {

@@ -165,7 +165,7 @@ fn on_probe(phase: Phase, health: Health) -> (Phase, Option<Duration>) {
 const fn event_of(reply: &Reply) -> Option<Event> {
     match reply {
         Ok(wire) if matches!(wire.status.as_u16(), 502..=504) => Some(Event::Gateway),
-        Ok(_) => Some(Event::Answered),
+        Ok(_) | Err(TransportFailure::TooLarge) => Some(Event::Answered),
         Err(TransportFailure::Offline | TransportFailure::Transient) => Some(Event::Failed),
         Err(TransportFailure::Tls) => None,
     }

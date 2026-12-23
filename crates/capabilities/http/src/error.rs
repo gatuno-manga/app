@@ -35,6 +35,9 @@ pub enum HttpError {
     /// The verifier refused the server's certificate.
     #[error("untrusted certificate")]
     Tls,
+    /// The response body passed the limit of [`crate::RequestBuilder::max_body`].
+    #[error("response too large")]
+    TooLarge,
     /// A redirect chain did not end.
     #[error("too many redirects")]
     TooManyRedirects,
@@ -47,7 +50,7 @@ impl HttpError {
         match self {
             Self::NoServer => ErrorCode::NoServer,
             Self::Stale | Self::SessionEnded => ErrorCode::SessionEnded,
-            Self::InvalidRequest => ErrorCode::Validation,
+            Self::InvalidRequest | Self::TooLarge => ErrorCode::Validation,
             Self::Status { code, .. } => code,
             Self::Offline => ErrorCode::Offline,
             Self::Transient => ErrorCode::Transient,

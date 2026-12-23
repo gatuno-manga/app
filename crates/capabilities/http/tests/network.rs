@@ -2,6 +2,8 @@
 
 use std::error::Error;
 use std::future::Future;
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::sync::Arc;
 
 use gatuno_core::{ErrorCode, ServerOrigin, UserId};
@@ -253,5 +255,62 @@ fn a_response_slower_than_the_receive_timeout_is_transient() {
             .await
             .expect_err("timed out");
         assert_eq!(error, HttpError::Transient);
+    });
+}
+
+const LIMIT: u64 = 1024;
+
+#[test]
+fn a_declared_length_over_the_limit_is_too_large() {
+    run!(async {
+        let api = HttpMock::start().await;
+        let template = ResponseTemplate::new(200).set_body_bytes(vec![0; 1025]);
+        serve(api.server(), "/big", template).await;
+        let http = client!(&api, Some(&api.uri()));
+        let error = http.get("/big").max_body(LIMIT).send().await;
+        assert_eq!(error.expect_err("over"), HttpError::TooLarge);
+    });
+}
+
+#[test]
+fn a_body_of_the_limit_is_read() {
+    run!(async {
+        let api = HttpMock::start().await;
+        let template = ResponseTemplate::new(200).set_body_bytes(vec![0; 1024]);
+        serve(api.server(), "/fits", template).await;
+        let http = client!(&api, Some(&api.uri()));
+        let reply = http
+            .get("/fits")
+            .max_body(LIMIT)
+            .send()
+            .await
+            .expect("fits");
+        assert_eq!(reply.body().len(), 1024);
+    });
+}
+
+/// A server that sends a chunked body with no `Content-Length` and never ends it.
+fn endless_server() -> std::io::Result<String> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let uri = format!("http://{}", listener.local_addr()?);
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept()?;
+        stream.read_exact(&mut [0; 16])?;
+        stream.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")?;
+        let chunk = [b"100\r\n".as_slice(), &[0; 256], b"\r\n"].concat();
+        let closed = std::iter::repeat_with(|| stream.write_all(&chunk)).find_map(Result::err);
+        closed.map_or(Ok(()), Err)
+    });
+    Ok(uri)
+}
+
+#[test]
+fn a_body_with_no_length_is_cut_at_the_limit() {
+    let uri = endless_server().expect("server");
+    run!(async {
+        let api = HttpMock::start().await;
+        let http = client!(&api, None);
+        let error = http.get(&uri).max_body(LIMIT).send().await;
+        assert_eq!(error.expect_err("over"), HttpError::TooLarge);
     });
 }
