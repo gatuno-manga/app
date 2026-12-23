@@ -6,7 +6,6 @@
 use bytes::Bytes;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::client::Http;
 use crate::constants::endpoint;
@@ -22,12 +21,21 @@ struct Call<'call, V: ?Sized> {
     variables: &'call V,
 }
 
-/// The answer. `data` stays untyped until `errors` is known to be empty: an answer with errors
-/// may hold a part of the data, or none, and neither is a result.
+/// The `errors` of an answer, read before its `data`: an answer with errors may hold a part of
+/// the data, or none, and neither is a result. Every other member is skipped.
 #[derive(Debug, Deserialize)]
-struct Answer {
-    data: Option<Value>,
+struct Errors {
     errors: Option<Vec<IgnoredAny>>,
+}
+
+/// The `data` of an answer without errors, read from the same bytes as the caller's type.
+#[derive(Debug, Deserialize)]
+#[serde(bound(deserialize = "T: DeserializeOwned"))]
+struct Data<T> {
+    /// Read through a function so a missing member is an error also for a type that accepts
+    /// `null`.
+    #[serde(deserialize_with = "T::deserialize")]
+    data: T,
 }
 
 impl Http {
@@ -35,7 +43,9 @@ impl Http {
     ///
     /// The call is a `POST` to [`endpoint::GRAPHQL`] and fails like any other request of the
     /// client. On top of that, a 2xx answer is a failure when it lists errors, also beside a
-    /// part of the data, and when it is not a GraphQL answer holding the data asked for.
+    /// part of the data, and when it is not a GraphQL answer holding the data asked for. A
+    /// `data` of `null` without errors is a result only for a `T` that accepts `null`, such as
+    /// an `Option`; an answer with no `data` member never is.
     ///
     /// # Errors
     /// [`HttpError`]: [`HttpError::InvalidRequest`] when the variables cannot be written as
@@ -65,13 +75,20 @@ fn encode<V: Serialize + ?Sized>(query: &str, variables: &V) -> Result<Bytes, Ht
         .map_err(|_| HttpError::InvalidRequest)
 }
 
+/// The answer is a JSON object. serde would read a struct from an array too.
+fn is_object(body: &[u8]) -> bool {
+    body.trim_ascii_start().first() == Some(&b'{')
+}
+
 fn decode<T: DeserializeOwned>(body: &[u8]) -> Result<T, HttpError> {
-    let answer: Answer = serde_json::from_slice(body).map_err(|_| HttpError::Malformed)?;
-    if answer.errors.is_some_and(|errors| !errors.is_empty()) {
+    let object = Some(body).filter(|bytes| is_object(bytes));
+    let listed: Errors = object
+        .and_then(|bytes| serde_json::from_slice(bytes).ok())
+        .ok_or(HttpError::Malformed)?;
+    if listed.errors.is_some_and(|errors| !errors.is_empty()) {
         return Err(HttpError::Graphql);
     }
-    answer
-        .data
-        .and_then(|data| serde_json::from_value(data).ok())
-        .ok_or(HttpError::Malformed)
+    serde_json::from_slice(body)
+        .map(|answer: Data<T>| answer.data)
+        .map_err(|_| HttpError::Malformed)
 }

@@ -384,6 +384,30 @@ fn a_2xx_answer_that_is_not_the_data_asked_for_is_malformed() {
     }
 }
 
+/// What the call returns, for a type that accepts `null`, when the server answers `body`.
+async fn asked_for_nullable(body: &str) -> Result<Option<Data>, HttpError> {
+    let api = HttpMock::start().await;
+    answers(api.server(), endpoint::GRAPHQL, json_answer(200, body)).await;
+    let Ok(app) = try_real(&api.uri()) else {
+        return Err(HttpError::InvalidRequest);
+    };
+    app.http.graphql(QUERY, &variables()).await
+}
+
+#[test]
+fn a_null_data_is_a_result_for_a_type_that_accepts_null() {
+    assert_eq!(run!(asked_for_nullable(r#"{"data":null}"#)), Ok(None));
+    assert_eq!(run!(asked_for_nullable(BOOKS)), Ok(Some(books())));
+}
+
+#[test]
+fn an_answer_without_a_data_member_is_malformed_also_for_a_nullable_type() {
+    for body in ["{}", "[null]", r#"{"extensions":{}}"#] {
+        let answer = run!(asked_for_nullable(body));
+        assert_eq!(answer, Err(HttpError::Malformed), "{body}");
+    }
+}
+
 #[test]
 fn a_status_outside_2xx_maps_as_for_a_rest_call() {
     let body = r#"{"errors":[{"message":"ignored"}]}"#;
