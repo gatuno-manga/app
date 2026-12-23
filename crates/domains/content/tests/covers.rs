@@ -235,3 +235,56 @@ fn a_book_fetched_again_after_its_eviction_keeps_its_row_and_cover() {
     })
     .expect("runtime");
 }
+
+impl Start {
+    /// Gives the book a chapter with a manifest and one page, written straight into the tables.
+    fn add_chapter(&self, book: &str, chapter: &str) {
+        let connection = self.database.connection();
+        let sql = "INSERT INTO content_chapters (id, book_id, chapter_index, language_code, \
+                       content_type, cached_at, last_accessed_at) VALUES (?1, ?2, 1, 'en', 'image', 0, 0); \
+                   INSERT INTO content_manifests (chapter_id, kind, cached_at) VALUES (?1, 'image', 0); \
+                   INSERT INTO content_manifest_pages (chapter_id, position, page_index, url) \
+                       VALUES (?1, 0, 0, 'https://cdn.example/p.webp');";
+        let added = connection.execute_batch(
+            &sql.replace("?1", &format!("'{chapter}'"))
+                .replace("?2", &format!("'{book}'")),
+        );
+        drop(connection);
+        added.expect("chapter");
+    }
+
+    /// The rows of the chapter in its table, its manifest and its manifest pages.
+    fn rows(&self, chapter: &str) -> [i64; 3] {
+        let sqls = [
+            "SELECT COUNT(*) FROM content_chapters WHERE id = ?1",
+            "SELECT COUNT(*) FROM content_manifests WHERE chapter_id = ?1",
+            "SELECT COUNT(*) FROM content_manifest_pages WHERE chapter_id = ?1",
+        ];
+        let connection = self.database.connection();
+        let count = |sql: &str| connection.query_row(sql, [chapter], |row| row.get::<_, i64>(0));
+        let found = sqls.map(|sql| count(sql).expect("count"));
+        drop(connection);
+        found
+    }
+}
+
+#[test]
+fn an_evicted_book_takes_its_chapters_manifests_and_pages_with_it() {
+    block_on(async {
+        let (api, root) = (api().await, tempfile::tempdir().expect("dir"));
+        let start = start(root.path(), &api.uri());
+        start.fetch(&api, AKIRA).await;
+        start.fetch(&api, BERSERK).await;
+        start.add_chapter(AKIRA, "chapter-old");
+        start.add_chapter(BERSERK, "chapter-new");
+        let now = SystemTime::now();
+        start.age(AKIRA, ago(now, 90));
+        start.age(BERSERK, ago(now, 89));
+
+        assert_eq!(start.covers.evict_stale(now).expect("evict"), 1);
+
+        assert_eq!(start.rows("chapter-old"), [0, 0, 0]);
+        assert_eq!(start.rows("chapter-new"), [1, 1, 1]);
+    })
+    .expect("runtime");
+}

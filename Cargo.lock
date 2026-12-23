@@ -1237,6 +1237,7 @@ dependencies = [
 name = "gatuno-content"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "gatuno-core",
  "gatuno-http",
  "gatuno-images",

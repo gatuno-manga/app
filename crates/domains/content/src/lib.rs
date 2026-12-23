@@ -14,12 +14,21 @@
 //! A book read by id ([`Content::book`], [`Content::book_details`]), which is how continue
 //! reading reads, is exempt.
 //!
+//! Chapters work the same way. A page of a book's chapter list (by cursor) and a chapter's
+//! [`Manifest`] are each fetched network first and stored; offline the cached copy answers, and the
+//! chapter list of a book never opened gives [`ContentError::Offline`] (`BOOK-O7`). A manifest is
+//! typed by the three chapter kinds (image pages, a document file, text) plus the state of a
+//! chapter the server has not finished, and records the size in bytes of each page image the api
+//! gives. [`Content::chapter`], [`Content::book_chapters`] and [`Content::stored_manifest`] are the
+//! read API for chapters, with no network call. `read`, `completed` and the last page belong to
+//! `progress`, not here.
+//!
 //! The tables are the crate's own migration set ([`Content::set`]); they live in the store
-//! directory, so a server change removes them with no code here. Chapters and manifests,
-//! the tag and author lists belong to later tasks of the crate.
+//! directory, so a server change removes them with no code here. The tag and author lists
+//! belong to later tasks of the crate.
 //! [`Covers`] pins the cover of a book for a named owner, which keeps the row too, and runs the
 //! eviction of the start: a book not read or written for 90 days (v0.4.1) leaves with its cover
-//! unless the cover is pinned.
+//! unless the cover is pinned, and with its chapters and manifests.
 //!
 //! The crate exports nothing over `UniFFI`.
 
@@ -27,12 +36,14 @@ pub mod adapters;
 pub mod application;
 pub mod domain;
 
-pub use adapters::{ServerBooks, StoredCovers};
+pub use adapters::{ServerBooks, ServerChapters, StoredCovers};
 pub use application::{Content, Covers};
 pub use domain::{
-    BOOK_RETENTION, Book, BookPage, BookRepository, BookType, CacheError, ContentError,
-    CoverKeeper, CoverMetadata, IdFilter, ListQuery, Loaded, Logic, Named, Order, OrderBy, Origin,
-    Publication, PublicationOperator, Relations, Timestamp,
+    BOOK_RETENTION, Book, BookPage, BookRepository, BookType, CHAPTER_PAGE_LIMIT, CacheError,
+    Chapter, ChapterContent, ChapterKind, ChapterPage, ChapterQuery, ChapterRepository,
+    ContentError, CoverKeeper, CoverMetadata, DocumentFormat, IdFilter, ImageMetadata, ListQuery,
+    Loaded, Logic, Manifest, Named, Neighbours, Order, OrderBy, Origin, PageImage, Publication,
+    PublicationOperator, Relations, ScrapingStatus, TextFormat, Timestamp, Unfinished,
 };
 pub use gatuno_preferences::{SensitiveContent, Watch};
 
@@ -63,8 +74,13 @@ impl Content {
     /// Builds the object over the store, the session and the client.
     #[must_use]
     pub fn build(wiring: Wiring) -> Self {
-        let books = ServerBooks::new(wiring.http, wiring.database, wiring.session);
-        Self::new(Arc::new(books), wiring.settings)
+        let books = ServerBooks::new(
+            Arc::clone(&wiring.http),
+            Arc::clone(&wiring.database),
+            Arc::clone(&wiring.session),
+        );
+        let chapters = ServerChapters::new(wiring.http, wiring.database, wiring.session);
+        Self::new(Arc::new(books), Arc::new(chapters), wiring.settings)
     }
 }
 

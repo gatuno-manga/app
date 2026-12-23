@@ -1,0 +1,265 @@
+//! A chapter, a page of a book's chapter list, and the manifest of what a chapter holds.
+//!
+//! `read`, `completed` and the last page belong to the `progress` crate, not here.
+
+use gatuno_core::{BookId, ChapterId};
+
+use crate::domain::book::CoverMetadata;
+use crate::domain::query::Order;
+
+/// What the server says about an image: the size in bytes is what `downloads` checks a stored
+/// file against.
+pub type ImageMetadata = CoverMetadata;
+
+/// How a chapter's content is delivered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ChapterKind {
+    /// Page images (manga, manhwa, manhua).
+    Image,
+    /// A document file: PDF or EPUB.
+    Document,
+    /// Text: Markdown, HTML or plain.
+    Text,
+}
+
+impl ChapterKind {
+    /// The name the API uses.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Image => "image",
+            Self::Document => "document",
+            Self::Text => "text",
+        }
+    }
+
+    /// The kind of a name the API sent. `None` for a name this crate does not know.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Image, Self::Document, Self::Text]
+            .into_iter()
+            .find(|each| each.name().eq_ignore_ascii_case(name))
+    }
+}
+
+/// The scraping status the server keeps on a chapter. A chapter with no status counts as ready,
+/// as in v0.4.1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ScrapingStatus {
+    /// The server is still processing the chapter.
+    Processing,
+    /// The chapter can be opened.
+    Ready,
+    /// Processing failed.
+    Failed,
+}
+
+impl ScrapingStatus {
+    /// The name the API uses.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Processing => "process",
+            Self::Ready => "ready",
+            Self::Failed => "error",
+        }
+    }
+
+    /// The status of a name the API sent. `None` for a name this crate does not know.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Processing, Self::Ready, Self::Failed]
+            .into_iter()
+            .find(|each| each.name().eq_ignore_ascii_case(name))
+    }
+}
+
+/// The two states of a chapter the server has not finished.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Unfinished {
+    /// The server is still processing the chapter.
+    Processing,
+    /// Processing failed.
+    Failed,
+}
+
+/// The format of a document chapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DocumentFormat {
+    /// A PDF file.
+    Pdf,
+    /// An EPUB file.
+    Epub,
+}
+
+impl DocumentFormat {
+    /// The name the API uses.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Pdf => "pdf",
+            Self::Epub => "epub",
+        }
+    }
+
+    /// The format of a name the API sent. `None` for a name this crate does not know.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Pdf, Self::Epub]
+            .into_iter()
+            .find(|each| each.name().eq_ignore_ascii_case(name))
+    }
+}
+
+/// The format of a text chapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TextFormat {
+    /// Markdown.
+    Markdown,
+    /// HTML.
+    Html,
+    /// Plain text.
+    Plain,
+}
+
+impl TextFormat {
+    /// The name the API uses.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Markdown => "markdown",
+            Self::Html => "html",
+            Self::Plain => "plain",
+        }
+    }
+
+    /// The format of a name the API sent. `None` for a name this crate does not know.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        [Self::Markdown, Self::Html, Self::Plain]
+            .into_iter()
+            .find(|each| each.name().eq_ignore_ascii_case(name))
+    }
+}
+
+/// The previous and the next chapter of a chapter, in its language, as the server gave them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Neighbours {
+    /// The chapter before this one; `None` for the first.
+    pub previous: Option<ChapterId>,
+    /// The chapter after this one; `None` for the last.
+    pub next: Option<ChapterId>,
+}
+
+/// A chapter, as the chapter list and the chapter itself describe it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Chapter {
+    /// The id.
+    pub chapter_id: ChapterId,
+    /// The book it belongs to.
+    pub book_id: BookId,
+    /// The title; the server may have none.
+    pub title: Option<String>,
+    /// The position in the book. It can have a fraction.
+    pub index: f64,
+    /// The language of the chapter.
+    pub language_code: String,
+    /// How its content is delivered.
+    pub kind: ChapterKind,
+    /// The scraping status; `None` counts as ready.
+    pub status: Option<ScrapingStatus>,
+    /// The neighbours; `None` until a response of the chapter itself gave them, because a list
+    /// item has none and an unknown neighbour is not the end of the book.
+    pub neighbours: Option<Neighbours>,
+}
+
+/// One page image of an image chapter.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageImage {
+    /// The position of the page in the chapter.
+    pub index: u32,
+    /// The URL of the image.
+    pub url: String,
+    /// What the server says about the image, with the size in bytes when it gives one.
+    pub metadata: Option<ImageMetadata>,
+}
+
+/// What a chapter holds.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ChapterContent {
+    /// Page images, in reading order.
+    Images {
+        /// The pages.
+        pages: Vec<PageImage>,
+    },
+    /// A document file.
+    Document {
+        /// PDF or EPUB.
+        format: DocumentFormat,
+        /// The URL of the file.
+        url: String,
+        /// The size in bytes when the api gives it; the v0.4.1 api does not.
+        size_bytes: Option<u64>,
+    },
+    /// Text.
+    Text {
+        /// Markdown, HTML or plain.
+        format: TextFormat,
+        /// The text.
+        content: String,
+    },
+    /// The server has not finished the chapter: there is nothing to open yet.
+    NotReady(Unfinished),
+}
+
+/// A chapter and what it holds: the value `downloads` and the readers work from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Manifest {
+    /// The chapter, with its neighbours.
+    pub chapter: Chapter,
+    /// What it holds.
+    pub content: ChapterContent,
+}
+
+/// The default size of a chapter list page, the server's own.
+pub const CHAPTER_PAGE_LIMIT: u32 = 200;
+
+/// A page of a book's chapter list, by cursor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChapterQuery {
+    /// The book.
+    pub book: BookId,
+    /// The cursor of the page, as the server gave it; `None` for the first page.
+    pub cursor: Option<String>,
+    /// The page size, from 1 to 500.
+    pub limit: u32,
+    /// Ascending or descending by index.
+    pub order: Order,
+    /// Only the chapters of this language; `None` for every language.
+    pub language_code: Option<String>,
+}
+
+impl ChapterQuery {
+    /// The first page of a book, ascending, in every language.
+    #[must_use]
+    pub const fn new(book: BookId) -> Self {
+        Self {
+            book,
+            cursor: None,
+            limit: CHAPTER_PAGE_LIMIT,
+            order: Order::Asc,
+            language_code: None,
+        }
+    }
+}
+
+/// One page of a book's chapter list.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChapterPage {
+    /// The chapters of the page, in the order asked for.
+    pub chapters: Vec<Chapter>,
+    /// The cursor of the next page; `None` after the last, so it also says whether one follows.
+    pub next_cursor: Option<String>,
+    /// The languages the book has chapters in.
+    pub available_languages: Vec<String>,
+}

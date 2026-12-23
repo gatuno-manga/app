@@ -20,6 +20,7 @@ gatuno-images = { path = "../../capabilities/images", version = "0.1.0" }
 gatuno-preferences = { path = "../preferences", version = "0.1.0" }
 gatuno-session = { path = "../../capabilities/session", version = "0.1.0" }
 gatuno-store = { path = "../../capabilities/store", version = "0.1.0" }
+base64 = { version = "=0.22.1", default-features = false, features = ["std"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
