@@ -1105,12 +1105,40 @@ without them. The stamp is api#178. The status per row has no api issue yet
 - `realtime` is built and tested against the broker of `testkit` and waits on
   no api release (#378). api#176 and api#177 block #549, which fetches the
   fields. api#176 blocks the spike on real servers (#434).
-- The connect authenticates with the user's access token as the password, as
-  v0.4.1 does (`SYNC-C10`). The access token is the only credential.
-  `realtime` gets it through the single-flight entry of `session`, again for
-  every new attempt, and sends it only to the broker on the server's host
-  (d45). The username of the connect is in
-  [Open questions](#open-questions) (#378).
+- **What authenticates to the broker** (#378). The connect sends the user's
+  access token as the password, as v0.4.1 does (`SYNC-C10`). The access token
+  is the only credential. The username is the user id, which is the `sub` of
+  the token: the api's `mqtt-auth.controller.ts` denies a connect with any
+  other username and reads it to authorise each topic. v0.4.1 sent `jwt`. The
+  client id is `gatuno_app_<user id>_<device id>`, so a new connection of a
+  device takes over its old one.
+- `realtime` reads the token from `session` for every attempt and keeps no
+  copy between attempts. `session` hands a token out only for the origin that
+  issued it, so the token goes only to the broker on the server's host (d45).
+  When the broker rejects the connect, `realtime` has `session` refresh the
+  token through its single-flight entry before the attempt answers, unless a
+  refresh has already replaced it. The next attempt then sends the new token,
+  and a rejected token is not sent twice. No other failure refreshes.
+- One connect call is one attempt, and `realtime` never connects on its own.
+  The attempt answers with one value of a closed set: connected, insecure
+  broker refused, no broker, TLS failed, connection refused, rejected, network
+  error. Two more values say that no connection was kept because none was
+  wanted any more: "no session" (no server is set, nobody is signed in on it,
+  or the session ended or changed user while the attempt ran) and
+  "disconnected" (disconnect was called while the attempt ran). Both are the
+  "idle" status of #597. No credentials are sent for "no broker", "insecure
+  broker refused" and a missing session.
+- A connection captures (generation, user id) when it starts. When the
+  session ends or changes user, `realtime` drops an attempt that is running
+  where it stands, closes a connection that is up at once, and delivers no
+  message any more (d50); it does not wait for a disconnect call or for a
+  message. A disconnect call drops a running attempt in the same way. Such an
+  attempt answers "no session" or "disconnected" whatever it had come to, and
+  refreshes nothing. A caller subscribes to a topic with a decode function and
+  reads the decoded messages as a stream; the stream ends with its
+  connection.
+- The log line of a connect names the host and the port the client uses
+  (`SYNC-G8`). No log line holds the token.
 - TLS trust is the platform verifier, for HTTP and MQTT alike. Whether that
   alone covers self-hosted servers is the #433/#434 spike (d9, d28).
 - When live sync cannot run, progress still syncs over HTTP. After a refusal
@@ -1187,8 +1215,8 @@ call. Disconnect moves any status to "idle" and cancels a pending retry.
 
 Still open, each with its owner in [Open questions](#open-questions): the
 length of the connect timeout; the backoff values; whether `realtime` keeps
-retrying after "broker unreachable"; the cells marked open in the "Indicator"
-column; and the username of the connect.
+retrying after "broker unreachable"; and the cells marked open in the
+"Indicator" column. The username of the connect is answered above (#378).
 
 ## Images
 
