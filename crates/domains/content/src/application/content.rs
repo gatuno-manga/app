@@ -7,30 +7,44 @@ use gatuno_preferences::{SensitiveContent, Settings, Watch};
 
 use super::rule;
 use crate::domain::{
-    Book, BookPage, BookRepository, CacheError, ContentError, LabelRepository, ListQuery, Loaded,
-    Named,
+    Book, BookPage, BookRepository, CacheError, ChapterRepository, ContentError, LabelRepository,
+    ListQuery, Loaded, Named,
 };
+
+/// The repositories a [`Content`] reads through.
+#[derive(Debug, Clone)]
+pub struct Repositories {
+    /// The books.
+    pub books: Arc<dyn BookRepository>,
+    /// The chapters and manifests.
+    pub chapters: Arc<dyn ChapterRepository>,
+    /// The tag list and the author list.
+    pub labels: Arc<dyn LabelRepository>,
+}
 
 /// The cached books, read network first. The rule on sensitive content applies to every list;
 /// a book read by its id is exempt.
 #[derive(Debug, Clone)]
 pub struct Content {
-    books: Arc<dyn BookRepository>,
+    pub(super) books: Arc<dyn BookRepository>,
+    pub(super) chapters: Arc<dyn ChapterRepository>,
     labels: Arc<dyn LabelRepository>,
     settings: Arc<Settings>,
 }
 
 impl Content {
-    /// The object over the book and the label repositories, and over the settings whose
-    /// sensitive-content value the list rule follows.
+    /// The object over the repositories, and over the settings whose sensitive-content value the
+    /// list rule follows.
     #[must_use]
-    pub const fn new(
-        books: Arc<dyn BookRepository>,
-        labels: Arc<dyn LabelRepository>,
-        settings: Arc<Settings>,
-    ) -> Self {
+    pub fn new(repositories: Repositories, settings: Arc<Settings>) -> Self {
+        let Repositories {
+            books,
+            chapters,
+            labels,
+        } = repositories;
         Self {
             books,
+            chapters,
             labels,
             settings,
         }

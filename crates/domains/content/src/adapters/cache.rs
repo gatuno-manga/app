@@ -13,7 +13,7 @@ use crate::domain::{Book, BookPage, CacheError, ListQuery};
 
 /// The migrations of the crate's set.
 ///
-/// Version 2 is the tag list and the author list, each a
+/// Version 3 is the tag list and the author list, each a
 /// whole answer replaced as one, with `content_list_loads` saying which was ever loaded (a list
 /// loaded empty is not a list never loaded); they are apart from `content_tags` and
 /// `content_authors`, which hold only what books mention.
@@ -58,8 +58,9 @@ pub const MIGRATIONS: &[Migration] = &[
               name TEXT NOT NULL, \
               PRIMARY KEY (book_id, name));",
     },
+    super::chapter_cache::MIGRATION,
     Migration {
-        version: 2,
+        version: 3,
         sql: "CREATE TABLE content_tag_list (\
               id TEXT PRIMARY KEY, \
               name TEXT NOT NULL, \

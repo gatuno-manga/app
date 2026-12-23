@@ -18,21 +18,31 @@
 //! A book read by id ([`Content::book`], [`Content::book_details`]), which is how continue
 //! reading reads, is exempt.
 //!
+//! Chapters work the same way. A page of a book's chapter list (by cursor) and a chapter's
+//! [`Manifest`] are each fetched network first and stored; offline the cached copy answers, and the
+//! chapter list of a book never opened gives [`ContentError::Offline`] (`BOOK-O7`). A manifest is
+//! typed by the three chapter kinds (image pages, a document file, text) plus the state of a
+//! chapter the server has not finished, and records the size in bytes of each page image the api
+//! gives. [`Content::chapter`], [`Content::book_chapters`] and [`Content::stored_manifest`] are the
+//! read API for chapters, with no network call. `read`, `completed` and the last page belong to
+//! `progress`, not here.
+//!
 //! The tables are the crate's own migration set ([`Content::set`]); they live in the store
-//! directory, so a server change removes them with no code here. Chapters and manifests
-//! belong to later tasks of the crate.
+//! directory, so a server change removes them with no code here.
 //! The crate exports nothing over `UniFFI`.
 
 pub mod adapters;
 pub mod application;
 pub mod domain;
 
-pub use adapters::{ServerBooks, ServerLabels};
-pub use application::Content;
+pub use adapters::{ServerBooks, ServerChapters, ServerLabels};
+pub use application::{Content, Repositories};
 pub use domain::{
-    Book, BookPage, BookRepository, BookType, CacheError, ContentError, CoverMetadata, IdFilter,
-    LabelRepository, ListQuery, Loaded, Logic, Named, Order, OrderBy, Origin, Publication,
-    PublicationOperator, Relations, Timestamp,
+    Book, BookPage, BookRepository, BookType, CHAPTER_PAGE_LIMIT, CacheError, Chapter,
+    ChapterContent, ChapterKind, ChapterPage, ChapterQuery, ChapterRepository, ContentError,
+    CoverMetadata, DocumentFormat, IdFilter, ImageMetadata, LabelRepository, ListQuery, Loaded,
+    Logic, Manifest, Named, Neighbours, Order, OrderBy, Origin, PageImage, Publication,
+    PublicationOperator, Relations, ScrapingStatus, TextFormat, Timestamp, Unfinished,
 };
 pub use gatuno_preferences::{SensitiveContent, Watch};
 
@@ -67,8 +77,18 @@ impl Content {
             Arc::clone(&wiring.database),
             Arc::clone(&wiring.session),
         );
+        let chapters = ServerChapters::new(
+            Arc::clone(&wiring.http),
+            Arc::clone(&wiring.database),
+            Arc::clone(&wiring.session),
+        );
         let labels = ServerLabels::new(wiring.http, wiring.database, wiring.session);
-        Self::new(Arc::new(books), Arc::new(labels), wiring.settings)
+        let repositories = Repositories {
+            books: Arc::new(books),
+            chapters: Arc::new(chapters),
+            labels: Arc::new(labels),
+        };
+        Self::new(repositories, wiring.settings)
     }
 }
 

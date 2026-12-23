@@ -137,8 +137,7 @@ impl ServerLabels {
     /// has moved on is not stored. The check runs with the store locked, as the write does.
     fn store(&self, scope: &RequestScope, whole: (List, &[Named])) -> Result<(), CacheError> {
         let connection = self.database.connection();
-        let current = scope.is_current(&self.session.scope());
-        let written = current.then(|| write_list(&connection, whole)).transpose();
+        let written = write_if_current(&connection, (scope, &self.session.scope()), whole);
         drop(connection);
         written.map(drop).map_err(|cause| failed(&cause))
     }
@@ -174,6 +173,19 @@ fn read_list(connection: &Connection, list: List) -> rusqlite::Result<Option<Vec
     rows.collect::<rusqlite::Result<Vec<_>>>().map(Some)
 }
 
+/// Writes the list unless the scope asked under is no longer the session's (`(asked, now)`);
+/// whether it did.
+fn write_if_current(
+    connection: &Connection,
+    (asked, now): (&RequestScope, &RequestScope),
+    whole: (List, &[Named]),
+) -> rusqlite::Result<bool> {
+    if !asked.is_current(now) {
+        return Ok(false);
+    }
+    write_list(connection, whole).map(|()| true)
+}
+
 fn write_list(connection: &Connection, whole: (List, &[Named])) -> rusqlite::Result<()> {
     let (list, names) = whole;
     let transaction = connection.unchecked_transaction()?;
@@ -207,5 +219,52 @@ const fn origin_of(source: Source) -> Origin {
     match source {
         Source::Network => Origin::Server,
         Source::Cache => Origin::Cache,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gatuno_core::{Generation, RequestScope};
+    use gatuno_store::rusqlite::Connection;
+
+    use super::{List, read_list, write_if_current};
+    use crate::adapters::MIGRATIONS;
+    use crate::domain::Named;
+
+    fn connection() -> Connection {
+        let connection = Connection::open_in_memory().expect("store");
+        let lists = MIGRATIONS.last().expect("the lists migration");
+        connection.execute_batch(lists.sql).expect("tables");
+        connection
+    }
+
+    fn one() -> Vec<Named> {
+        vec![Named {
+            identifier: "t1".to_owned(),
+            name: "Action".to_owned(),
+        }]
+    }
+
+    #[test]
+    fn a_write_for_the_session_that_asked_is_stored() {
+        let connection = connection();
+        let scope = RequestScope::new(Generation::new(1), None);
+        let list = one();
+        let written = write_if_current(&connection, (&scope, &scope), (List::Tags, &list));
+        assert!(written.expect("write"));
+        assert_eq!(
+            read_list(&connection, List::Tags).expect("read"),
+            Some(list)
+        );
+    }
+
+    #[test]
+    fn a_write_after_the_session_moved_on_is_skipped() {
+        let connection = connection();
+        let asked = RequestScope::new(Generation::new(1), None);
+        let now = RequestScope::new(Generation::new(2), None);
+        let written = write_if_current(&connection, (&asked, &now), (List::Tags, &one()));
+        assert!(!written.expect("skipped, not failed"));
+        assert_eq!(read_list(&connection, List::Tags).expect("read"), None);
     }
 }

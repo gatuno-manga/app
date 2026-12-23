@@ -1,0 +1,148 @@
+//! The cached chapters and manifests: the tables the crate's migration set adds for them, and
+//! the reads and writes over them. Everything lives in the store, so a server change removes it
+//! with no code here.
+
+use std::sync::Arc;
+
+use gatuno_core::{BookId, ChapterId, RequestScope};
+use gatuno_session::Session;
+use gatuno_store::rusqlite::{self, Connection};
+use gatuno_store::{Database, Migration};
+
+use super::chapter_rows::{self as rows, Listing, Persist};
+use crate::domain::{CacheError, Chapter, ChapterPage, ChapterQuery, Manifest};
+
+/// The migration of the chapters. A chapter belongs to a cached book and goes with it
+/// (`ON DELETE CASCADE`, as the eviction of #547 deletes only the book row), so a chapter of a
+/// book that is not cached is not written. A chapter row comes from a list item or from the chapter
+/// itself; `neighbours_known` is 0 until the second kind wrote it. `content_chapter_lists` says
+/// which books had their list opened, which is what tells "nothing saved" from "no chapters".
+pub(super) const MIGRATION: Migration = Migration {
+    version: 2,
+    sql: "CREATE TABLE content_chapters (\
+              id TEXT PRIMARY KEY, \
+              book_id TEXT NOT NULL REFERENCES content_books (id) ON DELETE CASCADE, \
+              title TEXT, \
+              chapter_index REAL NOT NULL, \
+              language_code TEXT NOT NULL, \
+              content_type TEXT NOT NULL, \
+              scraping_status TEXT, \
+              neighbours_known INTEGER NOT NULL DEFAULT 0, \
+              previous_id TEXT, \
+              next_id TEXT, \
+              cached_at INTEGER NOT NULL, \
+              last_accessed_at INTEGER NOT NULL); \
+          CREATE INDEX content_chapters_book ON content_chapters (book_id, chapter_index); \
+          CREATE TABLE content_chapter_lists (\
+              book_id TEXT PRIMARY KEY REFERENCES content_books (id) ON DELETE CASCADE, \
+              available_languages TEXT NOT NULL, \
+              cached_at INTEGER NOT NULL); \
+          CREATE TABLE content_manifests (\
+              chapter_id TEXT PRIMARY KEY REFERENCES content_chapters (id) ON DELETE CASCADE, \
+              kind TEXT NOT NULL, \
+              unfinished TEXT, \
+              text_format TEXT, \
+              text_content TEXT, \
+              document_format TEXT, \
+              document_url TEXT, \
+              document_size_bytes INTEGER, \
+              cached_at INTEGER NOT NULL); \
+          CREATE TABLE content_manifest_pages (\
+              chapter_id TEXT NOT NULL REFERENCES content_chapters (id) ON DELETE CASCADE, \
+              position INTEGER NOT NULL, \
+              page_index INTEGER NOT NULL, \
+              url TEXT NOT NULL, \
+              metadata TEXT, \
+              PRIMARY KEY (chapter_id, position));",
+};
+
+/// The cached chapters, and the session a write is checked against.
+#[derive(Debug, Clone)]
+pub(super) struct ChapterCache {
+    database: Arc<Database>,
+    session: Arc<Session>,
+}
+
+impl ChapterCache {
+    pub(super) const fn new(database: Arc<Database>, session: Arc<Session>) -> Self {
+        Self { database, session }
+    }
+
+    /// The scope of the session now, read when a request starts.
+    pub(super) fn scope(&self) -> RequestScope {
+        self.session.scope()
+    }
+
+    pub(super) fn read_chapter(&self, chapter: &ChapterId) -> Result<Option<Chapter>, CacheError> {
+        self.read(|connection| rows::chapter(connection, chapter))
+    }
+
+    pub(super) fn read_book(&self, book: &BookId) -> Result<Vec<Chapter>, CacheError> {
+        self.read(|connection| rows::of_book(connection, book))
+    }
+
+    pub(super) fn read_manifest(
+        &self,
+        chapter: &ChapterId,
+    ) -> Result<Option<Manifest>, CacheError> {
+        self.read(|connection| rows::manifest(connection, chapter))
+    }
+
+    /// The cached answer to `query`, `None` when the list of the book was never cached.
+    pub(super) fn read_page(
+        &self,
+        query: &ChapterQuery,
+    ) -> Result<Option<ChapterPage>, CacheError> {
+        self.read(|connection| rows::page(connection, query))
+    }
+
+    /// Writes a fetched page of the list of a book, while `scope` is the session's.
+    pub(super) fn store_page(
+        &self,
+        scope: &RequestScope,
+        listing: &Listing<'_>,
+    ) -> Result<(), CacheError> {
+        self.write(scope, listing)
+    }
+
+    /// Writes a fetched manifest with its chapter, while `scope` is the session's.
+    pub(super) fn store_manifest(
+        &self,
+        scope: &RequestScope,
+        manifest: &Manifest,
+    ) -> Result<(), CacheError> {
+        self.write(scope, manifest)
+    }
+
+    fn read<T>(
+        &self,
+        body: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+    ) -> Result<T, CacheError> {
+        let connection = self.database.connection();
+        let found = body(&connection);
+        drop(connection);
+        found.map_err(|cause| failed(&cause))
+    }
+
+    /// A response of a session that has moved on is not cached: the check runs with the store
+    /// locked, as the write does.
+    fn write(&self, scope: &RequestScope, value: &impl Persist) -> Result<(), CacheError> {
+        let connection = self.database.connection();
+        let current = scope.is_current(&self.session.scope());
+        let written = current.then(|| commit(&connection, value)).transpose();
+        drop(connection);
+        written.map(drop).map_err(|cause| failed(&cause))
+    }
+}
+
+/// Runs `body` in a transaction and commits it.
+fn commit(connection: &Connection, value: &impl Persist) -> rusqlite::Result<()> {
+    let transaction = connection.unchecked_transaction()?;
+    value.persist(&transaction)?;
+    transaction.commit()
+}
+
+fn failed(cause: &rusqlite::Error) -> CacheError {
+    tracing::warn!(%cause, "the chapters cache failed");
+    CacheError
+}
