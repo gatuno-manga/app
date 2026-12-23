@@ -37,11 +37,17 @@ internal fun startConfig(context: Context): AppConfig {
         downloadTrash = paths.downloadTrash,
         logTrash = paths.logTrash,
         deviceIdCandidate = DeviceIdCandidate.from(androidId(context)),
-        secretStore = KeystoreSecretStore(File(context.noBackupFilesDir, SECRETS_DIRECTORY)),
+        secretStore = KeystoreSecretStore(secretsDirectory(context)),
         biometricPrompt = NoUiBiometricPrompt,
         deviceStart = DeviceValues.startValues(context),
     )
 }
+
+/**
+ * Where the secret store keeps its entries: credential-encrypted storage that backup skips, so
+ * they are readable after the first unlock while the device is locked (`AUTH-C11`).
+ */
+internal fun secretsDirectory(context: Context): File = File(context.noBackupFilesDir, SECRETS_DIRECTORY)
 
 /** `ANDROID_ID`, or null where the platform gives none; the candidate is then random. */
 private fun androidId(context: Context): String? =
