@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use gatuno_store::Database;
 use gatuno_store::rusqlite::types::FromSql;
-use gatuno_store::rusqlite::{self, Connection, OptionalExtension, Params, Row};
+use gatuno_store::rusqlite::{self, CachedStatement, Connection, OptionalExtension, Params, Row};
 
 use crate::bound::Bound;
 use crate::{CoverError, ImageError};
@@ -62,6 +62,28 @@ pub struct Shelf {
     pub directory: PathBuf,
     /// The table of the rows, one of the crate's migration set.
     pub table: &'static str,
+    /// Whether its files can be pinned.
+    pub pinning: Pinning,
+}
+
+/// Whether the files of a store can be pinned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pinning {
+    /// Owners pin a file by its key. A pinned file is neither evicted nor counted.
+    ByOwners,
+    /// No file is ever pinned, so an eviction reads no pin. [`Index::pin`] is not for such a
+    /// store: its eviction does not look at the pin.
+    Never,
+}
+
+impl Pinning {
+    /// The statement that walks the files an eviction may remove.
+    const fn oldest(self) -> Statement {
+        match self {
+            Self::ByOwners => Statement::OldestUnpinned,
+            Self::Never => Statement::Oldest,
+        }
+    }
 }
 
 /// The directory of a store and its index.
@@ -97,6 +119,7 @@ impl Index {
         Rows {
             connection,
             table: self.shelf.table,
+            pinning: self.shelf.pinning,
         }
     }
 
@@ -168,8 +191,8 @@ impl Index {
     fn write(&self, connection: &mut Connection, download: Download<'_>) -> Result<i64, Failure> {
         let transaction = connection.transaction()?;
         let rows = self.rows(&transaction);
-        let old = rows.id_of(download.key)?;
-        let row_id = rows.insert(download)?;
+        let old = rows.entry_of(download.key)?.map(|old| old.row_id);
+        let row_id = rows.insert(download, old)?;
         let path = self.file(row_id);
         write_file(&path, download.body)?;
         transaction.commit().inspect_err(|_| discard(&path))?;
@@ -180,8 +203,8 @@ impl Index {
     /// Removes unpinned files, least recently used first, until the rest is within the bound
     /// of this moment. The row `spared`, the one just written, counts but is never removed.
     ///
-    /// It reads the running total, the pinned files when the total is over the bound, and
-    /// the files it removes: never the whole table (#668).
+    /// It reads the running total, the pinned files when the store has pins and the total is
+    /// over the bound, and the files it removes: never the whole table (#668).
     fn evict(&self, connection: &Connection, spared: Option<i64>) -> Result<(), Failure> {
         let cap = self.bound.bytes(&self.shelf.directory);
         let rows = self.rows(connection);
@@ -205,14 +228,10 @@ impl Index {
     /// # Errors
     /// [`CoverError::Storage`].
     pub fn pin(&self, key: &str, owner: &str) -> Result<(), CoverError> {
-        self.database
-            .connection()
-            .execute(
-                "INSERT OR IGNORE INTO image_pins (key, owner) VALUES (?1, ?2)",
-                (key, owner),
-            )
-            .map(drop)
-            .map_err(|error| storage(&error.into()))
+        let pinned = self
+            .rows(&self.database.connection())
+            .change(Statement::Pin, (key, owner));
+        pinned.map_err(|failure| storage(&failure))
     }
 
     /// Removes the pin of one owner, and evicts what the bound no longer holds.
@@ -220,15 +239,13 @@ impl Index {
     /// # Errors
     /// [`CoverError::Storage`].
     pub fn unpin(&self, key: &str, owner: &str) -> Result<(), CoverError> {
-        let connection = self.database.connection();
-        connection
-            .execute(
-                "DELETE FROM image_pins WHERE key = ?1 AND owner = ?2",
-                (key, owner),
-            )
-            .map_err(Failure::from)
-            .and_then(|_| self.evict(&connection, None))
-            .map_err(|failure| storage(&failure))
+        let released = self.release(&self.database.connection(), (key, owner));
+        released.map_err(|failure| storage(&failure))
+    }
+
+    fn release(&self, connection: &Connection, pin: (&str, &str)) -> Result<(), Failure> {
+        self.rows(connection).change(Statement::Unpin, pin)?;
+        self.evict(connection, None)
     }
 
     /// Removes an unpinned file and its row.
@@ -237,7 +254,8 @@ impl Index {
     /// [`CoverError::Pinned`] and [`CoverError::Storage`].
     pub fn remove(&self, key: &str) -> Result<(), CoverError> {
         let connection = self.database.connection();
-        let pinned = is_pinned(&connection, key).map_err(|failure| storage(&failure))?;
+        let pinned = self.rows(&connection).is_pinned(key);
+        let pinned = pinned.map_err(|failure| storage(&failure))?;
         (!pinned).then_some(()).ok_or(CoverError::Pinned)?;
         let removed = self.delete(&connection, key);
         drop(connection);
@@ -245,8 +263,8 @@ impl Index {
     }
 
     fn delete(&self, connection: &Connection, key: &str) -> Result<(), Failure> {
-        let row_id = self.rows(connection).id_of(key)?;
-        row_id.map_or(Ok(()), |row_id| self.forget(connection, row_id))
+        let entry = self.rows(connection).entry_of(key)?;
+        entry.map_or(Ok(()), |entry| self.forget(connection, entry.row_id))
     }
 
     /// Removes the files of the directory that have no row.
@@ -284,65 +302,79 @@ struct Entry {
 struct Rows<'lock> {
     connection: &'lock Connection,
     table: &'static str,
+    pinning: Pinning,
 }
 
-impl Rows<'_> {
-    fn row_of(self, key: &str) -> Result<Option<(Entry, String)>, Failure> {
-        let sql = sql::row_of(self.table);
-        let row = self.connection.query_row(&sql, [key], with_source);
-        Ok(row.optional()?)
+impl<'lock> Rows<'lock> {
+    /// The compiled statement, from the cache of the connection: a hit and a write compile
+    /// nothing after their first time.
+    fn prepared(self, statement: Statement) -> Result<CachedStatement<'lock>, Failure> {
+        let sql = statement.text(self.table);
+        Ok(self.connection.prepare_cached(&sql)?)
     }
 
-    fn entry_of(self, key: &str) -> Result<Option<Entry>, Failure> {
-        let sql = sql::entry_of(self.table);
-        let row = self.connection.query_row(&sql, [key], entry);
-        Ok(row.optional()?)
-    }
-
-    fn id_of(self, key: &str) -> Result<Option<i64>, Failure> {
-        let sql = sql::id_of(self.table);
-        let row_id = self.connection.query_row(&sql, [key], first);
-        Ok(row_id.optional()?)
-    }
-
-    fn touch(self, row_id: i64) -> Result<(), Failure> {
-        self.connection.execute(&sql::touch(self.table), [row_id])?;
+    fn change<P: Params>(self, statement: Statement, params: P) -> Result<(), Failure> {
+        self.prepared(statement)?.execute(params)?;
         Ok(())
     }
 
-    /// Replaces the row of the download's key, and answers the id of the new one.
-    fn insert(self, download: Download<'_>) -> Result<i64, Failure> {
-        let select = sql::next_use(self.table);
-        let used: i64 = self.connection.query_row(&select, [], first)?;
-        let delete = sql::delete_key(self.table);
-        self.connection.execute(&delete, [download.key])?;
+    fn row_of(self, key: &str) -> Result<Option<(Entry, String)>, Failure> {
+        let mut statement = self.prepared(Statement::RowOf)?;
+        Ok(statement.query_row([key], with_source).optional()?)
+    }
+
+    fn entry_of(self, key: &str) -> Result<Option<Entry>, Failure> {
+        Ok(self.row_of(key)?.map(|(entry, _)| entry))
+    }
+
+    fn touch(self, row_id: i64) -> Result<(), Failure> {
+        self.change(Statement::Touch, [row_id])
+    }
+
+    /// Replaces the row `old` of the download's key, and answers the id of the new one.
+    fn insert(self, download: Download<'_>, old: Option<i64>) -> Result<i64, Failure> {
+        let used = self.number(Statement::NextUse)?;
+        old.map_or(Ok(()), |old| self.delete_row(old))?;
         let bytes = i64::try_from(download.body.len()).unwrap_or(i64::MAX);
         let row = (download.key, download.source, bytes, used);
-        self.connection.execute(&sql::insert(self.table), row)?;
+        self.change(Statement::Insert, row)?;
         Ok(self.connection.last_insert_rowid())
     }
 
     /// The bytes the unpinned files have over `cap`, 0 when they are within it.
     ///
-    /// The total of the table is a row the triggers of the migration set keep. The pinned
-    /// files are summed only when that total is over the cap, by the pins and not by the files.
+    /// The pinned files are summed only when the store has pins and its total is over the
+    /// cap, by the pins and not by the files.
     fn excess(self, cap: u64) -> Result<u64, Failure> {
-        let total = self.bytes(sql::TOTAL, [self.table])?;
-        let pinned = (total > cap).then(|| self.bytes(&sql::pinned_bytes(self.table), []));
-        let pinned = pinned.transpose()?.unwrap_or(0);
+        let total = self.total()?;
+        let pinned = (total > cap && self.pinning == Pinning::ByOwners)
+            .then(|| self.number(Statement::PinnedBytes));
+        let pinned = pinned.transpose()?.map_or(0, unsigned);
         Ok(total.saturating_sub(pinned).saturating_sub(cap))
     }
 
-    fn bytes<P: Params>(self, sql: &str, params: P) -> Result<u64, Failure> {
-        let bytes: i64 = self.connection.query_row(sql, params, first)?;
-        Ok(u64::try_from(bytes).unwrap_or(0))
+    /// The bytes of every file of the table: the row the triggers of the migration set keep.
+    /// When the row is not there, the triggers have nothing to add to, so the files are
+    /// counted and the row is written again.
+    fn total(self) -> Result<u64, Failure> {
+        let mut statement = self.prepared(Statement::Total)?;
+        let kept: Option<i64> = statement.query_row([], first).optional()?;
+        drop(statement);
+        let bytes = kept.map_or_else(|| self.number(Statement::Recount), Ok)?;
+        Ok(unsigned(bytes))
     }
 
-    /// The unpinned files that free `excess` bytes, least recently used first, without
-    /// `spared`. The statement is stepped along the recency index and left at the first file
-    /// that need not go, so it reads the files it answers and the pinned ones among them.
+    /// The one number a statement with no parameter answers.
+    fn number(self, statement: Statement) -> Result<i64, Failure> {
+        Ok(self.prepared(statement)?.query_row([], first)?)
+    }
+
+    /// The files that free `excess` bytes, least recently used first, without `spared` and
+    /// without the pinned ones. The statement is stepped along the recency index and left at
+    /// the first file that need not go, so it reads the files it answers and the pinned ones
+    /// among them.
     fn oldest_unpinned(self, spared: Option<i64>, excess: u64) -> Result<Vec<i64>, Failure> {
-        let mut statement = self.connection.prepare(&sql::oldest_unpinned(self.table))?;
+        let mut statement = self.prepared(self.pinning.oldest())?;
         let rows = statement.query_map([], pair::<i64, i64>)?;
         let victims = rows
             .filter(|row| !matches!(row, Ok((row_id, _)) if Some(*row_id) == spared))
@@ -351,102 +383,113 @@ impl Rows<'_> {
     }
 
     fn ids(self) -> Result<Vec<i64>, Failure> {
-        let mut statement = self.connection.prepare(&sql::ids(self.table))?;
+        let mut statement = self.prepared(Statement::Ids)?;
         let rows = statement.query_map([], first)?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
     fn delete_row(self, row_id: i64) -> Result<(), Failure> {
-        self.connection
-            .execute(&sql::delete_row(self.table), [row_id])?;
-        Ok(())
+        self.change(Statement::DeleteRow, [row_id])
+    }
+
+    fn is_pinned(self, key: &str) -> Result<bool, Failure> {
+        Ok(self
+            .prepared(Statement::IsPinned)?
+            .query_row([key], first)?)
     }
 }
 
-/// The statements of one store. Each is built here and nowhere else, so the plans a test
-/// asks `SQLite` for are those of the statements the index runs.
-mod sql {
-    /// The total bytes of the files of the table `?1`: one row by its primary key.
-    pub(super) const TOTAL: &str = "SELECT bytes FROM image_totals WHERE store = ?1";
+/// Declares the statements of a store, each with the name a test knows it by and its text,
+/// where `<table>` stands for the table of the store. The index has no other SQL, so the
+/// list a test asks `SQLite` to plan cannot miss one.
+macro_rules! statements {
+    ($($variant:ident: $name:literal => $sql:literal,)*) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        enum Statement {
+            $($variant,)*
+        }
 
-    /// The next value of the recency order. A counter, so it does not depend on the clock;
-    /// the index on `used` makes its maximum one seek.
-    fn next_value(table: &str) -> String {
-        format!("(SELECT COALESCE(MAX(used), 0) + 1 FROM {table})")
+        impl Statement {
+            #[cfg(feature = "test-support")]
+            const ALL: &'static [Self] = &[$(Self::$variant,)*];
+
+            #[cfg(feature = "test-support")]
+            const fn name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $name,)*
+                }
+            }
+
+            const fn template(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $sql,)*
+                }
+            }
+        }
+    };
+}
+
+statements! {
+    RowOf: "row of a key" => "SELECT id, bytes, source FROM <table> WHERE key = ?1",
+    // The next value of the recency order is a counter, so it does not depend on the clock;
+    // the index on `used` makes its maximum one seek.
+    Touch: "touch" =>
+        "UPDATE <table> SET used = (SELECT COALESCE(MAX(used), 0) + 1 FROM <table>) WHERE id = ?1",
+    NextUse: "next use" => "SELECT (SELECT COALESCE(MAX(used), 0) + 1 FROM <table>)",
+    Insert: "insert" => "INSERT INTO <table> (key, source, bytes, used) VALUES (?1, ?2, ?3, ?4)",
+    DeleteRow: "delete by id" => "DELETE FROM <table> WHERE id = ?1",
+    Total: "total" => "SELECT bytes FROM image_totals WHERE store = '<table>'",
+    // Reads every row: only when the row of the total is not there.
+    Recount: "recount" =>
+        "INSERT OR REPLACE INTO image_totals (store, bytes) \
+         SELECT '<table>', COALESCE(SUM(bytes), 0) FROM <table> RETURNING bytes",
+    // A walk of the pins, and one seek by key for each.
+    PinnedBytes: "pinned bytes" =>
+        "SELECT COALESCE(SUM(bytes), 0) FROM <table> WHERE key IN (SELECT key FROM image_pins)",
+    Oldest: "oldest" => "SELECT id, bytes FROM <table> ORDER BY used",
+    OldestUnpinned: "oldest unpinned" =>
+        "SELECT id, bytes FROM <table> WHERE NOT EXISTS \
+         (SELECT 1 FROM image_pins WHERE image_pins.key = <table>.key) ORDER BY used",
+    // Reads every row: the sweep at build.
+    Ids: "ids" => "SELECT id FROM <table>",
+    Pin: "pin" => "INSERT OR IGNORE INTO image_pins (key, owner) VALUES (?1, ?2)",
+    Unpin: "unpin" => "DELETE FROM image_pins WHERE key = ?1 AND owner = ?2",
+    IsPinned: "is pinned" => "SELECT EXISTS (SELECT 1 FROM image_pins WHERE key = ?1)",
+}
+
+impl Statement {
+    fn text(self, table: &str) -> String {
+        self.template().replace("<table>", table)
     }
 
-    pub(super) fn next_use(table: &str) -> String {
-        format!("SELECT {}", next_value(table))
+    /// Whether a store with `pinning` runs the statement.
+    #[cfg(feature = "test-support")]
+    const fn runs(self, pinning: Pinning) -> bool {
+        match pinning {
+            Pinning::ByOwners => !matches!(self, Self::Oldest),
+            Pinning::Never => !self.reads_pins(),
+        }
     }
 
-    pub(super) fn row_of(table: &str) -> String {
-        format!("SELECT id, bytes, source FROM {table} WHERE key = ?1")
-    }
-
-    pub(super) fn entry_of(table: &str) -> String {
-        format!("SELECT id, bytes FROM {table} WHERE key = ?1")
-    }
-
-    pub(super) fn id_of(table: &str) -> String {
-        format!("SELECT id FROM {table} WHERE key = ?1")
-    }
-
-    pub(super) fn touch(table: &str) -> String {
-        let next_use = next_value(table);
-        format!("UPDATE {table} SET used = {next_use} WHERE id = ?1")
-    }
-
-    pub(super) fn delete_key(table: &str) -> String {
-        format!("DELETE FROM {table} WHERE key = ?1")
-    }
-
-    pub(super) fn insert(table: &str) -> String {
-        format!("INSERT INTO {table} (key, source, bytes, used) VALUES (?1, ?2, ?3, ?4)")
-    }
-
-    /// The bytes of the pinned files: a walk of the pins, and one seek by key for each.
-    pub(super) fn pinned_bytes(table: &str) -> String {
-        format!(
-            "SELECT COALESCE(SUM(bytes), 0) FROM {table} \
-             WHERE key IN (SELECT key FROM image_pins)"
+    #[cfg(feature = "test-support")]
+    const fn reads_pins(self) -> bool {
+        matches!(
+            self,
+            Self::PinnedBytes | Self::OldestUnpinned | Self::Pin | Self::Unpin | Self::IsPinned
         )
-    }
-
-    /// The id and size of the unpinned files, least recently used first.
-    pub(super) fn oldest_unpinned(table: &str) -> String {
-        format!(
-            "SELECT id, bytes FROM {table} WHERE NOT EXISTS \
-             (SELECT 1 FROM image_pins WHERE image_pins.key = {table}.key) ORDER BY used"
-        )
-    }
-
-    pub(super) fn ids(table: &str) -> String {
-        format!("SELECT id FROM {table}")
-    }
-
-    pub(super) fn delete_row(table: &str) -> String {
-        format!("DELETE FROM {table} WHERE id = ?1")
     }
 }
 
-/// The statements a hit, a write and an eviction of `table` run, each with a name, so a test
-/// can ask `SQLite` for their plans. The sweep at build, which reads every row once, is not
-/// one of them.
+/// Every statement a store over `table` with `pinning` runs, each with its name, so a test
+/// can ask `SQLite` for their plans.
 #[cfg(feature = "test-support")]
 #[must_use]
-pub fn statements(table: &str) -> Vec<(&'static str, String)> {
-    vec![
-        ("row of a key", sql::row_of(table)),
-        ("entry of a key", sql::entry_of(table)),
-        ("id of a key", sql::id_of(table)),
-        ("delete by key", sql::delete_key(table)),
-        ("touch", sql::touch(table)),
-        ("next use", sql::next_use(table)),
-        ("total", sql::TOTAL.to_owned()),
-        ("pinned bytes", sql::pinned_bytes(table)),
-        ("oldest unpinned", sql::oldest_unpinned(table)),
-        ("delete by id", sql::delete_row(table)),
-    ]
+pub fn statements(table: &str, pinning: Pinning) -> Vec<(&'static str, String)> {
+    let run = Statement::ALL
+        .iter()
+        .filter(|statement| statement.runs(pinning));
+    run.map(|statement| (statement.name(), statement.text(table)))
+        .collect()
 }
 
 /// Marks the row as used, or forgets it when its file is not whole. Answers whether the file
@@ -475,6 +518,11 @@ fn pair<A: FromSql, B: FromSql>(row: &Row<'_>) -> rusqlite::Result<(A, B)> {
     Ok((row.get(0)?, row.get(1)?))
 }
 
+/// The bytes of a number of the store, which is never below 0.
+fn unsigned(bytes: i64) -> u64 {
+    u64::try_from(bytes).unwrap_or(0)
+}
+
 fn first<T: FromSql>(row: &Row<'_>) -> rusqlite::Result<T> {
     row.get(0)
 }
@@ -485,7 +533,7 @@ fn next_victim(left: &mut u64, row: rusqlite::Result<(i64, i64)>) -> rusqlite::R
     if *left == 0 {
         return Ok(None);
     }
-    *left = left.saturating_sub(u64::try_from(bytes).unwrap_or(0));
+    *left = left.saturating_sub(unsigned(bytes));
     Ok(Some(row_id))
 }
 
@@ -505,11 +553,6 @@ fn discard_unknown(known: &HashSet<PathBuf>, paths: &[PathBuf]) {
     for path in paths.iter().filter(|path| !known.contains(*path)) {
         discard(path);
     }
-}
-
-fn is_pinned(connection: &Connection, key: &str) -> Result<bool, Failure> {
-    let sql = "SELECT EXISTS (SELECT 1 FROM image_pins WHERE key = ?1)";
-    Ok(connection.query_row(sql, [key], first)?)
 }
 
 /// Writes under another name and renames, so no reader sees half a file.

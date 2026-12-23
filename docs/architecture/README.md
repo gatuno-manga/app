@@ -1234,10 +1234,15 @@ column; and the username of the connect.
   recency counter is one seek and an eviction walks from the least recently
   used file and stops at the first one it keeps. The bytes of each table are
   a running total, one row per table in `image_totals`, kept by triggers on
-  every insert and delete of a row, so an eviction sums no table. The pinned
-  covers are summed only when the total is over the bound, by the pins and
-  not by the files. A test compares the plan `SQLite` gives each of these
-  statements, so a change that brings a scan back fails it.
+  every insert and delete of a row and every update of its bytes, so an
+  eviction sums no table. The triggers add to the row and do not create it:
+  when the row is not there, the eviction counts the files once and writes
+  it again. The pinned covers are summed only when the total is over the
+  bound, by the pins and not by the files; the page cache is declared as a
+  store with no pins, and its eviction reads none. The statements are
+  compiled once per connection (`prepare_cached`). Every statement of the
+  index is in one list, and a test compares the plan `SQLite` gives each of
+  them, so a change that brings a scan back fails it.
 - The page cache is bounded at the smaller of 512 MB (`PAGE_CAP_BYTES`) and
   one tenth of the free space of its filesystem, in integer bytes, evaluated
   on each write. When the filesystem does not say how much is free, the 512 MB

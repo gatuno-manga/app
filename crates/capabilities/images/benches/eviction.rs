@@ -148,8 +148,8 @@ fn cover_download_into_a_full_store(bencher: Bencher<'_, '_>, files: usize) {
     bencher.bench_local(|| counted(rig.cover()));
 }
 
-/// The eviction alone, on a cover store that is at its cap: every unpinned row is read and no
-/// file is removed.
+/// The eviction alone, on a cover store that is at its cap: the running total is read, it is
+/// within the bound, and no file is removed.
 #[divan::bench(args = [100, 1000])]
 fn cover_eviction_pass_at_the_cap(bencher: Bencher<'_, '_>, files: usize) {
     let Some(rig) = counted(Rig::full_of_covers(files)) else {
