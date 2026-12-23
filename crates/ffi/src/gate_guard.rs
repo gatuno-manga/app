@@ -20,6 +20,7 @@ const EXEMPT: &[(&str, &str)] = &[
     ("device.rs", "set_lifecycle"),
     ("device.rs", "set_network"),
     ("device.rs", "set_can_authenticate"),
+    ("device.rs", "probe_lifecycle"),
     ("logging.rs", "log_files"),
     // Leaving a subscription is never refused: it only releases what the subscriber holds.
     ("stream.rs", "cancel"),
