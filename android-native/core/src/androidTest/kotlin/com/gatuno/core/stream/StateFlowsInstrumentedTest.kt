@@ -38,7 +38,15 @@ class StateFlowsInstrumentedTest {
     @get:Rule
     val temporary = TemporaryFolder(context.cacheDir)
 
-    /** A `Core` with no server and nobody signed in, over paths under a temporary directory. */
+    /**
+     * A `Core` with no server and nobody signed in, over paths under a temporary directory.
+     *
+     * App code never calls `Core(...)` (detekt: `NoGeneratedObjectConstruction`); this test does,
+     * like `CoreInstrumentedTest`, because it needs the real library with a known start state
+     * and it closes the `Core` itself, which the process-wide accessor never does. Several in
+     * one process are fine here: each has its own runtime and paths, and only the log sinks are
+     * shared, installed by the first one.
+     */
     private fun core(): Core {
         val root = temporary.newFolder()
         val paths = StoragePaths.under(root)
