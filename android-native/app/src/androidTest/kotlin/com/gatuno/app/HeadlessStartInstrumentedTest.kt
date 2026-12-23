@@ -2,7 +2,6 @@ package com.gatuno.app
 
 import android.app.Activity
 import android.content.Context
-import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -81,7 +80,11 @@ class HeadlessStartInstrumentedTest {
         return TestListenableWorkerBuilder<AskingWorker>(context).setWorkerFactory(factory).build()
     }
 
-    /** [block] on another thread, failing with [waitingFor] when it takes longer than the bound. */
+    /**
+     * [block] on another thread, failing with [waitingFor] when it takes longer than the bound.
+     * The thread is interrupted then, and a [block] that polls with `Thread.sleep` ends on it;
+     * `SystemClock.sleep` would swallow the interrupt and poll for ever.
+     */
     private fun <T> bounded(
         waitingFor: String,
         block: () -> T,
@@ -115,7 +118,7 @@ class HeadlessStartInstrumentedTest {
         bounded("the Activity to show its first text") {
             var texts = textsOnScreen()
             while (texts.isEmpty()) {
-                SystemClock.sleep(POLL_MS)
+                Thread.sleep(POLL_MS)
                 texts = textsOnScreen()
             }
             texts
@@ -171,7 +174,7 @@ class HeadlessStartInstrumentedTest {
      */
     private fun awaitBackground(device: Device) =
         bounded("the lifecycle value to be background after the Activity stopped") {
-            while (device.probeLifecycle().state != AppState.BACKGROUND) SystemClock.sleep(POLL_MS)
+            while (device.probeLifecycle().state != AppState.BACKGROUND) Thread.sleep(POLL_MS)
         }
 
     private companion object {
