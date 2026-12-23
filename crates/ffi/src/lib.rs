@@ -45,6 +45,7 @@ mod progress;
 mod reader;
 mod realtime;
 pub mod refresh_port;
+mod screen_guard;
 mod session;
 mod settings;
 pub mod start;

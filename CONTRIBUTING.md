@@ -309,7 +309,9 @@ The Kotlin modules under `android-native/features/` are `welcome`, `authenticati
   writes over `subscribeState`) and closes the object in `onCleared`. A screen with two
   independent parts calls `handle` twice; a Kotlin-only feature calls it never and still
   gets `Core` and its route. The ViewModel is built on the main thread while the screen is
-  composed, so an object's constructor and its first state read touch only memory; anything
+  composed, so the method that creates an object and its `state()` touch only memory
+  (`crates/ffi/src/screen_guard.rs` fails `just native-check` when one of them blocks or
+  reaches a store, a file or the network); anything
   that needs I/O is a loading variant of the feature's own state, which the object starts
   with and replaces through the stream. A command goes through `handle.command { it.retry() }` (or
   `command { }` with no handle), which does nothing once the ViewModel is cleared. A command the core refuses

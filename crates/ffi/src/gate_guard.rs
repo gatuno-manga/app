@@ -46,7 +46,11 @@ fn depth_after(depth: usize, letter: char) -> usize {
 }
 
 /// The text from the start of `source` to the brace that closes its first one.
-fn block(source: &str) -> &str {
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "shared by the other guards; the module is private"
+)]
+pub(crate) fn block(source: &str) -> &str {
     let mut depth = 0_usize;
     let end = source.char_indices().find(|(_, letter)| {
         depth = depth_after(depth, *letter);
@@ -67,7 +71,11 @@ fn item_after_attribute(source: &str) -> &str {
 }
 
 /// The name of the function a line declares, when it declares one.
-fn declared(line: &str) -> Option<&str> {
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "shared by the other guards; the module is private"
+)]
+pub(crate) fn declared(line: &str) -> Option<&str> {
     let (before, after) = line.trim_start().split_once("fn ")?;
     let only_qualifiers = before
         .split_whitespace()

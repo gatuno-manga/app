@@ -20,7 +20,11 @@ fn without_generics(target: &str) -> &str {
 }
 
 /// The type an `impl` header is for: `impl Core {` and `impl<T> Trait for Core {` give `Core`.
-fn impl_type(line: &str) -> Option<&str> {
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "shared by the other guards; the module is private"
+)]
+pub(crate) fn impl_type(line: &str) -> Option<&str> {
     let header = line.trim().strip_prefix("impl")?;
     let header = header.split('{').next().unwrap_or(header);
     let target = header.rsplit(" for ").next().unwrap_or(header);
