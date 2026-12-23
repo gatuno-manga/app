@@ -1427,11 +1427,15 @@ dependencies = [
  "gatuno-images",
  "gatuno-session",
  "gatuno-store",
+ "http-body-util",
+ "hyper 1.13.0",
+ "hyper-util",
  "rcgen",
  "rumqttd",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-rustls 0.26.6",
  "wiremock",
 ]
 

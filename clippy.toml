@@ -54,4 +54,23 @@ allowed-duplicate-crates = [
     "toml_edit",
     "winnow",
     "x509-parser",
+    # gatuno-testkit (dev-only, #562): the HTTPS listener uses tokio-rustls 0.26 on rustls 0.23,
+    # the versions reqwest builds, beside the 0.25 / 0.22 / rustls-webpki 0.102 of rumqttd.
+    "rustls",
+    "rustls-webpki",
+    "tokio-rustls",
+]
+# Trust is the platform verifier only (#331 decisions 9 and 35). The calls of reqwest that add a
+# root certificate, swap the TLS configuration or switch a check off are banned; the one
+# exception is the `test-roots` constructor of gatuno-http, with an `expect` and its reason.
+disallowed-methods = [
+    { path = "reqwest::ClientBuilder::tls_certs_merge", reason = "root certificates enter only through the test-roots feature of gatuno-http (#562)" },
+    { path = "reqwest::ClientBuilder::tls_certs_only", reason = "trust is the platform verifier only (#562)" },
+    { path = "reqwest::ClientBuilder::add_root_certificate", reason = "trust is the platform verifier only (#562)" },
+    { path = "reqwest::ClientBuilder::tls_backend_preconfigured", reason = "trust is the platform verifier only (#562)" },
+    { path = "reqwest::ClientBuilder::use_preconfigured_tls", reason = "trust is the platform verifier only (#562)" },
+    { path = "reqwest::ClientBuilder::tls_danger_accept_invalid_certs", reason = "no certificate check is switched off (#562)" },
+    { path = "reqwest::ClientBuilder::danger_accept_invalid_certs", reason = "no certificate check is switched off (#562)" },
+    { path = "reqwest::ClientBuilder::tls_danger_accept_invalid_hostnames", reason = "a hostname mismatch is refused (CERT-G1)" },
+    { path = "reqwest::ClientBuilder::danger_accept_invalid_hostnames", reason = "a hostname mismatch is refused (CERT-G1)" },
 ]

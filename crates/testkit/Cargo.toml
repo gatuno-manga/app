@@ -19,11 +19,15 @@ gatuno-core = { path = "../core", version = "0.1.0" }
 gatuno-device = { path = "../capabilities/device", version = "0.1.0" }
 gatuno-session = { path = "../capabilities/session", version = "0.1.0", features = ["test-support"] }
 gatuno-store = { path = "../capabilities/store", version = "0.1.0", features = ["test-support"] }
+http-body-util.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
 rcgen.workspace = true
 rumqttd.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt-multi-thread", "time", "test-util"] }
+tokio = { workspace = true, features = ["net", "rt-multi-thread", "time", "test-util"] }
+tokio-rustls.workspace = true
 wiremock.workspace = true
 
 [dev-dependencies]

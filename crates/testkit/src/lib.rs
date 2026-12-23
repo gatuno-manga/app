@@ -5,8 +5,10 @@
 //! dev-dependency only and must never be reachable from production code.
 //!
 //! - [`HttpMock`]: a wiremock server for stubbing the Gatuno API.
+//! - [`HttpsListener`]: an HTTPS server with a certificate of a [`TestCa`] and scripted responses.
 //! - [`MqttBroker`]: an in-process rumqttd broker, plain or TLS.
-//! - [`TestCa`]: a generated CA and server certificate for the TLS broker.
+//! - [`TestCa`]: a generated CA; it signs the certificates of the TLS broker and of the HTTPS
+//!   listener.
 //! - [`block_on`]: runs a future for tests, since `#[tokio::test]` trips the lints.
 //! - [`block_on_paused`]: the same on a current-thread runtime with the clock paused; see [`time`].
 //! - [`TempSqlite`]: a database file in a temporary directory.
@@ -17,6 +19,7 @@
 mod biometric;
 mod error;
 mod http;
+mod https;
 mod mqtt;
 mod runtime;
 mod secret_store;
@@ -30,6 +33,7 @@ mod tls;
 pub use biometric::{FakeBiometricPrompt, PendingPrompt};
 pub use error::TestkitError;
 pub use http::HttpMock;
+pub use https::{HttpsListener, ReceivedRequest, ScriptedResponse};
 pub use mqtt::MqttBroker;
 pub use runtime::{block_on, block_on_paused};
 pub use secret_store::FakeSecretStore;
@@ -37,6 +41,6 @@ pub use session::signed_in_session;
 pub use sqlite::TempSqlite;
 pub use store::in_memory_store;
 pub use table_check::{check_sets_against_table, declared};
-pub use tls::TestCa;
+pub use tls::{IssuedCertificate, TestCa};
 /// Re-exported so tests mount stubs with the same wiremock version as the fixture.
 pub use wiremock;

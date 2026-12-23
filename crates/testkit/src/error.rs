@@ -7,6 +7,9 @@ pub enum TestkitError {
     /// Generating a test certificate failed.
     #[error("certificate error: {0}")]
     Certificate(#[from] rcgen::Error),
+    /// The TLS configuration of a listener was refused.
+    #[error("tls error: {0}")]
+    Tls(#[from] tokio_rustls::rustls::Error),
     /// The broker did not accept connections in time or stopped early.
     #[error("broker did not become ready after {0} attempts")]
     BrokerNotReady(usize),
