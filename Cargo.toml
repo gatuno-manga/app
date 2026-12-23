@@ -78,15 +78,16 @@ divan = { version = "=0.1.21", default-features = false, features = ["help"] }
 zeroize = { version = "=1.9.2", features = ["derive"] }
 
 # The profile of the library in the APK (`gatuno-ffi`, built by `cargoNdkBuildRelease`). Each
-# setting was measured in #648; the numbers and what was rejected are in
+# setting was measured in #648; the numbers, the build times and what was rejected are in
 # docs/reports/rust-core-size-and-benchmarks.md. Together they take the stripped arm64-v8a
-# library from 7.55 MB to 4.34 MB; the build of both ABIs stayed between 1.5 and 3 minutes.
+# library from 7.55 MB to 4.34 MB.
 # - `opt-level = "s"`: the largest single gain (-27%). The core waits on the network, SQLite
 #   and the disk, and the benchmarks of its hot paths do not move outside their noise.
 #   `"z"` is 8% smaller again but stops loop vectorisation, so it is not taken.
 # - `lto = "fat"`: the linker sees every crate at once and drops what no export reaches
-#   (-10%). `"thin"` gains nothing here. It only takes effect because `gatuno-ffi` is a
-#   `cdylib` alone: cargo skips LTO, with no warning, for a package that also builds an rlib.
+#   (-10%). `"thin"` gains nothing here. cargo skips LTO, with no warning, for a unit that
+#   also builds an rlib, as the manifest of `gatuno-ffi` declares: the Android build passes
+#   `--crate-type cdylib`, and `just rust-profile-guard` fails when that is lost.
 # - `codegen-units = 1`: each crate is optimised as one unit (-10%); builds use fewer cores.
 # Not set, on purpose:
 # - `panic`: it stays `unwind`. The FFI boundary turns a Rust panic into a Kotlin exception

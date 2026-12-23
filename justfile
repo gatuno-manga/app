@@ -366,8 +366,14 @@ rust-verifier-guard:
         fi
     done
 
-# Rust gate: format check, clippy (host and Android), tests, one run of each benchmark, unwind guard, feature guard and its self-test, verifier guard and architecture boundaries
-rust-check: rust-fmt-check rust-clippy rust-clippy-android rust-test rust-bench-check rust-check-unwind rust-feature-guard rust-feature-guard-test rust-verifier-guard rust-arch
+# Fail when the release build of gatuno-ffi would not get the LTO of [profile.release]: cargo
+# skips it, with no warning, unless the unit is a cdylib alone, which the `--crate-type` of the
+# Gradle task makes it. Compiles nothing: it reads the unit graph of that command (#648)
+rust-profile-guard:
+    tool/check-release-profile.sh
+
+# Rust gate: format check, clippy (host and Android), tests, one run of each benchmark, unwind guard, release profile guard, feature guard and its self-test, verifier guard and architecture boundaries
+rust-check: rust-fmt-check rust-clippy rust-clippy-android rust-test rust-bench-check rust-check-unwind rust-profile-guard rust-feature-guard rust-feature-guard-test rust-verifier-guard rust-arch
 
 # Generate the Kotlin bindings from the built ffi library into target/bindings/kotlin.
 # Linux host only (reads target/debug/libgatuno_ffi.so); the Android build generates its own
@@ -384,27 +390,51 @@ check-android-process *args:
 native-build:
     cd android-native && ./gradlew :core:assembleDebug
 
-# Build the release APK of the native app (unsigned: the native app has no signing config yet)
+# Build the release APK of the native app (unsigned: the native app has no signing config yet).
+# First the test that the optimised build still unwinds a panic out of the gate, which no gate
+# runs because it needs a release build (#648)
 native-release:
+    cargo test --locked --release -p gatuno-ffi --lib gate::tests::a_panic_in_a_command_unwinds_out_of_the_gate
     cd android-native && ./gradlew :app:assembleRelease
 
 # Print the bytes of the release APK and of every native library in it, beside the Rust library
-# as cargo wrote it (unstripped); builds the release APK first. See docs/reports/rust-core-size-and-benchmarks.md
+# as cargo wrote it (unstripped); builds the release APK first. Fails when a file is missing, or
+# when the Rust library in the APK is over its ceiling: see docs/reports/rust-core-size-and-benchmarks.md
 native-size: native-release
     #!/usr/bin/env python3
     import pathlib
+    import sys
     import zipfile
 
+    # Bytes of libgatuno_ffi.so in the APK. A tripwire for a build that lost its LTO or its
+    # opt-level (+15% and more), not a target: when a dependency or a feature takes the
+    # library over it, check `just rust-profile-guard`, then raise it by what was added and
+    # add the row to the report.
+    CEILING = {"arm64-v8a": 4_650_000, "x86_64": 5_100_000}
+
     root = pathlib.Path("android-native")
-    for built in sorted((root / "core/build/rust/release/jniLibs").glob("*/*.so")):
-        print(f"{built.stat().st_size:>10}  as cargo wrote it  {built.parent.name}/{built.name}")
-    for apk in sorted((root / "app/build/outputs/apk/release").glob("*.apk")):
-        print(f"{apk.stat().st_size:>10}  {apk.name}")
-        with zipfile.ZipFile(apk) as archive:
-            for entry in archive.infolist():
-                if entry.filename.startswith("lib/"):
-                    kept = "stored" if entry.compress_type == zipfile.ZIP_STORED else f"deflated to {entry.compress_size}"
-                    print(f"{entry.file_size:>10}  in the APK, {kept}  {entry.filename}")
+    built = sorted((root / "core/build/rust/release/jniLibs").glob("*/libgatuno_ffi.so"))
+    apks = sorted((root / "app/build/outputs/apk/release").glob("*.apk"))
+    if not built or len(apks) != 1:
+        sys.exit(f"expected the Rust library per ABI and one release APK, found {len(built)} and {len(apks)}")
+    for library in built:
+        print(f"{library.stat().st_size:>10}  as cargo wrote it  {library.parent.name}/{library.name}")
+    apk = apks[0]
+    print(f"{apk.stat().st_size:>10}  {apk.name}")
+    packaged = {}
+    with zipfile.ZipFile(apk) as archive:
+        for entry in archive.infolist():
+            if entry.filename.startswith("lib/"):
+                kept = "stored" if entry.compress_type == zipfile.ZIP_STORED else f"deflated to {entry.compress_size}"
+                print(f"{entry.file_size:>10}  in the APK, {kept}  {entry.filename}")
+                if entry.filename.endswith("/libgatuno_ffi.so"):
+                    packaged[entry.filename.split("/")[1]] = entry.file_size
+    missing = sorted(set(CEILING) - set(packaged))
+    if missing:
+        sys.exit(f"the APK has no libgatuno_ffi.so for {', '.join(missing)}")
+    over = [f"{abi}: {size} > {CEILING[abi]}" for abi, size in sorted(packaged.items()) if size > CEILING.get(abi, 0)]
+    if over:
+        sys.exit("libgatuno_ffi.so is over its ceiling (" + "; ".join(over) + "): see CEILING in the native-size recipe")
 
 # Instrumented tests of every module under android-native/ on the device adb sees (a running
 # emulator: `just avd` then `just emulator`, inside `nix develop .#ci-native-emulator` or `.#emulator`).

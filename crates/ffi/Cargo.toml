@@ -10,11 +10,13 @@ keywords.workspace = true
 categories.workspace = true
 publish.workspace = true
 
-# A `cdylib` and nothing else: no crate depends on this one, and with an rlib beside it cargo
-# builds the library without the LTO of `[profile.release]`, with no warning (#648).
+# The `lib` type is for the integration tests under `tests/`, which link the rlib. The Android
+# build passes `--crate-type cdylib` instead of building both (`RUST_CARGO_ARGS` in
+# android-native/build-logic): for a unit that also builds an rlib cargo skips the LTO of
+# `[profile.release]`, with no warning (#648). `just rust-profile-guard` checks it.
 [lib]
 name = "gatuno_ffi"
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "lib"]
 
 [dependencies]
 gatuno-core = { path = "../core", version = "0.1.0" }
