@@ -1098,10 +1098,16 @@ column; and the username of the connect.
 - The page cache is bounded at the smaller of 512 MB (`PAGE_CAP_BYTES`) and
   one tenth of the free space of its filesystem, in integer bytes, evaluated
   on each write. When the filesystem does not say how much is free, the 512 MB
-  alone bound it. A page that the bound has no room for is not kept and the
-  request is a miss, so no path to a removed file is returned. Its key is the
-  SHA-256 of (server origin, resource id), so a new source for the same id is
-  still a hit, and with no server set a request is a miss. A file missing at
+  alone bound it. Eviction never removes the file just written: the older
+  files leave first, and a page that alone is over the bound stays until the
+  next write, so the cache holds at most the larger of the bound and one file
+  of the maximum size. Otherwise a device with little free space would delete
+  every page as it arrived, and online reading would fail and download each
+  page again on every request. The cover store shares this rule and never
+  meets it, because its 200 MB are above one file. Its key is the SHA-256 of
+  (server origin, resource id), so a new source for the same id is still a
+  hit, requests for one page at once share one download whatever their
+  sources, and with no server set a request is a miss. A file missing at
   decode time is a miss and is fetched again once: the caller reports it, the
   row is dropped when the file is indeed gone, and the next request downloads
   it (d47).

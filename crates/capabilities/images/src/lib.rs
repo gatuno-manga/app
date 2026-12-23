@@ -37,7 +37,7 @@ use gatuno_store::{Database, Migration, MigrationSet, Migrations, Tier};
 use sha2::{Digest, Sha256};
 
 use bound::{Bound, FreeSpace};
-use flight::Flights;
+use flight::{Flights, Route};
 use index::{Download, Index, Shelf, Stored};
 
 /// The most bytes one image file may have: 20 MiB. The page cache uses the same value.
@@ -267,7 +267,10 @@ impl Images {
     /// # Errors
     /// [`ImageError`], only when no file is stored.
     pub async fn path(&self, resource: ImageResource) -> Result<PathBuf, ImageError> {
-        let flight = (resource.key(), resource.source().to_owned());
+        let flight = Route::Image {
+            key: resource.key(),
+            source: resource.source().to_owned(),
+        };
         let inner = Arc::clone(&self.inner);
         self.flights.join(flight, load(inner, resource)).await
     }
@@ -278,17 +281,18 @@ impl Images {
     /// The cache is read only while the server answers: when it does not, nothing is read and
     /// nothing is asked.
     ///
-    /// Dropping the future leaves the download to the other callers of the same page; when
-    /// there is none, it stops and nothing is stored.
+    /// Callers that ask for one page at once share one download, also when their sources
+    /// differ: the first source asked is the one downloaded. Dropping the future leaves the
+    /// download to the other callers; when there is none, it stops and nothing is stored.
     ///
     /// # Errors
     /// [`ImageError::Unreachable`] while the server does not answer, also for a cached page.
-    /// [`ImageError::Miss`] when no server is set, and when the bound has no room for the page.
+    /// [`ImageError::Miss`] when no server is set.
     /// Otherwise the [`ImageError`] of the download.
     pub async fn page(&self, page: PageResource) -> Result<PathBuf, ImageError> {
         self.answering()?;
         let key = self.page_key(&page.resource_id)?;
-        let flight = (key.clone(), page.source.clone());
+        let flight = Route::Page { key: key.clone() };
         let inner = Arc::clone(&self.inner);
         let download = load_page(inner, key, page.source);
         self.flights.join(flight, download).await

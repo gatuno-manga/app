@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use gatuno_core::{BookId, ServerAddress, ServerOrigin};
 use gatuno_http::endpoint::HEALTH_LIVENESS;
@@ -20,6 +20,7 @@ use gatuno_testkit::{HttpMock, block_on, block_on_paused, in_memory_store, signe
 use http::header::CONTENT_TYPE;
 use http::{HeaderMap, HeaderValue, StatusCode};
 use tempfile::TempDir;
+use tokio::sync::Notify;
 
 /// Bytes that start as a PNG.
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\npixels";
@@ -338,13 +339,27 @@ fn the_least_recently_used_page_leaves_first() {
 }
 
 #[test]
-fn a_page_the_bound_has_no_room_for_is_a_miss_and_leaves_nothing() {
+fn a_page_larger_than_the_bound_is_kept_and_the_older_pages_leave() {
     scenario!(|api| {
-        serve_images(&api, &["/p1"]).await;
-        let rig = Rig::new(&api).bounded(ONE - 1, PLENTY);
-        assert_eq!(rig.images.page(page("p1")).await, Err(ImageError::Miss));
-        assert!(rig.files().is_empty());
-        assert_eq!(rig.rows(), 0);
+        serve_images(&api, &["/p1", "/p2", "/p3", "/p4"]).await;
+        let rig = Rig::new(&api).bounded(PAGE_CAP_BYTES, TWO * 10);
+        let first = rig.fetch("p1").await;
+        let second = rig.fetch("p2").await;
+        assert!(first.exists() && second.exists());
+        // From here the bound is one byte short of a page.
+        rig.free.store((ONE - 1) * 10, Ordering::SeqCst);
+        let large = rig.fetch("p3").await;
+        assert_eq!(std::fs::read(&large).expect("the file answered"), PNG);
+        assert_eq!(rig.files(), vec![large.clone()], "the older pages left");
+        assert_eq!(
+            rig.images.page(page("p3")).await,
+            Ok(large),
+            "and it is a hit"
+        );
+        assert_eq!(requests(&api, "/p3").await, 1);
+        let next = rig.fetch("p4").await;
+        assert_eq!(rig.files(), vec![next], "the next page evicts it");
+        assert_eq!(rig.rows(), 1);
     });
 }
 
@@ -511,6 +526,80 @@ fn with_no_server_there_is_no_page() {
         assert_eq!(rig.images.page(page("p1")).await, Err(ImageError::Miss));
         rig.images.page_missing(&page("p1"));
         assert_eq!((asked(&http), rig.rows()), (0, 0));
+    })
+    .expect("runtime");
+}
+
+/// A scripted server that counts the downloads it starts and answers none until released.
+#[derive(Default)]
+struct Slow {
+    started: AtomicUsize,
+    release: Notify,
+}
+
+fn slow_png(server: Arc<Slow>) -> ReplyFuture {
+    server.started.fetch_add(1, Ordering::SeqCst);
+    Box::pin(async move {
+        server.release.notified().await;
+        png().await
+    })
+}
+
+/// The real client, reachable, over `server`.
+fn slow_client(server: &Arc<Slow>) -> Arc<Http> {
+    let origin = ServerOrigin::new("https://gatuno.example").expect("origin");
+    let session = signed_in_session(&origin).expect("session");
+    let config = Config::new(session, Some(origin.into()), "device-1");
+    let seen = Arc::clone(server);
+    let script = move |_: SentRequest| slow_png(Arc::clone(&seen));
+    Arc::new(Http::with_reachability(
+        config,
+        Reachability::Reachable,
+        script,
+    ))
+}
+
+/// Lets every ready task run, then says how many downloads started and releases them.
+async fn started_then_released(server: &Slow) -> usize {
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+    let started = server.started.load(Ordering::SeqCst);
+    server.release.notify_waiters();
+    started
+}
+
+#[test]
+fn two_sources_of_one_page_asked_at_once_share_one_download() {
+    block_on_paused(async {
+        let server = Arc::<Slow>::default();
+        let rig = Rig::over(slow_client(&server));
+        let mirror = PageResource {
+            resource_id: "p1".to_owned(),
+            source: "/mirror/p1".to_owned(),
+        };
+        let (first, second, started) = tokio::join!(
+            rig.images.page(page("p1")),
+            rig.images.page(mirror),
+            started_then_released(&server),
+        );
+        assert_eq!(started, 1, "one download for one page");
+        let file = first.expect("first caller");
+        assert_eq!(second, Ok(file.clone()), "both get the same path");
+        assert_eq!(rig.files(), vec![file], "of a file that is there");
+    })
+    .expect("runtime");
+}
+
+/// `printf 'https://gatuno.example\0p1' | sha256sum`: the origin, a NUL, the resource id.
+const KEY_OF_P1: &str = "f4cab04f295ad445e4e321af470526b2443e0ca3fa84a1d484e1c81fc9b4d376";
+
+#[test]
+fn the_key_of_a_page_is_the_same_in_every_release() {
+    block_on_paused(async {
+        let rig = Rig::over(scripted(Some(server()), Reachability::Reachable));
+        rig.fetch("p1").await;
+        assert_eq!(rig.keys(), vec![KEY_OF_P1.to_owned()]);
     })
     .expect("runtime");
 }

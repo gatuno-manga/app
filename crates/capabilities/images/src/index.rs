@@ -136,39 +136,39 @@ impl Index {
         gone.map_or(Ok(()), |row_id| rows.delete_row(row_id))
     }
 
-    /// Stores a download as the file of its key, then evicts down to the bound.
+    /// Stores a download as the file of its key, then evicts the older files down to the
+    /// bound. The file just written is never evicted, so the path answered is of a file that
+    /// is there: when it alone is over the bound, it is the only unpinned file left, and the
+    /// next write evicts it.
     ///
     /// # Errors
-    /// [`ImageError::Miss`] when the file or the row cannot be written, and when the bound has
-    /// no room for the file; nothing is left of it.
+    /// [`ImageError::Miss`] when the file or the row cannot be written; nothing is left of it.
     pub fn keep(&self, download: Download<'_>) -> Result<PathBuf, ImageError> {
         let mut connection = self.database.connection();
         let written = self.write(&mut connection, download);
-        self.evict(&connection)
+        let spared = written.as_ref().ok().copied();
+        self.evict(&connection, spared)
             .unwrap_or_else(|failure| logged(&failure));
-        let kept = written.map_err(|failure| missed(&failure)).and_then(held);
         drop(connection);
-        kept
+        let kept = written.map(|row_id| self.file(row_id));
+        kept.map_err(|failure| missed(&failure))
     }
 
-    fn write(
-        &self,
-        connection: &mut Connection,
-        download: Download<'_>,
-    ) -> Result<PathBuf, Failure> {
+    fn write(&self, connection: &mut Connection, download: Download<'_>) -> Result<i64, Failure> {
         let transaction = connection.transaction()?;
         let rows = self.rows(&transaction);
         let old = rows.id_of(download.key)?;
-        let path = self.file(rows.insert(download)?);
+        let row_id = rows.insert(download)?;
+        let path = self.file(row_id);
         write_file(&path, download.body)?;
         transaction.commit().inspect_err(|_| discard(&path))?;
-        discard_old(old.map(|row_id| self.file(row_id)));
-        Ok(path)
+        discard_old(old.map(|old_id| self.file(old_id)));
+        Ok(row_id)
     }
 
     /// Removes unpinned files, least recently used first, until the rest is within the bound
-    /// of this moment.
-    fn evict(&self, connection: &Connection) -> Result<(), Failure> {
+    /// of this moment. The row `spared`, the one just written, counts but is never removed.
+    fn evict(&self, connection: &Connection, spared: Option<i64>) -> Result<(), Failure> {
         let cap = self.bound.bytes(&self.shelf.directory);
         let sizes = self.rows(connection).unpinned()?;
         let total = sizes
@@ -176,6 +176,7 @@ impl Index {
             .fold(0_u64, |sum, (_, bytes)| sum.saturating_add(*bytes));
         sizes
             .into_iter()
+            .filter(|(row_id, _)| Some(*row_id) != spared)
             .scan(total, |left, row| next_victim(left, cap, row))
             .try_for_each(|row_id| self.forget(connection, row_id))
     }
@@ -213,7 +214,7 @@ impl Index {
                 (key, owner),
             )
             .map_err(Failure::from)
-            .and_then(|_| self.evict(&connection))
+            .and_then(|_| self.evict(&connection, None))
             .map_err(|failure| storage(&failure))
     }
 
@@ -256,16 +257,6 @@ impl Index {
 fn missed(failure: &Failure) -> ImageError {
     logged(failure);
     ImageError::Miss
-}
-
-/// The file, unless the eviction that followed its write took it: then the bound is smaller
-/// than the file, and a path to nothing is not an answer.
-fn held(path: PathBuf) -> Result<PathBuf, ImageError> {
-    if path.is_file() {
-        return Ok(path);
-    }
-    tracing::warn!("the bound has no room for the image");
-    Err(ImageError::Miss)
 }
 
 /// The rows of one store, through a connection whose lock the caller holds.
