@@ -323,9 +323,13 @@ fn account_wiring(built: &Capabilities) -> gatuno_account::Wiring {
     }
 }
 
-/// What `content` is built over: the store, the session and the client.
-fn content_wiring(built: &Capabilities) -> gatuno_content::Wiring {
+/// What `content` is built over: the store, the session, the client and the settings.
+fn content_wiring(
+    built: &Capabilities,
+    settings: Arc<gatuno_preferences::Settings>,
+) -> gatuno_content::Wiring {
     gatuno_content::Wiring {
+        settings,
         database: built.store.database(),
         session: built.session.inner(),
         http: built.http.inner(),
@@ -343,13 +347,14 @@ fn domains(built: &Capabilities, each: &Order<'_>, settings: &SettingsHome) -> D
         Arc::clone(secrets),
     );
     let account = account::Account::open(each.gate_for("account"), account_wiring(built));
+    let content = content::Content::build(
+        each.gate_for("content"),
+        content_wiring(built, preferences.shared_settings()),
+    );
     Domains {
         preferences: Arc::new(preferences),
         account: Arc::new(account),
-        content: Arc::new(content::Content::build(
-            each.gate_for("content"),
-            content_wiring(built),
-        )),
+        content: Arc::new(content),
         progress: Arc::new(progress::Progress::build(each.gate_for("progress"))),
         downloads: Arc::new(downloads::Downloads::build(each.gate_for("downloads"))),
     }

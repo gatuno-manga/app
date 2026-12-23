@@ -79,6 +79,7 @@ fn start(root: &Path, server: &str) -> Start {
         database: Arc::clone(&database),
         session,
         http,
+        settings: common::settings(gatuno_preferences::SensitiveContent::Shown),
     });
     let covers = Covers::build(Arc::clone(&database), Arc::clone(&images));
     Start {

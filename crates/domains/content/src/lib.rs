@@ -8,9 +8,15 @@
 //! [`Content::book`] is the read API for the Rust crates that need a book (`progress`,
 //! `downloads`, the features): the cache only, with no network call.
 //!
+//! The sensitive-content rule (`BOOK-C9`) holds for every list: with the value of `gatuno-preferences`
+//! at hidden, [`Content::books`] asks for `Safe` books only, on the server and in the cache, and
+//! [`Content::sensitive_content`] is the watchable value a caller that holds a list reloads on.
+//! A book read by id ([`Content::book`], [`Content::book_details`]), which is how continue
+//! reading reads, is exempt.
+//!
 //! The tables are the crate's own migration set ([`Content::set`]); they live in the store
 //! directory, so a server change removes them with no code here. Chapters and manifests,
-//! the sensitive-content rule and the tag and author lists belong to later tasks of the crate.
+//! the tag and author lists belong to later tasks of the crate.
 //! [`Covers`] pins the cover of a book for a named owner, which keeps the row too, and runs the
 //! eviction of the start: a book not read or written for 90 days (v0.4.1) leaves with its cover
 //! unless the cover is pinned.
@@ -28,11 +34,13 @@ pub use domain::{
     CoverKeeper, CoverMetadata, IdFilter, ListQuery, Loaded, Logic, Named, Order, OrderBy, Origin,
     Publication, PublicationOperator, Relations, Timestamp,
 };
+pub use gatuno_preferences::{SensitiveContent, Watch};
 
 use std::sync::Arc;
 
 use gatuno_http::Http;
 use gatuno_images::Images;
+use gatuno_preferences::Settings;
 use gatuno_session::Session;
 use gatuno_store::{Database, MigrationSet, Migrations, Tier};
 
@@ -47,6 +55,8 @@ pub struct Wiring {
     pub session: Arc<Session>,
     /// The client of the server.
     pub http: Arc<Http>,
+    /// The settings whose sensitive-content value the list rule follows.
+    pub settings: Arc<Settings>,
 }
 
 impl Content {
@@ -54,7 +64,7 @@ impl Content {
     #[must_use]
     pub fn build(wiring: Wiring) -> Self {
         let books = ServerBooks::new(wiring.http, wiring.database, wiring.session);
-        Self::new(Arc::new(books))
+        Self::new(Arc::new(books), wiring.settings)
     }
 }
 
