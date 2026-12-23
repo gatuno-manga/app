@@ -11,23 +11,28 @@
 //! The tables are the crate's own migration set ([`Content::set`]); they live in the store
 //! directory, so a server change removes them with no code here. Chapters and manifests,
 //! the sensitive-content rule and the tag and author lists belong to later tasks of the crate.
+//! [`Covers`] pins the cover of a book for a named owner, which keeps the row too, and runs the
+//! eviction of the start: a book not read or written for 90 days (v0.4.1) leaves with its cover
+//! unless the cover is pinned.
+//!
 //! The crate exports nothing over `UniFFI`.
 
 pub mod adapters;
 pub mod application;
 pub mod domain;
 
-pub use adapters::ServerBooks;
-pub use application::Content;
+pub use adapters::{ServerBooks, StoredCovers};
+pub use application::{Content, Covers};
 pub use domain::{
-    Book, BookPage, BookRepository, BookType, CacheError, ContentError, CoverMetadata, IdFilter,
-    ListQuery, Loaded, Logic, Named, Order, OrderBy, Origin, Publication, PublicationOperator,
-    Relations, Timestamp,
+    BOOK_RETENTION, Book, BookPage, BookRepository, BookType, CacheError, ContentError,
+    CoverKeeper, CoverMetadata, IdFilter, ListQuery, Loaded, Logic, Named, Order, OrderBy, Origin,
+    Publication, PublicationOperator, Relations, Timestamp,
 };
 
 use std::sync::Arc;
 
 use gatuno_http::Http;
+use gatuno_images::Images;
 use gatuno_session::Session;
 use gatuno_store::{Database, MigrationSet, Migrations, Tier};
 
@@ -50,6 +55,15 @@ impl Content {
     pub fn build(wiring: Wiring) -> Self {
         let books = ServerBooks::new(wiring.http, wiring.database, wiring.session);
         Self::new(Arc::new(books))
+    }
+}
+
+impl Covers {
+    /// Pins and eviction over the store of the books and the images capability, which holds
+    /// the pins and the cover files.
+    #[must_use]
+    pub fn build(database: Arc<Database>, images: Arc<Images>) -> Self {
+        Self::new(Arc::new(StoredCovers::new(database, images)))
     }
 }
 

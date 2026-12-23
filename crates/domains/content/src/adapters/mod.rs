@@ -4,6 +4,7 @@
 //! crate's own.
 
 mod cache;
+mod covers;
 mod filter;
 mod repository;
 mod request;
@@ -11,4 +12,5 @@ mod rows;
 mod wire;
 
 pub use crate::adapters::cache::MIGRATIONS;
+pub use crate::adapters::covers::StoredCovers;
 pub use crate::adapters::repository::ServerBooks;
