@@ -6,17 +6,17 @@ use std::error::Error;
 use std::future::Future;
 use std::io::ErrorKind;
 use std::net::{Ipv4Addr, TcpListener as StdListener};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use gatuno_core::{ServerAddress, ServerOrigin};
 use gatuno_realtime::{
-    Broker, Config, ConnectOutcome, Realtime, Security, SubscribeError, Subscription,
+    Broker, Config, ConnectOutcome, Realtime, Security, Status, SubscribeError, Subscription,
 };
 use gatuno_session::Session;
 use gatuno_testkit::{MqttBroker, block_on, signed_in_session};
 use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
@@ -161,7 +161,7 @@ async fn answering(
 async fn outcome_of_code(return_code: u8) -> Result<(ConnectOutcome, SeenConnect), Failure> {
     let (port, listener) = answering(return_code).await?;
     let (realtime, _session) = try_client(SERVER, SERVER)?;
-    let outcome = soon(realtime.connect(plain(port))).await?;
+    let outcome = soon(realtime.connect_once(plain(port))).await?;
     Ok((outcome, soon(listener).await???))
 }
 
@@ -189,7 +189,9 @@ fn it_connects_to_the_plain_broker_and_receives_the_reading_progress() {
     let port = broker.addr().port();
     run!(async {
         let (realtime, _session) = try_client(SERVER, SERVER).expect("client");
-        let outcome = soon(realtime.connect(plain(port))).await.expect("in time");
+        let outcome = soon(realtime.connect_once(plain(port)))
+            .await
+            .expect("in time");
         assert_eq!(outcome, ConnectOutcome::Connected);
         let mut stream = subscribed(&realtime).await.expect("subscription");
         publish(port, "publisher-1", "page 12")
@@ -212,7 +214,9 @@ fn the_broker_gets_the_user_id_and_the_access_token() {
     run!(async {
         let (port, listener) = answering(0).await.expect("listener");
         let (realtime, session) = try_client(SERVER, SERVER).expect("client");
-        let outcome = soon(realtime.connect(plain(port))).await.expect("in time");
+        let outcome = soon(realtime.connect_once(plain(port)))
+            .await
+            .expect("in time");
         let seen = soon(listener)
             .await
             .expect("in time")
@@ -252,7 +256,9 @@ fn a_port_nobody_listens_on_is_connection_refused() {
         let (listener, port) = idle_listener().expect("listener");
         drop(listener);
         let (realtime, _session) = try_client(SERVER, SERVER).expect("client");
-        let outcome = soon(realtime.connect(plain(port))).await.expect("in time");
+        let outcome = soon(realtime.connect_once(plain(port)))
+            .await
+            .expect("in time");
         assert_eq!(outcome, ConnectOutcome::ConnectionRefused);
     });
 }
@@ -267,7 +273,9 @@ fn a_connection_that_breaks_is_a_network_error() {
         let port = listener.local_addr().expect("address").port();
         let closing = tokio::spawn(accept_and_close(listener));
         let (realtime, _session) = try_client(SERVER, SERVER).expect("client");
-        let outcome = soon(realtime.connect(plain(port))).await.expect("in time");
+        let outcome = soon(realtime.connect_once(plain(port)))
+            .await
+            .expect("in time");
         closing.await.expect("task").expect("accepted");
         assert_eq!(outcome, ConnectOutcome::NetworkError);
     });
@@ -279,7 +287,9 @@ fn an_https_server_with_the_tls_flag_off_opens_no_connection() {
         let (listener, port) = idle_listener().expect("listener");
         let server = "https://127.0.0.1";
         let (realtime, _session) = try_client(server, server).expect("client");
-        let outcome = soon(realtime.connect(plain(port))).await.expect("in time");
+        let outcome = soon(realtime.connect_once(plain(port)))
+            .await
+            .expect("in time");
         assert_eq!(outcome, ConnectOutcome::InsecureBrokerRefused);
         assert!(untouched(&listener));
     });
@@ -289,7 +299,9 @@ fn an_https_server_with_the_tls_flag_off_opens_no_connection() {
 fn no_broker_is_an_outcome() {
     run!(async {
         let (realtime, _session) = try_client(SERVER, SERVER).expect("client");
-        let outcome = soon(realtime.connect(Broker::None)).await.expect("in time");
+        let outcome = soon(realtime.connect_once(Broker::None))
+            .await
+            .expect("in time");
         assert_eq!(outcome, ConnectOutcome::NoBroker);
     });
 }
@@ -301,7 +313,9 @@ fn the_credentials_of_another_host_open_no_connection() {
     run!(async {
         let (listener, port) = idle_listener().expect("listener");
         let (realtime, _session) = try_client(SERVER, "http://localhost:3000").expect("client");
-        let outcome = soon(realtime.connect(plain(port))).await.expect("in time");
+        let outcome = soon(realtime.connect_once(plain(port)))
+            .await
+            .expect("in time");
         assert_eq!(outcome, ConnectOutcome::NoSession);
         assert!(untouched(&listener));
     });
@@ -313,7 +327,9 @@ fn a_message_after_the_sign_out_is_dropped_and_the_stream_ends() {
     let port = broker.addr().port();
     run!(async {
         let (realtime, session) = try_client(SERVER, SERVER).expect("client");
-        soon(realtime.connect(plain(port))).await.expect("in time");
+        soon(realtime.connect_once(plain(port)))
+            .await
+            .expect("in time");
         let mut stream = subscribed(&realtime).await.expect("subscription");
         session.detach();
         publish(port, "publisher", "for the previous user")
@@ -331,14 +347,18 @@ fn disconnect_ends_the_stream_and_a_new_connect_starts_afresh() {
     let port = broker.addr().port();
     run!(async {
         let (realtime, _session) = try_client(SERVER, SERVER).expect("client");
-        soon(realtime.connect(plain(port))).await.expect("in time");
+        soon(realtime.connect_once(plain(port)))
+            .await
+            .expect("in time");
         let mut first = subscribed(&realtime).await.expect("subscription");
         realtime.disconnect();
         assert_eq!(soon(first.next()).await.expect("in time"), None);
         let between = realtime.subscribe(TOPIC, text).await;
         assert_eq!(between.err(), Some(SubscribeError::NotConnected));
 
-        let again = soon(realtime.connect(plain(port))).await.expect("in time");
+        let again = soon(realtime.connect_once(plain(port)))
+            .await
+            .expect("in time");
         let mut second = subscribed(&realtime).await.expect("subscription");
         publish(port, "publisher", "after")
             .await
@@ -347,4 +367,148 @@ fn disconnect_ends_the_stream_and_a_new_connect_starts_afresh() {
         assert_eq!(again, ConnectOutcome::Connected);
         assert_eq!(next.as_deref(), Some("after"));
     });
+}
+
+/// A TCP relay in front of a broker whose connections a test can cut, which the broker of the
+/// testkit cannot do to a client.
+struct Relay {
+    port: u16,
+    upstream: u16,
+    pipes: Arc<Mutex<Vec<JoinHandle<()>>>>,
+    accepting: JoinHandle<()>,
+}
+
+/// Forwards one client to the broker until either side closes.
+async fn pipe(mut client: TcpStream, upstream: u16) {
+    if let Ok(mut broker) = TcpStream::connect((Ipv4Addr::LOCALHOST, upstream)).await {
+        copy_bidirectional(&mut client, &mut broker).await.ok();
+    }
+}
+
+async fn relay_all(listener: TcpListener, upstream: u16, pipes: Arc<Mutex<Vec<JoinHandle<()>>>>) {
+    while let Ok((client, _address)) = listener.accept().await {
+        let handle = tokio::spawn(pipe(client, upstream));
+        pipes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(handle);
+    }
+}
+
+impl Relay {
+    async fn start(upstream: u16) -> Result<Self, Failure> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+        let port = listener.local_addr()?.port();
+        let pipes = Arc::new(Mutex::new(Vec::new()));
+        let accepting = tokio::spawn(relay_all(listener, upstream, Arc::clone(&pipes)));
+        Ok(Self {
+            port,
+            upstream,
+            pipes,
+            accepting,
+        })
+    }
+
+    /// Closes every connection through the relay, as a broker that drops its clients.
+    fn cut(&self) {
+        let mut pipes = self.pipes.lock().unwrap_or_else(PoisonError::into_inner);
+        pipes.drain(..).for_each(|handle| handle.abort());
+    }
+}
+
+impl Drop for Relay {
+    fn drop(&mut self) {
+        self.cut();
+        self.accepting.abort();
+    }
+}
+
+async fn becomes(realtime: &Realtime, status: Status) -> Result<(), Failure> {
+    let mut watched = realtime.status();
+    soon(watched.wait_for(|now| *now == status)).await??;
+    Ok(())
+}
+
+/// Publishes `payloads`, each as `(topic, bytes)`, from one client and waits for the broker to
+/// acknowledge every one.
+async fn publish_all(port: u16, payloads: &[(&str, Vec<u8>)]) -> Result<(), Failure> {
+    let mut options = MqttOptions::new("publisher-many", "127.0.0.1", port);
+    options.set_keep_alive(Duration::from_secs(5));
+    let (client, mut eventloop) = AsyncClient::new(options, 10);
+    for (topic, payload) in payloads {
+        client
+            .publish(*topic, QoS::AtLeastOnce, false, payload.clone())
+            .await?;
+    }
+    let mut pending = payloads.len();
+    while pending > 0 {
+        let event = soon(eventloop.poll()).await??;
+        pending = pending.saturating_sub(usize::from(matches!(
+            event,
+            Event::Incoming(Packet::PubAck(_))
+        )));
+    }
+    Ok(())
+}
+
+/// Reads the next message of the stream and compares it with `expected`.
+async fn expect_next(stream: &mut Subscription<String>, expected: &str) -> Result<(), Failure> {
+    assert_eq!(soon(stream.next()).await?.as_deref(), Some(expected));
+    Ok(())
+}
+
+/// The broker drops the client; it connects again, and the stream gets the next message.
+async fn recover(
+    relay: &Relay,
+    realtime: &Realtime,
+    stream: &mut Subscription<String>,
+) -> Result<(), Failure> {
+    relay.cut();
+    becomes(realtime, Status::Connecting).await?;
+    becomes(realtime, Status::Live).await?;
+    publish(relay.upstream, "publisher-2", "after").await?;
+    expect_next(stream, "after").await
+}
+
+async fn dropped_then_reconnected(port: u16) -> Result<(), Failure> {
+    let relay = Relay::start(port).await?;
+    let (realtime, _session) = try_client(SERVER, SERVER)?;
+    realtime.connect(plain(relay.port));
+    becomes(&realtime, Status::Live).await?;
+    let mut stream = subscribed(&realtime).await?;
+    publish(port, "publisher-1", "before").await?;
+    expect_next(&mut stream, "before").await?;
+    recover(&relay, &realtime, &mut stream).await
+}
+
+#[test]
+fn a_client_the_broker_drops_reconnects_and_subscribes_again() {
+    let broker = MqttBroker::start_plain().expect("broker");
+    run!(dropped_then_reconnected(broker.addr().port())).expect("reconnected");
+}
+
+async fn foreign_and_rejected(port: u16) -> Result<(), Failure> {
+    let (realtime, _session) = try_client(SERVER, SERVER)?;
+    realtime.connect(plain(port));
+    becomes(&realtime, Status::Live).await?;
+    let mut stream = subscribed(&realtime).await?;
+
+    let foreign = "users/00000000-0000-0000-0000-000000000000/reading-progress";
+    let payloads = [
+        (foreign, b"not yours".to_vec()),
+        (TOPIC, vec![0xff, 0xfe]),
+        (TOPIC, b"fine".to_vec()),
+    ];
+    publish_all(port, &payloads).await?;
+    expect_next(&mut stream, "fine").await?;
+    assert_eq!(*realtime.status().borrow(), Status::Live);
+    Ok(())
+}
+
+/// The broker has no access rules, so a foreign topic reaches the client only if the client
+/// asked for it: this checks that nothing but the topic of the caller reaches the stream.
+#[test]
+fn a_foreign_topic_and_a_rejected_payload_leave_the_stream_and_the_connection_up() {
+    let broker = MqttBroker::start_plain().expect("broker");
+    run!(foreign_and_rejected(broker.addr().port())).expect("delivered");
 }

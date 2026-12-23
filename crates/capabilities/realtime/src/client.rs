@@ -1,5 +1,9 @@
 //! The client: which broker a connect goes to and with which credentials, the generation rule,
 //! and the subscriptions of the connection.
+#![expect(
+    clippy::redundant_pub_crate,
+    reason = "unreachable_pub forbids `pub` here, and these items are not exported"
+)]
 
 use std::future::{Future, poll_fn};
 use std::pin::pin;
@@ -18,6 +22,8 @@ use crate::link::{Command, ConnectFailure, ConnectRequest, Event, Grant, Link};
 use crate::outcome::{
     Broker, BuildError, ConnectOutcome, Security, ServerAlreadySet, SubscribeError,
 };
+use crate::run::{self, Attempted, Context, Ended};
+use crate::status::Status;
 use crate::subscription::{Routes, Sink, Subscription, sink_of};
 use crate::tls::Trust;
 
@@ -53,58 +59,76 @@ impl Config {
 /// The realtime capability object, built once by `gatuno-ffi` in tier order.
 ///
 /// It never connects on its own: [`Realtime::connect`] and [`Realtime::disconnect`] are the
-/// only entries that open and close the connection. Dropping it closes the connection.
+/// only entries that start and stop live sync. Dropping it closes the connection and ends
+/// every retry.
 #[derive(Debug)]
 pub struct Realtime {
     shared: Arc<Shared>,
 }
 
 #[derive(Debug)]
-struct Shared {
-    session: Arc<Session>,
-    server: OnceLock<ServerAddress>,
-    device_id: String,
-    connector: Connector,
+pub(super) struct Shared {
+    pub(super) session: Arc<Session>,
+    pub(super) server: OnceLock<ServerAddress>,
+    pub(super) device_id: String,
+    pub(super) connector: Connector,
     /// One attempt at a time: a second connect call waits for the first.
-    attempts: tokio::sync::Mutex<()>,
+    pub(super) attempts: tokio::sync::Mutex<()>,
     /// Bumped by every disconnect, under the lock of `state`: an attempt that is running is
     /// dropped, and one that ends just then keeps no connection.
-    epoch: watch::Sender<u64>,
-    state: Mutex<State>,
+    pub(super) epoch: watch::Sender<u64>,
+    /// The topics of the caller. They outlive a lost connection, so a reconnect subscribes to
+    /// them again, and end with a disconnect or the end of the session.
+    pub(super) routes: Arc<Routes>,
+    pub(super) status: watch::Sender<Status>,
+    pub(super) state: Mutex<State>,
 }
 
 #[derive(Debug, Default)]
-struct State {
+pub(super) struct State {
     /// The number of the last connection kept.
-    serial: u64,
-    live: Option<Live>,
+    pub(super) serial: u64,
+    pub(super) live: Option<Live>,
+    /// The number of the last run started; a disconnect or a new run makes an older one stale.
+    pub(super) run_serial: u64,
+    pub(super) run: Option<Run>,
+    /// The consecutive connect timeouts.
+    pub(super) timeouts: u32,
+    /// The port of the last connect call, for the log.
+    pub(super) port: Option<u16>,
+}
+
+/// The task that keeps live sync going after a connect call: it attempts, waits and retries.
+#[derive(Debug)]
+pub(super) struct Run {
+    pub(super) serial: u64,
+    pub(super) scope: RequestScope,
+    pub(super) task: AbortHandle,
 }
 
 /// The connection that is up. Dropping it hangs up and ends its streams.
 #[derive(Debug)]
-struct Live {
+pub(super) struct Live {
     serial: u64,
     /// The (generation, user id) the connection was started for.
     scope: RequestScope,
     commands: UnboundedSender<Command>,
-    routes: Arc<Routes>,
     pump: AbortHandle,
 }
 
 impl Drop for Live {
     fn drop(&mut self) {
         self.pump.abort();
-        self.routes.clear();
     }
 }
 
 /// One attempt, decided before anything is sent.
 #[derive(Debug)]
-struct Plan {
-    request: ConnectRequest,
-    scope: RequestScope,
-    epoch: u64,
-    origin: ServerOrigin,
+pub(super) struct Plan {
+    pub(super) request: ConnectRequest,
+    pub(super) scope: RequestScope,
+    pub(super) epoch: u64,
+    pub(super) origin: ServerOrigin,
 }
 
 /// Who the connect is made as.
@@ -123,6 +147,7 @@ struct Feed {
     scope: RequestScope,
     routes: Arc<Routes>,
     serial: u64,
+    told: oneshot::Sender<Ended>,
 }
 
 impl Realtime {
@@ -142,6 +167,8 @@ impl Realtime {
             connector,
             attempts: tokio::sync::Mutex::new(()),
             epoch: watch::Sender::new(0),
+            routes: Arc::new(Routes::default()),
+            status: watch::Sender::new(Status::Idle),
             state: Mutex::new(State::default()),
         };
         Self {
@@ -172,8 +199,34 @@ impl Realtime {
             .map_err(|_| ServerAlreadySet)
     }
 
-    /// Makes one connect attempt to the broker the api advertises, on the host of the server
-    /// address, and answers with how it ended. It never retries.
+    /// Starts live sync against the broker the api advertises, on the host of the server
+    /// address, and returns at once; [`Realtime::status`] tells how it goes.
+    ///
+    /// From "idle" and from every terminal status this starts a fresh run with a zero timeout
+    /// count: attempts, each bounded by [`crate::CONNECT_TIMEOUT`], and a retry with
+    /// [`crate::backoff`] after a lost connection, a network error and a first or second
+    /// timeout, with the status "connecting" meanwhile. The third consecutive timeout, a
+    /// refusal, a TLS failure and a rejection end the run: no attempt follows until the next
+    /// call. While a run is going ("connecting" or "live", for the current session) the call
+    /// does nothing. "No broker" and "insecure broker refused" are reported without an attempt.
+    ///
+    /// Every attempt reads the token from the session again. The run is for the session that
+    /// is current when this is called; when it ends or changes user, the run stops and makes
+    /// no attempt for the previous user.
+    ///
+    /// It needs a tokio runtime.
+    pub fn connect(&self, broker: Broker) {
+        run::start(&self.shared, broker);
+    }
+
+    /// The live-sync status. A late subscriber sees the current value.
+    #[must_use]
+    pub fn status(&self) -> watch::Receiver<Status> {
+        self.shared.status.subscribe()
+    }
+
+    /// Makes one connect attempt, bounded by [`crate::CONNECT_TIMEOUT`], and answers with how
+    /// it ended. It never retries and starts no run; [`Realtime::connect`] is built on it.
     ///
     /// The access token is read from the session for this attempt and goes only to that host.
     /// A broker that rejects it makes the session refresh it through its single-flight entry
@@ -185,18 +238,17 @@ impl Realtime {
     /// the attempt is dropped at once, and no refresh follows.
     ///
     /// It needs a tokio runtime.
-    pub async fn connect(&self, broker: Broker) -> ConnectOutcome {
-        let _turn = self.shared.attempts.lock().await;
-        match self.shared.plan(broker) {
-            Ok(plan) => attempt(&self.shared, plan).await,
-            Err(settled) => settled,
-        }
+    pub async fn connect_once(&self, broker: Broker) -> ConnectOutcome {
+        self.shared.lock().port = run::port_of(broker);
+        run::attempt_in(&self.shared, broker, &Context::default())
+            .await
+            .0
     }
 
-    /// Closes the connection and ends its streams. An attempt that is running is dropped where
-    /// it stands, so nothing more of it is sent, and its call answers
-    /// [`ConnectOutcome::Disconnected`] whatever it had come to. It returns at once and waits on
-    /// no network.
+    /// Stops live sync: the status becomes "idle", a pending retry is cancelled, the connection
+    /// is closed and its streams end. An attempt that is running is dropped where it stands, so
+    /// nothing more of it is sent, and its call answers [`ConnectOutcome::Disconnected`]
+    /// whatever it had come to. It returns at once and waits on no network.
     pub fn disconnect(&self) {
         let ended = self.shared.hang_up();
         log_hang_up(ended.as_ref());
@@ -229,13 +281,19 @@ impl Realtime {
     }
 }
 
+impl Drop for Realtime {
+    fn drop(&mut self) {
+        drop(self.shared.hang_up());
+    }
+}
+
 impl Shared {
-    fn lock(&self) -> MutexGuard<'_, State> {
+    pub(super) fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Decides an attempt, or the outcome when none is made.
-    fn plan(&self, broker: Broker) -> Result<Plan, ConnectOutcome> {
+    pub(super) fn plan(&self, broker: Broker) -> Result<Plan, ConnectOutcome> {
         let scope = self.session.scope();
         let epoch = epoch_without(self, &scope)?;
         let (port, security) = advertised(broker)?;
@@ -289,7 +347,7 @@ impl Shared {
 
     /// The outcome of an attempt nobody wants any more: a disconnect came, or the session is
     /// no longer the one the attempt was made for. `None` while it is still wanted.
-    fn abandoned(&self, plan: &Plan) -> Option<ConnectOutcome> {
+    pub(super) fn abandoned(&self, plan: &Plan) -> Option<ConnectOutcome> {
         let disconnected = *self.epoch.borrow() != plan.epoch;
         match (disconnected, self.ensure_current(&plan.scope)) {
             (true, _) => Some(ConnectOutcome::Disconnected),
@@ -299,9 +357,17 @@ impl Shared {
     }
 
     /// Ends when the attempt of `plan` is no longer wanted. It borrows nothing.
-    fn unwanted(&self, plan: &Plan) -> impl Future<Output = ()> + Send + use<> {
-        let disconnected = epoch_moved(self.epoch.subscribe(), plan.epoch);
-        let moved = session_moved(Arc::clone(&self.session), plan.scope.clone());
+    pub(super) fn unwanted(&self, plan: &Plan) -> impl Future<Output = ()> + Send + use<> {
+        self.unwanted_since(plan.epoch, &plan.scope)
+    }
+
+    pub(super) fn unwanted_since(
+        &self,
+        epoch: u64,
+        scope: &RequestScope,
+    ) -> impl Future<Output = ()> + Send + use<> {
+        let disconnected = epoch_moved(self.epoch.subscribe(), epoch);
+        let moved = session_moved(Arc::clone(&self.session), scope.clone());
         either(disconnected, moved)
     }
 
@@ -317,29 +383,41 @@ impl Shared {
         flight.await.ok();
     }
 
-    /// Closes the connection, if one is up, and bumps the epoch.
+    /// Closes the connection, if one is up, cancels the run, ends the streams and bumps the
+    /// epoch.
     fn hang_up(&self) -> Option<Live> {
         let mut state = self.lock();
         self.epoch
             .send_modify(|epoch| *epoch = epoch.wrapping_add(1));
+        state.run.take().iter().for_each(|run| run.task.abort());
+        state.timeouts = 0;
+        self.routes.clear();
+        run::publish(self, &state, Status::Idle);
         state.live.take()
     }
 
+    /// The scheme and the host of the server, once it is set.
+    pub(super) fn endpoint(&self) -> Option<Endpoint> {
+        self.server
+            .get()
+            .and_then(|server| Endpoint::of(server.origin()))
+    }
+
     /// Takes the connection out when it is still the one with this number.
-    fn retire(&self, serial: u64) -> Option<Live> {
+    pub(super) fn retire(&self, serial: u64) -> Option<Live> {
         self.lock().live.take_if(|live| live.serial == serial)
     }
 
-    /// The command channel and the topics of the connection, when one of the current session
+    /// The command channel and the number of the connection, when one of the current session
     /// is up.
-    fn live_parts(&self) -> Option<(UnboundedSender<Command>, Arc<Routes>)> {
+    pub(super) fn live_parts(&self) -> Option<(UnboundedSender<Command>, u64)> {
         let scope = self.session.scope();
         let state = self.lock();
         let parts = state
             .live
             .as_ref()
             .filter(|live| live.scope.is_current(&scope))
-            .map(|live| (live.commands.clone(), Arc::clone(&live.routes)));
+            .map(|live| (live.commands.clone(), live.serial));
         drop(state);
         parts
     }
@@ -348,7 +426,8 @@ impl Shared {
     /// misses no message, and gives it the topic only once the broker granted: a subscription
     /// the broker refuses leaves the stream the topic had untouched.
     async fn subscribe(&self, topic: &str, sink: &Sink) -> Result<(), SubscribeError> {
-        let (commands, routes) = self.live_parts().ok_or(SubscribeError::NotConnected)?;
+        let (commands, _serial) = self.live_parts().ok_or(SubscribeError::NotConnected)?;
+        let routes = &self.routes;
         routes.stage(topic, Arc::clone(sink));
         let granted = ask(commands, topic).await;
         match granted {
@@ -371,6 +450,9 @@ fn epoch_without(shared: &Shared, scope: &RequestScope) -> Result<u64, ConnectOu
         return Err(ConnectOutcome::Connected);
     }
     let older = state.live.take();
+    if older.is_some() {
+        shared.routes.clear();
+    }
     let epoch = *shared.epoch.borrow();
     drop(state);
     drop(older);
@@ -379,7 +461,10 @@ fn epoch_without(shared: &Shared, scope: &RequestScope) -> Result<u64, ConnectOu
 
 /// Runs `work` unless `stop` ends first, and then drops it where it stands. `stop` is asked
 /// first, so it wins when both are ready.
-async fn unless<T>(stop: impl Future<Output = ()>, work: impl Future<Output = T>) -> Option<T> {
+pub(super) async fn unless<T>(
+    stop: impl Future<Output = ()>,
+    work: impl Future<Output = T>,
+) -> Option<T> {
     let (mut stop, mut work) = (pin!(stop), pin!(work));
     poll_fn(|context| match stop.as_mut().poll(context) {
         Poll::Ready(()) => Poll::Ready(None),
@@ -401,14 +486,18 @@ async fn epoch_moved(mut epoch: watch::Receiver<u64>, from: u64) {
 
 /// Ends when the session is no longer the one of `scope`: it ended or changed user. Every
 /// such change sets the auth state, so the scope is read again after each.
-async fn session_moved(session: Arc<Session>, scope: RequestScope) {
+pub(super) async fn session_moved(session: Arc<Session>, scope: RequestScope) {
     let mut auth = session.auth_state();
     while scope.is_current(&session.scope()) && auth.changed().await.is_some() {}
 }
 
 /// The outcome of a failed attempt. One that is no longer wanted answers that and nothing
 /// else; a rejection first makes the session refresh the token.
-async fn failed(shared: &Shared, failure: ConnectFailure, plan: &Plan) -> ConnectOutcome {
+pub(super) async fn failed(
+    shared: &Shared,
+    failure: ConnectFailure,
+    plan: &Plan,
+) -> ConnectOutcome {
     if let Some(outcome) = shared.abandoned(plan) {
         return outcome;
     }
@@ -435,19 +524,22 @@ fn log_disconnected() {
 
 /// The log line of a connect names the host and the port the client uses (`SYNC-G8`), and
 /// never the token.
-fn log_connecting(request: &ConnectRequest) {
+pub(super) fn log_connecting(request: &ConnectRequest) {
     let (host, port, security) = (&request.host, request.port, request.security);
     tracing::info!(%host, port, ?security, "connecting to the broker");
 }
 
-fn log_ended(request: &ConnectRequest, outcome: ConnectOutcome) {
+pub(super) fn log_ended(request: &ConnectRequest, outcome: ConnectOutcome) {
     let (host, port) = (&request.host, request.port);
     tracing::info!(%host, port, ?outcome, "the connect to the broker ended");
 }
 
 /// Asks the connection for the subscription and waits for the broker's answer. The command
 /// channel is given up before the wait, so a connection that ends is not held open by it.
-async fn ask(commands: UnboundedSender<Command>, topic: &str) -> Result<(), SubscribeError> {
+pub(super) async fn ask(
+    commands: UnboundedSender<Command>,
+    topic: &str,
+) -> Result<(), SubscribeError> {
     let (answer, answered) = oneshot::channel();
     let command = Command::Subscribe {
         topic: topic.to_owned(),
@@ -478,7 +570,10 @@ const fn advertised(broker: Broker) -> Result<(u16, Security), ConnectOutcome> {
 }
 
 /// An `https` server with a broker without TLS is refused: the token would cross in the clear.
-const fn ensure_secure(scheme: Scheme, security: Security) -> Result<(), ConnectOutcome> {
+pub(super) const fn ensure_secure(
+    scheme: Scheme,
+    security: Security,
+) -> Result<(), ConnectOutcome> {
     match (scheme, security) {
         (Scheme::Https, Security::Plain) => Err(ConnectOutcome::InsecureBrokerRefused),
         _ => Ok(()),
@@ -503,40 +598,26 @@ async fn refresh_unless_replaced(
     session.refresh().await
 }
 
-/// One attempt, with its two log lines. A disconnect or the end of the session drops the
-/// connect where it stands.
-async fn attempt(shared: &Arc<Shared>, plan: Plan) -> ConnectOutcome {
-    log_connecting(&plan.request);
-    let connect = shared.connector.connect(plan.request.clone());
-    let outcome = match unless(shared.unwanted(&plan), connect).await {
-        Some(Ok(link)) => adopt(shared, link, &plan),
-        Some(Err(failure)) => failed(shared, failure, &plan).await,
-        None => shared
-            .abandoned(&plan)
-            .unwrap_or(ConnectOutcome::Disconnected),
-    };
-    log_ended(&plan.request, outcome);
-    outcome
-}
-
 /// Keeps the connection, unless a disconnect or the end of the session came first. The checks
-/// and the keeping happen under one lock.
-fn adopt(shared: &Arc<Shared>, link: Link, plan: &Plan) -> ConnectOutcome {
+/// and the keeping happen under one lock. It also gives the end of the connection, to wait on.
+pub(super) fn adopt(shared: &Arc<Shared>, link: Link, plan: &Plan) -> Attempted {
     let mut state = shared.lock();
     if let Some(outcome) = shared.abandoned(plan) {
-        return outcome;
+        return (outcome, None);
     }
     state.serial = state.serial.wrapping_add(1);
+    let (told, ended) = oneshot::channel();
     let feed = Feed {
         shared: Arc::downgrade(shared),
         session: Arc::clone(&shared.session),
         scope: plan.scope.clone(),
-        routes: Arc::new(Routes::default()),
+        routes: Arc::clone(&shared.routes),
         serial: state.serial,
+        told,
     };
     state.live = Some(live_over(link, feed));
     drop(state);
-    ConnectOutcome::Connected
+    (ConnectOutcome::Connected, Some(ended))
 }
 
 fn live_over(link: Link, feed: Feed) -> Live {
@@ -544,22 +625,32 @@ fn live_over(link: Link, feed: Feed) -> Live {
         serial: feed.serial,
         scope: feed.scope.clone(),
         commands: link.commands,
-        routes: Arc::clone(&feed.routes),
         pump: tokio::spawn(pump(link.events, feed)).abort_handle(),
     }
 }
 
 /// Reads the connection until it ends, or until the session ends or changes user: the
-/// connection is then dropped at once, with no message needed to notice.
+/// connection is then dropped at once, with no message needed to notice. A lost connection
+/// keeps the topics for the next one when a run waits for it; the end of the session ends them.
 async fn pump(mut events: UnboundedReceiver<Event>, feed: Feed) {
     let moved = session_moved(Arc::clone(&feed.session), feed.scope.clone());
-    unless(moved, deliver_all(&mut events, &feed)).await;
-    feed.routes.clear();
+    let reason = match unless(moved, deliver_all(&mut events, &feed)).await {
+        Some(()) => Ended::Lost,
+        None => Ended::SessionMoved,
+    };
+    if reason == Ended::SessionMoved {
+        feed.routes.clear();
+    }
     let ended = feed
         .shared
         .upgrade()
         .and_then(|shared| shared.retire(feed.serial));
     drop(ended);
+    // Nobody waits when the attempt was made outside a run: nothing will reconnect, so the
+    // streams end with the connection.
+    if feed.told.send(reason).is_err() {
+        feed.routes.clear();
+    }
 }
 
 async fn deliver_all(events: &mut UnboundedReceiver<Event>, feed: &Feed) {

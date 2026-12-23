@@ -1209,15 +1209,17 @@ without them. The stamp is api#178. The status per row has no api issue yet
   token through its single-flight entry before the attempt answers, unless a
   refresh has already replaced it. The next attempt then sends the new token,
   and a rejected token is not sent twice. No other failure refreshes.
-- One connect call is one attempt, and `realtime` never connects on its own.
-  The attempt answers with one value of a closed set: connected, insecure
-  broker refused, no broker, TLS failed, connection refused, rejected, network
-  error. Two more values say that no connection was kept because none was
+- `realtime` never connects on its own. One attempt (`connect_once`) answers
+  with one value of a closed set: connected, insecure broker refused, no
+  broker, TLS failed, connection refused, rejected, network error, timed out
+  (#597). Two more values say that no connection was kept because none was
   wanted any more: "no session" (no server is set, nobody is signed in on it,
   or the session ended or changed user while the attempt ran) and
   "disconnected" (disconnect was called while the attempt ran). Both are the
   "idle" status of #597. No credentials are sent for "no broker", "insecure
-  broker refused" and a missing session.
+  broker refused" and a missing session. The connect call that `progress`
+  makes (`connect`) starts a run of such attempts and returns at once; the
+  status below tells how it goes (#597).
 - A connection captures (generation, user id) when it starts. When the
   session ends or changes user, `realtime` drops an attempt that is running
   where it stands, closes a connection that is up at once, and delivers no
@@ -1294,19 +1296,35 @@ foreground and when the server is reachable again (d9a).
 shows "offline" in place of "broker unreachable", which d26 reports only while
 HTTP works.
 
-**Timeouts and reconnect.** One connect attempt has one connect timeout. The
-third consecutive timeout gives "broker unreachable" (d26). A successful
-connect and a new connect call reset the count. A lost connection, a network
-error and a first or second timeout are retried with backoff, and the status
-is "connecting" meanwhile. A reconnect subscribes again to the topics of the
-lost connection. "No broker", "insecure broker refused", "connection refused",
-"TLS failed" and "rejected" make no further attempt until the next connect
-call. Disconnect moves any status to "idle" and cancels a pending retry.
+**Timeouts and reconnect.** One connect attempt has one connect timeout, a
+named constant of `realtime`: 15 s (`CONNECT_TIMEOUT`). v0.4.1 sets none; 15 s
+covers a TLS handshake on a slow mobile network, and three timeouts with their
+delays take 48 s. The third consecutive timeout gives "broker unreachable"
+(d26). A successful connect, any other failure and a new connect call reset
+the count. A lost connection, a network error and a first or second timeout
+are retried with backoff, and the status is "connecting" meanwhile. The delays
+are named constants: 1 s first (`BACKOFF_FIRST`), times 2 each step
+(`BACKOFF_FACTOR`), capped at 60 s (`BACKOFF_CAP`): 1, 2, 4, 8, 16, 32, 60, 60
+s. A successful connect starts the delays again from the first. A reconnect
+subscribes again to the topics of the lost connection, and the status is
+"live" only once they are granted; the streams of the caller stay open across
+the reconnect, and end with a disconnect or the end of the session. "No
+broker", "insecure broker refused", "connection refused", "TLS failed" and
+"rejected" make no further attempt until the next connect call. After "broker
+unreachable" the crate also stops until the next connect call (decided in
+#597): a service that did not answer three times is not worth a radio wake-up
+every minute, and `progress` connects again on the next foreground and when the
+server is reachable again. Disconnect moves any status to "idle", cancels a
+pending retry and ends the streams. A retry belongs to the session that was
+current at the connect call: after a sign-out no attempt is made for the
+previous user. Every attempt takes the token again from the session. A message
+on a topic nobody subscribed to, and a payload the decode function rejects, are
+dropped and logged with the topic, never the payload. Every status change is
+logged with the host, the port and the new status, never the token.
 
-Still open, each with its owner in [Open questions](#open-questions): the
-length of the connect timeout; the backoff values; whether `realtime` keeps
-retrying after "broker unreachable"; and the cells marked open in the
-"Indicator" column. The username of the connect is answered above (#378).
+Still open, with its owner in [Open questions](#open-questions): the cells
+marked open in the "Indicator" column. The username of the connect is answered
+above (#378).
 
 ## Images
 

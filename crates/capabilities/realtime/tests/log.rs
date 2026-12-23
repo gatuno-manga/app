@@ -92,8 +92,8 @@ async fn work(server: &str, port: u16) -> Result<(Vec<ConnectOutcome>, String), 
     let security = Security::Tls;
     let broker = Broker::Advertised { port, security };
     let outcomes = vec![
-        realtime.connect(broker).await,
-        realtime.connect(broker).await,
+        realtime.connect_once(broker).await,
+        realtime.connect_once(broker).await,
     ];
     let decode = |payload: &[u8]| Some(payload.to_vec());
     let (stream, _granted) = tokio::join!(realtime.subscribe(TOPIC, decode), remote.grant_next());

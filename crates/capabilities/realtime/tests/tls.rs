@@ -61,7 +61,7 @@ fn try_client(roots: &[&str]) -> Result<Realtime, Failure> {
 }
 
 async fn outcome_with(client: &Realtime, port: u16) -> Result<ConnectOutcome, Failure> {
-    soon(client.connect(tls(port))).await
+    soon(client.connect_once(tls(port))).await
 }
 
 fn text(payload: &[u8]) -> Option<String> {
