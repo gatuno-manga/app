@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bytes::Bytes;
 use gatuno_core::ServerOrigin;
-use gatuno_http::{Config, Http, Reachability, ReplyFuture, WireResponse};
-use gatuno_images::{ImageResource, Images};
+use gatuno_http::{Config, Http, Reachability, ReplyFuture, SentRequest, WireResponse};
+use gatuno_images::{ImageError, ImageResource, Images};
 use gatuno_store::Migrations;
 use gatuno_testkit::{block_on_paused, in_memory_store, signed_in_session};
 use http::header::CONTENT_TYPE;
@@ -39,24 +39,39 @@ fn answer(server: Arc<Server>) -> ReplyFuture {
     Box::pin(async move {
         let _ending = Ending(Arc::clone(&server));
         server.release.notified().await;
-        Ok(WireResponse {
-            status: StatusCode::OK,
-            headers: HeaderMap::from_iter([(CONTENT_TYPE, HeaderValue::from_static("image/png"))]),
-            body: Bytes::from_static(b"png"),
-        })
+        Ok(png(Bytes::from_static(b"png")))
     })
 }
 
-fn images(directory: &TempDir, server: &Arc<Server>) -> Arc<Images> {
+fn scripted(
+    directory: &TempDir,
+    script: impl Fn(SentRequest) -> ReplyFuture + Send + Sync + 'static,
+) -> Arc<Images> {
     let origin = ServerOrigin::new("https://gatuno.example").expect("origin");
     let session = signed_in_session(&origin).expect("session");
     let config = Config::new(session, Some(origin), "device-1");
-    let seen = Arc::clone(server);
-    let http = Http::with_reachability(config, Reachability::Reachable, move |_| {
-        answer(Arc::clone(&seen))
-    });
+    let http = Http::with_reachability(config, Reachability::Reachable, script);
     let database = Arc::new(in_memory_store(&[Images::set()]).expect("store"));
     Arc::new(Images::build(directory.path(), database, Arc::new(http)))
+}
+
+fn images(directory: &TempDir, server: &Arc<Server>) -> Arc<Images> {
+    let seen = Arc::clone(server);
+    scripted(directory, move |_| answer(Arc::clone(&seen)))
+}
+
+fn png(body: Bytes) -> WireResponse {
+    let typed = (CONTENT_TYPE, HeaderValue::from_static("image/png"));
+    WireResponse {
+        status: StatusCode::OK,
+        headers: HeaderMap::from_iter([typed]),
+        body,
+    }
+}
+
+fn whole(body: Bytes) -> ReplyFuture {
+    let reply = Ok(png(body));
+    Box::pin(async move { reply })
 }
 
 type Asked = JoinHandle<bool>;
@@ -143,6 +158,26 @@ fn the_last_caller_leaving_stops_the_download_and_leaves_nothing() {
         assert_eq!(count(&server.started), 2);
         server.release.notify_one();
         assert!(again.await.expect("new download"));
+    })
+    .expect("runtime");
+}
+
+/// The error of a response of one byte over the limit, with no `Content-Length`.
+async fn over_size_with_no_length() -> Option<ImageError> {
+    let directory = TempDir::new().expect("directory");
+    let limit = usize::try_from(gatuno_images::MAX_FILE_BYTES).expect("usize");
+    let body = Bytes::from(vec![0; limit.saturating_add(1)]);
+    let images = scripted(&directory, move |_| whole(body.clone()));
+    let source = "/a.png".to_owned();
+    let answer = images.path(ImageResource::Url { source }).await;
+    assert_eq!(files(&directory), 0);
+    answer.err()
+}
+
+#[test]
+fn an_over_size_response_with_no_length_is_too_large_and_not_stored() {
+    block_on_paused(async {
+        assert_eq!(over_size_with_no_length().await, Some(ImageError::TooLarge));
     })
     .expect("runtime");
 }
