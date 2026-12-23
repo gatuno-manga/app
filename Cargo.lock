@@ -1332,6 +1332,7 @@ dependencies = [
  "gatuno-testkit",
  "http 1.6.0",
  "reqwest",
+ "rustls 0.23.47",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

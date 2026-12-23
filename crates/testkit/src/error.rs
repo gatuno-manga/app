@@ -13,6 +13,9 @@ pub enum TestkitError {
     /// The TLS configuration of a listener was refused.
     #[error("tls error: {0}")]
     Tls(#[from] tokio_rustls::rustls::Error),
+    /// The check of client certificates of a listener could not be set up.
+    #[error("client verifier error: {0}")]
+    ClientVerifier(#[from] tokio_rustls::rustls::server::VerifierBuilderError),
     /// The broker did not accept connections in time or stopped early.
     #[error("broker did not become ready after {0} attempts")]
     BrokerNotReady(usize),

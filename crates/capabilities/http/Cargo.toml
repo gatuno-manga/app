@@ -16,6 +16,8 @@ workspace = true
 # No decompression feature of reqwest (`gzip`, `brotli`, `zstd`, `deflate`) is enabled here: a
 # response reaches the caller as the bytes the server sent, with `Content-Encoding` kept.
 # `rustls` makes reqwest verify certificates with rustls-platform-verifier.
+# The `rustls` crate is here for its error type alone: a refused certificate is recognised by
+# downcasting the cause of a failed request to it (#659). No TLS configuration is built from it.
 [dependencies]
 gatuno-core = { path = "../../core", version = "0.1.0" }
 gatuno-session = { path = "../session", version = "0.1.0" }
@@ -23,6 +25,7 @@ async-trait.workspace = true
 bytes = "=1.12.2"
 http = "=1.6.0"
 reqwest = { workspace = true, features = ["rustls"] }
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

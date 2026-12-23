@@ -18,10 +18,12 @@ use tokio::time::timeout;
 use tokio_rustls::TlsAcceptor;
 use tokio_rustls::rustls::crypto::aws_lc_rs::default_provider;
 use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
-use tokio_rustls::rustls::{AlertDescription, Error as TlsError, ServerConfig};
+use tokio_rustls::rustls::server::WebPkiClientVerifier;
+use tokio_rustls::rustls::version::TLS13;
+use tokio_rustls::rustls::{AlertDescription, Error as TlsError, RootCertStore, ServerConfig};
 
 use crate::tls::IssuedCertificate;
-use crate::{TestCa, TestkitError};
+use crate::{TestCa, TestkitError, Validity};
 
 /// A request the listener got, after the TLS handshake.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +62,12 @@ pub enum Refusal {
     /// The client got the certificate and sent the `bad_certificate` alert, which rustls sends
     /// for a certificate that is not valid for the name the client connected under.
     BadCertificate,
+    /// The client got the certificate and sent the `certificate_expired` alert, which rustls
+    /// sends for a certificate whose validity period has ended or has not started.
+    OutsideValidity,
+    /// The listener asked for a client certificate and the client sent none. Only a listener of
+    /// [`HttpsListener::start_demanding_client_certificate`] reports it.
+    NoClientCertificate,
     /// Another alert, or the connection broke before the handshake ended.
     Other,
 }
@@ -70,8 +78,18 @@ impl Refusal {
             .get_ref()
             .and_then(|inner| inner.downcast_ref::<TlsError>());
         match cause {
-            Some(TlsError::AlertReceived(AlertDescription::UnknownCA)) => Self::UnknownIssuer,
-            Some(TlsError::AlertReceived(AlertDescription::BadCertificate)) => Self::BadCertificate,
+            Some(TlsError::AlertReceived(alert)) => Self::of_alert(*alert),
+            Some(TlsError::NoCertificatesPresented) => Self::NoClientCertificate,
+            _ => Self::Other,
+        }
+    }
+
+    /// What the alert of the client says of the certificate.
+    const fn of_alert(alert: AlertDescription) -> Self {
+        match alert {
+            AlertDescription::UnknownCA => Self::UnknownIssuer,
+            AlertDescription::BadCertificate => Self::BadCertificate,
+            AlertDescription::CertificateExpired => Self::OutsideValidity,
             _ => Self::Other,
         }
     }
@@ -134,7 +152,49 @@ impl HttpsListener {
         host: &str,
         script: impl Fn(&ReceivedRequest) -> ScriptedResponse + Send + Sync + 'static,
     ) -> Result<Self, TestkitError> {
-        let acceptor = acceptor(&authority.issue(host)?)?;
+        Self::start_dated(authority, (host, Validity::Current), script).await
+    }
+
+    /// [`HttpsListener::start`] with the validity period of the certificate chosen: a server
+    /// whose certificate has expired or is not valid yet.
+    ///
+    /// # Errors
+    ///
+    /// The same as [`HttpsListener::start`].
+    pub async fn start_dated(
+        authority: &TestCa,
+        (host, validity): (&str, Validity),
+        script: impl Fn(&ReceivedRequest) -> ScriptedResponse + Send + Sync + 'static,
+    ) -> Result<Self, TestkitError> {
+        let acceptor = acceptor(&authority.issue_dated(host, validity)?)?;
+        Self::serving(authority, (host, acceptor), script).await
+    }
+
+    /// [`HttpsListener::start`] for a server that speaks TLS 1.3 only and demands a client
+    /// certificate of `authority`.
+    ///
+    /// In TLS 1.3 the handshake of a client that has none completes on its side: the server
+    /// refuses afterwards, with the `certificate_required` alert, and the client learns of it
+    /// when it reads the answer to its request. [`HttpsListener::refusal`] then gives
+    /// [`Refusal::NoClientCertificate`].
+    ///
+    /// # Errors
+    ///
+    /// The same as [`HttpsListener::start`].
+    pub async fn start_demanding_client_certificate(
+        authority: &TestCa,
+        host: &str,
+        script: impl Fn(&ReceivedRequest) -> ScriptedResponse + Send + Sync + 'static,
+    ) -> Result<Self, TestkitError> {
+        let acceptor = demanding_acceptor(authority, &authority.issue(host)?)?;
+        Self::serving(authority, (host, acceptor), script).await
+    }
+
+    async fn serving(
+        authority: &TestCa,
+        (host, acceptor): (&str, TlsAcceptor),
+        script: impl Fn(&ReceivedRequest) -> ScriptedResponse + Send + Sync + 'static,
+    ) -> Result<Self, TestkitError> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
         let addr = listener.local_addr()?;
         let (refused, refusals) = unbounded_channel();
@@ -207,6 +267,26 @@ fn acceptor(issued: &IssuedCertificate) -> Result<TlsAcceptor, TestkitError> {
     let config = ServerConfig::builder_with_provider(Arc::new(default_provider()))
         .with_safe_default_protocol_versions()?
         .with_no_client_auth()
+        .with_single_cert(vec![cert], key)?;
+    Ok(TlsAcceptor::from(Arc::new(config)))
+}
+
+/// The same server side for TLS 1.3 only, with a client certificate of `authority` demanded.
+fn demanding_acceptor(
+    authority: &TestCa,
+    issued: &IssuedCertificate,
+) -> Result<TlsAcceptor, TestkitError> {
+    let provider = Arc::new(default_provider());
+    let mut roots = RootCertStore::empty();
+    roots.add(CertificateDer::from(authority.ca_der().to_vec()))?;
+    let verifier =
+        WebPkiClientVerifier::builder_with_provider(Arc::new(roots), Arc::clone(&provider))
+            .build()?;
+    let cert = CertificateDer::from(issued.cert_der().to_vec());
+    let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(issued.key_der().to_vec()));
+    let config = ServerConfig::builder_with_provider(provider)
+        .with_protocol_versions(&[&TLS13])?
+        .with_client_cert_verifier(verifier)
         .with_single_cert(vec![cert], key)?;
     Ok(TlsAcceptor::from(Arc::new(config)))
 }

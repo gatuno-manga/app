@@ -6,6 +6,7 @@
 //!
 //! - [`HttpMock`]: a wiremock server for stubbing the Gatuno API.
 //! - [`HttpsListener`]: an HTTPS server with a certificate of a [`TestCa`] and scripted responses.
+//! - [`FixedReplyListener`]: a TCP server that answers every connection with the same bytes.
 //! - [`MqttBroker`]: an in-process rumqttd broker, plain or TLS.
 //! - [`TestCa`]: a generated CA; it signs the certificates of the TLS broker and of the HTTPS
 //!   listener.
@@ -30,6 +31,7 @@ mod session;
 mod sqlite;
 mod store;
 mod table_check;
+mod tcp;
 pub mod time;
 mod tls;
 
@@ -44,6 +46,7 @@ pub use session::signed_in_session;
 pub use sqlite::TempSqlite;
 pub use store::in_memory_store;
 pub use table_check::{check_sets_against_table, declared};
-pub use tls::{IssuedCertificate, TestCa};
+pub use tcp::FixedReplyListener;
+pub use tls::{IssuedCertificate, TestCa, Validity};
 /// Re-exported so tests mount stubs with the same wiremock version as the fixture.
 pub use wiremock;
