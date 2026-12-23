@@ -108,7 +108,7 @@ class StartupHostTest {
     }
 
     @Test
-    fun the_actions_are_the_log_export_then_retry_then_clear_app_data() {
+    fun the_actions_are_retry_then_the_log_export_then_clear_app_data() {
         failWith()
 
         val actions =
@@ -124,8 +124,8 @@ class StartupHostTest {
                 }
         assertEquals(
             listOf(
-                stringRes(R.string.app_init_error_export_logs),
                 stringRes(R.string.app_init_error_retry),
+                stringRes(R.string.app_init_error_export_logs),
                 stringRes(R.string.app_init_error_clear_data),
             ),
             actions,

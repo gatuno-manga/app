@@ -39,7 +39,7 @@ internal class FakeLogExport(
     var calls = 0
         private set
 
-    override fun export(): LogExportOutcome {
+    override suspend fun export(): LogExportOutcome {
         calls += 1
         return outcome
     }

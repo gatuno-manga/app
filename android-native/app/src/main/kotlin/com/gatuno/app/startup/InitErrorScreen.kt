@@ -55,10 +55,11 @@ internal data class InitErrorActions(
 )
 
 /**
- * The screen of a failed init (#564): the cause, then the log export, Retry and "clear app
- * data", in that order, so the two actions that lose nothing come first. It works with no
- * `Core`. Clearing asks first; only the confirm button of the dialog calls
- * [InitErrorActions.onClearData].
+ * The screen of a failed init (#564): the cause, then Retry, the log export and "clear app
+ * data", in the order of the frame of #388, so the two actions that lose nothing come first
+ * and the one that deletes is last. It works with no `Core`. While the data is being cleared
+ * the first two are off and the third shows its loading state. Clearing asks first; only the
+ * confirm button of the dialog calls [InitErrorActions.onClearData].
  */
 @Composable
 internal fun InitErrorScreen(
@@ -151,17 +152,17 @@ private fun InitErrorButtons(
 ) {
     val wide = Modifier.fillMaxWidth()
     Column(verticalArrangement = Arrangement.spacedBy(GatunoSpacing.lg)) {
-        AppOutlinedButton(
-            label = ButtonLabel(stringResource(R.string.app_init_error_export_logs)),
-            onClick = actions.onExportLogs,
-            modifier = wide,
-            state = busy.stateOf(null),
-        )
         AppButton(
             label = ButtonLabel(stringResource(R.string.app_init_error_retry)),
             onClick = actions.onRetry,
             modifier = wide,
             state = busy.stateOf(InitErrorBusy.Retrying),
+        )
+        AppOutlinedButton(
+            label = ButtonLabel(stringResource(R.string.app_init_error_export_logs)),
+            onClick = actions.onExportLogs,
+            modifier = wide,
+            state = busy.stateOf(null),
         )
         AppTextButton(
             label = ButtonLabel(stringResource(R.string.app_init_error_clear_data)),

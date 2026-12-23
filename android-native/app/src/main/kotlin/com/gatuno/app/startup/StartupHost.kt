@@ -33,7 +33,7 @@ internal fun StartupHost(
                     notice = startup.notice,
                     actions =
                         InitErrorActions(
-                            onExportLogs = startup::exportLogs,
+                            onExportLogs = { scope.launch { startup.exportLogs() } },
                             onRetry = { scope.launch { startup.retry() } },
                             onClearData = startup::clearData,
                         ),

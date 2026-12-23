@@ -696,8 +696,10 @@ and it blocks #496.
   failure that is not an init error (the library cannot be loaded, a Rust
   panic) is thrown to every caller and is never retried.
 - The Activity keeps the system splash until the accessor answers, then shows
-  the app or the init-error screen. The screen shows one string per cause and
-  offers, in this order, the log export, Retry and "clear app data". It works
+  the app or the init-error screen. The splash is held with no timeout: a
+  start that takes long (a migration) shows the splash for as long, and only
+  the accessor's answer ends it. The screen shows one string per cause and
+  offers, in this order, Retry, the log export and "clear app data". It works
   with no `Core`: the export reads the log directory, whose path the shell
   built, and "clear app data" asks the system to clear the app's storage after
   a confirmation that lists what is lost.

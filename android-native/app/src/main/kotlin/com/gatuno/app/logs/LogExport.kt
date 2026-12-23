@@ -9,6 +9,9 @@ import com.gatuno.core.logs.LogFileIntent
 import com.gatuno.core.logs.LogFileIntents
 import com.gatuno.core.logs.ProviderLogFileIntents
 import com.gatuno.core.logs.logDirectory
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /** What became of an export of the log files. */
@@ -28,20 +31,22 @@ internal enum class LogExportOutcome {
 
 /** Sends the log files through the share sheet. A screen test replaces it with a fake. */
 internal fun interface LogExport {
-    fun export(): LogExportOutcome
+    suspend fun export(): LogExportOutcome
 }
 
 /**
  * The export of the init-error screen. It needs no `Core`: the files are read from the log
- * directory, whose path the shell built, newest first. [context] is the Activity, which the
- * share sheet opens over.
+ * directory, whose path the shell built, newest first. The directory is listed and the URIs
+ * are built on [files], off the main thread; the share sheet is started on the caller's.
+ * [context] is the Activity, which the share sheet opens over.
  */
 internal class ShareSheetLogExport(
     private val context: Context,
     private val intents: LogFileIntents = ProviderLogFileIntents(context),
+    private val files: CoroutineDispatcher = Dispatchers.IO,
 ) : LogExport {
-    override fun export(): LogExportOutcome =
-        when (val built = intents.share(logFiles())) {
+    override suspend fun export(): LogExportOutcome =
+        when (val built = withContext(files) { intents.share(logFiles()) }) {
             is LogFileIntent.NoFiles -> LogExportOutcome.NoLogFiles
             is LogFileIntent.Refused -> LogExportOutcome.Refused
             is LogFileIntent.Built -> start(built.intent)

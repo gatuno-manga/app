@@ -79,7 +79,7 @@ internal class Startup(
     }
 
     /** The export button: the share sheet with the log files, or a notice when it cannot open. */
-    fun exportLogs() {
+    suspend fun exportLogs() {
         notice =
             when (logs.export()) {
                 LogExportOutcome.Started -> null
