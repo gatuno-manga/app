@@ -1,11 +1,13 @@
 package com.gatuno.featureapi.screen
 
+import android.app.Application
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.gatuno.core.device.DeviceValues
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.ProbeScreenState
 import com.gatuno.core.start.CoreInit
@@ -32,13 +34,21 @@ import kotlin.time.Duration.Companion.seconds
  */
 @RunWith(AndroidJUnit4::class)
 class ProbeScreenInstrumentedTest {
-    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context = instrumentation.targetContext
 
-    private suspend fun core(): Core =
-        when (val init = awaitCore(context)) {
+    /**
+     * The `Core` of the process, through the accessor a screen's host uses. The test APK of a
+     * library has no application class of the app, so the test does what that class does
+     * first: it registers the device values the accessor starts once `Core` is built.
+     */
+    private suspend fun core(): Core {
+        instrumentation.runOnMainSync { DeviceValues.register(context.applicationContext as Application) }
+        return when (val init = awaitCore(context)) {
             is CoreInit.Ready -> init.core
             is CoreInit.Failed -> throw AssertionError("Core was not built", init.error)
         }
+    }
 
     /** The sample ViewModel in [store], built on the main thread as a screen's is. */
     private suspend fun viewModel(
