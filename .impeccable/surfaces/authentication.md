@@ -79,6 +79,72 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 
 Rules in DESIGN.md (Layout, "System bars, edge to edge and immersive reading"). Sign in, sign up and MFA frames carry the status bar and gesture bar overlays; their content starts 24 dp lower, below the status bar, and no hero draws under it.
 
+## Compose frames (issue #405)
+
+Every state the Compose sign-in and sign-up screens (#407) show, in two sections named "Autenticação — /auth/signin e /auth/signup · estados (#405)". Rules and the error table are in DESIGN.md ("Sign-in and sign-up states (#405)"). Frames only: built from existing components, every fill, stroke and text style bound; no token or component was added or changed. These frames are the reference for #407; the frames listed under "Figma frames" and "Tablet frames (issue #171)" above are the older drawing and are kept. Layer names and the copy in the frames are Portuguese, like the rest of the file; the table under "Copy" has both languages.
+
+Compact, page "04 · Telas Mobile (App)", section `1224:12762` (390×844):
+
+- `/auth/signin`: `1224:12763` padrão, `1224:12860` teclado aberto (email focused), `1224:13026` enviando, `1224:13121` erro de campo (invalid email, empty password), `1224:13211` erro · credenciais inválidas, `1224:13307` erro · muitas tentativas, `1224:13399` offline, `1224:13491` erro · credenciais inválidas · teclado aberto (scrolled to the end, password focused)
+- `/auth/signin` tema Light: `1224:13659` padrão, `1224:13745` erro · credenciais inválidas
+- `/auth/signup`: `1224:13837` padrão, `1224:13935` teclado aberto (confirmation focused, scrolled to the end), `1224:14109` enviando, `1224:14210` erro de campo (password rule, confirmation does not match), `1224:14308` erro · dados recusados, `1224:14412` offline
+- `/auth/signup` tema Light: `1224:14516` erro de campo
+- `1224:14614` botões de envio · estados: Default, Loading and Disabled of "Entrar" and "Criar conta" (the screens never show Disabled)
+
+Medium and expanded, page "05 · Telas Tablet (App)", section `1226:6978`:
+
+- Medium (834×1194), `/auth/signin`: `1226:6979` padrão, `1226:7076` teclado aberto, `1226:7242` enviando, `1226:7337` erro de campo, `1226:7427` erro · credenciais inválidas, `1226:7523` offline, `1226:7615` tema Light · padrão
+- Medium, `/auth/signup`: `1226:7701` padrão, `1226:7799` teclado aberto, `1226:7973` enviando, `1226:8074` erro de campo, `1226:8172` erro · dados recusados, `1226:8276` offline
+- Expanded (1194×834), `/auth/signin`: `1226:8380` padrão, `1226:8466` teclado aberto, `1226:8628` enviando, `1226:8717` erro de campo, `1226:8803` erro · credenciais inválidas, `1226:8895` offline
+- Expanded, `/auth/signup`: `1226:8987` padrão, `1226:9085` teclado aberto (scrolled to the end), `1226:9259` enviando, `1226:9360` erro de campo, `1226:9458` erro · dados recusados, `1226:9562` offline
+
+### Layout
+- `App/Organism/Shell/Barra superior` Type=Stacked under the status bar inset: the back arrow only, no title and no actions. It does not scroll.
+- Below it, one column, 480 dp wide at most with `space/2xl` padding on every side, centred in the remaining area, scrollable. Order: logo (56 dp) and title, the fields, the form message when there is one, the submit button, the link to the other screen. Gaps: `space/lg` under the logo and between fields, `space/2xl` between the groups, `space/sm` between the button and the link.
+- Keyboard open: the window is resized (`imePadding`), the column centres in the space above the keyboard and scrolls when it does not fit; the focused field is brought into view with the submit button. Sign-in fits (472 dp in 500 dp at compact); sign-up and sign-in with a form error scroll.
+- No rail, no bottom bar. No subtitle: v0.4.1 showed none.
+
+### Copy (string resources of the module)
+
+| Key | English | Portuguese |
+|---|---|---|
+| `authentication_auth_sign_in_title` (exists) | Gatuno | Gatuno |
+| `authentication_auth_sign_up_title` (exists) | Join Gatuno | Junte-se ao Gatuno |
+| `authentication_auth_email_label`, `_password_label`, `_confirm_password_label` (exist) | Email, Password, Confirm Password | Email, Senha, Confirmar Senha |
+| `authentication_auth_sign_in_button` (exists, **value changes**: was SIGN IN / ENTRAR) | Sign in | Entrar |
+| `authentication_auth_create_account_button` (exists, **value changes**: was CREATE ACCOUNT / CRIAR CONTA) | Create account | Criar conta |
+| `authentication_auth_do_not_have_account` (exists) | Don't have an account? Sign Up | Não tem uma conta? Cadastre-se |
+| `authentication_auth_already_have_account` (exists) | Already have an account? Sign In | Já tem uma conta? Entrar |
+| field errors: `authentication_auth_email_error`, `_email_invalid`, `_password_error`, `_password_too_short`, `_password_no_uppercase`, `_password_no_number`, `_password_no_symbol`, `_confirm_password_error`, `_passwords_do_not_match` (exist) | unchanged | unchanged |
+| password rule, Help of the sign-up password field (new) | At least 8 characters, with an uppercase letter, a number and a symbol. | Pelo menos 8 caracteres, com letra maiúscula, número e símbolo. |
+| form error: invalid credentials (new) | Incorrect email or password. | Email ou senha incorretos. |
+| form error: rate limited (new; the text of `authentication_mfa_error_too_many_attempts`) | Too many attempts. Wait a minute and try again. | Muitas tentativas. Aguarde um minuto e tente novamente. |
+| form error: validation (new) | The server did not accept these details. Check the email and password and try again. | O servidor recusou estes dados. Confira o email e a senha e tente novamente. |
+| form error: network (new; the text of `authentication_mfa_error_network`) | Could not reach the server. Check your connection. | Não foi possível acessar o servidor. Verifique sua conexão. |
+| form error: unknown (new; the text of `authentication_mfa_error_unknown`) | Something went wrong. Please try again. | Algo deu errado. Tente novamente. |
+| password toggle, accessible name (new, not drawn) | Show password / Hide password | Mostrar senha / Ocultar senha |
+| back arrow, accessible name (new, not drawn) | Back | Voltar |
+
+The frames draw the Portuguese column. At 342 dp the sign-up title takes two lines and the password rule two; at 432 dp both take one. The network and the validation messages take two lines at 342 dp.
+
+### Components and tokens
+- `App/Organism/Shell/Barra superior` (Type=Stacked, title empty, actions hidden), `Core/Atom/Marca/Logo` (56 dp), `App/Atom/Campo/Texto` (State=Empty, Filled, Focused, Error, Disabled; Show password toggle on the password fields), `Core/Atom/Botão` Primary (State=Default, Loading, Disabled) and Variant=Text Tone=Primary (the link), `Core/Atom/Ícone/alert-circle` and `cloud-off` (form message), `App/Atom/Barra de status`, `App/Atom/Barra de gestos`, and the keyboard stand-in of #401.
+- Local frame, not a component: `mensagem do formulário · erro` (`color/danger-10` fill, `color/danger-40` outline, `radius/md`, `space/md` padding, `space/sm` gap, 20 dp icon in `color/danger`, text in `Corpo/Pequeno` `color/text`).
+- Besides the tokens above: `color/danger-10`, `color/danger-40`, `color/secondary`, `color/hover`, `color/text-10`, `space/sm`, `space/md`, `space/lg`, `space/2xl`.
+
+### Accessibility
+- The form message is a live region and so is a field error (`AUTH-G5`); both are semantics with no visual mark. The message does not rely on colour: it has an icon and says what failed. Its text is `color/text` on the tinted box: 15.1:1 in Dark, 15.3:1 True-dark, 15.8:1 Slate, 11.9:1 Dracula and 10.0:1 Light; the icon in `color/danger` on the box is 4.7:1, 4.8:1, 4.4:1, 4.0:1 and 3.6:1 (non-text, 3:1). Computed from the variable values.
+- Field errors are `color/danger` on `color/app-background`, the pairs measured above (4.2:1 in Light since #387).
+- The link is `color/primary` on `color/app-background`: 8.0:1 Dark, 8.1:1 True-dark, 7.0:1 Slate, 5.9:1 Dracula, 4.3:1 Light (below 4.5:1 in Light, the `figma-contrast` case).
+- Submitting: the disabled fields are the component at 38% opacity, below 3:1 by design; the button announces the busy state and keeps its name (`AUTH-A2`, `AUTH-G2`).
+- Touch targets: the fields, both buttons and the back arrow are 48 dp. The password toggle is a 20 dp glyph in the component; in code its target is 48 dp.
+- Autofill hints (`AUTH-C7`) and the keyboard actions (next, done submits) have no visual mark.
+
+### Open
+- The password toggle and the password rule shown before an error are additions to v0.4.1 (the intent of #235); #407 does not list them yet.
+- The button labels change to sentence case, which changes two string values.
+- Component gaps found while drawing are on #386 (see "Sign-in and sign-up states (#405)" in DESIGN.md).
+
 ## Folded surface: MFA
 
 Anchors a single app surface for `/impeccable critique` and related commands. Facts come from the Gatuno Figma file (page "04 · Telas Mobile (App)", file key `QlUrvomONqwfefHCwTg0Hh`) and the repo; frames were drawn in issue #128 from existing components and tokens (Dark theme only). Token keys refer to `.impeccable/design.json`.
