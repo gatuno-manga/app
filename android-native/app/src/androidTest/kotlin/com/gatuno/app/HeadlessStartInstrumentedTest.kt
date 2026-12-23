@@ -14,7 +14,9 @@ import androidx.work.testing.TestListenableWorkerBuilder
 import com.gatuno.app.background.CoreWorker
 import com.gatuno.core.BuildConfig
 import com.gatuno.core.device.ResumedActivityHolder
+import com.gatuno.core.ffi.AppState
 import com.gatuno.core.ffi.Core
+import com.gatuno.core.ffi.Device
 import com.gatuno.core.start.CoreInit
 import com.gatuno.core.start.awaitCore
 import kotlinx.coroutines.runBlocking
@@ -46,7 +48,10 @@ internal class AskingWorker(
 
 /**
  * The real library through the real accessor (#564): a Worker builds `Core` in a process with
- * no Activity, and the Activity that starts later gets that same `Core`.
+ * no Activity, and the Activity that starts later gets that same `Core`. The shell supplies
+ * its values to that `Core` although no Activity built it (#652): the lifecycle value follows
+ * the Activity. The other order, an Activity that starts before `Core` is built, is
+ * `DeviceValuesInstrumentedTest` of `:core`, which runs in a process of its own.
  *
  * This is the one test of the module that starts the Activity or calls the accessor. Every
  * instrumented test of a module runs in one process and the accessor builds `Core` once per
@@ -125,6 +130,9 @@ class HeadlessStartInstrumentedTest {
         assertEquals(Result.success(), result)
         val fromWorker = requireNotNull(AskingWorker.given) { "the Worker was given no Core" }
         assertEquals(BuildConfig.RUST_CORE_VERSION, fromWorker.version())
+        // The lifecycle value is read through a probe of the debug build.
+        val device = fromWorker.device()
+        assertEquals("no Activity has started", AppState.BACKGROUND, device.probeLifecycle().state)
 
         // The launch returns once the first frame is drawn, which the splash gate allows only
         // after the accessor answered the Activity.
@@ -140,6 +148,7 @@ class HeadlessStartInstrumentedTest {
                 held = ResumedActivityHolder.current()
             }
             assertSame(activity, held)
+            assertEquals("the Activity is started", AppState.FOREGROUND, device.probeLifecycle().state)
 
             val fromActivity = bounded("the accessor to answer") { runBlocking { awaitCore(requireNotNull(activity)) } }
             assertSame(fromWorker, (fromActivity as CoreInit.Ready).core)
@@ -151,7 +160,19 @@ class HeadlessStartInstrumentedTest {
             )
         }
         assertNull(ResumedActivityHolder.current())
+        awaitBackground(device)
     }
+
+    /**
+     * Waits, up to the bound, for the lifecycle value to be "background". The scenario is
+     * closed, so the Activity has stopped. The value can still say "foreground" for a moment:
+     * to close, the scenario starts an empty Activity of its own in this process, which counts
+     * as any started Activity does, and finishes it without waiting.
+     */
+    private fun awaitBackground(device: Device) =
+        bounded("the lifecycle value to be background after the Activity stopped") {
+            while (device.probeLifecycle().state != AppState.BACKGROUND) SystemClock.sleep(POLL_MS)
+        }
 
     private companion object {
         /** The bound of every wait of this test. */
