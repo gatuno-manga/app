@@ -476,3 +476,38 @@ fn nothing_is_written_outside_the_cover_and_store_directories() {
         );
     });
 }
+
+fn bad_blocks() -> Vec<u8> {
+    let mut bytes = PNG.to_vec();
+    bytes[8..].fill(0xA5);
+    bytes
+}
+
+#[test]
+fn a_zeroed_cover_of_the_right_length_is_fetched_again() {
+    block_on(async {
+        let zeros = vec![0; PNG.len()];
+        assert_eq!(asked_again_with(&zeros).await, downloaded_again());
+    })
+    .expect("runtime");
+}
+
+#[test]
+fn a_cover_that_does_not_decode_is_fetched_again_once() {
+    scenario!(|api| {
+        serve(&api, "/c.png", image()).await;
+        let rig = Rig::new(&api);
+        let wanted = cover(BOOK, "/c.png");
+        let first = rig.images.path(wanted.clone()).await.expect("miss");
+        leave(&first, &bad_blocks());
+        assert_eq!(rig.images.path(wanted.clone()).await, Ok(first));
+        rig.images.image_undecodable(&wanted);
+        let again = rig.images.path(wanted.clone()).await.expect("again");
+        assert_eq!(std::fs::read(&again).expect("file"), PNG);
+        assert_eq!(requests(&api, "/c.png").await, 2);
+        leave(&again, &bad_blocks());
+        rig.images.image_undecodable(&wanted);
+        assert_eq!(rig.images.path(wanted).await, Ok(again));
+        assert_eq!(requests(&api, "/c.png").await, 2, "never in a loop");
+    });
+}

@@ -6,7 +6,8 @@
 //! [`COVER_CAP_BYTES`] and leave least recently used first.
 //!
 //! A stored file is a hit only while it has the bytes it was stored with: a file that is gone,
-//! empty or cut short is a miss, and is downloaded again.
+//! empty, cut short or zeroed at its head is a miss, and is downloaded again. A file whose bytes
+//! do not decode is dropped by the report of the decoder, once per file.
 //!
 //! [`Images::page`] does the same for a chapter page read online, in the page-cache directory.
 //! The page cache has its own table and its own bound, the smaller of [`PAGE_CAP_BYTES`] and one
@@ -348,6 +349,22 @@ impl Images {
         forget_missing(&self.inner.pages, key.as_deref());
     }
 
+    /// Takes note that the file [`Images::page`] answered for `page` is there but did not
+    /// decode: bad blocks of the right length, which only the decoder sees. The page is dropped
+    /// and the next request downloads it. That happens once per page: when the server serves it
+    /// broken, a second report keeps the file and nothing is fetched in a loop.
+    pub fn page_undecodable(&self, page: &PageResource) {
+        let key = self.page_key(&page.resource_id).ok();
+        forget_undecodable(&self.inner.pages, key.as_deref());
+    }
+
+    /// The same as [`Images::page_undecodable`] for the file [`Images::path`] answered for
+    /// `resource`, a cover or any other image: dropped once, downloaded again at the next
+    /// request.
+    pub fn image_undecodable(&self, resource: &ImageResource) {
+        self.inner.covers.forget_undecodable(&resource.key());
+    }
+
     /// Whether the server answers, as `gatuno-http` knows it now.
     fn answering(&self) -> Result<(), ImageError> {
         match self.inner.http.reachability().current() {
@@ -406,6 +423,13 @@ fn set_bound(index: Option<&mut Index>, bound: Bound) {
 fn forget_missing(pages: &Index, key: Option<&str>) {
     if let Some(key) = key {
         pages.forget_missing(key);
+    }
+}
+
+/// With no server there is no key, and no page to forget.
+fn forget_undecodable(pages: &Index, key: Option<&str>) {
+    if let Some(key) = key {
+        pages.forget_undecodable(key);
     }
 }
 
