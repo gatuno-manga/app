@@ -51,7 +51,7 @@ pub use link::{ConnectFailure, ConnectFuture, ConnectReply, ConnectRequest, Link
 pub use network::KEEP_ALIVE;
 pub use outcome::{Broker, BuildError, ConnectOutcome, Security, ServerAlreadySet, SubscribeError};
 pub use status::{
-    BACKOFF_CAP, BACKOFF_FACTOR, BACKOFF_FIRST, CONNECT_TIMEOUT, Status,
+    BACKOFF_CAP, BACKOFF_FACTOR, BACKOFF_FIRST, CONNECT_TIMEOUT, STABLE_AFTER, Status,
     UNREACHABLE_AFTER_TIMEOUTS, backoff,
 };
 pub use subscription::Subscription;

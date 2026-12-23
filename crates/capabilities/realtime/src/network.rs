@@ -44,7 +44,7 @@ pub(super) async fn connect(trust: &Trust, request: ConnectRequest) -> ConnectRe
 }
 
 fn options_of(trust: &Trust, request: &ConnectRequest) -> MqttOptions {
-    let mut options = MqttOptions::new(&request.client_id, &request.host, request.port);
+    let mut options = MqttOptions::new(&request.client_id, bare_host(&request.host), request.port);
     options.set_keep_alive(KEEP_ALIVE);
     options.set_clean_session(true);
     options.set_credentials(&request.username, request.password.expose());
@@ -53,6 +53,17 @@ fn options_of(trust: &Trust, request: &ConnectRequest) -> MqttOptions {
         Security::Tls => tls_transport(trust),
     });
     options
+}
+
+/// The host as rumqttc 0.25 needs it, without the brackets of an IPv6 literal (#682). rumqttc
+/// uses the one string for the socket address, which it builds as `{host}:{port}`, and as the
+/// TLS server name, which it parses with `ServerName::try_from`. The parse fails on
+/// `[::1]` and accepts `::1`; the resolver splits `::1:8884` at the last colon, so the socket
+/// address still resolves. A DNS name and an IPv4 literal pass through unchanged.
+fn bare_host(host: &str) -> &str {
+    host.strip_prefix('[')
+        .and_then(|inner| inner.strip_suffix(']'))
+        .unwrap_or(host)
 }
 
 /// The one place a TLS configuration is handed to rumqttc.
@@ -260,12 +271,43 @@ fn grant_of(suback: &SubAck) -> Grant {
 #[cfg(test)]
 mod tests {
     use std::io::{Error as IoError, ErrorKind};
+    use std::net::ToSocketAddrs;
 
     use rumqttc::tokio_rustls::rustls;
+    use rumqttc::tokio_rustls::rustls::pki_types::ServerName;
     use rumqttc::{ConnectReturnCode, ConnectionError, TlsError};
 
-    use super::failure_of;
+    use super::{bare_host, failure_of};
     use crate::link::ConnectFailure;
+
+    #[test]
+    fn an_ipv6_literal_loses_its_brackets_and_other_hosts_keep_their_name() {
+        assert_eq!(bare_host("[::1]"), "::1");
+        assert_eq!(bare_host("[2001:db8::1]"), "2001:db8::1");
+        assert_eq!(bare_host("gatuno.example"), "gatuno.example");
+        assert_eq!(bare_host("10.0.2.2"), "10.0.2.2");
+    }
+
+    /// The TLS server name rumqttc parses from the host: the brackets made it fail.
+    #[test]
+    fn the_bare_ipv6_host_is_a_server_name() {
+        assert!(ServerName::try_from("[::1]").is_err(), "the bug of #682");
+        let name = ServerName::try_from(bare_host("[2001:db8::1]"));
+        assert!(matches!(name, Ok(ServerName::IpAddress(_))));
+    }
+
+    /// The socket address rumqttc builds, `{host}:{port}`, still resolves without brackets.
+    #[test]
+    fn the_bare_ipv6_host_still_makes_a_socket_address() {
+        let address = format!("{}:8884", bare_host("[::1]"));
+        let found: Vec<_> = address.to_socket_addrs().expect("an address").collect();
+        assert_eq!(found.len(), 1);
+        assert!(
+            found
+                .iter()
+                .all(|found| found.is_ipv6() && found.port() == 8884)
+        );
+    }
 
     fn refused_by_broker(code: ConnectReturnCode) -> ConnectFailure {
         failure_of(&ConnectionError::ConnectionRefused(code))

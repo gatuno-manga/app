@@ -7,18 +7,19 @@
 )]
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use gatuno_core::RequestScope;
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::oneshot;
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
 
 use crate::client::{
     Plan, Run, Shared, State, adopt, ask, ensure_secure, failed, log_connecting, log_ended, unless,
 };
 use crate::link::Command;
 use crate::outcome::{Broker, ConnectOutcome, SubscribeError};
-use crate::status::{CONNECT_TIMEOUT, Status, backoff, status_of};
+use crate::status::{CONNECT_TIMEOUT, STABLE_AFTER, Status, backoff, status_of};
 
 /// Why a connection that was up ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,12 +156,15 @@ fn publish_for(shared: &Shared, context: &Context, status: Status) {
 /// Counts the consecutive timeouts, sets the status an attempt left and returns it.
 fn settle(shared: &Shared, context: &Context, outcome: ConnectOutcome) -> Status {
     let mut state = shared.lock();
-    state.timeouts = match outcome {
-        ConnectOutcome::TimedOut => state.timeouts.saturating_add(1),
-        _ => 0,
-    };
+    let current = is_current(&state, context.run);
+    if current {
+        state.timeouts = match outcome {
+            ConnectOutcome::TimedOut => state.timeouts.saturating_add(1),
+            _ => 0,
+        };
+    }
     let status = status_of(outcome, state.timeouts);
-    if is_current(&state, context.run) {
+    if current {
         publish(shared, &state, status);
     }
     drop(state);
@@ -331,7 +335,7 @@ async fn round(shared: &Arc<Shared>, start: &Start, step: u32) -> Verdict {
     let (outcome, ended) = attempt_in(shared, start.broker, &start.context()).await;
     let status = status_of(outcome, shared.lock().timeouts);
     let verdict = match ended {
-        Some(ended) => link_verdict(shared, start, ended).await,
+        Some(ended) => link_verdict(shared, start, (ended, step)).await,
         None => status_verdict(status, step),
     };
     match verdict {
@@ -348,18 +352,31 @@ const fn status_verdict(status: Status, step: u32) -> Verdict {
     }
 }
 
-/// Waits for the end of a connection that is up. A lost one is retried from the first delay.
-async fn link_verdict(shared: &Shared, start: &Start, ended: oneshot::Receiver<Ended>) -> Verdict {
+/// Waits for the end of a connection that is up. A lost one that had stayed up for
+/// [`STABLE_AFTER`] is retried from the first delay; a shorter one carries the backoff step on,
+/// so a broker that accepts and drops at once is not retried every second (#700).
+async fn link_verdict(
+    shared: &Shared,
+    start: &Start,
+    held: (oneshot::Receiver<Ended>, u32),
+) -> Verdict {
+    let (ended, step) = held;
+    let up_since = Instant::now();
     let unwanted = shared.unwanted_since(start.epoch, &start.scope);
     match unless(unwanted, ended).await {
-        Some(Ok(Ended::Lost)) => lost(shared, start),
+        Some(Ok(Ended::Lost)) => lost(shared, start, retry_step(step, up_since.elapsed())),
         _ => Verdict::Stop,
     }
 }
 
-fn lost(shared: &Shared, start: &Start) -> Verdict {
+/// The step the retry after a lost connection starts from.
+fn retry_step(step: u32, stayed_up: Duration) -> u32 {
+    if stayed_up >= STABLE_AFTER { 0 } else { step }
+}
+
+fn lost(shared: &Shared, start: &Start, step: u32) -> Verdict {
     publish_for(shared, &start.context(), Status::Connecting);
-    Verdict::Retry(0)
+    Verdict::Retry(step)
 }
 
 /// The backoff wait of `step`, cut short by a disconnect or the end of the session.
