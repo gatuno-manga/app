@@ -19,7 +19,7 @@ use crate::constants::{
 };
 use crate::error::HttpError;
 use crate::reachability::Link;
-use crate::transport::{SentRequest, WireResponse};
+use crate::transport::{SentRequest, TransportFailure, WireResponse};
 
 /// URLs that get no bearer token and are never refreshed for (`AUTH-C16`), by the end of the
 /// path. Object storage is excluded too. Both are matched on [`below_base`].
@@ -73,7 +73,8 @@ pub fn retries_after_401(url: &Url, base: &ServerAddress) -> bool {
 ///
 /// # Errors
 /// [`HttpError::SessionEnded`] when the refresh was refused or there is no session,
-/// [`HttpError::Transient`] for every other failure.
+/// [`HttpError::Tls`] when the certificate was refused, [`HttpError::Transient`] for every
+/// other failure.
 pub async fn renew(
     session: Arc<Session>,
     origin: ServerOrigin,
@@ -101,6 +102,7 @@ async fn refresh_unless_replaced(
 const fn failure_of(error: RefreshError) -> HttpError {
     match error {
         RefreshError::SessionEnded | RefreshError::SignedOut => HttpError::SessionEnded,
+        RefreshError::Untrusted => HttpError::Tls,
         RefreshError::Transient | RefreshError::Store(_) => HttpError::Transient,
     }
 }
@@ -144,17 +146,19 @@ impl HttpRefresh {
         ]))
     }
 
-    async fn ask(&self, base: &ServerAddress, token: &Token) -> Option<WireResponse> {
-        let request = self.request(base, token)?;
-        self.link.ask_server(base.origin(), request).await
+    async fn ask(&self, base: &ServerAddress, token: &Token) -> Asked {
+        match self.request(base, token) {
+            Some(request) => self.link.ask_server(base.origin(), request).await,
+            None => Ok(None),
+        }
     }
 
     /// One call, and a second one after the wait the server asks for on a held lock.
-    async fn answer(&self, base: &ServerAddress, token: &Token) -> Option<WireResponse> {
+    async fn answer(&self, base: &ServerAddress, token: &Token) -> Asked {
         let first = self.ask(base, token).await?;
-        match wait_of(&first) {
+        match first.as_ref().and_then(wait_of) {
             Some(wait) => after(wait, self.ask(base, token)).await,
-            None => Some(first),
+            None => Ok(first),
         }
     }
 }
@@ -171,10 +175,28 @@ impl RefreshPort for HttpRefresh {
         let Some(base) = base else {
             return RefreshOutcome::Transient;
         };
-        let answer = self.answer(base, refresh_token).await;
-        answer.map_or(RefreshOutcome::Transient, |wire| outcome_of(&wire))
+        match self.answer(base, refresh_token).await {
+            Ok(Some(wire)) => outcome_of(&wire),
+            Ok(None) => RefreshOutcome::Transient,
+            Err(failure) => failure_outcome(failure),
+        }
     }
 }
+
+/// What a failed call means for the session: only a refused certificate is told apart. The
+/// server being unreachable, a connection that broke and an answer over the size limit keep the
+/// tokens and may pass.
+const fn failure_outcome(failure: TransportFailure) -> RefreshOutcome {
+    match failure {
+        TransportFailure::Tls => RefreshOutcome::Untrusted,
+        TransportFailure::Offline | TransportFailure::Transient | TransportFailure::TooLarge => {
+            RefreshOutcome::Transient
+        }
+    }
+}
+
+/// The answer of one call: the transport failure, or `None` when no answer of the server came.
+type Asked = Result<Option<WireResponse>, TransportFailure>;
 
 fn json_of(wire: &WireResponse) -> Value {
     serde_json::from_slice(&wire.body).unwrap_or(Value::Null)

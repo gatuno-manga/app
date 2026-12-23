@@ -145,8 +145,17 @@ impl Schedule {
             Err(RefreshError::Transient) => self.retry(),
             Err(RefreshError::Store(_)) => self.retry_unsaved(tokens),
             // New tokens are planned when their change arrives; an ended session has no timer.
-            Ok(()) | Err(RefreshError::SessionEnded | RefreshError::SignedOut) => self.due = None,
+            // A refused certificate has no timer either: resume, "reachable again" or a changed
+            // token plans the next try, and a 401 on a request refreshes at once.
+            Ok(()) => self.due = None,
+            Err(ended @ (RefreshError::SessionEnded | RefreshError::SignedOut)) => self.stop(ended),
+            Err(untrusted @ RefreshError::Untrusted) => self.stop(untrusted),
         }
+    }
+
+    /// No timer follows `_why`: something else plans the next try.
+    const fn stop(&mut self, _why: RefreshError) {
+        self.due = None;
     }
 
     /// The new tokens are only in memory. Their own change must not cancel the wait.

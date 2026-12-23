@@ -223,6 +223,17 @@ fn a_transient_failure_keeps_the_tokens_and_fails_every_caller_with_a_typed_erro
 }
 
 #[test]
+fn a_refused_certificate_keeps_the_tokens_and_fails_every_caller_as_untrusted() {
+    let world = World::new().expect("setup");
+    let port = ScriptedPort::new(vec![RefreshOutcome::Untrusted], Gate::Held);
+    let session = world.session(&port, (10, 0)).expect("setup");
+    let results = block_on(two_callers(&session, &port)).expect("setup");
+    assert_eq!(results, [Err(RefreshError::Untrusted); 2]);
+    assert_eq!(session.session_ended().current(), 0);
+    assert!(signed_in(&session));
+}
+
+#[test]
 fn a_refresh_with_no_session_fails_signed_out_without_calling_the_port() {
     let world = World::new().expect("setup");
     let port = ScriptedPort::new(vec![renewed()], Gate::Open);

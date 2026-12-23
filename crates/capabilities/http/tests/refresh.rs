@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use gatuno_core::{ErrorCode, ServerAddress, ServerOrigin, UserId};
-use gatuno_http::{Config, Http, HttpError, Reachability, ReplyFuture, SentRequest, WireResponse};
+use gatuno_http::{
+    Config, Http, HttpError, Reachability, ReplyFuture, SentRequest, TransportFailure, WireResponse,
+};
 use gatuno_session::{
     Clock, Cookies, RefreshOutcome, RefreshPort, Secret, Session, TestAuth, TestWiring, Token,
 };
@@ -527,6 +529,60 @@ fn a_409_is_retried_once_and_the_second_answer_counts() {
         ));
         assert_eq!(seen(api.server(), REFRESH).await.len(), 2);
     });
+}
+
+/// A client whose every call fails with `failure`, on the scripted transport.
+fn try_failing(failure: TransportFailure, auth: &TestAuth) -> Result<App, Box<dyn Error>> {
+    try_app(SERVER, auth, |config| {
+        Ok(Http::with_reachability(
+            config,
+            Reachability::Reachable,
+            failing(failure),
+        ))
+    })
+}
+
+fn failing(
+    failure: TransportFailure,
+) -> impl Fn(SentRequest) -> ReplyFuture + Send + Sync + 'static {
+    move |_sent| Box::pin(std::future::ready(Err(failure)))
+}
+
+async fn outcome_of_failure(failure: TransportFailure) -> RefreshOutcome {
+    let Ok(app) = try_failing(failure, &TestAuth::SignedOut) else {
+        return RefreshOutcome::Refused;
+    };
+    outcome(&app, SERVER).await
+}
+
+#[test]
+fn only_a_refused_certificate_is_told_apart_among_the_transport_failures() {
+    let expected = [
+        (TransportFailure::Tls, RefreshOutcome::Untrusted),
+        (TransportFailure::Offline, RefreshOutcome::Transient),
+        (TransportFailure::Transient, RefreshOutcome::Transient),
+        (TransportFailure::TooLarge, RefreshOutcome::Transient),
+    ];
+    for (failure, wanted) in expected {
+        let answered = block_on_paused(outcome_of_failure(failure)).expect("runtime");
+        assert_eq!(answered, wanted, "{failure:?}");
+    }
+}
+
+async fn renewed_after_tls_failure() -> Result<(), HttpError> {
+    let Ok(app) = try_failing(TransportFailure::Tls, &auth!()) else {
+        return Ok(());
+    };
+    let origin = ServerOrigin::new(SERVER).map_err(|_| HttpError::InvalidRequest)?;
+    let session = Arc::clone(&app.session);
+    let refused = session.access_token_for(&origin).ok_or(HttpError::Stale)?;
+    gatuno_http::refresh::renew(session, origin, refused).await
+}
+
+#[test]
+fn a_refused_certificate_during_the_refresh_reaches_the_caller_as_the_tls_error() {
+    let renewed = block_on_paused(renewed_after_tls_failure()).expect("runtime");
+    assert_eq!(renewed, Err(HttpError::Tls));
 }
 
 fn held_lock(wait: Option<&'static str>) -> WireResponse {
