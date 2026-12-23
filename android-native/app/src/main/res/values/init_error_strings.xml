@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_init_error_title">Gatuno could not start</string>
+    <string name="app_init_error_recovery_storage_full">The device is out of storage, so the server change could not be finished. Free some space and try again.</string>
+    <string name="app_init_error_recovery_input_output">The app\'s files could not be moved, so the server change could not be finished. Try again.</string>
+    <string name="app_init_error_recovery_secret_store">The saved sign-in could not be cleared, so the server change could not be finished. Try again.</string>
+    <string name="app_init_error_bootstrap_unreadable">The file with the server address cannot be read.</string>
+    <string name="app_init_error_storage_unavailable">The app\'s storage cannot be opened. The device may be out of space.</string>
+    <string name="app_init_error_migration_failed">The saved data could not be updated to this version of the app.</string>
+    <string name="app_init_error_secret_store_unavailable">The device\'s secure storage did not answer. Try again.</string>
+    <string name="app_init_error_network_unavailable">The network could not be set up on this device.</string>
+    <string name="app_init_error_export_logs">Export logs</string>
+    <string name="app_init_error_retry">Try again</string>
+    <string name="app_init_error_clear_data">Clear app data</string>
+    <string name="app_init_error_clear_title">Clear app data?</string>
+    <string name="app_init_error_clear_body">This deletes from this device:</string>
+    <string name="app_init_error_clear_lost_downloads">Downloaded chapters</string>
+    <string name="app_init_error_clear_lost_progress">Reading progress that was not synced</string>
+    <string name="app_init_error_clear_lost_lock">The app lock settings</string>
+    <string name="app_init_error_clear_lost_session">Your session: you will sign in again</string>
+    <string name="app_init_error_clear_confirm">Clear data</string>
+    <string name="app_init_error_notice_no_receiver">No app on this device can receive the log files.</string>
+    <string name="app_init_error_notice_no_log_files">There are no log files yet.</string>
+    <string name="app_init_error_notice_export_failed">The log files could not be exported.</string>
+    <string name="app_init_error_notice_clear_failed">The app data could not be cleared.</string>
+</resources>

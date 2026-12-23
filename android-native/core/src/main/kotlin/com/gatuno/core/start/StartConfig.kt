@@ -1,0 +1,48 @@
+package com.gatuno.core.start
+
+import android.content.Context
+import android.provider.Settings
+import com.gatuno.core.config.DeviceIdCandidate
+import com.gatuno.core.config.StoragePaths
+import com.gatuno.core.device.DeviceValues
+import com.gatuno.core.device.NoUiBiometricPrompt
+import com.gatuno.core.ffi.AppConfig
+import com.gatuno.core.secrets.KeystoreSecretStore
+import java.io.File
+
+/** The directory of the secret store's entries: beside the paths of [StoragePaths], in no wiped root. */
+private const val SECRETS_DIRECTORY = "gatuno/secrets"
+
+/**
+ * The config record `Core` is built from: the paths under `Context.noBackupFilesDir`, the device
+ * id candidate, the ports and the start values of `device`. It needs no Activity, so a Worker
+ * can build `Core` first.
+ *
+ * The callbacks of the record (the secret store, the biometric prompt) never call [awaitCore]:
+ * Rust calls them while `Core` is still being built, so the call would wait for itself.
+ */
+internal fun startConfig(context: Context): AppConfig {
+    val paths = StoragePaths.under(context.noBackupFilesDir)
+    return AppConfig(
+        bootstrapDir = paths.bootstrapDir,
+        settingsFile = paths.settingsFile,
+        storeDir = paths.storeDir,
+        coverDir = paths.coverDir,
+        pageCacheDir = paths.pageCacheDir,
+        downloadDir = paths.downloadDir,
+        logDir = paths.logDir,
+        storeTrash = paths.storeTrash,
+        coverTrash = paths.coverTrash,
+        pageCacheTrash = paths.pageCacheTrash,
+        downloadTrash = paths.downloadTrash,
+        logTrash = paths.logTrash,
+        deviceIdCandidate = DeviceIdCandidate.from(androidId(context)),
+        secretStore = KeystoreSecretStore(File(context.noBackupFilesDir, SECRETS_DIRECTORY)),
+        biometricPrompt = NoUiBiometricPrompt,
+        deviceStart = DeviceValues.startValues(context),
+    )
+}
+
+/** `ANDROID_ID`, or null where the platform gives none; the candidate is then random. */
+private fun androidId(context: Context): String? =
+    Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)

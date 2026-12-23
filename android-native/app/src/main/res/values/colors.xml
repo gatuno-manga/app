@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- `color/app-background` of the Light theme. A window attribute cannot read the Compose
+         theme, so the value is repeated here; SplashColorsTest fails when the two differ. -->
+    <color name="app_window_background">#FFEEEEEE</color>
+</resources>

@@ -254,6 +254,21 @@ The Kotlin modules under `android-native/features/` are `welcome`, `authenticati
   no member that only the debug bindings have. The detekt rule
   `NoGeneratedObjectConstruction` fails `NoHandle` and `Core(...)` outside `:testing`, and a
   star import of `com.gatuno.core.ffi`.
+- **The `Core` accessor.** `Core` is reached through `awaitCore(context)` in `:core`
+  (`com.gatuno.core.start`), a suspend function that builds it once per process and answers
+  `CoreInit.Ready` or `CoreInit.Failed` with the typed init error. Never block on it: the
+  detekt rule `NoBlockingOnCoreAccessor` fails a `runBlocking` whose block names it, and a
+  file that imports both, outside test source sets. A failed init is tried again only by
+  `retryCoreInit`, which the init-error screen calls, or in a new process. In the shell
+  (`:app`) a Worker extends `CoreWorker` (a failed init is `Result.retry()`) and a foreground
+  service extends `CoreForegroundService` (`startForeground` comes before the wait); both take
+  the accessor as `CoreStart`, which a test replaces with a fake over `FakeCore`. A callback
+  passed in the config record (the secret store, the biometric prompt) never calls the
+  accessor.
+- **Log files** leave the app through one provider, `LogFileProvider` in the manifest of
+  `:app`. Build the content URI, the share intent and the view intent with `LogFileIntents`
+  from `:core` (`com.gatuno.core.logs`); a feature module fakes the interface in its tests
+  and declares no provider for log files.
 - **Rust** has no feature registry: a feature crate is plain `domain`, `application` and
   `adapters` modules. A brand-new feature crate adds itself to the workspace `members` and to
   the `crates/ffi` dependencies.

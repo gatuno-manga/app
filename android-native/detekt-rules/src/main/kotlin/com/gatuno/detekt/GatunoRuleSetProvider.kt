@@ -16,6 +16,7 @@ class GatunoRuleSetProvider : RuleSetProvider {
                 HardcodedColor(config),
                 InlineTextStyle(config),
                 MissingClickSemantics(config),
+                NoBlockingOnCoreAccessor(config),
                 NoDelayInViewModel(config),
                 NoGeneratedObjectConstruction(config),
                 NoInfiniteLoopInViewModel(config),

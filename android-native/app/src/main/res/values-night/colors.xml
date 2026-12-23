@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- `color/app-background` of the Dark theme; see values/colors.xml. -->
+    <color name="app_window_background">#FF000212</color>
+</resources>

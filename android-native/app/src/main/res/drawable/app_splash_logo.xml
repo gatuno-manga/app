@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The system splash draws its icon in a 288 dp box and shows the middle 192 dp, so the logo
+     is inset by a sixth of the box on every side. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/gatuno_logo"
+    android:inset="16.67%" />

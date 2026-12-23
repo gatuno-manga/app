@@ -45,8 +45,14 @@ gatuno:
     active: true
   NoGeneratedObjectConstruction:
     active: true
-    # Files outside :testing that may call Core(...); #564 adds its accessor here.
-    allowedCoreFiles: []
+    # The one file outside :testing that may call Core(...): the accessor (#564).
+    allowedCoreFiles:
+      - android-native/core/src/main/kotlin/com/gatuno/core/start/CoreAccessor.kt
+  NoBlockingOnCoreAccessor:
+    active: true
+    # The accessor function; a member function of the same name counts too.
+    accessors:
+      - com.gatuno.core.start.awaitCore
   NoDelayInViewModel:
     active: true
   NoTimeoutInViewModel:

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The log directory and nothing else: `StoragePaths` puts it at noBackupFilesDir/gatuno/logs.
+     FileProvider has no tag for noBackupFilesDir, which is `no_backup` beside `files` in the
+     app's data directory, so the path starts at `files` and steps over. The provider resolves
+     it to its canonical form, and a test builds a URI through it on Robolectric and on a device. -->
+<paths>
+    <files-path
+        name="logs"
+        path="../no_backup/gatuno/logs/" />
+</paths>

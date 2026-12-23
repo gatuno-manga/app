@@ -1,0 +1,161 @@
+package com.gatuno.app
+
+import android.app.Activity
+import android.content.Context
+import android.os.SystemClock
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.work.ListenableWorker
+import androidx.work.ListenableWorker.Result
+import androidx.work.WorkerFactory
+import androidx.work.WorkerParameters
+import androidx.work.testing.TestListenableWorkerBuilder
+import com.gatuno.app.background.CoreWorker
+import com.gatuno.core.BuildConfig
+import com.gatuno.core.device.ResumedActivityHolder
+import com.gatuno.core.ffi.Core
+import com.gatuno.core.start.CoreInit
+import com.gatuno.core.start.awaitCore
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
+
+/** A Worker of the shell that keeps the `Core` it was given. */
+internal class AskingWorker(
+    context: Context,
+    parameters: WorkerParameters,
+) : CoreWorker(context, parameters) {
+    override suspend fun doWork(core: Core): Result {
+        given = core
+        return Result.success()
+    }
+
+    companion object {
+        @Volatile
+        var given: Core? = null
+    }
+}
+
+/**
+ * The real library through the real accessor (#564): a Worker builds `Core` in a process with
+ * no Activity, and the Activity that starts later gets that same `Core`.
+ *
+ * This is the one test of the module that starts the Activity or calls the accessor. Every
+ * instrumented test of a module runs in one process and the accessor builds `Core` once per
+ * process, so a second test that did either could run first and build `Core` from an Activity.
+ *
+ * It uses no Compose test rule. The rule drives composition from the test's own clock, so the
+ * Activity's start would wait for the test while `ActivityScenario.launch` waits for the
+ * Activity's first frame, which the splash gate holds until the start has answered: neither
+ * moves. Without the rule the Activity runs as it does on a device, and the screen is read
+ * through the accessibility tree. Every wait here is bounded and says what it waited for.
+ */
+@RunWith(AndroidJUnit4::class)
+class HeadlessStartInstrumentedTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+
+    /** Built as WorkManager builds it, from a context and parameters, with no Activity. */
+    private fun worker(): AskingWorker {
+        val factory =
+            object : WorkerFactory() {
+                override fun createWorker(
+                    appContext: Context,
+                    workerClassName: String,
+                    workerParameters: WorkerParameters,
+                ): ListenableWorker = AskingWorker(appContext, workerParameters)
+            }
+        return TestListenableWorkerBuilder<AskingWorker>(context).setWorkerFactory(factory).build()
+    }
+
+    /** [block] on another thread, failing with [waitingFor] when it takes longer than the bound. */
+    private fun <T> bounded(
+        waitingFor: String,
+        block: () -> T,
+    ): T {
+        val executor = Executors.newSingleThreadExecutor()
+        try {
+            return executor.submit(block).get(WAIT_SECONDS, TimeUnit.SECONDS)
+        } catch (_: TimeoutException) {
+            throw AssertionError("Gave up after $WAIT_SECONDS s waiting for $waitingFor")
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    /** The texts on screen, read as an accessibility service reads them; empty while no window is up. */
+    private fun textsOnScreen(): List<String> {
+        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return emptyList()
+        if (root.packageName != context.packageName) return emptyList()
+        val texts = mutableListOf<String>()
+        val pending = ArrayDeque(listOf(root))
+        while (pending.isNotEmpty()) {
+            val node = pending.removeFirst()
+            node.text?.let { texts += it.toString() }
+            repeat(node.childCount) { index -> node.getChild(index)?.let(pending::add) }
+        }
+        return texts
+    }
+
+    /** The texts of the Activity once it shows any, polled up to the bound. */
+    private fun textsOnceShown(): List<String> =
+        bounded("the Activity to show its first text") {
+            var texts = textsOnScreen()
+            while (texts.isEmpty()) {
+                SystemClock.sleep(POLL_MS)
+                texts = textsOnScreen()
+            }
+            texts
+        }
+
+    @Test
+    fun aWorkerBuildsCoreWithNoActivityAndTheActivityThatStartsLaterGetsTheSameCore() {
+        assertNull("an Activity is resumed before the Worker ran", ResumedActivityHolder.current())
+
+        val result = bounded("the Worker to build Core") { runBlocking { worker().doWork() } }
+
+        assertEquals(Result.success(), result)
+        val fromWorker = requireNotNull(AskingWorker.given) { "the Worker was given no Core" }
+        assertEquals(BuildConfig.RUST_CORE_VERSION, fromWorker.version())
+
+        // The launch returns once the first frame is drawn, which the splash gate allows only
+        // after the accessor answered the Activity.
+        val scenario =
+            bounded("the Activity to draw its first frame (the splash gate never opened)") {
+                ActivityScenario.launch(MainActivity::class.java)
+            }
+        scenario.use {
+            var activity: Activity? = null
+            var held: Activity? = null
+            scenario.onActivity {
+                activity = it
+                held = ResumedActivityHolder.current()
+            }
+            assertSame(activity, held)
+
+            val fromActivity = bounded("the accessor to answer") { runBlocking { awaitCore(requireNotNull(activity)) } }
+            assertSame(fromWorker, (fromActivity as CoreInit.Ready).core)
+            // The Activity went on to the app: it is not on the init-error screen.
+            val texts = textsOnceShown()
+            assertFalse(
+                "the init-error screen is shown: $texts",
+                context.getString(R.string.app_init_error_title) in texts,
+            )
+        }
+        assertNull(ResumedActivityHolder.current())
+    }
+
+    private companion object {
+        /** The bound of every wait of this test. */
+        const val WAIT_SECONDS = 120L
+        const val POLL_MS = 100L
+    }
+}
