@@ -338,7 +338,7 @@ and the fixtures of `gatuno-testkit`.
 | File | Benchmark | What one iteration is |
 | --- | --- | --- |
 | `crates/capabilities/images/benches/eviction.rs` | `cover_download_into_a_full_store` | A cover store that holds N unpinned files at its cap gets one more: file and row written, the least recently used file evicted. Scripted transport, real files, in-memory index. |
-| | `cover_eviction_pass_at_the_cap` | The eviction alone on the same store (`unpin` of a pin nobody holds): every unpinned row is read, nothing is removed. |
+| | `cover_eviction_pass_at_the_cap` | The eviction alone on the same store (`unpin` of a pin nobody holds): the running total is read, nothing is removed. Before #668 every unpinned row was read. |
 | | `page_download_into_a_full_cache` | The same download for the page cache, whose bound is worked out again on every write. |
 | | `page_hit` | A cached page is asked for again: key hashed, row found and marked as used. |
 | `crates/capabilities/store/benches/read_through.rs` | `online_fetch_and_cache_write` | `read_through` with a fetch that is ready at once and a 4 KiB value written to the in-memory store. |
@@ -414,14 +414,50 @@ default one (under the higher load).
 
 - **A request** is about 0.1 ms of client, reqwest, hyper and mock on loopback. Any real
   request is dominated by the network.
-- **Eviction is linear in the number of files.** A pass over 1000 rows costs 0.24 ms, and
+- **Eviction was linear in the number of files** (fixed by #668, see below). A pass over 1000 rows costs 0.24 ms, and
   every download pays one. A full cover store is 200 MB; at 30 KB a cover that is about 6,600
   rows, so about 1.6 ms per stored cover, on a desktop CPU.
-- **A page hit is linear too**: 21 µs with 100 pages and 62 µs with 1000. A hit marks the row
+- **A page hit was linear too** (also #668): 21 µs with 100 pages and 62 µs with 1000. A hit marks the row
   as used with `(SELECT MAX(used) + 1 FROM <table>)`, and no index is on `used`, so every hit
   reads the table. It is still far below a frame, and a phone is several times slower. Both
   are #668.
 - **The read-through helper** costs 2 to 5 µs over the statement it wraps.
+
+### After #668
+
+#668 gave each table of `gatuno-images` an index on `used` and a running total of its bytes,
+made the eviction walk the recency index and stop at the first file it keeps, and compiles
+each statement of the index once per connection. `cargo bench --locked -p gatuno-images
+--bench eviction` (the images part of `just rust-bench`), same machine, three runs one after
+the other. Load average (1 min) at the start and at the end of each run: 4.5 and 4.4 for
+`main`, 3.7 and 3.7 for the first step, 3.9 and 3.9 for the branch. Another build had ended a
+few minutes earlier, so the machine was not idle. Per iteration, fastest and median:
+
+| Benchmark | N | `main` @ `ee26f402` | index and total, `cccf81f8` | with cached statements, `11a07de4` |
+| --- | ---: | ---: | ---: | ---: |
+| `cover_download_into_a_full_store` | 100 | 202.7 µs, 207.4 µs | 222.6 µs, 236.2 µs | 140.2 µs, 149.4 µs |
+| | 1000 | 431.1 µs, 447.4 µs | 210.2 µs, 220.6 µs | 148.5 µs, 158.2 µs |
+| `cover_eviction_pass_at_the_cap` | 100 | 27.69 µs, 28.87 µs | 4.947 µs, 5.008 µs | 1.445 µs, 1.482 µs |
+| | 1000 | 221.5 µs, 231.4 µs | 4.938 µs, 4.982 µs | 1.464 µs, 1.496 µs |
+| `page_download_into_a_full_cache` | 100 | 202.3 µs, 209.1 µs | 224 µs, 234.4 µs | 137.8 µs, 143.1 µs |
+| | 1000 | 442.2 µs, 451.6 µs | 214.2 µs, 223.1 µs | 145.7 µs, 153.6 µs |
+| `page_hit` | 100 | 21.4 µs, 21.94 µs | 20.27 µs, 20.96 µs | 7.389 µs, 7.586 µs |
+| | 1000 | 59.64 µs, 61.04 µs | 19.97 µs, 20.26 µs | 7.568 µs, 7.802 µs |
+
+- **Nothing grows with the number of files any more.** The hit and the eviction pass are the
+  same at 100 and at 1000 files; the downloads differ by 6% to 7% between the two (149 µs
+  and 158 µs for a cover, 143 µs and 154 µs for a page).
+- **The index and the triggers alone made a download into a small store slower**: at 100
+  files, 207 µs to 236 µs for a cover and 209 µs to 234 µs for a page, about 12% to 14%.
+  Each write then maintains one more index and runs two triggers, and each statement was
+  compiled on every call, trigger programs included.
+- **Compiling each statement once took that back and more**: with `prepare_cached` a
+  download into 100 files is 149 µs and 143 µs, about 30% below `main`, and a hit is 7.6 µs
+  where it was 22 µs. The page cache also stopped reading pins, which it cannot have. The
+  cache of a connection holds 16 statements (the default of rusqlite); a store runs 7 on a
+  hit and a download, so the two stores fit unless the cover store is also summing its pins.
+- The store is in memory in these benchmarks, so the extra index page a commit writes to
+  flash is not in the numbers.
 
 ## 6. Follow-up issues
 
