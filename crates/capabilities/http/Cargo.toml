@@ -39,7 +39,13 @@ test-support = []
 test-roots = []
 
 [dev-dependencies]
+divan.workspace = true
 gatuno-http = { path = ".", version = "0.1.0", features = ["test-support"] }
 gatuno-session = { path = "../session", version = "0.1.0", features = ["test-support"] }
 gatuno-testkit = { path = "../../testkit", version = "0.1.0" }
 tokio = { workspace = true, features = ["time"] }
+
+# Run with `just rust-bench`; `just rust-bench-check` runs each benchmark once (#648).
+[[bench]]
+name = "request"
+harness = false

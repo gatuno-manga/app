@@ -299,6 +299,16 @@ rust-test:
         cargo test --locked -p "$crate" --features test-roots
     done
 
+# Run every benchmark once, as a test: they compile and their operations succeed. No timing is
+# read, so a slow machine cannot fail it (#648)
+rust-bench-check:
+    cargo test --locked --workspace --bench '*'
+
+# Run the benchmarks with the release profile and print their timings; arguments go to divan
+# (a name filter, `--sample-count 200`). Never part of a gate: see docs/reports/rust-core-size-and-benchmarks.md
+rust-bench *args:
+    cargo bench --locked --workspace --bench '*' -- {{args}}
+
 # Check the architecture boundaries (arch-lint.toml and the crate manifests)
 rust-arch:
     cargo run --locked -q -p gatuno-architecture -- .
@@ -356,8 +366,8 @@ rust-verifier-guard:
         fi
     done
 
-# Rust gate: format check, clippy (host and Android), tests, unwind guard, feature guard and its self-test, verifier guard and architecture boundaries
-rust-check: rust-fmt-check rust-clippy rust-clippy-android rust-test rust-check-unwind rust-feature-guard rust-feature-guard-test rust-verifier-guard rust-arch
+# Rust gate: format check, clippy (host and Android), tests, one run of each benchmark, unwind guard, feature guard and its self-test, verifier guard and architecture boundaries
+rust-check: rust-fmt-check rust-clippy rust-clippy-android rust-test rust-bench-check rust-check-unwind rust-feature-guard rust-feature-guard-test rust-verifier-guard rust-arch
 
 # Generate the Kotlin bindings from the built ffi library into target/bindings/kotlin.
 # Linux host only (reads target/debug/libgatuno_ffi.so); the Android build generates its own
@@ -373,6 +383,28 @@ check-android-process *args:
 # Build the Rust core for arm64-v8a and x86_64 and package it (debug) into the :core library
 native-build:
     cd android-native && ./gradlew :core:assembleDebug
+
+# Build the release APK of the native app (unsigned: the native app has no signing config yet)
+native-release:
+    cd android-native && ./gradlew :app:assembleRelease
+
+# Print the bytes of the release APK and of every native library in it, beside the Rust library
+# as cargo wrote it (unstripped); builds the release APK first. See docs/reports/rust-core-size-and-benchmarks.md
+native-size: native-release
+    #!/usr/bin/env python3
+    import pathlib
+    import zipfile
+
+    root = pathlib.Path("android-native")
+    for built in sorted((root / "core/build/rust/release/jniLibs").glob("*/*.so")):
+        print(f"{built.stat().st_size:>10}  as cargo wrote it  {built.parent.name}/{built.name}")
+    for apk in sorted((root / "app/build/outputs/apk/release").glob("*.apk")):
+        print(f"{apk.stat().st_size:>10}  {apk.name}")
+        with zipfile.ZipFile(apk) as archive:
+            for entry in archive.infolist():
+                if entry.filename.startswith("lib/"):
+                    kept = "stored" if entry.compress_type == zipfile.ZIP_STORED else f"deflated to {entry.compress_size}"
+                    print(f"{entry.file_size:>10}  in the APK, {kept}  {entry.filename}")
 
 # Instrumented tests of every module under android-native/ on the device adb sees (a running
 # emulator: `just avd` then `just emulator`, inside `nix develop .#ci-native-emulator` or `.#emulator`).
