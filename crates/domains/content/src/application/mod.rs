@@ -3,5 +3,6 @@
 
 mod chapters;
 mod content;
+mod rule;
 
 pub use crate::application::content::Content;

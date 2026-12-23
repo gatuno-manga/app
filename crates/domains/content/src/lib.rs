@@ -8,6 +8,12 @@
 //! [`Content::book`] is the read API for the Rust crates that need a book (`progress`,
 //! `downloads`, the features): the cache only, with no network call.
 //!
+//! The sensitive-content rule (`BOOK-C9`) holds for every list: with the value of `gatuno-preferences`
+//! at hidden, [`Content::books`] asks for `Safe` books only, on the server and in the cache, and
+//! [`Content::sensitive_content`] is the watchable value a caller that holds a list reloads on.
+//! A book read by id ([`Content::book`], [`Content::book_details`]), which is how continue
+//! reading reads, is exempt.
+//!
 //! Chapters work the same way. A page of a book's chapter list (by cursor) and a chapter's
 //! [`Manifest`] are each fetched network first and stored; offline the cached copy answers, and the
 //! chapter list of a book never opened gives [`ContentError::Offline`] (`BOOK-O7`). A manifest is
@@ -18,8 +24,7 @@
 //! `progress`, not here.
 //!
 //! The tables are the crate's own migration set ([`Content::set`]); they live in the store
-//! directory, so a server change removes them with no code here. The sensitive-content rule and
-//! the tag and author lists belong to later tasks of the crate.
+//! directory, so a server change removes them with no code here. The tag and author lists belong to later tasks of the crate.
 //! The crate exports nothing over `UniFFI`.
 
 pub mod adapters;
@@ -35,10 +40,12 @@ pub use domain::{
     Named, Neighbours, Order, OrderBy, Origin, PageImage, Publication, PublicationOperator,
     Relations, ScrapingStatus, TextFormat, Timestamp, Unfinished,
 };
+pub use gatuno_preferences::{SensitiveContent, Watch};
 
 use std::sync::Arc;
 
 use gatuno_http::Http;
+use gatuno_preferences::Settings;
 use gatuno_session::Session;
 use gatuno_store::{Database, MigrationSet, Migrations, Tier};
 
@@ -53,6 +60,8 @@ pub struct Wiring {
     pub session: Arc<Session>,
     /// The client of the server.
     pub http: Arc<Http>,
+    /// The settings whose sensitive-content value the list rule follows.
+    pub settings: Arc<Settings>,
 }
 
 impl Content {
@@ -65,7 +74,7 @@ impl Content {
             Arc::clone(&wiring.session),
         );
         let chapters = ServerChapters::new(wiring.http, wiring.database, wiring.session);
-        Self::new(Arc::new(books), Arc::new(chapters))
+        Self::new(Arc::new(books), Arc::new(chapters), wiring.settings)
     }
 }
 

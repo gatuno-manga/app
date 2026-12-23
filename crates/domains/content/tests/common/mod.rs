@@ -7,6 +7,7 @@ use std::sync::Arc;
 use gatuno_content::{Content, Wiring};
 use gatuno_core::{BookId, ServerAddress};
 use gatuno_http::{Config, Http};
+use gatuno_preferences::{SensitiveContent, Settings};
 use gatuno_session::{Session, TestAuth};
 use gatuno_store::{Database, Migrations};
 use gatuno_testkit::wiremock::matchers::{method, path};
@@ -162,14 +163,38 @@ pub fn parts(server: &str) -> (Arc<Session>, Arc<Http>) {
     (session, Arc::new(Http::build(config).expect("client")))
 }
 
-/// The content object of a start of the app on `server`, over `database`.
+/// The settings of a fresh install on a temporary directory, with the sensitive-content value at
+/// `value`. The directory lives as long as the process.
+///
+/// # Panics
+/// When the directory cannot be made, which fails the test.
+#[must_use]
+pub fn settings(value: SensitiveContent) -> Arc<Settings> {
+    let dir = tempfile::tempdir().expect("dir");
+    let file = dir.path().join("settings.json");
+    // Kept on disk so that the path stays valid for the whole test; the OS temp cleaner removes it.
+    let _kept = dir.keep();
+    let settings = gatuno_preferences::open(file, Arc::new(FakeSecretStore::new()));
+    settings.set_sensitive_content(value).expect("value");
+    Arc::new(settings)
+}
+
+/// The content object of a start of the app on `server`, over `database`, with sensitive
+/// content shown so that the filters of the caller are the ones under test.
 #[must_use]
 pub fn started(server: &str, database: &Arc<Database>) -> Content {
+    started_with(server, database, &settings(SensitiveContent::Shown))
+}
+
+/// The content object over `database` and the given settings.
+#[must_use]
+pub fn started_with(server: &str, database: &Arc<Database>, settings: &Arc<Settings>) -> Content {
     let (session, http) = parts(server);
     Content::build(Wiring {
         database: Arc::clone(database),
         session,
         http,
+        settings: Arc::clone(settings),
     })
 }
 

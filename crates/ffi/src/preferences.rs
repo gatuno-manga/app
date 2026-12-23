@@ -58,6 +58,11 @@ impl Preferences {
         }
     }
 
+    /// The settings the content crate follows for the sensitive-content rule.
+    pub(crate) fn shared_settings(&self) -> Arc<Settings> {
+        Arc::clone(&self.inner)
+    }
+
     /// The settings, for the test of the start order.
     #[cfg(test)]
     pub(crate) fn settings(&self) -> &Settings {

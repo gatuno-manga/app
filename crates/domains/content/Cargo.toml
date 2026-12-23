@@ -16,6 +16,7 @@ workspace = true
 [dependencies]
 gatuno-core = { path = "../../core", version = "0.1.0" }
 gatuno-http = { path = "../../capabilities/http", version = "0.1.0" }
+gatuno-preferences = { path = "../preferences", version = "0.1.0" }
 gatuno-session = { path = "../../capabilities/session", version = "0.1.0" }
 gatuno-store = { path = "../../capabilities/store", version = "0.1.0" }
 base64 = { version = "=0.22.1", default-features = false, features = ["std"] }
@@ -29,4 +30,5 @@ gatuno-http = { path = "../../capabilities/http", version = "0.1.0", features = 
 gatuno-session = { path = "../../capabilities/session", version = "0.1.0", features = ["test-support"] }
 gatuno-testkit = { path = "../../testkit", version = "0.1.0" }
 serde_json.workspace = true
+tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
