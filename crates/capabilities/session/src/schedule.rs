@@ -1,6 +1,7 @@
 //! The scheduled refresh (`AUTH-C13`, `AUTH-C14`, `AUTH-C20`): one task per session, woken by
 //! its timer or by a change of the tokens or of an entry. Every refresh it starts goes through
-//! [`Session::refresh`].
+//! [`Session::refresh`]. It is also the refresh at startup (`AUTH-C12`): the first plan of a
+//! token restored already expired is due at once.
 
 use std::sync::{Arc, Weak};
 use std::time::Duration;
