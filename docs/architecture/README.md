@@ -470,14 +470,16 @@ crate needs for it is `sync`; the value is set with `send_replace` or
 announced only when the value differs. `session` has two: the auth state, and a
 count of sign-ins whose tokens the secret store accepted (the app crate's
 sign-out module watches it to reset "clear session pending"; it holds no token).
-`http` and `realtime` use the same shape.
+`http`, `realtime` and `preferences` use the same shape.
 
 **To Kotlin** (#381). UniFFI has no stream type (ADR 0002, "Events"), so a
 watched value crosses as a `subscribe…(listener)` export that returns a
 `Subscription`; Kotlin wraps the pair in a `Flow` with `watchFlow`
 (`android-native/core`, package `com.gatuno.core.stream`). The auth state
 (`Session.authState()`: signed out, or the user id and the roles, never a
-token) and the reachability (`Http.reachability()`) cross this way. The bridge
+token), the reachability (`Http.reachability()`), the theme choice
+(`Preferences.appTheme()`) and the reader values (`Preferences.readerValues()`,
+#483) cross this way. The bridge
 is `crates/ffi/src/stream.rs`. A crate's file under `crates/ffi/src/` declares
 the listener interface of its value and passes its `Watch<T>` to
 `Gate::subscribe`; the bridge itself does not change for a new value.
@@ -840,6 +842,40 @@ with a typed result. The init-error screen and the log export of settings
   not lowered. The bootstrap file treats a higher version differently (see
   [Startup](#startup)); whether the two files keep two rules is in
   [Open questions](#open-questions).
+- **The reader values are the `reader` group of the settings file** (#483):
+  the reader theme, font family, alignment, font size, line height, letter and
+  word spacing, line width, "suppress italics" and the reading ruler. A choice
+  is a name and a number is an integer in the unit of its type, since the
+  workspace lints forbid floats: the font size in dp, the line height in
+  tenths (18 is 1.8), the two spacings in hundredths of an em, and the line
+  width as `"off"` or a width in `ch`. The limits, the step and the default of
+  each number are in one place, `domain/reader.rs` of the crate. A read never
+  fails: a missing key, a name the build does not know and a value of the wrong
+  JSON type read as the default, an integer out of range reads as the nearest
+  limit, and one between two steps as the step below it. A write stores only
+  the keys whose value changed, so a value the build reads as something else
+  stays in the file until the user changes that setting. A step at a limit
+  and a command for the state the value already has write nothing.
+- **The dyslexia preset keeps a snapshot in the file** (`READ-C21`): the
+  `dyslexia_snapshot` object of the `reader` group holds the values the preset
+  replaced, and is present exactly while the preset is on. The font size is
+  not in it, because the preset never touches the font size. Turning the
+  preset off restores the snapshot and removes the object, in the same write.
+- **Kotlin gets the reader values as one record** and never holds a limit:
+  each stepped number crosses as a `StepperValue`, a plain integer with its
+  unit (a closed enum) and "at the lower limit", "between" or "at the upper
+  limit", and every write of a number is a step command. The numbers are not
+  value classes: they only travel outbound, which is the exception recorded
+  in the addendum of ADR 0002. The types Kotlin would confuse with its own
+  cross under a longer name: `AppTheme` for the theme choice, and
+  `ReaderFontFamily` and `ReaderTextAlignment`. A write command answers
+  `PreferencesError`, the crate's own error, which wraps a shared code when
+  the gate refuses.
+- **The write commands apply in the order they were called.** A command is
+  queued when it is called, before its first await, and one task of the
+  runtime of `Core` runs the queue one write at a time on a blocking thread.
+  Two quick taps are therefore never stored the other way round, and a
+  caller that leaves does not undo its write.
 
 **Proposed:**
 

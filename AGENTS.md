@@ -369,7 +369,9 @@ yet; remove the tag when that issue merges.
   `arch-lint.toml` is generated from `architecture.toml`: edit the table, run
   `just rust-arch-gen` and commit both. Only the `ffi` crate
   (UniFFI) crosses into Kotlin. Newtypes cross as Kotlin value classes
-  ([ADR 0002](docs/decisions/0002-newtypes-across-uniffi.md)).
+  ([ADR 0002](docs/decisions/0002-newtypes-across-uniffi.md)); a number that
+  only travels outbound for display may cross as a primitive with its unit
+  named (the addendum of that ADR).
 - **Feature registration.** A feature edits only its own crate
   (`crates/features/<name>/`) and module (`android-native/features/<name>/`).
   Kotlin discovers modules and their `FeatureEntry` automatically; Rust has no

@@ -1,13 +1,29 @@
 package com.gatuno.core.stream
 
+import com.gatuno.core.ffi.AppTheme
+import com.gatuno.core.ffi.AppThemeListener
 import com.gatuno.core.ffi.AuthState
 import com.gatuno.core.ffi.AuthStateListener
+import com.gatuno.core.ffi.DyslexiaPreset
+import com.gatuno.core.ffi.Italics
+import com.gatuno.core.ffi.LineWidth
+import com.gatuno.core.ffi.LineWidthStepper
 import com.gatuno.core.ffi.Reachability
 import com.gatuno.core.ffi.ReachabilityListener
+import com.gatuno.core.ffi.ReaderFontFamily
+import com.gatuno.core.ffi.ReaderTextAlignment
+import com.gatuno.core.ffi.ReaderTheme
+import com.gatuno.core.ffi.ReaderValues
+import com.gatuno.core.ffi.ReaderValuesListener
+import com.gatuno.core.ffi.ReadingRuler
+import com.gatuno.core.ffi.StepLimit
+import com.gatuno.core.ffi.StepperUnit
+import com.gatuno.core.ffi.StepperValue
 import com.gatuno.core.ffi.Subscription
 import com.gatuno.core.ids.UserId
 import com.gatuno.testing.FakeCore
 import com.gatuno.testing.fakes.FakeHttp
+import com.gatuno.testing.fakes.FakePreferences
 import com.gatuno.testing.fakes.FakeSession
 import com.gatuno.testing.fakes.FakeSubscription
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -37,6 +53,23 @@ private class WatchedHttp : FakeHttp() {
 
     override fun subscribeReachability(listener: ReachabilityListener): Subscription {
         this.listener = listener
+        return subscription
+    }
+}
+
+/** Settings whose theme and reader values the test tells, as Rust would. */
+private class WatchedPreferences : FakePreferences() {
+    lateinit var themes: AppThemeListener
+    lateinit var readers: ReaderValuesListener
+    val subscription = FakeSubscription()
+
+    override fun subscribeAppTheme(listener: AppThemeListener): Subscription {
+        themes = listener
+        return subscription
+    }
+
+    override fun subscribeReaderValues(listener: ReaderValuesListener): Subscription {
+        readers = listener
         return subscription
     }
 }
@@ -85,4 +118,61 @@ class StateFlowsTest {
             assertEquals(listOf(Reachability.REACHABLE, Reachability.UNREACHABLE), seen)
             assertEquals(1, http.subscription.cancelCount)
         }
+
+    @Test
+    fun theAppThemeOfCoreIsAFlowOfWhatTheListenerIsTold() =
+        runTest {
+            val preferences = WatchedPreferences()
+            val core = FakeCore().apply { this.preferences = preferences }
+            val seen = mutableListOf<AppTheme>()
+            val collector = launch { core.preferences().appTheme().toList(seen) }
+            runCurrent()
+
+            preferences.themes.value(AppTheme.SYSTEM)
+            runCurrent()
+            preferences.themes.value(AppTheme.DARK)
+            runCurrent()
+            collector.cancel()
+            runCurrent()
+
+            assertEquals(listOf(AppTheme.SYSTEM, AppTheme.DARK), seen)
+            assertEquals(1, preferences.subscription.cancelCount)
+        }
+
+    @Test
+    fun theReaderValuesOfCoreAreAFlowOfWhatTheListenerIsTold() =
+        runTest {
+            val preferences = WatchedPreferences()
+            val core = FakeCore().apply { this.preferences = preferences }
+            val seen = mutableListOf<ReaderValues>()
+            val collector = launch { core.preferences().readerValues().toList(seen) }
+            runCurrent()
+
+            val larger = defaults.copy(fontSizeDp = StepperValue(20u, StepperUnit.DENSITY_PIXELS, StepLimit.BETWEEN))
+            preferences.readers.value(defaults)
+            runCurrent()
+            preferences.readers.value(larger)
+            runCurrent()
+            preferences.readers.closed()
+            runCurrent()
+
+            assertEquals(listOf(defaults, larger), seen)
+            assertTrue(collector.isCompleted)
+            assertEquals(1, preferences.subscription.cancelCount)
+        }
+
+    private val defaults =
+        ReaderValues(
+            theme = ReaderTheme.STANDARD,
+            fontFamily = ReaderFontFamily.SERIF,
+            alignment = ReaderTextAlignment.LEFT,
+            italics = Italics.SHOWN,
+            readingRuler = ReadingRuler.DISABLED,
+            dyslexiaPreset = DyslexiaPreset.DISABLED,
+            fontSizeDp = StepperValue(19u, StepperUnit.DENSITY_PIXELS, StepLimit.BETWEEN),
+            lineHeightTenths = StepperValue(18u, StepperUnit.TENTHS_OF_FONT_SIZE, StepLimit.BETWEEN),
+            letterSpacingHundredths = StepperValue(0u, StepperUnit.HUNDREDTHS_OF_EM, StepLimit.AT_LOWER),
+            wordSpacingHundredths = StepperValue(0u, StepperUnit.HUNDREDTHS_OF_EM, StepLimit.AT_LOWER),
+            lineWidth = LineWidthStepper(LineWidth.Off, StepLimit.AT_LOWER),
+        )
 }

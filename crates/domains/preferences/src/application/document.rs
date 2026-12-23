@@ -3,7 +3,10 @@
 
 use serde_json::{Map, Value};
 
-use crate::domain::{BookType, DownloadNetwork, DownloadRules, SensitiveContent, Theme};
+use super::reader_document;
+use crate::domain::{
+    BookType, DownloadNetwork, DownloadRules, ReaderValues, SensitiveContent, Theme,
+};
 
 /// The version this build writes into a file that has none.
 const VERSION: u64 = 1;
@@ -11,6 +14,7 @@ const VERSION: u64 = 1;
 const THEME: [&str; 2] = ["appearance", "theme"];
 const SENSITIVE: [&str; 2] = ["content", "sensitive_content"];
 const DOWNLOADS: &str = "downloads";
+const READER: &str = "reader";
 
 /// The parsed file. Anything that is not a JSON object is an empty document.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,5 +98,19 @@ impl Document {
 
     pub(crate) fn set_download_rule(&mut self, book_type: BookType, network: DownloadNetwork) {
         self.put([DOWNLOADS, book_type.as_wire()], network.as_wire());
+    }
+
+    pub(crate) fn reader(&self) -> ReaderValues {
+        reader_document::read(self.0.get(READER).and_then(Value::as_object))
+    }
+
+    /// A copy with the reader values that differ between `was` and `now` stored; a `reader`
+    /// group that is not an object is replaced by one.
+    pub(crate) fn with_reader(&self, was: &ReaderValues, now: &ReaderValues) -> Self {
+        let mut map = self.0.clone();
+        let mut object = object_of(map.remove(READER));
+        reader_document::write(&mut object, was, now);
+        map.insert(READER.to_owned(), Value::Object(object));
+        Self(map)
     }
 }

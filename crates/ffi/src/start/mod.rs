@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gatuno_app::bootstrap::{self, Bootstrap};
-use gatuno_app::config::{Config, CoverDir, PageCacheDir};
+use gatuno_app::config::{Config, CoverDir, PageCacheDir, SettingsFile};
 use gatuno_app::recovery;
 use gatuno_app::sign_out::{self, ClearSessionPending};
 use gatuno_store::{MigrationSet, Migrations};
@@ -208,9 +208,14 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
 
     let each = Order { steps, gate };
     let landing = found.landing;
+    // `capabilities` takes the record, and `preferences` is built after it.
+    let settings = (
+        config.settings_file.clone(),
+        Arc::clone(&config.secret_store),
+    );
     Ok(Crates {
         capabilities: capabilities(config, &found, &each)?,
-        domains: domains(&each),
+        domains: domains(&each, &settings),
         features: features(&each),
         app: Arc::new(app::App::build(each.gate_for("app"), landing)),
     })
@@ -258,10 +263,17 @@ fn image_directories(covers: &CoverDir, pages: &PageCacheDir) -> gatuno_images::
     }
 }
 
-fn domains(each: &Order<'_>) -> Domains {
+/// The settings file and the secret store, which is where `preferences` keeps its values.
+type SettingsHome = (SettingsFile, Arc<dyn gatuno_session::SecretStore>);
+
+fn domains(each: &Order<'_>, settings: &SettingsHome) -> Domains {
+    let (file, secrets) = settings;
+    let gate = each.gate_for("preferences");
     Domains {
-        preferences: Arc::new(preferences::Preferences::build(
-            each.gate_for("preferences"),
+        preferences: Arc::new(preferences::Preferences::open(
+            gate,
+            file.as_path(),
+            Arc::clone(secrets),
         )),
         account: Arc::new(account::Account::build(each.gate_for("account"))),
         content: Arc::new(content::Content::build(each.gate_for("content"))),
