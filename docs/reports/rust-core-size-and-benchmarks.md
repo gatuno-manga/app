@@ -18,12 +18,13 @@
 | `app-release-unsigned.apk` | 43,346,971 | 36,236,315 | -16.4% |
 
 The change is three lines of `[profile.release]` (`opt-level = "s"`, `lto = "fat"`,
-`codegen-units = 1`) and one of `crates/ffi/Cargo.toml` (`crate-type = ["cdylib"]`, without
-which cargo does not run the LTO). The benchmarks of the hot paths do not move outside their
-noise (§5), and the build of the library did not get measurably longer (§3).
+`codegen-units = 1`) and one flag of the Gradle task that builds the library
+(`--crate-type cdylib`, without which cargo does not run the LTO). The benchmarks of the hot
+paths do not move outside their noise (§5), and the build of the library did not get
+measurably longer (§3).
 
-The two copies of the library were 37% of the APK and are 25% of it now. The larger findings are outside the Rust profile and have their own issues (§6): the APK is not
-minified (23 MB of dex), it ships the emulator ABI, and it ships JNA for five ABIs the app does
+The two copies of the library were 37% of the APK and are 25% of it now. The larger findings
+are outside the Rust profile and have their own issues (§6): the APK is not minified (23 MB of dex), it ships the emulator ABI, and it ships JNA for five ABIs the app does
 not build for.
 
 ## 2. Baseline
@@ -37,6 +38,10 @@ workspace root:
 ```sh
 cargo ndk -P 34 -t arm64-v8a -t x86_64 -o <jniLibs> build --locked -p gatuno-ffi --release
 ```
+
+That is the command on `main`, and the one of every measurement of §2 and §3. With this
+change the task runs `rustc --locked -p gatuno-ffi --crate-type cdylib --release` in place of
+`build ...` (§4).
 
 cargo-ndk copies the library as cargo wrote it, with its symbol table. The bindings generator
 reads that copy. The Android Gradle plugin then strips the copy that goes into the APK
@@ -130,7 +135,10 @@ export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$ANDROID_NDK_HOME/toolchains/l
 cargo bloat --release -p gatuno-ffi --target aarch64-linux-android --crates -n 40
 ```
 
-It needs `gatuno-ffi` to be a `cdylib` alone, which it is after this change.
+cargo-bloat refuses a package that also builds an rlib, and it has no `--crate-type` option.
+Change `crate-type` in `crates/ffi/Cargo.toml` to `["cdylib"]` for the run, and do not commit
+that: the integration tests of `gatuno-ffi` need the rlib. The table above was measured that
+way.
 
 ## 3. Candidates
 
@@ -162,9 +170,9 @@ What the rows say:
   The C libraries are built with the same level (`cc` passes `-Os` or `-Oz`).
 - **`lto` does nothing on `main`.** The files differ from the baseline by a few hundred
   bytes. `gatuno-ffi` declared `crate-type = ["cdylib", "lib"]`, and for a package that also
-  builds an rlib cargo compiles without LTO and says nothing. No crate depends on
-  `gatuno-ffi` (the architecture check forbids it) and it has no doctest, so the `lib` type had
-  no user. The next table measures LTO with `crate-type = ["cdylib"]`.
+  builds an rlib cargo compiles without LTO and says nothing. The `lib` type has a user: an
+  integration test under `crates/ffi/tests/` links the rlib (#381 adds the first). So the
+  manifest keeps both, and the next table measures LTO on a unit that is a cdylib alone.
 - **`strip`.** `"debuginfo"` changes nothing: the release profile writes none.
   `"symbols"` gives the bytes the Gradle plugin already produces (8 bytes apart), so the APK
   gains nothing, and it removes the symbols the bindings generator reads from the built
@@ -172,7 +180,11 @@ What the rows say:
 - **`panic = "abort"`** was not measured. It is forbidden: the FFI boundary turns a Rust
   panic into a Kotlin exception (#347).
 
-### With `crate-type = ["cdylib"]`, and the combinations
+### A cdylib alone, and the combinations
+
+These rows were measured with `crate-type = ["cdylib"]` in the manifest. The build that ships
+passes the crate type on the command line instead (§4); for the chosen row it writes the same
+bytes (checked on `18b4aa04`: 5,841,656 and 5,827,040 as built, both ways).
 
 | Setting | arm64 as built | arm64 stripped | | gzip | x86_64 stripped | | Build (s) | Load |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -189,16 +201,17 @@ What the rows say:
 The percentages are against the baseline of `main`. Thin LTO alone gains nothing; fat LTO
 gains what one codegen unit gains, and the three settings add up.
 
-**Build time.** Every row took between 1 and 3 minutes for both ABIs, and the order of the
-rows follows the load of the machine more than the setting. The default and the chosen
+**Build time.** Every row of these tables took between 67 and 177 seconds for both ABIs,
+and the order of the rows follows the load of the machine more than the setting. The default and the chosen
 profile, built one after the other twice: 119 s and 88 s for the default, 139 s and 91 s for
 the chosen one (load 3 to 21). A cold build, with the host build scripts and proc macros,
-took 213 s. The chosen profile is not measurably slower here; on a machine with fewer cores
+took 213 s, and the two builds on `18b4aa04` took 241 s and 166 s under a load above 30. The
+chosen profile is not measurably slower here; on a machine with fewer cores
 `codegen-units = 1` and fat LTO cost more, because they use fewer of them.
 
 ### Unused features of the heaviest dependencies
 
-Measured with `crate-type = ["cdylib"]` and no profile, so against 7,543,336 (arm64) and
+Measured on a cdylib alone and with no profile, so against 7,543,336 (arm64) and
 8,642,240 (x86_64):
 
 | Change | arm64 stripped | | x86_64 stripped | | Build (s) | Load |
@@ -222,14 +235,26 @@ lto = "fat"
 codegen-units = 1
 ```
 
-and `crate-type = ["cdylib"]` in `crates/ffi/Cargo.toml`.
+and, in the Gradle task that builds the library for every variant (`RUST_CARGO_ARGS` in
+`android-native/build-logic/src/main/kotlin/RustCoreTasks.kt`):
+
+```sh
+cargo ndk -P 34 -t arm64-v8a -t x86_64 -o <jniLibs> rustc --locked -p gatuno-ffi --crate-type cdylib --release
+```
+
+`crates/ffi/Cargo.toml` keeps `crate-type = ["cdylib", "lib"]`. cargo runs LTO only for a unit
+whose crate types can all be linked with it, and an rlib cannot; `cargo rustc --crate-type`
+replaces the list for one build, so the Android build compiles a cdylib alone while
+`cargo test` still has the rlib. The debug variant uses the same command without `--release`:
+one path, and it costs the debug build nothing. cargo-ndk 4.1.2 passes `rustc` through and
+copies the library to `-o` as it does for `build`.
 
 | Setting | Gain alone | What it costs |
 | --- | --- | --- |
 | `opt-level = "s"` | -26.6% | Slower code where a loop would have been vectorised or a call inlined. The core waits on the network, SQLite and the disk; the benchmarks do not show it (§5). |
 | `lto = "fat"` | -10.3% | The link of `gatuno-ffi` is one single-threaded step over every crate. An incremental release build redoes it; nobody builds the release variant in a loop. |
 | `codegen-units = 1` | -9.9% | Each crate is compiled on one core. |
-| `crate-type = ["cdylib"]` | needed by `lto` | No rlib of `gatuno-ffi`: a doctest in that crate would not run, and no crate can depend on it, which the architecture check already forbids. |
+| `--crate-type cdylib` on the build | needed by `lto` | The Android build and the manifest say different things about the crate type, and nothing but the size shows when the flag is lost. `just rust-profile-guard` is the check (below). |
 
 `"z"` instead of `"s"` would take another 337 KB (arm64). It is not chosen: the gain is 8%
 of the library and 1% of the APK, and it gives up vectorisation in the image and hash code
@@ -250,7 +275,26 @@ bytes) and `.gcc_except_table` (96,296 bytes) are in the chosen arm64 library.
 (`CoreInstrumentedTest`) runs on the debug variant, the only one that exports the probe, so
 it does not exercise this profile. `gate::tests::a_panic_in_a_command_unwinds_out_of_the_gate`
 is new and does, on the host: `cargo test --locked --release -p gatuno-ffi --lib gate::`
-passes with the chosen profile. Run it after a change to `[profile.release]`.
+passes with the chosen profile. No gate runs it, because it needs a release build:
+`just native-release` runs it before it assembles the APK, so whoever builds a release runs
+it, and the release workflow must too (#667).
+
+**Keeping the LTO.** Losing it fails nothing: the library is 15% bigger and works. Two checks:
+
+- `just rust-profile-guard` (in `just rust-check`, so in `ci / native-check`) reads
+  `RUST_CARGO_ARGS` from the build logic, asks cargo for the unit graph of that command with
+  `--release`, and fails unless the `gatuno_ffi` unit is a cdylib alone with `lto = "fat"` and
+  `panic = "unwind"`. It compiles nothing and takes a second. Tried: without
+  `--crate-type cdylib` it fails with `crate types is ['cdylib', 'lib'], expected ['cdylib']`,
+  and with `lto = "thin"` in the profile with `lto is 'thin', expected 'fat'`. It checks the
+  condition cargo applies, not the linked file. `--unit-graph` is an unstable cargo option
+  (the script sets `RUSTC_BOOTSTRAP=1` for that one command); a toolchain that drops it makes
+  the check fail, not pass.
+- `just native-size` checks the file: it fails when `libgatuno_ffi.so` in the APK is over
+  4,650,000 bytes (arm64-v8a) or 5,100,000 (x86_64). The chosen profile gives 4,340,424 and
+  4,758,960; the same profile without LTO gives 4,971,848 and 5,355,592. It is a tripwire with
+  7% of room, not the budget of the next section: a new dependency will cross it, and the
+  recipe says to check the guard first and then raise it by what was added.
 
 **The bindings.** `generateUniffiKotlinRelease` reads the LTO build of the library and the
 release APK assembles, so the metadata symbols survive LTO.
@@ -260,7 +304,7 @@ release APK assembles, so the metadata symbols survive LTO.
 Not now. Decided:
 
 - No CI job builds the release library today, so a budget would add a release build of both
-  ABIs (1.5 to 3.5 minutes on this machine, more on a runner) to every pull request.
+  ABIs (1 to 4 minutes on this machine, more on a runner) to every pull request.
 - The number is meant to grow until the cutover: `rumqttc`, `html5ever`, `pulldown-cmark`
   and ten feature crates are not linked yet. A budget set today would be raised by most
   feature pull requests, which trains everyone to raise it.
@@ -275,7 +319,7 @@ Not now. Decided:
 | `404da71c` | 7,547,304 | 8,651,072 | 43,346,971 | `main`, default profile |
 | `404da71c` with this change | 4,340,040 | 4,758,704 | 36,236,315 | `[profile.release]` of #648 |
 | `18b4aa04` | 7,548,328 | 8,651,072 | not built | `main` after #656, #658 and #661, default profile |
-| `18b4aa04` with this change | 4,340,424 | 4,758,960 | 37,186,461 | what this change merges on; the Kotlin of #656 added 0.95 MB to the APK |
+| `18b4aa04` with this change | 4,340,424 | 4,758,960 | 37,186,461 | what this change merges on, built with `rustc --crate-type cdylib`; the Kotlin of #656 added 0.95 MB to the APK |
 
 ## 5. Benchmarks
 
@@ -300,7 +344,10 @@ and the fixtures of `gatuno-testkit`.
 | `crates/capabilities/http/benches/request.rs` | `get_from_the_local_mock` | One signed-in GET of a 4 KiB JSON body through reqwest to the `HttpMock` of the testkit: loopback, plain http, a kept-alive connection. |
 
 What they are not: none runs on a device or on ARM, none has TLS or a real network, and the
-store is in memory, so no number here contains a commit to flash storage. They show the cost
+store is in memory, so no number here contains a commit to flash storage. None decodes JSON
+or an image: the bodies are opaque bytes, and the crates that parse a response or resize an
+image are not merged yet. Those are the paths where `opt-level = "s"` is most likely to
+cost something, so they need benchmarks when they land. They show the cost
 of the code of this repository and how it scales, and they would show a regression in it.
 
 ### Recipes
@@ -378,6 +425,6 @@ default one (under the higher load).
 | Issue | Finding |
 | --- | --- |
 | #665 | The release APK is not minified (23 MB of dex), ships x86_64 beside arm64-v8a (8.8 MB before this change, 4.9 MB after) and ships `libjnidispatch.so` for five ABIs the app does not build for (0.65 MB). |
-| #666 | Dependency features: the SQLite compile options (-0.5 MB), the `regex` feature of `android_logger` (-54 KB), the `cargo-metadata` feature of `uniffi` (build time only), aws-lc against `ring`, and separate debug info once there is a crash reporter. |
+| #666 | Dependency features: the SQLite compile options (-0.5 MB), the `regex` feature of `android_logger` (-54 KB), the `cargo-metadata` feature of `uniffi` (build time only), aws-lc against `ring`, `opt-level = 3` for SQLite alone, and separate debug info once there is a crash reporter. |
 | #667 | Size report and budget in the release workflow, after the cutover. |
 | #668 | `gatuno-images`: an index on `used`, so that a hit and an eviction pass do not read the whole table. |

@@ -179,10 +179,13 @@ instrumented test).
   build skips, and `rust-check-unwind`, which rejects `panic = "abort"`.
 - The release library is built with the `[profile.release]` of the root `Cargo.toml`
   (optimised for size, fat LTO). The reason for each setting is beside it; after changing
-  one, run `just native-size` and
-  `cargo test --locked --release -p gatuno-ffi --lib gate::`, and update
+  one, run `just native-size` and update
   [`docs/reports/rust-core-size-and-benchmarks.md`](docs/reports/rust-core-size-and-benchmarks.md).
-  `gatuno-ffi` stays a `cdylib` alone: with an rlib beside it cargo skips the LTO silently.
+  `just native-release`, which `native-size` runs first, also runs the test that the optimised
+  build still unwinds a panic. cargo skips LTO, with no warning, for a unit that also builds
+  an rlib, and `gatuno-ffi` declares one for its integration tests: the Gradle task passes
+  `--crate-type cdylib` (`RUST_CARGO_ARGS`), and `just rust-profile-guard`, part of
+  `just rust-check`, fails when the flag or the LTO is lost.
 
 ## Rust tests
 
@@ -438,8 +441,8 @@ Run `just check` before pushing. It runs two gates, each also available alone:
   the lint-rule tests, the design token check and `just l10n-check` (fails when
   `lib/l10n` is not what `flutter gen-l10n` generates).
 - `just native-check`: `just rust-check` (format, clippy for host and Android,
-  tests, one run of each benchmark, unwind guard, the test-only feature guard and its
-  self-test, verifier guard, architecture boundaries), `just kotlin-lint` (detekt and
+  tests, one run of each benchmark, unwind guard, release profile guard, the test-only
+  feature guard and its self-test, verifier guard, architecture boundaries), `just kotlin-lint` (detekt and
   ktlint on `android-native/` with the cosmo limits, and the tests of the custom
   rules in `android-native/detekt-rules/`), `just kotlin-test` (Gradle unit
   tests, including the Compose tests, which run on the JVM with no device; it also
