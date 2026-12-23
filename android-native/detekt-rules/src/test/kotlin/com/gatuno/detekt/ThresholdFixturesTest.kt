@@ -12,7 +12,9 @@ import java.nio.file.Paths
  * `config/detekt/detekt.yml`. Each design-system rule has a violation fixture
  * plus one fixture per exemption (theme or atoms package, test source, a
  * compliant call), and each must stay clean. The ViewModel bans (#353) follow the
- * same shape: one violation fixture per ban, plus a clean one per exemption.
+ * same shape: one violation fixture per ban, plus a clean one per exemption. The
+ * ban on blocking on the `Core` accessor (#564) has one fixture per pattern (the
+ * call, the call under an alias, the pair of imports) and three clean ones.
  */
 class ThresholdFixturesTest {
     @ParameterizedTest(name = "{0} -> {1}")
@@ -88,6 +90,14 @@ class ThresholdFixturesTest {
         "generated-star-import,NoGeneratedObjectConstruction",
         "generated-clean,",
         "android-native/testing/generated-fake,",
+        // The path `detekt.yml` names as the one file that may call `Core(...)` (#564).
+        "android-native/core/src/main/kotlin/com/gatuno/core/start/CoreAccessor,",
+        "blocking-accessor-call,NoBlockingOnCoreAccessor",
+        "blocking-accessor-alias,NoBlockingOnCoreAccessor",
+        "blocking-accessor-imports,NoBlockingOnCoreAccessor",
+        "blocking-accessor-clean,",
+        "blocking-other-clean,",
+        "src/test/kotlin/blocking-accessor-test-source,",
     )
     fun `fixture trips only the expected rule`(
         fixture: String,
@@ -111,7 +121,7 @@ class ThresholdFixturesTest {
         val GATUNO_RULES =
             setOf(
                 "HardcodedColor", "InlineTextStyle", "RawMaterialWidgetOutsideAtoms",
-                "MissingClickSemantics", "SmallTapTarget", "NoGeneratedObjectConstruction", "NoDelayInViewModel", "NoTimeoutInViewModel",
+                "MissingClickSemantics", "SmallTapTarget", "NoGeneratedObjectConstruction", "NoBlockingOnCoreAccessor", "NoDelayInViewModel", "NoTimeoutInViewModel",
                 "NoRetryInViewModel", "NoTimerInViewModel", "NoInfiniteLoopInViewModel", "NoMutableDomainStateInViewModel",
             )
         val COMPOSE_PROBE = setOf("ModifierMissing")
