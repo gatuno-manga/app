@@ -486,7 +486,9 @@ the listener interface of its value and passes its `Watch<T>` to
   before, then the changes. Each collector has its own subscription.
 - One task of the runtime of `Core` per subscription reads the watch and calls
   the listener, so calls come one at a time, in order, on a runtime thread and
-  never on the thread that subscribed. The value is cloned out of the watch
+  never on the thread that subscribed (one exception: a subscription made
+  after the runtime stopped is told `closed` inside the subscribing call). The
+  value is cloned out of the watch
   first: no lock of the bridge or of the owning crate is held during a call,
   and whoever sets the value never waits for a listener.
 - The watch keeps only the newest value and so does the one-item buffer of
@@ -494,10 +496,14 @@ the listener interface of its value and passes its `Watch<T>` to
   the last one. An equal value can arrive twice when it changes while the
   subscription starts.
 - A listener call returns at once and never calls the `Core` accessor. One
-  that throws is told the next value all the same.
-- A collector that stops cancels the subscription. `cancel` never waits, not
-  even for a call in flight; the task is dropped and the watch released.
-  Dropping the last reference to the `Subscription` does the same.
+  that throws is logged as a warning, with no value in the line, and is told
+  the next value all the same.
+- A collector that stops cancels the subscription. `cancel` takes no lock and
+  never waits, not even for a call in flight; the task is dropped and the watch
+  released. Because of that, one call the task was already starting (a value
+  or `closed`) may still arrive after `cancel` returned, and no second one.
+  The sink of `watchFlow` drops it. Dropping the last reference to the
+  `Subscription` does the same.
 - When the owner of the value is dropped, or the runtime stops because `Core`
   was closed, the listener is told `closed` after the last value and the
   `Flow` completes. The watch is released before that call.
