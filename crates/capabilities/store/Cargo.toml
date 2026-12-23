@@ -25,8 +25,16 @@ thiserror.workspace = true
 test-support = []
 
 [dev-dependencies]
+divan.workspace = true
 gatuno-store = { path = ".", version = "0.1.0", features = ["test-support"] }
 gatuno-testkit = { path = "../../testkit", version = "0.1.0" }
+# Only the benchmark names it: the type of the runtime it keeps across iterations.
+tokio = { workspace = true, features = ["rt"] }
+
+# Run with `just rust-bench`; `just rust-bench-check` runs each benchmark once (#648).
+[[bench]]
+name = "read_through"
+harness = false
 
 [[example]]
 name = "snapshot"

@@ -124,6 +124,7 @@ fn answer_of<T, E: From<ErrorCode>>(joined: Result<Result<T, E>, JoinError>) -> 
 #[cfg(test)]
 mod tests {
     use std::future::Future;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
@@ -157,6 +158,24 @@ mod tests {
         let gate = Gate::new(runtime.handle().clone());
         assert_eq!(runtime.block_on(gate.run(seven())), Ok::<_, ErrorCode>(7));
         assert_eq!(gate.enter(), Ok(()));
+    }
+
+    async fn unwinding() -> Result<u8, ErrorCode> {
+        std::future::ready(()).await;
+        std::panic::resume_unwind(Box::new("gatuno-probe"))
+    }
+
+    /// The gate must not turn a panic into an error code: the bindings report the unwinding
+    /// to Kotlin as an exception. Run it with `--release` after a change to `[profile.release]`
+    /// (#648), to see the optimised build unwind too. It cannot see `panic = "abort"`, which
+    /// cargo ignores for a test: `just rust-check-unwind` rejects that.
+    #[test]
+    fn a_panic_in_a_command_unwinds_out_of_the_gate() {
+        let runtime = runtime();
+        let gate = Gate::new(runtime.handle().clone());
+        let call = AssertUnwindSafe(|| runtime.block_on(gate.run(unwinding())));
+        let payload = catch_unwind(call).map(|_| ()).unwrap_err();
+        assert_eq!(payload.downcast_ref::<&str>(), Some(&"gatuno-probe"));
     }
 
     trait Command: Future<Output = Result<(), ErrorCode>> + Send + 'static {}

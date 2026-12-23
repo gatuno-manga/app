@@ -15,7 +15,10 @@
 //! - [`in_memory_store`]: an in-memory store with a chosen list of migration sets.
 //! - [`signed_in_session`]: a session signed in on a server.
 //! - [`check_sets_against_table`]: compares migration sets with `architecture.toml`.
+//! - [`runtime`] and [`bench`]: a runtime that outlives a measured loop, and the count of the
+//!   operations that failed in a benchmark.
 
+pub mod bench;
 mod biometric;
 mod error;
 mod http;
@@ -35,7 +38,7 @@ pub use error::TestkitError;
 pub use http::HttpMock;
 pub use https::{HttpsListener, ReceivedRequest, Refusal, ScriptedResponse};
 pub use mqtt::MqttBroker;
-pub use runtime::{block_on, block_on_paused};
+pub use runtime::{block_on, block_on_paused, runtime};
 pub use secret_store::FakeSecretStore;
 pub use session::signed_in_session;
 pub use sqlite::TempSqlite;

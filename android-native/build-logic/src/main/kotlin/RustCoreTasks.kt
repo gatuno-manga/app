@@ -21,6 +21,14 @@ import javax.inject.Inject
 /** ABIs the Rust core ships for: devices (arm64-v8a) and the emulator and CI (x86_64). */
 internal val RUST_ABIS = listOf("arm64-v8a", "x86_64")
 
+/**
+ * The cargo command of every variant, after `cargo ndk`. `rustc --crate-type cdylib` and not `build`:
+ * the manifest of `gatuno-ffi` also declares an rlib, for its integration tests, and cargo skips the
+ * LTO of `[profile.release]`, with no warning, for a unit that builds one. `just rust-profile-guard`
+ * reads this line, so keep the list on one line.
+ */
+internal val RUST_CARGO_ARGS = listOf("rustc", "--locked", "-p", "gatuno-ffi", "--crate-type", "cdylib")
+
 /** Builds the `gatuno-ffi` cdylib for every Android ABI with cargo-ndk into a jniLibs directory. */
 abstract class CargoNdkBuildTask
     @Inject
@@ -65,8 +73,7 @@ abstract class CargoNdkBuildTask
                 environment("ANDROID_NDK_HOME", ndk)
                 commandLine(
                     listOf("cargo", "ndk", "-P", platform.get().toString()) + abis +
-                        listOf("-o", jniLibsDir.get().asFile.absolutePath, "build", "--locked", "-p", "gatuno-ffi") +
-                        cargoArgs.get(),
+                        listOf("-o", jniLibsDir.get().asFile.absolutePath) + RUST_CARGO_ARGS + cargoArgs.get(),
                 )
             }
         }
