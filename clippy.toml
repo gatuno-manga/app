@@ -56,6 +56,8 @@ allowed-duplicate-crates = [
     "x509-parser",
     # gatuno-testkit (dev-only, #562): the HTTPS listener uses tokio-rustls 0.26 on rustls 0.23,
     # the versions reqwest builds, beside the 0.25 / 0.22 / rustls-webpki 0.102 of rumqttd.
+    # rustls-webpki 0.102 is also in the release tree since #378: rumqttc 0.25 names its error
+    # type, beside the 0.103 that rustls 0.23 verifies with.
     "rustls",
     "rustls-webpki",
     "tokio-rustls",
@@ -64,6 +66,11 @@ allowed-duplicate-crates = [
 # root certificate, swap the TLS configuration, switch a check off or write out the session
 # keys are banned; the one
 # exception is the `test-roots` constructor of gatuno-http, with an `expect` and its reason.
+# The same holds for the MQTT client (#378): the calls of rumqttc, rustls and
+# rustls-platform-verifier that add a root certificate, hand over a TLS configuration, set
+# another verifier or write out the session keys are banned. The exceptions carry an `expect`
+# with its reason: the `test-roots` constructor of gatuno-realtime, its one hand-over of the
+# platform-verifier configuration, and the listeners and clients of the tests.
 disallowed-methods = [
     { path = "reqwest::ClientBuilder::tls_certs_merge", reason = "root certificates enter only through the test-roots feature of gatuno-http (#562)" },
     { path = "reqwest::ClientBuilder::tls_certs_only", reason = "trust is the platform verifier only (#562)" },
@@ -76,4 +83,32 @@ disallowed-methods = [
     { path = "reqwest::ClientBuilder::danger_accept_invalid_hostnames", reason = "a hostname mismatch is refused (CERT-G1)" },
     # Not a trust route: it writes the session keys to the file SSLKEYLOGFILE names.
     { path = "reqwest::ClientBuilder::tls_sslkeylogfile", reason = "session keys are never written out (#562)" },
+    { path = "rumqttc::Transport::tls", reason = "it trusts the given root alone; trust is the platform verifier only (#378)" },
+    { path = "rumqttc::Transport::tls_with_default_config", reason = "it trusts the native root store without the platform verifier (#378)" },
+    { path = "rumqttc::Transport::tls_with_config", reason = "a TLS configuration reaches rumqttc in one place, the platform verifier's of gatuno-realtime (#378)" },
+    # The Android verifier has no such function, so the path is not checked there.
+    { path = "rustls_platform_verifier::Verifier::new_with_extra_roots", reason = "root certificates enter only through the test-roots feature of gatuno-realtime (#378)", allow-invalid = true },
+    { path = "rustls::ConfigBuilder::dangerous", reason = "the verifier is set by rustls-platform-verifier only (#378)" },
+    { path = "rustls::ClientConfig::dangerous", reason = "the verifier is set by rustls-platform-verifier only (#378)" },
+    { path = "rustls::ConfigBuilder::with_root_certificates", reason = "trust is the platform verifier only (#378)" },
+    { path = "rustls::ConfigBuilder::with_webpki_verifier", reason = "trust is the platform verifier only (#378)" },
+    { path = "rustls::RootCertStore::add", reason = "trust is the platform verifier only (#378)" },
+    { path = "rustls::RootCertStore::add_parsable_certificates", reason = "trust is the platform verifier only (#378)" },
+    { path = "rustls::client::WebPkiServerVerifier::builder", reason = "trust is the platform verifier only (#378)" },
+    { path = "rustls::client::WebPkiServerVerifier::builder_with_provider", reason = "trust is the platform verifier only (#378)" },
+    { path = "rustls::KeyLogFile::new", reason = "session keys are never written out (#378)" },
+]
+
+# Types that have no place outside a test: the variants of `rumqttc::TlsConfiguration` carry a
+# root certificate or a whole TLS configuration, a `rustls::RootCertStore` is a set of roots of
+# the app's own, and a `rustls::KeyLogFile` writes the session keys out. clippy flags an import
+# of the type, a use of it as a type and a call on it (`RootCertStore::empty()`,
+# `TlsConfiguration::default()`). It does NOT flag an enum variant built through its full path
+# with no import, such as `rumqttc::TlsConfiguration::Simple { .. }` inside
+# `rumqttc::Transport::Tls(..)`: nothing in clippy.toml can, so that one is left to review.
+# `Transport::tls_with_config`, the function that takes such a value, is banned above.
+disallowed-types = [
+    { path = "rumqttc::TlsConfiguration", reason = "it carries a root certificate or a TLS configuration; trust is the platform verifier only (#378)" },
+    { path = "rustls::RootCertStore", reason = "trust is the platform verifier only (#378)" },
+    { path = "rustls::KeyLogFile", reason = "session keys are never written out (#378)" },
 ]

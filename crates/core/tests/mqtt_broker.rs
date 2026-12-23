@@ -23,6 +23,10 @@ fn options(broker: &MqttBroker, transport: Transport) -> MqttOptions {
     options
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a sample client of the test broker: it trusts the CA of the fixture and nothing else"
+)]
 fn trusting(ca_pem: &str) -> Transport {
     Transport::tls(ca_pem.as_bytes().to_vec(), None, None)
 }

@@ -407,8 +407,8 @@ yet; remove the tag when that issue merges.
   GraphQL, MQTT) goes through the Rust client; Kotlin never opens HTTP. The
   bearer token, cookies and device id go only to the configured server (its API
   origin and the MQTT broker derived from the server URL); other-host images are
-  fetched without them and a redirect off the server drops them *(planned: #368,
-  #369, and #378 for MQTT; #331 decisions 7 and 9a)*.
+  fetched without them and a redirect off the server drops them (#331 decisions
+  7 and 9a).
 - **Single process.** No component sets `android:process`, and there is one
   `Core`, initialised headless without an Activity (decision 8). CI checks the
   source and the merged manifests (`just native-check`, `ci / native-build`).
