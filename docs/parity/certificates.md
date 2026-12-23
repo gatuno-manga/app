@@ -36,7 +36,7 @@ Lets users trust or ignore the TLS certificate of a self-hosted server whose cer
 
 | ID | Gap | Source | v1 decision | Status | Reason |
 |----|-----|--------|-------------|--------|--------|
-| CERT-G1 | Decision: v1 drops accepting a server certificate whose hostname does not match. | issue #331 decision 9 | drop (decision #331 9) | confirmed | Decision #331 9 already fixes this outcome. |
+| CERT-G1 | Decision: v1 drops accepting a server certificate whose hostname does not match. | issue #331 decision 9 | drop (decision #331 9) | done | Decision #331 9 already fixes this outcome. |
 | CERT-G2 | Decision: whether the in-app certificates feature (trust, ignore, import) stays depends on the system/user CA spike. | issues #433 and #434 | open (spikes #433, #434) | default | Spikes #433 and #434 decide between system or user CAs and the in-app list. |
 | CERT-G3 | A manually added certificate shows "Manual: name" as subject and issuer instead of its real values. | `lib/features/certificates/domain/use_cases/certificates_service.dart:130` | fix | confirmed | A manually added certificate shows its real subject and issuer. Implemented by #369. Conditional on CERT-G2 (only if it keeps the feature). |
 | CERT-G4 | Corrupt stored certificates are silently treated as an empty list, losing the user's decisions without a message. | `lib/features/certificates/data/data_sources/certificates_local_data_source.dart:28` | fix | confirmed | A corrupt stored certificate list shows a message instead of silently becoming empty. Implemented by #562. Conditional on CERT-G2 (only if it keeps the feature). |
