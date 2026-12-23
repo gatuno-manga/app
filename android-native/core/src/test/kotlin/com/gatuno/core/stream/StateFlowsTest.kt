@@ -2,11 +2,14 @@ package com.gatuno.core.stream
 
 import com.gatuno.core.ffi.AuthState
 import com.gatuno.core.ffi.AuthStateListener
+import com.gatuno.core.ffi.ProfileSummary
+import com.gatuno.core.ffi.ProfileSummaryListener
 import com.gatuno.core.ffi.Reachability
 import com.gatuno.core.ffi.ReachabilityListener
 import com.gatuno.core.ffi.Subscription
 import com.gatuno.core.ids.UserId
 import com.gatuno.testing.FakeCore
+import com.gatuno.testing.fakes.FakeAccount
 import com.gatuno.testing.fakes.FakeHttp
 import com.gatuno.testing.fakes.FakeSession
 import com.gatuno.testing.fakes.FakeSubscription
@@ -36,6 +39,17 @@ private class WatchedHttp : FakeHttp() {
     val subscription = FakeSubscription()
 
     override fun subscribeReachability(listener: ReachabilityListener): Subscription {
+        this.listener = listener
+        return subscription
+    }
+}
+
+/** An account object whose profile summary the test tells, as Rust would. */
+private class WatchedAccount : FakeAccount() {
+    lateinit var listener: ProfileSummaryListener
+    val subscription = FakeSubscription()
+
+    override fun subscribeProfileSummary(listener: ProfileSummaryListener): Subscription {
         this.listener = listener
         return subscription
     }
@@ -84,5 +98,28 @@ class StateFlowsTest {
 
             assertEquals(listOf(Reachability.REACHABLE, Reachability.UNREACHABLE), seen)
             assertEquals(1, http.subscription.cancelCount)
+        }
+
+    @Test
+    fun theProfileSummaryOfCoreIsAFlowOfWhatTheListenerIsTold() =
+        runTest {
+            val account = WatchedAccount()
+            val core = FakeCore().apply { this.account = account }
+            val known = ProfileSummary.SignedIn("Ana Lima", "https://cdn.example/ana.png")
+            val seen = mutableListOf<ProfileSummary>()
+            val collector = launch { core.account().profileSummary().toList(seen) }
+            runCurrent()
+
+            account.listener.value(ProfileSummary.Guest)
+            runCurrent()
+            account.listener.value(ProfileSummary.SignedIn(null, null))
+            runCurrent()
+            account.listener.value(known)
+            runCurrent()
+            collector.cancel()
+            runCurrent()
+
+            assertEquals(listOf(ProfileSummary.Guest, ProfileSummary.SignedIn(null, null), known), seen)
+            assertEquals(1, account.subscription.cancelCount)
         }
 }
