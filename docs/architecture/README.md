@@ -162,8 +162,8 @@ Notes on the table:
   it is created, and a command sent after the
   ViewModel was cleared does nothing; a command the core refuses with an error
   code reaches `refused` and is never an uncaught exception. The object's
-  constructor and first state read touch only memory (the ViewModel is built on
-  the main thread); anything that needs I/O is a loading variant of the
+  creating method and `state()` touch only memory (the ViewModel is built on
+  the main thread; `crates/ffi/src/screen_guard.rs` checks it); anything that needs I/O is a loading variant of the
   feature's own state. The inputs are the route of the entry; a
   screen whose inputs change while it is open (the reader) saves the new ones
   in the saved state of the entry, as a value of the same route type. A
