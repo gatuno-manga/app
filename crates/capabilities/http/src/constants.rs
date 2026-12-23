@@ -61,6 +61,12 @@ pub mod endpoint {
     pub const CHAPTERS: &str = "/chapters";
     /// Mark many chapters read.
     pub const CHAPTERS_BATCH_READ: &str = "/chapters/batch/read";
+    /// The profile of the signed-in user.
+    pub const USERS_ME: &str = "/users/me";
+    /// Upload of the avatar of the signed-in user.
+    pub const USERS_ME_AVATAR: &str = "/users/me/avatar";
+    /// Upload of the banner of the signed-in user.
+    pub const USERS_ME_BANNER: &str = "/users/me/banner";
     /// Reading progress.
     pub const READING_PROGRESS: &str = "/users/me/reading-progress";
     /// Reading progress sync.

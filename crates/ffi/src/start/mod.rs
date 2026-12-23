@@ -58,10 +58,15 @@ impl Steps {
             recovery: Box::new(recover),
             bootstrap: Box::new(read_bootstrap),
             pending_clear: Box::new(clear_pending),
-            migrations: Box::new(|| vec![gatuno_images::Images::set()]),
+            migrations: Box::new(migration_sets),
             building: Box::new(drop),
         }
     }
+}
+
+/// The sets of the crates that own tables.
+fn migration_sets() -> Vec<MigrationSet> {
+    vec![gatuno_images::Images::set(), gatuno_account::Account::set()]
 }
 
 fn recover(config: &Config) -> Result<(), InitError> {
@@ -213,9 +218,11 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
         config.settings_file.clone(),
         Arc::clone(&config.secret_store),
     );
+    let capabilities = capabilities(config, &found, &each)?;
+    let domains = domains(&capabilities, &each, &settings);
     Ok(Crates {
-        capabilities: capabilities(config, &found, &each)?,
-        domains: domains(&each, &settings),
+        capabilities,
+        domains,
         features: features(&each),
         app: Arc::new(app::App::build(each.gate_for("app"), landing)),
     })
@@ -275,19 +282,29 @@ fn image_directories(covers: &CoverDir, pages: &PageCacheDir) -> gatuno_images::
     }
 }
 
+/// What `account` is built over: the store, the session and the client.
+fn account_wiring(built: &Capabilities) -> gatuno_account::Wiring {
+    gatuno_account::Wiring {
+        database: built.store.database(),
+        session: built.session.inner(),
+        http: built.http.inner(),
+    }
+}
+
 /// The settings file and the secret store, which is where `preferences` keeps its values.
 type SettingsHome = (SettingsFile, Arc<dyn gatuno_session::SecretStore>);
 
-fn domains(each: &Order<'_>, settings: &SettingsHome) -> Domains {
+fn domains(built: &Capabilities, each: &Order<'_>, settings: &SettingsHome) -> Domains {
     let (file, secrets) = settings;
-    let gate = each.gate_for("preferences");
+    let preferences = preferences::Preferences::open(
+        each.gate_for("preferences"),
+        file.as_path(),
+        Arc::clone(secrets),
+    );
+    let account = account::Account::open(each.gate_for("account"), account_wiring(built));
     Domains {
-        preferences: Arc::new(preferences::Preferences::open(
-            gate,
-            file.as_path(),
-            Arc::clone(secrets),
-        )),
-        account: Arc::new(account::Account::build(each.gate_for("account"))),
+        preferences: Arc::new(preferences),
+        account: Arc::new(account),
         content: Arc::new(content::Content::build(each.gate_for("content"))),
         progress: Arc::new(progress::Progress::build(each.gate_for("progress"))),
         downloads: Arc::new(downloads::Downloads::build(each.gate_for("downloads"))),

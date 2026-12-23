@@ -31,4 +31,5 @@ tokio-rustls.workspace = true
 wiremock.workspace = true
 
 [dev-dependencies]
+gatuno-account = { path = "../domains/account", version = "0.1.0" }
 gatuno-images = { path = "../capabilities/images", version = "0.1.0" }

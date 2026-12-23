@@ -57,7 +57,7 @@ each other (d59, d63).
 | capability | `gatuno-images` | `crates/capabilities/images` | authenticated image loading and caching: covers, pages, avatars, banners; eviction | `gatuno-http`, `gatuno-store` |
 | capability | `gatuno-device` | `crates/capabilities/device` | the biometric prompt port; the gate that allows one prompt at a time; four watchable values: "prompt showing", set by the gate, and "device can authenticate", lifecycle and network, supplied by the shell | |
 | domain | `gatuno-preferences` | `crates/domains/preferences` | the kept settings file, protected values in the secret store, typed watchable values | |
-| domain | `gatuno-account` | `crates/domains/account` | everything fetched from the profile endpoint: cache and fetch | |
+| domain | `gatuno-account` | `crates/domains/account` | everything that comes from the profile endpoint: the watchable profile, its cache and fetch, the avatar and banner uploads | |
 | domain | `gatuno-content` | `crates/domains/content` | cached books and chapters, chapter manifest, read-through fetch, cover pins, the sensitive-content filter | `gatuno-preferences` |
 | domain | `gatuno-progress` | `crates/domains/progress` | reading progress, read marks, merge, push and pull, MQTT handling, the sync status and Retry | `gatuno-content` |
 | domain | `gatuno-downloads` | `crates/domains/downloads` | queue, files, storage counts, auto-download, new-chapter ledger | `gatuno-content`, `gatuno-preferences` |
@@ -234,6 +234,13 @@ Notes on the table:
   features. A response that carries a `Content-Encoding` reaches the caller as
   the bytes the server sent, with its `Content-Encoding` and `Content-Length`
   headers kept.
+- **`http`** gives one request its own timeouts when it asks for them (#415):
+  a send and a receive timeout in place of the 3 s receive timeout of
+  `SYNC-O6`. reqwest does not say when the body of a request has gone out, so
+  the answer must start within the sum of the two, and each later part of the
+  body within the receive timeout. A wait that runs out is the transient
+  failure. The uploads of `account` use 60 s and 30 s (`USER-C10`); no other
+  request sets them.
 - **`http`** has one GraphQL call (#371): a `POST` of the operation and its
   typed variables to `/graphql` through the request path of every other
   request, so the origin rule, the refresh after a 401, the generation rule,
@@ -469,6 +476,8 @@ value as something a higher tier can watch:
 - `session`: the auth state (signed out, or signed in as a user).
 - `http`: reachability of the server.
 - `preferences`: each setting.
+- `account`: the profile (the guest, or the signed-in user with the last
+  profile known of them) and the summary of it that a top bar shows.
 - `device`: the app lifecycle, the network, "device can authenticate" and
   "prompt showing".
 
@@ -490,8 +499,10 @@ watched value crosses as a `subscribe…(listener)` export that returns a
 (`android-native/core`, package `com.gatuno.core.stream`). The auth state
 (`Session.authState()`: signed out, or the user id and the roles, never a
 token), the reachability (`Http.reachability()`), the theme choice
-(`Preferences.appTheme()`) and the reader values (`Preferences.readerValues()`,
-#483) cross this way. The bridge
+(`Preferences.appTheme()`), the reader values (`Preferences.readerValues()`,
+#483) and the profile summary (`Account.subscribeProfileSummary`: the guest, or
+signed in with the display name and the avatar URL, each of which is none until
+it is known; no email, role, ban status or date) cross this way. The bridge
 is `crates/ffi/src/stream.rs`. A crate's file under `crates/ffi/src/` declares
 the listener interface of its value and passes its `Watch<T>` to
 `Gate::subscribe`; the bridge itself does not change for a new value.
@@ -1079,6 +1090,37 @@ while paused, once, and starts no timer.
 decoded from the token) as part of the auth state; `account` owns everything
 fetched from the profile endpoint. When a refresh is refused, `session` only
 reports "session ended"; the app tier runs the sign-out flow.
+
+**The profile** (#415). `account` watches the auth state itself, on a task it
+starts when it is built. Its watched value is the guest until a user is signed
+in, then that user with their cached profile, then each refresh or upload
+(`USER-C6`). A user with no cached profile shows as signed in with no profile
+until the first fetch answers.
+
+- Each change of the auth state to signed in, the state found at start
+  included, starts one `GET /users/me` (`USER-C5`); no screen starts it. A
+  failed fetch keeps what is shown. A later change stops a fetch still
+  running, so a sign-out never waits for the server.
+- The fetch goes through the read-through helper: the network first, the
+  cached profile of that user when the server cannot be reached, and the typed
+  offline error when nothing is cached.
+- The last profile is one row of the `account_profile` table, with the user
+  it belongs to. It is read only for that user (`USER-C4`). The clear call
+  deletes the row; the sign-out sequence calls it (#555).
+- Every fetch and upload reads the session's (generation, user id) when it
+  starts. The row is written only while that pair is still the session's, and
+  the check and the write hold the lock of the store, as the clear does: a
+  clear that follows the detach step also removes a row written just before
+  it. The watched value is set under the same check. So a result that arrives
+  after a sign-out, or for another generation or user, is neither cached nor
+  shown.
+- An upload takes the path of a file. Its type is read from its first bytes
+  (PNG, JPEG or WebP, `USER-G2`) and its size is checked (5 MB for an avatar,
+  10 MB for a banner) before anything is sent; then the file goes to
+  `PATCH /users/me/avatar` or `/users/me/banner` as one multipart part named
+  `file`, named after its kind and its type, never after the file on the
+  device. The failures are a closed type: unsupported type, too large with
+  the limit, forbidden, network, unknown, signed out (`USER-C9`, `USER-C11`).
 
 **Session rules** (d45): credentials are attached only to the origin that
 issued them. Only a refused refresh ends the session: a 401, or a 403 with the

@@ -258,6 +258,89 @@ fn a_response_slower_than_the_receive_timeout_is_transient() {
     });
 }
 
+#[test]
+fn a_request_with_its_own_timeouts_outlasts_the_receive_timeout() {
+    run!(async {
+        let api = HttpMock::start().await;
+        let slow = ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(4));
+        serve(api.server(), "/slow", slow).await;
+        let patient = std::time::Duration::from_secs(30);
+        let reply = client!(&api, Some(&api.uri()))
+            .get("/slow")
+            .timeouts(patient, patient)
+            .send()
+            .await;
+        assert_eq!(reply.map(|reply| reply.status().as_u16()), Ok(200));
+    });
+}
+
+#[test]
+fn a_request_with_its_own_timeouts_is_transient_when_the_answer_starts_too_late() {
+    run!(async {
+        let api = HttpMock::start().await;
+        let slow = ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(4));
+        serve(api.server(), "/slow", slow).await;
+        let short = std::time::Duration::from_millis(500);
+        let reply = client!(&api, Some(&api.uri()))
+            .get("/slow")
+            .timeouts(short, short)
+            .send()
+            .await;
+        assert_eq!(reply.map(|_| ()), Err(HttpError::Transient));
+    });
+}
+
+/// A server that answers at once with the head and the first half of a 10 byte body, then stalls
+/// for `stall` before the other half.
+fn stalling_server(stall: std::time::Duration) -> std::io::Result<String> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let uri = format!("http://{}", listener.local_addr()?);
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept()?;
+        stream.read_exact(&mut [0; 16])?;
+        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n01234")?;
+        stream.flush()?;
+        std::thread::sleep(stall);
+        stream.write_all(b"56789")
+    });
+    Ok(uri)
+}
+
+/// What a request with `receive` as its timeout makes of a body that stalls for two seconds
+/// after its first part.
+async fn body_stalled_for_two_seconds(
+    uri: &str,
+    receive: std::time::Duration,
+) -> Result<usize, HttpError> {
+    let api = HttpMock::start().await;
+    let http = client!(&api, None);
+    let send = std::time::Duration::from_secs(30);
+    let reply = http.get(uri).timeouts(send, receive).send().await;
+    reply.map(|reply| reply.body().len())
+}
+
+/// Fails when the per-chunk timeout of the body is removed: the head arrives at once, so only
+/// the wait for the next part can end the request.
+#[test]
+fn a_body_that_stalls_between_parts_for_longer_than_the_receive_timeout_is_transient() {
+    let uri = stalling_server(std::time::Duration::from_secs(2)).expect("server");
+    let outcome = run!(body_stalled_for_two_seconds(
+        &uri,
+        std::time::Duration::from_millis(500)
+    ));
+    assert_eq!(outcome, Err(HttpError::Transient));
+}
+
+#[test]
+fn a_body_that_stalls_between_parts_for_less_than_the_receive_timeout_is_read_whole() {
+    let uri = stalling_server(std::time::Duration::from_secs(2)).expect("server");
+    let outcome = run!(body_stalled_for_two_seconds(
+        &uri,
+        std::time::Duration::from_secs(10)
+    ));
+    assert_eq!(outcome, Ok(10));
+}
+
 const LIMIT: u64 = 1024;
 
 #[test]

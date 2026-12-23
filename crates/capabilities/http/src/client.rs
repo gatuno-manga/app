@@ -19,7 +19,7 @@ use crate::reachability::{Health, Link, Monitor, Reachability, drive};
 use crate::refresh::{HttpRefresh, carries_bearer, renew, retries_after_401};
 use crate::request::{RequestBuilder, Spec, Target};
 use crate::response::Response;
-use crate::transport::{Reply, SentRequest, Transport, WireResponse};
+use crate::transport::{Limits, Reply, SentRequest, Transport, WireResponse};
 use crate::watch::Watch;
 
 /// What the client is built from, all values: `Core` (#380) reads the bootstrap file and the
@@ -425,7 +425,7 @@ async fn follow(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<Landed
         let (sent, bearer) = http.sent_by(&hop)?;
         // Only a 401 of a retriable URL is worth a refresh.
         let bearer = bearer.filter(|_| http.retriable(&hop.url));
-        let reply = http.link.transport.send_capped(sent, spec.max_body).await;
+        let reply = http.link.transport.send_within(sent, limits_of(spec)).await;
         http.observe(&hop.url, &reply);
         let wire = reply?;
         match redirect(&hop, &wire) {
@@ -434,6 +434,13 @@ async fn follow(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<Landed
         }
     }
     Err(HttpError::TooManyRedirects)
+}
+
+const fn limits_of(spec: &Spec) -> Limits {
+    Limits {
+        max_body: spec.max_body,
+        timeouts: spec.timeouts,
+    }
 }
 
 /// Not an excluded URL, and the caller set no `Authorization` of its own.

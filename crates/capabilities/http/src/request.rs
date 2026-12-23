@@ -1,5 +1,7 @@
 //! The builder a caller fills in and sends.
 
+use std::time::Duration;
+
 use bytes::Bytes;
 use http::{HeaderMap, HeaderName, HeaderValue, Method};
 
@@ -14,6 +16,16 @@ pub enum Target {
     Path(String),
     /// A full URL, sent as it is. It gets credentials only when it is the server origin.
     Url(String),
+}
+
+/// The timeouts of one request that needs more time than the client's own (`SYNC-O6`), such as
+/// an upload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Timeouts {
+    /// How long sending the request may take.
+    pub send: Duration,
+    /// How long the client waits for the answer, and then for each next part of it.
+    pub receive: Duration,
 }
 
 /// A target starting with `/` is a path, anything else is a full URL.
@@ -34,6 +46,8 @@ pub struct Spec {
     pub(crate) body: Option<Bytes>,
     /// The most bytes of response body to read, if limited.
     pub(crate) max_body: Option<u64>,
+    /// The timeouts of this request, when it has its own.
+    pub(crate) timeouts: Option<Timeouts>,
     /// The first thing wrong with the request, reported by `send`.
     pub(crate) failure: Option<HttpError>,
 }
@@ -68,6 +82,7 @@ impl<'client> RequestBuilder<'client> {
                 headers: HeaderMap::new(),
                 body: None,
                 max_body: None,
+                timeouts: None,
                 failure: None,
             },
         }
@@ -93,6 +108,16 @@ impl<'client> RequestBuilder<'client> {
     #[must_use]
     pub const fn max_body(mut self, bytes: u64) -> Self {
         self.spec.max_body = Some(bytes);
+        self
+    }
+
+    /// Gives the request its own timeouts in place of the client's: `send` to send it and
+    /// `receive` to wait for the answer, then for each next part of the body. The client cannot
+    /// tell when the request has gone out, so the answer must start within the sum of the two.
+    /// A wait that runs out fails with [`HttpError::Transient`].
+    #[must_use]
+    pub const fn timeouts(mut self, send: Duration, receive: Duration) -> Self {
+        self.spec.timeouts = Some(Timeouts { send, receive });
         self
     }
 

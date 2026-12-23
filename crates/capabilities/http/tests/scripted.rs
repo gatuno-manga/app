@@ -251,6 +251,45 @@ fn a_request_with_no_answer_ends_with_the_callers_time_bound() {
     assert_eq!(http.recorded().len(), 1);
 }
 
+/// How long a request with a 60 s send and a 30 s receive timeout waited, and what it ended with.
+async fn timed_upload(http: &Http) -> (Duration, Result<u16, HttpError>) {
+    let start = gatuno_testkit::time::Instant::now();
+    let request = http
+        .patch("/users/me/avatar")
+        .timeouts(Duration::from_secs(60), Duration::from_secs(30));
+    let outcome = request.send().await;
+    (
+        start.elapsed(),
+        outcome.map(|reply| reply.status().as_u16()),
+    )
+}
+
+#[test]
+fn a_request_with_its_own_timeouts_gives_up_when_no_answer_starts_within_their_sum() {
+    let http = on_server!(|_sent| Box::pin(std::future::pending()));
+    let (waited, outcome) = run!(timed_upload(&http));
+    assert_eq!(outcome, Err(HttpError::Transient));
+    assert_eq!(waited, Duration::from_secs(90));
+}
+
+async fn late(seconds: u64) -> Reply {
+    gatuno_testkit::time::sleep(Duration::from_secs(seconds)).await;
+    Ok(response(200))
+}
+
+/// An answer that takes `seconds`.
+fn after(seconds: u64) -> impl Fn(SentRequest) -> ReplyFuture + Send + Sync + 'static {
+    move |_sent| Box::pin(late(seconds))
+}
+
+#[test]
+fn a_request_with_its_own_timeouts_takes_an_answer_that_starts_just_inside_them() {
+    let http = on_server!(after(89));
+    let (waited, outcome) = run!(timed_upload(&http));
+    assert_eq!(outcome, Ok(200));
+    assert_eq!(waited, Duration::from_secs(89));
+}
+
 #[test]
 fn with_no_server_a_path_fails_at_once_and_sends_nothing() {
     let http = client!(None, always(200));
@@ -475,4 +514,7 @@ fn the_timeouts_are_five_seconds_to_connect_and_three_to_receive() {
 fn the_endpoints_are_constants() {
     assert_eq!(gatuno_http::endpoint::AUTH_REFRESH, "/auth/refresh");
     assert_eq!(gatuno_http::endpoint::HEALTH_LIVENESS, "/health/liveness");
+    assert_eq!(gatuno_http::endpoint::USERS_ME, "/users/me");
+    assert_eq!(gatuno_http::endpoint::USERS_ME_AVATAR, "/users/me/avatar");
+    assert_eq!(gatuno_http::endpoint::USERS_ME_BANNER, "/users/me/banner");
 }
