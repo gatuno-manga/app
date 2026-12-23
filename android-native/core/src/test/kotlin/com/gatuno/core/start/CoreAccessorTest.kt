@@ -23,6 +23,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -102,6 +103,77 @@ class CoreAccessorTest {
         } finally {
             release.countDown()
             pool.shutdownNow()
+        }
+    }
+
+    /**
+     * Releases [CALLERS] threads from a barrier into [call] at the same moment and returns
+     * what each got. [called] is counted down by each thread just before it calls.
+     */
+    private fun race(
+        called: CountDownLatch,
+        call: suspend () -> CoreInit,
+    ): List<CoreInit> {
+        val barrier = CyclicBarrier(CALLERS)
+        val pool = Executors.newFixedThreadPool(CALLERS)
+        try {
+            val answers =
+                List(CALLERS) {
+                    pool.submit<CoreInit> {
+                        barrier.await(WAIT_SECONDS, TimeUnit.SECONDS)
+                        called.countDown()
+                        runBlocking { call() }
+                    }
+                }
+            return answers.map { it.get(WAIT_SECONDS, TimeUnit.SECONDS) }
+        } finally {
+            pool.shutdownNow()
+        }
+    }
+
+    @Test
+    fun threadsReleasedTogetherWhileNoAttemptExistsBuildOneCore() {
+        // The window between "no attempt" and "attempt stored" is a few instructions wide, so
+        // the race is run many times: without the lock some round builds twice.
+        repeat(ROUNDS) { round ->
+            val called = CountDownLatch(CALLERS)
+            val calls = AtomicInteger()
+            val accessor =
+                CoreAccessor({
+                    calls.incrementAndGet()
+                    // Holds the build until every thread has gone into the accessor.
+                    called.await(WAIT_SECONDS, TimeUnit.SECONDS)
+                    FakeCore()
+                })
+
+            val cores = race(called) { accessor.await() }.map { core(it) }
+
+            assertEquals("round $round", 1, calls.get())
+            assertEquals("round $round", 1, cores.distinct().size)
+        }
+    }
+
+    @Test
+    fun aRetryRacedByManyThreadsBuildsOneMoreCore() {
+        repeat(ROUNDS) { round ->
+            val called = CountDownLatch(CALLERS)
+            val calls = AtomicInteger()
+            val accessor =
+                CoreAccessor({
+                    if (calls.incrementAndGet() == 1) throw InitException.StorageUnavailable()
+                    called.await(WAIT_SECONDS, TimeUnit.SECONDS)
+                    FakeCore()
+                })
+            assertTrue(runBlocking { accessor.await() } is CoreInit.Failed)
+
+            val cores =
+                race(called) {
+                    accessor.retry()
+                    accessor.await()
+                }.map { core(it) }
+
+            assertEquals("round $round", 2, calls.get())
+            assertEquals("round $round", 1, cores.distinct().size)
         }
     }
 
@@ -225,6 +297,7 @@ class CoreAccessorTest {
 
     private companion object {
         const val CALLERS = 8
+        const val ROUNDS = 300
         const val WAIT_SECONDS = 30L
     }
 }

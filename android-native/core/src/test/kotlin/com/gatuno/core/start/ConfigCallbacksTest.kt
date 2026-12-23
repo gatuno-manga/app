@@ -48,26 +48,43 @@ class ConfigCallbacksTest {
     }
 
     @Test
-    fun theCheckFindsAnImplementationThatNamesTheAccessor() {
-        val offender =
-            """
-            internal class Prompt(context: Context) : Activity(), BiometricPrompt {
-                suspend fun core() = awaitCore(context)
-            }
-            """.trimIndent()
-        assertTrue(IMPLEMENTS.containsMatchIn(offender))
-        assertTrue(ACCESSOR_NAMES.any { it in offender })
+    fun theCheckFindsANamedAndAnAnonymousImplementationThatNamesTheAccessor() {
+        val offenders =
+            listOf(
+                "internal class Prompt(context: Context) : Activity(), BiometricPrompt {\n" +
+                    "    suspend fun core() = awaitCore(context)\n}",
+                "val prompt = object : BiometricPrompt {\n" +
+                    "    override suspend fun prompt(f: CredentialFallback) = awaitCore(context)\n}",
+                "val store = object : Closeable, SecretStore {\n    fun again() = retryCoreInit(context)\n}",
+                "object Store : SecretStore {\n    val start = com.gatuno.core.start.CoreInit::class\n}",
+            )
+        for (offender in offenders) {
+            assertTrue(offender, IMPLEMENTS.containsMatchIn(offender))
+            assertTrue(offender, ACCESSOR_NAMES.any { it in offender })
+        }
+    }
+
+    @Test
+    fun theCheckDoesNotTakeAUseOfAnInterfaceForAnImplementation() {
+        val uses =
+            listOf(
+                "class Holder(private val store: SecretStore) {\n}",
+                "val failure = SecretStoreFailure.Transient()",
+                "import com.gatuno.core.ffi.BiometricPrompt",
+            )
+        for (use in uses) assertTrue(use, !IMPLEMENTS.containsMatchIn(use))
     }
 
     private companion object {
         /**
-         * The supertype list of a class (after its constructor) or of an object that names an
-         * interface of the record. A function that returns one matches too; the test that pins
-         * the list of files shows it.
+         * The supertype list of a class (after its constructor) or of an object, named or
+         * anonymous (`object : BiometricPrompt`), that names an interface of the record. A
+         * function that returns one matches too; the test that pins the list of files shows it.
          */
         val IMPLEMENTS =
             Regex(
-                """(?:\)|\b(?:class|object)\s+\w+)\s*:\s*[^{}=]*?\b(?:SecretStore|BiometricPrompt)\b(?!\w)(?!\s*\.)""",
+                """(?:\)|\b(?:class|object)(?:\s+\w+)?)\s*:\s*[^{}=]*?""" +
+                    """\b(?:SecretStore|BiometricPrompt)\b(?!\w)(?!\s*\.)""",
             )
 
         /** How code reaches the accessor: its two functions, or anything else of their package. */
