@@ -11,7 +11,14 @@ use gatuno_store::{Database, Migration};
 use super::rows;
 use crate::domain::{Book, BookPage, CacheError, ListQuery};
 
-/// The migrations of the crate's set. A book keeps `relations_known` as 0 until a response
+/// The migrations of the crate's set.
+///
+/// Version 3 is the tag list and the author list, each a
+/// whole answer replaced as one, with `content_list_loads` saying which was ever loaded (a list
+/// loaded empty is not a list never loaded); they are apart from `content_tags` and
+/// `content_authors`, which hold only what books mention.
+///
+/// A book keeps `relations_known` as 0 until a response
 /// carried its authors, tags and sensitive content; `last_accessed_at` is what the eviction of
 /// #547 reads.
 pub const MIGRATIONS: &[Migration] = &[
@@ -52,6 +59,20 @@ pub const MIGRATIONS: &[Migration] = &[
               PRIMARY KEY (book_id, name));",
     },
     super::chapter_cache::MIGRATION,
+    Migration {
+        version: 3,
+        sql: "CREATE TABLE content_tag_list (\
+              id TEXT PRIMARY KEY, \
+              name TEXT NOT NULL, \
+              position INTEGER NOT NULL); \
+          CREATE TABLE content_author_list (\
+              id TEXT PRIMARY KEY, \
+              name TEXT NOT NULL, \
+              position INTEGER NOT NULL); \
+          CREATE TABLE content_list_loads (\
+              list TEXT PRIMARY KEY, \
+              cached_at INTEGER NOT NULL);",
+    },
 ];
 
 /// The cached books, and the session a write is checked against.

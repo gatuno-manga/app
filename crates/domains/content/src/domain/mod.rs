@@ -5,6 +5,7 @@ mod book;
 mod chapter;
 mod chapter_port;
 mod error;
+mod labels;
 mod page;
 mod ports;
 mod query;
@@ -17,6 +18,7 @@ pub use crate::domain::chapter::{
 };
 pub use crate::domain::chapter_port::ChapterRepository;
 pub use crate::domain::error::{CacheError, ContentError};
+pub use crate::domain::labels::LabelRepository;
 pub use crate::domain::page::{BookPage, Loaded, Origin};
 pub use crate::domain::ports::{BookRepository, PortFuture};
 pub use crate::domain::query::{
