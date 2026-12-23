@@ -13,4 +13,7 @@ pub enum TestkitError {
     /// `architecture.toml` could not be read.
     #[error("architecture table error: {0}")]
     Table(#[from] gatuno_architecture::CheckError),
+    /// The test session could not be set up.
+    #[error("test session error")]
+    Session,
 }
