@@ -38,6 +38,8 @@ mod logging;
 #[cfg(target_os = "android")]
 pub mod platform_verifier;
 mod preferences;
+#[cfg(feature = "test-probes")]
+mod probe_screen;
 mod profile;
 mod progress;
 mod reader;

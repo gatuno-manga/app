@@ -14,8 +14,8 @@ private const val VERIFIER_GROUP_MODULE = "org.rustls:rustls-platform-verifier"
 /**
  * Builds the Rust core (`crates/ffi`) for Android with cargo-ndk, generates its Kotlin
  * bindings and wires both into every variant of the module, so `assemble*` needs nothing
- * checked in. Debug builds enable the `test-probes` feature (a panicking call for the
- * instrumented test); release builds never do.
+ * checked in. Debug builds enable the `test-probes` feature (a panicking call and the probe
+ * screen object for the instrumented tests); release builds never do.
  *
  * Also pulls the Android half of rustls-platform-verifier at the version of the matching
  * crate in Cargo.lock (a mismatch breaks the JNI lookups at runtime) and fails the build
@@ -98,7 +98,7 @@ class RustCoreConventionPlugin : Plugin<Project> {
                 workspaceDir.set(workspace)
                 library.set(build.flatMap { it.jniLibsDir.file("arm64-v8a/libgatuno_ffi.so") })
                 config.set(workspace.resolve("crates/ffi/uniffi.toml"))
-                forbidden.set(if (probes) emptyList() else listOf("probePanic"))
+                forbidden.set(if (probes) emptyList() else listOf("probePanic", "probeScreen"))
                 outputDir.set(layout.buildDirectory.dir("rust/$variant/kotlin"))
             }
         build to generate
