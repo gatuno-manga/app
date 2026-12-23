@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gatuno_app::bootstrap::{self, Bootstrap};
-use gatuno_app::config::{Config, CoverDir, PageCacheDir};
+use gatuno_app::config::{Config, CoverDir, PageCacheDir, SettingsFile};
 use gatuno_app::recovery;
 use gatuno_app::sign_out::{self, ClearSessionPending};
 use gatuno_store::{MigrationSet, Migrations};
@@ -213,8 +213,13 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
 
     let each = Order { steps, gate };
     let landing = found.landing;
+    // `capabilities` takes the record, and `preferences` is built after it.
+    let settings = (
+        config.settings_file.clone(),
+        Arc::clone(&config.secret_store),
+    );
     let capabilities = capabilities(config, &found, &each)?;
-    let domains = domains(&capabilities, &each);
+    let domains = domains(&capabilities, &each, &settings);
     Ok(Crates {
         capabilities,
         domains,
@@ -237,8 +242,7 @@ fn capabilities(
     let secrets = config.secret_store;
     let slot = Arc::<LateRefreshPort>::clone(&port);
     let session = session::Session::open(each.gate_for("session"), secrets, slot)?;
-    let device_id = found.device_id.as_str();
-    let client = gatuno_http::Config::new(session.inner(), found.server.clone(), device_id);
+    let (client, broker) = clients(&session, found);
     let http = http::Http::open(each.gate_for("http"), client)?;
     port.fill(http.inner().refresh_port());
     let (prompt, start) = (config.biometric_prompt, config.device_start);
@@ -251,10 +255,23 @@ fn capabilities(
         store: Arc::new(store),
         session: Arc::new(session),
         http: Arc::new(http),
-        realtime: Arc::new(realtime::Realtime::build(each.gate_for("realtime"))),
+        realtime: Arc::new(realtime::Realtime::open(each.gate_for("realtime"), broker)?),
         images: Arc::new(images::Images::over(each.gate_for("images"), images)),
         device: Arc::new(device::Device::over(each.gate_for("device"), prompt, start)),
     })
+}
+
+/// What the two network clients are built from: the session, the server of the bootstrap file
+/// and the device id.
+fn clients(
+    session: &session::Session,
+    found: &Bootstrap,
+) -> (gatuno_http::Config, gatuno_realtime::Config) {
+    let (server, device_id) = (found.server.clone(), found.device_id.as_str());
+    (
+        gatuno_http::Config::new(session.inner(), server.clone(), device_id),
+        gatuno_realtime::Config::new(session.inner(), server, device_id),
+    )
 }
 
 /// The two directories of the config record that `images` writes in.
@@ -274,8 +291,16 @@ fn account_wiring(built: &Capabilities) -> gatuno_account::Wiring {
     }
 }
 
-fn domains(built: &Capabilities, each: &Order<'_>) -> Domains {
-    let preferences = preferences::Preferences::build(each.gate_for("preferences"));
+/// The settings file and the secret store, which is where `preferences` keeps its values.
+type SettingsHome = (SettingsFile, Arc<dyn gatuno_session::SecretStore>);
+
+fn domains(built: &Capabilities, each: &Order<'_>, settings: &SettingsHome) -> Domains {
+    let (file, secrets) = settings;
+    let preferences = preferences::Preferences::open(
+        each.gate_for("preferences"),
+        file.as_path(),
+        Arc::clone(secrets),
+    );
     let account = account::Account::open(each.gate_for("account"), account_wiring(built));
     Domains {
         preferences: Arc::new(preferences),

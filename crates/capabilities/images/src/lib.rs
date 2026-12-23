@@ -41,7 +41,7 @@ use sha2::{Digest, Sha256};
 
 use bound::{Bound, FreeSpace};
 use flight::{Flights, Route};
-use index::{Download, Index, Shelf, Stored};
+use index::{Download, Index, Pinning, Shelf, Stored};
 
 /// The most bytes one image file may have: 20 MiB. The page cache uses the same value.
 pub const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
@@ -80,6 +80,43 @@ const MIGRATIONS: &[Migration] = &[
                   source TEXT NOT NULL, \
                   bytes INTEGER NOT NULL, \
                   used INTEGER NOT NULL);",
+    },
+    // The recency order and the total of each table, so that a hit and an eviction read a
+    // few rows whatever the table holds (#668). `MAX(used)` is one seek of the index, and an
+    // eviction walks it from the oldest file.
+    //
+    // The invariant of `image_totals`: the row of a table holds the sum of `bytes` of its
+    // rows. The triggers keep it with every insert of a row, every delete and every update
+    // of `bytes`, in the transaction of the statement, so a write that is rolled back leaves
+    // it as it was. They add to the row and do not create it: when it is not there (a store
+    // restored without its rows), the index counts the files and writes it at the next
+    // eviction, which every write runs. The index replaces a row with a DELETE and an
+    // INSERT, never with `INSERT OR REPLACE`, whose delete fires no trigger.
+    Migration {
+        version: 3,
+        sql: "CREATE INDEX image_files_used ON image_files (used); \
+              CREATE INDEX page_files_used ON page_files (used); \
+              CREATE TABLE image_totals (\
+                  store TEXT PRIMARY KEY NOT NULL, \
+                  bytes INTEGER NOT NULL) WITHOUT ROWID; \
+              INSERT INTO image_totals (store, bytes) \
+                  SELECT 'image_files', COALESCE(SUM(bytes), 0) FROM image_files; \
+              INSERT INTO image_totals (store, bytes) \
+                  SELECT 'page_files', COALESCE(SUM(bytes), 0) FROM page_files; \
+              CREATE TRIGGER image_files_added AFTER INSERT ON image_files BEGIN \
+                  UPDATE image_totals SET bytes = bytes + NEW.bytes WHERE store = 'image_files'; END; \
+              CREATE TRIGGER image_files_removed AFTER DELETE ON image_files BEGIN \
+                  UPDATE image_totals SET bytes = bytes - OLD.bytes WHERE store = 'image_files'; END; \
+              CREATE TRIGGER image_files_resized AFTER UPDATE OF bytes ON image_files BEGIN \
+                  UPDATE image_totals SET bytes = bytes + NEW.bytes - OLD.bytes \
+                  WHERE store = 'image_files'; END; \
+              CREATE TRIGGER page_files_added AFTER INSERT ON page_files BEGIN \
+                  UPDATE image_totals SET bytes = bytes + NEW.bytes WHERE store = 'page_files'; END; \
+              CREATE TRIGGER page_files_removed AFTER DELETE ON page_files BEGIN \
+                  UPDATE image_totals SET bytes = bytes - OLD.bytes WHERE store = 'page_files'; END; \
+              CREATE TRIGGER page_files_resized AFTER UPDATE OF bytes ON page_files BEGIN \
+                  UPDATE image_totals SET bytes = bytes + NEW.bytes - OLD.bytes \
+                  WHERE store = 'page_files'; END;",
     },
 ];
 
@@ -223,9 +260,10 @@ impl Images {
     #[must_use]
     pub fn build(directories: Directories, database: Arc<Database>, http: Arc<Http>) -> Self {
         let Directories { covers, pages } = directories;
-        let covers = shelved(covers, COVER_TABLE);
+        let covers = shelved(covers, COVER_TABLE, Pinning::ByOwners);
         let covers = Index::new(covers, Arc::clone(&database), Bound::Fixed(COVER_CAP_BYTES));
-        let pages = Index::new(shelved(pages, PAGE_TABLE), database, PAGE_BOUND);
+        let pages = shelved(pages, PAGE_TABLE, Pinning::Never);
+        let pages = Index::new(pages, database, PAGE_BOUND);
         covers.sweep();
         pages.sweep();
         Self {
@@ -371,8 +409,12 @@ fn forget_missing(pages: &Index, key: Option<&str>) {
     }
 }
 
-const fn shelved(directory: PathBuf, table: &'static str) -> Shelf {
-    Shelf { directory, table }
+const fn shelved(directory: PathBuf, table: &'static str, pinning: Pinning) -> Shelf {
+    Shelf {
+        directory,
+        table,
+        pinning,
+    }
 }
 
 impl Migrations for Images {

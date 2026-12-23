@@ -196,6 +196,27 @@ two are single runs), for every candidate. The candidates do not differ here.
 - **(d) raw primitives.** Fastest and simplest, but throws away typing at the
   boundary, which is the reason for the Rust lint regime.
 
+## Addendum (2026-12-23, #483): numbers that only travel outbound
+
+A number may cross as a primitive, without a newtype and a value class, when
+both conditions hold:
+
+- it only travels from Rust to Kotlin, for display: no exported command takes
+  it as an argument;
+- its unit is named where Kotlin reads it: in the field name, or in a closed
+  `unit` enum beside the value when one record type serves several units.
+
+The rule above protects a value that a call site into Rust could confuse with
+another of the same primitive (a book id where a chapter id is expected). A
+number that is never an argument has no such call site. The reader values of
+`preferences` are the first case: the font size, the line height and the two
+spacings cross as `StepperValue { value: u8, unit, limit }` in fields named
+with their unit, and every write of one is a step command that carries no
+number. A number that Kotlin sends back to Rust still crosses as a value class.
+
+Status of the addendum: taken by the coordinator of #483, to be confirmed by
+the owner.
+
 ## Reproduce
 
 The fixture, harness and scripts are committed in [`0002/`](0002/README.md) with

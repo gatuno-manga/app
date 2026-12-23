@@ -1,11 +1,14 @@
 //! The settings file and the typed values, on a temporary directory (#420).
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
 
 use gatuno_preferences::{
     BookType, DownloadNetwork, PreferencesError, SensitiveContent, Settings, SettingsFile, Theme,
-    open,
+    Watch, open,
 };
 use gatuno_testkit::FakeSecretStore;
 use serde_json::Value;
@@ -20,6 +23,15 @@ fn fresh() -> Result<(TempDir, PathBuf, Settings), Box<dyn std::error::Error>> {
 
 fn json(path: &Path) -> Result<Value, Box<dyn std::error::Error>> {
     Ok(serde_json::from_str(&std::fs::read_to_string(path)?)?)
+}
+
+/// The change the watch has ready, without waiting: `None` when nothing changed.
+fn ready<T: Clone + Send + Sync>(watch: &mut Watch<T>) -> Option<T> {
+    let mut context = Context::from_waker(Waker::noop());
+    match pin!(watch.changed()).poll(&mut context) {
+        Poll::Ready(value) => value,
+        Poll::Pending => None,
+    }
 }
 
 #[test]
@@ -63,10 +75,9 @@ fn a_late_subscriber_sees_the_current_value_and_a_change_wakes_it() {
     let (_dir, _path, settings) = fresh().expect("ok");
     settings.set_theme(Theme::Dark).expect("ok");
     let mut late = settings.theme().subscribe();
-    assert_eq!(*late.borrow_and_update(), Theme::Dark);
+    assert_eq!(late.current(), Theme::Dark);
     settings.set_theme(Theme::Light).expect("ok");
-    assert!(late.has_changed().expect("ok"));
-    assert_eq!(*late.borrow_and_update(), Theme::Light);
+    assert_eq!(ready(&mut late), Some(Theme::Light));
 }
 
 #[test]
@@ -174,8 +185,8 @@ fn a_failed_write_restores_the_previous_value_and_returns_a_typed_error() {
         Err(PreferencesError::FileWrite)
     );
     assert_eq!(settings.theme().get(), Theme::System);
-    assert!(!watcher.has_changed().expect("ok"));
-    assert_eq!(*watcher.borrow_and_update(), Theme::System);
+    assert_eq!(ready(&mut watcher), None);
+    assert_eq!(watcher.current(), Theme::System);
 }
 
 #[test]

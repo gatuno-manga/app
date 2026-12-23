@@ -25,6 +25,10 @@ Usage examples live in `crates/core/tests/`.
   exits (each has its own port, so they do not interfere).
 - Lints forbid `panic` in functions returning `Result`, so write scenarios that
   return what they observed and assert in the `#[test]` function.
+- `MqttBroker` accepts every client and has no login. rumqttd closes a
+  connection it does not accept without answering it, so a test of a broker
+  that rejects the connect with a return code uses a listener of its own
+  (`crates/capabilities/realtime/tests/broker.rs`).
 - `rumqttd` pulls an older dependency stack; the resulting duplicate crates
   are listed in `clippy.toml` with the reason.
 - `HttpMock` is plain HTTP; `HttpsListener` is the HTTPS fixture (#562). Start
@@ -78,7 +82,7 @@ Usage examples live in `crates/core/tests/`.
   rust-feature-guard` (part of `just rust-check`) fails when the release build
   of `gatuno-ffi` resolves `test-support`, `test-roots` or `test-util`.
 - **The `test-roots` feature.** A crate that verifies server certificates
-  (`gatuno-http`; `gatuno-realtime` in #378) accepts extra root certificates
+  (`gatuno-http`, `gatuno-realtime`) accepts extra root certificates
   only in a constructor behind `test-roots = []`, off by default, with that
   exact name (#331 decision 35). No manifest enables it, `[dev-dependencies]`
   included: `just rust-test` runs the tests of every workspace crate that

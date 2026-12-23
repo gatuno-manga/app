@@ -369,7 +369,9 @@ yet; remove the tag when that issue merges.
   `arch-lint.toml` is generated from `architecture.toml`: edit the table, run
   `just rust-arch-gen` and commit both. Only the `ffi` crate
   (UniFFI) crosses into Kotlin. Newtypes cross as Kotlin value classes
-  ([ADR 0002](docs/decisions/0002-newtypes-across-uniffi.md)).
+  ([ADR 0002](docs/decisions/0002-newtypes-across-uniffi.md)); a number that
+  only travels outbound for display may cross as a primitive with its unit
+  named (the addendum of that ADR).
 - **Feature registration.** A feature edits only its own crate
   (`crates/features/<name>/`) and module (`android-native/features/<name>/`).
   Kotlin discovers modules and their `FeatureEntry` automatically; Rust has no
@@ -405,8 +407,8 @@ yet; remove the tag when that issue merges.
   GraphQL, MQTT) goes through the Rust client; Kotlin never opens HTTP. The
   bearer token, cookies and device id go only to the configured server (its API
   origin and the MQTT broker derived from the server URL); other-host images are
-  fetched without them and a redirect off the server drops them *(planned: #368,
-  #369, and #378 for MQTT; #331 decisions 7 and 9a)*.
+  fetched without them and a redirect off the server drops them (#331 decisions
+  7 and 9a).
 - **Single process.** No component sets `android:process`, and there is one
   `Core`, initialised headless without an Activity (decision 8). CI checks the
   source and the merged manifests (`just native-check`, `ci / native-build`).

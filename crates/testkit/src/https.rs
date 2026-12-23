@@ -16,11 +16,16 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::task::{AbortHandle, JoinSet, yield_now};
 use tokio::time::timeout;
 use tokio_rustls::TlsAcceptor;
+#[expect(
+    clippy::disallowed_types,
+    reason = "a test listener checks client certificates against the test CA"
+)]
+use tokio_rustls::rustls::RootCertStore;
 use tokio_rustls::rustls::crypto::aws_lc_rs::default_provider;
 use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use tokio_rustls::rustls::server::WebPkiClientVerifier;
 use tokio_rustls::rustls::version::TLS13;
-use tokio_rustls::rustls::{AlertDescription, Error as TlsError, RootCertStore, ServerConfig};
+use tokio_rustls::rustls::{AlertDescription, Error as TlsError, ServerConfig};
 
 use crate::tls::IssuedCertificate;
 use crate::{TestCa, TestkitError, Validity};
@@ -272,6 +277,11 @@ fn acceptor(issued: &IssuedCertificate) -> Result<TlsAcceptor, TestkitError> {
 }
 
 /// The same server side for TLS 1.3 only, with a client certificate of `authority` demanded.
+#[expect(
+    clippy::disallowed_types,
+    clippy::disallowed_methods,
+    reason = "a test listener checks client certificates against the test CA"
+)]
 fn demanding_acceptor(
     authority: &TestCa,
     issued: &IssuedCertificate,

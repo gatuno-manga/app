@@ -479,17 +479,18 @@ crate needs for it is `sync`; the value is set with `send_replace` or
 announced only when the value differs. `session` has two: the auth state, and a
 count of sign-ins whose tokens the secret store accepted (the app crate's
 sign-out module watches it to reset "clear session pending"; it holds no token).
-`http` and `realtime` use the same shape.
+`http`, `realtime` and `preferences` use the same shape.
 
 **To Kotlin** (#381). UniFFI has no stream type (ADR 0002, "Events"), so a
 watched value crosses as a `subscribe…(listener)` export that returns a
 `Subscription`; Kotlin wraps the pair in a `Flow` with `watchFlow`
 (`android-native/core`, package `com.gatuno.core.stream`). The auth state
 (`Session.authState()`: signed out, or the user id and the roles, never a
-token), the reachability (`Http.reachability()`) and the profile summary
-(`Account.subscribeProfileSummary`: the guest, or signed in with the display
-name and the avatar URL, each of which is none until it is known; no email,
-role, ban status or date) cross this way. The bridge
+token), the reachability (`Http.reachability()`), the theme choice
+(`Preferences.appTheme()`), the reader values (`Preferences.readerValues()`,
+#483) and the profile summary (`Account.subscribeProfileSummary`: the guest, or
+signed in with the display name and the avatar URL, each of which is none until
+it is known; no email, role, ban status or date) cross this way. The bridge
 is `crates/ffi/src/stream.rs`. A crate's file under `crates/ffi/src/` declares
 the listener interface of its value and passes its `Watch<T>` to
 `Gate::subscribe`; the bridge itself does not change for a new value.
@@ -852,6 +853,40 @@ with a typed result. The init-error screen and the log export of settings
   not lowered. The bootstrap file treats a higher version differently (see
   [Startup](#startup)); whether the two files keep two rules is in
   [Open questions](#open-questions).
+- **The reader values are the `reader` group of the settings file** (#483):
+  the reader theme, font family, alignment, font size, line height, letter and
+  word spacing, line width, "suppress italics" and the reading ruler. A choice
+  is a name and a number is an integer in the unit of its type, since the
+  workspace lints forbid floats: the font size in dp, the line height in
+  tenths (18 is 1.8), the two spacings in hundredths of an em, and the line
+  width as `"off"` or a width in `ch`. The limits, the step and the default of
+  each number are in one place, `domain/reader.rs` of the crate. A read never
+  fails: a missing key, a name the build does not know and a value of the wrong
+  JSON type read as the default, an integer out of range reads as the nearest
+  limit, and one between two steps as the step below it. A write stores only
+  the keys whose value changed, so a value the build reads as something else
+  stays in the file until the user changes that setting. A step at a limit
+  and a command for the state the value already has write nothing.
+- **The dyslexia preset keeps a snapshot in the file** (`READ-C21`): the
+  `dyslexia_snapshot` object of the `reader` group holds the values the preset
+  replaced, and is present exactly while the preset is on. The font size is
+  not in it, because the preset never touches the font size. Turning the
+  preset off restores the snapshot and removes the object, in the same write.
+- **Kotlin gets the reader values as one record** and never holds a limit:
+  each stepped number crosses as a `StepperValue`, a plain integer with its
+  unit (a closed enum) and "at the lower limit", "between" or "at the upper
+  limit", and every write of a number is a step command. The numbers are not
+  value classes: they only travel outbound, which is the exception recorded
+  in the addendum of ADR 0002. The types Kotlin would confuse with its own
+  cross under a longer name: `AppTheme` for the theme choice, and
+  `ReaderFontFamily` and `ReaderTextAlignment`. A write command answers
+  `PreferencesError`, the crate's own error, which wraps a shared code when
+  the gate refuses.
+- **The write commands apply in the order they were called.** A command is
+  queued when it is called, before its first await, and one task of the
+  runtime of `Core` runs the queue one write at a time on a blocking thread.
+  Two quick taps are therefore never stored the other way round, and a
+  caller that leaves does not undo its write.
 
 **Proposed:**
 
@@ -1148,12 +1183,40 @@ without them. The stamp is api#178. The status per row has no api issue yet
 - `realtime` is built and tested against the broker of `testkit` and waits on
   no api release (#378). api#176 and api#177 block #549, which fetches the
   fields. api#176 blocks the spike on real servers (#434).
-- The connect authenticates with the user's access token as the password, as
-  v0.4.1 does (`SYNC-C10`). The access token is the only credential.
-  `realtime` gets it through the single-flight entry of `session`, again for
-  every new attempt, and sends it only to the broker on the server's host
-  (d45). The username of the connect is in
-  [Open questions](#open-questions) (#378).
+- **What authenticates to the broker** (#378). The connect sends the user's
+  access token as the password, as v0.4.1 does (`SYNC-C10`). The access token
+  is the only credential. The username is the user id, which is the `sub` of
+  the token: the api's `mqtt-auth.controller.ts` denies a connect with any
+  other username and reads it to authorise each topic. v0.4.1 sent `jwt`. The
+  client id is `gatuno_app_<user id>_<device id>`, so a new connection of a
+  device takes over its old one.
+- `realtime` reads the token from `session` for every attempt and keeps no
+  copy between attempts. `session` hands a token out only for the origin that
+  issued it, so the token goes only to the broker on the server's host (d45).
+  When the broker rejects the connect, `realtime` has `session` refresh the
+  token through its single-flight entry before the attempt answers, unless a
+  refresh has already replaced it. The next attempt then sends the new token,
+  and a rejected token is not sent twice. No other failure refreshes.
+- One connect call is one attempt, and `realtime` never connects on its own.
+  The attempt answers with one value of a closed set: connected, insecure
+  broker refused, no broker, TLS failed, connection refused, rejected, network
+  error. Two more values say that no connection was kept because none was
+  wanted any more: "no session" (no server is set, nobody is signed in on it,
+  or the session ended or changed user while the attempt ran) and
+  "disconnected" (disconnect was called while the attempt ran). Both are the
+  "idle" status of #597. No credentials are sent for "no broker", "insecure
+  broker refused" and a missing session.
+- A connection captures (generation, user id) when it starts. When the
+  session ends or changes user, `realtime` drops an attempt that is running
+  where it stands, closes a connection that is up at once, and delivers no
+  message any more (d50); it does not wait for a disconnect call or for a
+  message. A disconnect call drops a running attempt in the same way. Such an
+  attempt answers "no session" or "disconnected" whatever it had come to, and
+  refreshes nothing. A caller subscribes to a topic with a decode function and
+  reads the decoded messages as a stream; the stream ends with its
+  connection.
+- The log line of a connect names the host and the port the client uses
+  (`SYNC-G8`). No log line holds the token.
 - TLS trust is the platform verifier, for HTTP and MQTT alike. Whether that
   alone covers self-hosted servers is the #433/#434 spike (d9, d28).
 - When live sync cannot run, progress still syncs over HTTP. After a refusal
@@ -1230,8 +1293,8 @@ call. Disconnect moves any status to "idle" and cancels a pending retry.
 
 Still open, each with its owner in [Open questions](#open-questions): the
 length of the connect timeout; the backoff values; whether `realtime` keeps
-retrying after "broker unreachable"; the cells marked open in the "Indicator"
-column; and the username of the connect.
+retrying after "broker unreachable"; and the cells marked open in the
+"Indicator" column. The username of the connect is answered above (#378).
 
 ## Images
 
@@ -1272,6 +1335,20 @@ column; and the username of the connect.
   file of the page-cache directory, downloaded by the path above (#545). The
   page cache has its own table in the migration set of `images`, and the same
   index, and so the same eviction, as the cover store. No page is pinned.
+- A hit and an eviction read a few rows, whatever the store holds (#668).
+  Each table has an index on its recency column, so the next value of the
+  recency counter is one seek and an eviction walks from the least recently
+  used file and stops at the first one it keeps. The bytes of each table are
+  a running total, one row per table in `image_totals`, kept by triggers on
+  every insert and delete of a row and every update of its bytes, so an
+  eviction sums no table. The triggers add to the row and do not create it:
+  when the row is not there, the eviction counts the files once and writes
+  it again. The pinned covers are summed only when the total is over the
+  bound, by the pins and not by the files; the page cache is declared as a
+  store with no pins, and its eviction reads none. The statements are
+  compiled once per connection (`prepare_cached`). Every statement of the
+  index is in one list, and a test compares the plan `SQLite` gives each of
+  them, so a change that brings a scan back fails it.
 - The page cache is bounded at the smaller of 512 MB (`PAGE_CAP_BYTES`) and
   one tenth of the free space of its filesystem, in integer bytes, evaluated
   on each write. When the filesystem does not say how much is free, the 512 MB

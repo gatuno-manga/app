@@ -1425,8 +1425,17 @@ dependencies = [
 name = "gatuno-realtime"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "gatuno-core",
+ "gatuno-realtime",
  "gatuno-session",
+ "gatuno-testkit",
+ "rumqttc",
+ "rustls-platform-verifier",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
