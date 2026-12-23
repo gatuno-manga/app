@@ -4,6 +4,8 @@ mod document;
 mod reader_document;
 mod setting;
 mod settings;
+mod watch;
 
 pub use setting::Setting;
 pub use settings::Settings;
+pub use watch::Watch;

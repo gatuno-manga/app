@@ -1,9 +1,12 @@
 //! Tests of the preferences binding: the two values go through the bridge, the reader record
 //! carries the limits, and each command writes through the gate.
 
+use std::future::Future;
 use std::path::Path;
+use std::pin::Pin;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::task::{Context, Waker};
 use std::time::Duration;
 
 use gatuno_core::ErrorCode;
@@ -16,8 +19,8 @@ use tempfile::TempDir;
 use tokio::runtime::{Builder, Runtime};
 
 use super::{
-    LineWidth, Preferences, PreferencesError, ReaderValues, ReaderValuesListener, Stepper,
-    ThemeListener,
+    AppThemeListener, LineWidth, Preferences, PreferencesError, ReaderValues, ReaderValuesListener,
+    StepperUnit, StepperValue,
 };
 use crate::gate::Gate;
 use crate::stream::ListenerFailure;
@@ -56,7 +59,7 @@ impl<T> Heard<T> {
     }
 }
 
-impl ThemeListener for Heard<Theme> {
+impl AppThemeListener for Heard<Theme> {
     fn value(&self, theme: Theme) -> Result<(), ListenerFailure> {
         self.note(Some(theme));
         Ok(())
@@ -98,6 +101,7 @@ fn binding(runtime: &Runtime) -> (TempDir, Preferences) {
     let directory = TempDir::new().unwrap();
     let file = directory.path().join("settings.json");
     let gate = Gate::new(runtime.handle().clone());
+    let _context = runtime.enter();
     (directory, Preferences::open(gate, &file, Arc::new(Empty)))
 }
 
@@ -108,6 +112,7 @@ fn unwritable(runtime: &Runtime) -> (TempDir, Preferences) {
     std::fs::write(&blocker, "a file, not a directory").unwrap();
     let gate = Gate::new(runtime.handle().clone());
     let file = blocker.join("settings.json");
+    let _context = runtime.enter();
     (directory, Preferences::open(gate, &file, Arc::new(Empty)))
 }
 
@@ -121,7 +126,7 @@ fn the_listener_is_told_the_theme_now_and_then_each_change() {
     let (_directory, binding) = binding(&runtime);
     binding.inner.set_theme(Theme::Dark).unwrap();
     let (heard, told) = listener();
-    let subscription = binding.subscribe_theme(heard).unwrap();
+    let subscription = binding.subscribe_app_theme(heard).unwrap();
     assert_eq!(told.recv_timeout(LIMIT).unwrap(), Some(Theme::Dark));
     binding.inner.set_theme(Theme::Light).unwrap();
     assert_eq!(told.recv_timeout(LIMIT).unwrap(), Some(Theme::Light));
@@ -151,7 +156,7 @@ fn the_listeners_are_told_closed_when_the_settings_are_gone() {
     let (themes, told_theme) = listener::<Theme>();
     let (readers, told_reader) = listener::<ReaderValues>();
     let subscriptions = (
-        binding.subscribe_theme(themes).unwrap(),
+        binding.subscribe_app_theme(themes).unwrap(),
         binding.subscribe_reader_values(readers).unwrap(),
     );
     assert!(told_theme.recv_timeout(LIMIT).unwrap().is_some());
@@ -162,20 +167,29 @@ fn the_listeners_are_told_closed_when_the_settings_are_gone() {
     drop(subscriptions);
 }
 
+const fn pixels(value: u8, limit: StepLimit) -> StepperValue {
+    let unit = StepperUnit::DensityPixels;
+    StepperValue { value, unit, limit }
+}
+
+const fn tenths(value: u8, limit: StepLimit) -> StepperValue {
+    let unit = StepperUnit::TenthsOfFontSize;
+    StepperValue { value, unit, limit }
+}
+
+const fn hundredths(value: u8, limit: StepLimit) -> StepperValue {
+    let unit = StepperUnit::HundredthsOfEm;
+    StepperValue { value, unit, limit }
+}
+
 #[test]
 fn the_default_record_has_the_values_of_v0_4_1_in_their_units() {
     let values = ReaderValues::from(gatuno_preferences::ReaderValues::default());
-    let stepper = |value, limit| Stepper { value, limit };
-    assert_eq!(values.font_size_dp, stepper(19, StepLimit::Between));
-    assert_eq!(values.line_height_tenths, stepper(18, StepLimit::Between));
-    assert_eq!(
-        values.letter_spacing_hundredths,
-        stepper(0, StepLimit::AtLower)
-    );
-    assert_eq!(
-        values.word_spacing_hundredths,
-        stepper(0, StepLimit::AtLower)
-    );
+    assert_eq!(values.font_size_dp, pixels(19, StepLimit::Between));
+    assert_eq!(values.line_height_tenths, tenths(18, StepLimit::Between));
+    let none = hundredths(0, StepLimit::AtLower);
+    assert_eq!(values.letter_spacing_hundredths, none);
+    assert_eq!(values.word_spacing_hundredths, none);
     assert_eq!(values.line_width.width, LineWidth::Off);
     assert_eq!(values.line_width.limit, StepLimit::AtLower);
     assert_eq!(values.dyslexia_preset, DyslexiaPreset::Disabled);
@@ -194,27 +208,61 @@ fn at_limit(number: ReaderNumber, direction: StepDirection) -> ReaderValues {
 
 #[test]
 fn the_record_says_at_which_limit_each_number_is() {
-    let stepper = |value, limit| Stepper { value, limit };
     let (raise, lower) = (StepDirection::Increase, StepDirection::Decrease);
     let size = |direction| at_limit(ReaderNumber::FontSize, direction).font_size_dp;
-    assert_eq!(size(lower), stepper(14, StepLimit::AtLower));
-    assert_eq!(size(raise), stepper(28, StepLimit::AtUpper));
+    assert_eq!(size(lower), pixels(14, StepLimit::AtLower));
+    assert_eq!(size(raise), pixels(28, StepLimit::AtUpper));
     let height = |direction| at_limit(ReaderNumber::LineHeight, direction).line_height_tenths;
-    assert_eq!(height(lower), stepper(12, StepLimit::AtLower));
-    assert_eq!(height(raise), stepper(22, StepLimit::AtUpper));
+    assert_eq!(height(lower), tenths(12, StepLimit::AtLower));
+    assert_eq!(height(raise), tenths(22, StepLimit::AtUpper));
 }
 
 #[test]
 fn the_record_says_at_which_limit_each_spacing_is() {
-    let stepper = |value, limit| Stepper { value, limit };
     let raise = StepDirection::Increase;
     let letters = at_limit(ReaderNumber::LetterSpacing, raise).letter_spacing_hundredths;
-    assert_eq!(letters, stepper(10, StepLimit::AtUpper));
+    assert_eq!(letters, hundredths(10, StepLimit::AtUpper));
     let words = at_limit(ReaderNumber::WordSpacing, raise).word_spacing_hundredths;
-    assert_eq!(words, stepper(32, StepLimit::AtUpper));
+    assert_eq!(words, hundredths(32, StepLimit::AtUpper));
     let width = at_limit(ReaderNumber::LineWidth, raise).line_width;
     assert_eq!(width.width, LineWidth::Chars { chars: 100 });
     assert_eq!(width.limit, StepLimit::AtUpper);
+}
+
+type Call<'call> = Pin<Box<dyn Future<Output = Result<(), PreferencesError>> + 'call>>;
+
+/// One command per theme, each polled once in call order, as a Kotlin `suspend` call is when
+/// it is made. None has finished yet when the next one is called.
+fn called_back_to_back<'call>(
+    binding: &'call Preferences,
+    themes: &[ReaderTheme],
+) -> Vec<Call<'call>> {
+    let mut context = Context::from_waker(Waker::noop());
+    let call = |theme: &ReaderTheme| -> Call<'call> { Box::pin(binding.set_reader_theme(*theme)) };
+    let mut calls: Vec<Call<'call>> = themes.iter().map(call).collect();
+    for call in &mut calls {
+        let _first = call.as_mut().poll(&mut context);
+    }
+    calls
+}
+
+#[test]
+fn commands_called_back_to_back_apply_in_the_order_they_were_called() {
+    let runtime = runtime();
+    let (directory, binding) = binding(&runtime);
+    let round = [
+        ReaderTheme::Sepia,
+        ReaderTheme::HighContrast,
+        ReaderTheme::Standard,
+        ReaderTheme::Cream,
+    ];
+    let themes = round.repeat(10);
+    for call in called_back_to_back(&binding, &themes) {
+        runtime.block_on(call).unwrap();
+    }
+    assert_eq!(record(&binding).theme, ReaderTheme::Cream);
+    let file = std::fs::read_to_string(directory.path().join("settings.json")).unwrap();
+    assert!(file.contains(r#""theme": "cream""#), "{file}");
 }
 
 #[test]
@@ -287,7 +335,7 @@ fn a_refusing_gate_fails_every_command_and_subscription_and_writes_nothing() {
     let preset = binding.set_dyslexia_preset(DyslexiaPreset::Enabled);
     assert_eq!(runtime.block_on(preset), refused);
     let (themes, _told) = listener::<Theme>();
-    assert_eq!(binding.subscribe_theme(themes).map(drop), Err(code));
+    assert_eq!(binding.subscribe_app_theme(themes).map(drop), Err(code));
     let (readers, _told) = listener::<ReaderValues>();
     assert_eq!(
         binding.subscribe_reader_values(readers).map(drop),

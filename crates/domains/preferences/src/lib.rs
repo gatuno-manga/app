@@ -10,7 +10,7 @@ pub mod application;
 pub mod domain;
 
 pub use adapters::{SecretProtected, SettingsFile};
-pub use application::{Setting, Settings};
+pub use application::{Setting, Settings, Watch};
 pub use domain::{
     BookType, DeviceCredential, DownloadNetwork, DownloadRules, DyslexiaPreset, FontFamily,
     FontSize, Italics, LetterSpacing, LineChars, LineHeight, LineWidth, LockMode, LockSnapshot,

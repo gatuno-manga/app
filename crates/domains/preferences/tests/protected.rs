@@ -56,8 +56,7 @@ fn the_values_persist_and_a_late_subscriber_sees_them() {
         .set_device_credential(DeviceCredential::Denied)
         .expect("ok");
     let reopened = open(dir.path().join("settings.json"), store);
-    let mut late = reopened.watch_lock();
-    let lock = *late.borrow_and_update();
+    let lock = reopened.watch_lock().current();
     assert_eq!(lock.mode, ProtectedRead::Value(LockMode::Enabled));
     assert_eq!(lock.grace_seconds, ProtectedRead::Value(0));
     assert_eq!(

@@ -6,13 +6,16 @@
 
 #![cfg(test)]
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::pin;
 use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
 
 use gatuno_preferences::{
     DyslexiaPreset, FontFamily, Italics, LineWidth, PreferencesError, ReaderNumber, ReaderStyle,
     ReaderTheme, ReaderValues, ReadingRuler, Settings, StepDirection, StepLimit, TextAlignment,
-    open,
+    Watch, open,
 };
 use gatuno_testkit::FakeSecretStore;
 use serde_json::Value;
@@ -22,6 +25,15 @@ use StepDirection::{Decrease, Increase};
 
 /// More steps than the longest range has.
 const MANY: usize = 40;
+
+/// The change the watch has ready, without waiting: `None` when nothing changed.
+fn ready<T: Clone + Send + Sync>(watch: &mut Watch<T>) -> Option<T> {
+    let mut context = Context::from_waker(Waker::noop());
+    match pin!(watch.changed()).poll(&mut context) {
+        Poll::Ready(value) => value,
+        Poll::Pending => None,
+    }
+}
 
 fn settings_at(path: &Path) -> Settings {
     open(path.to_path_buf(), Arc::new(FakeSecretStore::new()))
@@ -180,11 +192,11 @@ fn one_step_below_the_smallest_line_width_gives_off() {
 /// step at a limit does not even create), and no watcher is woken.
 fn a_step_changes_nothing(settings: &Settings, path: &Path, step: (ReaderNumber, StepDirection)) {
     let before = (settings.reader().get(), std::fs::read(path).ok());
-    let watcher = settings.reader().subscribe();
+    let mut watcher = settings.reader().subscribe();
     settings.step_reader(step.0, step.1).expect("ok");
     assert_eq!(settings.reader().get(), before.0);
     assert_eq!(std::fs::read(path).ok(), before.1);
-    assert!(!watcher.has_changed().expect("ok"));
+    assert_eq!(ready(&mut watcher), None);
 }
 
 /// At each limit of `number` the value says so and the step past it changes nothing; one step
@@ -277,10 +289,29 @@ fn a_line_width_out_of_range_is_clamped_to_the_nearest_limit() {
 }
 
 #[test]
-fn a_number_too_large_for_any_integer_type_is_clamped_and_not_a_failure() {
-    let values = stored(r#"{"font_size":18446744073709551615,"line_height":-9223372036854775808}"#);
+fn a_number_at_the_ends_of_the_integer_types_is_clamped_and_not_a_failure() {
+    let group = r#"{"font_size":18446744073709551615,"line_height":-9223372036854775808}"#;
+    let values = stored(group);
     assert_eq!(values.font_size.get(), 28);
     assert_eq!(values.style.line_height.get(), 12);
+}
+
+#[test]
+fn a_number_past_every_integer_type_is_clamped_and_not_a_failure() {
+    let group = r#"{"font_size":18446744073709551616,"line_height":-9223372036854775809,
+        "letter_spacing":1e300,"word_spacing":-1e300,"line_width":99999999999999999999999}"#;
+    let values = stored(group);
+    assert_eq!(values.font_size.get(), 28);
+    assert_eq!(
+        numbers(&values.style),
+        [Some(12), Some(10), Some(0), Some(100)]
+    );
+}
+
+#[test]
+fn a_number_with_a_fraction_reads_as_the_default_also_out_of_range() {
+    let values = stored(r#"{"font_size":99.5,"line_height":1.8,"letter_spacing":-0.5}"#);
+    assert_eq!(values, ReaderValues::default());
 }
 
 #[test]
@@ -553,12 +584,11 @@ fn a_late_watcher_sees_the_current_values_first_and_then_a_change() {
     let (_dir, _path, settings) = fresh();
     settings.set_reader_theme(ReaderTheme::Sepia).expect("ok");
     let mut late = settings.reader().subscribe();
-    assert_eq!(late.borrow_and_update().style.theme, ReaderTheme::Sepia);
+    assert_eq!(late.current().style.theme, ReaderTheme::Sepia);
     settings
         .step_reader(ReaderNumber::FontSize, Increase)
         .expect("ok");
-    assert!(late.has_changed().expect("ok"));
-    let told = *late.borrow_and_update();
+    let told = ready(&mut late).expect("a change");
     assert_eq!(told.font_size.get(), 20);
     assert_eq!(told.limit(ReaderNumber::FontSize), StepLimit::Between);
 }
@@ -608,6 +638,62 @@ fn every_alignment_reads_back_after_a_reopen() {
     }
 }
 
+/// Every stored name, pinned: renaming one would read every file that holds it as the default.
+#[test]
+fn every_choice_is_stored_under_its_pinned_name() {
+    let themes = ["standard", "sepia", "cream", "high_contrast"];
+    assert_eq!(THEMES.map(ReaderTheme::as_wire), themes);
+    let families = ["serif", "sans", "lexend", "atkinson", "open_dyslexic"];
+    assert_eq!(FAMILIES.map(FontFamily::as_wire), families);
+    let alignments = ["left", "center", "justify"];
+    assert_eq!(ALIGNMENTS.map(TextAlignment::as_wire), alignments);
+    let italics = [Italics::Shown, Italics::Suppressed].map(Italics::as_wire);
+    assert_eq!(italics, ["shown", "suppressed"]);
+    let rulers = [ReadingRuler::Disabled, ReadingRuler::Enabled].map(ReadingRuler::as_wire);
+    assert_eq!(rulers, ["off", "on"]);
+}
+
+#[test]
+fn every_pinned_name_reads_back_to_its_choice() {
+    let themes = ["standard", "sepia", "cream", "high_contrast"];
+    assert_eq!(themes.map(ReaderTheme::from_wire), THEMES.map(Some));
+    let families = ["serif", "sans", "lexend", "atkinson", "open_dyslexic"];
+    assert_eq!(families.map(FontFamily::from_wire), FAMILIES.map(Some));
+    let alignments = ["left", "center", "justify"];
+    assert_eq!(
+        alignments.map(TextAlignment::from_wire),
+        ALIGNMENTS.map(Some)
+    );
+    let italics = ["shown", "suppressed"].map(Italics::from_wire);
+    assert_eq!(italics, [Italics::Shown, Italics::Suppressed].map(Some));
+    let rulers = ["off", "on"].map(ReadingRuler::from_wire);
+    assert_eq!(
+        rulers,
+        [ReadingRuler::Disabled, ReadingRuler::Enabled].map(Some)
+    );
+}
+
+const THEMES: [ReaderTheme; 4] = [
+    ReaderTheme::Standard,
+    ReaderTheme::Sepia,
+    ReaderTheme::Cream,
+    ReaderTheme::HighContrast,
+];
+
+const FAMILIES: [FontFamily; 5] = [
+    FontFamily::Serif,
+    FontFamily::Sans,
+    FontFamily::Lexend,
+    FontFamily::Atkinson,
+    FontFamily::OpenDyslexic,
+];
+
+const ALIGNMENTS: [TextAlignment; 3] = [
+    TextAlignment::Left,
+    TextAlignment::Center,
+    TextAlignment::Justify,
+];
+
 /// The settings over a path that cannot be written: its parent is a file.
 fn unwritable() -> (TempDir, Settings) {
     let dir = TempDir::new().expect("ok");
@@ -632,8 +718,8 @@ fn a_failed_write_keeps_the_previous_values_and_returns_a_typed_error() {
         failed
     );
     assert_eq!(settings.reader().get(), ReaderValues::default());
-    assert!(!watcher.has_changed().expect("ok"));
-    assert_eq!(*watcher.borrow_and_update(), ReaderValues::default());
+    assert_eq!(ready(&mut watcher), None);
+    assert_eq!(watcher.current(), ReaderValues::default());
 }
 
 #[test]

@@ -2,20 +2,27 @@
 //! which Kotlin watches, and the write commands of the reader values (#483).
 //!
 //! Records, objects and error mapping go here and in no other file; a task that exports another
-//! setting appends to it. The reader numbers cross as plain integers in the unit their field
-//! names, with where each sits in its range: Kotlin never sends one back, since every write of a
-//! number is a step command, so the limits stay in Rust.
+//! setting appends to it. The reader numbers cross as plain integers with their unit and where
+//! each sits in its range (the addendum of ADR 0002): Kotlin never sends one back, since every
+//! write of a number is a step command, so the limits stay in Rust.
+//!
+//! The types Kotlin would confuse with one of its own cross under a longer name: the theme
+//! choice is `AppTheme` beside `ReaderTheme`, and the font family and the alignment are
+//! `ReaderFontFamily` and `ReaderTextAlignment`, apart from the Compose types of those names.
+//! The crate keeps its names; the aliases below are the only place that knows both.
 
+use std::future::Future;
 use std::panic::resume_unwind;
 use std::path::Path;
 use std::sync::Arc;
 
 use gatuno_core::ErrorCode;
 use gatuno_preferences::{
-    DyslexiaPreset, FontFamily, Italics, ReaderNumber, ReaderTheme, ReadingRuler, Settings,
-    StepDirection, StepLimit, TextAlignment, Theme,
+    DyslexiaPreset, FontFamily as ReaderFontFamily, Italics, ReaderNumber, ReaderTheme,
+    ReadingRuler, Settings, StepDirection, StepLimit, TextAlignment as ReaderTextAlignment,
+    Theme as AppTheme,
 };
-use tokio::sync::watch;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinError;
 
 use crate::gate::Gate;
@@ -26,20 +33,27 @@ use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
 #[derive(Debug, uniffi::Object)]
 pub struct Preferences {
     inner: Arc<Settings>,
+    /// The write commands, in the order they were called.
+    writes: mpsc::UnboundedSender<Write>,
     gate: Gate,
 }
 
 impl Preferences {
-    /// Opens the settings over the file of the config record and the secret store. The one
-    /// place `gatuno_preferences` is built. A missing or corrupt file gives the defaults, so it
-    /// cannot fail.
+    /// Opens the settings over the file of the config record and the secret store, and starts
+    /// the task that runs the write commands. The one place `gatuno_preferences` is built. A
+    /// missing or corrupt file gives the defaults, so it cannot fail. It runs inside the
+    /// runtime of `Core`.
     pub(crate) fn open(
         gate: Gate,
         file: &Path,
         secrets: Arc<dyn gatuno_session::SecretStore>,
     ) -> Self {
+        let inner = Arc::new(gatuno_preferences::open(file.to_path_buf(), secrets));
+        let (writes, queued) = mpsc::unbounded_channel();
+        tokio::spawn(run_writes(Arc::clone(&inner), queued));
         Self {
-            inner: Arc::new(gatuno_preferences::open(file.to_path_buf(), secrets)),
+            inner,
+            writes,
             gate,
         }
     }
@@ -49,25 +63,68 @@ impl Preferences {
     pub(crate) fn settings(&self) -> &Settings {
         &self.inner
     }
+
+    /// Puts `command` in the queue now, before the first await of its caller, and answers the
+    /// future of its result. Commands therefore apply in the order they were called: two quick
+    /// taps cannot be stored the other way round. A refusing gate queues nothing.
+    fn queue(&self, command: Command) -> impl Future<Output = Answer> + Send + 'static {
+        let (reply, answer) = oneshot::channel();
+        let queued = self.gate.enter().map_err(PreferencesError::from);
+        let sent = queued.and_then(|()| self.send(Write { command, reply }));
+        answered(sent, answer)
+    }
+
+    fn send(&self, write: Write) -> Answer {
+        // The task ends only with the runtime of `Core`.
+        self.writes.send(write).map_err(|_| stopped_core())
+    }
 }
 
-/// One write command of the reader values. It runs off the async workers, since a write waits
-/// for the disk.
+/// What a write command answers.
+type Answer = Result<(), PreferencesError>;
+
+/// One write command of the reader values.
 type Command =
     Box<dyn FnOnce(&Settings) -> Result<(), gatuno_preferences::PreferencesError> + Send>;
 
-async fn written(settings: Arc<Settings>, command: Command) -> Result<(), PreferencesError> {
-    let done = tokio::task::spawn_blocking(move || command(&settings)).await;
-    Ok(done.map_err(stopped)??)
+/// A queued command and where its result goes.
+struct Write {
+    command: Command,
+    reply: oneshot::Sender<Result<Answer, JoinError>>,
 }
 
-/// A command that did not finish: its panic goes on to Kotlin as the gate's does, and a
-/// command cancelled because the runtime stopped is `Transient`.
-fn stopped(failure: JoinError) -> PreferencesError {
-    let cancelled = |_| ErrorCode::Transient.into();
+/// A command the core stopped under: `Transient`, as the gate answers.
+fn stopped_core() -> PreferencesError {
+    ErrorCode::Transient.into()
+}
+
+/// The result of a queued command. Its panic goes on to Kotlin as the gate's does.
+async fn answered(sent: Answer, answer: oneshot::Receiver<Result<Answer, JoinError>>) -> Answer {
+    sent?;
+    let done = answer.await.map_err(|_| stopped_core())?;
+    done.map_err(unwound)?
+}
+
+fn unwound(failure: JoinError) -> PreferencesError {
+    let cancelled = |_| stopped_core();
     failure
         .try_into_panic()
         .map_or_else(cancelled, |payload| resume_unwind(payload))
+}
+
+/// Runs the queued commands one at a time, in order, each on a blocking thread since a write
+/// waits for the disk. It ends when the object is dropped, and releases the settings then.
+async fn run_writes(settings: Arc<Settings>, mut queued: mpsc::UnboundedReceiver<Write>) {
+    while let Some(write) = queued.recv().await {
+        let target = Arc::clone(&settings);
+        let command = write.command;
+        let done = tokio::task::spawn_blocking(move || command(&target)).await;
+        // A caller that left does not want the answer; the write happened all the same.
+        write
+            .reply
+            .send(done.map(|result| result.map_err(Into::into)))
+            .ok();
+    }
 }
 
 #[uniffi::export]
@@ -78,12 +135,12 @@ impl Preferences {
     /// # Errors
     ///
     /// The code of the gate, when the core refuses every command.
-    pub fn subscribe_theme(
+    pub fn subscribe_app_theme(
         &self,
-        listener: Arc<dyn ThemeListener>,
+        listener: Arc<dyn AppThemeListener>,
     ) -> Result<Arc<Subscription>, ErrorCode> {
-        let watched = Receiver(self.inner.theme().subscribe());
-        self.gate.subscribe(watched, ThemeSink(listener))
+        let watched = self.inner.theme().subscribe();
+        self.gate.subscribe(watched, AppThemeSink(listener))
     }
 
     /// Tells `listener` the reader values now and then each change, until the subscription is
@@ -96,7 +153,7 @@ impl Preferences {
         &self,
         listener: Arc<dyn ReaderValuesListener>,
     ) -> Result<Arc<Subscription>, ErrorCode> {
-        let watched = Receiver(self.inner.reader().subscribe());
+        let watched = self.inner.reader().subscribe();
         self.gate.subscribe(watched, ReaderValuesSink(listener))
     }
 
@@ -107,7 +164,7 @@ impl Preferences {
     /// [`PreferencesError`]: the write failed, or the gate refused; the previous value stays.
     pub async fn set_reader_theme(&self, theme: ReaderTheme) -> Result<(), PreferencesError> {
         let command: Command = Box::new(move |settings| settings.set_reader_theme(theme));
-        let write = written(Arc::clone(&self.inner), command);
+        let write = self.queue(command);
         self.gate.run(write).await
     }
 
@@ -116,9 +173,9 @@ impl Preferences {
     /// # Errors
     ///
     /// [`PreferencesError`]: the write failed, or the gate refused; the previous value stays.
-    pub async fn set_font_family(&self, family: FontFamily) -> Result<(), PreferencesError> {
+    pub async fn set_font_family(&self, family: ReaderFontFamily) -> Result<(), PreferencesError> {
         let command: Command = Box::new(move |settings| settings.set_font_family(family));
-        let write = written(Arc::clone(&self.inner), command);
+        let write = self.queue(command);
         self.gate.run(write).await
     }
 
@@ -129,10 +186,10 @@ impl Preferences {
     /// [`PreferencesError`]: the write failed, or the gate refused; the previous value stays.
     pub async fn set_text_alignment(
         &self,
-        alignment: TextAlignment,
+        alignment: ReaderTextAlignment,
     ) -> Result<(), PreferencesError> {
         let command: Command = Box::new(move |settings| settings.set_text_alignment(alignment));
-        let write = written(Arc::clone(&self.inner), command);
+        let write = self.queue(command);
         self.gate.run(write).await
     }
 
@@ -143,7 +200,7 @@ impl Preferences {
     /// [`PreferencesError`]: the write failed, or the gate refused; the previous value stays.
     pub async fn set_italics(&self, italics: Italics) -> Result<(), PreferencesError> {
         let command: Command = Box::new(move |settings| settings.set_italics(italics));
-        let write = written(Arc::clone(&self.inner), command);
+        let write = self.queue(command);
         self.gate.run(write).await
     }
 
@@ -154,7 +211,7 @@ impl Preferences {
     /// [`PreferencesError`]: the write failed, or the gate refused; the previous value stays.
     pub async fn set_reading_ruler(&self, ruler: ReadingRuler) -> Result<(), PreferencesError> {
         let command: Command = Box::new(move |settings| settings.set_reading_ruler(ruler));
-        let write = written(Arc::clone(&self.inner), command);
+        let write = self.queue(command);
         self.gate.run(write).await
     }
 
@@ -170,7 +227,7 @@ impl Preferences {
         direction: StepDirection,
     ) -> Result<(), PreferencesError> {
         let command: Command = Box::new(move |settings| settings.step_reader(number, direction));
-        let write = written(Arc::clone(&self.inner), command);
+        let write = self.queue(command);
         self.gate.run(write).await
     }
 
@@ -185,7 +242,7 @@ impl Preferences {
         preset: DyslexiaPreset,
     ) -> Result<(), PreferencesError> {
         let command: Command = Box::new(move |settings| settings.set_dyslexia_preset(preset));
-        let write = written(Arc::clone(&self.inner), command);
+        let write = self.queue(command);
         self.gate.run(write).await
     }
 }
@@ -227,18 +284,19 @@ impl From<gatuno_preferences::PreferencesError> for PreferencesError {
     }
 }
 
-/// The theme choice (`SET-C2`). Declared again here so `UniFFI` implements its traits for the
-/// crate's type itself; the compiler checks that the list matches.
+/// The theme choice of the app (`SET-C2`), `Theme` in the crate. Declared again here so
+/// `UniFFI` implements its traits for the crate's type itself; the compiler checks that the
+/// list matches.
 #[uniffi::remote(Enum)]
-pub enum Theme {
+pub enum AppTheme {
     System,
     Light,
     Dark,
 }
 
-/// The font family of the text reader (`READ-C16`).
+/// The font family of the text reader (`READ-C16`), `FontFamily` in the crate.
 #[uniffi::remote(Enum)]
-pub enum FontFamily {
+pub enum ReaderFontFamily {
     Serif,
     Sans,
     Lexend,
@@ -246,9 +304,9 @@ pub enum FontFamily {
     OpenDyslexic,
 }
 
-/// The paragraph alignment (`READ-C16`).
+/// The paragraph alignment of the text reader (`READ-C16`), `TextAlignment` in the crate.
 #[uniffi::remote(Enum)]
-pub enum TextAlignment {
+pub enum ReaderTextAlignment {
     Left,
     Center,
     Justify,
@@ -310,11 +368,25 @@ pub enum StepLimit {
     AtUpper,
 }
 
-/// One stepped number and where it sits in its range.
+/// The unit of a stepped number. The record carries it, so a stepper row that is handed one
+/// [`StepperValue`] formats it without knowing which field of [`ReaderValues`] it came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum StepperUnit {
+    /// Density-independent pixels (dp).
+    DensityPixels,
+    /// Tenths of the font size: 18 is a line height of 1.8.
+    TenthsOfFontSize,
+    /// Hundredths of an em: 5 is 0.05 em.
+    HundredthsOfEm,
+}
+
+/// One stepped number, its unit and where it sits in its range.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
-pub struct Stepper {
-    /// The number, in the unit the field that holds this record names.
+pub struct StepperValue {
+    /// The number, in `unit`.
     pub value: u8,
+    /// The unit of `value`.
+    pub unit: StepperUnit,
     /// Whether it is at its lower or its upper limit.
     pub limit: StepLimit,
 }
@@ -355,9 +427,9 @@ pub struct ReaderValues {
     /// The reader theme.
     pub theme: ReaderTheme,
     /// The font family.
-    pub font_family: FontFamily,
+    pub font_family: ReaderFontFamily,
     /// The paragraph alignment.
-    pub alignment: TextAlignment,
+    pub alignment: ReaderTextAlignment,
     /// Whether italics are drawn.
     pub italics: Italics,
     /// Whether the reading ruler is on.
@@ -365,33 +437,23 @@ pub struct ReaderValues {
     /// Whether the dyslexia preset is on.
     pub dyslexia_preset: DyslexiaPreset,
     /// The font size in dp.
-    pub font_size_dp: Stepper,
+    pub font_size_dp: StepperValue,
     /// The line height in tenths of the font size: 18 is 1.8.
-    pub line_height_tenths: Stepper,
+    pub line_height_tenths: StepperValue,
     /// The extra letter spacing in hundredths of an em: 5 is 0.05 em.
-    pub letter_spacing_hundredths: Stepper,
+    pub letter_spacing_hundredths: StepperValue,
     /// The extra word spacing in hundredths of an em: 16 is 0.16 em.
-    pub word_spacing_hundredths: Stepper,
+    pub word_spacing_hundredths: StepperValue,
     /// The line width limit.
     pub line_width: LineWidthStepper,
-}
-
-/// The numbers of the record, with their limits.
-const fn stepper(
-    values: &gatuno_preferences::ReaderValues,
-    number: ReaderNumber,
-    value: u8,
-) -> Stepper {
-    Stepper {
-        value,
-        limit: values.limit(number),
-    }
 }
 
 impl From<gatuno_preferences::ReaderValues> for ReaderValues {
     fn from(values: gatuno_preferences::ReaderValues) -> Self {
         let style = values.style;
-        let number = |name, value| stepper(&values, name, value);
+        let limit = |number| values.limit(number);
+        let (size, height) = (values.font_size.get(), style.line_height.get());
+        let (letters, words) = (style.letter_spacing.get(), style.word_spacing.get());
         Self {
             theme: style.theme,
             font_family: style.font_family,
@@ -399,26 +461,38 @@ impl From<gatuno_preferences::ReaderValues> for ReaderValues {
             italics: style.italics,
             reading_ruler: style.reading_ruler,
             dyslexia_preset: values.preset(),
-            font_size_dp: number(ReaderNumber::FontSize, values.font_size.get()),
-            line_height_tenths: number(ReaderNumber::LineHeight, style.line_height.get()),
-            letter_spacing_hundredths: number(
-                ReaderNumber::LetterSpacing,
-                style.letter_spacing.get(),
-            ),
-            word_spacing_hundredths: number(ReaderNumber::WordSpacing, style.word_spacing.get()),
+            font_size_dp: pixels(size, limit(ReaderNumber::FontSize)),
+            line_height_tenths: tenths(height, limit(ReaderNumber::LineHeight)),
+            letter_spacing_hundredths: hundredths(letters, limit(ReaderNumber::LetterSpacing)),
+            word_spacing_hundredths: hundredths(words, limit(ReaderNumber::WordSpacing)),
             line_width: LineWidthStepper {
                 width: style.line_width.into(),
-                limit: values.limit(ReaderNumber::LineWidth),
+                limit: limit(ReaderNumber::LineWidth),
             },
         }
     }
 }
 
+const fn pixels(value: u8, limit: StepLimit) -> StepperValue {
+    let unit = StepperUnit::DensityPixels;
+    StepperValue { value, unit, limit }
+}
+
+const fn tenths(value: u8, limit: StepLimit) -> StepperValue {
+    let unit = StepperUnit::TenthsOfFontSize;
+    StepperValue { value, unit, limit }
+}
+
+const fn hundredths(value: u8, limit: StepLimit) -> StepperValue {
+    let unit = StepperUnit::HundredthsOfEm;
+    StepperValue { value, unit, limit }
+}
+
 /// Who is told the theme choice. A call returns at once and never calls the accessor of `Core`.
 #[uniffi::export(with_foreign)]
-pub trait ThemeListener: Send + Sync + std::fmt::Debug {
+pub trait AppThemeListener: Send + Sync + std::fmt::Debug {
     /// The theme choice: the current one first, then each change.
-    fn value(&self, theme: Theme) -> Result<(), ListenerFailure>;
+    fn value(&self, theme: AppTheme) -> Result<(), ListenerFailure>;
     /// The settings are gone: no value follows.
     fn closed(&self) -> Result<(), ListenerFailure>;
 }
@@ -434,12 +508,12 @@ pub trait ReaderValuesListener: Send + Sync + std::fmt::Debug {
 }
 
 /// The bridge's listener over the interface Kotlin implements.
-struct ThemeSink(Arc<dyn ThemeListener>);
+struct AppThemeSink(Arc<dyn AppThemeListener>);
 
-impl Listener for ThemeSink {
-    type Value = Theme;
+impl Listener for AppThemeSink {
+    type Value = AppTheme;
 
-    fn value(&self, value: Theme) -> Result<(), ListenerFailure> {
+    fn value(&self, value: AppTheme) -> Result<(), ListenerFailure> {
         self.0.value(value)
     }
 
@@ -463,19 +537,15 @@ impl Listener for ReaderValuesSink {
     }
 }
 
-/// A setting as the bridge watches it: the receiver its `Setting` hands out.
-struct Receiver<T>(watch::Receiver<T>);
-
-impl<T: Clone + Send + Sync + 'static> Watched for Receiver<T> {
+impl<T: Clone + Send + Sync + 'static> Watched for gatuno_preferences::Watch<T> {
     type Value = T;
 
     fn current(&self) -> T {
-        self.0.borrow().clone()
+        Self::current(self)
     }
 
     async fn changed(&mut self) -> Option<T> {
-        self.0.changed().await.ok()?;
-        Some(self.0.borrow_and_update().clone())
+        Self::changed(self).await
     }
 }
 

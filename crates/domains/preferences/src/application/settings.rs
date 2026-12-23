@@ -3,10 +3,9 @@
 
 use std::sync::{Arc, Mutex, PoisonError};
 
-use tokio::sync::watch;
-
 use super::document::Document;
 use super::setting::Setting;
+use super::watch::Watch;
 use crate::domain::{
     BookType, DeviceCredential, DownloadNetwork, DownloadRules, DyslexiaPreset, FontFamily,
     Italics, LockMode, LockSnapshot, LockValues, PreferencesError, ProtectedFailure, ProtectedKey,
@@ -270,9 +269,9 @@ impl Settings {
         Ok(())
     }
 
-    /// A receiver of the lock values, starting at the current ones.
+    /// A watch handle of the lock values, starting at the current ones.
     #[must_use]
-    pub fn watch_lock(&self) -> watch::Receiver<LockSnapshot> {
+    pub fn watch_lock(&self) -> Watch<LockSnapshot> {
         self.lock.subscribe()
     }
 }

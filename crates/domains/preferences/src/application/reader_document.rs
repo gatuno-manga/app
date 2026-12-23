@@ -11,7 +11,8 @@
 //!
 //! A number is an integer in the unit of its type; `line_width` is `"off"` or an integer. A
 //! missing key, a name this build does not know and a value of the wrong JSON type read as the
-//! default; an integer out of range reads as the nearest limit. None of them fails the read.
+//! default; a number out of range reads as the nearest limit, however large. None of them fails
+//! the read.
 //! `dyslexia_snapshot` is present exactly while the preset is on.
 
 use serde_json::{Map, Value};
@@ -44,12 +45,29 @@ fn text<'object>(object: &'object Object, key: &str) -> Option<&'object str> {
     object.get(key)?.as_str()
 }
 
-/// An integer of the file. One too large for `i64` is still a number out of range, not a
-/// missing value: it reads as the largest, and the caller clamps it.
+/// Two to the power of 63, the first number past `i64`.
+const PAST_I64: f64 = 9_223_372_036_854_775_808.0;
+
+/// Minus two to the power of 63, the smallest `i64`. An integer of the file this small is read
+/// as an `i64` before this is asked.
+const FIRST_I64: f64 = -9_223_372_036_854_775_808.0;
+
+/// A number `i64` cannot hold, as the nearest `i64`. `serde_json` keeps one up to `u64::MAX` as
+/// an integer and a larger or a smaller one as a float. It is still a number out of range, not
+/// a missing value, and the caller clamps it. Any other float, such as `1.8`, is `None`: this
+/// build writes integers only, so it reads as the default.
+fn saturated(value: &Value) -> Option<i64> {
+    let number = value.as_f64()?;
+    match (number >= PAST_I64, number <= FIRST_I64) {
+        (true, _) => Some(i64::MAX),
+        (false, true) => Some(i64::MIN),
+        (false, false) => None,
+    }
+}
+
+/// An integer of the file.
 fn integer_of(value: &Value) -> Option<i64> {
-    value
-        .as_i64()
-        .or_else(|| value.is_u64().then_some(i64::MAX))
+    value.as_i64().or_else(|| saturated(value))
 }
 
 fn integer(object: &Object, key: &str) -> Option<i64> {
