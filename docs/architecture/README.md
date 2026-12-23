@@ -248,7 +248,11 @@ Notes on the table:
   of the answer as the type the caller names. A 2xx answer with a non-empty
   `errors` list is a failure, also when it holds a part of the data, and so
   is a 2xx body that is not the data asked for; both map to the "server
-  error" code, as the failed query does in v0.4.1.
+  error" code, as the failed query does in v0.4.1. The one exception is an
+  `errors` entry whose `extensions.code` is `UNAUTHENTICATED` (how the api's
+  GraphQL guards refuse a token, with HTTP 200): it takes the path of a 401,
+  one refresh and one retry, then "unauthorized" (#650). A token an optional
+  guard silently drops looks like a guest answer and is not detected.
 - **There is no `sync` feature and no `downloads` feature.** Sync lives in
   `progress` (d61). v0.4.1 has no downloads screen: the download UI is part of
   `book-details` and the rules are edited in `settings` (d71).

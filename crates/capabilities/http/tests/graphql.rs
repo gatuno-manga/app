@@ -546,3 +546,76 @@ fn the_scripted_call_reaches_the_graphql_url_of_the_server() {
         assert_eq!(urls, ["https://gatuno.example/graphql"]);
     });
 }
+
+const UNAUTHENTICATED: &str = r#"{"errors":[{"message":"Unauthorized","extensions":{"code":"UNAUTHENTICATED"}}],"data":null}"#;
+
+/// `/graphql` answers [`BOOKS`] to the new token and a 200 `UNAUTHENTICATED` to anything else.
+async fn guarded_in_body(server: &MockServer) {
+    Mock::given(path(endpoint::GRAPHQL))
+        .and(header("authorization", format!("Bearer {NEW_ACCESS}")))
+        .respond_with(json_answer(200, BOOKS))
+        .mount(server)
+        .await;
+    answers(server, endpoint::GRAPHQL, json_answer(200, UNAUTHENTICATED)).await;
+}
+
+#[test]
+fn an_unauthenticated_error_in_a_200_is_refreshed_once_and_the_call_retried() {
+    run!(async {
+        let api = HttpMock::start().await;
+        guarded_in_body(api.server()).await;
+        refresh_answers(api.server(), renewed(), 1).await;
+        let app = app!(api);
+        assert_eq!(ask(&app.http).await, Ok(books()));
+        let calls = seen(api.server(), "/graphql").await;
+        assert_eq!(calls.len(), 2);
+        assert!(calls.iter().all(|call| body_of(call) == sent_body()));
+    });
+}
+
+#[test]
+fn a_second_unauthenticated_error_is_unauthorized_after_one_refresh() {
+    run!(async {
+        let api = HttpMock::start().await;
+        answers(
+            api.server(),
+            endpoint::GRAPHQL,
+            json_answer(200, UNAUTHENTICATED),
+        )
+        .await;
+        refresh_answers(api.server(), renewed(), 1).await;
+        let app = app!(api);
+        let error = ask(&app.http).await.expect_err("unauthenticated");
+        assert_eq!(error.code(), ErrorCode::Unauthorized);
+        assert_eq!(seen(api.server(), "/graphql").await.len(), 2);
+    });
+}
+
+#[test]
+fn a_refused_refresh_after_an_unauthenticated_error_ends_the_session() {
+    run!(async {
+        let api = HttpMock::start().await;
+        answers(
+            api.server(),
+            endpoint::GRAPHQL,
+            json_answer(200, UNAUTHENTICATED),
+        )
+        .await;
+        refresh_answers(api.server(), ResponseTemplate::new(401), 1).await;
+        let app = app!(api);
+        assert_eq!(ask(&app.http).await, Err(HttpError::SessionEnded));
+    });
+}
+
+#[test]
+fn another_error_code_is_not_refreshed() {
+    run!(async {
+        let api = HttpMock::start().await;
+        let body = r#"{"errors":[{"message":"x","extensions":{"code":"BAD_USER_INPUT"}}]}"#;
+        answers(api.server(), endpoint::GRAPHQL, json_answer(200, body)).await;
+        refresh_answers(api.server(), renewed(), 0).await;
+        let app = app!(api);
+        assert_eq!(ask(&app.http).await, Err(HttpError::Graphql));
+        assert_eq!(seen(api.server(), "/graphql").await.len(), 1);
+    });
+}

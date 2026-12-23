@@ -16,8 +16,8 @@ use crate::constants::{
 };
 use crate::error::{BaseUrlAlreadySet, BuildError, HttpError};
 use crate::reachability::{Health, Link, Monitor, Reachability, drive};
-use crate::refresh::{HttpRefresh, carries_bearer, renew, retries_after_401};
-use crate::request::{RequestBuilder, Spec, Target};
+use crate::refresh::{HttpRefresh, carries_bearer, is_unauthenticated, renew, retries_after_401};
+use crate::request::{Refusal, RequestBuilder, Spec, Target};
 use crate::response::Response;
 use crate::transport::{Limits, Reply, SentRequest, Transport, WireResponse};
 use crate::watch::Watch;
@@ -410,7 +410,12 @@ async fn exchange(http: &Http, spec: Spec, scope: &RequestScope) -> Result<Respo
     };
     http.ensure_current(scope)?;
     http.renew_after(refused).await?;
-    finish(follow(http, &spec, scope).await?.wire)
+    let second = follow(http, &spec, scope).await?;
+    if body_refused(&spec, &second.wire) {
+        // The new token was refused too: the same answer as a second 401.
+        return Err(HttpError::from_status(StatusCode::UNAUTHORIZED.as_u16()));
+    }
+    finish(second.wire)
 }
 
 async fn follow(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<Landed, HttpError> {
@@ -430,7 +435,7 @@ async fn follow(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<Landed
         let wire = reply?;
         match redirect(&hop, &wire) {
             Some(next) => hop = next,
-            None => return Ok(land(wire, bearer)),
+            None => return Ok(land(wire, bearer, spec)),
         }
     }
     Err(HttpError::TooManyRedirects)
@@ -448,8 +453,15 @@ fn may_carry_bearer(hop: &Hop, base: &ServerAddress) -> bool {
     !hop.headers.contains_key(AUTHORIZATION) && carries_bearer(&hop.url, base)
 }
 
-fn land(wire: WireResponse, bearer: Option<Token>) -> Landed {
-    let refused = wire.status == StatusCode::UNAUTHORIZED;
+/// A 2xx answer of a call that reads refusals in the body, and does.
+fn body_refused(spec: &Spec, wire: &WireResponse) -> bool {
+    spec.refusal == Refusal::StatusOrBody
+        && wire.status.is_success()
+        && is_unauthenticated(&wire.body)
+}
+
+fn land(wire: WireResponse, bearer: Option<Token>, spec: &Spec) -> Landed {
+    let refused = wire.status == StatusCode::UNAUTHORIZED || body_refused(spec, &wire);
     Landed {
         wire,
         expired: bearer.filter(|_| refused),
