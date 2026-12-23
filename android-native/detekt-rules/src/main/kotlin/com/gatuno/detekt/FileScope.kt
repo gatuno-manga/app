@@ -47,5 +47,8 @@ private fun PsiElement.filePath(): String =
 /** True for files of the `:testing` module, the only place a fake of a generated object is built. */
 internal fun PsiElement.isInTestingModule(): Boolean = filePath().contains("/android-native/testing/")
 
+/** True for files of a feature module, under `android-native/features/`, tests included. */
+internal fun PsiElement.isInFeatureModule(): Boolean = filePath().contains("/android-native/features/")
+
 /** True when the file's path ends with one of [suffixes] (a path relative to the repository root). */
 internal fun PsiElement.pathEndsWithAny(suffixes: List<String>): Boolean = suffixes.any { filePath().endsWith(it) }
