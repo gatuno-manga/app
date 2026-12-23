@@ -1121,7 +1121,7 @@ author decided each one; the decisions are worked into the sections above.
 | Nothing said who ends a screen's state when it leaves the back stack (`HOME-G1`, `REQ-G5`) | One object per screen, closed by its ViewModel in `onCleared` (#587) |
 | Shared components and the theme had no home (the loading button, the avatar, the reader controls) | They belong to the design-system module (#586) |
 | Start, resume and reconnect triggers had no stated source (`AUTH-C14`, `AUTH-C20`, `SYNC-C1`, `DOWN-C16`) | The app crate calls the `session` and `http` entries. Domains watch the values themselves |
-| The server URL had no owner | The app crate owns the bootstrap file. `http` takes the address from it, or starts in "no server" |
+| The server address had no owner | The app crate owns the bootstrap file. `http` takes the address from it, or starts in "no server" |
 | `welcome` and `library` have a screen and no use case | They are Kotlin modules with no Rust crate |
 | Visible sync status had no screen (`SYNC-C12`, `SYNC-A1`, `SYNC-G7`) | An indicator in the shared reader overlay bar, with a sheet and Retry |
 | Rule 2 said "more than one screen" | Rule 2 reads "more than one feature" |
