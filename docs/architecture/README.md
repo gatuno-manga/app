@@ -869,6 +869,16 @@ with a typed result. The init-error screen and the log export of settings
   not lowered. The bootstrap file treats a higher version differently (see
   [Startup](#startup)); whether the two files keep two rules is in
   [Open questions](#open-questions).
+- **A settings file that cannot be read is never overwritten** (#692). A
+  missing file is an empty document. A file that exists but cannot be read
+  (not "not found") also gives the defaults, but the first write reads it again
+  first: if it still fails, the write is refused with `FileUnreadable` (crossing
+  as `PreferencesError.FileUnreadable`, shown as a message on the screen that
+  wrote, never as a code), and once it reads, its values are loaded and
+  published and the write is applied on top of them. A file that reads but is
+  not a JSON object is corrupt: it gives the defaults, and its text is copied
+  to `settings.json.corrupt` (one copy, replaced by the next) before the first
+  write replaces it; a failure of that copy refuses the write.
 - **The reader values are the `reader` group of the settings file** (#483):
   the reader theme, font family, alignment, font size, line height, letter and
   word spacing, line width, "suppress italics" and the reading ruler. A choice

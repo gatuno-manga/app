@@ -10,18 +10,89 @@ use crate::domain::{
     BookType, DeviceCredential, DownloadNetwork, DownloadRules, DyslexiaPreset, FontFamily,
     Italics, LockMode, LockSnapshot, LockValues, PreferencesError, ProtectedFailure, ProtectedKey,
     ProtectedRead, ProtectedValues, ReaderNumber, ReaderStyle, ReaderTheme, ReaderValues,
-    ReadingRuler, SensitiveContent, SettingsText, StepDirection, TextAlignment, Theme,
+    ReadingRuler, SensitiveContent, SettingsText, SettingsTextError, StepDirection, TextAlignment,
+    Theme,
 };
 
 /// The grace period when none is stored, in whole seconds.
 const DEFAULT_GRACE_SECONDS: u32 = 60;
+
+/// What a write must do before it replaces the file.
+#[derive(Debug)]
+enum Pending {
+    /// The document is what the file holds, or the file is missing.
+    Settled,
+    /// The file exists but could not be read; the document is the defaults, not the file.
+    Unreadable,
+    /// The file held this text, which is not a JSON object; it is copied aside before the
+    /// first write replaces it.
+    Corrupt(String),
+}
+
+/// The document and what a write must do first.
+#[derive(Debug)]
+struct Store {
+    document: Document,
+    pending: Pending,
+}
+
+fn load(read: Result<Option<String>, SettingsTextError>) -> Store {
+    let Ok(text) = read else {
+        let document = Document::parse(None);
+        return Store {
+            document,
+            pending: Pending::Unreadable,
+        };
+    };
+    let document = Document::parse(text.as_deref());
+    let pending = match text {
+        Some(raw) if !Document::is_object(&raw) => Pending::Corrupt(raw),
+        _ => Pending::Settled,
+    };
+    Store { document, pending }
+}
+
+/// Reads an unreadable file again and copies a corrupt one aside; answers the document when it
+/// was loaded again.
+fn ready_to_write(
+    file: &dyn SettingsText,
+    store: &mut Store,
+) -> Result<Option<Document>, PreferencesError> {
+    let reloaded = reload(file, store)?;
+    keep_corrupt(file, store)?;
+    Ok(reloaded)
+}
+
+fn reload(
+    file: &dyn SettingsText,
+    store: &mut Store,
+) -> Result<Option<Document>, PreferencesError> {
+    if !matches!(store.pending, Pending::Unreadable) {
+        return Ok(None);
+    }
+    let read = file.read();
+    read.as_ref()
+        .map_err(|_| PreferencesError::FileUnreadable)?;
+    *store = load(read);
+    Ok(Some(store.document.clone()))
+}
+
+fn keep_corrupt(file: &dyn SettingsText, store: &mut Store) -> Result<(), PreferencesError> {
+    let Pending::Corrupt(text) = &store.pending else {
+        return Ok(());
+    };
+    let kept = file.set_aside(text);
+    kept.map_err(|_| PreferencesError::FileWrite)?;
+    store.pending = Pending::Settled;
+    Ok(())
+}
 
 /// The settings: reads, writes and watches. Built once; share it behind an `Arc`.
 #[derive(Debug)]
 pub struct Settings {
     file: Arc<dyn SettingsText>,
     protected: Arc<dyn ProtectedValues>,
-    document: Mutex<Document>,
+    document: Mutex<Store>,
     theme: Setting<Theme>,
     sensitive_content: Setting<SensitiveContent>,
     downloads: Setting<DownloadRules>,
@@ -31,19 +102,20 @@ pub struct Settings {
 
 impl Settings {
     /// Reads the file and the three protected values. A missing or corrupt file gives the
-    /// defaults, and a failed read of a protected value is a result of that value, not an error.
+    /// defaults, and so does one that cannot be read; a write then reads it again first and is
+    /// refused while it still cannot (`FileUnreadable`), so the file is never replaced unread.
+    /// A corrupt file is copied aside before the first write. A failed read of a protected value is a result of that value, not an error.
     #[must_use]
     pub fn new(file: Arc<dyn SettingsText>, protected: Arc<dyn ProtectedValues>) -> Self {
-        let text = file.read().ok().flatten();
-        let document = Document::parse(text.as_deref());
+        let store = load(file.read());
         let lock = read_lock(protected.as_ref());
         Self {
-            theme: Setting::new(document.theme()),
-            sensitive_content: Setting::new(document.sensitive_content()),
-            downloads: Setting::new(document.download_rules()),
-            reader: Setting::new(document.reader()),
+            theme: Setting::new(store.document.theme()),
+            sensitive_content: Setting::new(store.document.sensitive_content()),
+            downloads: Setting::new(store.document.download_rules()),
+            reader: Setting::new(store.document.reader()),
             lock: Setting::new(lock),
-            document: Mutex::new(document),
+            document: Mutex::new(store),
             file,
             protected,
         }
@@ -83,7 +155,7 @@ impl Settings {
     /// Stores the theme.
     ///
     /// # Errors
-    /// [`PreferencesError::FileWrite`]; the previous value stays.
+    /// [`PreferencesError::FileWrite`] or [`PreferencesError::FileUnreadable`]; the previous value stays.
     pub fn set_theme(&self, theme: Theme) -> Result<(), PreferencesError> {
         self.patch(|document| document.set_theme(theme))?;
         self.theme.publish(theme);
@@ -93,7 +165,7 @@ impl Settings {
     /// Stores the sensitive-content choice.
     ///
     /// # Errors
-    /// [`PreferencesError::FileWrite`]; the previous value stays.
+    /// [`PreferencesError::FileWrite`] or [`PreferencesError::FileUnreadable`]; the previous value stays.
     pub fn set_sensitive_content(&self, value: SensitiveContent) -> Result<(), PreferencesError> {
         self.patch(|document| document.set_sensitive_content(value))?;
         self.sensitive_content.publish(value);
@@ -103,7 +175,7 @@ impl Settings {
     /// Stores the download rule of one book type.
     ///
     /// # Errors
-    /// [`PreferencesError::FileWrite`]; the previous rules stay.
+    /// [`PreferencesError::FileWrite`] or [`PreferencesError::FileUnreadable`]; the previous rules stay.
     pub fn set_download_rule(
         &self,
         book_type: BookType,
@@ -115,15 +187,31 @@ impl Settings {
         Ok(())
     }
 
+    /// Makes the document safe to write over the file: an unreadable file is read again (and
+    /// the values it holds published), and a corrupt one is copied aside.
+    fn prepare(&self, store: &mut Store) -> Result<(), PreferencesError> {
+        let reloaded = ready_to_write(self.file.as_ref(), store)?;
+        drop(reloaded.inspect(|document| self.publish_all(document)));
+        Ok(())
+    }
+
+    fn publish_all(&self, document: &Document) {
+        self.theme.publish(document.theme());
+        self.sensitive_content.publish(document.sensitive_content());
+        self.downloads.publish(document.download_rules());
+        self.reader.publish(document.reader());
+    }
+
     /// Applies `change` to a copy of the document and writes it; the document is replaced only
     /// when the write succeeded.
     fn patch(&self, change: impl FnOnce(&mut Document)) -> Result<(), PreferencesError> {
         let mut guard = self.document.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut next = guard.clone();
+        self.prepare(&mut guard)?;
+        let mut next = guard.document.clone();
         change(&mut next);
         let written = self.file.write(&next.render());
         written.map_err(|_| PreferencesError::FileWrite)?;
-        *guard = next;
+        guard.document = next;
         drop(guard);
         Ok(())
     }
@@ -131,7 +219,7 @@ impl Settings {
     /// Stores the reader theme.
     ///
     /// # Errors
-    /// [`PreferencesError::FileWrite`]; the previous value stays.
+    /// [`PreferencesError::FileWrite`] or [`PreferencesError::FileUnreadable`]; the previous value stays.
     pub fn set_reader_theme(&self, theme: ReaderTheme) -> Result<(), PreferencesError> {
         let style = |was: ReaderStyle| ReaderStyle { theme, ..was };
         change_reader(self, |values| values.with_style(style(values.style)))
@@ -140,7 +228,7 @@ impl Settings {
     /// Stores the font family of the reader.
     ///
     /// # Errors
-    /// [`PreferencesError::FileWrite`]; the previous value stays.
+    /// [`PreferencesError::FileWrite`] or [`PreferencesError::FileUnreadable`]; the previous value stays.
     pub fn set_font_family(&self, family: FontFamily) -> Result<(), PreferencesError> {
         let style = |was: ReaderStyle| ReaderStyle {
             font_family: family,
@@ -152,7 +240,7 @@ impl Settings {
     /// Stores the paragraph alignment of the reader.
     ///
     /// # Errors
-    /// [`PreferencesError::FileWrite`]; the previous value stays.
+    /// [`PreferencesError::FileWrite`] or [`PreferencesError::FileUnreadable`]; the previous value stays.
     pub fn set_text_alignment(&self, alignment: TextAlignment) -> Result<(), PreferencesError> {
         let style = |was: ReaderStyle| ReaderStyle { alignment, ..was };
         change_reader(self, |values| values.with_style(style(values.style)))
@@ -161,7 +249,7 @@ impl Settings {
     /// Stores whether the reader draws italics.
     ///
     /// # Errors
-    /// [`PreferencesError::FileWrite`]; the previous value stays.
+    /// [`PreferencesError::FileWrite`] or [`PreferencesError::FileUnreadable`]; the previous value stays.
     pub fn set_italics(&self, italics: Italics) -> Result<(), PreferencesError> {
         let style = |was: ReaderStyle| ReaderStyle { italics, ..was };
         change_reader(self, |values| values.with_style(style(values.style)))
@@ -170,7 +258,7 @@ impl Settings {
     /// Stores whether the reading ruler is on.
     ///
     /// # Errors
-    /// [`PreferencesError::FileWrite`]; the previous value stays.
+    /// [`PreferencesError::FileWrite`] or [`PreferencesError::FileUnreadable`]; the previous value stays.
     pub fn set_reading_ruler(&self, ruler: ReadingRuler) -> Result<(), PreferencesError> {
         let style = |was: ReaderStyle| ReaderStyle {
             reading_ruler: ruler,
@@ -183,7 +271,7 @@ impl Settings {
     /// writes nothing.
     ///
     /// # Errors
-    /// [`PreferencesError::FileWrite`]; the previous value stays.
+    /// [`PreferencesError::FileWrite`] or [`PreferencesError::FileUnreadable`]; the previous value stays.
     pub fn step_reader(
         &self,
         number: ReaderNumber,
@@ -196,7 +284,7 @@ impl Settings {
     /// changes nothing and writes nothing.
     ///
     /// # Errors
-    /// [`PreferencesError::FileWrite`]; the previous values and the previous state stay.
+    /// [`PreferencesError::FileWrite`] or [`PreferencesError::FileUnreadable`]; the previous values and the previous state stay.
     pub fn set_dyslexia_preset(&self, preset: DyslexiaPreset) -> Result<(), PreferencesError> {
         change_reader(self, |values| values.with_preset(preset))
     }
@@ -287,15 +375,16 @@ fn change_reader(
         .document
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
+    settings.prepare(&mut guard)?;
     let current = settings.reader.get();
     let next = change(current);
     if next == current {
         return Ok(());
     }
-    let document = guard.with_reader(&current, &next);
+    let document = guard.document.with_reader(&current, &next);
     let written = settings.file.write(&document.render());
     written.map_err(|_| PreferencesError::FileWrite)?;
-    *guard = document;
+    guard.document = document;
     settings.reader.publish(next);
     drop(guard);
     Ok(())

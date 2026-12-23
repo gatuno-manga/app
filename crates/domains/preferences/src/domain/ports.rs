@@ -20,6 +20,13 @@ pub trait SettingsText: Send + Sync + fmt::Debug {
     /// # Errors
     /// [`SettingsTextError`] when the text was not stored.
     fn write(&self, text: &str) -> Result<(), SettingsTextError>;
+
+    /// Keeps `text`, the content of a file that is not valid settings, beside the file as
+    /// `<name>.corrupt`, replacing the copy a former call made.
+    ///
+    /// # Errors
+    /// [`SettingsTextError`] when the copy was not stored.
+    fn set_aside(&self, text: &str) -> Result<(), SettingsTextError>;
 }
 
 /// The three protected entries, by name.

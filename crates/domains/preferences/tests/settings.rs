@@ -202,3 +202,49 @@ fn a_kill_between_the_temporary_write_and_the_rename_leaves_the_old_file() {
     assert_eq!(json(&path).expect("ok")["appearance"]["theme"], "light");
     assert!(!temp.exists());
 }
+
+#[test]
+fn an_unreadable_file_is_never_overwritten() {
+    let dir = TempDir::new().expect("ok");
+    let path = dir.path().join("settings.json");
+    // A directory where the file belongs: it exists, and reading it fails (not "not found").
+    std::fs::create_dir(&path).expect("ok");
+    let settings = open(path.clone(), Arc::new(FakeSecretStore::new()));
+    assert_eq!(settings.theme().get(), Theme::System);
+    assert_eq!(
+        settings.set_theme(Theme::Dark),
+        Err(PreferencesError::FileUnreadable)
+    );
+    assert!(path.is_dir());
+    assert_eq!(settings.theme().get(), Theme::System);
+}
+
+#[test]
+fn a_file_that_becomes_readable_is_read_before_the_first_write() {
+    let dir = TempDir::new().expect("ok");
+    let path = dir.path().join("settings.json");
+    std::fs::create_dir(&path).expect("ok");
+    let settings = open(path.clone(), Arc::new(FakeSecretStore::new()));
+    assert!(settings.set_theme(Theme::Dark).is_err());
+    std::fs::remove_dir(&path).expect("ok");
+    std::fs::write(&path, r#"{"content":{"sensitive_content":"shown"}}"#).expect("ok");
+    settings.set_theme(Theme::Light).expect("ok");
+    let stored = json(&path).expect("ok");
+    assert_eq!(stored["content"]["sensitive_content"], "shown");
+    assert_eq!(stored["appearance"]["theme"], "light");
+    assert_eq!(settings.sensitive_content().get(), SensitiveContent::Shown);
+}
+
+#[test]
+fn a_corrupt_file_is_copied_aside_before_the_first_write_replaces_it() {
+    let dir = TempDir::new().expect("ok");
+    let path = dir.path().join("settings.json");
+    std::fs::write(&path, "{ not json").expect("ok");
+    let settings = open(path.clone(), Arc::new(FakeSecretStore::new()));
+    assert_eq!(settings.theme().get(), Theme::System);
+    let aside = dir.path().join("settings.json.corrupt");
+    assert!(!aside.exists());
+    settings.set_theme(Theme::Dark).expect("ok");
+    assert_eq!(std::fs::read_to_string(&aside).expect("ok"), "{ not json");
+    assert_eq!(json(&path).expect("ok")["appearance"]["theme"], "dark");
+}

@@ -8,6 +8,10 @@ pub enum PreferencesError {
     /// The settings file could not be written.
     #[error("settings file write failed")]
     FileWrite,
+    /// The settings file exists but cannot be read, so a write would replace values never read.
+    /// The write is refused and asked again the next time.
+    #[error("settings file unreadable")]
+    FileUnreadable,
     /// The protected store failed in a way that may pass; try again.
     #[error("protected value store transient failure")]
     ProtectedTransient,
