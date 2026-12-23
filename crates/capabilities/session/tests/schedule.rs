@@ -547,7 +547,9 @@ fn a_network_failure_at_startup_keeps_the_stored_token_and_the_signed_in_state()
 
 #[test]
 fn a_start_in_the_background_refreshes_the_expired_token_on_resume() {
-    // The wiring of the app crate pauses at once when the process starts in the background.
+    // Paused before the task first ran. The wiring that pauses a process started in the
+    // background is planned (#588); nothing orders it before the task, and a refresh already
+    // in flight completes (`pause_does_not_abort_a_refresh_in_flight`).
     let (paused, resumed) = run(async {
         let world = restarted(LONG_AGO, vec![renewed(10_000)])?;
         world.session.pause_refresh();

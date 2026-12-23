@@ -945,9 +945,16 @@ stays there. None of the three cases answers sign-in.
 is given. It refreshes 1 minute before expiry, backs off from 30 s to 5 min after
 a failure, and never starts a timed refresh less than 30 s after the one before.
 A token restored already expired is refreshed by that task as soon as it runs
-(`AUTH-C12`): the session has no separate startup refresh. A process that starts
-in the background is paused first, so it refreshes on resume or when the server
-is reachable.
+(`AUTH-C12`): the session has no separate startup refresh. The task may be
+paused before it first runs, as when the process starts in the background
+(the wiring that calls the pause entry is planned, #588); nothing fixes that
+order. The token is then refreshed on resume
+(`a_start_in_the_background_refreshes_the_expired_token_on_resume`), on "server
+is reachable again"
+(`reachable_again_while_paused_refreshes_once_and_starts_no_backoff`), or after
+a 401 to a request (`a_401_is_refreshed_once_and_the_request_retried_once` in
+`http`). A refresh already in flight when the pause arrives completes
+(`pause_does_not_abort_a_refresh_in_flight`).
 The delay is computed from the wall clock when it is planned: on new tokens and
 on resume, not when the clock changes. Sign-out leaves it idle. After a refused
 refresh the timer, the resume entry and the "server is reachable again" entry do

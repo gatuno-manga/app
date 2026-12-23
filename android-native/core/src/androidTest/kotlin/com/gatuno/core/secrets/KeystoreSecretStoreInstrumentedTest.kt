@@ -44,7 +44,6 @@ class KeystoreSecretStoreInstrumentedTest {
     @After
     fun tearDown() {
         root.deleteRecursively()
-        secretsDirectory(context).deleteRecursively()
         SecretOwner.entries.forEach(keys::delete)
     }
 
@@ -107,15 +106,20 @@ class KeystoreSecretStoreInstrumentedTest {
     @Test
     fun theEntriesAreInCredentialProtectedStorageThatBackupSkips() {
         val directory = secretsDirectory(context)
-        KeystoreSecretStore(directory, keys).write(SecretAddress(SecretOwner.SESSION, "token"), "a".toByteArray())
-        val entry = File(directory, "session/token").canonicalFile
-        assertTrue(entry.isFile)
-        // Credential-protected storage is open from the first unlock until the device restarts,
-        // also while the screen is locked; device-protected storage would mean direct boot.
-        assertFalse(context.isDeviceProtectedStorage)
-        assertTrue(entry.startsWith(context.noBackupFilesDir.canonicalFile))
-        assertTrue(entry.startsWith(File(context.applicationInfo.dataDir).canonicalFile))
-        assertFalse(entry.startsWith(File(context.applicationInfo.deviceProtectedDataDir).canonicalFile))
+        try {
+            KeystoreSecretStore(directory, keys).write(SecretAddress(SecretOwner.SESSION, "token"), "a".toByteArray())
+            val entry = File(directory, "session/token").canonicalFile
+            assertTrue(entry.isFile)
+            // Credential-protected storage is open from the first unlock until the device restarts,
+            // also while the screen is locked; device-protected storage would mean direct boot.
+            assertFalse(context.isDeviceProtectedStorage)
+            assertTrue(entry.startsWith(context.noBackupFilesDir.canonicalFile))
+            assertTrue(entry.startsWith(File(context.applicationInfo.dataDir).canonicalFile))
+            assertFalse(entry.startsWith(File(context.applicationInfo.deviceProtectedDataDir).canonicalFile))
+        } finally {
+            // The directory production uses: only this test writes there.
+            directory.deleteRecursively()
+        }
     }
 
     private companion object {
