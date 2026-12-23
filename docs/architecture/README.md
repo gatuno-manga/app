@@ -472,6 +472,45 @@ count of sign-ins whose tokens the secret store accepted (the app crate's
 sign-out module watches it to reset "clear session pending"; it holds no token).
 `http` and `realtime` use the same shape.
 
+**To Kotlin** (#381). UniFFI has no stream type (ADR 0002, "Events"), so a
+watched value crosses as a `subscribe…(listener)` export that returns a
+`Subscription`; Kotlin wraps the pair in a `Flow` with `watchFlow`
+(`android-native/core`, package `com.gatuno.core.stream`). The auth state
+(`Session.authState()`: signed out, or the user id and the roles, never a
+token) and the reachability (`Http.reachability()`) cross this way. The bridge
+is `crates/ffi/src/stream.rs`. A crate's file under `crates/ffi/src/` declares
+the listener interface of its value and passes its `Watch<T>` to
+`Gate::subscribe`; the bridge itself does not change for a new value.
+
+- A collector gets the current value first, also when it last changed long
+  before, then the changes. Each collector has its own subscription.
+- One task of the runtime of `Core` per subscription reads the watch and calls
+  the listener, so calls come one at a time, in order, on a runtime thread and
+  never on the thread that subscribed (one exception: a subscription made
+  after the runtime stopped is told `closed` inside the subscribing call). The
+  value is cloned out of the watch
+  first: no lock of the bridge or of the owning crate is held during a call,
+  and whoever sets the value never waits for a listener.
+- The watch keeps only the newest value and so does the one-item buffer of
+  the `Flow`: a slow collector misses the values in between and always gets
+  the last one. An equal value can arrive twice when it changes while the
+  subscription starts.
+- A listener call returns at once and never calls the `Core` accessor. One
+  that throws is logged as a warning, with no value in the line, and is told
+  the next value all the same.
+- A collector that stops cancels the subscription. `cancel` takes no lock and
+  never waits, not even for a call in flight; the task is dropped and the watch
+  released. Because of that, one call the task was already starting (a value
+  or `closed`) may still arrive after `cancel` returned, and no second one.
+  The sink of `watchFlow` drops it. Dropping the last reference to the
+  `Subscription` does the same.
+- When the owner of the value is dropped, or the runtime stops because `Core`
+  was closed, the listener is told `closed` after the last value and the
+  `Flow` completes. The watch is released before that call.
+- A subscription passes the gate like a command: when the core refuses
+  everything, the collector fails with the gate's `ErrorCode`. One that
+  started goes on when the gate closes later.
+
 **Who calls the entries.** `session`, `http` and `device` cannot depend on
 each other, so the lifecycle entries of `session` and `http` need a caller.
 The app crate is that caller, in its `wiring` module (#588). It watches the
@@ -577,8 +616,8 @@ unavailable (the async runtime or the TLS client cannot be set up).
 - **One gate.** `Core` hands every `ffi` object the same gate, and every exported
   command and subscription passes it; a source-scan test fails an export that
   does not. The "changing server" state of #554 is added to the gate. The
-  accessors of `Core`, `version`, the value setters of `device` and the log file
-  list never refuse.
+  accessors of `Core`, `version`, the value setters of `device`, the log file
+  list and the `cancel` of a subscription never refuse.
 
 **The config record** lives in the app crate (`gatuno-app`), in its `config`
 module. It cannot live in `gatuno-core`, because it holds ports whose traits are

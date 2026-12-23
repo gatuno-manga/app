@@ -42,6 +42,7 @@ gatuno-settings = { path = "../features/settings", version = "0.1.0" }
 async-trait.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["net", "rt-multi-thread", "time"] }
+tracing.workspace = true
 uniffi.workspace = true
 
 [dev-dependencies]
@@ -51,6 +52,7 @@ gatuno-http = { path = "../capabilities/http", version = "0.1.0", features = ["t
 gatuno-session = { path = "../capabilities/session", version = "0.1.0", features = ["test-support"] }
 gatuno-store = { path = "../capabilities/store", version = "0.1.0", features = ["test-support"] }
 tempfile.workspace = true
+tokio = { workspace = true, features = ["sync"] }
 toml.workspace = true
 
 [features]

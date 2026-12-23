@@ -1,5 +1,5 @@
-//! Every exported method passes the gate (#380): it calls `gate.run(` or `gate.enter(`, or is
-//! named in [`EXEMPT`].
+//! Every exported method passes the gate (#380): it calls `gate.run(`, `gate.enter(` or
+//! `gate.subscribe(`, or is named in [`EXEMPT`].
 
 #![cfg(test)]
 
@@ -21,10 +21,17 @@ const EXEMPT: &[(&str, &str)] = &[
     ("device.rs", "set_network"),
     ("device.rs", "set_can_authenticate"),
     ("logging.rs", "log_files"),
+    // Leaving a subscription is never refused: it only releases what the subscriber holds.
+    ("stream.rs", "cancel"),
 ];
 
 const EXPORT: &str = "#[uniffi::export";
-const GATES: [&str; 3] = ["gate.run(", "gate.run_cancellable(", "gate.enter("];
+const GATES: [&str; 4] = [
+    "gate.run(",
+    "gate.run_cancellable(",
+    "gate.enter(",
+    "gate.subscribe(",
+];
 
 /// The brace depth after `letter`.
 fn depth_after(depth: usize, letter: char) -> usize {

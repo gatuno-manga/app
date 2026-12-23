@@ -3,9 +3,10 @@
 //! `Core` creates one [`Gate`] and hands a clone to every object. An async command runs through
 //! [`Gate::run`], which lets it finish whatever happens to its caller, or through
 //! [`Gate::run_cancellable`], which stops it with its caller; a synchronous one calls
-//! [`Gate::enter`] first; `gate_guard.rs` fails on an
-//! exported method that does neither. A state that refuses everything (the "changing server"
-//! state of #554) is added here, so no other ffi file changes.
+//! [`Gate::enter`] first; a subscription to a watchable value starts through
+//! [`Gate::subscribe`]; `gate_guard.rs` fails on an exported method that does none of these. A
+//! state that refuses everything (the "changing server" state of #554) is added here, so no
+//! other ffi file changes.
 
 use std::future::Future;
 use std::panic::resume_unwind;
@@ -14,6 +15,8 @@ use std::sync::{Arc, OnceLock};
 use gatuno_core::ErrorCode;
 use tokio::runtime::Handle;
 use tokio::task::{JoinError, JoinHandle};
+
+use crate::stream::{self, Listener, Subscription, Watched};
 
 /// The gate and the runtime the commands run on.
 #[derive(Debug, Clone)]
@@ -81,6 +84,22 @@ impl Gate {
         self.enter()?;
         let mut task = AbortOnDrop(self.runtime.spawn(command));
         answer_of((&mut task.0).await)
+    }
+
+    /// Lets a subscription in and starts it on the runtime of `Core`: `listener` is told the
+    /// current value of `watched` and then its changes (`stream.rs`). A subscription that
+    /// started goes on when the gate closes later.
+    ///
+    /// # Errors
+    ///
+    /// The code of the refusing state; the listener is never called then.
+    pub fn subscribe<W, L>(&self, watched: W, listener: L) -> Result<Arc<Subscription>, ErrorCode>
+    where
+        W: Watched,
+        L: Listener<Value = W::Value>,
+    {
+        self.enter()?;
+        Ok(stream::subscribe(&self.runtime, watched, listener))
     }
 }
 
