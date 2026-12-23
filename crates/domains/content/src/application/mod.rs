@@ -2,5 +2,6 @@
 //! server and the store only through the port of `domain`.
 
 mod content;
+mod rule;
 
 pub use crate::application::content::Content;
