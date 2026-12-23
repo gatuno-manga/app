@@ -214,7 +214,7 @@ Notes on the table:
   - The lifecycle is foreground or background. Each change carries the time
     since boot that the shell read when it happened, so "time away" does not
     depend on the wall clock. It starts as background when no Activity is
-    resumed.
+    started, and as foreground when the Activity that asked for `Core` is.
   - The network is none, metered or unmetered. It changes on every network
     change, also when the kind stays the same.
 - **`http`** decodes no response body (#369). The workspace pins reqwest with
@@ -649,7 +649,19 @@ way: the shell's `DeviceValues` (lifecycle from the started Activities with the
 elapsed realtime it read, the network from the connectivity callback, "device
 can authenticate" again on every resume) calls the setters of the `Device`
 object, which `Core` holds, and `device` counts every network change itself so
-a change between two networks of the same kind is a new value. The gate spawns
+a change between two networks of the same kind is a new value. `DeviceValues`
+starts in two steps (#652), because an Activity that asks for `Core` is already
+started while `Core` is being built. The application class registers the count
+of started Activities before any Activity starts. The accessor builds `Core`
+with the lifecycle of that moment as its start value and then hands the
+`Device` object to `DeviceValues`, once per process, on the thread that built
+`Core` and whoever asked first, a Worker or an Activity. A change that happened
+during the build is reported then, with the time it happened at. An Activity
+the system recreates for a configuration change (a rotation, the dark theme)
+is no change of the lifecycle: the stop of its old instance is held back and
+the start of its new one takes its place, and a held stop whose start never
+comes counts once the main thread has handled the events of that moment. The
+gate spawns
 the port call on the Rust runtime, so a prompt finishes whatever happens to the
 caller that asked for it.
 

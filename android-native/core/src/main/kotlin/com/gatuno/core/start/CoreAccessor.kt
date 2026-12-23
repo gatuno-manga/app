@@ -1,6 +1,7 @@
 package com.gatuno.core.start
 
 import android.content.Context
+import com.gatuno.core.device.DeviceValues
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.InitException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -46,6 +47,25 @@ fun retryCoreInit(context: Context) = ProcessCore.accessor(context).retry()
 internal fun interface CoreFactory {
     fun build(): Core
 }
+
+/**
+ * A factory that reads the start values, builds `Core` from them and hands that `Core`, with
+ * the values it was built from, to [supply] before any caller gets it. So the shell starts
+ * supplying its values to that `Core` exactly once, on the thread that built it and whoever
+ * asked first (#652). A build that failed supplies nothing, and a retry reads the values again.
+ *
+ * A [supply] that throws is a mistake of the build (a permission missing from the manifest):
+ * the accessor throws it to every caller, as any failure that is no init error.
+ */
+internal fun <T> supplied(
+    read: () -> T,
+    build: (T) -> Core,
+    supply: (Core, T) -> Unit,
+): CoreFactory =
+    CoreFactory {
+        val values = read()
+        build(values).also { supply(it, values) }
+    }
 
 /**
  * Builds `Core` once through [factory], on [dispatcher], and hands the same answer to every
@@ -97,6 +117,14 @@ private object ProcessCore {
     @Synchronized
     fun accessor(context: Context): CoreAccessor {
         val application = context.applicationContext
-        return accessor ?: CoreAccessor({ Core(startConfig(application)) }).also { accessor = it }
+        return accessor ?: CoreAccessor(factory(application)).also { accessor = it }
     }
+
+    /** `Core::new()` over the config record; the `Device` object it holds then gets the shell's values. */
+    private fun factory(application: Context): CoreFactory =
+        supplied(
+            read = { DeviceValues.startValues(application) },
+            build = { values -> Core(startConfig(application, values)) },
+            supply = { core, values -> DeviceValues.start(application, core.device(), values) },
+        )
 }

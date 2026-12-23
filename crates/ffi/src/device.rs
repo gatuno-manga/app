@@ -59,6 +59,31 @@ impl Device {
     }
 }
 
+// The probes live in their own block because the feature gate applies to the whole
+// `#[uniffi::export]` impl. Kotlin only supplies the values and has no reader of them, so an
+// instrumented test needs these to check what the shell supplied (#652).
+#[cfg(feature = "test-probes")]
+#[uniffi::export]
+impl Device {
+    /// The lifecycle value as the crates read it now.
+    #[must_use]
+    pub fn probe_lifecycle(&self) -> Lifecycle {
+        self.inner.lifecycle().current()
+    }
+
+    /// The kind of the network as the crates read it now.
+    #[must_use]
+    pub fn probe_network(&self) -> NetworkKind {
+        self.inner.network().current().kind
+    }
+
+    /// "Device can authenticate" as the crates read it now.
+    #[must_use]
+    pub fn probe_can_authenticate(&self) -> CanAuthenticate {
+        self.inner.can_authenticate().current()
+    }
+}
+
 /// How a prompt ended. Declared again here so `UniFFI` implements its traits for the crate's
 /// type itself; the compiler checks that the list matches.
 #[uniffi::remote(Enum)]

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- The Activity DeviceValuesInstrumentedTest starts before Core is built (#652). -->
+        <activity
+            android:name="com.gatuno.core.device.StartedActivity"
+            android:exported="false" />
+    </application>
+
+</manifest>

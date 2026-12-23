@@ -22,6 +22,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.CyclicBarrier
 import java.util.concurrent.Executors
@@ -294,6 +295,87 @@ class CoreAccessorTest {
         assertThrows(UnsatisfiedLinkError::class.java) { runBlocking { accessor.await() } }
         assertEquals(1, factory.calls.get())
     }
+
+    @Test
+    fun theShellSuppliesItsValuesOnceToTheCoreEveryCallerGets() {
+        val called = CountDownLatch(CALLERS)
+        val suppliedTo = CopyOnWriteArrayList<Core>()
+        val factory =
+            supplied(
+                read = {},
+                build = {
+                    // Holds the build until every thread has gone into the accessor.
+                    called.await(WAIT_SECONDS, TimeUnit.SECONDS)
+                    FakeCore()
+                },
+                supply = { core, _ -> suppliedTo += core },
+            )
+        val accessor = CoreAccessor(factory)
+
+        val cores = race(called) { accessor.await() }.map { core(it) }
+
+        assertEquals(1, suppliedTo.size)
+        assertSame(suppliedTo.single(), cores.distinct().single())
+    }
+
+    @Test
+    fun theValuesAreSuppliedBeforeACallerGetsCore() =
+        runTest {
+            var suppliedTo: Core? = null
+            val factory = supplied(read = {}, build = { FakeCore() }, supply = { core, _ -> suppliedTo = core })
+            val accessor = accessor(factory)
+            val waiting = async(start = CoroutineStart.UNDISPATCHED) { accessor.await() }
+            assertEquals(null, suppliedTo)
+
+            val got = core(waiting.await())
+
+            assertSame(got, suppliedTo)
+        }
+
+    @Test
+    fun theValuesCoreWasBuiltFromAreTheOnesHandedOverWithIt() =
+        runTest {
+            val reads = AtomicInteger()
+            val builtFrom = mutableListOf<Int>()
+            val handedOver = mutableListOf<Int>()
+            val factory =
+                supplied(
+                    read = { reads.incrementAndGet() },
+                    build = { values ->
+                        builtFrom += values
+                        FakeCore()
+                    },
+                    supply = { _, values -> handedOver += values },
+                )
+
+            accessor(factory).await()
+
+            assertEquals(listOf(1), builtFrom)
+            assertEquals(listOf(1), handedOver)
+        }
+
+    @Test
+    fun aFailedInitSuppliesNothingAndTheRetrySuppliesTheCoreItBuiltWithValuesReadAgain() =
+        runTest {
+            val reads = AtomicInteger()
+            val builds = ScriptedFactory({ throw InitException.StorageUnavailable() }, { FakeCore() })
+            val supplies = mutableListOf<Pair<Core, Int>>()
+            val factory =
+                supplied(
+                    read = { reads.incrementAndGet() },
+                    build = { builds.build() },
+                    supply = { core, values -> supplies += core to values },
+                )
+            val accessor = accessor(factory)
+
+            assertTrue(accessor.await() is CoreInit.Failed)
+            assertEquals(emptyList<Pair<Core, Int>>(), supplies)
+            accessor.retry()
+            val retried = core(accessor.await())
+            accessor.await()
+
+            assertEquals(listOf(retried to 2), supplies)
+        }
 
     private companion object {
         const val CALLERS = 8
