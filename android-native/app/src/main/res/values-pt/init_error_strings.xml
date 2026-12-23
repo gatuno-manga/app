@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_init_error_title">O Gatuno não pôde iniciar</string>
+    <string name="app_init_error_recovery_storage_full">O dispositivo está sem espaço, então a troca de servidor não pôde ser concluída. Libere espaço e tente novamente.</string>
+    <string name="app_init_error_recovery_input_output">Os arquivos do app não puderam ser movidos, então a troca de servidor não pôde ser concluída. Tente novamente.</string>
+    <string name="app_init_error_recovery_secret_store">O login salvo não pôde ser apagado, então a troca de servidor não pôde ser concluída. Tente novamente.</string>
+    <string name="app_init_error_bootstrap_unreadable">O arquivo com o endereço do servidor não pode ser lido.</string>
+    <string name="app_init_error_storage_unavailable">O armazenamento do app não pode ser aberto. O dispositivo pode estar sem espaço.</string>
+    <string name="app_init_error_migration_failed">Os dados salvos não puderam ser atualizados para esta versão do app.</string>
+    <string name="app_init_error_secret_store_unavailable">O armazenamento seguro do dispositivo não respondeu. Tente novamente.</string>
+    <string name="app_init_error_network_unavailable">A rede não pôde ser configurada neste dispositivo.</string>
+    <string name="app_init_error_export_logs">Exportar logs</string>
+    <string name="app_init_error_retry">Tentar novamente</string>
+    <string name="app_init_error_clear_data">Limpar dados do app</string>
+    <string name="app_init_error_clear_title">Limpar dados do app?</string>
+    <string name="app_init_error_clear_body">Isto apaga deste dispositivo:</string>
+    <string name="app_init_error_clear_lost_downloads">Capítulos baixados</string>
+    <string name="app_init_error_clear_lost_progress">Progresso de leitura que não foi sincronizado</string>
+    <string name="app_init_error_clear_lost_lock">As configurações do bloqueio do app</string>
+    <string name="app_init_error_clear_lost_session">Sua sessão: você fará login novamente</string>
+    <string name="app_init_error_clear_confirm">Limpar dados</string>
+    <string name="app_init_error_notice_no_receiver">Nenhum app neste dispositivo pode receber os arquivos de log.</string>
+    <string name="app_init_error_notice_no_log_files">Ainda não há arquivos de log.</string>
+    <string name="app_init_error_notice_export_failed">Os arquivos de log não puderam ser exportados.</string>
+    <string name="app_init_error_notice_clear_failed">Os dados do app não puderam ser apagados.</string>
+</resources>
