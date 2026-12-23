@@ -470,7 +470,7 @@ crate needs for it is `sync`; the value is set with `send_replace` or
 announced only when the value differs. `session` has two: the auth state, and a
 count of sign-ins whose tokens the secret store accepted (the app crate's
 sign-out module watches it to reset "clear session pending"; it holds no token).
-`http` and `realtime` use the same shape.
+`http`, `realtime` and `preferences` use the same shape.
 
 **To Kotlin** (#381). UniFFI has no stream type (ADR 0002, "Events"), so a
 watched value crosses as a `subscribe…(listener)` export that returns a
@@ -478,7 +478,7 @@ watched value crosses as a `subscribe…(listener)` export that returns a
 (`android-native/core`, package `com.gatuno.core.stream`). The auth state
 (`Session.authState()`: signed out, or the user id and the roles, never a
 token), the reachability (`Http.reachability()`), the theme choice
-(`Preferences.theme()`) and the reader values (`Preferences.readerValues()`,
+(`Preferences.appTheme()`) and the reader values (`Preferences.readerValues()`,
 #483) cross this way. The bridge
 is `crates/ffi/src/stream.rs`. A crate's file under `crates/ffi/src/` declares
 the listener interface of its value and passes its `Watch<T>` to
@@ -862,11 +862,20 @@ with a typed result. The init-error screen and the log export of settings
   not in it, because the preset never touches the font size. Turning the
   preset off restores the snapshot and removes the object, in the same write.
 - **Kotlin gets the reader values as one record** and never holds a limit:
-  each stepped number crosses as a plain integer with "at the lower limit",
-  "between" or "at the upper limit", and every write of a number is a step
-  command. The numbers are not value classes (ADR 0002), because Kotlin never
-  sends one back. A write command answers `PreferencesError`, the crate's own
-  error, which wraps a shared code when the gate refuses.
+  each stepped number crosses as a `StepperValue`, a plain integer with its
+  unit (a closed enum) and "at the lower limit", "between" or "at the upper
+  limit", and every write of a number is a step command. The numbers are not
+  value classes: they only travel outbound, which is the exception recorded
+  in the addendum of ADR 0002. The types Kotlin would confuse with its own
+  cross under a longer name: `AppTheme` for the theme choice, and
+  `ReaderFontFamily` and `ReaderTextAlignment`. A write command answers
+  `PreferencesError`, the crate's own error, which wraps a shared code when
+  the gate refuses.
+- **The write commands apply in the order they were called.** A command is
+  queued when it is called, before its first await, and one task of the
+  runtime of `Core` runs the queue one write at a time on a blocking thread.
+  Two quick taps are therefore never stored the other way round, and a
+  caller that leaves does not undo its write.
 
 **Proposed:**
 
