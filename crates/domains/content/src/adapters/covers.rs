@@ -80,6 +80,16 @@ fn stale(connection: &Connection, cutoff: i64) -> rusqlite::Result<Vec<String>> 
     ids.collect()
 }
 
+/// A row whose id is not a book id is never evicted; it is logged without the id.
+fn valid(text: &str) -> Option<BookId> {
+    BookId::new(text).ok().or_else(skipped)
+}
+
+fn skipped() -> Option<BookId> {
+    tracing::warn!("a stale book row has an invalid id and is skipped");
+    None
+}
+
 fn seconds(time: SystemTime) -> i64 {
     time.duration_since(UNIX_EPOCH).map_or(0, |elapsed| {
         i64::try_from(elapsed.as_secs()).unwrap_or(i64::MAX)
@@ -113,7 +123,7 @@ impl CoverKeeper for StoredCovers {
         let ids = stale(&connection, cutoff);
         drop(connection);
         let ids = ids.map_err(|cause| listing(&cause))?;
-        let books = ids.iter().filter_map(|text| BookId::new(text).ok());
+        let books = ids.iter().filter_map(|text| valid(text));
         Ok(books.filter(|book| self.evict(book, cutoff)).count())
     }
 }

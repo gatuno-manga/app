@@ -440,3 +440,43 @@ fn nothing_keeps_running_after_a_failed_start() {
     );
     assert!(stopped.load(Ordering::SeqCst));
 }
+
+/// The store of `directory`, opened with the sets of the real start.
+fn open_store(directory: &TempDir) -> gatuno_store::Database {
+    let sets = (Steps::real().migrations)();
+    gatuno_store::Database::open(&directory.path().join("store"), &sets).unwrap()
+}
+
+/// Whether the store of `directory` holds a cached book of the id.
+fn holds_book(directory: &TempDir, book: &str) -> bool {
+    let database = open_store(directory);
+    let connection = database.connection();
+    let sql = "SELECT COUNT(*) FROM content_books WHERE id = ?1";
+    let count = connection.query_row(sql, [book], |row| row.get::<_, i64>(0));
+    let held = count.unwrap() == 1;
+    drop(connection);
+    held
+}
+
+/// Caches a book last read `days` days ago.
+fn cache_book(directory: &TempDir, book: &str, days: u32) {
+    let database = open_store(directory);
+    let connection = database.connection();
+    let sql = "INSERT INTO content_books (id, title, cached_at, last_accessed_at) \
+               VALUES (?1, 'T', 0, unixepoch('now', ?2))";
+    let inserted = connection.execute(sql, (book, format!("-{days} days")));
+    drop(connection);
+    inserted.unwrap();
+}
+
+#[test]
+fn the_start_evicts_books_not_read_for_90_days_and_keeps_the_others() {
+    let directory = TempDir::new().unwrap();
+    drop(start(config_under(&directory), &Steps::real()).unwrap());
+    let (old, fresh) = (CANDIDATE, "123e4567-e89b-12d3-a456-426614174001");
+    cache_book(&directory, old, 100);
+    cache_book(&directory, fresh, 1);
+    drop(start(config_under(&directory), &Steps::real()).unwrap());
+    assert!(!holds_book(&directory, old));
+    assert!(holds_book(&directory, fresh));
+}
