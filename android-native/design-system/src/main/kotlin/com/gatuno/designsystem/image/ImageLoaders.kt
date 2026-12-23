@@ -23,18 +23,23 @@ internal fun imageLoaderBuilder(
         }
 
 /**
- * The one image loader of the process, over the one `Core` of the process. It is made on the
- * first image and lives as long as the process, like `Core` does.
+ * One image loader, built over the paths of [paths] on the first call and answered to every
+ * later one. It is built with the application context, so it holds no Activity.
  */
-internal object ProcessImageLoader {
+internal class SingleImageLoader(
+    private val paths: (Context) -> ImagePaths,
+) {
     private var loader: ImageLoader? = null
 
     @Synchronized
     fun of(context: Context): ImageLoader {
         val application = context.applicationContext
-        return loader
-            ?: imageLoaderBuilder(application, CoreImagePaths { awaitCore(application) })
-                .build()
-                .also { loader = it }
+        return loader ?: imageLoaderBuilder(application, paths(application)).build().also { loader = it }
     }
 }
+
+/**
+ * The one image loader of the process, over the one `Core` of the process. It is made on the
+ * first image and lives as long as the process, like `Core` does.
+ */
+internal val ProcessImageLoader = SingleImageLoader { application -> CoreImagePaths { awaitCore(application) } }

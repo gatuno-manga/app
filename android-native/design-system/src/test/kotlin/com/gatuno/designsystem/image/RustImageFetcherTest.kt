@@ -6,8 +6,6 @@ import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.ImageException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -134,27 +132,23 @@ class RustImageFetcherTest {
     @Test
     fun cancelling_the_fetch_cancels_the_call_and_asks_nothing_more() =
         runTest {
-            var cancelled = false
-            val paths =
-                ScriptedImagePaths(
-                    {
-                        try {
-                            awaitCancellation()
-                        } catch (cancellation: CancellationException) {
-                            cancelled = true
-                            throw cancellation
-                        }
-                    },
-                    { stored() },
-                )
+            val waiting = WaitingAnswer()
+            val paths = ScriptedImagePaths(waiting::await, { stored() })
             val fetch = launch { fetcher(paths).fetch() }
             runCurrent()
             assertEquals(1, paths.asked.size)
-            assertFalse(cancelled)
+            assertFalse(waiting.cancelled)
 
-            fetch.cancelAndJoin()
+            try {
+                fetch.cancel()
+                runCurrent()
 
-            assertTrue(cancelled)
-            assertEquals(1, paths.asked.size)
+                assertTrue(waiting.cancelled)
+                assertTrue(fetch.isCompleted)
+                assertEquals(1, paths.asked.size)
+            } finally {
+                // A call that was not cancelled ends here, so the test fails instead of waiting.
+                waiting.release(stored())
+            }
         }
 }

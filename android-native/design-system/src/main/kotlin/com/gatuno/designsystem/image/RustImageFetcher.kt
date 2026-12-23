@@ -32,6 +32,14 @@ internal class MissingImageFileException(
  * is opened for decoding counts as a miss, and the path is asked for once more, which makes the
  * core download the image again. A file gone a second time fails the request. A failure that
  * [paths] throws is the core's answer and is never asked again.
+ *
+ * The decoder gets the open file and not its path, and that has a price. Coil picks its
+ * `ImageDecoder` decoder (API 29 and later), which reads a file in place, only for a source that
+ * has a path; for an open stream it falls back to `BitmapFactory` over the stream, and okio keeps
+ * the bytes it has read in memory while the picture is decoded: at most the whole file, which the
+ * core caps at 20 MiB, for the time of one decode. Handing the path would not be safe, even with
+ * the file held open here: the decoder opens the path again, and an eviction between the two
+ * removes the name while only our descriptor still reaches the bytes.
  */
 internal class RustImageFetcher(
     private val resource: ImageResource,

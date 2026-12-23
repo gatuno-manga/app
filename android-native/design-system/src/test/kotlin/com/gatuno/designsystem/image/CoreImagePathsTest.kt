@@ -5,16 +5,14 @@ import com.gatuno.core.ffi.ImageResource
 import com.gatuno.core.ffi.InitException
 import com.gatuno.core.start.CoreInit
 import com.gatuno.testing.FakeCore
-import com.gatuno.testing.fakes.FakeImages
-import kotlinx.coroutines.CancellationException
+import com.gatuno.testing.fakes.ScriptedImages
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import okio.FileSystem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -23,29 +21,25 @@ import org.junit.Test
 /** The paths over `FakeCore`: the binding the fetcher calls is `Images.path`, and only that. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class CoreImagePathsTest {
-    /** The `images` object of a core whose path request is [answer]. */
-    private class ScriptedImages(
-        private val answer: suspend (ImageResource) -> String,
-    ) : FakeImages() {
-        val asked = mutableListOf<ImageResource>()
-
-        override suspend fun `path`(`resource`: ImageResource): String {
-            asked += `resource`
-            return answer(`resource`)
-        }
-    }
-
-    private fun over(images: ScriptedImages): CoreImagePaths {
-        val core = FakeCore().also { it.images = images }
-        return CoreImagePaths { CoreInit.Ready(core) }
-    }
+    private val images = ScriptedImages()
+    private val core = FakeCore().also { it.images = images }
+    private val paths = CoreImagePaths { CoreInit.Ready(core) }
 
     @Test
     fun it_answers_the_path_that_the_images_object_of_the_core_answers() =
         runTest {
-            val images = ScriptedImages { "/covers/7" }
+            images.answer(COVER) { "/covers/7" }
 
-            assertEquals("/covers/7", over(images).path(COVER))
+            assertEquals("/covers/7", paths.path(COVER))
+            assertEquals(listOf<ImageResource>(COVER), images.asked)
+        }
+
+    @Test
+    fun the_paths_of_a_core_answer_what_its_images_object_answers() =
+        runTest {
+            images.answer(COVER) { "/covers/7" }
+
+            assertEquals("/covers/7", imagePathsOf(core).path(COVER))
             assertEquals(listOf<ImageResource>(COVER), images.asked)
         }
 
@@ -53,7 +47,7 @@ class CoreImagePathsTest {
     fun a_typed_failure_of_the_core_is_thrown_as_it_is() =
         runTest {
             val typed = ImageException.TooLarge()
-            val paths = over(ScriptedImages { throw typed })
+            images.answer(COVER) { throw typed }
 
             try {
                 paths.path(COVER)
@@ -67,10 +61,10 @@ class CoreImagePathsTest {
     fun a_core_that_could_not_be_built_fails_with_the_init_error() =
         runTest {
             val cause = InitException.StorageUnavailable()
-            val paths = CoreImagePaths { CoreInit.Failed(cause) }
+            val failed = CoreImagePaths { CoreInit.Failed(cause) }
 
             try {
-                paths.path(COVER)
+                failed.path(COVER)
                 fail("it did not fail")
             } catch (failure: InitException) {
                 assertSame(cause, failure)
@@ -80,23 +74,23 @@ class CoreImagePathsTest {
     @Test
     fun cancelling_the_fetcher_cancels_the_call_into_the_core() =
         runTest {
-            var cancelled = false
-            val images =
-                ScriptedImages {
-                    try {
-                        awaitCancellation()
-                    } catch (cancellation: CancellationException) {
-                        cancelled = true
-                        throw cancellation
-                    }
-                }
-            val fetch = launch { RustImageFetcher(COVER, over(images), FileSystem.SYSTEM).fetch() }
+            val waiting = WaitingAnswer()
+            images.answer(COVER, waiting::await)
+            val fetch = launch { RustImageFetcher(COVER, paths, FileSystem.SYSTEM).fetch() }
             runCurrent()
             assertEquals(1, images.asked.size)
+            assertFalse(waiting.cancelled)
 
-            fetch.cancelAndJoin()
+            try {
+                fetch.cancel()
+                runCurrent()
 
-            assertTrue(cancelled)
-            assertEquals(1, images.asked.size)
+                assertTrue(waiting.cancelled)
+                assertTrue(fetch.isCompleted)
+                assertEquals(1, images.asked.size)
+            } finally {
+                // A call that was not cancelled ends here, so the test fails instead of waiting.
+                waiting.release("/covers/7")
+            }
         }
 }

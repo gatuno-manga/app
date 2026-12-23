@@ -9,12 +9,11 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import com.gatuno.core.ffi.ImageException
 import com.gatuno.core.ffi.ImageResource
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -76,26 +75,50 @@ class ImageLoaderTest {
 
     @Test
     fun cancelling_the_request_cancels_the_call() {
-        var cancelled = false
-        val paths =
-            ScriptedImagePaths({
-                try {
-                    awaitCancellation()
-                } catch (cancellation: CancellationException) {
-                    cancelled = true
-                    throw cancellation
-                }
-            })
+        val waiting = WaitingAnswer()
+        val paths = ScriptedImagePaths(waiting::await)
         val running = testImageLoader(context, paths).enqueue(request())
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(1, paths.asked.size)
-        assertFalse(cancelled)
+        assertFalse(waiting.cancelled)
 
-        running.dispose()
-        shadowOf(Looper.getMainLooper()).idle()
+        try {
+            running.dispose()
+            shadowOf(Looper.getMainLooper()).idle()
 
-        assertTrue(cancelled)
-        assertEquals(1, paths.asked.size)
+            assertTrue(waiting.cancelled)
+            assertEquals(1, paths.asked.size)
+        } finally {
+            waiting.release(storedPicture(folder.root))
+        }
+    }
+
+    @Test
+    fun the_single_loader_is_built_once_over_the_application_and_asks_its_paths() =
+        runTest {
+            val paths = ScriptedImagePaths({ storedPicture(folder.root) })
+            val built = mutableListOf<Context>()
+            val single =
+                SingleImageLoader {
+                    built += it
+                    paths
+                }
+
+            val loader = single.of(context)
+
+            assertSame(loader, single.of(context))
+            assertEquals(listOf(context.applicationContext), built)
+            assertNull(loader.diskCache)
+            assertTrue(loader.execute(request()) is SuccessResult)
+            assertEquals(listOf<ImageResource>(COVER), paths.asked)
+        }
+
+    @Test
+    fun the_loader_of_the_process_is_one_loader_with_no_disk_cache() {
+        val loader = ProcessImageLoader.of(context)
+
+        assertSame(loader, ProcessImageLoader.of(context))
+        assertNull(loader.diskCache)
     }
 
     @Test

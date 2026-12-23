@@ -2,7 +2,6 @@ package com.gatuno.designsystem.components.atoms
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -11,34 +10,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.DpSize
-import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import com.gatuno.core.ffi.ImageResource
 import com.gatuno.designsystem.R
-import com.gatuno.designsystem.image.ProcessImageLoader
-import com.gatuno.designsystem.theme.GatunoRadius
-
-private val SlotShape = RoundedCornerShape(GatunoRadius.md)
-
-/** What the image atom draws: plain data, and no view model. */
-internal data class ImageSlot(
-    val resource: ImageResource,
-    val size: DpSize,
-    val contentDescription: String?,
-    val blurhash: String? = null,
-)
+import com.gatuno.designsystem.image.currentImageLoader
 
 /** Where the request of an image is. */
-internal enum class ImagePhase {
+private enum class ImagePhase {
     Loading,
     Loaded,
     Failed,
@@ -46,49 +31,39 @@ internal enum class ImagePhase {
 
 /**
  * An image of the server: a cover, an avatar, a banner. The Rust core downloads and stores it,
- * and the atom decodes the stored file; it opens no connection itself.
+ * and the atom decodes the stored file; it opens no connection itself. It takes plain data and
+ * no view model.
  *
- * While the image loads, the picture of [blurhash] shows, or a plain placeholder when there is
- * none. An image that cannot be loaded, whatever the reason, shows the error placeholder and is
- * not asked for again until [resource] changes.
- *
- * The slot is [size] with `radius/md` corners and the picture is cropped to fill it. A [size]
- * with an unspecified side leaves that side to [modifier].
+ * [style] is the size, the corners and the error tile of the slot; the picture is cropped to
+ * fill it. While the image loads, the picture of [blurhash] shows, or a plain placeholder when
+ * there is none. An image that cannot be loaded, whatever the reason, shows the error tile and
+ * is not asked for again until [resource] changes.
  *
  * [contentDescription] says what the picture shows; the loading and the error state are added to
  * it for a screen reader. Pass null for a decorative image, or one that a text beside it already
  * names: it is then left out of semantics in every state.
+ *
+ * A test answers the image itself with `ImagePathsProvider`.
  */
 @Composable
 fun AppImage(
     resource: ImageResource,
-    size: DpSize,
+    style: ImageStyle,
     contentDescription: String?,
     modifier: Modifier = Modifier,
     blurhash: String? = null,
 ) {
-    val context = LocalContext.current
-    val loader = remember(context) { ProcessImageLoader.of(context) }
-    AppImage(ImageSlot(resource, size, contentDescription, blurhash), loader, modifier)
-}
-
-/** The atom over [loader], so a test draws it with a loader whose paths it answers itself. */
-@Composable
-internal fun AppImage(
-    slot: ImageSlot,
-    loader: ImageLoader,
-    modifier: Modifier = Modifier,
-) {
-    var phase by remember(slot.resource, loader) { mutableStateOf(ImagePhase.Loading) }
-    val described = Modifier.described(slot.contentDescription, stateOf(phase))
-    Box(modifier = modifier.size(slot.size).clip(SlotShape).then(described)) {
+    val loader = currentImageLoader()
+    var phase by remember(resource, loader) { mutableStateOf(ImagePhase.Loading) }
+    val described = Modifier.described(contentDescription, stateOf(phase))
+    Box(modifier = modifier.size(style.size).clip(style.corners.shape).then(described)) {
         when (phase) {
-            ImagePhase.Loading -> ImageLoadingPlaceholder(slot.blurhash, Modifier.matchParentSize())
-            ImagePhase.Failed -> ImageErrorPlaceholder(SlotShape, Modifier.matchParentSize())
+            ImagePhase.Loading -> ImageLoadingPlaceholder(blurhash, Modifier.matchParentSize())
+            ImagePhase.Failed -> ImageErrorPlaceholder(style, Modifier.matchParentSize())
             ImagePhase.Loaded -> Unit
         }
         AsyncImage(
-            model = slot.resource,
+            model = resource,
             // The slot carries the description, so that it is there in every phase.
             contentDescription = null,
             imageLoader = loader,

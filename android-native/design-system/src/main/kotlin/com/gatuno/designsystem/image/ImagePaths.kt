@@ -1,5 +1,6 @@
 package com.gatuno.designsystem.image
 
+import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.ImageException
 import com.gatuno.core.ffi.ImageResource
 import com.gatuno.core.ffi.InitException
@@ -7,9 +8,10 @@ import com.gatuno.core.start.CoreInit
 
 /**
  * Where the image fetcher asks for the file of an image. It is the one seam between Coil and the
- * Rust core, so a JVM test, which cannot load the Rust library, answers in its place.
+ * Rust core, so a JVM test, which cannot load the Rust library, answers in its place: see
+ * [ImagePathsProvider].
  */
-internal fun interface ImagePaths {
+fun interface ImagePaths {
     /**
      * The path of the stored file of [resource], downloaded first when it is not stored. No image
      * bytes are answered. Cancelling the call cancels the request behind it.
@@ -38,3 +40,9 @@ internal class CoreImagePaths(
             is CoreInit.Failed -> throw init.error
         }
 }
+
+/**
+ * [ImagePaths] over the path request of [core]. A test passes its `FakeCore`, whose `images` it
+ * scripts, to [ImagePathsProvider] through this.
+ */
+fun imagePathsOf(core: Core): ImagePaths = ImagePaths { core.images().path(it) }
