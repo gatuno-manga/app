@@ -41,10 +41,11 @@ gatuno-reader = { path = "../features/reader", version = "0.1.0" }
 gatuno-settings = { path = "../features/settings", version = "0.1.0" }
 async-trait.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt"] }
+tokio = { workspace = true, features = ["net", "rt-multi-thread", "time"] }
 uniffi.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 toml.workspace = true
 
 [features]

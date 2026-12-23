@@ -1,0 +1,353 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use gatuno_app::bootstrap::{Bootstrap, Landing};
+use gatuno_app::config::{
+    BootstrapDir, Config, CoverDir, DownloadDir, LogDir, PageCacheDir, SettingsFile, StoreDir,
+    TrashDir,
+};
+use gatuno_app::recovery::RecoveryError;
+use gatuno_app::sign_out::ClearSessionPending;
+use gatuno_core::{DeviceId, ServerOrigin};
+use gatuno_device::{
+    AppState, BiometricPrompt, CanAuthenticate, CredentialFallback, ElapsedRealtime, Lifecycle,
+    NetworkKind, PromptOutcome, StartValues,
+};
+use gatuno_session::{Owner, Secret, SecretId, SecretStore, SecretStoreError};
+use gatuno_store::{DATABASE_FILE, Migration, MigrationSet, Tier};
+use tempfile::TempDir;
+
+use super::{Started, Steps, start};
+use crate::init_error::InitError;
+
+/// A closed port of this machine: the probe `http` starts for a saved server stays local, and
+/// no test waits for its answer.
+const SERVER: &str = "https://127.0.0.1:9";
+
+const CANDIDATE: &str = "123e4567-e89b-12d3-a456-426614174000";
+
+const TIER_ORDER: [&str; 24] = [
+    "core_info",
+    "logging",
+    "store",
+    "session",
+    "http",
+    "realtime",
+    "images",
+    "device",
+    "preferences",
+    "account",
+    "content",
+    "progress",
+    "downloads",
+    "authentication",
+    "profile",
+    "settings",
+    "app_lock",
+    "home",
+    "browse",
+    "book_details",
+    "reader",
+    "book_requests",
+    "certificates",
+    "app",
+];
+
+type Journal = Arc<Mutex<Vec<String>>>;
+
+fn note(journal: &Journal, entry: impl Into<String>) {
+    journal
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(entry.into());
+}
+
+fn entries(journal: &Journal) -> Vec<String> {
+    journal
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
+/// An empty secret store that notes each read, or fails each one.
+#[derive(Debug)]
+enum Store {
+    Empty,
+    Failing,
+}
+
+impl SecretStore for Store {
+    fn read(&self, _: &SecretId) -> Result<Option<Secret>, SecretStoreError> {
+        match self {
+            Self::Empty => Ok(None),
+            Self::Failing => Err(SecretStoreError::Transient),
+        }
+    }
+    fn write(&self, _: &SecretId, _: &Secret) -> Result<(), SecretStoreError> {
+        Ok(())
+    }
+    fn delete(&self, _: &SecretId) -> Result<(), SecretStoreError> {
+        Ok(())
+    }
+    fn clear_owner(&self, _: Owner) -> Result<(), SecretStoreError> {
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+struct NoPrompt;
+
+#[async_trait::async_trait]
+impl BiometricPrompt for NoPrompt {
+    async fn prompt(&self, _: CredentialFallback) -> PromptOutcome {
+        PromptOutcome::NoUi
+    }
+}
+
+fn config_under(directory: &TempDir) -> Config {
+    let root = directory.path();
+    Config {
+        bootstrap_dir: BootstrapDir::new(root.join("boot")),
+        settings_file: SettingsFile::new(root.join("settings.json")),
+        store_dir: StoreDir::new(root.join("store")),
+        cover_dir: CoverDir::new(root.join("covers")),
+        page_cache_dir: PageCacheDir::new(root.join("pages")),
+        download_dir: DownloadDir::new(root.join("downloads")),
+        log_dir: LogDir::new(root.join("logs")),
+        store_trash: TrashDir::new(root.join("store.trash")),
+        cover_trash: TrashDir::new(root.join("covers.trash")),
+        page_cache_trash: TrashDir::new(root.join("pages.trash")),
+        download_trash: TrashDir::new(root.join("downloads.trash")),
+        log_trash: TrashDir::new(root.join("logs.trash")),
+        device_id_candidate: DeviceId::new(CANDIDATE).unwrap(),
+        secret_store: Arc::new(Store::Empty),
+        biometric_prompt: Arc::new(NoPrompt),
+        device_start: background(),
+    }
+}
+
+fn background() -> StartValues {
+    StartValues {
+        lifecycle: Lifecycle {
+            state: AppState::Background,
+            elapsed: ElapsedRealtime::from_millis(0),
+        },
+        network: NetworkKind::None,
+        can_authenticate: CanAuthenticate::Nothing,
+    }
+}
+
+/// The real steps, with each crate build noted in `journal`.
+fn noting(journal: &Journal) -> Steps {
+    let seen = Arc::clone(journal);
+    Steps {
+        building: Box::new(move |name| note(&seen, name)),
+        ..Steps::real()
+    }
+}
+
+fn failure(config: Config, steps: &Steps) -> InitError {
+    start(config, steps).map(drop).unwrap_err()
+}
+
+#[test]
+fn every_crate_is_built_once_in_tier_order() {
+    let directory = TempDir::new().unwrap();
+    let journal = Journal::default();
+    let started: Started = start(config_under(&directory), &noting(&journal)).unwrap();
+    assert_eq!(entries(&journal), TIER_ORDER);
+    assert_eq!(started.crates.app.landing(), Landing::None);
+    assert!(directory.path().join("store").join(DATABASE_FILE).is_file());
+}
+
+#[test]
+fn recovery_runs_before_any_database_or_crate() {
+    let directory = TempDir::new().unwrap();
+    let journal = Journal::default();
+    let database = directory.path().join("store").join(DATABASE_FILE);
+    let seen = Arc::clone(&journal);
+    let steps = Steps {
+        recovery: Box::new(move |_| {
+            assert!(entries(&seen).is_empty(), "a crate was built first");
+            assert!(!database.exists(), "a database was opened first");
+            note(&seen, "recovery");
+            Ok(())
+        }),
+        ..noting(&journal)
+    };
+    start(config_under(&directory), &steps).map(drop).unwrap();
+    assert_eq!(entries(&journal).first().unwrap(), "recovery");
+}
+
+/// A bootstrap entry that answers values of its own, and a sign-out step that notes its input.
+fn stand_ins(journal: &Journal, clear: Result<(), InitError>) -> Steps {
+    let (at_bootstrap, at_clear) = (Arc::clone(journal), Arc::clone(journal));
+    Steps {
+        bootstrap: Box::new(move |config| {
+            note(&at_bootstrap, "bootstrap");
+            Ok(Bootstrap {
+                server: Some(ServerOrigin::new(SERVER).unwrap()),
+                device_id: config.device_id_candidate.clone(),
+                clear_session: ClearSessionPending::Pending,
+                landing: Landing::SignIn,
+            })
+        }),
+        pending_clear: Box::new(move |pending| {
+            note(&at_clear, format!("clear {pending:?}"));
+            clear
+        }),
+        ..noting(journal)
+    }
+}
+
+#[test]
+fn the_bootstrap_values_reach_the_clear_step_http_and_the_app_crate() {
+    let directory = TempDir::new().unwrap();
+    let journal = Journal::default();
+    let started = start(config_under(&directory), &stand_ins(&journal, Ok(()))).unwrap();
+    let seen = entries(&journal);
+    assert_eq!(
+        seen.iter().take(3).collect::<Vec<_>>(),
+        ["bootstrap", "clear Pending", "core_info"]
+    );
+    assert_eq!(seen.len(), TIER_ORDER.len().saturating_add(2));
+    assert_eq!(
+        started
+            .crates
+            .capabilities
+            .http
+            .inner()
+            .base_url()
+            .map(ServerOrigin::as_str),
+        Some(SERVER)
+    );
+    assert_eq!(started.crates.app.landing(), Landing::SignIn);
+}
+
+#[test]
+fn a_failed_clear_is_secret_store_unavailable_and_builds_nothing() {
+    let directory = TempDir::new().unwrap();
+    let journal = Journal::default();
+    let steps = stand_ins(&journal, Err(InitError::SecretStoreUnavailable));
+    assert_eq!(
+        failure(config_under(&directory), &steps),
+        InitError::SecretStoreUnavailable
+    );
+    assert_eq!(entries(&journal), ["bootstrap", "clear Pending"]);
+}
+
+#[test]
+fn a_failed_recovery_and_an_unreadable_bootstrap_file_stop_the_start() {
+    let directory = TempDir::new().unwrap();
+    let journal = Journal::default();
+    let recovery = Steps {
+        recovery: Box::new(|_| {
+            Err(InitError::RecoveryFailed {
+                reason: RecoveryError::StorageFull,
+            })
+        }),
+        ..noting(&journal)
+    };
+    assert_eq!(
+        failure(config_under(&directory), &recovery),
+        InitError::RecoveryFailed {
+            reason: RecoveryError::StorageFull
+        }
+    );
+    let bootstrap = Steps {
+        bootstrap: Box::new(|_| Err(InitError::BootstrapUnreadable)),
+        ..noting(&journal)
+    };
+    assert_eq!(
+        failure(config_under(&directory), &bootstrap),
+        InitError::BootstrapUnreadable
+    );
+    assert!(entries(&journal).is_empty());
+}
+
+#[test]
+fn a_store_directory_that_is_a_file_is_storage_unavailable() {
+    let directory = TempDir::new().unwrap();
+    std::fs::write(directory.path().join("store"), b"").unwrap();
+    let journal = Journal::default();
+    assert_eq!(
+        failure(config_under(&directory), &noting(&journal)),
+        InitError::StorageUnavailable
+    );
+    assert_eq!(entries(&journal), ["core_info", "logging", "store"]);
+}
+
+#[test]
+fn a_bad_migration_is_migration_failed() {
+    let directory = TempDir::new().unwrap();
+    let journal = Journal::default();
+    let steps = Steps {
+        migrations: Box::new(|| {
+            vec![MigrationSet::new(
+                "broken",
+                Tier::Domain,
+                &[Migration {
+                    version: 1,
+                    sql: "NOT SQL",
+                }],
+            )]
+        }),
+        ..noting(&journal)
+    };
+    assert_eq!(
+        failure(config_under(&directory), &steps),
+        InitError::MigrationFailed
+    );
+    assert_eq!(entries(&journal), ["core_info", "logging", "store"]);
+}
+
+#[test]
+fn a_secret_store_that_cannot_answer_stops_before_http() {
+    let directory = TempDir::new().unwrap();
+    let journal = Journal::default();
+    let config = Config {
+        secret_store: Arc::new(Store::Failing),
+        ..config_under(&directory)
+    };
+    assert_eq!(
+        failure(config, &noting(&journal)),
+        InitError::SecretStoreUnavailable
+    );
+    assert_eq!(
+        entries(&journal),
+        ["core_info", "logging", "store", "session"]
+    );
+}
+
+/// Sets its flag when dropped, so a test sees a task was torn down.
+struct SetOnDrop(Arc<AtomicBool>);
+
+impl Drop for SetOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+async fn hold(_guard: SetOnDrop) {
+    std::future::pending::<()>().await;
+}
+
+#[test]
+fn nothing_keeps_running_after_a_failed_start() {
+    let directory = TempDir::new().unwrap();
+    let stopped = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&stopped);
+    let steps = Steps {
+        pending_clear: Box::new(move |_| {
+            let guard = SetOnDrop(Arc::clone(&flag));
+            tokio::spawn(hold(guard));
+            Err(InitError::SecretStoreUnavailable)
+        }),
+        ..Steps::real()
+    };
+    assert_eq!(
+        failure(config_under(&directory), &steps),
+        InitError::SecretStoreUnavailable
+    );
+    assert!(stopped.load(Ordering::SeqCst));
+}

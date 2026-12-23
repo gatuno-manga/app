@@ -1,0 +1,280 @@
+//! The start order of `Core` (#380).
+//!
+//! Recovery, the bootstrap entry, the pending session clear, then capabilities, domains,
+//! features and the app crate ("Startup" in `docs/architecture/README.md`). A failed step stops
+//! the build.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use gatuno_app::bootstrap::{self, Bootstrap};
+use gatuno_app::config::Config;
+use gatuno_app::recovery;
+use gatuno_app::sign_out::{self, ClearSessionPending};
+use gatuno_store::MigrationSet;
+use tokio::runtime::{Builder, Runtime};
+
+use crate::gate::Gate;
+use crate::init_error::InitError;
+use crate::refresh_port::LateRefreshPort;
+use crate::{
+    account, app, app_lock, authentication, book_details, book_requests, browse, certificates,
+    content, core, device, downloads, home, http, images, logging, preferences, profile, progress,
+    reader, realtime, session, settings, store,
+};
+
+/// How long a failed start waits for what it spawned.
+const SHUTDOWN_LIMIT: Duration = Duration::from_secs(5);
+
+/// A step that reads the config record.
+pub type Step<T> = Box<dyn Fn(&Config) -> Result<T, InitError>>;
+
+/// The steps of a start that are not crate builds. `Core::new` runs [`Steps::real`]; a test
+/// hands in stand-ins.
+pub struct Steps {
+    /// Startup recovery (#552).
+    pub recovery: Step<()>,
+    /// The bootstrap entry (#402).
+    pub bootstrap: Step<Bootstrap>,
+    /// The start step of the sign-out flow (#555).
+    pub pending_clear: Box<dyn Fn(ClearSessionPending) -> Result<(), InitError>>,
+    /// The migration sets of the crates that own tables.
+    pub migrations: Box<dyn Fn() -> Vec<MigrationSet>>,
+    /// Called with a crate's name right before it is built.
+    pub building: Box<dyn Fn(&'static str)>,
+}
+
+impl std::fmt::Debug for Steps {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Steps").finish_non_exhaustive()
+    }
+}
+
+impl Steps {
+    /// The steps of the app.
+    #[must_use]
+    pub fn real() -> Self {
+        Self {
+            recovery: Box::new(recover),
+            bootstrap: Box::new(read_bootstrap),
+            pending_clear: Box::new(clear_pending),
+            migrations: Box::new(Vec::new),
+            building: Box::new(drop),
+        }
+    }
+}
+
+fn recover(config: &Config) -> Result<(), InitError> {
+    recovery::run(config).map_err(|reason| InitError::RecoveryFailed { reason })
+}
+
+fn read_bootstrap(config: &Config) -> Result<Bootstrap, InitError> {
+    bootstrap::entry(config).map_err(|_| InitError::BootstrapUnreadable)
+}
+
+fn clear_pending(pending: ClearSessionPending) -> Result<(), InitError> {
+    sign_out::start(pending).map_err(|_| InitError::SecretStoreUnavailable)
+}
+
+/// Declares the objects of one tier group. The fields of the three groups and `app`, in this
+/// order, are the tier order.
+macro_rules! tier {
+    ($(#[$meta:meta])* $group:ident { $($field:ident: $module:ident::$object:ident),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug)]
+        pub struct $group {
+            $(
+                /// The crate's object.
+                pub $field: Arc<$module::$object>,
+            )+
+        }
+    };
+}
+
+tier! {
+    /// The core crate and the capability crates.
+    Capabilities {
+        core_info: core::CoreInfo,
+        logging: logging::Logging,
+        store: store::Store,
+        session: session::Session,
+        http: http::Http,
+        realtime: realtime::Realtime,
+        images: images::Images,
+        device: device::Device,
+    }
+}
+
+tier! {
+    /// The domain crates.
+    Domains {
+        preferences: preferences::Preferences,
+        account: account::Account,
+        content: content::Content,
+        progress: progress::Progress,
+        downloads: downloads::Downloads,
+    }
+}
+
+tier! {
+    /// The feature crates.
+    Features {
+        authentication: authentication::Authentication,
+        profile: profile::Profile,
+        settings: settings::Settings,
+        app_lock: app_lock::AppLock,
+        home: home::Home,
+        browse: browse::Browse,
+        book_details: book_details::BookDetails,
+        reader: reader::Reader,
+        book_requests: book_requests::BookRequests,
+        certificates: certificates::Certificates,
+    }
+}
+
+/// The objects of every crate.
+#[derive(Debug)]
+pub struct Crates {
+    /// Core and capabilities.
+    pub capabilities: Capabilities,
+    /// Domains.
+    pub domains: Domains,
+    /// Features.
+    pub features: Features,
+    /// The app crate.
+    pub app: Arc<app::App>,
+}
+
+/// What a finished start hands to `Core`.
+#[derive(Debug)]
+pub struct Started {
+    /// The crate objects. Declared before the runtime, so they are dropped first.
+    pub crates: Crates,
+    /// The gate every command passes.
+    pub gate: Gate,
+    /// The runtime of the Rust core.
+    pub runtime: Runtime,
+}
+
+/// Runs the start order. On an error everything built is dropped and the runtime is stopped
+/// before the error is returned.
+///
+/// # Errors
+///
+/// The cause of the first step that failed.
+pub fn start(config: Config, steps: &Steps) -> Result<Started, InitError> {
+    let runtime = Builder::new_multi_thread()
+        .enable_all()
+        .thread_name("gatuno-core")
+        .build()
+        .map_err(|_| InitError::NetworkUnavailable)?;
+    let gate = Gate::new(runtime.handle().clone());
+    let built = {
+        // The crates may spawn from their `build()`.
+        let _context = runtime.enter();
+        build(config, steps, &gate)
+    };
+    match built {
+        Ok(crates) => Ok(Started {
+            crates,
+            gate,
+            runtime,
+        }),
+        Err(error) => {
+            runtime.shutdown_timeout(SHUTDOWN_LIMIT);
+            Err(error)
+        }
+    }
+}
+
+/// What every crate build gets: the gate, after the step is noted.
+struct Order<'build> {
+    steps: &'build Steps,
+    gate: &'build Gate,
+}
+
+impl Order<'_> {
+    fn gate_for(&self, name: &'static str) -> Gate {
+        (self.steps.building)(name);
+        self.gate.clone()
+    }
+}
+
+fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError> {
+    (steps.recovery)(&config)?;
+    logging::Logging::install(config.log_dir.as_path());
+    let found = (steps.bootstrap)(&config)?;
+    (steps.pending_clear)(found.clear_session)?;
+
+    let each = Order { steps, gate };
+    let landing = found.landing;
+    Ok(Crates {
+        capabilities: capabilities(config, &found, &each)?,
+        domains: domains(&each),
+        features: features(&each),
+        app: Arc::new(app::App::build(each.gate_for("app"), landing)),
+    })
+}
+
+fn capabilities(
+    config: Config,
+    found: &Bootstrap,
+    each: &Order<'_>,
+) -> Result<Capabilities, InitError> {
+    let core_info = Arc::new(core::CoreInfo::build(each.gate_for("core_info")));
+    let logging = Arc::new(logging::Logging::build(each.gate_for("logging")));
+    let sets = (each.steps.migrations)();
+    let store = store::Store::open(each.gate_for("store"), config.store_dir.as_path(), &sets)?;
+    // The port's slot is filled after `http`, which implements it (#563).
+    let port = Arc::new(LateRefreshPort::default());
+    let secrets = config.secret_store;
+    let session = session::Session::open(each.gate_for("session"), secrets, port)?;
+    let device_id = found.device_id.as_str();
+    let client = gatuno_http::Config::new(session.inner(), found.server.clone(), device_id);
+    let http = http::Http::open(each.gate_for("http"), client)?;
+    let (prompt, start) = (config.biometric_prompt, config.device_start);
+
+    Ok(Capabilities {
+        core_info,
+        logging,
+        store: Arc::new(store),
+        session: Arc::new(session),
+        http: Arc::new(http),
+        realtime: Arc::new(realtime::Realtime::build(each.gate_for("realtime"))),
+        images: Arc::new(images::Images::build(each.gate_for("images"))),
+        device: Arc::new(device::Device::over(each.gate_for("device"), prompt, start)),
+    })
+}
+
+fn domains(each: &Order<'_>) -> Domains {
+    Domains {
+        preferences: Arc::new(preferences::Preferences::build(
+            each.gate_for("preferences"),
+        )),
+        account: Arc::new(account::Account::build(each.gate_for("account"))),
+        content: Arc::new(content::Content::build(each.gate_for("content"))),
+        progress: Arc::new(progress::Progress::build(each.gate_for("progress"))),
+        downloads: Arc::new(downloads::Downloads::build(each.gate_for("downloads"))),
+    }
+}
+
+fn features(each: &Order<'_>) -> Features {
+    let gate = |name| each.gate_for(name);
+    Features {
+        authentication: Arc::new(authentication::Authentication::build(gate(
+            "authentication",
+        ))),
+        profile: Arc::new(profile::Profile::build(gate("profile"))),
+        settings: Arc::new(settings::Settings::build(gate("settings"))),
+        app_lock: Arc::new(app_lock::AppLock::build(gate("app_lock"))),
+        home: Arc::new(home::Home::build(gate("home"))),
+        browse: Arc::new(browse::Browse::build(gate("browse"))),
+        book_details: Arc::new(book_details::BookDetails::build(gate("book_details"))),
+        reader: Arc::new(reader::Reader::build(gate("reader"))),
+        book_requests: Arc::new(book_requests::BookRequests::build(gate("book_requests"))),
+        certificates: Arc::new(certificates::Certificates::build(gate("certificates"))),
+    }
+}
+
+#[cfg(test)]
+mod tests;
