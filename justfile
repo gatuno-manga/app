@@ -284,11 +284,14 @@ rust-clippy:
     cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
 # Run the Rust tests, then again with `test-roots` on for every workspace crate that declares
-# that feature: no manifest enables it, so the TLS tests behind it need it on the command line (#562)
+# that feature: no manifest enables it, so the TLS tests behind it need it on the command line (#562).
+# The probes of `gatuno-ffi` (#587) are compiled only with `test-probes`, so their tests need it too
 rust-test:
     #!/usr/bin/env bash
     set -euo pipefail
     cargo test --locked --workspace
+    echo "tests of gatuno-ffi with the test-probes feature"
+    cargo test --locked -p gatuno-ffi --features test-probes
     crates=$(cargo metadata --locked --no-deps --format-version 1 | python3 -c 'import json, sys; print("\n".join(p["name"] for p in json.load(sys.stdin)["packages"] if "test-roots" in p["features"]))')
     if [ -z "$crates" ]; then
         echo 'no workspace crate declares the test-roots feature; gatuno-http must' >&2

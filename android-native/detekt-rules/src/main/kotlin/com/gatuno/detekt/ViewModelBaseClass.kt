@@ -3,6 +3,7 @@ package com.gatuno.detekt
 import io.gitlab.arturbosch.detekt.api.Config
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtTypeAlias
 import org.jetbrains.kotlin.psi.KtUserType
 
 /**
@@ -18,8 +19,9 @@ import org.jetbrains.kotlin.psi.KtUserType
  * - named `ViewModel` or `AndroidViewModel` in a file with a star import of `androidx.lifecycle`;
  * - written with the package: `androidx.lifecycle.ViewModel()`.
  *
- * Syntactic: no type resolution, so it works on names, imports and file paths. A type alias
- * declared elsewhere is not followed.
+ * A type alias of either class declared in a feature module is flagged too. Syntactic: no type
+ * resolution, so it works on names, imports and file paths; an alias declared outside the features
+ * is not followed.
  */
 class ViewModelBaseClass(config: Config = Config.empty) :
     DesignSystemRule(config, "ViewModelBaseClass", "A feature class extends ViewModel instead of ScreenViewModel.") {
@@ -31,6 +33,16 @@ class ViewModelBaseClass(config: Config = Config.empty) :
             .mapNotNull { it.typeReference?.typeElement as? KtUserType }
             .filter { it.isBanned(banned) }
             .forEach { flag(it, "${it.text} as a supertype; a screen's ViewModel extends ScreenViewModel (#587).") }
+    }
+
+    /** `typealias Base = ViewModel` would hide the supertype from [visitClassOrObject]. */
+    override fun visitTypeAlias(typeAlias: KtTypeAlias) {
+        super.visitTypeAlias(typeAlias)
+        if (!typeAlias.isInFeatureModule()) return
+        val target = typeAlias.getTypeReference()?.typeElement as? KtUserType ?: return
+        if (target.isBanned(bannedNames(typeAlias.containingFile as? KtFile))) {
+            flag(target, "A type alias of ${target.text} hides the supertype; extend ScreenViewModel (#587).")
+        }
     }
 
     private fun KtUserType.isBanned(names: Set<String>): Boolean {

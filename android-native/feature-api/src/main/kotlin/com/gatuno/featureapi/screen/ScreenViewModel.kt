@@ -28,7 +28,12 @@ import kotlinx.coroutines.launch
  * is built again from the saved inputs and creates a new object. A configuration change keeps
  * the ViewModel and its objects.
  *
- * Everything here runs on the main thread, as a ViewModel does.
+ * Everything here runs on the main thread, as a ViewModel does. That sets one rule for a screen
+ * object: its constructor ([handle]'s `create`) and its first state read (`current`) touch only
+ * memory, because the ViewModel is built while the screen is composed. Anything that needs I/O
+ * (the database, the network, the disk) is not part of the first state: the feature's own state
+ * has a loading variant, the object starts with it and tells the loaded one through [handle]'s
+ * state stream, from Rust's own threads.
  */
 abstract class ScreenViewModel<R : Route>(
     /** The Rust core. A test passes the `FakeCore` of `:testing`. */
@@ -84,12 +89,29 @@ abstract class ScreenViewModel<R : Route>(
     /**
      * Sends a command of the screen: [block] runs now, on the main thread, and may suspend on
      * an async command. After the ViewModel was cleared it does not run and nothing is thrown.
-     * A typed error of the command is caught in [block] and shown as presentation state.
+     *
+     * A command the core refuses throws its [ErrorCode]; it is caught here and handed to
+     * [refused], because an exception that leaves a coroutine of the ViewModel scope ends the
+     * process. Any other failure is a bug and is not caught. An error enum of one feature
+     * crate is not an [ErrorCode]: the command catches it in [block].
      */
     protected fun command(block: suspend () -> Unit) {
         if (cleared) return
-        viewModelScope.launch { block() }
+        viewModelScope.launch {
+            try {
+                block()
+            } catch (refusal: ErrorCode) {
+                refused(refusal)
+            }
+        }
     }
+
+    /**
+     * Called, on the main thread, with the code of a command the core refused. A subclass
+     * shows it as presentation state; Kotlin maps the code to a string resource and never
+     * shows the code itself. The default drops it: the screen then shows no change.
+     */
+    protected open fun refused(error: ErrorCode) = Unit
 
     /**
      * Closes every object [handle] created. The scope of the ViewModel is cancelled before this

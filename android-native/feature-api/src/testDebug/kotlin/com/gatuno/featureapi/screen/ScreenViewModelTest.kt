@@ -128,6 +128,63 @@ class ScreenViewModelTest {
     }
 
     @Test
+    fun `a command the core refuses is shown as state and does not throw`() {
+        val viewModel = probeViewModel()
+        val screen = core.screens.single()
+        screen.script.answer("add") { throw ErrorCode.ChangingServer() }
+        assertFalse(viewModel.commandRefused.value)
+
+        viewModel.add(4)
+
+        assertTrue(viewModel.commandRefused.value)
+        assertEquals(listOf(Command("add", listOf(4))), screen.script.commands)
+        // The screen still works after a refusal.
+        screen.script.answer("add") { Unit }
+        viewModel.add(1)
+        assertEquals(2, screen.script.commands.size)
+    }
+
+    @Test
+    fun `a command that fails with something else is not swallowed`() {
+        val viewModel = probeViewModel()
+        core.screens
+            .single()
+            .script
+            .answer("add") { error("a bug") }
+
+        // The error leaves the coroutine of the scope, which ends the process in production; the
+        // test only checks that the base class did not catch it as a refusal.
+        runCatching { viewModel.add(1) }
+
+        assertFalse(viewModel.commandRefused.value)
+    }
+
+    @Test
+    fun `the object is created and its first state read on the calling thread`() {
+        val threads = mutableListOf<Thread>()
+        val screen = FakeProbeScreen(ProbeScreenState(start = 1, total = 1))
+
+        val caller = Thread.currentThread()
+        object : ScreenViewModel<ProbeRoute>(core, screenInputsOf(ProbeRoute(1))) {
+            init {
+                handle(
+                    create = {
+                        threads += Thread.currentThread()
+                        screen
+                    },
+                    current = {
+                        threads += Thread.currentThread()
+                        it.state()
+                    },
+                    updates = ProbeScreen::states,
+                )
+            }
+        }
+
+        assertEquals(listOf(caller, caller), threads)
+    }
+
+    @Test
     fun `a command after the ViewModel was cleared does nothing and does not throw`() {
         val viewModel = probeViewModel()
         val screen = core.screens.single()

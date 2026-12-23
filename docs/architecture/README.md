@@ -159,8 +159,12 @@ Notes on the table:
   Process death rebuilds it from the inputs. No Rust state is saved.
   The ViewModel extends `ScreenViewModel` of `:feature-api` (#587), which does
   the three for it: the `StateFlow` starts at the state the object answers when
-  it is created, so there is no loading state, and a command sent after the
-  ViewModel was cleared does nothing. The inputs are the route of the entry; a
+  it is created, and a command sent after the
+  ViewModel was cleared does nothing; a command the core refuses with an error
+  code reaches `refused` and is never an uncaught exception. The object's
+  constructor and first state read touch only memory (the ViewModel is built on
+  the main thread); anything that needs I/O is a loading variant of the
+  feature's own state. The inputs are the route of the entry; a
   screen whose inputs change while it is open (the reader) saves the new ones
   in the saved state of the entry, as a value of the same route type. A
   factory the core refuses fails the ViewModel: the gate only refuses in the

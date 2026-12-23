@@ -305,12 +305,17 @@ The Kotlin modules under `android-native/features/` are `welcome`, `authenticati
   `handle(create, current, updates)` creates the object (`create` is the one place it comes
   from: a call of a `Core` accessor or of an object method, with what it needs from the
   route), starts its `StateFlow` at the current state, so the first composition has a state
-  and the base class has no loading state, follows the stream (a `watchFlow` the feature
+  and the base class adds no loading state of its own, follows the stream (a `watchFlow` the feature
   writes over `subscribeState`) and closes the object in `onCleared`. A screen with two
   independent parts calls `handle` twice; a Kotlin-only feature calls it never and still
-  gets `Core` and its route. A command goes through `handle.command { it.retry() }` (or
-  `command { }` with no handle), which does nothing once the ViewModel is cleared; catch the
-  typed error of a command there and keep it as presentation state. The inputs are the
+  gets `Core` and its route. The ViewModel is built on the main thread while the screen is
+  composed, so an object's constructor and its first state read touch only memory; anything
+  that needs I/O is a loading variant of the feature's own state, which the object starts
+  with and replaces through the stream. A command goes through `handle.command { it.retry() }` (or
+  `command { }` with no handle), which does nothing once the ViewModel is cleared. A command the core refuses
+  (`ErrorCode`) is caught by the base class and handed to `refused(error)`, which the
+  ViewModel overrides to keep it as presentation state; an error enum of the feature's own
+  crate is caught in the command. The inputs are the
   route, read from the saved state of the entry with `toRoute` and no `typeMap`; a screen
   whose inputs change while it is open (the reader's chapter and page) saves them with
   `replaceInputs(route)`, and they are all that is saved: no secret, no Rust state.

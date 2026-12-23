@@ -71,6 +71,7 @@ class ThresholdFixturesTest {
         "vm-mutable-domain-nested,NoMutableDomainStateInViewModel",
         "vm-mutable-domain-fq,NoMutableDomainStateInViewModel",
         "vm-mutable-domain-alias,NoMutableDomainStateInViewModel",
+        "vm-screen-delay,NoDelayInViewModel",
         "vm-clean-not-viewmodel,",
         "vm-clean-retry-forward,",
         "vm-clean-timer-lookalike,",
@@ -110,6 +111,7 @@ class ThresholdFixturesTest {
         "android-native/features/sample/viewmodel-star,ViewModelBaseClass",
         "android-native/features/sample/viewmodel-fq,ViewModelBaseClass",
         "android-native/features/sample/viewmodel-object,ViewModelBaseClass",
+        "android-native/features/sample/viewmodel-typealias,ViewModelBaseClass",
         // A feature's tests are covered too: a ViewModel of a test extends the base class as well.
         "android-native/features/sample/src/test/kotlin/viewmodel-test-source,ViewModelBaseClass",
         "android-native/features/sample/viewmodel-screen-clean,",
