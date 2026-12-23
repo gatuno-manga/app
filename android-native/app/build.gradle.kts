@@ -19,6 +19,9 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // The Compose and provider tests read the app's own resources and manifest.
+    testOptions.unitTests.isIncludeAndroidResources = true
 }
 
 dependencies {
@@ -37,8 +40,17 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
+    // The Worker base of the init contract (#564); the foreground service base waits on the main dispatcher.
+    implementation(libs.androidx.work.runtime)
+    implementation(libs.kotlinx.coroutines.android)
 
+    testImplementation(project(":testing"))
     testImplementation(libs.junit4)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.androidx.work.testing)
+    androidTestImplementation(platform(libs.compose.bom))
+    androidTestImplementation(libs.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.work.testing)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
 }

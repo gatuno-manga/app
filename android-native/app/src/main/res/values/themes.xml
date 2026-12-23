@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The window before Compose draws: the system splash is the only loading screen (#388),
+         the logo centred on the app background, kept until the Core accessor answers (#564). -->
+    <style name="Theme.Gatuno" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/app_window_background</item>
+        <item name="android:windowSplashScreenBackground">@color/app_window_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/app_splash_logo</item>
+    </style>
+</resources>
