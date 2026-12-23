@@ -53,3 +53,12 @@ internal val CloudOffIcon: ImageVector =
         "M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78",
         "m2 2 20 20",
     )
+
+/** Lucide `image` (ISC), for the image that could not be shown. */
+internal val ImageIcon: ImageVector =
+    lucide(
+        "Image",
+        "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+        "M11 9a2 2 0 1 1-4 0a2 2 0 0 1 4 0z",
+        "m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21",
+    )
