@@ -1194,6 +1194,28 @@ column; and the username of the connect.
 - The page cache is read only while the server answers: while `http` says
   "unreachable", a page request fails as unreachable, reads no file and sends
   no request. Offline reading means downloads, as in v0.4.1 (d53).
+- The image atom of `:design-system` (`AppImage`, #396) is the caller of the
+  path request. Its Coil fetcher asks the path through one port, opens the
+  file and hands it, open, to Coil's decoder, so an eviction cannot take the
+  file from under the decoder. A file that is gone when it is opened is the
+  miss of d47: the fetcher asks the path once more, the path request drops the
+  row of a file that is gone and downloads it again, and a file gone a second
+  time is a failure. A typed failure is never asked again; the atom draws the
+  error placeholder for every failure. The fetcher starts no coroutine: it
+  suspends in the one of the Coil request, so cancelling the request cancels
+  the call and drops the Rust future.
+  The open file has a price: Coil decodes a stream with `BitmapFactory` and
+  not with `ImageDecoder`, and the bytes read stay in memory for the time of
+  the decode, at most one file of the maximum size. Handing the path is not
+  safe: the decoder opens it again, after an eviction may have removed it.
+- Coil has no network artifact and no disk cache. Its memory cache is keyed by
+  the resource (kind, book id, source) and not by the server, which Kotlin
+  does not know. It belongs to the one image loader of the process, which is
+  built over the one `Core`, so it dies with the process, and a
+  [server change](#server-change) exits the process before the address is
+  switched. The first set-up of a server needs no restart and has nothing to
+  leak: before it there is no server whose images could have been loaded, and
+  a failure is not cached.
 
 ## What the parity test found
 

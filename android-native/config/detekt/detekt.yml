@@ -79,7 +79,9 @@ Compose:
     active: true
   CompositionLocalAllowlist:
     active: true
-    allowedCompositionLocals: LocalGatunoColors
+    # LocalImageLoader (#396): internal to :design-system, set only by ImagePathsProvider, so
+    # that a screen test answers the images of the screen instead of the Rust core.
+    allowedCompositionLocals: LocalGatunoColors, LocalImageLoader
   CompositionLocalNaming:
     active: true
   ContentEmitterReturningValues:

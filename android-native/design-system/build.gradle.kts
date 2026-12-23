@@ -20,6 +20,10 @@ dependencies {
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)
+    // The image atom: Coil decodes the file whose path the Rust core answers. No network
+    // artifact of Coil is added, because Kotlin never opens HTTP.
+    implementation(libs.coil.compose)
 
     testImplementation(project(":testing"))
+    testImplementation(libs.kotlinx.coroutines.test)
 }
