@@ -43,11 +43,6 @@ impl Preferences {
     /// the task that runs the write commands. The one place `gatuno_preferences` is built. A
     /// missing or corrupt file gives the defaults, so it cannot fail. It runs inside the
     /// runtime of `Core`.
-    /// The settings the content crate follows for the sensitive-content rule.
-    pub(crate) fn shared_settings(&self) -> Arc<Settings> {
-        Arc::clone(&self.inner)
-    }
-
     pub(crate) fn open(
         gate: Gate,
         file: &Path,
@@ -61,6 +56,11 @@ impl Preferences {
             writes,
             gate,
         }
+    }
+
+    /// The settings the content crate follows for the sensitive-content rule.
+    pub(crate) fn shared_settings(&self) -> Arc<Settings> {
+        Arc::clone(&self.inner)
     }
 
     /// The settings, for the test of the start order.

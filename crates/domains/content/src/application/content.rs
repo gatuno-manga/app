@@ -45,8 +45,8 @@ impl Content {
         self.settings.sensitive_content().subscribe()
     }
 
-    /// The details of a book (exempt from the sensitive-content rule), fetched and cached; offline, the copy of a book this device
-    /// opened.
+    /// The details of a book (exempt from the sensitive-content rule), fetched and cached;
+    /// offline, the copy of a book this device opened.
     ///
     /// # Errors
     /// [`ContentError::Offline`] when offline and the book was never cached (`BOOK-O7`);
