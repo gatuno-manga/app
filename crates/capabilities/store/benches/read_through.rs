@@ -8,8 +8,8 @@
 use divan::Bencher;
 use gatuno_core::ErrorCode;
 use gatuno_store::fixture;
-use gatuno_store::rusqlite::OptionalExtension;
-use gatuno_store::{Database, Read, ReadError, StoreError, read_through};
+use gatuno_store::rusqlite::{self, OptionalExtension};
+use gatuno_store::{Database, Read, ReadError, read_through};
 use gatuno_testkit::bench::{counted, verdict};
 use gatuno_testkit::{TestkitError, in_memory_store, runtime};
 use tokio::runtime::Runtime;
@@ -39,15 +39,14 @@ impl Rig {
         })
     }
 
-    fn cached(&self) -> Result<Option<String>, StoreError> {
+    fn cached(&self) -> rusqlite::Result<Option<String>> {
         self.store
             .connection()
             .query_row("SELECT body FROM notes WHERE id = 1", [], |row| row.get(0))
             .optional()
-            .map_err(StoreError::VersionTableFailed)
     }
 
-    fn save(&self, body: &str) -> Result<(), StoreError> {
+    fn save(&self, body: &str) -> rusqlite::Result<()> {
         self.store
             .connection()
             .execute(
@@ -55,15 +54,15 @@ impl Rig {
                 [body],
             )
             .map(drop)
-            .map_err(StoreError::VersionTableFailed)
     }
 
-    /// One read whose fetch answers `fetched`.
+    /// One read whose fetch answers `fetched`. A statement of the cache that fails is counted
+    /// as a failure of the benchmark, with its own error; the helper is told nothing is cached.
     fn read(&self, fetched: Result<String, ErrorCode>) -> Answer {
         self.runtime.block_on(read_through(
             || std::future::ready(fetched),
-            || self.cached(),
-            |value| self.save(value),
+            || Ok(counted(self.cached()).flatten()),
+            |value| counted(self.save(value)).map_or(Ok(()), Ok),
         ))
     }
 }
