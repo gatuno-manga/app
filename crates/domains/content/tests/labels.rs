@@ -189,3 +189,64 @@ fn a_body_that_is_not_a_list_is_malformed() {
     .expect("runtime");
     assert!(matches!(answer, Err(ContentError::Failed(_))));
 }
+
+/// The rows of the three list tables.
+fn list_rows(database: &Database) -> i64 {
+    let connection = database.connection();
+    let count = |table: &str| -> i64 {
+        let sql = format!("SELECT COUNT(*) FROM {table}");
+        connection
+            .query_row(&sql, [], |row| row.get(0))
+            .expect("count")
+    };
+    [
+        "content_tag_list",
+        "content_author_list",
+        "content_list_loads",
+    ]
+    .into_iter()
+    .map(count)
+    .sum()
+}
+
+#[test]
+fn clearing_the_lists_removes_both_and_their_load_records_so_offline_is_a_miss() {
+    let (answers, rows) = block_on(async {
+        let api = server_with_lists(&tags_json()).await;
+        let database = store();
+        tags(&api.uri(), &database).await.expect("online tags");
+        authors(&api.uri(), &database)
+            .await
+            .expect("online authors");
+        let content: Content = started(&api.uri(), &database);
+        content.clear_lists().expect("cleared");
+        let offline = closed_port();
+        let answers = (
+            tags(&offline, &database).await,
+            authors(&offline, &database).await,
+        );
+        (answers, list_rows(&database))
+    })
+    .expect("runtime");
+    assert_eq!(rows, 0);
+    assert_eq!(answers.0.err(), Some(ContentError::Offline));
+    assert_eq!(answers.1.err(), Some(ContentError::Offline));
+}
+
+#[test]
+fn clearing_the_lists_keeps_the_cached_books() {
+    let kept = block_on(async {
+        let api = common::server_with_books().await;
+        let database = store();
+        let content: Content = started(&api.uri(), &database);
+        let query = gatuno_content::ListQuery::default();
+        content.books(&query).await.expect("books online");
+        content.clear_lists().expect("cleared");
+        content
+            .book(&common::book_id(common::AKIRA))
+            .expect("cache")
+            .is_some()
+    })
+    .expect("runtime");
+    assert!(kept);
+}

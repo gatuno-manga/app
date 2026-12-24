@@ -8,11 +8,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gatuno_app::bootstrap::{self, Bootstrap, BootstrapFile, FirstSetup};
-use gatuno_app::config::{Config, CoverDir, PageCacheDir, SettingsFile};
+use gatuno_app::config::{BootstrapDir, Config, CoverDir, PageCacheDir, SettingsFile};
 use gatuno_app::global_state::GlobalStates;
 use gatuno_app::navigation::{Navigation, StartInputs};
 use gatuno_app::recovery::{self, Cleanup};
-use gatuno_app::sign_out::{self, ClearSessionPending};
+use gatuno_app::sign_out::{self, Backing, ClearSessionPending, Ports, SignOut, Signals};
 use gatuno_app::wiring::{self, Entries, Wiring};
 use gatuno_store::{MigrationSet, Migrations};
 use tokio::runtime::{Builder, Handle, Runtime};
@@ -29,6 +29,9 @@ use crate::{
 /// How long a failed start waits for what it spawned.
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(5);
 
+/// The start step of the sign-out flow: the pending value and the config record.
+pub type PendingClear = Box<dyn Fn(ClearSessionPending, &Config) -> Result<(), InitError>>;
+
 /// A step that reads the config record.
 pub type Step<T> = Box<dyn Fn(&Config) -> Result<T, InitError>>;
 
@@ -40,7 +43,7 @@ pub struct Steps {
     /// The bootstrap entry (#402).
     pub bootstrap: Step<Bootstrap>,
     /// The start step of the sign-out flow (#555).
-    pub pending_clear: Box<dyn Fn(ClearSessionPending) -> Result<(), InitError>>,
+    pub pending_clear: PendingClear,
     /// The migration sets of the crates that own tables.
     pub migrations: Box<dyn Fn() -> Vec<MigrationSet>>,
     /// Called with a crate's name right before it is built.
@@ -86,8 +89,8 @@ fn read_bootstrap(config: &Config) -> Result<Bootstrap, InitError> {
     bootstrap::entry(config).map_err(|_| InitError::BootstrapUnreadable)
 }
 
-fn clear_pending(pending: ClearSessionPending) -> Result<(), InitError> {
-    sign_out::start(pending).map_err(|_| InitError::SecretStoreUnavailable)
+fn clear_pending(pending: ClearSessionPending, config: &Config) -> Result<(), InitError> {
+    sign_out::start(pending, config).map_err(|_| InitError::SecretStoreUnavailable)
 }
 
 /// Declares the objects of one tier group. The fields of the three groups and `app`, in this
@@ -221,7 +224,7 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
     (steps.recovery)(&config)?;
     logging::Logging::install(config.log_dir.as_path());
     let found = (steps.bootstrap)(&config)?;
-    (steps.pending_clear)(found.clear_session)?;
+    (steps.pending_clear)(found.clear_session, &config)?;
 
     let each = Order { steps, gate };
     let file = BootstrapFile::new(&config);
@@ -229,13 +232,14 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
     let settings = Home {
         settings_file: config.settings_file.clone(),
         secrets: Arc::clone(&config.secret_store),
+        bootstrap_dir: config.bootstrap_dir.clone(),
         download_dir: config.download_dir.as_path().to_path_buf(),
     };
     let capabilities = capabilities(config, &found, &each)?;
     let domains = domains(&capabilities, &each, &settings);
     let entries = Entries::new(capabilities.session.inner(), capabilities.http.inner());
     let wiring = wiring::start(&Handle::current(), &capabilities.device.inner(), &entries);
-    let parts = app_parts(&found, file, (&capabilities, &domains));
+    let parts = app_parts(&found, file, (&capabilities, &domains, &settings));
     let features = features(&each, (&capabilities, &domains));
     Ok(Crates {
         capabilities,
@@ -250,13 +254,17 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
 fn app_parts(
     found: &Bootstrap,
     file: BootstrapFile,
-    (built, domains): (&Capabilities, &Domains),
+    (built, domains, home): (&Capabilities, &Domains, &Home),
 ) -> app::Parts {
+    let sign_out = Arc::new(sign_out_of(built, domains, (home, file.clone())));
+    // A sign-out whose wipe did not finish is finished before anything reads the data.
+    Handle::current().block_on(sign_out.finish_wipes());
     app::Parts {
         landing: found.landing,
         cleanup: Cleanup::read(file.clone()),
         setup: FirstSetup::new(file, built.http.inner()),
         navigation: navigation(built, domains, found),
+        sign_out,
         global_states: GlobalStates::start(
             &Handle::current(),
             built.http.inner(),
@@ -279,6 +287,38 @@ fn navigation(built: &Capabilities, domains: &Domains, found: &Bootstrap) -> Nav
         built.session.inner().auth_state(),
         &inputs,
     )
+}
+
+/// The sign-out sequence over the objects it calls, following the session on this runtime.
+fn sign_out_of(
+    built: &Capabilities,
+    domains: &Domains,
+    (home, file): (&Home, BootstrapFile),
+) -> SignOut {
+    let session = built.session.inner();
+    let signals = Signals {
+        auth: session.auth_state(),
+        saved_sign_ins: session.saved_sign_ins(),
+        session_ended: session.session_ended(),
+    };
+    let ports = Ports::over(Backing {
+        session,
+        secrets: Arc::clone(&home.secrets),
+        file,
+        http: built.http.inner(),
+        realtime: built.realtime.inner(),
+        account: domains.account.inner(),
+        content: domains.content.inner(),
+        covers: Arc::new(gatuno_content::Covers::build(
+            built.store.database(),
+            built.images.inner(),
+        )),
+        bootstrap_dir: home.bootstrap_dir.clone(),
+        progress: domains.progress.inner(),
+        // The download engine is not built by `Core` yet; its cancel joins the sequence when it is.
+        engine: None,
+    });
+    SignOut::build(ports, signals, &Handle::current())
 }
 
 fn capabilities(
@@ -365,6 +405,7 @@ fn reader_wiring(built: &Capabilities, domains: &Domains) -> gatuno_reader::Wiri
         reading: Arc::new(reading),
         images: built.images.inner(),
         progress: domains.progress.inner(),
+        http: built.http.inner(),
         runtime: Handle::current(),
     }
 }
@@ -404,6 +445,7 @@ fn content_wiring(
 struct Home {
     settings_file: SettingsFile,
     secrets: Arc<dyn gatuno_session::SecretStore>,
+    bootstrap_dir: BootstrapDir,
     download_dir: std::path::PathBuf,
 }
 

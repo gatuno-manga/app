@@ -5,12 +5,13 @@ use std::sync::Arc;
 
 use gatuno_content::{Content, ContentError, Loaded, Manifest};
 use gatuno_core::ChapterId;
-use gatuno_downloads::{Damage, Downloaded, Opened, Reading};
+use gatuno_downloads::{Availability, Damage, Downloaded, Opened, Reading};
+use gatuno_http::{Http, Reachability};
 use gatuno_images::{ImageError, Images, PageResource};
 
 use crate::domain::{
-    ChapterManifests, DownloadedChapter, DownloadedChapters, PageFailure, PageFiles, PageRequest,
-    PortFuture,
+    ChapterManifests, DownloadedChapter, DownloadedChapters, Held, PageFailure, PageFiles,
+    PageRequest, PortFuture, Reach, ServerReach, Watcher, Watching,
 };
 
 /// The downloaded copies, opened through [`Reading`].
@@ -33,6 +34,95 @@ impl DownloadedChapters for ReadingDownloads {
         chapter: &'port ChapterId,
     ) -> PortFuture<'port, Option<DownloadedChapter>> {
         Box::pin(open_copy(Arc::clone(&self.reading), chapter.clone()))
+    }
+
+    fn held(&self, chapter: &ChapterId) -> Held {
+        let found = self.reading.availability(chapter);
+        found.map_or(Held::NotDownloaded, held_of)
+    }
+
+    fn watch_held(&self, chapter: &ChapterId) -> Watcher<Held> {
+        Box::new(HeldWatch {
+            inner: self.reading.watch(chapter),
+        })
+    }
+}
+
+const fn held_of(availability: Availability) -> Held {
+    match availability {
+        Availability::Downloaded => Held::Downloaded,
+        Availability::NotDownloaded => Held::NotDownloaded,
+    }
+}
+
+#[derive(Debug)]
+struct HeldWatch {
+    inner: gatuno_downloads::Watch<Availability>,
+}
+
+impl HeldWatch {
+    async fn next(&mut self) -> Option<Held> {
+        self.inner.changed().await.map(held_of)
+    }
+}
+
+impl Watching<Held> for HeldWatch {
+    fn current(&self) -> Held {
+        held_of(self.inner.current())
+    }
+
+    fn changed(&mut self) -> PortFuture<'_, Option<Held>> {
+        Box::pin(self.next())
+    }
+}
+
+/// The reachability of the client.
+#[derive(Debug, Clone)]
+pub struct HttpReach {
+    http: Arc<Http>,
+}
+
+impl HttpReach {
+    /// The port over the client.
+    #[must_use]
+    pub const fn new(http: Arc<Http>) -> Self {
+        Self { http }
+    }
+}
+
+impl ServerReach for HttpReach {
+    fn watch(&self) -> Watcher<Reach> {
+        Box::new(ReachWatch {
+            inner: self.http.reachability(),
+        })
+    }
+}
+
+const fn reach_of(reachability: Reachability) -> Reach {
+    match reachability {
+        Reachability::Reachable => Reach::Reachable,
+        Reachability::Unreachable => Reach::Unreachable,
+    }
+}
+
+#[derive(Debug)]
+struct ReachWatch {
+    inner: gatuno_http::Watch<Reachability>,
+}
+
+impl ReachWatch {
+    async fn next(&mut self) -> Option<Reach> {
+        self.inner.changed().await.map(reach_of)
+    }
+}
+
+impl Watching<Reach> for ReachWatch {
+    fn current(&self) -> Reach {
+        reach_of(self.inner.current())
+    }
+
+    fn changed(&mut self) -> PortFuture<'_, Option<Reach>> {
+        Box::pin(self.next())
     }
 }
 

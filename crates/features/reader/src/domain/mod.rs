@@ -7,6 +7,7 @@
 mod builder;
 mod link;
 mod model;
+mod offline;
 mod ports;
 mod progress;
 mod session;
@@ -17,11 +18,12 @@ pub use crate::domain::model::{
     Block, Document, ImageSource, InvalidReference, LinkTarget, ListKind, MAX_DEPTH,
     MAX_INPUT_BYTES, ParseError, Span, TextFormat,
 };
+pub use crate::domain::offline::{Held, Links, Neighbour, Neighbours, Offline, Reach};
 pub use crate::domain::ports::{
     ChapterManifests, DownloadedChapter, DownloadedChapters, PageFailure, PageFiles, PageRequest,
-    PortFuture,
+    PortFuture, ServerReach, Watcher, Watching,
 };
 pub use crate::domain::progress::{ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure};
 pub use crate::domain::session::{
-    ContentType, Failure, Loaded, NotReady, PageError, PageInfo, Source, State,
+    ContentType, Loaded, NotReady, PageError, PageInfo, Source, State,
 };

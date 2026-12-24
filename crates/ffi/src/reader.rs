@@ -471,7 +471,11 @@ impl ReaderScreen {
         Ok(())
     }
 
-    /// Loads the chapter again, after a "not ready" or a failure.
+    /// Loads the chapter again, after a "not ready", a failure or the offline state. In the
+    /// offline state the first request of the load is the probe of the server: when it still
+    /// does not answer, the state stays offline with `still_offline` one higher, once per
+    /// failed try, so the screen can announce it. The chapter also loads on its own when the
+    /// server answers again.
     ///
     /// # Errors
     ///
@@ -579,12 +583,49 @@ pub struct ReaderChapter {
     pub title: Option<String>,
     /// Which reader to show.
     pub content_type: ReaderContentType,
-    /// Where its pages come from.
+    /// Where its pages come from now: it changes when a broken download moves the chapter
+    /// online.
     pub source: ReaderSource,
     /// The pages of an image chapter; none for the other types.
     pub pages: Vec<ReaderPage>,
     /// The page to show first.
     pub start_page: u32,
+    /// The previous chapter.
+    pub previous: ReaderNeighbour,
+    /// The next chapter.
+    pub next: ReaderNeighbour,
+}
+
+/// The chapter next to the open one, and whether it can be opened now. Live: it changes with
+/// the server answering or not and with the downloads.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum ReaderNeighbour {
+    /// There is no such chapter, or no link to it is known yet.
+    None,
+    /// It can be opened.
+    Available {
+        /// The chapter.
+        chapter_id: ChapterId,
+    },
+    /// It exists, the server does not answer and it is not downloaded.
+    NotDownloaded {
+        /// The chapter.
+        chapter_id: ChapterId,
+    },
+}
+
+impl From<&model::Neighbour> for ReaderNeighbour {
+    fn from(neighbour: &model::Neighbour) -> Self {
+        match neighbour {
+            model::Neighbour::None => Self::None,
+            model::Neighbour::Available(chapter_id) => Self::Available {
+                chapter_id: chapter_id.clone(),
+            },
+            model::Neighbour::NotDownloaded(chapter_id) => Self::NotDownloaded {
+                chapter_id: chapter_id.clone(),
+            },
+        }
+    }
 }
 
 /// Why the server's chapter is not ready.
@@ -594,18 +635,6 @@ pub enum ReaderNotReady {
     Processing,
     /// Processing failed.
     ProcessingFailed,
-}
-
-/// Why a chapter did not open.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
-pub enum ReaderFailure {
-    /// The server does not answer and nothing on this device opens the chapter.
-    Offline,
-    /// Any other failure, as a shared code.
-    Shared {
-        /// The code.
-        code: ErrorCode,
-    },
 }
 
 /// What the reader screen shows.
@@ -623,10 +652,18 @@ pub enum ReaderState {
         /// Still processing, or failed.
         reason: ReaderNotReady,
     },
+    /// The server does not answer and nothing on this device opens the chapter: not an error.
+    /// The screen shows the offline view with Retry; the chapter loads on its own when the
+    /// server answers again.
+    Offline {
+        /// How many Retry tries found the server still not answering, for the screen to
+        /// announce "still offline" once per failed try.
+        still_offline: u32,
+    },
     /// The chapter did not open.
     Failed {
-        /// Why.
-        failure: ReaderFailure,
+        /// Why, as a shared code.
+        code: ErrorCode,
     },
 }
 
@@ -728,15 +765,8 @@ impl From<&model::Loaded> for ReaderChapter {
             source: loaded.source.into(),
             pages: loaded.pages.iter().map(ReaderPage::from).collect(),
             start_page: loaded.start_page,
-        }
-    }
-}
-
-impl From<model::Failure> for ReaderFailure {
-    fn from(failure: model::Failure) -> Self {
-        match failure {
-            model::Failure::Offline => Self::Offline,
-            model::Failure::Code(code) => Self::Shared { code },
+            previous: (&loaded.neighbours.previous).into(),
+            next: (&loaded.neighbours.next).into(),
         }
     }
 }
@@ -760,9 +790,10 @@ impl From<&model::State> for ReaderState {
             model::State::NotReady(reason) => Self::NotReady {
                 reason: (*reason).into(),
             },
-            model::State::Failed(failure) => Self::Failed {
-                failure: (*failure).into(),
+            model::State::Offline(offline) => Self::Offline {
+                still_offline: offline.still_offline,
             },
+            model::State::Failed(code) => Self::Failed { code: *code },
         }
     }
 }

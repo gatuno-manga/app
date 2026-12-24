@@ -151,6 +151,13 @@ impl LabelRepository for ServerLabels {
     fn authors(&self) -> PortFuture<'_, Result<Loaded<Vec<Named>>, ContentError>> {
         Box::pin(self.load(List::Authors))
     }
+
+    fn clear(&self) -> Result<(), CacheError> {
+        let connection = self.database.connection();
+        let cleared = clear_lists(&connection);
+        drop(connection);
+        cleared.map_err(|cause| failed(&cause))
+    }
 }
 
 fn read_list(connection: &Connection, list: List) -> rusqlite::Result<Option<Vec<Named>>> {
@@ -207,6 +214,16 @@ fn write_list(connection: &Connection, whole: (List, &[Named])) -> rusqlite::Res
         "INSERT OR REPLACE INTO content_list_loads (list, cached_at) VALUES (?1, unixepoch())",
         [list.key()],
     )?;
+    transaction.commit()
+}
+
+/// Deletes both lists and their load records in one transaction.
+fn clear_lists(connection: &Connection) -> rusqlite::Result<()> {
+    let transaction = connection.unchecked_transaction()?;
+    for list in [List::Tags, List::Authors] {
+        transaction.execute(&format!("DELETE FROM {}", list.table()), [])?;
+    }
+    transaction.execute("DELETE FROM content_list_loads", [])?;
     transaction.commit()
 }
 

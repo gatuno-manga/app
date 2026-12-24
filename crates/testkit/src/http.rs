@@ -25,14 +25,32 @@ impl HttpMock {
     /// Starts the server with the health endpoint answering 200. A stub a test mounts for the
     /// same path wins over it.
     pub async fn start() -> Self {
-        let this = Self::start_without_health().await;
+        Self::start_without_health().await.with_health().await
+    }
+
+    /// [`HttpMock::start`] on the port of a [`crate::RefusedPort`], for a server that "comes
+    /// back" at the address a client already holds. The port was never free in between.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::TestkitError::IoFailure`] when the port cannot listen.
+    pub async fn start_on(port: crate::RefusedPort) -> Result<Self, crate::TestkitError> {
+        drop(tokio_rustls::rustls::crypto::ring::default_provider().install_default());
+        let server = MockServer::builder()
+            .listener(port.into_listener()?)
+            .start()
+            .await;
+        Ok(Self { server }.with_health().await)
+    }
+
+    async fn with_health(self) -> Self {
         Mock::given(method("GET"))
             .and(path(HEALTH_LIVENESS))
             .respond_with(ResponseTemplate::new(200))
             .with_priority(DEFAULT_PRIORITY)
-            .mount(&this.server)
+            .mount(&self.server)
             .await;
-        this
+        self
     }
 
     /// Starts the server with nothing mounted: the health endpoint gets a 404, for the tests of
