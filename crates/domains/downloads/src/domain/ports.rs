@@ -73,8 +73,25 @@ pub trait Catalog: Send + Sync + fmt::Debug {
     ) -> PortFuture<'port, Result<CatalogPage, CatalogError>>;
 }
 
-/// The files on the disk, read from their metadata alone.
+/// The files on the disk.
+///
+/// Their lengths are read from the metadata alone, and the sweeps remove what no record asks for.
+/// Every sweep is best effort: a file that cannot be removed is logged and the next reconcile
+/// tries again.
 pub trait Files: Send + Sync + fmt::Debug {
     /// The length of a file under its final name, `None` when there is none.
+    ///
+    /// It reads the disk synchronously, from the metadata, and is for the reconcile of the start,
+    /// not for a hot path.
     fn length(&self, chapter: &ChapterId, name: &FileName) -> Option<ByteCount>;
+
+    /// Deletes every temporary file of the download directory: what a stopped transfer left.
+    fn remove_temporaries(&self);
+
+    /// Deletes the directory of every chapter not in `listed`: what a delete or a crash left
+    /// after the record went.
+    fn remove_unlisted(&self, listed: &[ChapterId]);
+
+    /// Deletes the directory of a chapter, with its files.
+    fn remove_chapter(&self, chapter: &ChapterId);
 }

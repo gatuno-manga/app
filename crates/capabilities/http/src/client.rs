@@ -18,8 +18,10 @@ use crate::error::{BaseUrlAlreadySet, BuildError, HttpError};
 use crate::reachability::{Health, Link, Monitor, Reachability, drive};
 use crate::refresh::{HttpRefresh, carries_bearer, is_unauthenticated, renew, retries_after_401};
 use crate::request::{Refusal, RequestBuilder, Spec, Target};
-use crate::response::Response;
-use crate::transport::{Limits, Reply, SentRequest, Transport, TransportFailure, WireResponse};
+use crate::response::{Download, Response};
+use crate::transport::{
+    Limits, Opened, Reply, SentRequest, Transport, TransportFailure, WireResponse,
+};
 use crate::watch::Watch;
 
 /// What the client is built from, all values: `Core` (#380) reads the bootstrap file and the
@@ -192,6 +194,15 @@ impl Http {
         outcome
     }
 
+    /// Runs a request and returns as soon as the head of the answer is in. The session scope is
+    /// read when it starts, and the body is checked against it chunk by chunk.
+    pub(crate) async fn execute_stream(&self, spec: Spec) -> Result<Download, HttpError> {
+        let scope = self.session.scope();
+        let outcome = open_exchange(self, spec, &scope).await;
+        self.ensure_current(&scope)?;
+        outcome.map(|opened| Download::new(opened, Arc::clone(&self.session), scope))
+    }
+
     /// Gets a token newer than the refused one, through the session's single-flight entry.
     async fn renew_after(&self, refused: Token) -> Result<(), HttpError> {
         match self.base_url() {
@@ -347,7 +358,7 @@ async fn ask_from(
         let reply = link.transport.send(as_sent(&hop)).await;
         link.monitor.observe(&reply);
         let wire = reply?;
-        match redirect(&hop, &wire) {
+        match redirect(&hop, wire.status, &wire.headers) {
             Some(next) if is_on(base, &next.url) => hop = next,
             Some(_) => return Ok(None),
             None => return Ok(Some(wire)),
@@ -379,7 +390,7 @@ async fn probe_from(transport: &Transport, url: Url) -> Health {
     };
     for _redirect in 0..=MAX_REDIRECTS {
         let reply = transport.send(bare(&hop)).await;
-        match reply.map(|wire| (redirect(&hop, &wire), health_of(&wire))) {
+        match reply.map(|wire| (redirect(&hop, wire.status, &wire.headers), health_of(&wire))) {
             Ok((Some(next), _)) => hop = next,
             Ok((None, health)) => return health,
             Err(_) => return Health::Missed,
@@ -425,13 +436,71 @@ async fn exchange(http: &Http, spec: Spec, scope: &RequestScope) -> Result<Respo
     finish(second.wire)
 }
 
-async fn follow(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<Landed, HttpError> {
-    let mut hop = Hop {
+/// [`exchange`] for a body that is read by the caller: the same refresh and redirect rules.
+async fn open_exchange(http: &Http, spec: Spec, scope: &RequestScope) -> Result<Opened, HttpError> {
+    let first = follow_open(http, &spec, scope).await?;
+    let Some(refused) = first.expired else {
+        return finish_open(first.opened);
+    };
+    http.ensure_current(scope)?;
+    http.renew_after(refused).await?;
+    finish_open(follow_open(http, &spec, scope).await?.opened)
+}
+
+/// The response a streamed request ended on.
+#[derive(Debug)]
+struct Opening {
+    opened: Opened,
+    expired: Option<Token>,
+}
+
+async fn follow_open(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<Opening, HttpError> {
+    let mut hop = first_hop(http, spec)?;
+    for _redirect in 0..=MAX_REDIRECTS {
+        http.ensure_current(scope)?;
+        let (sent, bearer) = http.sent_by(&hop)?;
+        let bearer = bearer.filter(|_| http.retriable(&hop.url));
+        let reply = http.link.transport.open(sent, spec.timeouts).await;
+        http.observe(
+            &hop.url,
+            &reply.as_ref().map(Opened::head).map_err(|failure| *failure),
+        );
+        let opened = reply?;
+        match redirect(&hop, opened.status, &opened.headers) {
+            Some(next) => hop = next,
+            None => return Ok(landed(opened, bearer)),
+        }
+    }
+    Err(HttpError::TooManyRedirects)
+}
+
+fn landed(opened: Opened, bearer: Option<Token>) -> Opening {
+    let refused = opened.status == StatusCode::UNAUTHORIZED;
+    Opening {
+        opened,
+        expired: bearer.filter(|_| refused),
+    }
+}
+
+fn first_hop(http: &Http, spec: &Spec) -> Result<Hop, HttpError> {
+    Ok(Hop {
         url: http.resolve(&spec.target)?,
         method: spec.method.clone(),
         headers: spec.headers.clone(),
         body: spec.body.clone(),
-    };
+    })
+}
+
+fn finish_open(opened: Opened) -> Result<Opened, HttpError> {
+    if opened.status.is_success() {
+        Ok(opened)
+    } else {
+        Err(HttpError::from_status(opened.status.as_u16()))
+    }
+}
+
+async fn follow(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<Landed, HttpError> {
+    let mut hop = first_hop(http, spec)?;
     for _redirect in 0..=MAX_REDIRECTS {
         http.ensure_current(scope)?;
         let (sent, bearer) = http.sent_by(&hop)?;
@@ -440,7 +509,7 @@ async fn follow(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<Landed
         let reply = http.link.transport.send_within(sent, limits_of(spec)).await;
         http.observe(&hop.url, &reply);
         let wire = reply?;
-        match redirect(&hop, &wire) {
+        match redirect(&hop, wire.status, &wire.headers) {
             Some(next) => hop = next,
             None => return Ok(land(wire, bearer, spec)),
         }
@@ -522,10 +591,10 @@ fn strip_credentials(headers: &mut HeaderMap) {
 }
 
 /// The next hop when the response redirects to an http or https URL.
-fn redirect(hop: &Hop, wire: &WireResponse) -> Option<Hop> {
-    let status = wire.status.as_u16();
+fn redirect(hop: &Hop, status: StatusCode, headers: &HeaderMap) -> Option<Hop> {
+    let status = status.as_u16();
     let follows = matches!(status, 301 | 302 | 303 | 307 | 308);
-    let location = wire.headers.get(LOCATION)?.to_str().ok()?;
+    let location = headers.get(LOCATION)?.to_str().ok()?;
     let url = hop.url.join(location).ok().filter(is_http)?;
     follows.then(|| rewrite(hop, status, url))
 }

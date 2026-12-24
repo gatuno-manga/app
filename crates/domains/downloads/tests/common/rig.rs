@@ -1,0 +1,358 @@
+//! The whole transfer over real parts.
+//!
+//! `gatuno-http` and `gatuno-session` against a mock server, `content` for the manifests, the
+//! disk for the files, and the in-memory store for the records. A port a test needs to control
+//! (the disk, the connection) is replaced by a fake.
+
+use std::future::Future;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use gatuno_content::{Content, Wiring as ContentWiring};
+use gatuno_core::{BookId, ChapterId, ServerAddress};
+use gatuno_downloads::{
+    ByteCount, ContentManifests, DiskFiles, DiskSink, Downloads, Engine, Gear, HttpNetwork,
+    HttpReach, Limits, Manifests, Network, Ports, Reach, Request, Selection, SessionScopes, Sink,
+    State, StoredRecords,
+};
+use gatuno_http::{Config, Http};
+use gatuno_preferences::SensitiveContent;
+use gatuno_session::{Session, TestAuth};
+use gatuno_store::Database;
+use gatuno_testkit::wiremock::matchers::{method, path};
+use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
+use gatuno_testkit::{FakeSecretStore, HttpMock};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+use super::fakes::{Meddled, Mode};
+use super::{AKIRA, Library, Pins, book, chapter, store};
+
+/// The limits of a test: no wait between tries, no room to keep free, a file that is silent for
+/// five seconds fails its try.
+#[must_use]
+pub fn quick() -> Limits {
+    Limits {
+        retry_delay: Duration::ZERO,
+        file_receive: Duration::from_secs(5),
+        min_free: ByteCount::new(0),
+        ..Limits::default()
+    }
+}
+
+/// What an earlier start left: the store, the chapters the server lists, the directory.
+#[derive(Debug)]
+pub struct Before {
+    /// The store.
+    pub database: Arc<Database>,
+    /// The library.
+    pub library: Arc<Library>,
+    /// The download directory.
+    pub directory: TempDir,
+}
+
+/// What a test chooses.
+#[derive(Debug)]
+pub struct Setup {
+    /// The server, as a base URI.
+    pub api: String,
+    /// The limits.
+    pub limits: Limits,
+    /// A fault of the disk.
+    pub fault: Option<Mode>,
+    /// A connection of the test.
+    pub reach: Option<Arc<dyn Reach>>,
+    /// Manifests of the test.
+    pub manifests: Option<Arc<dyn Manifests>>,
+    /// A server of the test.
+    pub network: Option<Arc<dyn Network>>,
+    /// An earlier start.
+    pub before: Option<Before>,
+}
+
+impl Setup {
+    /// The setup over the server at `api`, with the limits of [`quick`].
+    #[must_use]
+    pub fn on(api: &str) -> Self {
+        Self {
+            api: api.to_owned(),
+            limits: quick(),
+            fault: None,
+            reach: None,
+            manifests: None,
+            network: None,
+            before: None,
+        }
+    }
+}
+
+/// Everything a test touches.
+#[derive(Debug)]
+pub struct Rig {
+    /// The records and the state machine.
+    pub downloads: Arc<Downloads>,
+    /// The file transfer.
+    pub engine: Arc<Engine>,
+    /// The chapters the server lists.
+    pub library: Arc<Library>,
+    /// The cover pins.
+    pub pins: Arc<Pins>,
+    /// The session.
+    pub session: Arc<Session>,
+    /// The store.
+    pub database: Arc<Database>,
+    /// The download directory.
+    pub directory: TempDir,
+}
+
+/// The session and the client of a start of the app on `api`.
+///
+/// # Panics
+/// When a fixture cannot be set up, which fails the test.
+#[must_use]
+pub fn parts(api: &str) -> (Arc<Session>, Arc<Http>) {
+    let address = ServerAddress::new(api).expect("address");
+    let secrets = Arc::new(FakeSecretStore::new());
+    let session = Session::with_auth_state(secrets, address.origin().clone(), &TestAuth::SignedOut);
+    let session = Arc::new(session.expect("session"));
+    let config = Config::new(Arc::clone(&session), Some(address), "device-1");
+    (session, Arc::new(Http::build(config).expect("client")))
+}
+
+fn content_over(database: &Arc<Database>, session: &Arc<Session>, http: &Arc<Http>) -> Content {
+    let dir = tempfile::tempdir().expect("dir");
+    let file = dir.path().join("settings.json");
+    let _kept = dir.keep();
+    let settings = gatuno_preferences::open(file, Arc::new(FakeSecretStore::new()));
+    settings
+        .set_sensitive_content(SensitiveContent::Shown)
+        .expect("value");
+    Content::build(ContentWiring {
+        database: Arc::clone(database),
+        session: Arc::clone(session),
+        http: Arc::clone(http),
+        settings: Arc::new(settings),
+    })
+}
+
+fn sink_of(root: PathBuf, fault: Option<Mode>) -> Arc<dyn Sink> {
+    match fault {
+        Some(mode) => Meddled::new(root, mode),
+        None => Arc::new(DiskSink::new(root)),
+    }
+}
+
+/// The parts a transfer is built over, before the test's own are put in their place.
+struct Built {
+    gear: Gear,
+    session: Arc<Session>,
+}
+
+fn gear_over(setup: &mut Setup, database: &Arc<Database>, root: &Path) -> Built {
+    let (session, http) = parts(&setup.api);
+    let content = content_over(database, &session, &http);
+    let manifests = setup.manifests.take();
+    let network = setup.network.take();
+    let reach = setup.reach.take();
+    let gear = Gear {
+        manifests: manifests.unwrap_or_else(|| Arc::new(ContentManifests::new(Arc::new(content)))),
+        network: network.unwrap_or_else(|| Arc::new(HttpNetwork::new(Arc::clone(&http)))),
+        sink: sink_of(root.to_path_buf(), setup.fault),
+        reach: reach.unwrap_or_else(|| Arc::new(HttpReach::new(http))),
+        scopes: Arc::new(SessionScopes::new(Arc::clone(&session))),
+    };
+    Built { gear, session }
+}
+
+fn downloads_over(
+    database: &Arc<Database>,
+    library: &Arc<Library>,
+    root: &Path,
+) -> (Arc<Downloads>, Arc<Pins>) {
+    let pins = Arc::new(Pins::default());
+    let downloads = Downloads::new(Ports {
+        records: Arc::new(StoredRecords::new(Arc::clone(database))),
+        catalog: Arc::<Library>::clone(library),
+        files: Arc::new(DiskFiles::new(root.to_path_buf())),
+        covers: Arc::<Pins>::clone(&pins),
+    });
+    (Arc::new(downloads), pins)
+}
+
+/// Builds the transfer over `setup`.
+///
+/// # Panics
+/// When a fixture cannot be set up, which fails the test.
+#[must_use]
+pub fn rig(mut setup: Setup) -> Rig {
+    let before = setup.before.take().unwrap_or_else(|| Before {
+        database: store(),
+        library: Library::new(2),
+        directory: tempfile::tempdir().expect("directory"),
+    });
+    let Before {
+        database,
+        library,
+        directory,
+    } = before;
+    let built = gear_over(&mut setup, &database, directory.path());
+    let (downloads, pins) = downloads_over(&database, &library, directory.path());
+    let engine = Engine::new(Arc::clone(&downloads), built.gear, setup.limits);
+    Rig {
+        downloads,
+        engine: Arc::new(engine),
+        library,
+        pins,
+        session: built.session,
+        database,
+        directory,
+    }
+}
+
+impl Rig {
+    /// Starts the engine on the runtime of the test.
+    #[must_use]
+    pub fn start(&self) -> tokio::task::JoinHandle<gatuno_downloads::Cancelled> {
+        tokio::spawn(run_engine(Arc::clone(&self.engine)))
+    }
+
+    /// Queues the chapters of the given numbers and lists them under `AKIRA`.
+    ///
+    /// # Panics
+    /// When the request fails, which fails the test.
+    pub async fn queue(&self, numbers: &[u32]) {
+        let chapters: Vec<_> = numbers.iter().map(|number| chapter(*number)).collect();
+        self.library.shelve(&book(AKIRA), &chapters);
+        let selection = Selection::Chapters(chapters);
+        let queued = self.downloads.apply(Request::Download, &selection).await;
+        queued.expect("queue");
+    }
+
+    /// The state of chapter `number`.
+    ///
+    /// # Panics
+    /// When the store fails, which fails the test.
+    #[must_use]
+    pub fn state(&self, number: u32) -> Option<State> {
+        self.downloads.state(&chapter(number)).expect("state")
+    }
+
+    /// Whether chapter `number` is in `state`.
+    #[must_use]
+    pub fn is(&self, number: u32, state: State) -> bool {
+        self.state(number) == Some(state)
+    }
+
+    /// Whether chapter `number` is done or failed.
+    #[must_use]
+    pub fn ended(&self, number: u32) -> bool {
+        matches!(self.state(number), Some(State::Done | State::Failed(_)))
+    }
+
+    /// Whether every chapter of `numbers` is done.
+    #[must_use]
+    pub fn all_done(&self, numbers: &[u32]) -> bool {
+        numbers.iter().all(|number| self.is(*number, State::Done))
+    }
+
+    /// Where a file of chapter `number` lives, once it has its final name.
+    #[must_use]
+    pub fn file(&self, number: u32, name: &str) -> PathBuf {
+        let ident = chapter(number);
+        self.directory.path().join(ident.as_str()).join(name)
+    }
+
+    /// Whether the directory of chapter `number` exists.
+    #[must_use]
+    pub fn has_directory(&self, number: u32) -> bool {
+        let ident = chapter(number);
+        self.directory.path().join(ident.as_str()).exists()
+    }
+
+    /// The files in the directory of temporary files.
+    #[must_use]
+    pub fn temporaries(&self) -> Vec<PathBuf> {
+        temporaries_in(self.directory.path())
+    }
+
+    /// Whether a file is being written.
+    #[must_use]
+    pub fn is_writing(&self) -> bool {
+        !self.temporaries().is_empty()
+    }
+
+    /// Whether no file is being written.
+    #[must_use]
+    pub fn is_quiet(&self) -> bool {
+        self.temporaries().is_empty()
+    }
+}
+
+async fn run_engine(engine: Arc<Engine>) -> gatuno_downloads::Cancelled {
+    engine.run().await
+}
+
+/// The files in the directory of temporary files of `root`.
+#[must_use]
+pub fn temporaries_in(root: &Path) -> Vec<PathBuf> {
+    let found = std::fs::read_dir(root.join(".partial"));
+    found
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .collect()
+}
+
+/// Waits, up to fifteen seconds, until `ready` holds; fails the test when it never does.
+///
+/// # Panics
+/// When the condition does not hold in time.
+pub async fn until(what: &str, mut ready: impl FnMut() -> bool) {
+    let mut waited = 0_u32;
+    while !ready() && waited < 1500 {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        waited = waited.saturating_add(1);
+    }
+    assert!(ready(), "gave up waiting until {what}");
+}
+
+/// Runs `body` to the end on a fresh runtime.
+pub fn on_runtime<T>(body: impl Future<Output = T>) -> T {
+    super::run(body)
+}
+
+/// The manifest of an image chapter, as `GET /chapters/:id` sends it: the pages are given as
+/// (url, size).
+#[must_use]
+pub fn images(number: u32, book: &BookId, pages: &[(String, Option<u64>)]) -> Value {
+    let ident: ChapterId = chapter(number);
+    let listed: Vec<_> = pages
+        .iter()
+        .enumerate()
+        .map(|(index, (url, size))| {
+            json!({"id": index, "index": index, "path": url,
+                   "metadata": {"width": 800, "height": 1200, "sizeBytes": size}})
+        })
+        .collect();
+    json!({"data": {"id": ident.as_str(), "bookId": book.as_str(), "title": "c", "index": number,
+        "languageCode": "pt-BR", "contentType": "image", "scrapingStatus": "ready",
+        "pages": listed}, "meta": null, "links": null})
+}
+
+/// Mounts the manifest of a chapter.
+pub async fn mount(api: &HttpMock, number: u32, body: &Value) {
+    let target = format!("/chapters/{}", chapter(number).as_str());
+    let answer = ResponseTemplate::new(200).set_body_json(body);
+    route(api, &target, answer).await;
+}
+
+/// Mounts any answer for the `GET` of a path.
+pub async fn route(api: &HttpMock, target: &str, answer: ResponseTemplate) {
+    Mock::given(method("GET"))
+        .and(path(target))
+        .respond_with(answer)
+        .mount(api.server())
+        .await;
+}

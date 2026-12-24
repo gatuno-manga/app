@@ -10,7 +10,7 @@ use tokio::sync::watch;
 use crate::application::watch::{Reader, Watch};
 use crate::domain::{
     Catalog, CatalogPage, Change, DownloadError, Event, FileName, FileRecord, Files, Finished,
-    Record, Records, Request, Selection, State, StoreFailure, Summary, event, request,
+    Record, Records, Request, Selection, State, StoreFailure, Summary, Totals, event, request,
 };
 
 /// Whose pin the cover of a downloaded book carries (`DOWN-C19`).
@@ -74,6 +74,11 @@ impl Downloads {
         self.writing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// A handle that sees every change to a record, for the engine.
+    pub(super) fn subscribe(&self) -> watch::Receiver<u64> {
+        self.revision.subscribe()
+    }
+
     /// Tells every watcher that a record may have changed.
     pub(super) fn touched(&self) {
         self.revision
@@ -85,8 +90,9 @@ impl Downloads {
     /// fit is left as it is. Downloading a whole book queues every chapter the server lists,
     /// loaded or not, by paging the chapter list of `content` (`DOWN-C3`).
     ///
-    /// A chapter of a download that is removed leaves its files to the file transfer, which
-    /// sweeps the directories no record names.
+    /// The files of a download that is removed go with it, and so does the pin of the cover
+    /// of its book when it was the last. A transfer of that chapter that is still running finds
+    /// its record gone and drops its work.
     ///
     /// # Errors
     /// [`DownloadError::UnknownChapter`] for a chapter this device never saw;
@@ -162,14 +168,15 @@ impl Downloads {
 
     fn remove(&self, chapter: &ChapterId, current: Option<Record>) -> Result<(), DownloadError> {
         self.ports.records.remove(chapter)?;
+        self.ports.files.remove_chapter(chapter);
         current.map_or(Ok(()), |record| release(&self.ports, &record.book))
     }
 
     /// Moves a chapter on an event of the engine and returns the state it is in now.
     ///
     /// A late event for a chapter that was paused or deleted meanwhile is refused
-    /// ([`Refused::Illegal`] or [`DownloadError::NoDownload`]); the file transfer must tolerate
-    /// that and drop the work of the chapter.
+    /// ([`Refused::Illegal`] or [`DownloadError::NoDownload`]); the file transfer ([`crate::Engine`])
+    /// tolerates that and drops the work of the chapter.
     ///
     /// # Errors
     /// [`DownloadError::NoDownload`] for a chapter with no record; [`DownloadError::Refused`]
@@ -253,6 +260,39 @@ impl Downloads {
     pub fn summary(&self, book: &BookId) -> Result<Summary, DownloadError> {
         let records = self.ports.records.of_book(book)?;
         Ok(Summary::of(records.into_iter().map(|record| record.state)))
+    }
+
+    /// What is downloaded on this device (`DOWN-C20`): the chapters done and the bytes of their
+    /// files, read from the lengths stored in the records, so a temporary file is not counted.
+    ///
+    /// # Errors
+    /// [`DownloadError::Store`].
+    pub fn totals(&self) -> Result<Totals, DownloadError> {
+        Ok(Totals::of(self.ports.records.all()?))
+    }
+
+    /// What is downloaded of one book (`DOWN-C20`).
+    ///
+    /// # Errors
+    /// [`DownloadError::Store`].
+    pub fn totals_of(&self, book: &BookId) -> Result<Totals, DownloadError> {
+        Ok(Totals::of(self.ports.records.of_book(book)?))
+    }
+
+    /// What is downloaded on this device, as a watchable value.
+    #[must_use]
+    pub fn watch_totals(&self) -> Watch<Totals> {
+        let records = Arc::clone(&self.ports.records);
+        let read: Reader<Totals> = Arc::new(move || Some(Totals::of(records.all().ok()?)));
+        Watch::new(self.revision.subscribe(), read)
+    }
+
+    /// What is downloaded of one book, as a watchable value.
+    #[must_use]
+    pub fn watch_book_totals(&self, book: &BookId) -> Watch<Totals> {
+        let (records, book) = (Arc::clone(&self.ports.records), book.clone());
+        let read: Reader<Totals> = Arc::new(move || Some(Totals::of(records.of_book(&book).ok()?)));
+        Watch::new(self.revision.subscribe(), read)
     }
 
     /// The state of a chapter as a watchable value, with its progress.

@@ -16,9 +16,14 @@ workspace = true
 [dependencies]
 gatuno-core = { path = "../../core", version = "0.1.0" }
 gatuno-content = { path = "../content", version = "0.1.0" }
+gatuno-http = { path = "../../capabilities/http", version = "0.1.0" }
+gatuno-session = { path = "../../capabilities/session", version = "0.1.0" }
 gatuno-store = { path = "../../capabilities/store", version = "0.1.0" }
+# The free space of the download directory, without `unsafe`: the version `gatuno-images` and
+# `tempfile` already resolve.
+rustix = { version = "=1.1.6", default-features = false, features = ["fs", "std"] }
 thiserror.workspace = true
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt", "sync", "time"] }
 tracing.workspace = true
 
 [dev-dependencies]

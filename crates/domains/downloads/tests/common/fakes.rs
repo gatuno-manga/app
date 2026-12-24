@@ -1,0 +1,199 @@
+//! Ports a test replaces: a disk that misbehaves, a connection the test switches, manifests that
+//! count how many are asked at once.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use gatuno_core::ChapterId;
+use gatuno_downloads::{
+    ByteCount, DiskSink, FileName, Link, Manifests, Partial, PlanFailure, PortFuture, Reach,
+    ReachWatch, Sink, Source, WriteFailure,
+};
+use tokio::sync::watch;
+
+/// How the disk misbehaves.
+#[derive(Debug, Clone, Copy)]
+pub enum Mode {
+    /// A write fails with "no space left" once this many bytes have been written to a file.
+    FullAfter(usize),
+    /// A transfer that stops leaves its temporary file, as a process that is killed does.
+    Killed,
+    /// The disk says it has this much free space.
+    Free(ByteCount),
+}
+
+/// The real disk, with one thing wrong.
+#[derive(Debug)]
+pub struct Meddled {
+    inner: DiskSink,
+    mode: Mode,
+}
+
+impl Meddled {
+    /// A sink over `root` with the given fault.
+    #[must_use]
+    pub fn new(root: std::path::PathBuf, mode: Mode) -> Arc<Self> {
+        Arc::new(Self {
+            inner: DiskSink::new(root),
+            mode,
+        })
+    }
+
+    async fn open(&self, chapter: &ChapterId) -> Result<Box<dyn Partial>, WriteFailure> {
+        let inner = self.inner.create(chapter).await?;
+        Ok(Box::new(Wrapped {
+            inner: Some(inner),
+            written: 0,
+            mode: self.mode,
+        }))
+    }
+}
+
+impl Sink for Meddled {
+    fn create<'port>(
+        &'port self,
+        chapter: &'port ChapterId,
+    ) -> PortFuture<'port, Result<Box<dyn Partial>, WriteFailure>> {
+        Box::pin(self.open(chapter))
+    }
+
+    fn free(&self) -> Option<ByteCount> {
+        match self.mode {
+            Mode::Free(bytes) => Some(bytes),
+            _ => self.inner.free(),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct Wrapped {
+    inner: Option<Box<dyn Partial>>,
+    written: usize,
+    mode: Mode,
+}
+
+impl Wrapped {
+    async fn append(&mut self, bytes: &[u8]) -> Result<(), WriteFailure> {
+        self.written = self.written.saturating_add(bytes.len());
+        match (self.mode, self.inner.as_mut()) {
+            (Mode::FullAfter(limit), _) if self.written > limit => Err(WriteFailure::Full),
+            (_, Some(inner)) => inner.write(bytes).await,
+            (_, None) => Err(WriteFailure::Other),
+        }
+    }
+
+    async fn close(mut self, name: &FileName) -> Result<ByteCount, WriteFailure> {
+        match self.inner.take() {
+            Some(inner) => inner.finish(name).await,
+            None => Err(WriteFailure::Other),
+        }
+    }
+}
+
+impl Partial for Wrapped {
+    fn write<'port>(
+        &'port mut self,
+        bytes: &'port [u8],
+    ) -> PortFuture<'port, Result<(), WriteFailure>> {
+        Box::pin(self.append(bytes))
+    }
+
+    fn finish(self: Box<Self>, name: &FileName) -> PortFuture<'_, Result<ByteCount, WriteFailure>> {
+        Box::pin((*self).close(name))
+    }
+}
+
+impl Drop for Wrapped {
+    fn drop(&mut self) {
+        matches!(self.mode, Mode::Killed).then(|| std::mem::forget(self.inner.take()));
+    }
+}
+
+/// A connection the test switches.
+#[derive(Debug)]
+pub struct Switch {
+    sender: watch::Sender<Link>,
+}
+
+impl Switch {
+    /// A connection that starts as given.
+    #[must_use]
+    pub fn new(start: Link) -> Arc<Self> {
+        Arc::new(Self {
+            sender: watch::channel(start).0,
+        })
+    }
+
+    /// Makes the server answer or not.
+    pub fn set(&self, link: Link) {
+        self.sender.send_replace(link);
+    }
+}
+
+impl Reach for Switch {
+    fn watch(&self) -> Box<dyn ReachWatch> {
+        Box::new(Seen(self.sender.subscribe()))
+    }
+}
+
+#[derive(Debug)]
+struct Seen(watch::Receiver<Link>);
+
+impl Seen {
+    async fn next(&mut self) -> Option<Link> {
+        self.0.changed().await.ok()?;
+        Some(*self.0.borrow_and_update())
+    }
+}
+
+impl ReachWatch for Seen {
+    fn current(&self) -> Link {
+        *self.0.borrow()
+    }
+
+    fn changed(&mut self) -> PortFuture<'_, Option<Link>> {
+        Box::pin(self.next())
+    }
+}
+
+/// Manifests that name no file, take a moment, and count how many are asked at once.
+#[derive(Debug, Default)]
+pub struct Counting {
+    now: AtomicUsize,
+    most: AtomicUsize,
+    asked: AtomicUsize,
+}
+
+impl Counting {
+    /// How many manifests were asked at the same moment, at most.
+    #[must_use]
+    pub fn most(&self) -> usize {
+        self.most.load(Ordering::SeqCst)
+    }
+
+    /// How many manifests were asked in all.
+    #[must_use]
+    pub fn asked(&self) -> usize {
+        self.asked.load(Ordering::SeqCst)
+    }
+
+    async fn answer(&self) -> Result<Vec<Source>, PlanFailure> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        let now = self.now.fetch_add(1, Ordering::SeqCst).saturating_add(1);
+        self.most.fetch_max(now, Ordering::SeqCst);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        self.now.fetch_sub(1, Ordering::SeqCst);
+        Ok(Vec::new())
+    }
+}
+
+impl Manifests for Counting {
+    fn plan<'port>(
+        &'port self,
+        _chapter: &'port ChapterId,
+        _receive: Duration,
+    ) -> PortFuture<'port, Result<Vec<Source>, PlanFailure>> {
+        Box::pin(self.answer())
+    }
+}

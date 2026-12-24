@@ -1,10 +1,12 @@
 //! The chapters of the content object: the list, the manifest and their read API.
 
+use std::time::Duration;
+
 use gatuno_core::{BookId, ChapterId};
 
 use super::Content;
 use crate::domain::{
-    CacheError, Chapter, ChapterPage, ChapterQuery, ContentError, Loaded, Manifest,
+    CacheError, Chapter, ChapterPage, ChapterQuery, ContentError, Loaded, Manifest, ManifestFailure,
 };
 
 impl Content {
@@ -38,6 +40,21 @@ impl Content {
         chapter: &ChapterId,
     ) -> Result<Loaded<Manifest>, ContentError> {
         self.chapters.manifest(chapter).await
+    }
+
+    /// One attempt to fetch the manifest of a chapter from the server, for a download: it never
+    /// answers from the cache, never retries, and waits `receive` for the answer. A manifest it
+    /// gets is cached as [`Content::chapter_manifest`] caches one, so the reader finds it
+    /// offline. What to retry is the caller's.
+    ///
+    /// # Errors
+    /// [`ManifestFailure`] says why there is no manifest.
+    pub async fn fetch_chapter_manifest(
+        &self,
+        chapter: &ChapterId,
+        receive: Duration,
+    ) -> Result<Manifest, ManifestFailure> {
+        self.chapters.fetch_manifest(chapter, receive).await
     }
 
     /// The public read API: a chapter by id from the cache, with no network call. Its

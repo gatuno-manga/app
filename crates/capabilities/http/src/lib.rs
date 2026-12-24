@@ -11,6 +11,9 @@
 //! No response body is decoded: no decompression feature of reqwest is enabled, so a
 //! `Content-Encoding` the server sets reaches the caller with the bytes as sent.
 //!
+//! A body too large for memory is read with [`RequestBuilder::send_stream`]: the same request
+//! rules, and the bytes handed over chunk by chunk, as the server sent them.
+//!
 //! Whether the server answers is a watchable value, [`Http::reachability`].
 //!
 //! A 401 to the session's access token is refreshed once through the session and the request is
@@ -44,6 +47,6 @@ pub use constants::endpoint;
 pub use error::{BaseUrlAlreadySet, BuildError, HttpError};
 pub use reachability::Reachability;
 pub use request::{RequestBuilder, Target, Timeouts};
-pub use response::Response;
+pub use response::{Download, Response};
 pub use transport::{Reply, ReplyFuture, SentRequest, TransportFailure, WireResponse};
 pub use watch::Watch;

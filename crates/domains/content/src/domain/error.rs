@@ -19,3 +19,27 @@ pub enum ContentError {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("the books cache failed")]
 pub struct CacheError;
+
+/// Why one attempt to fetch the manifest of a chapter from the server gave none. The caller of
+/// a download decides what to retry, so the attempt does not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ManifestFailure {
+    /// The server cannot be reached.
+    #[error("the server cannot be reached")]
+    Offline,
+    /// The request timed out, or the connection broke after it opened.
+    #[error("the request timed out")]
+    TimedOut,
+    /// The server said to come back later (429, 502, 503, 504).
+    #[error("the server is busy")]
+    Busy,
+    /// The server has no such chapter.
+    #[error("the chapter is not on the server")]
+    NotFound,
+    /// The session ended, or changed, while the request ran.
+    #[error("the session ended")]
+    SessionEnded,
+    /// The request failed with a shared code.
+    #[error("the manifest request failed: {0}")]
+    Failed(ErrorCode),
+}

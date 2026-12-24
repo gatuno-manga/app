@@ -2,6 +2,7 @@
 //! `GET /chapters/:id` through the read-through helper of the store.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use gatuno_core::{BookId, ChapterId};
 use gatuno_http::{Http, HttpError, endpoint};
@@ -15,8 +16,11 @@ use super::repository::{Failure, loaded};
 use super::request::encode;
 use crate::domain::{
     CacheError, Chapter, ChapterPage, ChapterQuery, ChapterRepository, ContentError, Loaded,
-    Manifest, PortFuture,
+    Manifest, ManifestFailure, PortFuture,
 };
+
+/// How long the request of a manifest for a download may take to go out: a `GET` with no body.
+const SEND_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// The chapter endpoints of the server and the cached chapters.
 #[derive(Debug, Clone)]
@@ -50,6 +54,23 @@ impl ServerChapters {
             .ok_or(Failure(HttpError::Malformed))
     }
 
+    async fn attempt(
+        &self,
+        chapter: &ChapterId,
+        receive: Duration,
+    ) -> Result<Manifest, ManifestFailure> {
+        let scope = self.cache.scope();
+        let target = format!("{}/{chapter}", endpoint::CHAPTERS);
+        let request = self.http.get(&target).timeouts(SEND_TIMEOUT, receive);
+        let reply = request.send().await.map_err(refusal)?;
+        let manifest = wire::manifest(reply.body())
+            .filter(|found| found.chapter.chapter_id == *chapter)
+            .ok_or(refusal(HttpError::Malformed))?;
+        // A cache that cannot be written does not fail the download: the manifest is good.
+        self.cache.store_manifest(&scope, &manifest).unwrap_or(());
+        Ok(manifest)
+    }
+
     async fn load_page(&self, query: &ChapterQuery) -> Result<Loaded<ChapterPage>, ContentError> {
         let (cache, book) = (&self.cache, &query.book);
         let scope = cache.scope();
@@ -74,6 +95,21 @@ impl ServerChapters {
         )
         .await;
         loaded(read)
+    }
+}
+
+/// What a failed request of a manifest says to a download.
+const fn refusal(error: HttpError) -> ManifestFailure {
+    match error {
+        HttpError::Offline => ManifestFailure::Offline,
+        HttpError::Transient => ManifestFailure::TimedOut,
+        HttpError::Status {
+            status: 429 | 502..=504,
+            ..
+        } => ManifestFailure::Busy,
+        HttpError::Status { status: 404, .. } => ManifestFailure::NotFound,
+        HttpError::SessionEnded | HttpError::Stale => ManifestFailure::SessionEnded,
+        other => ManifestFailure::Failed(other.code()),
     }
 }
 
@@ -110,6 +146,14 @@ impl ChapterRepository for ServerChapters {
         chapter: &'port ChapterId,
     ) -> PortFuture<'port, Result<Loaded<Manifest>, ContentError>> {
         Box::pin(self.load_manifest(chapter))
+    }
+
+    fn fetch_manifest<'port>(
+        &'port self,
+        chapter: &'port ChapterId,
+        receive: Duration,
+    ) -> PortFuture<'port, Result<Manifest, ManifestFailure>> {
+        Box::pin(self.attempt(chapter, receive))
     }
 
     fn cached(&self, chapter: &ChapterId) -> Result<Option<Chapter>, CacheError> {

@@ -1,7 +1,7 @@
 //! The files of a chapter: their final names, and the length of each once complete.
 
 /// A length in bytes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct ByteCount(u64);
 
 impl ByteCount {
@@ -15,6 +15,12 @@ impl ByteCount {
     #[must_use]
     pub const fn get(self) -> u64 {
         self.0
+    }
+
+    /// The sum of two lengths; a sum that does not fit is the largest length.
+    #[must_use]
+    pub const fn plus(self, other: Self) -> Self {
+        Self(self.0.saturating_add(other.0))
     }
 }
 

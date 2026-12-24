@@ -1,0 +1,270 @@
+//! The file transfer: the queue of the records run against the server and the disk.
+//!
+//! The engine owns the orchestration of the downloads (`#331` decision 3): which chapter runs,
+//! when planning stops for want of the server, and what a cancel drops. A chapter takes a slot,
+//! plans itself from its manifest, transfers its files one after the other and reports what
+//! happened to [`Downloads`], which holds the state machine. It runs while the process is alive;
+//! keeping it alive with the app closed is #569.
+//!
+//! The lints of the workspace allow one block in a function and none in a method, so the loop is
+//! a free function over a [`Run`].
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use gatuno_core::{ChapterId, RequestScope};
+use tokio::sync::{Semaphore, watch};
+use tokio::task::{AbortHandle, JoinSet};
+
+use crate::application::downloads::Downloads;
+use crate::application::operations::{Cancelled, Operations};
+use crate::application::task::Task;
+use crate::domain::{
+    Event, Files, Limits, Link, Manifests, Network, Queued, Reach, ReachWatch, Record, Scopes,
+    Sink, State, Waiting,
+};
+
+/// What the engine works through.
+#[derive(Debug, Clone)]
+pub struct Gear {
+    /// The manifests of the chapters.
+    pub manifests: Arc<dyn Manifests>,
+    /// The files of the server.
+    pub network: Arc<dyn Network>,
+    /// Where files are written.
+    pub sink: Arc<dyn Sink>,
+    /// Whether the server answers (#377).
+    pub reach: Arc<dyn Reach>,
+    /// The scope of the session.
+    pub scopes: Arc<dyn Scopes>,
+}
+
+/// What a chapter's task needs, shared by all of them.
+#[derive(Debug)]
+pub(super) struct Shared {
+    pub(super) downloads: Arc<Downloads>,
+    pub(super) gear: Gear,
+    pub(super) limits: Limits,
+    pub(super) planning: Semaphore,
+}
+
+impl Shared {
+    pub(super) fn files(&self) -> &dyn Files {
+        &*self.downloads.ports.files
+    }
+}
+
+/// The file transfer of the downloads.
+///
+/// [`Engine::run`] runs the queue until [`Engine::cancel`] stops it for a scope, or until the
+/// session of the scope is over. A sign-out or a server change cancels it: the transfers in
+/// flight are dropped with their temporary files, and a write that comes late is refused. The
+/// records stay as they were; the next [`Engine::run`] reconciles them (a running chapter is
+/// planned again) before it starts.
+#[derive(Debug)]
+pub struct Engine {
+    shared: Arc<Shared>,
+    operations: Arc<Operations>,
+}
+
+impl Engine {
+    /// The engine over `downloads`, the ports it works through and its limits.
+    #[must_use]
+    pub fn new(downloads: Arc<Downloads>, gear: Gear, limits: Limits) -> Self {
+        let planning = Semaphore::new(limits.planning.max(1));
+        Self {
+            shared: Arc::new(Shared {
+                downloads,
+                gear,
+                limits,
+                planning,
+            }),
+            operations: Arc::new(Operations::default()),
+        }
+    }
+
+    /// The scope of the session now: what [`Engine::run`] captures when it starts.
+    #[must_use]
+    pub fn scope(&self) -> RequestScope {
+        self.shared.gear.scopes.current()
+    }
+
+    /// Stops every run under `scope` and returns at once, without waiting for a transfer to
+    /// end. The sign-out and the server change call it after the generation is bumped.
+    pub fn cancel(&self, scope: &RequestScope) {
+        self.operations.cancel(scope);
+    }
+
+    /// Reconciles the records with the disk, then runs the queue: plans the chapters that are
+    /// ready, transfers their files and reports. It returns only when it is cancelled, or when
+    /// the session it started in is over.
+    pub async fn run(&self) -> Cancelled {
+        let scope = self.scope();
+        let registration = self.operations.register(&scope);
+        let run = Run::new(Arc::clone(&self.shared), scope);
+        registration
+            .run(drive(run))
+            .await
+            .unwrap_or_else(|cancelled| cancelled)
+    }
+}
+
+async fn drive(mut run: Run) -> Cancelled {
+    run.reconcile();
+    while run.is_current() {
+        run.tick();
+        run.wait().await;
+    }
+    Cancelled
+}
+
+/// What the loop of the engine holds and waits on: the changes of the records, whether the
+/// server answers, and the tasks of the chapters running.
+struct Run {
+    shared: Arc<Shared>,
+    scope: RequestScope,
+    revision: watch::Receiver<u64>,
+    reach: Box<dyn ReachWatch>,
+    server: Link,
+    tasks: JoinSet<ChapterId>,
+    handles: HashMap<ChapterId, AbortHandle>,
+}
+
+impl std::fmt::Debug for Run {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Run").finish_non_exhaustive()
+    }
+}
+
+const BLOCK: Event = Event::Blocked(Waiting::Connection);
+
+/// What the connection does to a chapter (`DOWN-O3`): with the server out of reach a chapter
+/// that is ready waits for it instead of starting to plan, and when it answers again the waiting
+/// ones go on. A chapter already running is left to its own tries: a request that finds the
+/// server gone ends it as waiting, and one that only timed out is tried again up to its limit,
+/// so that a flapping probe cannot restart its count for ever.
+const fn gated(state: State, server: Link) -> Option<Event> {
+    match (state, server) {
+        (State::Queued(Queued::Ready), Link::Unreachable) => Some(BLOCK),
+        (State::Queued(Queued::Waiting(Waiting::Connection)), Link::Reachable) => {
+            Some(Event::Unblocked)
+        }
+        _ => None,
+    }
+}
+
+/// Whether the record of a chapter still wants its task: it is running. A task nobody wants
+/// is aborted, and its temporary file goes with it.
+fn is_wanted(queue: &[Record], chapter: &ChapterId, handle: &AbortHandle) -> bool {
+    let running = |record: &&Record| record.chapter == *chapter;
+    let found = queue.iter().find(running);
+    let wanted = found.is_some_and(|record| matches!(record.state, State::Running(_)));
+    if !wanted {
+        handle.abort();
+    }
+    wanted
+}
+
+fn spawn_all(run: &mut Run, chapters: &[ChapterId]) {
+    for chapter in chapters {
+        run.spawn(chapter);
+    }
+}
+
+fn started(downloads: &Downloads, chapter: &ChapterId) -> bool {
+    downloads.report(chapter, Event::Started).is_ok()
+}
+
+impl Run {
+    fn new(shared: Arc<Shared>, scope: RequestScope) -> Self {
+        let reach = shared.gear.reach.watch();
+        Self {
+            revision: shared.downloads.subscribe(),
+            server: reach.current(),
+            reach,
+            tasks: JoinSet::new(),
+            handles: HashMap::new(),
+            scope,
+            shared,
+        }
+    }
+
+    fn is_current(&self) -> bool {
+        let current = self.shared.gear.scopes.current();
+        self.scope.is_current(&current)
+    }
+
+    fn reconcile(&self) {
+        let done = self.shared.downloads.reconcile();
+        done.map_or_else(
+            |error| tracing::warn!(%error, "downloads not reconciled at start"),
+            drop,
+        );
+    }
+
+    /// Waits for something to change: a record, the server, or the end of a task.
+    async fn wait(&mut self) {
+        tokio::select! {
+            _ = self.revision.changed() => {}
+            seen = self.reach.changed() => self.server = seen.unwrap_or(self.server),
+            joined = self.tasks.join_next(), if !self.tasks.is_empty() => self.joined(joined),
+        }
+    }
+
+    fn joined(&mut self, joined: Option<Result<ChapterId, tokio::task::JoinError>>) {
+        joined
+            .and_then(Result::ok)
+            .iter()
+            .for_each(|chapter| self.handles.remove(chapter).map_or((), drop));
+    }
+
+    /// One pass over the queue: let go of the chapters nobody wants, hold or release the ones
+    /// that need the server, and start the ones that are ready.
+    fn tick(&mut self) {
+        let queue = self.shared.downloads.queue().unwrap_or_default();
+        self.handles
+            .retain(|chapter, handle| is_wanted(&queue, chapter, handle));
+        self.gate(&queue);
+        self.start(&queue);
+    }
+
+    fn gate(&self, queue: &[Record]) {
+        let downloads = &self.shared.downloads;
+        let held = queue
+            .iter()
+            .filter_map(|record| Some((&record.chapter, gated(record.state, self.server)?)));
+        held.for_each(|(chapter, event)| downloads.report(chapter, event).map_or((), drop));
+    }
+
+    /// Takes the ready chapters, in queue order, up to the free slots; none while the server is
+    /// out of reach.
+    fn start(&mut self, queue: &[Record]) {
+        let free = self
+            .shared
+            .limits
+            .running
+            .saturating_sub(self.handles.len());
+        let room = match self.server {
+            Link::Reachable => free,
+            Link::Unreachable => 0,
+        };
+        let ready = queue
+            .iter()
+            .filter(|record| record.state == State::QUEUED)
+            .filter(|record| !self.handles.contains_key(&record.chapter))
+            .take(room)
+            .map(|record| record.chapter.clone());
+        let downloads = &self.shared.downloads;
+        let taken: Vec<_> = ready
+            .filter(|chapter| started(downloads, chapter))
+            .collect();
+        spawn_all(self, &taken);
+    }
+
+    fn spawn(&mut self, chapter: &ChapterId) {
+        let shared = Arc::clone(&self.shared);
+        let task = Task::new(shared, self.scope.clone(), chapter.clone());
+        let handle = self.tasks.spawn(task.execute());
+        self.handles.insert(chapter.clone(), handle);
+    }
+}

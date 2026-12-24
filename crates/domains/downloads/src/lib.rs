@@ -20,25 +20,51 @@
 //! ([`Downloads::set`]) in the store directory, so a sign-out keeps them and a server change
 //! removes them; the crate has no wipe hook, and no feature and no screen (`DOWN-R1`).
 //!
+//! The file transfer is [`Engine`]. It runs the queue: a chapter takes a slot, plans itself from
+//! its manifest (4 manifests at a time, 3 retries on a timeout or a 429, 502, 503 or 504, 30 s to
+//! answer), and transfers its files one after the other through `gatuno-http`, 3 tries each. A
+//! file is written under a temporary name in the download directory and renamed to its final name
+//! only when its length is right (`DOWN-C8`): the bytes written equal the `Content-Length` when
+//! the response declares one, and the size the manifest states when it states one; a body that
+//! ends with a transport error is not complete. Nothing is decoded, so a `Content-Encoding`
+//! changes no count. A file that does not fit (less than 200 MB would remain free, or the disk is
+//! full) fails the chapter with `StorageFull` and no retry. There is no time limit on a file
+//! (`DOWN-G2`). With the server unreachable the chapters wait for the connection and planning
+//! stops (`DOWN-O3`), and go on when `http` reports it reachable.
+//!
+//! [`Engine::run`] runs under the scope of the session: [`Engine::cancel`] drops every transfer
+//! of a scope with its temporary file, and a write that comes after the session ended is
+//! refused. [`Downloads::totals`] and [`Downloads::totals_of`] are the count and the size
+//! downloaded, overall and per book (`DOWN-C20`).
+//!
 //! The crate exports nothing over `UniFFI`.
 
 pub mod adapters;
 pub mod application;
 pub mod domain;
 
-pub use adapters::{ContentCatalog, DiskFiles, StoredRecords};
-pub use application::{Applied, Downloads, Ports, Reconciled, Watch};
+pub use adapters::{
+    ContentCatalog, ContentManifests, DiskFiles, DiskSink, HttpNetwork, HttpReach, SessionScopes,
+    StoredRecords, sources_of,
+};
+pub use application::{Applied, Cancelled, Downloads, Engine, Gear, Ports, Reconciled, Watch};
+pub use domain::{
+    Body, FetchFailure, Incoming, Limits, Link, MIN_FREE, Manifests, Network, Partial, PlanFailure,
+    Reach, ReachWatch, Scopes, Sink, Source, WriteFailure, has_room, is_complete,
+};
 pub use domain::{
     ByteCount, Catalog, CatalogError, CatalogPage, Change, Completeness, DownloadError, Event,
     Failure, FileName, FileRecord, Files, Finished, Held, Integrity, InvalidFileName, PortFuture,
     Progress, Queued, Record, Records, Refused, Request, Selection, State, StoreFailure, Summary,
-    Tally, Waiting, event, reconcile, request,
+    Tally, Totals, Waiting, event, reconcile, request,
 };
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use gatuno_content::{Content, CoverKeeper};
+use gatuno_http::Http;
+use gatuno_session::Session;
 use gatuno_store::{Database, MigrationSet, Migrations, Tier};
 
 use crate::adapters::MIGRATIONS;
@@ -66,6 +92,35 @@ impl Downloads {
             files: Arc::new(DiskFiles::new(wiring.directory)),
             covers: wiring.covers,
         })
+    }
+}
+
+/// The objects the engine is built over.
+#[derive(Debug, Clone)]
+pub struct TransferWiring {
+    /// The content object whose manifests plan the chapters.
+    pub content: Arc<Content>,
+    /// The one HTTP client of the app; every file goes through it.
+    pub http: Arc<Http>,
+    /// The session whose scope the engine runs under.
+    pub session: Arc<Session>,
+    /// The download directory, the one of [`Wiring::directory`].
+    pub directory: PathBuf,
+}
+
+impl Engine {
+    /// Builds the engine over the downloads object, the content object, the client, the session
+    /// and the download directory, with the limits of `DOWN-C12`.
+    #[must_use]
+    pub fn build(downloads: Arc<Downloads>, wiring: TransferWiring) -> Self {
+        let gear = Gear {
+            manifests: Arc::new(ContentManifests::new(wiring.content)),
+            network: Arc::new(HttpNetwork::new(Arc::clone(&wiring.http))),
+            sink: Arc::new(DiskSink::new(wiring.directory)),
+            reach: Arc::new(HttpReach::new(wiring.http)),
+            scopes: Arc::new(SessionScopes::new(wiring.session)),
+        };
+        Self::new(downloads, gear, Limits::default())
     }
 }
 
