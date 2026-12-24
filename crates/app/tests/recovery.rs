@@ -1119,7 +1119,7 @@ fn a_home_that_is_a_symlink_or_a_regular_file_is_refused() {
 /// Recovery first, then the sign-out start step with the value the bootstrap entry read: a
 /// server change and a pending sign-out clear can both be set.
 fn recover_then_start(home: &Home) -> Result<ClearSessionPending, Box<dyn Error>> {
-    run(&home.config)?;
+    finish(home, Script::default())?;
     let found = entry(&home.config)?;
     gatuno_app::sign_out::start(found.clear_session, &home.config)?;
     Ok(found.clear_session)
@@ -1145,7 +1145,7 @@ fn a_server_change_and_a_pending_sign_out_clear_both_finish_in_the_start_order()
 #[test]
 fn a_sign_out_clear_that_fails_after_recovery_keeps_the_field_and_the_new_server() {
     let home = home().expect("ok");
-    run(&home.config).expect("recovery");
+    finish(&home, Script::default()).expect("recovery");
     let found = entry(&home.config).expect("entry");
     home.secrets.fail_next_calls_transient(Owner::Session, 1);
 
