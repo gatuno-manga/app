@@ -1,0 +1,8 @@
+[package]
+name = "android_logger"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+regex = []

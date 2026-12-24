@@ -1,0 +1,4 @@
+# A fixture of `tool/test-release-features.sh` (#666). The release build enables `cargo-metadata` of a crate named uniffi: the guard must fail.
+[workspace]
+resolver = "3"
+members = ["ffi", "uniffi"]

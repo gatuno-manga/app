@@ -1,0 +1,12 @@
+# Read by every cargo run from the workspace root: the Gradle task of the library, `just`, the
+# tests and CI alike.
+[env]
+# The compile options of the SQLite that `rusqlite` bundles (#666). `libsqlite3-sys` turns on
+# FTS3, FTS5, R-Tree, `dbstat` and `soundex` that no store uses; the `-U` flags come after its
+# `-D` ones and take them off again. Together they are about 0.5 MB of the library. Kept on:
+# JSON (SQLite compiles it in), STAT4 and column metadata (they change the query planner and the
+# statement API the store relies on). A store that needs full-text search later takes
+# `-USQLITE_ENABLE_FTS5` and its sibling out of this list in the same change and adds the row
+# to docs/reports/rust-core-size-and-benchmarks.md. `PRAGMA compile_options` is checked by
+# `crates/capabilities/store/tests/compile_options.rs`.
+LIBSQLITE3_FLAGS = "-USQLITE_ENABLE_FTS3 -USQLITE_ENABLE_FTS3_PARENTHESIS -USQLITE_ENABLE_FTS5 -USQLITE_ENABLE_RTREE -USQLITE_ENABLE_DBSTAT_VTAB -USQLITE_SOUNDEX"

@@ -47,7 +47,9 @@ pub use adapters::{
     ContentCatalog, ContentManifests, DiskFiles, DiskSink, HttpNetwork, HttpReach, SessionScopes,
     StoredRecords, sources_of,
 };
-pub use application::{Applied, Cancelled, Downloads, Engine, Gear, Ports, Reconciled, Watch};
+pub use application::{
+    AlreadyRunning, Applied, Cancelled, Downloads, Engine, Gear, Ports, Reconciled, Watch,
+};
 pub use domain::{
     Body, FetchFailure, Incoming, Limits, Link, MIN_FREE, Manifests, Network, Partial, PlanFailure,
     Reach, ReachWatch, Scopes, Sink, Source, WriteFailure, has_room, is_complete,

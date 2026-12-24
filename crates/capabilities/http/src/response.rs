@@ -89,9 +89,9 @@ impl Download {
     /// request is over.
     pub async fn chunk(&mut self) -> Result<Option<Bytes>, HttpError> {
         self.ensure_current()?;
-        let next = self.opened.chunk().await.map_err(HttpError::from)?;
+        let next = self.opened.chunk().await;
         self.ensure_current()?;
-        Ok(next)
+        next.map_err(HttpError::from)
     }
 
     fn ensure_current(&self) -> Result<(), HttpError> {

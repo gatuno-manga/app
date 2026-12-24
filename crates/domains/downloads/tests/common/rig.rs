@@ -213,7 +213,11 @@ pub fn rig(mut setup: Setup) -> Rig {
 impl Rig {
     /// Starts the engine on the runtime of the test.
     #[must_use]
-    pub fn start(&self) -> tokio::task::JoinHandle<gatuno_downloads::Cancelled> {
+    pub fn start(
+        &self,
+    ) -> tokio::task::JoinHandle<
+        Result<gatuno_downloads::Cancelled, gatuno_downloads::AlreadyRunning>,
+    > {
         tokio::spawn(run_engine(Arc::clone(&self.engine)))
     }
 
@@ -289,7 +293,9 @@ impl Rig {
     }
 }
 
-async fn run_engine(engine: Arc<Engine>) -> gatuno_downloads::Cancelled {
+async fn run_engine(
+    engine: Arc<Engine>,
+) -> Result<gatuno_downloads::Cancelled, gatuno_downloads::AlreadyRunning> {
     engine.run().await
 }
 

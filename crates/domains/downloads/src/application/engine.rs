@@ -11,6 +11,7 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gatuno_core::{ChapterId, RequestScope};
 use tokio::sync::{Semaphore, watch};
@@ -56,15 +57,42 @@ impl Shared {
 
 /// The file transfer of the downloads.
 ///
-/// [`Engine::run`] runs the queue until [`Engine::cancel`] stops it for a scope, or until the
-/// session of the scope is over. A sign-out or a server change cancels it: the transfers in
-/// flight are dropped with their temporary files, and a write that comes late is refused. The
-/// records stay as they were; the next [`Engine::run`] reconciles them (a running chapter is
-/// planned again) before it starts.
+/// [`Engine::run`] runs the queue until [`Engine::cancel`] stops it for a scope. `cancel` is the
+/// contract: the sign-out and the server change call it, and the transfers in flight are dropped
+/// with their temporary files. A write that comes after the session ended is refused whether or
+/// not `cancel` was called, and a run notices a session that is over at its next wake-up, but
+/// nothing wakes it for that, so a caller must not rely on it. The records stay as they were; the
+/// next [`Engine::run`] reconciles them (a running chapter is planned again) before it starts.
+///
+/// One run at a time: a second [`Engine::run`] while one is live is [`AlreadyRunning`], because
+/// its reconcile would delete the temporary files and reset the running records of the first.
+/// After a [`Engine::cancel`], wait for the first run to return before starting the next.
 #[derive(Debug)]
 pub struct Engine {
     shared: Arc<Shared>,
     operations: Arc<Operations>,
+    live: Arc<AtomicBool>,
+}
+
+/// A run was asked for while another one is live.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the engine is already running")]
+pub struct AlreadyRunning;
+
+/// The claim on being the one run; dropping it frees the engine for the next.
+struct Exclusive(Arc<AtomicBool>);
+
+impl Exclusive {
+    fn take(live: &Arc<AtomicBool>) -> Option<Self> {
+        let free = live.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst);
+        free.ok().map(|_| Self(Arc::clone(live)))
+    }
+}
+
+impl Drop for Exclusive {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
 }
 
 impl Engine {
@@ -80,6 +108,7 @@ impl Engine {
                 planning,
             }),
             operations: Arc::new(Operations::default()),
+            live: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -96,16 +125,18 @@ impl Engine {
     }
 
     /// Reconciles the records with the disk, then runs the queue: plans the chapters that are
-    /// ready, transfers their files and reports. It returns only when it is cancelled, or when
-    /// the session it started in is over.
-    pub async fn run(&self) -> Cancelled {
+    /// ready, transfers their files and reports. It returns when [`Engine::cancel`] stops it for
+    /// its scope (see [`Engine`] for a session that ends without one).
+    ///
+    /// # Errors
+    /// [`AlreadyRunning`] when another run is live; nothing is touched.
+    pub async fn run(&self) -> Result<Cancelled, AlreadyRunning> {
+        let _exclusive = Exclusive::take(&self.live).ok_or(AlreadyRunning)?;
         let scope = self.scope();
         let registration = self.operations.register(&scope);
         let run = Run::new(Arc::clone(&self.shared), scope);
-        registration
-            .run(drive(run))
-            .await
-            .unwrap_or_else(|cancelled| cancelled)
+        let ended = registration.run(drive(run)).await;
+        Ok(ended.unwrap_or_else(|cancelled| cancelled))
     }
 }
 

@@ -205,9 +205,6 @@ impl Transport {
         self.send_within(request, Limits::default()).await
     }
 
-    /// [`Transport::send`] under the limits of one request. A response that declares more
-    /// bytes than `max_body`, or reaches more, is dropped as [`TransportFailure::TooLarge`];
-    /// one that is slower than the timeouts is [`TransportFailure::Transient`].
     /// Sends the request and returns as soon as the status and the headers are in, leaving the
     /// body to [`Opened::chunk`]. No limit on its size applies; the timeouts do.
     ///
@@ -229,6 +226,9 @@ impl Transport {
         }
     }
 
+    /// [`Transport::send`] under the limits of one request. A response that declares more
+    /// bytes than `max_body`, or reaches more, is dropped as [`TransportFailure::TooLarge`];
+    /// one that is slower than the timeouts is [`TransportFailure::Transient`].
     pub async fn send_within(&self, request: SentRequest, limits: Limits) -> Reply {
         match self {
             Self::Network(client) => send_over(client, request, &Waits::of(limits)).await,
@@ -304,9 +304,21 @@ async fn scripted_open(
     Ok(Opened::whole(wire, Waits::of(limits).read))
 }
 
+/// Installs `ring` as the process-wide crypto provider, once. reqwest is built with
+/// `rustls-no-provider` (#666) and panics when it builds a client and finds none. An `Err` from
+/// `install_default` means a provider is already installed, which serves the same purpose, so it
+/// is left alone. Trust is not touched: the verifier stays the platform one.
+fn install_provider() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        drop(rustls::crypto::ring::default_provider().install_default());
+    });
+}
+
 /// What every network client is built from; trust is left to the platform verifier. The receive
 /// timeout is not set here: [`send_over`] applies it, so a request can bring its own.
 fn builder() -> reqwest::ClientBuilder {
+    install_provider();
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(CONNECT_TIMEOUT)

@@ -38,6 +38,10 @@ impl HttpMock {
     /// Starts the server with nothing mounted: the health endpoint gets a 404, for the tests of
     /// the probe.
     pub async fn start_without_health() -> Self {
+        // reqwest builds with `rustls-no-provider` (#666): a test that calls it directly, as the
+        // samples of gatuno-core do, needs the provider gatuno-http installs for the app. An
+        // `Err` means one is installed already.
+        drop(tokio_rustls::rustls::crypto::ring::default_provider().install_default());
         Self {
             server: MockServer::start().await,
         }

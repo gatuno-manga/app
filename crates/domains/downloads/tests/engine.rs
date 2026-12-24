@@ -10,7 +10,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gatuno_downloads::{
-    ByteCount, Failure, Link, Queued, Request, Selection, State, Totals, Waiting,
+    AlreadyRunning, ByteCount, Failure, Limits, Link, Queued, Request, Selection, State, Totals,
+    Waiting,
 };
 use gatuno_testkit::HttpMock;
 use gatuno_testkit::wiremock::matchers::{method, path};
@@ -368,7 +369,7 @@ fn a_cancel_drops_the_transfer_and_a_late_write_stores_nothing() {
         let running = rig.start();
         until("mid-file", || gate.reached() && rig.is_writing()).await;
         rig.engine.cancel(&rig.engine.scope());
-        running.await.expect("the run ends");
+        running.await.expect("joined").expect("the run ends");
         assert!(rig.is_quiet());
         gate.open();
         tokio::time::sleep(AWHILE).await;
@@ -385,7 +386,7 @@ fn a_sign_out_ends_the_run_and_what_arrives_after_it_is_dropped() {
         until("mid-file", || gate.reached() && rig.is_writing()).await;
         rig.session.detach();
         gate.open();
-        running.await.expect("the run ends");
+        running.await.expect("joined").expect("the run ends");
         assert!(rig.is_quiet());
         assert!(!rig.file(1, SECOND).exists());
         assert!(matches!(rig.state(1), Some(State::Running(_))));
@@ -429,7 +430,7 @@ async fn stop_midway(rig: &Rig, gate: &Gate) {
     let running = rig.start();
     until("mid-file", || gate.reached() && rig.is_writing()).await;
     rig.engine.cancel(&rig.engine.scope());
-    running.await.expect("the run ends");
+    running.await.expect("joined").expect("the run ends");
 }
 
 #[test]
@@ -453,5 +454,42 @@ fn a_transfer_killed_after_part_of_a_body_is_planned_again_when_the_crate_is_bui
             std::fs::read(second.file(1, SECOND)).expect("file"),
             b"second"
         );
+    });
+}
+
+#[test]
+fn a_second_run_while_one_is_live_is_refused_and_touches_nothing() {
+    on_runtime(async {
+        let (_api, _raw, rig, gate) = mid_file().await;
+        let first = rig.start();
+        until("mid-file", || gate.reached() && rig.is_writing()).await;
+        let second = rig.start().await.expect("joined");
+        assert_eq!(second.err(), Some(AlreadyRunning));
+        assert!(rig.is_writing());
+        assert!(matches!(rig.state(1), Some(State::Running(_))));
+        rig.engine.cancel(&rig.engine.scope());
+        first.await.expect("joined").expect("the first run ends");
+        gate.open();
+        let again = rig.start();
+        until("done", || rig.is(1, State::Done)).await;
+        again.abort();
+    });
+}
+
+#[test]
+fn at_most_four_chapters_run_at_once_by_default() {
+    on_runtime(async {
+        let api = HttpMock::start().await;
+        let counting = Arc::new(Counting::default());
+        let mut setup = Setup::on(&api.uri());
+        setup.limits.running = Limits::default().running;
+        setup.limits.planning = 10;
+        setup.manifests = Some(counting.clone());
+        let rig = rig(setup);
+        let numbers: Vec<u32> = (1..=10).collect();
+        rig.queue(&numbers).await;
+        let _engine = rig.start();
+        until("all done", || rig.all_done(&numbers)).await;
+        assert_eq!((Limits::default().running, counting.most()), (4, 4));
     });
 }

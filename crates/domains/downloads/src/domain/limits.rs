@@ -11,7 +11,9 @@ pub const MIN_FREE: ByteCount = ByteCount::new(200 * 1024 * 1024);
 /// How the engine paces its work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
-    /// Chapters running at once: planned, then transferred, each file after the other.
+    /// Chapters running at once: at most 4 by default, each planned and then transferred one
+    /// file at a time. A chapter past the cap waits as queued. This is a rule of v1, not of
+    /// v0.4.1 (`DOWN-C12`).
     pub running: usize,
     /// Manifests fetched at once (`DOWN-C12`: 4).
     pub planning: usize,

@@ -85,6 +85,7 @@ class RustCoreConventionPlugin : Plugin<Project> {
                     workspace.resolve("Cargo.toml"),
                     workspace.resolve("Cargo.lock"),
                     workspace.resolve("rust-toolchain.toml"),
+                    workspace.resolve(".cargo/config.toml"),
                 )
                 platform.set(MIN_SDK)
                 ndkHome.set(providers.environmentVariable("ANDROID_NDK_HOME"))
