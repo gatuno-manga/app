@@ -71,6 +71,7 @@ fn migration_sets() -> Vec<MigrationSet> {
         gatuno_images::Images::set(),
         gatuno_account::Account::set(),
         gatuno_content::Content::set(),
+        gatuno_progress::Progress::set(),
     ]
 }
 
@@ -362,7 +363,10 @@ fn domains(built: &Capabilities, each: &Order<'_>, settings: &SettingsHome) -> D
         preferences: Arc::new(preferences),
         account: Arc::new(account),
         content: Arc::new(content),
-        progress: Arc::new(progress::Progress::build(each.gate_for("progress"))),
+        progress: Arc::new(progress::Progress::build(
+            each.gate_for("progress"),
+            built.store.database(),
+        )),
         downloads: Arc::new(downloads::Downloads::build(each.gate_for("downloads"))),
     }
 }

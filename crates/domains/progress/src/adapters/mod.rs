@@ -1,0 +1,10 @@
+//! Adapters of the progress crate. Only this layer imports a capability crate.
+//!
+//! The progress rows and read marks live in the store; the migration set is the crate's own.
+
+mod rows;
+mod schema;
+mod store;
+
+pub use crate::adapters::schema::MIGRATIONS;
+pub use crate::adapters::store::StoredProgress;

@@ -1,0 +1,38 @@
+//! The tables of the crate's own migration set. They live in the store directory, so a server
+//! change removes them with no code here and a sign-out leaves them.
+
+use gatuno_store::Migration;
+
+/// The migrations of the crate's set.
+///
+/// `progress_entries` is keyed by (user, chapter): `user_key` is a user id or the guest's word.
+/// `revision` rises on every local save; `sequence` orders rows by when they were last saved,
+/// with no device clock; `server_stamp` is the slot for the stamp of the server. A read mark is
+/// one row of `progress_read_marks` with the same keys and the same revision rule.
+pub const MIGRATIONS: &[Migration] = &[Migration {
+    version: 1,
+    sql: "CREATE TABLE progress_entries (\
+          user_key TEXT NOT NULL, \
+          chapter_id TEXT NOT NULL, \
+          book_id TEXT NOT NULL, \
+          page INTEGER NOT NULL CHECK (page >= 0), \
+          total_pages INTEGER CHECK (total_pages IS NULL OR total_pages >= 0), \
+          completion TEXT NOT NULL CHECK (completion IN ('reading', 'completed')), \
+          revision INTEGER NOT NULL CHECK (revision >= 1), \
+          sync_state TEXT NOT NULL CHECK (sync_state IN ('unsynced', 'synced')), \
+          server_stamp TEXT, \
+          sequence INTEGER NOT NULL, \
+          PRIMARY KEY (user_key, chapter_id)); \
+      CREATE INDEX progress_entries_book ON progress_entries (user_key, book_id, sequence); \
+      CREATE INDEX progress_entries_sync ON progress_entries (user_key, sync_state); \
+      CREATE TABLE progress_read_marks (\
+          user_key TEXT NOT NULL, \
+          chapter_id TEXT NOT NULL, \
+          book_id TEXT NOT NULL, \
+          revision INTEGER NOT NULL CHECK (revision >= 1), \
+          sync_state TEXT NOT NULL CHECK (sync_state IN ('unsynced', 'synced')), \
+          server_stamp TEXT, \
+          PRIMARY KEY (user_key, chapter_id)); \
+      CREATE INDEX progress_read_marks_book ON progress_read_marks (user_key, book_id); \
+      CREATE INDEX progress_read_marks_sync ON progress_read_marks (user_key, sync_state);",
+}];
