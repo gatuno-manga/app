@@ -325,6 +325,8 @@ pub fn run<T>(future: impl std::future::Future<Output = T>) -> T {
 /// When no port can be bound, which fails the test.
 #[must_use]
 pub fn closed_port() -> String {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("port");
-    format!("http://{}", listener.local_addr().expect("address"))
+    // Leaked so the socket stays bound for the life of the process: dropping it would let a
+    // parallel test be given the port, and the "closed" server would answer (#687, #748).
+    let refused = Box::leak(Box::new(gatuno_testkit::RefusedPort::bind().expect("port")));
+    refused.uri()
 }

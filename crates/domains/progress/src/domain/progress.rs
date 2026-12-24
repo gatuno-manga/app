@@ -77,18 +77,21 @@ pub struct Target {
 
 impl Target {
     /// What reaching `page` means for this chapter: a text chapter is completed on open, and the
-    /// last page of a paged chapter completes it.
+    /// last page of a paged chapter completes it. Only the total of this target counts; a save
+    /// that omits it is judged over the stored row's total by [`ChapterProgress::after`].
     #[must_use]
     pub fn completion_at(&self, page: u32) -> Completion {
-        let last = self
-            .total_pages
-            .is_some_and(|total| total > 0 && page.saturating_add(1) >= total);
-        let done = self.kind == ChapterKind::Text || last;
-        [Completion::Reading, Completion::Completed]
-            .get(usize::from(done))
-            .copied()
-            .unwrap_or(Completion::Reading)
+        completion_over(self.kind, self.total_pages, page)
     }
+}
+
+fn completion_over(kind: ChapterKind, total_pages: Option<u32>, page: u32) -> Completion {
+    let last = total_pages.is_some_and(|total| total > 0 && page.saturating_add(1) >= total);
+    let done = kind == ChapterKind::Text || last;
+    [Completion::Reading, Completion::Completed]
+        .get(usize::from(done))
+        .copied()
+        .unwrap_or(Completion::Reading)
 }
 
 /// A chapter named by its book and its id.
@@ -140,7 +143,10 @@ impl ChapterProgress {
     #[must_use]
     pub fn after(existing: Option<&Self>, save: &Save) -> Self {
         let target = &save.target;
-        let reached = target.completion_at(save.page);
+        let total_pages = target
+            .total_pages
+            .or_else(|| existing.and_then(|row| row.total_pages));
+        let reached = completion_over(target.kind, total_pages, save.page);
         let completion = match (existing.map(|row| row.completion), reached) {
             (Some(Completion::Completed), _) | (_, Completion::Completed) => Completion::Completed,
             _ => Completion::Reading,
@@ -149,9 +155,7 @@ impl ChapterProgress {
             book: target.book.clone(),
             chapter: target.chapter.clone(),
             page: existing.map_or(save.page, |row| row.page.max(save.page)),
-            total_pages: target
-                .total_pages
-                .or_else(|| existing.and_then(|row| row.total_pages)),
+            total_pages,
             completion,
             revision: existing.map_or(1, |row| row.revision.saturating_add(1)),
             sync: SyncState::Unsynced,

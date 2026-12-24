@@ -11,18 +11,18 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use gatuno_core::{ChapterId, RequestScope};
 use tokio::sync::{Semaphore, watch};
-use tokio::task::{AbortHandle, JoinSet};
+use tokio::task::{self, AbortHandle, JoinError, JoinSet};
 
 use crate::application::downloads::Downloads;
 use crate::application::operations::{Cancelled, Operations};
 use crate::application::task::Task;
 use crate::domain::{
-    Event, Files, Kinds, Limits, Link, Manifests, Network, Policy, PolicyWatch, Queued, Reach,
-    ReachWatch, Record, Scopes, Sink, State, Terms, Verdict, Waiting,
+    Event, Failure, Files, Kinds, Limits, Link, Manifests, Network, Policy, PolicyWatch, Queued,
+    Reach, ReachWatch, Record, Scopes, Sink, State, Terms, Verdict, Waiting,
 };
 
 /// What the engine works through.
@@ -51,6 +51,9 @@ pub(super) struct Shared {
     pub(super) gear: Gear,
     pub(super) limits: Limits,
     pub(super) planning: Semaphore,
+    /// The bytes the files in transfer declared, so that the free-space floor holds across the
+    /// chapters running and not for each file alone.
+    pub(super) reserved: AtomicU64,
 }
 
 impl Shared {
@@ -110,6 +113,7 @@ impl Engine {
                 gear,
                 limits,
                 planning,
+                reserved: AtomicU64::new(0),
             }),
             operations: Arc::new(Operations::default()),
             live: Arc::new(AtomicBool::new(false)),
@@ -216,6 +220,12 @@ fn is_wanted(queue: &[Record], chapter: &ChapterId, handle: &AbortHandle) -> boo
     wanted
 }
 
+/// The task that panicked, when the join says so; an abort is not a crash.
+fn crashed_task(joined: Option<&Result<(task::Id, ChapterId), JoinError>>) -> Option<task::Id> {
+    let error = joined?.as_ref().err()?;
+    (!error.is_cancelled()).then(|| error.id())
+}
+
 fn spawn_all(run: &mut Run, chapters: &[ChapterId]) {
     for chapter in chapters {
         run.spawn(chapter);
@@ -260,15 +270,38 @@ impl Run {
             _ = self.revision.changed() => {}
             seen = self.reach.changed() => self.server = seen.unwrap_or(self.server),
             _ = self.policy.changed() => {}
-            joined = self.tasks.join_next(), if !self.tasks.is_empty() => self.joined(joined),
+            joined = self.tasks.join_next_with_id(), if !self.tasks.is_empty() => self.joined(joined),
         }
     }
 
-    fn joined(&mut self, joined: Option<Result<ChapterId, tokio::task::JoinError>>) {
+    /// A task ended. One that panicked never reported, so its slot is released here and its
+    /// chapter fails as unknown instead of staying `Running` with nothing running. An aborted
+    /// task was let go by [`is_wanted`] and has nothing to report.
+    fn joined(&mut self, joined: Option<Result<(task::Id, ChapterId), JoinError>>) {
+        let crashed = crashed_task(joined.as_ref());
         joined
             .and_then(Result::ok)
             .iter()
-            .for_each(|chapter| self.handles.remove(chapter).map_or((), drop));
+            .for_each(|(_, chapter)| self.handles.remove(chapter).map_or((), drop));
+        crashed.map(|task| self.crashed(task)).unwrap_or_default();
+    }
+
+    fn crashed(&mut self, task: task::Id) {
+        let found = self.handles.iter().find(|(_, handle)| handle.id() == task);
+        let chapter = found.map(|(chapter, _)| chapter.clone());
+        chapter
+            .map(|chapter| self.fail(&chapter))
+            .unwrap_or_default();
+    }
+
+    fn fail(&mut self, chapter: &ChapterId) {
+        tracing::error!(chapter = %chapter.as_str(), "a download task panicked");
+        self.handles.remove(chapter);
+        let current = self.shared.gear.scopes.current();
+        let event = Event::Stopped(Failure::Unknown);
+        let live = self.scope.is_current(&current);
+        let reported = live.then(|| self.shared.downloads.report(chapter, event));
+        reported.into_iter().for_each(drop);
     }
 
     /// One pass over the queue: let go of the chapters nobody wants, hold or release the ones

@@ -104,6 +104,14 @@ impl Temporary {
             .map_err(|cause| failure(&cause))
     }
 
+    /// Syncs, then gives the file its final name and reads its length.
+    ///
+    /// The final name and the stored length are two steps, not one (#736): an abort of the
+    /// task between the rename and the record, or a crash there, leaves a whole file with no
+    /// stored length. It is harmless: the engine fetches the file again (a file counts as kept
+    /// only with a stored length that matches the disk), and the reconcile sweeps a file no
+    /// record claims. Recording the length first or adopting the file at reconcile would save
+    /// that one refetch; it is not worth a second source of truth for it.
     async fn commit(mut self, name: &FileName) -> Result<ByteCount, WriteFailure> {
         self.file.flush().await.map_err(|cause| failure(&cause))?;
         self.file

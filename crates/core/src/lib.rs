@@ -7,12 +7,14 @@ mod address;
 mod error_code;
 mod generation;
 mod identifier;
+mod operations;
 mod origin;
 
 pub use crate::address::{InvalidAddress, ServerAddress};
 pub use crate::error_code::ErrorCode;
 pub use crate::generation::{Generation, RequestScope};
 pub use crate::identifier::{BookId, ChapterId, DeviceId, InvalidId, UserId};
+pub use crate::operations::{Cancelled, Operations, Registration};
 pub use crate::origin::{InvalidOrigin, ServerOrigin};
 
 /// The core tier object, built first by `gatuno-ffi`. It carries nothing yet.
