@@ -45,6 +45,14 @@ pub enum HttpError {
     /// from https to http.
     #[error("redirect refused")]
     RedirectRefused,
+    /// A redirect from `http://host` to `https://host` of the same host was not followed by a
+    /// request that stays on its origin. `port` is the one of the https target, `None` for the
+    /// default.
+    #[error("redirect to https refused")]
+    UpgradeRefused {
+        /// The port of the https target.
+        port: Option<u16>,
+    },
     /// The total deadline of the request passed.
     #[error("deadline exceeded")]
     DeadlineExceeded,
@@ -71,7 +79,7 @@ impl HttpError {
             Self::Tls => ErrorCode::Tls,
             Self::TooManyRedirects | Self::Graphql | Self::Malformed => ErrorCode::ServerError,
             // A refused redirect fails like a chain that did not end.
-            Self::RedirectRefused => Self::TooManyRedirects.code(),
+            Self::RedirectRefused | Self::UpgradeRefused { .. } => Self::TooManyRedirects.code(),
         }
     }
 

@@ -446,11 +446,20 @@ fn bare_of(hop: &Hop) -> SentRequest {
 fn permitted(spec: &Spec, from: &Hop, next: Hop) -> Result<Hop, HttpError> {
     let off_origin = spec.reach == Reach::SameOrigin && from.url.origin() != next.url.origin();
     let downgrade = spec.downgrade == Downgrade::Refused && is_downgrade(&from.url, &next.url);
-    if off_origin || downgrade {
+    if off_origin && is_upgrade_of_host(&from.url, &next.url) {
+        Err(HttpError::UpgradeRefused {
+            port: next.url.port(),
+        })
+    } else if off_origin || downgrade {
         Err(HttpError::RedirectRefused)
     } else {
         Ok(next)
     }
+}
+
+/// http to https of the same host.
+fn is_upgrade_of_host(before: &Url, after: &Url) -> bool {
+    before.scheme() == "http" && after.scheme() == "https" && before.host() == after.host()
 }
 
 fn is_downgrade(before: &Url, after: &Url) -> bool {

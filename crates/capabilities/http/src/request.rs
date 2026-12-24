@@ -166,7 +166,9 @@ impl<'client> RequestBuilder<'client> {
         self
     }
 
-    /// Follows a redirect from https to http, which is refused by default.
+    /// Follows a redirect from https to http, which is refused by default. Combined with
+    /// [`RequestBuilder::same_origin_only`] it is a no-op: a change of scheme is a change of
+    /// origin and is refused first.
     #[must_use]
     pub const fn allow_downgrade(mut self) -> Self {
         self.spec.downgrade = Downgrade::Allowed;

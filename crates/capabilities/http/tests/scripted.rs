@@ -541,6 +541,53 @@ fn a_pinned_request_does_not_follow_a_redirect_to_another_port_or_scheme() {
 }
 
 #[test]
+fn a_pinned_request_to_http_is_not_sent_on_to_the_https_of_the_same_host() {
+    let http = client!(None, |sent| match sent.url.scheme() {
+        "http" => answer(Ok(redirect_to("https://gatuno.example/health/liveness"))),
+        _ => answer(Ok(response(200))),
+    });
+    let failure = run!(
+        http.get("http://gatuno.example/health/liveness")
+            .same_origin_only()
+            .send()
+    )
+    .err();
+    assert_eq!(failure, Some(HttpError::UpgradeRefused { port: None }));
+    assert_eq!(http.recorded().len(), 1);
+}
+
+#[test]
+fn the_refused_upgrade_names_the_port_of_the_https_target() {
+    let http = client!(None, |_sent| answer(Ok(redirect_to(
+        "https://gatuno.example:8443/health/liveness"
+    ))));
+    let failure = run!(
+        http.get("http://gatuno.example/health/liveness")
+            .same_origin_only()
+            .send()
+    )
+    .err();
+    assert_eq!(
+        failure,
+        Some(HttpError::UpgradeRefused { port: Some(8443) })
+    );
+}
+
+#[test]
+fn an_upgrade_to_another_host_is_a_plain_refusal() {
+    let http = client!(None, |_sent| answer(Ok(redirect_to(
+        "https://other.example/health/liveness"
+    ))));
+    let failure = run!(
+        http.get("http://gatuno.example/health/liveness")
+            .same_origin_only()
+            .send()
+    )
+    .err();
+    assert_eq!(failure, Some(HttpError::RedirectRefused));
+}
+
+#[test]
 fn a_pinned_request_follows_a_redirect_inside_its_origin() {
     let http = on_server!(|sent| match sent.url.path() {
         "/old" => answer(Ok(redirect_to("/new"))),
@@ -679,4 +726,8 @@ fn a_request_inside_its_deadline_is_answered() {
 #[test]
 fn a_redirect_refusal_maps_to_a_server_error() {
     assert_eq!(HttpError::RedirectRefused.code(), ErrorCode::ServerError);
+    assert_eq!(
+        HttpError::UpgradeRefused { port: None }.code(),
+        ErrorCode::ServerError
+    );
 }

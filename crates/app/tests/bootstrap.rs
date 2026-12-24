@@ -676,6 +676,27 @@ fn an_answer_that_is_not_the_liveness_of_a_gatuno_server_is_refused() {
     assert!(wrong.is_empty(), "{wrong:?}");
 }
 
+fn redirect_to(target: &str) -> Mock {
+    Mock::given(method("GET"))
+        .and(path(LIVENESS))
+        .respond_with(ResponseTemplate::new(302).insert_header("location", target))
+}
+
+#[test]
+fn a_redirect_to_https_of_the_same_host_names_the_port_and_is_not_followed() {
+    let got = probe_of(redirect_to("https://127.0.0.1:8443/health/liveness")).expect("scenario");
+    assert_eq!(got, ProbeError::RedirectedToHttps { port: Some(8443) });
+    let default_port =
+        probe_of(redirect_to("https://127.0.0.1/health/liveness")).expect("scenario");
+    assert_eq!(default_port, ProbeError::RedirectedToHttps { port: None });
+}
+
+#[test]
+fn a_redirect_to_another_host_is_redirected_without_an_address() {
+    let got = probe_of(redirect_to("https://elsewhere.example/health/liveness")).expect("scenario");
+    assert_eq!(got, ProbeError::Redirected);
+}
+
 async fn probe_refused() -> Result<Option<ProbeError>, Box<dyn Error>> {
     let mock = HttpMock::start_without_health().await;
     let client = client_without_server(&mock)?;
@@ -870,6 +891,11 @@ fn first_set_up_maps_each_probe_failure_to_its_own_error() {
             FirstSetupError::NotGatunoServer,
         ),
         (ProbeError::Tls, FirstSetupError::Tls),
+        (ProbeError::Redirected, FirstSetupError::Redirected),
+        (
+            ProbeError::RedirectedToHttps { port: None },
+            FirstSetupError::RedirectedToHttps { port: None },
+        ),
         (ProbeError::ServerTooOld, FirstSetupError::ServerTooOld),
     ];
     let wrong = pairs

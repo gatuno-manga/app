@@ -80,6 +80,17 @@ pub enum ProbeError {
     /// The certificate of the server is not trusted.
     #[error("untrusted certificate")]
     Tls,
+    /// The address answered with a redirect that the probe does not follow (the pin is strict:
+    /// a saved address never comes from a hop). The redirect is to another host or to http.
+    #[error("redirected")]
+    Redirected,
+    /// `http://host` was redirected to `https://host` (a reverse proxy). The shell can suggest
+    /// the same address with https; `port` is the one the redirect named, `None` for the default.
+    #[error("redirected to https")]
+    RedirectedToHttps {
+        /// The port of the https address.
+        port: Option<u16>,
+    },
     /// The server answered and its api is older than the minimum.
     #[error("server too old")]
     ServerTooOld,
@@ -144,6 +155,8 @@ const fn failure_of(error: HttpError) -> ProbeError {
             status: 502..=504, ..
         } => ProbeError::Unreachable,
         HttpError::Tls => ProbeError::Tls,
+        HttpError::RedirectRefused => ProbeError::Redirected,
+        HttpError::UpgradeRefused { port } => ProbeError::RedirectedToHttps { port },
         HttpError::InvalidRequest => ProbeError::InvalidUrl,
         // The rest cannot come from a liveness probe of a full URL, or says the answer is not
         // the one of a Gatuno server.
@@ -153,7 +166,6 @@ const fn failure_of(error: HttpError) -> ProbeError {
         | HttpError::Status { .. }
         | HttpError::TooLarge
         | HttpError::TooManyRedirects
-        | HttpError::RedirectRefused
         | HttpError::Graphql
         | HttpError::Malformed => ProbeError::NotGatunoServer,
     }
