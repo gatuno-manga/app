@@ -1,0 +1,175 @@
+package com.gatuno.features.reader
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.key
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import com.gatuno.core.ffi.ReaderChapter
+import com.gatuno.core.ffi.ReaderContentType
+import com.gatuno.core.ffi.ReaderNotReady
+import com.gatuno.core.ffi.ReaderState
+import com.gatuno.core.ffi.ReaderTheme
+import com.gatuno.designsystem.components.atoms.LoadingIndicator
+import com.gatuno.designsystem.components.atoms.LoadingSize
+import com.gatuno.designsystem.components.molecules.ErrorView
+import com.gatuno.designsystem.components.molecules.OfflineEmptyView
+import com.gatuno.designsystem.error.errorMessage
+import com.gatuno.designsystem.theme.ReaderPalette
+import com.gatuno.designsystem.theme.ReaderPalettes
+
+/** What the views of the frame send up: Retry is the command of the reader object, Back is the shell's. */
+@Immutable
+internal data class ReaderActions(
+    val onRetry: () -> Unit,
+    val onBack: () -> Unit,
+)
+
+/**
+ * The content of a loaded chapter, one slot per content type: the image reader (#584), the text
+ * reader (#478) and the document placeholder (#480) fill them. A slot takes the chapter and
+ * creates no reader object.
+ */
+@Immutable
+internal data class ReaderSlots(
+    val image: @Composable (ReaderChapter) -> Unit = {},
+    val text: @Composable (ReaderChapter) -> Unit = {},
+    val document: @Composable (ReaderChapter) -> Unit = {},
+)
+
+/** The palette of a reader theme; the default one while the theme is not known yet. */
+internal fun ReaderTheme?.palette(): ReaderPalette =
+    when (this) {
+        null, ReaderTheme.STANDARD -> ReaderPalettes.Padrao
+        ReaderTheme.SEPIA -> ReaderPalettes.Sepia
+        ReaderTheme.CREAM -> ReaderPalettes.Creme
+        ReaderTheme.HIGH_CONTRAST -> ReaderPalettes.AltoContraste
+    }
+
+/**
+ * The frame every reader shares (`READ-C2`, `READ-C3`, `READ-C4`, `READ-O2`, `READ-O3`): a
+ * spinner while the chapter loads, the error view for a failure or a chapter the server has not
+ * finished, the offline view, and, once loaded, the slot of the chapter's content type and
+ * nothing else. It draws with the palette of [theme], so a change of the theme shows at once.
+ * The overlay bars are #583's and live in the content.
+ */
+@Composable
+internal fun ReaderFrame(
+    state: ReaderState,
+    theme: ReaderTheme?,
+    actions: ReaderActions,
+    slots: ReaderSlots,
+    modifier: Modifier = Modifier,
+) {
+    ReaderThemed(theme.palette()) {
+        Surface(
+            modifier = modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+        ) {
+            ReaderStateContent(state, actions, slots)
+        }
+    }
+}
+
+@Composable
+private fun ReaderStateContent(
+    state: ReaderState,
+    actions: ReaderActions,
+    slots: ReaderSlots,
+) {
+    when (state) {
+        is ReaderState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator(LoadingSize.Large) }
+        is ReaderState.Loaded -> ReaderContent(state.chapter, slots)
+        is ReaderState.NotReady -> ReaderError(stringResource(state.reason.messageRes()), actions)
+        is ReaderState.Failed -> ReaderError(errorMessage(state.code), actions)
+        is ReaderState.Offline -> ReaderOffline(state.stillOffline, actions)
+    }
+}
+
+@Composable
+private fun ReaderContent(
+    chapter: ReaderChapter,
+    slots: ReaderSlots,
+) {
+    when (chapter.contentType) {
+        ReaderContentType.IMAGE -> slots.image(chapter)
+        ReaderContentType.TEXT -> slots.text(chapter)
+        ReaderContentType.DOCUMENT -> slots.document(chapter)
+    }
+}
+
+@Composable
+private fun ReaderError(
+    message: String,
+    actions: ReaderActions,
+) {
+    ErrorView(message = message, onRetry = actions.onRetry, onBack = actions.onBack)
+}
+
+@Composable
+private fun ReaderOffline(
+    stillOffline: UInt,
+    actions: ReaderActions,
+) {
+    OfflineEmptyView(
+        onRetry = actions.onRetry,
+        onBack = actions.onBack,
+        footer = { StillOffline(stillOffline) },
+    )
+}
+
+/**
+ * "Still offline." after a Retry that found the server still not answering (`READ-O3`). It is a
+ * polite live region, a new node per failed try so each try is announced once, and it keeps the
+ * height of a line while empty so the view does not jump.
+ */
+@Composable
+private fun StillOffline(failedTries: UInt) {
+    val message = if (failedTries > 0u) stringResource(R.string.reader_reading_still_offline) else ""
+    key(failedTries) {
+        Text(
+            text = message,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+            minLines = 1,
+        )
+    }
+}
+
+private fun ReaderNotReady.messageRes(): Int =
+    when (this) {
+        ReaderNotReady.PROCESSING -> R.string.reader_load_processing
+        ReaderNotReady.PROCESSING_FAILED -> R.string.reader_load_processing_failed
+    }
+
+/** Draws [content] with the colours of [palette], so the shared views and the readers follow the reader theme. */
+@Composable
+private fun ReaderThemed(
+    palette: ReaderPalette,
+    content: @Composable () -> Unit,
+) {
+    val base = MaterialTheme.colorScheme
+    val colors =
+        base.copy(
+            primary = palette.accent,
+            background = palette.background,
+            surface = palette.surface,
+            onBackground = palette.text,
+            onSurface = palette.text,
+            onSurfaceVariant = palette.textSoft,
+            outlineVariant = palette.border,
+        )
+    MaterialTheme(colorScheme = colors, typography = MaterialTheme.typography, content = content)
+}
