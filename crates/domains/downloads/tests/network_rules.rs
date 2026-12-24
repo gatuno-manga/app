@@ -294,3 +294,25 @@ fn a_running_chapter_goes_on_when_the_network_still_satisfies_the_rule() {
         assert_eq!(raw.hits("/1-2.webp"), 1);
     });
 }
+
+#[test]
+fn a_retry_is_held_too_and_spends_no_try_and_fails_nothing() {
+    on_runtime(async {
+        let (api, raw) = fixture(&[1]).await;
+        let gate = Gate::new();
+        let cut = [raw::head(10, ""), b"abc".to_vec()].concat();
+        let first = vec![raw::Step::Send(cut), raw::Step::Wait(Arc::clone(&gate))];
+        raw.serve("/1-1.webp", vec![first, raw::whole(b"whole")]);
+        let rig = rig(setup(&api, typed_five(), NetworkKind::Unmetered));
+        rig.queue(&[1]).await;
+        let _engine = rig.start();
+        until("mid-file", || gate.reached()).await;
+        rig.device.set_network(NetworkKind::Metered);
+        gate.open();
+        until("held", || rig.is(1, WAITING)).await;
+        assert_eq!(raw.hits("/1-1.webp"), 1);
+        rig.device.set_network(NetworkKind::Unmetered);
+        until("done", || rig.is(1, State::Done)).await;
+        assert_eq!(raw.hits("/1-1.webp"), 2);
+    });
+}

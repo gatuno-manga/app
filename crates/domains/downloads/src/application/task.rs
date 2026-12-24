@@ -256,7 +256,6 @@ async fn transfer(task: &Task, source: &Source) -> Result<(), Stop> {
     if task.is_kept(source) {
         return Ok(());
     }
-    task.admit()?;
     let length = fetch(task, source).await?;
     task.guard()?;
     let done = Finished {
@@ -272,6 +271,8 @@ async fn fetch(task: &Task, source: &Source) -> Result<ByteCount, Stop> {
     let mut last = FetchFailure::Unknown;
     for tried in 0..task.limits().file_tries {
         pause(task, tried).await;
+        // A hold before a retry ends the work as held, so it spends no try and fails nothing.
+        task.admit()?;
         match task.attempt(source).await {
             Ok(length) => return Ok(length),
             Err(Try::Final(stop)) => return Err(stop),

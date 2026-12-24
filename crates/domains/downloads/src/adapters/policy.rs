@@ -58,21 +58,15 @@ struct Watching {
     device: Arc<Device>,
 }
 
-/// A source that is gone never changes again: the wait goes on for ever instead of spinning.
-async fn stay_while_gone(seen: Option<()>) {
-    match seen {
-        Some(()) => {}
-        None => std::future::pending().await,
-    }
-}
-
 impl Watching {
+    /// Wakes on a change of the rules or of the network. Neither source can close while this
+    /// handle lives: it holds the `Arc`s of the settings and the device that own the senders, so
+    /// a `None` from a watch cannot happen and the value is ignored.
     async fn next(&mut self) -> Terms {
-        let moved = tokio::select! {
-            seen = self.rules.changed() => seen.map(drop),
-            seen = self.network.changed() => seen.map(drop),
-        };
-        stay_while_gone(moved).await;
+        tokio::select! {
+            _ = self.rules.changed() => {}
+            _ = self.network.changed() => {}
+        }
         DevicePolicy::new(Arc::clone(&self.settings), Arc::clone(&self.device)).current()
     }
 }
@@ -107,6 +101,8 @@ const fn kind_of(cached: Cached) -> BookType {
     }
 }
 
+/// A lookup that fails (the cache cannot answer) or a book this device has not cached gives
+/// [`BookType::Other`], so such a chapter follows the "other" rule, as an untyped book does.
 impl Kinds for ContentKinds {
     fn book_type_of(&self, chapter: &ChapterId) -> BookType {
         let book = self.content.chapter(chapter).ok().flatten();
