@@ -8,6 +8,10 @@
 //! [`Content::book`] is the read API for the Rust crates that need a book (`progress`,
 //! `downloads`, the features): the cache only, with no network call.
 //!
+//! [`Content::tags`] and [`Content::authors`] are the options of the tag and author filters,
+//! each list fetched network first and stored whole, so the pickers work offline after one
+//! load (`BOOK-G4`); a list never loaded gives [`ContentError::Offline`].
+//!
 //! The sensitive-content rule (`BOOK-C9`) holds for every list: with the value of `gatuno-preferences`
 //! at hidden, [`Content::books`] asks for `Safe` books only, on the server and in the cache, and
 //! [`Content::sensitive_content`] is the watchable value a caller that holds a list reloads on.
@@ -24,8 +28,7 @@
 //! `progress`, not here.
 //!
 //! The tables are the crate's own migration set ([`Content::set`]); they live in the store
-//! directory, so a server change removes them with no code here. The tag and author lists
-//! belong to later tasks of the crate.
+//! directory, so a server change removes them with no code here.
 //! [`Covers`] pins the cover of a book for a named owner, which keeps the row too, and runs the
 //! eviction of the start: a book not read or written for 90 days (v0.4.1) leaves with its cover
 //! unless the cover is pinned, and with its chapters and manifests.
@@ -36,14 +39,15 @@ pub mod adapters;
 pub mod application;
 pub mod domain;
 
-pub use adapters::{ServerBooks, ServerChapters, StoredCovers};
-pub use application::{Content, Covers};
+pub use adapters::{ServerBooks, ServerChapters, ServerLabels, StoredCovers};
+pub use application::{Content, Covers, Repositories};
 pub use domain::{
     BOOK_RETENTION, Book, BookPage, BookRepository, BookType, CHAPTER_PAGE_LIMIT, CacheError,
     Chapter, ChapterContent, ChapterKind, ChapterPage, ChapterQuery, ChapterRepository,
-    ContentError, CoverKeeper, CoverMetadata, DocumentFormat, IdFilter, ImageMetadata, ListQuery,
-    Loaded, Logic, Manifest, Named, Neighbours, Order, OrderBy, Origin, PageImage, Publication,
-    PublicationOperator, Relations, ScrapingStatus, TextFormat, Timestamp, Unfinished,
+    ContentError, CoverKeeper, CoverMetadata, DocumentFormat, IdFilter, ImageMetadata,
+    LabelRepository, ListQuery, Loaded, Logic, Manifest, Named, Neighbours, Order, OrderBy, Origin,
+    PageImage, Publication, PublicationOperator, Relations, ScrapingStatus, TextFormat, Timestamp,
+    Unfinished,
 };
 pub use gatuno_preferences::{SensitiveContent, Watch};
 
@@ -79,8 +83,18 @@ impl Content {
             Arc::clone(&wiring.database),
             Arc::clone(&wiring.session),
         );
-        let chapters = ServerChapters::new(wiring.http, wiring.database, wiring.session);
-        Self::new(Arc::new(books), Arc::new(chapters), wiring.settings)
+        let chapters = ServerChapters::new(
+            Arc::clone(&wiring.http),
+            Arc::clone(&wiring.database),
+            Arc::clone(&wiring.session),
+        );
+        let labels = ServerLabels::new(wiring.http, wiring.database, wiring.session);
+        let repositories = Repositories {
+            books: Arc::new(books),
+            chapters: Arc::new(chapters),
+            labels: Arc::new(labels),
+        };
+        Self::new(repositories, wiring.settings)
     }
 }
 

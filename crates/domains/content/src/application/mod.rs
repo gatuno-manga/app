@@ -6,5 +6,5 @@ mod content;
 mod covers;
 mod rule;
 
-pub use crate::application::content::Content;
+pub use crate::application::content::{Content, Repositories};
 pub use crate::application::covers::Covers;
