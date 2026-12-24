@@ -146,3 +146,58 @@ fn failed(cause: &rusqlite::Error) -> CacheError {
     tracing::warn!(%cause, "the chapters cache failed");
     CacheError
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use gatuno_core::{BookId, Generation, RequestScope};
+    use gatuno_store::Database;
+
+    use super::super::scope_fixture::parts;
+    use super::{ChapterCache, Listing};
+    use crate::domain::ChapterPage;
+
+    const BOOK: &str = "123e4567-e89b-12d3-a456-426614174001";
+
+    fn cache() -> (ChapterCache, Arc<Database>) {
+        let (database, session) = parts();
+        (ChapterCache::new(Arc::clone(&database), session), database)
+    }
+
+    fn lists(database: &Database) -> i64 {
+        let connection = database.connection();
+        let sql = "SELECT COUNT(*) FROM content_chapter_lists";
+        let found = connection.query_row(sql, [], |row| row.get(0));
+        drop(connection);
+        found.expect("count")
+    }
+
+    #[test]
+    fn a_list_of_a_scope_that_moved_on_is_skipped_without_an_error() {
+        let (cache, database) = cache();
+        let book = BookId::new(BOOK).expect("id");
+        let page = ChapterPage {
+            chapters: Vec::new(),
+            next_cursor: None,
+            available_languages: Vec::new(),
+        };
+        // The book is cached, so only the scope can be the reason for the skip.
+        let seeded = database.connection().execute(
+            "INSERT INTO content_books (id, title, cached_at, last_accessed_at) \
+             VALUES (?1, 'Akira', 0, 0)",
+            [BOOK],
+        );
+        seeded.expect("book");
+        let stale = RequestScope::new(Generation::new(u64::MAX), None);
+        assert!(!stale.is_current(&cache.scope()));
+        assert_eq!(
+            cache.store_page(&stale, &Listing::new(&book, &page)),
+            Ok(())
+        );
+        assert_eq!(lists(&database), 0);
+        let now = cache.scope();
+        assert_eq!(cache.store_page(&now, &Listing::new(&book, &page)), Ok(()));
+        assert_eq!(lists(&database), 1);
+    }
+}

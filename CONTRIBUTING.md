@@ -31,7 +31,10 @@ rotation. v0.x releases are unaffected.
 `ci / native-build` (debug build of `android-native`, the merged-manifest
 `android:process` guard, and the `android-native-debug-apk` artifact, kept for
 7 days) in the `ci-native` shell; `native-build` also compiles the androidTest
-sources (`assembleDebugAndroidTest`). They run on every pull request, whatever
+sources (`assembleDebugAndroidTest`) and runs `just native-release-bindings`, which
+builds the release library for both ABIs and its bindings (the task fails when they
+export `probePanic`, `probeScreen` or `ProbeScreen`) and compiles `:testing` and
+`:feature-api` against them. They run on every pull request, whatever
 files it changes.
 
 `ci / native-instrumented` runs the instrumented tests of every module on an

@@ -141,13 +141,23 @@ async fn uploads(rig: &Rig) -> Vec<Sent> {
     found.iter().map(sent_of).collect()
 }
 
+/// A start of the app over the cache of `rig`, with no server to answer. The fetch of a
+/// sign-in would otherwise race the read of the state, and the mock server still gives the
+/// old avatar for a `GET`: what shows is the cache alone.
+fn restarted_offline(rig: &Rig) -> (Arc<gatuno_session::Session>, gatuno_account::Account) {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("port");
+    let server = format!("http://{}", listener.local_addr().expect("address"));
+    drop(listener);
+    started(&server, &rig.database, Some(ANA_TOKEN))
+}
+
 /// Uploads `file` on a server that answers a new avatar: the profile the upload answers, what
 /// was sent, whether the new profile shows, and what a later start shows from the cache.
 async fn accepted(kind: ImageKind, file: &Path) -> (Profile, Vec<Sent>, bool, ProfileState) {
     let rig = showing_ana(taken(&ana_json_with_avatar(NEW_AVATAR))).await;
     let answered = rig.account.upload(kind, file).await.expect("uploaded");
     let shown = shows(&rig.account, &signed_in(ANA, Some(answered.clone()))).await;
-    let (_session, later) = rig.restarted(Some(ANA_TOKEN));
+    let (_session, later) = restarted_offline(&rig);
     (
         answered,
         uploads(&rig).await,

@@ -9,10 +9,12 @@ use super::wire::{cover_of, cover_text};
 use crate::domain::{Book, BookPage, BookType, ListQuery, Named, Relations, Timestamp};
 
 const UPSERT: &str = "INSERT INTO content_books (id, title, description, cover, cover_metadata, \
-     type, publication, total_chapters, created_at, updated_at, cached_at, last_accessed_at) \
+     type, publication, total_chapters, created_at, updated_at, cached_at, last_accessed_at, \
+     title_folded) \
      VALUES (:id, :title, :description, :cover, :cover_metadata, :type, :publication, \
-     :total_chapters, :created_at, :updated_at, unixepoch(), unixepoch()) \
+     :total_chapters, :created_at, :updated_at, unixepoch(), unixepoch(), :title_folded) \
      ON CONFLICT (id) DO UPDATE SET title = excluded.title, description = excluded.description, \
+     title_folded = excluded.title_folded, \
      cover = excluded.cover, cover_metadata = excluded.cover_metadata, type = excluded.type, \
      publication = excluded.publication, total_chapters = excluded.total_chapters, \
      created_at = excluded.created_at, updated_at = excluded.updated_at, \
@@ -27,6 +29,7 @@ pub(super) fn write(connection: &Connection, book: &Book) -> rusqlite::Result<()
     let values = named_params! {
         ":id": book.book_id.as_str(),
         ":title": book.title,
+        ":title_folded": book.title.to_lowercase(),
         ":description": book.description,
         ":cover": book.cover,
         ":cover_metadata": cover,
@@ -157,17 +160,29 @@ fn read_row(row: &Row<'_>) -> rusqlite::Result<Option<(Book, bool)>> {
     Ok(Some((book, known != 0)))
 }
 
-/// A book with its relations, when they are known, and marked as read just now.
+/// A book with its relations, when they are known. Marking it as read is the caller's.
 fn complete(connection: &Connection, found: (Book, bool)) -> rusqlite::Result<Book> {
     let (mut book, known) = found;
     if known {
         book.relations = Some(relations_of(connection, book.book_id.as_str())?);
     }
-    connection.execute(
-        "UPDATE content_books SET last_accessed_at = unixepoch() WHERE id = ?1",
-        [book.book_id.as_str()],
-    )?;
     Ok(book)
+}
+
+/// How many ids one `UPDATE` marks as read, under SQLite's limit on bound values.
+const TOUCH_BATCH: usize = 500;
+
+/// Marks the books as read just now, in as few statements as the limit on bound values allows.
+fn touch(connection: &Connection, books: &[Book]) -> rusqlite::Result<()> {
+    for batch in books.chunks(TOUCH_BATCH) {
+        let marks = vec!["?"; batch.len()].join(", ");
+        let sql = format!(
+            "UPDATE content_books SET last_accessed_at = unixepoch() WHERE id IN ({marks})"
+        );
+        let ids = batch.iter().map(|book| book.book_id.as_str());
+        connection.execute(&sql, rusqlite::params_from_iter(ids))?;
+    }
+    Ok(())
 }
 
 /// The cached book, `None` when this device never saw it.
@@ -176,10 +191,14 @@ pub(super) fn read(connection: &Connection, book: &BookId) -> rusqlite::Result<O
     let found = connection
         .query_row(&sql, named_params! {":id": book.as_str()}, read_row)
         .optional()?;
-    found
+    let book = found
         .flatten()
         .map(|row| complete(connection, row))
-        .transpose()
+        .transpose()?;
+    if let Some(found) = &book {
+        touch(connection, std::slice::from_ref(found))?;
+    }
+    Ok(book)
 }
 
 /// The page of the cached books that match `query`, with the local totals. `None` when no book
@@ -206,8 +225,8 @@ pub(super) fn page(
         books,
         total,
         page: query.page.max(1),
-        limit: query.limit,
-        total_pages: total.div_ceil(query.limit.max(1)),
+        limit: query.effective_limit(),
+        total_pages: total.div_ceil(query.effective_limit()),
     }))
 }
 
@@ -222,17 +241,19 @@ fn rows_of(connection: &Connection, query: &ListQuery) -> rusqlite::Result<Vec<B
         .page
         .max(1)
         .saturating_sub(1)
-        .saturating_mul(query.limit);
+        .saturating_mul(query.effective_limit());
     let mut values = filter.values();
-    values.push(Value::Integer(i64::from(query.limit)));
+    values.push(Value::Integer(i64::from(query.effective_limit())));
     values.push(Value::Integer(i64::from(skipped)));
     let mut statement = connection.prepare(&sql)?;
     let found = statement
         .query_map(rusqlite::params_from_iter(values), read_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    found
+    let books = found
         .into_iter()
         .flatten()
         .map(|row| complete(connection, row))
-        .collect()
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    touch(connection, &books)?;
+    Ok(books)
 }
