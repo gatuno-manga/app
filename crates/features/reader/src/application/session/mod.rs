@@ -11,9 +11,11 @@ use gatuno_content::{ChapterContent, ContentError, Loaded as Fetched, Manifest, 
 use gatuno_core::ChapterId;
 
 use crate::domain::{
-    ChapterManifests, DownloadedChapter, DownloadedChapters, Failure, Loaded, NotReady, PageError,
-    PageFailure, PageFiles, PageRequest, Source,
+    ChapterManifests, DocumentFiles, DocumentRequest, DownloadedChapter, DownloadedChapters,
+    Failure, Loaded, NotReady, PageError, PageFailure, PageFiles, PageRequest, Source, TextParsing,
 };
+
+mod document;
 
 /// What a session is built over.
 #[derive(Debug, Clone)]
@@ -24,6 +26,10 @@ pub struct Ports {
     pub manifests: Arc<dyn ChapterManifests>,
     /// The page cache.
     pub pages: Arc<dyn PageFiles>,
+    /// The document cache.
+    pub documents: Arc<dyn DocumentFiles>,
+    /// The parser of the text of a text chapter.
+    pub texts: Arc<dyn TextParsing>,
 }
 
 /// Why a chapter did not open.
@@ -64,6 +70,8 @@ pub struct Session {
     loaded: Loaded,
     plan: Mutex<Arc<Plan>>,
     served: Mutex<HashMap<u32, Served>>,
+    /// What the document cache served, so the report of a missing file needs no path.
+    document: Mutex<Option<DocumentRequest>>,
 }
 
 impl Session {
@@ -81,7 +89,7 @@ impl Session {
     }
 
     fn downloaded(ports: Ports, found: &DownloadedChapter, page: u32) -> Self {
-        let loaded = Loaded::of(&found.manifest, Source::Downloaded, page);
+        let loaded = Loaded::of(&found.manifest, (Source::Downloaded, page), &*ports.texts);
         Self::new(ports, loaded, Plan::Downloaded(found.files.clone()))
     }
 
@@ -92,6 +100,7 @@ impl Session {
             loaded,
             plan: Mutex::new(Arc::new(plan)),
             served: Mutex::default(),
+            document: Mutex::default(),
         }
     }
 
@@ -256,7 +265,7 @@ impl Session {
 async fn online(ports: Ports, chapter: &ChapterId, page: u32) -> Result<Session, Unopened> {
     let fetched = ports.manifests.manifest(chapter).await.map_err(failed)?;
     openable(&fetched)?;
-    let loaded = Loaded::of(&fetched.value, Source::Online, page);
+    let loaded = Loaded::of(&fetched.value, (Source::Online, page), &*ports.texts);
     let plan = Plan::Online(urls_of(&fetched.value.content));
     Ok(Session::new(ports, loaded, plan))
 }
@@ -293,9 +302,8 @@ fn index_of(position: u32) -> usize {
 fn urls_of(content: &ChapterContent) -> Vec<String> {
     match content {
         ChapterContent::Images { pages } => pages.iter().map(|page| page.url.clone()).collect(),
-        ChapterContent::Document { .. }
-        | ChapterContent::Text { .. }
-        | ChapterContent::NotReady(_) => Vec::new(),
+        ChapterContent::Document { url, .. } => vec![url.clone()],
+        ChapterContent::Text { .. } | ChapterContent::NotReady(_) => Vec::new(),
     }
 }
 

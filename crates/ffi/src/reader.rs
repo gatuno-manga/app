@@ -107,6 +107,16 @@ impl From<TextFormat> for model::TextFormat {
     }
 }
 
+impl From<model::TextFormat> for TextFormat {
+    fn from(format: model::TextFormat) -> Self {
+        match format {
+            model::TextFormat::Html => Self::Html,
+            model::TextFormat::Markdown => Self::Markdown,
+            model::TextFormat::Plain => Self::Plain,
+        }
+    }
+}
+
 /// Why a text chapter gave no document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, uniffi::Error)]
 pub enum TextParseError {
@@ -438,6 +448,29 @@ impl ReaderScreen {
         self.gate.run_cancellable(command).await
     }
 
+    /// The file of the document of the open chapter (PDF or EPUB), from the download or the
+    /// document cache. It is the path the document renderer opens and never one Kotlin opens
+    /// for any other use. Cancelling the call stops a download no other call waits for.
+    ///
+    /// # Errors
+    ///
+    /// [`ReaderDocumentError`].
+    pub async fn document_file(&self) -> Result<String, ReaderDocumentError> {
+        let command = document_of(Arc::clone(&self.screen));
+        self.gate.run_cancellable(command).await
+    }
+
+    /// The file of the document was gone when the renderer opened it: the next request for the
+    /// document downloads it again, once.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub async fn report_document_missing(&self) -> Result<(), ErrorCode> {
+        let command = reported_document_missing(Arc::clone(&self.screen));
+        self.gate.run(command).await
+    }
+
     /// The file of a page was gone when the decoder opened it: the next request for the page
     /// downloads it again, once.
     ///
@@ -500,6 +533,16 @@ async fn file_of(screen: Arc<Screen>, position: u32) -> Result<String, ReaderPag
     Ok(file.to_string_lossy().into_owned())
 }
 
+async fn document_of(screen: Arc<Screen>) -> Result<String, ReaderDocumentError> {
+    let file = screen.document().await?;
+    Ok(file.to_string_lossy().into_owned())
+}
+
+async fn reported_document_missing(screen: Arc<Screen>) -> Result<(), ErrorCode> {
+    screen.report_document_missing().await;
+    Ok(())
+}
+
 async fn reported_undecodable(screen: Arc<Screen>, position: u32) -> Result<(), ErrorCode> {
     screen.report_page_undecodable(position).await;
     Ok(())
@@ -560,6 +603,135 @@ pub struct ReaderChapter {
     pub pages: Vec<ReaderPage>,
     /// The page to show first.
     pub start_page: u32,
+    /// What the chapter holds besides pages: the parsed text, or the format of the document.
+    pub body: ReaderBody,
+}
+
+/// What an opened chapter holds besides its pages.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum ReaderBody {
+    /// An image chapter: its pages are in the chapter.
+    Pages,
+    /// A text chapter, parsed.
+    Text {
+        /// The format the text was written in.
+        format: TextFormat,
+        /// The document.
+        document: TextDocument,
+    },
+    /// A text chapter that was not parsed.
+    TextRefused {
+        /// The format the text was written in.
+        format: TextFormat,
+        /// Why there is no document.
+        reason: ReaderTextRefusal,
+    },
+    /// A document chapter: its file is asked for with `document_file`.
+    Document {
+        /// PDF or EPUB.
+        format: ReaderDocumentFormat,
+        /// The size in bytes, when the api gave it.
+        size_bytes: Option<u64>,
+    },
+}
+
+/// Why a text chapter was not parsed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ReaderTextRefusal {
+    /// The text is larger than 2 MiB.
+    TooLarge,
+}
+
+/// The format of a document chapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ReaderDocumentFormat {
+    /// A PDF file.
+    Pdf,
+    /// An EPUB file.
+    Epub,
+}
+
+/// Why a document chapter has no file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, uniffi::Error)]
+pub enum ReaderDocumentError {
+    /// No chapter is open.
+    #[error("no chapter is open")]
+    NotLoaded,
+    /// The open chapter is not a document chapter.
+    #[error("not a document chapter")]
+    NotADocument,
+    /// The object closed.
+    #[error("closed")]
+    Closed,
+    /// The chapter changed while the file was asked for: ask again for the chapter that is
+    /// open now.
+    #[error("superseded")]
+    Superseded,
+    /// The server does not answer, and the document is not downloaded.
+    #[error("offline")]
+    Offline,
+    /// The file is over the maximum size.
+    #[error("document too large")]
+    TooLarge,
+    /// The response is not a file of the format of the chapter.
+    #[error("not the format")]
+    NotTheFormat,
+    /// The file cannot be had.
+    #[error("no document")]
+    Miss,
+    /// A shared code: the failure of the request, or the gate refusing the command.
+    #[error("shared error code")]
+    Shared {
+        /// The code.
+        code: ErrorCode,
+    },
+}
+
+impl From<ErrorCode> for ReaderDocumentError {
+    fn from(code: ErrorCode) -> Self {
+        Self::Shared { code }
+    }
+}
+
+impl From<model::DocumentError> for ReaderDocumentError {
+    fn from(error: model::DocumentError) -> Self {
+        match error {
+            model::DocumentError::NotLoaded => Self::NotLoaded,
+            model::DocumentError::NotADocument => Self::NotADocument,
+            model::DocumentError::Closed => Self::Closed,
+            model::DocumentError::Superseded => Self::Superseded,
+            model::DocumentError::Offline => Self::Offline,
+            model::DocumentError::TooLarge => Self::TooLarge,
+            model::DocumentError::NotTheFormat => Self::NotTheFormat,
+            model::DocumentError::Miss => Self::Miss,
+            model::DocumentError::Code(code) => Self::Shared { code },
+        }
+    }
+}
+
+impl From<&model::Body> for ReaderBody {
+    fn from(body: &model::Body) -> Self {
+        match body {
+            model::Body::Pages => Self::Pages,
+            model::Body::Text(text) => match &text.document {
+                Ok(document) => Self::Text {
+                    format: text.format.into(),
+                    document: TextDocument::from(&**document),
+                },
+                Err(model::ParseError::TooLarge) => Self::TextRefused {
+                    format: text.format.into(),
+                    reason: ReaderTextRefusal::TooLarge,
+                },
+            },
+            model::Body::Document { format, size_bytes } => Self::Document {
+                format: match format {
+                    gatuno_content::DocumentFormat::Pdf => ReaderDocumentFormat::Pdf,
+                    gatuno_content::DocumentFormat::Epub => ReaderDocumentFormat::Epub,
+                },
+                size_bytes: *size_bytes,
+            },
+        }
+    }
 }
 
 /// Why the server's chapter is not ready.
@@ -703,6 +875,7 @@ impl From<&model::Loaded> for ReaderChapter {
             source: loaded.source.into(),
             pages: loaded.pages.iter().map(ReaderPage::from).collect(),
             start_page: loaded.start_page,
+            body: ReaderBody::from(&loaded.body),
         }
     }
 }

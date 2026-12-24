@@ -3,6 +3,7 @@
 
 #![cfg(test)]
 
+pub mod body;
 pub mod chapters;
 pub mod common;
 pub mod pages;

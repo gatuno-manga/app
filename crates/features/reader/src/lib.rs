@@ -22,21 +22,34 @@
 //! for by position. Rust owns the files: the page request answers with a file of the page cache
 //! or of the download, for the image pipeline, and no image bytes cross the FFI.
 //!
+//! # Text and document chapters (#753)
+//!
+//! A text chapter is parsed when it opens: [`domain::Loaded::body`] is [`domain::Body::Text`]
+//! with the format and the [`domain::Document`], or the typed [`domain::ParseError`] when the
+//! text is over the limit of the parser. A document chapter is [`domain::Body::Document`], and
+//! its file is asked for with [`Screen::document`], the way a page is: the downloaded
+//! `document.<fmt>` first, else the server, fetched with the one HTTP client into the document
+//! directory of [`Wiring::documents`] (a Rust-owned one, at most four files and 128 MiB each,
+//! checked against the first bytes of the format, read only while the server answers). A file
+//! gone when it is answered is fetched once more, then fails (decision 47).
+//!
 //! Other features never depend on this crate; `gatuno-ffi` wires it.
 
 pub mod adapters;
 pub mod application;
 pub mod domain;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gatuno_content::Content;
 use gatuno_core::ChapterId;
 use gatuno_downloads::Reading;
+use gatuno_http::Http;
 use gatuno_images::Images;
 use tokio::runtime::Handle;
 
-use crate::adapters::{ContentManifests, DiskPages, ReadingDownloads};
+use crate::adapters::{ContentManifests, DiskDocuments, DiskPages, ParsedText, ReadingDownloads};
 use crate::application::{Ports, Screen, Start};
 
 /// What the reader object is built over.
@@ -48,6 +61,10 @@ pub struct Wiring {
     pub reading: Arc<Reading>,
     /// The page cache.
     pub images: Arc<Images>,
+    /// The client the document files are fetched with.
+    pub http: Arc<Http>,
+    /// The directory of the document cache: a Rust-owned one that holds nothing else.
+    pub documents: PathBuf,
     /// The runtime the loads of the screens run on.
     pub runtime: Handle,
 }
@@ -68,6 +85,8 @@ impl Reader {
             downloads: Arc::new(ReadingDownloads::new(wiring.reading)),
             manifests: Arc::new(ContentManifests::new(wiring.content)),
             pages: Arc::new(DiskPages::new(wiring.images)),
+            documents: Arc::new(DiskDocuments::new(wiring.http, wiring.documents)),
+            texts: Arc::new(ParsedText::new()),
         };
         Self {
             ports,

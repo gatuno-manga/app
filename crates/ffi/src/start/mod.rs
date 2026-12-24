@@ -230,13 +230,15 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
         settings_file: config.settings_file.clone(),
         secrets: Arc::clone(&config.secret_store),
         download_dir: config.download_dir.as_path().to_path_buf(),
+        // Beside the page cache and not in it: the page cache sweeps what it does not know.
+        documents_dir: config.page_cache_dir.as_path().with_file_name("documents"),
     };
     let capabilities = capabilities(config, &found, &each)?;
     let domains = domains(&capabilities, &each, &settings);
     let entries = Entries::new(capabilities.session.inner(), capabilities.http.inner());
     let wiring = wiring::start(&Handle::current(), &capabilities.device.inner(), &entries);
     let parts = app_parts(&found, file, (&capabilities, &domains));
-    let features = features(&each, (&capabilities, &domains));
+    let features = features(&each, (&capabilities, &domains, &settings));
     Ok(Crates {
         capabilities,
         domains,
@@ -357,13 +359,19 @@ fn eviction_failed() {
 
 /// What the reader is built over: `content`, the downloaded copies, the page cache and the
 /// runtime its screens load on. `build` runs inside the runtime, so the handle is the current one.
-fn reader_wiring(built: &Capabilities, domains: &Domains) -> gatuno_reader::Wiring {
+fn reader_wiring(
+    built: &Capabilities,
+    domains: &Domains,
+    documents: std::path::PathBuf,
+) -> gatuno_reader::Wiring {
     let content = domains.content.inner();
     let reading = gatuno_downloads::Reading::build(domains.downloads.inner(), Arc::clone(&content));
     gatuno_reader::Wiring {
         content,
         reading: Arc::new(reading),
         images: built.images.inner(),
+        http: built.http.inner(),
+        documents,
         runtime: Handle::current(),
     }
 }
@@ -404,6 +412,7 @@ struct Home {
     settings_file: SettingsFile,
     secrets: Arc<dyn gatuno_session::SecretStore>,
     download_dir: std::path::PathBuf,
+    documents_dir: std::path::PathBuf,
 }
 
 /// What `downloads` is built over: the store, `content`, the cover pins and the directory.
@@ -449,7 +458,10 @@ fn domains(built: &Capabilities, each: &Order<'_>, home: &Home) -> Domains {
     }
 }
 
-fn features(each: &Order<'_>, (built, domains): (&Capabilities, &Domains)) -> Features {
+fn features(
+    each: &Order<'_>,
+    (built, domains, home): (&Capabilities, &Domains, &Home),
+) -> Features {
     let gate = |name| each.gate_for(name);
     Features {
         authentication: Arc::new(authentication::Authentication::build(gate(
@@ -463,7 +475,7 @@ fn features(each: &Order<'_>, (built, domains): (&Capabilities, &Domains)) -> Fe
         book_details: Arc::new(book_details::BookDetails::build(gate("book_details"))),
         reader: Arc::new(reader::Reader::build(
             gate("reader"),
-            reader_wiring(built, domains),
+            reader_wiring(built, domains, home.documents_dir.clone()),
         )),
         book_requests: Arc::new(book_requests::BookRequests::build(gate("book_requests"))),
         certificates: Arc::new(certificates::Certificates::build(gate("certificates"))),
