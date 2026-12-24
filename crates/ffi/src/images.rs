@@ -85,11 +85,8 @@ impl From<ImageResource> for gatuno_images::ImageResource {
 
 impl Images {
     /// Builds the object over the crate's own.
-    pub(crate) fn over(gate: Gate, inner: gatuno_images::Images) -> Self {
-        Self {
-            inner: Arc::new(inner),
-            gate,
-        }
+    pub(crate) const fn over(gate: Gate, inner: Arc<gatuno_images::Images>) -> Self {
+        Self { inner, gate }
     }
 }
 

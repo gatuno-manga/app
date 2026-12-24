@@ -250,8 +250,7 @@ fn capabilities(
     let http = http::Http::open(each.gate_for("http"), client)?;
     port.fill(http.inner().refresh_port());
     let (prompt, start) = (config.biometric_prompt, config.device_start);
-    let directories = image_directories(&config.cover_dir, &config.page_cache_dir);
-    let images = gatuno_images::Images::build(directories, store.database(), http.inner());
+    let images = images_of((&config.cover_dir, &config.page_cache_dir), &store, &http);
 
     Ok(Capabilities {
         core_info,
@@ -276,6 +275,35 @@ fn clients(
         gatuno_http::Config::new(session.inner(), server.clone(), device_id),
         gatuno_realtime::Config::new(session.inner(), server, device_id),
     )
+}
+
+/// The images capability over the store, with the eviction of the start run once.
+fn images_of(
+    dirs: (&CoverDir, &PageCacheDir),
+    store: &store::Store,
+    http: &http::Http,
+) -> Arc<gatuno_images::Images> {
+    let directories = image_directories(dirs.0, dirs.1);
+    let images = gatuno_images::Images::build(directories, store.database(), http.inner());
+    let images = Arc::new(images);
+    evict_stale_books(&store.database(), &images);
+    images
+}
+
+/// The eviction of the start: books not read or written for 90 days leave with their covers,
+/// unless a cover is pinned. A failure is logged and never stops the start.
+fn evict_stale_books(database: &Arc<gatuno_store::Database>, images: &Arc<gatuno_images::Images>) {
+    let covers = gatuno_content::Covers::build(Arc::clone(database), Arc::clone(images));
+    let evicted = covers.evict_stale(std::time::SystemTime::now());
+    evicted.map_or_else(|_| eviction_failed(), evicted_books);
+}
+
+fn evicted_books(evicted: usize) {
+    tracing::info!(evicted, "stale books evicted");
+}
+
+fn eviction_failed() {
+    tracing::warn!("the eviction of stale books failed");
 }
 
 /// The two directories of the config record that `images` writes in.

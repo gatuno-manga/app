@@ -71,7 +71,7 @@ fn images(runtime: &Runtime, directory: &TempDir, gate: Gate) -> Images {
         pages: directory.path().join("pages"),
     };
     let inner = gatuno_images::Images::build(directories, database, Arc::new(http));
-    Images::over(gate, inner)
+    Images::over(gate, Arc::new(inner))
 }
 
 fn avatar() -> ImageResource {

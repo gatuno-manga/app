@@ -1363,6 +1363,10 @@ above (#378).
   cover-removal entry of `images`. A book whose cover is pinned is kept,
   whatever its age. A cover stays pinned until every owner has unpinned it,
   and pins survive a restart.
+  The age is counted in whole seconds from the time the caller gives, and a
+  book of exactly 90 days is evicted. `images` keeps the pins by cover key, so
+  `content` stores none of its own, and its eviction asks `images` to remove
+  the cover first: a pinned cover refuses, and its book row stays.
 - The download path of `images` checks what it stores, because an image URL
   can point at another host (#375). A response whose `Content-Type` is not
   `image/*` is refused with a typed error. A response that declares, or

@@ -29,26 +29,32 @@
 //!
 //! The tables are the crate's own migration set ([`Content::set`]); they live in the store
 //! directory, so a server change removes them with no code here.
+//! [`Covers`] pins the cover of a book for a named owner, which keeps the row too, and runs the
+//! eviction of the start: a book not read or written for 90 days (v0.4.1) leaves with its cover
+//! unless the cover is pinned, and with its chapters and manifests.
+//!
 //! The crate exports nothing over `UniFFI`.
 
 pub mod adapters;
 pub mod application;
 pub mod domain;
 
-pub use adapters::{ServerBooks, ServerChapters, ServerLabels};
-pub use application::{Content, Repositories};
+pub use adapters::{ServerBooks, ServerChapters, ServerLabels, StoredCovers};
+pub use application::{Content, Covers, Repositories};
 pub use domain::{
-    Book, BookPage, BookRepository, BookType, CHAPTER_PAGE_LIMIT, CacheError, Chapter,
-    ChapterContent, ChapterKind, ChapterPage, ChapterQuery, ChapterRepository, ContentError,
-    CoverMetadata, DocumentFormat, IdFilter, ImageMetadata, LabelRepository, ListQuery, Loaded,
-    Logic, Manifest, Named, Neighbours, Order, OrderBy, Origin, PageImage, Publication,
-    PublicationOperator, Relations, ScrapingStatus, TextFormat, Timestamp, Unfinished,
+    BOOK_RETENTION, Book, BookPage, BookRepository, BookType, CHAPTER_PAGE_LIMIT, CacheError,
+    Chapter, ChapterContent, ChapterKind, ChapterPage, ChapterQuery, ChapterRepository,
+    ContentError, CoverKeeper, CoverMetadata, DocumentFormat, IdFilter, ImageMetadata,
+    LabelRepository, ListQuery, Loaded, Logic, Manifest, Named, Neighbours, Order, OrderBy, Origin,
+    PageImage, Publication, PublicationOperator, Relations, ScrapingStatus, TextFormat, Timestamp,
+    Unfinished,
 };
 pub use gatuno_preferences::{SensitiveContent, Watch};
 
 use std::sync::Arc;
 
 use gatuno_http::Http;
+use gatuno_images::Images;
 use gatuno_preferences::Settings;
 use gatuno_session::Session;
 use gatuno_store::{Database, MigrationSet, Migrations, Tier};
@@ -89,6 +95,15 @@ impl Content {
             labels: Arc::new(labels),
         };
         Self::new(repositories, wiring.settings)
+    }
+}
+
+impl Covers {
+    /// Pins and eviction over the store of the books and the images capability, which holds
+    /// the pins and the cover files.
+    #[must_use]
+    pub fn build(database: Arc<Database>, images: Arc<Images>) -> Self {
+        Self::new(Arc::new(StoredCovers::new(database, images)))
     }
 }
 
