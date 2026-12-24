@@ -56,9 +56,7 @@ async fn manifest_mock(api: &HttpMock, status: u16, times: u64) {
 }
 
 async fn manifest_requests(api: &HttpMock) -> usize {
-    let seen = api.server().received_requests().await.unwrap_or_default();
-    let target = manifest_path();
-    seen.iter().filter(|each| each.url.path() == target).count()
+    api.request_count(&manifest_path()).await
 }
 
 async fn ends(rig: &Rig) -> State {
