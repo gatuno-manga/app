@@ -92,6 +92,18 @@ jobs:
       - name: Run native checks
         run: nix develop .#ci-native --command just native-check
 
+      # A flaky unit test fails the gradle task without naming itself in the log (#721).
+      - name: Upload unit test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-check-test-reports
+          path: |
+            android-native/**/build/reports/tests/
+            android-native/**/build/test-results/
+          retention-days: 7
+          if-no-files-found: ignore
+
   native-build:
     name: ci / native-build
     runs-on: ubuntu-latest
