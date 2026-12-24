@@ -556,7 +556,10 @@ calls five entries:
   depend on `http`. A change to unreachable calls nothing.
 
 The wiring starts when the app crate is built and applies the current values
-at once: a process that starts in the background calls the pause entry once.
+at once: a process that starts in the background calls the pause entry once. A
+start in the foreground calls nothing, and the network value at start is not a
+change, so it calls nothing either. A lifecycle value that repeats the state
+last applied (a new time, the same state) calls nothing.
 Lifecycle changes are handled one at a time, in the order they arrived. An
 entry that fails is logged and does not stop the wiring. The order of the
 calls and the 1 s debounce live in this module only. The stable period of
