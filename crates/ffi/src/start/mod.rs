@@ -11,8 +11,9 @@ use gatuno_app::bootstrap::{self, Bootstrap};
 use gatuno_app::config::{Config, CoverDir, PageCacheDir, SettingsFile};
 use gatuno_app::recovery;
 use gatuno_app::sign_out::{self, ClearSessionPending};
+use gatuno_app::wiring::{self, Entries, Wiring};
 use gatuno_store::{MigrationSet, Migrations};
-use tokio::runtime::{Builder, Runtime};
+use tokio::runtime::{Builder, Handle, Runtime};
 
 use crate::gate::Gate;
 use crate::init_error::InitError;
@@ -71,6 +72,7 @@ fn migration_sets() -> Vec<MigrationSet> {
         gatuno_account::Account::set(),
         gatuno_content::Content::set(),
         gatuno_downloads::Downloads::set(),
+        gatuno_progress::Progress::set(),
     ]
 }
 
@@ -153,6 +155,9 @@ pub struct Crates {
     pub features: Features,
     /// The app crate.
     pub app: Arc<app::App>,
+    /// The lifecycle and network wiring (#588): held for the life of `Core`, which stops it
+    /// when the crates are dropped. It starts here, headless, with no Activity.
+    pub wiring: Wiring,
 }
 
 /// What a finished start hands to `Core`.
@@ -226,11 +231,14 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
     };
     let capabilities = capabilities(config, &found, &each)?;
     let domains = domains(&capabilities, &each, &settings);
+    let entries = Entries::new(capabilities.session.inner(), capabilities.http.inner());
+    let wiring = wiring::start(&Handle::current(), &capabilities.device.inner(), &entries);
     Ok(Crates {
         capabilities,
         domains,
         features: features(&each),
         app: Arc::new(app::App::build(each.gate_for("app"), landing)),
+        wiring,
     })
 }
 
@@ -377,7 +385,10 @@ fn domains(built: &Capabilities, each: &Order<'_>, home: &Home) -> Domains {
         preferences: Arc::new(preferences),
         account: Arc::new(account),
         content: Arc::new(content),
-        progress: Arc::new(progress::Progress::build(each.gate_for("progress"))),
+        progress: Arc::new(progress::Progress::build(
+            each.gate_for("progress"),
+            built.store.database(),
+        )),
         downloads: Arc::new(downloads::Downloads::build(
             each.gate_for("downloads"),
             wiring,

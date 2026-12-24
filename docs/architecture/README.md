@@ -556,7 +556,13 @@ calls five entries:
   depend on `http`. A change to unreachable calls nothing.
 
 The wiring starts when the app crate is built and applies the current values
-at once: a process that starts in the background calls the pause entry once.
+at once: a process that starts in the background calls the pause entry once. A
+start in the foreground calls nothing, and the network value at start is not a
+change, so it calls nothing either. Every wake-up to foreground calls the two
+foreground entries, also when the state is the one applied last: a watch keeps
+only the newest value, so a background and a foreground that follow each other
+at once (a freeze, Doze) can arrive as one foreground, and both entries are
+safe to repeat. Background pauses on a real transition only.
 Lifecycle changes are handled one at a time, in the order they arrived. An
 entry that fails is logged and does not stop the wiring. The order of the
 calls and the 1 s debounce live in this module only. The stable period of

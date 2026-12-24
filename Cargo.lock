@@ -1163,6 +1163,8 @@ dependencies = [
 name = "gatuno-app"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "bytes",
  "gatuno-account",
  "gatuno-content",
  "gatuno-core",
@@ -1176,8 +1178,12 @@ dependencies = [
  "gatuno-realtime",
  "gatuno-session",
  "gatuno-store",
+ "gatuno-testkit",
+ "http 1.6.0",
  "tempfile",
  "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -1433,6 +1439,11 @@ version = "0.1.0"
 dependencies = [
  "gatuno-content",
  "gatuno-core",
+ "gatuno-store",
+ "gatuno-testkit",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]

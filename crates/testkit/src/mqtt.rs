@@ -1,7 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::write as write_file;
 use std::iter::repeat_with;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::sync::{Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -11,6 +12,8 @@ use tempfile::TempDir;
 use crate::{TestCa, TestkitError};
 
 const ATTEMPTS: usize = 3;
+/// Draws of a free port before the reservation gives up; each one is a fresh port of the OS.
+const PORT_ATTEMPTS: usize = 1000;
 const READY_TIMEOUT: Duration = Duration::from_secs(5);
 const READY_POLL: Duration = Duration::from_millis(20);
 
@@ -117,9 +120,27 @@ fn attempt(tls: Option<&TlsConfig>) -> Result<SocketAddr, TestkitError> {
     }
 }
 
-fn reserve_addr() -> Result<SocketAddr, TestkitError> {
+/// The ports this process has handed to a broker. The reservation is released before the broker
+/// binds, so two brokers started at once could get the same port: the one that fails to bind would
+/// find the other ready and a test would talk to the broker of another test (two clients with one
+/// id end each other). A broker lives until the process exits, so a port is never released.
+static CLAIMED: Mutex<Option<HashSet<u16>>> = Mutex::new(None);
+
+fn claim(port: u16) -> bool {
+    let mut claimed = CLAIMED.lock().unwrap_or_else(PoisonError::into_inner);
+    claimed.get_or_insert_with(HashSet::new).insert(port)
+}
+
+fn free_addr() -> Result<SocketAddr, TestkitError> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     Ok(listener.local_addr()?)
+}
+
+fn reserve_addr() -> Result<SocketAddr, TestkitError> {
+    repeat_with(free_addr)
+        .take(PORT_ATTEMPTS)
+        .find(|addr| addr.as_ref().map_or(true, |addr| claim(addr.port())))
+        .unwrap_or(Err(TestkitError::BrokerNotReady(PORT_ATTEMPTS)))
 }
 
 fn spawn_broker(config: Config) -> JoinHandle<()> {
@@ -134,7 +155,10 @@ fn wait_ready(addr: SocketAddr, handle: &JoinHandle<()>) -> bool {
     while !reachable(addr) && !handle.is_finished() && started.elapsed() < READY_TIMEOUT {
         thread::sleep(READY_POLL);
     }
-    reachable(addr)
+    // A broker that failed to bind ends its thread at once, and then `reachable` can only be
+    // another process's listener on the same port. This narrows the race with other processes
+    // (rumqttd binds its own listener, so no port can be handed over); it does not remove it.
+    reachable(addr) && !handle.is_finished()
 }
 
 fn reachable(addr: SocketAddr) -> bool {

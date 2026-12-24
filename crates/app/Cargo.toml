@@ -31,11 +31,18 @@ gatuno-content = { path = "../domains/content", version = "0.1.0" }
 gatuno-progress = { path = "../domains/progress", version = "0.1.0" }
 gatuno-downloads = { path = "../domains/downloads", version = "0.1.0" }
 thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "time"] }
+tracing.workspace = true
 
 # One line per capability crate, written once so the app-crate tasks add none (#539).
 
 [dev-dependencies]
 tempfile.workspace = true
+gatuno-testkit = { path = "../testkit", version = "0.1.0" }
+async-trait.workspace = true
+bytes = "=1.12.2"
+http = "=1.6.0"
+tokio = { workspace = true, features = ["rt", "time"] }
 gatuno-logging = { path = "../capabilities/logging", version = "0.1.0", features = ["test-support"] }
 gatuno-store = { path = "../capabilities/store", version = "0.1.0", features = ["test-support"] }
 gatuno-session = { path = "../capabilities/session", version = "0.1.0", features = ["test-support"] }

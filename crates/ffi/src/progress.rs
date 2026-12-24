@@ -3,6 +3,10 @@
 //! Empty until the crate's own task fills it: records, objects and error mapping go here and
 //! in no other file.
 
+use std::sync::Arc;
+
+use gatuno_store::Database;
+
 use crate::gate::Gate;
 
 /// The `progress` object, held by `Core` and returned by its accessor. It has no `UniFFI`
@@ -15,9 +19,9 @@ pub struct Progress {
 
 impl Progress {
     /// Builds the object over the crate's own.
-    pub(crate) const fn build(gate: Gate) -> Self {
+    pub(crate) fn build(gate: Gate, database: Arc<Database>) -> Self {
         Self {
-            _inner: gatuno_progress::Progress::build(),
+            _inner: gatuno_progress::Progress::build(database),
             _gate: gate,
         }
     }

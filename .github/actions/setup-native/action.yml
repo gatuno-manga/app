@@ -18,12 +18,16 @@ runs:
       with:
         extra_nix_config: access-tokens = github.com=${{ inputs.github-token }}
 
+    # ~/.m2/repository holds what Robolectric downloads when a unit test starts (android-all and
+    # its native runtime); Gradle's own cache does not, so it was fetched from Maven Central on
+    # every run (#670, #721).
     - name: Restore Gradle cache
       uses: actions/cache@v6
       with:
         path: |
           ~/.gradle/caches
           ~/.gradle/wrapper
+          ~/.m2/repository
         key: ${{ runner.os }}-native-gradle-${{ hashFiles('android-native/**/*.gradle.kts', 'android-native/gradle/libs.versions.toml', 'android-native/gradle/wrapper/gradle-wrapper.properties') }}
         restore-keys: |
           ${{ runner.os }}-native-gradle-
