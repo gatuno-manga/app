@@ -61,10 +61,10 @@ class FeatureNavigationTest {
 
     @Test
     fun a_placeholder_shows_its_title_for_its_destinations_and_no_screen_for_others() {
-        val owner = PlaceholderFeature("a", android.R.string.ok, setOf(Destination.HOME))
+        val owner = PlaceholderFeature("a", android.R.string.ok, setOf(Destination.Home))
         val none = PlaceholderFeature("b", android.R.string.ok)
-        assertNull(none.screen(Destination.HOME))
-        val screen = requireNotNull(owner.screen(Destination.HOME))
+        assertNull(none.screen(Destination.Home))
+        val screen = requireNotNull(owner.screen(Destination.Home))
         compose.setContent { screen(ScreenContext(FakeCore())) }
         compose.onNodeWithText(stringRes(android.R.string.ok)).assertExists()
     }

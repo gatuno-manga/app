@@ -33,7 +33,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val registry = FeatureRegistry.load()
         val home =
-            requireNotNull(registry.screen(Destination.HOME)) {
+            requireNotNull(registry.screen(Destination.Home)) {
                 "No feature shows the home destination: ${registry.ids}"
             }
         val startup =
