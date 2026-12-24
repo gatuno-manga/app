@@ -21,6 +21,7 @@ workspace = true
 gatuno-core = { path = "../../core", version = "0.1.0" }
 gatuno-session = { path = "../session", version = "0.1.0" }
 rumqttc.workspace = true
+rustls.workspace = true
 rustls-platform-verifier.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time"] }

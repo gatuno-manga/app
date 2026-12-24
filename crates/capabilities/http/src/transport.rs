@@ -218,9 +218,21 @@ async fn scripted_reply(scripted: &Scripted, request: SentRequest, limits: Limit
     within(wire?, limits.max_body.unwrap_or(u64::MAX))
 }
 
+/// Installs `ring` as the process-wide crypto provider, once. reqwest is built with
+/// `rustls-no-provider` (#666) and panics when it builds a client and finds none. An `Err` from
+/// `install_default` means a provider is already installed, which serves the same purpose, so it
+/// is left alone. Trust is not touched: the verifier stays the platform one.
+fn install_provider() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        drop(rustls::crypto::ring::default_provider().install_default());
+    });
+}
+
 /// What every network client is built from; trust is left to the platform verifier. The receive
 /// timeout is not set here: [`send_over`] applies it, so a request can bring its own.
 fn builder() -> reqwest::ClientBuilder {
+    install_provider();
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(CONNECT_TIMEOUT)
