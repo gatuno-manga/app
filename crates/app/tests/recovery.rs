@@ -1043,3 +1043,75 @@ fn a_symlinked_app_home_is_refused() {
     assert!(matches!(failed, Err(RecoveryError::InputOutput)));
     assert!(home.root().join("store/top.bin").exists());
 }
+
+/// The layout of `CoreInstrumentedTest`: a brand-new root, the app home `<root>/gatuno` absent,
+/// every path built under it as `StoragePaths.under` does.
+fn fresh_install_config(root: &Path) -> (Config, Arc<FakeSecretStore>) {
+    let secrets = Arc::new(FakeSecretStore::new());
+    let config = config_in(&root.join("gatuno"), &secrets).expect("ok");
+    (config, secrets)
+}
+
+#[test]
+fn a_fresh_install_with_no_home_recovers_with_nothing_created() {
+    let root = tempdir().expect("ok");
+    let (config, _secrets) = fresh_install_config(root.path());
+
+    run(&config).expect("recovery runs");
+
+    assert!(!root.path().join("gatuno").exists());
+    assert_eq!(listing(root.path()).expect("ok"), BTreeSet::new());
+}
+
+#[test]
+fn the_start_after_a_fresh_install_recovery_reads_a_first_start_and_the_first_write_makes_the_home()
+{
+    let root = tempdir().expect("ok");
+    let (config, _secrets) = fresh_install_config(root.path());
+    run(&config).expect("recovery runs");
+
+    let found = entry(&config).expect("bootstrap entry");
+    assert_eq!(found.server, None);
+    assert_eq!(found.landing, Landing::None);
+    assert!(!root.path().join("gatuno").exists());
+
+    BootstrapFile::new(&config)
+        .update(|state| {
+            state.server = ServerAddress::new(NEW).ok();
+            Keep::Changed(())
+        })
+        .expect("the write creates the bootstrap directory");
+    assert!(root.path().join("gatuno/boot/bootstrap.json").exists());
+    run(&config).expect("recovery runs again");
+}
+
+#[test]
+fn a_marker_with_the_home_gone_cannot_exist_and_recovery_changes_nothing() {
+    // The bootstrap file lives inside the home, so with no home there is no marker to read:
+    // the record reads as a first start and nothing is wiped or created.
+    let home = home().expect("ok");
+    let config = home.config.clone();
+    std::fs::remove_dir_all(home.root().join("boot")).expect("ok");
+    for name in ROOTS {
+        std::fs::remove_dir_all(home.root().join(name)).expect("ok");
+    }
+    let before = listing(home.root()).expect("ok");
+
+    run(&config).expect("recovery runs");
+
+    assert_eq!(listing(home.root()).expect("ok"), before);
+    assert!(!home.root().join("boot").exists());
+}
+
+#[test]
+fn a_home_that_is_a_symlink_or_a_regular_file_is_refused() {
+    let root = tempdir().expect("ok");
+    let real = tempdir().expect("ok");
+    let (config, _secrets) = fresh_install_config(root.path());
+    std::os::unix::fs::symlink(real.path(), root.path().join("gatuno")).expect("ok");
+    assert!(matches!(run(&config), Err(RecoveryError::InputOutput)));
+    std::fs::remove_file(root.path().join("gatuno")).expect("ok");
+
+    std::fs::write(root.path().join("gatuno"), b"file").expect("ok");
+    assert!(matches!(run(&config), Err(RecoveryError::InputOutput)));
+}

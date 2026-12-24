@@ -295,9 +295,13 @@ fn keeps_kept(config: &Config, pairs: &[Pair<'_>; 5], home: &Path) -> bool {
     }) && kept.iter().all(|path| path.starts_with(home))
 }
 
-/// The home is a directory itself, not a link to one.
+/// The home is a directory itself, not a link to one or a file. A home that does not exist
+/// yet is a fresh install: nothing is there to wipe and the first bootstrap write creates it.
 fn real_directory(path: &Path) -> bool {
-    std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_dir())
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta.file_type().is_dir(),
+        Err(error) => error.kind() == ErrorKind::NotFound,
+    }
 }
 
 /// Whether the file holds a marker. An unreadable or newer file holds none for recovery: it is
