@@ -3,8 +3,6 @@
 use gatuno_content::ChapterKind;
 use gatuno_core::{BookId, ChapterId};
 
-use crate::domain::user::UserKey;
-
 /// The most books the recent list returns (`READ-C27`).
 pub const RECENT_BOOKS_LIMIT: usize = 10;
 
@@ -102,11 +100,10 @@ pub struct ChapterRef {
     pub chapter: ChapterId,
 }
 
-/// One local save: the user it is for, the chapter and the page reached.
+/// One local save: the chapter and the page reached. The user it is for is the scope it is
+/// saved under.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Save {
-    /// The key the row is stored under, given by the caller.
-    pub user: UserKey,
     /// The chapter.
     pub target: Target,
     /// The page index reached.

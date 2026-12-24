@@ -4,7 +4,9 @@
 
 mod rows;
 mod schema;
+mod scopes;
 mod store;
 
 pub use crate::adapters::schema::MIGRATIONS;
+pub use crate::adapters::scopes::SessionScopes;
 pub use crate::adapters::store::StoredProgress;

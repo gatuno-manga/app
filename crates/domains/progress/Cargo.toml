@@ -16,11 +16,18 @@ workspace = true
 [dependencies]
 gatuno-core = { path = "../../core", version = "0.1.0" }
 gatuno-content = { path = "../content", version = "0.1.0" }
+gatuno-session = { path = "../../capabilities/session", version = "0.1.0" }
 gatuno-store = { path = "../../capabilities/store", version = "0.1.0" }
 thiserror.workspace = true
+tokio = { workspace = true, features = ["macros", "sync"] }
 tracing.workspace = true
 
 [dev-dependencies]
+base64 = { version = "=0.22.1", default-features = false, features = ["std"] }
+serde_json.workspace = true
+gatuno-http = { path = "../../capabilities/http", version = "0.1.0", features = ["test-support"] }
+gatuno-session = { path = "../../capabilities/session", version = "0.1.0", features = ["test-support"] }
 gatuno-store = { path = "../../capabilities/store", version = "0.1.0", features = ["test-support"] }
 gatuno-testkit = { path = "../../testkit", version = "0.1.0" }
 tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }

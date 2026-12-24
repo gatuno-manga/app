@@ -2,9 +2,16 @@
 //!
 //! A row is keyed by (user, chapter) and carries the page, a completion state (reading or
 //! completed), a local revision, a sync state (unsynced or synced) and a slot for the server's
-//! stamp. A guest has a key of their own ([`UserKey::Guest`]); every call takes the key from
-//! its caller and none reads the auth state. A save bumps the revision and sets the row
-//! unsynced.
+//! stamp. A guest has a key of their own ([`UserKey::Guest`]); a read takes the key from its
+//! caller, a write takes the [`Scope`] it started in, and none reads the auth state. A save
+//! bumps the revision and sets the row unsynced.
+//!
+//! Scope and cancel: [`Progress::begin`] reads the session's (generation, user) as a [`Scope`]
+//! and registers an [`Operation`] under it. A write under a scope older than the session's
+//! stores nothing and returns [`WriteError::Stale`], the check and the write being one store
+//! transaction. [`Progress::cancel`] stops every operation of a scope and returns at once; the
+//! sign-out sequence calls it after the generation is bumped. A scope read after a new sign-in
+//! is another scope, so it is not stopped by the cancel of the first.
 //!
 //! The local save rules (`READ-C23`, `READ-C24`, `SYNC-C6`): progress is saved on open and on
 //! every page change; the highest page wins and completed never goes back to reading; a text
@@ -28,24 +35,30 @@ pub mod adapters;
 pub mod application;
 pub mod domain;
 
-pub use adapters::StoredProgress;
-pub use application::Progress;
+pub use adapters::{SessionScopes, StoredProgress};
+pub use application::{Cancelled, Operation, Operations, Progress, Registration};
 pub use domain::{
     ChapterProgress, ChapterRef, Completion, ProgressError, ProgressStore, RECENT_BOOKS_LIMIT,
-    ReadMark, Save, SyncState, Target, UserKey, counts_as_read,
+    ReadMark, Save, Scope, ScopeSource, SyncState, Target, UserKey, WriteError, counts_as_read,
 };
 
 use std::sync::Arc;
 
+use gatuno_session::Session;
 use gatuno_store::{Database, MigrationSet, Migrations, Tier};
 
 use crate::adapters::MIGRATIONS;
 
 impl Progress {
-    /// The progress object over the store, which the crate's set ([`Progress::set`]) migrated.
+    /// The progress object over the store, which the crate's set ([`Progress::set`]) migrated,
+    /// reading the scope of `session`.
     #[must_use]
-    pub fn build(database: Arc<Database>) -> Self {
-        Self::new(Arc::new(StoredProgress::new(database)))
+    pub fn build(database: Arc<Database>, session: Arc<Session>) -> Self {
+        let scopes: Arc<dyn ScopeSource> = Arc::new(SessionScopes::new(session));
+        Self::new(
+            Arc::new(StoredProgress::new(database, Arc::clone(&scopes))),
+            scopes,
+        )
     }
 }
 

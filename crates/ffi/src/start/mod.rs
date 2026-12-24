@@ -366,6 +366,7 @@ fn domains(built: &Capabilities, each: &Order<'_>, settings: &SettingsHome) -> D
         progress: Arc::new(progress::Progress::build(
             each.gate_for("progress"),
             built.store.database(),
+            built.session.inner(),
         )),
         downloads: Arc::new(downloads::Downloads::build(each.gate_for("downloads"))),
     }

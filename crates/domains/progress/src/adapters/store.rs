@@ -8,20 +8,38 @@ use gatuno_store::rusqlite::{self, Connection};
 
 use super::rows;
 use crate::domain::{
-    ChapterProgress, ChapterRef, ProgressError, ProgressStore, ReadMark, Save, UserKey,
+    ChapterProgress, ChapterRef, ProgressError, ProgressStore, ReadMark, Save, Scope, ScopeSource,
+    UserKey, WriteError,
 };
 
 /// The local progress rows and read marks, in the store directory.
 #[derive(Debug, Clone)]
 pub struct StoredProgress {
     database: Arc<Database>,
+    scopes: Arc<dyn ScopeSource>,
 }
 
 impl StoredProgress {
-    /// The store over an open database migrated with the crate's set.
+    /// The store over an open database migrated with the crate's set; `scopes` is where a write
+    /// is checked against the session.
     #[must_use]
-    pub const fn new(database: Arc<Database>) -> Self {
-        Self { database }
+    pub fn new(database: Arc<Database>, scopes: Arc<dyn ScopeSource>) -> Self {
+        Self { database, scopes }
+    }
+
+    /// Runs `write` over the locked connection only when `scope` is still the session's, the
+    /// check being made with the store locked, as the write is.
+    fn write<T>(
+        &self,
+        scope: &Scope,
+        write: impl FnOnce(&Connection, &UserKey) -> rusqlite::Result<T>,
+    ) -> Result<T, WriteError> {
+        let connection = self.database.connection();
+        let done = scope
+            .is_current(&self.scopes.current())
+            .then(|| write(&connection, scope.user()));
+        drop(connection);
+        done.map_or(Err(WriteError::Stale), written)
     }
 
     /// Runs `work` over the locked connection and maps a failure to the typed one.
@@ -41,11 +59,19 @@ fn failed(cause: &rusqlite::Error) -> ProgressError {
     ProgressError
 }
 
-fn save_row(connection: &Connection, save: &Save) -> rusqlite::Result<ChapterProgress> {
+fn written<T>(result: rusqlite::Result<T>) -> Result<T, WriteError> {
+    result.map_err(|cause| WriteError::Store(failed(&cause)))
+}
+
+fn save_row(
+    connection: &Connection,
+    user: &UserKey,
+    save: &Save,
+) -> rusqlite::Result<ChapterProgress> {
     let transaction = connection.unchecked_transaction()?;
-    let existing = rows::find(&transaction, &save.user, &save.target.chapter)?;
+    let existing = rows::find(&transaction, user, &save.target.chapter)?;
     let row = ChapterProgress::after(existing.as_ref(), save);
-    rows::put(&transaction, &save.user, &row)?;
+    rows::put(&transaction, user, &row)?;
     transaction.commit()?;
     Ok(row)
 }
@@ -64,8 +90,8 @@ fn mark_row(
 }
 
 impl ProgressStore for StoredProgress {
-    fn save(&self, save: &Save) -> Result<ChapterProgress, ProgressError> {
-        self.with(|connection| save_row(connection, save))
+    fn save(&self, scope: &Scope, save: &Save) -> Result<ChapterProgress, WriteError> {
+        self.write(scope, |connection, user| save_row(connection, user, save))
     }
 
     fn progress(
@@ -88,8 +114,8 @@ impl ProgressStore for StoredProgress {
         self.with(|connection| rows::recent(connection, user, limit))
     }
 
-    fn mark_read(&self, user: &UserKey, chapter: &ChapterRef) -> Result<ReadMark, ProgressError> {
-        self.with(|connection| mark_row(connection, user, chapter))
+    fn mark_read(&self, scope: &Scope, mark: &ChapterRef) -> Result<ReadMark, WriteError> {
+        self.write(scope, |conn, user| mark_row(conn, user, mark))
     }
 
     fn read_mark(
