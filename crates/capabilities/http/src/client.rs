@@ -1,6 +1,8 @@
 //! The client: the origin rule, the redirect loop, the generation rule and the error mapping.
 
+use std::future::Future;
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use bytes::Bytes;
 use gatuno_core::{RequestScope, ServerAddress, ServerOrigin};
@@ -17,7 +19,7 @@ use crate::constants::{
 use crate::error::{BaseUrlAlreadySet, BuildError, HttpError};
 use crate::reachability::{Health, Link, Monitor, Reachability, drive};
 use crate::refresh::{HttpRefresh, carries_bearer, is_unauthenticated, renew, retries_after_401};
-use crate::request::{Refusal, RequestBuilder, Spec, Target};
+use crate::request::{Credentials, Downgrade, Reach, Refusal, RequestBuilder, Spec, Target};
 use crate::response::{Download, Response};
 use crate::transport::{
     Limits, Opened, Reply, SentRequest, Transport, TransportFailure, WireResponse,
@@ -189,7 +191,7 @@ impl Http {
     /// session is dropped, success or failure.
     pub(crate) async fn execute(&self, spec: Spec) -> Result<Response, HttpError> {
         let scope = self.session.scope();
-        let outcome = exchange(self, spec, &scope).await;
+        let outcome = within(spec.deadline, exchange(self, spec, &scope)).await;
         self.ensure_current(&scope)?;
         outcome
     }
@@ -198,7 +200,7 @@ impl Http {
     /// read when it starts, and the body is checked against it chunk by chunk.
     pub(crate) async fn execute_stream(&self, spec: Spec) -> Result<Download, HttpError> {
         let scope = self.session.scope();
-        let outcome = open_exchange(self, spec, &scope).await;
+        let outcome = within(spec.deadline, open_exchange(self, spec, &scope)).await;
         self.ensure_current(&scope)?;
         outcome.map(|opened| Download::new(opened, Arc::clone(&self.session), scope))
     }
@@ -239,7 +241,18 @@ impl Http {
     }
 
     /// The request of a hop, and the session's access token it carries, if it carries one.
-    fn sent_by(&self, hop: &Hop) -> Result<(SentRequest, Option<Token>), HttpError> {
+    fn sent_by(
+        &self,
+        hop: &Hop,
+        credentials: Credentials,
+    ) -> Result<(SentRequest, Option<Token>), HttpError> {
+        match credentials {
+            Credentials::Bare => Ok((bare_of(hop), None)),
+            Credentials::Session => self.sent_with_session(hop),
+        }
+    }
+
+    fn sent_with_session(&self, hop: &Hop) -> Result<(SentRequest, Option<Token>), HttpError> {
         let mut headers = self.headers_for(&hop.url, &hop.headers)?;
         let bearer = self.bearer_for(hop);
         insert_bearer(&mut headers, bearer.as_ref())?;
@@ -391,6 +404,7 @@ async fn probe_from(transport: &Transport, url: Url) -> Health {
     for _redirect in 0..=MAX_REDIRECTS {
         let reply = transport.send(bare(&hop)).await;
         match reply.map(|wire| (redirect(&hop, wire.status, &wire.headers), health_of(&wire))) {
+            Ok((Some(next), _)) if is_downgrade(&hop.url, &next.url) => return Health::Missed,
             Ok((Some(next), _)) => hop = next,
             Ok((None, health)) => return health,
             Err(_) => return Health::Missed,
@@ -408,6 +422,51 @@ fn bare(hop: &Hop) -> SentRequest {
         url: hop.url.clone(),
         headers,
         body: None,
+    }
+}
+
+/// A [`Credentials::Bare`] request: the caller's headers except the ones that name a
+/// credential, and the `Referer`.
+fn bare_of(hop: &Hop) -> SentRequest {
+    let mut headers = hop.headers.clone();
+    strip_credentials(&mut headers);
+    headers
+        .entry(REFERER)
+        .or_insert(HeaderValue::from_static(REFERER_VALUE));
+    SentRequest {
+        method: hop.method.clone(),
+        url: hop.url.clone(),
+        headers,
+        body: hop.body.clone(),
+    }
+}
+
+/// The next hop when the request may follow the redirect: not to another origin of a
+/// [`Reach::SameOrigin`] request, and not from https to http unless allowed.
+fn permitted(spec: &Spec, from: &Hop, next: Hop) -> Result<Hop, HttpError> {
+    let off_origin = spec.reach == Reach::SameOrigin && from.url.origin() != next.url.origin();
+    let downgrade = spec.downgrade == Downgrade::Refused && is_downgrade(&from.url, &next.url);
+    if off_origin || downgrade {
+        Err(HttpError::RedirectRefused)
+    } else {
+        Ok(next)
+    }
+}
+
+fn is_downgrade(before: &Url, after: &Url) -> bool {
+    before.scheme() == "https" && after.scheme() == "http"
+}
+
+/// Runs `work` for at most `deadline`, if there is one.
+async fn within<T>(
+    deadline: Option<Duration>,
+    work: impl Future<Output = Result<T, HttpError>>,
+) -> Result<T, HttpError> {
+    match deadline {
+        Some(total) => tokio::time::timeout(total, work)
+            .await
+            .unwrap_or(Err(HttpError::DeadlineExceeded)),
+        None => work.await,
     }
 }
 
@@ -458,7 +517,7 @@ async fn follow_open(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<O
     let mut hop = first_hop(http, spec)?;
     for _redirect in 0..=MAX_REDIRECTS {
         http.ensure_current(scope)?;
-        let (sent, bearer) = http.sent_by(&hop)?;
+        let (sent, bearer) = http.sent_by(&hop, spec.credentials)?;
         let bearer = bearer.filter(|_| http.retriable(&hop.url));
         let reply = http.link.transport.open(sent, spec.timeouts).await;
         http.observe(
@@ -467,7 +526,7 @@ async fn follow_open(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<O
         );
         let opened = reply?;
         match redirect(&hop, opened.status, &opened.headers) {
-            Some(next) => hop = next,
+            Some(next) => hop = permitted(spec, &hop, next)?,
             None => return Ok(landed(opened, bearer)),
         }
     }
@@ -503,14 +562,14 @@ async fn follow(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<Landed
     let mut hop = first_hop(http, spec)?;
     for _redirect in 0..=MAX_REDIRECTS {
         http.ensure_current(scope)?;
-        let (sent, bearer) = http.sent_by(&hop)?;
+        let (sent, bearer) = http.sent_by(&hop, spec.credentials)?;
         // Only a 401 of a retriable URL is worth a refresh.
         let bearer = bearer.filter(|_| http.retriable(&hop.url));
         let reply = http.link.transport.send_within(sent, limits_of(spec)).await;
         http.observe(&hop.url, &reply);
         let wire = reply?;
         match redirect(&hop, wire.status, &wire.headers) {
-            Some(next) => hop = next,
+            Some(next) => hop = permitted(spec, &hop, next)?,
             None => return Ok(land(wire, bearer, spec)),
         }
     }

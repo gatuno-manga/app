@@ -2,13 +2,17 @@
 
 use std::cmp::Ordering;
 use std::fmt;
+use std::time::Duration;
 
 use gatuno_core::ServerAddress;
-use gatuno_http::{Http, HttpError, endpoint};
+use gatuno_http::{Http, HttpError, Response, endpoint};
 use serde_json::Value;
 
 /// The most bytes of liveness answer the probe reads.
 const MAX_ANSWER: u64 = 64 * 1024;
+
+/// The most time a probe takes in all, redirects and body included.
+const DEADLINE: Duration = Duration::from_secs(15);
 
 /// An api version: `major.minor.patch`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -84,9 +88,9 @@ pub enum ProbeError {
 /// Probes `text`: validates it, asks `<address>/health/liveness` and checks the api version.
 ///
 /// The request is the full-URL request of `http` to the candidate. It does not change the base
-/// URL of `http` and works while `http` has none. It carries no credentials, because the
-/// origin rule of `http` gives them only to the configured server's own origin (so a server
-/// change to another path of that origin sends the same ones the app already holds there).
+/// URL of `http` and works while `http` has none. It is bare (no credentials, also to the
+/// configured server's origin, and no refresh of a 401), stays on the origin it was sent to (a
+/// redirect to another origin or to http is not followed) and has a total deadline.
 /// A failed probe changes nothing.
 ///
 /// The liveness answer is a JSON object whose `version` field is the api version as text
@@ -102,13 +106,7 @@ pub async fn probe(
     minimum: ApiVersion,
 ) -> Result<ServerAddress, ProbeError> {
     let address = ServerAddress::new(text).map_err(|_| ProbeError::InvalidUrl)?;
-    let url = format!("{address}{}", endpoint::HEALTH_LIVENESS);
-    let answer = http
-        .get(&url)
-        .max_body(MAX_ANSWER)
-        .send()
-        .await
-        .map_err(failure_of)?;
+    let answer = ask_liveness(http, &address).await.map_err(failure_of)?;
     if answer.status().as_u16() != 200 {
         return Err(ProbeError::NotGatunoServer);
     }
@@ -125,11 +123,23 @@ pub async fn probe(
     }
 }
 
+/// The liveness request: bare, pinned to the origin typed and bounded in time and size.
+async fn ask_liveness(http: &Http, address: &ServerAddress) -> Result<Response, HttpError> {
+    http.get(&format!("{address}{}", endpoint::HEALTH_LIVENESS))
+        .same_origin_only()
+        .bare()
+        .deadline(DEADLINE)
+        .max_body(MAX_ANSWER)
+        .send()
+        .await
+}
+
 const fn failure_of(error: HttpError) -> ProbeError {
     match error {
         // A gateway error means the server behind it does not answer.
         HttpError::Offline
         | HttpError::Transient
+        | HttpError::DeadlineExceeded
         | HttpError::Status {
             status: 502..=504, ..
         } => ProbeError::Unreachable,
@@ -143,6 +153,7 @@ const fn failure_of(error: HttpError) -> ProbeError {
         | HttpError::Status { .. }
         | HttpError::TooLarge
         | HttpError::TooManyRedirects
+        | HttpError::RedirectRefused
         | HttpError::Graphql
         | HttpError::Malformed => ProbeError::NotGatunoServer,
     }

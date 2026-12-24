@@ -52,6 +52,43 @@ pub struct Spec {
     pub(crate) failure: Option<HttpError>,
     /// Where a refused access token shows.
     pub(crate) refusal: Refusal,
+    /// Where a redirect may lead.
+    pub(crate) reach: Reach,
+    /// Whether the session's credentials are sent.
+    pub(crate) credentials: Credentials,
+    /// Whether a redirect from https to http is followed.
+    pub(crate) downgrade: Downgrade,
+    /// The time the whole request may take, redirects and body included.
+    pub(crate) deadline: Option<Duration>,
+}
+
+/// Where the redirects of a request may lead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reach {
+    /// To any http(s) URL (the default).
+    Anywhere,
+    /// Only to the origin (scheme, host, port) the request was sent to.
+    SameOrigin,
+}
+
+/// Which credentials a request carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Credentials {
+    /// The origin rule: the bearer token, cookies and device id go to the server origin, and a
+    /// 401 is refreshed and retried (the default).
+    Session,
+    /// None: not the bearer token, the cookies, the device id nor any the caller set, and a 401
+    /// refreshes nothing, whatever the origin.
+    Bare,
+}
+
+/// Whether a redirect from https to http is followed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Downgrade {
+    /// Refused with [`HttpError::RedirectRefused`] (the default).
+    Refused,
+    /// Followed.
+    Allowed,
 }
 
 /// Where the server says an access token was refused.
@@ -97,6 +134,10 @@ impl<'client> RequestBuilder<'client> {
                 timeouts: None,
                 failure: None,
                 refusal: Refusal::Status,
+                reach: Reach::Anywhere,
+                credentials: Credentials::Session,
+                downgrade: Downgrade::Refused,
+                deadline: None,
             },
         }
     }
@@ -105,6 +146,40 @@ impl<'client> RequestBuilder<'client> {
     #[must_use]
     pub(crate) const fn refusal_in_body(mut self) -> Self {
         self.spec.refusal = Refusal::StatusOrBody;
+        self
+    }
+
+    /// Follows a redirect only inside the origin the request was sent to. One to another
+    /// origin (scheme, host or port) is not followed and [`RequestBuilder::send`] fails with
+    /// [`HttpError::RedirectRefused`]. It is for probes of an address the user typed.
+    #[must_use]
+    pub const fn same_origin_only(mut self) -> Self {
+        self.spec.reach = Reach::SameOrigin;
+        self
+    }
+
+    /// Sends no credentials, also to the server origin: no bearer token, cookies, device id or
+    /// header of the caller that names one, and a 401 is not refreshed. It is for probes.
+    #[must_use]
+    pub const fn bare(mut self) -> Self {
+        self.spec.credentials = Credentials::Bare;
+        self
+    }
+
+    /// Follows a redirect from https to http, which is refused by default.
+    #[must_use]
+    pub const fn allow_downgrade(mut self) -> Self {
+        self.spec.downgrade = Downgrade::Allowed;
+        self
+    }
+
+    /// Limits the whole request to `total`: every redirect, a refresh and its retry, and the
+    /// body. When it runs out, [`RequestBuilder::send`] fails with
+    /// [`HttpError::DeadlineExceeded`]. [`RequestBuilder::send_stream`] ends at the head: the
+    /// caller bounds the body it reads.
+    #[must_use]
+    pub const fn deadline(mut self, total: Duration) -> Self {
+        self.spec.deadline = Some(total);
         self
     }
 

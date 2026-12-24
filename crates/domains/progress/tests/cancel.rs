@@ -140,9 +140,7 @@ scenario!(
 async fn sign_out_while_held() {
     let world = world().await;
     let operation = world.progress.begin();
-    let ((), done) = world
-        .during(&operation, || drop(world.session.detach()))
-        .await;
+    let ((), done) = Box::pin(world.during(&operation, || drop(world.session.detach()))).await;
     assert_eq!(done, Ok(Err(WriteError::Stale)));
     assert!(!world.stored(&user(ADA)));
     assert!(!world.stored(&UserKey::Guest));
@@ -152,13 +150,12 @@ async fn cancel_returns_at_once() {
     let world = world().await;
     let operation = world.progress.begin();
     let started = Instant::now();
-    let (waited, done) = world
-        .during(&operation, || {
-            let before = Instant::now();
-            world.progress.cancel(operation.scope());
-            before.elapsed()
-        })
-        .await;
+    let (waited, done) = Box::pin(world.during(&operation, || {
+        let before = Instant::now();
+        world.progress.cancel(operation.scope());
+        before.elapsed()
+    }))
+    .await;
     assert!(waited < SOON, "the cancel waited {waited:?}");
     assert_eq!(done, Err(Cancelled));
     assert!(
@@ -170,9 +167,8 @@ async fn cancel_returns_at_once() {
 async fn cancel_stores_nothing() {
     let world = world().await;
     let operation = world.progress.begin();
-    let ((), _) = world
-        .during(&operation, || world.progress.cancel(operation.scope()))
-        .await;
+    let ((), _) =
+        Box::pin(world.during(&operation, || world.progress.cancel(operation.scope()))).await;
     // The response is released after this point and finds nothing to write.
     tokio::time::sleep(HELD).await;
     assert!(!world.stored(&user(ADA)));
