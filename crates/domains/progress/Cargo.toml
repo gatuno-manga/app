@@ -16,3 +16,11 @@ workspace = true
 [dependencies]
 gatuno-core = { path = "../../core", version = "0.1.0" }
 gatuno-content = { path = "../content", version = "0.1.0" }
+gatuno-store = { path = "../../capabilities/store", version = "0.1.0" }
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+gatuno-store = { path = "../../capabilities/store", version = "0.1.0", features = ["test-support"] }
+gatuno-testkit = { path = "../../testkit", version = "0.1.0" }
+tempfile.workspace = true

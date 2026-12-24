@@ -1424,6 +1424,11 @@ version = "0.1.0"
 dependencies = [
  "gatuno-content",
  "gatuno-core",
+ "gatuno-store",
+ "gatuno-testkit",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tracing",
 ]
 
 [[package]]
