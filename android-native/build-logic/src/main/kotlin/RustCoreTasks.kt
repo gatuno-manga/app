@@ -35,7 +35,7 @@ abstract class CargoNdkBuildTask
     constructor(
         private val exec: ExecOperations,
     ) : DefaultTask() {
-        /** Rust sources, manifests and the toolchain pin: any change rebuilds. */
+        /** Rust sources, manifests, the toolchain pin and `.cargo/config.toml` (SQLite flags): any change rebuilds. */
         @get:InputFiles
         @get:PathSensitive(PathSensitivity.RELATIVE)
         abstract val rustSources: ConfigurableFileCollection

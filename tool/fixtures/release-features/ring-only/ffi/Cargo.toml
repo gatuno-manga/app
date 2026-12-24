@@ -1,0 +1,10 @@
+[package]
+name = "gatuno-ffi"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+rustls = { path = "../rustls", features = ["ring"] }
+uniffi = { path = "../uniffi", features = ["macro-scaffolding"] }
+android_logger = { path = "../android_logger" }

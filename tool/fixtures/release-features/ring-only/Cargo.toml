@@ -1,0 +1,4 @@
+# A fixture of `tool/test-release-features.sh` (#666). The control: rustls with `ring`, uniffi and android_logger without the trimmed features. The guard must pass.
+[workspace]
+resolver = "3"
+members = ["ffi", "rustls", "uniffi", "android_logger"]

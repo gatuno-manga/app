@@ -56,4 +56,22 @@ expect 0 '' \
   'test-roots and test-support through [dev-dependencies] only pass' \
   --manifest-path "$fixtures/dev-only/Cargo.toml"
 
+# The features and crates #666 took out of the release build (the aws-lc provider, `cargo-metadata`
+# of uniffi, `regex` of android_logger). The fixtures use path crates of those names.
+expect 1 '^default features: rustls: aws-lc-rs$' \
+  'the aws-lc-rs feature of rustls fails' \
+  --manifest-path "$fixtures/aws-lc-feature/Cargo.toml"
+expect 1 '^default features: aws-lc-sys: \(the crate\)$' \
+  'the crates aws-lc-rs and aws-lc-sys fail' \
+  --manifest-path "$fixtures/aws-lc-crate/Cargo.toml"
+expect 1 '^default features: uniffi: cargo-metadata$' \
+  'the cargo-metadata feature of uniffi fails' \
+  --manifest-path "$fixtures/uniffi-cargo-metadata/Cargo.toml"
+expect 1 '^default features: android_logger: regex$' \
+  'the regex feature of android_logger fails' \
+  --manifest-path "$fixtures/android-logger-regex/Cargo.toml"
+expect 0 '' \
+  'ring, uniffi without cargo-metadata and android_logger without regex pass' \
+  --manifest-path "$fixtures/ring-only/Cargo.toml"
+
 exit "$failed"
