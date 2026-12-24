@@ -1,1 +1,25 @@
 //! Adapters layer of the reader feature: implementations of the ports.
+//!
+//! One module per format. Each turns its input into [`Event`](crate::domain::Event)s for the
+//! one builder, so the three formats give the same model.
+
+mod html;
+mod markdown;
+mod plain;
+
+use crate::application::DocumentParser;
+use crate::domain::{Document, TextFormat};
+
+/// Parses HTML with `html5ever`, Markdown with `pulldown-cmark` and plain text by hand.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FormatParser;
+
+impl DocumentParser for FormatParser {
+    fn parse(&self, format: TextFormat, text: &str) -> Document {
+        match format {
+            TextFormat::Html => html::parse(text),
+            TextFormat::Markdown => markdown::parse(text),
+            TextFormat::Plain => plain::parse(text),
+        }
+    }
+}

@@ -1,0 +1,180 @@
+//! The document model: what the renderer of a text chapter draws, and nothing else.
+
+/// The deepest nesting a [`Document`] has, in levels.
+///
+/// A block in a quote in a list is three levels, and a span inside a link inside a paragraph is
+/// three more. Content that would open a level 17 is flattened into level 16 and keeps its text.
+pub const MAX_DEPTH: usize = 16;
+
+/// The largest input the parser accepts, in bytes (2 MiB). An input of exactly this size
+/// parses; one byte more is refused before any parsing.
+pub const MAX_INPUT_BYTES: usize = 2_097_152;
+
+/// The format a text chapter is written in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TextFormat {
+    /// HTML, read as a fragment: scripts, styles and attributes other than `href`, `src` and
+    /// `alt` are dropped.
+    Html,
+    /// `CommonMark`; raw HTML inside it is dropped.
+    Markdown,
+    /// Text with blank lines between paragraphs.
+    Plain,
+}
+
+/// Why a text chapter gave no document. Malformed input is never an error: it gives a model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ParseError {
+    /// The input is larger than [`MAX_INPUT_BYTES`].
+    #[error("text chapter larger than the limit")]
+    TooLarge,
+}
+
+/// A parsed chapter: blocks in reading order.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Document {
+    /// The blocks, top to bottom.
+    pub blocks: Vec<Block>,
+}
+
+/// The kind of a list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ListKind {
+    /// Items with a bullet.
+    Bulleted,
+    /// Items numbered from one.
+    Numbered,
+}
+
+/// The target of a link: an `http` or `https` URL, the only schemes a link keeps.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LinkTarget(pub(crate) String);
+
+impl LinkTarget {
+    /// The URL as written, trimmed.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// Where an image comes from, as the chapter wrote it. It is a reference for Rust to resolve to
+/// a file (the image atom asks Rust for it); the renderer never fetches it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ImageSource(pub(crate) String);
+
+impl ImageSource {
+    /// The reference, trimmed.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+/// A block of the chapter.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Block {
+    /// A heading of level 1 to 6.
+    Heading {
+        /// 1 is the largest.
+        level: u8,
+        /// The text of the heading.
+        spans: Vec<Span>,
+    },
+    /// A paragraph.
+    Paragraph {
+        /// The text of the paragraph.
+        spans: Vec<Span>,
+    },
+    /// A list; each item holds blocks.
+    List {
+        /// Bulleted or numbered.
+        kind: ListKind,
+        /// The items, in order.
+        items: Vec<Vec<Self>>,
+    },
+    /// A quotation.
+    Quote {
+        /// What is quoted.
+        blocks: Vec<Self>,
+    },
+    /// A block of code, whitespace kept.
+    Code {
+        /// The code.
+        text: String,
+    },
+    /// A thematic break.
+    Rule,
+    /// An image on its own line.
+    Image {
+        /// The reference Rust resolves to a file.
+        source: ImageSource,
+        /// The alternative text, empty when the chapter gave none.
+        alt: String,
+    },
+}
+
+/// A run of text inside a block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Span {
+    /// Plain text.
+    Text(String),
+    /// Emphasised spans.
+    Emphasis(Vec<Self>),
+    /// Strongly emphasised spans.
+    Strong(Vec<Self>),
+    /// Inline code.
+    Code(String),
+    /// A link with an allowed target.
+    Link {
+        /// Where it goes.
+        target: LinkTarget,
+        /// The text of the link.
+        spans: Vec<Self>,
+    },
+    /// A forced line break.
+    LineBreak,
+}
+
+impl Document {
+    /// The nesting depth of the document: an empty one is 0, a lone paragraph with plain text
+    /// is 1. It never exceeds [`MAX_DEPTH`] for a document the parser built.
+    #[must_use]
+    pub fn depth(&self) -> usize {
+        blocks_depth(&self.blocks)
+    }
+}
+
+fn blocks_depth(blocks: &[Block]) -> usize {
+    blocks.iter().map(block_depth).max().unwrap_or(0)
+}
+
+fn block_depth(block: &Block) -> usize {
+    inner_depth(block).saturating_add(1)
+}
+
+fn inner_depth(block: &Block) -> usize {
+    match block {
+        Block::Heading { spans, .. } | Block::Paragraph { spans } => spans_depth(spans),
+        Block::List { items, .. } => items
+            .iter()
+            .map(|item| blocks_depth(item))
+            .max()
+            .unwrap_or(0),
+        Block::Quote { blocks } => blocks_depth(blocks),
+        Block::Code { .. } | Block::Rule | Block::Image { .. } => 0,
+    }
+}
+
+fn spans_depth(spans: &[Span]) -> usize {
+    spans.iter().map(span_depth).max().unwrap_or(0)
+}
+
+fn span_depth(span: &Span) -> usize {
+    match span {
+        Span::Text(_) | Span::Code(_) | Span::LineBreak => 0,
+        Span::Emphasis(spans) | Span::Strong(spans) | Span::Link { spans, .. } => {
+            spans_depth(spans).saturating_add(1)
+        }
+    }
+}
