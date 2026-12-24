@@ -31,7 +31,7 @@ The home feature is the Home tab: a featured hero carousel, "continue reading", 
 - [ ] **HOME-R2** The branch mounts the shared pushed routes (settings, requests, book details) under `/home/...` with the book at `books/:bookId`; the routes themselves are owned by their features. Source: `lib/features/home/home_router.dart:24`
 - [ ] **HOME-R3** The root `StatefulShellRoute` holds the three tab branches (`homeBranch`, `libraryBranch`, `booksBranch`) inside `NavigationShell`, with no guard. Source: `lib/router.dart:33-39`
 - [ ] **HOME-R4** Auth, welcome and reading routes are mounted outside the shell, so they have no bottom bar. Source: `lib/router.dart:40-42`
-- [ ] **HOME-R5** The root router's `redirect` (`redirectLegacyShellPath`) maps legacy `/settings` and `/requests` paths to their `/home` copies (see REQ-R3). Source: `lib/router.dart:15-22`, `:31`
+- [ ] **HOME-R5** The root router's `redirect` (`redirectLegacyShellPath`) maps legacy `/settings` and `/requests` paths to their `/home` copies (see REQ-R3). **Amended (#408, design decision):** the native app has destinations, not URL paths, so there are no legacy path redirects. Source: `lib/router.dart:15-22`, `:31`
 - [ ] **HOME-R6** The router `errorBuilder` renders the error screen for any unmatched location. Source: `lib/router.dart:44-47`
 
 ## Offline behaviour

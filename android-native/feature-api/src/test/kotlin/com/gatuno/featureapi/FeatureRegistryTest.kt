@@ -44,18 +44,18 @@ class FeatureRegistryTest {
     @Test
     fun a_destination_with_one_owner_returns_its_screen() {
         val registry = FeatureRegistry(listOf(Fake("a"), Fake("b", screen = screenA)))
-        assertSame(screenA, registry.screen(Destination.HOME))
+        assertSame(screenA, registry.screen(Destination.Home))
     }
 
     @Test
     fun a_destination_with_no_owner_has_no_screen() {
-        assertNull(FeatureRegistry(listOf(Fake("a"), Fake("b"))).screen(Destination.HOME))
+        assertNull(FeatureRegistry(listOf(Fake("a"), Fake("b"))).screen(Destination.Home))
     }
 
     @Test
     fun a_destination_with_two_owners_fails() {
         val registry = FeatureRegistry(listOf(Fake("a", screen = screenA), Fake("b", screen = screenB)))
-        assertThrows(IllegalStateException::class.java) { registry.screen(Destination.HOME) }
+        assertThrows(IllegalStateException::class.java) { registry.screen(Destination.Home) }
     }
 
     @Test

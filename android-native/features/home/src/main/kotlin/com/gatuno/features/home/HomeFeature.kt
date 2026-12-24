@@ -12,5 +12,5 @@ class HomeFeature :
     FeatureEntry by PlaceholderFeature(
         id = "home",
         titleRes = R.string.home_home_title,
-        destinations = setOf(Destination.HOME),
+        destinations = setOf(Destination.Home),
     )
