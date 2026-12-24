@@ -518,3 +518,216 @@ fn the_endpoints_are_constants() {
     assert_eq!(gatuno_http::endpoint::USERS_ME_AVATAR, "/users/me/avatar");
     assert_eq!(gatuno_http::endpoint::USERS_ME_BANNER, "/users/me/banner");
 }
+
+#[test]
+fn a_pinned_request_does_not_follow_a_redirect_to_another_origin() {
+    let http = on_server!(|sent| match sent.url.host_str() {
+        Some("gatuno.example") => answer(Ok(redirect_to(IMAGE_HOST))),
+        _ => answer(Ok(response(200))),
+    });
+    let failure = run!(http.get("/health/liveness").same_origin_only().send()).err();
+    assert_eq!(failure, Some(HttpError::RedirectRefused));
+    assert_eq!(http.recorded().len(), 1);
+}
+
+#[test]
+fn a_pinned_request_does_not_follow_a_redirect_to_another_port_or_scheme() {
+    for target in ["https://gatuno.example:8443/x", "http://gatuno.example/x"] {
+        let http = on_server!(move |_sent| answer(Ok(redirect_to(target))));
+        let failure = run!(http.get("/x").same_origin_only().send()).err();
+        assert_eq!(failure, Some(HttpError::RedirectRefused), "{target}");
+        assert_eq!(http.recorded().len(), 1);
+    }
+}
+
+#[test]
+fn a_pinned_request_to_http_is_not_sent_on_to_the_https_of_the_same_host() {
+    let http = client!(None, |sent| match sent.url.scheme() {
+        "http" => answer(Ok(redirect_to("https://gatuno.example/health/liveness"))),
+        _ => answer(Ok(response(200))),
+    });
+    let failure = run!(
+        http.get("http://gatuno.example/health/liveness")
+            .same_origin_only()
+            .send()
+    )
+    .err();
+    assert_eq!(failure, Some(HttpError::UpgradeRefused { port: None }));
+    assert_eq!(http.recorded().len(), 1);
+}
+
+#[test]
+fn the_refused_upgrade_names_the_port_of_the_https_target() {
+    let http = client!(None, |_sent| answer(Ok(redirect_to(
+        "https://gatuno.example:8443/health/liveness"
+    ))));
+    let failure = run!(
+        http.get("http://gatuno.example/health/liveness")
+            .same_origin_only()
+            .send()
+    )
+    .err();
+    assert_eq!(
+        failure,
+        Some(HttpError::UpgradeRefused { port: Some(8443) })
+    );
+}
+
+#[test]
+fn an_upgrade_to_another_host_is_a_plain_refusal() {
+    let http = client!(None, |_sent| answer(Ok(redirect_to(
+        "https://other.example/health/liveness"
+    ))));
+    let failure = run!(
+        http.get("http://gatuno.example/health/liveness")
+            .same_origin_only()
+            .send()
+    )
+    .err();
+    assert_eq!(failure, Some(HttpError::RedirectRefused));
+}
+
+#[test]
+fn a_pinned_request_follows_a_redirect_inside_its_origin() {
+    let http = on_server!(|sent| match sent.url.path() {
+        "/old" => answer(Ok(redirect_to("/new"))),
+        _ => answer(Ok(response(200))),
+    });
+    run!(http.get("/old").same_origin_only().send()).expect("followed");
+    assert_eq!(http.recorded().len(), 2);
+}
+
+#[test]
+fn a_pinned_request_pins_the_origin_it_was_sent_to_not_the_server() {
+    let http = on_server!(|sent| match sent.url.path() {
+        "/old" => answer(Ok(redirect_to("/new"))),
+        _ => answer(Ok(response(200))),
+    });
+    run!(
+        http.get("https://other.example/old")
+            .same_origin_only()
+            .send()
+    )
+    .expect("followed");
+    let record = http.recorded();
+    assert_eq!(
+        record.get(1).map(|sent| sent.url.as_str()),
+        Some("https://other.example/new")
+    );
+}
+
+#[test]
+fn a_pinned_redirect_loop_still_ends_at_the_limit() {
+    let http = on_server!(|_sent| answer(Ok(redirect_to("/again"))));
+    let failure = run!(http.get("/loop").same_origin_only().send()).err();
+    assert_eq!(failure, Some(HttpError::TooManyRedirects));
+    assert_eq!(http.recorded().len(), 11);
+}
+
+#[test]
+fn a_redirect_from_https_to_http_is_refused_by_default() {
+    let http = on_server!(|sent| match sent.url.scheme() {
+        "https" => answer(Ok(redirect_to("http://images.example/cover.png"))),
+        _ => answer(Ok(response(200))),
+    });
+    assert_eq!(error_of!(&http, "/covers/1"), HttpError::RedirectRefused);
+    assert_eq!(http.recorded().len(), 1);
+    let streamed = run!(http.get("/covers/1").send_stream()).err();
+    assert_eq!(streamed, Some(HttpError::RedirectRefused));
+}
+
+#[test]
+fn a_redirect_from_https_to_http_is_followed_when_allowed() {
+    let http = on_server!(|sent| match sent.url.scheme() {
+        "https" => answer(Ok(redirect_to("http://images.example/cover.png"))),
+        _ => answer(Ok(response(200))),
+    });
+    run!(http.get("/covers/1").allow_downgrade().send()).expect("followed");
+    assert_eq!(http.recorded().len(), 2);
+}
+
+#[test]
+fn a_redirect_from_http_to_https_is_followed_by_default() {
+    let http = client!(None, |sent| match sent.url.scheme() {
+        "http" => answer(Ok(redirect_to("https://images.example/cover.png"))),
+        _ => answer(Ok(response(200))),
+    });
+    run!(http.get("http://images.example/cover.png").send()).expect("followed");
+    assert_eq!(http.recorded().len(), 2);
+}
+
+#[test]
+fn a_bare_request_carries_no_credentials_to_the_server_origin() {
+    let http = on_server!(always(200));
+    run!(
+        http.get("/health/liveness")
+            .header("authorization", "Bearer caller")
+            .header("cookie", "a=b")
+            .header("x-device-id", "mine")
+            .bare()
+            .send()
+    )
+    .expect("sent");
+    let record = http.recorded();
+    let sent = record.first().expect("sent");
+    for name in [
+        "authorization",
+        "cookie",
+        "x-device-id",
+        "x-client-platform",
+    ] {
+        assert!(sent.headers.get(name).is_none(), "{name} was sent");
+    }
+    assert!(sent.headers.get("referer").is_some());
+}
+
+#[test]
+fn a_bare_request_does_not_refresh_after_a_401() {
+    let http = on_server!(always(401));
+    let failure = run!(http.get("/health/liveness").bare().send()).err();
+    assert_eq!(failure.map(HttpError::code), Some(ErrorCode::Unauthorized));
+    assert_eq!(http.recorded().len(), 1);
+}
+
+#[test]
+fn a_bare_request_keeps_the_credentials_off_every_redirect_hop() {
+    let http = on_server!(|sent| match sent.url.path() {
+        "/old" => answer(Ok(redirect_to("/new"))),
+        _ => answer(Ok(response(200))),
+    });
+    run!(http.get("/old").bare().send()).expect("followed");
+    for sent in http.recorded() {
+        assert!(sent.headers.get("authorization").is_none());
+        assert!(sent.headers.get("cookie").is_none());
+    }
+}
+
+#[test]
+fn a_deadline_covers_every_redirect_of_the_request() {
+    let http = on_server!(|_sent| Box::pin(async {
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        Ok(redirect_to("/again"))
+    }));
+    let failure = run!(http.get("/slow").deadline(Duration::from_secs(10)).send()).err();
+    assert_eq!(failure, Some(HttpError::DeadlineExceeded));
+    assert_eq!(failure.map(HttpError::code), Some(ErrorCode::Transient));
+    assert_eq!(http.recorded().len(), 3);
+}
+
+#[test]
+fn a_request_inside_its_deadline_is_answered() {
+    let http = on_server!(|_sent| Box::pin(async {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        Ok(response(200))
+    }));
+    run!(http.get("/ok").deadline(Duration::from_secs(10)).send()).expect("answered");
+}
+
+#[test]
+fn a_redirect_refusal_maps_to_a_server_error() {
+    assert_eq!(HttpError::RedirectRefused.code(), ErrorCode::ServerError);
+    assert_eq!(
+        HttpError::UpgradeRefused { port: None }.code(),
+        ErrorCode::ServerError
+    );
+}

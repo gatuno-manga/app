@@ -1130,3 +1130,36 @@ fn after_may_remain_a_stop_leaves_the_old_tokens_for_the_next_start() {
     let seen = run(may_remain_then_stop()).expect("scenario");
     assert_eq!(seen, ["result MayRemain", "start Ok(())", "cold signed in"]);
 }
+
+fn seed_lists(world: &World) -> Outcome {
+    let connection = world.database.connection();
+    let seeded = connection.execute_batch(
+        "INSERT INTO content_tag_list (id, name, position) VALUES ('t1', 'Action', 0); \
+         INSERT INTO content_list_loads (list, cached_at) VALUES ('tags', 0);",
+    );
+    drop(connection);
+    Ok(seeded?)
+}
+
+/// The world is built and the other user signs in before the watcher task ever runs: the
+/// runtime is single-threaded and nothing is awaited in between.
+async fn sign_in_before_the_watcher_runs() -> Result<Facts, Box<dyn Error>> {
+    let world = World::new()?;
+    seed_lists(&world)?;
+    world
+        .session
+        .store_sign_in(credentials(BRUNO_TOKEN, "refresh-bruno"))?;
+    until(|| world.rows("content_tag_list").is_ok_and(|rows| rows == 0)).await?;
+    Ok(facts([format!(
+        "loads {}",
+        world.rows("content_list_loads")?
+    )]))
+}
+
+#[test]
+fn a_user_who_signs_in_before_the_watcher_first_runs_is_still_a_change() {
+    let seen = gatuno_testkit::block_on_paused(sign_in_before_the_watcher_runs())
+        .expect("runtime")
+        .expect("scenario");
+    assert_eq!(seen, ["loads 0"]);
+}

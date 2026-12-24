@@ -240,10 +240,11 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
     let entries = Entries::new(capabilities.session.inner(), capabilities.http.inner());
     let wiring = wiring::start(&Handle::current(), &capabilities.device.inner(), &entries);
     let parts = app_parts(&found, file, (&capabilities, &domains, &settings));
+    let features = features(&each, (&capabilities, &domains));
     Ok(Crates {
         capabilities,
         domains,
-        features: features(&each),
+        features,
         app: Arc::new(app::App::build(each.gate_for("app"), parts)),
         wiring,
     })
@@ -394,6 +395,19 @@ fn eviction_failed() {
     tracing::warn!("the eviction of stale books failed");
 }
 
+/// What the reader is built over: `content`, the downloaded copies, the page cache and the
+/// runtime its screens load on. `build` runs inside the runtime, so the handle is the current one.
+fn reader_wiring(built: &Capabilities, domains: &Domains) -> gatuno_reader::Wiring {
+    let content = domains.content.inner();
+    let reading = gatuno_downloads::Reading::build(domains.downloads.inner(), Arc::clone(&content));
+    gatuno_reader::Wiring {
+        content,
+        reading: Arc::new(reading),
+        images: built.images.inner(),
+        runtime: Handle::current(),
+    }
+}
+
 /// The two directories of the config record that `images` writes in.
 fn image_directories(covers: &CoverDir, pages: &PageCacheDir) -> gatuno_images::Directories {
     gatuno_images::Directories {
@@ -476,7 +490,7 @@ fn domains(built: &Capabilities, each: &Order<'_>, home: &Home) -> Domains {
     }
 }
 
-fn features(each: &Order<'_>) -> Features {
+fn features(each: &Order<'_>, (built, domains): (&Capabilities, &Domains)) -> Features {
     let gate = |name| each.gate_for(name);
     Features {
         authentication: Arc::new(authentication::Authentication::build(gate(
@@ -488,7 +502,10 @@ fn features(each: &Order<'_>) -> Features {
         home: Arc::new(home::Home::build(gate("home"))),
         browse: Arc::new(browse::Browse::build(gate("browse"))),
         book_details: Arc::new(book_details::BookDetails::build(gate("book_details"))),
-        reader: Arc::new(reader::Reader::build(gate("reader"))),
+        reader: Arc::new(reader::Reader::build(
+            gate("reader"),
+            reader_wiring(built, domains),
+        )),
         book_requests: Arc::new(book_requests::BookRequests::build(gate("book_requests"))),
         certificates: Arc::new(certificates::Certificates::build(gate("certificates"))),
     }

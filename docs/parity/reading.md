@@ -35,8 +35,8 @@ The reading feature opens a chapter and renders it in an image reader (manga, ma
 
 ## Routes and guards
 
-- [ ] **READ-R1** `/chapters/:id` (name `reading`) opens the reader at page 0. Defined in `reading_router.dart`; not mounted in a tab branch. No guard, guests can read. Source: `lib/features/reading/reading_router.dart:5`
-- [ ] **READ-R2** `/chapters/:id/page/:index` (name `reading-page`) opens at the page; a non-numeric index becomes 0. No guard. Source: `lib/features/reading/reading_router.dart:13`
+- [ ] **READ-R1** The reader is a destination built from a chapter id and a page, not a URL path (amended by #473: the native app has no URL to open at, so there is no `/chapters/:id` route). With no page it opens at page 0. No guard: a guest can open a chapter. Source: `lib/features/reading/reading_router.dart:5`
+- [ ] **READ-R2** The destination carries the page as an unsigned integer, so there is no non-numeric index to turn into 0 (amended by #473, with `READ-R1`): a page past the end of the chapter opens at its last page. No guard. Source: `lib/features/reading/reading_router.dart:13`
 - [ ] **READ-R3** The reader view model is created per route and disposed with it; changing the chapter id on the same route reloads the chapter. Source: `lib/features/reading/presentation/views/reading_screen.dart:22`
 - [ ] **READ-R4** Back pops, or goes to `/home` when nothing can pop. Source: `lib/features/reading/presentation/components/molecules/reading_top_bar.dart:51`
 

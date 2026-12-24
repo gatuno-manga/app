@@ -78,6 +78,8 @@ impl SignOut {
     #[must_use]
     pub fn build(ports: Ports, signals: Signals, runtime: &Handle) -> Self {
         let inner = Arc::new(Sequence::new(ports));
+        // Read now, not when the task first runs: a sign-in in between is a change.
+        let last = signals.auth.current().user_id().cloned();
         let Signals {
             auth,
             saved_sign_ins,
@@ -86,7 +88,7 @@ impl SignOut {
         let tasks = vec![
             runtime.spawn(on_ended(Arc::clone(&inner), session_ended)),
             runtime.spawn(on_saved(Arc::clone(&inner), saved_sign_ins)),
-            runtime.spawn(on_user(Arc::clone(&inner), auth)),
+            runtime.spawn(on_user(Arc::clone(&inner), (auth, last))),
         ];
         Self { inner, tasks }
     }
@@ -124,8 +126,10 @@ async fn on_saved(inner: Arc<Sequence>, mut saved: Watch<u64>) {
 
 /// The server filters the lists and the books by the user, so those of one user are not
 /// another's.
-async fn on_user(inner: Arc<Sequence>, mut auth: Watch<AuthState>) {
-    let mut last = auth.current().user_id().cloned();
+async fn on_user(inner: Arc<Sequence>, (mut auth, mut last): (Watch<AuthState>, Option<UserId>)) {
+    // A change that landed before the first poll is seen too: the user now is compared with
+    // the last one handled, not with the values seen in between.
+    last = after_change(&inner, last, &auth.current()).await;
     while let Some(state) = auth.changed().await {
         last = after_change(&inner, last, &state).await;
     }

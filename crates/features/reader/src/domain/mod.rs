@@ -7,10 +7,19 @@
 mod builder;
 mod link;
 mod model;
+mod ports;
+mod session;
 
 pub use crate::domain::builder::{Builder, Event, Kind, Opening};
 pub use crate::domain::link::{image_source, link_target};
 pub use crate::domain::model::{
     Block, Document, ImageSource, InvalidReference, LinkTarget, ListKind, MAX_DEPTH,
     MAX_INPUT_BYTES, ParseError, Span, TextFormat,
+};
+pub use crate::domain::ports::{
+    ChapterManifests, DownloadedChapter, DownloadedChapters, PageFailure, PageFiles, PageRequest,
+    PortFuture,
+};
+pub use crate::domain::session::{
+    ContentType, Failure, Loaded, NotReady, PageError, PageInfo, Source, State,
 };

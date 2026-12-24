@@ -11,6 +11,11 @@
 //! No response body is decoded: no decompression feature of reqwest is enabled, so a
 //! `Content-Encoding` the server sets reaches the caller with the bytes as sent.
 //!
+//! A redirect from https to http is refused for every request ([`HttpError::RedirectRefused`])
+//! unless [`RequestBuilder::allow_downgrade`]. A probe of an address the user typed is
+//! [`RequestBuilder::same_origin_only`], [`RequestBuilder::bare`] and has a
+//! [`RequestBuilder::deadline`].
+//!
 //! A body too large for memory is read with [`RequestBuilder::send_stream`]: the same request
 //! rules, and the bytes handed over chunk by chunk, as the server sent them.
 //!
@@ -46,7 +51,7 @@ pub use client::{Config, Http};
 pub use constants::endpoint;
 pub use error::{BaseUrlAlreadySet, BuildError, HttpError};
 pub use reachability::Reachability;
-pub use request::{RequestBuilder, Target, Timeouts};
+pub use request::{Credentials, Downgrade, Reach, RequestBuilder, Target, Timeouts};
 pub use response::{Download, Response};
 pub use transport::{Reply, ReplyFuture, SentRequest, TransportFailure, WireResponse};
 pub use watch::Watch;

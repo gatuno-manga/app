@@ -41,6 +41,21 @@ pub enum HttpError {
     /// A redirect chain did not end.
     #[error("too many redirects")]
     TooManyRedirects,
+    /// A redirect was not followed: it led to another origin of a request that stays on one, or
+    /// from https to http.
+    #[error("redirect refused")]
+    RedirectRefused,
+    /// A redirect from `http://host` to `https://host` of the same host was not followed by a
+    /// request that stays on its origin. `port` is the one of the https target, `None` for the
+    /// default.
+    #[error("redirect to https refused")]
+    UpgradeRefused {
+        /// The port of the https target.
+        port: Option<u16>,
+    },
+    /// The total deadline of the request passed.
+    #[error("deadline exceeded")]
+    DeadlineExceeded,
     /// The server answered a GraphQL call with a list of errors. Any data beside them is
     /// dropped.
     #[error("the GraphQL answer lists errors")]
@@ -60,9 +75,11 @@ impl HttpError {
             Self::InvalidRequest | Self::TooLarge => ErrorCode::Validation,
             Self::Status { code, .. } => code,
             Self::Offline => ErrorCode::Offline,
-            Self::Transient => ErrorCode::Transient,
+            Self::Transient | Self::DeadlineExceeded => ErrorCode::Transient,
             Self::Tls => ErrorCode::Tls,
             Self::TooManyRedirects | Self::Graphql | Self::Malformed => ErrorCode::ServerError,
+            // A refused redirect fails like a chain that did not end.
+            Self::RedirectRefused | Self::UpgradeRefused { .. } => Self::TooManyRedirects.code(),
         }
     }
 

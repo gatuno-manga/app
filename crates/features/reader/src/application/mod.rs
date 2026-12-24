@@ -1,4 +1,14 @@
 //! Application layer of the reader feature: use cases.
+//!
+//! [`Session`] is one opened chapter (#473): where it comes from and how each page is had.
+//! [`Screen`] is the object of the reader screen: the state a new subscriber sees at once, the
+//! commands, and the one session of the chapter it shows.
+
+mod screen;
+mod session;
+
+pub use crate::application::screen::{Screen, Start};
+pub use crate::application::session::{Ports, Session, Unopened};
 
 use crate::domain::{Document, MAX_INPUT_BYTES, ParseError, TextFormat};
 

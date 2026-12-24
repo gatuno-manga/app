@@ -1,0 +1,131 @@
+//! The source order: the downloaded copy first, the online path else (`READ-O1`).
+
+use gatuno_downloads::{Availability, Reading};
+use gatuno_reader::domain::{ContentType, PageError, Source, State as Shown};
+use std::sync::Arc;
+
+use super::common::{
+    PNG, chapter, download, mount_images, page_requests, rig, run, settled, unreachable,
+};
+
+fn loaded(state: &Shown) -> &gatuno_reader::domain::Loaded {
+    match state {
+        Shown::Loaded(found) => found,
+        other => panic!("the chapter did not open: {other:?}"),
+    }
+}
+
+#[test]
+fn a_downloaded_chapter_opens_from_disk_with_the_server_answering() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 2).await;
+        let files = download(&rig, 1, 2).await;
+        let screen = rig.reader.open(chapter(1), None);
+        let state = settled(&screen).await;
+        assert_eq!(loaded(&state).source, Source::Downloaded);
+        assert_eq!(loaded(&state).content_type, ContentType::Image);
+        assert_eq!(loaded(&state).pages.len(), 2);
+        assert_eq!(
+            screen.page(1).await.expect("page"),
+            files.get(1).cloned().expect("file")
+        );
+        assert_eq!(
+            page_requests(&rig.api).await,
+            0,
+            "no page came from the server"
+        );
+        assert_eq!(
+            std::fs::read(files.first().expect("file")).expect("bytes"),
+            PNG
+        );
+    });
+}
+
+#[test]
+fn a_downloaded_chapter_opens_with_the_server_not_answering() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 2).await;
+        download(&rig, 1, 2).await;
+        unreachable(&rig);
+        let screen = rig.reader.open(chapter(1), Some(1));
+        let state = settled(&screen).await;
+        assert_eq!(loaded(&state).source, Source::Downloaded);
+        assert_eq!(loaded(&state).start_page, 1);
+        assert!(screen.page(0).await.is_ok());
+        assert_eq!(page_requests(&rig.api).await, 0);
+    });
+}
+
+#[test]
+fn a_broken_download_falls_back_to_the_online_path_and_is_paused() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 2).await;
+        let files = download(&rig, 1, 2).await;
+        std::fs::remove_file(files.first().expect("file")).expect("deleted");
+        let screen = rig.reader.open(chapter(1), None);
+        let state = settled(&screen).await;
+        assert_eq!(loaded(&state).source, Source::Online);
+        let page = screen.page(0).await.expect("page");
+        assert!(!files.contains(&page), "from the page cache");
+        assert_eq!(page_requests(&rig.api).await, 1);
+        let reading = Reading::build(Arc::clone(&rig.downloads), Arc::clone(&rig.content));
+        let availability = reading.availability(&chapter(1)).expect("availability");
+        assert_eq!(
+            availability,
+            Availability::NotDownloaded,
+            "paused, no longer done"
+        );
+    });
+}
+
+#[test]
+fn a_downloaded_page_reported_undecodable_sends_the_session_online() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 2).await;
+        let files = download(&rig, 1, 2).await;
+        let screen = rig.reader.open(chapter(1), None);
+        settled(&screen).await;
+        let served = screen.page(0).await.expect("page");
+        assert!(files.contains(&served), "from the download");
+        screen.report_page_undecodable(0).await;
+        let page = screen.page(0).await.expect("read online");
+        assert!(!files.contains(&page), "from the page cache");
+        assert_eq!(page_requests(&rig.api).await, 1);
+    });
+}
+
+#[test]
+fn a_file_lost_after_the_chapter_opened_sends_the_session_online() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 2).await;
+        let files = download(&rig, 1, 2).await;
+        let screen = rig.reader.open(chapter(1), None);
+        settled(&screen).await;
+        assert!(screen.page(0).await.is_ok());
+        std::fs::remove_file(files.get(1).expect("file")).expect("deleted");
+        let page = screen.page(1).await.expect("read online");
+        assert!(!files.contains(&page));
+        assert_eq!(page_requests(&rig.api).await, 1);
+        // Page 0 is online from now on too: the download is paused.
+        let first = screen.page(0).await.expect("page");
+        assert!(!files.contains(&first));
+        assert_eq!(page_requests(&rig.api).await, 2);
+    });
+}
+
+#[test]
+fn a_chapter_that_is_not_downloaded_is_read_online_even_when_the_server_is_slow_to_answer() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 1).await;
+        let screen = rig.reader.open(chapter(1), None);
+        let state = settled(&screen).await;
+        assert_eq!(loaded(&state).source, Source::Online);
+        assert_eq!(screen.page(1).await, Err(PageError::OutOfRange));
+    });
+}
