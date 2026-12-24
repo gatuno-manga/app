@@ -88,6 +88,11 @@ impl Images {
     pub(crate) const fn over(gate: Gate, inner: Arc<gatuno_images::Images>) -> Self {
         Self { inner, gate }
     }
+
+    /// The crate's object, for the crates built over it.
+    pub(crate) fn inner(&self) -> Arc<gatuno_images::Images> {
+        Arc::clone(&self.inner)
+    }
 }
 
 #[uniffi::export]

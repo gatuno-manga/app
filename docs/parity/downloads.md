@@ -24,7 +24,7 @@ Downloads let a signed-in user save chapters for offline reading, with a native 
 - [ ] **DOWN-C18** Downloads belong to the configured server and are all deleted when the server URL changes; they survive sign-out. Source: `lib/features/downloads/domain/repositories/download_service.dart`
 - [ ] **DOWN-C19** Downloaded chapters are read from disk; page images load from the local file; a downloaded book keeps its cover and cached book row pinned. Source: `lib/features/downloads/data/repositories/downloaded_content_impl.dart`
 - [ ] **DOWN-C20** Total downloaded count and size is available for display. Source: `lib/features/downloads/domain/repositories/download_service.dart:40`
-- [ ] **DOWN-C21** After a backup restore (records without files) planned chapters are detected as lost: done becomes paused, active ones are planned again. Source: `lib/features/downloads/data/repositories/download_manager.dart`
+- [ ] **DOWN-C21** At start, a done record whose file is missing, or whose length on disk differs from the length stored in the record, is detected as lost: done becomes paused, active ones are planned again. The cause is any missing or short file (a kill during a write, a full disk, a cleared directory), not only a backup restore, which the native app does not have (#462). Source: `lib/features/downloads/data/repositories/download_manager.dart`
 
 ## Routes and guards
 

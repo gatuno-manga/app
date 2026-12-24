@@ -1,0 +1,216 @@
+//! The records in the store: the tables of the crate's own migration set, and the reads and
+//! writes over them. Everything lives in the store directory, so a sign-out keeps it and a
+//! server change removes it with no code here; the crate has no wipe hook.
+
+use std::sync::Arc;
+
+use gatuno_core::{BookId, ChapterId};
+use gatuno_store::rusqlite::{self, Connection, Row};
+use gatuno_store::{Database, Migration};
+
+use super::encoding::{Columns, decode, encode};
+use crate::domain::{ByteCount, FileName, FileRecord, Record, Records, State, StoreFailure};
+
+/// The migrations of the crate's set.
+///
+/// `downloads_chapters` holds one row per chapter with a download, in queue order (`seq`, kept
+/// when the row is written again). It names its book by id and has no foreign key to the tables
+/// of `content`: the store allows none across sets, and a book with a download keeps its row
+/// through the cover pin. `downloads_files` lists the files of a chapter by their final names,
+/// with the length once the file is complete.
+pub const MIGRATIONS: &[Migration] = &[Migration {
+    version: 1,
+    sql: "CREATE TABLE downloads_chapters (\
+              seq INTEGER PRIMARY KEY AUTOINCREMENT, \
+              chapter_id TEXT NOT NULL UNIQUE, \
+              book_id TEXT NOT NULL, \
+              state TEXT NOT NULL CHECK (state IN \
+                  ('queued', 'running', 'paused', 'failed', 'done')), \
+              waiting TEXT CHECK (waiting IN ('unmetered_network', 'connection')), \
+              failure TEXT CHECK (failure IN \
+                  ('sign_in_again', 'storage_full', 'not_found', 'timed_out', 'server', 'unknown')), \
+              files_finished INTEGER NOT NULL DEFAULT 0, \
+              files_planned INTEGER NOT NULL DEFAULT 0, \
+              CHECK (waiting IS NULL OR state = 'queued'), \
+              CHECK ((state = 'failed') = (failure IS NOT NULL))); \
+          CREATE INDEX downloads_chapters_book ON downloads_chapters (book_id); \
+          CREATE TABLE downloads_files (\
+              chapter_id TEXT NOT NULL REFERENCES downloads_chapters (chapter_id) ON DELETE CASCADE, \
+              position INTEGER NOT NULL, \
+              name TEXT NOT NULL, \
+              length INTEGER CHECK (length IS NULL OR length >= 0), \
+              PRIMARY KEY (chapter_id, name));",
+}];
+
+/// The records over the store.
+#[derive(Debug, Clone)]
+pub struct StoredRecords {
+    database: Arc<Database>,
+}
+
+impl StoredRecords {
+    /// The records in the store of `database`.
+    #[must_use]
+    pub const fn new(database: Arc<Database>) -> Self {
+        Self { database }
+    }
+
+    fn query(&self, sql: &str, key: Option<&str>) -> Result<Vec<Record>, StoreFailure> {
+        let connection = self.database.connection();
+        let found = read(&connection, sql, key);
+        drop(connection);
+        found.map_err(|cause| failed(&cause))
+    }
+}
+
+const SELECT: &str = "SELECT chapter_id, book_id, state, waiting, failure, files_finished, \
+                      files_planned FROM downloads_chapters";
+
+fn read(connection: &Connection, sql: &str, key: Option<&str>) -> rusqlite::Result<Vec<Record>> {
+    let mut statement = connection.prepare_cached(sql)?;
+    let rows = match key {
+        Some(text) => statement.query_map([text], head),
+        None => statement.query_map([], head),
+    }?;
+    let heads = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    heads
+        .into_iter()
+        .flatten()
+        .map(|found| with_files(connection, found))
+        .collect()
+}
+
+/// A record without its files, `Ok(None)` for a row this version cannot read.
+fn head(each: &Row<'_>) -> rusqlite::Result<Option<Record>> {
+    let chapter: String = each.get(0)?;
+    let book: String = each.get(1)?;
+    let (state, waiting, failure): (String, Option<String>, Option<String>) =
+        (each.get(2)?, each.get(3)?, each.get(4)?);
+    let (finished, planned): (u32, u32) = (each.get(5)?, each.get(6)?);
+    let columns = Columns {
+        state: &state,
+        waiting: waiting.as_deref(),
+        failure: failure.as_deref(),
+        finished,
+        planned,
+    };
+    Ok(assemble(&chapter, &book, decode(&columns)))
+}
+
+fn assemble(chapter: &str, book: &str, state: Option<State>) -> Option<Record> {
+    let (chapter, book) = (ChapterId::new(chapter).ok()?, BookId::new(book).ok()?);
+    state.map(|found| Record {
+        state: found,
+        ..Record::queued(chapter, book)
+    })
+}
+
+fn with_files(connection: &Connection, mut record: Record) -> rusqlite::Result<Record> {
+    let sql = "SELECT name, length FROM downloads_files WHERE chapter_id = ?1 ORDER BY position";
+    let mut statement = connection.prepare_cached(sql)?;
+    let rows = statement.query_map([record.chapter.as_str()], |each| {
+        Ok((each.get::<_, String>(0)?, each.get::<_, Option<i64>>(1)?))
+    })?;
+    let pairs = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    record.files = pairs.into_iter().filter_map(file).collect();
+    Ok(record)
+}
+
+fn file((name, length): (String, Option<i64>)) -> Option<FileRecord> {
+    let name = FileName::new(&name).ok()?;
+    Some(FileRecord {
+        name,
+        length: length
+            .and_then(|bytes| u64::try_from(bytes).ok())
+            .map(ByteCount::new),
+    })
+}
+
+fn failed(cause: &rusqlite::Error) -> StoreFailure {
+    tracing::warn!(%cause, "the downloads store failed");
+    StoreFailure
+}
+
+fn write(connection: &mut Connection, record: &Record) -> rusqlite::Result<()> {
+    let transaction = connection.transaction()?;
+    upsert(&transaction, record)?;
+    transaction.execute(
+        "DELETE FROM downloads_files WHERE chapter_id = ?1",
+        [record.chapter.as_str()],
+    )?;
+    insert_files(&transaction, record)?;
+    transaction.commit()
+}
+
+fn upsert(connection: &Connection, record: &Record) -> rusqlite::Result<()> {
+    let columns = encode(record.state);
+    let sql = "INSERT INTO downloads_chapters \
+               (chapter_id, book_id, state, waiting, failure, files_finished, files_planned) \
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+               ON CONFLICT (chapter_id) DO UPDATE SET book_id = ?2, state = ?3, waiting = ?4, \
+               failure = ?5, files_finished = ?6, files_planned = ?7";
+    connection.execute(
+        sql,
+        (
+            record.chapter.as_str(),
+            record.book.as_str(),
+            columns.state,
+            columns.waiting,
+            columns.failure,
+            columns.finished,
+            columns.planned,
+        ),
+    )?;
+    Ok(())
+}
+
+fn insert_files(connection: &Connection, record: &Record) -> rusqlite::Result<()> {
+    let sql = "INSERT INTO downloads_files (chapter_id, position, name, length) \
+               VALUES (?1, ?2, ?3, ?4)";
+    let mut statement = connection.prepare_cached(sql)?;
+    let positions = (0_u32..).zip(&record.files);
+    positions.into_iter().try_for_each(|(position, each)| {
+        let length = each
+            .length
+            .map(|count| i64::try_from(count.get()).unwrap_or(i64::MAX));
+        statement
+            .execute((
+                record.chapter.as_str(),
+                position,
+                each.name.as_str(),
+                length,
+            ))
+            .map(drop)
+    })
+}
+
+impl Records for StoredRecords {
+    fn get(&self, chapter: &ChapterId) -> Result<Option<Record>, StoreFailure> {
+        let sql = format!("{SELECT} WHERE chapter_id = ?1");
+        Ok(self.query(&sql, Some(chapter.as_str()))?.into_iter().next())
+    }
+
+    fn of_book(&self, book: &BookId) -> Result<Vec<Record>, StoreFailure> {
+        let sql = format!("{SELECT} WHERE book_id = ?1 ORDER BY seq");
+        self.query(&sql, Some(book.as_str()))
+    }
+
+    fn all(&self) -> Result<Vec<Record>, StoreFailure> {
+        self.query(&format!("{SELECT} ORDER BY seq"), None)
+    }
+
+    fn save(&self, record: &Record) -> Result<(), StoreFailure> {
+        let mut connection = self.database.connection();
+        let written = write(&mut connection, record);
+        drop(connection);
+        written.map_err(|cause| failed(&cause))
+    }
+
+    fn remove(&self, chapter: &ChapterId) -> Result<(), StoreFailure> {
+        let connection = self.database.connection();
+        let sql = "DELETE FROM downloads_chapters WHERE chapter_id = ?1";
+        let removed = connection.execute(sql, [chapter.as_str()]);
+        drop(connection);
+        removed.map(drop).map_err(|cause| failed(&cause))
+    }
+}

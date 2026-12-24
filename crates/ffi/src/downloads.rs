@@ -1,7 +1,8 @@
 //! `UniFFI` bindings of the `gatuno-downloads` crate.
 //!
-//! Empty until the crate's own task fills it: records, objects and error mapping go here and
-//! in no other file.
+//! Empty until a task exports the queue: `gatuno-downloads` has Rust callers only (book details,
+//! settings, the reader), and records, objects and error mapping for Kotlin go here and in no
+//! other file.
 
 use crate::gate::Gate;
 
@@ -15,9 +16,9 @@ pub struct Downloads {
 
 impl Downloads {
     /// Builds the object over the crate's own.
-    pub(crate) const fn build(gate: Gate) -> Self {
+    pub(crate) fn build(gate: Gate, wiring: gatuno_downloads::Wiring) -> Self {
         Self {
-            _inner: gatuno_downloads::Downloads::build(),
+            _inner: gatuno_downloads::Downloads::build(wiring),
             _gate: gate,
         }
     }

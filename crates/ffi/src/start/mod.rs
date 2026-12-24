@@ -71,6 +71,7 @@ fn migration_sets() -> Vec<MigrationSet> {
         gatuno_images::Images::set(),
         gatuno_account::Account::set(),
         gatuno_content::Content::set(),
+        gatuno_downloads::Downloads::set(),
         gatuno_progress::Progress::set(),
     ]
 }
@@ -223,10 +224,11 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
     let each = Order { steps, gate };
     let landing = found.landing;
     // `capabilities` takes the record, and `preferences` is built after it.
-    let settings = (
-        config.settings_file.clone(),
-        Arc::clone(&config.secret_store),
-    );
+    let settings = Home {
+        settings_file: config.settings_file.clone(),
+        secrets: Arc::clone(&config.secret_store),
+        download_dir: config.download_dir.as_path().to_path_buf(),
+    };
     let capabilities = capabilities(config, &found, &each)?;
     let domains = domains(&capabilities, &each, &settings);
     let entries = Entries::new(capabilities.session.inner(), capabilities.http.inner());
@@ -344,21 +346,41 @@ fn content_wiring(
     }
 }
 
-/// The settings file and the secret store, which is where `preferences` keeps its values.
-type SettingsHome = (SettingsFile, Arc<dyn gatuno_session::SecretStore>);
+/// What the domain crates are built over besides the capabilities: the settings file and the
+/// secret store, which is where `preferences` keeps its values, and the download directory.
+struct Home {
+    settings_file: SettingsFile,
+    secrets: Arc<dyn gatuno_session::SecretStore>,
+    download_dir: std::path::PathBuf,
+}
 
-fn domains(built: &Capabilities, each: &Order<'_>, settings: &SettingsHome) -> Domains {
-    let (file, secrets) = settings;
+/// What `downloads` is built over: the store, `content`, the cover pins and the directory.
+fn downloads_wiring(
+    built: &Capabilities,
+    content: &Arc<gatuno_content::Content>,
+    directory: std::path::PathBuf,
+) -> gatuno_downloads::Wiring {
+    let covers = gatuno_content::StoredCovers::new(built.store.database(), built.images.inner());
+    gatuno_downloads::Wiring {
+        directory,
+        database: built.store.database(),
+        content: Arc::clone(content),
+        covers: Arc::new(covers),
+    }
+}
+
+fn domains(built: &Capabilities, each: &Order<'_>, home: &Home) -> Domains {
     let preferences = preferences::Preferences::open(
         each.gate_for("preferences"),
-        file.as_path(),
-        Arc::clone(secrets),
+        home.settings_file.as_path(),
+        Arc::clone(&home.secrets),
     );
     let account = account::Account::open(each.gate_for("account"), account_wiring(built));
     let content = content::Content::build(
         each.gate_for("content"),
         content_wiring(built, preferences.shared_settings()),
     );
+    let wiring = downloads_wiring(built, &content.inner(), home.download_dir.clone());
     Domains {
         preferences: Arc::new(preferences),
         account: Arc::new(account),
@@ -368,7 +390,10 @@ fn domains(built: &Capabilities, each: &Order<'_>, settings: &SettingsHome) -> D
             built.store.database(),
             built.session.inner(),
         )),
-        downloads: Arc::new(downloads::Downloads::build(each.gate_for("downloads"))),
+        downloads: Arc::new(downloads::Downloads::build(
+            each.gate_for("downloads"),
+            wiring,
+        )),
     }
 }
 

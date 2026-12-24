@@ -1,0 +1,80 @@
+//! The ports of the crate. `adapters` implements them over the store, `content` and the disk.
+
+use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
+
+use gatuno_core::{BookId, ChapterId};
+
+use crate::domain::error::{CatalogError, StoreFailure};
+use crate::domain::file::{ByteCount, FileName};
+use crate::domain::record::Record;
+
+/// The future an async port call returns.
+pub type PortFuture<'port, T> = Pin<Box<dyn Future<Output = T> + Send + 'port>>;
+
+/// The records of the downloads.
+pub trait Records: Send + Sync + fmt::Debug {
+    /// The record of a chapter.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn get(&self, chapter: &ChapterId) -> Result<Option<Record>, StoreFailure>;
+
+    /// The records of a book, in queue order.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn of_book(&self, book: &BookId) -> Result<Vec<Record>, StoreFailure>;
+
+    /// Every record, in queue order: the order in which chapters were first queued.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn all(&self) -> Result<Vec<Record>, StoreFailure>;
+
+    /// Writes the record whole, its files with it. A chapter keeps its place in the queue.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not write it.
+    fn save(&self, record: &Record) -> Result<(), StoreFailure>;
+
+    /// Removes the record and its files; a record that is not there is not an error.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not remove it.
+    fn remove(&self, chapter: &ChapterId) -> Result<(), StoreFailure>;
+}
+
+/// One page of the chapter ids of a book.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CatalogPage {
+    /// The chapters of the page.
+    pub chapters: Vec<ChapterId>,
+    /// The cursor of the next page, `None` on the last.
+    pub next: Option<String>,
+}
+
+/// What the crate needs to know of the chapters of `content`.
+pub trait Catalog: Send + Sync + fmt::Debug {
+    /// The book of a chapter this device has seen, from the cache.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the cache could not answer.
+    fn book_of(&self, chapter: &ChapterId) -> Result<Option<BookId>, StoreFailure>;
+
+    /// A page of the chapter list of a book, from `cursor` (`None`: the first page). A list that
+    /// came from the cache because the server was unreachable is
+    /// [`CatalogError::NeedsConnection`]: it may be a part.
+    fn page<'port>(
+        &'port self,
+        book: &'port BookId,
+        cursor: Option<&'port str>,
+    ) -> PortFuture<'port, Result<CatalogPage, CatalogError>>;
+}
+
+/// The files on the disk, read from their metadata alone.
+pub trait Files: Send + Sync + fmt::Debug {
+    /// The length of a file under its final name, `None` when there is none.
+    fn length(&self, chapter: &ChapterId, name: &FileName) -> Option<ByteCount>;
+}
