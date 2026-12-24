@@ -16,8 +16,8 @@ dependencyResolutionManagement {
         // runners (#670, #721). Plugins and build-logic stay on Central (see pluginManagement).
         // Gradle falls through to the next repository only on a 404, so a mirror outage fails
         // resolution: the mirror is a hard dependency of CI. Its .sha1/.sha256 files come from the
-        // same origin, so they catch corruption, not a stale or compromised mirror (dependency
-        // verification is a separate follow-up). Unset locally.
+        // same origin, so they catch corruption only; gradle/verification-metadata.xml (checksums
+        // taken from Central) is what catches a stale or compromised mirror. Unset locally.
         providers.environmentVariable("GATUNO_MAVEN_MIRROR").orNull?.takeIf { it.isNotBlank() }?.let { url ->
             maven(url) { name = "MavenCentralMirror" }
         }

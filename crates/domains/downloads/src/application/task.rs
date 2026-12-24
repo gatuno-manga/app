@@ -12,7 +12,8 @@ use crate::application::downloads::Downloads;
 use crate::application::engine::Shared;
 use crate::domain::{
     Body, ByteCount, DownloadError, Event, Failure, FetchFailure, FileRecord, Finished, Incoming,
-    Limits, Partial, PlanFailure, Progress, Source, Waiting, WriteFailure, has_room, is_complete,
+    Limits, Partial, PlanFailure, Progress, Source, Verdict, Waiting, WriteFailure, has_room,
+    is_complete,
 };
 
 /// Why the work of a chapter stops before its end.
@@ -22,6 +23,9 @@ pub(super) enum Stop {
     Failed(Failure),
     /// The server cannot be reached: the chapter waits for it.
     Offline,
+    /// The rule of the book type no longer allows the next file (`DOWN-G4`): the chapter waits
+    /// for the unmetered network, with the files it finished kept.
+    Held,
     /// Nobody wants the work any more: the chapter was paused or deleted, or the session is over.
     Dropped,
 }
@@ -116,6 +120,18 @@ impl Task {
         let current = self.shared.gear.scopes.current();
         let same = self.scope.is_current(&current);
         same.then_some(()).ok_or(Stop::Dropped)
+    }
+
+    /// Lets a file start only while the rule of the book type allows it (`DOWN-C13`). The
+    /// engine gates a chapter before it takes a slot; this is the gate in front of each file of
+    /// a chapter that already runs, so a file in transfer ends and the next one holds.
+    fn admit(&self) -> Result<(), Stop> {
+        let gear = &self.shared.gear;
+        let book = gear.kinds.book_type_of(&self.chapter);
+        match gear.policy.current().verdict(book) {
+            Verdict::Allow => Ok(()),
+            Verdict::Hold => Err(Stop::Held),
+        }
     }
 
     async fn process(&self) -> Result<(), Stop> {
@@ -255,6 +271,8 @@ async fn fetch(task: &Task, source: &Source) -> Result<ByteCount, Stop> {
     let mut last = FetchFailure::Unknown;
     for tried in 0..task.limits().file_tries {
         pause(task, tried).await;
+        // A hold before a retry ends the work as held, so it spends no try and fails nothing.
+        task.admit()?;
         match task.attempt(source).await {
             Ok(length) => return Ok(length),
             Err(Try::Final(stop)) => return Err(stop),
@@ -281,6 +299,7 @@ fn settle(task: &Task, ended: Result<(), Stop>) {
     let event = match ended {
         Err(Stop::Failed(failure)) => Some(Event::Stopped(failure)),
         Err(Stop::Offline) => Some(Event::Blocked(Waiting::Connection)),
+        Err(Stop::Held) => Some(Event::Blocked(Waiting::UnmeteredNetwork)),
         Ok(()) | Err(Stop::Dropped) => None,
     };
     if let Some(event) = event.filter(|_| task.guard().is_ok()) {

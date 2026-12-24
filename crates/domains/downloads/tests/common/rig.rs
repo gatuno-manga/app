@@ -11,18 +11,21 @@ use std::time::Duration;
 
 use gatuno_content::{Content, Wiring as ContentWiring};
 use gatuno_core::{BookId, ChapterId, ServerAddress};
+use gatuno_device::{
+    AppState, CanAuthenticate, Device, ElapsedRealtime, Lifecycle, NetworkKind, StartValues,
+};
 use gatuno_downloads::{
-    ByteCount, ContentManifests, DiskFiles, DiskSink, Downloads, Engine, Gear, HttpNetwork,
-    HttpReach, Limits, Manifests, Network, Ports, Reach, Request, Selection, SessionScopes, Sink,
-    State, StoredRecords,
+    ByteCount, ContentManifests, DevicePolicy, DiskFiles, DiskSink, Downloads, Engine, Gear,
+    HttpNetwork, HttpReach, Kinds, Limits, Manifests, Network, Ports, Reach, Request, Selection,
+    SessionScopes, Sink, State, StoredRecords,
 };
 use gatuno_http::{Config, Http};
-use gatuno_preferences::SensitiveContent;
+use gatuno_preferences::{SensitiveContent, Settings};
 use gatuno_session::{Session, TestAuth};
 use gatuno_store::Database;
 use gatuno_testkit::wiremock::matchers::{method, path};
 use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
-use gatuno_testkit::{FakeSecretStore, HttpMock};
+use gatuno_testkit::{FakeBiometricPrompt, FakeSecretStore, HttpMock};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -69,6 +72,10 @@ pub struct Setup {
     pub network: Option<Arc<dyn Network>>,
     /// An earlier start.
     pub before: Option<Before>,
+    /// The book types of the test.
+    pub kinds: Option<Arc<dyn Kinds>>,
+    /// The network the device starts on.
+    pub network_kind: NetworkKind,
 }
 
 impl Setup {
@@ -83,6 +90,8 @@ impl Setup {
             manifests: None,
             network: None,
             before: None,
+            kinds: None,
+            network_kind: NetworkKind::Unmetered,
         }
     }
 }
@@ -104,6 +113,10 @@ pub struct Rig {
     pub database: Arc<Database>,
     /// The download directory.
     pub directory: TempDir,
+    /// The settings the rules are read from, on a temporary directory.
+    pub settings: Arc<Settings>,
+    /// The device the shell feeds the network through.
+    pub device: Arc<Device>,
 }
 
 /// The session and the client of a start of the app on `api`.
@@ -120,7 +133,7 @@ pub fn parts(api: &str) -> (Arc<Session>, Arc<Http>) {
     (session, Arc::new(Http::build(config).expect("client")))
 }
 
-fn content_over(database: &Arc<Database>, session: &Arc<Session>, http: &Arc<Http>) -> Content {
+fn settings_on_disk() -> Arc<Settings> {
     let dir = tempfile::tempdir().expect("dir");
     let file = dir.path().join("settings.json");
     let _kept = dir.keep();
@@ -128,12 +141,45 @@ fn content_over(database: &Arc<Database>, session: &Arc<Session>, http: &Arc<Htt
     settings
         .set_sensitive_content(SensitiveContent::Shown)
         .expect("value");
+    Arc::new(settings)
+}
+
+fn device_on(kind: NetworkKind) -> Arc<Device> {
+    let start = StartValues {
+        lifecycle: Lifecycle {
+            state: AppState::Foreground,
+            elapsed: ElapsedRealtime::from_millis(0),
+        },
+        network: kind,
+        can_authenticate: CanAuthenticate::Nothing,
+    };
+    Arc::new(Device::with_port(
+        Arc::new(FakeBiometricPrompt::default()),
+        start,
+    ))
+}
+
+fn content_over(
+    database: &Arc<Database>,
+    (session, http): (&Arc<Session>, &Arc<Http>),
+    settings: &Arc<Settings>,
+) -> Content {
     Content::build(ContentWiring {
         database: Arc::clone(database),
         session: Arc::clone(session),
         http: Arc::clone(http),
-        settings: Arc::new(settings),
+        settings: Arc::clone(settings),
     })
+}
+
+/// Every chapter is of the default type: untyped, so the rule of "other".
+#[derive(Debug)]
+struct Untyped;
+
+impl Kinds for Untyped {
+    fn book_type_of(&self, _: &ChapterId) -> gatuno_preferences::BookType {
+        gatuno_preferences::BookType::Other
+    }
 }
 
 fn sink_of(root: PathBuf, fault: Option<Mode>) -> Arc<dyn Sink> {
@@ -147,11 +193,15 @@ fn sink_of(root: PathBuf, fault: Option<Mode>) -> Arc<dyn Sink> {
 struct Built {
     gear: Gear,
     session: Arc<Session>,
+    settings: Arc<Settings>,
+    device: Arc<Device>,
 }
 
 fn gear_over(setup: &mut Setup, database: &Arc<Database>, root: &Path) -> Built {
     let (session, http) = parts(&setup.api);
-    let content = content_over(database, &session, &http);
+    let (settings, device) = (settings_on_disk(), device_on(setup.network_kind));
+    let content = content_over(database, (&session, &http), &settings);
+    let kinds = setup.kinds.take();
     let manifests = setup.manifests.take();
     let network = setup.network.take();
     let reach = setup.reach.take();
@@ -161,8 +211,18 @@ fn gear_over(setup: &mut Setup, database: &Arc<Database>, root: &Path) -> Built 
         sink: sink_of(root.to_path_buf(), setup.fault),
         reach: reach.unwrap_or_else(|| Arc::new(HttpReach::new(http))),
         scopes: Arc::new(SessionScopes::new(Arc::clone(&session))),
+        policy: Arc::new(DevicePolicy::new(
+            Arc::clone(&settings),
+            Arc::clone(&device),
+        )),
+        kinds: kinds.unwrap_or_else(|| Arc::new(Untyped)),
     };
-    Built { gear, session }
+    Built {
+        gear,
+        session,
+        settings,
+        device,
+    }
 }
 
 fn downloads_over(
@@ -207,6 +267,8 @@ pub fn rig(mut setup: Setup) -> Rig {
         session: built.session,
         database,
         directory,
+        settings: built.settings,
+        device: built.device,
     }
 }
 

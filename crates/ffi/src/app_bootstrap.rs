@@ -7,6 +7,7 @@
 //! generated code would shadow it.
 
 use gatuno_app::bootstrap::{self, ApiVersion, FirstSetup};
+use gatuno_app::navigation::Navigation;
 use gatuno_core::ErrorCode;
 
 use crate::app::App;
@@ -97,13 +98,21 @@ impl App {
     /// The typed failure, or the code of the gate.
     pub async fn first_set_up(&self, url: String) -> Result<(), FirstSetupError> {
         let setup = self.first_set_up_handle();
+        let navigation = self.navigation().clone();
         let gate = self.gate().clone();
-        gate.run(set_up(setup, url)).await
+        gate.run(set_up(setup, navigation, url)).await
     }
 }
 
-async fn set_up(setup: FirstSetup, url: String) -> Result<(), FirstSetupError> {
-    setup.run(&url).await.map_err(FirstSetupError::from)
+async fn set_up(
+    setup: FirstSetup,
+    navigation: Navigation,
+    url: String,
+) -> Result<(), FirstSetupError> {
+    setup.run(&url).await.map_err(FirstSetupError::from)?;
+    // The start destination changes from welcome to home (`WELC-C5`).
+    navigation.server_saved();
+    Ok(())
 }
 
 #[cfg(test)]
