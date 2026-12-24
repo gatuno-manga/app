@@ -3,6 +3,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use gatuno_app::bootstrap::{Bootstrap, Landing};
 use gatuno_app::config::{
@@ -406,6 +407,19 @@ fn a_refresh_of_the_built_core_reaches_the_refresh_endpoint() {
         .find(|request| request.starts_with("post /auth/refresh "))
         .unwrap();
     assert!(refresh.contains("cookie: refreshtoken=held"));
+}
+
+#[test]
+fn a_lifecycle_change_of_the_built_core_reaches_the_wiring() {
+    // #588: the start holds the wiring, so a foreground makes the client probe the server.
+    let directory = TempDir::new().unwrap();
+    let (origin, requests) = local_server();
+    let started = start(config_under(&directory), &on_server(origin)).unwrap();
+    while requests.recv_timeout(Duration::from_millis(500)).is_ok() {}
+    let device = started.crates.capabilities.device.inner();
+    device.set_lifecycle(AppState::Foreground, ElapsedRealtime::from_millis(1));
+    let probe = requests.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(probe.starts_with("get /health/liveness"), "{probe}");
 }
 
 /// Sets its flag when dropped, so a test sees a task was torn down.

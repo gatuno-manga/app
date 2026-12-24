@@ -35,6 +35,11 @@ impl Device {
         }
     }
 
+    /// The crate's object, for the app crate's wiring.
+    pub(crate) fn inner(&self) -> Arc<gatuno_device::Device> {
+        Arc::clone(&self.inner)
+    }
+
     /// The Rust port over the interface the shell handed over.
     pub(crate) fn port(inner: Arc<dyn BiometricPrompt>) -> Arc<dyn gatuno_device::BiometricPrompt> {
         Arc::new(PromptAdapter(inner))
