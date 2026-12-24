@@ -62,3 +62,11 @@ internal val ImageIcon: ImageVector =
         "M11 9a2 2 0 1 1-4 0a2 2 0 0 1 4 0z",
         "m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21",
     )
+
+/** Lucide `arrow-left` (ISC), for a back action. */
+internal val ArrowLeftIcon: ImageVector =
+    lucide(
+        "ArrowLeft",
+        "m12 19-7-7 7-7",
+        "M19 12H5",
+    )
