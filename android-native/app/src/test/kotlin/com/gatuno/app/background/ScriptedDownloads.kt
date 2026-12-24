@@ -1,0 +1,61 @@
+package com.gatuno.app.background
+
+import com.gatuno.core.ffi.QueueEnd
+import com.gatuno.core.ffi.QueueSummary
+import com.gatuno.core.ffi.QueueSummaryListener
+import com.gatuno.core.ffi.QueueWorkListener
+import com.gatuno.core.ffi.Subscription
+import com.gatuno.core.ffi.Work
+import com.gatuno.testing.fakes.FakeDownloads
+import com.gatuno.testing.fakes.FakeSubscription
+import kotlinx.coroutines.CompletableDeferred
+
+/** A summary with [active] chapters running, [failed] failed and [done] done, and no file counted. */
+internal fun summary(
+    active: UInt = 0u,
+    failed: UInt = 0u,
+    done: UInt = 0u,
+) = QueueSummary(0u, active, 0u, failed, done, 0u, 0u)
+
+/** A [com.gatuno.core.ffi.Downloads] that a test drives: the run waits for [finish], and the watches are scripted. */
+internal class ScriptedDownloads(
+    var summaryNow: QueueSummary = summary(),
+    var workNow: Work = Work.IDLE,
+) : FakeDownloads() {
+    private val ending = CompletableDeferred<QueueEnd>()
+    val calls = mutableListOf<String>()
+    val workListeners = mutableListOf<QueueWorkListener>()
+
+    /** Ends the run with [end]. */
+    fun finish(end: QueueEnd) {
+        ending.complete(end)
+    }
+
+    override suspend fun runQueue(): QueueEnd {
+        calls += "runQueue"
+        return ending.await()
+    }
+
+    override fun stop() {
+        calls += "stop"
+    }
+
+    override suspend fun stopAndWait() {
+        calls += "stopAndWait"
+    }
+
+    override suspend fun pauseAll() {
+        calls += "pauseAll"
+    }
+
+    override fun subscribeQueueSummary(listener: QueueSummaryListener): Subscription {
+        listener.value(summaryNow)
+        return FakeSubscription()
+    }
+
+    override fun subscribeQueueWork(listener: QueueWorkListener): Subscription {
+        workListeners += listener
+        listener.value(workNow)
+        return FakeSubscription()
+    }
+}

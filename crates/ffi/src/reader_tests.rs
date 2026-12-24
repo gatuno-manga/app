@@ -124,6 +124,7 @@ pub(super) fn wired(runtime: &Runtime, directory: &TempDir, gate: Gate) -> Reade
         content: Arc::clone(&content),
         covers: Arc::new(covers),
         directory: directory.path().join("downloads"),
+        session,
     });
     let reading = gatuno_downloads::Reading::build(Arc::new(downloads), Arc::clone(&content));
     let progress = gatuno_progress::Progress::build(database_for_progress, Arc::clone(&session));

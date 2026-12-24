@@ -14,15 +14,16 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use gatuno_core::{ChapterId, RequestScope};
-use tokio::sync::{Semaphore, watch};
+use tokio::sync::{Notify, Semaphore, watch};
 use tokio::task::{self, AbortHandle, JoinError, JoinSet};
 
 use crate::application::downloads::Downloads;
 use crate::application::operations::{Cancelled, Operations};
 use crate::application::task::Task;
+use crate::application::watch::Watch;
 use crate::domain::{
     Event, Failure, Files, Kinds, Limits, Link, Manifests, Network, Policy, PolicyWatch, Queued,
-    Reach, ReachWatch, Record, Scopes, Sink, State, Terms, Verdict, Waiting,
+    Reach, ReachWatch, Record, ScopeWatch, Scopes, Sink, State, Terms, Verdict, Waiting, Work,
 };
 
 /// What the engine works through.
@@ -78,7 +79,7 @@ impl Shared {
 pub struct Engine {
     shared: Arc<Shared>,
     operations: Arc<Operations>,
-    live: Arc<AtomicBool>,
+    live: Arc<Live>,
 }
 
 /// A run was asked for while another one is live.
@@ -86,19 +87,46 @@ pub struct Engine {
 #[error("the engine is already running")]
 pub struct AlreadyRunning;
 
+/// Whether a run is live, and who waits for it to end.
+#[derive(Debug, Default)]
+struct Live {
+    flag: AtomicBool,
+    freed: Notify,
+}
+
+/// Waits for the end of the run when one is live, and says whether it did.
+async fn waited(live: &Live) -> bool {
+    // Registered before the flag is read, so an end in between is not missed.
+    let mut freed = std::pin::pin!(live.freed.notified());
+    freed.as_mut().enable();
+    let running = live.flag.load(Ordering::SeqCst);
+    if running {
+        freed.await;
+    }
+    running
+}
+
+/// Returns when no run is live.
+async fn until_free(live: &Live) {
+    while waited(live).await {}
+}
+
 /// The claim on being the one run; dropping it frees the engine for the next.
-struct Exclusive(Arc<AtomicBool>);
+struct Exclusive(Arc<Live>);
 
 impl Exclusive {
-    fn take(live: &Arc<AtomicBool>) -> Option<Self> {
-        let free = live.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst);
+    fn take(live: &Arc<Live>) -> Option<Self> {
+        let free = live
+            .flag
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst);
         free.ok().map(|_| Self(Arc::clone(live)))
     }
 }
 
 impl Drop for Exclusive {
     fn drop(&mut self) {
-        self.0.store(false, Ordering::SeqCst);
+        self.0.flag.store(false, Ordering::SeqCst);
+        self.0.freed.notify_waiters();
     }
 }
 
@@ -116,7 +144,7 @@ impl Engine {
                 reserved: AtomicU64::new(0),
             }),
             operations: Arc::new(Operations::default()),
-            live: Arc::new(AtomicBool::new(false)),
+            live: Arc::new(Live::default()),
         }
     }
 
@@ -130,6 +158,13 @@ impl Engine {
     /// end. The sign-out and the server change call it after the generation is bumped.
     pub fn cancel(&self, scope: &RequestScope) {
         self.operations.cancel(scope);
+    }
+
+    /// [`Engine::cancel`] for the scope of the session now, then waits until no run is live: no
+    /// transfer is left and the next run may start. Returns at once when none is live.
+    pub async fn cancel_and_wait(&self) {
+        self.cancel(&self.scope());
+        until_free(&self.live).await;
     }
 
     /// Reconciles the records with the disk, then runs the queue: plans the chapters that are
@@ -149,6 +184,39 @@ impl Engine {
         run.tasks.shutdown().await;
         Ok(ended.unwrap_or_else(|cancelled| cancelled))
     }
+
+    /// Runs the queue until no chapter is queued or running, then stops it and returns after
+    /// its transfers are gone: what the Worker and the foreground service call. A cancel or a
+    /// change of session ends it earlier, as [`Drained::Cancelled`].
+    ///
+    /// # Errors
+    /// [`AlreadyRunning`] when another run is live; nothing is touched.
+    pub async fn drain(&self) -> Result<Drained, AlreadyRunning> {
+        let work = self.shared.downloads.watch_work();
+        let mut run = std::pin::pin!(self.run());
+        let mut quiet = std::pin::pin!(idle(work));
+        tokio::select! {
+            biased;
+            ended = &mut run => return ended.map(|_| Drained::Cancelled),
+            () = &mut quiet => {}
+        }
+        self.cancel(&self.scope());
+        run.await.map(|_| Drained::Idle)
+    }
+}
+
+/// How [`Engine::drain`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drained {
+    /// No chapter is queued or running any more.
+    Idle,
+    /// A cancel or a change of session stopped the run first.
+    Cancelled,
+}
+
+/// Returns when the queue has no work, or the object that holds it is gone.
+async fn idle(mut work: Watch<Work>) {
+    while work.current() == Work::Pending && work.changed().await.is_some() {}
 }
 
 async fn drive(run: &mut Run) -> Cancelled {
@@ -161,13 +229,14 @@ async fn drive(run: &mut Run) -> Cancelled {
 }
 
 /// What the loop of the engine holds and waits on: the changes of the records, whether the
-/// server answers, and the tasks of the chapters running.
+/// server answers, the user of the session, and the tasks of the chapters running.
 struct Run {
     shared: Arc<Shared>,
     scope: RequestScope,
     revision: watch::Receiver<u64>,
     reach: Box<dyn ReachWatch>,
     policy: Box<dyn PolicyWatch>,
+    session: Box<dyn ScopeWatch>,
     server: Link,
     tasks: JoinSet<ChapterId>,
     handles: HashMap<ChapterId, AbortHandle>,
@@ -244,6 +313,7 @@ impl Run {
             server: reach.current(),
             reach,
             policy: shared.gear.policy.watch(),
+            session: shared.gear.scopes.watch(),
             tasks: JoinSet::new(),
             handles: HashMap::new(),
             scope,
@@ -270,6 +340,7 @@ impl Run {
             _ = self.revision.changed() => {}
             seen = self.reach.changed() => self.server = seen.unwrap_or(self.server),
             _ = self.policy.changed() => {}
+            () = self.session.changed() => {}
             joined = self.tasks.join_next_with_id(), if !self.tasks.is_empty() => self.joined(joined),
         }
     }

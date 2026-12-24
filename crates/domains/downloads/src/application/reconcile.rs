@@ -55,14 +55,16 @@ impl Downloads {
     /// metadata of the files is read.
     ///
     /// Before it compares anything it deletes every temporary file of the download directory,
-    /// which a stopped transfer left, and the directory of every chapter no record names.
+    /// which a stopped transfer left, and the directory of every chapter no record names. It
+    /// reads the records of every owner (#761): the files of another user's queue are theirs, not
+    /// left over, and a record that died with the process is queued again whoever owns it.
     ///
     /// # Errors
     /// [`DownloadError::Store`] when the records could not be read or written.
     pub fn reconcile(&self) -> Result<Reconciled, DownloadError> {
         let _writing = self.writing();
         self.ports.files.remove_temporaries();
-        let records = self.ports.records.all()?;
+        let records = self.ports.records.everyone()?;
         let listed: Vec<_> = records
             .iter()
             .map(|record| record.chapter.clone())

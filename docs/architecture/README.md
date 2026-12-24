@@ -918,6 +918,44 @@ and it blocks #496.
   `CoreForegroundService` (both in `:app`). A Worker that gets an init error
   returns "retry with backoff". A foreground service calls `startForeground`
   before it waits.
+- **Downloads in the background** (#569). `Core` builds the download `Engine`
+  with the downloads object, and the `downloads` object of `ffi` holds both.
+  Its commands are `run_queue` (runs until no chapter is queued or running, or
+  until a stop; answers `Drained`, `Stopped`, `Busy` or `SessionChanged`),
+  `stop`, `stop_and_wait` (the shell's step 6 of the server change: it returns
+  when no transfer is left), `pause_all` (the notification's Cancel), and two
+  watchable values: whether the queue has work, and the counts and file
+  progress of the queue for the one notification. The shell watches the first:
+  when it becomes true it enqueues one unique, input-free Worker, and, while an
+  Activity is visible, starts the `dataSync` foreground service and asks for
+  the notification permission once per process (`DOWN-C11`). The Worker (with
+  WorkManager's foreground service, typed `dataSync` in the manifest) and the
+  service both call `run_queue`; one run at a time makes the second `Busy`. A
+  `dataSync` timeout stops the run and enqueues the Worker. The Worker is
+  enqueued as expedited work (falling back to ordinary work when the quota is
+  out), and the service start from the Activity is caught when the system
+  refuses it, in which case the Worker runs. The queue value is `Pending` (a
+  chapter ready or running: run now), `HeldByConnection` or `HeldByNetwork` (no
+  chapter ready, one waits for the server or for the unmetered network its rule
+  asks for) or `Idle`. Held chapters do not keep a foreground service up: the
+  shell enqueues a second unique work with a WorkManager network constraint
+  (connected, or unmetered), which the system starts when the cause may have
+  passed (`DOWN-O3`, `DOWN-G3`); that run lets go of what it can and ends by
+  itself when nothing is ready. Every `QueueEnd` is mapped in the
+  Worker: `SessionChanged` retries, the rest succeed.
+- **A queue is of a user** (#761). A record of `gatuno-downloads` has an
+  `owner` column (the word `guest` or the user id, as the progress crate keys
+  its rows; migration 2, rows from before it are the guest's). New records take
+  the user of the session; `get`, `of_book`, `all`, `remove`, the summaries, the
+  totals, the reading side and the engine see the records of the current user
+  only, so another user's queue is neither run nor counted nor read, and is there
+  again when that user is back. The reconcile of the start reads every owner's
+  records, so it does not sweep their files as left over. A chapter has one
+  record on the device (the files are the chapter's): a chapter another user
+  holds moves to the user who queues it. The engine wakes on a change of the
+  authentication state (`Scopes::watch`) and ends a run whose user left
+  (`SessionChanged` for the shell); the watchable values of the ffi follow the
+  same change.
 - Callbacks passed in the config record never call the accessor. A test in
   `:core` finds every Kotlin implementation of an interface of the record and
   fails when a file of its package names the accessor.

@@ -52,6 +52,18 @@
 //! a network call. The paths are for Rust callers: a page reaches the image pipeline as the
 //! chapter id and position, and Rust opens the file; Kotlin never receives a path.
 //!
+//! [`Engine::drain`] is the entry of the Worker and the foreground service (#569): it runs the
+//! queue until no chapter is queued or running, or until a cancel, and answers which. The queue as
+//! a watchable value is [`Downloads::watch_queue`] (counts and progress for the one notification)
+//! and [`Downloads::watch_work`] (whether there is anything to run).
+//!
+//! A record has an owner, the guest or a user ([`Owner`], #761): the one the session had when the
+//! chapter was queued, and the guest for a record from before the column. The records the object
+//! and the engine read, run, count and watch are those of the user of the session now; another
+//! user's queue is there, untouched, and runs again when that user is back. [`Downloads::reconcile`]
+//! sweeps the files of every owner. A chapter has one record on the device, so one a user queues
+//! that another user holds moves to the user who asked: the files are the chapter's.
+//!
 //! The crate exports nothing over `UniFFI`.
 
 pub mod adapters;
@@ -63,19 +75,21 @@ pub use adapters::{
     DiskSink, HttpNetwork, HttpReach, SessionScopes, StoredRecords, sources_of,
 };
 pub use application::{
-    AlreadyRunning, Applied, Cancelled, Downloads, Engine, Gear, Ports, Reading, Reconciled, Watch,
+    AlreadyRunning, Applied, Cancelled, Downloads, Drained, Engine, Gear, Ports, Reading,
+    Reconciled, Watch,
 };
 pub use domain::{Availability, Damage, Downloaded, DownloadedFile, Opened, StoredManifests};
 pub use domain::{Bearer, Kinds, Policy, PolicyWatch, Terms, Verdict};
 pub use domain::{
     Body, FetchFailure, Incoming, Limits, Link, MIN_FREE, Manifests, Network, Partial, PlanFailure,
-    Reach, ReachWatch, Scopes, Sink, Source, WriteFailure, has_room, is_complete, needed,
+    Reach, ReachWatch, ScopeWatch, Scopes, Sink, Source, WriteFailure, has_room, is_complete,
+    needed,
 };
 pub use domain::{
     ByteCount, Catalog, CatalogError, CatalogPage, Change, Completeness, DownloadError, Event,
-    Failure, FileName, FileRecord, Files, Finished, Held, Integrity, InvalidFileName, PortFuture,
-    Progress, Queued, Record, Records, Refused, Request, Selection, State, StoreFailure, Summary,
-    Tally, Totals, Waiting, event, reconcile, request,
+    Failure, FileName, FileRecord, Files, Finished, Held, Integrity, InvalidFileName, Owner,
+    PortFuture, Progress, Queued, Record, Records, Refused, Request, Selection, State,
+    StoreFailure, Summary, Tally, Totals, Waiting, Work, event, reconcile, request,
 };
 
 use std::path::PathBuf;
@@ -101,6 +115,8 @@ pub struct Wiring {
     pub covers: Arc<dyn CoverKeeper>,
     /// The download directory.
     pub directory: PathBuf,
+    /// The session whose user owns the records the object sees (#761).
+    pub session: Arc<Session>,
 }
 
 impl Downloads {
@@ -108,7 +124,10 @@ impl Downloads {
     #[must_use]
     pub fn build(wiring: Wiring) -> Self {
         Self::new(Ports {
-            records: Arc::new(StoredRecords::new(wiring.database)),
+            records: Arc::new(StoredRecords::new(
+                wiring.database,
+                Arc::new(SessionScopes::new(wiring.session)),
+            )),
             catalog: Arc::new(ContentCatalog::new(wiring.content)),
             files: Arc::new(DiskFiles::new(wiring.directory)),
             covers: wiring.covers,

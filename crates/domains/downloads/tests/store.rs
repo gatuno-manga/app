@@ -35,7 +35,7 @@ fn record(target: ChapterId, state: State) -> Record {
 
 #[test]
 fn every_state_is_stored_and_read_back() {
-    let records = StoredRecords::new(store());
+    let records = StoredRecords::new(store(), common::Users::guest());
     let states = [
         State::QUEUED,
         State::Queued(Queued::Waiting(Waiting::UnmeteredNetwork)),
@@ -59,7 +59,7 @@ fn every_state_is_stored_and_read_back() {
 
 #[test]
 fn the_files_of_a_record_keep_their_order_names_and_lengths() {
-    let records = StoredRecords::new(store());
+    let records = StoredRecords::new(store(), common::Users::guest());
     let mut saved = record(chapter(1), State::Paused);
     saved.files = vec![
         FileRecord {
@@ -80,7 +80,7 @@ fn the_files_of_a_record_keep_their_order_names_and_lengths() {
 
 #[test]
 fn writing_a_record_again_keeps_its_place_in_the_queue() {
-    let records = StoredRecords::new(store());
+    let records = StoredRecords::new(store(), common::Users::guest());
     for number in 1..=3 {
         records
             .save(&record(chapter(number), State::QUEUED))
@@ -101,7 +101,7 @@ fn writing_a_record_again_keeps_its_place_in_the_queue() {
 #[test]
 fn removing_a_record_removes_its_files() {
     let database = store();
-    let records = StoredRecords::new(std::sync::Arc::clone(&database));
+    let records = StoredRecords::new(std::sync::Arc::clone(&database), common::Users::guest());
     let mut saved = record(chapter(1), State::Paused);
     saved.files = vec![FileRecord {
         name: name("a.pdf"),

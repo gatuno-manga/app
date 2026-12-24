@@ -1,13 +1,55 @@
 //! The record of a chapter and the summary of a book.
 
-use gatuno_core::{BookId, ChapterId};
+use gatuno_core::{BookId, ChapterId, UserId};
 
 use crate::domain::file::{ByteCount, FileRecord};
 use crate::domain::state::{Completeness, Progress, Queued, State, Waiting};
 
+/// Whose download a record is: the guest, or a signed-in account. A record is of one owner, and
+/// only that owner, while it is the user of the session, sees it, runs it or counts it (#761).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Owner {
+    /// Not signed in.
+    Guest,
+    /// A signed-in account.
+    User(UserId),
+}
+
+impl Owner {
+    /// The text stored in the `owner` column: the same as the progress crate's user key, the
+    /// word `guest` or the user id (a hyphenated UUID, so never the word).
+    const GUEST: &'static str = "guest";
+
+    /// The owner of a request scope's user: `None` is the guest.
+    #[must_use]
+    pub fn of(user: Option<&UserId>) -> Self {
+        user.map_or(Self::Guest, |account| Self::User(account.clone()))
+    }
+
+    /// The text stored.
+    #[must_use]
+    pub fn as_text(&self) -> &str {
+        match self {
+            Self::Guest => Self::GUEST,
+            Self::User(account) => account.as_str(),
+        }
+    }
+
+    /// The owner a stored text names; `None` for a text that is neither the guest nor an id.
+    #[must_use]
+    pub fn from_text(text: &str) -> Option<Self> {
+        let account = || UserId::new(text).ok().map(Self::User);
+        (text == Self::GUEST)
+            .then_some(Self::Guest)
+            .or_else(account)
+    }
+}
+
 /// What is stored of one chapter's download.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Record {
+    /// Whose download it is.
+    pub owner: Owner,
     /// The chapter.
     pub chapter: ChapterId,
     /// Its book.
@@ -19,10 +61,11 @@ pub struct Record {
 }
 
 impl Record {
-    /// A chapter just queued.
+    /// A chapter just queued, for the guest; a caller sets the owner when it is another.
     #[must_use]
     pub const fn queued(chapter: ChapterId, book: BookId) -> Self {
         Self {
+            owner: Owner::Guest,
             chapter,
             book,
             state: State::QUEUED,
@@ -141,6 +184,61 @@ impl Held {
                 ..self
             },
             _ => self,
+        }
+    }
+}
+
+/// What the queue asks of a run (#569).
+///
+/// A chapter queued and ready, or running, is [`Work::Pending`]: a run, with its foreground
+/// notification, is worth it. A chapter held by the connection or by the rule of its book type is
+/// not: a service that stays up for a chapter that cannot start would run until the system times
+/// it out, over and over. It is [`Work::HeldByConnection`] or [`Work::HeldByNetwork`] instead,
+/// which tells the shell what to wait for: the engine re-reads the network and the rules only
+/// inside a run, so the shell starts a short run when the system says the cause may have passed
+/// (`DOWN-O3`, `DOWN-G3`), and that run ends by itself if it did not. A paused, failed or done
+/// chapter is not work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Work {
+    /// Nothing is queued or running.
+    #[default]
+    Idle,
+    /// At least one chapter is ready to start or running.
+    Pending,
+    /// No chapter is ready, and one waits for the server to be reachable.
+    HeldByConnection,
+    /// No chapter is ready, and one waits for the unmetered network its rule asks for.
+    HeldByNetwork,
+}
+
+impl Work {
+    /// The work the given states leave; a run beats a wait, and the connection comes before the
+    /// rule, as it does for the engine.
+    #[must_use]
+    pub fn of(states: impl IntoIterator<Item = State>) -> Self {
+        let each = states.into_iter().map(Self::of_state);
+        each.fold(Self::Idle, Self::stronger)
+    }
+
+    const fn of_state(state: State) -> Self {
+        match state {
+            State::Queued(Queued::Ready) | State::Running(_) => Self::Pending,
+            State::Queued(Queued::Waiting(Waiting::Connection)) => Self::HeldByConnection,
+            State::Queued(Queued::Waiting(Waiting::UnmeteredNetwork)) => Self::HeldByNetwork,
+            _ => Self::Idle,
+        }
+    }
+
+    fn stronger(self, other: Self) -> Self {
+        std::cmp::max_by_key(self, other, |work| work.rank())
+    }
+
+    const fn rank(self) -> u8 {
+        match self {
+            Self::Idle => 0,
+            Self::HeldByNetwork => 1,
+            Self::HeldByConnection => 2,
+            Self::Pending => 3,
         }
     }
 }

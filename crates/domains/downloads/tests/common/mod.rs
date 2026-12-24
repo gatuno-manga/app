@@ -11,10 +11,10 @@ pub mod raw;
 pub mod rig;
 
 use gatuno_content::{CacheError, Content, CoverKeeper};
-use gatuno_core::{BookId, ChapterId};
+use gatuno_core::{BookId, ChapterId, Generation, RequestScope, UserId};
 use gatuno_downloads::{
     ByteCount, Catalog, CatalogError, CatalogPage, DiskFiles, Downloads, Event, FileName, Finished,
-    PortFuture, Ports, Request, Selection, State, StoreFailure, StoredRecords,
+    PortFuture, Ports, Request, ScopeWatch, Scopes, Selection, State, StoreFailure, StoredRecords,
 };
 use gatuno_store::{Database, Migrations};
 use gatuno_testkit::in_memory_store;
@@ -218,10 +218,20 @@ pub fn over(database: Arc<Database>) -> Fixture {
 /// The object over `database`, the given catalog and pins, and the directory.
 #[must_use]
 pub fn built(database: Arc<Database>, with: (&Arc<Library>, &Arc<Pins>), root: &Path) -> Downloads {
+    built_for(database, with, (root, Users::guest()))
+}
+
+/// [`built`] for the user `users` says the session has.
+#[must_use]
+pub fn built_for(
+    database: Arc<Database>,
+    with: (&Arc<Library>, &Arc<Pins>),
+    (root, users): (&Path, Arc<Users>),
+) -> Downloads {
     let catalog: Arc<dyn Catalog> = Arc::<Library>::clone(with.0);
     let covers: Arc<dyn CoverKeeper> = Arc::<Pins>::clone(with.1);
     Downloads::new(Ports {
-        records: Arc::new(StoredRecords::new(database)),
+        records: Arc::new(StoredRecords::new(database, users)),
         catalog,
         files: Arc::new(DiskFiles::new(root.to_path_buf())),
         covers,
@@ -329,4 +339,76 @@ pub fn closed_port() -> String {
     // parallel test be given the port, and the "closed" server would answer (#687, #748).
     let refused = Box::leak(Box::new(gatuno_testkit::RefusedPort::bind().expect("port")));
     refused.uri()
+}
+
+/// The user of the session, which a test changes: a sign-in, a sign-out, another account.
+#[derive(Debug)]
+pub struct Users {
+    now: Mutex<(u64, Option<UserId>)>,
+    changes: tokio::sync::watch::Sender<u64>,
+}
+
+impl Users {
+    /// A session with no one signed in.
+    #[must_use]
+    pub fn guest() -> Arc<Self> {
+        Arc::new(Self {
+            now: Mutex::new((0, None)),
+            changes: tokio::sync::watch::channel(0).0,
+        })
+    }
+
+    /// Signs `user` in: another generation.
+    pub fn sign_in(&self, user: &UserId) {
+        self.set(Some(user.clone()));
+    }
+
+    /// Signs out: another generation, and the guest.
+    pub fn sign_out(&self) {
+        self.set(None);
+    }
+
+    fn set(&self, user: Option<UserId>) {
+        let mut now = self.now.lock().unwrap_or_else(PoisonError::into_inner);
+        *now = (now.0.saturating_add(1), user);
+        self.changes.send_replace(now.0);
+    }
+}
+
+impl Scopes for Users {
+    fn current(&self) -> RequestScope {
+        let now = self.now.lock().unwrap_or_else(PoisonError::into_inner);
+        RequestScope::new(Generation::new(now.0), now.1.clone())
+    }
+
+    fn watch(&self) -> Box<dyn ScopeWatch> {
+        Box::new(Changes(self.changes.subscribe()))
+    }
+}
+
+#[derive(Debug)]
+struct Changes(tokio::sync::watch::Receiver<u64>);
+
+impl Changes {
+    async fn next(&mut self) {
+        match self.0.changed().await {
+            Ok(()) => (),
+            Err(_) => std::future::pending().await,
+        }
+    }
+}
+
+impl ScopeWatch for Changes {
+    fn changed(&mut self) -> PortFuture<'_, ()> {
+        Box::pin(self.next())
+    }
+}
+
+/// The account `tail` names: `user('1')` and `user('2')` are two accounts.
+///
+/// # Panics
+/// Never: the text is a valid id.
+#[must_use]
+pub fn user(tail: char) -> UserId {
+    UserId::new(&format!("123e4567-e89b-12d3-a456-42661417400{tail}")).expect("id")
 }

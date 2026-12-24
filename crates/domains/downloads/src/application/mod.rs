@@ -12,7 +12,7 @@ mod task;
 mod watch;
 
 pub use crate::application::downloads::{Applied, Downloads, Ports};
-pub use crate::application::engine::{AlreadyRunning, Engine, Gear};
+pub use crate::application::engine::{AlreadyRunning, Drained, Engine, Gear};
 pub use crate::application::operations::Cancelled;
 pub use crate::application::reading::Reading;
 pub use crate::application::reconcile::Reconciled;

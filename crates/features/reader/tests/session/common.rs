@@ -54,6 +54,8 @@ pub fn run<F: Future>(scenario: F) -> F::Output {
 pub struct Rig {
     /// The server.
     pub api: HttpMock,
+    /// The session, signed out.
+    pub session: Arc<Session>,
     /// The client of the server.
     pub http: Arc<Http>,
     /// The object under test.
@@ -182,7 +184,7 @@ fn assemble(
     let progress = Arc::new(Progress::build(Arc::clone(&database), Arc::clone(&session)));
     let content = Arc::new(Content::build(ContentWiring {
         database: Arc::clone(&database),
-        session,
+        session: Arc::clone(&session),
         http: Arc::clone(&http),
         settings: settings(),
     }));
@@ -192,6 +194,7 @@ fn assemble(
         content: Arc::clone(&content),
         covers: Arc::new(covers),
         directory: downloaded.path().to_path_buf(),
+        session: Arc::clone(&session),
     }));
     let reading = Arc::new(Reading::build(Arc::clone(&downloads), Arc::clone(&content)));
     let reader = Reader::build(Wiring {
@@ -204,6 +207,7 @@ fn assemble(
     });
     Rig {
         api,
+        session,
         http,
         reader,
         content,
@@ -392,14 +396,20 @@ pub async fn download(rig: &Rig, number: u32, count: u32) -> Vec<PathBuf> {
         paths.push(file);
     }
     let record = Record {
+        owner: gatuno_downloads::Owner::Guest,
         chapter: target,
         book: gatuno_core::BookId::new(AKIRA).expect("id"),
         state: State::Done,
         files,
     };
-    StoredRecords::new(Arc::clone(&rig.database))
-        .save(&record)
-        .expect("record");
+    StoredRecords::new(
+        Arc::clone(&rig.database),
+        Arc::new(gatuno_downloads::SessionScopes::new(Arc::clone(
+            &rig.session,
+        ))),
+    )
+    .save(&record)
+    .expect("record");
     paths
 }
 

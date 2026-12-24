@@ -216,6 +216,17 @@ pub trait ReachWatch: Send + fmt::Debug {
 pub trait Scopes: Send + Sync + fmt::Debug {
     /// The (generation, user) of the session now.
     fn current(&self) -> RequestScope;
+
+    /// A handle that wakes when the scope may have changed, so that a run notices a sign-out or
+    /// another user while it waits (#761).
+    fn watch(&self) -> Box<dyn ScopeWatch>;
+}
+
+/// A handle on the scope of the session.
+pub trait ScopeWatch: Send + fmt::Debug {
+    /// Waits until the scope may have changed since the handle was made or last woke; never
+    /// returns when the source is gone.
+    fn changed(&mut self) -> PortFuture<'_, ()>;
 }
 
 /// Whether the bytes written are the file asked for (`DOWN-C8`).
