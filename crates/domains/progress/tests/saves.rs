@@ -6,9 +6,9 @@
 // unreachable `pub` in a private module.
 pub mod common;
 
-use common::{ADA, Spec, chapter, image, progress, save, user};
+use common::{ADA, Fixture, Spec, chapter, image, progress, save, user};
 use gatuno_content::ChapterKind;
-use gatuno_progress::{Completion, SyncState, UserKey, counts_as_read};
+use gatuno_progress::{ChapterProgress, Completion, Scope, SyncState, UserKey, counts_as_read};
 
 #[test]
 fn a_first_save_is_revision_one_and_unsynced() {
@@ -198,5 +198,108 @@ fn a_guest_saves_the_same_way() {
     assert_eq!(
         progress.progress(&UserKey::Guest, &chapter(1)).unwrap(),
         Some(row)
+    );
+}
+
+fn without_total(page: u32) -> gatuno_progress::Save {
+    save(Spec {
+        book: 1,
+        chapter: 1,
+        kind: ChapterKind::Image,
+        total_pages: None,
+        page,
+    })
+}
+
+#[test]
+fn the_last_page_completes_over_the_stored_total_when_the_save_omits_it() {
+    let progress = progress();
+    let ada = user(ADA);
+    progress
+        .save(&progress.as_user(&ada), &image((1, 10, 1)))
+        .unwrap();
+    let before = progress
+        .save(&progress.as_user(&ada), &without_total(8))
+        .unwrap();
+    assert_eq!(before.completion, Completion::Reading);
+    let last = progress
+        .save(&progress.as_user(&ada), &without_total(9))
+        .unwrap();
+    assert_eq!(
+        (last.total_pages, last.completion),
+        (Some(10), Completion::Completed)
+    );
+}
+
+#[test]
+fn a_total_in_the_save_wins_over_the_stored_one() {
+    let progress = progress();
+    let ada = user(ADA);
+    progress
+        .save(&progress.as_user(&ada), &image((1, 10, 1)))
+        .unwrap();
+    let row = progress
+        .save(&progress.as_user(&ada), &image((1, 5, 4)))
+        .unwrap();
+    assert_eq!(
+        (row.total_pages, row.completion),
+        (Some(5), Completion::Completed)
+    );
+}
+
+#[test]
+fn the_read_rule_boundary_at_a_large_total() {
+    // 1000 pages: 800 pages read is exactly 80%, which is index 799; index 798 is 79.9%.
+    assert!(!counts_as_read(798, 1000, Completion::Reading));
+    assert!(counts_as_read(799, 1000, Completion::Reading));
+    let progress = progress();
+    let ada = user(ADA);
+    let short = progress
+        .save(&progress.as_user(&ada), &image((1, 1000, 798)))
+        .unwrap();
+    assert!(!short.counts_as_read());
+    let enough = progress
+        .save(&progress.as_user(&ada), &image((1, 1000, 799)))
+        .unwrap();
+    assert!(enough.counts_as_read());
+    assert_eq!(enough.completion, Completion::Reading);
+}
+
+#[test]
+fn the_revision_saturates_instead_of_wrapping() {
+    let existing = ChapterProgress::after(None, &image((1, 10, 1)));
+    let worn = ChapterProgress {
+        revision: u64::MAX,
+        ..existing
+    };
+    let next = ChapterProgress::after(Some(&worn), &image((1, 10, 2)));
+    assert_eq!(next.revision, u64::MAX);
+    assert_eq!(next.sync, SyncState::Unsynced);
+}
+
+const THREADS: u32 = 4;
+const PER_THREAD: u32 = 25;
+
+fn hammer(progress: &Fixture, scope: &Scope, thread: u32) {
+    (0..PER_THREAD).for_each(|step| {
+        let page = thread.saturating_mul(PER_THREAD).saturating_add(step);
+        progress.save(scope, &image((1, 1000, page))).unwrap();
+    });
+}
+
+#[test]
+fn concurrent_saves_lose_no_revision_and_keep_the_highest_page() {
+    let progress = progress();
+    let ada = user(ADA);
+    let scope = progress.as_user(&ada);
+    let (shared, scope) = (&progress, &scope);
+    std::thread::scope(|threads| {
+        (0..THREADS).for_each(|thread| drop(threads.spawn(move || hammer(shared, scope, thread))));
+    });
+    let row = progress.progress(&ada, &chapter(1)).unwrap().unwrap();
+    assert_eq!(row.revision, u64::from(THREADS.saturating_mul(PER_THREAD)));
+    assert_eq!(
+        row.page,
+        THREADS.saturating_mul(PER_THREAD).saturating_sub(1)
     );
 }

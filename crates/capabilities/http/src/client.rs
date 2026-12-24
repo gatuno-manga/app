@@ -212,6 +212,11 @@ impl Http {
     }
 
     /// Only the server says anything about reachability.
+    ///
+    /// A reply here is the head of a response. A streamed body that fails after its head
+    /// (`send_stream`) does not reach the monitor, unlike a failed `send`; the engine of the
+    /// downloads maps that failure to its own retry and wait, and the next request or probe
+    /// updates the monitor (#736).
     fn observe(&self, url: &Url, reply: &Reply) {
         self.server_of(url)
             .into_iter()

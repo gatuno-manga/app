@@ -17,7 +17,7 @@ use gatuno_testkit::HttpMock;
 use gatuno_testkit::wiremock::matchers::{method, path};
 use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
 
-use common::fakes::{Counting, Mode, Switch};
+use common::fakes::{Counting, Mode, Panicking, Switch};
 use common::raw::{self, Gate, Raw};
 use common::rig::{
     Before, Rig, Setup, images, mount, on_runtime, rig, route, temporaries_in, until,
@@ -183,6 +183,23 @@ fn manifests_are_planned_four_at_a_time() {
         let _engine = rig.start();
         until("all done", || rig.all_done(&numbers)).await;
         assert_eq!((counting.most(), counting.asked()), (4, 10));
+    });
+}
+
+#[test]
+fn a_task_that_panics_fails_its_chapter_and_frees_its_slot() {
+    on_runtime(async {
+        let api = HttpMock::start().await;
+        let mut setup = Setup::on(&api.uri());
+        setup.limits.running = 1;
+        setup.manifests = Some(Arc::new(Panicking));
+        let rig = rig(setup);
+        rig.queue(&[1, 2]).await;
+        let _engine = rig.start();
+        // With one slot, the second chapter starts only if the first one gave its slot back.
+        until("both end", || rig.ended(1) && rig.ended(2)).await;
+        let failed = State::Failed(Failure::Unknown);
+        assert_eq!((rig.state(1), rig.state(2)), (Some(failed), Some(failed)));
     });
 }
 
@@ -491,5 +508,39 @@ fn at_most_four_chapters_run_at_once_by_default() {
         let _engine = rig.start();
         until("all done", || rig.all_done(&numbers)).await;
         assert_eq!((Limits::default().running, counting.most()), (4, 4));
+    });
+}
+
+/// A chapter of one page of 100 bytes that stops half way at `gate`.
+async fn mount_held(api: &HttpMock, raw: &Raw, (gate, number): (&Arc<Gate>, u32)) {
+    let held = raw::paused(&[1; 50], &[1; 50], gate);
+    raw.serve(&format!("/{number}-1.webp"), vec![held]);
+    let pages = [(raw.url(&format!("/{number}-1.webp")), None)];
+    mount(api, number, &images(number, &book(AKIRA), &pages)).await;
+}
+
+fn one_is(rig: &Rig, state: State) -> bool {
+    rig.is(1, state) || rig.is(2, state)
+}
+
+#[test]
+fn the_free_space_floor_holds_across_the_files_in_transfer() {
+    on_runtime(async {
+        let (api, raw) = fixture().await;
+        let gate = Gate::new();
+        mount_held(&api, &raw, (&gate, 1)).await;
+        mount_held(&api, &raw, (&gate, 2)).await;
+        let mut setup = Setup::on(&api.uri());
+        setup.limits.running = 2;
+        // Room for one file of 100 bytes and not for two, with one byte to keep.
+        setup.limits.min_free = ByteCount::new(1);
+        setup.fault = Some(Mode::Free(ByteCount::new(150)));
+        let rig = rig(setup);
+        rig.queue(&[1, 2]).await;
+        let _engine = rig.start();
+        let full = State::Failed(Failure::StorageFull);
+        until("one chapter has no room", || one_is(&rig, full)).await;
+        gate.open();
+        until("the other is done", || one_is(&rig, State::Done)).await;
     });
 }
