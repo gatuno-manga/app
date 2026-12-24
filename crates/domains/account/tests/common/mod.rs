@@ -231,16 +231,14 @@ impl Rig {
 
     /// The requests the server got for `route` with `verb`.
     pub async fn requests(&self, verb: &str, route: &str) -> Vec<Request> {
-        let seen = self.api.server().received_requests().await;
-        let mut seen = seen.unwrap_or_default();
-        seen.retain(|request| request.method.as_str() == verb && request.url.path() == route);
+        let mut seen = self.api.requests_to(route).await;
+        seen.retain(|request| request.method.as_str() == verb);
         seen
     }
 
     /// How many requests the server got that are not a `GET`.
     pub async fn writes(&self) -> usize {
-        let seen = self.api.server().received_requests().await;
-        let seen = seen.unwrap_or_default();
+        let seen = self.api.requests_without_probe().await;
         seen.iter()
             .filter(|request| request.method.as_str() != "GET")
             .count()
@@ -387,4 +385,17 @@ impl Hold {
         *state.lock().unwrap_or_else(PoisonError::into_inner) = Gate::Open;
         opened.notify_all();
     }
+}
+
+/// The address of a port nothing listens on.
+///
+/// The socket is leaked so that it stays bound for the life of the process: dropping it would
+/// let a parallel test be given the port, and the "closed" server would answer (#687, #748).
+///
+/// # Panics
+/// When no port can be bound, which fails the test.
+#[must_use]
+pub fn closed_port() -> String {
+    let refused = Box::leak(Box::new(gatuno_testkit::RefusedPort::bind().expect("port")));
+    refused.uri()
 }

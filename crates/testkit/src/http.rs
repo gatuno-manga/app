@@ -1,5 +1,5 @@
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
 /// The liveness endpoint `gatuno-http` probes at start (`endpoint::HEALTH_LIVENESS`; the testkit
 /// sits below that crate, and a test of the client pins the two together).
@@ -57,5 +57,30 @@ impl HttpMock {
     #[must_use]
     pub const fn server(&self) -> &MockServer {
         &self.server
+    }
+
+    /// Every request the server got, in arrival order, except the client's liveness probe.
+    ///
+    /// The probe runs in the background of a client, so whether it has arrived by the time a
+    /// test reads the record is a race; a raw count of requests is flaky (#748). Assert on this,
+    /// or on [`HttpMock::requests_to`], instead.
+    pub async fn requests_without_probe(&self) -> Vec<Request> {
+        let mut seen = self.server.received_requests().await.unwrap_or_default();
+        seen.retain(|request| request.url.path() != HEALTH_LIVENESS);
+        seen
+    }
+
+    /// The requests the server got for exactly `route`, in arrival order.
+    ///
+    /// Asking for the liveness route itself returns the probes, for the tests of the probe.
+    pub async fn requests_to(&self, route: &str) -> Vec<Request> {
+        let mut seen = self.server.received_requests().await.unwrap_or_default();
+        seen.retain(|request| request.url.path() == route);
+        seen
+    }
+
+    /// How many requests the server got for exactly `route`.
+    pub async fn request_count(&self, route: &str) -> usize {
+        self.requests_to(route).await.len()
     }
 }

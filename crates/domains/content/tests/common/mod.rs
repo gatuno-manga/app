@@ -1,7 +1,6 @@
 //! What the tests of the crate share: the content object over the real `gatuno-http` and
 //! `gatuno-session`, on `HttpMock`, the fake secret store and the in-memory store.
 
-use std::net::TcpListener;
 use std::sync::Arc;
 
 use gatuno_content::{Content, Wiring};
@@ -213,8 +212,10 @@ pub fn store() -> Arc<Database> {
 /// When no port can be bound, which fails the test.
 #[must_use]
 pub fn closed_port() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("port");
-    format!("http://{}", listener.local_addr().expect("address"))
+    // Leaked so the socket stays bound for the life of the process: dropping it would let a
+    // parallel test be given the port, and the "closed" server would answer (#687, #748).
+    let refused = Box::leak(Box::new(gatuno_testkit::RefusedPort::bind().expect("port")));
+    refused.uri()
 }
 
 /// A `GET` of `route`.
@@ -230,19 +231,13 @@ pub async fn serve(api: &HttpMock, route: MockBuilder, answer: ResponseTemplate)
 
 /// The requests the server got for `route`.
 pub async fn requests(api: &HttpMock, route: &str) -> Vec<Request> {
-    let seen = api.server().received_requests().await;
-    let mut seen = seen.unwrap_or_default();
-    seen.retain(|request| request.url.path() == route);
-    seen
+    api.requests_to(route).await
 }
 
-/// How many requests of any kind the server got.
+/// How many requests the server got that are not the client's background health probe, which
+/// arrives at a time the test does not control (#748).
 pub async fn received(api: &HttpMock) -> usize {
-    api.server()
-        .received_requests()
-        .await
-        .unwrap_or_default()
-        .len()
+    api.requests_without_probe().await.len()
 }
 
 /// A server that answers the health probe.
