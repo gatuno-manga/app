@@ -175,23 +175,31 @@ impl Downloads {
             .map_err(|_| StoreFailure)?;
         // A sign-out or a change of user wipes the books and the covers without this lock. If it
         // ran between the lookup and the pin, the pin landed on a book that is gone and a record
-        // would point at a chapter `content` no longer has: look again, and give the pin back.
-        let again = self.ports.catalog.book_of(chapter)?;
-        again
-            .map(drop)
-            .ok_or(())
-            .or_else(|()| self.give_back(&book))?;
-        Ok(Record {
-            state,
-            ..Record::queued(chapter.clone(), book)
-        })
+        // would point at a chapter `content` no longer has: look again, and give the pin back,
+        // whether the second look found nothing or failed.
+        match self.ports.catalog.book_of(chapter) {
+            Ok(Some(_)) => Ok(self.queued((chapter, book), state)),
+            Ok(None) => self.give_back(&book, DownloadError::UnknownChapter),
+            Err(failure) => self.give_back(&book, failure.into()),
+        }
     }
 
-    /// Releases the pin of a request that lost its book, and fails it.
-    fn give_back(&self, book: &BookId) -> Result<(), DownloadError> {
+    /// A new record of the user of the session.
+    fn queued(&self, (chapter, book): (&ChapterId, BookId), state: State) -> Record {
+        let owner = self.ports.records.owner();
+        let queued = Record::queued(chapter.clone(), book);
+        Record {
+            owner,
+            state,
+            ..queued
+        }
+    }
+
+    /// Releases the pin of a request that lost its book, and fails it with `cause`.
+    fn give_back(&self, book: &BookId, cause: DownloadError) -> Result<Record, DownloadError> {
         let unpinned = self.ports.covers.unpin(book, PIN_OWNER);
         unpinned.map_err(|_| StoreFailure)?;
-        Err(DownloadError::UnknownChapter)
+        Err(cause)
     }
 
     fn remove(&self, chapter: &ChapterId, current: Option<Record>) -> Result<(), DownloadError> {

@@ -3,6 +3,7 @@ package com.gatuno.app.background
 import android.content.Context
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.await
 import com.gatuno.app.startup.CoreStart
@@ -13,9 +14,15 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 
 internal const val DOWNLOADS_WORK_NAME = "downloads-queue"
 
-/** The one unique work that runs the queue: input-free, since the Worker asks Rust what to do. */
+/**
+ * The one unique work that runs the queue: input-free, since the Worker asks Rust what to do, and
+ * expedited so that it may show its foreground notification when it starts from the background.
+ */
 internal fun enqueueDownloads(context: Context) {
-    val request = OneTimeWorkRequestBuilder<DownloadsWorker>().build()
+    val request =
+        OneTimeWorkRequestBuilder<DownloadsWorker>()
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .build()
     WorkManager.getInstance(context).enqueueUniqueWork(DOWNLOADS_WORK_NAME, ExistingWorkPolicy.KEEP, request)
 }
 

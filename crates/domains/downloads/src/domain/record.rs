@@ -1,13 +1,55 @@
 //! The record of a chapter and the summary of a book.
 
-use gatuno_core::{BookId, ChapterId};
+use gatuno_core::{BookId, ChapterId, UserId};
 
 use crate::domain::file::{ByteCount, FileRecord};
 use crate::domain::state::{Completeness, Progress, Queued, State, Waiting};
 
+/// Whose download a record is: the guest, or a signed-in account. A record is of one owner, and
+/// only that owner, while it is the user of the session, sees it, runs it or counts it (#761).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Owner {
+    /// Not signed in.
+    Guest,
+    /// A signed-in account.
+    User(UserId),
+}
+
+impl Owner {
+    /// The text stored in the `owner` column: the same as the progress crate's user key, the
+    /// word `guest` or the user id (a hyphenated UUID, so never the word).
+    const GUEST: &'static str = "guest";
+
+    /// The owner of a request scope's user: `None` is the guest.
+    #[must_use]
+    pub fn of(user: Option<&UserId>) -> Self {
+        user.map_or(Self::Guest, |account| Self::User(account.clone()))
+    }
+
+    /// The text stored.
+    #[must_use]
+    pub fn as_text(&self) -> &str {
+        match self {
+            Self::Guest => Self::GUEST,
+            Self::User(account) => account.as_str(),
+        }
+    }
+
+    /// The owner a stored text names; `None` for a text that is neither the guest nor an id.
+    #[must_use]
+    pub fn from_text(text: &str) -> Option<Self> {
+        let account = || UserId::new(text).ok().map(Self::User);
+        (text == Self::GUEST)
+            .then_some(Self::Guest)
+            .or_else(account)
+    }
+}
+
 /// What is stored of one chapter's download.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Record {
+    /// Whose download it is.
+    pub owner: Owner,
     /// The chapter.
     pub chapter: ChapterId,
     /// Its book.
@@ -19,10 +61,11 @@ pub struct Record {
 }
 
 impl Record {
-    /// A chapter just queued.
+    /// A chapter just queued, for the guest; a caller sets the owner when it is another.
     #[must_use]
     pub const fn queued(chapter: ChapterId, book: BookId) -> Self {
         Self {
+            owner: Owner::Guest,
             chapter,
             book,
             state: State::QUEUED,
@@ -145,14 +188,18 @@ impl Held {
     }
 }
 
-/// Whether the queue has chapters that a run would work on (#569): one queued, held or not, or
-/// one running. A paused, failed or done chapter is not work.
+/// Whether the queue has chapters that a run could work on now (#569).
+///
+/// One is queued and ready, or running. A chapter held by the rule of its book type or by the connection, a paused, a
+/// failed and a done one are not work: a foreground service that stays up for a chapter that
+/// cannot start would run until the system times it out, over and over. A held chapter is let go
+/// again by the next run, which re-reads the network and the rules when it starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Work {
     /// Nothing is queued or running.
     #[default]
     Idle,
-    /// At least one chapter is queued or running.
+    /// At least one chapter is ready to start or running.
     Pending,
 }
 
@@ -162,7 +209,7 @@ impl Work {
     pub fn of(states: impl IntoIterator<Item = State>) -> Self {
         let mut pending = states
             .into_iter()
-            .filter(|state| matches!(state, State::Queued(_) | State::Running(_)));
+            .filter(|state| matches!(state, State::Queued(Queued::Ready) | State::Running(_)));
         pending.next().map_or(Self::Idle, |_| Self::Pending)
     }
 }

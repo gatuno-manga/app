@@ -2,6 +2,7 @@ package com.gatuno.app.background
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import com.gatuno.app.startup.CoreStart
 import com.gatuno.app.startup.ProcessCoreStart
 import com.gatuno.core.ffi.Core
@@ -58,9 +59,21 @@ internal open class DownloadsForegroundService(
     }
 
     internal companion object {
-        /** Starts the service; the system refuses it when the app is in the background. */
+        /**
+         * Starts the service; the system refuses it when the app is in the background, also when
+         * it went there between the Activity being visible and this call. The refusal is not an
+         * error: the Worker runs the queue then.
+         */
         fun start(context: Context) {
-            context.startForegroundService(Intent(context, DownloadsForegroundService::class.java))
+            try {
+                context.startForegroundService(Intent(context, DownloadsForegroundService::class.java))
+            } catch (refused: IllegalStateException) {
+                // ForegroundServiceStartNotAllowedException (API 31) is one of these.
+                Log.w(TAG, "the downloads service may not start now; the Worker runs the queue", refused)
+                enqueueDownloads(context)
+            }
         }
+
+        private const val TAG = "DownloadsService"
     }
 }

@@ -931,10 +931,28 @@ and it blocks #496.
   the notification permission once per process (`DOWN-C11`). The Worker (with
   WorkManager's foreground service, typed `dataSync` in the manifest) and the
   service both call `run_queue`; one run at a time makes the second `Busy`. A
-  `dataSync` timeout stops the run and enqueues the Worker. A run refuses to
-  continue for another user than the one it started for, so a signed-in user's
-  queue is not run as a guest after a sign-out (`SessionChanged`); a record has
-  no owner yet, which is the open part of the sign-out note on #569.
+  `dataSync` timeout stops the run and enqueues the Worker. The Worker is
+  enqueued as expedited work (falling back to ordinary work when the quota is
+  out), and the service start from the Activity is caught when the system
+  refuses it, in which case the Worker runs. "Has work" is true when a chapter
+  is ready to start or running: a chapter held by the network rule or the
+  connection is not work, so that a foreground service is not kept alive for a
+  queue that cannot move; a held chapter is let go again when the next run
+  starts and reads the network and the rules. Every `QueueEnd` is mapped in the
+  Worker: `SessionChanged` retries, the rest succeed.
+- **A queue is of a user** (#761). A record of `gatuno-downloads` has an
+  `owner` column (the word `guest` or the user id, as the progress crate keys
+  its rows; migration 2, rows from before it are the guest's). New records take
+  the user of the session; `get`, `of_book`, `all`, `remove`, the summaries, the
+  totals, the reading side and the engine see the records of the current user
+  only, so another user's queue is neither run nor counted nor read, and is there
+  again when that user is back. The reconcile of the start reads every owner's
+  records, so it does not sweep their files as left over. A chapter has one
+  record on the device (the files are the chapter's): a chapter another user
+  holds moves to the user who queues it. The engine wakes on a change of the
+  authentication state (`Scopes::watch`) and ends a run whose user left
+  (`SessionChanged` for the shell); the watchable values of the ffi follow the
+  same change.
 - Callbacks passed in the config record never call the accessor. A test in
   `:core` finds every Kotlin implementation of an interface of the record and
   fails when a file of its package names the accessor.

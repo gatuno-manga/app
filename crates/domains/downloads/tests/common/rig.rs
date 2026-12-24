@@ -16,8 +16,8 @@ use gatuno_device::{
 };
 use gatuno_downloads::{
     ByteCount, ContentManifests, DevicePolicy, DiskFiles, DiskSink, Downloads, Engine, Gear,
-    HttpNetwork, HttpReach, Kinds, Limits, Manifests, Network, Ports, Reach, Request, Selection,
-    SessionScopes, Sink, State, StoredRecords,
+    HttpNetwork, HttpReach, Kinds, Limits, Manifests, Network, Ports, Reach, Request, Scopes,
+    Selection, SessionScopes, Sink, State, StoredRecords,
 };
 use gatuno_http::{Config, Http};
 use gatuno_preferences::{SensitiveContent, Settings};
@@ -30,7 +30,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::fakes::{Meddled, Mode};
-use super::{AKIRA, Library, Pins, book, chapter, store};
+use super::{AKIRA, Library, Pins, Users, book, chapter, store};
 
 /// The limits of a test: no wait between tries, no room to keep free, a file that is silent for
 /// five seconds fails its try.
@@ -76,6 +76,8 @@ pub struct Setup {
     pub kinds: Option<Arc<dyn Kinds>>,
     /// The network the device starts on.
     pub network_kind: NetworkKind,
+    /// The user of the session, which the test changes; the session of the app when `None`.
+    pub users: Option<Arc<Users>>,
 }
 
 impl Setup {
@@ -92,6 +94,7 @@ impl Setup {
             before: None,
             kinds: None,
             network_kind: NetworkKind::Unmetered,
+            users: None,
         }
     }
 }
@@ -197,6 +200,14 @@ struct Built {
     device: Arc<Device>,
 }
 
+/// The user of the test when it chose one, else the session of the app.
+fn scopes_of(users: Option<&Arc<Users>>, session: &Arc<Session>) -> Arc<dyn Scopes> {
+    match users {
+        Some(chosen) => Arc::<Users>::clone(chosen),
+        None => Arc::new(SessionScopes::new(Arc::clone(session))),
+    }
+}
+
 fn gear_over(setup: &mut Setup, database: &Arc<Database>, root: &Path) -> Built {
     let (session, http) = parts(&setup.api);
     let (settings, device) = (settings_on_disk(), device_on(setup.network_kind));
@@ -210,7 +221,7 @@ fn gear_over(setup: &mut Setup, database: &Arc<Database>, root: &Path) -> Built 
         network: network.unwrap_or_else(|| Arc::new(HttpNetwork::new(Arc::clone(&http)))),
         sink: sink_of(root.to_path_buf(), setup.fault),
         reach: reach.unwrap_or_else(|| Arc::new(HttpReach::new(http))),
-        scopes: Arc::new(SessionScopes::new(Arc::clone(&session))),
+        scopes: scopes_of(setup.users.as_ref(), &session),
         policy: Arc::new(DevicePolicy::new(
             Arc::clone(&settings),
             Arc::clone(&device),
@@ -228,11 +239,11 @@ fn gear_over(setup: &mut Setup, database: &Arc<Database>, root: &Path) -> Built 
 fn downloads_over(
     database: &Arc<Database>,
     library: &Arc<Library>,
-    root: &Path,
+    (root, scopes): (&Path, &Arc<dyn Scopes>),
 ) -> (Arc<Downloads>, Arc<Pins>) {
     let pins = Arc::new(Pins::default());
     let downloads = Downloads::new(Ports {
-        records: Arc::new(StoredRecords::new(Arc::clone(database))),
+        records: Arc::new(StoredRecords::new(Arc::clone(database), Arc::clone(scopes))),
         catalog: Arc::<Library>::clone(library),
         files: Arc::new(DiskFiles::new(root.to_path_buf())),
         covers: Arc::<Pins>::clone(&pins),
@@ -257,7 +268,8 @@ pub fn rig(mut setup: Setup) -> Rig {
         directory,
     } = before;
     let built = gear_over(&mut setup, &database, directory.path());
-    let (downloads, pins) = downloads_over(&database, &library, directory.path());
+    let (downloads, pins) =
+        downloads_over(&database, &library, (directory.path(), &built.gear.scopes));
     let engine = Engine::new(Arc::clone(&downloads), built.gear, setup.limits);
     Rig {
         downloads,

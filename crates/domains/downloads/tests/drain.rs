@@ -135,7 +135,7 @@ fn a_book_wiped_between_the_lookup_and_the_pin_fails_the_request_and_gives_the_p
     let directory = tempfile::tempdir().expect("directory");
     let pins = Arc::new(Pins::default());
     let downloads = Downloads::new(Ports {
-        records: Arc::new(StoredRecords::new(database)),
+        records: Arc::new(StoredRecords::new(database, common::Users::guest())),
         catalog: Arc::new(Wiped::default()),
         files: Arc::new(DiskFiles::new(directory.path().to_path_buf())),
         covers: Arc::<Pins>::clone(&pins),

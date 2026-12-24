@@ -23,7 +23,7 @@ use crate::application::task::Task;
 use crate::application::watch::Watch;
 use crate::domain::{
     Event, Failure, Files, Kinds, Limits, Link, Manifests, Network, Policy, PolicyWatch, Queued,
-    Reach, ReachWatch, Record, Scopes, Sink, State, Terms, Verdict, Waiting, Work,
+    Reach, ReachWatch, Record, ScopeWatch, Scopes, Sink, State, Terms, Verdict, Waiting, Work,
 };
 
 /// What the engine works through.
@@ -229,13 +229,14 @@ async fn drive(run: &mut Run) -> Cancelled {
 }
 
 /// What the loop of the engine holds and waits on: the changes of the records, whether the
-/// server answers, and the tasks of the chapters running.
+/// server answers, the user of the session, and the tasks of the chapters running.
 struct Run {
     shared: Arc<Shared>,
     scope: RequestScope,
     revision: watch::Receiver<u64>,
     reach: Box<dyn ReachWatch>,
     policy: Box<dyn PolicyWatch>,
+    session: Box<dyn ScopeWatch>,
     server: Link,
     tasks: JoinSet<ChapterId>,
     handles: HashMap<ChapterId, AbortHandle>,
@@ -312,6 +313,7 @@ impl Run {
             server: reach.current(),
             reach,
             policy: shared.gear.policy.watch(),
+            session: shared.gear.scopes.watch(),
             tasks: JoinSet::new(),
             handles: HashMap::new(),
             scope,
@@ -338,6 +340,7 @@ impl Run {
             _ = self.revision.changed() => {}
             seen = self.reach.changed() => self.server = seen.unwrap_or(self.server),
             _ = self.policy.changed() => {}
+            () = self.session.changed() => {}
             joined = self.tasks.join_next_with_id(), if !self.tasks.is_empty() => self.joined(joined),
         }
     }

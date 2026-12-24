@@ -62,10 +62,10 @@ class DownloadsWorkerTest {
         }
 
     @Test
-    fun a_stopped_run_a_busy_run_and_a_changed_session_all_end_with_success_and_no_restart() =
+    fun a_stopped_run_and_a_busy_run_end_with_success_and_no_restart() =
         runTest {
             start.answer(CoreInit.Ready(core))
-            for (end in listOf(QueueEnd.STOPPED, QueueEnd.BUSY, QueueEnd.SESSION_CHANGED)) {
+            for (end in listOf(QueueEnd.STOPPED, QueueEnd.BUSY)) {
                 val scripted = ScriptedDownloads()
                 core.downloads = scripted
                 scripted.finish(end)
@@ -73,6 +73,16 @@ class DownloadsWorkerTest {
                 assertEquals("for $end", Result.success(), worker().doWork())
                 assertEquals(listOf("runQueue"), scripted.calls)
             }
+        }
+
+    @Test
+    fun a_run_the_session_changed_under_is_retried_for_whoever_is_there_now() =
+        runTest {
+            start.answer(CoreInit.Ready(core))
+            downloads.finish(QueueEnd.SESSION_CHANGED)
+
+            assertEquals(Result.retry(), worker().doWork())
+            assertEquals(listOf("runQueue"), downloads.calls)
         }
 
     @Test

@@ -392,7 +392,8 @@ struct Home {
     download_dir: std::path::PathBuf,
 }
 
-/// What `downloads` is built over: the store, `content`, the cover pins and the directory.
+/// What `downloads` is built over: the store, `content`, the cover pins, the directory and the
+/// session whose user owns the records.
 fn downloads_wiring(
     built: &Capabilities,
     content: &Arc<gatuno_content::Content>,
@@ -404,6 +405,7 @@ fn downloads_wiring(
         database: built.store.database(),
         content: Arc::clone(content),
         covers: Arc::new(covers),
+        session: built.session.inner(),
     }
 }
 

@@ -11,13 +11,14 @@
 //! `close()` method: the generated code would clash with `Disposable.close()`, so the stop is
 //! [`Downloads::stop`].
 //!
-//! A queue is not yet owned by a user (a record has no owner). A run therefore refuses to go on
-//! under another user than the one a run started for: a queue that ran for a signed-in user does
-//! not continue as a guest after a sign-out ([`QueueEnd::SessionChanged`]).
+//! A record has an owner, the guest or a user (#761), and everything here is of the user of the
+//! session now: a run works on that user's queue, the values count it, and another user's queue
+//! is left as it is until that user is back. A run that the session changes under ends as
+//! [`QueueEnd::SessionChanged`], and the Worker runs again for whoever is there.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
-use gatuno_core::{ErrorCode, UserId};
+use gatuno_core::ErrorCode;
 use gatuno_downloads::{AlreadyRunning, Drained, Engine, Summary, Watch, Work};
 
 use crate::gate::Gate;
@@ -29,7 +30,7 @@ use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
 pub struct Downloads {
     inner: Arc<gatuno_downloads::Downloads>,
     engine: Arc<Engine>,
-    owner: Arc<Owner>,
+    session: Arc<gatuno_session::Session>,
     gate: Gate,
 }
 
@@ -40,12 +41,13 @@ impl Downloads {
         wiring: gatuno_downloads::Wiring,
         transfer: gatuno_downloads::TransferWiring,
     ) -> Self {
+        let session = Arc::clone(&transfer.session);
         let inner = Arc::new(gatuno_downloads::Downloads::build(wiring));
         let engine = Arc::new(Engine::build(Arc::clone(&inner), transfer));
         Self {
             inner,
             engine,
-            owner: Arc::new(Owner::default()),
+            session,
             gate,
         }
     }
@@ -61,23 +63,6 @@ impl Downloads {
     }
 }
 
-/// Whose queue the runs of this process are: the user the first run started for, when it was a
-/// signed-in user. A guest queue is adopted by whoever signs in; a user's queue is not continued
-/// under any other scope.
-#[derive(Debug, Default)]
-struct Owner(Mutex<Option<UserId>>);
-
-impl Owner {
-    /// Whether a run may start under `user` now, and records it when it may.
-    fn admit(&self, user: Option<&UserId>) -> bool {
-        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let owner = held.take();
-        let allowed = owner.as_ref().is_none_or(|owner| user == Some(owner));
-        *held = owner.or_else(|| user.cloned());
-        allowed
-    }
-}
-
 /// How a run of the queue ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum QueueEnd {
@@ -88,17 +73,18 @@ pub enum QueueEnd {
     Stopped,
     /// Another run is live; nothing was touched.
     Busy,
-    /// The queue belongs to another user than the signed-in one, or to nobody after a sign-out:
-    /// nothing was started.
+    /// The session changed while the run was live (a sign-out, a sign-in, another user): the
+    /// run stopped, and the queue of whoever is there now has not been run. The shell runs again.
     SessionChanged,
 }
 
-/// Whether the queue has chapters to run: queued, held or not, or running.
+/// Whether the queue of the user of the session has a chapter a run could start now: one ready
+/// or running. A chapter held by the network rule or the connection is not work.
 #[uniffi::remote(Enum)]
 pub enum Work {
     /// Nothing is queued or running.
     Idle,
-    /// At least one chapter is queued or running.
+    /// At least one chapter is ready to start or running.
     Pending,
 }
 
@@ -147,9 +133,9 @@ impl Downloads {
     ///
     /// The code of the gate, when the core refuses every command.
     pub async fn run_queue(&self) -> Result<QueueEnd, ErrorCode> {
-        let (engine, owner) = (Arc::clone(&self.engine), Arc::clone(&self.owner));
+        let engine = Arc::clone(&self.engine);
         let gate = &self.gate;
-        gate.run(drain(engine, owner)).await
+        gate.run(drain(engine)).await
     }
 
     /// Stops the run of the queue, if one is live, and returns at once. Transfers in flight
@@ -203,7 +189,8 @@ impl Downloads {
         listener: Arc<dyn QueueWorkListener>,
     ) -> Result<Arc<Subscription>, ErrorCode> {
         let gate = &self.gate;
-        gate.subscribe(self.inner.watch_work(), WorkSink(listener))
+        let watched = Following::new(self.inner.watch_work(), &self.session);
+        gate.subscribe(watched, WorkSink(listener))
     }
 
     /// Tells `listener` the summary of the queue now and then each change, until the
@@ -216,7 +203,7 @@ impl Downloads {
         &self,
         listener: Arc<dyn QueueSummaryListener>,
     ) -> Result<Arc<Subscription>, ErrorCode> {
-        let watched = SummaryWatch(self.inner.watch_queue());
+        let watched = SummaryWatch(Following::new(self.inner.watch_queue(), &self.session));
         let gate = &self.gate;
         gate.subscribe(watched, SummarySink(listener))
     }
@@ -232,14 +219,12 @@ async fn pause(inner: Arc<gatuno_downloads::Downloads>) -> Result<(), ErrorCode>
     paused.map(drop).map_err(|_| ErrorCode::Transient)
 }
 
-async fn drain(engine: Arc<Engine>, owner: Arc<Owner>) -> Result<QueueEnd, ErrorCode> {
-    let scope = engine.scope();
-    if !owner.admit(scope.user_id()) {
-        return Ok(QueueEnd::SessionChanged);
-    }
+async fn drain(engine: Arc<Engine>) -> Result<QueueEnd, ErrorCode> {
+    let started = engine.scope();
     Ok(match engine.drain().await {
         Ok(Drained::Idle) => QueueEnd::Drained,
-        Ok(Drained::Cancelled) => QueueEnd::Stopped,
+        Ok(Drained::Cancelled) if started.is_current(&engine.scope()) => QueueEnd::Stopped,
+        Ok(Drained::Cancelled) => QueueEnd::SessionChanged,
         Err(AlreadyRunning) => QueueEnd::Busy,
     })
 }
@@ -292,20 +277,39 @@ impl Listener for SummarySink {
     }
 }
 
-impl Watched for Watch<Work> {
-    type Value = Work;
+/// A watch of the queue that also reads its value again when the user of the session changes:
+/// the records it counts are the user's, and a sign-out writes none.
+struct Following<T> {
+    inner: Watch<T>,
+    auth: gatuno_session::Watch<gatuno_session::AuthState>,
+}
 
-    fn current(&self) -> Work {
-        Self::current(self)
+impl<T: Clone + PartialEq + Send + Sync + Default> Following<T> {
+    fn new(inner: Watch<T>, session: &gatuno_session::Session) -> Self {
+        Self {
+            inner,
+            auth: session.auth_state(),
+        }
+    }
+}
+
+impl<T: Clone + PartialEq + Send + Sync + Default + 'static> Watched for Following<T> {
+    type Value = T;
+
+    fn current(&self) -> T {
+        self.inner.current()
     }
 
-    async fn changed(&mut self) -> Option<Work> {
-        Self::changed(self).await
+    async fn changed(&mut self) -> Option<T> {
+        tokio::select! {
+            value = self.inner.changed() => value,
+            state = self.auth.changed() => state.map(|_| self.inner.current()),
+        }
     }
 }
 
 /// The summary watch, converted to what crosses.
-struct SummaryWatch(Watch<Summary>);
+struct SummaryWatch(Following<Summary>);
 
 impl Watched for SummaryWatch {
     type Value = QueueSummary;
@@ -318,7 +322,3 @@ impl Watched for SummaryWatch {
         self.0.changed().await.map(Into::into)
     }
 }
-
-#[cfg(test)]
-#[path = "downloads_tests.rs"]
-mod tests;

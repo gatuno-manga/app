@@ -9,13 +9,27 @@ use gatuno_core::{BookId, ChapterId};
 
 use crate::domain::error::{CatalogError, StoreFailure};
 use crate::domain::file::{ByteCount, FileName};
-use crate::domain::record::Record;
+use crate::domain::record::{Owner, Record};
 
 /// The future an async port call returns.
 pub type PortFuture<'port, T> = Pin<Box<dyn Future<Output = T> + Send + 'port>>;
 
 /// The records of the downloads.
+///
+/// Every record is of one owner, and every read and write below, except [`Records::everyone`],
+/// sees only the records of the owner of the session now ([`Records::owner`]): another user's
+/// queue is neither run nor counted nor read, and it is there again when that user is back.
 pub trait Records: Send + Sync + fmt::Debug {
+    /// Who the session is now: the owner of the records the other calls see.
+    fn owner(&self) -> Owner;
+
+    /// Every record of every owner, in queue order: for the sweeps of the start, which must not
+    /// treat another owner's files as left over.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn everyone(&self) -> Result<Vec<Record>, StoreFailure>;
+
     /// The record of a chapter.
     ///
     /// # Errors
@@ -34,7 +48,9 @@ pub trait Records: Send + Sync + fmt::Debug {
     /// [`StoreFailure`] when the store could not answer.
     fn all(&self) -> Result<Vec<Record>, StoreFailure>;
 
-    /// Writes the record whole, its files with it. A chapter keeps its place in the queue.
+    /// Writes the record whole, under its own owner, its files with it. A chapter keeps its place
+    /// in the queue. A chapter has one record on the device: the one of another owner is
+    /// replaced, since the files on disk are the chapter's and not the owner's.
     ///
     /// # Errors
     /// [`StoreFailure`] when the store could not write it.

@@ -15,8 +15,13 @@ import com.gatuno.core.ffi.QueueEnd
  * manifest, and ends when Rust says the queue is drained or stopped.
  *
  * A stopped Worker (cancelled, timed out) asks Rust to stop the run, so no transfer outlives it.
- * After a sign-out or a server change Rust answers [QueueEnd.STOPPED] or
- * [QueueEnd.SESSION_CHANGED]: the Worker succeeds and nothing restarts the run.
+ * Every [QueueEnd] is mapped on purpose, in [resultOf]: a queue is of the user of the session
+ * (#761), so a run that the session changed under is run again for whoever is there now.
+ *
+ * It is enqueued as expedited work ([enqueueDownloads]), so that the system lets it start its
+ * foreground notification from the background. A system that has no expedited quota left runs it
+ * as ordinary work, which may refuse the foreground start and then stops at the limit of 10
+ * minutes: the unique work is enqueued again when the queue has work and no run is live.
  */
 internal class DownloadsWorker(
     context: Context,
@@ -44,8 +49,22 @@ internal class DownloadsWorker(
                 if (summary.isActive()) notices.update(summary.text())
             }
         result.last?.takeIf { result.end == QueueEnd.DRAINED && it.hasResult() }?.let { notices.post(it.text()) }
-        return Result.success()
+        return resultOf(result.end)
     }
+
+    private fun resultOf(end: QueueEnd): Result =
+        when (end) {
+            // Nothing is left to run.
+            QueueEnd.DRAINED -> Result.success()
+            // Rust was asked to stop (this Worker cancelled, a sign-out, a server change): the one
+            // who asked decides whether another run follows.
+            QueueEnd.STOPPED -> Result.success()
+            // The foreground service holds the live run and feeds the notification; this Worker
+            // has nothing to do, and the watcher enqueues again when the queue has work.
+            QueueEnd.BUSY -> Result.success()
+            // The user of the session changed: another queue may be waiting, so run again.
+            QueueEnd.SESSION_CHANGED -> Result.retry()
+        }
 
     private fun foregroundInfoOf(text: DownloadsText): ForegroundInfo {
         val notice = notices.ongoing(text)

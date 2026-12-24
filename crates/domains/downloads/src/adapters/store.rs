@@ -9,7 +9,9 @@ use gatuno_store::rusqlite::{self, Connection, Row};
 use gatuno_store::{Database, Migration};
 
 use super::encoding::{Columns, decode, encode};
-use crate::domain::{ByteCount, FileName, FileRecord, Record, Records, State, StoreFailure};
+use crate::domain::{
+    ByteCount, FileName, FileRecord, Owner, Record, Records, Scopes, State, StoreFailure,
+};
 
 /// The migrations of the crate's set.
 ///
@@ -18,9 +20,14 @@ use crate::domain::{ByteCount, FileName, FileRecord, Record, Records, State, Sto
 /// of `content`: the store allows none across sets, and a book with a download keeps its row
 /// through the cover pin. `downloads_files` lists the files of a chapter by their final names,
 /// with the length once the file is complete.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    sql: "CREATE TABLE downloads_chapters (\
+///
+/// Version 2 puts the owner on the row (#761): the word `guest` or the user id, as the progress
+/// crate keys its rows. A row written before it belongs to the guest, since that is who the
+/// queue ran for in every release that had no owner.
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: "CREATE TABLE downloads_chapters (\
               seq INTEGER PRIMARY KEY AUTOINCREMENT, \
               chapter_id TEXT NOT NULL UNIQUE, \
               book_id TEXT NOT NULL, \
@@ -40,38 +47,42 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
               name TEXT NOT NULL, \
               length INTEGER CHECK (length IS NULL OR length >= 0), \
               PRIMARY KEY (chapter_id, name));",
-}];
+    },
+    Migration {
+        version: 2,
+        sql: "ALTER TABLE downloads_chapters ADD COLUMN owner TEXT NOT NULL DEFAULT 'guest'; \
+              CREATE INDEX downloads_chapters_owner ON downloads_chapters (owner);",
+    },
+];
 
 /// The records over the store.
 #[derive(Debug, Clone)]
 pub struct StoredRecords {
     database: Arc<Database>,
+    scopes: Arc<dyn Scopes>,
 }
 
 impl StoredRecords {
-    /// The records in the store of `database`.
+    /// The records in the store of `database`, of the user `scopes` says the session has.
     #[must_use]
-    pub const fn new(database: Arc<Database>) -> Self {
-        Self { database }
+    pub const fn new(database: Arc<Database>, scopes: Arc<dyn Scopes>) -> Self {
+        Self { database, scopes }
     }
 
-    fn query(&self, sql: &str, key: Option<&str>) -> Result<Vec<Record>, StoreFailure> {
+    fn query(&self, sql: &str, keys: &[&str]) -> Result<Vec<Record>, StoreFailure> {
         let connection = self.database.connection();
-        let found = read(&connection, sql, key);
+        let found = read(&connection, sql, keys);
         drop(connection);
         found.map_err(|cause| failed(&cause))
     }
 }
 
 const SELECT: &str = "SELECT chapter_id, book_id, state, waiting, failure, files_finished, \
-                      files_planned FROM downloads_chapters";
+                      files_planned, owner FROM downloads_chapters";
 
-fn read(connection: &Connection, sql: &str, key: Option<&str>) -> rusqlite::Result<Vec<Record>> {
+fn read(connection: &Connection, sql: &str, keys: &[&str]) -> rusqlite::Result<Vec<Record>> {
     let mut statement = connection.prepare_cached(sql)?;
-    let rows = match key {
-        Some(text) => statement.query_map([text], head),
-        None => statement.query_map([], head),
-    }?;
+    let rows = statement.query_map(rusqlite::params_from_iter(keys), head)?;
     let heads = rows.collect::<rusqlite::Result<Vec<_>>>()?;
     heads
         .into_iter()
@@ -87,6 +98,7 @@ fn head(each: &Row<'_>) -> rusqlite::Result<Option<Record>> {
     let (state, waiting, failure): (String, Option<String>, Option<String>) =
         (each.get(2)?, each.get(3)?, each.get(4)?);
     let (finished, planned): (u32, u32) = (each.get(5)?, each.get(6)?);
+    let owner: String = each.get(7)?;
     let columns = Columns {
         state: &state,
         waiting: waiting.as_deref(),
@@ -94,7 +106,9 @@ fn head(each: &Row<'_>) -> rusqlite::Result<Option<Record>> {
         finished,
         planned,
     };
-    Ok(assemble(&chapter, &book, decode(&columns)))
+    Ok(assemble(&chapter, &book, decode(&columns))
+        .zip(Owner::from_text(&owner))
+        .map(|(record, owner)| Record { owner, ..record }))
 }
 
 fn assemble(chapter: &str, book: &str, state: Option<State>) -> Option<Record> {
@@ -145,10 +159,10 @@ fn write(connection: &mut Connection, record: &Record) -> rusqlite::Result<()> {
 fn upsert(connection: &Connection, record: &Record) -> rusqlite::Result<()> {
     let columns = encode(record.state);
     let sql = "INSERT INTO downloads_chapters \
-               (chapter_id, book_id, state, waiting, failure, files_finished, files_planned) \
-               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) \
+               (chapter_id, book_id, state, waiting, failure, files_finished, files_planned, owner) \
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) \
                ON CONFLICT (chapter_id) DO UPDATE SET book_id = ?2, state = ?3, waiting = ?4, \
-               failure = ?5, files_finished = ?6, files_planned = ?7";
+               failure = ?5, files_finished = ?6, files_planned = ?7, owner = ?8";
     connection.execute(
         sql,
         (
@@ -159,6 +173,7 @@ fn upsert(connection: &Connection, record: &Record) -> rusqlite::Result<()> {
             columns.failure,
             columns.finished,
             columns.planned,
+            record.owner.as_text(),
         ),
     )?;
     Ok(())
@@ -185,18 +200,31 @@ fn insert_files(connection: &Connection, record: &Record) -> rusqlite::Result<()
 }
 
 impl Records for StoredRecords {
+    fn owner(&self) -> Owner {
+        Owner::of(self.scopes.current().user_id())
+    }
+
+    fn everyone(&self) -> Result<Vec<Record>, StoreFailure> {
+        self.query(&format!("{SELECT} ORDER BY seq"), &[])
+    }
+
     fn get(&self, chapter: &ChapterId) -> Result<Option<Record>, StoreFailure> {
-        let sql = format!("{SELECT} WHERE chapter_id = ?1");
-        Ok(self.query(&sql, Some(chapter.as_str()))?.into_iter().next())
+        let sql = format!("{SELECT} WHERE chapter_id = ?1 AND owner = ?2");
+        let owner = self.owner();
+        let keys = [chapter.as_str(), owner.as_text()];
+        Ok(self.query(&sql, &keys)?.into_iter().next())
     }
 
     fn of_book(&self, book: &BookId) -> Result<Vec<Record>, StoreFailure> {
-        let sql = format!("{SELECT} WHERE book_id = ?1 ORDER BY seq");
-        self.query(&sql, Some(book.as_str()))
+        let sql = format!("{SELECT} WHERE book_id = ?1 AND owner = ?2 ORDER BY seq");
+        let owner = self.owner();
+        self.query(&sql, &[book.as_str(), owner.as_text()])
     }
 
     fn all(&self) -> Result<Vec<Record>, StoreFailure> {
-        self.query(&format!("{SELECT} ORDER BY seq"), None)
+        let sql = format!("{SELECT} WHERE owner = ?1 ORDER BY seq");
+        let owner = self.owner();
+        self.query(&sql, &[owner.as_text()])
     }
 
     fn save(&self, record: &Record) -> Result<(), StoreFailure> {
@@ -208,8 +236,9 @@ impl Records for StoredRecords {
 
     fn remove(&self, chapter: &ChapterId) -> Result<(), StoreFailure> {
         let connection = self.database.connection();
-        let sql = "DELETE FROM downloads_chapters WHERE chapter_id = ?1";
-        let removed = connection.execute(sql, [chapter.as_str()]);
+        let sql = "DELETE FROM downloads_chapters WHERE chapter_id = ?1 AND owner = ?2";
+        let owner = self.owner();
+        let removed = connection.execute(sql, [chapter.as_str(), owner.as_text()]);
         drop(connection);
         removed.map(drop).map_err(|cause| failed(&cause))
     }
