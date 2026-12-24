@@ -5,6 +5,7 @@
 
 use gatuno_app::bootstrap::{FirstSetup, Landing};
 use gatuno_app::navigation::Navigation;
+use gatuno_app::recovery::Cleanup;
 
 use crate::gate::Gate;
 
@@ -15,6 +16,7 @@ pub struct App {
     inner: gatuno_app::App,
     gate: Gate,
     setup: FirstSetup,
+    cleanup: Cleanup,
 }
 
 /// What the object is built over, besides the gate.
@@ -27,6 +29,8 @@ pub(crate) struct Parts {
     pub(crate) landing: Landing,
     /// What first set-up runs over.
     pub(crate) setup: FirstSetup,
+    /// The shell clean-up value and its acknowledge (#552).
+    pub(crate) cleanup: Cleanup,
     /// The navigation object.
     pub(crate) navigation: Navigation,
 }
@@ -38,6 +42,7 @@ impl App {
             inner: gatuno_app::App::build(parts.landing, parts.navigation),
             gate,
             setup: parts.setup,
+            cleanup: parts.cleanup,
         }
     }
 
@@ -49,6 +54,12 @@ impl App {
     /// What first set-up runs over, for a command that moves it into its task.
     pub(crate) fn first_set_up_handle(&self) -> FirstSetup {
         self.setup.clone()
+    }
+
+    /// What the shell clean-up value and its acknowledge run over, for a command that moves it
+    /// into its task.
+    pub(crate) fn cleanup_handle(&self) -> Cleanup {
+        self.cleanup.clone()
     }
 
     /// The navigation object the commands of `app_navigation.rs` call.

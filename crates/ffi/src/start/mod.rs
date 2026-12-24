@@ -10,7 +10,7 @@ use std::time::Duration;
 use gatuno_app::bootstrap::{self, Bootstrap, BootstrapFile, FirstSetup};
 use gatuno_app::config::{Config, CoverDir, PageCacheDir, SettingsFile};
 use gatuno_app::navigation::{Navigation, StartInputs};
-use gatuno_app::recovery;
+use gatuno_app::recovery::{self, Cleanup};
 use gatuno_app::sign_out::{self, ClearSessionPending};
 use gatuno_app::wiring::{self, Entries, Wiring};
 use gatuno_store::{MigrationSet, Migrations};
@@ -252,6 +252,7 @@ fn app_parts(
 ) -> app::Parts {
     app::Parts {
         landing: found.landing,
+        cleanup: Cleanup::read(file.clone()),
         setup: FirstSetup::new(file, built.http.inner()),
         navigation: navigation(built, domains, found),
     }

@@ -16,6 +16,11 @@ workspace = true
 [lib]
 name = "gatuno_app"
 
+# Test seams of startup recovery (#552): the file operations of the wipe and a run over them. Off
+# by default; enabled through [dev-dependencies] only, so no release build has them.
+[features]
+test-support = []
+
 [dependencies]
 gatuno-core = { path = "../core", version = "0.1.0" }
 gatuno-logging = { path = "../capabilities/logging", version = "0.1.0" }
@@ -39,6 +44,7 @@ tracing.workspace = true
 # One line per capability crate, written once so the app-crate tasks add none (#539).
 
 [dev-dependencies]
+gatuno-app = { path = ".", version = "0.1.0", features = ["test-support"] }
 tempfile.workspace = true
 gatuno-testkit = { path = "../testkit", version = "0.1.0" }
 async-trait.workspace = true
@@ -52,3 +58,7 @@ gatuno-http = { path = "../capabilities/http", version = "0.1.0", features = ["t
 gatuno-realtime = { path = "../capabilities/realtime", version = "0.1.0", features = ["test-support"] }
 gatuno-images = { path = "../capabilities/images", version = "0.1.0", features = ["test-support"] }
 gatuno-device = { path = "../capabilities/device", version = "0.1.0", features = ["test-support"] }
+
+[[test]]
+name = "recovery"
+required-features = ["test-support"]

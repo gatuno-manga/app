@@ -1135,6 +1135,7 @@ dependencies = [
  "async-trait",
  "bytes",
  "gatuno-account",
+ "gatuno-app",
  "gatuno-content",
  "gatuno-core",
  "gatuno-device",
