@@ -1,1 +1,16 @@
 //! Domain layer of the reader feature: entities, value objects and ports.
+//!
+//! The document model of a text chapter (#477), the limits that bound it and the builder that
+//! enforces them. Nothing here reads a format: the adapters turn HTML, Markdown and plain text
+//! into [`Event`]s, and the [`Builder`] makes the one model out of them.
+
+mod builder;
+mod link;
+mod model;
+
+pub use crate::domain::builder::{Builder, Event, Kind, Opening};
+pub use crate::domain::link::{image_source, link_target};
+pub use crate::domain::model::{
+    Block, Document, ImageSource, InvalidReference, LinkTarget, ListKind, MAX_DEPTH,
+    MAX_INPUT_BYTES, ParseError, Span, TextFormat,
+};

@@ -14,6 +14,7 @@ use gatuno_app::config::{
 };
 use gatuno_core::{BookId, ChapterId, DeviceId, ErrorCode, Generation, ServerOrigin, UserId};
 use gatuno_device::ElapsedRealtime;
+use gatuno_reader::domain::{ImageSource, LinkTarget};
 
 use crate::gate::Gate;
 
@@ -68,6 +69,8 @@ crossing_newtypes! {
     DownloadDir: String, try_lift: |text| Ok(DownloadDir::new(text)), lower: |value| value.as_path().to_string_lossy().into_owned();
     LogDir: String, try_lift: |text| Ok(LogDir::new(text)), lower: |value| value.as_path().to_string_lossy().into_owned();
     TrashDir: String, try_lift: |text| Ok(TrashDir::new(text)), lower: |value| value.as_path().to_string_lossy().into_owned();
+    LinkTarget: String, try_lift: |text| Ok(LinkTarget::new(&text)?), lower: |value| value.as_str().to_owned();
+    ImageSource: String, try_lift: |text| Ok(ImageSource::new(&text)?), lower: |value| value.as_str().to_owned();
 }
 
 /// The shared error codes. Declared again here so `UniFFI` implements its traits for the core
