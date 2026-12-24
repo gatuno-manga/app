@@ -673,3 +673,55 @@ fn late_subscriber() {
 fn a_late_subscriber_sees_the_current_value() {
     inside(late_subscriber);
 }
+
+fn signed_in_command_latches_between_updates() {
+    let fixture = Fixture::new(Disk::Server, Landing::SignIn);
+    let held = session(Who::Guest);
+    let navigation = fixture.navigation(&held);
+    store_token(&held);
+    let _ = navigation.signed_in(None);
+    held.detach();
+    assert_eq!(navigation.state().current().start, StartDestination::Home);
+}
+
+#[test]
+fn the_signed_in_command_latches_even_when_the_auth_changes_coalesce() {
+    inside(signed_in_command_latches_between_updates);
+}
+
+fn flip(held: &Session) {
+    for _ in 0..20 {
+        store_token(held);
+        held.detach();
+    }
+}
+
+fn stress_once() {
+    let fixture = Fixture::new(Disk::Server, Landing::SignIn);
+    let held = session(Who::Guest);
+    let navigation = fixture.navigation(&held);
+    let published = navigation.state();
+    let flipper = std::thread::spawn({
+        let held = Arc::clone(&held);
+        move || flip(&held)
+    });
+    for _ in 0..50 {
+        let _ = navigation.state();
+        navigation.server_saved();
+        navigation.sign_in_closed();
+    }
+    flipper.join().expect("flipper");
+    // Let the follower task publish what it saw last, then read the published value before any
+    // command recomputes it.
+    std::thread::sleep(Duration::from_millis(10));
+    let before = published.current();
+    assert_eq!(before.standing, expected_standing(Who::Guest));
+    assert_eq!(before, navigation.state().current());
+}
+
+#[test]
+fn the_published_state_equals_the_one_computed_from_the_final_auth_after_a_race() {
+    for _ in 0..300 {
+        inside(stress_once);
+    }
+}

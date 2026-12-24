@@ -154,6 +154,7 @@ struct Inputs {
 enum Change {
     Nothing,
     SignInClosed,
+    SignedIn,
     ServerSaved,
     ServerChange(ServerChange),
     Cover(Cover),
@@ -251,6 +252,7 @@ const fn apply(inputs: &mut Inputs, auth: AuthStatus, change: &Change) {
     match change {
         Change::Nothing => {}
         Change::SignInClosed => close_sign_in(inputs, auth),
+        Change::SignedIn => inputs.sign_in_above = SignInAbove::Done,
         Change::ServerSaved => inputs.server = Server::Saved,
         Change::ServerChange(value) => inputs.server_change = *value,
         Change::Cover(value) => inputs.cover = *value,
@@ -274,15 +276,12 @@ impl Shared {
     /// Applies `change`, latches the sign-in above home when the user is signed in, and
     /// publishes the state when it differs.
     fn update(&self, change: &Change) {
-        let auth = status_of(&self.auth.current());
-        let next = self.next(auth, change);
-        publish(&self.state, &next);
-    }
-
-    fn next(&self, auth: AuthStatus, change: &Change) -> NavigationState {
+        // The auth state is read and the state published under the lock, so two threads cannot
+        // publish in the opposite order of their reads. Nothing here awaits or calls out.
         let mut inputs = self.inputs();
+        let auth = status_of(&self.auth.current());
         apply(&mut inputs, auth, change);
-        state_of(&inputs, auth)
+        publish(&self.state, &state_of(&inputs, auth));
     }
 
     fn server(&self) -> Server {
@@ -372,6 +371,9 @@ impl Navigation {
     /// with none they close.
     #[must_use]
     pub fn signed_in(&self, return_to: Option<&ReturnTarget>) -> SignedInAnswer {
+        // The latch is set by the command itself: a sign-in and a sign-out that coalesce in the
+        // watch must not bring the sign-in above home back.
+        self.shared.update(&Change::SignedIn);
         answer(self, return_to)
     }
 
