@@ -15,7 +15,7 @@ use gatuno_realtime::{
 };
 use gatuno_session::Session;
 use gatuno_testkit::{MqttBroker, block_on, signed_in_session};
-use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS};
+use rumqttc::{AsyncClient, Event, EventLoop, MqttOptions, Packet, QoS};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, copy_bidirectional};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
@@ -194,12 +194,10 @@ fn it_connects_to_the_plain_broker_and_receives_the_reading_progress() {
             .expect("in time");
         assert_eq!(outcome, ConnectOutcome::Connected);
         let mut stream = subscribed(&realtime).await.expect("subscription");
-        publish(port, "publisher-1", "page 12")
-            .await
-            .expect("published");
-        publish(port, "publisher-2", "page 13")
-            .await
-            .expect("published");
+        // One publisher for both: the router of the broker reuses the number of a connection it
+        // has just removed, and the late close of a first publisher could end the second.
+        let payloads = [(TOPIC, b"page 12".to_vec()), (TOPIC, b"page 13".to_vec())];
+        publish_all(port, &payloads).await.expect("published");
         let first = soon(stream.next()).await.expect("in time");
         let second = soon(stream.next()).await.expect("in time");
         assert_eq!(first.as_deref(), Some("page 12"));
@@ -346,8 +344,12 @@ fn disconnect_ends_the_stream_and_a_new_connect_starts_afresh() {
     let broker = MqttBroker::start_plain().expect("broker");
     let port = broker.addr().port();
     run!(async {
+        // The relay tells when the broker is done with the first connection: both connect with
+        // the same client id, and a broker that gets the second before it has handled the end of
+        // the first may end the new one.
+        let relay = Relay::start(port).await.expect("relay");
         let (realtime, _session) = try_client(SERVER, SERVER).expect("client");
-        soon(realtime.connect_once(plain(port)))
+        soon(realtime.connect_once(plain(relay.port)))
             .await
             .expect("in time");
         let mut first = subscribed(&realtime).await.expect("subscription");
@@ -355,8 +357,9 @@ fn disconnect_ends_the_stream_and_a_new_connect_starts_afresh() {
         assert_eq!(soon(first.next()).await.expect("in time"), None);
         let between = realtime.subscribe(TOPIC, text).await;
         assert_eq!(between.err(), Some(SubscribeError::NotConnected));
+        let _probe = broker_is_done_with(&relay, port).await.expect("settled");
 
-        let again = soon(realtime.connect_once(plain(port)))
+        let again = soon(realtime.connect_once(plain(relay.port)))
             .await
             .expect("in time");
         let mut second = subscribed(&realtime).await.expect("subscription");
@@ -367,6 +370,37 @@ fn disconnect_ends_the_stream_and_a_new_connect_starts_afresh() {
         assert_eq!(again, ConnectOutcome::Connected);
         assert_eq!(next.as_deref(), Some("after"));
     });
+}
+
+/// Connects a client of the broker and waits for its acknowledgement. The caller keeps the
+/// returned client open, so that its close cannot reach the broker later.
+async fn settled(port: u16) -> Result<(AsyncClient, EventLoop), Failure> {
+    let options = MqttOptions::new("probe", "127.0.0.1", port);
+    let (client, mut eventloop) = AsyncClient::new(options, 10);
+    while !matches!(
+        soon(eventloop.poll()).await??,
+        Event::Incoming(Packet::ConnAck(_))
+    ) {}
+    Ok((client, eventloop))
+}
+
+async fn finished(pipes: Vec<JoinHandle<()>>) -> Result<(), Failure> {
+    for pipe in pipes {
+        soon(pipe).await??;
+    }
+    Ok(())
+}
+
+/// Waits until the broker is done with the connections of `relay`, and gives the probe client
+/// that proves it.
+async fn broker_is_done_with(
+    relay: &Relay,
+    port: u16,
+) -> Result<(AsyncClient, EventLoop), Failure> {
+    relay.drained().await?;
+    // The router handles the events of its connections in order: once it has accepted a
+    // connection that began after the close, it has handled the end of the first.
+    settled(port).await
 }
 
 /// A TCP relay in front of a broker whose connections a test can cut, which the broker of the
@@ -407,6 +441,18 @@ impl Relay {
             pipes,
             accepting,
         })
+    }
+
+    /// Waits until the broker has closed every connection that went through the relay, which it
+    /// does after it has handled the client's disconnect.
+    async fn drained(&self) -> Result<(), Failure> {
+        let pipes: Vec<_> = self
+            .pipes
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .drain(..)
+            .collect();
+        finished(pipes).await
     }
 
     /// Closes every connection through the relay, as a broker that drops its clients.
