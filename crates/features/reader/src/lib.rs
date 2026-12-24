@@ -22,6 +22,16 @@
 //! for by position. Rust owns the files: the page request answers with a file of the page cache
 //! or of the download, for the image pipeline, and no image bytes cross the FFI.
 //!
+//! # Progress (#582)
+//!
+//! The session reports what is read to `progress` under the scope that `progress` hands out
+//! when the chapter opens: the open, with the content type, and every page that becomes visible
+//! ([`Screen::page_visible`]). Reports are coalesced (the highest of the pages queued behind a
+//! save) and saved off the screen's path; the read mark is asked for at most once per opened
+//! chapter and a change of chapter resets that guard. The last reports are saved when the
+//! session ends. A guest reports like a signed-in user and keeps everything on the device. The
+//! page the screen resumes at is the object's own: [`Screen::current_page`].
+//!
 //! Other features never depend on this crate; `gatuno-ffi` wires it.
 
 pub mod adapters;
@@ -34,9 +44,10 @@ use gatuno_content::Content;
 use gatuno_core::ChapterId;
 use gatuno_downloads::Reading;
 use gatuno_images::Images;
+use gatuno_progress::Progress;
 use tokio::runtime::Handle;
 
-use crate::adapters::{ContentManifests, DiskPages, ReadingDownloads};
+use crate::adapters::{ContentManifests, DiskPages, ReadingDownloads, StoredReports};
 use crate::application::{Ports, Screen, Start};
 
 /// What the reader object is built over.
@@ -48,6 +59,8 @@ pub struct Wiring {
     pub reading: Arc<Reading>,
     /// The page cache.
     pub images: Arc<Images>,
+    /// The reading progress: what the screens report and the page they resume at.
+    pub progress: Arc<Progress>,
     /// The runtime the loads of the screens run on.
     pub runtime: Handle,
 }
@@ -68,6 +81,7 @@ impl Reader {
             downloads: Arc::new(ReadingDownloads::new(wiring.reading)),
             manifests: Arc::new(ContentManifests::new(wiring.content)),
             pages: Arc::new(DiskPages::new(wiring.images)),
+            progress: Arc::new(StoredReports::new(wiring.progress)),
         };
         Self {
             ports,
@@ -76,13 +90,11 @@ impl Reader {
     }
 
     /// The screen of the reader destination for `chapter` at `page`: a guest can open it
-    /// (`READ-R1`, `READ-R2`). It starts loading and returns at once, before any I/O.
+    /// (`READ-R1`, `READ-R2`). Without a page it opens at the page `progress` kept for the
+    /// chapter, else at 0. It starts loading and returns at once, before any I/O.
     #[must_use]
     pub fn open(&self, chapter: ChapterId, page: Option<u32>) -> Screen {
-        let start = Start {
-            chapter,
-            page: page.unwrap_or(0),
-        };
+        let start = Start { chapter, page };
         Screen::open(self.ports.clone(), &self.runtime, start)
     }
 }

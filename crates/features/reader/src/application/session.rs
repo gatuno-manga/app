@@ -12,7 +12,7 @@ use gatuno_core::ChapterId;
 
 use crate::domain::{
     ChapterManifests, DownloadedChapter, DownloadedChapters, Failure, Loaded, NotReady, PageError,
-    PageFailure, PageFiles, PageRequest, Source,
+    PageFailure, PageFiles, PageRequest, ProgressLog, Source,
 };
 
 /// What a session is built over.
@@ -24,6 +24,8 @@ pub struct Ports {
     pub manifests: Arc<dyn ChapterManifests>,
     /// The page cache.
     pub pages: Arc<dyn PageFiles>,
+    /// The reports of what is read, and the kept page (`progress`).
+    pub progress: Arc<dyn ProgressLog>,
 }
 
 /// Why a chapter did not open.

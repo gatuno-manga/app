@@ -364,6 +364,7 @@ fn reader_wiring(built: &Capabilities, domains: &Domains) -> gatuno_reader::Wiri
         content,
         reading: Arc::new(reading),
         images: built.images.inner(),
+        progress: domains.progress.inner(),
         runtime: Handle::current(),
     }
 }

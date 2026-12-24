@@ -44,7 +44,7 @@ impl Reader {
 #[uniffi::export]
 impl Reader {
     /// The screen of a reader destination: the chapter and the page it was opened at (`None`
-    /// is page 0). A guest can open it. It loads on its own and returns at once with the
+    /// is the page kept in progress for the chapter, else 0). A guest can open it. It loads on its own and returns at once with the
     /// loading state; the caller closes it when the screen leaves the back stack.
     ///
     /// # Errors
@@ -480,6 +480,31 @@ impl ReaderScreen {
         self.gate.enter()?;
         self.screen.retry();
         Ok(())
+    }
+
+    /// The "page visible" command: `page` is on screen. It is reported to progress (a guest's
+    /// stays on the device) and returns at once; nothing waits for the store. A page past the
+    /// end of an image chapter is ignored.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn page_visible(&self, page: u32) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.page_visible(page);
+        Ok(())
+    }
+
+    /// The page the reader is on: the page it opened at (the one kept in progress when the
+    /// destination gave none) until a page becomes visible. The screen keeps it with its saved
+    /// inputs and builds the new object from it after the process was recreated.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn current_page(&self) -> Result<u32, ErrorCode> {
+        self.gate.enter()?;
+        Ok(self.screen.current_page())
     }
 
     /// Ends the session and cancels its requests; every later command does nothing. Not named

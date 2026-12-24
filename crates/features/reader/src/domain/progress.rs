@@ -1,0 +1,73 @@
+//! The port of the reader over `progress`: what the session reports and the page it resumes at.
+//! No message string and no Boolean: each answer is a variant.
+
+use std::fmt;
+use std::sync::Arc;
+
+use gatuno_core::{BookId, ChapterId};
+
+use crate::domain::ContentType;
+
+/// A page reached in an opened chapter, with what `progress` needs to judge it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reached {
+    /// The book of the chapter.
+    pub book: BookId,
+    /// The chapter.
+    pub chapter: ChapterId,
+    /// How the chapter is delivered: a text chapter is completed on open.
+    pub content_type: ContentType,
+    /// The number of pages, when the manifest has them (an image chapter).
+    pub total_pages: Option<u32>,
+    /// The page index reached.
+    pub page: u32,
+}
+
+/// Whether the chapter counts as read after a save. The rule (completed, or 80% of the pages)
+/// is `progress`'s; the reader only asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ReadState {
+    /// Not read yet.
+    Unread,
+    /// Read: the reader asks for the read mark, once per opened chapter.
+    Read,
+}
+
+/// Why a report stored nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ReportFailure {
+    /// The scope of the report ended (a sign-out or a cancel): no later report of this session
+    /// is stored either.
+    Stopped,
+    /// The store failed; a later report may succeed.
+    Failed,
+}
+
+/// The reports of one opened chapter, all under the scope the session started in.
+pub trait ProgressWriter: Send + Sync + fmt::Debug {
+    /// Saves the page reached.
+    ///
+    /// # Errors
+    ///
+    /// [`ReportFailure`] says why nothing was stored.
+    fn save(&self, reached: &Reached) -> Result<ReadState, ReportFailure>;
+
+    /// Asks for the read mark of the chapter.
+    ///
+    /// # Errors
+    ///
+    /// [`ReportFailure`] says why nothing was stored.
+    fn mark_read(&self, reached: &Reached) -> Result<(), ReportFailure>;
+}
+
+/// `progress` as the reader uses it. The reader never reads the auth state: the scope comes
+/// from `progress` when a session begins.
+pub trait ProgressLog: Send + Sync + fmt::Debug {
+    /// Starts the reports of one opened chapter, registered under the current scope so that a
+    /// cancel of the scope stops them.
+    fn begin(&self) -> Arc<dyn ProgressWriter>;
+
+    /// The page kept for `chapter` for the current user or guest: the highest page saved.
+    /// `None` when there is none or the store failed.
+    fn kept_page(&self, chapter: &ChapterId) -> Option<u32>;
+}

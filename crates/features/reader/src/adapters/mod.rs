@@ -24,6 +24,8 @@ impl DocumentParser for FormatParser {
     }
 }
 
+mod progress;
 mod sources;
 
+pub use crate::adapters::progress::StoredReports;
 pub use crate::adapters::sources::{ContentManifests, DiskPages, ReadingDownloads};
