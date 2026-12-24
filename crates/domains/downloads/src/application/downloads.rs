@@ -1,0 +1,364 @@
+//! The downloads object: the queue of chapters, as the book details, the settings and the
+//! reader see it.
+
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use gatuno_content::CoverKeeper;
+use gatuno_core::{BookId, ChapterId};
+use tokio::sync::watch;
+
+use crate::application::watch::{Reader, Watch};
+use crate::domain::{
+    Catalog, CatalogPage, Change, DownloadError, Event, FileName, FileRecord, Files, Finished,
+    Record, Records, Request, Selection, State, StoreFailure, Summary, event, request,
+};
+
+/// Whose pin the cover of a downloaded book carries (`DOWN-C19`).
+const PIN_OWNER: &str = "download";
+
+/// What the object is built over.
+#[derive(Debug, Clone)]
+pub struct Ports {
+    /// The records.
+    pub records: Arc<dyn Records>,
+    /// The chapters of `content`.
+    pub catalog: Arc<dyn Catalog>,
+    /// The files on the disk.
+    pub files: Arc<dyn Files>,
+    /// The cover pins of `content`.
+    pub covers: Arc<dyn CoverKeeper>,
+}
+
+/// A chapter and what it already has: the chapter id, and its record when it has one.
+#[derive(Debug)]
+struct Slot<'chapter> {
+    chapter: &'chapter ChapterId,
+    current: Option<Record>,
+}
+
+/// What a request did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Applied {
+    /// How many chapters changed state or were created or removed; the chapters the request
+    /// did not apply to are not counted.
+    pub changed: u32,
+}
+
+/// The downloads of this device: records, the state machine and the rules around them.
+///
+/// Who may start a download is decided here and nowhere else (`DOWN-G6`): v0.4.1 refused a
+/// guest, and triage #543 turned that into a fix, so a guest queues chapters with the same
+/// queue and rules as a signed-in user. There is no sign-in check to make. The records
+/// outlive sign-out.
+#[derive(Debug)]
+pub struct Downloads {
+    pub(super) ports: Ports,
+    writing: Mutex<()>,
+    revision: watch::Sender<u64>,
+}
+
+impl Downloads {
+    /// The object over its ports.
+    #[must_use]
+    pub fn new(ports: Ports) -> Self {
+        let (revision, _) = watch::channel(0);
+        Self {
+            ports,
+            writing: Mutex::new(()),
+            revision,
+        }
+    }
+
+    /// One writer at a time, so that a read and the write that follows it see the same record.
+    pub(super) fn writing(&self) -> MutexGuard<'_, ()> {
+        self.writing.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Tells every watcher that a record may have changed.
+    pub(super) fn touched(&self) {
+        self.revision
+            .send_modify(|count| *count = count.saturating_add(1));
+    }
+
+    /// Applies a request to a selection (`DOWN-C1`, `DOWN-C4`): download, pause, resume, retry or
+    /// delete, for a chapter, several chapters or a whole book. A chapter the request does not
+    /// fit is left as it is. Downloading a whole book queues every chapter the server lists,
+    /// loaded or not, by paging the chapter list of `content` (`DOWN-C3`).
+    ///
+    /// A chapter of a download that is removed leaves its files to the file transfer, which
+    /// sweeps the directories no record names.
+    ///
+    /// # Errors
+    /// [`DownloadError::UnknownChapter`] for a chapter this device never saw;
+    /// [`DownloadError::NeedsConnection`] for a whole book while the server cannot be reached
+    /// (`DOWN-O2`); [`DownloadError::Catalog`] and [`DownloadError::Store`] otherwise. The
+    /// chapters before the one that failed keep the change.
+    pub async fn apply(
+        &self,
+        asked: Request,
+        selection: &Selection,
+    ) -> Result<Applied, DownloadError> {
+        let chapters = self.chapters_of(asked, selection).await?;
+        chapters
+            .iter()
+            .try_fold(Applied::default(), self.step(asked))
+    }
+
+    /// Applies the request to one more chapter and counts it when it did something.
+    fn step(
+        &self,
+        asked: Request,
+    ) -> impl Fn(Applied, &ChapterId) -> Result<Applied, DownloadError> + '_ {
+        move |done, chapter| self.apply_one(asked, chapter).map(|made| done.with(made))
+    }
+
+    async fn chapters_of(
+        &self,
+        asked: Request,
+        selection: &Selection,
+    ) -> Result<Vec<ChapterId>, DownloadError> {
+        match (selection, asked) {
+            (Selection::Chapters(chapters), _) => Ok(chapters.clone()),
+            (Selection::Book(book), Request::Download) => listed(&*self.ports.catalog, book).await,
+            (Selection::Book(book), _) => recorded(&*self.ports.records, book),
+        }
+    }
+
+    fn apply_one(&self, asked: Request, chapter: &ChapterId) -> Result<Change, DownloadError> {
+        let _writing = self.writing();
+        let current = self.ports.records.get(chapter)?;
+        let change = request(current.as_ref().map(|record| record.state), asked);
+        match change {
+            Change::Set(state) => self.set(Slot { chapter, current }, state)?,
+            Change::Remove => self.remove(chapter, current)?,
+            Change::Keep => return Ok(change),
+        }
+        self.touched();
+        Ok(change)
+    }
+
+    fn set(&self, slot: Slot<'_>, state: State) -> Result<(), DownloadError> {
+        let record = match slot.current {
+            Some(record) => Record { state, ..record },
+            None => self.fresh(slot.chapter, state)?,
+        };
+        Ok(self.ports.records.save(&record)?)
+    }
+
+    /// A record for a chapter with none: its book is looked up, and the cover of the book is
+    /// pinned for the downloads (`DOWN-C19`).
+    fn fresh(&self, chapter: &ChapterId, state: State) -> Result<Record, DownloadError> {
+        let book = self.ports.catalog.book_of(chapter)?;
+        let book = book.ok_or(DownloadError::UnknownChapter)?;
+        self.ports
+            .covers
+            .pin(&book, PIN_OWNER)
+            .map_err(|_| StoreFailure)?;
+        Ok(Record {
+            state,
+            ..Record::queued(chapter.clone(), book)
+        })
+    }
+
+    fn remove(&self, chapter: &ChapterId, current: Option<Record>) -> Result<(), DownloadError> {
+        self.ports.records.remove(chapter)?;
+        current.map_or(Ok(()), |record| release(&self.ports, &record.book))
+    }
+
+    /// Moves a chapter on an event of the engine and returns the state it is in now.
+    ///
+    /// # Errors
+    /// [`DownloadError::NoDownload`] for a chapter with no record; [`DownloadError::Refused`]
+    /// when the event does not follow from the state, or when a chapter is finished while a
+    /// file has no length stored (`DOWN-C8`); [`DownloadError::Store`].
+    pub fn report(&self, chapter: &ChapterId, reported: Event) -> Result<State, DownloadError> {
+        let _writing = self.writing();
+        let record = self.record(chapter)?.ok_or(DownloadError::NoDownload)?;
+        let state = event(record.state, reported, record.completeness())?;
+        self.ports.records.save(&Record { state, ..record })?;
+        self.touched();
+        Ok(state)
+    }
+
+    /// Lists the files of a chapter by their final names, once its manifest is planned. A file
+    /// that was listed before keeps its stored length.
+    ///
+    /// # Errors
+    /// [`DownloadError::NoDownload`] for a chapter with no record; [`DownloadError::Store`].
+    pub fn plan(&self, chapter: &ChapterId, names: Vec<FileName>) -> Result<(), DownloadError> {
+        let _writing = self.writing();
+        let record = self.record(chapter)?.ok_or(DownloadError::NoDownload)?;
+        let files = replanned(&record.files, names);
+        self.ports.records.save(&Record { files, ..record })?;
+        self.touched();
+        Ok(())
+    }
+
+    /// Stores the length of a file that has its final name.
+    ///
+    /// # Errors
+    /// [`DownloadError::NoDownload`] for a chapter with no record;
+    /// [`DownloadError::UnknownFile`] for a name the chapter does not list;
+    /// [`DownloadError::Store`].
+    pub fn complete(&self, chapter: &ChapterId, done: &Finished) -> Result<(), DownloadError> {
+        let _writing = self.writing();
+        let mut record = self.record(chapter)?.ok_or(DownloadError::NoDownload)?;
+        let file = record.files.iter_mut().find(|file| file.name == done.name);
+        file.ok_or(DownloadError::UnknownFile)?.length = Some(done.length);
+        self.ports.records.save(&record)?;
+        self.touched();
+        Ok(())
+    }
+
+    /// The record of a chapter, `None` when it is not downloaded.
+    ///
+    /// # Errors
+    /// [`DownloadError::Store`].
+    pub fn record(&self, chapter: &ChapterId) -> Result<Option<Record>, DownloadError> {
+        Ok(self.ports.records.get(chapter)?)
+    }
+
+    /// The state of a chapter, `None` when it is not downloaded.
+    ///
+    /// # Errors
+    /// [`DownloadError::Store`].
+    pub fn state(&self, chapter: &ChapterId) -> Result<Option<State>, DownloadError> {
+        Ok(self.record(chapter)?.map(|record| record.state))
+    }
+
+    /// Every record, in the order the chapters were first queued: the queue the engine runs.
+    ///
+    /// # Errors
+    /// [`DownloadError::Store`].
+    pub fn queue(&self) -> Result<Vec<Record>, DownloadError> {
+        Ok(self.ports.records.all()?)
+    }
+
+    /// The summary of a book.
+    ///
+    /// # Errors
+    /// [`DownloadError::Store`].
+    pub fn summary(&self, book: &BookId) -> Result<Summary, DownloadError> {
+        let records = self.ports.records.of_book(book)?;
+        Ok(Summary::of(records.into_iter().map(|record| record.state)))
+    }
+
+    /// The state of a chapter as a watchable value, with its progress.
+    #[must_use]
+    pub fn watch_chapter(&self, chapter: &ChapterId) -> Watch<Option<State>> {
+        let read = chapter_reader(Arc::clone(&self.ports.records), chapter.clone());
+        Watch::new(self.revision.subscribe(), read)
+    }
+
+    /// The summary of a book as a watchable value.
+    #[must_use]
+    pub fn watch_book(&self, book: &BookId) -> Watch<Summary> {
+        let read = book_reader(Arc::clone(&self.ports.records), book.clone());
+        Watch::new(self.revision.subscribe(), read)
+    }
+}
+
+impl Applied {
+    const fn with(self, change: Change) -> Self {
+        match change {
+            Change::Keep => self,
+            _ => Self {
+                changed: self.changed.saturating_add(1),
+            },
+        }
+    }
+}
+
+/// Where the paging of a chapter list stands.
+#[derive(Debug, Default)]
+enum Cursor {
+    #[default]
+    First,
+    After(String),
+    End,
+}
+
+#[derive(Debug, Default)]
+struct Paging {
+    chapters: Vec<ChapterId>,
+    cursor: Cursor,
+}
+
+impl Paging {
+    /// The cursor to ask the next page with; `None` for the first page, and when it is read.
+    fn cursor(&self) -> Option<&str> {
+        match &self.cursor {
+            Cursor::After(cursor) => Some(cursor),
+            _ => None,
+        }
+    }
+
+    const fn read(&self) -> bool {
+        matches!(self.cursor, Cursor::End)
+    }
+
+    /// Takes a page; a cursor that does not move ends the list, or it would page forever.
+    fn take(&mut self, page: CatalogPage) {
+        let moved = page
+            .next
+            .filter(|next| self.cursor() != Some(next.as_str()));
+        self.chapters.extend(page.chapters);
+        self.cursor = moved.map_or(Cursor::End, Cursor::After);
+    }
+}
+
+/// Every chapter of the book the server lists, page by page.
+async fn listed(catalog: &dyn Catalog, book: &BookId) -> Result<Vec<ChapterId>, DownloadError> {
+    let mut paging = Paging::default();
+    while !paging.read() {
+        let page = catalog.page(book, paging.cursor()).await?;
+        paging.take(page);
+    }
+    Ok(paging.chapters)
+}
+
+/// The chapters of a book that have a record.
+fn recorded(records: &dyn Records, book: &BookId) -> Result<Vec<ChapterId>, DownloadError> {
+    let found = records.of_book(book)?;
+    Ok(found.into_iter().map(|record| record.chapter).collect())
+}
+
+/// Unpins the cover of a book when its last download is gone.
+fn release(ports: &Ports, book: &BookId) -> Result<(), DownloadError> {
+    if ports.records.of_book(book)?.is_empty() {
+        ports
+            .covers
+            .unpin(book, PIN_OWNER)
+            .map_err(|_| StoreFailure)?;
+    }
+    Ok(())
+}
+
+/// The files of a plan, each with the length it had before when it was listed before.
+fn replanned(before: &[FileRecord], names: Vec<FileName>) -> Vec<FileRecord> {
+    let length = |name: &FileName| {
+        let same = before.iter().find(|file| file.name == *name);
+        same.and_then(|file| file.length)
+    };
+    names
+        .into_iter()
+        .map(|name| FileRecord {
+            length: length(&name),
+            name,
+        })
+        .collect()
+}
+
+fn chapter_reader(records: Arc<dyn Records>, chapter: ChapterId) -> Reader<Option<State>> {
+    Arc::new(move || {
+        let found = records.get(&chapter).ok()?;
+        Some(found.map(|record| record.state))
+    })
+}
+
+fn book_reader(records: Arc<dyn Records>, book: BookId) -> Reader<Summary> {
+    Arc::new(move || {
+        let found = records.of_book(&book).ok()?;
+        Some(Summary::of(found.into_iter().map(|record| record.state)))
+    })
+}
