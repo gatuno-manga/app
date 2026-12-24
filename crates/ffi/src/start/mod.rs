@@ -407,6 +407,42 @@ fn downloads_wiring(
     }
 }
 
+/// What the download engine is built over: `content`, the client, the session, the settings
+/// whose rules it applies, the device whose network it reads, and the directory.
+fn transfer_wiring(
+    (built, content): (&Capabilities, &Arc<gatuno_content::Content>),
+    (settings, directory): (Arc<gatuno_preferences::Settings>, std::path::PathBuf),
+) -> gatuno_downloads::TransferWiring {
+    gatuno_downloads::TransferWiring {
+        content: Arc::clone(content),
+        http: built.http.inner(),
+        session: built.session.inner(),
+        directory,
+        settings,
+        device: built.device.inner(),
+    }
+}
+
+/// The downloads object and the engine that runs its queue.
+fn downloads_object(
+    (gate, built): (Gate, &Capabilities),
+    (content, settings): (
+        &Arc<gatuno_content::Content>,
+        Arc<gatuno_preferences::Settings>,
+    ),
+    directory: &std::path::Path,
+) -> downloads::Downloads {
+    let directory = directory.to_path_buf();
+    let wiring = downloads_wiring(built, content, directory.clone());
+    let transfer = transfer_wiring((built, content), (settings, directory));
+    downloads::Downloads::build(gate, wiring, transfer)
+}
+
+fn progress_object(each: &Order<'_>, built: &Capabilities) -> progress::Progress {
+    let gate = each.gate_for("progress");
+    progress::Progress::build(gate, built.store.database(), built.session.inner())
+}
+
 fn domains(built: &Capabilities, each: &Order<'_>, home: &Home) -> Domains {
     let preferences = preferences::Preferences::open(
         each.gate_for("preferences"),
@@ -418,20 +454,18 @@ fn domains(built: &Capabilities, each: &Order<'_>, home: &Home) -> Domains {
         each.gate_for("content"),
         content_wiring(built, preferences.shared_settings()),
     );
-    let wiring = downloads_wiring(built, &content.inner(), home.download_dir.clone());
+    let progress = progress_object(each, built);
+    let downloads = downloads_object(
+        (each.gate_for("downloads"), built),
+        (&content.inner(), preferences.shared_settings()),
+        &home.download_dir,
+    );
     Domains {
         preferences: Arc::new(preferences),
         account: Arc::new(account),
         content: Arc::new(content),
-        progress: Arc::new(progress::Progress::build(
-            each.gate_for("progress"),
-            built.store.database(),
-            built.session.inner(),
-        )),
-        downloads: Arc::new(downloads::Downloads::build(
-            each.gate_for("downloads"),
-            wiring,
-        )),
+        progress: Arc::new(progress),
+        downloads: Arc::new(downloads),
     }
 }
 

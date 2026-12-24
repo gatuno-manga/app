@@ -17,7 +17,7 @@ pub use crate::domain::ports::{Catalog, CatalogPage, Files, PortFuture, Records}
 pub use crate::domain::reading::{
     Availability, Damage, Downloaded, DownloadedFile, Opened, StoredManifests,
 };
-pub use crate::domain::record::{Held, Record, Selection, Summary, Tally, Totals};
+pub use crate::domain::record::{Held, Record, Selection, Summary, Tally, Totals, Work};
 pub use crate::domain::rules::{Bearer, Kinds, Policy, PolicyWatch, Terms, Verdict};
 pub use crate::domain::state::{
     Change, Completeness, Event, Failure, Integrity, Progress, Queued, Refused, Request, State,

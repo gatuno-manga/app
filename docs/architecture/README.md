@@ -918,6 +918,23 @@ and it blocks #496.
   `CoreForegroundService` (both in `:app`). A Worker that gets an init error
   returns "retry with backoff". A foreground service calls `startForeground`
   before it waits.
+- **Downloads in the background** (#569). `Core` builds the download `Engine`
+  with the downloads object, and the `downloads` object of `ffi` holds both.
+  Its commands are `run_queue` (runs until no chapter is queued or running, or
+  until a stop; answers `Drained`, `Stopped`, `Busy` or `SessionChanged`),
+  `stop`, `stop_and_wait` (the shell's step 6 of the server change: it returns
+  when no transfer is left), `pause_all` (the notification's Cancel), and two
+  watchable values: whether the queue has work, and the counts and file
+  progress of the queue for the one notification. The shell watches the first:
+  when it becomes true it enqueues one unique, input-free Worker, and, while an
+  Activity is visible, starts the `dataSync` foreground service and asks for
+  the notification permission once per process (`DOWN-C11`). The Worker (with
+  WorkManager's foreground service, typed `dataSync` in the manifest) and the
+  service both call `run_queue`; one run at a time makes the second `Busy`. A
+  `dataSync` timeout stops the run and enqueues the Worker. A run refuses to
+  continue for another user than the one it started for, so a signed-in user's
+  queue is not run as a guest after a sign-out (`SessionChanged`); a record has
+  no owner yet, which is the open part of the sign-out note on #569.
 - Callbacks passed in the config record never call the accessor. A test in
   `:core` finds every Kotlin implementation of an interface of the record and
   fails when a file of its package names the accessor.

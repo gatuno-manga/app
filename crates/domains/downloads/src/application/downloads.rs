@@ -10,7 +10,8 @@ use tokio::sync::watch;
 use crate::application::watch::{Reader, Watch};
 use crate::domain::{
     Catalog, CatalogPage, Change, DownloadError, Event, FileName, FileRecord, Files, Finished,
-    Record, Records, Request, Selection, State, StoreFailure, Summary, Totals, event, request,
+    Record, Records, Request, Selection, State, StoreFailure, Summary, Totals, Work, event,
+    request,
 };
 
 /// Whose pin the cover of a downloaded book carries (`DOWN-C19`).
@@ -110,6 +111,18 @@ impl Downloads {
             .try_fold(Applied::default(), self.step(asked))
     }
 
+    /// Pauses every chapter that is queued or running: what cancelling the notification does
+    /// (`DOWN-C10`). The files a chapter finished stay.
+    ///
+    /// # Errors
+    /// As [`Downloads::apply`].
+    pub async fn pause_active(&self) -> Result<Applied, DownloadError> {
+        let active = self.queue()?.into_iter().filter(is_active);
+        let chapters = active.map(|record| record.chapter).collect();
+        self.apply(Request::Pause, &Selection::Chapters(chapters))
+            .await
+    }
+
     /// Applies the request to one more chapter and counts it when it did something.
     fn step(
         &self,
@@ -160,10 +173,25 @@ impl Downloads {
             .covers
             .pin(&book, PIN_OWNER)
             .map_err(|_| StoreFailure)?;
+        // A sign-out or a change of user wipes the books and the covers without this lock. If it
+        // ran between the lookup and the pin, the pin landed on a book that is gone and a record
+        // would point at a chapter `content` no longer has: look again, and give the pin back.
+        let again = self.ports.catalog.book_of(chapter)?;
+        again
+            .map(drop)
+            .ok_or(())
+            .or_else(|()| self.give_back(&book))?;
         Ok(Record {
             state,
             ..Record::queued(chapter.clone(), book)
         })
+    }
+
+    /// Releases the pin of a request that lost its book, and fails it.
+    fn give_back(&self, book: &BookId) -> Result<(), DownloadError> {
+        let unpinned = self.ports.covers.unpin(book, PIN_OWNER);
+        unpinned.map_err(|_| StoreFailure)?;
+        Err(DownloadError::UnknownChapter)
     }
 
     fn remove(&self, chapter: &ChapterId, current: Option<Record>) -> Result<(), DownloadError> {
@@ -302,6 +330,21 @@ impl Downloads {
         Watch::new(self.revision.subscribe(), read)
     }
 
+    /// The summary of the whole queue as a watchable value: the counts of every chapter by state
+    /// and the progress of the active ones.
+    #[must_use]
+    pub fn watch_queue(&self) -> Watch<Summary> {
+        let records = Arc::clone(&self.ports.records);
+        Watch::new(self.revision.subscribe(), queue_reader(records))
+    }
+
+    /// Whether the queue has work to run, as a watchable value.
+    #[must_use]
+    pub fn watch_work(&self) -> Watch<Work> {
+        let records = Arc::clone(&self.ports.records);
+        Watch::new(self.revision.subscribe(), work_reader(records))
+    }
+
     /// The summary of a book as a watchable value.
     #[must_use]
     pub fn watch_book(&self, book: &BookId) -> Watch<Summary> {
@@ -405,6 +448,24 @@ fn chapter_reader(records: Arc<dyn Records>, chapter: ChapterId) -> Reader<Optio
     Arc::new(move || {
         let found = records.get(&chapter).ok()?;
         Some(found.map(|record| record.state))
+    })
+}
+
+const fn is_active(record: &Record) -> bool {
+    matches!(record.state, State::Queued(_) | State::Running(_))
+}
+
+fn queue_reader(records: Arc<dyn Records>) -> Reader<Summary> {
+    Arc::new(move || {
+        let all = records.all().ok()?;
+        Some(Summary::of(all.into_iter().map(|record| record.state)))
+    })
+}
+
+fn work_reader(records: Arc<dyn Records>) -> Reader<Work> {
+    Arc::new(move || {
+        let all = records.all().ok()?;
+        Some(Work::of(all.into_iter().map(|record| record.state)))
     })
 }
 

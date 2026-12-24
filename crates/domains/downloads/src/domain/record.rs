@@ -145,6 +145,28 @@ impl Held {
     }
 }
 
+/// Whether the queue has chapters that a run would work on (#569): one queued, held or not, or
+/// one running. A paused, failed or done chapter is not work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Work {
+    /// Nothing is queued or running.
+    #[default]
+    Idle,
+    /// At least one chapter is queued or running.
+    Pending,
+}
+
+impl Work {
+    /// The work the given states leave.
+    #[must_use]
+    pub fn of(states: impl IntoIterator<Item = State>) -> Self {
+        let mut pending = states
+            .into_iter()
+            .filter(|state| matches!(state, State::Queued(_) | State::Running(_)));
+        pending.next().map_or(Self::Idle, |_| Self::Pending)
+    }
+}
+
 /// What is downloaded (`DOWN-C20`).
 ///
 /// The chapters that are done, and the bytes of their files as stored when each got its final

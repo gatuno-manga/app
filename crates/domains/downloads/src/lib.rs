@@ -52,6 +52,11 @@
 //! a network call. The paths are for Rust callers: a page reaches the image pipeline as the
 //! chapter id and position, and Rust opens the file; Kotlin never receives a path.
 //!
+//! [`Engine::drain`] is the entry of the Worker and the foreground service (#569): it runs the
+//! queue until no chapter is queued or running, or until a cancel, and answers which. The queue as
+//! a watchable value is [`Downloads::watch_queue`] (counts and progress for the one notification)
+//! and [`Downloads::watch_work`] (whether there is anything to run).
+//!
 //! The crate exports nothing over `UniFFI`.
 
 pub mod adapters;
@@ -63,7 +68,8 @@ pub use adapters::{
     DiskSink, HttpNetwork, HttpReach, SessionScopes, StoredRecords, sources_of,
 };
 pub use application::{
-    AlreadyRunning, Applied, Cancelled, Downloads, Engine, Gear, Ports, Reading, Reconciled, Watch,
+    AlreadyRunning, Applied, Cancelled, Downloads, Drained, Engine, Gear, Ports, Reading,
+    Reconciled, Watch,
 };
 pub use domain::{Availability, Damage, Downloaded, DownloadedFile, Opened, StoredManifests};
 pub use domain::{Bearer, Kinds, Policy, PolicyWatch, Terms, Verdict};
@@ -75,7 +81,7 @@ pub use domain::{
     ByteCount, Catalog, CatalogError, CatalogPage, Change, Completeness, DownloadError, Event,
     Failure, FileName, FileRecord, Files, Finished, Held, Integrity, InvalidFileName, PortFuture,
     Progress, Queued, Record, Records, Refused, Request, Selection, State, StoreFailure, Summary,
-    Tally, Totals, Waiting, event, reconcile, request,
+    Tally, Totals, Waiting, Work, event, reconcile, request,
 };
 
 use std::path::PathBuf;

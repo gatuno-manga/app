@@ -1,9 +1,16 @@
 package com.gatuno.app
 
 import android.app.Application
+import com.gatuno.app.background.DownloadsWorkWatcher
+import com.gatuno.app.background.enqueueDownloads
+import com.gatuno.app.startup.ProcessCoreStart
 import com.gatuno.core.PlatformVerifier
 import com.gatuno.core.device.DeviceValues
 import com.gatuno.core.device.ResumedActivityHolder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * Process entry point. Initialises the TLS trust layer before anything can open a
@@ -19,5 +26,8 @@ class GatunoApplication : Application() {
         PlatformVerifier.init(applicationContext)
         ResumedActivityHolder.register(this)
         DeviceValues.register(this)
+        // The queue is run by one unique work, enqueued when "queue has work" becomes true (#569).
+        val watcher = DownloadsWorkWatcher(ProcessCoreStart(this)) { enqueueDownloads(this) }
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch { watcher.watch() }
     }
 }
