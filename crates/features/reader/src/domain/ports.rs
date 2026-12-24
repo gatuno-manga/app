@@ -10,6 +10,8 @@ use gatuno_core::{ChapterId, ErrorCode};
 
 use crate::domain::{Document, ParseError, TextFormat};
 
+use crate::domain::offline::{Held, Reach};
+
 /// The future an async port call returns.
 pub type PortFuture<'port, T> = Pin<Box<dyn Future<Output = T> + Send + 'port>>;
 
@@ -31,6 +33,30 @@ pub trait DownloadedChapters: Send + Sync + fmt::Debug {
         &'port self,
         chapter: &'port ChapterId,
     ) -> PortFuture<'port, Option<DownloadedChapter>>;
+
+    /// Whether a chapter is downloaded, from its record alone.
+    fn held(&self, chapter: &ChapterId) -> Held;
+
+    /// [`DownloadedChapters::held`] as a value that tells when it changes.
+    fn watch_held(&self, chapter: &ChapterId) -> Watcher<Held>;
+}
+
+/// A value that tells when it changes.
+pub trait Watching<T>: Send + fmt::Debug {
+    /// The value now.
+    fn current(&self) -> T;
+
+    /// Waits for the next change and gives the value then; `None` when the source is gone.
+    fn changed(&mut self) -> PortFuture<'_, Option<T>>;
+}
+
+/// A boxed [`Watching`].
+pub type Watcher<T> = Box<dyn Watching<T>>;
+
+/// Whether the server answers: the reachability of `http`, which the crate watches itself.
+pub trait ServerReach: Send + Sync + fmt::Debug {
+    /// A watcher of the value. A change that happens after it is made is seen by it.
+    fn watch(&self) -> Watcher<Reach>;
 }
 
 /// The manifests of `content`, network first with the cache as the offline source.

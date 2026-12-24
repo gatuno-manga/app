@@ -117,7 +117,17 @@ impl CoverKeeper for StoredCovers {
 
     fn evict_stale(&self, now: SystemTime) -> Result<usize, CacheError> {
         let retention = i64::try_from(BOOK_RETENTION.as_secs()).unwrap_or(i64::MAX);
-        let cutoff = seconds(now).saturating_sub(retention);
+        self.evict_through(seconds(now).saturating_sub(retention))
+    }
+
+    fn clear_unreferenced(&self) -> Result<usize, CacheError> {
+        self.evict_through(i64::MAX)
+    }
+}
+
+impl StoredCovers {
+    /// Evicts every book last read or written at or before `cutoff` whose cover is not pinned.
+    fn evict_through(&self, cutoff: i64) -> Result<usize, CacheError> {
         // The store is not held across `images`, which writes in the same one.
         let connection = self.database.connection();
         let ids = stale(&connection, cutoff);

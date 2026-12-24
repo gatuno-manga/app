@@ -15,7 +15,7 @@ use crate::gate::Gate;
 /// constructor: Kotlin gets it from `Core`.
 #[derive(Debug, uniffi::Object)]
 pub struct Progress {
-    _inner: gatuno_progress::Progress,
+    inner: Arc<gatuno_progress::Progress>,
     _gate: Gate,
 }
 
@@ -23,8 +23,14 @@ impl Progress {
     /// Builds the object over the crate's own.
     pub(crate) fn build(gate: Gate, database: Arc<Database>, session: Arc<Session>) -> Self {
         Self {
-            _inner: gatuno_progress::Progress::build(database, session),
+            inner: Arc::new(gatuno_progress::Progress::build(database, session)),
             _gate: gate,
         }
+    }
+
+    /// The crate's object, for the crates built over it (the reader reports to it) and for the
+    /// sign-out sequence of the app crate.
+    pub(crate) fn inner(&self) -> Arc<gatuno_progress::Progress> {
+        Arc::clone(&self.inner)
     }
 }

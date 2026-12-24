@@ -19,7 +19,7 @@ use tokio::runtime::{Builder, Runtime};
 
 use super::{
     Reader, ReaderBody, ReaderChapter, ReaderContentType, ReaderDocumentError,
-    ReaderDocumentFormat, ReaderFailure, ReaderPageError, ReaderSource, ReaderState,
+    ReaderDocumentFormat, ReaderNeighbour, ReaderPageError, ReaderSource, ReaderState,
     ReaderTextRefusal, TextFormat,
 };
 use crate::gate::Gate;
@@ -99,6 +99,7 @@ pub(super) fn wired(runtime: &Runtime, directory: &TempDir, gate: Gate) -> Reade
         gatuno_content::Content::set(),
         gatuno_downloads::Downloads::set(),
         gatuno_images::Images::set(),
+        gatuno_progress::Progress::set(),
     ];
     let database = Arc::new(Database::open_in_memory(&sets).unwrap());
     let directories = gatuno_images::Directories {
@@ -112,12 +113,13 @@ pub(super) fn wired(runtime: &Runtime, directory: &TempDir, gate: Gate) -> Reade
         gatuno_preferences::open(directory.path().join("settings.json"), Arc::new(Empty));
     let content = gatuno_content::Content::build(gatuno_content::Wiring {
         database: Arc::clone(&database),
-        session,
+        session: Arc::clone(&session),
         http: Arc::clone(&http),
         settings: Arc::new(settings),
     });
     let content = Arc::new(content);
     let covers = gatuno_content::StoredCovers::new(Arc::clone(&database), Arc::clone(&images));
+    let database_for_progress = Arc::clone(&database);
     let downloads = gatuno_downloads::Downloads::build(gatuno_downloads::Wiring {
         database,
         content: Arc::clone(&content),
@@ -125,10 +127,12 @@ pub(super) fn wired(runtime: &Runtime, directory: &TempDir, gate: Gate) -> Reade
         directory: directory.path().join("downloads"),
     });
     let reading = gatuno_downloads::Reading::build(Arc::new(downloads), Arc::clone(&content));
+    let progress = gatuno_progress::Progress::build(database_for_progress, Arc::clone(&session));
     let wiring = gatuno_reader::Wiring {
         content,
         reading: Arc::new(reading),
         images,
+        progress: Arc::new(progress),
         http,
         documents: directory.path().join("documents"),
         runtime: runtime.handle().clone(),
@@ -167,6 +171,8 @@ fn unreachable_state() -> ReaderChapter {
         source: ReaderSource::Downloaded,
         pages: Vec::new(),
         start_page: u32::MAX,
+        previous: ReaderNeighbour::None,
+        next: ReaderNeighbour::None,
         body: ReaderBody::Pages,
     }
 }
@@ -197,6 +203,18 @@ fn the_screen_starts_loading_and_opens_the_chapter_with_typed_values() {
         runtime.block_on(screen.page_file(2)),
         Err(ReaderPageError::OutOfRange)
     );
+}
+
+#[test]
+fn the_page_visible_command_moves_the_current_page() {
+    let (runtime, directory) = (runtime(), TempDir::new().unwrap());
+    let gate = Gate::new(runtime.handle().clone());
+    let reader = wired(&runtime, &directory, gate);
+    let screen = reader.open(chapter(), Some(1)).unwrap();
+    loaded(&runtime, || screen.state().unwrap());
+    assert_eq!(screen.current_page().unwrap(), 1);
+    screen.page_visible(0).unwrap();
+    assert_eq!(screen.current_page().unwrap(), 0);
 }
 
 #[test]
@@ -233,27 +251,44 @@ fn a_closed_screen_answers_closed_and_a_refusing_gate_is_a_shared_code() {
         })
     );
     assert_eq!(screen.retry(), Err(ErrorCode::ChangingServer));
+    assert_eq!(screen.page_visible(1), Err(ErrorCode::ChangingServer));
+    assert_eq!(screen.current_page(), Err(ErrorCode::ChangingServer));
     assert!(reader.open(chapter(), None).is_err());
 }
 
 #[test]
 fn every_failure_and_state_of_the_crate_maps_to_its_own_variant() {
     use gatuno_reader::domain as model;
-    let failures = [
-        (model::Failure::Offline, ReaderFailure::Offline),
+    let failed = model::State::Failed(ErrorCode::NotFound);
+    assert_eq!(
+        ReaderState::from(&failed),
+        ReaderState::Failed {
+            code: ErrorCode::NotFound
+        }
+    );
+    let offline = model::State::Offline(model::Offline { still_offline: 2 });
+    assert_eq!(
+        ReaderState::from(&offline),
+        ReaderState::Offline { still_offline: 2 }
+    );
+    let chapter = chapter();
+    let neighbours = [
+        (model::Neighbour::None, ReaderNeighbour::None),
         (
-            model::Failure::Code(ErrorCode::NotFound),
-            ReaderFailure::Shared {
-                code: ErrorCode::NotFound,
+            model::Neighbour::Available(chapter.clone()),
+            ReaderNeighbour::Available {
+                chapter_id: chapter.clone(),
+            },
+        ),
+        (
+            model::Neighbour::NotDownloaded(chapter.clone()),
+            ReaderNeighbour::NotDownloaded {
+                chapter_id: chapter,
             },
         ),
     ];
-    for (inner, mapped) in failures {
-        let state = model::State::Failed(inner);
-        assert_eq!(
-            ReaderState::from(&state),
-            ReaderState::Failed { failure: mapped }
-        );
+    for (inner, mapped) in neighbours {
+        assert_eq!(ReaderNeighbour::from(&inner), mapped);
     }
     let errors = [
         (model::PageError::Offline, ReaderPageError::Offline),

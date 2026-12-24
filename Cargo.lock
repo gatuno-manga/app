@@ -1436,6 +1436,7 @@ dependencies = [
  "gatuno-http",
  "gatuno-images",
  "gatuno-preferences",
+ "gatuno-progress",
  "gatuno-session",
  "gatuno-store",
  "gatuno-testkit",

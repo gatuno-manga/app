@@ -11,8 +11,8 @@ use gatuno_core::ErrorCode;
 use gatuno_downloads::{Availability, Reading};
 use gatuno_reader::adapters::{DiskDocuments, KEPT_FILES};
 use gatuno_reader::domain::{
-    Block, Body, DocumentError, DocumentFailure, DocumentFiles, DocumentRequest, Failure,
-    MAX_DOCUMENT_BYTES, ParseError, Source, State as Shown, TextBody, TextFormat,
+    Block, Body, DocumentError, DocumentFailure, DocumentFiles, DocumentRequest,
+    MAX_DOCUMENT_BYTES, Offline, ParseError, Source, State as Shown, TextBody, TextFormat,
 };
 use gatuno_testkit::wiremock::ResponseTemplate;
 
@@ -208,7 +208,7 @@ fn an_online_document_chapter_cached_offline_does_not_open() {
             .expect("manifest");
         let rig = rig.offline();
         let screen = rig.reader.open(chapter(1), None);
-        assert_eq!(settled(&screen).await, Shown::Failed(Failure::Offline));
+        assert_eq!(settled(&screen).await, Shown::Offline(Offline::default()));
     });
 }
 

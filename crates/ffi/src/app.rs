@@ -3,10 +3,13 @@
 //! Empty until the crate's own task fills it: records, objects and error mapping go here and
 //! in no other file.
 
+use std::sync::Arc;
+
 use gatuno_app::bootstrap::{FirstSetup, Landing};
 use gatuno_app::global_state::GlobalStates;
 use gatuno_app::navigation::Navigation;
 use gatuno_app::recovery::Cleanup;
+use gatuno_app::sign_out::SignOut;
 
 use crate::gate::Gate;
 
@@ -18,6 +21,7 @@ pub struct App {
     gate: Gate,
     setup: FirstSetup,
     cleanup: Cleanup,
+    sign_out: Arc<SignOut>,
 }
 
 /// What the object is built over, besides the gate.
@@ -34,6 +38,8 @@ pub(crate) struct Parts {
     pub(crate) cleanup: Cleanup,
     /// The navigation object.
     pub(crate) navigation: Navigation,
+    /// The sign-out sequence (#555).
+    pub(crate) sign_out: Arc<SignOut>,
     /// The global states.
     pub(crate) global_states: GlobalStates,
 }
@@ -46,6 +52,7 @@ impl App {
             gate,
             setup: parts.setup,
             cleanup: parts.cleanup,
+            sign_out: parts.sign_out,
         }
     }
 
@@ -57,6 +64,11 @@ impl App {
     /// What first set-up runs over, for a command that moves it into its task.
     pub(crate) fn first_set_up_handle(&self) -> FirstSetup {
         self.setup.clone()
+    }
+
+    /// The sign-out sequence, for a command that moves it into its task.
+    pub(crate) fn sign_out_handle(&self) -> Arc<SignOut> {
+        Arc::clone(&self.sign_out)
     }
 
     /// What the shell clean-up value and its acknowledge run over, for a command that moves it

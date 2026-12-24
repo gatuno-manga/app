@@ -12,16 +12,19 @@ use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
+use crate::application::live::{Live, Refresh, Update, keep};
+use crate::application::reporting::{Flusher, Reporter};
 use crate::application::session::{Ports, Session, Unopened};
-use crate::domain::{DocumentError, PageError, State};
+use crate::domain::{DocumentError, Loaded, Offline, PageError, Reach, Source, State, Watcher};
 
 /// What a screen is built from: the chapter and the page of the destination.
 #[derive(Debug, Clone)]
 pub struct Start {
     /// The chapter.
     pub chapter: ChapterId,
-    /// The page it opens at; 0 when the destination gave none.
-    pub page: u32,
+    /// The page it opens at. `None` when the destination gave none: the page kept in `progress`
+    /// for the chapter then, or 0 when there is none.
+    pub page: Option<u32>,
 }
 
 /// Whether the object takes commands.
@@ -31,6 +34,17 @@ enum Phase {
     Closed,
 }
 
+/// Why a load started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Trigger {
+    /// The object was built, or the chapter changed.
+    Open,
+    /// The Retry command.
+    Retry,
+    /// The server answers again after the chapter went offline (`READ-O4`).
+    Reconnect,
+}
+
 /// The chapter the object shows, and what loads it.
 #[derive(Debug)]
 struct Current {
@@ -38,7 +52,16 @@ struct Current {
     /// Counts the loads, so a load that was replaced cannot publish.
     generation: u64,
     session: Option<Arc<Session>>,
+    /// The reports of the session; it ends with the session, which flushes them.
+    reporter: Option<Reporter>,
     load: Option<JoinHandle<()>>,
+    /// What keeps the open chapter true (`live`).
+    live: Option<JoinHandle<()>>,
+    /// Why the load in flight started; none once it published. A load that waits for the server
+    /// to answer again is not in flight.
+    loading: Option<Trigger>,
+    /// The failed tries of Retry while the state is offline; none in any other state.
+    tries: Option<Offline>,
     phase: Phase,
 }
 
@@ -50,8 +73,12 @@ impl Current {
     /// Ends the session and the load in flight.
     fn stop(&mut self) {
         self.session = None;
+        self.reporter = None;
+        self.loading = None;
         let load = self.load.take();
         load.iter().for_each(JoinHandle::abort);
+        let live = self.live.take();
+        live.iter().for_each(JoinHandle::abort);
     }
 
     fn close(&mut self, epoch: &watch::Sender<u64>) {
@@ -100,7 +127,11 @@ impl Screen {
             start,
             generation: 0,
             session: None,
+            reporter: None,
             load: None,
+            live: None,
+            loading: None,
+            tries: None,
             phase: Phase::Open,
         };
         let shared = Arc::new(Shared {
@@ -110,7 +141,7 @@ impl Screen {
             current: Mutex::new(current),
             epoch: watch::Sender::new(0),
         });
-        when_open(&shared, |current| start_load(&shared, current));
+        begin(&shared);
         Self { shared }
     }
 
@@ -133,8 +164,11 @@ impl Screen {
         when_open(shared, |current| retarget(shared, current, chapter));
     }
 
-    /// The Retry command (`READ-C4`): loads the chapter again, unless it is loading. After the
-    /// close it does nothing.
+    /// The Retry command (`READ-C4`, `READ-O3`): loads the chapter again, unless it is loading.
+    /// The first request of the load is the probe of the server: when the chapter is offline and
+    /// the server still does not answer, the state stays offline with one more failed try, and
+    /// nothing else is asked. While offline the state does not go through loading, so the
+    /// screen keeps its place. After the close it does nothing.
     pub fn retry(&self) {
         let shared = &self.shared;
         when_open(shared, |current| reload(shared, current));
@@ -144,6 +178,33 @@ impl Screen {
     /// every later command do nothing. The state stays at what it was.
     pub fn close(&self) {
         close(&self.shared);
+    }
+
+    /// The "page visible" command: `page` is on screen. It reports the page to `progress` for
+    /// the session of the open chapter and returns at once, before anything is stored. It does
+    /// nothing while no chapter is open and after the close.
+    pub fn page_visible(&self, page: u32) {
+        when_open(&self.shared, |current| visible(current, page));
+    }
+
+    /// The page the reader is on: the one the object opened at (the kept page when the
+    /// destination gave none) until a page becomes visible; while the chapter loads, the page
+    /// the destination gave, else 0.
+    #[must_use]
+    pub fn current_page(&self) -> u32 {
+        let current = locked(&self.shared.current);
+        let opening = current.start.page.unwrap_or(0);
+        current.reporter.as_ref().map_or(opening, Reporter::page)
+    }
+
+    /// Returns when every report made before the call is stored, or the session stopped
+    /// reporting. The screen never needs it; a caller that wants to know what is kept does.
+    pub async fn flush(&self) {
+        let flusher = locked(&self.shared.current)
+            .reporter
+            .as_ref()
+            .map(Reporter::flusher);
+        waited(flusher).await;
     }
 
     /// The file of page `position` of the open chapter.
@@ -231,6 +292,16 @@ fn when_open(shared: &Shared, act: impl FnOnce(&mut Current)) {
     }
 }
 
+fn visible(current: &Current, page: u32) {
+    current.reporter.iter().for_each(|each| each.visible(page));
+}
+
+async fn waited(flusher: Option<Flusher>) {
+    if let Some(each) = flusher {
+        each.wait().await;
+    }
+}
+
 fn close(shared: &Shared) {
     when_open(shared, |current| current.close(&shared.epoch));
 }
@@ -239,65 +310,224 @@ const fn bump(epoch: &mut u64) {
     *epoch = epoch.saturating_add(1);
 }
 
+fn begin(shared: &Arc<Shared>) {
+    when_open(shared, |current| start_load(shared, current, Trigger::Open));
+}
+
 fn retarget(shared: &Arc<Shared>, current: &mut Current, chapter: ChapterId) {
-    current.start = Start { chapter, page: 0 };
-    restart(shared, current);
+    current.start = Start {
+        chapter,
+        page: Some(0),
+    };
+    restart(shared, current, Trigger::Open);
 }
 
 fn reload(shared: &Arc<Shared>, current: &mut Current) {
-    if !matches!(*shared.state.borrow(), State::Loading) {
-        restart(shared, current);
+    if current.loading.is_none() {
+        restart(shared, current, Trigger::Retry);
     }
 }
 
-/// Ends the session and loads the chapter from the start, in the same object.
-fn restart(shared: &Arc<Shared>, current: &mut Current) {
+/// Ends the session and loads the chapter from the start, in the same object. A Retry from the
+/// offline state does not show loading: the screen keeps what it shows until the answer.
+fn restart(shared: &Arc<Shared>, current: &mut Current, trigger: Trigger) {
     current.stop();
     shared.epoch.send_modify(bump);
-    shared.state.send_replace(State::Loading);
-    start_load(shared, current);
+    if !quiet(current, trigger) {
+        shared.state.send_replace(State::Loading);
+    }
+    start_load(shared, current, trigger);
 }
 
-fn start_load(shared: &Arc<Shared>, current: &mut Current) {
+fn quiet(current: &Current, trigger: Trigger) -> bool {
+    trigger == Trigger::Retry && current.tries.is_some()
+}
+
+fn start_load(shared: &Arc<Shared>, current: &mut Current, trigger: Trigger) {
     current.generation = current.generation.saturating_add(1);
+    current.loading = Some(trigger);
     let generation = current.generation;
-    let load = load(Arc::clone(shared), generation, current.start.clone());
+    let load = load(
+        Arc::clone(shared),
+        (generation, trigger),
+        current.start.clone(),
+    );
     current.load = Some(shared.runtime.spawn(load));
 }
 
-async fn load(shared: Arc<Shared>, generation: u64, start: Start) {
-    let found = Session::open(shared.ports.clone(), &start.chapter, start.page).await;
-    publish(&shared, generation, found);
+/// Opens the chapter, publishes what it found and, when that is the offline state, waits for
+/// the server to answer again and loads once more (`READ-O4`). The watcher of the server is made
+/// before any I/O, so an answer that comes back while the load runs is not missed. The task ends
+/// with the load it belongs to: a Retry, a chapter change and the close abort it.
+async fn load(shared: Arc<Shared>, (generation, trigger): (u64, Trigger), start: Start) {
+    let reach = shared.ports.server.watch();
+    let page = opening_page(&shared.ports, &start).await;
+    let found = Session::open(shared.ports.clone(), &start.chapter, page).await;
+    let offline = matches!(found, Err(Unopened::Offline));
+    let outcome = Outcome {
+        generation,
+        trigger,
+        found,
+    };
+    publish(&shared, outcome);
+    if offline && armed(trigger, reach.current()) {
+        auto_reload(&shared, generation, reach).await;
+    }
+}
+
+/// Whether a load that ended offline waits for the server to answer again. A load that was
+/// itself the reload on reconnect does so only when the server went down in between: one that
+/// ends offline with the server still said to be reachable would otherwise reload for ever.
+fn armed(trigger: Trigger, now: Reach) -> bool {
+    trigger != Trigger::Reconnect || now == Reach::Unreachable
+}
+
+/// Reloads once when the server is reachable again, unless the source of the value is gone.
+async fn auto_reload(shared: &Arc<Shared>, generation: u64, reach: Watcher<Reach>) {
+    if reconnected(reach).await.is_some() {
+        reload_on_reconnect(shared, generation);
+    }
+}
+
+/// Waits until the server is reachable; `None` when the source of the value is gone.
+async fn reconnected(mut reach: Watcher<Reach>) -> Option<Reach> {
+    let mut now = reach.changed().await;
+    while still_down(now) {
+        now = reach.changed().await;
+    }
+    now
+}
+
+/// Whether the wait goes on after a change: the server is still down.
+fn still_down(next: Option<Reach>) -> bool {
+    next == Some(Reach::Unreachable)
+}
+
+fn reload_on_reconnect(shared: &Arc<Shared>, generation: u64) {
+    when_open(shared, |current| on_reconnect(shared, current, generation));
+}
+
+fn on_reconnect(shared: &Arc<Shared>, current: &mut Current, generation: u64) {
+    if current.generation == generation {
+        restart(shared, current, Trigger::Reconnect);
+    }
+}
+
+/// What a load found, with the load that found it.
+struct Outcome {
+    generation: u64,
+    trigger: Trigger,
+    found: Result<Session, Unopened>,
+}
+
+/// The page a load opens at: the one given, else the one `progress` kept, read off the async
+/// threads.
+async fn opening_page(ports: &Ports, start: &Start) -> u32 {
+    match start.page {
+        Some(page) => page,
+        None => kept(ports, &start.chapter).await,
+    }
+}
+
+async fn kept(ports: &Ports, chapter: &ChapterId) -> u32 {
+    let (log, chapter) = (Arc::clone(&ports.progress), chapter.clone());
+    let found = tokio::task::spawn_blocking(move || log.kept_page(&chapter)).await;
+    found.ok().flatten().unwrap_or(0)
 }
 
 /// Publishes what a load found, unless the load was replaced or the object closed.
-fn publish(shared: &Shared, generation: u64, found: Result<Session, Unopened>) {
-    let found = (generation, found);
-    when_open(shared, |current| apply(shared, current, found));
+fn publish(shared: &Arc<Shared>, outcome: Outcome) {
+    when_open(shared, |current| apply(shared, current, outcome));
 }
 
-fn apply(shared: &Shared, current: &mut Current, (generation, found): Found) {
-    if current.generation == generation {
-        let state = settle(current, found);
+fn apply(shared: &Arc<Shared>, current: &mut Current, outcome: Outcome) {
+    if current.generation == outcome.generation {
+        current.loading = None;
+        let state = settle(shared, current, outcome);
         shared.state.send_replace(state);
     }
 }
 
-/// What a load found, with the generation that started it.
-type Found = (u64, Result<Session, Unopened>);
-
-fn settle(current: &mut Current, found: Result<Session, Unopened>) -> State {
-    match found {
-        Ok(session) => adopt(current, session),
+fn settle(shared: &Arc<Shared>, current: &mut Current, outcome: Outcome) -> State {
+    let tries = current.tries.take();
+    match outcome.found {
+        Ok(session) => adopt(shared, current, session),
         Err(Unopened::NotReady(reason)) => State::NotReady(reason),
-        Err(Unopened::Failed(failure)) => State::Failed(failure),
+        Err(Unopened::Failed(code)) => State::Failed(code),
+        Err(Unopened::Offline) => offline(current, counted(outcome.trigger, tries)),
     }
 }
 
-fn adopt(current: &mut Current, session: Session) -> State {
+const fn offline(current: &mut Current, state: Offline) -> State {
+    current.tries = Some(state);
+    State::Offline(state)
+}
+
+/// The failed tries after a load that found the server not answering: a Retry from the offline
+/// state adds one, the reload on reconnect keeps the count, and any other start begins at none.
+fn counted(trigger: Trigger, before: Option<Offline>) -> Offline {
+    match (trigger, before) {
+        (Trigger::Retry, Some(each)) => each.tried_again(),
+        (Trigger::Reconnect, Some(each)) => each,
+        _ => Offline::default(),
+    }
+}
+
+fn adopt(shared: &Arc<Shared>, current: &mut Current, session: Session) -> State {
     let loaded = session.loaded().clone();
+    current.reporter = Some(Reporter::start(
+        &shared.ports.progress,
+        &shared.runtime,
+        &loaded,
+    ));
+    let refresh = match loaded.source {
+        Source::Downloaded => Refresh::Wanted,
+        Source::Online => Refresh::NotWanted,
+    };
+    let live = Live {
+        ports: shared.ports.clone(),
+        chapter: loaded.chapter_id.clone(),
+        links: session.links().clone(),
+        refresh,
+        source: session.watch_source(),
+    };
+    let sink = Arc::clone(shared);
+    let generation = current.generation;
+    let keeping = keep(live, move |update| live_update(&sink, generation, &update));
+    current.live = Some(shared.runtime.spawn(keeping));
     current.session = Some(Arc::new(session));
     State::Loaded(loaded)
+}
+
+/// Puts what the live task found in the state of the chapter, unless the chapter changed.
+fn live_update(shared: &Shared, generation: u64, update: &Update) {
+    let target = (generation, update);
+    when_open(shared, |current| keep_state(shared, current, target));
+}
+
+fn keep_state(shared: &Shared, current: &Current, (generation, update): (u64, &Update)) {
+    if current.generation == generation {
+        shared
+            .state
+            .send_if_modified(|state| refreshed(state, update));
+    }
+}
+
+fn refreshed(state: &mut State, update: &Update) -> bool {
+    match state {
+        State::Loaded(loaded) => moved(loaded, update),
+        _ => false,
+    }
+}
+
+/// Puts the update in the chapter; whether it changed anything.
+fn moved(loaded: &mut Loaded, update: &Update) -> bool {
+    let changed = loaded.source != update.source || loaded.neighbours != update.neighbours;
+    if changed {
+        loaded.source = update.source;
+        loaded.neighbours.clone_from(&update.neighbours);
+    }
+    changed
 }
 
 /// The page, unless the chapter changes or the object closes first.
@@ -363,4 +593,24 @@ async fn missing(session: Option<Arc<Session>>, position: u32) {
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reload_on_reconnect_waits_again_only_when_the_server_went_down() {
+        assert!(!armed(Trigger::Reconnect, Reach::Reachable));
+        assert!(armed(Trigger::Reconnect, Reach::Unreachable));
+        assert!(armed(Trigger::Open, Reach::Reachable));
+        assert!(armed(Trigger::Retry, Reach::Reachable));
+    }
+
+    #[test]
+    fn the_wait_ends_on_reachable_or_when_the_source_is_gone() {
+        assert!(still_down(Some(Reach::Unreachable)));
+        assert!(!still_down(Some(Reach::Reachable)));
+        assert!(!still_down(None));
+    }
 }

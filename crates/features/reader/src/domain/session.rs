@@ -6,6 +6,7 @@ use gatuno_content::{ChapterContent, ChapterKind, Manifest, PageImage, Unfinishe
 use gatuno_core::{BookId, ChapterId, ErrorCode};
 
 use crate::domain::Body;
+use crate::domain::offline::{Links, Neighbour, Neighbours, Offline};
 use crate::domain::ports::TextParsing;
 
 /// How a chapter is delivered, which picks the reader the screen shows (`READ-C1`).
@@ -77,9 +78,8 @@ pub struct Loaded {
     pub title: Option<String>,
     /// Which reader to show.
     pub content_type: ContentType,
-    /// Where its pages came from when the chapter opened. It is NOT live: a download that
-    /// breaks later moves the session online without changing this, so the UI must not read it
-    /// as where the pages come from now.
+    /// Where its pages come from now. It is live: a download that breaks moves the session
+    /// online and the state changes with it.
     pub source: Source,
     /// The pages of an image chapter, in reading order; none for the other types.
     pub pages: Vec<PageInfo>,
@@ -88,6 +88,11 @@ pub struct Loaded {
     /// What the chapter holds besides pages: the parsed text of a text chapter, or the format
     /// of a document chapter, whose file is asked for apart (#753).
     pub body: Body,
+    /// The previous and the next chapter, with whether each can be opened now (`READ-O5`).
+    /// Live: they change when the server stops or starts answering, when a neighbour is
+    /// downloaded or removed, and (`READ-C28`) when a downloaded chapter that opened has its
+    /// links refreshed from the server.
+    pub neighbours: Neighbours,
 }
 
 impl Loaded {
@@ -106,7 +111,18 @@ impl Loaded {
             pages,
             start_page: page.min(last),
             body: Body::of(&manifest.content, texts),
+            neighbours: assumed(&Links::of(manifest)),
         }
+    }
+}
+
+/// The neighbours before their availability is known: each link that exists is available.
+fn assumed(links: &Links) -> Neighbours {
+    let each =
+        |link: &Option<ChapterId>| link.clone().map_or(Neighbour::None, Neighbour::Available);
+    Neighbours {
+        previous: each(&links.previous),
+        next: each(&links.next),
     }
 }
 
@@ -144,17 +160,6 @@ impl From<Unfinished> for NotReady {
     }
 }
 
-/// Why a chapter did not open.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Failure {
-    /// The server does not answer and nothing on this device can open the chapter: it is not
-    /// downloaded, and the page cache is not read without the server (#331 decision 53). It is
-    /// the input of the offline state of #581.
-    Offline,
-    /// Any other failure, as a shared code.
-    Code(ErrorCode),
-}
-
 /// What the screen shows of the session, now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
@@ -164,8 +169,13 @@ pub enum State {
     Loaded(Loaded),
     /// The server has not finished the chapter.
     NotReady(NotReady),
-    /// The chapter did not open.
-    Failed(Failure),
+    /// The server does not answer and nothing on this device opens the chapter: not an error
+    /// (`READ-O2`). A network failure while the server was thought reachable gives it too. The
+    /// screen shows Retry; the chapter also loads on its own when the server answers again
+    /// (`READ-O4`).
+    Offline(Offline),
+    /// The chapter did not open, with a shared code.
+    Failed(ErrorCode),
 }
 
 /// Why a page has no file.

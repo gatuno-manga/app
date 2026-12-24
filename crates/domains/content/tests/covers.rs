@@ -288,3 +288,44 @@ fn an_evicted_book_takes_its_chapters_manifests_and_pages_with_it() {
     })
     .expect("runtime");
 }
+
+/// Adds a chapter row to the book; it goes with the book through its foreign key.
+fn add_chapter(start: &Start, book: &str, chapter: &str) {
+    let connection = start.database.connection();
+    let added = connection.execute(
+        "INSERT INTO content_chapters (id, book_id, chapter_index, language_code, content_type, \
+         cached_at, last_accessed_at) VALUES (?1, ?2, 1, 'en', 'image', 0, 0)",
+        (chapter, book),
+    );
+    drop(connection);
+    assert_eq!(added.expect("chapter"), 1);
+}
+
+fn chapter_rows(start: &Start) -> i64 {
+    let connection = start.database.connection();
+    let count = connection.query_row("SELECT COUNT(*) FROM content_chapters", [], |found| {
+        found.get::<_, i64>(0)
+    });
+    drop(connection);
+    count.expect("count")
+}
+
+#[test]
+fn clearing_the_unreferenced_removes_the_books_nothing_pins_with_their_chapters() {
+    block_on(async {
+        let (api, root) = (api().await, tempfile::tempdir().expect("dir"));
+        let start = start(root.path(), &api.uri());
+        let saved = start.fetch(&api, AKIRA).await;
+        let private = start.fetch(&api, BERSERK).await;
+        add_chapter(&start, AKIRA, "c1");
+        add_chapter(&start, BERSERK, "c2");
+        start.pin(AKIRA, "download");
+
+        assert_eq!(start.covers.clear_unreferenced().expect("clear"), 1);
+
+        assert!(start.has_row(AKIRA) && saved.exists());
+        assert!(!start.has_row(BERSERK) && !private.exists());
+        assert_eq!(chapter_rows(&start), 1);
+    })
+    .expect("runtime");
+}

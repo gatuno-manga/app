@@ -9,10 +9,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gatuno_content::{ChapterContent, ContentError, Loaded as Fetched, Manifest, Origin};
 use gatuno_core::{ChapterId, ErrorCode};
+use tokio::sync::watch;
 
 use crate::domain::{
-    ChapterManifests, DocumentFiles, DocumentRequest, DownloadedChapter, DownloadedChapters,
-    Failure, Loaded, NotReady, PageError, PageFailure, PageFiles, PageRequest, Source, TextParsing,
+    ChapterManifests, DocumentFiles, DocumentRequest, DownloadedChapter, DownloadedChapters, Held,
+    Links, Loaded, Neighbours, NotReady, PageError, PageFailure, PageFiles, PageRequest,
+    ProgressLog, Reach, ServerReach, Source, TextParsing,
 };
 
 mod document;
@@ -30,6 +32,10 @@ pub struct Ports {
     pub documents: Arc<dyn DocumentFiles>,
     /// The parser of the text of a text chapter.
     pub texts: Arc<dyn TextParsing>,
+    /// The reports of what is read, and the kept page (`progress`).
+    pub progress: Arc<dyn ProgressLog>,
+    /// Whether the server answers.
+    pub server: Arc<dyn ServerReach>,
 }
 
 /// Why a chapter did not open.
@@ -37,8 +43,10 @@ pub struct Ports {
 pub enum Unopened {
     /// The server has not finished the chapter.
     NotReady(NotReady),
-    /// It failed.
-    Failed(Failure),
+    /// The server does not answer and nothing on this device opens it (`READ-O2`).
+    Offline,
+    /// It failed with a shared code.
+    Failed(ErrorCode),
 }
 
 /// Where the pages are, now.
@@ -68,6 +76,8 @@ pub struct Session {
     ports: Ports,
     chapter: ChapterId,
     loaded: Loaded,
+    links: Links,
+    source: watch::Sender<Source>,
     plan: Mutex<Arc<Plan>>,
     served: Mutex<HashMap<u32, Served>>,
     /// What the document cache served, so the report of a missing file needs no path.
@@ -95,22 +105,40 @@ impl Session {
     ) -> Result<Self, Unopened> {
         let opened = (Source::Downloaded, page);
         let loaded = loaded_of(&ports.texts, &found.manifest, opened).await?;
+        let links = Links::of(&found.manifest);
         Ok(Self::new(
             ports,
-            loaded,
+            (loaded, links),
             Plan::Downloaded(found.files.clone()),
         ))
     }
 
-    fn new(ports: Ports, loaded: Loaded, plan: Plan) -> Self {
+    fn new(ports: Ports, (mut loaded, links): (Loaded, Links), plan: Plan) -> Self {
+        loaded.neighbours = neighbours_of(&ports, &links);
         Self {
             ports,
             chapter: loaded.chapter_id.clone(),
+            source: watch::Sender::new(loaded.source),
             loaded,
+            links,
             plan: Mutex::new(Arc::new(plan)),
             served: Mutex::default(),
             document: Mutex::default(),
         }
+    }
+
+    /// The links the chapter opened with, which the screen refreshes from the server for a
+    /// downloaded chapter (`READ-C28`).
+    #[must_use]
+    pub const fn links(&self) -> &Links {
+        &self.links
+    }
+
+    /// Where the pages come from now, and a change when a broken download moves the session
+    /// online.
+    #[must_use]
+    pub fn watch_source(&self) -> watch::Receiver<Source> {
+        self.source.subscribe()
     }
 
     /// The chapter as the screen draws it.
@@ -137,7 +165,12 @@ impl Session {
     }
 
     fn replace(&self, plan: Plan) {
+        let source = match plan {
+            Plan::Downloaded(_) => Source::Downloaded,
+            Plan::Online(_) => Source::Online,
+        };
         *locked(&self.plan) = Arc::new(plan);
+        self.source.send_replace(source);
     }
 
     async fn downloaded_page(
@@ -178,7 +211,7 @@ impl Session {
         }
     }
 
-    /// The plan changes here, and `loaded.source` does not: it stays the source at open time.
+    /// The plan changes here, and the source with it.
     async fn go_online(&self) {
         match self.ports.manifests.manifest(&self.chapter).await {
             Ok(found) => self.replace(Plan::Online(urls_of(&found.value.content))),
@@ -275,8 +308,9 @@ async fn online(ports: Ports, chapter: &ChapterId, page: u32) -> Result<Session,
     let fetched = ports.manifests.manifest(chapter).await.map_err(failed)?;
     openable(&fetched)?;
     let loaded = loaded_of(&ports.texts, &fetched.value, (Source::Online, page)).await?;
+    let links = Links::of(&fetched.value);
     let plan = Plan::Online(urls_of(&fetched.value.content));
-    Ok(Session::new(ports, loaded, plan))
+    Ok(Session::new(ports, (loaded, links), plan))
 }
 
 /// The loaded state of a manifest. A text is parsed (up to 2 MiB of markup), so the work runs off
@@ -288,7 +322,7 @@ async fn loaded_of(
 ) -> Result<Loaded, Unopened> {
     let (texts, manifest) = (Arc::clone(texts), manifest.clone());
     let parsed = tokio::task::spawn_blocking(move || Loaded::of(&manifest, opened, &*texts)).await;
-    parsed.map_err(|_| Unopened::Failed(Failure::Code(ErrorCode::Transient)))
+    parsed.map_err(|_| Unopened::Failed(ErrorCode::Transient))
 }
 
 /// Whether a manifest can be opened now. A cached manifest of an image or document chapter says
@@ -298,7 +332,7 @@ fn openable(fetched: &Fetched<Manifest>) -> Result<(), Unopened> {
     match (&fetched.value.content, fetched.origin) {
         (ChapterContent::NotReady(state), _) => Err(Unopened::NotReady((*state).into())),
         (ChapterContent::Text { .. }, _) | (_, Origin::Server) => Ok(()),
-        (_, Origin::Cache) => Err(Unopened::Failed(Failure::Offline)),
+        (_, Origin::Cache) => Err(Unopened::Offline),
     }
 }
 
@@ -328,11 +362,26 @@ fn urls_of(content: &ChapterContent) -> Vec<String> {
     }
 }
 
+/// Only a server that does not answer is the offline state (`READ-O2`). A timeout or a broken
+/// connection is [`ErrorCode::Transient`], a failure Retry can try again: the offline state
+/// reloads on its own when `http` says the server answers again, and a request that times out
+/// while `/health` passes would loop on that.
 const fn failed(error: ContentError) -> Unopened {
     match error {
-        ContentError::Offline => Unopened::Failed(Failure::Offline),
-        ContentError::Failed(code) => Unopened::Failed(Failure::Code(code)),
+        ContentError::Offline | ContentError::Failed(ErrorCode::Offline) => Unopened::Offline,
+        ContentError::Failed(code) => Unopened::Failed(code),
     }
+}
+
+/// The neighbours of `links` as the server and the downloads are now.
+#[must_use]
+pub(super) fn neighbours_of(ports: &Ports, links: &Links) -> Neighbours {
+    let held = |link: &Option<ChapterId>| {
+        link.as_ref()
+            .map_or(Held::NotDownloaded, |chapter| ports.downloads.held(chapter))
+    };
+    let reach: Reach = ports.server.watch().current();
+    Neighbours::resolve(links, reach, (held(&links.previous), held(&links.next)))
 }
 
 const fn refused(failure: PageFailure) -> PageError {
@@ -341,5 +390,26 @@ const fn refused(failure: PageFailure) -> PageError {
         PageFailure::NotAnImage => PageError::NotAnImage,
         PageFailure::Unreachable => PageError::Offline,
         PageFailure::Miss => PageError::Miss,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_server_that_does_not_answer_is_offline() {
+        assert_eq!(failed(ContentError::Offline), Unopened::Offline);
+        assert_eq!(
+            failed(ContentError::Failed(ErrorCode::Offline)),
+            Unopened::Offline
+        );
+        let transient = ErrorCode::Transient;
+        assert_eq!(
+            failed(ContentError::Failed(transient)),
+            Unopened::Failed(transient)
+        );
+        let busy = ErrorCode::TooManyRequests;
+        assert_eq!(failed(ContentError::Failed(busy)), Unopened::Failed(busy));
     }
 }

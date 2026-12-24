@@ -46,4 +46,15 @@ impl Covers {
     pub fn evict_stale(&self, now: SystemTime) -> Result<usize, CacheError> {
         self.keeper.evict_stale(now)
     }
+
+    /// Removes the cached books that nothing references: no pin of any owner (a download pins
+    /// its book), whatever their age, with their covers, chapters and manifests. The sign-out
+    /// and a change of user call it, so the next user cannot read what the server would not
+    /// have given them. Answers how many books were removed.
+    ///
+    /// # Errors
+    /// [`CacheError`] when the store could not list the books.
+    pub fn clear_unreferenced(&self) -> Result<usize, CacheError> {
+        self.keeper.clear_unreferenced()
+    }
 }

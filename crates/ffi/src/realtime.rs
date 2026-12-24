@@ -2,6 +2,8 @@
 //!
 //! No command yet. Records, objects and error mapping go here and in no other file.
 
+use std::sync::Arc;
+
 use crate::gate::Gate;
 use crate::init_error::InitError;
 
@@ -9,7 +11,7 @@ use crate::init_error::InitError;
 /// constructor: Kotlin gets it from `Core`.
 #[derive(Debug, uniffi::Object)]
 pub struct Realtime {
-    _inner: gatuno_realtime::Realtime,
+    inner: Arc<gatuno_realtime::Realtime>,
     _gate: Gate,
 }
 
@@ -19,8 +21,13 @@ impl Realtime {
         let inner =
             gatuno_realtime::Realtime::build(config).map_err(|_| InitError::NetworkUnavailable)?;
         Ok(Self {
-            _inner: inner,
+            inner: Arc::new(inner),
             _gate: gate,
         })
+    }
+
+    /// The client, for the sign-out sequence of the app crate.
+    pub(crate) fn inner(&self) -> Arc<gatuno_realtime::Realtime> {
+        Arc::clone(&self.inner)
     }
 }
