@@ -7,7 +7,7 @@
 
 use std::error::Error;
 use std::future::{Future, pending};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -19,7 +19,7 @@ use gatuno_app::config::{
     TrashDir,
 };
 use gatuno_app::sign_out::{Backing, ClearSessionPending, Ports, SignOut, Signals, start};
-use gatuno_content::{ChapterKind, Content, ContentError, Wiring as ContentWiring};
+use gatuno_content::{ChapterKind, Content, ContentError, Covers, Wiring as ContentWiring};
 use gatuno_core::{BookId, ChapterId, DeviceId, ServerAddress, ServerOrigin, UserId};
 use gatuno_device::{
     AppState, CanAuthenticate, ElapsedRealtime, Lifecycle, NetworkKind, StartValues,
@@ -27,6 +27,7 @@ use gatuno_device::{
 use gatuno_http::{
     Config as HttpConfig, Http, Reply, ReplyFuture, SentRequest, TransportFailure, WireResponse,
 };
+use gatuno_images::{Directories, Images};
 use gatuno_progress::{Cancelled, Progress, Save, Target, WriteError};
 use gatuno_realtime::{Config as RealtimeConfig, Realtime};
 use gatuno_session::{
@@ -35,7 +36,7 @@ use gatuno_session::{
 };
 use gatuno_store::{Database, Migrations};
 use gatuno_testkit::{FakeBiometricPrompt, FakeSecretStore, block_on, in_memory_store};
-use http::{HeaderMap, StatusCode};
+use http::{HeaderMap, HeaderValue, StatusCode};
 use tempfile::TempDir;
 use tokio::runtime::Handle;
 use tokio::sync::Notify;
@@ -112,16 +113,50 @@ const TAGS: &str = r#"{"data":[{"id":"5f1c1c52-0000-4000-8000-0000000000a1","nam
 const PROFILE: &str = r#"{"data":{"id":"123e4567-e89b-12d3-a456-426614174000","userName":"ana","name":"Ana Lima","email":"ana@example.com","roles":[{"id":"5f1c1c52-0000-4000-8000-000000000002","name":"user","maxWeightSensitiveContent":0}],"permissions":[],"maxWeightSensitiveContent":0,"profileImageUrl":null,"profileBannerUrl":null,"createdAt":"2024-05-06T07:08:09.000Z","updatedAt":"2025-06-07T08:09:10.000Z"},"meta":null,"links":null}"#;
 const NO_LIST: &str = r#"{"data":[],"meta":null,"links":null}"#;
 
-fn answer(offline: &AtomicBool, request: &SentRequest) -> Reply {
-    if offline.load(Ordering::SeqCst) {
+/// How the scripted server behaves, changed by a scenario.
+#[derive(Debug, Default)]
+struct Net {
+    offline: AtomicBool,
+    /// What `/auth/logout` answers: 0 is a 204, 1 a 401, 2 a redirect off the server.
+    logout: AtomicUsize,
+}
+
+const BOOK_A: &str = "123e4567-e89b-12d3-a456-426614174001";
+const BOOK_B: &str = "123e4567-e89b-12d3-a456-426614174002";
+
+fn book_body(book: &str) -> String {
+    format!(
+        r#"{{"data":{{"id":"{book}","title":"T","description":null,"cover":null,"coverMetadata":null,"type":"manga","publication":2000,"totalChapters":1,"createdAt":"2024-05-06T07:08:09.000Z","updatedAt":"2025-06-07T08:09:10.000Z","authors":[],"tags":[],"sensitiveContent":[]}},"meta":null,"links":null}}"#
+    )
+}
+
+fn redirect_off_server() -> WireResponse {
+    let mut reply = wire(302, "");
+    let target = HeaderValue::from_static("https://evil.example/steal");
+    reply.headers.insert("location", target);
+    reply
+}
+
+fn logout_reply(net: &Net) -> WireResponse {
+    match net.logout.load(Ordering::SeqCst) {
+        1 => wire(401, ""),
+        2 => redirect_off_server(),
+        _ => wire(204, ""),
+    }
+}
+
+fn answer(net: &Net, request: &SentRequest) -> Reply {
+    if net.offline.load(Ordering::SeqCst) {
         return Err(TransportFailure::Offline);
     }
     match request.url.path() {
         "/health/liveness" => Ok(wire(200, "")),
-        "/auth/logout" => Ok(wire(204, "")),
+        "/auth/logout" => Ok(logout_reply(net)),
         "/tags" => Ok(wire(200, TAGS)),
         "/authors" => Ok(wire(200, NO_LIST)),
         "/users/me" => Ok(wire(200, PROFILE)),
+        path if path == format!("/books/{BOOK_A}") => Ok(wire(200, &book_body(BOOK_A))),
+        path if path == format!("/books/{BOOK_B}") => Ok(wire(200, &book_body(BOOK_B))),
         _ => Ok(wire(404, "")),
     }
 }
@@ -137,7 +172,8 @@ struct World {
     database: Arc<Database>,
     content: Arc<Content>,
     progress: Arc<Progress>,
-    offline: Arc<AtomicBool>,
+    net: Arc<Net>,
+    covers: Arc<Covers>,
     sign_out: SignOut,
 }
 
@@ -147,6 +183,7 @@ struct Wiring {
     database: Arc<Database>,
     content: Arc<Content>,
     progress: Arc<Progress>,
+    covers: Arc<Covers>,
     ports: Ports,
 }
 
@@ -154,9 +191,9 @@ fn ready(reply: Reply) -> ReplyFuture {
     Box::pin(std::future::ready(reply))
 }
 
-fn client(session: &Arc<Session>, offline: &Arc<AtomicBool>) -> Arc<Http> {
-    let config = HttpConfig::new(Arc::clone(session), Some(address()), DEVICE);
-    let reply = Arc::clone(offline);
+fn client(session: &Arc<Session>, net: &Arc<Net>, server: ServerAddress) -> Arc<Http> {
+    let config = HttpConfig::new(Arc::clone(session), Some(server), DEVICE);
+    let reply = Arc::clone(net);
     let http = Http::with_transport(config, move |request| ready(answer(&reply, &request)));
     Arc::new(http)
 }
@@ -187,34 +224,96 @@ fn domains(
     (account, Arc::new(content), Arc::new(progress))
 }
 
-fn wiring(
+/// The covers over the store and a cover directory of the world.
+fn covers_of(dir: &TempDir, database: &Arc<Database>, http: &Arc<Http>) -> Arc<Covers> {
+    let directories = Directories {
+        covers: dir.path().join("covers"),
+        pages: dir.path().join("pages"),
+    };
+    let images = Images::build(directories, Arc::clone(database), Arc::clone(http));
+    Arc::new(Covers::build(Arc::clone(database), Arc::new(images)))
+}
+
+/// The ports over everything the world built.
+fn ports_over(
     session: &Arc<Session>,
     config: &Config,
-    (http, file): (Arc<Http>, BootstrapFile),
-) -> Result<Wiring, Box<dyn Error>> {
-    let sets = [Account::set(), Content::set(), Progress::set()];
-    let database = Arc::new(in_memory_store(&sets)?);
-    let (account, content, progress) = domains(session, config, (&http, &database));
+    (file, built): (BootstrapFile, &Built),
+) -> Ports {
     let realtime = RealtimeConfig::new(Arc::clone(session), Some(address()), DEVICE);
     let realtime = Realtime::with_connector(realtime, |_| Box::pin(pending()));
-    let ports = Ports::over(Backing {
+    Ports::over(Backing {
         session: Arc::clone(session),
         secrets: Arc::clone(&config.secret_store),
         file,
-        http: Arc::clone(&http),
+        http: Arc::clone(&built.http),
         realtime: Arc::new(realtime),
-        account,
-        content: Arc::clone(&content),
-        progress: Arc::clone(&progress),
+        account: Arc::clone(&built.account),
+        content: Arc::clone(&built.content),
+        covers: Arc::clone(&built.covers),
+        bootstrap_dir: config.bootstrap_dir.clone(),
+        progress: Arc::clone(&built.progress),
         engine: None,
-    });
-    Ok(Wiring {
+    })
+}
+
+/// The objects over the store.
+struct Built {
+    http: Arc<Http>,
+    database: Arc<Database>,
+    account: Arc<Account>,
+    content: Arc<Content>,
+    progress: Arc<Progress>,
+    covers: Arc<Covers>,
+}
+
+fn built(
+    session: &Arc<Session>,
+    (dir, config): (&TempDir, &Config),
+    http: Arc<Http>,
+) -> Result<Built, Box<dyn Error>> {
+    let sets = [
+        Images::set(),
+        Account::set(),
+        Content::set(),
+        Progress::set(),
+    ];
+    let database = Arc::new(in_memory_store(&sets)?);
+    let (account, content, progress) = domains(session, config, (&http, &database));
+    let covers = covers_of(dir, &database, &http);
+    Ok(Built {
         http,
         database,
+        account,
         content,
         progress,
+        covers,
+    })
+}
+
+fn wiring(
+    session: &Arc<Session>,
+    (dir, config): (&TempDir, &Config),
+    (http, file): (Arc<Http>, BootstrapFile),
+) -> Result<Wiring, Box<dyn Error>> {
+    let built = built(session, (dir, config), http)?;
+    let ports = ports_over(session, config, (file, &built));
+    Ok(Wiring {
+        http: built.http,
+        database: built.database,
+        content: built.content,
+        progress: built.progress,
+        covers: built.covers,
         ports,
     })
+}
+
+fn signals_of(session: &Session) -> Signals {
+    Signals {
+        auth: session.auth_state(),
+        saved_sign_ins: session.saved_sign_ins(),
+        session_ended: session.session_ended(),
+    }
 }
 
 impl World {
@@ -229,18 +328,23 @@ impl World {
     }
 
     fn over(secrets: Arc<FakeSecretStore>, session: Arc<Session>) -> Result<Self, Box<dyn Error>> {
+        Self::at(secrets, session, address())
+    }
+
+    /// The client talks to `server`, which may not be the one that issued the tokens.
+    fn at(
+        secrets: Arc<FakeSecretStore>,
+        session: Arc<Session>,
+        server: ServerAddress,
+    ) -> Result<Self, Box<dyn Error>> {
         let dir = tempfile::tempdir()?;
         let store: Arc<dyn SecretStore> = Arc::<FakeSecretStore>::clone(&secrets);
         let config = config_in(&dir, store);
-        let offline = Arc::new(AtomicBool::new(false));
-        let http = client(&session, &offline);
+        let net = Arc::new(Net::default());
+        let http = client(&session, &net, server);
         let file = BootstrapFile::new(&config);
-        let built = wiring(&session, &config, (http, file.clone()))?;
-        let signals = Signals {
-            auth: session.auth_state(),
-            saved_sign_ins: session.saved_sign_ins(),
-            session_ended: session.session_ended(),
-        };
+        let built = wiring(&session, (&dir, &config), (http, file.clone()))?;
+        let signals = signals_of(&session);
         Ok(Self {
             dir,
             secrets,
@@ -252,7 +356,8 @@ impl World {
             database: built.database,
             content: built.content,
             progress: built.progress,
-            offline,
+            covers: built.covers,
+            net,
         })
     }
 
@@ -364,7 +469,7 @@ fn a_sign_out_clears_the_session_and_calls_logout_with_the_detached_token() {
 
 async fn offline_sign_out() -> Result<Facts, Box<dyn Error>> {
     let world = World::new()?;
-    world.offline.store(true, Ordering::SeqCst);
+    world.net.offline.store(true, Ordering::SeqCst);
     let result = world.sign_out.run().await;
     Ok(facts([
         format!("result {result:?}"),
@@ -621,7 +726,7 @@ async fn cached_data() -> Result<Facts, Box<dyn Error>> {
         world.rows("content_list_loads")?,
     );
     // A guest who is offline is not served the lists of the user who signed out.
-    world.offline.store(true, Ordering::SeqCst);
+    world.net.offline.store(true, Ordering::SeqCst);
     let offline = world.content.tags().await.err();
     Ok(facts([
         format!("before {before:?}"),
@@ -768,4 +873,260 @@ fn a_refresh_that_answers_after_the_sign_out_is_dropped() {
             "cold signed out"
         ]
     );
+}
+
+// ---- cached books ----
+
+/// How the user of the cached books goes away.
+#[derive(Debug, Clone, Copy)]
+enum Leaves {
+    SignsOut,
+    AnotherSignsIn,
+}
+
+fn insert_chapter(world: &World, book: &str, chapter: &str) -> Outcome {
+    let connection = world.database.connection();
+    let added = connection.execute(
+        "INSERT INTO content_chapters (id, book_id, chapter_index, language_code, content_type, \
+         cached_at, last_accessed_at) VALUES (?1, ?2, 1, 'en', 'image', 0, 0)",
+        (chapter, book),
+    );
+    drop(connection);
+    added?;
+    Ok(())
+}
+
+async fn seed_books(world: &World) -> Outcome {
+    for (book, chapter) in [(BOOK_A, "c1"), (BOOK_B, "c2")] {
+        world.content.book_details(&BookId::new(book)?).await?;
+        insert_chapter(world, book, chapter)?;
+    }
+    world.covers.pin(&BookId::new(BOOK_A)?, "download")?;
+    Ok(())
+}
+
+async fn leave(world: &World, leaves: Leaves) -> Outcome {
+    match leaves {
+        Leaves::SignsOut => drop(world.sign_out.run().await),
+        Leaves::AnotherSignsIn => {
+            let bruno = credentials(BRUNO_TOKEN, "refresh-bruno");
+            world.session.store_sign_in(bruno)?;
+            until(|| world.rows("content_books").is_ok_and(|rows| rows == 1)).await?;
+        }
+    }
+    Ok(())
+}
+
+async fn cached_books(leaves: Leaves) -> Result<Facts, Box<dyn Error>> {
+    let world = World::new()?;
+    seed_books(&world).await?;
+    let before = (
+        world.rows("content_books")?,
+        world.rows("content_chapters")?,
+    );
+    leave(&world, leaves).await?;
+    let after = (
+        world.rows("content_books")?,
+        world.rows("content_chapters")?,
+    );
+    let kept = world.content.book(&BookId::new(BOOK_A)?)?.is_some();
+    let gone = world.content.book(&BookId::new(BOOK_B)?)?.is_none();
+    Ok(facts([
+        format!("before {before:?}"),
+        format!("after {after:?}"),
+        format!("downloaded kept {kept}"),
+        format!("other gone {gone}"),
+    ]))
+}
+
+#[test]
+fn sign_out_removes_the_cached_books_no_download_pins_and_keeps_the_downloaded_one() {
+    let seen = run(cached_books(Leaves::SignsOut)).expect("scenario");
+    assert_eq!(
+        seen,
+        [
+            "before (2, 2)",
+            "after (1, 1)",
+            "downloaded kept true",
+            "other gone true"
+        ]
+    );
+}
+
+#[test]
+fn another_user_signing_in_removes_the_cached_books_no_download_pins() {
+    let seen = run(cached_books(Leaves::AnotherSignsIn)).expect("scenario");
+    assert_eq!(
+        seen,
+        [
+            "before (2, 2)",
+            "after (1, 1)",
+            "downloaded kept true",
+            "other gone true"
+        ]
+    );
+}
+
+// ---- wipes that fail ----
+
+/// Makes the delete of the load records fail, or work again.
+fn guard_loads(world: &World, sql: &str) -> Outcome {
+    let connection = world.database.connection();
+    let done = connection.execute_batch(sql);
+    drop(connection);
+    Ok(done?)
+}
+
+async fn failing_wipe() -> Result<Facts, Box<dyn Error>> {
+    let world = World::new()?;
+    world.content.tags().await?;
+    let marker = world.dir.path().join("wipe_pending");
+    guard_loads(
+        &world,
+        "CREATE TRIGGER keep BEFORE DELETE ON content_list_loads \
+         BEGIN SELECT RAISE(ABORT, 'no'); END;",
+    )?;
+    let result = world.sign_out.run().await;
+    let held = (marker.exists(), world.rows("content_list_loads")?);
+    guard_loads(&world, "DROP TRIGGER keep;")?;
+    world.sign_out.finish_wipes().await;
+    let after = (marker.exists(), world.rows("content_list_loads")?);
+    Ok(facts([
+        format!("result {result:?}"),
+        format!("marker and rows {held:?}"),
+        format!("after the start {after:?}"),
+    ]))
+}
+
+#[test]
+fn a_wipe_that_fails_sets_the_marker_and_the_next_start_runs_it() {
+    let seen = run(failing_wipe()).expect("scenario");
+    assert_eq!(
+        seen,
+        [
+            "result Cleared",
+            "marker and rows (true, 1)",
+            "after the start (false, 0)",
+        ]
+    );
+}
+
+// ---- the logout request ----
+
+fn header_of(world: &World, name: &str) -> String {
+    let sent = world.requests("/auth/logout");
+    let header = sent.first().and_then(|each| each.headers.get(name));
+    header
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("none")
+        .to_owned()
+}
+
+async fn logout_headers() -> Result<Facts, Box<dyn Error>> {
+    let world = World::new()?;
+    world.sign_out.run().await;
+    Ok(facts([
+        format!("cookie {}", header_of(&world, "cookie")),
+        format!("device {}", header_of(&world, "x-device-id")),
+    ]))
+}
+
+#[test]
+fn the_logout_request_carries_the_refresh_token_as_the_cookie_the_api_reads() {
+    let seen = run(logout_headers()).expect("scenario");
+    assert_eq!(
+        seen,
+        [
+            "cookie refreshToken=refresh-ana".to_owned(),
+            format!("device {DEVICE}")
+        ]
+    );
+}
+
+async fn redirected_logout() -> Result<Facts, Box<dyn Error>> {
+    let world = World::new()?;
+    world.net.logout.store(2, Ordering::SeqCst);
+    world.sign_out.run().await;
+    let all = world.http.recorded();
+    let off: Vec<&SentRequest> = all
+        .iter()
+        .filter(|sent| sent.url.host_str() == Some("evil.example"))
+        .collect();
+    let leaked = off
+        .iter()
+        .filter(|sent| {
+            sent.headers.contains_key("authorization") || sent.headers.contains_key("cookie")
+        })
+        .count();
+    Ok(facts([
+        format!("followed {}", off.len()),
+        format!("with credentials {leaked}"),
+    ]))
+}
+
+#[test]
+fn a_logout_redirected_off_the_server_loses_the_authorization_and_the_cookie() {
+    let seen = run(redirected_logout()).expect("scenario");
+    assert_eq!(seen, ["followed 1", "with credentials 0"]);
+}
+
+async fn foreign_credentials() -> Result<Facts, Box<dyn Error>> {
+    let secrets = Arc::new(FakeSecretStore::new());
+    let store: Arc<dyn SecretStore> = Arc::<FakeSecretStore>::clone(&secrets);
+    let session =
+        Session::with_auth_state(store, address().origin().clone(), &TestAuth::SignedOut)?;
+    session.store_sign_in(credentials(ANA_TOKEN, "refresh-ana"))?;
+    let other = ServerAddress::new("https://other.example")?;
+    let world = World::at(secrets, Arc::new(session), other)?;
+    let result = world.sign_out.run().await;
+    Ok(facts([
+        format!("result {result:?}"),
+        format!("logouts {}", world.requests("/auth/logout").len()),
+        format!("entries {}", world.entries()),
+    ]))
+}
+
+#[test]
+fn credentials_of_another_server_are_not_sent_and_the_sign_out_still_completes() {
+    let seen = run(foreign_credentials()).expect("scenario");
+    assert_eq!(seen, ["result Cleared", "logouts 0", "entries 0"]);
+}
+
+async fn refused_logout() -> Result<Facts, Box<dyn Error>> {
+    let world = World::new()?;
+    world.net.logout.store(1, Ordering::SeqCst);
+    let result = world.sign_out.run().await;
+    Ok(facts([
+        format!("result {result:?}"),
+        format!("logouts {}", world.requests("/auth/logout").len()),
+        format!("refreshes {}", world.requests("/auth/refresh").len()),
+    ]))
+}
+
+#[test]
+fn a_401_to_the_logout_request_is_not_refreshed_or_retried() {
+    let seen = run(refused_logout()).expect("scenario");
+    assert_eq!(seen, ["result Cleared", "logouts 1", "refreshes 0"]);
+}
+
+// ---- the window of "may remain" ----
+
+async fn may_remain_then_stop() -> Result<Facts, Box<dyn Error>> {
+    let world = World::new()?;
+    std::fs::write(world.dir.path().join("bootstrap.json"), b"not json")?;
+    world.break_store(2);
+    let result = world.sign_out.run().await;
+    // The process stops here: a cold start reads the same store and the same unreadable file.
+    let started = start(ClearSessionPending::None, &world.config);
+    Ok(facts([
+        format!("result {result:?}"),
+        format!("start {started:?}"),
+        format!("cold {}", auth_of(&world.cold_start()?)),
+    ]))
+}
+
+#[test]
+fn after_may_remain_a_stop_leaves_the_old_tokens_for_the_next_start() {
+    let seen = run(may_remain_then_stop()).expect("scenario");
+    assert_eq!(seen, ["result MayRemain", "start Ok(())", "cold signed in"]);
 }

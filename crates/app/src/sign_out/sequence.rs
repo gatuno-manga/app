@@ -2,7 +2,7 @@
 //! `docs/architecture/README.md`.
 
 use std::future::Future;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use gatuno_session::SecretStoreError;
@@ -31,6 +31,13 @@ pub enum SignOutResult {
     MayRemain,
 }
 
+/// What the three wipes of a sign-out answered: profile, lists, books.
+type Wiped = (
+    Result<(), StepFailed>,
+    Result<(), StepFailed>,
+    Result<(), StepFailed>,
+);
+
 /// The sequence over its ports, shared with the tasks that follow the session.
 #[derive(Debug)]
 pub struct Sequence {
@@ -39,6 +46,8 @@ pub struct Sequence {
     turn: Mutex<()>,
     /// Whether this process set the field and has not reset it since.
     marked: AtomicBool,
+    /// The saved-sign-in count when the last run took the tokens out.
+    detached_at: AtomicU64,
 }
 
 impl Sequence {
@@ -49,6 +58,7 @@ impl Sequence {
             ports,
             turn: Mutex::new(()),
             marked: AtomicBool::new(false),
+            detached_at: AtomicU64::new(0),
         }
     }
 
@@ -64,20 +74,48 @@ impl Sequence {
             .collect();
         // Steps 1 and 2, with no await and no wait on the network or on another crate.
         let taken = self.ports.session.detach();
+        self.detached_at
+            .store(self.ports.session.saved_sign_ins(), Ordering::SeqCst);
         let result = self.settle(taken.cleared);
         self.teardown(stops).await;
         self.logout(taken).await;
         result
     }
 
-    /// Resets the field when a sign-in's tokens were saved while this process holds it set.
-    pub fn signed_in(&self) {
+    /// A sign-in's tokens were saved, `count` sign-ins so far. Resets the field when this
+    /// process set it, unless that sign-in is one the last run already took the tokens of: a
+    /// late report of it must not reset a field set after it. It waits for a run in progress.
+    pub async fn saved(&self, count: u64) {
+        let _turn = self.turn.lock().await;
+        let after = Some(count).filter(|saved| *saved > self.detached_at.load(Ordering::SeqCst));
+        let () = after.map_or((), |_| self.reset_owed());
+    }
+
+    /// Resets the field when this process holds it set.
+    fn reset_owed(&self) {
         let owed = self.marked.swap(false, Ordering::SeqCst);
         let reset = owed.then(|| self.ports.pending.reset());
         reset
             .and_then(Result::err)
             .into_iter()
             .for_each(|StepFailed| self.reset_failed());
+    }
+
+    /// The start step that follows the stores: runs the wipes a failed sign-out left, before
+    /// anything reads the data.
+    pub async fn finish_wipes(&self) {
+        let _turn = self.turn.lock().await;
+        finish(self).await;
+    }
+
+    /// A user other than the last one signed in with no sign-out between: the lists and the
+    /// books the last user cached go. A failure sets the wipe marker.
+    pub async fn user_changed(&self) {
+        let _turn = self.turn.lock().await;
+        let ports = &self.ports;
+        let (lists, books) = tokio::join!(wiped(&*ports.lists), wiped(&*ports.books));
+        let marked = lists.and(books).or_else(|_| ports.wipe_marker.set());
+        marked.unwrap_or_else(|_| marker_unwritten());
     }
 
     /// The field stays pending, and this process still owes its reset.
@@ -94,7 +132,7 @@ impl Sequence {
 
     /// Nothing is stored any more, so a field this process set is reset.
     fn cleared(&self) -> SignOutResult {
-        self.signed_in();
+        self.reset_owed();
         SignOutResult::Cleared
     }
 
@@ -114,12 +152,34 @@ impl Sequence {
     /// Step 3: realtime, sync and the cached data, each bounded, none waiting for another.
     async fn teardown(&self, stops: Vec<Stop>) {
         let ports = &self.ports;
-        tokio::join!(
+        let ((), (), profile, lists, books) = tokio::join!(
             bounded("realtime", ports.realtime.disconnect()),
             bounded("cancel", cancel_all(stops)),
-            bounded("profile", wipe(&*ports.profile)),
-            bounded("lists", wipe(&*ports.lists)),
+            wiped(&*ports.profile),
+            wiped(&*ports.lists),
+            wiped(&*ports.books),
         );
+        self.note_wipes((profile, lists, books));
+    }
+
+    /// The wipes that finished clear the marker; one that did not sets it.
+    fn note_wipes(&self, results: Wiped) {
+        let (profile, lists, books) = results;
+        let all = profile.and(lists).and(books);
+        let marker = &self.ports.wipe_marker;
+        let settled = all.map_or_else(|_| marker.set(), |()| marker.clear());
+        settled.unwrap_or_else(|_| marker_unwritten());
+    }
+
+    /// The three wipes of a sign-out, again.
+    async fn wipe_owed(&self) {
+        let ports = &self.ports;
+        let (profile, lists, books) = tokio::join!(
+            wiped(&*ports.profile),
+            wiped(&*ports.lists),
+            wiped(&*ports.books)
+        );
+        self.note_wipes((profile, lists, books));
     }
 
     /// Step 4: logout with the detached tokens, no refresh, best effort. There is nothing to
@@ -158,12 +218,47 @@ async fn cancel_all(stops: Vec<Stop>) {
     }
 }
 
-async fn wipe(wipes: &dyn Wipes) {
-    log_wipe(wipes.name(), wipes.wipe().await);
+/// Runs the owed wipes when the marker is set.
+async fn finish(sequence: &Sequence) {
+    if sequence.ports.wipe_marker.is_set() {
+        sequence.wipe_owed().await;
+    }
+}
+
+/// One wipe, bounded by [`TEARDOWN_LIMIT`] with its one retry inside the bound. A wipe that
+/// runs out of time counts as failed: its blocking work may still finish, and the marker
+/// makes the next start check.
+async fn wiped(wipes: &dyn Wipes) -> Result<(), StepFailed> {
+    let done = timeout(TEARDOWN_LIMIT, attempts(wipes)).await;
+    done.unwrap_or_else(|_| ran_out_wipe(wipes.name()))
+}
+
+async fn attempts(wipes: &dyn Wipes) -> Result<(), StepFailed> {
+    let first = wipes.wipe().await;
+    log_wipe(wipes.name(), first);
+    match first {
+        Ok(()) => Ok(()),
+        Err(StepFailed) => retry(wipes).await,
+    }
+}
+
+async fn retry(wipes: &dyn Wipes) -> Result<(), StepFailed> {
+    let again = wipes.wipe().await;
+    log_wipe(wipes.name(), again);
+    again
 }
 
 fn log_wipe(name: &'static str, done: Result<(), StepFailed>) {
     done.unwrap_or_else(|_| tracing::warn!(wipe = name, "a sign-out wipe failed"));
+}
+
+fn ran_out_wipe(name: &'static str) -> Result<(), StepFailed> {
+    tracing::warn!(wipe = name, "a sign-out wipe ran out of time");
+    Err(StepFailed)
+}
+
+fn marker_unwritten() {
+    tracing::warn!("the wipe-pending marker could not be written");
 }
 
 /// Waits for one call of step 3 at most [`TEARDOWN_LIMIT`]; a call that runs out is dropped.

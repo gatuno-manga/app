@@ -37,6 +37,9 @@ pub trait SessionPort: Debug + Send + Sync {
     ///
     /// The secret-store error when an entry may remain.
     fn clear_again(&self) -> Result<(), SecretStoreError>;
+
+    /// How many sign-ins have had their tokens saved, read right after [`SessionPort::detach`].
+    fn saved_sign_ins(&self) -> u64;
 }
 
 /// The "clear session pending" field of the bootstrap file.
@@ -54,6 +57,27 @@ pub trait PendingPort: Debug + Send + Sync {
     ///
     /// [`StepFailed`] when the write failed.
     fn reset(&self) -> Result<(), StepFailed>;
+}
+
+/// The marker that says a wipe of the stored data did not finish, so the next start runs it
+/// again before anything reads the data.
+pub trait MarkerPort: Debug + Send + Sync {
+    /// Whether the marker is set.
+    fn is_set(&self) -> bool;
+
+    /// Sets the marker.
+    ///
+    /// # Errors
+    ///
+    /// [`StepFailed`] when it could not be written.
+    fn set(&self) -> Result<(), StepFailed>;
+
+    /// Removes the marker.
+    ///
+    /// # Errors
+    ///
+    /// [`StepFailed`] when it could not be removed.
+    fn clear(&self) -> Result<(), StepFailed>;
 }
 
 /// A cancel that was prepared before the generation was bumped.
@@ -74,8 +98,8 @@ pub trait RealtimePort: Debug + Send + Sync {
     fn disconnect(&self) -> Boxed<'_, ()>;
 }
 
-/// What sign-out removes from the store: the cached profile row, and the cached tag and author
-/// lists, which the server filters by the weight of the signed-in user.
+/// What sign-out removes from the store: the cached profile row, and what the server filters by
+/// the weight of the signed-in user (the tag and author lists, the books).
 pub trait Wipes: Debug + Send + Sync {
     /// The name the log gives the wipe.
     fn name(&self) -> &'static str;
@@ -105,6 +129,10 @@ pub struct Ports {
     pub profile: Arc<dyn Wipes>,
     /// The cached tag and author lists.
     pub lists: Arc<dyn Wipes>,
+    /// The cached books, chapters and manifests that no download references.
+    pub books: Arc<dyn Wipes>,
+    /// The marker of a wipe that did not finish.
+    pub wipe_marker: Arc<dyn MarkerPort>,
     /// The logout request.
     pub logout: Arc<dyn LogoutPort>,
 }

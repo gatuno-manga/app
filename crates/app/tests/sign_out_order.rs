@@ -4,13 +4,13 @@
 #![cfg(test)]
 
 use std::future::pending;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use gatuno_app::sign_out::{
-    Boxed, Cancels, LOGOUT_LIMIT, LogoutPort, PendingPort, Ports, RealtimePort, Sequence,
-    SessionPort, SignOutResult, StepFailed, Stop, TEARDOWN_LIMIT, Taken, Wipes,
+    Boxed, Cancels, LOGOUT_LIMIT, LogoutPort, MarkerPort, PendingPort, Ports, RealtimePort,
+    Sequence, SessionPort, SignOutResult, StepFailed, Stop, TEARDOWN_LIMIT, Taken, Wipes,
 };
 use gatuno_core::ServerOrigin;
 use gatuno_session::{Credentials, SecretStoreError, Token};
@@ -38,6 +38,8 @@ fn lines(journal: &Journal) -> Vec<String> {
 enum Mode {
     Works,
     Fails,
+    /// Fails the first call and works after.
+    Once,
     Hangs,
 }
 
@@ -50,6 +52,7 @@ struct Plan {
     cancel: Mode,
     profile: Mode,
     lists: Mode,
+    books: Mode,
     logout: Mode,
     /// `Works` when the session holds tokens.
     held: Mode,
@@ -65,6 +68,7 @@ impl Plan {
             cancel: Mode::Works,
             profile: Mode::Works,
             lists: Mode::Works,
+            books: Mode::Works,
             logout: Mode::Works,
             held: Mode::Works,
         }
@@ -76,6 +80,8 @@ struct Fake {
     journal: Journal,
     plan: Plan,
     marked: AtomicBool,
+    saved: AtomicU64,
+    marker: AtomicBool,
 }
 
 fn credentials() -> Credentials {
@@ -93,9 +99,19 @@ fn step_result(mode: Mode) -> Result<(), StepFailed> {
     matches!(mode, Mode::Works).then_some(()).ok_or(StepFailed)
 }
 
+/// A mode that fails once works from the second call.
+fn effective(mode: Mode, calls: usize) -> Mode {
+    match (mode, calls) {
+        (Mode::Once, 0) => Mode::Fails,
+        (Mode::Once, _) => Mode::Works,
+        (other, _) => other,
+    }
+}
+
 async fn behave(mode: Mode) -> Result<(), StepFailed> {
     match mode {
         Mode::Hangs => pending().await,
+        Mode::Once => Ok(()),
         other => step_result(other),
     }
 }
@@ -134,6 +150,10 @@ impl SessionPort for Fake {
         self.record("clear again");
         store_result(self.plan.again)
     }
+
+    fn saved_sign_ins(&self) -> u64 {
+        self.saved.load(Ordering::SeqCst)
+    }
 }
 
 impl PendingPort for Fake {
@@ -147,6 +167,24 @@ impl PendingPort for Fake {
     fn reset(&self) -> Result<(), StepFailed> {
         self.record("reset pending");
         self.marked.store(false, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+impl MarkerPort for Fake {
+    fn is_set(&self) -> bool {
+        self.marker.load(Ordering::SeqCst)
+    }
+
+    fn set(&self) -> Result<(), StepFailed> {
+        self.record("set marker");
+        self.marker.store(true, Ordering::SeqCst);
+        Ok(())
+    }
+
+    fn clear(&self) -> Result<(), StepFailed> {
+        self.record("clear marker");
+        self.marker.store(false, Ordering::SeqCst);
         Ok(())
     }
 }
@@ -174,7 +212,7 @@ impl RealtimePort for Fake {
 }
 
 #[derive(Debug)]
-struct Named(Arc<Fake>, &'static str, Mode);
+struct Named(Arc<Fake>, &'static str, Mode, AtomicUsize);
 
 impl Wipes for Named {
     fn name(&self) -> &'static str {
@@ -182,7 +220,8 @@ impl Wipes for Named {
     }
 
     fn wipe(&self) -> Boxed<'_, Result<(), StepFailed>> {
-        Box::pin(self.0.wipe_call(self.1, self.2))
+        let calls = self.3.fetch_add(1, Ordering::SeqCst);
+        Box::pin(self.0.wipe_call(self.1, effective(self.2, calls)))
     }
 }
 
@@ -192,29 +231,42 @@ impl LogoutPort for Fake {
     }
 }
 
-fn world(plan: Plan) -> (Arc<Fake>, Journal, Sequence) {
-    let journal = Journal::default();
-    let (profile, lists) = (plan.profile, plan.lists);
-    let fake = Arc::new(Fake {
-        journal: Arc::clone(&journal),
-        plan,
-        marked: AtomicBool::new(false),
-    });
+fn named(fake: &Arc<Fake>, name: &'static str, mode: Mode) -> Arc<Named> {
+    Arc::new(Named(Arc::clone(fake), name, mode, AtomicUsize::new(0)))
+}
+
+fn ports_of(fake: &Arc<Fake>) -> Ports {
+    let plan = &fake.plan;
     let session: Arc<dyn SessionPort> = fake.clone();
     let pending: Arc<dyn PendingPort> = fake.clone();
     let cancels: Arc<dyn Cancels> = fake.clone();
     let realtime: Arc<dyn RealtimePort> = fake.clone();
     let logout: Arc<dyn LogoutPort> = fake.clone();
-    let ports = Ports {
+    let wipe_marker: Arc<dyn MarkerPort> = fake.clone();
+    Ports {
         session,
         pending,
         cancels: vec![cancels],
         realtime,
-        profile: Arc::new(Named(Arc::clone(&fake), "profile", profile)),
-        lists: Arc::new(Named(Arc::clone(&fake), "lists", lists)),
+        profile: named(fake, "profile", plan.profile),
+        lists: named(fake, "lists", plan.lists),
+        books: named(fake, "books", plan.books),
+        wipe_marker,
         logout,
-    };
-    (fake, journal, Sequence::new(ports))
+    }
+}
+
+fn world(plan: Plan) -> (Arc<Fake>, Journal, Sequence) {
+    let journal = Journal::default();
+    let fake = Arc::new(Fake {
+        journal: Arc::clone(&journal),
+        plan,
+        marked: AtomicBool::new(false),
+        saved: AtomicU64::new(0),
+        marker: AtomicBool::new(false),
+    });
+    let sequence = Sequence::new(ports_of(&fake));
+    (fake, journal, sequence)
 }
 
 fn position(seen: &[String], line: &str) -> usize {
@@ -232,7 +284,13 @@ fn the_scopes_are_captured_then_the_bump_then_the_cancels_then_the_wipes_then_lo
     assert_eq!(seen.first().map(String::as_str), Some("capture"));
     assert_eq!(seen.get(1).map(String::as_str), Some("detach"));
     let after = |line| position(&seen, line);
-    let teardown = ["disconnect", "cancel", "wipe profile", "wipe lists"];
+    let teardown = [
+        "disconnect",
+        "cancel",
+        "wipe profile",
+        "wipe lists",
+        "wipe books",
+    ];
     assert!(teardown.iter().all(|line| after(line) > after("detach")));
     assert!(after("cancel") < after("wipe profile"));
     assert!(after("wipe lists") < after("logout"));
@@ -311,6 +369,7 @@ fn a_teardown_that_hangs_still_reaches_logout_within_the_bounds() {
         cancel: Mode::Hangs,
         profile: Mode::Hangs,
         lists: Mode::Hangs,
+        books: Mode::Hangs,
         ..Plan::ok()
     };
     let (_fake, journal, sequence) = world(plan);
@@ -368,6 +427,8 @@ fn two_runs_at_once_do_not_interleave() {
         "cancel",
         "wipe profile",
         "wipe lists",
+        "wipe books",
+        "clear marker",
         "logout",
     ];
     let twice: Vec<&str> = run.iter().chain(run.iter()).copied().collect();
@@ -414,8 +475,17 @@ fn a_run_stopped_at_any_step_has_taken_the_tokens_out_before_the_teardown() {
     }
 }
 
+async fn failed_run_then_saves(fake: &Fake, sequence: &Sequence) {
+    sequence.run().await;
+    // The report of a sign-in the run already took the tokens of is late: it resets nothing.
+    sequence.saved(0).await;
+    assert!(fake.marked.load(Ordering::SeqCst));
+    // A sign-in saved after the run is new.
+    sequence.saved(1).await;
+}
+
 #[test]
-fn a_saved_sign_in_resets_the_field_only_when_this_process_set_it() {
+fn a_saved_sign_in_resets_the_field_only_for_a_sign_in_after_the_run() {
     let plan = Plan {
         detached: Mode::Fails,
         again: Mode::Fails,
@@ -428,13 +498,53 @@ fn a_saved_sign_in_resets_the_field_only_when_this_process_set_it() {
             .filter(|line| *line == "reset pending")
             .count()
     };
-    sequence.signed_in();
+    block_on_paused(sequence.saved(5)).unwrap();
     assert_eq!(resets(), 0);
-    block_on_paused(sequence.run()).unwrap();
-    assert!(fake.marked.load(Ordering::SeqCst));
-    sequence.signed_in();
+    block_on_paused(failed_run_then_saves(&fake, &sequence)).unwrap();
     assert!(!fake.marked.load(Ordering::SeqCst));
     assert_eq!(resets(), 1);
-    sequence.signed_in();
+    block_on_paused(sequence.saved(2)).unwrap();
     assert_eq!(resets(), 1);
+}
+
+#[test]
+fn a_wipe_that_fails_once_is_tried_again_and_leaves_no_marker() {
+    let plan = Plan {
+        books: Mode::Once,
+        ..Plan::ok()
+    };
+    let (fake, journal, sequence) = world(plan);
+    block_on_paused(sequence.run()).unwrap();
+    let wipes = lines(&journal)
+        .iter()
+        .filter(|line| *line == "wipe books")
+        .count();
+    assert_eq!(wipes, 2);
+    assert!(!fake.marker.load(Ordering::SeqCst));
+}
+
+#[test]
+fn a_wipe_that_keeps_failing_sets_the_marker_and_the_next_start_runs_it_again() {
+    let plan = Plan {
+        lists: Mode::Fails,
+        ..Plan::ok()
+    };
+    let (fake, journal, sequence) = world(plan);
+    assert_eq!(
+        block_on_paused(sequence.run()).unwrap(),
+        SignOutResult::Cleared
+    );
+    assert!(fake.marker.load(Ordering::SeqCst));
+    block_on_paused(sequence.finish_wipes()).unwrap();
+    let seen = lines(&journal);
+    assert_eq!(seen.iter().filter(|line| *line == "wipe books").count(), 2);
+    // The lists still fail: the marker stays for the start after.
+    assert!(fake.marker.load(Ordering::SeqCst));
+}
+
+#[test]
+fn a_start_with_no_marker_wipes_nothing() {
+    let (_fake, journal, sequence) = world(Plan::ok());
+    block_on_paused(sequence.finish_wipes()).unwrap();
+    assert!(lines(&journal).is_empty());
 }

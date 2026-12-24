@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use gatuno_account::Account;
-use gatuno_content::Content;
+use gatuno_content::{Content, Covers};
 use gatuno_downloads::Engine;
 use gatuno_http::{Http, endpoint};
 use gatuno_progress::Progress;
@@ -12,12 +12,16 @@ use gatuno_realtime::Realtime;
 use gatuno_session::{Credentials, Owner, SecretStore, SecretStoreError, Session};
 
 use super::ports::{
-    Boxed, Cancels, LogoutPort, PendingPort, Ports, RealtimePort, SessionPort, StepFailed, Stop,
-    Taken, Wipes,
+    Boxed, Cancels, LogoutPort, MarkerPort, PendingPort, Ports, RealtimePort, SessionPort,
+    StepFailed, Stop, Taken, Wipes,
 };
 use crate::bootstrap::BootstrapFile;
+use crate::config::BootstrapDir;
 
 /// The cookie the api reads the refresh token from.
+/// The file whose presence says a wipe of the stored data did not finish.
+const MARKER: &str = "wipe_pending";
+
 const REFRESH_COOKIE: &str = "refreshToken=";
 
 /// The objects the real ports call.
@@ -37,6 +41,10 @@ pub struct Backing {
     pub account: Arc<Account>,
     /// The content domain, whose cached lists are removed.
     pub content: Arc<Content>,
+    /// The covers of the cached books, whose unreferenced books are removed.
+    pub covers: Arc<Covers>,
+    /// The directory of the bootstrap file, where the wipe-pending marker lives.
+    pub bootstrap_dir: BootstrapDir,
     /// The progress domain, whose operations are cancelled.
     pub progress: Arc<Progress>,
     /// The download engine, when the build has one.
@@ -59,6 +67,8 @@ impl Ports {
             realtime: Arc::new(RealtimeHandle(backing.realtime)),
             profile: Arc::new(ProfileWipe(backing.account)),
             lists: Arc::new(ListsWipe(backing.content)),
+            books: Arc::new(BooksWipe(backing.covers)),
+            wipe_marker: Arc::new(FileMarker(backing.bootstrap_dir.as_path().join(MARKER))),
             logout: Arc::new(HttpLogout(backing.http)),
         }
     }
@@ -84,6 +94,10 @@ impl SessionPort for SessionHandle {
 
     fn clear_again(&self) -> Result<(), SecretStoreError> {
         self.secrets.clear_owner(Owner::Session)
+    }
+
+    fn saved_sign_ins(&self) -> u64 {
+        self.session.saved_sign_ins().current()
     }
 }
 
@@ -172,6 +186,52 @@ impl Wipes for ListsWipe {
     fn wipe(&self) -> Boxed<'_, Result<(), StepFailed>> {
         let content = Arc::clone(&self.0);
         Box::pin(blocking(move || clear_lists(&content)))
+    }
+}
+
+#[derive(Debug)]
+struct BooksWipe(Arc<Covers>);
+
+impl Wipes for BooksWipe {
+    fn name(&self) -> &'static str {
+        "books"
+    }
+
+    fn wipe(&self) -> Boxed<'_, Result<(), StepFailed>> {
+        let covers = Arc::clone(&self.0);
+        Box::pin(blocking(move || clear_books(&covers)))
+    }
+}
+
+fn clear_books(covers: &Covers) -> Result<(), StepFailed> {
+    covers
+        .clear_unreferenced()
+        .map(drop)
+        .map_err(|_| StepFailed)
+}
+
+#[derive(Debug)]
+struct FileMarker(std::path::PathBuf);
+
+impl MarkerPort for FileMarker {
+    fn is_set(&self) -> bool {
+        self.0.exists()
+    }
+
+    fn set(&self) -> Result<(), StepFailed> {
+        std::fs::write(&self.0, b"1").map_err(|_| StepFailed)
+    }
+
+    fn clear(&self) -> Result<(), StepFailed> {
+        let removed = std::fs::remove_file(&self.0);
+        removed.or_else(ignore_missing).map_err(|_| StepFailed)
+    }
+}
+
+fn ignore_missing(error: std::io::Error) -> std::io::Result<()> {
+    match error.kind() {
+        std::io::ErrorKind::NotFound => Ok(()),
+        _ => Err(error),
     }
 }
 

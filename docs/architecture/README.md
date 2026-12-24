@@ -900,7 +900,7 @@ with a typed result. The init-error screen and the log export of settings
 | Bootstrap file (app tier) | server address, marker, device id | kept, rewritten | kept |
 | Settings file (`preferences`) | reader, theme, sensitive-content flag, download rules | kept | kept |
 | Protected settings (`preferences`, in the secret store) | app lock: enabled, grace period, device-credential fallback | kept | kept |
-| Store directory | every SQLite file | wiped | kept, except the cached profile row and the cached tag and author lists |
+| Store directory | every SQLite file | wiped | kept, except the cached profile row, the cached tag and author lists and the cached books no download pins |
 | Cover, page cache and download directories | images and chapters | wiped | kept |
 | Log directory | the log files | wiped | kept |
 | Session secrets (`session`, in the secret store) | tokens, cookies | cleared | cleared |
@@ -913,9 +913,10 @@ with a typed result. The init-error screen and the log export of settings
   only the two kept files survive.
 - **Sign-out keeps the data**, as v0.4.1 does (d9b). Rows are keyed by
   (user, chapter), so a second user does not see the first user's progress.
-  The cached profile row and the cached tag and author lists are the parts of
-  the store that sign-out removes: the sequence calls the clear of `account`
-  (`USER-C14`) and of the lists of `content` (#555).
+  The cached profile row, the cached tag and author lists and the cached books no
+  download pins are the parts of the store that sign-out removes: the sequence
+  calls the clear of `account` (`USER-C14`) and of the lists and the unreferenced
+  books of `content` (#555).
 - **The log directory is a wiped root** (#552). It moves to the trash with the
   others, so a log export after a server change carries no line about the old
   server. `logging` is built after recovery and starts a new file.
@@ -1090,9 +1091,13 @@ bump is already the new one, and a cancel with it stops nothing.
    field fails as well, steps 3 and 4 still run and the command returns "may
    remain".
 3. Disconnect realtime, cancel sync with the scopes held from before the bump
-   and clear the cached profile and the cached tag and author lists. Each of
-   the calls waits 2 s at most, all at the same time, and the sequence goes on
-   when one fails or runs out of time.
+   and clear the cached profile, the cached tag and author lists and the cached
+   books that no download pins. Each of the calls waits 2 s at most, all at the
+   same time, and the sequence goes on when one fails or runs out of time. Each
+   wipe is tried twice inside its bound; one that still fails, or runs out of
+   time, sets the wipe-pending marker (a file beside the bootstrap file), and
+   the next start runs the three wipes again, once the stores are open and
+   before anything reads them.
 4. Call logout with the detached token, no refresh, 5 s at most, best effort.
    Only the access token and the refresh token the session held are sent, and
    only to the server that issued them.
@@ -1128,13 +1133,19 @@ after the cancel, because `begin()` reads the scope and registers in two steps.
 Its writes are `Stale` and its requests carry the old scope, so nothing it does
 is stored or shown; it may read a late response.
 
-**The cached lists.** The server filters the tag and author lists by the
-sensitive-content weight of the signed-in user, so sign-out and a change of
-user (another user's tokens saved with no sign-out between) delete the
-`content_tag_list`, `content_author_list` and `content_list_loads` rows. The
-cached books and chapters stay: they are keyed by id and carry no user filter,
-the downloads need their rows, and the device's sensitive-content flag still
-applies to them (`BOOK-G4`, `BOOK-O6`).
+**The cached lists and books.** The server filters the tag and author lists, and
+the books it returns, by the sensitive-content weight of the signed-in user, so
+sign-out and a change of user (another user's tokens saved with no sign-out
+between) delete the `content_tag_list`, `content_author_list` and
+`content_list_loads` rows, and the cached books with their chapters and
+manifests, except the books whose cover a download pins (the user saved those on
+purpose). The books go as the eviction of stale books does: the cover first
+through `images`, which refuses a pinned one, then the row, with the chapters
+following through their foreign keys (`BOOK-G4`, `BOOK-O6`).
+
+A refresh token rotated by a refresh that answers after the sign-out is dropped
+with that answer, so logout sends the old refresh cookie and the server session
+may live until it expires. This limit is accepted.
 
 A "session ended" report from `session` runs the same sequence. So does the
 Reset of the lock cover (#429; see [The app tier](#the-app-tier)). It is the

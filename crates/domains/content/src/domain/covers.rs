@@ -31,4 +31,12 @@ pub trait CoverKeeper: Send + Sync + fmt::Debug {
     /// # Errors
     /// [`CacheError`] when the store could not list the books.
     fn evict_stale(&self, now: SystemTime) -> Result<usize, CacheError>;
+
+    /// Removes every cached book whose cover is not pinned, with its cover, chapters and
+    /// manifests, whatever its age: the cache of a user who signed out. A pinned cover (a
+    /// download) keeps its book. Answers how many books left.
+    ///
+    /// # Errors
+    /// [`CacheError`] when the store could not list the books.
+    fn clear_unreferenced(&self) -> Result<usize, CacheError>;
 }

@@ -10,7 +10,9 @@
 //!    cleared, generation bumped, with no await. A failed clear is tried once more, then the
 //!    "clear session pending" field of the bootstrap file is set;
 //! 3. realtime is disconnected, sync is cancelled with the captured scopes, and the cached
-//!    profile and the cached tag and author lists are removed, each at most 2 s;
+//!    profile, the cached tag and author lists and the cached books that no download pins are
+//!    removed, each at most 2 s and each tried twice; a wipe that fails sets the wipe-pending
+//!    marker, and the next start runs the wipes again ([`SignOut::finish_wipes`]);
 //! 4. logout is called with the detached tokens, at most 5 s.
 //!
 //! An operation that began at the old generation and registers just after the cancel is not
@@ -33,8 +35,8 @@ use tokio::task::JoinHandle;
 
 pub use adapters::Backing;
 pub use ports::{
-    Boxed, Cancels, LogoutPort, PendingPort, Ports, RealtimePort, SessionPort, StepFailed, Stop,
-    Taken, Wipes,
+    Boxed, Cancels, LogoutPort, MarkerPort, PendingPort, Ports, RealtimePort, SessionPort,
+    StepFailed, Stop, Taken, Wipes,
 };
 pub use sequence::{LOGOUT_LIMIT, Sequence, SignOutResult, TEARDOWN_LIMIT};
 pub use start::{SignOutError, start};
@@ -75,7 +77,6 @@ impl SignOut {
     /// - A different user signed in (without a sign-out between) removes the cached lists.
     #[must_use]
     pub fn build(ports: Ports, signals: Signals, runtime: &Handle) -> Self {
-        let wipe = Arc::clone(&ports.lists);
         let inner = Arc::new(Sequence::new(ports));
         let Signals {
             auth,
@@ -85,9 +86,15 @@ impl SignOut {
         let tasks = vec![
             runtime.spawn(on_ended(Arc::clone(&inner), session_ended)),
             runtime.spawn(on_saved(Arc::clone(&inner), saved_sign_ins)),
-            runtime.spawn(on_user(wipe, auth)),
+            runtime.spawn(on_user(Arc::clone(&inner), auth)),
         ];
         Self { inner, tasks }
+    }
+
+    /// Runs the wipes a failed sign-out left, if its marker is set. The start calls it once the
+    /// stores are open, before anything reads them.
+    pub async fn finish_wipes(&self) {
+        self.inner.finish_wipes().await;
     }
 
     /// Runs the sequence from any auth state. Two runs at once are serialised: the second starts
@@ -110,40 +117,31 @@ async fn on_ended(inner: Arc<Sequence>, mut ended: Watch<u64>) {
 }
 
 async fn on_saved(inner: Arc<Sequence>, mut saved: Watch<u64>) {
-    while saved.changed().await.is_some() {
-        inner.signed_in();
+    while let Some(count) = saved.changed().await {
+        inner.saved(count).await;
     }
 }
 
-/// The server filters the lists by the user, so a list of one user is not another's.
-async fn on_user(lists: Arc<dyn Wipes>, mut auth: Watch<AuthState>) {
+/// The server filters the lists and the books by the user, so those of one user are not
+/// another's.
+async fn on_user(inner: Arc<Sequence>, mut auth: Watch<AuthState>) {
     let mut last = auth.current().user_id().cloned();
     while let Some(state) = auth.changed().await {
-        last = after_change(&*lists, last, &state).await;
+        last = after_change(&inner, last, &state).await;
     }
 }
 
-/// Removes the lists when a user other than the last one is signed in; returns the last user.
-async fn after_change(
-    lists: &dyn Wipes,
-    last: Option<UserId>,
-    state: &AuthState,
-) -> Option<UserId> {
+/// Removes the cached data when a user other than the last one is signed in; returns the last
+/// user.
+async fn after_change(inner: &Sequence, last: Option<UserId>, state: &AuthState) -> Option<UserId> {
     let user = state.user_id().cloned();
-    log_lists(wipe_for_other(lists, (&last, &user)).await);
+    changed_user((&last, &user), inner).await;
     user.or(last)
 }
 
-async fn wipe_for_other(
-    lists: &dyn Wipes,
-    users: (&Option<UserId>, &Option<UserId>),
-) -> Result<(), StepFailed> {
+async fn changed_user(users: (&Option<UserId>, &Option<UserId>), inner: &Sequence) {
     match users {
-        (Some(before), Some(now)) if before != now => lists.wipe().await,
-        _ => Ok(()),
+        (Some(before), Some(now)) if before != now => inner.user_changed().await,
+        _ => {}
     }
-}
-
-fn log_lists(done: Result<(), StepFailed>) {
-    done.unwrap_or_else(|_| tracing::warn!("the cached lists of the last user were kept"));
 }

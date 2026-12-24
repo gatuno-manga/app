@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gatuno_app::bootstrap::{self, Bootstrap, BootstrapFile, FirstSetup};
-use gatuno_app::config::{Config, CoverDir, PageCacheDir, SettingsFile};
+use gatuno_app::config::{BootstrapDir, Config, CoverDir, PageCacheDir, SettingsFile};
 use gatuno_app::recovery;
 use gatuno_app::sign_out::{self, Backing, ClearSessionPending, Ports, SignOut, Signals};
 use gatuno_app::wiring::{self, Entries, Wiring};
@@ -231,6 +231,7 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
     let settings = Home {
         settings_file: config.settings_file.clone(),
         secrets: Arc::clone(&config.secret_store),
+        bootstrap_dir: config.bootstrap_dir.clone(),
         download_dir: config.download_dir.as_path().to_path_buf(),
     };
     let capabilities = capabilities(config, &found, &each)?;
@@ -254,7 +255,10 @@ fn flows(
     (home, file): (&Home, BootstrapFile),
 ) -> (FirstSetup, Arc<SignOut>) {
     let setup = FirstSetup::new(file.clone(), built.http.inner());
-    (setup, Arc::new(sign_out_of(built, domains, (home, file))))
+    let sign_out = Arc::new(sign_out_of(built, domains, (home, file)));
+    // A sign-out whose wipe did not finish is finished before anything reads the data.
+    Handle::current().block_on(sign_out.finish_wipes());
+    (setup, sign_out)
 }
 
 /// The sign-out sequence over the objects it calls, following the session on this runtime.
@@ -277,6 +281,11 @@ fn sign_out_of(
         realtime: built.realtime.inner(),
         account: domains.account.inner(),
         content: domains.content.inner(),
+        covers: Arc::new(gatuno_content::Covers::build(
+            built.store.database(),
+            built.images.inner(),
+        )),
+        bootstrap_dir: home.bootstrap_dir.clone(),
         progress: domains.progress.inner(),
         // The download engine is not built by `Core` yet; its cancel joins the sequence when it is.
         engine: None,
@@ -393,6 +402,7 @@ fn content_wiring(
 struct Home {
     settings_file: SettingsFile,
     secrets: Arc<dyn gatuno_session::SecretStore>,
+    bootstrap_dir: BootstrapDir,
     download_dir: std::path::PathBuf,
 }
 
