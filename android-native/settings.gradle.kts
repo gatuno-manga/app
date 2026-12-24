@@ -2,6 +2,12 @@ pluginManagement {
     includeBuild("build-logic")
     repositories {
         google()
+        // CI sets GATUNO_MAVEN_MIRROR so Maven Central's rate limits and dropped connections
+        // (#670, #721) hit a mirror first; mavenCentral() stays next as the fallback and the files
+        // are the same, so nothing is trusted that was not before. Unset locally.
+        providers.environmentVariable("GATUNO_MAVEN_MIRROR").orNull?.takeIf { it.isNotBlank() }?.let { url ->
+            maven(url) { name = "MavenCentralMirror" }
+        }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -11,6 +17,12 @@ dependencyResolutionManagement {
     repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
     repositories {
         google()
+        // CI sets GATUNO_MAVEN_MIRROR so Maven Central's rate limits and dropped connections
+        // (#670, #721) hit a mirror first; mavenCentral() stays next as the fallback and the files
+        // are the same, so nothing is trusted that was not before. Unset locally.
+        providers.environmentVariable("GATUNO_MAVEN_MIRROR").orNull?.takeIf { it.isNotBlank() }?.let { url ->
+            maven(url) { name = "MavenCentralMirror" }
+        }
         mavenCentral()
         // The Android half of rustls-platform-verifier is published only here, as a
         // GitHub-hosted Maven repo; nothing else may come from it.

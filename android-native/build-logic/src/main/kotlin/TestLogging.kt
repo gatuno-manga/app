@@ -17,3 +17,14 @@ fun Project.logFailedTests() {
         }
     }
 }
+
+/**
+ * Robolectric downloads android-all into ~/.m2 itself, outside Gradle. In CI the same mirror as
+ * the Gradle repositories (GATUNO_MAVEN_MIRROR) serves it, with Maven Central as the fallback (#670, #721).
+ */
+fun Project.useRobolectricMirror() {
+    val mirror = providers.environmentVariable("GATUNO_MAVEN_MIRROR").orNull?.takeIf { it.isNotBlank() } ?: return
+    tasks.withType<Test>().configureEach {
+        systemProperty("robolectric.dependency.repo.url", mirror)
+    }
+}

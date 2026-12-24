@@ -85,12 +85,21 @@ jobs:
           lfs: true
 
       - uses: ./.github/actions/setup-native
+        id: native
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       # Rust gate, Kotlin lints and tests, android:process guard on source manifests.
       - name: Run native checks
         run: nix develop .#ci-native --command just native-check
+
+      # Even after a failure: a run that died on a download keeps what it fetched (#670, #721).
+      - name: Save Gradle cache
+        if: always()
+        uses: ./.github/actions/save-native-cache
+        with:
+          key: ${{ steps.native.outputs.gradle-cache-key }}
+          cache-hit: ${{ steps.native.outputs.gradle-cache-hit }}
 
       # A flaky unit test fails the gradle task without naming itself in the log (#721).
       - name: Upload unit test reports
@@ -115,6 +124,7 @@ jobs:
           lfs: true
 
       - uses: ./.github/actions/setup-native
+        id: native
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
@@ -135,6 +145,14 @@ jobs:
       # A dependency can add android:process through manifest merging.
       - name: Check merged manifests for android:process
         run: nix develop .#ci-native --command just check-android-process --require-merged
+
+      # Even after a failure: a run that died on a download keeps what it fetched (#670, #721).
+      - name: Save Gradle cache
+        if: always()
+        uses: ./.github/actions/save-native-cache
+        with:
+          key: ${{ steps.native.outputs.gradle-cache-key }}
+          cache-hit: ${{ steps.native.outputs.gradle-cache-hit }}
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
@@ -180,6 +198,7 @@ jobs:
           [ "$run" = true ] || echo "No native path changed: the emulator steps are skipped."
 
       - uses: ./.github/actions/setup-native
+        id: native
         if: steps.changes.outputs.run == 'true'
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -206,6 +225,14 @@ jobs:
       - name: Run instrumented tests
         if: steps.changes.outputs.run == 'true'
         run: nix develop .#ci-native-emulator --command just native-instrumented
+
+      # Even after a failure: a run that died on a download keeps what it fetched (#670, #721).
+      - name: Save Gradle cache
+        if: always() && steps.changes.outputs.run == 'true'
+        uses: ./.github/actions/save-native-cache
+        with:
+          key: ${{ steps.native.outputs.gradle-cache-key }}
+          cache-hit: ${{ steps.native.outputs.gradle-cache-hit }}
 
       - name: Collect logcat
         if: failure() && steps.changes.outputs.run == 'true'
