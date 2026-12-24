@@ -470,8 +470,7 @@ native-instrumented:
 # detekt and ktlint on android-native/ (cosmo limits, #331 decision 5), plus the tests
 # of the custom detekt rules in android-native/detekt-rules. Any finding fails.
 kotlin-lint:
-    cd android-native && ./gradlew kotlinLint
-    cd android-native/detekt-rules && ../gradlew test
+    cd android-native && ./gradlew kotlinLint :detekt-rules:test
 
 # Fix the Kotlin formatting ktlint reports
 kotlin-fmt:
@@ -484,6 +483,29 @@ kotlin-detekt:
 # Gradle unit tests of the app modules (feature contract tests, registry tests); also builds the Rust core
 kotlin-test:
     cd android-native && ./gradlew testDebugUnitTest
+
+# Regenerate android-native/gradle/verification-metadata.xml (Gradle dependency verification, #734) and show the diff to review.
+# Starts from an empty Gradle home and without the CI mirror, so the checksums come from Maven Central and
+# Google, not from what an earlier build left in ~/.gradle; runs every task CI resolves (needs the default
+# or `ci-native` nix shell: the build compiles the Rust core). Reuses no old entries: a removed
+# dependency leaves the file too. Robolectric's own downloads (~/.m2) are outside Gradle and not covered.
+gradle-verification-update:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    home=$(mktemp -d)
+    trap 'rm -rf "$home"' EXIT
+    unset GATUNO_MAVEN_MIRROR
+    file=android-native/gradle/verification-metadata.xml
+    rm -f "$file"
+    cd android-native
+    export GRADLE_USER_HOME="$home"
+    ./gradlew --no-daemon --no-build-cache --no-configuration-cache --write-verification-metadata sha256 \
+        :app:assembleDebug :app:assembleDebugAndroidTest testDebugUnitTest kotlinLint :detekt-rules:test \
+        :testing:compileReleaseKotlin :feature-api:compileReleaseKotlin \
+        :app:assembleRelease :app:processReleaseManifest
+    cd ..
+    git --no-pager diff --stat -- "$file"
+    echo "Review the diff: every new or changed checksum must belong to a dependency you meant to update."
 
 # Add a throwaway Kotlin feature module in a temp copy and check it is discovered with no shared-file edit
 feature-sample-check:
