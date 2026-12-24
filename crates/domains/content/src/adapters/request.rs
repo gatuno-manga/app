@@ -7,7 +7,7 @@ use crate::domain::ListQuery;
 pub(super) fn list_target(path: &str, query: &ListQuery) -> String {
     let mut pairs = vec![
         ("page", query.page.to_string()),
-        ("limit", query.limit.to_string()),
+        ("limit", query.effective_limit().to_string()),
         ("orderBy", query.order_by.name().to_owned()),
         ("order", query.order.name().to_owned()),
     ];

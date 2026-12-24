@@ -233,7 +233,10 @@ mod tests {
 
     fn connection() -> Connection {
         let connection = Connection::open_in_memory().expect("store");
-        let lists = MIGRATIONS.last().expect("the lists migration");
+        let lists = MIGRATIONS
+            .iter()
+            .find(|each| each.version == 3)
+            .expect("the lists migration");
         connection.execute_batch(lists.sql).expect("tables");
         connection
     }

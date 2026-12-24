@@ -141,8 +141,8 @@ pub(super) fn page(body: &[u8], query: &ListQuery) -> Option<BookPage> {
         books,
         total,
         page: query.page,
-        limit: query.limit,
-        total_pages: last.unwrap_or_else(|| total.div_ceil(query.limit.max(1))),
+        limit: query.effective_limit(),
+        total_pages: last.unwrap_or_else(|| total.div_ceil(query.effective_limit())),
     })
 }
 

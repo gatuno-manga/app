@@ -1,6 +1,10 @@
 //! The `WHERE` and `ORDER BY` of a list query over the cached books. They mirror the filters
 //! of the server (`books/application/strategies` of the api).
 //!
+//! The title is searched and ordered through `title_folded`, the title lowercased by Rust when
+//! the book is written: SQLite's `lower()` folds ASCII only, so "Épée" would not match "épée".
+//! A book cached before that column existed has the ASCII fold until the server sends it again.
+//!
 //! A book whose relations are not known never passes a filter on tags, authors or sensitive
 //! content: hiding it is safer than guessing.
 
@@ -55,7 +59,7 @@ pub(super) fn ordering(query: &ListQuery) -> String {
     let column = match query.order_by {
         OrderBy::CreatedAt => "created_at",
         OrderBy::UpdatedAt => "updated_at",
-        OrderBy::Title => "lower(title)",
+        OrderBy::Title => "title_folded",
         OrderBy::Publication => "publication",
     };
     format!("{column} {}, id ASC", query.order.name())
@@ -74,7 +78,7 @@ fn search(query: &ListQuery, clause: &mut Clause) {
         .replace('%', "\\%")
         .replace('_', "\\_");
     let pattern = Value::Text(format!("%{escaped}%"));
-    clause.push("lower(title) LIKE ? ESCAPE '\\'".to_owned(), [pattern]);
+    clause.push("title_folded LIKE ? ESCAPE '\\'".to_owned(), [pattern]);
 }
 
 fn types(query: &ListQuery, clause: &mut Clause) {
@@ -86,7 +90,8 @@ fn types(query: &ListQuery, clause: &mut Clause) {
 }
 
 fn publication(query: &ListQuery, clause: &mut Clause) {
-    let Some(found) = query.publication else {
+    // The server ignores a year of 0, so the cache does too.
+    let Some(found) = query.publication.filter(|found| found.year != 0) else {
         return;
     };
     let operator = match found.operator {

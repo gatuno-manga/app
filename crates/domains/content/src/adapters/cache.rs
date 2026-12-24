@@ -18,6 +18,10 @@ use crate::domain::{Book, BookPage, CacheError, ListQuery};
 /// loaded empty is not a list never loaded); they are apart from `content_tags` and
 /// `content_authors`, which hold only what books mention.
 ///
+/// Version 4 adds `title_folded`, the title lowercased with Unicode rules by `rows::write`, which
+/// the search and the title order read (SQLite `lower()` folds ASCII only); existing rows get the
+/// ASCII fold until the server sends the book again.
+///
 /// A book keeps `relations_known` as 0 until a response
 /// carried its authors, tags and sensitive content; `last_accessed_at` is what the eviction of
 /// #547 reads.
@@ -72,6 +76,11 @@ pub const MIGRATIONS: &[Migration] = &[
           CREATE TABLE content_list_loads (\
               list TEXT PRIMARY KEY, \
               cached_at INTEGER NOT NULL);",
+    },
+    Migration {
+        version: 4,
+        sql: "ALTER TABLE content_books ADD COLUMN title_folded TEXT NOT NULL DEFAULT ''; \
+          UPDATE content_books SET title_folded = lower(title);",
     },
 ];
 
@@ -144,4 +153,71 @@ fn write_all(connection: &Connection, books: &[Book]) -> rusqlite::Result<()> {
 fn failed(cause: &rusqlite::Error) -> CacheError {
     tracing::warn!(%cause, "the books cache failed");
     CacheError
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use gatuno_core::{BookId, Generation, RequestScope};
+    use gatuno_store::Database;
+
+    use super::super::scope_fixture::parts;
+    use super::Cache;
+    use crate::domain::{Book, BookPage};
+
+    const BOOK: &str = "123e4567-e89b-12d3-a456-426614174001";
+
+    fn book() -> Book {
+        Book {
+            book_id: BookId::new(BOOK).expect("id"),
+            title: "Épée".to_owned(),
+            description: None,
+            cover: None,
+            cover_metadata: None,
+            book_type: None,
+            publication: None,
+            total_chapters: None,
+            created_at: None,
+            updated_at: None,
+            relations: None,
+        }
+    }
+
+    fn cache() -> (Cache, Arc<Database>) {
+        let (database, session) = parts();
+        (Cache::new(Arc::clone(&database), session), database)
+    }
+
+    fn cached(database: &Database) -> i64 {
+        let connection = database.connection();
+        let count =
+            connection.query_row("SELECT COUNT(*) FROM content_books", [], |row| row.get(0));
+        drop(connection);
+        count.expect("count")
+    }
+
+    #[test]
+    fn a_write_under_the_scope_the_request_started_in_is_stored() {
+        let (cache, database) = cache();
+        cache.store_book(&cache.scope(), &book()).expect("write");
+        assert_eq!(cached(&database), 1);
+    }
+
+    #[test]
+    fn a_page_or_a_book_of_a_scope_that_moved_on_is_skipped_without_an_error() {
+        let (cache, database) = cache();
+        let stale = RequestScope::new(Generation::new(u64::MAX), None);
+        assert!(!stale.is_current(&cache.scope()));
+        let page = BookPage {
+            books: vec![book()],
+            total: 1,
+            page: 1,
+            limit: 20,
+            total_pages: 1,
+        };
+        assert_eq!(cache.store_book(&stale, &book()), Ok(()));
+        assert_eq!(cache.store_page(&stale, &page), Ok(()));
+        assert_eq!(cached(&database), 0);
+    }
 }

@@ -15,6 +15,8 @@ mod labels;
 mod repository;
 mod request;
 mod rows;
+#[cfg(test)]
+mod scope_fixture;
 mod wire;
 
 pub use crate::adapters::cache::MIGRATIONS;
