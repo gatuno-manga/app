@@ -1,0 +1,316 @@
+//! One opened chapter: its source and its pages.
+//!
+//! The functions that branch are free functions or flat methods: the lints of the workspace
+//! allow two levels of nesting, and a method of an `impl` already is one.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use gatuno_content::{ChapterContent, ContentError, Loaded as Fetched, Manifest, Origin};
+use gatuno_core::ChapterId;
+
+use crate::domain::{
+    ChapterManifests, DownloadedChapter, DownloadedChapters, Failure, Loaded, NotReady, PageError,
+    PageFailure, PageFiles, PageRequest, Source,
+};
+
+/// What a session is built over.
+#[derive(Debug, Clone)]
+pub struct Ports {
+    /// The downloaded copies.
+    pub downloads: Arc<dyn DownloadedChapters>,
+    /// The manifests of `content`.
+    pub manifests: Arc<dyn ChapterManifests>,
+    /// The page cache.
+    pub pages: Arc<dyn PageFiles>,
+}
+
+/// Why a chapter did not open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unopened {
+    /// The server has not finished the chapter.
+    NotReady(NotReady),
+    /// It failed.
+    Failed(Failure),
+}
+
+/// Where the pages are, now.
+#[derive(Debug)]
+enum Plan {
+    /// The file of every page, in order.
+    Downloaded(Vec<PathBuf>),
+    /// The URL of every page, in order.
+    Online(Vec<String>),
+}
+
+/// What was served for a page, so a report about it needs no path from the caller.
+#[derive(Debug, Clone)]
+struct Served {
+    request: PageRequest,
+    file: PathBuf,
+}
+
+/// One opened chapter, created per open and dropped with it (`READ-R3`).
+///
+/// A downloaded chapter is read from disk; the first page whose file is gone makes the session
+/// open the download again, which reports it broken and pauses it, and from then on the session
+/// reads online. Online, a page is fetched into the page cache, and a file missing when it is
+/// answered is fetched once more and then fails (decision 47).
+#[derive(Debug)]
+pub struct Session {
+    ports: Ports,
+    chapter: ChapterId,
+    loaded: Loaded,
+    plan: Mutex<Arc<Plan>>,
+    served: Mutex<HashMap<u32, Served>>,
+}
+
+impl Session {
+    /// Opens `chapter`: the downloaded copy when there is a whole one, else the manifest from
+    /// `content` (`READ-O1`). `page` is the page to start at.
+    ///
+    /// # Errors
+    ///
+    /// [`Unopened`] says why there is no session.
+    pub async fn open(ports: Ports, chapter: &ChapterId, page: u32) -> Result<Self, Unopened> {
+        match ports.downloads.open(chapter).await {
+            Some(found) => Ok(Self::downloaded(ports, &found, page)),
+            None => online(ports, chapter, page).await,
+        }
+    }
+
+    fn downloaded(ports: Ports, found: &DownloadedChapter, page: u32) -> Self {
+        let loaded = Loaded::of(&found.manifest, Source::Downloaded, page);
+        Self::new(ports, loaded, Plan::Downloaded(found.files.clone()))
+    }
+
+    fn new(ports: Ports, loaded: Loaded, plan: Plan) -> Self {
+        Self {
+            ports,
+            chapter: loaded.chapter_id.clone(),
+            loaded,
+            plan: Mutex::new(Arc::new(plan)),
+            served: Mutex::default(),
+        }
+    }
+
+    /// The chapter as the screen draws it.
+    #[must_use]
+    pub const fn loaded(&self) -> &Loaded {
+        &self.loaded
+    }
+
+    /// The file of page `position`. The path is for the image pipeline of Rust.
+    ///
+    /// # Errors
+    ///
+    /// [`PageError`] says why there is none.
+    pub async fn page(&self, position: u32) -> Result<PathBuf, PageError> {
+        let plan = self.plan();
+        match &*plan {
+            Plan::Downloaded(files) => self.downloaded_page(position, files).await,
+            Plan::Online(urls) => self.online_page(position, urls).await,
+        }
+    }
+
+    fn plan(&self) -> Arc<Plan> {
+        Arc::clone(&locked(&self.plan))
+    }
+
+    fn replace(&self, plan: Plan) {
+        *locked(&self.plan) = Arc::new(plan);
+    }
+
+    async fn downloaded_page(
+        &self,
+        position: u32,
+        files: &[PathBuf],
+    ) -> Result<PathBuf, PageError> {
+        let file = files.get(index_of(position)).ok_or(PageError::OutOfRange)?;
+        match self.ports.pages.present(file).then(|| file.clone()) {
+            Some(found) => Ok(found),
+            None => self.lost(position).await,
+        }
+    }
+
+    /// A file of the download is gone: the download is opened again, which pauses it when it is
+    /// broken, and the page is read from what is left.
+    async fn lost(&self, position: u32) -> Result<PathBuf, PageError> {
+        self.reopen().await;
+        let plan = self.plan();
+        match &*plan {
+            Plan::Downloaded(files) => self.again(position, files),
+            Plan::Online(urls) => self.online_page(position, urls).await,
+        }
+    }
+
+    fn again(&self, position: u32, files: &[PathBuf]) -> Result<PathBuf, PageError> {
+        let file = files.get(index_of(position)).ok_or(PageError::OutOfRange)?;
+        let present = self.ports.pages.present(file);
+        present.then(|| file.clone()).ok_or(PageError::Miss)
+    }
+
+    /// Opens the download again. A broken one comes back as none and is paused, so the session
+    /// goes online from now on.
+    async fn reopen(&self) {
+        match self.ports.downloads.open(&self.chapter).await {
+            Some(found) => self.replace(Plan::Downloaded(found.files)),
+            None => self.go_online().await,
+        }
+    }
+
+    /// The plan changes here, and `loaded.source` does not: it stays the source at open time.
+    async fn go_online(&self) {
+        match self.ports.manifests.manifest(&self.chapter).await {
+            Ok(found) => self.replace(Plan::Online(urls_of(&found.value.content))),
+            Err(error) => no_manifest(error),
+        }
+    }
+
+    async fn online_page(&self, position: u32, urls: &[String]) -> Result<PathBuf, PageError> {
+        let url = urls.get(index_of(position)).ok_or(PageError::OutOfRange)?;
+        let request = PageRequest {
+            resource_id: url.clone(),
+            source: url.clone(),
+        };
+        let file = self.fetched(&request).await?;
+        let served = Served {
+            request,
+            file: file.clone(),
+        };
+        self.remember(position, served);
+        Ok(file)
+    }
+
+    fn remember(&self, position: u32, served: Served) {
+        locked(&self.served).insert(position, served);
+    }
+
+    /// The file of a page: a file that is gone when it is answered is a miss, fetched again
+    /// once; a second one fails. A typed failure is never asked again.
+    async fn fetched(&self, request: &PageRequest) -> Result<PathBuf, PageError> {
+        let first = self.ports.pages.fetch(request).await.map_err(refused)?;
+        match self.ports.pages.present(&first).then_some(first) {
+            Some(file) => Ok(file),
+            None => self.refetched(request).await,
+        }
+    }
+
+    async fn refetched(&self, request: &PageRequest) -> Result<PathBuf, PageError> {
+        self.ports.pages.missing(request);
+        let second = self.ports.pages.fetch(request).await.map_err(refused)?;
+        let present = self.ports.pages.present(&second);
+        present.then_some(second).ok_or(PageError::Miss)
+    }
+
+    /// The caller found the file of page `position` gone when it opened it: the next request for
+    /// the page fetches it again, once (decision 47).
+    pub async fn report_missing(&self, position: u32) {
+        let served = locked(&self.served).remove(&position);
+        match served {
+            Some(each) => self.ports.pages.missing(&each.request),
+            None => self.drop_download().await,
+        }
+    }
+
+    /// A downloaded file that does not decode: the download is opened again, which pauses a
+    /// record that is damaged. One that still passes the length check has wrong bytes, which
+    /// `downloads` does not detect (#663): its record stays, and this session reads online.
+    async fn drop_download(&self) {
+        self.reopen_if_downloaded().await;
+        self.online_if_downloaded().await;
+    }
+
+    /// The caller found the file of page `position` there but not decodable. A page of the
+    /// cache is dropped, and not asked for again in a loop (`gatuno-images` counts the reports).
+    ///
+    /// A downloaded page was never served from the cache: its file is reported like a missing
+    /// one, so the download is opened again and a broken record is paused.
+    pub async fn report_undecodable(&self, position: u32) {
+        let served = locked(&self.served).remove(&position);
+        match served {
+            Some(each) => undecodable(&*self.ports.pages, Some(each)),
+            None => self.drop_download().await,
+        }
+    }
+
+    async fn online_if_downloaded(&self) {
+        let plan = self.plan();
+        match &*plan {
+            Plan::Downloaded(_) => self.go_online().await,
+            Plan::Online(_) => (),
+        }
+    }
+
+    async fn reopen_if_downloaded(&self) {
+        let plan = self.plan();
+        match &*plan {
+            Plan::Downloaded(_) => self.reopen().await,
+            Plan::Online(_) => (),
+        }
+    }
+}
+
+/// The session of a chapter that is not downloaded: its manifest from `content`.
+async fn online(ports: Ports, chapter: &ChapterId, page: u32) -> Result<Session, Unopened> {
+    let fetched = ports.manifests.manifest(chapter).await.map_err(failed)?;
+    openable(&fetched)?;
+    let loaded = Loaded::of(&fetched.value, Source::Online, page);
+    let plan = Plan::Online(urls_of(&fetched.value.content));
+    Ok(Session::new(ports, loaded, plan))
+}
+
+/// Whether a manifest can be opened now. A cached manifest of an image or document chapter says
+/// what to fetch, but the page cache is not read without the server (decision 53): nothing
+/// opens it. A cached text chapter has its text.
+fn openable(fetched: &Fetched<Manifest>) -> Result<(), Unopened> {
+    match (&fetched.value.content, fetched.origin) {
+        (ChapterContent::NotReady(state), _) => Err(Unopened::NotReady((*state).into())),
+        (ChapterContent::Text { .. }, _) | (_, Origin::Server) => Ok(()),
+        (_, Origin::Cache) => Err(Unopened::Failed(Failure::Offline)),
+    }
+}
+
+fn undecodable(pages: &dyn PageFiles, served: Option<Served>) {
+    if let Some(each) = served {
+        pages.undecodable(&each.request, &each.file);
+    }
+}
+
+fn no_manifest(error: ContentError) {
+    tracing::warn!(%error, "no manifest to read a broken download online");
+}
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn index_of(position: u32) -> usize {
+    usize::try_from(position).unwrap_or(usize::MAX)
+}
+
+fn urls_of(content: &ChapterContent) -> Vec<String> {
+    match content {
+        ChapterContent::Images { pages } => pages.iter().map(|page| page.url.clone()).collect(),
+        ChapterContent::Document { .. }
+        | ChapterContent::Text { .. }
+        | ChapterContent::NotReady(_) => Vec::new(),
+    }
+}
+
+const fn failed(error: ContentError) -> Unopened {
+    match error {
+        ContentError::Offline => Unopened::Failed(Failure::Offline),
+        ContentError::Failed(code) => Unopened::Failed(Failure::Code(code)),
+    }
+}
+
+const fn refused(failure: PageFailure) -> PageError {
+    match failure {
+        PageFailure::TooLarge => PageError::TooLarge,
+        PageFailure::NotAnImage => PageError::NotAnImage,
+        PageFailure::Unreachable => PageError::Offline,
+        PageFailure::Miss => PageError::Miss,
+    }
+}

@@ -5,27 +5,37 @@
 //! are newtypes (value classes in Kotlin, ADR 0002): a reference Rust resolves to a file and a
 //! URL Kotlin hands to a view intent, never one Compose fetches. A heading level is an unsigned integer, a list kind an
 //! enum, and no record has a Boolean field.
+//!
+//! The reader screen (#473): [`Reader::open`] builds a [`ReaderScreen`] from the chapter id and
+//! the page of the reader destination. It has a state stream, commands, and a page request by
+//! position that answers with the file of the page for the image pipeline (the path request of
+//! `images`, keyed by chapter and position). The state, the pages and the failures are typed:
+//! no message string, no Boolean field, no image bytes.
 
-use gatuno_core::ErrorCode;
+use std::sync::Arc;
+
+use gatuno_core::{ChapterId, ErrorCode};
 use gatuno_reader::adapters::FormatParser;
-use gatuno_reader::application::ParseText;
+use gatuno_reader::application::{ParseText, Screen};
 use gatuno_reader::domain::{self as model, ImageSource, LinkTarget};
+use tokio::sync::watch;
 
 use crate::gate::Gate;
+use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
 
 /// The `reader` object, held by `Core` and returned by its accessor. It has no `UniFFI`
 /// constructor: Kotlin gets it from `Core`.
 #[derive(Debug, uniffi::Object)]
 pub struct Reader {
-    _inner: gatuno_reader::Reader,
+    inner: gatuno_reader::Reader,
     gate: Gate,
 }
 
 impl Reader {
     /// Builds the object over the crate's own.
-    pub(crate) const fn build(gate: Gate) -> Self {
+    pub(crate) fn build(gate: Gate, wiring: gatuno_reader::Wiring) -> Self {
         Self {
-            _inner: gatuno_reader::Reader::build(),
+            inner: gatuno_reader::Reader::build(wiring),
             gate,
         }
     }
@@ -33,6 +43,26 @@ impl Reader {
 
 #[uniffi::export]
 impl Reader {
+    /// The screen of a reader destination: the chapter and the page it was opened at (`None`
+    /// is page 0). A guest can open it. It loads on its own and returns at once with the
+    /// loading state; the caller closes it when the screen leaves the back stack.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn open(
+        &self,
+        chapter_id: ChapterId,
+        page: Option<u32>,
+    ) -> Result<Arc<ReaderScreen>, ErrorCode> {
+        self.gate.enter()?;
+        let screen = self.inner.open(chapter_id, page);
+        Ok(Arc::new(ReaderScreen {
+            screen: Arc::new(screen),
+            gate: self.gate.clone(),
+        }))
+    }
+
     /// Parses the bytes of a text chapter into its document. A pure function of its input:
     /// it reads no store and makes no request. Invalid UTF-8 is replaced, and malformed markup
     /// gives a document.
@@ -285,6 +315,10 @@ fn span(source: &model::Span) -> TextSpan {
 }
 
 #[cfg(test)]
+#[path = "reader_tests.rs"]
+mod screen_tests;
+
+#[cfg(test)]
 mod tests {
     use super::{Reader, TextBlock, TextFormat, TextParseError, TextSpan};
     use crate::gate::Gate;
@@ -292,10 +326,15 @@ mod tests {
     const LIMIT: usize = 2_097_152;
 
     fn reader() -> Reader {
-        let runtime = tokio::runtime::Builder::new_current_thread()
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
             .build()
             .expect("runtime");
-        Reader::build(Gate::new(runtime.handle().clone()))
+        let directory = tempfile::TempDir::new().expect("directory");
+        let gate = Gate::new(runtime.handle().clone());
+        // The parser reads no store and no file: the runtime and the directory may go.
+        super::screen_tests::wired(&runtime, &directory, gate)
     }
 
     fn quoted_spans(input: &str) -> Vec<TextSpan> {
@@ -348,5 +387,400 @@ mod tests {
         assert_eq!(over, Err(TextParseError::TooLarge));
         let at_limit = reader().parse_text(TextFormat::Plain, vec![b'a'; LIMIT]);
         assert!(at_limit.is_ok());
+    }
+}
+
+/// The screen object of the reader. Kotlin gets it from [`Reader::open`] and closes it when
+/// the screen leaves the back stack.
+#[derive(Debug, uniffi::Object)]
+pub struct ReaderScreen {
+    screen: Arc<Screen>,
+    gate: Gate,
+}
+
+#[uniffi::export]
+impl ReaderScreen {
+    /// The state now, so the screen has one before the first value of the stream arrives.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn state(&self) -> Result<ReaderState, ErrorCode> {
+        self.gate.enter()?;
+        Ok(ReaderState::from(&self.screen.state()))
+    }
+
+    /// Tells `listener` the state now and then each change, until the subscription is
+    /// cancelled (`stream.rs`).
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn subscribe_state(
+        &self,
+        listener: Arc<dyn ReaderStateListener>,
+    ) -> Result<Arc<Subscription>, ErrorCode> {
+        let watched = WatchingState {
+            state: self.screen.watch(),
+        };
+        self.gate.subscribe(watched, StateSink(listener))
+    }
+
+    /// The file of page `position` of the open chapter, from the download or the page cache.
+    /// It is the path the image atom hands to its decoder and never one Kotlin opens for any
+    /// other use. Cancelling the call stops a download no other call waits for.
+    ///
+    /// # Errors
+    ///
+    /// [`ReaderPageError`].
+    pub async fn page_file(&self, position: u32) -> Result<String, ReaderPageError> {
+        let command = file_of(Arc::clone(&self.screen), position);
+        self.gate.run_cancellable(command).await
+    }
+
+    /// The file of a page was gone when the decoder opened it: the next request for the page
+    /// downloads it again, once.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub async fn report_page_missing(&self, position: u32) -> Result<(), ErrorCode> {
+        let command = reported_missing(Arc::clone(&self.screen), position);
+        self.gate.run(command).await
+    }
+
+    /// The file of a page was there but did not decode: the next request for the page
+    /// downloads it again.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub async fn report_page_undecodable(&self, position: u32) -> Result<(), ErrorCode> {
+        let command = reported_undecodable(Arc::clone(&self.screen), position);
+        self.gate.run(command).await
+    }
+
+    /// Ends the session and loads `chapter_id` in this object with fresh state, at page 0.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn change_chapter(&self, chapter_id: ChapterId) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.change_chapter(chapter_id);
+        Ok(())
+    }
+
+    /// Loads the chapter again, after a "not ready" or a failure.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn retry(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.retry();
+        Ok(())
+    }
+
+    /// Ends the session and cancels its requests; every later command does nothing. Not named
+    /// `close`: that would collide with `close()` of the generated `Disposable` in Kotlin.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn finish(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.close();
+        Ok(())
+    }
+}
+
+async fn file_of(screen: Arc<Screen>, position: u32) -> Result<String, ReaderPageError> {
+    let file = screen.page(position).await?;
+    Ok(file.to_string_lossy().into_owned())
+}
+
+async fn reported_undecodable(screen: Arc<Screen>, position: u32) -> Result<(), ErrorCode> {
+    screen.report_page_undecodable(position).await;
+    Ok(())
+}
+
+async fn reported_missing(screen: Arc<Screen>, position: u32) -> Result<(), ErrorCode> {
+    screen.report_page_missing(position).await;
+    Ok(())
+}
+
+/// How a chapter is delivered, which picks the reader the screen shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ReaderContentType {
+    /// Page images.
+    Image,
+    /// Text.
+    Text,
+    /// A document file: PDF or EPUB.
+    Document,
+}
+
+/// Where the pages of the open chapter come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ReaderSource {
+    /// The downloaded copy on this device.
+    Downloaded,
+    /// The server, through the page cache.
+    Online,
+}
+
+/// What is known of a page before its image is asked for.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ReaderPage {
+    /// The position in the chapter, from 0.
+    pub position: u32,
+    /// The width in pixels, when the api gave it.
+    pub width: Option<u32>,
+    /// The height in pixels, when the api gave it.
+    pub height: Option<u32>,
+    /// The `BlurHash` placeholder, when the api gave one.
+    pub blur_hash: Option<String>,
+}
+
+/// An opened chapter.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ReaderChapter {
+    /// The chapter.
+    pub chapter_id: ChapterId,
+    /// The book it belongs to.
+    pub book_id: gatuno_core::BookId,
+    /// The title, when the server has one.
+    pub title: Option<String>,
+    /// Which reader to show.
+    pub content_type: ReaderContentType,
+    /// Where its pages come from.
+    pub source: ReaderSource,
+    /// The pages of an image chapter; none for the other types.
+    pub pages: Vec<ReaderPage>,
+    /// The page to show first.
+    pub start_page: u32,
+}
+
+/// Why the server's chapter is not ready.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ReaderNotReady {
+    /// The server is still processing the chapter.
+    Processing,
+    /// Processing failed.
+    ProcessingFailed,
+}
+
+/// Why a chapter did not open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ReaderFailure {
+    /// The server does not answer and nothing on this device opens the chapter.
+    Offline,
+    /// Any other failure, as a shared code.
+    Shared {
+        /// The code.
+        code: ErrorCode,
+    },
+}
+
+/// What the reader screen shows.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum ReaderState {
+    /// The chapter is being opened.
+    Loading,
+    /// The chapter is open.
+    Loaded {
+        /// The chapter.
+        chapter: ReaderChapter,
+    },
+    /// The server has not finished the chapter.
+    NotReady {
+        /// Still processing, or failed.
+        reason: ReaderNotReady,
+    },
+    /// The chapter did not open.
+    Failed {
+        /// Why.
+        failure: ReaderFailure,
+    },
+}
+
+/// Why a page has no file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, uniffi::Error)]
+pub enum ReaderPageError {
+    /// The chapter has no page at that position.
+    #[error("no such page")]
+    OutOfRange,
+    /// No chapter is open.
+    #[error("no chapter is open")]
+    NotLoaded,
+    /// The object closed.
+    #[error("closed")]
+    Closed,
+    /// The chapter changed (change chapter or retry) while the page was asked for: ask again
+    /// for the chapter that is open now.
+    #[error("superseded")]
+    Superseded,
+    /// The server does not answer, and the page is not downloaded.
+    #[error("offline")]
+    Offline,
+    /// The image is over the maximum size.
+    #[error("image too large")]
+    TooLarge,
+    /// The response is not an image.
+    #[error("not an image")]
+    NotAnImage,
+    /// The page cannot be had: draw the placeholder.
+    #[error("no page")]
+    Miss,
+    /// A shared code: the failure of the request, or the gate refusing the command.
+    #[error("shared error code")]
+    Shared {
+        /// The code.
+        code: ErrorCode,
+    },
+}
+
+impl From<ErrorCode> for ReaderPageError {
+    fn from(code: ErrorCode) -> Self {
+        Self::Shared { code }
+    }
+}
+
+impl From<model::PageError> for ReaderPageError {
+    fn from(error: model::PageError) -> Self {
+        match error {
+            model::PageError::OutOfRange => Self::OutOfRange,
+            model::PageError::NotLoaded => Self::NotLoaded,
+            model::PageError::Closed => Self::Closed,
+            model::PageError::Superseded => Self::Superseded,
+            model::PageError::Offline => Self::Offline,
+            model::PageError::TooLarge => Self::TooLarge,
+            model::PageError::NotAnImage => Self::NotAnImage,
+            model::PageError::Miss => Self::Miss,
+            model::PageError::Code(code) => Self::Shared { code },
+        }
+    }
+}
+
+impl From<model::ContentType> for ReaderContentType {
+    fn from(kind: model::ContentType) -> Self {
+        match kind {
+            model::ContentType::Image => Self::Image,
+            model::ContentType::Text => Self::Text,
+            model::ContentType::Document => Self::Document,
+        }
+    }
+}
+
+impl From<model::Source> for ReaderSource {
+    fn from(source: model::Source) -> Self {
+        match source {
+            model::Source::Downloaded => Self::Downloaded,
+            model::Source::Online => Self::Online,
+        }
+    }
+}
+
+impl From<&model::PageInfo> for ReaderPage {
+    fn from(page: &model::PageInfo) -> Self {
+        Self {
+            position: page.position,
+            width: page.width,
+            height: page.height,
+            blur_hash: page.blur_hash.clone(),
+        }
+    }
+}
+
+impl From<&model::Loaded> for ReaderChapter {
+    fn from(loaded: &model::Loaded) -> Self {
+        Self {
+            chapter_id: loaded.chapter_id.clone(),
+            book_id: loaded.book_id.clone(),
+            title: loaded.title.clone(),
+            content_type: loaded.content_type.into(),
+            source: loaded.source.into(),
+            pages: loaded.pages.iter().map(ReaderPage::from).collect(),
+            start_page: loaded.start_page,
+        }
+    }
+}
+
+impl From<model::Failure> for ReaderFailure {
+    fn from(failure: model::Failure) -> Self {
+        match failure {
+            model::Failure::Offline => Self::Offline,
+            model::Failure::Code(code) => Self::Shared { code },
+        }
+    }
+}
+
+impl From<model::NotReady> for ReaderNotReady {
+    fn from(state: model::NotReady) -> Self {
+        match state {
+            model::NotReady::Processing => Self::Processing,
+            model::NotReady::Failed => Self::ProcessingFailed,
+        }
+    }
+}
+
+impl From<&model::State> for ReaderState {
+    fn from(state: &model::State) -> Self {
+        match state {
+            model::State::Loading => Self::Loading,
+            model::State::Loaded(loaded) => Self::Loaded {
+                chapter: ReaderChapter::from(loaded),
+            },
+            model::State::NotReady(reason) => Self::NotReady {
+                reason: (*reason).into(),
+            },
+            model::State::Failed(failure) => Self::Failed {
+                failure: (*failure).into(),
+            },
+        }
+    }
+}
+
+/// Who is told the state of the screen. A call returns at once and never calls the accessor of
+/// `Core`.
+#[uniffi::export(with_foreign)]
+pub trait ReaderStateListener: Send + Sync + std::fmt::Debug {
+    /// The state: the current one first, then each change.
+    fn value(&self, state: ReaderState) -> Result<(), ListenerFailure>;
+    /// The screen is gone: no state follows.
+    fn closed(&self) -> Result<(), ListenerFailure>;
+}
+
+/// The bridge's listener over the interface Kotlin implements.
+struct StateSink(Arc<dyn ReaderStateListener>);
+
+impl Listener for StateSink {
+    type Value = ReaderState;
+
+    fn value(&self, value: Self::Value) -> Result<(), ListenerFailure> {
+        self.0.value(value)
+    }
+
+    fn closed(&self) -> Result<(), ListenerFailure> {
+        self.0.closed()
+    }
+}
+
+/// The state as one subscription watches it.
+struct WatchingState {
+    state: watch::Receiver<model::State>,
+}
+
+impl Watched for WatchingState {
+    type Value = ReaderState;
+
+    fn current(&self) -> ReaderState {
+        ReaderState::from(&*self.state.borrow())
+    }
+
+    async fn changed(&mut self) -> Option<ReaderState> {
+        self.state.changed().await.ok()?;
+        Some(ReaderState::from(&*self.state.borrow_and_update()))
     }
 }

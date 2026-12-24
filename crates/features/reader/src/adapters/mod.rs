@@ -23,3 +23,7 @@ impl DocumentParser for FormatParser {
         }
     }
 }
+
+mod sources;
+
+pub use crate::adapters::sources::{ContentManifests, DiskPages, ReadingDownloads};

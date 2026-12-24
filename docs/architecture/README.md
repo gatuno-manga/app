@@ -1533,10 +1533,13 @@ above (#378).
   download directory, the chapter id and a validated `FileName`, after a
   metadata check of every stored length. A damaged chapter is paused and the
   reader falls back to the online path. The `reader` crate holds that handle
-  and serves a downloaded page through the same one-request port as the
-  fetcher design above, keyed by chapter id and position: the references in a
-  manifest stay opaque URLs, and Rust opens the file for the Coil fetcher. No
-  path crosses the FFI. "File gone at open" means the reader calls
+  and serves a downloaded page by chapter id and position: the references in
+  a manifest stay opaque URLs. The answer is the absolute path of the file,
+  which the Coil fetcher opens at once; UniFFI has no open-file type, and a
+  download is never evicted, so the eviction race that makes a path unsafe to
+  hand out for the page cache does not apply. The fetcher (#474) therefore has
+  two ports, not one: `Images.path` for covers and `ReaderScreen.page_file` for
+  pages (a downloaded or a cached one). "File gone at open" means the reader calls
   `Reading::open` again: it returns `Damaged` (a missing, short, symlinked or
   non-regular file, or a manifest `content` no longer stores) and pauses the
   record, and the reader falls back online. The manifest is kept alive by the

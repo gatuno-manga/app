@@ -13,30 +13,76 @@
 //! - A link keeps its target only for `http` and `https`; an image reference only for those or
 //!   for a path with no scheme. Scripts, styles, event attributes and inline styles are dropped.
 //!
+//! # Opening a chapter (#473)
+//!
+//! [`Reader::open`] builds the [`Screen`] of a reader destination from a chapter id and a page.
+//! The screen holds one [`application::Session`] per opened chapter: the downloaded copy through
+//! `downloads` when there is a whole one (`READ-O1`), else the manifest from `content` and the
+//! pages through the page cache of `images`. Its state is [`domain::State`], and a page is asked
+//! for by position. Rust owns the files: the page request answers with a file of the page cache
+//! or of the download, for the image pipeline, and no image bytes cross the FFI.
+//!
 //! Other features never depend on this crate; `gatuno-ffi` wires it.
 
 pub mod adapters;
 pub mod application;
 pub mod domain;
 
-/// The reader feature object, built once by `gatuno-ffi` in tier order.
-#[derive(Debug)]
-pub struct Reader {}
+use std::sync::Arc;
 
-impl Reader {
-    /// Builds the object. It takes no input until the crate's own task gives it some.
-    #[must_use]
-    pub const fn build() -> Self {
-        Self {}
-    }
+use gatuno_content::Content;
+use gatuno_core::ChapterId;
+use gatuno_downloads::Reading;
+use gatuno_images::Images;
+use tokio::runtime::Handle;
+
+use crate::adapters::{ContentManifests, DiskPages, ReadingDownloads};
+use crate::application::{Ports, Screen, Start};
+
+/// What the reader object is built over.
+#[derive(Debug, Clone)]
+pub struct Wiring {
+    /// The chapters and their manifests.
+    pub content: Arc<Content>,
+    /// The downloaded copies, read.
+    pub reading: Arc<Reading>,
+    /// The page cache.
+    pub images: Arc<Images>,
+    /// The runtime the loads of the screens run on.
+    pub runtime: Handle,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::Reader;
+/// The reader feature object, built once by `gatuno-ffi` in tier order. It builds one
+/// [`Screen`] per opened reader destination.
+#[derive(Debug)]
+pub struct Reader {
+    ports: Ports,
+    runtime: Handle,
+}
 
-    #[test]
-    fn build_returns_the_stub() {
-        assert_eq!(format!("{:?}", Reader::build()), "Reader");
+impl Reader {
+    /// Builds the object over the downloaded copies, `content` and the page cache.
+    #[must_use]
+    pub fn build(wiring: Wiring) -> Self {
+        let ports = Ports {
+            downloads: Arc::new(ReadingDownloads::new(wiring.reading)),
+            manifests: Arc::new(ContentManifests::new(wiring.content)),
+            pages: Arc::new(DiskPages::new(wiring.images)),
+        };
+        Self {
+            ports,
+            runtime: wiring.runtime,
+        }
+    }
+
+    /// The screen of the reader destination for `chapter` at `page`: a guest can open it
+    /// (`READ-R1`, `READ-R2`). It starts loading and returns at once, before any I/O.
+    #[must_use]
+    pub fn open(&self, chapter: ChapterId, page: Option<u32>) -> Screen {
+        let start = Start {
+            chapter,
+            page: page.unwrap_or(0),
+        };
+        Screen::open(self.ports.clone(), &self.runtime, start)
     }
 }
