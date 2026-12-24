@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use gatuno_core::ErrorCode;
 use gatuno_reader::domain::{
-    ContentType, Failure, NotReady, PageError, PageInfo, Source, State as Shown,
+    ContentType, NotReady, Offline, PageError, PageInfo, Source, State as Shown,
 };
 use gatuno_testkit::wiremock::ResponseTemplate;
 use serde_json::json;
@@ -133,10 +133,7 @@ fn a_failure_reaches_the_state_as_a_typed_code() {
         let route = format!("/chapters/{}", chapter(9).as_str());
         serve(&rig.api, &route, ResponseTemplate::new(404)).await;
         let screen = rig.reader.open(chapter(9), None);
-        assert_eq!(
-            settled(&screen).await,
-            Shown::Failed(Failure::Code(ErrorCode::NotFound))
-        );
+        assert_eq!(settled(&screen).await, Shown::Failed(ErrorCode::NotFound));
     });
 }
 
@@ -153,7 +150,7 @@ fn offline_a_chapter_that_is_not_downloaded_does_not_open_and_the_page_cache_is_
         drop(online);
         let rig = rig.offline();
         let screen = rig.reader.open(chapter(1), None);
-        assert_eq!(settled(&screen).await, Shown::Failed(Failure::Offline));
+        assert_eq!(settled(&screen).await, Shown::Offline(Offline::default()));
         assert_eq!(asked, 1);
     });
 }
@@ -164,7 +161,7 @@ fn offline_with_nothing_cached_the_chapter_does_not_open() {
         let rig = rig().await;
         let rig = rig.offline();
         let screen = rig.reader.open(chapter(7), None);
-        assert_eq!(settled(&screen).await, Shown::Failed(Failure::Offline));
+        assert_eq!(settled(&screen).await, Shown::Offline(Offline::default()));
     });
 }
 
@@ -220,8 +217,9 @@ fn a_chapter_that_was_replaced_while_loading_does_not_publish() {
         screen.change_chapter(chapter(2));
         let state = settled(&screen).await;
         assert_eq!(loaded(&state).chapter_id, chapter(2));
-        // The first load is aborted, not left to answer 30 seconds later.
-        tasks_back_to(baseline).await;
+        // The first load is aborted, not left to answer 30 seconds later. What stays is the one
+        // task that keeps the open chapter live.
+        tasks_back_to(baseline.saturating_add(1)).await;
         assert_eq!(loaded(&screen.state()).chapter_id, chapter(2));
         assert_eq!(page_requests(&rig.api).await, 0);
     });

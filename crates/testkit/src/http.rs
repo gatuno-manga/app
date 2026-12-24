@@ -35,6 +35,22 @@ impl HttpMock {
         this
     }
 
+    /// [`HttpMock::start`] on a port the test chose, for a server that "comes back" at the
+    /// address a client already holds: the test reserves a port, drops the listener while the
+    /// server is "down", and binds it again here.
+    pub async fn start_on(listener: std::net::TcpListener) -> Self {
+        drop(tokio_rustls::rustls::crypto::ring::default_provider().install_default());
+        let server = MockServer::builder().listener(listener).start().await;
+        let this = Self { server };
+        Mock::given(method("GET"))
+            .and(path(HEALTH_LIVENESS))
+            .respond_with(ResponseTemplate::new(200))
+            .with_priority(DEFAULT_PRIORITY)
+            .mount(&this.server)
+            .await;
+        this
+    }
+
     /// Starts the server with nothing mounted: the health endpoint gets a 404, for the tests of
     /// the probe.
     pub async fn start_without_health() -> Self {

@@ -4,6 +4,7 @@
 //! [`Screen`] is the object of the reader screen: the state a new subscriber sees at once, the
 //! commands, and the one session of the chapter it shows.
 
+mod live;
 mod screen;
 mod session;
 

@@ -101,9 +101,13 @@ impl Rig {
     /// client whose server does not answer.
     #[must_use]
     pub fn offline(self) -> Self {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("port");
-        let address = format!("http://{}", listener.local_addr().expect("address"));
-        drop(listener);
+        let (_, address) = dead_address();
+        self.offline_at(&address)
+    }
+
+    /// [`Rig::offline`] with the server at `address`, which nothing answers yet.
+    #[must_use]
+    pub fn offline_at(self, address: &str) -> Self {
         let Self {
             api,
             database,
@@ -111,10 +115,19 @@ impl Rig {
             downloaded,
             ..
         } = self;
-        let rig = assemble(api, &address, (database, root, downloaded));
+        let rig = assemble(api, address, (database, root, downloaded));
         rig.http.set_reachability(Reachability::Unreachable);
         rig
     }
+}
+
+/// A loopback port nothing listens on, and the address of a server there. The port can be bound
+/// again, so a server can start at the address later.
+pub fn dead_address() -> (u16, String) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("port");
+    let port = listener.local_addr().expect("address").port();
+    drop(listener);
+    (port, format!("http://127.0.0.1:{port}"))
 }
 
 fn assemble(
@@ -155,6 +168,7 @@ fn assemble(
         content: Arc::clone(&content),
         reading,
         images,
+        http: Arc::clone(&http),
         runtime: Handle::current(),
     });
     Rig {

@@ -18,7 +18,7 @@ use tempfile::TempDir;
 use tokio::runtime::{Builder, Runtime};
 
 use super::{
-    Reader, ReaderChapter, ReaderContentType, ReaderFailure, ReaderPageError, ReaderSource,
+    Reader, ReaderChapter, ReaderContentType, ReaderNeighbour, ReaderPageError, ReaderSource,
     ReaderState,
 };
 use crate::gate::Gate;
@@ -112,7 +112,7 @@ pub(super) fn wired(runtime: &Runtime, directory: &TempDir, gate: Gate) -> Reade
     let content = gatuno_content::Content::build(gatuno_content::Wiring {
         database: Arc::clone(&database),
         session,
-        http,
+        http: Arc::clone(&http),
         settings: Arc::new(settings),
     });
     let content = Arc::new(content);
@@ -128,6 +128,7 @@ pub(super) fn wired(runtime: &Runtime, directory: &TempDir, gate: Gate) -> Reade
         content,
         reading: Arc::new(reading),
         images,
+        http,
         runtime: runtime.handle().clone(),
     };
     Reader::build(gate, wiring)
@@ -164,6 +165,8 @@ fn unreachable_state() -> ReaderChapter {
         source: ReaderSource::Downloaded,
         pages: Vec::new(),
         start_page: u32::MAX,
+        previous: ReaderNeighbour::None,
+        next: ReaderNeighbour::None,
     }
 }
 
@@ -220,21 +223,36 @@ fn a_closed_screen_answers_closed_and_a_refusing_gate_is_a_shared_code() {
 #[test]
 fn every_failure_and_state_of_the_crate_maps_to_its_own_variant() {
     use gatuno_reader::domain as model;
-    let failures = [
-        (model::Failure::Offline, ReaderFailure::Offline),
+    let failed = model::State::Failed(ErrorCode::NotFound);
+    assert_eq!(
+        ReaderState::from(&failed),
+        ReaderState::Failed {
+            code: ErrorCode::NotFound
+        }
+    );
+    let offline = model::State::Offline(model::Offline { still_offline: 2 });
+    assert_eq!(
+        ReaderState::from(&offline),
+        ReaderState::Offline { still_offline: 2 }
+    );
+    let chapter = chapter();
+    let neighbours = [
+        (model::Neighbour::None, ReaderNeighbour::None),
         (
-            model::Failure::Code(ErrorCode::NotFound),
-            ReaderFailure::Shared {
-                code: ErrorCode::NotFound,
+            model::Neighbour::Available(chapter.clone()),
+            ReaderNeighbour::Available {
+                chapter_id: chapter.clone(),
+            },
+        ),
+        (
+            model::Neighbour::NotDownloaded(chapter.clone()),
+            ReaderNeighbour::NotDownloaded {
+                chapter_id: chapter,
             },
         ),
     ];
-    for (inner, mapped) in failures {
-        let state = model::State::Failed(inner);
-        assert_eq!(
-            ReaderState::from(&state),
-            ReaderState::Failed { failure: mapped }
-        );
+    for (inner, mapped) in neighbours {
+        assert_eq!(ReaderNeighbour::from(&inner), mapped);
     }
     let errors = [
         (model::PageError::Offline, ReaderPageError::Offline),
