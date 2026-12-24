@@ -21,8 +21,8 @@ use crate::application::downloads::Downloads;
 use crate::application::operations::{Cancelled, Operations};
 use crate::application::task::Task;
 use crate::domain::{
-    Event, Files, Limits, Link, Manifests, Network, Queued, Reach, ReachWatch, Record, Scopes,
-    Sink, State, Waiting,
+    Event, Files, Kinds, Limits, Link, Manifests, Network, Policy, PolicyWatch, Queued, Reach,
+    ReachWatch, Record, Scopes, Sink, State, Terms, Verdict, Waiting,
 };
 
 /// What the engine works through.
@@ -38,6 +38,10 @@ pub struct Gear {
     pub reach: Arc<dyn Reach>,
     /// The scope of the session.
     pub scopes: Arc<dyn Scopes>,
+    /// The download rules and the network (#466).
+    pub policy: Arc<dyn Policy>,
+    /// The book type of a chapter.
+    pub kinds: Arc<dyn Kinds>,
 }
 
 /// What a chapter's task needs, shared by all of them.
@@ -156,6 +160,7 @@ struct Run {
     scope: RequestScope,
     revision: watch::Receiver<u64>,
     reach: Box<dyn ReachWatch>,
+    policy: Box<dyn PolicyWatch>,
     server: Link,
     tasks: JoinSet<ChapterId>,
     handles: HashMap<ChapterId, AbortHandle>,
@@ -168,16 +173,28 @@ impl std::fmt::Debug for Run {
 }
 
 const BLOCK: Event = Event::Blocked(Waiting::Connection);
+const HOLD: Event = Event::Blocked(Waiting::UnmeteredNetwork);
 
 /// What the connection does to a chapter (`DOWN-O3`): with the server out of reach a chapter
 /// that is ready waits for it instead of starting to plan, and when it answers again the waiting
 /// ones go on. A chapter already running is left to its own tries: a request that finds the
 /// server gone ends it as waiting, and one that only timed out is tried again up to its limit,
 /// so that a flapping probe cannot restart its count for ever.
-const fn gated(state: State, server: Link) -> Option<Event> {
-    match (state, server) {
-        (State::Queued(Queued::Ready), Link::Unreachable) => Some(BLOCK),
-        (State::Queued(Queued::Waiting(Waiting::Connection)), Link::Reachable) => {
+///
+/// The rule of the book type (`DOWN-C13`) holds a chapter that is ready, or waits for the
+/// connection, while the network is not the unmetered one it asks for, and releases it when the
+/// rule or the network changes. The connection comes first: with the server out of reach the
+/// cause is the connection, whatever the rule says.
+const fn gated(state: State, server: Link, verdict: Verdict) -> Option<Event> {
+    match (state, server, verdict) {
+        (State::Queued(Queued::Ready), Link::Unreachable, _) => Some(BLOCK),
+        (
+            State::Queued(Queued::Ready | Queued::Waiting(Waiting::Connection)),
+            Link::Reachable,
+            Verdict::Hold,
+        ) => Some(HOLD),
+        (State::Queued(Queued::Waiting(Waiting::Connection)), Link::Reachable, Verdict::Allow)
+        | (State::Queued(Queued::Waiting(Waiting::UnmeteredNetwork)), _, Verdict::Allow) => {
             Some(Event::Unblocked)
         }
         _ => None,
@@ -213,6 +230,7 @@ impl Run {
             revision: shared.downloads.subscribe(),
             server: reach.current(),
             reach,
+            policy: shared.gear.policy.watch(),
             tasks: JoinSet::new(),
             handles: HashMap::new(),
             scope,
@@ -238,6 +256,7 @@ impl Run {
         tokio::select! {
             _ = self.revision.changed() => {}
             seen = self.reach.changed() => self.server = seen.unwrap_or(self.server),
+            _ = self.policy.changed() => {}
             joined = self.tasks.join_next(), if !self.tasks.is_empty() => self.joined(joined),
         }
     }
@@ -261,10 +280,24 @@ impl Run {
 
     fn gate(&self, queue: &[Record]) {
         let downloads = &self.shared.downloads;
+        let terms = self.shared.gear.policy.current();
         let held = queue
             .iter()
-            .filter_map(|record| Some((&record.chapter, gated(record.state, self.server)?)));
+            .filter_map(|record| Some((&record.chapter, self.event_for(terms, record)?)));
         held.for_each(|(chapter, event)| downloads.report(chapter, event).map_or((), drop));
+    }
+
+    fn event_for(&self, terms: Terms, record: &Record) -> Option<Event> {
+        gated(record.state, self.server, self.verdict(terms, record))
+    }
+
+    /// What the rule of the book type says about a queued chapter; only a queued chapter is
+    /// asked, so a long queue of finished ones costs no lookup.
+    fn verdict(&self, terms: Terms, record: &Record) -> Verdict {
+        match record.state {
+            State::Queued(_) => terms.verdict(self.shared.gear.kinds.book_type_of(&record.chapter)),
+            _ => Verdict::Allow,
+        }
     }
 
     /// Takes the ready chapters, in queue order, up to the free slots; none while the server is
