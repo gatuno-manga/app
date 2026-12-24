@@ -46,6 +46,29 @@ mirror outage fails resolution, and its checksums come from the same origin, so 
 integrity control. A future native release job must not use `setup-native` as it is, nor the
 mirror.
 
+Gradle verifies every dependency, plugin and build-logic artifact against
+`android-native/gradle/verification-metadata.xml` (sha256, `strict` by default: a checksum
+mismatch or an artifact with no entry fails the build). The checksums were taken from Maven
+Central and Google, so a stale or compromised mirror, or a re-published artifact, fails CI
+instead of passing. Signatures are not verified (`verify-signatures` is off: most artifacts
+are unsigned or signed by keys the file would have to trust blindly). Not covered: what
+Robolectric downloads into `~/.m2/repository` when a unit test starts (the `android-all` jar
+and the native runtime; Robolectric fetches them itself, outside Gradle) and the Rust crates
+(`Cargo.lock`). Dependencies must be pinned: a dynamic (`1.+`) or `-SNAPSHOT` version has no
+stable checksum and cannot be verified.
+
+When a dependency, plugin or the Gradle wrapper changes (a version bump in
+`libs.versions.toml`, a new library), the build fails with "Dependency verification failed".
+Run `just gradle-verification-update` in the `ci-native` shell, review the diff (every new or
+changed checksum must belong to the dependency you touched; an unexpected change to an
+unchanged version is a re-published artifact: stop and investigate) and commit the file with
+the change. The recipe starts from an empty Gradle home and without the mirror, deletes the
+file and rewrites it from the tasks CI runs (`just native-check`, `native-build` and
+`native-release-bindings`); when a CI job starts resolving a new configuration, add its task to
+the recipe. A dependency-update bot must run the recipe too, or its pull requests fail until
+someone does. Never fix a failure with `--dependency-verification=off` or by editing a checksum
+by hand.
+
 `ci / native-instrumented` runs the instrumented tests of every module on an
 emulator (`just native-instrumented`, in the `ci-native-emulator` shell). It
 always starts, but its first step compares the changed files with `android-native/`,
