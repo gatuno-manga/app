@@ -83,6 +83,43 @@ fn an_image_keeps_http_https_and_plain_relative_references() {
 }
 
 #[test]
+fn a_relative_image_reference_with_a_hostile_escape_is_denied() {
+    for denied in [
+        "..;/x.png",
+        "a/..;x=1/y.png",
+        "%252e%252e/x",
+        "a%252fb.png",
+        "file%3A//x",
+        "file%3a//x",
+        "%2e%2e/x",
+        "a%2Fb.png",
+        "a%5Cb.png",
+        "a%00b.png",
+        "a%0ab.png",
+        "a%7fb.png",
+        "100%.png",
+        "a%zzb.png",
+        "a%2",
+    ] {
+        assert!(image_source(denied).is_none(), "{denied:?}");
+    }
+}
+
+#[test]
+fn an_encoded_space_and_other_plain_escapes_stay_legal() {
+    for allowed in [
+        "a/b%20c.png",
+        "images/1.png",
+        "%C3%A9.png",
+        "a;b/c.png",
+        "a/.hidden",
+    ] {
+        let source = image_source(allowed).expect(allowed);
+        assert_eq!(source.as_str(), allowed, "the value is never decoded");
+    }
+}
+
+#[test]
 fn entity_and_tab_tricks_do_not_pass_in_a_document() {
     let tricks = [
         "<a href=\"&#106;avascript:alert(1)\">go</a>",

@@ -115,10 +115,32 @@ fn scheme_kind(head: &str, rest: &str) -> Reference {
 fn is_plain_relative(value: &str) -> bool {
     let path = value.split(['?', '#']).next().unwrap_or("");
     let absolute = path.starts_with(['/', '\\']);
-    !absolute && path.split(['/', '\\']).all(|segment| !is_parent(segment))
+    !absolute
+        && path.split(['/', '\\']).all(|segment| !is_parent(segment))
+        && !has_hostile_escape(value)
 }
 
-/// `..`, also spelled with percent-encoded dots.
+/// `..`, also spelled with percent-encoded dots, or with a path parameter (`..;x`) that a
+/// server-style normaliser strips before it reads the segment.
 fn is_parent(segment: &str) -> bool {
-    segment.to_ascii_lowercase().replace("%2e", ".") == ".."
+    let decoded = segment.to_ascii_lowercase().replace("%2e", ".");
+    let name = decoded.split(';').next().unwrap_or("");
+    name == ".."
+}
+
+/// A percent escape that would change what a reader of the path sees once decoded: an encoded
+/// `.`, `/`, `\`, `:`, `%` (a double encoding) or control character, or a `%` that is not an
+/// escape at all. Any other escape stays legal: `%20` for a space is how a relative reference
+/// names a file with a space in it, and decoding it cannot make a new segment, scheme or
+/// parent. The reference is never decoded here, and the resolver must not decode it either.
+fn has_hostile_escape(value: &str) -> bool {
+    value.split('%').skip(1).any(|rest| {
+        rest.get(..2)
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+            .is_none_or(is_hostile)
+    })
+}
+
+const fn is_hostile(decoded: u8) -> bool {
+    matches!(decoded, b'.' | b'/' | b'\\' | b':' | b'%') || decoded.is_ascii_control()
 }
