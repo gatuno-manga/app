@@ -112,4 +112,15 @@ impl Content {
     pub async fn authors(&self) -> Result<Loaded<Vec<Named>>, ContentError> {
         self.labels.authors().await
     }
+
+    /// Deletes the stored tag and author lists, for the sign-out sequence of the app crate and a
+    /// change of user: the server filters them by the sensitive-content weight of the user, so
+    /// another user, or a guest offline, must not be served them. Cached books and chapters stay
+    /// (see `BOOK-O6`).
+    ///
+    /// # Errors
+    /// [`CacheError`] when a stored list may remain.
+    pub fn clear_lists(&self) -> Result<(), CacheError> {
+        self.labels.clear()
+    }
 }

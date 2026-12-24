@@ -168,6 +168,10 @@ impl CoverKeeper for Pins {
     fn evict_stale(&self, _now: SystemTime) -> Result<usize, CacheError> {
         Ok(0)
     }
+
+    fn clear_unreferenced(&self) -> Result<usize, CacheError> {
+        Ok(0)
+    }
 }
 
 /// Everything a test touches.
