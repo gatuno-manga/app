@@ -9,6 +9,7 @@ mod link;
 mod model;
 mod offline;
 mod ports;
+mod progress;
 mod session;
 
 pub use crate::domain::builder::{Builder, Event, Kind, Opening};
@@ -22,6 +23,7 @@ pub use crate::domain::ports::{
     ChapterManifests, DownloadedChapter, DownloadedChapters, PageFailure, PageFiles, PageRequest,
     PortFuture, ServerReach, Watcher, Watching,
 };
+pub use crate::domain::progress::{ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure};
 pub use crate::domain::session::{
     ContentType, Loaded, NotReady, PageError, PageInfo, Source, State,
 };

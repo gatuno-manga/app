@@ -13,6 +13,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use crate::application::live::{Live, Refresh, Update, keep};
+use crate::application::reporting::{Flusher, Reporter};
 use crate::application::session::{Ports, Session, Unopened};
 use crate::domain::{Loaded, Offline, PageError, Reach, Source, State, Watcher};
 
@@ -21,8 +22,9 @@ use crate::domain::{Loaded, Offline, PageError, Reach, Source, State, Watcher};
 pub struct Start {
     /// The chapter.
     pub chapter: ChapterId,
-    /// The page it opens at; 0 when the destination gave none.
-    pub page: u32,
+    /// The page it opens at. `None` when the destination gave none: the page kept in `progress`
+    /// for the chapter then, or 0 when there is none.
+    pub page: Option<u32>,
 }
 
 /// Whether the object takes commands.
@@ -50,6 +52,8 @@ struct Current {
     /// Counts the loads, so a load that was replaced cannot publish.
     generation: u64,
     session: Option<Arc<Session>>,
+    /// The reports of the session; it ends with the session, which flushes them.
+    reporter: Option<Reporter>,
     load: Option<JoinHandle<()>>,
     /// What keeps the open chapter true (`live`).
     live: Option<JoinHandle<()>>,
@@ -69,6 +73,7 @@ impl Current {
     /// Ends the session and the load in flight.
     fn stop(&mut self) {
         self.session = None;
+        self.reporter = None;
         self.loading = None;
         let load = self.load.take();
         load.iter().for_each(JoinHandle::abort);
@@ -122,6 +127,7 @@ impl Screen {
             start,
             generation: 0,
             session: None,
+            reporter: None,
             load: None,
             live: None,
             loading: None,
@@ -172,6 +178,33 @@ impl Screen {
     /// every later command do nothing. The state stays at what it was.
     pub fn close(&self) {
         close(&self.shared);
+    }
+
+    /// The "page visible" command: `page` is on screen. It reports the page to `progress` for
+    /// the session of the open chapter and returns at once, before anything is stored. It does
+    /// nothing while no chapter is open and after the close.
+    pub fn page_visible(&self, page: u32) {
+        when_open(&self.shared, |current| visible(current, page));
+    }
+
+    /// The page the reader is on: the one the object opened at (the kept page when the
+    /// destination gave none) until a page becomes visible; while the chapter loads, the page
+    /// the destination gave, else 0.
+    #[must_use]
+    pub fn current_page(&self) -> u32 {
+        let current = locked(&self.shared.current);
+        let opening = current.start.page.unwrap_or(0);
+        current.reporter.as_ref().map_or(opening, Reporter::page)
+    }
+
+    /// Returns when every report made before the call is stored, or the session stopped
+    /// reporting. The screen never needs it; a caller that wants to know what is kept does.
+    pub async fn flush(&self) {
+        let flusher = locked(&self.shared.current)
+            .reporter
+            .as_ref()
+            .map(Reporter::flusher);
+        waited(flusher).await;
     }
 
     /// The file of page `position` of the open chapter.
@@ -240,6 +273,16 @@ fn when_open(shared: &Shared, act: impl FnOnce(&mut Current)) {
     }
 }
 
+fn visible(current: &Current, page: u32) {
+    current.reporter.iter().for_each(|each| each.visible(page));
+}
+
+async fn waited(flusher: Option<Flusher>) {
+    if let Some(each) = flusher {
+        each.wait().await;
+    }
+}
+
 fn close(shared: &Shared) {
     when_open(shared, |current| current.close(&shared.epoch));
 }
@@ -253,7 +296,10 @@ fn begin(shared: &Arc<Shared>) {
 }
 
 fn retarget(shared: &Arc<Shared>, current: &mut Current, chapter: ChapterId) {
-    current.start = Start { chapter, page: 0 };
+    current.start = Start {
+        chapter,
+        page: Some(0),
+    };
     restart(shared, current, Trigger::Open);
 }
 
@@ -296,7 +342,8 @@ fn start_load(shared: &Arc<Shared>, current: &mut Current, trigger: Trigger) {
 /// with the load it belongs to: a Retry, a chapter change and the close abort it.
 async fn load(shared: Arc<Shared>, (generation, trigger): (u64, Trigger), start: Start) {
     let reach = shared.ports.server.watch();
-    let found = Session::open(shared.ports.clone(), &start.chapter, start.page).await;
+    let page = opening_page(&shared.ports, &start).await;
+    let found = Session::open(shared.ports.clone(), &start.chapter, page).await;
     let offline = matches!(found, Err(Unopened::Offline));
     let outcome = Outcome {
         generation,
@@ -354,6 +401,21 @@ struct Outcome {
     found: Result<Session, Unopened>,
 }
 
+/// The page a load opens at: the one given, else the one `progress` kept, read off the async
+/// threads.
+async fn opening_page(ports: &Ports, start: &Start) -> u32 {
+    match start.page {
+        Some(page) => page,
+        None => kept(ports, &start.chapter).await,
+    }
+}
+
+async fn kept(ports: &Ports, chapter: &ChapterId) -> u32 {
+    let (log, chapter) = (Arc::clone(&ports.progress), chapter.clone());
+    let found = tokio::task::spawn_blocking(move || log.kept_page(&chapter)).await;
+    found.ok().flatten().unwrap_or(0)
+}
+
 /// Publishes what a load found, unless the load was replaced or the object closed.
 fn publish(shared: &Arc<Shared>, outcome: Outcome) {
     when_open(shared, |current| apply(shared, current, outcome));
@@ -394,6 +456,11 @@ fn counted(trigger: Trigger, before: Option<Offline>) -> Offline {
 
 fn adopt(shared: &Arc<Shared>, current: &mut Current, session: Session) -> State {
     let loaded = session.loaded().clone();
+    current.reporter = Some(Reporter::start(
+        &shared.ports.progress,
+        &shared.runtime,
+        &loaded,
+    ));
     let refresh = match loaded.source {
         Source::Downloaded => Refresh::Wanted,
         Source::Online => Refresh::NotWanted,

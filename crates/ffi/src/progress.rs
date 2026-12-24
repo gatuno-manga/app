@@ -28,7 +28,8 @@ impl Progress {
         }
     }
 
-    /// The crate's object, for the sign-out sequence of the app crate.
+    /// The crate's object, for the crates built over it (the reader reports to it) and for the
+    /// sign-out sequence of the app crate.
     pub(crate) fn inner(&self) -> Arc<gatuno_progress::Progress> {
         Arc::clone(&self.inner)
     }

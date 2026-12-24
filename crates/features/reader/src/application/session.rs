@@ -13,7 +13,8 @@ use tokio::sync::watch;
 
 use crate::domain::{
     ChapterManifests, DownloadedChapter, DownloadedChapters, Held, Links, Loaded, Neighbours,
-    NotReady, PageError, PageFailure, PageFiles, PageRequest, Reach, ServerReach, Source,
+    NotReady, PageError, PageFailure, PageFiles, PageRequest, ProgressLog, Reach, ServerReach,
+    Source,
 };
 
 /// What a session is built over.
@@ -25,6 +26,8 @@ pub struct Ports {
     pub manifests: Arc<dyn ChapterManifests>,
     /// The page cache.
     pub pages: Arc<dyn PageFiles>,
+    /// The reports of what is read, and the kept page (`progress`).
+    pub progress: Arc<dyn ProgressLog>,
     /// Whether the server answers.
     pub server: Arc<dyn ServerReach>,
 }

@@ -13,6 +13,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gatuno_content::{Content, StoredCovers, Wiring as ContentWiring};
+use gatuno_core::UserId;
 use gatuno_core::{ChapterId, ServerAddress};
 use gatuno_downloads::{
     ByteCount, Downloads, FileName, FileRecord, Reading, Record, Records, State, StoredRecords,
@@ -21,6 +22,7 @@ use gatuno_downloads::{
 use gatuno_http::{Config, Http, Reachability};
 use gatuno_images::{Directories, Images};
 use gatuno_preferences::{SensitiveContent, Settings};
+use gatuno_progress::Progress;
 use gatuno_reader::application::Screen;
 use gatuno_reader::domain::State as Shown;
 use gatuno_reader::{Reader, Wiring};
@@ -60,6 +62,10 @@ pub struct Rig {
     pub content: Arc<Content>,
     /// The downloads object.
     pub downloads: Arc<Downloads>,
+    /// Reading progress, over the same store and session.
+    pub progress: Arc<Progress>,
+    /// The session of the device: a test changes the scope with it.
+    pub session: Arc<Session>,
     /// The store.
     pub database: Arc<gatuno_store::Database>,
     /// The download directory.
@@ -78,6 +84,24 @@ impl std::fmt::Debug for Rig {
 
 /// A reader over a server that has the book `AKIRA`.
 pub async fn rig() -> Rig {
+    rig_as(TestAuth::SignedOut).await
+}
+
+/// The id of the signed-in user of [`rig_signed_in`].
+pub const ADA: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+
+/// As [`rig`], with a user signed in.
+pub async fn rig_signed_in() -> Rig {
+    let user_id = UserId::new(ADA).expect("id");
+    rig_as(TestAuth::SignedIn {
+        user_id,
+        roles: Vec::new(),
+        expires_at: u64::MAX,
+    })
+    .await
+}
+
+async fn rig_as(auth: TestAuth) -> Rig {
     let api = HttpMock::start().await;
     let book = json!({"data": book_json(), "meta": null, "links": null});
     serve(
@@ -86,11 +110,16 @@ pub async fn rig() -> Rig {
         ResponseTemplate::new(200).set_body_json(&book),
     )
     .await;
-    let sets = [Content::set(), Downloads::set(), Images::set()];
+    let sets = [
+        Content::set(),
+        Downloads::set(),
+        Images::set(),
+        Progress::set(),
+    ];
     let database = Arc::new(in_memory_store(&sets).expect("store"));
     let (root, downloaded) = (TempDir::new().expect("dir"), TempDir::new().expect("dir"));
     let uri = api.uri();
-    let rig = assemble(api, &uri, (database, root, downloaded));
+    let rig = assemble(api, &uri, (database, root, downloaded, auth));
     rig.content
         .book_details(&gatuno_core::BookId::new(AKIRA).expect("id"))
         .await
@@ -119,7 +148,11 @@ impl Rig {
             downloaded,
             ..
         } = self;
-        let rig = assemble(api, address, (database, root, downloaded));
+        let rig = assemble(
+            api,
+            address,
+            (database, root, downloaded, TestAuth::SignedOut),
+        );
         rig.http.set_reachability(Reachability::Unreachable);
         rig
     }
@@ -128,13 +161,14 @@ impl Rig {
 fn assemble(
     api: HttpMock,
     server: &str,
-    kept: (Arc<gatuno_store::Database>, TempDir, TempDir),
+    kept: (Arc<gatuno_store::Database>, TempDir, TempDir, TestAuth),
 ) -> Rig {
-    let (database, root, downloaded) = kept;
+    let (database, root, downloaded, auth) = kept;
     let address = ServerAddress::new(server).expect("address");
     let secrets = Arc::new(FakeSecretStore::new());
-    let session = Session::with_auth_state(secrets, address.origin().clone(), &TestAuth::SignedOut);
+    let session = Session::with_auth_state(secrets, address.origin().clone(), &auth);
     let session = Arc::new(session.expect("session"));
+    let kept_session = Arc::clone(&session);
     let config = Config::new(Arc::clone(&session), Some(address), "device-1");
     let http = Arc::new(Http::build(config).expect("client"));
     let images = Arc::new(Images::build(
@@ -145,6 +179,7 @@ fn assemble(
         Arc::clone(&database),
         Arc::clone(&http),
     ));
+    let progress = Arc::new(Progress::build(Arc::clone(&database), Arc::clone(&session)));
     let content = Arc::new(Content::build(ContentWiring {
         database: Arc::clone(&database),
         session,
@@ -163,6 +198,7 @@ fn assemble(
         content: Arc::clone(&content),
         reading,
         images,
+        progress: Arc::clone(&progress),
         http: Arc::clone(&http),
         runtime: Handle::current(),
     });
@@ -172,6 +208,8 @@ fn assemble(
         reader,
         content,
         downloads,
+        progress,
+        session: kept_session,
         database,
         downloaded,
         root,
