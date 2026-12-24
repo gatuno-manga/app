@@ -148,7 +148,7 @@ pub enum TextBlock {
         spans: Vec<TextSpan>,
     },
     /// A list.
-    List {
+    ListBlock {
         /// Bulleted or numbered.
         kind: TextListKind,
         /// The items, in order.
@@ -256,7 +256,7 @@ fn list(kind: model::ListKind, items: &[Vec<model::Block>]) -> TextBlock {
             blocks: blocks(item),
         })
         .collect();
-    TextBlock::List { kind, items }
+    TextBlock::ListBlock { kind, items }
 }
 
 fn spans(list: &[model::Span]) -> Vec<TextSpan> {
