@@ -5,6 +5,7 @@ pub mod file;
 pub mod limits;
 pub mod ports;
 pub mod record;
+pub mod rules;
 pub mod state;
 pub mod transfer;
 
@@ -13,6 +14,7 @@ pub use crate::domain::file::{ByteCount, FileName, FileRecord, Finished, Invalid
 pub use crate::domain::limits::{Limits, MIN_FREE};
 pub use crate::domain::ports::{Catalog, CatalogPage, Files, PortFuture, Records};
 pub use crate::domain::record::{Held, Record, Selection, Summary, Tally, Totals};
+pub use crate::domain::rules::{Bearer, Kinds, Policy, PolicyWatch, Terms, Verdict};
 pub use crate::domain::state::{
     Change, Completeness, Event, Failure, Integrity, Progress, Queued, Refused, Request, State,
     Waiting, event, reconcile, request,
