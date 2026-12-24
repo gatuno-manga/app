@@ -673,6 +673,9 @@ pub enum ReaderDocumentError {
     /// The file is over the maximum size.
     #[error("document too large")]
     TooLarge,
+    /// The file did not arrive in time.
+    #[error("timeout")]
+    Timeout,
     /// The response is not a file of the format of the chapter.
     #[error("not the format")]
     NotTheFormat,
@@ -702,6 +705,7 @@ impl From<model::DocumentError> for ReaderDocumentError {
             model::DocumentError::Superseded => Self::Superseded,
             model::DocumentError::Offline => Self::Offline,
             model::DocumentError::TooLarge => Self::TooLarge,
+            model::DocumentError::Timeout => Self::Timeout,
             model::DocumentError::NotTheFormat => Self::NotTheFormat,
             model::DocumentError::Miss => Self::Miss,
             model::DocumentError::Code(code) => Self::Shared { code },

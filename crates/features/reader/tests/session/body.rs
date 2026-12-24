@@ -20,6 +20,7 @@ use super::common::{
     PDF, chapter, document_chapter, download_files, mount, mount_images, rig, run, serve, settled,
     text_chapter, unreachable,
 };
+use super::raw;
 
 fn loaded(state: &Shown) -> &gatuno_reader::domain::Loaded {
     match state {
@@ -331,5 +332,203 @@ fn the_document_cache_keeps_the_most_recent_files() {
         );
         assert!(!files[0].exists(), "the oldest left");
         assert!(files[KEPT_FILES].exists());
+    });
+}
+
+fn parts_in(directory: &std::path::Path) -> usize {
+    let found = std::fs::read_dir(directory);
+    let names = found.into_iter().flatten().filter_map(Result::ok);
+    names
+        .filter(|entry| entry.path().extension().is_some_and(|each| each == "part"))
+        .count()
+}
+
+fn pdf_request(source: &str) -> DocumentRequest {
+    DocumentRequest {
+        source: source.to_owned(),
+        format: DocumentFormat::Pdf,
+        declared: None,
+    }
+}
+
+/// The head of a `200` that has no `Content-Length`: the body is chunked, so the limit is only
+/// the count of the bytes that arrive.
+fn chunked(first_chunk: &[u8]) -> Vec<u8> {
+    let mut sent =
+        b"HTTP/1.1 200 OK\r\ncontent-type: application/pdf\r\ntransfer-encoding: chunked\r\n\r\n"
+            .to_vec();
+    sent.extend_from_slice(format!("{:x}\r\n", first_chunk.len()).as_bytes());
+    sent.extend_from_slice(first_chunk);
+    sent.extend_from_slice(b"\r\n");
+    sent
+}
+
+async fn spin_until_part(directory: &std::path::Path) {
+    while parts_in(directory) == 0 {
+        tokio::task::yield_now().await;
+    }
+}
+
+async fn until_part_exists(directory: &std::path::Path) {
+    let waiting = spin_until_part(directory);
+    let found = tokio::time::timeout(Duration::from_secs(10), waiting).await;
+    found.expect("the part file is written");
+}
+
+async fn fetch_task(documents: Arc<DiskDocuments>) -> Result<PathBuf, DocumentFailure> {
+    documents.fetch(&pdf_request("/a.pdf")).await
+}
+
+fn pdf_script() -> raw::Script {
+    let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", PDF.len());
+    raw::Script {
+        first: [head.as_bytes(), PDF].concat(),
+        then: Some(Vec::new()),
+    }
+}
+
+fn heads_of(server: &raw::Raw) -> String {
+    server.heads.lock().expect("lock").join("")
+}
+
+#[test]
+fn a_cancelled_download_leaves_no_part_file() {
+    run(async {
+        let server = raw::serve(raw::Script {
+            first: chunked(b"%PDF-1.7 half of the body"),
+            then: None,
+        })
+        .await;
+        let directory = tempfile::TempDir::new().expect("dir");
+        let documents = Arc::new(DiskDocuments::new(
+            raw::client(&server.address),
+            directory.path().to_path_buf(),
+        ));
+        let asked = Arc::clone(&documents);
+        let task = tokio::spawn(fetch_task(asked));
+        server.sent.notified().await;
+        until_part_exists(directory.path()).await;
+        task.abort();
+        assert!(task.await.expect_err("cancelled").is_cancelled());
+        assert_eq!(parts_in(directory.path()), 0);
+        assert_eq!(std::fs::read_dir(directory.path()).expect("dir").count(), 0);
+    });
+}
+
+#[test]
+fn a_download_that_passes_its_deadline_is_a_timeout_and_leaves_nothing() {
+    run(async {
+        let server = raw::serve(raw::Script {
+            first: chunked(b"%PDF-1.7 drip"),
+            then: None,
+        })
+        .await;
+        let directory = tempfile::TempDir::new().expect("dir");
+        let documents =
+            DiskDocuments::new(raw::client(&server.address), directory.path().to_path_buf())
+                .with_deadline(Duration::from_millis(100));
+        let answer = documents.fetch(&pdf_request("/a.pdf")).await;
+        assert_eq!(answer, Err(DocumentFailure::Timeout));
+        assert_eq!(std::fs::read_dir(directory.path()).expect("dir").count(), 0);
+    });
+}
+
+#[test]
+fn part_files_of_a_previous_run_are_swept_when_the_cache_is_built() {
+    run(async {
+        let rig = rig().await;
+        let directory = tempfile::TempDir::new().expect("dir");
+        let kept = directory.path().join("a-document.pdf");
+        std::fs::write(&kept, PDF).expect("file");
+        std::fs::write(directory.path().join("abc.pdf.0.part"), PDF).expect("part");
+        std::fs::write(directory.path().join("def.epub.3.part"), PDF).expect("part");
+        let _documents = DiskDocuments::new(Arc::clone(&rig.http), directory.path().to_path_buf());
+        assert_eq!(parts_in(directory.path()), 0);
+        assert!(kept.exists(), "a finished file stays");
+    });
+}
+
+#[test]
+fn a_streamed_body_over_the_limit_with_no_content_length_is_refused_and_leaves_nothing() {
+    run(async {
+        let mut body = chunked(&[b'x'; 64]);
+        body.extend_from_slice(b"40\r\n");
+        body.extend_from_slice(&[b'y'; 64]);
+        body.extend_from_slice(b"\r\n0\r\n\r\n");
+        let server = raw::serve(raw::Script {
+            first: body,
+            then: Some(Vec::new()),
+        })
+        .await;
+        let directory = tempfile::TempDir::new().expect("dir");
+        let documents =
+            DiskDocuments::new(raw::client(&server.address), directory.path().to_path_buf())
+                .with_limit(100);
+        let answer = documents.fetch(&pdf_request("/a.pdf")).await;
+        assert_eq!(answer, Err(DocumentFailure::TooLarge));
+        assert_eq!(std::fs::read_dir(directory.path()).expect("dir").count(), 0);
+    });
+}
+
+#[test]
+fn a_content_length_over_the_limit_is_refused_whatever_follows_and_leaves_nothing() {
+    run(async {
+        let server = raw::serve(raw::Script {
+            first: b"HTTP/1.1 200 OK\r\ncontent-length: 999999999\r\n\r\n%PDF-1.7".to_vec(),
+            then: None,
+        })
+        .await;
+        let directory = tempfile::TempDir::new().expect("dir");
+        let documents =
+            DiskDocuments::new(raw::client(&server.address), directory.path().to_path_buf());
+        let answer = documents.fetch(&pdf_request("/a.pdf")).await;
+        assert_eq!(answer, Err(DocumentFailure::TooLarge));
+        assert_eq!(std::fs::read_dir(directory.path()).expect("dir").count(), 0);
+    });
+}
+
+#[test]
+fn a_document_on_another_host_gets_no_credentials_but_the_server_gets_them() {
+    run(async {
+        let (own, other) = (
+            raw::serve(pdf_script()).await,
+            raw::serve(pdf_script()).await,
+        );
+        let directory = tempfile::TempDir::new().expect("dir");
+        let documents =
+            DiskDocuments::new(raw::client(&own.address), directory.path().to_path_buf());
+        documents
+            .fetch(&pdf_request("/own.pdf"))
+            .await
+            .expect("own");
+        documents
+            .fetch(&pdf_request(&format!("{}/other.pdf", other.address)))
+            .await
+            .expect("other");
+        let (own_head, other_head) = (heads_of(&own), heads_of(&other));
+        assert!(
+            own_head.contains("x-device-id"),
+            "the server gets the device id"
+        );
+        assert!(!other_head.contains("x-device-id"));
+        assert!(!other_head.contains("authorization"));
+        assert!(!other_head.contains("cookie"));
+    });
+}
+
+#[test]
+fn two_requests_for_one_document_fetch_it_once() {
+    run(async {
+        let rig = rig().await;
+        let answer = ResponseTemplate::new(200)
+            .set_body_raw(PDF.to_vec(), "application/pdf")
+            .set_delay(Duration::from_millis(200));
+        serve(&rig.api, "/files/slow.pdf", answer).await;
+        let directory = tempfile::TempDir::new().expect("dir");
+        let documents = DiskDocuments::new(Arc::clone(&rig.http), directory.path().to_path_buf());
+        let request = pdf_request("/files/slow.pdf");
+        let (first, second) = tokio::join!(documents.fetch(&request), documents.fetch(&request));
+        assert_eq!(first.expect("first"), second.expect("second"));
+        assert_eq!(rig.api.request_count("/files/slow.pdf").await, 1);
     });
 }

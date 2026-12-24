@@ -1553,7 +1553,7 @@ above (#378).
   cache sweeps what it does not know, and refuses what is not an image). The
   fetch is streamed to a part file, refused above 128 MiB (declared or reached),
   checked against the first bytes of the format (`%PDF-`, ZIP header) and
-  renamed into place; at most four files stay, least recently used first. It is
+  renamed into place; at most four files stay (a `.part` file is removed when its download ends or is dropped, and swept at start), least recently used first. It is
   read only while the server answers (d53), and a file gone when it is answered
   is fetched once more and then fails (d47). A text chapter needs no file: the
   session parses its text (limits of #477) and the loaded state carries the

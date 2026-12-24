@@ -124,6 +124,7 @@ const fn refused(failure: DocumentFailure) -> DocumentError {
         DocumentFailure::TooLarge => DocumentError::TooLarge,
         DocumentFailure::NotADocument => DocumentError::NotTheFormat,
         DocumentFailure::Unreachable => DocumentError::Offline,
+        DocumentFailure::Timeout => DocumentError::Timeout,
         DocumentFailure::Code(code) => DocumentError::Code(code),
         DocumentFailure::Miss => DocumentError::Miss,
     }

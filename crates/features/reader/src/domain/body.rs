@@ -92,6 +92,8 @@ pub enum DocumentError {
     Offline,
     /// The file is over the maximum size.
     TooLarge,
+    /// The file did not arrive in time.
+    Timeout,
     /// The response is not a file of the format of the chapter.
     NotTheFormat,
     /// The file cannot be had.

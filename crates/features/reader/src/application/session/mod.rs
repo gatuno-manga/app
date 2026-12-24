@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gatuno_content::{ChapterContent, ContentError, Loaded as Fetched, Manifest, Origin};
-use gatuno_core::ChapterId;
+use gatuno_core::{ChapterId, ErrorCode};
 
 use crate::domain::{
     ChapterManifests, DocumentFiles, DocumentRequest, DownloadedChapter, DownloadedChapters,
@@ -83,14 +83,23 @@ impl Session {
     /// [`Unopened`] says why there is no session.
     pub async fn open(ports: Ports, chapter: &ChapterId, page: u32) -> Result<Self, Unopened> {
         match ports.downloads.open(chapter).await {
-            Some(found) => Ok(Self::downloaded(ports, &found, page)),
+            Some(found) => Self::downloaded(ports, &found, page).await,
             None => online(ports, chapter, page).await,
         }
     }
 
-    fn downloaded(ports: Ports, found: &DownloadedChapter, page: u32) -> Self {
-        let loaded = Loaded::of(&found.manifest, (Source::Downloaded, page), &*ports.texts);
-        Self::new(ports, loaded, Plan::Downloaded(found.files.clone()))
+    async fn downloaded(
+        ports: Ports,
+        found: &DownloadedChapter,
+        page: u32,
+    ) -> Result<Self, Unopened> {
+        let opened = (Source::Downloaded, page);
+        let loaded = loaded_of(&ports.texts, &found.manifest, opened).await?;
+        Ok(Self::new(
+            ports,
+            loaded,
+            Plan::Downloaded(found.files.clone()),
+        ))
     }
 
     fn new(ports: Ports, loaded: Loaded, plan: Plan) -> Self {
@@ -265,9 +274,21 @@ impl Session {
 async fn online(ports: Ports, chapter: &ChapterId, page: u32) -> Result<Session, Unopened> {
     let fetched = ports.manifests.manifest(chapter).await.map_err(failed)?;
     openable(&fetched)?;
-    let loaded = Loaded::of(&fetched.value, (Source::Online, page), &*ports.texts);
+    let loaded = loaded_of(&ports.texts, &fetched.value, (Source::Online, page)).await?;
     let plan = Plan::Online(urls_of(&fetched.value.content));
     Ok(Session::new(ports, loaded, plan))
+}
+
+/// The loaded state of a manifest. A text is parsed (up to 2 MiB of markup), so the work runs off
+/// the async threads.
+async fn loaded_of(
+    texts: &Arc<dyn TextParsing>,
+    manifest: &Manifest,
+    opened: (Source, u32),
+) -> Result<Loaded, Unopened> {
+    let (texts, manifest) = (Arc::clone(texts), manifest.clone());
+    let parsed = tokio::task::spawn_blocking(move || Loaded::of(&manifest, opened, &*texts)).await;
+    parsed.map_err(|_| Unopened::Failed(Failure::Code(ErrorCode::Transient)))
 }
 
 /// Whether a manifest can be opened now. A cached manifest of an image or document chapter says

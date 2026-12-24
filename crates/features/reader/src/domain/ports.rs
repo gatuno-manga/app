@@ -119,6 +119,8 @@ pub enum DocumentFailure {
     NotADocument,
     /// The server does not answer; the cache is not read then (decision 53).
     Unreachable,
+    /// The body did not arrive within the deadline of one download.
+    Timeout,
     /// The server answered with a failure that has a shared code.
     Code(ErrorCode),
     /// Any other cause.

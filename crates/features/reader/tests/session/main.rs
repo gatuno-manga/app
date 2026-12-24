@@ -7,4 +7,5 @@ pub mod body;
 pub mod chapters;
 pub mod common;
 pub mod pages;
+pub mod raw;
 pub mod sources;
