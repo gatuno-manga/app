@@ -203,6 +203,7 @@ fn assemble(
         images,
         progress: Arc::clone(&progress),
         http: Arc::clone(&http),
+        documents: root.path().join("documents"),
         runtime: Handle::current(),
     });
     Rig {
@@ -427,4 +428,58 @@ pub async fn settled(screen: &Screen) -> Shown {
 /// The server stops answering, as `http` knows it.
 pub fn unreachable(rig: &Rig) {
     rig.http.set_reachability(Reachability::Unreachable);
+}
+
+/// A document file the server serves: the bytes of a PDF.
+pub const PDF: &[u8] = b"%PDF-1.7\nbody of the document";
+
+/// A text chapter as `GET /chapters/:id` sends it.
+pub fn text_chapter(number: u32, format: &str, content: &str) -> Value {
+    let target = chapter(number);
+    json!({"data": {"id": target.as_str(), "bookId": AKIRA, "title": format!("Chapter {number}"),
+        "index": number, "languageCode": "pt-BR", "contentType": "text",
+        "scrapingStatus": "ready", "content": content, "contentFormat": format},
+        "meta": null, "links": null})
+}
+
+/// A document chapter whose file is at `/files/<name>`.
+pub fn document_chapter(number: u32, format: &str, name: &str) -> Value {
+    let target = chapter(number);
+    json!({"data": {"id": target.as_str(), "bookId": AKIRA, "title": format!("Chapter {number}"),
+        "index": number, "languageCode": "pt-BR", "contentType": "document",
+        "scrapingStatus": "ready", "documentPath": format!("/files/{name}"),
+        "documentFormat": format},
+        "meta": null, "links": null})
+}
+
+/// Records chapter `number` as downloaded, the way the engine leaves it, with `files` under
+/// their relative names (none for a text chapter). The manifest is cached by the call.
+pub async fn download_files(rig: &Rig, number: u32, files: &[(&str, &[u8])]) -> Vec<PathBuf> {
+    rig.content
+        .chapter_manifest(&chapter(number))
+        .await
+        .expect("manifest");
+    let target = chapter(number);
+    let mut records = Vec::new();
+    let mut paths = Vec::new();
+    for (name, bytes) in files {
+        let file = rig.downloaded.path().join(target.as_str()).join(name);
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("directory");
+        std::fs::write(&file, bytes).expect("file");
+        records.push(FileRecord {
+            name: FileName::new(name).expect("name"),
+            length: Some(ByteCount::new(u64::try_from(bytes.len()).expect("length"))),
+        });
+        paths.push(file);
+    }
+    let record = Record {
+        chapter: target,
+        book: gatuno_core::BookId::new(AKIRA).expect("id"),
+        state: State::Done,
+        files: records,
+    };
+    StoredRecords::new(Arc::clone(&rig.database))
+        .save(&record)
+        .expect("record");
+    paths
 }

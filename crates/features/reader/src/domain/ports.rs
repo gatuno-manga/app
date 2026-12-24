@@ -5,8 +5,10 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
-use gatuno_content::{ContentError, Loaded, Manifest};
-use gatuno_core::ChapterId;
+use gatuno_content::{ContentError, DocumentFormat, Loaded, Manifest};
+use gatuno_core::{ChapterId, ErrorCode};
+
+use crate::domain::{Document, ParseError, TextFormat};
 
 use crate::domain::offline::{Held, Reach};
 
@@ -104,4 +106,62 @@ pub trait PageFiles: Send + Sync + fmt::Debug {
 
     /// Whether `file` is there, from its metadata.
     fn present(&self, file: &Path) -> bool;
+}
+
+/// The most bytes a document file fetched online may have: 128 MiB.
+///
+/// A document is one file the size of a book, so its limit is above the 20 MiB of a page image
+/// and below what a phone should hold for one chapter.
+pub const MAX_DOCUMENT_BYTES: u64 = 128 * 1024 * 1024;
+
+/// The parser of the text of a chapter (`ParseText`, #477), as the session sees it.
+pub trait TextParsing: Send + Sync + fmt::Debug {
+    /// Parses `input`, written in `format`.
+    ///
+    /// # Errors
+    ///
+    /// [`ParseError::TooLarge`] for an input over the limit of the parser.
+    fn parse(&self, format: TextFormat, input: &[u8]) -> Result<Document, ParseError>;
+}
+
+/// A document file asked of the document cache.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentRequest {
+    /// Where the file is: a path of the server or a full URL.
+    pub source: String,
+    /// PDF or EPUB, which names the file and is checked against its first bytes.
+    pub format: DocumentFormat,
+    /// The size the api declared, when it did: over [`MAX_DOCUMENT_BYTES`] it is refused
+    /// without a request.
+    pub declared: Option<u64>,
+}
+
+/// Why the document cache gave no file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DocumentFailure {
+    /// The file is over [`MAX_DOCUMENT_BYTES`].
+    TooLarge,
+    /// The response is not a file of the format asked for.
+    NotADocument,
+    /// The server does not answer; the cache is not read then (decision 53).
+    Unreachable,
+    /// The body did not arrive within the deadline of one download.
+    Timeout,
+    /// The server answered with a failure that has a shared code.
+    Code(ErrorCode),
+    /// Any other cause.
+    Miss,
+}
+
+/// The document cache and the disk under it.
+pub trait DocumentFiles: Send + Sync + fmt::Debug {
+    /// The file of a document: the cached copy while the server answers, else a download.
+    fn fetch<'port>(
+        &'port self,
+        request: &'port DocumentRequest,
+    ) -> PortFuture<'port, Result<PathBuf, DocumentFailure>>;
+
+    /// Reports that the file served for `request` was not there when it was opened: it is
+    /// dropped, and the next fetch downloads it again.
+    fn missing(&self, request: &DocumentRequest);
 }

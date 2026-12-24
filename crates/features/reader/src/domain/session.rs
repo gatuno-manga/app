@@ -5,7 +5,9 @@
 use gatuno_content::{ChapterContent, ChapterKind, Manifest, PageImage, Unfinished};
 use gatuno_core::{BookId, ChapterId, ErrorCode};
 
+use crate::domain::Body;
 use crate::domain::offline::{Links, Neighbour, Neighbours, Offline};
+use crate::domain::ports::TextParsing;
 
 /// How a chapter is delivered, which picks the reader the screen shows (`READ-C1`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -83,6 +85,9 @@ pub struct Loaded {
     pub pages: Vec<PageInfo>,
     /// The page to show first: the one the object was built with, held inside the chapter.
     pub start_page: u32,
+    /// What the chapter holds besides pages: the parsed text of a text chapter, or the format
+    /// of a document chapter, whose file is asked for apart (#753).
+    pub body: Body,
     /// The previous and the next chapter, with whether each can be opened now (`READ-O5`).
     /// Live: they change when the server stops or starts answering, when a neighbour is
     /// downloaded or removed, and (`READ-C28`) when a downloaded chapter that opened has its
@@ -91,9 +96,10 @@ pub struct Loaded {
 }
 
 impl Loaded {
-    /// The chapter of `manifest`, to be read from `source`, starting at `page`.
+    /// The chapter of `manifest`, to be read from `source`, starting at `page`. The text of a
+    /// text chapter is parsed by `texts`.
     #[must_use]
-    pub fn of(manifest: &Manifest, source: Source, page: u32) -> Self {
+    pub fn of(manifest: &Manifest, (source, page): (Source, u32), texts: &dyn TextParsing) -> Self {
         let pages = pages_of(&manifest.content);
         let last = u32::try_from(pages.len().saturating_sub(1)).unwrap_or(u32::MAX);
         Self {
@@ -104,6 +110,7 @@ impl Loaded {
             source,
             pages,
             start_page: page.min(last),
+            body: Body::of(&manifest.content, texts),
             neighbours: assumed(&Links::of(manifest)),
         }
     }

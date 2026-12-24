@@ -1624,6 +1624,18 @@ above (#378).
   cover pin of the owner `download`, which keeps the book row past the 90 days;
   without that pin the eviction takes the manifest too (tested against the real
   cache).
+- A document chapter (PDF or EPUB) gives its file the way a page does, with its
+  own port (#753): `ReaderScreen.document_file` answers the downloaded
+  `document.<fmt>`, else a copy fetched through the one HTTP client into a
+  Rust-owned `documents` directory beside the page cache (not in it: the page
+  cache sweeps what it does not know, and refuses what is not an image). The
+  fetch is streamed to a part file, refused above 128 MiB (declared or reached),
+  checked against the first bytes of the format (`%PDF-`, ZIP header) and
+  renamed into place; at most four files stay (a `.part` file is removed when its download ends or is dropped, and swept at start), least recently used first. It is
+  read only while the server answers (d53), and a file gone when it is answered
+  is fetched once more and then fails (d47). A text chapter needs no file: the
+  session parses its text (limits of #477) and the loaded state carries the
+  document, or the typed `TooLarge` refusal.
 - The page cache is read only while the server answers: while `http` says
   "unreachable", a page request fails as unreachable, reads no file and sends
   no request. Offline reading means downloads, as in v0.4.1 (d53).
