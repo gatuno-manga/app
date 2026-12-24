@@ -1,11 +1,12 @@
 //! The chapter port. `adapters` implements it over the HTTP client and the store.
 
 use std::fmt;
+use std::time::Duration;
 
 use gatuno_core::{BookId, ChapterId};
 
 use crate::domain::chapter::{Chapter, ChapterPage, ChapterQuery, Manifest};
-use crate::domain::error::{CacheError, ContentError};
+use crate::domain::error::{CacheError, ContentError, ManifestFailure};
 use crate::domain::page::Loaded;
 use crate::domain::ports::PortFuture;
 
@@ -27,6 +28,15 @@ pub trait ChapterRepository: Send + Sync + fmt::Debug {
         &'port self,
         chapter: &'port ChapterId,
     ) -> PortFuture<'port, Result<Loaded<Manifest>, ContentError>>;
+
+    /// One attempt to fetch the manifest of a chapter from the server, for a download: no
+    /// fallback to the cache, no retry, and `receive` as the time the server has to answer. It
+    /// is cached when the attempt gives one, as [`ChapterRepository::manifest`] does.
+    fn fetch_manifest<'port>(
+        &'port self,
+        chapter: &'port ChapterId,
+        receive: Duration,
+    ) -> PortFuture<'port, Result<Manifest, ManifestFailure>>;
 
     /// The cached chapter, with no call to the server.
     ///

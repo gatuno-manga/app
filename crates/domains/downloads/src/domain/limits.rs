@@ -1,0 +1,49 @@
+//! The limits of the file transfer (`DOWN-C12`). They are values so that a test can shrink them;
+//! `Limits::default()` is the rule.
+
+use std::time::Duration;
+
+use crate::domain::file::ByteCount;
+
+/// The free space a download keeps (`DOWN-C12`): 200 MB.
+pub const MIN_FREE: ByteCount = ByteCount::new(200 * 1024 * 1024);
+
+/// How the engine paces its work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// Chapters running at once: at most 4 by default, each planned and then transferred one
+    /// file at a time. A chapter past the cap waits as queued. This is a rule of v1, not of
+    /// v0.4.1 (`DOWN-C12`).
+    pub running: usize,
+    /// Manifests fetched at once (`DOWN-C12`: 4).
+    pub planning: usize,
+    /// How many times a manifest is tried again after a timeout or a 429, 502, 503 or 504
+    /// (`DOWN-C12`: 3), so it has one try more than that.
+    pub manifest_retries: u32,
+    /// How long the server has to answer a manifest request (`DOWN-C12`: 30 s).
+    pub manifest_receive: Duration,
+    /// The tries a file gets, the first included (`DOWN-C12`: 3).
+    pub file_tries: u32,
+    /// How long the server may stay silent in the middle of a file before the try fails. A file
+    /// has no limit on its whole time (`DOWN-G2`).
+    pub file_receive: Duration,
+    /// The wait before a try that follows a failed one.
+    pub retry_delay: Duration,
+    /// The free space that must remain after a file (`DOWN-C12`: 200 MB).
+    pub min_free: ByteCount,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            running: 4,
+            planning: 4,
+            manifest_retries: 3,
+            manifest_receive: Duration::from_secs(30),
+            file_tries: 3,
+            file_receive: Duration::from_secs(30),
+            retry_delay: Duration::from_secs(2),
+            min_free: MIN_FREE,
+        }
+    }
+}

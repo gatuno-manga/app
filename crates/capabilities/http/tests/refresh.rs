@@ -633,3 +633,16 @@ fn the_wait_of_a_409_follows_retry_after_with_a_default_and_a_cap() {
         assert_eq!(answered, RefreshOutcome::Transient);
     }
 }
+
+#[test]
+fn a_401_on_a_stream_is_refreshed_once_and_the_request_retried_once() {
+    run!(async {
+        let api = HttpMock::start().await;
+        guarded(api.server(), "/books").await;
+        refresh_answers(api.server(), renewed(), 1).await;
+        let app = app!(api);
+        let download = app.http.get("/books").send_stream().await;
+        assert_eq!(download.expect("retried").status().as_u16(), 200);
+        assert_eq!(seen(api.server(), "/books").await.len(), 2);
+    });
+}

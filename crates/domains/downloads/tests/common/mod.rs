@@ -6,6 +6,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
+pub mod fakes;
+pub mod raw;
+pub mod rig;
+
 use gatuno_content::{CacheError, Content, CoverKeeper};
 use gatuno_core::{BookId, ChapterId};
 use gatuno_downloads::{

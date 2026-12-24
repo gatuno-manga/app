@@ -42,6 +42,61 @@ pub struct WireResponse {
     pub body: Bytes,
 }
 
+/// A response whose body is not read yet: the status and the headers, and the rest of the body
+/// to take chunk by chunk. The body is not decoded.
+#[derive(Debug)]
+pub struct Opened {
+    /// The status.
+    pub status: StatusCode,
+    /// The headers, `Content-Encoding` and `Content-Length` included.
+    pub headers: HeaderMap,
+    unread: Unread,
+    wait: Duration,
+}
+
+#[derive(Debug)]
+enum Unread {
+    Live(reqwest::Response),
+    /// A scripted body, handed over in one chunk.
+    #[cfg(feature = "test-support")]
+    Whole(Option<Bytes>),
+}
+
+impl Opened {
+    #[cfg(feature = "test-support")]
+    fn whole(wire: WireResponse, wait: Duration) -> Self {
+        Self {
+            status: wire.status,
+            headers: wire.headers,
+            unread: Unread::Whole(Some(wire.body)),
+            wait,
+        }
+    }
+
+    /// The status and headers as a response with no body, for what only reads them.
+    #[must_use]
+    pub fn head(&self) -> WireResponse {
+        WireResponse {
+            status: self.status,
+            headers: self.headers.clone(),
+            body: Bytes::new(),
+        }
+    }
+
+    /// The next part of the body; `Ok(None)` at its clean end.
+    ///
+    /// # Errors
+    /// [`TransportFailure::Transient`] when the connection breaks or the next part is later than
+    /// the receive timeout.
+    pub async fn chunk(&mut self) -> Result<Option<Bytes>, TransportFailure> {
+        match &mut self.unread {
+            Unread::Live(response) => next_chunk(response, self.wait).await,
+            #[cfg(feature = "test-support")]
+            Unread::Whole(body) => Ok(body.take().filter(|bytes| !bytes.is_empty())),
+        }
+    }
+}
+
 /// How a request failed before a response was complete.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TransportFailure {
@@ -150,6 +205,27 @@ impl Transport {
         self.send_within(request, Limits::default()).await
     }
 
+    /// Sends the request and returns as soon as the status and the headers are in, leaving the
+    /// body to [`Opened::chunk`]. No limit on its size applies; the timeouts do.
+    ///
+    /// # Errors
+    /// The [`TransportFailure`] of the call.
+    pub async fn open(
+        &self,
+        request: SentRequest,
+        timeouts: Option<Timeouts>,
+    ) -> Result<Opened, TransportFailure> {
+        let limits = Limits {
+            max_body: None,
+            timeouts,
+        };
+        match self {
+            Self::Network(client) => open_over(client, request, &Waits::of(limits)).await,
+            #[cfg(feature = "test-support")]
+            Self::Scripted(scripted) => scripted_open(scripted, request, limits).await,
+        }
+    }
+
     /// [`Transport::send`] under the limits of one request. A response that declares more
     /// bytes than `max_body`, or reaches more, is dropped as [`TransportFailure::TooLarge`];
     /// one that is slower than the timeouts is [`TransportFailure::Transient`].
@@ -218,6 +294,16 @@ async fn scripted_reply(scripted: &Scripted, request: SentRequest, limits: Limit
     within(wire?, limits.max_body.unwrap_or(u64::MAX))
 }
 
+#[cfg(feature = "test-support")]
+async fn scripted_open(
+    scripted: &Scripted,
+    request: SentRequest,
+    limits: Limits,
+) -> Result<Opened, TransportFailure> {
+    let wire = scripted_reply(scripted, request, limits).await?;
+    Ok(Opened::whole(wire, Waits::of(limits).read))
+}
+
 /// Installs `ring` as the process-wide crypto provider, once. reqwest is built with
 /// `rustls-no-provider` (#666) and panics when it builds a client and finds none. An `Err` from
 /// `install_default` means a provider is already installed, which serves the same purpose, so it
@@ -251,6 +337,31 @@ fn root_of(pem: &str) -> Result<reqwest::Certificate, BuildError> {
 }
 
 async fn send_over(client: &reqwest::Client, request: SentRequest, waits: &Waits) -> Reply {
+    let head = head_over(client, request, waits).await?;
+    if declares_over(&head.headers, waits.size) {
+        return Err(TransportFailure::TooLarge);
+    }
+    let body = read_body(head.response, waits).await?;
+    Ok(WireResponse {
+        status: head.status,
+        headers: head.headers,
+        body,
+    })
+}
+
+/// The status and headers of an answer, and the body still to read.
+struct Head {
+    status: StatusCode,
+    headers: HeaderMap,
+    response: reqwest::Response,
+}
+
+/// The request sent and the head of the answer read.
+async fn head_over(
+    client: &reqwest::Client,
+    request: SentRequest,
+    waits: &Waits,
+) -> Result<Head, TransportFailure> {
     let mut builder = client
         .request(request.method, request.url)
         .headers(request.headers);
@@ -259,15 +370,24 @@ async fn send_over(client: &reqwest::Client, request: SentRequest, waits: &Waits
     }
     let sent = timed(waits.start, builder.send()).await?;
     let response = sent.map_err(|error| failure_of(&error))?;
-    let (status, headers) = (response.status(), response.headers().clone());
-    if declares_over(&headers, waits.size) {
-        return Err(TransportFailure::TooLarge);
-    }
-    let body = read_body(response, waits).await?;
-    Ok(WireResponse {
-        status,
-        headers,
-        body,
+    Ok(Head {
+        status: response.status(),
+        headers: response.headers().clone(),
+        response,
+    })
+}
+
+async fn open_over(
+    client: &reqwest::Client,
+    request: SentRequest,
+    waits: &Waits,
+) -> Result<Opened, TransportFailure> {
+    let head = head_over(client, request, waits).await?;
+    Ok(Opened {
+        status: head.status,
+        headers: head.headers,
+        unread: Unread::Live(head.response),
+        wait: waits.read,
     })
 }
 

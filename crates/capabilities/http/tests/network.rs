@@ -460,3 +460,105 @@ fn a_body_with_no_length_is_cut_at_the_limit() {
         assert_eq!(error.expect_err("over"), HttpError::TooLarge);
     });
 }
+
+#[test]
+fn a_streamed_redirect_that_leaves_the_server_origin_drops_the_credentials() {
+    run!(async {
+        let (api, images) = (HttpMock::start().await, HttpMock::start().await);
+        let target = format!("{}/cover.png", images.uri());
+        let redirect = ResponseTemplate::new(302).insert_header("location", target.as_str());
+        serve(api.server(), "/go", redirect).await;
+        serve(images.server(), "/cover.png", ResponseTemplate::new(200)).await;
+        let http = client!(&api, Some(&api.uri()));
+        http.get("/go").send_stream().await.expect("followed");
+        assert!(has(&headers_of(api.server(), "/go").await, "authorization"));
+        let headers = headers_of(images.server(), "/cover.png").await;
+        assert_absent(&headers, &["authorization", "cookie", "x-device-id"]);
+    });
+}
+
+#[test]
+fn a_stream_has_no_body_limit_and_a_request_that_sets_one_is_refused() {
+    run!(async {
+        let api = HttpMock::start().await;
+        serve(api.server(), "/f", ResponseTemplate::new(200)).await;
+        let http = client!(&api, Some(&api.uri()));
+        let refused = http.get("/f").max_body(10).send_stream().await;
+        assert_eq!(refused.err(), Some(HttpError::InvalidRequest));
+        assert!(headers_of(api.server(), "/f").await.is_empty());
+    });
+}
+
+/// A server that sends the head of a 1000 byte body and five bytes of it, then reports on the
+/// channel when the client closes the connection.
+fn watching_server() -> std::io::Result<(String, std::sync::mpsc::Receiver<()>)> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let uri = format!("http://{}", listener.local_addr()?);
+    let (closed, watch) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept()?;
+        stream.read_exact(&mut [0; 16])?;
+        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n01234")?;
+        let gone = std::iter::repeat_with(|| stream.read(&mut [0; 64]))
+            .find(|read| matches!(read, Ok(0) | Err(_)));
+        closed
+            .send(())
+            .map_err(std::io::Error::other)
+            .map(|()| gone)
+    });
+    Ok((uri, watch))
+}
+
+#[test]
+fn dropping_a_download_releases_the_connection() {
+    let (uri, watch) = watching_server().expect("server");
+    run!(async {
+        let api = HttpMock::start().await;
+        let http = client!(&api, Some(&api.uri()));
+        let mut download = http.get(&uri).send_stream().await.expect("head");
+        assert_eq!(
+            download
+                .chunk()
+                .await
+                .expect("chunk")
+                .map(|each| each.len()),
+            Some(5)
+        );
+        drop(download);
+    });
+    let closed = watch.recv_timeout(std::time::Duration::from_secs(5));
+    assert!(closed.is_ok(), "the connection was not closed");
+}
+
+/// A server that sends five bytes of a ten byte body, waits for the signal, and closes.
+fn cutting_server() -> std::io::Result<(String, std::sync::mpsc::Sender<()>)> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let uri = format!("http://{}", listener.local_addr()?);
+    let (signal, wait) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept()?;
+        stream.read_exact(&mut [0; 16])?;
+        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\n01234")?;
+        stream.flush()?;
+        wait.recv_timeout(std::time::Duration::from_secs(10))
+            .map_err(std::io::Error::other)
+    });
+    Ok((uri, signal))
+}
+
+#[test]
+fn a_sign_out_that_cuts_the_connection_reports_stale_not_a_transport_failure() {
+    let (uri, signal) = cutting_server().expect("server");
+    let after = run!(async {
+        let api = HttpMock::start().await;
+        let session = try_session(&api).expect("session");
+        let config = Config::new(Arc::clone(&session), None, "device-1");
+        let http = Http::build(config).expect("client");
+        let mut download = http.get(&uri).send_stream().await.expect("head");
+        download.chunk().await.expect("first part");
+        session.detach();
+        signal.send(()).expect("signal");
+        download.chunk().await
+    });
+    assert_eq!(after.err(), Some(HttpError::Stale));
+}

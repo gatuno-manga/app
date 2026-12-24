@@ -7,7 +7,7 @@ use http::{HeaderMap, HeaderName, HeaderValue, Method};
 
 use crate::client::Http;
 use crate::error::HttpError;
-use crate::response::Response;
+use crate::response::{Download, Response};
 
 /// Where a request goes: a path of the server, or a full URL.
 #[derive(Debug, Clone)]
@@ -148,5 +148,22 @@ impl<'client> RequestBuilder<'client> {
     pub async fn send(self) -> Result<Response, HttpError> {
         self.spec.failure.map_or(Ok(()), Err)?;
         self.http.execute(self.spec).await
+    }
+
+    /// Sends the request and returns when the status and the headers are in, with the body left
+    /// to [`Download::chunk`]. It is for a body too large to hold in memory. The same rules as
+    /// [`RequestBuilder::send`] apply, except [`RequestBuilder::max_body`], which a stream does
+    /// not have: a request with a `max_body` set fails with [`HttpError::InvalidRequest`], and
+    /// the caller counts the bytes it takes. A status outside 2xx fails here and the body is not
+    /// read.
+    ///
+    /// # Errors
+    /// [`HttpError`]; [`HttpError::code`] is the error code of the failure.
+    pub async fn send_stream(self) -> Result<Download, HttpError> {
+        self.spec.failure.map_or(Ok(()), Err)?;
+        self.spec
+            .max_body
+            .map_or(Ok(()), |_| Err(HttpError::InvalidRequest))?;
+        self.http.execute_stream(self.spec).await
     }
 }

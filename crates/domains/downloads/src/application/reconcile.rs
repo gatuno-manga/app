@@ -52,14 +52,22 @@ impl Downloads {
     /// A done record with a file that is missing, or whose length on disk differs from the
     /// length in the record, becomes paused; a queued or running record, whose work died with
     /// the process, is queued to be planned again. Paused and failed records stay. Only the
-    /// metadata of the files is read. The temporary files of the download directory are deleted
-    /// before this runs, by the file transfer.
+    /// metadata of the files is read.
+    ///
+    /// Before it compares anything it deletes every temporary file of the download directory,
+    /// which a stopped transfer left, and the directory of every chapter no record names.
     ///
     /// # Errors
     /// [`DownloadError::Store`] when the records could not be read or written.
     pub fn reconcile(&self) -> Result<Reconciled, DownloadError> {
         let _writing = self.writing();
+        self.ports.files.remove_temporaries();
         let records = self.ports.records.all()?;
+        let listed: Vec<_> = records
+            .iter()
+            .map(|record| record.chapter.clone())
+            .collect();
+        self.ports.files.remove_unlisted(&listed);
         self.repin(&records)?;
         let fold = |sum: Reconciled, record| self.settled(record).map(|done| sum.with(done));
         let summary = records.into_iter().try_fold(Reconciled::default(), fold)?;

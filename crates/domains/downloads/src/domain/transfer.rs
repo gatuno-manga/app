@@ -1,0 +1,244 @@
+//! The ports of the file transfer and the pure rules it follows: what a file is checked against,
+//! and how the failure of a try becomes the failure of a chapter.
+
+use std::fmt;
+use std::time::Duration;
+
+use gatuno_core::{ChapterId, RequestScope};
+
+use crate::domain::file::{ByteCount, FileName};
+use crate::domain::limits::Limits;
+use crate::domain::ports::PortFuture;
+use crate::domain::state::Failure;
+
+/// One file of a chapter as its manifest names it: where it is, what it is called on disk, and
+/// its size when the manifest gives one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Source {
+    /// The final name in the directory of the chapter.
+    pub name: FileName,
+    /// The address of the file: a path of the server or a full URL.
+    pub url: String,
+    /// The size in bytes the manifest states.
+    pub size: Option<ByteCount>,
+}
+
+/// Why the manifest of a chapter gave no plan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlanFailure {
+    /// The server cannot be reached.
+    Offline,
+    /// The request timed out.
+    TimedOut,
+    /// The server said to come back later (429, 502, 503, 504).
+    Busy,
+    /// The chapter has no content to download: the server does not have it, or has none yet
+    /// (`DOWN-C9`).
+    NotFound,
+    /// The session ended.
+    SessionEnded,
+    /// The server answered with an error that coming back will not mend.
+    Server,
+    /// Anything else.
+    Unknown,
+}
+
+impl PlanFailure {
+    /// Whether another try may succeed: a timeout, or a server that is busy (`DOWN-C12`).
+    #[must_use]
+    pub const fn is_transient(self) -> bool {
+        matches!(self, Self::TimedOut | Self::Busy)
+    }
+
+    /// The failure of the chapter when the tries are spent or the failure is not transient.
+    #[must_use]
+    pub const fn failure(self) -> Failure {
+        match self {
+            Self::TimedOut => Failure::TimedOut,
+            Self::Busy | Self::Server => Failure::Server,
+            Self::NotFound => Failure::NotFound,
+            Self::SessionEnded => Failure::SignInAgain,
+            Self::Offline | Self::Unknown => Failure::Unknown,
+        }
+    }
+}
+
+/// The manifests of the chapters, as `content` fetches them.
+pub trait Manifests: Send + Sync + fmt::Debug {
+    /// One attempt to learn the files of a chapter from the server; `receive` is how long the
+    /// server has to answer. The retries are the caller's.
+    fn plan<'port>(
+        &'port self,
+        chapter: &'port ChapterId,
+        receive: Duration,
+    ) -> PortFuture<'port, Result<Vec<Source>, PlanFailure>>;
+}
+
+/// Why a try of a file got nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FetchFailure {
+    /// The server cannot be reached.
+    Offline,
+    /// The request timed out, or the connection broke before the body ended.
+    TimedOut,
+    /// The server answered with an error status.
+    Server,
+    /// The server has no such file.
+    NotFound,
+    /// The session ended.
+    SessionEnded,
+    /// Anything else.
+    Unknown,
+}
+
+impl FetchFailure {
+    /// Whether another try may succeed.
+    #[must_use]
+    pub const fn is_transient(self) -> bool {
+        matches!(self, Self::TimedOut | Self::Server | Self::Unknown)
+    }
+
+    /// The failure of the chapter when the tries are spent or the failure is not transient.
+    #[must_use]
+    pub const fn failure(self) -> Failure {
+        match self {
+            Self::TimedOut => Failure::TimedOut,
+            Self::Server => Failure::Server,
+            Self::NotFound => Failure::NotFound,
+            Self::SessionEnded => Failure::SignInAgain,
+            Self::Offline | Self::Unknown => Failure::Unknown,
+        }
+    }
+}
+
+/// The body of a response, part by part, as the server sent it: nothing is decoded.
+pub trait Body: Send + fmt::Debug {
+    /// The next part, `None` at the clean end of the body.
+    ///
+    /// # Errors
+    /// [`FetchFailure`] when the body ends with a transport error or a part is too late.
+    fn next(&mut self) -> PortFuture<'_, Result<Option<Vec<u8>>, FetchFailure>>;
+}
+
+/// An answer to a request for a file: the length it declares and its body.
+#[derive(Debug)]
+pub struct Incoming {
+    /// The `Content-Length` of the response, when it has one.
+    pub declared: Option<ByteCount>,
+    /// The body.
+    pub body: Box<dyn Body>,
+}
+
+/// The server, as the file transfer asks it for files. Every request goes through the one HTTP
+/// client of the app.
+pub trait Network: Send + Sync + fmt::Debug {
+    /// Opens a file: the answer is here when its head is, with the body still to read.
+    ///
+    /// # Errors
+    /// [`FetchFailure`] for a failure before the body, or an error status.
+    fn open<'port>(
+        &'port self,
+        url: &'port str,
+        receive: Duration,
+    ) -> PortFuture<'port, Result<Incoming, FetchFailure>>;
+}
+
+/// Why a write to the disk failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WriteFailure {
+    /// There is no space left.
+    Full,
+    /// Anything else.
+    Other,
+}
+
+/// A file being written under a temporary name. It becomes a file under its final name only
+/// when [`Partial::finish`] is awaited; a value dropped before that deletes the temporary file.
+pub trait Partial: Send + fmt::Debug {
+    /// Appends bytes.
+    ///
+    /// # Errors
+    /// [`WriteFailure::Full`] when the disk is full.
+    fn write<'port>(
+        &'port mut self,
+        bytes: &'port [u8],
+    ) -> PortFuture<'port, Result<(), WriteFailure>>;
+
+    /// Flushes the file and renames it to `name` in the directory of its chapter, and answers
+    /// the length it has on disk.
+    ///
+    /// # Errors
+    /// [`WriteFailure`] when the file could not be flushed or renamed; no file is left.
+    fn finish(self: Box<Self>, name: &FileName) -> PortFuture<'_, Result<ByteCount, WriteFailure>>;
+}
+
+/// Where the files are written.
+pub trait Sink: Send + Sync + fmt::Debug {
+    /// Opens a temporary file for a file of `chapter`.
+    ///
+    /// # Errors
+    /// [`WriteFailure`] when it cannot be made.
+    fn create<'port>(
+        &'port self,
+        chapter: &'port ChapterId,
+    ) -> PortFuture<'port, Result<Box<dyn Partial>, WriteFailure>>;
+
+    /// The bytes still free on the disk of the download directory; `None` when that is not
+    /// known.
+    fn free(&self) -> Option<ByteCount>;
+}
+
+/// Whether the server answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Link {
+    /// The server answers, or nothing has disproved it yet.
+    Reachable,
+    /// The server does not answer.
+    Unreachable,
+}
+
+/// Whether the server answers, as a value that changes.
+pub trait Reach: Send + Sync + fmt::Debug {
+    /// A handle on the value.
+    fn watch(&self) -> Box<dyn ReachWatch>;
+}
+
+/// A handle on whether the server answers.
+pub trait ReachWatch: Send + fmt::Debug {
+    /// Whether it answers now.
+    fn current(&self) -> Link;
+
+    /// Waits for the next change; `None` when the source is gone.
+    fn changed(&mut self) -> PortFuture<'_, Option<Link>>;
+}
+
+/// The scope of the session, read when an operation starts and again before a write.
+pub trait Scopes: Send + Sync + fmt::Debug {
+    /// The (generation, user) of the session now.
+    fn current(&self) -> RequestScope;
+}
+
+/// Whether the bytes written are the file asked for (`DOWN-C8`).
+///
+/// They equal the `Content-Length` when the response declared one, and the size of the manifest
+/// when it stated one. With no length to check against, a body that ended cleanly is complete.
+#[must_use]
+pub fn is_complete(
+    written: ByteCount,
+    declared: Option<ByteCount>,
+    stated: Option<ByteCount>,
+) -> bool {
+    declared.is_none_or(|length| length == written) && stated.is_none_or(|size| size == written)
+}
+
+/// Whether a file of the size it will have fits: what remains free after it must reach the
+/// limit (`DOWN-C12`). A disk that cannot say how much is free is trusted.
+#[must_use]
+pub fn has_room(free: Option<ByteCount>, incoming: Option<ByteCount>, limits: &Limits) -> bool {
+    free.is_none_or(|bytes| {
+        let after = bytes
+            .get()
+            .saturating_sub(incoming.map_or(0, ByteCount::get));
+        after >= limits.min_free.get()
+    })
+}

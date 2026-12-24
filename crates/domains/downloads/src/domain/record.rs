@@ -2,7 +2,7 @@
 
 use gatuno_core::{BookId, ChapterId};
 
-use crate::domain::file::FileRecord;
+use crate::domain::file::{ByteCount, FileRecord};
 use crate::domain::state::{Completeness, Progress, Queued, State, Waiting};
 
 /// What is stored of one chapter's download.
@@ -141,6 +141,43 @@ impl Held {
                 ..self
             },
             _ => self,
+        }
+    }
+}
+
+/// What is downloaded (`DOWN-C20`).
+///
+/// The chapters that are done, and the bytes of their files as stored when each got its final
+/// name. A file being written is not counted, whatever it holds so far, and neither is a chapter
+/// that is not done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Totals {
+    /// Chapters done.
+    pub chapters: u32,
+    /// Files of those chapters, each under its final name.
+    pub files: u32,
+    /// The bytes of those files.
+    pub size: ByteCount,
+}
+
+impl Totals {
+    /// The totals of the given records.
+    #[must_use]
+    pub fn of(records: impl IntoIterator<Item = Record>) -> Self {
+        let done = records
+            .into_iter()
+            .filter(|record| record.state == State::Done);
+        done.fold(Self::default(), |sum, record| sum.with(&record))
+    }
+
+    fn with(self, record: &Record) -> Self {
+        let lengths: Vec<_> = record.files.iter().filter_map(|file| file.length).collect();
+        Self {
+            chapters: self.chapters.saturating_add(1),
+            files: self
+                .files
+                .saturating_add(u32::try_from(lengths.len()).unwrap_or(u32::MAX)),
+            size: lengths.into_iter().fold(self.size, ByteCount::plus),
         }
     }
 }

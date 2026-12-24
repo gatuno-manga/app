@@ -27,6 +27,10 @@
 //! read API for chapters, with no network call. `read`, `completed` and the last page belong to
 //! `progress`, not here.
 //!
+//! [`Content::fetch_chapter_manifest`] is the one attempt a download makes: the server only, with
+//! the receive timeout the caller gives, a typed [`ManifestFailure`], and the manifest cached
+//! when it arrives.
+//!
 //! The tables are the crate's own migration set ([`Content::set`]); they live in the store
 //! directory, so a server change removes them with no code here.
 //! [`Covers`] pins the cover of a book for a named owner, which keeps the row too, and runs the
@@ -45,9 +49,9 @@ pub use domain::{
     BOOK_RETENTION, Book, BookPage, BookRepository, BookType, CHAPTER_PAGE_LIMIT, CacheError,
     Chapter, ChapterContent, ChapterKind, ChapterPage, ChapterQuery, ChapterRepository,
     ContentError, CoverKeeper, CoverMetadata, DocumentFormat, IdFilter, ImageMetadata,
-    LabelRepository, ListQuery, Loaded, Logic, Manifest, Named, Neighbours, Order, OrderBy, Origin,
-    PageImage, Publication, PublicationOperator, Relations, ScrapingStatus, TextFormat, Timestamp,
-    Unfinished,
+    LabelRepository, ListQuery, Loaded, Logic, Manifest, ManifestFailure, Named, Neighbours, Order,
+    OrderBy, Origin, PageImage, Publication, PublicationOperator, Relations, ScrapingStatus,
+    TextFormat, Timestamp, Unfinished,
 };
 pub use gatuno_preferences::{SensitiveContent, Watch};
 

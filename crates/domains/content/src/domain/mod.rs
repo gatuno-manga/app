@@ -19,7 +19,7 @@ pub use crate::domain::chapter::{
 };
 pub use crate::domain::chapter_port::ChapterRepository;
 pub use crate::domain::covers::{BOOK_RETENTION, CoverKeeper};
-pub use crate::domain::error::{CacheError, ContentError};
+pub use crate::domain::error::{CacheError, ContentError, ManifestFailure};
 pub use crate::domain::labels::LabelRepository;
 pub use crate::domain::page::{BookPage, Loaded, Origin};
 pub use crate::domain::ports::{BookRepository, PortFuture};

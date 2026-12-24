@@ -1,10 +1,17 @@
-//! Application layer of the downloads crate: what a caller asks of the queue. It reaches the
-//! store, `content` and the disk only through the ports of `domain`.
+//! Application layer of the downloads crate.
+//!
+//! What a caller asks of the queue, and the file transfer that runs it. It reaches the store,
+//! `content`, the server and the disk only through the ports of `domain`.
 
 mod downloads;
+mod engine;
+mod operations;
 mod reconcile;
+mod task;
 mod watch;
 
 pub use crate::application::downloads::{Applied, Downloads, Ports};
+pub use crate::application::engine::{AlreadyRunning, Engine, Gear};
+pub use crate::application::operations::Cancelled;
 pub use crate::application::reconcile::Reconciled;
 pub use crate::application::watch::Watch;
