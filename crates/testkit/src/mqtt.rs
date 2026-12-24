@@ -12,6 +12,8 @@ use tempfile::TempDir;
 use crate::{TestCa, TestkitError};
 
 const ATTEMPTS: usize = 3;
+/// Draws of a free port before the reservation gives up; each one is a fresh port of the OS.
+const PORT_ATTEMPTS: usize = 1000;
 const READY_TIMEOUT: Duration = Duration::from_secs(5);
 const READY_POLL: Duration = Duration::from_millis(20);
 
@@ -136,8 +138,9 @@ fn free_addr() -> Result<SocketAddr, TestkitError> {
 
 fn reserve_addr() -> Result<SocketAddr, TestkitError> {
     repeat_with(free_addr)
+        .take(PORT_ATTEMPTS)
         .find(|addr| addr.as_ref().map_or(true, |addr| claim(addr.port())))
-        .unwrap_or_else(|| Err(TestkitError::BrokerNotReady(0)))
+        .unwrap_or(Err(TestkitError::BrokerNotReady(PORT_ATTEMPTS)))
 }
 
 fn spawn_broker(config: Config) -> JoinHandle<()> {
@@ -152,7 +155,10 @@ fn wait_ready(addr: SocketAddr, handle: &JoinHandle<()>) -> bool {
     while !reachable(addr) && !handle.is_finished() && started.elapsed() < READY_TIMEOUT {
         thread::sleep(READY_POLL);
     }
-    reachable(addr)
+    // A broker that failed to bind ends its thread at once, and then `reachable` can only be
+    // another process's listener on the same port. This narrows the race with other processes
+    // (rumqttd binds its own listener, so no port can be handed over); it does not remove it.
+    reachable(addr) && !handle.is_finished()
 }
 
 fn reachable(addr: SocketAddr) -> bool {
