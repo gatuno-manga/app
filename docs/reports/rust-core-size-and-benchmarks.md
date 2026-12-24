@@ -24,7 +24,7 @@ paths do not move outside their noise (§5), and the build of the library did no
 measurably longer (§3).
 
 The two copies of the library were 37% of the APK and are 25% of it now. The larger findings
-are outside the Rust profile and have their own issues (§6): the APK is not minified (23 MB of dex), it ships the emulator ABI, and it ships JNA for five ABIs the app does
+are outside the Rust profile and have their own issues (§7): the APK is not minified (23 MB of dex), it ships the emulator ABI, and it ships JNA for five ABIs the app does
 not build for.
 
 ## 2. Baseline
@@ -222,10 +222,8 @@ Measured on a cdylib alone and with no profile, so against 7,543,336 (arm64) and
 | `android_logger` without its default `regex` feature | 7,489,832 | -0.7% | 8,588,352 | -0.6% | 98 | 22.0 |
 | `uniffi` without its default `cargo-metadata` feature | 7,543,720 | 0 | 8,642,112 | 0 | 163 | 17.0 |
 
-None of these lands here. Which SQLite features the store may use is a decision about the
-store, not about a profile; the other two are small. The crypto provider was not measured:
-replacing aws-lc (1.1 MiB of functions) with `ring` changes how `gatuno-http` and
-`gatuno-realtime` set up TLS. All four are in #666.
+None of these landed with the profile. They are #666, and §6 has the decisions and the
+measurements on the tree of that day.
 
 ## 4. Decision
 
@@ -292,8 +290,8 @@ it, and the release workflow must too (#667).
   (the script sets `RUSTC_BOOTSTRAP=1` for that one command); a toolchain that drops it makes
   the check fail, not pass.
 - `just native-size` checks the file: it fails when `libgatuno_ffi.so` in the APK is over
-  4,650,000 bytes (arm64-v8a) or 5,100,000 (x86_64). The chosen profile gives 4,340,424 and
-  4,758,960; the same profile without LTO gives 4,971,848 and 5,355,592. It is a tripwire with
+  4,650,000 bytes (arm64-v8a) or 5,100,000 (x86_64) (§6 lowers it to 4,430,000 and 4,750,000).
+  The chosen profile gave 4,340,424 and 4,758,960; the same profile without LTO gives 4,971,848 and 5,355,592. It is a tripwire with
   7% of room, not the budget of the next section: a new dependency will cross it, and the
   recipe says to check the guard first and then raise it by what was added.
 
@@ -323,6 +321,8 @@ Not now. Decided:
 | `18b4aa04` with this change | 4,340,424 | 4,758,960 | 37,186,461 | built with `rustc --crate-type cdylib`, as every row below; the Kotlin of #656 added 0.95 MB to the APK |
 | `27fb91be` with this change | 4,381,392 | 4,799,416 | 38,417,126 | after #664 (`tracing` and the streams in `gatuno-ffi`), #675 and #676; under the ceiling of `just native-size`, which is unchanged |
 | `452a5cd3` with #378 | 4,438,096 | 4,856,632 | 38,531,814 | `gatuno-realtime` links `rumqttc` and builds its TLS configuration: +56,704 and +57,216 over the row above. Nothing calls its connect yet, so LTO still drops most of the client; the rest shows when `progress` connects (#549). Under the ceiling, which is unchanged |
+| `09850d67` | 5,020,240 | 5,488,184 | 39,908,070 | `main` after the progress and downloads domains; over the ceiling of that day (4,650,000 and 5,100,000), which nobody had raised |
+| `09850d67` with #666 | 4,137,584 | 4,436,232 | 37,974,758 | SQLite options, `ring`, `android_logger` and `uniffi` features (§6); the ceiling is now 4,430,000 and 4,750,000 |
 
 ## 5. Benchmarks
 
@@ -459,11 +459,100 @@ few minutes earlier, so the machine was not idle. Per iteration, fastest and med
 - The store is in memory in these benchmarks, so the extra index page a commit writes to
   flash is not in the numbers.
 
-## 6. Follow-up issues
+## 6. Dependency features (#666)
+
+Measured with `just native-size` on `main` @ `09850d67` (it holds the crates and dependencies
+added since §2: `rumqttc`, the progress and downloads domains, and more), each row after the
+rows above it, same toolchain as the top of this document. Bytes of `libgatuno_ffi.so` in the
+APK; "step" is the change from the row above.
+
+| Step | arm64-v8a | step | x86_64 | step | APK |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `09850d67`, nothing changed | 5,020,240 | | 5,488,184 | | 39,908,070 |
+| SQLite without FTS3, FTS5, R-Tree, `dbstat` and `soundex` | 4,717,048 | -303,192 (-6.0%) | 5,190,744 | -297,440 (-5.4%) | 39,301,862 |
+| `ring` in place of aws-lc | 4,144,752 | -572,296 (-12.1%) | 4,441,480 | -749,264 (-14.4%) | 37,991,142 |
+| `android_logger` without `regex` | 4,138,480 | -6,272 (-0.2%) | 4,434,952 | -6,528 (-0.1%) | 37,974,758 |
+| `uniffi` without `cargo-metadata` | 4,137,584 | -896 | 4,436,232 | +1,280 | 37,974,758 |
+| **Total** | | **-882,656 (-17.6%)** | | **-1,051,952 (-19.2%)** | **-1,933,312 (-4.8%)** |
+
+The tree before this change was already over the ceiling of `just native-size` (5,020,240
+against 4,650,000), which was set for the tree of §4 and not raised as the crates came in. It
+is now 4,430,000 (arm64-v8a) and 4,750,000 (x86_64): 7% over the numbers of this change, as the
+ceiling of §4 was. The APK did not shrink as much as the libraries, because the dex and the
+resources are untouched (#665).
+
+### SQLite: done
+
+The store uses no full-text search, R-Tree, `dbstat` virtual table or `soundex()` (nothing in
+`crates/` creates a virtual table), and the search of the app is the server's (the parity
+checklists have no offline search row). `LIBSQLITE3_FLAGS` in `.cargo/config.toml` (`[env]`,
+read by cargo from the workspace root, so by the Gradle task, `just`, the tests and CI alike)
+takes the five off with `-U` flags that come after the `-D` ones of `libsqlite3-sys`.
+Kept: JSON (compiled in by SQLite itself), `STAT4` and column metadata, because they change
+the query planner and the statement API and nothing measured them as large. The compile
+options are a test, `crates/capabilities/store/tests/compile_options.rs`: the options are off,
+`CREATE VIRTUAL TABLE ... USING fts5` fails, and the two options the store relies on are on.
+A feature that needs FTS5 takes `-USQLITE_ENABLE_FTS5` out of the file in its own change, and
+adds a row here with what it costs (the 303 KB above are the five together; FTS5 alone was not
+measured).
+
+### TLS provider: done, with two limits
+
+The release build has one provider, `ring`:
+
+- `reqwest` is built with `rustls-no-provider` (it keeps `rustls-platform-verifier`, so every
+  certificate is still checked by the platform verifier); `rumqttc` with
+  `use-rustls-no-provider`; the workspace `rustls` has the `ring` feature.
+- `gatuno-realtime` already handed its provider over by value (`ClientConfig::builder_with_provider`)
+  and now passes `rustls::crypto::ring::default_provider()`. `gatuno-http` installs `ring` as the
+  process default once (`install_provider` in `transport.rs`) before it builds a client, because
+  reqwest takes the default and panics when there is none. An already installed provider is left
+  alone. Only `gatuno-http` builds a reqwest client; `gatuno-testkit` does the same for the
+  samples that call reqwest directly.
+- The trust rules did not change: `clippy.toml` (`disallowed-methods`, `disallowed-types`) is
+  untouched and `just rust-verifier-guard` passes (one `rustls-platform-verifier`, one `rustls`).
+  The tests use `ring` as well (`tokio-rustls` of `gatuno-testkit`), so the tree has one provider
+  and `aws-lc-sys` is no longer in `Cargo.lock`.
+- `just rust-feature-guard` fails when aws-lc comes back: the `aws-lc-rs` and `aws_lc_rs` features of
+  `rustls`, `tokio-rustls` and `hyper-rustls`, or the crates `aws-lc-sys`, `aws-lc-rs` and
+  `aws-lc-fips-sys`, in the release build or in the build with every feature of `gatuno-ffi`
+  (tried: with `aws-lc-rs` added to the `rustls` features it reports eight findings and exits 1).
+
+What `ring` does not do, and what it costs: it offers no post-quantum hybrid key exchange
+(`X25519MLKEM768`), so TLS 1.3 handshakes are classical, and it does not verify P-521
+certificate signatures (P-256 and P-384 are fine). A server certificate is chosen by the person
+who hosts it, so a self-hosted Gatuno server behind a P-521 certificate would be refused; none of
+the usual issuers (Let's Encrypt and others) signs with it. That is the reason not to take this
+lightly, and the reason the decision is written down: if it turns out to matter, the way back is
+the `aws-lc-rs` features and the three crate bans of the guard, one commit. Two set-ups of TLS
+are not kept: there is one provider, in both crates.
+
+### `android_logger` and `uniffi`: done, small
+
+- `android_logger` without its `regex` feature is 6,272 bytes smaller (arm64-v8a), not the 54 KB
+  of §3: the LTO drops most of the filter parser that nothing calls. It still removes
+  `regex-automata` from the Android build, and the app sets no logcat filter.
+- `uniffi` without `cargo-metadata` (with `macro-scaffolding`, the other default feature) is
+  no bytes, as expected, and takes `cargo_metadata` out of the build of every ABI. The
+  bindings generator (`crates/uniffi-bindgen`, `uniffi` with `cli`) resolves its own features and
+  builds as before.
+
+### Debug info: decided, not changed
+
+The release profile keeps no debug info, and no `debug` or `split-debuginfo` is set until a
+crash reporter exists: there is nowhere to upload a symbol file to, and a native backtrace from
+a device is addresses and exported names, as before and as `main` had it. When a reporter is
+added, its issue does this: `debug = "line-tables-only"` and `split-debuginfo = "packed"` in
+`[profile.release]` (the symbols stay out of the stripped library that the APK ships), and the
+release workflow archives the symbol file per release beside the APK (#667). Both settings
+leave the code unchanged, so the library in the APK stays the same size; the size of the symbol
+file is measured then.
+
+## 7. Follow-up issues
 
 | Issue | Finding |
 | --- | --- |
 | #665 | The release APK is not minified (23 MB of dex), ships x86_64 beside arm64-v8a (8.8 MB before this change, 4.9 MB after) and ships `libjnidispatch.so` for five ABIs the app does not build for (0.65 MB). |
-| #666 | Dependency features: the SQLite compile options (-0.5 MB), the `regex` feature of `android_logger` (-54 KB), the `cargo-metadata` feature of `uniffi` (build time only), aws-lc against `ring`, `opt-level = 3` for SQLite alone, and separate debug info once there is a crash reporter. |
+| #666 | Done, see §6: the SQLite compile options, aws-lc against `ring`, the `regex` feature of `android_logger`, the `cargo-metadata` feature of `uniffi`, and the debug-info decision. `opt-level = 3` for SQLite alone was not measured: SQLite is a small share of the time of the app (the core waits on the disk and the network), and the C code takes the level of the profile through `cc`. |
 | #667 | Size report and budget in the release workflow, after the cutover. |
 | #668 | `gatuno-images`: an index on `used`, so that a hit and an eviction pass do not read the whole table. |

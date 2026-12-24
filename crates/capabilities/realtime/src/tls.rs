@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use rumqttc::tokio_rustls::rustls::ClientConfig;
 use rumqttc::tokio_rustls::rustls::crypto::CryptoProvider;
-use rumqttc::tokio_rustls::rustls::crypto::aws_lc_rs::default_provider;
+use rumqttc::tokio_rustls::rustls::crypto::ring::default_provider;
 use rustls_platform_verifier::BuilderVerifierExt as _;
 
 use crate::outcome::BuildError;

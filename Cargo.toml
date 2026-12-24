@@ -44,7 +44,10 @@ categories = ["multimedia"]
 publish = false
 
 [workspace.dependencies]
-uniffi = "=0.33.0"
+# No `cargo-metadata` (a default feature): it makes the scaffolding read cargo metadata and
+# builds cargo_metadata, toml, semver and camino for every ABI (#666). The bindings generator
+# (crates/uniffi-bindgen) takes the `cli` feature it needs.
+uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }
 arch-lint = "=0.6.0"
 thiserror = "=2.0.21"
 toml = "=0.8.23"
@@ -54,26 +57,33 @@ tokio = { version = "=1.54.1", default-features = false }
 async-trait = "=0.1.92"
 wiremock = "=0.6.5"
 rcgen = "=0.14.10"
-# The HTTPS listener of gatuno-testkit (#562): the features reqwest and wiremock already build.
-tokio-rustls = { version = "=0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
+# The HTTPS listener of gatuno-testkit (#562): `ring`, the provider of the release build (#666),
+# so the whole tree has one and no aws-lc is compiled.
+tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
 hyper = { version = "=1.13.0", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "=0.1.21", default-features = false, features = ["tokio"] }
 http-body-util = "=0.1.5"
 # The refused port of gatuno-testkit (#687): a socket that is bound and never listens.
 socket2 = "=0.6.5"
 rumqttd = { version = "=0.20.0", default-features = false, features = ["use-rustls"] }
-rumqttc = { version = "=0.25.1", default-features = false, features = ["use-rustls"] }
+# `use-rustls-no-provider`: the crypto provider is `ring`, chosen by the `ring` feature of
+# `rustls` below and handed over by gatuno-realtime (#666), not aws-lc.
+rumqttc = { version = "=0.25.1", default-features = false, features = ["use-rustls-no-provider"] }
 rustls-platform-verifier = { version = "=0.7.1", default-features = false }
 jni = "=0.22.4"
 reqwest = { version = "=0.13.5", default-features = false }
 # The typed TLS error gatuno-http reads out of a failed request (#659). It must be the version
 # reqwest builds, or the downcast finds nothing: `just rust-verifier-guard` checks there is one.
-rustls = { version = "=0.23.47", default-features = false, features = ["std"] }
+# `ring` is the crypto provider of the release build (#666): about 1.1 MB of aws-lc functions
+# less than the `aws-lc-rs` that reqwest and rumqttc select by default. reqwest runs with
+# `rustls-no-provider`, so gatuno-http installs this one before it builds a client.
+rustls = { version = "=0.23.47", default-features = false, features = ["std", "ring"] }
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
 tracing = "=0.1.44"
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["registry", "std"] }
 log = "=0.4.35"
-android_logger = "=0.15.1"
+# No `regex`: the logcat filter of the app is never set, so the filter parser is not linked (#666).
+android_logger = { version = "=0.15.1", default-features = false }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.156"
 html5ever = "=0.40.1"
