@@ -53,8 +53,12 @@ fn is_listed(entry: &std::fs::DirEntry, listed: &[ChapterId]) -> bool {
 }
 
 impl Files for DiskFiles {
+    fn path(&self, chapter: &ChapterId, name: &FileName) -> PathBuf {
+        self.root.join(chapter.as_str()).join(name.as_str())
+    }
+
     fn length(&self, chapter: &ChapterId, name: &FileName) -> Option<ByteCount> {
-        let path = self.root.join(chapter.as_str()).join(name.as_str());
+        let path = self.path(chapter, name);
         let metadata = std::fs::metadata(path).ok()?;
         metadata.is_file().then(|| ByteCount::new(metadata.len()))
     }

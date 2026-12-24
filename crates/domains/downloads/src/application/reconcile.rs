@@ -84,6 +84,18 @@ impl Downloads {
             .try_for_each(|record| pin(record).map_err(|_| StoreFailure))
     }
 
+    /// Pauses a done record whose files `broken` names, as the reconcile of the start does, when
+    /// a reader finds them gone.
+    pub(super) fn settle_broken(
+        &self,
+        record: Record,
+        broken: &[FileName],
+    ) -> Result<(), StoreFailure> {
+        settle(&*self.ports.records, record, broken)?;
+        self.touched();
+        Ok(())
+    }
+
     fn settled(&self, record: Record) -> Result<Effect, StoreFailure> {
         let broken = self.broken(&record);
         settle(&*self.ports.records, record, &broken)
@@ -91,7 +103,7 @@ impl Downloads {
 
     /// The files of a done record that are not on disk with their stored length. Only a done
     /// record is checked: the others have no complete file to lose.
-    fn broken(&self, record: &Record) -> Vec<FileName> {
+    pub(super) fn broken(&self, record: &Record) -> Vec<FileName> {
         let length = |file: &FileRecord| self.ports.files.length(&record.chapter, &file.name);
         let files = record.files.iter().filter(|_| record.state == State::Done);
         files

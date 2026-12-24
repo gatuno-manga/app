@@ -1439,6 +1439,15 @@ above (#378).
   sync does not heal the other ways a file loses bytes, and the check is
   needed either way. A file of the right length with the wrong bytes is not
   detected (#663).
+- A downloaded page reaches the image pipeline by identity and not by path
+  (#469). `downloads` opens a done chapter (`Reading::open`): the stored
+  manifest and a typed file for every page or document, each built from the
+  download directory, the chapter id and a validated `FileName`, after a
+  metadata check of every stored length. A damaged chapter is paused and the
+  reader falls back to the online path. The `reader` crate holds that handle
+  and answers the page request for the chapter id and the position, as it does
+  for the page cache: the references in a manifest stay opaque URLs, and Rust
+  opens the file for the Coil fetcher. No path crosses the FFI.
 - The page cache is read only while the server answers: while `http` says
   "unreachable", a page request fails as unreachable, reads no file and sends
   no request. Offline reading means downloads, as in v0.4.1 (d53).

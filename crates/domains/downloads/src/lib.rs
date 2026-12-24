@@ -37,6 +37,14 @@
 //! refused. [`Downloads::totals`] and [`Downloads::totals_of`] are the count and the size
 //! downloaded, overall and per book (`DOWN-C20`).
 //!
+//! A done chapter is a reading source ([`Reading`], `DOWN-C19`): [`Reading::open`] gives its
+//! stored manifest and the file of every page or document, after checking from the metadata that
+//! each is there with its stored length; a file that is not makes the chapter paused and the
+//! answer [`Opened::Damaged`], so the reader falls back to the server. [`Reading::availability`],
+//! [`Reading::availability_of`] and [`Reading::watch`] read the records only. None of them makes
+//! a network call. The paths are for Rust callers: a page reaches the image pipeline as the
+//! chapter id and position, and Rust opens the file; Kotlin never receives a path.
+//!
 //! The crate exports nothing over `UniFFI`.
 
 pub mod adapters;
@@ -44,12 +52,13 @@ pub mod application;
 pub mod domain;
 
 pub use adapters::{
-    ContentCatalog, ContentManifests, DiskFiles, DiskSink, HttpNetwork, HttpReach, SessionScopes,
-    StoredRecords, sources_of,
+    ContentCatalog, ContentManifests, ContentStored, DiskFiles, DiskSink, HttpNetwork, HttpReach,
+    SessionScopes, StoredRecords, sources_of,
 };
 pub use application::{
-    AlreadyRunning, Applied, Cancelled, Downloads, Engine, Gear, Ports, Reconciled, Watch,
+    AlreadyRunning, Applied, Cancelled, Downloads, Engine, Gear, Ports, Reading, Reconciled, Watch,
 };
+pub use domain::{Availability, Damage, Downloaded, DownloadedFile, Opened, StoredManifests};
 pub use domain::{
     Body, FetchFailure, Incoming, Limits, Link, MIN_FREE, Manifests, Network, Partial, PlanFailure,
     Reach, ReachWatch, Scopes, Sink, Source, WriteFailure, has_room, is_complete,
@@ -94,6 +103,14 @@ impl Downloads {
             files: Arc::new(DiskFiles::new(wiring.directory)),
             covers: wiring.covers,
         })
+    }
+}
+
+impl Reading {
+    /// Builds the read side over the downloads object and the manifests `content` stored.
+    #[must_use]
+    pub fn build(downloads: Arc<Downloads>, content: Arc<Content>) -> Self {
+        Self::new(downloads, Arc::new(ContentStored::new(content)))
     }
 }
 
