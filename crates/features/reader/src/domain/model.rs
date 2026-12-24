@@ -69,9 +69,13 @@ impl LinkTarget {
 /// Where an image comes from, as the chapter wrote it, normalised like a [`LinkTarget`].
 ///
 /// It is an `http` or `https` URL, or a plain relative reference: no scheme, no leading `/` or
-/// `\`, no `..` segment. It is a reference for Rust to resolve to a file (the image atom asks
-/// Rust for it) and the renderer never fetches it. A resolver must treat it as a URL relative to
-/// a chapter base, never as a filesystem path.
+/// `\`, no `..` segment (also as `%2e%2e` or `..;x`), and no percent escape of `.`, `/`, `\`,
+/// `:`, `%` or a control character. Other escapes, such as `%20`, stay legal.
+///
+/// The value is an opaque URL relative to the chapter base. A resolver resolves it as a URL
+/// against that base through the Rust HTTP client only, and never decodes it into a path, never
+/// opens it as a file and never hands it to a platform URL parser or a default image loader.
+/// The renderer never fetches it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ImageSource(pub(crate) String);
 
