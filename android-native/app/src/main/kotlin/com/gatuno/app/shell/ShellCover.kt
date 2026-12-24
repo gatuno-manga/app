@@ -1,6 +1,5 @@
 package com.gatuno.app.shell
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -30,8 +29,8 @@ internal fun Modifier.hidden(): Modifier =
     }.hiddenFromUser()
 
 /**
- * The global cover (`LOCK-C14`, `LOCK-A3`): opaque, above the stack, it takes touch, drops focus and
- * the keyboard when it appears and swallows back.
+ * The global cover (`LOCK-C14`, `LOCK-A3`): opaque, above the stack, it takes touch and drops focus and
+ * the keyboard when it appears. Back is swallowed by the host.
  */
 @Composable
 internal fun CoverSlot(content: (@Composable () -> Unit)?) {
@@ -41,8 +40,6 @@ internal fun CoverSlot(content: (@Composable () -> Unit)?) {
         focus.clearFocus(force = true)
         keyboard?.hide()
     }
-    // Registered when the cover appears, so it is the newest callback and swallows back.
-    BackHandler {}
     Box(
         Modifier
             .fillMaxSize()

@@ -53,7 +53,8 @@ private fun StartEffects(
     LaunchedEffect(Unit) {
         shell.stacks.root.currentBackStack.collect {
             val id = startSignIn
-            if (id != null && !shell.stacks.rootHolds(id)) {
+            // An empty stack is a restore that has not set its graph yet, not a removal.
+            if (id != null && shell.stacks.of(shell.stacks.root).isNotEmpty() && !shell.stacks.rootHolds(id)) {
                 startSignIn = null
                 shell.reportSignInClosed()
             }

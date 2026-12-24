@@ -1,5 +1,6 @@
 package com.gatuno.app.shell
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -14,6 +15,7 @@ import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
 import androidx.navigation.compose.rememberNavController
 import com.gatuno.core.ffi.Cover
 import com.gatuno.core.ffi.NavigationState
@@ -58,12 +60,18 @@ private fun Shell(
     shell.accepting = !changing
     shell.covered = covered
 
-    ShellEffects(shell, state)
+    // Back is swallowed at the top of the tree while a cover is shown. The hosts below also run
+    // under a capped lifecycle, so a screen composed under the cover later has no active callback.
+    BackHandler(enabled = covered) {}
 
     Box(modifier.fillMaxSize()) {
         if (!changing) {
-            Box(Modifier.fillMaxSize().then(if (covered) Modifier.hiddenFromUser() else Modifier)) {
-                ShellNavigation(deps, shell, state.start)
+            // Only while the hosts are composed: the NavControllers have no graph otherwise.
+            ShellEffects(shell, state)
+            LifecycleCap(if (covered) Lifecycle.State.CREATED else Lifecycle.State.RESUMED) {
+                Box(Modifier.fillMaxSize().then(if (covered) Modifier.hiddenFromUser() else Modifier)) {
+                    ShellNavigation(deps, shell, state.start)
+                }
             }
         }
         if (covered) {

@@ -112,7 +112,7 @@ internal class EntrySite(
 @Immutable
 internal class OpenedEntry(
     val entry: NavBackStackEntry,
-    val route: Route,
+    val route: Route?,
 )
 
 @Composable
@@ -122,7 +122,7 @@ private fun EntryScreen(
     site: EntrySite,
     opened: OpenedEntry,
 ) {
-    val destination = DestinationCodec.toDestination(opened.route)
+    val destination = opened.route?.let(DestinationCodec::toDestination)
     if (destination == null) {
         // Case (e): a saved entry that no longer decodes is dropped; the tab shows what is under it.
         LaunchedEffect(opened.entry.id) { shell.sweeps.dropUnconvertible(site.controller, opened.entry) }

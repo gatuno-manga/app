@@ -2,6 +2,7 @@ package com.gatuno.app.shell
 
 import androidx.compose.material3.Text
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.requestFocus
 import com.gatuno.core.ffi.Cover
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ServerChange
+import com.gatuno.core.ffi.StartDestination
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -130,5 +132,50 @@ internal class ShellCoverTest : ShellTest() {
 
         assertEquals(opens, app.opens.size)
         assertEquals(0, app.signedIns.size)
+    }
+
+    @Test
+    fun a_screen_composed_under_the_cover_later_cannot_take_back() {
+        show()
+        tell(NAV.copy(cover = Cover.LOCKED))
+        // Signing out under the cover pushes the landing: a new screen is composed under it.
+        tell(NAV.copy(cover = Cover.LOCKED, standing = SIGNED_OUT))
+        open("Home", Destination.BookDetails(BOOK))
+
+        back()
+        tell(NAV.copy(standing = SIGNED_OUT))
+
+        screen("BookDetails 0").assertIsDisplayed()
+    }
+
+    @Test
+    fun changing_server_with_sign_in_above_home_pushes_it_when_the_hosts_come_back() {
+        app.current = NAV.copy(start = StartDestination.HOME_WITH_SIGN_IN, serverChange = ServerChange.CHANGING)
+        compose.setContent { fixture.Shell(ShellFixture.COMPACT, options = ShellOptions(COVERS)) }
+        compose.waitForIdle()
+        compose.onNodeWithText("changing server cover").assertIsDisplayed()
+
+        tell(NAV.copy(start = StartDestination.HOME_WITH_SIGN_IN))
+
+        screen("SignIn").assertIsDisplayed()
+        assertEquals(0, app.signInClosedCalls)
+    }
+
+    @Test
+    fun a_recreation_while_changing_reports_no_sign_in_closed() {
+        val restoration = StateRestorationTester(compose)
+        app.current = NAV.copy(start = StartDestination.HOME_WITH_SIGN_IN)
+        restoration.setContent { fixture.Shell(ShellFixture.COMPACT, options = ShellOptions(COVERS)) }
+        compose.waitForIdle()
+        screen("SignIn").assertIsDisplayed()
+
+        app.current = app.current.copy(serverChange = ServerChange.CHANGING)
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+        assertEquals(0, app.signInClosedCalls)
+
+        tell(NAV.copy(start = StartDestination.HOME_WITH_SIGN_IN))
+        screen("SignIn").assertIsDisplayed()
+        assertEquals(0, app.signInClosedCalls)
     }
 }

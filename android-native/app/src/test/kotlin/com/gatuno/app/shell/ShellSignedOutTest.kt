@@ -107,4 +107,23 @@ internal class ShellSignedOutTest : ShellTest() {
         screen("Profile").assertDoesNotExist()
         assertTrue(app.opens == listOf<Destination>(Destination.Profile))
     }
+
+    @Test
+    fun a_survivor_is_rebuilt_from_its_current_inputs_not_the_ones_it_was_opened_with() {
+        show()
+        open("Home", Destination.RequestsList)
+        open("RequestsList", Destination.BookDetails(BOOK))
+        // What `replaceInputs` of a screen does: the current inputs live in the saved state of the entry.
+        compose.runOnUiThread {
+            val details =
+                fixture.shell.stacks
+                    .of(fixture.shell.stacks.tabs[0])
+                    .last()
+            details.savedStateHandle["bookId"] = BOOK_2.value
+        }
+
+        tell(NAV.copy(standing = SIGNED_OUT))
+
+        screen("BookDetails 1").assertIsDisplayed()
+    }
 }

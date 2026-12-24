@@ -26,8 +26,11 @@ import com.gatuno.featureapi.route.SignInRoute
 import com.gatuno.featureapi.route.SignUpRoute
 import com.gatuno.featureapi.route.WelcomeRoute
 
-/** What a navigation graph draws for an entry: the entry and the route it was opened with. */
-internal typealias EntryContent = @Composable (NavBackStackEntry, Route) -> Unit
+/**
+ * What a navigation graph draws for an entry: the entry and the route it was opened with, which is
+ * `null` when the saved arguments of the entry do not decode (case (e)).
+ */
+internal typealias EntryContent = @Composable (NavBackStackEntry, Route?) -> Unit
 
 /**
  * One route type of #585, known to the graph. Navigation-compose reads an entry's route only
@@ -35,15 +38,32 @@ internal typealias EntryContent = @Composable (NavBackStackEntry, Route) -> Unit
  * type and no codec, it only reads the ones of `:feature-api`.
  */
 internal class RouteKind(
+    val matches: (NavBackStackEntry) -> Boolean,
     val read: (NavBackStackEntry) -> Route?,
     val register: (NavGraphBuilder, EntryContent) -> Unit,
 )
 
 private inline fun <reified T : Route> kind(): RouteKind =
     RouteKind(
-        read = { entry -> if (entry.destination.hasRoute<T>()) entry.toRoute<T>() else null },
-        register = { graph, content -> graph.composable<T> { entry -> content(entry, entry.toRoute<T>()) } },
+        matches = { entry -> entry.destination.hasRoute<T>() },
+        // The inputs now: the saved state of the entry, where `replaceInputs` writes them (#587).
+        read = { entry -> decoded { entry.savedStateHandle.toRoute<T>() } },
+        register = {
+            graph,
+            content,
+            ->
+            graph.composable<T> { entry -> content(entry, decoded { entry.toRoute<T>() }) }
+        },
     )
+
+/** Arguments that no longer decode (a value saved by an older version) answer `null`, not a crash. */
+@Suppress("TooGenericExceptionCaught") // the failure type depends on the codec; any of them means "drop"
+private inline fun <T : Route> decoded(read: () -> T): T? =
+    try {
+        read()
+    } catch (_: Exception) {
+        null
+    }
 
 /** Every variant of the `Destination`, one route type each. */
 internal val RouteKinds: List<RouteKind> =
@@ -73,5 +93,9 @@ internal fun NavGraphBuilder.screens(content: EntryContent) {
     RouteKinds.forEach { it.register(this, content) }
 }
 
-/** The route [entry] was opened with, or `null` for an entry of a graph. */
-internal fun routeOf(entry: NavBackStackEntry): Route? = RouteKinds.firstNotNullOfOrNull { it.read(entry) }
+/**
+ * The inputs of [entry] now, read from its saved state, or `null` for an entry of a graph or whose
+ * saved arguments do not decode. `NavBackStackEntry.toRoute` keeps the route the entry was opened
+ * with, so it is not used here.
+ */
+internal fun routeOf(entry: NavBackStackEntry): Route? = RouteKinds.firstOrNull { it.matches(entry) }?.read(entry)

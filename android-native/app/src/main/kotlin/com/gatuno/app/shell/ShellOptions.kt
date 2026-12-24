@@ -36,7 +36,8 @@ internal data class ShellDeps(
  *
  * @property covers what the cover slot shows.
  * @property dropSavedNavigation the one entry that discards the saved navigation state before the
- * first screen is composed: #573 passes true after a recovery.
+ * first screen is composed. It is one-shot: #573 passes true only for the start that follows a
+ * recovery, never for a later recreation, or every recreation would lose the stacks.
  * @property onReady hands the controller to a test, which has no other way to put a saved route
  * on a stack.
  */
