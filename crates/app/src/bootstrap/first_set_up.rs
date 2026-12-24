@@ -23,6 +23,15 @@ pub enum FirstSetupError {
     /// The certificate is not trusted.
     #[error("untrusted certificate")]
     Tls,
+    /// The address redirects to another host or to http; it is not followed.
+    #[error("redirected")]
+    Redirected,
+    /// `http://host` redirects to `https://host`: the shell can suggest https.
+    #[error("redirected to https")]
+    RedirectedToHttps {
+        /// The port of the https address, `None` for the default.
+        port: Option<u16>,
+    },
     /// The api is older than the minimum.
     #[error("server too old")]
     ServerTooOld,
@@ -41,6 +50,8 @@ impl From<ProbeError> for FirstSetupError {
             ProbeError::Unreachable => Self::Unreachable,
             ProbeError::NotGatunoServer => Self::NotGatunoServer,
             ProbeError::Tls => Self::Tls,
+            ProbeError::Redirected => Self::Redirected,
+            ProbeError::RedirectedToHttps { port } => Self::RedirectedToHttps { port },
             ProbeError::ServerTooOld => Self::ServerTooOld,
         }
     }

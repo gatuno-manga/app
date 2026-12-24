@@ -50,6 +50,15 @@ pub enum FirstSetupError {
     /// The certificate of the server is not trusted.
     #[error("untrusted certificate")]
     Tls,
+    /// The address redirects to another host or to http; it is not followed.
+    #[error("redirected")]
+    Redirected,
+    /// `http://host` redirects to `https://host`; the shell offers the address with https.
+    #[error("redirected to https")]
+    RedirectedToHttps {
+        /// The port of the https address, `None` for the default.
+        port: Option<u16>,
+    },
     /// The server answered and its api is older than the minimum.
     #[error("server too old")]
     ServerTooOld,
@@ -81,6 +90,8 @@ impl From<bootstrap::FirstSetupError> for FirstSetupError {
             Source::Unreachable => Self::Unreachable,
             Source::NotGatunoServer => Self::NotGatunoServer,
             Source::Tls => Self::Tls,
+            Source::Redirected => Self::Redirected,
+            Source::RedirectedToHttps { port } => Self::RedirectedToHttps { port },
             Source::ServerTooOld => Self::ServerTooOld,
             Source::AlreadySet => Self::AlreadySet,
             Source::CouldNotSave => Self::CouldNotSave,
@@ -128,6 +139,11 @@ mod tests {
             (Source::Unreachable, FirstSetupError::Unreachable),
             (Source::NotGatunoServer, FirstSetupError::NotGatunoServer),
             (Source::Tls, FirstSetupError::Tls),
+            (Source::Redirected, FirstSetupError::Redirected),
+            (
+                Source::RedirectedToHttps { port: Some(8443) },
+                FirstSetupError::RedirectedToHttps { port: Some(8443) },
+            ),
             (Source::ServerTooOld, FirstSetupError::ServerTooOld),
             (Source::AlreadySet, FirstSetupError::AlreadySet),
             (Source::CouldNotSave, FirstSetupError::CouldNotSave),

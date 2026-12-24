@@ -562,3 +562,89 @@ fn a_sign_out_that_cuts_the_connection_reports_stale_not_a_transport_failure() {
     });
     assert_eq!(after.err(), Some(HttpError::Stale));
 }
+
+/// A server that answers a request with a 302 to `location`.
+fn redirecting_server(location: String) -> std::io::Result<String> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let uri = format!("http://{}", listener.local_addr()?);
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept()?;
+        stream.read_exact(&mut [0; 16])?;
+        let head =
+            format!("HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\n\r\n");
+        stream.write_all(head.as_bytes())
+    });
+    Ok(uri)
+}
+
+/// Writes a byte every 100 ms until the peer closes.
+fn drip(stream: &mut std::net::TcpStream) -> std::io::Result<()> {
+    let tick = || {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        stream.write_all(b"x")
+    };
+    let closed = std::iter::repeat_with(tick).find_map(Result::err);
+    closed.map_or(Ok(()), Err)
+}
+
+/// A server that sends a body one byte at a time, 100 ms apart, with a head that promises far
+/// more than it sends.
+fn dripping_server() -> std::io::Result<String> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let uri = format!("http://{}", listener.local_addr()?);
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept()?;
+        stream.read_exact(&mut [0; 16])?;
+        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n")?;
+        drip(&mut stream)
+    });
+    Ok(uri)
+}
+
+#[test]
+fn a_pinned_request_over_a_real_socket_refuses_a_redirect_to_another_origin() {
+    let landing = HttpMock::start();
+    run!(async {
+        let landing = landing.await;
+        serve(
+            landing.server(),
+            "/health/liveness",
+            ResponseTemplate::new(200),
+        )
+        .await;
+        let uri = redirecting_server(format!("{}/health/liveness", landing.uri())).expect("server");
+        let api = HttpMock::start().await;
+        let http = client!(&api, None);
+        let failure = http.get(&uri).same_origin_only().bare().send().await.err();
+        assert_eq!(failure, Some(HttpError::RedirectRefused));
+        assert!(
+            landing
+                .server()
+                .received_requests()
+                .await
+                .unwrap_or_default()
+                .is_empty()
+        );
+        // Not pinned, the same redirect is followed.
+        let uri = redirecting_server(format!("{}/health/liveness", landing.uri())).expect("server");
+        http.get(&uri).send().await.expect("followed");
+    });
+}
+
+#[test]
+fn the_deadline_ends_a_body_that_drips_slower_than_the_receive_timeout_would_notice() {
+    let uri = dripping_server().expect("server");
+    run!(async {
+        let api = HttpMock::start().await;
+        let http = client!(&api, None);
+        let started = std::time::Instant::now();
+        let failure = http
+            .get(&uri)
+            .deadline(std::time::Duration::from_millis(600))
+            .send()
+            .await
+            .err();
+        assert_eq!(failure, Some(HttpError::DeadlineExceeded));
+        assert!(started.elapsed() < std::time::Duration::from_secs(3));
+    });
+}
