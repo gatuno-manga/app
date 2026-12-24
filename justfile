@@ -403,6 +403,12 @@ check-android-process *args:
 native-build:
     cd android-native && ./gradlew :core:assembleDebug
 
+# Build the release Rust library and bindings, then compile :testing and :feature-api against them (#695).
+# Fails when the release bindings export a probe symbol or a main source set names a probe member;
+# also proves the release profile links for both ABIs
+native-release-bindings:
+    cd android-native && ./gradlew :testing:compileReleaseKotlin :feature-api:compileReleaseKotlin
+
 # Build the release APK of the native app (unsigned: the native app has no signing config yet).
 # First the test that the optimised build still unwinds a panic out of the gate, which no gate
 # runs because it needs a release build (#648)
