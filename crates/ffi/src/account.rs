@@ -29,6 +29,11 @@ impl Account {
             gate,
         }
     }
+
+    /// The crate's object, for the sign-out sequence of the app crate.
+    pub(crate) fn inner(&self) -> Arc<gatuno_account::Account> {
+        Arc::clone(&self.inner)
+    }
 }
 
 #[uniffi::export]

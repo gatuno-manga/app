@@ -10,7 +10,7 @@ use std::time::Duration;
 use gatuno_app::bootstrap::{self, Bootstrap, BootstrapFile, FirstSetup};
 use gatuno_app::config::{Config, CoverDir, PageCacheDir, SettingsFile};
 use gatuno_app::recovery;
-use gatuno_app::sign_out::{self, ClearSessionPending};
+use gatuno_app::sign_out::{self, Backing, ClearSessionPending, Ports, SignOut, Signals};
 use gatuno_app::wiring::{self, Entries, Wiring};
 use gatuno_store::{MigrationSet, Migrations};
 use tokio::runtime::{Builder, Handle, Runtime};
@@ -27,6 +27,9 @@ use crate::{
 /// How long a failed start waits for what it spawned.
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(5);
 
+/// The start step of the sign-out flow: the pending value and the config record.
+pub type PendingClear = Box<dyn Fn(ClearSessionPending, &Config) -> Result<(), InitError>>;
+
 /// A step that reads the config record.
 pub type Step<T> = Box<dyn Fn(&Config) -> Result<T, InitError>>;
 
@@ -38,7 +41,7 @@ pub struct Steps {
     /// The bootstrap entry (#402).
     pub bootstrap: Step<Bootstrap>,
     /// The start step of the sign-out flow (#555).
-    pub pending_clear: Box<dyn Fn(ClearSessionPending) -> Result<(), InitError>>,
+    pub pending_clear: PendingClear,
     /// The migration sets of the crates that own tables.
     pub migrations: Box<dyn Fn() -> Vec<MigrationSet>>,
     /// Called with a crate's name right before it is built.
@@ -84,8 +87,8 @@ fn read_bootstrap(config: &Config) -> Result<Bootstrap, InitError> {
     bootstrap::entry(config).map_err(|_| InitError::BootstrapUnreadable)
 }
 
-fn clear_pending(pending: ClearSessionPending) -> Result<(), InitError> {
-    sign_out::start(pending).map_err(|_| InitError::SecretStoreUnavailable)
+fn clear_pending(pending: ClearSessionPending, config: &Config) -> Result<(), InitError> {
+    sign_out::start(pending, config).map_err(|_| InitError::SecretStoreUnavailable)
 }
 
 /// Declares the objects of one tier group. The fields of the three groups and `app`, in this
@@ -219,7 +222,7 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
     (steps.recovery)(&config)?;
     logging::Logging::install(config.log_dir.as_path());
     let found = (steps.bootstrap)(&config)?;
-    (steps.pending_clear)(found.clear_session)?;
+    (steps.pending_clear)(found.clear_session, &config)?;
 
     let each = Order { steps, gate };
     let landing = found.landing;
@@ -234,14 +237,51 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
     let domains = domains(&capabilities, &each, &settings);
     let entries = Entries::new(capabilities.session.inner(), capabilities.http.inner());
     let wiring = wiring::start(&Handle::current(), &capabilities.device.inner(), &entries);
-    let setup = FirstSetup::new(file, capabilities.http.inner());
+    let flows = flows(&capabilities, &domains, (&settings, file));
     Ok(Crates {
         capabilities,
         domains,
         features: features(&each),
-        app: Arc::new(app::App::build(each.gate_for("app"), landing, setup)),
+        app: Arc::new(app::App::build(each.gate_for("app"), landing, flows)),
         wiring,
     })
+}
+
+/// The flows of the app crate over the objects they call.
+fn flows(
+    built: &Capabilities,
+    domains: &Domains,
+    (home, file): (&Home, BootstrapFile),
+) -> (FirstSetup, Arc<SignOut>) {
+    let setup = FirstSetup::new(file.clone(), built.http.inner());
+    (setup, Arc::new(sign_out_of(built, domains, (home, file))))
+}
+
+/// The sign-out sequence over the objects it calls, following the session on this runtime.
+fn sign_out_of(
+    built: &Capabilities,
+    domains: &Domains,
+    (home, file): (&Home, BootstrapFile),
+) -> SignOut {
+    let session = built.session.inner();
+    let signals = Signals {
+        auth: session.auth_state(),
+        saved_sign_ins: session.saved_sign_ins(),
+        session_ended: session.session_ended(),
+    };
+    let ports = Ports::over(Backing {
+        session,
+        secrets: Arc::clone(&home.secrets),
+        file,
+        http: built.http.inner(),
+        realtime: built.realtime.inner(),
+        account: domains.account.inner(),
+        content: domains.content.inner(),
+        progress: domains.progress.inner(),
+        // The download engine is not built by `Core` yet; its cancel joins the sequence when it is.
+        engine: None,
+    });
+    SignOut::build(ports, signals, &Handle::current())
 }
 
 fn capabilities(
