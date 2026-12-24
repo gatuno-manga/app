@@ -8,6 +8,8 @@ use std::error::Error;
 use std::io::{Error as IoError, ErrorKind, Result as IoResult};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread::JoinHandle;
 
 use gatuno_app::bootstrap::{
     BootstrapFile, Keep, Landing, MarkerLanding, ShellCleanup, State, entry,
@@ -16,9 +18,8 @@ use gatuno_app::config::{
     BootstrapDir, Config, CoverDir, DownloadDir, LogDir, PageCacheDir, SettingsFile, StoreDir,
     TrashDir,
 };
-use gatuno_app::recovery::{
-    Cleanup, Flow, Operations, Outcome, Real, RecoveryError, Step, run, run_with,
-};
+use gatuno_app::recovery::engine::{Flow, Operations, Outcome, Real, Root, Step, run_with};
+use gatuno_app::recovery::{Cleanup, RecoveryError, run};
 use gatuno_app::sign_out::ClearSessionPending;
 use gatuno_core::{DeviceId, ServerAddress};
 use gatuno_device::{
@@ -32,6 +33,21 @@ use tempfile::{TempDir, tempdir};
 const CANDIDATE: &str = "123e4567-e89b-12d3-a456-426614174000";
 const OLD: &str = "https://old.example/api";
 const NEW: &str = "https://new.example/api";
+/// Every step a run can stop after, in order.
+const STEPS: [Step; 12] = [
+    Step::Renamed(Root::Store),
+    Step::Moved(Root::Store),
+    Step::Renamed(Root::Covers),
+    Step::Moved(Root::Covers),
+    Step::Renamed(Root::PageCache),
+    Step::Moved(Root::PageCache),
+    Step::Renamed(Root::Downloads),
+    Step::Moved(Root::Downloads),
+    Step::Renamed(Root::Logs),
+    Step::Moved(Root::Logs),
+    Step::SecretsCleared,
+    Step::FileWritten,
+];
 const ROOTS: [&str; 5] = ["store", "covers", "pages", "downloads", "logs"];
 
 type Outcomes = Result<(), Box<dyn Error>>;
@@ -182,6 +198,12 @@ struct Script {
     fail_rename: Option<ErrorKind>,
     fail_remove_of: Option<PathBuf>,
     fail_switch: Option<ErrorKind>,
+    /// How many syncs fail before they work.
+    fail_syncs: AtomicUsize,
+    /// How many syncs were asked for.
+    syncs: AtomicUsize,
+    /// A delete of this path removes one entry and then dies, as a killed process would.
+    die_inside: Option<PathBuf>,
 }
 
 impl Operations for Script {
@@ -191,11 +213,23 @@ impl Operations for Script {
     }
 
     fn remove_tree(&self, path: &Path) -> IoResult<()> {
-        blocked(self.fail_remove_of.as_deref(), path).map_or_else(|| Real.remove_tree(path), Err)
+        self.die_inside
+            .as_deref()
+            .filter(|dying| *dying == path)
+            .map(half_delete)
+            .or_else(|| blocked(self.fail_remove_of.as_deref(), path).map(Err))
+            .unwrap_or_else(|| Real.remove_tree(path))
     }
 
     fn sync_directory(&self, path: &Path) -> IoResult<()> {
-        Real.sync_directory(path)
+        self.syncs.fetch_add(1, Ordering::SeqCst);
+        let failing = self
+            .fail_syncs
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, take_one);
+        failing.map_or_else(
+            |_| Real.sync_directory(path),
+            |_| Err(ErrorKind::Other.into()),
+        )
     }
 
     fn before_switch(&self) -> IoResult<()> {
@@ -209,9 +243,27 @@ impl Operations for Script {
     }
 }
 
+fn take_one(left: usize) -> Option<usize> {
+    left.checked_sub(1)
+}
+
+/// Removes the first entry under `path` and stops there, with an error.
+fn half_delete(path: &Path) -> IoResult<()> {
+    let first = std::fs::read_dir(path)?.next().transpose()?;
+    first.map_or(Ok(()), |entry| Real.remove_tree(&entry.path()))?;
+    Err(ErrorKind::Interrupted.into())
+}
+
 /// A full disk for the one path the script names.
 fn blocked(target: Option<&Path>, path: &Path) -> Option<IoError> {
     (target == Some(path)).then(|| ErrorKind::StorageFull.into())
+}
+
+/// Waits for the background sweep.
+fn wait(sweep: Option<JoinHandle<()>>) {
+    if let Some(handle) = sweep {
+        drop(handle.join());
+    }
 }
 
 fn run_script(home: &Home, script: Script) -> Result<Outcome, RecoveryError> {
@@ -223,7 +275,7 @@ fn run_script(home: &Home, script: Script) -> Result<Outcome, RecoveryError> {
 fn finish(home: &Home, script: Script) -> Outcomes {
     match run_script(home, script)? {
         Outcome::Finished(sweep) => {
-            sweep.wait();
+            wait(sweep);
             Ok(())
         }
         Outcome::Halted(step) => Err(format!("halted at {step:?}").into()),
@@ -405,15 +457,14 @@ fn a_stop_after_every_step_is_finished_by_the_next_run_and_ends_in_the_same_stat
         listing(reference.root()).expect("ok"),
     );
 
-    for step in Step::ALL {
+    for step in STEPS {
         assert_eq!(stopped_then_finished(step), expected, "{step:?}");
     }
 }
 
 #[test]
-fn a_stop_in_the_middle_of_a_move_is_finished_too() {
-    // The rename happened and the stale directory is back, as if the process died between a
-    // rename and the next run's sweep: a trash already exists when the root moves again.
+fn a_stale_trash_left_by_an_interrupted_wipe_is_replaced() {
+    // A trash already exists when the root moves again.
     let home = home().expect("ok");
     std::fs::create_dir_all(home.root().join("store.trash/stale")).expect("ok");
     std::fs::write(home.root().join("store.trash/stale/file"), b"x").expect("ok");
@@ -750,4 +801,245 @@ fn an_acknowledge_that_cannot_save_leaves_both_fields_set() {
     let state: State = home.file().read().expect("ok");
     assert_eq!(state.landing, Landing::SignIn);
     assert_eq!(state.shell_cleanup, ShellCleanup::Pending);
+}
+
+/// Runs a failing script, then a real run, and compares the end with an undisturbed run.
+fn end_of(home: &Home) -> (Value, BTreeSet<String>) {
+    assert_wiped(home);
+    (home.json().expect("ok"), listing(home.root()).expect("ok"))
+}
+
+fn undisturbed() -> (Value, BTreeSet<String>) {
+    let reference = home().expect("ok");
+    finish(&reference, Script::default()).expect("ok");
+    end_of(&reference)
+}
+
+#[test]
+fn a_death_in_the_middle_of_a_delete_is_finished_by_the_next_run() {
+    let home = home().expect("ok");
+    let failed = run_script(
+        &home,
+        Script {
+            fail_rename: Some(ErrorKind::PermissionDenied),
+            die_inside: Some(home.root().join("downloads")),
+            ..Script::default()
+        },
+    );
+    assert!(failed.is_err());
+    assert_eq!(
+        server_of(&home).expect("ok"),
+        Some(ServerAddress::new(OLD).expect("ok"))
+    );
+    assert!(
+        home.root().join("downloads").exists(),
+        "the delete was half done"
+    );
+
+    finish(&home, Script::default()).expect("ok");
+
+    assert_eq!(end_of(&home), undisturbed());
+}
+
+#[test]
+fn a_failed_sync_after_a_rename_is_redone_when_the_root_is_already_gone() {
+    let home = home().expect("ok");
+    let failed = run_script(
+        &home,
+        Script {
+            fail_syncs: AtomicUsize::new(1),
+            ..Script::default()
+        },
+    );
+    assert!(matches!(failed, Err(RecoveryError::InputOutput)));
+    assert!(
+        !home.root().join("store").exists(),
+        "the first root was renamed"
+    );
+
+    let script = Script::default();
+    let operations: Arc<dyn Operations> = Arc::new(script);
+    let outcome = run_with(&home.config, &operations).expect("ok");
+    let Outcome::Finished(sweep) = outcome else {
+        panic!("halted");
+    };
+    wait(sweep);
+
+    assert_eq!(end_of(&home), undisturbed());
+}
+
+#[test]
+fn every_root_is_synced_also_when_it_is_already_gone() {
+    let home = home().expect("ok");
+    for name in ROOTS {
+        std::fs::remove_dir_all(home.root().join(name)).expect("ok");
+    }
+    let script = Arc::new(Script::default());
+    let operations: Arc<dyn Operations> = script.clone();
+    let Outcome::Finished(sweep) = run_with(&home.config, &operations).expect("ok") else {
+        panic!("halted");
+    };
+    wait(sweep);
+    assert_eq!(script.syncs.load(Ordering::SeqCst), 5);
+}
+
+#[test]
+fn the_shared_parent_is_never_changed_by_the_permission_fallback() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = home().expect("ok");
+    let parent = home.root();
+    std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o555)).expect("ok");
+
+    let failed = run_script(
+        &home,
+        Script {
+            fail_rename: Some(ErrorKind::PermissionDenied),
+            ..Script::default()
+        },
+    );
+
+    let mode = std::fs::metadata(parent).expect("ok").permissions().mode() & 0o777;
+    std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o755)).expect("ok");
+    assert!(failed.is_err());
+    assert_eq!(mode, 0o555);
+}
+
+#[test]
+fn a_read_only_root_and_a_read_only_directory_inside_it_are_deleted_in_place() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = home().expect("ok");
+    let root = home.root().join("pages");
+    std::fs::set_permissions(root.join("deep"), std::fs::Permissions::from_mode(0o555))
+        .expect("ok");
+    std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o555)).expect("ok");
+
+    finish(
+        &home,
+        Script {
+            fail_rename: Some(ErrorKind::PermissionDenied),
+            ..Script::default()
+        },
+    )
+    .expect("ok");
+
+    assert!(!root.exists());
+    assert_eq!(end_of(&home), undisturbed());
+}
+
+#[test]
+fn a_tree_nested_too_deep_stops_the_delete_with_an_error() {
+    let home = home().expect("ok");
+    let mut deep = home.root().join("logs");
+    for _ in 0..300 {
+        deep.push("d");
+    }
+    std::fs::create_dir_all(&deep).expect("ok");
+
+    let failed = run_script(
+        &home,
+        Script {
+            fail_rename: Some(ErrorKind::PermissionDenied),
+            ..Script::default()
+        },
+    );
+
+    assert!(matches!(failed, Err(RecoveryError::InputOutput)));
+    assert_eq!(
+        server_of(&home).expect("ok"),
+        Some(ServerAddress::new(OLD).expect("ok"))
+    );
+    assert!(marker_of(&home).expect("ok"));
+}
+
+/// A record that `change` edits is refused with nothing deleted.
+fn assert_refused(change: impl FnOnce(&mut Home)) {
+    let mut home = home().expect("ok");
+    change(&mut home);
+    let failed = run_script(&home, Script::default());
+    assert!(matches!(failed, Err(RecoveryError::InputOutput)));
+    for name in ROOTS {
+        assert!(home.root().join(name).join("top.bin").exists(), "{name}");
+    }
+    assert!(home.root().join("boot/bootstrap.json").exists());
+    assert_eq!(home.secrets.entry_count(Owner::Session), 1);
+}
+
+#[test]
+fn a_path_that_climbs_out_with_a_parent_component_is_refused() {
+    assert_refused(|home| {
+        let root = home.root().to_path_buf();
+        // `x/../boot` is the real bootstrap directory.
+        home.config.log_dir = LogDir::new(root.join("x/../boot"));
+        home.config.log_trash = TrashDir::new(root.join("x/../boot.trash"));
+    });
+}
+
+#[test]
+fn a_parent_component_in_a_trash_or_a_kept_path_is_refused() {
+    assert_refused(|home| {
+        let root = home.root().to_path_buf();
+        home.config.cover_trash = TrashDir::new(root.join("x/../covers.trash"));
+    });
+    assert_refused(|home| {
+        let root = home.root().to_path_buf();
+        home.config.bootstrap_dir = BootstrapDir::new(root.join("x/../boot"));
+    });
+}
+
+#[test]
+fn a_relative_bootstrap_directory_or_settings_file_is_refused() {
+    assert_refused(|home| home.config.bootstrap_dir = BootstrapDir::new("boot"));
+    assert_refused(|home| {
+        home.config.settings_file = SettingsFile::new("settings/settings.json");
+    });
+}
+
+#[test]
+fn nested_roots_are_refused() {
+    assert_refused(|home| {
+        let store = home.root().join("store");
+        home.config.cover_dir = CoverDir::new(store.join("covers"));
+        home.config.cover_trash = TrashDir::new(store.join("covers.trash"));
+    });
+    assert_refused(|home| {
+        let store = home.root().join("store");
+        home.config.cover_trash = TrashDir::new(store.join("covers.trash"));
+    });
+}
+
+#[test]
+fn a_root_equal_to_the_app_home_or_above_it_is_refused() {
+    assert_refused(|home| {
+        let parent = home.root().parent().expect("parent").to_path_buf();
+        home.config.store_dir = StoreDir::new(home.root());
+        home.config.store_trash = TrashDir::new(parent.join("home.trash"));
+    });
+    assert_refused(|home| {
+        let parent = home.root().parent().expect("parent").to_path_buf();
+        home.config.store_dir = StoreDir::new(&parent);
+        home.config.store_trash = TrashDir::new(home.root().join("store.trash"));
+    });
+}
+
+#[test]
+fn a_kept_path_outside_the_app_home_is_refused() {
+    assert_refused(|home| {
+        let outside = tempdir().expect("ok").keep();
+        home.config.settings_file = SettingsFile::new(outside.join("settings.json"));
+    });
+}
+
+#[test]
+fn a_symlinked_app_home_is_refused() {
+    let home = home().expect("ok");
+    let alias = tempdir().expect("ok");
+    let link = alias.path().join("link");
+    std::os::unix::fs::symlink(home.root(), &link).expect("ok");
+    let config = config_in(&link, &home.secrets).expect("ok");
+
+    let operations: Arc<dyn Operations> = Arc::new(Script::default());
+    let failed = run_with(&config, &operations);
+
+    assert!(matches!(failed, Err(RecoveryError::InputOutput)));
+    assert!(home.root().join("store/top.bin").exists());
 }
