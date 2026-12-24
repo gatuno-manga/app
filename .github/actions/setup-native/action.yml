@@ -6,6 +6,11 @@ inputs:
     description: Token for Nix, to avoid the unauthenticated GitHub API rate limit when fetching flake inputs.
     required: true
 
+outputs:
+  gradle-cache-key:
+    description: Exact key the Gradle cache is saved under; pass it to ./.github/actions/save-native-cache.
+    value: ${{ steps.gradle-key.outputs.key }}
+
 runs:
   using: composite
   steps:
@@ -18,19 +23,41 @@ runs:
       with:
         extra_nix_config: access-tokens = github.com=${{ inputs.github-token }}
 
-    # ~/.m2/repository holds what Robolectric downloads when a unit test starts (android-all and
-    # its native runtime); Gradle's own cache does not, so it was fetched from Maven Central on
-    # every run (#670, #721).
+    # Maven Central rate-limits and drops connections from shared runners (#670, #721), and
+    # retries alone did not save a run. The app's dependencies (settings.gradle.kts) resolve from
+    # this mirror first; plugins and build-logic stay on Maven Central. The mirror is a hard CI
+    # dependency (Gradle tries Central only on a 404) and not an integrity control. CI only: a
+    # release job must not take it as is (CONTRIBUTING.md).
+    - name: Prefer a Maven Central mirror
+      shell: bash
+      run: echo 'GATUNO_MAVEN_MIRROR=https://maven-central.storage-download.googleapis.com/maven2/' >> "$GITHUB_ENV"
+
+    # The key ends in the run id, so every run saves its own cache and restore-keys take the
+    # newest of the prefix: a run that died early cannot freeze a near-empty cache for the hash,
+    # and the next run tops it up. The hash covers dependency inputs only, not every build file
+    # edit. The job name is in the key (the jobs resolve different configurations); the second
+    # prefix lets a job start from another's cache. Caches are scoped per ref: a pull request
+    # reads its own and the base branch's (main's), so main is the shared fallback. The save is a
+    # separate step of each job (./.github/actions/save-native-cache) that runs even when the job
+    # fails, so a run that died on a download keeps what it fetched. ~/.m2/repository holds what
+    # Robolectric downloads when a unit test starts (android-all and its native runtime).
+    - name: Compute the Gradle cache key
+      id: gradle-key
+      shell: bash
+      run: echo "key=${{ runner.os }}-native-gradle-v2-${{ github.job }}-${{ hashFiles('android-native/gradle/libs.versions.toml', 'android-native/gradle/wrapper/gradle-wrapper.properties', 'android-native/**/build.gradle.kts', 'android-native/settings.gradle.kts') }}-${{ github.run_id }}" >> "$GITHUB_OUTPUT"
+
     - name: Restore Gradle cache
-      uses: actions/cache@v6
+      id: gradle-cache
+      uses: actions/cache/restore@v6
       with:
         path: |
-          ~/.gradle/caches
+          ~/.gradle/caches/modules-2
           ~/.gradle/wrapper
           ~/.m2/repository
-        key: ${{ runner.os }}-native-gradle-${{ hashFiles('android-native/**/*.gradle.kts', 'android-native/gradle/libs.versions.toml', 'android-native/gradle/wrapper/gradle-wrapper.properties') }}
+        key: ${{ steps.gradle-key.outputs.key }}
         restore-keys: |
-          ${{ runner.os }}-native-gradle-
+          ${{ runner.os }}-native-gradle-v2-${{ github.job }}-
+          ${{ runner.os }}-native-gradle-v2-
 
     - name: Restore cargo cache
       uses: actions/cache@v6
