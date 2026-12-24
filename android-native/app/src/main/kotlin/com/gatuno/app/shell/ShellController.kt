@@ -1,0 +1,127 @@
+package com.gatuno.app.shell
+
+import com.gatuno.core.ffi.Core
+import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.ErrorCode
+import com.gatuno.core.ffi.Mounting
+import com.gatuno.core.ffi.ReturnTarget
+import com.gatuno.core.ffi.SignedInAnswer
+import com.gatuno.featureapi.Navigator
+import com.gatuno.featureapi.TabReselected
+import com.gatuno.featureapi.route.DestinationCodec
+import com.gatuno.featureapi.route.SignInRoute
+import com.gatuno.featureapi.route.WelcomeRoute
+
+/**
+ * The shell's side of the navigation contract (#551): it keeps the stacks and applies what the app
+ * crate answers. It decides nothing about which destination to show: every push comes from an
+ * answer of `open` or "signed in", or from the landing the app crate reports for a signed-out
+ * user. Back and tab switches stay here and call no navigation command.
+ */
+internal class ShellController(
+    private val core: Core,
+    private val table: DestinationTable,
+    val stacks: ShellStacks,
+) : Navigator {
+    val sweeps = ShellSweeps(stacks, table)
+
+    /** False while the core refuses every command ("changing server"): events are dropped. */
+    var accepting: Boolean = true
+
+    /** True while a cover is shown: back and tab taps do nothing. */
+    var covered: Boolean = false
+
+    /** The signal the root screen of tab [index] reads (`HOME-C15`). */
+    fun tabSignal(index: Int): TabReselected = TabReselected(stacks.reselections[index])
+
+    override fun open(destination: Destination) {
+        if (!accepting) return
+        val answer =
+            try {
+                core.app().open(destination)
+            } catch (_: ErrorCode) {
+                return
+            }
+        show(answer)
+    }
+
+    override fun signedIn(returnTo: ReturnTarget?) {
+        if (!accepting) return
+        val answer =
+            try {
+                core.app().signedIn(returnTo)
+            } catch (_: ErrorCode) {
+                return
+            }
+        sweeps.closeAuthentication()
+        if (answer is SignedInAnswer.ReplaceAuthenticationWith) show(answer.destination)
+    }
+
+    override fun back() {
+        if (!accepting || covered) return
+        if (stacks.of(stacks.root).size > 1) {
+            stacks.root.popBackStack()
+        } else if (stacks.of(stacks.current()).size > 1) {
+            stacks.current().popBackStack()
+        }
+    }
+
+    /** A tap on tab [index]: switches to it, or, on the selected one, pops it or raises the signal. */
+    fun selectTab(index: Int) {
+        if (!accepting || covered) return
+        if (index != stacks.selected.intValue) {
+            stacks.selected.intValue = index
+        } else if (stacks.of(stacks.tabs[index]).size > 1) {
+            stacks.popToRoot(index)
+        } else {
+            stacks.reselections[index] = stacks.reselections[index] + 1
+        }
+    }
+
+    /** Case (d): first set-up ended in a running app: every tab starts again at its root. */
+    fun finishFirstSetUp() {
+        if (stacks.of(stacks.root).none { routeOf(it) is WelcomeRoute }) return
+        stacks.root.navigate(TABS_ROUTE) { popUpTo<WelcomeRoute> { inclusive = true } }
+        stacks.tabs.indices.forEach(stacks::popToRoot)
+        stacks.selected.intValue = 0
+    }
+
+    /** Case (d): puts sign-in above home when the start value says so; answers the entry's id. */
+    fun pushStartSignIn(): String? {
+        stacks.root.navigate(SignInRoute())
+        return stacks.of(stacks.root).lastOrNull()?.id
+    }
+
+    /** Case (d): tells the app crate the start value's sign-in screen is gone. */
+    fun reportSignInClosed() {
+        try {
+            core.app().signInClosed()
+        } catch (_: ErrorCode) {
+            // The core refuses every command: there is nothing to report to.
+        }
+    }
+
+    private fun show(destination: Destination) {
+        val route = DestinationCodec.toRoute(destination)
+        when (table.mounting(destination)) {
+            Mounting.TAB -> showTab(destination)
+            Mounting.PUSHED_IN_TAB -> {
+                stacks.showTabs()
+                stacks.current().navigate(route)
+            }
+            Mounting.OUTSIDE_TABS -> stacks.root.navigate(route) { launchSingleTop = true }
+        }
+    }
+
+    private fun showTab(destination: Destination) {
+        val index = table.tabs().indexOfFirst { it::class == destination::class }
+        if (index < 0) return
+        stacks.showTabs()
+        stacks.selected.intValue = index
+        val route = DestinationCodec.toRoute(destination)
+        if (route != stacks.tabRoots[index]) {
+            stacks.popToRoot(index)
+            stacks.tabs[index].navigate(route)
+        }
+    }
+}

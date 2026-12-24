@@ -1,0 +1,140 @@
+package com.gatuno.app.shell
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraphBuilder
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import com.gatuno.core.ffi.StartDestination
+import com.gatuno.designsystem.components.molecules.AppNavState
+import com.gatuno.designsystem.components.organisms.AppBottomNavigationBar
+import com.gatuno.designsystem.components.organisms.AppNavigationRail
+import com.gatuno.designsystem.theme.GatunoSizes
+import com.gatuno.featureapi.ScreenContext
+import com.gatuno.featureapi.TabReselected
+import com.gatuno.featureapi.route.DestinationCodec
+import com.gatuno.featureapi.route.Route
+import com.gatuno.featureapi.route.WelcomeRoute
+
+/** The root host: the tab area, and the destinations mounted outside the tabs. */
+@Composable
+internal fun ShellNavigation(
+    deps: ShellDeps,
+    shell: ShellController,
+    start: StartDestination,
+) {
+    // Read once: a later change of the start value is applied by `finishFirstSetUp`, not by a new graph.
+    val welcomeFirst = remember { start == StartDestination.WELCOME }
+    val root = EntrySite(shell.stacks.root, tabIndex = null)
+    val graph: NavGraphBuilder.() -> Unit = {
+        composable(TABS_ROUTE) { TabsScreen(deps, shell) }
+        screens { entry, route -> EntryScreen(deps, shell, root, OpenedEntry(entry, route)) }
+    }
+    if (welcomeFirst) {
+        NavHost(shell.stacks.root, WelcomeRoute, Modifier.fillMaxSize(), builder = graph)
+    } else {
+        NavHost(shell.stacks.root, TABS_ROUTE, Modifier.fillMaxSize(), builder = graph)
+    }
+}
+
+/** The bottom bar below 600 dp, the rail from there; the tab area is the same composition in both. */
+@Composable
+private fun TabsScreen(
+    deps: ShellDeps,
+    shell: ShellController,
+) {
+    val tabs = AppNavState(deps.table.tabs().map { tabOf(it) }, shell.stacks.selected.intValue)
+    val area = remember(shell) { movableContentOf { TabArea(deps, shell) } }
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        if (maxWidth >= GatunoSizes.breakpointMedium) {
+            Row(Modifier.fillMaxSize()) {
+                AppNavigationRail(tabs, shell::selectTab)
+                Box(Modifier.weight(1f)) { area() }
+            }
+        } else {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f)) { area() }
+                AppBottomNavigationBar(tabs, shell::selectTab)
+            }
+        }
+    }
+}
+
+/** Every tab's host stays composed, so its stack and the state of its screens stay alive (`HOME-C14`). */
+@Composable
+private fun TabArea(
+    deps: ShellDeps,
+    shell: ShellController,
+) {
+    Box(Modifier.fillMaxSize()) {
+        shell.stacks.tabs.forEachIndexed { index, controller ->
+            key(index) {
+                val shown = index == shell.stacks.selected.intValue
+                val site = EntrySite(controller, index)
+                // A hidden tab is only CREATED, so its back callbacks are inactive.
+                LifecycleCap(if (shown) Lifecycle.State.RESUMED else Lifecycle.State.CREATED) {
+                    NavHost(
+                        navController = controller,
+                        startDestination = shell.stacks.tabRoots[index],
+                        modifier = if (shown) Modifier else Modifier.hidden(),
+                    ) {
+                        screens { entry, route -> EntryScreen(deps, shell, site, OpenedEntry(entry, route)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The stack an entry sits on: the root, or tab [tabIndex]. */
+@Immutable
+internal class EntrySite(
+    val controller: NavHostController,
+    val tabIndex: Int?,
+)
+
+/** An entry and the route it was opened with. */
+@Immutable
+internal class OpenedEntry(
+    val entry: NavBackStackEntry,
+    val route: Route,
+)
+
+@Composable
+private fun EntryScreen(
+    deps: ShellDeps,
+    shell: ShellController,
+    site: EntrySite,
+    opened: OpenedEntry,
+) {
+    val destination = DestinationCodec.toDestination(opened.route)
+    if (destination == null) {
+        // Case (e): a saved entry that no longer decodes is dropped; the tab shows what is under it.
+        LaunchedEffect(opened.entry.id) { shell.sweeps.dropUnconvertible(site.controller, opened.entry) }
+        return
+    }
+    val index = site.tabIndex
+    val isTabRoot =
+        index != null &&
+            shell.stacks
+                .of(site.controller)
+                .firstOrNull()
+                ?.id == opened.entry.id
+    val signal = if (index != null && isTabRoot) shell.tabSignal(index) else TabReselected.None
+    deps.registry.screen(destination)?.invoke(ScreenContext(deps.core, signal, shell))
+}

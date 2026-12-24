@@ -4,45 +4,42 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
+import androidx.compose.runtime.remember
 import com.gatuno.app.logs.ShareSheetLogExport
+import com.gatuno.app.shell.AppThemeHost
+import com.gatuno.app.shell.ShellCovers
+import com.gatuno.app.shell.ShellDeps
+import com.gatuno.app.shell.ShellHost
+import com.gatuno.app.shell.ShellOptions
 import com.gatuno.app.startup.ProcessCoreStart
 import com.gatuno.app.startup.Startup
 import com.gatuno.app.startup.StartupHost
 import com.gatuno.app.startup.StartupState
 import com.gatuno.app.startup.SystemAppDataCleaner
 import com.gatuno.app.startup.keepSplashWhile
-import com.gatuno.core.ffi.Destination
 import com.gatuno.featureapi.FeatureRegistry
-import com.gatuno.featureapi.ScreenContext
-import com.gatuno.featureapi.route.HomeRoute
+import com.gatuno.featureapi.slot.FeatureSlot
 
 /**
  * Follows the init contract (#564): the system splash stays until the `Core` accessor answers,
  * then the app is shown, or the init-error screen.
  *
- * The app is the screen the registry returns for the home destination, in a navigation-compose
- * host whose one route is the home route, so the screen's owner is a `NavBackStackEntry`.
- * The back stack, the tabs and `open(destination)` are the host of #398, which takes the `Core`.
+ * The app is the shell of #398: the saved theme, the navigation host with its tabs and rail, and
+ * the cover slot, which `app-lock` fills with its lock cover when it provides one.
  */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val registry = FeatureRegistry.load()
-        val home =
-            requireNotNull(registry.screen(Destination.Home)) {
-                "No feature shows the home destination: ${registry.ids}"
-            }
+        val covers = ShellCovers(locked = registry.slot(FeatureSlot.LockCover))
         val startup =
             Startup(ProcessCoreStart(applicationContext), ShareSheetLogExport(this), SystemAppDataCleaner(this))
         setContent {
             StartupHost(startup) { core ->
-                val navController = rememberNavController()
-                NavHost(navController = navController, startDestination = HomeRoute) {
-                    composable<HomeRoute> { home(ScreenContext(core)) }
+                AppThemeHost(core) {
+                    val deps = remember(core) { ShellDeps(core, registry) }
+                    ShellHost(deps, options = ShellOptions(covers))
                 }
             }
         }

@@ -1,0 +1,230 @@
+package com.gatuno.app.shell
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Button
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.gatuno.core.ffi.Core
+import com.gatuno.core.ffi.Cover
+import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.Guard
+import com.gatuno.core.ffi.LaunchIntent
+import com.gatuno.core.ffi.Mounting
+import com.gatuno.core.ffi.NavigationListener
+import com.gatuno.core.ffi.NavigationState
+import com.gatuno.core.ffi.ReturnTarget
+import com.gatuno.core.ffi.ServerChange
+import com.gatuno.core.ffi.SignedInAnswer
+import com.gatuno.core.ffi.Standing
+import com.gatuno.core.ffi.StartDestination
+import com.gatuno.core.ffi.Subscription
+import com.gatuno.core.ids.BookId
+import com.gatuno.core.stream.navigationState
+import com.gatuno.designsystem.theme.GatunoTheme
+import com.gatuno.designsystem.theme.ThemeChoice
+import com.gatuno.featureapi.FeatureEntry
+import com.gatuno.featureapi.FeatureRegistry
+import com.gatuno.featureapi.FeatureScreen
+import com.gatuno.featureapi.ScreenContext
+import com.gatuno.testing.FakeCore
+import com.gatuno.testing.fakes.FakeApp
+import com.gatuno.testing.fakes.FakeSubscription
+
+internal val BOOK = BookId("123e4567-e89b-12d3-a456-426614174000")
+internal val BOOK_2 = BookId("123e4567-e89b-12d3-a456-426614174001")
+
+internal val DEFAULT_BROWSE = Destination.Browse(LaunchIntent(null, null))
+
+/** The table of #408 as the tests need it: the three tabs, and where each destination lives. */
+internal object FakeTable : DestinationTable {
+    override fun tabs(): List<Destination> = listOf(Destination.Home, Destination.Library, DEFAULT_BROWSE)
+
+    override fun mounting(destination: Destination): Mounting =
+        when (destination) {
+            Destination.Home, Destination.Library, is Destination.Browse -> Mounting.TAB
+            is Destination.Reader, is Destination.SignIn, is Destination.SignUp, is Destination.MfaChallenge,
+            Destination.Welcome, Destination.Failure,
+            -> Mounting.OUTSIDE_TABS
+            else -> Mounting.PUSHED_IN_TAB
+        }
+
+    override fun guard(destination: Destination): Guard =
+        when (destination) {
+            Destination.MfaSettings, Destination.Profile, Destination.RequestsList, Destination.RequestForm ->
+                Guard.SIGNED_IN_ONLY
+            else -> Guard.OPEN
+        }
+}
+
+/**
+ * An `app` object the test drives like Rust: [tell] sets the navigation state (a late subscriber
+ * is told the current one first), and the commands record their calls and answer as the app crate
+ * does: a guest who asks for a signed-in-only destination gets sign-in with a return target.
+ */
+internal class WatchedApp(
+    var current: NavigationState = NAV,
+) : FakeApp() {
+    private val listeners = mutableListOf<NavigationListener>()
+    val opens = mutableListOf<Destination>()
+    val signedIns = mutableListOf<ReturnTarget?>()
+    var signInClosedCalls = 0
+        private set
+
+    /** What `open` answers; the default echoes the guard of the table for a guest. */
+    var answerOpen: (Destination) -> Destination = { asked ->
+        if (current.standing is Standing.SignedOut && FakeTable.guard(asked) == Guard.SIGNED_IN_ONLY) {
+            Destination.SignIn(returnTargetOf(asked))
+        } else {
+            asked
+        }
+    }
+
+    override fun subscribeNavigation(listener: NavigationListener): Subscription {
+        listeners += listener
+        listener.value(current)
+        return FakeSubscription()
+    }
+
+    override fun open(asked: Destination): Destination {
+        opens += asked
+        return answerOpen(asked)
+    }
+
+    override fun signedIn(returnTo: ReturnTarget?): SignedInAnswer {
+        signedIns += returnTo
+        val destination = returnTo?.let(::destinationOf)
+        return if (destination == null) {
+            SignedInAnswer.CloseAuthentication
+        } else {
+            SignedInAnswer.ReplaceAuthenticationWith(destination)
+        }
+    }
+
+    override fun signInClosed() {
+        signInClosedCalls += 1
+    }
+
+    fun tell(next: NavigationState) {
+        current = next
+        listeners.forEach { it.value(next) }
+    }
+}
+
+/** Home, no cover, signed in, no server change: a test changes what it needs with `copy`. */
+internal val NAV = NavigationState(StartDestination.HOME, Cover.CLEAR, Standing.SignedIn, ServerChange.IDLE)
+
+internal val SIGNED_OUT = Standing.SignedOut(Destination.SettingsHub)
+
+private fun returnTargetOf(asked: Destination): ReturnTarget? =
+    when (asked) {
+        Destination.RequestsList -> ReturnTarget.RequestsList
+        Destination.RequestForm -> ReturnTarget.RequestForm
+        Destination.Profile -> ReturnTarget.Profile
+        Destination.MfaSettings -> ReturnTarget.MfaSettings
+        else -> null
+    }
+
+private fun destinationOf(target: ReturnTarget): Destination =
+    when (target) {
+        ReturnTarget.RequestsList -> Destination.RequestsList
+        ReturnTarget.RequestForm -> Destination.RequestForm
+        ReturnTarget.Profile -> Destination.Profile
+        ReturnTarget.MfaSettings -> Destination.MfaSettings
+        is ReturnTarget.BookDetails -> Destination.BookDetails(target.bookId)
+    }
+
+/** The name a stand-in screen shows for [destination]. */
+internal fun nameOf(destination: Destination): String =
+    when (destination) {
+        is Destination.BookDetails -> "BookDetails ${destination.bookId.value.takeLast(1)}"
+        is Destination.Browse -> "Browse"
+        is Destination.SignIn -> "SignIn"
+        else -> destination::class.simpleName ?: "?"
+    }
+
+/**
+ * A feature entry that draws every destination as a stand-in: its name, the "tab reselected"
+ * count, a counter that lives in the screen's saved state, and a text field. [contexts] keeps the
+ * context each screen was given, so a test can call its navigator the way the screen would.
+ */
+internal class StandIns : FeatureEntry {
+    override val id = "stand-ins"
+    val contexts = mutableMapOf<String, ScreenContext>()
+    val composed = mutableListOf<String>()
+    var focused by mutableStateOf(false)
+
+    override fun screen(destination: Destination): FeatureScreen = { context -> StandIn(nameOf(destination), context) }
+
+    @Composable
+    private fun StandIn(
+        name: String,
+        context: ScreenContext,
+    ) {
+        contexts[name] = context
+        composed += name
+        var count by rememberSaveable { mutableIntStateOf(0) }
+        var text by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
+        Column {
+            Text("screen $name")
+            Text("reselect $name ${context.tabReselected.count}")
+            Text("count $name $count")
+            Button(onClick = { count += 1 }) { Text("inc $name") }
+            BasicTextField(
+                value = text,
+                onValueChange = { text = it },
+                modifier = Modifier.testTag("field $name").onFocusChanged { focused = it.hasFocus },
+            )
+        }
+    }
+}
+
+/** The pieces a shell test needs, wired the way `MainActivity` wires the real ones. */
+internal class ShellFixture(
+    val app: WatchedApp = WatchedApp(),
+) {
+    val core: Core = FakeCore().apply { app = this@ShellFixture.app }
+    val screens = StandIns()
+    val registry = FeatureRegistry(listOf(screens))
+    var controller: ShellController? = null
+
+    @Composable
+    fun Shell(
+        width: Dp,
+        modifier: Modifier = Modifier,
+        options: ShellOptions = ShellOptions(),
+    ) {
+        val deps = remember { ShellDeps(core, registry, FakeTable, core.app().navigationState()) }
+        val wired =
+            remember(options) {
+                ShellOptions(options.covers, options.dropSavedNavigation) {
+                    controller = it
+                    options.onReady(it)
+                }
+            }
+        GatunoTheme(ThemeChoice.Light, false) {
+            Box(modifier.width(width)) { ShellHost(deps, options = wired) }
+        }
+    }
+
+    val shell get() = checkNotNull(controller)
+
+    companion object {
+        val COMPACT = 400.dp
+        val WIDE = 800.dp
+    }
+}
