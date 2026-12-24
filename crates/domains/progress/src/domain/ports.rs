@@ -4,18 +4,20 @@ use std::fmt;
 
 use gatuno_core::{BookId, ChapterId};
 
-use crate::domain::error::ProgressError;
+use crate::domain::error::{ProgressError, WriteError};
 use crate::domain::progress::{ChapterProgress, ChapterRef, ReadMark, Save};
+use crate::domain::scope::Scope;
 use crate::domain::user::UserKey;
 
 /// The local progress rows and read marks. Every call is local: none reaches the server.
 pub trait ProgressStore: Send + Sync + fmt::Debug {
-    /// Applies the save rules to the row of (user, chapter) and stores the result in one
-    /// transaction: the revision rises and the row is unsynced.
+    /// Applies the save rules to the row of (scope's user, chapter) and stores the result in one
+    /// transaction with the check of the scope: the revision rises and the row is unsynced.
     ///
     /// # Errors
-    /// [`ProgressError`] when the store failed.
-    fn save(&self, save: &Save) -> Result<ChapterProgress, ProgressError>;
+    /// [`WriteError::Stale`] when the scope is older than the session's, with nothing stored;
+    /// [`WriteError::Store`] when the store failed.
+    fn save(&self, scope: &Scope, save: &Save) -> Result<ChapterProgress, WriteError>;
 
     /// The progress of one chapter.
     ///
@@ -43,11 +45,13 @@ pub trait ProgressStore: Send + Sync + fmt::Debug {
     /// [`ProgressError`] when the store failed.
     fn recent_books(&self, user: &UserKey, limit: usize) -> Result<Vec<BookId>, ProgressError>;
 
-    /// Stores a read mark for (user, chapter): the revision rises and the mark is unsynced.
+    /// Stores a read mark for (scope's user, chapter): the revision rises and the mark is
+    /// unsynced. The check of the scope and the write are one transaction.
     ///
     /// # Errors
-    /// [`ProgressError`] when the store failed.
-    fn mark_read(&self, user: &UserKey, chapter: &ChapterRef) -> Result<ReadMark, ProgressError>;
+    /// [`WriteError::Stale`] when the scope is older than the session's, with nothing stored;
+    /// [`WriteError::Store`] when the store failed.
+    fn mark_read(&self, scope: &Scope, chapter: &ChapterRef) -> Result<ReadMark, WriteError>;
 
     /// The read mark of one chapter.
     ///

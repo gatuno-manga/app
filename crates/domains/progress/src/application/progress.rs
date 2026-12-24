@@ -1,12 +1,14 @@
 //! The progress object.
 
+use std::future::Future;
 use std::sync::Arc;
 
 use gatuno_core::{BookId, ChapterId};
 
+use crate::application::operations::{Cancelled, Operations, Registration};
 use crate::domain::{
     ChapterProgress, ChapterRef, ProgressError, ProgressStore, RECENT_BOOKS_LIMIT, ReadMark, Save,
-    UserKey,
+    Scope, ScopeSource, UserKey, WriteError,
 };
 
 /// The most recent books a user gets: none for the guest.
@@ -21,17 +23,50 @@ const fn limit_for(user: &UserKey) -> usize {
 /// Reading progress and read marks, saved on this device first.
 ///
 /// No call here reaches the server, so every one works with the server unreachable (`SYNC-O1`,
-/// `READ-O6`). The caller gives the key of the user each time.
+/// `READ-O6`). A write takes the scope it started in; a read takes the key of the user.
 #[derive(Debug, Clone)]
 pub struct Progress {
     store: Arc<dyn ProgressStore>,
+    scopes: Arc<dyn ScopeSource>,
+    operations: Arc<Operations>,
 }
 
 impl Progress {
     /// The object over a store.
     #[must_use]
-    pub fn new(store: Arc<dyn ProgressStore>) -> Self {
-        Self { store }
+    pub fn new(store: Arc<dyn ProgressStore>, scopes: Arc<dyn ScopeSource>) -> Self {
+        Self {
+            store,
+            scopes,
+            operations: Arc::new(Operations::default()),
+        }
+    }
+
+    /// The scope of the session now: the (generation, user) an operation captures when it starts.
+    /// A guest has the guest key.
+    #[must_use]
+    pub fn scope(&self) -> Scope {
+        self.scopes.current()
+    }
+
+    /// Starts an operation: reads the scope of the session and registers under it, so that
+    /// [`Progress::cancel`] for that scope stops it.
+    #[must_use]
+    pub fn begin(&self) -> Operation {
+        let scope = self.scope();
+        let registration = self.operations.register(&scope);
+        Operation {
+            progress: self.clone(),
+            scope,
+            registration,
+        }
+    }
+
+    /// Stops every operation registered under `scope`. It returns at once, without waiting for
+    /// the network or for the operations to end; the sign-out sequence calls it in its step 3,
+    /// after the generation is bumped.
+    pub fn cancel(&self, scope: &Scope) {
+        self.operations.cancel(scope);
     }
 
     /// Saves progress on open and on every page change, for a guest and a signed-in user alike:
@@ -40,9 +75,10 @@ impl Progress {
     /// revision rises.
     ///
     /// # Errors
-    /// [`ProgressError`] when the store failed.
-    pub fn save(&self, save: &Save) -> Result<ChapterProgress, ProgressError> {
-        self.store.save(save)
+    /// [`WriteError::Stale`] when `scope` is older than the session's, with nothing stored;
+    /// [`WriteError::Store`] when the store failed.
+    pub fn save(&self, scope: &Scope, save: &Save) -> Result<ChapterProgress, WriteError> {
+        self.store.save(scope, save)
     }
 
     /// The progress of one chapter.
@@ -94,13 +130,10 @@ impl Progress {
     /// sending.
     ///
     /// # Errors
-    /// [`ProgressError`] when the store failed.
-    pub fn mark_read(
-        &self,
-        user: &UserKey,
-        chapter: &ChapterRef,
-    ) -> Result<ReadMark, ProgressError> {
-        self.store.mark_read(user, chapter)
+    /// [`WriteError::Stale`] when `scope` is older than the session's, with nothing stored;
+    /// [`WriteError::Store`] when the store failed.
+    pub fn mark_read(&self, scope: &Scope, chapter: &ChapterRef) -> Result<ReadMark, WriteError> {
+        self.store.mark_read(scope, chapter)
     }
 
     /// The read mark of one chapter.
@@ -141,5 +174,63 @@ impl Progress {
     /// [`ProgressError`] when the store failed.
     pub fn unsynced_read_marks(&self, user: &UserKey) -> Result<Vec<ReadMark>, ProgressError> {
         self.store.unsynced_read_marks(user)
+    }
+}
+
+/// One operation of the crate, registered under the scope it started in. Dropping it leaves
+/// the registry.
+#[derive(Debug)]
+pub struct Operation {
+    progress: Progress,
+    scope: Scope,
+    registration: Registration,
+}
+
+impl Operation {
+    /// The scope the operation started in.
+    #[must_use]
+    pub const fn scope(&self) -> &Scope {
+        &self.scope
+    }
+
+    /// Whether the scope was cancelled.
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.registration.is_cancelled()
+    }
+
+    /// Runs `work` and drops it when the scope is cancelled, so a response that arrives later
+    /// is never looked at.
+    ///
+    /// # Errors
+    /// [`Cancelled`] when the scope was cancelled before `work` finished.
+    pub async fn run<T>(&self, work: impl Future<Output = T>) -> Result<T, Cancelled> {
+        self.registration.run(work).await
+    }
+
+    /// As [`Progress::save`] under the scope of the operation.
+    ///
+    /// # Errors
+    /// [`WriteError::Cancelled`] after a cancel, with nothing stored; otherwise as
+    /// [`Progress::save`].
+    pub fn save(&self, save: &Save) -> Result<ChapterProgress, WriteError> {
+        self.live()?;
+        self.progress.save(&self.scope, save)
+    }
+
+    /// As [`Progress::mark_read`] under the scope of the operation.
+    ///
+    /// # Errors
+    /// [`WriteError::Cancelled`] after a cancel, with nothing stored; otherwise as
+    /// [`Progress::mark_read`].
+    pub fn mark_read(&self, chapter: &ChapterRef) -> Result<ReadMark, WriteError> {
+        self.live()?;
+        self.progress.mark_read(&self.scope, chapter)
+    }
+
+    fn live(&self) -> Result<(), WriteError> {
+        (!self.is_cancelled())
+            .then_some(())
+            .ok_or(WriteError::Cancelled)
     }
 }

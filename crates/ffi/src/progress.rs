@@ -7,6 +7,8 @@ use std::sync::Arc;
 
 use gatuno_store::Database;
 
+use gatuno_session::Session;
+
 use crate::gate::Gate;
 
 /// The `progress` object, held by `Core` and returned by its accessor. It has no `UniFFI`
@@ -19,9 +21,9 @@ pub struct Progress {
 
 impl Progress {
     /// Builds the object over the crate's own.
-    pub(crate) fn build(gate: Gate, database: Arc<Database>) -> Self {
+    pub(crate) fn build(gate: Gate, database: Arc<Database>, session: Arc<Session>) -> Self {
         Self {
-            _inner: gatuno_progress::Progress::build(database),
+            _inner: gatuno_progress::Progress::build(database, session),
             _gate: gate,
         }
     }

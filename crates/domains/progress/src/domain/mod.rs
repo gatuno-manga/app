@@ -7,12 +7,14 @@
 mod error;
 mod ports;
 mod progress;
+mod scope;
 mod user;
 
-pub use crate::domain::error::ProgressError;
+pub use crate::domain::error::{ProgressError, WriteError};
 pub use crate::domain::ports::ProgressStore;
 pub use crate::domain::progress::{
     ChapterProgress, ChapterRef, Completion, RECENT_BOOKS_LIMIT, ReadMark, Save, SyncState, Target,
     counts_as_read,
 };
+pub use crate::domain::scope::{Scope, ScopeSource};
 pub use crate::domain::user::UserKey;

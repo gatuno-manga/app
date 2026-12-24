@@ -13,8 +13,12 @@ use gatuno_progress::UserKey;
 fn a_second_user_does_not_see_the_first_users_rows() {
     let progress = progress();
     let (ada, bob) = (user(ADA), user(BOB));
-    progress.save(&image(&ada, (1, 10, 5))).unwrap();
-    progress.mark_read(&ada, &chapter_ref(1, 1)).unwrap();
+    progress
+        .save(&progress.as_user(&ada), &image((1, 10, 5)))
+        .unwrap();
+    progress
+        .mark_read(&progress.as_user(&ada), &chapter_ref(1, 1))
+        .unwrap();
 
     assert_eq!(progress.progress(&bob, &chapter(1)).unwrap(), None);
     assert!(progress.book_progress(&bob, &book(1)).unwrap().is_empty());
@@ -28,8 +32,12 @@ fn a_second_user_does_not_see_the_first_users_rows() {
 fn the_same_chapter_has_one_row_per_user() {
     let progress = progress();
     let (ada, bob) = (user(ADA), user(BOB));
-    progress.save(&image(&ada, (1, 10, 5))).unwrap();
-    let theirs = progress.save(&image(&bob, (1, 10, 2))).unwrap();
+    progress
+        .save(&progress.as_user(&ada), &image((1, 10, 5)))
+        .unwrap();
+    let theirs = progress
+        .save(&progress.as_user(&bob), &image((1, 10, 2)))
+        .unwrap();
     assert_eq!((theirs.page, theirs.revision), (2, 1));
     let ours = progress.progress(&ada, &chapter(1)).unwrap().unwrap();
     assert_eq!((ours.page, ours.revision), (5, 1));
@@ -39,9 +47,13 @@ fn the_same_chapter_has_one_row_per_user() {
 fn the_guest_has_a_key_of_their_own() {
     let progress = progress();
     let ada = user(ADA);
-    progress.save(&image(&UserKey::Guest, (1, 10, 3))).unwrap();
+    progress
+        .save(&progress.as_user(&UserKey::Guest), &image((1, 10, 3)))
+        .unwrap();
     assert_eq!(progress.progress(&ada, &chapter(1)).unwrap(), None);
-    progress.save(&image(&ada, (1, 10, 8))).unwrap();
+    progress
+        .save(&progress.as_user(&ada), &image((1, 10, 8)))
+        .unwrap();
     let guest = progress.progress(&UserKey::Guest, &chapter(1)).unwrap();
     assert_eq!(guest.unwrap().page, 3);
 }
@@ -52,7 +64,9 @@ fn rows_are_kept_when_the_user_is_not_the_current_one_any_more() {
     // same user signs in again, and the next user reads none of them.
     let progress = progress();
     let ada = user(ADA);
-    progress.save(&image(&ada, (1, 10, 5))).unwrap();
+    progress
+        .save(&progress.as_user(&ada), &image((1, 10, 5)))
+        .unwrap();
     assert!(
         progress
             .progress(&user(BOB), &chapter(1))
@@ -69,15 +83,29 @@ fn rows_are_kept_when_the_user_is_not_the_current_one_any_more() {
 fn rows_survive_a_reopen_of_the_store_directory() {
     use std::sync::Arc;
 
+    use gatuno_core::{ServerAddress, UserId};
     use gatuno_progress::Progress;
+    use gatuno_session::{Session, TestAuth};
     use gatuno_store::{Database, Migrations};
+    use gatuno_testkit::FakeSecretStore;
 
     let directory = tempfile::tempdir().unwrap();
     let ada = user(ADA);
     let open = || Arc::new(Database::open(directory.path(), &[Progress::set()]).unwrap());
-    Progress::build(open())
-        .save(&image(&ada, (1, 10, 5)))
-        .unwrap();
-    let again = Progress::build(open());
+    let origin = ServerAddress::new("https://example.test").unwrap();
+    let auth = TestAuth::SignedIn {
+        user_id: UserId::new(ADA).unwrap(),
+        roles: Vec::new(),
+        expires_at: u64::MAX,
+    };
+    let session = Session::with_auth_state(
+        Arc::new(FakeSecretStore::new()),
+        origin.origin().clone(),
+        &auth,
+    );
+    let session = Arc::new(session.unwrap());
+    let first = Progress::build(open(), Arc::clone(&session));
+    first.save(&first.scope(), &image((1, 10, 5))).unwrap();
+    let again = Progress::build(open(), session);
     assert_eq!(again.progress(&ada, &chapter(1)).unwrap().unwrap().page, 5);
 }

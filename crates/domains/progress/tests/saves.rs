@@ -14,7 +14,9 @@ use gatuno_progress::{Completion, SyncState, UserKey, counts_as_read};
 fn a_first_save_is_revision_one_and_unsynced() {
     let progress = progress();
     let ada = user(ADA);
-    let row = progress.save(&image(&ada, (1, 10, 0))).unwrap();
+    let row = progress
+        .save(&progress.as_user(&ada), &image((1, 10, 0)))
+        .unwrap();
     assert_eq!((row.page, row.revision), (0, 1));
     assert_eq!(row.sync, SyncState::Unsynced);
     assert_eq!(row.completion, Completion::Reading);
@@ -26,21 +28,37 @@ fn a_first_save_is_revision_one_and_unsynced() {
 fn every_save_bumps_the_revision_and_unsyncs_the_row() {
     let progress = progress();
     let ada = user(ADA);
-    progress.save(&image(&ada, (1, 10, 2))).unwrap();
-    let again = progress.save(&image(&ada, (1, 10, 2))).unwrap();
+    progress
+        .save(&progress.as_user(&ada), &image((1, 10, 2)))
+        .unwrap();
+    let again = progress
+        .save(&progress.as_user(&ada), &image((1, 10, 2)))
+        .unwrap();
     assert_eq!(again.revision, 2);
     assert_eq!(again.sync, SyncState::Unsynced);
-    assert_eq!(progress.save(&image(&ada, (1, 10, 3))).unwrap().revision, 3);
+    assert_eq!(
+        progress
+            .save(&progress.as_user(&ada), &image((1, 10, 3)))
+            .unwrap()
+            .revision,
+        3
+    );
 }
 
 #[test]
 fn the_highest_page_wins() {
     let progress = progress();
     let ada = user(ADA);
-    progress.save(&image(&ada, (1, 10, 6))).unwrap();
-    let back = progress.save(&image(&ada, (1, 10, 2))).unwrap();
+    progress
+        .save(&progress.as_user(&ada), &image((1, 10, 6)))
+        .unwrap();
+    let back = progress
+        .save(&progress.as_user(&ada), &image((1, 10, 2)))
+        .unwrap();
     assert_eq!(back.page, 6);
-    let forward = progress.save(&image(&ada, (1, 10, 7))).unwrap();
+    let forward = progress
+        .save(&progress.as_user(&ada), &image((1, 10, 7)))
+        .unwrap();
     assert_eq!(forward.page, 7);
 }
 
@@ -48,9 +66,13 @@ fn the_highest_page_wins() {
 fn completed_never_goes_back_to_reading() {
     let progress = progress();
     let ada = user(ADA);
-    let last = progress.save(&image(&ada, (1, 10, 9))).unwrap();
+    let last = progress
+        .save(&progress.as_user(&ada), &image((1, 10, 9)))
+        .unwrap();
     assert_eq!(last.completion, Completion::Completed);
-    let back = progress.save(&image(&ada, (1, 10, 1))).unwrap();
+    let back = progress
+        .save(&progress.as_user(&ada), &image((1, 10, 1)))
+        .unwrap();
     assert_eq!(back.completion, Completion::Completed);
     assert_eq!(back.page, 9);
 }
@@ -60,16 +82,16 @@ fn a_text_chapter_is_completed_on_open() {
     let progress = progress();
     let ada = user(ADA);
     let row = progress
-        .save(&save(
-            &ada,
-            Spec {
+        .save(
+            &progress.as_user(&ada),
+            &save(Spec {
                 book: 1,
                 chapter: 1,
                 kind: ChapterKind::Text,
                 total_pages: None,
                 page: 0,
-            },
-        ))
+            }),
+        )
         .unwrap();
     assert_eq!(row.completion, Completion::Completed);
 }
@@ -78,9 +100,13 @@ fn a_text_chapter_is_completed_on_open() {
 fn the_last_page_of_an_image_chapter_is_completed_and_the_one_before_is_not() {
     let progress = progress();
     let ada = user(ADA);
-    let before = progress.save(&image(&ada, (1, 5, 3))).unwrap();
+    let before = progress
+        .save(&progress.as_user(&ada), &image((1, 5, 3)))
+        .unwrap();
     assert_eq!(before.completion, Completion::Reading);
-    let last = progress.save(&image(&ada, (1, 5, 4))).unwrap();
+    let last = progress
+        .save(&progress.as_user(&ada), &image((1, 5, 4)))
+        .unwrap();
     assert_eq!(last.completion, Completion::Completed);
 }
 
@@ -89,16 +115,16 @@ fn a_chapter_with_no_known_total_is_never_completed_by_a_page() {
     let progress = progress();
     let ada = user(ADA);
     let row = progress
-        .save(&save(
-            &ada,
-            Spec {
+        .save(
+            &progress.as_user(&ada),
+            &save(Spec {
                 book: 1,
                 chapter: 1,
                 kind: ChapterKind::Image,
                 total_pages: None,
                 page: 40,
-            },
-        ))
+            }),
+        )
         .unwrap();
     assert_eq!(row.completion, Completion::Reading);
 }
@@ -107,18 +133,20 @@ fn a_chapter_with_no_known_total_is_never_completed_by_a_page() {
 fn the_total_is_kept_when_a_later_save_does_not_know_it() {
     let progress = progress();
     let ada = user(ADA);
-    progress.save(&image(&ada, (1, 10, 1))).unwrap();
+    progress
+        .save(&progress.as_user(&ada), &image((1, 10, 1)))
+        .unwrap();
     let row = progress
-        .save(&save(
-            &ada,
-            Spec {
+        .save(
+            &progress.as_user(&ada),
+            &save(Spec {
                 book: 1,
                 chapter: 1,
                 kind: ChapterKind::Image,
                 total_pages: None,
                 page: 2,
-            },
-        ))
+            }),
+        )
         .unwrap();
     assert_eq!(row.total_pages, Some(10));
 }
@@ -148,18 +176,24 @@ fn the_read_rule_counts_completed_and_ignores_an_unknown_total() {
 fn a_saved_row_answers_the_read_rule() {
     let progress = progress();
     let ada = user(ADA);
-    let row = progress.save(&image(&ada, (1, 10, 7))).unwrap();
+    let row = progress
+        .save(&progress.as_user(&ada), &image((1, 10, 7)))
+        .unwrap();
     assert!(row.counts_as_read());
-    let other = progress.save(&image(&ada, (1, 10, 0)));
+    let other = progress.save(&progress.as_user(&ada), &image((1, 10, 0)));
     assert!(other.unwrap().counts_as_read());
-    let fresh = progress.save(&image(&ada, (2, 10, 0))).unwrap();
+    let fresh = progress
+        .save(&progress.as_user(&ada), &image((2, 10, 0)))
+        .unwrap();
     assert!(!fresh.counts_as_read());
 }
 
 #[test]
 fn a_guest_saves_the_same_way() {
     let progress = progress();
-    let row = progress.save(&image(&UserKey::Guest, (1, 10, 4))).unwrap();
+    let row = progress
+        .save(&progress.as_user(&UserKey::Guest), &image((1, 10, 4)))
+        .unwrap();
     assert_eq!(row.page, 4);
     assert_eq!(
         progress.progress(&UserKey::Guest, &chapter(1)).unwrap(),

@@ -1,10 +1,13 @@
 //! What the tests of the crate share: the progress object over the in-memory store.
 
-use std::sync::Arc;
+use std::ops::Deref;
+use std::sync::{Arc, Mutex};
 
 use gatuno_content::ChapterKind;
-use gatuno_core::{BookId, ChapterId, UserId};
-use gatuno_progress::{ChapterRef, Progress, Save, Target, UserKey};
+use gatuno_core::{BookId, ChapterId, Generation, RequestScope, UserId};
+use gatuno_progress::{
+    ChapterRef, Progress, Save, Scope, ScopeSource, StoredProgress, Target, UserKey,
+};
 use gatuno_store::Migrations;
 use gatuno_testkit::in_memory_store;
 
@@ -40,14 +43,76 @@ pub fn user(text: &str) -> UserKey {
     UserKey::User(UserId::new(text).expect("id"))
 }
 
+/// A source of the session's scope a test sets by hand.
+#[derive(Debug)]
+struct Switch(Mutex<Scope>);
+
+impl ScopeSource for Switch {
+    fn current(&self) -> Scope {
+        self.0.lock().expect("lock").clone()
+    }
+}
+
+/// The scope of a user at a generation.
+#[must_use]
+pub fn scope_at(generation: u64, user: &UserKey) -> Scope {
+    let account = match user {
+        UserKey::Guest => None,
+        UserKey::User(account) => Some(account.clone()),
+    };
+    Scope::new(&RequestScope::new(Generation::new(generation), account))
+}
+
+/// The progress object over a fresh in-memory store, with the session's scope set by hand.
+#[derive(Debug)]
+pub struct Fixture {
+    progress: Progress,
+    switch: Arc<Switch>,
+}
+
+impl Fixture {
+    /// The scope of `user` at generation 0, made the session's.
+    ///
+    /// # Panics
+    /// Never: the lock is not poisoned.
+    #[must_use]
+    pub fn as_user(&self, user: &UserKey) -> Scope {
+        let scope = scope_at(0, user);
+        *self.switch.0.lock().expect("lock") = scope.clone();
+        scope
+    }
+
+    /// Makes `scope` the session's.
+    ///
+    /// # Panics
+    /// Never: the lock is not poisoned.
+    pub fn set(&self, scope: &Scope) {
+        *self.switch.0.lock().expect("lock") = scope.clone();
+    }
+}
+
+impl Deref for Fixture {
+    type Target = Progress;
+
+    fn deref(&self) -> &Progress {
+        &self.progress
+    }
+}
+
 /// The progress object over a fresh in-memory store.
 ///
 /// # Panics
 /// Never: the store opens in memory.
 #[must_use]
-pub fn progress() -> Progress {
+pub fn progress() -> Fixture {
     let database = in_memory_store(&[Progress::set()]).expect("store");
-    Progress::build(Arc::new(database))
+    let switch = Arc::new(Switch(Mutex::new(scope_at(0, &UserKey::Guest))));
+    let scopes: Arc<dyn ScopeSource> = switch.clone();
+    let store = Arc::new(StoredProgress::new(Arc::new(database), Arc::clone(&scopes)));
+    Fixture {
+        progress: Progress::new(store, scopes),
+        switch,
+    }
 }
 
 /// What a save of the fixtures is made of.
@@ -67,7 +132,7 @@ pub struct Spec {
 
 /// A save of an image chapter of book 1: the chapter number, the pages and the page reached.
 #[must_use]
-pub fn image(user: &UserKey, (chapter_number, pages, page): (u32, u32, u32)) -> Save {
+pub fn image((chapter_number, pages, page): (u32, u32, u32)) -> Save {
     let spec = Spec {
         book: 1,
         chapter: chapter_number,
@@ -75,14 +140,13 @@ pub fn image(user: &UserKey, (chapter_number, pages, page): (u32, u32, u32)) -> 
         total_pages: Some(pages),
         page,
     };
-    save(user, spec)
+    save(spec)
 }
 
 /// A save of any chapter.
 #[must_use]
-pub fn save(user: &UserKey, spec: Spec) -> Save {
+pub fn save(spec: Spec) -> Save {
     Save {
-        user: user.clone(),
         target: Target {
             book: book(spec.book),
             chapter: chapter(spec.chapter),
@@ -104,7 +168,7 @@ pub fn chapter_ref(book_number: u32, chapter_number: u32) -> ChapterRef {
 
 /// A save of the first page of a five-page image chapter, for the book and chapter numbers.
 #[must_use]
-pub fn opened(user: &UserKey, book_number: u32, chapter_number: u32) -> Save {
+pub fn opened(book_number: u32, chapter_number: u32) -> Save {
     let spec = Spec {
         book: book_number,
         chapter: chapter_number,
@@ -112,5 +176,5 @@ pub fn opened(user: &UserKey, book_number: u32, chapter_number: u32) -> Save {
         total_pages: Some(5),
         page: 0,
     };
-    save(user, spec)
+    save(spec)
 }
