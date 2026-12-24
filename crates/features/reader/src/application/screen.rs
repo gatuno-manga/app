@@ -304,20 +304,37 @@ async fn load(shared: Arc<Shared>, (generation, trigger): (u64, Trigger), start:
         found,
     };
     publish(&shared, outcome);
-    if offline {
-        reconnected(reach).await;
-        reload_on_reconnect(&shared, generation);
+    if offline && armed(trigger, reach.current()) {
+        auto_reload(&shared, generation, reach).await;
     }
 }
 
-/// Waits until the server is reachable.
-async fn reconnected(mut reach: Watcher<Reach>) {
-    while still_down(reach.changed().await) {}
+/// Whether a load that ended offline waits for the server to answer again. A load that was
+/// itself the reload on reconnect does so only when the server went down in between: one that
+/// ends offline with the server still said to be reachable would otherwise reload for ever.
+fn armed(trigger: Trigger, now: Reach) -> bool {
+    trigger != Trigger::Reconnect || now == Reach::Unreachable
 }
 
-/// Whether the wait goes on after a change: until the server is reachable or its source is gone.
+/// Reloads once when the server is reachable again, unless the source of the value is gone.
+async fn auto_reload(shared: &Arc<Shared>, generation: u64, reach: Watcher<Reach>) {
+    if reconnected(reach).await.is_some() {
+        reload_on_reconnect(shared, generation);
+    }
+}
+
+/// Waits until the server is reachable; `None` when the source of the value is gone.
+async fn reconnected(mut reach: Watcher<Reach>) -> Option<Reach> {
+    let mut now = reach.changed().await;
+    while still_down(now) {
+        now = reach.changed().await;
+    }
+    now
+}
+
+/// Whether the wait goes on after a change: the server is still down.
 fn still_down(next: Option<Reach>) -> bool {
-    next.is_some_and(|now| now != Reach::Reachable)
+    next == Some(Reach::Unreachable)
 }
 
 fn reload_on_reconnect(shared: &Arc<Shared>, generation: u64) {
@@ -463,4 +480,24 @@ async fn missing(session: Option<Arc<Session>>, position: u32) {
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reload_on_reconnect_waits_again_only_when_the_server_went_down() {
+        assert!(!armed(Trigger::Reconnect, Reach::Reachable));
+        assert!(armed(Trigger::Reconnect, Reach::Unreachable));
+        assert!(armed(Trigger::Open, Reach::Reachable));
+        assert!(armed(Trigger::Retry, Reach::Reachable));
+    }
+
+    #[test]
+    fn the_wait_ends_on_reachable_or_when_the_source_is_gone() {
+        assert!(still_down(Some(Reach::Unreachable)));
+        assert!(!still_down(Some(Reach::Reachable)));
+        assert!(!still_down(None));
+    }
 }

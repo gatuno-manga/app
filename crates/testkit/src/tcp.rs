@@ -26,8 +26,7 @@ fn not_inet() -> std::io::Error {
 #[derive(Debug)]
 pub struct RefusedPort {
     addr: SocketAddr,
-    // Held so the port stays taken; never read.
-    _socket: Socket,
+    socket: Socket,
 }
 
 impl RefusedPort {
@@ -40,10 +39,19 @@ impl RefusedPort {
         let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
         socket.bind(&SockAddr::from(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))))?;
         let addr = socket.local_addr()?.as_socket().ok_or_else(not_inet)?;
-        Ok(Self {
-            addr,
-            _socket: socket,
-        })
+        Ok(Self { addr, socket })
+    }
+
+    /// Starts listening on the port, for a server that "comes back" at the address a client
+    /// already holds. The port is never free in between.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TestkitError::IoFailure`] when the socket cannot listen.
+    pub fn into_listener(self) -> Result<std::net::TcpListener, TestkitError> {
+        self.socket.listen(128)?;
+        self.socket.set_nonblocking(true)?;
+        Ok(self.socket.into())
     }
 
     /// The loopback address that refuses connections.

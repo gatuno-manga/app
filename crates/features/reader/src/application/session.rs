@@ -334,13 +334,13 @@ fn urls_of(content: &ChapterContent) -> Vec<String> {
     }
 }
 
-/// A network failure is the offline state too (`READ-O2`): the server did not answer, or the
-/// request timed out or broke.
+/// Only a server that does not answer is the offline state (`READ-O2`). A timeout or a broken
+/// connection is [`ErrorCode::Transient`], a failure Retry can try again: the offline state
+/// reloads on its own when `http` says the server answers again, and a request that times out
+/// while `/health` passes would loop on that.
 const fn failed(error: ContentError) -> Unopened {
     match error {
-        ContentError::Offline | ContentError::Failed(ErrorCode::Offline | ErrorCode::Transient) => {
-            Unopened::Offline
-        }
+        ContentError::Offline | ContentError::Failed(ErrorCode::Offline) => Unopened::Offline,
         ContentError::Failed(code) => Unopened::Failed(code),
     }
 }
@@ -362,5 +362,26 @@ const fn refused(failure: PageFailure) -> PageError {
         PageFailure::NotAnImage => PageError::NotAnImage,
         PageFailure::Unreachable => PageError::Offline,
         PageFailure::Miss => PageError::Miss,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_server_that_does_not_answer_is_offline() {
+        assert_eq!(failed(ContentError::Offline), Unopened::Offline);
+        assert_eq!(
+            failed(ContentError::Failed(ErrorCode::Offline)),
+            Unopened::Offline
+        );
+        let transient = ErrorCode::Transient;
+        assert_eq!(
+            failed(ContentError::Failed(transient)),
+            Unopened::Failed(transient)
+        );
+        let busy = ErrorCode::TooManyRequests;
+        assert_eq!(failed(ContentError::Failed(busy)), Unopened::Failed(busy));
     }
 }

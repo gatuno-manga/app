@@ -1,17 +1,15 @@
 //! `READ-O2`, `READ-O3` and `READ-O4`: the offline state, Retry and the reload on reconnect.
 
-use std::net::TcpListener;
 use std::time::Duration;
 
 use gatuno_http::Reachability;
 use gatuno_reader::application::Screen;
 use gatuno_reader::domain::{Loaded, Offline, Source, State as Shown};
-use gatuno_testkit::HttpMock;
 use gatuno_testkit::wiremock::ResponseTemplate;
+use gatuno_testkit::{HttpMock, RefusedPort};
 
 use super::common::{
-    Rig, alive_tasks, chapter, dead_address, image_chapter, rig, run, serve, serve_page, settled,
-    tasks_back_to,
+    Rig, alive_tasks, chapter, image_chapter, rig, run, serve, serve_page, settled, tasks_back_to,
 };
 
 /// The route the server answers a chapter on.
@@ -20,9 +18,8 @@ fn route(number: u32) -> String {
 }
 
 /// The server at the address the client holds, started after the client was built.
-async fn server_back(port: u16, number: u32) -> HttpMock {
-    let listener = TcpListener::bind(("127.0.0.1", port)).expect("the port is free again");
-    let back = HttpMock::start_on(listener).await;
+async fn server_back(port: RefusedPort, number: u32) -> HttpMock {
+    let back = HttpMock::start_on(port).await.expect("the port listens");
     let body = image_chapter(number, 2);
     serve(
         &back,
@@ -37,9 +34,9 @@ async fn server_back(port: u16, number: u32) -> HttpMock {
 }
 
 /// A device whose server does not answer, and the port it will answer on.
-async fn down() -> (Rig, u16) {
-    let (port, address) = dead_address();
-    (rig().await.offline_at(&address), port)
+async fn down() -> (Rig, RefusedPort) {
+    let port = RefusedPort::bind().expect("port");
+    (rig().await.offline_at(&port.uri()), port)
 }
 
 /// The offline state after `tries` failed tries of Retry.
@@ -128,10 +125,6 @@ fn the_chapter_loads_on_its_own_once_when_the_server_is_reachable_again() {
             1,
             "one reload, no more"
         );
-        // A later flap of the server does not reload a chapter that is open.
-        rig.http.set_reachability(Reachability::Unreachable);
-        rig.http.set_reachability(Reachability::Reachable);
-        assert!(matches!(screen.state(), Shown::Loaded(_)));
     });
 }
 

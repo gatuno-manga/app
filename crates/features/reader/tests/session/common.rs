@@ -28,7 +28,7 @@ use gatuno_session::{Session, TestAuth};
 use gatuno_store::Migrations;
 use gatuno_testkit::wiremock::matchers::{method, path};
 use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
-use gatuno_testkit::{FakeSecretStore, HttpMock, block_on, in_memory_store};
+use gatuno_testkit::{FakeSecretStore, HttpMock, RefusedPort, block_on, in_memory_store};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::runtime::Handle;
@@ -66,6 +66,8 @@ pub struct Rig {
     pub downloaded: TempDir,
     /// The directory of the page cache.
     pub root: TempDir,
+    /// The port of a server that is down, held so no one else is given it.
+    pub refused: Option<RefusedPort>,
 }
 
 impl std::fmt::Debug for Rig {
@@ -101,8 +103,10 @@ impl Rig {
     /// client whose server does not answer.
     #[must_use]
     pub fn offline(self) -> Self {
-        let (_, address) = dead_address();
-        self.offline_at(&address)
+        let port = RefusedPort::bind().expect("port");
+        let mut rig = self.offline_at(&port.uri());
+        rig.refused = Some(port);
+        rig
     }
 
     /// [`Rig::offline`] with the server at `address`, which nothing answers yet.
@@ -119,15 +123,6 @@ impl Rig {
         rig.http.set_reachability(Reachability::Unreachable);
         rig
     }
-}
-
-/// A loopback port nothing listens on, and the address of a server there. The port can be bound
-/// again, so a server can start at the address later.
-pub fn dead_address() -> (u16, String) {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("port");
-    let port = listener.local_addr().expect("address").port();
-    drop(listener);
-    (port, format!("http://127.0.0.1:{port}"))
 }
 
 fn assemble(
@@ -180,6 +175,7 @@ fn assemble(
         database,
         downloaded,
         root,
+        refused: None,
     }
 }
 
