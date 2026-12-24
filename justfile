@@ -429,7 +429,7 @@ native-size: native-release
     # opt-level (+15% and more), not a target: when a dependency or a feature takes the
     # library over it, check `just rust-profile-guard`, then raise it by what was added and
     # add the row to the report.
-    CEILING = {"arm64-v8a": 4_430_000, "x86_64": 4_750_000}
+    CEILING = {"arm64-v8a": 5_150_000, "x86_64": 5_480_000}
 
     root = pathlib.Path("android-native")
     built = sorted((root / "core/build/rust/release/jniLibs").glob("*/libgatuno_ffi.so"))

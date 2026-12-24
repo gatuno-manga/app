@@ -290,7 +290,7 @@ it, and the release workflow must too (#667).
   (the script sets `RUSTC_BOOTSTRAP=1` for that one command); a toolchain that drops it makes
   the check fail, not pass.
 - `just native-size` checks the file: it fails when `libgatuno_ffi.so` in the APK is over
-  4,650,000 bytes (arm64-v8a) or 5,100,000 (x86_64) (§6 lowers it to 4,430,000 and 4,750,000).
+  4,650,000 bytes (arm64-v8a) or 5,100,000 (x86_64) (§6 sets it to 5,150,000 and 5,480,000 for the tree of that day).
   The chosen profile gave 4,340,424 and 4,758,960; the same profile without LTO gives 4,971,848 and 5,355,592. It is a tripwire with
   7% of room, not the budget of the next section: a new dependency will cross it, and the
   recipe says to check the guard first and then raise it by what was added.
@@ -322,7 +322,8 @@ Not now. Decided:
 | `27fb91be` with this change | 4,381,392 | 4,799,416 | 38,417,126 | after #664 (`tracing` and the streams in `gatuno-ffi`), #675 and #676; under the ceiling of `just native-size`, which is unchanged |
 | `452a5cd3` with #378 | 4,438,096 | 4,856,632 | 38,531,814 | `gatuno-realtime` links `rumqttc` and builds its TLS configuration: +56,704 and +57,216 over the row above. Nothing calls its connect yet, so LTO still drops most of the client; the rest shows when `progress` connects (#549). Under the ceiling, which is unchanged |
 | `09850d67` | 5,020,240 | 5,488,184 | 39,908,070 | `main` after the progress and downloads domains; over the ceiling of that day (4,650,000 and 5,100,000), which nobody had raised |
-| `09850d67` with #666 | 4,137,584 | 4,436,232 | 37,974,758 | SQLite options, `ring`, `android_logger` and `uniffi` features (§6); the ceiling is now 4,430,000 and 4,750,000 |
+| `09850d67` with #666 | 4,137,584 | 4,436,232 | 37,974,758 | SQLite options, `ring`, `android_logger` and `uniffi` features (§6) |
+| `a92549cd` with #666 | 4,811,120 | 5,122,184 | 39,400,166 | the same, merged with `main` (reader parsers and other crates); the ceiling is now 5,150,000 and 5,480,000 |
 
 ## 5. Benchmarks
 
@@ -477,8 +478,10 @@ APK; "step" is the change from the row above.
 
 The tree before this change was already over the ceiling of `just native-size` (5,020,240
 against 4,650,000), which was set for the tree of §4 and not raised as the crates came in. It
-is now 4,430,000 (arm64-v8a) and 4,750,000 (x86_64): 7% over the numbers of this change, as the
-ceiling of §4 was. The APK did not shrink as much as the libraries, because the dex and the
+is now 5,150,000 (arm64-v8a) and 5,480,000 (x86_64): 7% over the library of this change merged with
+`main` at `a92549cd` (4,811,120 and 5,122,184; the +673,536 and +685,952 over the table are the
+crates `main` gained meanwhile, the reader's HTML and Markdown parsers among them, not measured
+separately), as the ceiling of §4 was 7% over its number. The APK did not shrink as much as the libraries, because the dex and the
 resources are untouched (#665).
 
 ### SQLite: done
