@@ -194,7 +194,7 @@ description or a comment). Do not commit the `screenshots/` folder.
 
 The native app in `android-native/` loads the Rust core (`crates/ffi`) through UniFFI.
 Gradle builds it: `just native-build` (or any `assemble*` task) runs `cargo ndk` for
-`arm64-v8a` and `x86_64`, then generates the Kotlin bindings from that build, so nothing
+`arm64-v8a` and `x86_64` (release: `arm64-v8a` only, and R8 minifies it, #665), then generates the Kotlin bindings from that build, so nothing
 generated is committed. Debug and release each build their own library and bindings;
 only debug enables the `test-probes` feature (`Core.probePanic()` and the probe screen
 object of `Core.probeScreen()`, used by the instrumented tests).

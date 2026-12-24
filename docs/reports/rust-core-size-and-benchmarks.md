@@ -324,6 +324,8 @@ Not now. Decided:
 | `09850d67` | 5,020,240 | 5,488,184 | 39,908,070 | `main` after the progress and downloads domains; over the ceiling of that day (4,650,000 and 5,100,000), which nobody had raised |
 | `09850d67` with #666 | 4,137,584 | 4,436,232 | 37,974,758 | SQLite options, `ring`, `android_logger` and `uniffi` features (§6) |
 | `a92549cd` with #666 | 4,811,120 | 5,122,184 | 39,400,166 | the same, merged with `main` (reader parsers and other crates); the ceiling is now 5,150,000 and 5,480,000 |
+| `77708833` | 5,443,440 | 5,757,448 | 40,940,262 | `main` before #665 (both ABIs, no R8); over the ceilings of that row, which nobody had raised |
+| `77708833` with #665 | 5,443,440 | not shipped | 10,479,518 | R8 and resource shrinking, arm64-v8a only, no `lib/<abi>` for another ABI; `classes.dex` is 2,407,324 bytes. The ceiling is now 5,700,000 for arm64-v8a, and `just native-size` fails when the APK has any other ABI |
 
 ## 5. Benchmarks
 
@@ -555,7 +557,7 @@ file is measured then.
 
 | Issue | Finding |
 | --- | --- |
-| #665 | The release APK is not minified (23 MB of dex), ships x86_64 beside arm64-v8a (8.8 MB before this change, 4.9 MB after) and ships `libjnidispatch.so` for five ABIs the app does not build for (0.65 MB). |
+| #665 | Done, see the last rows of §4: R8 and resource shrinking, arm64-v8a only. Found: the release APK is not minified (23 MB of dex), ships x86_64 beside arm64-v8a (8.8 MB before this change, 4.9 MB after) and ships `libjnidispatch.so` for five ABIs the app does not build for (0.65 MB). |
 | #666 | Done, see §6: the SQLite compile options, aws-lc against `ring`, the `regex` feature of `android_logger`, the `cargo-metadata` feature of `uniffi`, and the debug-info decision. `opt-level = 3` for SQLite alone was not measured: SQLite is a small share of the time of the app (the core waits on the disk and the network), and the C code takes the level of the profile through `cc`. |
 | #667 | Size report and budget in the release workflow, after the cutover. |
 | #668 | `gatuno-images`: an index on `used`, so that a hit and an eviction pass do not read the whole table. |

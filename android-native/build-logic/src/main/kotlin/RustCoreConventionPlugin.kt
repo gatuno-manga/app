@@ -87,6 +87,7 @@ class RustCoreConventionPlugin : Plugin<Project> {
                     workspace.resolve("rust-toolchain.toml"),
                     workspace.resolve(".cargo/config.toml"),
                 )
+                abis.set(if (probes) RUST_ABIS else RUST_RELEASE_ABIS)
                 platform.set(MIN_SDK)
                 ndkHome.set(providers.environmentVariable("ANDROID_NDK_HOME"))
                 cargoArgs.set(if (probes) listOf("--features", "gatuno-ffi/test-probes") else listOf("--release"))
