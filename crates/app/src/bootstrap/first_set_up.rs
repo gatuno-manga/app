@@ -81,6 +81,9 @@ impl FirstSetup {
         // Checked again under the lock, since the probe took time.
         let saved = self.file.update(|state| save_unless_set(state, &address));
         saved_or(saved)?;
+        // `set_base_url` fails only when a base URL is already set. The check at the top and the
+        // lock above make that unreachable in practice; if it ever happens, the URL is saved
+        // and the next start loads it, so nothing is lost.
         self.http
             .set_base_url(address)
             .map_err(|_| FirstSetupError::AlreadySet)
@@ -104,7 +107,9 @@ fn save_unless_set(state: &mut State, address: &ServerAddress) -> Keep<bool> {
 
 const fn saved_or(saved: Result<bool, UpdateError>) -> Result<(), FirstSetupError> {
     match saved {
-        Ok(true) => Ok(()),
+        // `NotDurable`: the rename happened, so the file holds the URL and this process goes on
+        // with it; only the durability of the directory entry is unconfirmed.
+        Ok(true) | Err(UpdateError::NotDurable) => Ok(()),
         Ok(false) => Err(FirstSetupError::AlreadySet),
         Err(_) => Err(FirstSetupError::CouldNotSave),
     }

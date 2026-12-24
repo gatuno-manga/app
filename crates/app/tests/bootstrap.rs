@@ -909,3 +909,61 @@ fn first_set_up_never_overwrites_an_unreadable_file() {
     assert_eq!(base, None);
     assert_eq!(written(dir.path()).expect("read"), "{broken");
 }
+
+// ---- limits ----
+
+/// A read and a rewrite of the file at `target`, and what is there afterwards.
+fn unreadable_at(
+    dir: &Path,
+    target: &Path,
+) -> Result<(ReadError, UpdateError, bool), Box<dyn Error>> {
+    std::os::unix::fs::symlink(target, file_path(dir))?;
+    let file = file_in(dir)?;
+    let read = file.read().err().ok_or("read")?;
+    let update = file.acknowledge().err().ok_or("update")?;
+    let still_link = std::fs::symlink_metadata(file_path(dir))?
+        .file_type()
+        .is_symlink();
+    Ok((read, update, still_link))
+}
+
+#[test]
+fn a_file_over_one_mebibyte_is_unreadable_and_never_rewritten() {
+    let dir = tempdir().expect("dir");
+    let huge = vec![b' '; 2 * 1024 * 1024];
+    write(dir.path(), &huge).expect("write");
+    let file = file_in(dir.path()).expect("file");
+
+    assert_eq!(file.read().err(), Some(ReadError::Unreadable));
+    assert!(file.acknowledge().is_err());
+    assert_eq!(std::fs::read(file_path(dir.path())).expect("read"), huge);
+}
+
+#[test]
+fn a_symlink_to_a_huge_file_or_a_directory_is_unreadable_and_left_alone() {
+    let (dir, elsewhere) = (tempdir().expect("dir"), tempdir().expect("dir"));
+    let huge = elsewhere.path().join("huge");
+    std::fs::write(&huge, vec![b' '; 2 * 1024 * 1024]).expect("huge");
+    let (to_file, to_directory) = (tempdir().expect("dir"), tempdir().expect("dir"));
+
+    let file_case = unreadable_at(to_file.path(), &huge).expect("scenario");
+    let directory_case = unreadable_at(to_directory.path(), elsewhere.path()).expect("scenario");
+    drop(dir);
+
+    for (read, update, still_link) in [file_case, directory_case] {
+        assert_eq!(read, ReadError::Unreadable);
+        assert_eq!(update, UpdateError::Unreadable(ReadError::Unreadable));
+        assert!(still_link);
+    }
+}
+
+#[test]
+fn a_liveness_body_over_the_cap_is_not_a_gatuno_server_and_nothing_hangs() {
+    let padding = "x".repeat(100 * 1024);
+    let body = format!(r#"{{"version":"9.9.9","pad":"{padding}"}}"#);
+
+    assert_eq!(
+        probe_of(liveness(&body)).expect("scenario"),
+        ProbeError::NotGatunoServer
+    );
+}

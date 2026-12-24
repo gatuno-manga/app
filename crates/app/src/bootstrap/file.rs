@@ -4,7 +4,7 @@
 //! to a temporary file followed by a rename, and all of them hold [`LOCK`] from the read to the
 //! rename, so two rewrites of different fields started at once both hold afterwards.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
@@ -130,9 +130,14 @@ pub enum UpdateError {
     /// The file could not be read, so it is left alone.
     #[error("the bootstrap file is unreadable")]
     Unreadable(ReadError),
-    /// The write or the rename failed.
+    /// The write or the rename failed. The old file is still there.
     #[error("the bootstrap file could not be written")]
     CouldNotSave,
+    /// The rename happened, so the file holds the new state, but syncing its directory failed:
+    /// a power loss right now could bring the old file back. The change is not undone and is
+    /// not reported as lost; the caller decides whether it needs durability.
+    #[error("the bootstrap file was replaced but not confirmed durable")]
+    NotDurable,
 }
 
 /// The file of one directory, with the device id candidate of the config record.
@@ -284,13 +289,34 @@ const fn current_version() -> u32 {
     VERSION
 }
 
-fn read_state(path: &Path, candidate: &DeviceId) -> Result<State, ReadError> {
-    let bytes = match std::fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(State::first(candidate));
-        }
+/// The most bytes of the file that are read: the real one is a few hundred bytes.
+const MAX_BYTES: u64 = 1024 * 1024;
+
+/// The bytes of the file, `None` when it does not exist. A file that is not a regular file
+/// (a directory, a device), or is larger than [`MAX_BYTES`], is unreadable; a symlink counts as
+/// what it points to.
+fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, ReadError> {
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err(ReadError::Unreadable),
+    };
+    let metadata = file.metadata().map_err(|_| ReadError::Unreadable)?;
+    if !metadata.is_file() || metadata.len() > MAX_BYTES {
+        return Err(ReadError::Unreadable);
+    }
+    let mut bytes = Vec::new();
+    // One byte more than the cap, so a file that grew since the check is caught.
+    file.take(MAX_BYTES.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|_| ReadError::Unreadable)?;
+    let within = u64::try_from(bytes.len()).is_ok_and(|length| length <= MAX_BYTES);
+    within.then_some(Some(bytes)).ok_or(ReadError::Unreadable)
+}
+
+fn read_state(path: &Path, candidate: &DeviceId) -> Result<State, ReadError> {
+    let Some(bytes) = read_bytes(path)? else {
+        return Ok(State::first(candidate));
     };
     let value: Value = serde_json::from_slice(&bytes).map_err(|_| ReadError::Unreadable)?;
     let version = value
@@ -404,25 +430,45 @@ fn commit<T>(path: &Path, state: &State, keep: Keep<T>) -> Result<T, UpdateError
     match keep {
         Keep::Changed(value) => write_atomically(path, state)
             .map(|()| value)
-            .map_err(|_| UpdateError::CouldNotSave),
+            .map_err(failure_of),
         Keep::Unchanged(value) => Ok(value),
     }
 }
 
-/// Writes `state` to a temporary file beside `path` and renames it over `path`. A failure
-/// before the rename leaves the old file and removes the temporary one.
-fn write_atomically(path: &Path, state: &State) -> std::io::Result<()> {
-    let bytes = serde_json::to_vec_pretty(&document_of(state)).map_err(std::io::Error::other)?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+/// Where a write stopped.
+#[derive(Debug, Clone, Copy)]
+enum WriteStop {
+    /// Before the rename: the old file stands.
+    BeforeRename,
+    /// After the rename: the new file stands, its directory entry is not synced.
+    AfterRename,
+}
+
+const fn failure_of(stop: WriteStop) -> UpdateError {
+    match stop {
+        WriteStop::BeforeRename => UpdateError::CouldNotSave,
+        WriteStop::AfterRename => UpdateError::NotDurable,
     }
+}
+
+/// Writes `state` to a temporary file beside `path`, renames it over `path` and syncs the
+/// directory, so a power loss right after cannot bring the old file back. A failure before the
+/// rename leaves the old file and removes the temporary one.
+fn write_atomically(path: &Path, state: &State) -> Result<(), WriteStop> {
+    let bytes =
+        serde_json::to_vec_pretty(&document_of(state)).map_err(|_| WriteStop::BeforeRename)?;
+    let parent = path.parent().ok_or(WriteStop::BeforeRename)?;
+    std::fs::create_dir_all(parent).map_err(|_| WriteStop::BeforeRename)?;
     let temporary = path.with_extension("json.tmp");
     let written = write_synced(&temporary, &bytes).and_then(|()| std::fs::rename(&temporary, path));
     if written.is_err() {
         // Best effort: a directory in the way, for one, cannot be removed as a file.
         drop(std::fs::remove_file(&temporary));
+        return Err(WriteStop::BeforeRename);
     }
-    written
+    std::fs::File::open(parent)
+        .and_then(|directory| directory.sync_all())
+        .map_err(|_| WriteStop::AfterRename)
 }
 
 fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
