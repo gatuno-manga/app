@@ -1,0 +1,254 @@
+//! Tests of the reader screen bindings: the object over the real crates and a scripted server.
+
+#![expect(
+    clippy::too_many_lines,
+    reason = "the wiring of a test names every real crate it runs over"
+)]
+
+use std::sync::Arc;
+
+use bytes::Bytes;
+use gatuno_core::{ChapterId, ErrorCode, ServerOrigin};
+use gatuno_http::{Config, Http, Reachability, ReplyFuture, SentRequest, WireResponse};
+use gatuno_session::{Owner, Secret, SecretId, SecretStore, SecretStoreError, Session, TestAuth};
+use gatuno_store::{Database, Migrations};
+use http::header::CONTENT_TYPE;
+use http::{HeaderMap, HeaderValue, StatusCode};
+use tempfile::TempDir;
+use tokio::runtime::{Builder, Runtime};
+
+use super::{
+    Reader, ReaderChapter, ReaderContentType, ReaderFailure, ReaderPageError, ReaderSource,
+    ReaderState,
+};
+use crate::gate::Gate;
+
+const ONE: &str = "c0000000-0000-4000-8000-000000000001";
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\npixels";
+
+/// A secret store with nothing in it.
+#[derive(Debug)]
+struct Empty;
+
+impl SecretStore for Empty {
+    fn read(&self, _: &SecretId) -> Result<Option<Secret>, SecretStoreError> {
+        Ok(None)
+    }
+    fn write(&self, _: &SecretId, _: &Secret) -> Result<(), SecretStoreError> {
+        Ok(())
+    }
+    fn delete(&self, _: &SecretId) -> Result<(), SecretStoreError> {
+        Ok(())
+    }
+    fn clear_owner(&self, _: Owner) -> Result<(), SecretStoreError> {
+        Ok(())
+    }
+}
+
+fn reply(status: StatusCode, content_type: &'static str, body: Bytes) -> ReplyFuture {
+    let mut headers = HeaderMap::new();
+    headers.insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+    Box::pin(async move {
+        Ok(WireResponse {
+            status,
+            headers,
+            body,
+        })
+    })
+}
+
+/// The server: one image chapter of two pages, and the pages.
+fn server(sent: &SentRequest) -> ReplyFuture {
+    let route = sent.url.path();
+    if route == format!("/chapters/{ONE}") {
+        let body = serde_json_body();
+        return reply(StatusCode::OK, "application/json", Bytes::from(body));
+    }
+    if route.starts_with("/pages/") {
+        return reply(StatusCode::OK, "image/png", Bytes::from_static(PNG));
+    }
+    reply(StatusCode::NOT_FOUND, "text/plain", Bytes::new())
+}
+
+fn serde_json_body() -> String {
+    let pages = r#"[{"id":0,"index":0,"path":"/pages/a.png","metadata":{"width":800,"height":1200,"blurHash":"LEHV6n"}},{"id":1,"index":1,"path":"/pages/b.png"}]"#;
+    format!(
+        r#"{{"data":{{"id":"{ONE}","bookId":"123e4567-e89b-12d3-a456-426614174001","title":"One","index":1,"languageCode":"pt-BR","contentType":"image","scrapingStatus":"ready","pages":{pages}}},"meta":null,"links":null}}"#
+    )
+}
+
+pub(super) fn runtime() -> Runtime {
+    Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap()
+}
+
+/// The reader over the real `content`, `downloads` and `images` crates and the scripted server.
+pub(super) fn wired(runtime: &Runtime, directory: &TempDir, gate: Gate) -> Reader {
+    let _context = runtime.enter();
+    let origin = ServerOrigin::new("https://gatuno.example").unwrap();
+    let session = Session::with_auth_state(Arc::new(Empty), origin.clone(), &TestAuth::SignedOut);
+    let session = Arc::new(session.unwrap());
+    let config = Config::new(Arc::clone(&session), Some(origin.into()), "device-1");
+    let http = Http::with_reachability(config, Reachability::Reachable, |sent| server(&sent));
+    let http = Arc::new(http);
+    let sets = [
+        gatuno_content::Content::set(),
+        gatuno_downloads::Downloads::set(),
+        gatuno_images::Images::set(),
+    ];
+    let database = Arc::new(Database::open_in_memory(&sets).unwrap());
+    let directories = gatuno_images::Directories {
+        covers: directory.path().join("covers"),
+        pages: directory.path().join("pages"),
+    };
+    let images =
+        gatuno_images::Images::build(directories, Arc::clone(&database), Arc::clone(&http));
+    let images = Arc::new(images);
+    let settings =
+        gatuno_preferences::open(directory.path().join("settings.json"), Arc::new(Empty));
+    let content = gatuno_content::Content::build(gatuno_content::Wiring {
+        database: Arc::clone(&database),
+        session,
+        http,
+        settings: Arc::new(settings),
+    });
+    let content = Arc::new(content);
+    let covers = gatuno_content::StoredCovers::new(Arc::clone(&database), Arc::clone(&images));
+    let downloads = gatuno_downloads::Downloads::build(gatuno_downloads::Wiring {
+        database,
+        content: Arc::clone(&content),
+        covers: Arc::new(covers),
+        directory: directory.path().join("downloads"),
+    });
+    let reading = gatuno_downloads::Reading::build(Arc::new(downloads), Arc::clone(&content));
+    let wiring = gatuno_reader::Wiring {
+        content,
+        reading: Arc::new(reading),
+        images,
+        runtime: runtime.handle().clone(),
+    };
+    Reader::build(gate, wiring)
+}
+
+fn chapter() -> ChapterId {
+    ChapterId::new(ONE).unwrap()
+}
+
+fn loaded(runtime: &Runtime, state: impl Fn() -> ReaderState) -> ReaderChapter {
+    runtime.block_on(until_loaded(state))
+}
+
+async fn until_loaded(state: impl Fn() -> ReaderState) -> ReaderChapter {
+    let mut found = state();
+    let mut tries = 0_u32;
+    while !matches!(found, ReaderState::Loaded { .. }) && tries < 200 {
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        found = state();
+        tries = tries.saturating_add(1);
+    }
+    match found {
+        ReaderState::Loaded { chapter } => chapter,
+        _ => unreachable_state(),
+    }
+}
+
+fn unreachable_state() -> ReaderChapter {
+    ReaderChapter {
+        chapter_id: chapter(),
+        book_id: gatuno_core::BookId::new("123e4567-e89b-12d3-a456-426614174001").unwrap(),
+        title: None,
+        content_type: ReaderContentType::Text,
+        source: ReaderSource::Downloaded,
+        pages: Vec::new(),
+        start_page: u32::MAX,
+    }
+}
+
+fn assert_pages(found: &ReaderChapter) {
+    let first = found.pages.first().unwrap();
+    assert_eq!((first.width, first.height), (Some(800), Some(1200)));
+    assert_eq!(first.blur_hash.as_deref(), Some("LEHV6n"));
+    assert_eq!(found.pages.get(1).map(|page| page.width), Some(None));
+}
+
+#[test]
+fn the_screen_starts_loading_and_opens_the_chapter_with_typed_values() {
+    let (runtime, directory) = (runtime(), TempDir::new().unwrap());
+    let gate = Gate::new(runtime.handle().clone());
+    let reader = wired(&runtime, &directory, gate);
+    let screen = reader.open(chapter(), Some(1)).unwrap();
+    assert_eq!(screen.state().unwrap(), ReaderState::Loading);
+    let found = loaded(&runtime, || screen.state().unwrap());
+    assert_eq!(found.content_type, ReaderContentType::Image);
+    assert_eq!(found.source, ReaderSource::Online);
+    assert_eq!(found.start_page, 1);
+    assert_pages(&found);
+    let file = runtime.block_on(screen.page_file(0)).unwrap();
+    assert!(std::path::Path::new(&file).starts_with(directory.path().join("pages")));
+    assert_eq!(
+        runtime.block_on(screen.page_file(2)),
+        Err(ReaderPageError::OutOfRange)
+    );
+}
+
+#[test]
+fn a_closed_screen_answers_closed_and_a_refusing_gate_is_a_shared_code() {
+    let (runtime, directory) = (runtime(), TempDir::new().unwrap());
+    let gate = Gate::new(runtime.handle().clone());
+    let reader = wired(&runtime, &directory, gate.clone());
+    let screen = reader.open(chapter(), None).unwrap();
+    loaded(&runtime, || screen.state().unwrap());
+    screen.close().unwrap();
+    assert_eq!(
+        runtime.block_on(screen.page_file(0)),
+        Err(ReaderPageError::Closed)
+    );
+    gate.refuse(ErrorCode::ChangingServer);
+    assert_eq!(
+        runtime.block_on(screen.page_file(0)),
+        Err(ReaderPageError::Shared {
+            code: ErrorCode::ChangingServer
+        })
+    );
+    assert_eq!(screen.retry(), Err(ErrorCode::ChangingServer));
+    assert!(reader.open(chapter(), None).is_err());
+}
+
+#[test]
+fn every_failure_and_state_of_the_crate_maps_to_its_own_variant() {
+    use gatuno_reader::domain as model;
+    let failures = [
+        (model::Failure::Offline, ReaderFailure::Offline),
+        (
+            model::Failure::Code(ErrorCode::NotFound),
+            ReaderFailure::Shared {
+                code: ErrorCode::NotFound,
+            },
+        ),
+    ];
+    for (inner, mapped) in failures {
+        let state = model::State::Failed(inner);
+        assert_eq!(
+            ReaderState::from(&state),
+            ReaderState::Failed { failure: mapped }
+        );
+    }
+    let errors = [
+        (model::PageError::Offline, ReaderPageError::Offline),
+        (model::PageError::TooLarge, ReaderPageError::TooLarge),
+        (model::PageError::NotAnImage, ReaderPageError::NotAnImage),
+        (model::PageError::NotLoaded, ReaderPageError::NotLoaded),
+        (
+            model::PageError::Code(ErrorCode::Transient),
+            ReaderPageError::Shared {
+                code: ErrorCode::Transient,
+            },
+        ),
+    ];
+    for (inner, mapped) in errors {
+        assert_eq!(ReaderPageError::from(inner), mapped);
+    }
+}

@@ -1,0 +1,313 @@
+//! The reader over real parts. Every test runs as a guest: signed out, which must open.
+
+#![expect(
+    clippy::missing_panics_doc,
+    clippy::must_use_candidate,
+    clippy::too_many_lines,
+    reason = "the fixtures of a test: a failure fails the test"
+)]
+
+use std::future::Future;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gatuno_content::{Content, StoredCovers, Wiring as ContentWiring};
+use gatuno_core::{ChapterId, ServerAddress};
+use gatuno_downloads::{
+    ByteCount, Downloads, FileName, FileRecord, Reading, Record, Records, State, StoredRecords,
+    Wiring as DownloadsWiring,
+};
+use gatuno_http::{Config, Http, Reachability};
+use gatuno_images::{Directories, Images};
+use gatuno_preferences::{SensitiveContent, Settings};
+use gatuno_reader::application::Screen;
+use gatuno_reader::domain::State as Shown;
+use gatuno_reader::{Reader, Wiring};
+use gatuno_session::{Session, TestAuth};
+use gatuno_store::Migrations;
+use gatuno_testkit::wiremock::matchers::{method, path};
+use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
+use gatuno_testkit::{FakeSecretStore, HttpMock, block_on, in_memory_store};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use tokio::runtime::Handle;
+
+/// A cached book of the fixtures.
+pub const AKIRA: &str = "123e4567-e89b-12d3-a456-426614174001";
+/// Bytes that start as a PNG: the image every page route answers.
+pub const PNG: &[u8] = b"\x89PNG\r\n\x1a\npixels";
+
+/// The id of chapter `number`.
+pub fn chapter(number: u32) -> ChapterId {
+    ChapterId::new(&format!("c0000000-0000-4000-8000-{number:012}")).expect("id")
+}
+
+/// Runs a scenario on a runtime.
+pub fn run<F: Future>(scenario: F) -> F::Output {
+    block_on(scenario).expect("runtime")
+}
+
+/// Everything a test touches.
+pub struct Rig {
+    /// The server.
+    pub api: HttpMock,
+    /// The client of the server.
+    pub http: Arc<Http>,
+    /// The object under test.
+    pub reader: Reader,
+    /// The content object.
+    pub content: Arc<Content>,
+    /// The downloads object.
+    pub downloads: Arc<Downloads>,
+    /// The store.
+    pub database: Arc<gatuno_store::Database>,
+    /// The download directory.
+    pub downloaded: TempDir,
+    /// The directory of the page cache.
+    pub root: TempDir,
+}
+
+impl std::fmt::Debug for Rig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Rig")
+    }
+}
+
+/// A reader over a server that has the book `AKIRA`.
+pub async fn rig() -> Rig {
+    let api = HttpMock::start().await;
+    let book = json!({"data": book_json(), "meta": null, "links": null});
+    serve(
+        &api,
+        &format!("/books/{AKIRA}"),
+        ResponseTemplate::new(200).set_body_json(&book),
+    )
+    .await;
+    let sets = [Content::set(), Downloads::set(), Images::set()];
+    let database = Arc::new(in_memory_store(&sets).expect("store"));
+    let (root, downloaded) = (TempDir::new().expect("dir"), TempDir::new().expect("dir"));
+    let uri = api.uri();
+    let rig = assemble(api, &uri, (database, root, downloaded));
+    rig.content
+        .book_details(&gatuno_core::BookId::new(AKIRA).expect("id"))
+        .await
+        .expect("the book is cached, so its chapters are");
+    rig
+}
+
+impl Rig {
+    /// The same device after a restart with the server gone: the same store and directories, a
+    /// client whose server does not answer.
+    #[must_use]
+    pub fn offline(self) -> Self {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("port");
+        let address = format!("http://{}", listener.local_addr().expect("address"));
+        drop(listener);
+        let Self {
+            api,
+            database,
+            root,
+            downloaded,
+            ..
+        } = self;
+        let rig = assemble(api, &address, (database, root, downloaded));
+        rig.http.set_reachability(Reachability::Unreachable);
+        rig
+    }
+}
+
+fn assemble(
+    api: HttpMock,
+    server: &str,
+    kept: (Arc<gatuno_store::Database>, TempDir, TempDir),
+) -> Rig {
+    let (database, root, downloaded) = kept;
+    let address = ServerAddress::new(server).expect("address");
+    let secrets = Arc::new(FakeSecretStore::new());
+    let session = Session::with_auth_state(secrets, address.origin().clone(), &TestAuth::SignedOut);
+    let session = Arc::new(session.expect("session"));
+    let config = Config::new(Arc::clone(&session), Some(address), "device-1");
+    let http = Arc::new(Http::build(config).expect("client"));
+    let images = Arc::new(Images::build(
+        Directories {
+            covers: root.path().join("covers"),
+            pages: root.path().join("pages"),
+        },
+        Arc::clone(&database),
+        Arc::clone(&http),
+    ));
+    let content = Arc::new(Content::build(ContentWiring {
+        database: Arc::clone(&database),
+        session,
+        http: Arc::clone(&http),
+        settings: settings(),
+    }));
+    let covers = StoredCovers::new(Arc::clone(&database), Arc::clone(&images));
+    let downloads = Arc::new(Downloads::build(DownloadsWiring {
+        database: Arc::clone(&database),
+        content: Arc::clone(&content),
+        covers: Arc::new(covers),
+        directory: downloaded.path().to_path_buf(),
+    }));
+    let reading = Arc::new(Reading::build(Arc::clone(&downloads), Arc::clone(&content)));
+    let reader = Reader::build(Wiring {
+        content: Arc::clone(&content),
+        reading,
+        images,
+        runtime: Handle::current(),
+    });
+    Rig {
+        api,
+        http,
+        reader,
+        content,
+        downloads,
+        database,
+        downloaded,
+        root,
+    }
+}
+
+fn settings() -> Arc<Settings> {
+    let dir = TempDir::new().expect("dir");
+    let file = dir.path().join("settings.json");
+    let _kept = dir.keep();
+    let settings = gatuno_preferences::open(file, Arc::new(FakeSecretStore::new()));
+    settings
+        .set_sensitive_content(SensitiveContent::Shown)
+        .expect("value");
+    Arc::new(settings)
+}
+
+fn book_json() -> Value {
+    json!({
+        "id": AKIRA, "title": "Akira", "description": "About Akira",
+        "cover": "https://cdn.example/akira.webp",
+        "coverMetadata": {"width": 300, "height": 450, "sizeBytes": 1234},
+        "type": "manga", "publication": 1988, "totalChapters": 12,
+        "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
+        "authors": [], "tags": [], "sensitiveContent": [],
+    })
+}
+
+/// Mounts an answer for the `GET` of `route`.
+pub async fn serve(api: &HttpMock, route: &str, answer: ResponseTemplate) {
+    Mock::given(method("GET"))
+        .and(path(route))
+        .respond_with(answer)
+        .mount(api.server())
+        .await;
+}
+
+/// Serves `/pages/<name>` as an image.
+pub async fn serve_page(api: &HttpMock, name: &str) {
+    let answer = ResponseTemplate::new(200).set_body_raw(PNG.to_vec(), "image/png");
+    serve(api, &format!("/pages/{name}"), answer).await;
+}
+
+/// The requests the server got for pages, not counting the probe of the client.
+pub async fn page_requests(api: &HttpMock) -> usize {
+    let seen = api.server().received_requests().await.unwrap_or_default();
+    let pages = seen
+        .iter()
+        .filter(|each| each.url.path().starts_with("/pages/"));
+    pages.count()
+}
+
+/// An image chapter of `count` pages named `<number>-<n>.png`, as `GET /chapters/:id` sends it.
+pub fn image_chapter(number: u32, count: u32) -> Value {
+    let target = chapter(number);
+    let pages: Vec<Value> = (0..count)
+        .map(|position| {
+            json!({"id": position, "index": position,
+                   "path": format!("/pages/{number}-{position}.png"),
+                   "metadata": {"width": 800, "height": 1200, "sizeBytes": PNG.len(),
+                                "blurHash": "LEHV6n"}})
+        })
+        .collect();
+    json!({"data": {"id": target.as_str(), "bookId": AKIRA, "title": format!("Chapter {number}"),
+        "index": number, "languageCode": "pt-BR", "contentType": "image",
+        "scrapingStatus": "ready", "pages": pages, "next": chapter(number.saturating_add(1)).as_str()},
+        "meta": null, "links": null})
+}
+
+/// Mounts a chapter body, and the page routes of an image chapter.
+pub async fn mount(rig: &Rig, number: u32, body: &Value) {
+    let route = format!("/chapters/{}", chapter(number).as_str());
+    serve(
+        &rig.api,
+        &route,
+        ResponseTemplate::new(200).set_body_json(body),
+    )
+    .await;
+}
+
+/// Mounts a chapter body that answers once, then lets the next mock for the route answer.
+pub async fn serve_once(rig: &Rig, number: u32, body: &Value) {
+    let route = format!("/chapters/{}", chapter(number).as_str());
+    Mock::given(method("GET"))
+        .and(path(route))
+        .respond_with(ResponseTemplate::new(200).set_body_json(body))
+        .up_to_n_times(1)
+        .mount(rig.api.server())
+        .await;
+}
+
+/// Mounts an image chapter and the routes of its pages.
+pub async fn mount_images(rig: &Rig, number: u32, count: u32) {
+    mount(rig, number, &image_chapter(number, count)).await;
+    for position in 0..count {
+        serve_page(&rig.api, &format!("{number}-{position}.png")).await;
+    }
+}
+
+/// Downloads chapter `number` the way the engine leaves it: the files on disk under their final
+/// names, the record done, and the manifest in the cache of `content`.
+pub async fn download(rig: &Rig, number: u32, count: u32) -> Vec<PathBuf> {
+    rig.content
+        .chapter_manifest(&chapter(number))
+        .await
+        .expect("manifest");
+    let target = chapter(number);
+    let directory = rig.downloaded.path().join(target.as_str()).join("pages");
+    std::fs::create_dir_all(&directory).expect("directory");
+    let mut files = Vec::new();
+    let mut paths = Vec::new();
+    for position in 0..count {
+        let text = format!("pages/{:04}.png", position.saturating_add(1));
+        let file = rig.downloaded.path().join(target.as_str()).join(&text);
+        std::fs::write(&file, PNG).expect("file");
+        files.push(FileRecord {
+            name: FileName::new(&text).expect("name"),
+            length: Some(ByteCount::new(u64::try_from(PNG.len()).expect("length"))),
+        });
+        paths.push(file);
+    }
+    let record = Record {
+        chapter: target,
+        book: gatuno_core::BookId::new(AKIRA).expect("id"),
+        state: State::Done,
+        files,
+    };
+    StoredRecords::new(Arc::clone(&rig.database))
+        .save(&record)
+        .expect("record");
+    paths
+}
+
+/// The state once the screen stopped loading.
+pub async fn settled(screen: &Screen) -> Shown {
+    let mut states = screen.watch();
+    let wait = states.wait_for(|state| !matches!(state, Shown::Loading));
+    let settled = tokio::time::timeout(Duration::from_secs(10), wait)
+        .await
+        .expect("the chapter loads")
+        .expect("the screen is alive");
+    settled.clone()
+}
+
+/// The server stops answering, as `http` knows it.
+pub fn unreachable(rig: &Rig) {
+    rig.http.set_reachability(Reachability::Unreachable);
+}
