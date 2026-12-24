@@ -13,3 +13,6 @@
 -keep class com.sun.jna.** { *; }
 -keep class * implements com.sun.jna.** { *; }
 -dontwarn java.awt.**
+
+# JNA reads @FieldOrder of the generated structures reflectively; keep the attributes R8 would drop.
+-keepattributes RuntimeVisibleAnnotations,InnerClasses,Signature

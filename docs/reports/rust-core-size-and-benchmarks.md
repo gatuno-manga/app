@@ -325,7 +325,7 @@ Not now. Decided:
 | `09850d67` with #666 | 4,137,584 | 4,436,232 | 37,974,758 | SQLite options, `ring`, `android_logger` and `uniffi` features (§6) |
 | `a92549cd` with #666 | 4,811,120 | 5,122,184 | 39,400,166 | the same, merged with `main` (reader parsers and other crates); the ceiling is now 5,150,000 and 5,480,000 |
 | `77708833` | 5,443,440 | 5,757,448 | 40,940,262 | `main` before #665 (both ABIs, no R8); over the ceilings of that row, which nobody had raised |
-| `77708833` with #665 | 5,443,440 | not shipped | 10,479,518 | R8 and resource shrinking, arm64-v8a only, no `lib/<abi>` for another ABI; `classes.dex` is 2,407,324 bytes. The ceiling is now 5,700,000 for arm64-v8a, and `just native-size` fails when the APK has any other ABI |
+| `77708833` with #665 | 5,443,440 | not shipped | 10,479,518 | R8 and resource shrinking, arm64-v8a only, no `lib/<abi>` for another ABI; `classes.dex` is 2,407,324 bytes. The ceiling is now 5,500,000 for arm64-v8a, and `just native-size` fails when the APK has any other ABI |
 
 ## 5. Benchmarks
 
