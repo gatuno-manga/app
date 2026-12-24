@@ -235,11 +235,116 @@ fn offline_the_order_and_the_page_apply_to_the_cache() {
     let reversed = ListQuery {
         order_by: OrderBy::Title,
         order: Order::Desc,
-        limit: 2,
-        page: 2,
+        limit: 5,
         ..ListQuery::default()
     };
-    assert_eq!(cached_titles(&reversed), ["Akira"]);
+    assert_eq!(cached_titles(&reversed), ["Claymore", "Berserk", "Akira"]);
+    let beyond = ListQuery {
+        page: 2,
+        ..reversed
+    };
+    assert!(cached_titles(&beyond).is_empty());
+}
+
+#[test]
+fn a_limit_under_the_servers_minimum_is_raised_to_it_online_and_offline() {
+    let small = ListQuery {
+        limit: 1,
+        ..ListQuery::default()
+    };
+    let query = block_on(sent(&small)).expect("runtime");
+    assert!(query.contains("limit=5"), "{query}");
+    let (_online, offline) = block_on(online_then_offline(&small)).expect("runtime");
+    let page = offline.expect("page").value;
+    assert_eq!((page.books.len(), page.limit, page.total_pages), (3, 5, 1));
+}
+
+#[test]
+fn offline_a_publication_year_of_zero_is_no_filter_as_on_the_server() {
+    let zero = ListQuery {
+        publication: Some(Publication {
+            year: 0,
+            operator: PublicationOperator::Equal,
+        }),
+        ..ListQuery::default()
+    };
+    assert_eq!(cached_titles(&zero).len(), 3);
+}
+
+/// A server whose books have titles that only a Unicode fold orders and matches.
+async fn online_with_accents() -> (
+    gatuno_testkit::HttpMock,
+    std::sync::Arc<gatuno_store::Database>,
+) {
+    let api = common::server().await;
+    let accented = [
+        common::fixture(common::AKIRA, "Épée", ("manga", 1988, &[])),
+        common::fixture(common::BERSERK, "Zorro", ("manga", 1989, &[])),
+        common::fixture(common::CLAYMORE, "école", ("manga", 1990, &[])),
+    ];
+    serve(&api, get("/books"), taken(&page_json(&accented, 3))).await;
+    let database = store();
+    started(&api.uri(), &database)
+        .books(&ListQuery::default())
+        .await
+        .expect("online");
+    (api, database)
+}
+
+#[test]
+fn offline_a_search_and_the_title_order_fold_case_beyond_ascii() {
+    let (found, ordered) = block_on(async {
+        let (_api, database) = online_with_accents().await;
+        let offline = started(&closed_port(), &database);
+        let search = ListQuery {
+            search: Some("épée".to_owned()),
+            ..ListQuery::default()
+        };
+        let order = ListQuery {
+            order_by: OrderBy::Title,
+            order: Order::Asc,
+            ..ListQuery::default()
+        };
+        (offline.books(&search).await, offline.books(&order).await)
+    })
+    .expect("runtime");
+    assert_eq!(titles(&found), ["Épée"]);
+    // Folded, "Épée" sorts with "école" after "zorro"; ASCII-only `lower()` leaves "É" as is and
+    // puts "Épée" first.
+    assert_eq!(titles(&ordered), ["Zorro", "école", "Épée"]);
+}
+
+fn sql_of(database: &gatuno_store::Database, sql: &str) -> i64 {
+    let connection = database.connection();
+    let found = connection.query_row(sql, [], |row| row.get::<_, i64>(0));
+    drop(connection);
+    found.expect("count")
+}
+
+#[test]
+fn reading_a_page_marks_every_book_of_it_as_read() {
+    let marked = block_on(async {
+        let api = server_with_books().await;
+        let database = store();
+        started(&api.uri(), &database)
+            .books(&ListQuery::default())
+            .await
+            .expect("online");
+        sql_of(
+            &database,
+            "UPDATE content_books SET last_accessed_at = 0 RETURNING 0",
+        );
+        started(&closed_port(), &database)
+            .books(&ListQuery::default())
+            .await
+            .expect("offline");
+        sql_of(
+            &database,
+            "SELECT COUNT(*) FROM content_books WHERE last_accessed_at > 0",
+        )
+    })
+    .expect("runtime");
+    assert_eq!(marked, 3);
 }
 
 #[test]

@@ -13,14 +13,16 @@ use crate::domain::ports::PortFuture;
 pub trait ChapterRepository: Send + Sync + fmt::Debug {
     /// Fetches a page of a book's chapter list and caches it; when the server cannot be reached,
     /// answers from the cached list of the book, or [`ContentError::Offline`] when the book's
-    /// list was never opened.
+    /// list was never opened. The cached list is what the device saw, possibly one page or one
+    /// language of it, so its absent `next_cursor` is not the end of the book. Nothing is
+    /// cached when the book is not.
     fn list<'port>(
         &'port self,
         query: &'port ChapterQuery,
     ) -> PortFuture<'port, Result<Loaded<ChapterPage>, ContentError>>;
 
     /// Fetches the manifest of a chapter and caches it; when the server cannot be reached,
-    /// answers the cached one.
+    /// answers the cached one. Nothing is cached when the chapter's book is not.
     fn manifest<'port>(
         &'port self,
         chapter: &'port ChapterId,

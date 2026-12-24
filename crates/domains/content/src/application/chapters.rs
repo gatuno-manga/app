@@ -11,6 +11,12 @@ impl Content {
     /// One page of a book's chapter list (`BOOK-C14`), fetched and cached; offline, the cached
     /// list of the book (`BOOK-O7`).
     ///
+    /// Chapters are cached only for a book that is cached: fetch its details (or list it) first,
+    /// or the answer is returned but nothing is stored. An offline answer (`Origin::Cache`) is
+    /// what this device saw, which can be a part of the list (one page, one language): its
+    /// `next_cursor` being `None` does not say the book has no more chapters, and the list is
+    /// never to be shown as complete.
+    ///
     /// # Errors
     /// [`ContentError::Offline`] when offline and the list of the book was never opened, never an
     /// empty page; [`ContentError::Failed`] for any other failure.
@@ -21,7 +27,8 @@ impl Content {
         self.chapters.list(query).await
     }
 
-    /// The manifest of a chapter, fetched and cached; offline, the stored one.
+    /// The manifest of a chapter, fetched and cached; offline, the stored one. As for
+    /// [`Content::chapters`], nothing is stored when the chapter's book is not cached.
     ///
     /// # Errors
     /// [`ContentError::Offline`] when offline and no manifest of the chapter is stored;
@@ -35,7 +42,8 @@ impl Content {
 
     /// The public read API: a chapter by id from the cache, with no network call. Its
     /// `neighbours` are the previous and next chapter once a response of the chapter itself gave
-    /// them. `None` when this device never saw the chapter.
+    /// them. `None` when this device never saw the chapter, which includes a chapter of a book
+    /// that was not cached when it was fetched (it was not stored).
     ///
     /// # Errors
     /// [`CacheError`] when the store could not answer.
@@ -44,7 +52,7 @@ impl Content {
     }
 
     /// The public read API: the cached chapters of a book, ascending by index, with no network
-    /// call.
+    /// call. A part of the list when only some pages or languages were fetched.
     ///
     /// # Errors
     /// [`CacheError`] when the store could not answer.
@@ -53,7 +61,8 @@ impl Content {
     }
 
     /// The public read API: the stored manifest of a chapter, with no network call. `None` when
-    /// none was fetched.
+    /// none was fetched, or when its book was not cached when it was (a manifest of a book that
+    /// is not cached is not stored: fetch the book first, and treat `None` as "not stored").
     ///
     /// # Errors
     /// [`CacheError`] when the store could not answer.

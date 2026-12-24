@@ -78,17 +78,33 @@ struct PageWire {
 /// The page of a chapter list answer for `book`. `None` when the body is not one.
 pub(super) fn page(body: &[u8], book: &BookId) -> Option<ChapterPage> {
     let parsed: Listing = serde_json::from_slice(body).ok()?;
-    let chapters = parsed
-        .data
-        .into_iter()
-        .map(|item| item_chapter(item, book))
-        .collect::<Option<Vec<_>>>()?;
+    let chapters = readable(parsed.data, book);
     let has_next_page = parsed.has_next_page.unwrap_or(false);
     Some(ChapterPage {
         chapters,
         next_cursor: parsed.next_cursor.filter(|_| has_next_page),
         available_languages: parsed.available_languages.unwrap_or_default(),
     })
+}
+
+/// The items this crate can read. One it cannot (an id, a `contentType` or a `scrapingStatus` it
+/// does not know) is left out and logged rather than failing the page: the others can still be
+/// opened.
+fn readable(items: Vec<ItemWire>, book: &BookId) -> Vec<Chapter> {
+    let listed = items.len();
+    let chapters: Vec<_> = items
+        .into_iter()
+        .filter_map(|item| item_chapter(item, book))
+        .collect();
+    let skipped = listed.saturating_sub(chapters.len());
+    if skipped > 0 {
+        note_skipped(skipped);
+    }
+    chapters
+}
+
+fn note_skipped(skipped: usize) {
+    tracing::warn!(skipped, "chapters of the list skipped: a value is unknown");
 }
 
 fn item_chapter(item: ItemWire, book: &BookId) -> Option<Chapter> {

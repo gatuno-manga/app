@@ -15,7 +15,8 @@ pub(super) fn encode(index: f64) -> String {
 pub(super) fn decode(cursor: &str) -> Option<f64> {
     let bytes = STANDARD.decode(cursor).ok()?;
     let text = String::from_utf8(bytes).ok()?;
-    text.parse::<f64>().ok().filter(|index| !index.is_nan())
+    // `f64::parse` takes "inf" and "NaN", which are not an index (JS `Number` reads "inf" as NaN).
+    text.parse::<f64>().ok().filter(|index| index.is_finite())
 }
 
 #[cfg(test)]
@@ -41,5 +42,9 @@ mod tests {
     fn text_that_is_not_a_cursor_is_none() {
         assert_eq!(decode("!!"), None);
         assert_eq!(decode("YWJj"), None);
+        // "inf", "-inf" and "NaN".
+        assert_eq!(decode("aW5m"), None);
+        assert_eq!(decode("LWluZg=="), None);
+        assert_eq!(decode("TmFO"), None);
     }
 }
