@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use gatuno_app::bootstrap::{self, Bootstrap, BootstrapFile, FirstSetup};
 use gatuno_app::config::{Config, CoverDir, PageCacheDir, SettingsFile};
-use gatuno_app::recovery;
+use gatuno_app::recovery::{self, Cleanup};
 use gatuno_app::sign_out::{self, ClearSessionPending};
 use gatuno_app::wiring::{self, Entries, Wiring};
 use gatuno_store::{MigrationSet, Migrations};
@@ -234,14 +234,22 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
     let domains = domains(&capabilities, &each, &settings);
     let entries = Entries::new(capabilities.session.inner(), capabilities.http.inner());
     let wiring = wiring::start(&Handle::current(), &capabilities.device.inner(), &entries);
-    let setup = FirstSetup::new(file, capabilities.http.inner());
+    let held = held(file, &capabilities);
     Ok(Crates {
         capabilities,
         domains,
         features: features(&each),
-        app: Arc::new(app::App::build(each.gate_for("app"), landing, setup)),
+        app: Arc::new(app::App::build(each.gate_for("app"), landing, held)),
         wiring,
     })
+}
+
+/// What the commands of the app object run over.
+fn held(file: BootstrapFile, capabilities: &Capabilities) -> app::Held {
+    app::Held {
+        cleanup: Cleanup::read(file.clone()),
+        setup: FirstSetup::new(file, capabilities.http.inner()),
+    }
 }
 
 fn capabilities(

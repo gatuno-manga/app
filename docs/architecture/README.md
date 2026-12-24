@@ -663,6 +663,30 @@ unavailable (the async runtime or the TLS client cannot be set up).
 - `gatuno-session` needs the refresh call, which `gatuno-http` implements and is
   built after it. `ffi` gives the session a port with an empty slot that answers
   "transient" (the tokens are kept) until `Core` fills it (#563).
+- **What recovery does and refuses** (#552). With no marker it changes nothing
+  except the trash sweep. With a marker it moves the store, cover, page-cache,
+  download and log directories, each whole, to their trash siblings (a trash
+  left by an interrupted wipe is deleted first; a rename that fails deletes in
+  place), syncs the parent, clears the session secrets, and last rewrites the
+  bootstrap file once (URL, marker cleared, the marker's landing copied to the
+  landing field, "shell clean-up pending" set, "clear session pending" kept).
+  Every step is idempotent, so a stop at any point is finished by the next
+  start, and the new URL is never active while old data or secrets remain. A
+  link is unlinked, never followed. A config record whose wiped roots are not
+  absolute, not distinct from their trash, not siblings of it, or that would
+  contain the bootstrap file or the settings file is refused before any
+  change. A file that cannot be read, or is newer than the build, is never
+  rewritten and holds no marker for recovery: step 3 reports it.
+- **Recovery's failure is typed.** When a step cannot finish (storage full, an
+  I/O error, the secret store unavailable) the marker and the old URL stay and
+  `Core::new()` returns the init error with that cause; the next start runs
+  recovery again.
+- **The trash sweep** runs on a background thread after every start and never
+  delays or fails recovery; what it leaves, the next start sweeps.
+- **The shell clean-up value** is the "shell clean-up pending" field, read once
+  after recovery and held by the app crate. The acknowledge command rewrites
+  the file once (landing and shell fields cleared) and changes nothing in
+  memory, so a start before the acknowledge reads the landing again.
 - **One gate.** `Core` hands every `ffi` object the same gate, and every exported
   command and subscription passes it; a source-scan test fails an export that
   does not. The "changing server" state of #554 is added to the gate. The
