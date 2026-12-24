@@ -174,10 +174,13 @@ impl GlobalStates {
     /// at once, and two tasks of `runtime` follow the inputs.
     #[must_use]
     pub fn start(runtime: &Handle, http: Arc<Http>, auth: AuthWatch<AuthState>) -> Self {
+        // The follower watches come first, and the first value reads them: a change after
+        // that is seen by the followers, so none falls between the first value and the tasks.
+        let (reachability, auth_watch) = (http.reachability(), auth.clone());
         let first = GlobalState {
-            connection: connection_of(http.reachability().current(), server_of(&http)),
+            connection: connection_of(reachability.current(), server_of(&http)),
             fatal: None,
-            settings_detail: settings_detail(&auth.current()),
+            settings_detail: settings_detail(&auth_watch.current()),
         };
         let (state, _) = watch::channel(first);
         let shared = Shared {
@@ -186,8 +189,7 @@ impl GlobalStates {
             fatal: Arc::new(Mutex::new(None)),
             state: Arc::new(state),
         };
-        // Read here, not in the task, so no change between this call and the task's start is missed.
-        let (reachability, auth) = (shared.http.reachability(), shared.auth.clone());
+        let auth = auth_watch;
         let tasks = vec![
             runtime.spawn(follow_reachability(shared.clone(), reachability)),
             runtime.spawn(follow_auth(shared.clone(), auth)),
