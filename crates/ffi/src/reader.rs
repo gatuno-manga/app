@@ -2,14 +2,14 @@
 //!
 //! The document model of a text chapter (#477) crosses as plain records and enums, and nothing
 //! else of it does: no HTML, no Markdown and no message. A link target and an image reference
-//! are strings here, a reference Rust resolves to a file and a URL Kotlin hands to a view
-//! intent, never one Compose fetches. A heading level is an unsigned integer, a list kind an
+//! are newtypes (value classes in Kotlin, ADR 0002): a reference Rust resolves to a file and a
+//! URL Kotlin hands to a view intent, never one Compose fetches. A heading level is an unsigned integer, a list kind an
 //! enum, and no record has a Boolean field.
 
 use gatuno_core::ErrorCode;
 use gatuno_reader::adapters::FormatParser;
 use gatuno_reader::application::ParseText;
-use gatuno_reader::domain as model;
+use gatuno_reader::domain::{self as model, ImageSource, LinkTarget};
 
 use crate::gate::Gate;
 
@@ -169,7 +169,7 @@ pub enum TextBlock {
     /// An image on its own line.
     Image {
         /// A reference Rust resolves to a file; the renderer never fetches it.
-        reference: String,
+        reference: ImageSource,
         /// The alternative text, empty when there is none.
         alt: String,
     },
@@ -204,8 +204,8 @@ pub enum TextSpan {
     },
     /// A link; only `http` and `https` targets are kept.
     Link {
-        /// The target URL.
-        target: String,
+        /// The target URL, `http` or `https`.
+        target: LinkTarget,
         /// The text of the link.
         spans: Vec<TextSpan>,
     },
@@ -239,7 +239,7 @@ fn block(source: &model::Block) -> TextBlock {
         model::Block::Code { text } => TextBlock::Code { text: text.clone() },
         model::Block::Rule => TextBlock::Rule,
         model::Block::Image { source, alt } => TextBlock::Image {
-            reference: source.as_str().to_owned(),
+            reference: source.clone(),
             alt: alt.clone(),
         },
     }
@@ -277,7 +277,7 @@ fn span(source: &model::Span) -> TextSpan {
             target,
             spans: inner,
         } => TextSpan::Link {
-            target: target.as_str().to_owned(),
+            target: target.clone(),
             spans: spans(inner),
         },
         model::Span::LineBreak => TextSpan::LineBreak,
@@ -322,7 +322,7 @@ mod tests {
         assert_eq!(links.len(), 1);
         assert!(matches!(
             links.first(),
-            Some(TextSpan::Link { target, .. }) if target == "https://h/p"
+            Some(TextSpan::Link { target, .. }) if target.as_str() == "https://h/p"
         ));
     }
 
@@ -338,7 +338,7 @@ mod tests {
         ));
         assert!(matches!(
             document.blocks.get(1),
-            Some(TextBlock::Image { reference, .. }) if reference == "p.png"
+            Some(TextBlock::Image { reference, .. }) if reference.as_str() == "p.png"
         ));
     }
 

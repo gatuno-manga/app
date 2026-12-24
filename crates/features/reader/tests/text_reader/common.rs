@@ -73,3 +73,35 @@ fn span_text(span: &Span) -> String {
         Span::LineBreak => String::new(),
     }
 }
+
+/// Every link target and image source of `blocks`, in order.
+#[must_use]
+pub fn references(blocks: &[Block]) -> Vec<String> {
+    blocks.iter().flat_map(block_references).collect()
+}
+
+fn block_references(block: &Block) -> Vec<String> {
+    match block {
+        Block::Heading { spans, .. } | Block::Paragraph { spans } => span_references(spans),
+        Block::List { items, .. } => items.iter().flat_map(|item| references(item)).collect(),
+        Block::Quote { blocks } => references(blocks),
+        Block::Image { source, .. } => vec![format!("image:{}", source.as_str())],
+        Block::Code { .. } | Block::Rule => Vec::new(),
+    }
+}
+
+fn span_references(spans: &[Span]) -> Vec<String> {
+    spans.iter().flat_map(span_reference).collect()
+}
+
+fn span_reference(span: &Span) -> Vec<String> {
+    match span {
+        Span::Link { target, spans } => {
+            let mut found = vec![format!("link:{}", target.as_str())];
+            found.extend(span_references(spans));
+            found
+        }
+        Span::Emphasis(inner) | Span::Strong(inner) => span_references(inner),
+        Span::Text(_) | Span::Code(_) | Span::LineBreak => Vec::new(),
+    }
+}

@@ -46,25 +46,37 @@ pub enum ListKind {
     Numbered,
 }
 
+/// A reference that is not allowed: its scheme, its path or its characters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("reference not allowed")]
+pub struct InvalidReference;
+
 /// The target of a link: an `http` or `https` URL, the only schemes a link keeps.
+///
+/// The value is normalised: tabs and line breaks are removed and the ends trimmed, so what a
+/// platform URL parser reads is what the check read. The scheme is lower case.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct LinkTarget(pub(crate) String);
 
 impl LinkTarget {
-    /// The URL as written, trimmed.
+    /// The normalised URL.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
     }
 }
 
-/// Where an image comes from, as the chapter wrote it. It is a reference for Rust to resolve to
-/// a file (the image atom asks Rust for it); the renderer never fetches it.
+/// Where an image comes from, as the chapter wrote it, normalised like a [`LinkTarget`].
+///
+/// It is an `http` or `https` URL, or a plain relative reference: no scheme, no leading `/` or
+/// `\`, no `..` segment. It is a reference for Rust to resolve to a file (the image atom asks
+/// Rust for it) and the renderer never fetches it. A resolver must treat it as a URL relative to
+/// a chapter base, never as a filesystem path.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ImageSource(pub(crate) String);
 
 impl ImageSource {
-    /// The reference, trimmed.
+    /// The normalised reference.
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0

@@ -147,11 +147,6 @@ impl Frame {
         }
     }
 
-    /// A node that holds blocks: closing a paragraph never reaches past it.
-    const fn is_container(&self) -> bool {
-        matches!(self.kind(), Kind::Quote | Kind::List)
-    }
-
     const fn is_flat(&self) -> bool {
         matches!(self, Self::Flat(_))
     }
@@ -190,8 +185,9 @@ pub struct Builder {
     /// The positions in `frames` of the frames that are levels, so the innermost one is found
     /// without walking past a million flat nodes.
     real: Vec<usize>,
-    /// How many frames of each kind are open, so an end that closes nothing costs nothing.
-    open_kinds: [usize; Kind::COUNT],
+    /// The positions in `frames` of the open frames of each kind, innermost last, so an end
+    /// finds what it closes, or that it closes nothing, without a scan.
+    open_kinds: [Vec<usize>; Kind::COUNT],
     blocks: Vec<Block>,
     /// Frames that count as a level.
     levels: usize,
@@ -270,8 +266,9 @@ fn open(builder: &mut Builder, frame: Frame, kind: Kind) {
 }
 
 fn push_frame(builder: &mut Builder, frame: Frame) {
-    if let Some(count) = builder.open_kinds.get_mut(frame.kind().index()) {
-        *count = count.saturating_add(1);
+    let position = builder.frames.len();
+    if let Some(open) = builder.open_kinds.get_mut(frame.kind().index()) {
+        open.push(position);
     }
     builder.frames.push(frame);
 }
@@ -392,10 +389,12 @@ fn close_leaf(builder: &mut Builder) {
 }
 
 fn is_open(builder: &Builder, kind: Kind) -> bool {
-    builder
-        .open_kinds
-        .get(kind.index())
-        .is_some_and(|count| *count > 0)
+    innermost(builder, kind).is_some()
+}
+
+/// The position of the innermost open frame of `kind`.
+fn innermost(builder: &Builder, kind: Kind) -> Option<usize> {
+    builder.open_kinds.get(kind.index())?.last().copied()
 }
 
 fn end(builder: &mut Builder, kind: Kind) {
@@ -406,8 +405,7 @@ fn end(builder: &mut Builder, kind: Kind) {
 }
 
 fn end_node(builder: &mut Builder, kind: Kind) {
-    let found = closable(builder, kind).filter(|_| is_open(builder, kind));
-    if let Some(len) = found {
+    if let Some(len) = closable(builder, kind) {
         pop_to(builder, len);
     }
 }
@@ -415,13 +413,13 @@ fn end_node(builder: &mut Builder, kind: Kind) {
 /// The position of the frame an end of `kind` closes. A paragraph or a span never closes
 /// across a container.
 fn closable(builder: &Builder, kind: Kind) -> Option<usize> {
-    let pos = builder
-        .frames
-        .iter()
-        .rposition(|frame| frame.kind() == kind)?;
+    let pos = innermost(builder, kind)?;
     let container = matches!(kind, Kind::Quote | Kind::List);
-    let mut above = builder.frames.iter().skip(pos.saturating_add(1));
-    (container || above.all(|frame| !frame.is_container())).then_some(pos)
+    (container || innermost_container(builder).is_none_or(|top| pos > top)).then_some(pos)
+}
+
+fn innermost_container(builder: &Builder) -> Option<usize> {
+    innermost(builder, Kind::Quote).max(innermost(builder, Kind::List))
 }
 
 fn pop_to(builder: &mut Builder, len: usize) {
@@ -440,8 +438,8 @@ fn pop(builder: &mut Builder) {
 }
 
 fn release(builder: &mut Builder, frame: &Frame) {
-    if let Some(count) = builder.open_kinds.get_mut(frame.kind().index()) {
-        *count = count.saturating_sub(1);
+    if let Some(open) = builder.open_kinds.get_mut(frame.kind().index()) {
+        open.pop();
     }
     if !frame.is_flat() {
         builder.real.pop();

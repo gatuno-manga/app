@@ -1,6 +1,8 @@
 //! Depth cap, size limit and bounded work.
 
 use crate::common::{all_text, blocks, parse, run};
+use std::time::{Duration, Instant};
+
 use gatuno_reader::domain::{MAX_DEPTH, MAX_INPUT_BYTES, ParseError, TextFormat};
 
 const HTML: TextFormat = TextFormat::Html;
@@ -91,6 +93,14 @@ fn the_size_is_counted_in_bytes_before_decoding() {
     assert!(run(PLAIN, &vec![0xff; MAX_INPUT_BYTES + 1]).is_err());
 }
 
+/// 100,000 flat `ul` and `blockquote` frames, then an end tag that closes nothing, many times:
+/// each one must be answered without a walk over the open frames.
+fn flat_frames_then_empty_ends() -> String {
+    let towers = "<ul><blockquote>".repeat(50_000);
+    let ends = "<p><div></p>".repeat(100_000);
+    format!("{towers}{ends}")
+}
+
 #[test]
 fn a_huge_input_of_pathological_shapes_finishes() {
     let size = MAX_INPUT_BYTES;
@@ -107,9 +117,12 @@ fn a_huge_input_of_pathological_shapes_finishes() {
         ("- ".repeat(size / 2), MARKDOWN),
         ("\n".repeat(size), PLAIN),
         ("a\n".repeat(size / 2), PLAIN),
+        (flat_frames_then_empty_ends(), HTML),
     ];
     for (input, format) in shapes {
+        let started = Instant::now();
         assert!(parse(format, &input).depth() <= MAX_DEPTH);
+        assert!(started.elapsed() < Duration::from_secs(60), "{format:?}");
     }
 }
 

@@ -2,6 +2,7 @@
 
 use pulldown_cmark::{CodeBlockKind, Event as Item, HeadingLevel, Options, Parser, Tag, TagEnd};
 
+use crate::adapters::html;
 use crate::domain::{Builder, Document, Event, Kind, ListKind, Opening};
 
 /// The builder and the image being read: its source and the text inside it, which is the alt
@@ -10,12 +11,18 @@ use crate::domain::{Builder, Document, Event, Kind, ListKind, Opening};
 struct Reading {
     builder: Builder,
     image: Option<(String, String)>,
+    /// The lines of the HTML block being read.
+    html: Option<String>,
+    /// The raw-text element whose inline HTML is open: its text is dropped.
+    skipping: Option<String>,
 }
 
 pub(super) fn parse(text: &str) -> Document {
     let mut reading = Reading {
         builder: Builder::new(),
         image: None,
+        html: None,
+        skipping: None,
     };
     for item in Parser::new_ext(text, Options::empty()) {
         feed(&mut reading, item);
@@ -56,8 +63,15 @@ fn finish_image(reading: &mut Reading) {
 }
 
 fn outside(reading: &mut Reading, item: Item<'_>) {
+    if reading.skipping.is_some() {
+        return skip(reading, &item);
+    }
     let builder = &mut reading.builder;
     match item {
+        Item::Start(Tag::HtmlBlock) => reading.html = Some(String::new()),
+        Item::Html(part) => add_html(reading, &part),
+        Item::End(TagEnd::HtmlBlock) => flush_html(reading),
+        Item::InlineHtml(part) => inline_html(reading, &part),
         Item::Start(Tag::Image { dest_url, .. }) => {
             reading.image = Some((dest_url.into_string(), String::new()));
         }
@@ -69,6 +83,49 @@ fn outside(reading: &mut Reading, item: Item<'_>) {
         Item::HardBreak => builder.push(Event::LineBreak),
         Item::Rule => builder.push(Event::Rule),
         _ => {}
+    }
+}
+
+fn add_html(reading: &mut Reading, text: &str) {
+    if let Some(html) = reading.html.as_mut() {
+        html.push_str(text);
+    }
+}
+
+/// An HTML block is read as HTML: its tags are dropped and its readable text kept.
+fn flush_html(reading: &mut Reading) {
+    let Some(html) = reading.html.take() else {
+        return;
+    };
+    reading.builder.push(Event::Boundary);
+    let builder = std::mem::take(&mut reading.builder);
+    reading.builder = html::feed(builder, &html);
+}
+
+/// Inline HTML adds nothing but a raw-text element: `<script>` hides what follows it, up to its
+/// end tag.
+fn inline_html(reading: &mut Reading, tag: &str) {
+    let name = tag_name(tag);
+    if !tag.starts_with("</") && html::is_raw(&name) {
+        reading.skipping = Some(name);
+    }
+}
+
+fn tag_name(tag: &str) -> String {
+    tag.trim_start_matches(['<', '/'])
+        .chars()
+        .take_while(char::is_ascii_alphanumeric)
+        .collect::<String>()
+        .to_ascii_lowercase()
+}
+
+/// Inside a raw-text element: drops everything up to its end tag.
+fn skip(reading: &mut Reading, item: &Item<'_>) {
+    let name = reading.skipping.clone().unwrap_or_default();
+    let ends =
+        matches!(item, Item::InlineHtml(tag) if tag.starts_with("</") && tag_name(tag) == name);
+    if ends {
+        reading.skipping = None;
     }
 }
 

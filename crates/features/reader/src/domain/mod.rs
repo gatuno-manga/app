@@ -11,6 +11,6 @@ mod model;
 pub use crate::domain::builder::{Builder, Event, Kind, Opening};
 pub use crate::domain::link::{image_source, link_target};
 pub use crate::domain::model::{
-    Block, Document, ImageSource, LinkTarget, ListKind, MAX_DEPTH, MAX_INPUT_BYTES, ParseError,
-    Span, TextFormat,
+    Block, Document, ImageSource, InvalidReference, LinkTarget, ListKind, MAX_DEPTH,
+    MAX_INPUT_BYTES, ParseError, Span, TextFormat,
 };

@@ -94,3 +94,15 @@ type_name = "ElapsedRealtime"
 imports = ["com.gatuno.core.device.ElapsedRealtime"]
 into_custom = "ElapsedRealtime({})"
 from_custom = "{}.value"
+
+[crates.gatuno_ffi.bindings.kotlin.custom_types.LinkTarget]
+type_name = "LinkTarget"
+imports = ["com.gatuno.core.ids.LinkTarget"]
+into_custom = "LinkTarget({})"
+from_custom = "{}.value"
+
+[crates.gatuno_ffi.bindings.kotlin.custom_types.ImageSource]
+type_name = "ImageSource"
+imports = ["com.gatuno.core.ids.ImageSource"]
+into_custom = "ImageSource({})"
+from_custom = "{}.value"

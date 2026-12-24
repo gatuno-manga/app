@@ -236,6 +236,36 @@ fn raw_html_in_markdown_is_dropped() {
 }
 
 #[test]
+fn html_blocks_in_markdown_lose_their_tags_and_keep_their_text() {
+    assert_eq!(
+        blocks(MARKDOWN, "<div>\nreadable\n</div>"),
+        vec![line("readable")]
+    );
+    assert_eq!(
+        blocks(MARKDOWN, "<div><b>x</b> y</div>\n\nafter"),
+        vec![
+            paragraph(vec![Span::Strong(vec![text("x")]), text(" y")]),
+            line("after")
+        ]
+    );
+    assert!(blocks(MARKDOWN, "<script>alert(1)</script>").is_empty());
+    assert_eq!(
+        blocks(MARKDOWN, "<style>p{}</style>\n\nok"),
+        vec![line("ok")]
+    );
+}
+
+#[test]
+fn inline_html_in_markdown_keeps_text_except_raw_text_elements() {
+    assert_eq!(blocks(MARKDOWN, "a <b>b</b> c"), vec![line("a b c")]);
+    assert_eq!(
+        blocks(MARKDOWN, "a <script>x</script> b"),
+        vec![line("a b")]
+    );
+    assert_eq!(blocks(MARKDOWN, "a <STYLE>x</style> b"), vec![line("a b")]);
+}
+
+#[test]
 fn malformed_input_gives_a_model() {
     for html in [
         "<p>unclosed <b>bold <i>both",

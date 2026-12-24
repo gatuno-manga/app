@@ -5,3 +5,4 @@ pub mod common;
 pub mod formats;
 pub mod limits;
 pub mod properties;
+pub mod references;

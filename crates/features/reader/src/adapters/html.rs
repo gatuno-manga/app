@@ -98,12 +98,31 @@ const RAW: [(&str, RawKind); 8] = [
 ];
 
 pub(super) fn parse(text: &str) -> Document {
-    let tokenizer = Tokenizer::new(Sink::default(), TokenizerOpts::default());
+    feed(Builder::new(), text).finish()
+}
+
+/// Reads `text` as HTML into `builder` and gives it back, with every tag the text left open
+/// closed. Markdown uses it for its HTML blocks.
+pub(super) fn feed(builder: Builder, text: &str) -> Builder {
+    let sink = Sink {
+        state: RefCell::new(State {
+            builder,
+            ..State::default()
+        }),
+    };
+    let tokenizer = Tokenizer::new(sink, TokenizerOpts::default());
     let input = BufferQueue::default();
     input.push_back(StrTendril::from_slice(text));
     while !matches!(tokenizer.feed(&input), TokenizerResult::Done) {}
     tokenizer.end();
-    tokenizer.sink.state.into_inner().builder.finish()
+    let mut state = tokenizer.sink.state.into_inner();
+    while !pop_one(&mut state, usize::MAX) {}
+    state.builder
+}
+
+/// Whether an element of this name has content that is not text of the chapter.
+pub(super) fn is_raw(name: &str) -> bool {
+    RAW.iter().any(|(raw_name, _)| *raw_name == name)
 }
 
 #[derive(Debug, Default)]
