@@ -97,7 +97,8 @@ impl PublicationOperator {
     }
 }
 
-/// The publication-year filter.
+/// The publication-year filter. A year of 0 is no filter: the server ignores it, and so does the
+/// offline list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Publication {
     /// The year.
@@ -132,7 +133,8 @@ impl IdFilter {
 pub struct ListQuery {
     /// The page, from 1.
     pub page: u32,
-    /// The page size.
+    /// The page size. The server refuses less than [`ListQuery::MIN_LIMIT`]; a smaller value is
+    /// raised to it, online and offline (see [`ListQuery::effective_limit`]).
     pub limit: u32,
     /// The field to order by.
     pub order_by: OrderBy,
@@ -153,6 +155,17 @@ pub struct ListQuery {
     pub exclude_tags: IdFilter,
     /// Authors the book must have.
     pub authors: IdFilter,
+}
+
+impl ListQuery {
+    /// The smallest page size the server accepts (`limit >= 5`).
+    pub const MIN_LIMIT: u32 = 5;
+
+    /// The page size that is sent and applied: `limit`, at least [`ListQuery::MIN_LIMIT`].
+    #[must_use]
+    pub fn effective_limit(&self) -> u32 {
+        self.limit.max(Self::MIN_LIMIT)
+    }
 }
 
 impl Default for ListQuery {

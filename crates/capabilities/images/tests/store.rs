@@ -500,14 +500,106 @@ fn a_cover_that_does_not_decode_is_fetched_again_once() {
         let wanted = cover(BOOK, "/c.png");
         let first = rig.images.path(wanted.clone()).await.expect("miss");
         leave(&first, &bad_blocks());
-        assert_eq!(rig.images.path(wanted.clone()).await, Ok(first));
-        rig.images.image_undecodable(&wanted);
+        assert_eq!(rig.images.path(wanted.clone()).await, Ok(first.clone()));
+        rig.images.image_undecodable(&wanted, &first);
         let again = rig.images.path(wanted.clone()).await.expect("again");
         assert_eq!(std::fs::read(&again).expect("file"), PNG);
         assert_eq!(requests(&api, "/c.png").await, 2);
         leave(&again, &bad_blocks());
-        rig.images.image_undecodable(&wanted);
+        rig.images.image_undecodable(&wanted, &again);
         assert_eq!(rig.images.path(wanted).await, Ok(again));
         assert_eq!(requests(&api, "/c.png").await, 2, "never in a loop");
+    });
+}
+
+#[test]
+fn a_report_for_a_file_that_is_not_the_stored_one_is_ignored() {
+    scenario!(|api| {
+        serve(&api, "/c.png", image()).await;
+        let rig = Rig::new(&api);
+        let wanted = cover(BOOK, "/c.png");
+        let first = rig.images.path(wanted.clone()).await.expect("miss");
+        let stale = first.with_file_name("gone");
+        rig.images.image_undecodable(&wanted, &stale);
+        assert_eq!(rig.images.path(wanted.clone()).await, Ok(first.clone()));
+        assert_eq!(requests(&api, "/c.png").await, 1);
+        rig.images.image_undecodable(&wanted, &first);
+        rig.images.path(wanted).await.expect("again");
+        assert_eq!(requests(&api, "/c.png").await, 2, "the chance was kept");
+    });
+}
+
+#[test]
+fn a_report_for_a_key_with_no_row_does_not_spend_the_chance() {
+    scenario!(|api| {
+        serve(&api, "/c.png", image()).await;
+        let rig = Rig::new(&api);
+        let wanted = cover(BOOK, "/c.png");
+        let first = rig.images.path(wanted.clone()).await.expect("miss");
+        rig.images.remove(&book(BOOK)).expect("remove");
+        rig.images.image_undecodable(&wanted, &first);
+        let second = rig.images.path(wanted.clone()).await.expect("again");
+        leave(&second, &bad_blocks());
+        rig.images.image_undecodable(&wanted, &second);
+        rig.images.path(wanted).await.expect("third");
+        assert_eq!(requests(&api, "/c.png").await, 3);
+    });
+}
+
+#[test]
+fn a_pinned_cover_that_does_not_decode_stays_pinned_and_is_fetched_again() {
+    scenario!(|api| {
+        serve(&api, "/c.png", image()).await;
+        let rig = Rig::new(&api);
+        let owned = book(BOOK);
+        rig.images.pin(&owned, "download").expect("pin");
+        let wanted = cover(BOOK, "/c.png");
+        let first = rig.images.path(wanted.clone()).await.expect("miss");
+        leave(&first, &bad_blocks());
+        rig.images.image_undecodable(&wanted, &first);
+        assert_eq!(rig.rows(), 0, "the bad file is gone at once");
+        let again = rig.images.path(wanted).await.expect("again");
+        assert_eq!(std::fs::read(&again).expect("file"), PNG);
+        assert_eq!(rig.files(), vec![again]);
+        assert_eq!(rig.images.remove(&owned), Err(CoverError::Pinned));
+    });
+}
+
+#[test]
+fn the_total_follows_a_cover_dropped_as_undecodable() {
+    scenario!(|api| {
+        serve(&api, "/c.png", image()).await;
+        let rig = Rig::new(&api);
+        let wanted = cover(BOOK, "/c.png");
+        let first = rig.images.path(wanted.clone()).await.expect("miss");
+        rig.images.image_undecodable(&wanted, &first);
+        let total: i64 = rig
+            .database
+            .connection()
+            .query_row(
+                "SELECT bytes FROM image_totals WHERE store = 'image_files'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("total");
+        assert_eq!(total, 0);
+        assert_eq!(rig.rows(), 0);
+    });
+}
+
+#[test]
+fn a_short_file_of_zeros_is_fetched_again() {
+    scenario!(|api| {
+        serve(&api, "/c.png", image()).await;
+        let rig = Rig::new(&api);
+        let wanted = cover(BOOK, "/c.png");
+        let first = rig.images.path(wanted.clone()).await.expect("miss");
+        leave(&first, &[0; 5]);
+        rig.database
+            .connection()
+            .execute("UPDATE image_files SET bytes = 5", [])
+            .expect("row");
+        let again = rig.images.path(wanted).await.expect("again");
+        assert_eq!(std::fs::read(&again).expect("file"), PNG);
     });
 }

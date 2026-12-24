@@ -649,3 +649,77 @@ fn a_chapter_of_a_book_that_is_not_cached_is_not_written() {
     assert_eq!(listed.expect("served").origin, Origin::Server);
     assert_eq!(kept, Ok(Vec::new()));
 }
+
+#[test]
+fn one_item_with_an_unknown_kind_or_status_is_skipped_and_the_others_are_kept() {
+    let answer = block_on(async {
+        let api = server().await;
+        let route = format!("/books/{AKIRA}/chapters");
+        let mut odd = item(TWO, 2.0, "hologram");
+        odd["scrapingStatus"] = json!("ready");
+        let mut strange = item(THREE, 3.0, "image");
+        strange["scrapingStatus"] = json!("teleporting");
+        let body = page_body(&[item(ONE, 1.0, "image"), odd, strange], None);
+        serve(&api, get(&route), taken(&body)).await;
+        let database = store();
+        opened(&api, &database).await.chapters(&first_query()).await
+    })
+    .expect("runtime")
+    .expect("page");
+    let ids: Vec<_> = answer
+        .value
+        .chapters
+        .iter()
+        .map(|each| each.chapter_id.clone())
+        .collect();
+    assert_eq!(answer.origin, Origin::Server);
+    assert_eq!(ids, [chapter_id(ONE)]);
+}
+
+/// The ids of the first offline page when it is asked for with `cursor`.
+async fn offline_ids_after(cursor: &str) -> Vec<ChapterId> {
+    let mut query = first_query();
+    query.cursor = Some(cursor.to_owned());
+    let page = offline_with_the_whole_list().await.chapters(&query).await;
+    let chapters = page.expect("page").value.chapters;
+    chapters.into_iter().map(|each| each.chapter_id).collect()
+}
+
+#[test]
+fn offline_a_cursor_that_is_not_one_reads_as_no_cursor() {
+    // Not base64, and "inf", which Rust parses as a float and JS reads as NaN.
+    let (garbage, infinite) = block_on(async {
+        (
+            offline_ids_after("!!").await,
+            offline_ids_after("aW5m").await,
+        )
+    })
+    .expect("runtime");
+    assert_eq!(garbage, [chapter_id(ONE), chapter_id(TWO)]);
+    assert_eq!(infinite, garbage);
+}
+
+#[test]
+fn offline_a_descending_list_pages_by_the_cursor_it_gave() {
+    let (first, second) = block_on(async {
+        let content = offline_with_the_whole_list().await;
+        let mut query = first_query();
+        query.order = Order::Desc;
+        let first = content.chapters(&query).await.expect("first").value;
+        query.cursor = first.next_cursor.clone();
+        let second = content.chapters(&query).await.expect("second").value;
+        (first, second)
+    })
+    .expect("runtime");
+    let ids = |page: &ChapterPage| -> Vec<ChapterId> {
+        page.chapters
+            .iter()
+            .map(|each| each.chapter_id.clone())
+            .collect()
+    };
+    assert_eq!(ids(&first), [chapter_id(THREE), chapter_id(TWO)]);
+    // The cursor is the index of the last chapter, 2, base64 of "2".
+    assert_eq!(first.next_cursor.as_deref(), Some("Mg=="));
+    assert_eq!(ids(&second), [chapter_id(ONE)]);
+    assert_eq!(second.next_cursor, None);
+}

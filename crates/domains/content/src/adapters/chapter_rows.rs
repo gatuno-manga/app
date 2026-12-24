@@ -64,13 +64,24 @@ impl Persist for Manifest {
     }
 }
 
-/// Whether the book is in the cache: a chapter row references it.
+/// Whether the book is in the cache. A chapter row has a foreign key to its book row (and goes
+/// with it), so a chapter is written only when this is true; otherwise the write is skipped, not
+/// failed, and the fetched answer is still returned to the caller.
 fn book_cached(connection: &Connection, book: &BookId) -> rusqlite::Result<bool> {
-    connection.query_row(
+    let cached: bool = connection.query_row(
         "SELECT EXISTS (SELECT 1 FROM content_books WHERE id = ?1)",
         [book.as_str()],
         |row| row.get(0),
-    )
+    )?;
+    if !cached {
+        note_skipped(book);
+    }
+    Ok(cached)
+}
+
+/// Notes that chapters were not written because their book is not cached.
+fn note_skipped(book: &BookId) {
+    tracing::debug!(%book, "chapters not cached: the book is not");
 }
 
 /// Writes a fetched page of the list of a book, and marks the list as opened.

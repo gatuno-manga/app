@@ -259,6 +259,7 @@ pub struct ChapterPage {
     /// The chapters of the page, in the order asked for.
     pub chapters: Vec<Chapter>,
     /// The cursor of the next page; `None` after the last, so it also says whether one follows.
+    /// Offline it is the end of the cached list, which can be a part of the book's.
     pub next_cursor: Option<String>,
     /// The languages the book has chapters in.
     pub available_languages: Vec<String>,
