@@ -4,7 +4,7 @@ Email and password sign-in, sign-up with automatic sign-in, the TOTP/backup-code
 
 ## Capabilities
 
-- [ ] **AUTH-C1** Sign in with email and password; on success go to `redirect` if given, else `/home`. Source: `lib/features/authentication/presentation/views/signin_screen.dart:65`
+- [ ] **AUTH-C1** Sign in with email and password; on success go to `redirect` if given, else `/home`. **Amended (#551, the author's decision in the second plan review):** after a sign-in with no return target the authentication screens close and the screen under them shows (the settings hub when the user came from the profile card, home when sign-in was forced at start); v0.4.1 always goes to home. A guest who signs in from settings therefore returns to settings. Source: `lib/features/authentication/presentation/views/signin_screen.dart:65`
 - [ ] **AUTH-C2** Sign-in form validates before sending: email required and a valid format, password required. Source: `lib/features/authentication/presentation/components/organisms/signin_form.dart:57`
 - [ ] **AUTH-C3** Sign up with email, password and confirm password, then the app signs in automatically with the same credentials. Source: `lib/features/authentication/domain/use_cases/auth_service.dart:163`
 - [ ] **AUTH-C4** Sign-up password rules: at least 8 characters, one uppercase letter, one digit, one symbol from `!@#$%^&*(),.?":{}|<>`; confirm must match. Source: `lib/features/authentication/presentation/components/organisms/signup_form.dart:76`

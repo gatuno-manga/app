@@ -4,6 +4,7 @@
 //! in no other file.
 
 use gatuno_app::bootstrap::{FirstSetup, Landing};
+use gatuno_app::navigation::Navigation;
 
 use crate::gate::Gate;
 
@@ -11,22 +12,32 @@ use crate::gate::Gate;
 /// constructor: Kotlin gets it from `Core`.
 #[derive(Debug, uniffi::Object)]
 pub struct App {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "#551 reads the landing through it")
-    )]
     inner: gatuno_app::App,
     gate: Gate,
     setup: FirstSetup,
 }
 
+/// What the object is built over, besides the gate.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "unreachable_pub rejects pub here: the module is private and start reads the type"
+)]
+pub(crate) struct Parts {
+    /// The landing input of the bootstrap entry.
+    pub(crate) landing: Landing,
+    /// What first set-up runs over.
+    pub(crate) setup: FirstSetup,
+    /// The navigation object.
+    pub(crate) navigation: Navigation,
+}
+
 impl App {
     /// Builds the object over the crate's own.
-    pub(crate) const fn build(gate: Gate, landing: Landing, setup: FirstSetup) -> Self {
+    pub(crate) fn build(gate: Gate, parts: Parts) -> Self {
         Self {
-            inner: gatuno_app::App::build(landing),
+            inner: gatuno_app::App::build(parts.landing, parts.navigation),
             gate,
-            setup,
+            setup: parts.setup,
         }
     }
 
@@ -38,6 +49,11 @@ impl App {
     /// What first set-up runs over, for a command that moves it into its task.
     pub(crate) fn first_set_up_handle(&self) -> FirstSetup {
         self.setup.clone()
+    }
+
+    /// The navigation object the commands of `app_navigation.rs` call.
+    pub(crate) const fn navigation(&self) -> &Navigation {
+        self.inner.navigation()
     }
 
     /// The landing input the crate holds.

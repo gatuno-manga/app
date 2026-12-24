@@ -21,7 +21,7 @@ The home feature is the Home tab: a featured hero carousel, "continue reading", 
 - [ ] **HOME-C15** Re-tapping the current tab pops it to its root when it has pushed screens, and otherwise scrolls the root to the top (Início and Livros; Biblioteca has no scroll scope). Source: `lib/shared/components/organisms/navigation_shell.dart:59-72`, `lib/features/home/home_router.dart:17`, `lib/features/library/library_router.dart:14`
 - [ ] **HOME-C16** Screens pushed from a tab (settings, requests, book details) open under that tab so the bar stays visible and the opener's tab stays selected. Source: `lib/core/router/shell_pushed_routes.dart:14-18`, `lib/core/router/shell_navigation.dart:21-27`
 - [ ] **HOME-C17** The app starts on `/welcome` when no server URL is saved and on `/home` otherwise. Source: `lib/main.dart:24`
-- [ ] **HOME-C18** An unknown route shows an error screen (title, message, a back arrow that pops or goes to `/home`, and a button to `/home`) and logs the location. Source: `lib/router.dart:44-47`, `lib/shared/presentation/error_screen.dart:15-27`, `:52-55`
+- [ ] **HOME-C18** An unknown route shows an error screen (title, message, a back arrow that pops or goes to `/home`, and a button to `/home`) and logs the location. **Amended (#551, design decision):** the native app has destinations, not URL locations, so the error screen shows for a destination that cannot be shown (`open` answers the error destination and logs the asked destination); a saved destination that no longer decodes is dropped and shows no error screen (case (e)). Source: `lib/router.dart:44-47`, `lib/shared/presentation/error_screen.dart:15-27`, `:52-55`
 - [ ] **HOME-C19** Featured, "Latest updates" and "Recently added" follow the sensitive content setting like the books list (`BOOK-C9`): while it is off they hold only "Safe" books, and they reload when the setting changes. Gap fix (`HOME-G7`): v0.4.1 sent no such filter from the home. Source: none in v0.4.1; the rule is in the `content` crate (#566)
 - [ ] **HOME-C20** "Continue reading" is exempt from the sensitive content setting: a book the person already started stays in the row. Gap fix (`HOME-G7`). Source: none in v0.4.1; `lib/features/home/presentation/view_models/home_view_model.dart:279-294` reads it from reading progress
 
@@ -32,7 +32,7 @@ The home feature is the Home tab: a featured hero carousel, "continue reading", 
 - [ ] **HOME-R3** The root `StatefulShellRoute` holds the three tab branches (`homeBranch`, `libraryBranch`, `booksBranch`) inside `NavigationShell`, with no guard. Source: `lib/router.dart:33-39`
 - [ ] **HOME-R4** Auth, welcome and reading routes are mounted outside the shell, so they have no bottom bar. Source: `lib/router.dart:40-42`
 - [ ] **HOME-R5** The root router's `redirect` (`redirectLegacyShellPath`) maps legacy `/settings` and `/requests` paths to their `/home` copies (see REQ-R3). **Amended (#408, design decision):** the native app has destinations, not URL paths, so there are no legacy path redirects. Source: `lib/router.dart:15-22`, `:31`
-- [ ] **HOME-R6** The router `errorBuilder` renders the error screen for any unmatched location. Source: `lib/router.dart:44-47`
+- [ ] **HOME-R6** The router `errorBuilder` renders the error screen for any unmatched location. **Amended (#551, design decision):** for any destination that cannot be shown, not for a location; a saved destination that no longer decodes is dropped and shows no error screen (case (e)). Source: `lib/router.dart:44-47`
 
 ## Offline behaviour
 

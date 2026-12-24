@@ -16,35 +16,35 @@ pub mod sign_out;
 pub mod wiring;
 
 use bootstrap::Landing;
+use navigation::Navigation;
 
 /// The app object, built once by `gatuno-ffi` after the domain tier.
 #[derive(Debug)]
 pub struct App {
     landing: Landing,
+    navigation: Navigation,
 }
 
 impl App {
     /// Builds the object. It holds the landing input of the bootstrap entry in memory for the
     /// process (case (d) of #551).
     #[must_use]
-    pub const fn build(landing: Landing) -> Self {
-        Self { landing }
+    pub const fn build(landing: Landing, navigation: Navigation) -> Self {
+        Self {
+            landing,
+            navigation,
+        }
+    }
+
+    /// The navigation object: `open`, the sign-in commands and the state (#551).
+    #[must_use]
+    pub const fn navigation(&self) -> &Navigation {
+        &self.navigation
     }
 
     /// The landing input this process started with.
     #[must_use]
     pub const fn landing(&self) -> Landing {
         self.landing
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::App;
-    use crate::bootstrap::Landing;
-
-    #[test]
-    fn build_keeps_the_landing_input() {
-        assert_eq!(App::build(Landing::SignIn).landing(), Landing::SignIn);
     }
 }

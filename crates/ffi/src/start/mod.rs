@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use gatuno_app::bootstrap::{self, Bootstrap, BootstrapFile, FirstSetup};
 use gatuno_app::config::{Config, CoverDir, PageCacheDir, SettingsFile};
+use gatuno_app::navigation::{Navigation, StartInputs};
 use gatuno_app::recovery;
 use gatuno_app::sign_out::{self, ClearSessionPending};
 use gatuno_app::wiring::{self, Entries, Wiring};
@@ -222,7 +223,6 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
     (steps.pending_clear)(found.clear_session)?;
 
     let each = Order { steps, gate };
-    let landing = found.landing;
     let file = BootstrapFile::new(&config);
     // `capabilities` takes the record, and `preferences` is built after it.
     let settings = Home {
@@ -234,14 +234,43 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
     let domains = domains(&capabilities, &each, &settings);
     let entries = Entries::new(capabilities.session.inner(), capabilities.http.inner());
     let wiring = wiring::start(&Handle::current(), &capabilities.device.inner(), &entries);
-    let setup = FirstSetup::new(file, capabilities.http.inner());
+    let parts = app_parts(&found, file, (&capabilities, &domains));
     Ok(Crates {
         capabilities,
         domains,
         features: features(&each),
-        app: Arc::new(app::App::build(each.gate_for("app"), landing, setup)),
+        app: Arc::new(app::App::build(each.gate_for("app"), parts)),
         wiring,
     })
+}
+
+/// What the app object is built over: the landing, first set-up and the navigation state.
+fn app_parts(
+    found: &Bootstrap,
+    file: BootstrapFile,
+    (built, domains): (&Capabilities, &Domains),
+) -> app::Parts {
+    app::Parts {
+        landing: found.landing,
+        setup: FirstSetup::new(file, built.http.inner()),
+        navigation: navigation(built, domains, found),
+    }
+}
+
+/// The navigation state over the auth state of `session`, the saved server and the lock value
+/// at start (#551).
+fn navigation(built: &Capabilities, domains: &Domains, found: &Bootstrap) -> Navigation {
+    let lock = domains.preferences.shared_settings().watch_lock().current();
+    let inputs = StartInputs {
+        server: found.server.clone(),
+        landing: found.landing,
+        lock: lock.state(),
+    };
+    Navigation::start(
+        &Handle::current(),
+        built.session.inner().auth_state(),
+        &inputs,
+    )
 }
 
 fn capabilities(
