@@ -663,6 +663,30 @@ unavailable (the async runtime or the TLS client cannot be set up).
 - `gatuno-session` needs the refresh call, which `gatuno-http` implements and is
   built after it. `ffi` gives the session a port with an empty slot that answers
   "transient" (the tokens are kept) until `Core` fills it (#563).
+- **What recovery does and refuses** (#552). With no marker it changes nothing
+  except the trash sweep. With a marker it moves the store, cover, page-cache,
+  download and log directories, each whole, to their trash siblings (a trash
+  left by an interrupted wipe is deleted first; a rename that fails deletes in
+  place), syncs the parent, clears the session secrets, and last rewrites the
+  bootstrap file once (URL, marker cleared, the marker's landing copied to the
+  landing field, "shell clean-up pending" set, "clear session pending" kept).
+  Every step is idempotent, so a stop at any point is finished by the next
+  start, and the new URL is never active while old data or secrets remain. A
+  link is unlinked, never followed. A config record whose wiped roots are not
+  absolute, not distinct from their trash, not siblings of it, or that would
+  contain the bootstrap file or the settings file is refused before any
+  change. A file that cannot be read, or is newer than the build, is never
+  rewritten and holds no marker for recovery: step 3 reports it.
+- **Recovery's failure is typed.** When a step cannot finish (storage full, an
+  I/O error, the secret store unavailable) the marker and the old URL stay and
+  `Core::new()` returns the init error with that cause; the next start runs
+  recovery again.
+- **The trash sweep** runs on a background thread after every start and never
+  delays or fails recovery; what it leaves, the next start sweeps.
+- **The shell clean-up value** is the "shell clean-up pending" field, read once
+  after recovery and held by the app crate. The acknowledge command rewrites
+  the file once (landing and shell fields cleared) and changes nothing in
+  memory, so a start before the acknowledge reads the landing again.
 - **One gate.** `Core` hands every `ffi` object the same gate, and every exported
   command and subscription passes it; a source-scan test fails an export that
   does not. The "changing server" state of #554 is added to the gate. The
@@ -1097,7 +1121,7 @@ bump is already the new one, and a cancel with it stops nothing.
    wipe is tried twice inside its bound; one that still fails, or runs out of
    time, sets the wipe-pending marker (a file beside the bootstrap file), and
    the next start runs the three wipes again, once the stores are open and
-   before anything reads them.
+   before anything reads them. The marker is best effort: it is a plain file, and if it cannot be written the next start has nothing to honour. The start order is recovery, then the sign-out start step (which clears the session entries a pending field names, whatever recovery did), then the wipes the marker names.
 4. Call logout with the detached token, no refresh, 5 s at most, best effort.
    Only the access token and the refresh token the session held are sent, and
    only to the server that issued them.
@@ -1142,6 +1166,8 @@ manifests, except the books whose cover a download pins (the user saved those on
 purpose). The books go as the eviction of stale books does: the cover first
 through `images`, which refuses a pinned one, then the row, with the chapters
 following through their foreign keys (`BOOK-G4`, `BOOK-O6`).
+
+When `Core` builds the download engine its cancel joins step 3 with the scope held from before the bump; `Engine::run` returns only after its transfer tasks are gone, so once a cancelled run has returned no transfer writes, and the books wipe cannot race one.
 
 A refresh token rotated by a refresh that answers after the sign-out is dropped
 with that answer, so logout sends the old refresh cookie and the server session
@@ -1527,6 +1553,22 @@ above (#378).
   sync does not heal the other ways a file loses bytes, and the check is
   needed either way. A file of the right length with the wrong bytes is not
   detected (#663).
+- A downloaded page reaches the image pipeline by identity and not by path
+  (#469). `downloads` opens a done chapter (`Reading::open`): the stored
+  manifest and a typed file for every page or document, each built from the
+  download directory, the chapter id and a validated `FileName`, after a
+  metadata check of every stored length. A damaged chapter is paused and the
+  reader falls back to the online path. The `reader` crate holds that handle
+  and serves a downloaded page through the same one-request port as the
+  fetcher design above, keyed by chapter id and position: the references in a
+  manifest stay opaque URLs, and Rust opens the file for the Coil fetcher. No
+  path crosses the FFI. "File gone at open" means the reader calls
+  `Reading::open` again: it returns `Damaged` (a missing, short, symlinked or
+  non-regular file, or a manifest `content` no longer stores) and pauses the
+  record, and the reader falls back online. The manifest is kept alive by the
+  cover pin of the owner `download`, which keeps the book row past the 90 days;
+  without that pin the eviction takes the manifest too (tested against the real
+  cache).
 - The page cache is read only while the server answers: while `http` says
   "unreachable", a page request fails as unreachable, reads no file and sends
   no request. Offline reading means downloads, as in v0.4.1 (d53).

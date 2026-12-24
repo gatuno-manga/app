@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::future::Future;
+use std::path::PathBuf;
 use std::pin::Pin;
 
 use gatuno_core::{BookId, ChapterId};
@@ -84,6 +85,11 @@ pub trait Files: Send + Sync + fmt::Debug {
     /// It reads the disk synchronously, from the metadata, and is for the reconcile of the start,
     /// not for a hot path.
     fn length(&self, chapter: &ChapterId, name: &FileName) -> Option<ByteCount>;
+
+    /// The path of a file under its final name: the download directory, the chapter id and the
+    /// validated name, so it cannot leave the directory. It says nothing of whether the file is
+    /// there.
+    fn path(&self, chapter: &ChapterId, name: &FileName) -> PathBuf;
 
     /// Deletes every temporary file of the download directory: what a stopped transfer left.
     fn remove_temporaries(&self);

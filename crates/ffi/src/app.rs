@@ -6,6 +6,8 @@
 use std::sync::Arc;
 
 use gatuno_app::bootstrap::{FirstSetup, Landing};
+use gatuno_app::navigation::Navigation;
+use gatuno_app::recovery::Cleanup;
 use gatuno_app::sign_out::SignOut;
 
 use crate::gate::Gate;
@@ -14,24 +16,40 @@ use crate::gate::Gate;
 /// constructor: Kotlin gets it from `Core`.
 #[derive(Debug, uniffi::Object)]
 pub struct App {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "#551 reads the landing through it")
-    )]
     inner: gatuno_app::App,
     gate: Gate,
     setup: FirstSetup,
+    cleanup: Cleanup,
     sign_out: Arc<SignOut>,
+}
+
+/// What the object is built over, besides the gate.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "unreachable_pub rejects pub here: the module is private and start reads the type"
+)]
+pub(crate) struct Parts {
+    /// The landing input of the bootstrap entry.
+    pub(crate) landing: Landing,
+    /// What first set-up runs over.
+    pub(crate) setup: FirstSetup,
+    /// The shell clean-up value and its acknowledge (#552).
+    pub(crate) cleanup: Cleanup,
+    /// The navigation object.
+    pub(crate) navigation: Navigation,
+    /// The sign-out sequence (#555).
+    pub(crate) sign_out: Arc<SignOut>,
 }
 
 impl App {
     /// Builds the object over the crate's own.
-    pub(crate) fn build(gate: Gate, landing: Landing, flows: (FirstSetup, Arc<SignOut>)) -> Self {
+    pub(crate) fn build(gate: Gate, parts: Parts) -> Self {
         Self {
-            inner: gatuno_app::App::build(landing),
+            inner: gatuno_app::App::build(parts.landing, parts.navigation),
             gate,
-            setup: flows.0,
-            sign_out: flows.1,
+            setup: parts.setup,
+            cleanup: parts.cleanup,
+            sign_out: parts.sign_out,
         }
     }
 
@@ -48,6 +66,17 @@ impl App {
     /// The sign-out sequence, for a command that moves it into its task.
     pub(crate) fn sign_out_handle(&self) -> Arc<SignOut> {
         Arc::clone(&self.sign_out)
+    }
+
+    /// What the shell clean-up value and its acknowledge run over, for a command that moves it
+    /// into its task.
+    pub(crate) fn cleanup_handle(&self) -> Cleanup {
+        self.cleanup.clone()
+    }
+
+    /// The navigation object the commands of `app_navigation.rs` call.
+    pub(crate) const fn navigation(&self) -> &Navigation {
+        self.inner.navigation()
     }
 
     /// The landing input the crate holds.

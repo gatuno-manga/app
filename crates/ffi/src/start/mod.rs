@@ -9,7 +9,8 @@ use std::time::Duration;
 
 use gatuno_app::bootstrap::{self, Bootstrap, BootstrapFile, FirstSetup};
 use gatuno_app::config::{BootstrapDir, Config, CoverDir, PageCacheDir, SettingsFile};
-use gatuno_app::recovery;
+use gatuno_app::navigation::{Navigation, StartInputs};
+use gatuno_app::recovery::{self, Cleanup};
 use gatuno_app::sign_out::{self, Backing, ClearSessionPending, Ports, SignOut, Signals};
 use gatuno_app::wiring::{self, Entries, Wiring};
 use gatuno_store::{MigrationSet, Migrations};
@@ -225,7 +226,6 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
     (steps.pending_clear)(found.clear_session, &config)?;
 
     let each = Order { steps, gate };
-    let landing = found.landing;
     let file = BootstrapFile::new(&config);
     // `capabilities` takes the record, and `preferences` is built after it.
     let settings = Home {
@@ -238,27 +238,48 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
     let domains = domains(&capabilities, &each, &settings);
     let entries = Entries::new(capabilities.session.inner(), capabilities.http.inner());
     let wiring = wiring::start(&Handle::current(), &capabilities.device.inner(), &entries);
-    let flows = flows(&capabilities, &domains, (&settings, file));
+    let parts = app_parts(&found, file, (&capabilities, &domains, &settings));
     Ok(Crates {
         capabilities,
         domains,
         features: features(&each),
-        app: Arc::new(app::App::build(each.gate_for("app"), landing, flows)),
+        app: Arc::new(app::App::build(each.gate_for("app"), parts)),
         wiring,
     })
 }
 
-/// The flows of the app crate over the objects they call.
-fn flows(
-    built: &Capabilities,
-    domains: &Domains,
-    (home, file): (&Home, BootstrapFile),
-) -> (FirstSetup, Arc<SignOut>) {
-    let setup = FirstSetup::new(file.clone(), built.http.inner());
-    let sign_out = Arc::new(sign_out_of(built, domains, (home, file)));
+/// What the app object is built over: the landing, first set-up and the navigation state.
+fn app_parts(
+    found: &Bootstrap,
+    file: BootstrapFile,
+    (built, domains, home): (&Capabilities, &Domains, &Home),
+) -> app::Parts {
+    let sign_out = Arc::new(sign_out_of(built, domains, (home, file.clone())));
     // A sign-out whose wipe did not finish is finished before anything reads the data.
     Handle::current().block_on(sign_out.finish_wipes());
-    (setup, sign_out)
+    app::Parts {
+        landing: found.landing,
+        cleanup: Cleanup::read(file.clone()),
+        setup: FirstSetup::new(file, built.http.inner()),
+        navigation: navigation(built, domains, found),
+        sign_out,
+    }
+}
+
+/// The navigation state over the auth state of `session`, the saved server and the lock value
+/// at start (#551).
+fn navigation(built: &Capabilities, domains: &Domains, found: &Bootstrap) -> Navigation {
+    let lock = domains.preferences.shared_settings().watch_lock().current();
+    let inputs = StartInputs {
+        server: found.server.clone(),
+        landing: found.landing,
+        lock: lock.state(),
+    };
+    Navigation::start(
+        &Handle::current(),
+        built.session.inner().auth_state(),
+        &inputs,
+    )
 }
 
 /// The sign-out sequence over the objects it calls, following the session on this runtime.
