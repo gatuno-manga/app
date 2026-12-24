@@ -231,6 +231,13 @@ pub fn is_complete(
     declared.is_none_or(|length| length == written) && stated.is_none_or(|size| size == written)
 }
 
+/// What a file needs from the disk: its own length, when known, and what the transfers already
+/// running declared. A file of unknown length still owes the others' share, so the floor holds.
+#[must_use]
+pub fn needed(own: Option<ByteCount>, others: ByteCount) -> ByteCount {
+    own.map_or(others, |bytes| bytes.plus(others))
+}
+
 /// Whether a file of the size it will have fits: what remains free after it must reach the
 /// limit (`DOWN-C12`). A disk that cannot say how much is free is trusted.
 #[must_use]

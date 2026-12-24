@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::future::{Future, poll_fn};
 use std::hash::Hash;
 use std::pin::{Pin, pin};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
 
@@ -19,45 +20,83 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// A one-way flag: while it is down it holds the wakers waiting for it; once raised it holds
-/// nothing.
+/// A one-way flag: while it is down it holds the wakers waiting for it, one per waiter; once
+/// raised it holds nothing.
 #[derive(Debug)]
 struct Signal {
-    waiting: Mutex<Option<Vec<Waker>>>,
+    next_waiter: AtomicU64,
+    waiting: Mutex<Option<Vec<(u64, Waker)>>>,
 }
 
 impl Signal {
     const fn new() -> Self {
         Self {
+            next_waiter: AtomicU64::new(0),
             waiting: Mutex::new(Some(Vec::new())),
         }
     }
 
     fn raise(&self) {
         let waiting = locked(&self.waiting).take();
-        waiting.into_iter().flatten().for_each(Waker::wake);
+        waiting
+            .into_iter()
+            .flatten()
+            .for_each(|(_, waker)| waker.wake());
     }
 
     fn is_raised(&self) -> bool {
         locked(&self.waiting).is_none()
     }
 
-    /// Ready when the flag is up; otherwise remembers the waker of the task asking.
-    fn poll(&self, waker: &Waker) -> Poll<()> {
+    /// Ready when the flag is up; otherwise keeps the latest waker of the waiter `key`.
+    fn poll(&self, key: u64, waker: &Waker) -> Poll<()> {
         let mut waiting = locked(&self.waiting);
         waiting
             .as_mut()
-            .map_or(Poll::Ready(()), |wakers| remember(wakers, waker))
+            .map_or(Poll::Ready(()), |wakers| remember(wakers, key, waker))
+    }
+
+    /// The waiter is gone: its waker is not kept alive any longer.
+    fn forget(&self, key: u64) {
+        let mut waiting = locked(&self.waiting);
+        waiting
+            .as_mut()
+            .map(|wakers| wakers.retain(|(each, _)| *each != key))
+            .unwrap_or_default();
+    }
+
+    #[cfg(test)]
+    fn waiting_len(&self) -> usize {
+        locked(&self.waiting).as_ref().map_or(0, Vec::len)
     }
 }
 
-fn remember(wakers: &mut Vec<Waker>, waker: &Waker) -> Poll<()> {
-    let known = wakers.iter().any(|each| each.will_wake(waker));
-    (!known)
-        .then(|| wakers.push(waker.clone()))
-        .into_iter()
-        .for_each(drop);
+fn remember(wakers: &mut Vec<(u64, Waker)>, key: u64, waker: &Waker) -> Poll<()> {
+    let slot = wakers.iter_mut().find(|(each, _)| *each == key);
+    match slot {
+        Some((_, known)) => known.clone_from(waker),
+        None => wakers.push((key, waker.clone())),
+    }
     Poll::Pending
+}
+
+/// One `run` waiting on the signal; leaving it removes its waker.
+struct Waiter<'sig> {
+    signal: &'sig Signal,
+    key: u64,
+}
+
+impl<'sig> Waiter<'sig> {
+    fn on(signal: &'sig Signal) -> Self {
+        let key = signal.next_waiter.fetch_add(1, Ordering::Relaxed);
+        Self { signal, key }
+    }
+}
+
+impl Drop for Waiter<'_> {
+    fn drop(&mut self) {
+        self.signal.forget(self.key);
+    }
 }
 
 #[derive(Debug)]
@@ -137,9 +176,11 @@ impl<K: Hash + Eq + Clone> Operations<K> {
             .get_mut(scope)
             .filter(|entry| entry.ticket == ticket)
             .map(Entry::leave);
-        state
-            .entries
-            .retain(|key, _| left != Some(0) || key != scope);
+        (left == Some(0))
+            .then(|| state.entries.remove(scope))
+            .into_iter()
+            .for_each(drop);
+        drop(state);
     }
 }
 
@@ -165,18 +206,19 @@ impl<K: Hash + Eq + Clone + Send + Sync> Registration<K> {
     /// # Errors
     /// [`Cancelled`] when the scope was cancelled before `work` finished.
     pub async fn run<T>(&self, work: impl Future<Output = T>) -> Result<T, Cancelled> {
+        let waiter = Waiter::on(&self.cancelled);
         let mut work = pin!(work);
-        poll_fn(|context| step(&self.cancelled, work.as_mut(), context)).await
+        poll_fn(|context| step(&waiter, work.as_mut(), context)).await
     }
 }
 
 /// One poll of the work, unless the scope was cancelled: the cancel comes first.
 fn step<T>(
-    signal: &Signal,
+    waiter: &Waiter<'_>,
     work: Pin<&mut impl Future<Output = T>>,
     context: &mut Context<'_>,
 ) -> Poll<Result<T, Cancelled>> {
-    match signal.poll(context.waker()) {
+    match waiter.signal.poll(waiter.key, context.waker()) {
         Poll::Ready(()) => Poll::Ready(Err(Cancelled)),
         Poll::Pending => work.poll(context).map(Ok),
     }
@@ -189,46 +231,4 @@ impl<K: Hash + Eq + Clone> Drop for Registration<K> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::future::{pending, ready};
-    use std::sync::Arc;
-    use std::task::{Context, Poll, Waker};
-
-    use crate::operations::{Cancelled, Operations};
-
-    fn poll_once<F: std::future::Future>(future: std::pin::Pin<&mut F>) -> Poll<F::Output> {
-        future.poll(&mut Context::from_waker(Waker::noop()))
-    }
-
-    #[test]
-    fn finished_work_returns_its_output() {
-        let operations = Arc::new(Operations::<u8>::default());
-        let registration = operations.register(&1);
-        let mut run = std::pin::pin!(registration.run(ready(7)));
-        assert_eq!(poll_once(run.as_mut()), Poll::Ready(Ok(7)));
-    }
-
-    #[test]
-    fn a_cancel_stops_waiting_work_and_only_its_scope() {
-        let operations = Arc::new(Operations::<u8>::default());
-        let first = operations.register(&1);
-        let other = operations.register(&2);
-        let mut run = std::pin::pin!(first.run(pending::<()>()));
-        assert_eq!(poll_once(run.as_mut()), Poll::Pending);
-        operations.cancel(&1);
-        assert_eq!(poll_once(run.as_mut()), Poll::Ready(Err(Cancelled)));
-        assert!(first.is_cancelled() && !other.is_cancelled());
-    }
-
-    #[test]
-    fn a_registration_after_a_cancel_is_not_stopped() {
-        let operations = Arc::new(Operations::<u8>::default());
-        let old = operations.register(&1);
-        operations.cancel(&1);
-        let later = operations.register(&1);
-        assert!(old.is_cancelled() && !later.is_cancelled());
-        drop(old);
-        operations.cancel(&1);
-        assert!(later.is_cancelled());
-    }
-}
+mod tests;

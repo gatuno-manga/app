@@ -25,5 +25,5 @@ pub use crate::domain::state::{
 };
 pub use crate::domain::transfer::{
     Body, FetchFailure, Incoming, Link, Manifests, Network, Partial, PlanFailure, Reach,
-    ReachWatch, Scopes, Sink, Source, WriteFailure, has_room, is_complete,
+    ReachWatch, Scopes, Sink, Source, WriteFailure, has_room, is_complete, needed,
 };

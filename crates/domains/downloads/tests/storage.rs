@@ -10,7 +10,7 @@ use gatuno_content::{
     TextFormat, Unfinished,
 };
 use gatuno_downloads::{
-    ByteCount, DiskSink, Event, Limits, MIN_FREE, PlanFailure, Sink, has_room, is_complete,
+    ByteCount, DiskSink, Event, Limits, MIN_FREE, PlanFailure, Sink, has_room, is_complete, needed,
     sources_of,
 };
 
@@ -211,4 +211,14 @@ fn a_chapter_with_nothing_to_download_is_not_found() {
     for manifest in [empty, busy, chapter_of(bare)] {
         assert_eq!(sources_of(&manifest), Err(PlanFailure::NotFound));
     }
+}
+
+#[test]
+fn a_file_of_unknown_length_still_counts_the_transfers_running() {
+    let limits = Limits::default();
+    let others = ByteCount::new(100);
+    assert_eq!(needed(None, others), others);
+    assert_eq!(needed(Some(ByteCount::new(5)), others), ByteCount::new(105));
+    let free = Some(ByteCount::new(limits.min_free.get().saturating_add(99)));
+    assert!(!has_room(free, Some(needed(None, others)), &limits));
 }

@@ -14,7 +14,7 @@ use crate::application::engine::Shared;
 use crate::domain::{
     Body, ByteCount, DownloadError, Event, Failure, FetchFailure, FileRecord, Finished, Incoming,
     Limits, Partial, PlanFailure, Progress, Source, Verdict, Waiting, WriteFailure, has_room,
-    is_complete,
+    is_complete, needed,
 };
 
 /// Why the work of a chapter stops before its end.
@@ -208,7 +208,7 @@ impl Task {
         let others = reservation.others();
         let room = has_room(
             self.shared.gear.sink.free(),
-            incoming.map(|own| own.plus(others)),
+            Some(needed(incoming, others)),
             self.limits(),
         );
         room.then_some(()).ok_or(FULL)?;
