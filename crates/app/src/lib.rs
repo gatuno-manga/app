@@ -16,6 +16,7 @@ pub mod sign_out;
 pub mod wiring;
 
 use bootstrap::Landing;
+use global_state::GlobalStates;
 use navigation::Navigation;
 
 /// The app object, built once by `gatuno-ffi` after the domain tier.
@@ -23,16 +24,22 @@ use navigation::Navigation;
 pub struct App {
     landing: Landing,
     navigation: Navigation,
+    global_states: GlobalStates,
 }
 
 impl App {
     /// Builds the object. It holds the landing input of the bootstrap entry in memory for the
     /// process (case (d) of #551).
     #[must_use]
-    pub const fn build(landing: Landing, navigation: Navigation) -> Self {
+    pub const fn build(
+        landing: Landing,
+        navigation: Navigation,
+        global_states: GlobalStates,
+    ) -> Self {
         Self {
             landing,
             navigation,
+            global_states,
         }
     }
 
@@ -40,6 +47,12 @@ impl App {
     #[must_use]
     pub const fn navigation(&self) -> &Navigation {
         &self.navigation
+    }
+
+    /// The global states: offline, fatal error and the default settings detail (#571).
+    #[must_use]
+    pub const fn global_states(&self) -> &GlobalStates {
+        &self.global_states
     }
 
     /// The landing input this process started with.

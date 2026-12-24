@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use gatuno_app::bootstrap::{self, Bootstrap, BootstrapFile, FirstSetup};
 use gatuno_app::config::{Config, CoverDir, PageCacheDir, SettingsFile};
+use gatuno_app::global_state::GlobalStates;
 use gatuno_app::navigation::{Navigation, StartInputs};
 use gatuno_app::recovery::{self, Cleanup};
 use gatuno_app::sign_out::{self, ClearSessionPending};
@@ -255,6 +256,11 @@ fn app_parts(
         cleanup: Cleanup::read(file.clone()),
         setup: FirstSetup::new(file, built.http.inner()),
         navigation: navigation(built, domains, found),
+        global_states: GlobalStates::start(
+            &Handle::current(),
+            built.http.inner(),
+            built.session.inner().auth_state(),
+        ),
     }
 }
 

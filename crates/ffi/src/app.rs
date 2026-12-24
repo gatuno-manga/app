@@ -4,6 +4,7 @@
 //! in no other file.
 
 use gatuno_app::bootstrap::{FirstSetup, Landing};
+use gatuno_app::global_state::GlobalStates;
 use gatuno_app::navigation::Navigation;
 use gatuno_app::recovery::Cleanup;
 
@@ -33,13 +34,15 @@ pub(crate) struct Parts {
     pub(crate) cleanup: Cleanup,
     /// The navigation object.
     pub(crate) navigation: Navigation,
+    /// The global states.
+    pub(crate) global_states: GlobalStates,
 }
 
 impl App {
     /// Builds the object over the crate's own.
     pub(crate) fn build(gate: Gate, parts: Parts) -> Self {
         Self {
-            inner: gatuno_app::App::build(parts.landing, parts.navigation),
+            inner: gatuno_app::App::build(parts.landing, parts.navigation, parts.global_states),
             gate,
             setup: parts.setup,
             cleanup: parts.cleanup,
@@ -65,6 +68,11 @@ impl App {
     /// The navigation object the commands of `app_navigation.rs` call.
     pub(crate) const fn navigation(&self) -> &Navigation {
         self.inner.navigation()
+    }
+
+    /// The global states the commands of `app_global_state.rs` call.
+    pub(crate) const fn global_states(&self) -> &GlobalStates {
+        self.inner.global_states()
     }
 
     /// The landing input the crate holds.
