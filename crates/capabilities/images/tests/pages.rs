@@ -56,10 +56,7 @@ async fn serve_images(api: &HttpMock, routes: &[&str]) {
 }
 
 async fn requests(api: &HttpMock, route: &str) -> usize {
-    let seen = api.server().received_requests().await.unwrap_or_default();
-    seen.iter()
-        .filter(|request| request.url.path() == route)
-        .count()
+    api.request_count(route).await
 }
 
 /// The page with the id `name`, served at `/<name>`.

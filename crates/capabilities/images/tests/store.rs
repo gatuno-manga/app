@@ -36,10 +36,7 @@ async fn serve(api: &HttpMock, route: &str, template: ResponseTemplate) {
 }
 
 async fn requests(api: &HttpMock, route: &str) -> usize {
-    let seen = api.server().received_requests().await.unwrap_or_default();
-    seen.iter()
-        .filter(|request| request.url.path() == route)
-        .count()
+    api.request_count(route).await
 }
 
 fn book(uuid: &str) -> BookId {

@@ -7,7 +7,6 @@
 // unreachable `pub` in a private module.
 pub mod common;
 
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -19,8 +18,8 @@ use tempfile::TempDir;
 
 use common::{
     ANA, ANA_TOKEN, AVATAR, AVATAR_URL, BANNER, Hold, PROFILE, Rig, ana, ana_json,
-    ana_json_with_avatar, ana_with_avatar, get, held, patch, serve, server, shows, signed_in,
-    started, store, taken,
+    ana_json_with_avatar, ana_with_avatar, closed_port, get, held, patch, serve, server, shows,
+    signed_in, started, store, taken,
 };
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\npixels";
@@ -145,9 +144,7 @@ async fn uploads(rig: &Rig) -> Vec<Sent> {
 /// sign-in would otherwise race the read of the state, and the mock server still gives the
 /// old avatar for a `GET`: what shows is the cache alone.
 fn restarted_offline(rig: &Rig) -> (Arc<gatuno_session::Session>, gatuno_account::Account) {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("port");
-    let server = format!("http://{}", listener.local_addr().expect("address"));
-    drop(listener);
+    let server = closed_port();
     started(&server, &rig.database, Some(ANA_TOKEN))
 }
 
@@ -243,9 +240,7 @@ fn each_refusal_of_the_server_has_its_typed_failure_and_the_old_image_stays() {
 
 /// What an upload answers when the server cannot be reached.
 async fn unreachable() -> Option<UploadError> {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("port");
-    let server = format!("http://{}", listener.local_addr().expect("address"));
-    drop(listener);
+    let server = closed_port();
     let (_session, account) = started(&server, &store(), Some(ANA_TOKEN));
     let file = picked("avatar.png", PNG);
     account.upload(ImageKind::Avatar, &file.path).await.err()

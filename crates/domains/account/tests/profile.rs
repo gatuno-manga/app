@@ -7,7 +7,6 @@
 // unreachable `pub` in a private module.
 pub mod common;
 
-use std::net::TcpListener;
 use std::sync::Arc;
 
 use gatuno_account::{Loaded, Origin, ProfileState, ProfileSummary, RefreshError};
@@ -18,8 +17,8 @@ use gatuno_testkit::wiremock::{Request, ResponseTemplate};
 
 use common::{
     ANA, ANA_TOKEN, AVATAR_URL, BRUNO, BRUNO_TOKEN, Hold, PROFILE, Rig, ana, ana_json,
-    ana_json_with_avatar, ana_with_avatar, get, held, serve, serve_once, server, shows, signed_in,
-    started, store, taken,
+    ana_json_with_avatar, ana_with_avatar, closed_port, get, held, serve, serve_once, server,
+    shows, signed_in, started, store, taken,
 };
 
 const NEW_AVATAR: &str = "https://cdn.example/ana-2.png";
@@ -171,12 +170,6 @@ fn the_cached_profile_of_one_user_is_not_shown_to_another() {
     let (first, _refreshed, after) = block_on(a_later_start(BRUNO_TOKEN)).expect("runtime");
     assert_eq!(first, signed_in(BRUNO, None));
     assert_eq!(after, signed_in(BRUNO, None));
-}
-
-/// The address of a port nothing listens on.
-fn closed_port() -> String {
-    let listener = TcpListener::bind("127.0.0.1:0").expect("port");
-    format!("http://{}", listener.local_addr().expect("address"))
 }
 
 /// What a refresh answers when the server cannot be reached, with and without a cached
