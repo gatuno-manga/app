@@ -13,9 +13,9 @@ use gatuno_content::Content;
 use gatuno_core::{BookId, ChapterId};
 use gatuno_downloads::adapters::MIGRATIONS;
 use gatuno_downloads::{
-    Catalog, CatalogError, CatalogPage, DiskFiles, DownloadError, Downloads, Drained, Event, Owner,
-    PortFuture, Ports, Record, Records, Request, Selection, State, StoreFailure, StoredRecords,
-    Waiting, Work,
+    Catalog, CatalogError, CatalogPage, DiskFiles, DownloadError, Downloads, Drained, Event,
+    Manifests, Owner, PlanFailure, PortFuture, Ports, Record, Records, Request, Selection, Source,
+    State, StoreFailure, StoredRecords, Waiting, Work,
 };
 use gatuno_store::{Database, Migration, MigrationSet, Migrations, Tier};
 use gatuno_testkit::HttpMock;
@@ -229,11 +229,11 @@ async fn a_chapter_another_user_holds_moves_to_the_user_who_queues_it_run() {
 }
 
 #[test]
-fn a_chapter_held_by_the_connection_or_the_network_is_not_work() {
-    on_runtime(a_chapter_held_by_the_connection_or_the_network_is_not_work_run());
+fn a_chapter_held_by_the_connection_or_the_network_is_held_work_not_pending_work() {
+    on_runtime(a_chapter_held_by_the_connection_or_the_network_is_held_work_not_pending_work_run());
 }
 
-async fn a_chapter_held_by_the_connection_or_the_network_is_not_work_run() {
+async fn a_chapter_held_by_the_connection_or_the_network_is_held_work_not_pending_work_run() {
     let api = HttpMock::start().await;
     let rig = rig(Setup::on(&api.uri()));
     rig.queue(&[1, 2]).await;
@@ -245,7 +245,7 @@ async fn a_chapter_held_by_the_connection_or_the_network_is_not_work_run() {
     held(1, Waiting::Connection).expect("held");
     assert_eq!(rig.downloads.watch_work().current(), Work::Pending);
     held(2, Waiting::UnmeteredNetwork).expect("held");
-    assert_eq!(rig.downloads.watch_work().current(), Work::Idle);
+    assert_eq!(rig.downloads.watch_work().current(), Work::HeldByConnection);
     rig.downloads
         .report(&chapter(1), Event::Unblocked)
         .expect("released");
@@ -335,4 +335,70 @@ fn a_record_is_stored_with_its_owner() {
     };
     records.save(&saved).expect("save");
     assert_eq!(records.get(&chapter(1)).expect("get"), Some(saved));
+}
+
+#[test]
+fn held_chapters_say_what_they_wait_for() {
+    use State::Queued as Held;
+    let waiting = |cause| Held(gatuno_downloads::Queued::Waiting(cause));
+    let work = |states: Vec<State>| Work::of(states);
+    assert_eq!(work(vec![State::Paused, State::Done]), Work::Idle);
+    assert_eq!(
+        work(vec![waiting(Waiting::UnmeteredNetwork)]),
+        Work::HeldByNetwork
+    );
+    assert_eq!(
+        work(vec![
+            waiting(Waiting::UnmeteredNetwork),
+            waiting(Waiting::Connection)
+        ]),
+        Work::HeldByConnection
+    );
+    assert_eq!(
+        work(vec![waiting(Waiting::Connection), State::QUEUED]),
+        Work::Pending
+    );
+}
+
+/// Manifests that sign the user out as the answer comes, as a sign-out that lands while a chapter
+/// is being planned.
+#[derive(Debug)]
+struct SignsOut(Arc<Users>);
+
+impl Manifests for SignsOut {
+    fn plan<'port>(
+        &'port self,
+        _: &'port ChapterId,
+        _: Duration,
+    ) -> PortFuture<'port, Result<Vec<Source>, PlanFailure>> {
+        self.0.sign_out();
+        Box::pin(std::future::ready(Ok(Vec::new())))
+    }
+}
+
+#[test]
+fn a_task_that_ends_after_a_sign_out_leaves_the_files_of_the_user_who_left() {
+    on_runtime(a_sign_out_mid_task_keeps_the_files_run());
+}
+
+async fn a_sign_out_mid_task_keeps_the_files_run() {
+    let api = HttpMock::start().await;
+    let users = Users::guest();
+    users.sign_in(&user('1'));
+    let rig = rig(Setup {
+        users: Some(Arc::clone(&users)),
+        manifests: Some(Arc::new(SignsOut(Arc::clone(&users)))),
+        ..Setup::on(&api.uri())
+    });
+    rig.queue(&[1]).await;
+    let file = rig.file(1, "1.png");
+    std::fs::create_dir_all(file.parent().expect("directory")).expect("directory");
+    std::fs::write(&file, b"kept").expect("file");
+    let _run = rig.start();
+    until("the user is gone", || {
+        rig.downloads.watch_work().current() == Work::Idle
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(file.exists());
 }

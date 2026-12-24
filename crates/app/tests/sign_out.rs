@@ -773,17 +773,29 @@ async fn download_run_in_flight() -> Result<Facts, Box<dyn Error>> {
     let world = World::new()?;
     let engine = Arc::clone(&world.engine);
     let running = tokio::spawn(async move { engine.run().await });
-    // Let the run register its scope before the sign-out captures it.
+    // Let the run register its scope before the sign-out captures it, and its reconcile, which
+    // sweeps the directory, go by before the file of a finished chapter is put there.
     sleep(Duration::from_millis(100)).await;
+    let chapter = world.config.download_dir.as_path().join(ANA);
+    std::fs::create_dir_all(&chapter)?;
+    let file = chapter.join("1.png");
+    std::fs::write(&file, b"finished")?;
     world.sign_out.run().await;
     let ended = timeout(LIMIT, running).await??;
-    Ok(facts([format!("run {ended:?}")]))
+    Ok(facts([
+        format!("run {ended:?}"),
+        format!("file {}", file.exists()),
+    ]))
 }
 
+/// What this shows is the outcome: the run is gone after the sign-out and the files of a
+/// finished chapter are not touched by it. It cannot tell the engine cancel of the ports from the
+/// engine waking on the change of the authentication state (`Scopes::watch`), since both end the
+/// run; the first is exercised by `Engine::cancel` in the downloads crate.
 #[test]
-fn a_download_run_does_not_outlive_the_sign_out() {
+fn a_download_run_does_not_outlive_the_sign_out_and_its_files_stay() {
     let seen = run(download_run_in_flight()).expect("scenario");
-    assert_eq!(seen, ["run Ok(Cancelled)"]);
+    assert_eq!(seen, ["run Ok(Cancelled)", "file true"]);
 }
 
 async fn cached_data() -> Result<Facts, Box<dyn Error>> {

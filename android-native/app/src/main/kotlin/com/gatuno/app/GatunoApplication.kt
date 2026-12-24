@@ -2,7 +2,7 @@ package com.gatuno.app
 
 import android.app.Application
 import com.gatuno.app.background.DownloadsWorkWatcher
-import com.gatuno.app.background.enqueueDownloads
+import com.gatuno.app.background.applyDownloadsSchedule
 import com.gatuno.app.startup.ProcessCoreStart
 import com.gatuno.core.PlatformVerifier
 import com.gatuno.core.device.DeviceValues
@@ -27,7 +27,7 @@ class GatunoApplication : Application() {
         ResumedActivityHolder.register(this)
         DeviceValues.register(this)
         // The queue is run by one unique work, enqueued when "queue has work" becomes true (#569).
-        val watcher = DownloadsWorkWatcher(ProcessCoreStart(this)) { enqueueDownloads(this) }
+        val watcher = DownloadsWorkWatcher(ProcessCoreStart(this)) { applyDownloadsSchedule(this, it) }
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch { watcher.watch() }
     }
 }

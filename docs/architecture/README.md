@@ -934,11 +934,14 @@ and it blocks #496.
   `dataSync` timeout stops the run and enqueues the Worker. The Worker is
   enqueued as expedited work (falling back to ordinary work when the quota is
   out), and the service start from the Activity is caught when the system
-  refuses it, in which case the Worker runs. "Has work" is true when a chapter
-  is ready to start or running: a chapter held by the network rule or the
-  connection is not work, so that a foreground service is not kept alive for a
-  queue that cannot move; a held chapter is let go again when the next run
-  starts and reads the network and the rules. Every `QueueEnd` is mapped in the
+  refuses it, in which case the Worker runs. The queue value is `Pending` (a
+  chapter ready or running: run now), `HeldByConnection` or `HeldByNetwork` (no
+  chapter ready, one waits for the server or for the unmetered network its rule
+  asks for) or `Idle`. Held chapters do not keep a foreground service up: the
+  shell enqueues a second unique work with a WorkManager network constraint
+  (connected, or unmetered), which the system starts when the cause may have
+  passed (`DOWN-O3`, `DOWN-G3`); that run lets go of what it can and ends by
+  itself when nothing is ready. Every `QueueEnd` is mapped in the
   Worker: `SessionChanged` retries, the rest succeed.
 - **A queue is of a user** (#761). A record of `gatuno-downloads` has an
   `owner` column (the word `guest` or the user id, as the progress crate keys

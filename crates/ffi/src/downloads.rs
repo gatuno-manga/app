@@ -79,14 +79,20 @@ pub enum QueueEnd {
     SessionChanged,
 }
 
-/// Whether the queue of the user of the session has a chapter a run could start now: one ready
-/// or running. A chapter held by the network rule or the connection is not work.
+/// What the queue of the user of the session asks of a run: a chapter ready or running is pending
+/// work; chapters held by the connection or the network rule are held, which the shell waits out.
 #[uniffi::remote(Enum)]
 pub enum Work {
     /// Nothing is queued or running.
     Idle,
     /// At least one chapter is ready to start or running.
     Pending,
+    /// No chapter is ready, and one waits for the server to be reachable: the shell starts a run
+    /// when the system has a connection.
+    HeldByConnection,
+    /// No chapter is ready, and one waits for the unmetered network its rule asks for: the shell
+    /// starts a run when the system has one.
+    HeldByNetwork,
 }
 
 /// What the one notification shows: the chapters of the queue by state, and the files finished
@@ -222,12 +228,57 @@ async fn pause(inner: Arc<gatuno_downloads::Downloads>) -> Result<(), ErrorCode>
 
 async fn drain(engine: Arc<Engine>) -> Result<QueueEnd, ErrorCode> {
     let started = engine.scope();
-    Ok(match engine.drain().await {
-        Ok(Drained::Idle) => QueueEnd::Drained,
-        Ok(Drained::Cancelled) if started.is_current(&engine.scope()) => QueueEnd::Stopped,
-        Ok(Drained::Cancelled) => QueueEnd::SessionChanged,
-        Err(AlreadyRunning) => QueueEnd::Busy,
-    })
+    let ended = engine.drain().await;
+    let session = if started.is_current(&engine.scope()) {
+        Session::Same
+    } else {
+        Session::Changed
+    };
+    Ok(end_of(ended, session))
+}
+
+/// How a drain ended, for the shell: a cancel is a stop when the session is the one the run
+/// started in, and a changed session when it is not.
+const fn end_of(ended: Result<Drained, AlreadyRunning>, session: Session) -> QueueEnd {
+    match (ended, session) {
+        (Ok(Drained::Idle), _) => QueueEnd::Drained,
+        (Ok(Drained::Cancelled), Session::Same) => QueueEnd::Stopped,
+        (Ok(Drained::Cancelled), Session::Changed) => QueueEnd::SessionChanged,
+        (Err(AlreadyRunning), _) => QueueEnd::Busy,
+    }
+}
+
+/// Whether the session at the end of a run is the one it started in.
+#[derive(Debug, Clone, Copy)]
+enum Session {
+    Same,
+    Changed,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AlreadyRunning, Drained, QueueEnd, Session, end_of};
+
+    #[test]
+    fn a_cancel_is_a_stop_in_the_same_session_and_a_changed_session_in_another() {
+        assert_eq!(
+            end_of(Ok(Drained::Cancelled), Session::Same),
+            QueueEnd::Stopped
+        );
+        assert_eq!(
+            end_of(Ok(Drained::Cancelled), Session::Changed),
+            QueueEnd::SessionChanged
+        );
+    }
+
+    #[test]
+    fn a_drained_queue_and_a_busy_run_do_not_depend_on_the_session() {
+        assert_eq!(
+            end_of(Ok(Drained::Idle), Session::Changed),
+            QueueEnd::Drained
+        );
+        assert_eq!(end_of(Err(AlreadyRunning), Session::Same), QueueEnd::Busy);
+    }
 }
 
 /// Who is told whether the queue has work. A call returns at once and never calls the accessor

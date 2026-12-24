@@ -188,12 +188,16 @@ impl Held {
     }
 }
 
-/// Whether the queue has chapters that a run could work on now (#569).
+/// What the queue asks of a run (#569).
 ///
-/// One is queued and ready, or running. A chapter held by the rule of its book type or by the connection, a paused, a
-/// failed and a done one are not work: a foreground service that stays up for a chapter that
-/// cannot start would run until the system times it out, over and over. A held chapter is let go
-/// again by the next run, which re-reads the network and the rules when it starts.
+/// A chapter queued and ready, or running, is [`Work::Pending`]: a run, with its foreground
+/// notification, is worth it. A chapter held by the connection or by the rule of its book type is
+/// not: a service that stays up for a chapter that cannot start would run until the system times
+/// it out, over and over. It is [`Work::HeldByConnection`] or [`Work::HeldByNetwork`] instead,
+/// which tells the shell what to wait for: the engine re-reads the network and the rules only
+/// inside a run, so the shell starts a short run when the system says the cause may have passed
+/// (`DOWN-O3`, `DOWN-G3`), and that run ends by itself if it did not. A paused, failed or done
+/// chapter is not work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Work {
     /// Nothing is queued or running.
@@ -201,16 +205,41 @@ pub enum Work {
     Idle,
     /// At least one chapter is ready to start or running.
     Pending,
+    /// No chapter is ready, and one waits for the server to be reachable.
+    HeldByConnection,
+    /// No chapter is ready, and one waits for the unmetered network its rule asks for.
+    HeldByNetwork,
 }
 
 impl Work {
-    /// The work the given states leave.
+    /// The work the given states leave; a run beats a wait, and the connection comes before the
+    /// rule, as it does for the engine.
     #[must_use]
     pub fn of(states: impl IntoIterator<Item = State>) -> Self {
-        let mut pending = states
-            .into_iter()
-            .filter(|state| matches!(state, State::Queued(Queued::Ready) | State::Running(_)));
-        pending.next().map_or(Self::Idle, |_| Self::Pending)
+        let each = states.into_iter().map(Self::of_state);
+        each.fold(Self::Idle, Self::stronger)
+    }
+
+    const fn of_state(state: State) -> Self {
+        match state {
+            State::Queued(Queued::Ready) | State::Running(_) => Self::Pending,
+            State::Queued(Queued::Waiting(Waiting::Connection)) => Self::HeldByConnection,
+            State::Queued(Queued::Waiting(Waiting::UnmeteredNetwork)) => Self::HeldByNetwork,
+            _ => Self::Idle,
+        }
+    }
+
+    fn stronger(self, other: Self) -> Self {
+        std::cmp::max_by_key(self, other, |work| work.rank())
+    }
+
+    const fn rank(self) -> u8 {
+        match self {
+            Self::Idle => 0,
+            Self::HeldByNetwork => 1,
+            Self::HeldByConnection => 2,
+            Self::Pending => 3,
+        }
     }
 }
 

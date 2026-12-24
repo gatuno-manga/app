@@ -346,9 +346,12 @@ fn settle(task: &Task, ended: Result<(), Stop>) {
     sweep(task);
 }
 
-/// A chapter whose record is gone has no files: a write that came after the delete is removed.
+/// A chapter nobody has a record of has no files: a write that came after the delete is removed.
+/// The records of every owner are asked, since the files are the chapter's: after a sign-out or
+/// a change of user the current owner has no record of a chapter another user finished, and that
+/// user's files stay (#761).
 fn sweep(task: &Task) {
-    if matches!(task.downloads().record(&task.chapter), Ok(None)) {
+    if !task.downloads().held_by_anyone(&task.chapter) {
         task.shared.files().remove_chapter(&task.chapter);
     }
 }

@@ -19,8 +19,13 @@ class DownloadsWatcherTest {
     private val start = FakeCoreStart()
     private val downloads = ScriptedDownloads()
     private var enqueued = 0
+    private val applied = mutableListOf<DownloadsSchedule>()
 
-    private fun watcher() = DownloadsWorkWatcher(start) { enqueued += 1 }
+    private fun watcher() =
+        DownloadsWorkWatcher(start) {
+            applied += it
+            if (it == DownloadsSchedule.RUN_NOW) enqueued += 1
+        }
 
     @Before
     fun setUp() {
@@ -72,6 +77,30 @@ class DownloadsWatcherTest {
             DownloadsWorkWatcher(failing) { enqueued += 1 }.watch()
 
             assertEquals(0, enqueued)
+        }
+
+    @Test
+    fun held_chapters_wait_for_the_network_their_cause_needs_and_idle_cancels_the_wait() =
+        runTest {
+            val watching = launchWatch()
+            val listener = downloads.workListeners.single()
+
+            listener.value(Work.HELD_BY_CONNECTION)
+            listener.value(Work.HELD_BY_NETWORK)
+            listener.value(Work.PENDING)
+            listener.value(Work.IDLE)
+
+            assertEquals(
+                listOf(
+                    DownloadsSchedule.NOTHING,
+                    DownloadsSchedule.WAIT_FOR_CONNECTION,
+                    DownloadsSchedule.WAIT_FOR_UNMETERED,
+                    DownloadsSchedule.RUN_NOW,
+                    DownloadsSchedule.NOTHING,
+                ),
+                applied,
+            )
+            watching.cancel()
         }
 
     private fun TestScope.launchWatch(): Job =

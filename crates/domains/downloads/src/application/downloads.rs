@@ -157,11 +157,18 @@ impl Downloads {
     }
 
     fn set(&self, slot: Slot<'_>, state: State) -> Result<(), DownloadError> {
+        let created = slot.current.is_none();
         let record = match slot.current {
             Some(record) => Record { state, ..record },
             None => self.fresh(slot.chapter, state)?,
         };
-        Ok(self.ports.records.save(&record)?)
+        let saved = self.ports.records.save(&record);
+        // A record that was not written leaves no download, so the pin `fresh` took goes back.
+        let undo = saved.is_err() && created;
+        undo.then(|| release(&self.ports, &record.book))
+            .into_iter()
+            .for_each(drop);
+        Ok(saved?)
     }
 
     /// A record for a chapter with none: its book is looked up, and the cover of the book is
@@ -271,6 +278,13 @@ impl Downloads {
     /// [`DownloadError::Store`].
     pub fn record(&self, chapter: &ChapterId) -> Result<Option<Record>, DownloadError> {
         Ok(self.ports.records.get(chapter)?)
+    }
+
+    /// Whether any owner has a record of the chapter; a store that cannot answer says yes, so
+    /// that no file is deleted on a guess.
+    pub(super) fn held_by_anyone(&self, chapter: &ChapterId) -> bool {
+        let everyone = self.ports.records.everyone();
+        everyone.map_or(true, |all| has(&all, chapter))
     }
 
     /// The state of a chapter, `None` when it is not downloaded.
@@ -457,6 +471,11 @@ fn chapter_reader(records: Arc<dyn Records>, chapter: ChapterId) -> Reader<Optio
         let found = records.get(&chapter).ok()?;
         Some(found.map(|record| record.state))
     })
+}
+
+/// Whether a record of the chapter is among `records`.
+fn has(records: &[Record], chapter: &ChapterId) -> bool {
+    records.iter().any(|record| record.chapter == *chapter)
 }
 
 const fn is_active(record: &Record) -> bool {
