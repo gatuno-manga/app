@@ -1,8 +1,8 @@
 //! The reconcile of the start (`DOWN-O4`, `DOWN-C21`).
 
-use crate::application::downloads::Downloads;
+use crate::application::downloads::{Downloads, PIN_OWNER};
 use crate::domain::{
-    DownloadError, FileRecord, Integrity, Record, Records, State, StoreFailure, reconcile,
+    DownloadError, FileName, FileRecord, Integrity, Record, Records, State, StoreFailure, reconcile,
 };
 
 /// What the reconcile changed.
@@ -60,43 +60,67 @@ impl Downloads {
     pub fn reconcile(&self) -> Result<Reconciled, DownloadError> {
         let _writing = self.writing();
         let records = self.ports.records.all()?;
+        self.repin(&records)?;
         let fold = |sum: Reconciled, record| self.settled(record).map(|done| sum.with(done));
         let summary = records.into_iter().try_fold(Reconciled::default(), fold)?;
         self.touched();
         Ok(summary)
     }
 
+    /// Pins the cover of every book that has a record; a pin is idempotent, so one that a crash
+    /// lost between the pin and the write of the record is made again.
+    fn repin(&self, records: &[Record]) -> Result<(), StoreFailure> {
+        let pin = |record: &Record| self.ports.covers.pin(&record.book, PIN_OWNER);
+        records
+            .iter()
+            .try_for_each(|record| pin(record).map_err(|_| StoreFailure))
+    }
+
     fn settled(&self, record: Record) -> Result<Effect, StoreFailure> {
-        let files = self.integrity(&record);
-        settle(&*self.ports.records, record, files)
+        let broken = self.broken(&record);
+        settle(&*self.ports.records, record, &broken)
     }
 
-    /// Whether every file of a done record is on disk with the stored length. Only a done
+    /// The files of a done record that are not on disk with their stored length. Only a done
     /// record is checked: the others have no complete file to lose.
-    pub(super) fn integrity(&self, record: &Record) -> Integrity {
-        let broken = self.broken(record);
-        broken.map_or(Integrity::Intact, |_| Integrity::Broken)
-    }
-
-    /// The first file of a done record that is not on disk with its stored length.
-    fn broken<'record>(&self, record: &'record Record) -> Option<&'record FileRecord> {
+    fn broken(&self, record: &Record) -> Vec<FileName> {
         let length = |file: &FileRecord| self.ports.files.length(&record.chapter, &file.name);
         let files = record.files.iter().filter(|_| record.state == State::Done);
         files
-            .into_iter()
-            .find(|file| file.length.is_none() || length(file) != file.length)
+            .filter(|file| file.length.is_none() || length(file) != file.length)
+            .map(|file| file.name.clone())
+            .collect()
     }
 }
 
-/// Stores the state the rule gives a record, when it is not the one it has.
-fn settle(records: &dyn Records, record: Record, files: Integrity) -> Result<Effect, StoreFailure> {
+/// Stores the state the rule gives a record, when it is not the one it has. The files that are
+/// broken lose their stored length, so that planning again cannot take them for complete.
+fn settle(
+    records: &dyn Records,
+    record: Record,
+    broken: &[FileName],
+) -> Result<Effect, StoreFailure> {
+    let files = if broken.is_empty() {
+        Integrity::Intact
+    } else {
+        Integrity::Broken
+    };
     let (before, after) = (record.state, reconcile(record.state, files));
     if before == after {
         return Ok(Effect::Untouched);
     }
     records.save(&Record {
         state: after,
+        files: forgotten(record.files, broken),
         ..record
     })?;
     Ok(effect(before, after))
+}
+
+fn forgotten(files: Vec<FileRecord>, broken: &[FileName]) -> Vec<FileRecord> {
+    let forget = |file: FileRecord| FileRecord {
+        length: file.length.filter(|_| !broken.contains(&file.name)),
+        ..file
+    };
+    files.into_iter().map(forget).collect()
 }

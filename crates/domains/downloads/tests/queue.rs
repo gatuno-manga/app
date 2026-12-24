@@ -193,3 +193,12 @@ fn planning_again_keeps_the_length_of_a_file_that_is_still_listed() {
     let lengths: Vec<_> = files.iter().map(|file| file.length).collect();
     assert_eq!(lengths, vec![Some(ByteCount::new(10)), None]);
 }
+
+#[test]
+fn a_plan_that_lists_a_name_twice_is_refused() {
+    let fixture = shelved();
+    fixture.queue(&[1]);
+    let names = vec![name("a.pdf"), name("a.pdf")];
+    let result = fixture.downloads.plan(&chapter(1), names);
+    assert_eq!(result, Err(DownloadError::DuplicateFile));
+}

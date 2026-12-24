@@ -41,6 +41,9 @@ pub enum DownloadError {
     /// A name is not one of the files of the chapter.
     #[error("the file is not one of the chapter")]
     UnknownFile,
+    /// A plan lists the same file name twice.
+    #[error("a file name is listed twice")]
+    DuplicateFile,
     /// The store failed.
     #[error(transparent)]
     Store(#[from] StoreFailure),

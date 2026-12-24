@@ -7,10 +7,11 @@ pub mod common;
 
 use std::sync::Arc;
 
-use gatuno_content::Content;
+use gatuno_content::{Content, CoverKeeper};
 use gatuno_core::ChapterId;
 use gatuno_downloads::{
-    Downloads, Event, Progress, Queued, Reconciled, Request, Selection, State, Waiting,
+    ByteCount, DownloadError, Downloads, Event, Progress, Queued, Reconciled, Refused, Request,
+    Selection, State, Waiting,
 };
 use gatuno_store::{Database, Migrations};
 
@@ -156,4 +157,66 @@ fn the_queue_and_its_order_survive_a_restart_of_the_store() {
     let queue = again.queue().expect("queue");
     let order: Vec<_> = queue.into_iter().map(|each| each.chapter).collect();
     assert_eq!(order, vec![chapter(2), chapter(1)]);
+}
+
+fn lengths(fixture: &Fixture, target: &ChapterId) -> Vec<Option<ByteCount>> {
+    let record = fixture
+        .downloads
+        .record(target)
+        .expect("record")
+        .expect("some");
+    record.files.iter().map(|file| file.length).collect()
+}
+
+#[test]
+fn broken_files_lose_their_length_and_intact_ones_keep_it() {
+    let fixture = shelved();
+    let target = done(&fixture, 1);
+    write_file(&page(&fixture, &target, "pages/0002.webp"), 7);
+    reconciled(&fixture);
+    assert_eq!(
+        lengths(&fixture, &target),
+        vec![Some(ByteCount::new(10)), None]
+    );
+}
+
+#[test]
+fn every_broken_file_loses_its_length() {
+    let fixture = shelved();
+    let target = done(&fixture, 1);
+    std::fs::remove_dir_all(page(&fixture, &target, "pages")).expect("remove");
+    reconciled(&fixture);
+    assert_eq!(lengths(&fixture, &target), vec![None, None]);
+}
+
+#[test]
+fn a_resumed_chapter_is_not_done_until_its_lost_files_are_complete_again() {
+    let fixture = shelved();
+    let target = done(&fixture, 1);
+    std::fs::remove_file(page(&fixture, &target, "pages/0001.webp")).expect("remove");
+    reconciled(&fixture);
+    fixture.request(Request::Resume, &Selection::Chapters(vec![target.clone()]));
+    fixture.report(1, Event::Started);
+    let names = PAGES.iter().map(|(text, _)| name(text)).collect();
+    fixture.downloads.plan(&target, names).expect("plan");
+    let finish = || fixture.downloads.report(&target, Event::Finished);
+    assert_eq!(
+        finish(),
+        Err(DownloadError::Refused(Refused::FilesIncomplete))
+    );
+    fixture.finish(&target, PAGES[0]);
+    assert_eq!(finish(), Ok(State::Done));
+}
+
+#[test]
+fn reconcile_pins_the_cover_of_every_book_with_a_record() {
+    let fixture = shelved();
+    fixture.queue(&[1]);
+    fixture.pins.unpin(&book(AKIRA), "download").expect("unpin");
+    assert!(fixture.pins.held().is_empty());
+    reconciled(&fixture);
+    assert_eq!(
+        fixture.pins.held(),
+        vec![(AKIRA.to_owned(), "download".to_owned())]
+    );
 }

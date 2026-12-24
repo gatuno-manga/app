@@ -14,7 +14,7 @@ use crate::domain::{
 };
 
 /// Whose pin the cover of a downloaded book carries (`DOWN-C19`).
-const PIN_OWNER: &str = "download";
+pub(super) const PIN_OWNER: &str = "download";
 
 /// What the object is built over.
 #[derive(Debug, Clone)]
@@ -167,6 +167,10 @@ impl Downloads {
 
     /// Moves a chapter on an event of the engine and returns the state it is in now.
     ///
+    /// A late event for a chapter that was paused or deleted meanwhile is refused
+    /// ([`Refused::Illegal`] or [`DownloadError::NoDownload`]); the file transfer must tolerate
+    /// that and drop the work of the chapter.
+    ///
     /// # Errors
     /// [`DownloadError::NoDownload`] for a chapter with no record; [`DownloadError::Refused`]
     /// when the event does not follow from the state, or when a chapter is finished while a
@@ -183,10 +187,18 @@ impl Downloads {
     /// Lists the files of a chapter by their final names, once its manifest is planned. A file
     /// that was listed before keeps its stored length.
     ///
+    /// The file transfer must plan a chapter before it reports [`Event::Finished`]: a chapter
+    /// finished with no plan is done with zero files, which is right only for a text chapter.
+    ///
     /// # Errors
-    /// [`DownloadError::NoDownload`] for a chapter with no record; [`DownloadError::Store`].
+    /// [`DownloadError::NoDownload`] for a chapter with no record;
+    /// [`DownloadError::DuplicateFile`] when a name is listed twice; [`DownloadError::Store`].
     pub fn plan(&self, chapter: &ChapterId, names: Vec<FileName>) -> Result<(), DownloadError> {
         let _writing = self.writing();
+        let distinct = names.iter().collect::<std::collections::HashSet<_>>();
+        (distinct.len() == names.len())
+            .then_some(())
+            .ok_or(DownloadError::DuplicateFile)?;
         let record = self.record(chapter)?.ok_or(DownloadError::NoDownload)?;
         let files = replanned(&record.files, names);
         self.ports.records.save(&Record { files, ..record })?;
