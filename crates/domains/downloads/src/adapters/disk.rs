@@ -53,9 +53,15 @@ fn is_listed(entry: &std::fs::DirEntry, listed: &[ChapterId]) -> bool {
 }
 
 impl Files for DiskFiles {
+    fn path(&self, chapter: &ChapterId, name: &FileName) -> PathBuf {
+        self.root.join(chapter.as_str()).join(name.as_str())
+    }
+
     fn length(&self, chapter: &ChapterId, name: &FileName) -> Option<ByteCount> {
-        let path = self.root.join(chapter.as_str()).join(name.as_str());
-        let metadata = std::fs::metadata(path).ok()?;
+        let path = self.path(chapter, name);
+        // `symlink_metadata` does not follow a link: a symlink or a directory under the final
+        // name is not a file this crate wrote, so it counts as missing.
+        let metadata = std::fs::symlink_metadata(path).ok()?;
         metadata.is_file().then(|| ByteCount::new(metadata.len()))
     }
 
