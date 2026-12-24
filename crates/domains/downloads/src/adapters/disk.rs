@@ -59,7 +59,9 @@ impl Files for DiskFiles {
 
     fn length(&self, chapter: &ChapterId, name: &FileName) -> Option<ByteCount> {
         let path = self.path(chapter, name);
-        let metadata = std::fs::metadata(path).ok()?;
+        // `symlink_metadata` does not follow a link: a symlink or a directory under the final
+        // name is not a file this crate wrote, so it counts as missing.
+        let metadata = std::fs::symlink_metadata(path).ok()?;
         metadata.is_file().then(|| ByteCount::new(metadata.len()))
     }
 

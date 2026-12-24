@@ -43,6 +43,9 @@ impl Reading {
     ///
     /// # Errors
     /// [`DownloadError::Store`] when the records or the manifests could not be read or written.
+    ///
+    /// The one blocking mutex of the object is held while the metadata of the files is read:
+    /// one `stat` per file, so the hold is short and no other writer sees a half-settled record.
     pub fn open(&self, chapter: &ChapterId) -> Result<Opened, DownloadError> {
         let _writing = self.downloads.writing();
         let found = self.downloads.ports.records.get(chapter)?;

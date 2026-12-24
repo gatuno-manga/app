@@ -12,8 +12,8 @@ use gatuno_content::TextFormat;
 use gatuno_content::{Chapter, ChapterContent, ChapterKind, DocumentFormat, Manifest, PageImage};
 use gatuno_core::ChapterId;
 use gatuno_downloads::{
-    Availability, ByteCount, Damage, Downloaded, Opened, Reading, State, StoreFailure,
-    StoredManifests,
+    Availability, ByteCount, Damage, Downloaded, DownloadedFile, Opened, Reading, State,
+    StoreFailure, StoredManifests,
 };
 use gatuno_testkit::HttpMock;
 
@@ -308,4 +308,68 @@ fn availability_follows_the_record_and_is_watched() {
             Availability::NotDownloaded
         );
     });
+}
+
+#[test]
+fn a_symlink_or_a_directory_under_the_final_name_is_damaged() {
+    on_runtime(async {
+        let (_api, rig, reading) = two_pages().await;
+        let target = rig.directory.path().join("elsewhere");
+        write_file(&target, 6);
+        let first = rig.file(1, "pages/0001.webp");
+        std::fs::remove_file(&first).expect("remove");
+        std::os::unix::fs::symlink(&target, &first).expect("link");
+        let found = opened(&reading, 1);
+        assert_eq!(
+            found,
+            Opened::Damaged(Damage::Files(vec![name("pages/0001.webp")]))
+        );
+        assert_eq!(rig.state(1), Some(State::Paused));
+    });
+}
+
+#[test]
+fn a_directory_under_the_final_name_is_damaged() {
+    on_runtime(async {
+        let (_api, rig, reading) = two_pages().await;
+        let second = rig.file(1, "pages/0002.webp");
+        std::fs::remove_file(&second).expect("remove");
+        std::fs::create_dir(&second).expect("directory");
+        let found = opened(&reading, 1);
+        assert_eq!(
+            found,
+            Opened::Damaged(Damage::Files(vec![name("pages/0002.webp")]))
+        );
+    });
+}
+
+#[test]
+fn the_files_of_a_long_chapter_are_in_page_order() {
+    on_runtime(async {
+        let api = HttpMock::start().await;
+        let raw = Raw::start();
+        let urls = pages(&raw, 1, 14);
+        mount(&api, 1, &images(1, &book(AKIRA), &urls)).await;
+        let shelf = Arc::new(Shelf::default());
+        shelf.keep(1, page_images(&urls));
+        let (_rig, reading) = downloaded(&api, shelf).await;
+        let ready = ready(&reading);
+        assert_eq!(ready.files().len(), 14);
+        ready
+            .files()
+            .iter()
+            .enumerate()
+            .for_each(|(place, file)| in_place(place, file));
+    });
+}
+
+/// The file at index `position` is page `position + 1`, by its name and by its bytes.
+fn in_place(position: usize, file: &DownloadedFile) {
+    let number = position.saturating_add(1);
+    let expected = format!("page-{number}");
+    assert_eq!(
+        std::fs::read(file.path()).expect("bytes"),
+        expected.as_bytes()
+    );
+    assert_eq!(file.name().as_str(), format!("pages/{number:04}.webp"));
 }

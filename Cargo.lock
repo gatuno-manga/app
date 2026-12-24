@@ -1268,6 +1268,7 @@ dependencies = [
  "gatuno-content",
  "gatuno-core",
  "gatuno-http",
+ "gatuno-images",
  "gatuno-preferences",
  "gatuno-session",
  "gatuno-store",
