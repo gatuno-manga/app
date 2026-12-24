@@ -33,10 +33,11 @@ use std::sync::Arc;
 use gatuno_content::Content;
 use gatuno_core::ChapterId;
 use gatuno_downloads::Reading;
+use gatuno_http::Http;
 use gatuno_images::Images;
 use tokio::runtime::Handle;
 
-use crate::adapters::{ContentManifests, DiskPages, ReadingDownloads};
+use crate::adapters::{ContentManifests, DiskPages, HttpReach, ReadingDownloads};
 use crate::application::{Ports, Screen, Start};
 
 /// What the reader object is built over.
@@ -48,6 +49,8 @@ pub struct Wiring {
     pub reading: Arc<Reading>,
     /// The page cache.
     pub images: Arc<Images>,
+    /// The client, for whether the server answers.
+    pub http: Arc<Http>,
     /// The runtime the loads of the screens run on.
     pub runtime: Handle,
 }
@@ -68,6 +71,7 @@ impl Reader {
             downloads: Arc::new(ReadingDownloads::new(wiring.reading)),
             manifests: Arc::new(ContentManifests::new(wiring.content)),
             pages: Arc::new(DiskPages::new(wiring.images)),
+            server: Arc::new(HttpReach::new(wiring.http)),
         };
         Self {
             ports,

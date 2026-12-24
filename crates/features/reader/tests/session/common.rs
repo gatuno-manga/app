@@ -28,7 +28,7 @@ use gatuno_session::{Session, TestAuth};
 use gatuno_store::Migrations;
 use gatuno_testkit::wiremock::matchers::{method, path};
 use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
-use gatuno_testkit::{FakeSecretStore, HttpMock, block_on, in_memory_store};
+use gatuno_testkit::{FakeSecretStore, HttpMock, RefusedPort, block_on, in_memory_store};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::runtime::Handle;
@@ -66,6 +66,8 @@ pub struct Rig {
     pub downloaded: TempDir,
     /// The directory of the page cache.
     pub root: TempDir,
+    /// The port of a server that is down, held so no one else is given it.
+    pub refused: Option<RefusedPort>,
 }
 
 impl std::fmt::Debug for Rig {
@@ -101,9 +103,15 @@ impl Rig {
     /// client whose server does not answer.
     #[must_use]
     pub fn offline(self) -> Self {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("port");
-        let address = format!("http://{}", listener.local_addr().expect("address"));
-        drop(listener);
+        let port = RefusedPort::bind().expect("port");
+        let mut rig = self.offline_at(&port.uri());
+        rig.refused = Some(port);
+        rig
+    }
+
+    /// [`Rig::offline`] with the server at `address`, which nothing answers yet.
+    #[must_use]
+    pub fn offline_at(self, address: &str) -> Self {
         let Self {
             api,
             database,
@@ -111,7 +119,7 @@ impl Rig {
             downloaded,
             ..
         } = self;
-        let rig = assemble(api, &address, (database, root, downloaded));
+        let rig = assemble(api, address, (database, root, downloaded));
         rig.http.set_reachability(Reachability::Unreachable);
         rig
     }
@@ -155,6 +163,7 @@ fn assemble(
         content: Arc::clone(&content),
         reading,
         images,
+        http: Arc::clone(&http),
         runtime: Handle::current(),
     });
     Rig {
@@ -166,6 +175,7 @@ fn assemble(
         database,
         downloaded,
         root,
+        refused: None,
     }
 }
 
