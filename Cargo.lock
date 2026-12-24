@@ -1430,11 +1430,23 @@ dependencies = [
 name = "gatuno-reader"
 version = "0.1.0"
 dependencies = [
+ "gatuno-content",
  "gatuno-core",
+ "gatuno-downloads",
+ "gatuno-http",
+ "gatuno-images",
+ "gatuno-preferences",
+ "gatuno-session",
+ "gatuno-store",
+ "gatuno-testkit",
  "html5ever",
  "proptest",
  "pulldown-cmark",
+ "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

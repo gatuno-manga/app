@@ -1115,3 +1115,49 @@ fn a_home_that_is_a_symlink_or_a_regular_file_is_refused() {
     std::fs::write(root.path().join("gatuno"), b"file").expect("ok");
     assert!(matches!(run(&config), Err(RecoveryError::InputOutput)));
 }
+
+/// Recovery first, then the sign-out start step with the value the bootstrap entry read: a
+/// server change and a pending sign-out clear can both be set.
+fn recover_then_start(home: &Home) -> Result<ClearSessionPending, Box<dyn Error>> {
+    finish(home, Script::default())?;
+    let found = entry(&home.config)?;
+    gatuno_app::sign_out::start(found.clear_session, &home.config)?;
+    Ok(found.clear_session)
+}
+
+#[test]
+fn a_server_change_and_a_pending_sign_out_clear_both_finish_in_the_start_order() {
+    let home = home().expect("ok");
+
+    let seen = recover_then_start(&home).expect("start");
+
+    // Recovery adopts the marker and leaves the field alone, so the start step sees it.
+    assert_eq!(seen, ClearSessionPending::Pending);
+    let state = home.file().read().expect("ok");
+    assert_eq!(state.server, Some(ServerAddress::new(NEW).expect("ok")));
+    assert_eq!(state.marker, None);
+    assert_eq!(state.shell_cleanup, ShellCleanup::Pending);
+    assert_eq!(state.clear_session, ClearSessionPending::None);
+    assert_wiped(&home);
+    assert_eq!(home.secrets.entry_count(Owner::Preferences), 1);
+}
+
+#[test]
+fn a_sign_out_clear_that_fails_after_recovery_keeps_the_field_and_the_new_server() {
+    let home = home().expect("ok");
+    finish(&home, Script::default()).expect("recovery");
+    let found = entry(&home.config).expect("entry");
+    home.secrets.fail_next_calls_transient(Owner::Session, 1);
+
+    let started = gatuno_app::sign_out::start(found.clear_session, &home.config);
+
+    assert!(started.is_err());
+    let state = home.file().read().expect("ok");
+    assert_eq!(state.clear_session, ClearSessionPending::Pending);
+    assert_eq!(state.server, Some(ServerAddress::new(NEW).expect("ok")));
+    gatuno_app::sign_out::start(found.clear_session, &home.config).expect("next start");
+    assert_eq!(
+        home.file().read().expect("ok").clear_session,
+        ClearSessionPending::None
+    );
+}

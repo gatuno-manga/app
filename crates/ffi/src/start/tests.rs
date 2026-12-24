@@ -207,7 +207,7 @@ fn stand_ins(journal: &Journal, clear: Result<(), InitError>) -> Steps {
                 landing: Landing::SignIn,
             })
         }),
-        pending_clear: Box::new(move |pending| {
+        pending_clear: Box::new(move |pending, _| {
             note(&at_clear, format!("clear {pending:?}"));
             clear
         }),
@@ -441,7 +441,7 @@ fn nothing_keeps_running_after_a_failed_start() {
     let stopped = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stopped);
     let steps = Steps {
-        pending_clear: Box::new(move |_| {
+        pending_clear: Box::new(move |_, _| {
             let guard = SetOnDrop(Arc::clone(&flag));
             tokio::spawn(hold(guard));
             Err(InitError::SecretStoreUnavailable)

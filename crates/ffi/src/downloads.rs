@@ -52,14 +52,15 @@ impl Downloads {
         }
     }
 
-    /// The engine, for the sign-out and the server change, which cancel it by scope: #555 passes
-    /// it to its ports.
-    #[expect(
-        dead_code,
-        reason = "the sign-out sequence of #555 takes the engine here"
-    )]
+    /// The engine, for the sign-out and the server change, which cancel it by scope: the ports of
+    /// the sign-out sequence take it.
     pub(crate) fn engine(&self) -> Arc<Engine> {
         Arc::clone(&self.engine)
+    }
+
+    /// The crate's object, for the crates built over it (the reader opens downloaded chapters).
+    pub(crate) fn inner(&self) -> Arc<gatuno_downloads::Downloads> {
+        Arc::clone(&self.inner)
     }
 }
 
