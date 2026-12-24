@@ -64,6 +64,8 @@ pub struct Rig {
     pub downloads: Arc<Downloads>,
     /// Reading progress, over the same store and session.
     pub progress: Arc<Progress>,
+    /// The session of the device: a test changes the scope with it.
+    pub session: Arc<Session>,
     /// The store.
     pub database: Arc<gatuno_store::Database>,
     /// The download directory.
@@ -158,6 +160,7 @@ fn assemble(
     let secrets = Arc::new(FakeSecretStore::new());
     let session = Session::with_auth_state(secrets, address.origin().clone(), &auth);
     let session = Arc::new(session.expect("session"));
+    let kept_session = Arc::clone(&session);
     let config = Config::new(Arc::clone(&session), Some(address), "device-1");
     let http = Arc::new(Http::build(config).expect("client"));
     let images = Arc::new(Images::build(
@@ -197,6 +200,7 @@ fn assemble(
         content,
         downloads,
         progress,
+        session: kept_session,
         database,
         downloaded,
         root,

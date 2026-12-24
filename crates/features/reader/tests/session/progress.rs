@@ -331,3 +331,93 @@ fn a_page_reported_while_loading_is_ignored() {
         assert_eq!(saved(&rig, &guest(), 1), Some((0, Completion::Reading)));
     });
 }
+
+/// The revision of the row of chapter `number`, for `user`: it rises on every write.
+fn revision(rig: &Rig, user: &UserKey, number: u32) -> Option<u64> {
+    let row = rig
+        .progress
+        .progress(user, &chapter(number))
+        .expect("store");
+    row.map(|each| each.revision)
+}
+
+#[test]
+fn a_page_not_above_the_highest_reported_is_not_written() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 10).await;
+        let screen = rig.reader.open(chapter(1), None);
+        settled(&screen).await;
+        screen.flush().await;
+        assert_eq!(
+            revision(&rig, &guest(), 1),
+            Some(1),
+            "the open is one write"
+        );
+        (1..=6).for_each(|page| screen.page_visible(page));
+        screen.flush().await;
+        let after_forward = revision(&rig, &guest(), 1).expect("row");
+        assert!(
+            after_forward <= 7,
+            "at most one write per page: {after_forward}"
+        );
+        screen.page_visible(3);
+        screen.page_visible(6);
+        screen.page_visible(0);
+        screen.flush().await;
+        assert_eq!(
+            revision(&rig, &guest(), 1),
+            Some(after_forward),
+            "a backwards swipe and a repeated page write nothing"
+        );
+        assert_eq!(saved(&rig, &guest(), 1), Some((6, Completion::Reading)));
+        assert_eq!(
+            screen.current_page(),
+            0,
+            "the screen still follows the reader"
+        );
+    });
+}
+
+#[test]
+fn a_change_of_scope_mid_chapter_gets_one_new_writer_and_the_reports_go_on() {
+    run(async {
+        let rig = rig_signed_in().await;
+        mount_images(&rig, 1, 10).await;
+        let screen = rig.reader.open(chapter(1), None);
+        settled(&screen).await;
+        screen.page_visible(2);
+        screen.flush().await;
+        assert_eq!(saved(&rig, &ada(), 1), Some((2, Completion::Reading)));
+        drop(rig.session.detach());
+        screen.page_visible(5);
+        screen.flush().await;
+        assert_eq!(
+            saved(&rig, &guest(), 1),
+            Some((5, Completion::Reading)),
+            "the page is saved under the new scope"
+        );
+        assert_eq!(saved(&rig, &ada(), 1), Some((2, Completion::Reading)));
+        screen.page_visible(7);
+        screen.flush().await;
+        assert_eq!(saved(&rig, &guest(), 1), Some((7, Completion::Reading)));
+    });
+}
+
+#[test]
+fn a_second_change_of_scope_stops_the_reports() {
+    run(async {
+        let rig = rig_signed_in().await;
+        mount_images(&rig, 1, 10).await;
+        let screen = rig.reader.open(chapter(1), None);
+        settled(&screen).await;
+        drop(rig.session.detach());
+        screen.page_visible(3);
+        screen.flush().await;
+        assert_eq!(saved(&rig, &guest(), 1), Some((3, Completion::Reading)));
+        drop(rig.session.detach());
+        screen.page_visible(6);
+        screen.flush().await;
+        assert_eq!(saved(&rig, &guest(), 1), Some((3, Completion::Reading)));
+    });
+}

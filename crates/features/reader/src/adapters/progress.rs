@@ -84,9 +84,10 @@ fn read_state(row: &ChapterProgress) -> ReadState {
     }
 }
 
-const fn failure(error: WriteError) -> ReportFailure {
+fn failure(error: WriteError) -> ReportFailure {
     match error {
-        WriteError::Stale | WriteError::Cancelled => ReportFailure::Stopped,
-        WriteError::Store(_) => ReportFailure::Failed,
+        WriteError::Cancelled => ReportFailure::Stopped,
+        WriteError::Stale => ReportFailure::Superseded,
+        WriteError::Store(fault) => ReportFailure::Failed(fault.to_string()),
     }
 }

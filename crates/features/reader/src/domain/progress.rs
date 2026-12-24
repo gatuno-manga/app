@@ -34,13 +34,16 @@ pub enum ReadState {
 }
 
 /// Why a report stored nothing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReportFailure {
-    /// The scope of the report ended (a sign-out or a cancel): no later report of this session
-    /// is stored either.
+    /// The scope was cancelled (a sign-out): no later report of this session is stored either.
     Stopped,
-    /// The store failed; a later report may succeed.
-    Failed,
+    /// The scope changed under the session (a guest signed in, or the user changed): the writer
+    /// is out of date, and a new one under the new scope may store.
+    Superseded,
+    /// The store failed; a later report may succeed. The text names the error: no page, no
+    /// user and no path.
+    Failed(String),
 }
 
 /// The reports of one opened chapter, all under the scope the session started in.

@@ -8,7 +8,11 @@
 //! for at most once per reporter, that is once per opened chapter (`READ-C25`); a change of
 //! chapter makes a new reporter and so resets the guard. Dropping the reporter does not stop a
 //! save that runs: the task saves what is pending before it ends, which is the final flush. A
-//! scope that `progress` cancelled (sign-out) stops the reports with nothing stored.
+//! page that is not above the highest one already reported is not queued at all (`progress`
+//! keeps the highest, so it would store nothing): a backwards swipe and a repeated page cost no
+//! task and no write. A scope that `progress` cancelled (sign-out) stops the reports with
+//! nothing stored; a scope that changed (a guest signed in) gets one new writer under the new
+//! scope and the reports go on, and a second change stops them.
 //!
 //! The functions that branch are free functions: the lints of the workspace allow two levels of
 //! nesting, and a method of an `impl` already is one.
@@ -16,8 +20,10 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use gatuno_core::ChapterId;
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
+use tokio::task::JoinError;
 
 use crate::domain::{Loaded, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure};
 
@@ -37,10 +43,19 @@ enum Saving {
     Stopped,
 }
 
+/// Whether the writer was already replaced after a change of scope.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WriterScope {
+    First,
+    Replaced,
+}
+
 /// What a save needs: the writer, the chapter and the guard of the read mark.
 #[derive(Debug)]
 struct Work {
+    log: Arc<dyn ProgressLog>,
     writer: Arc<dyn ProgressWriter>,
+    scope: WriterScope,
     reached: Reached,
     marked: Marked,
 }
@@ -49,6 +64,8 @@ struct Work {
 struct Queue {
     /// The highest page reported and not saved yet.
     pending: Option<u32>,
+    /// The highest page queued so far: a page not above it is not queued.
+    top: Option<u32>,
     saving: Saving,
     /// Answered when everything pending is saved.
     waiters: Vec<oneshot::Sender<()>>,
@@ -65,6 +82,34 @@ struct Inner {
     runtime: Handle,
 }
 
+impl Queue {
+    const fn new(work: Work) -> Self {
+        Self {
+            pending: None,
+            top: None,
+            saving: Saving::Idle,
+            waiters: Vec::new(),
+            work: Some(work),
+        }
+    }
+}
+
+fn work_of(log: &Arc<dyn ProgressLog>, loaded: &Loaded, total: Option<u32>) -> Work {
+    Work {
+        log: Arc::clone(log),
+        writer: log.begin(),
+        scope: WriterScope::First,
+        reached: Reached {
+            book: loaded.book_id.clone(),
+            chapter: loaded.chapter_id.clone(),
+            content_type: loaded.content_type,
+            total_pages: total,
+            page: loaded.start_page,
+        },
+        marked: Marked::Not,
+    }
+}
+
 /// The reports of one opened chapter.
 #[derive(Debug)]
 pub struct Reporter {
@@ -75,25 +120,11 @@ impl Reporter {
     /// Starts the reports of `loaded` on `runtime`: the open is saved at once by a task.
     #[must_use]
     pub fn start(log: &Arc<dyn ProgressLog>, runtime: &Handle, loaded: &Loaded) -> Self {
+        // A document chapter has no page count and is neither completed nor marked read here:
+        // its progress (a PDF page, an EPUB location) is a follow-up (#759).
         let total = total_of(loaded);
-        let work = Work {
-            writer: log.begin(),
-            reached: Reached {
-                book: loaded.book_id.clone(),
-                chapter: loaded.chapter_id.clone(),
-                content_type: loaded.content_type,
-                total_pages: total,
-                page: loaded.start_page,
-            },
-            marked: Marked::Not,
-        };
         let inner = Arc::new(Inner {
-            queue: Mutex::new(Queue {
-                pending: None,
-                saving: Saving::Idle,
-                waiters: Vec::new(),
-                work: Some(work),
-            }),
+            queue: Mutex::new(Queue::new(work_of(log, loaded, total))),
             current: AtomicU32::new(loaded.start_page),
             last: total.map(|each| each.saturating_sub(1)),
             runtime: runtime.clone(),
@@ -178,6 +209,10 @@ fn enqueue(inner: &Arc<Inner>, page: u32) {
 }
 
 fn begin_with(queue: &mut Queue, page: u32) -> Option<Work> {
+    if queue.top.is_some_and(|top| page <= top) {
+        return None;
+    }
+    queue.top = Some(page);
     queue.pending = Some(queue.pending.map_or(page, |had| had.max(page)));
     begin(queue)
 }
@@ -224,7 +259,7 @@ fn claim_from(queue: &mut Queue, work: Work) -> Claim {
 async fn after_save(inner: &Inner, mut work: Work, page: u32) -> Claim {
     match report(&mut work, page).await {
         Flow::Proceed => claim(inner, work),
-        Flow::Stop => {
+        Flow::Stop(_) | Flow::Rescope => {
             retire(&mut locked(&inner.queue), work, Saving::Stopped);
             Claim::Done
         }
@@ -244,48 +279,111 @@ fn retire(queue: &mut Queue, work: Work, saving: Saving) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Flow {
     Proceed,
-    Stop,
+    /// The scope ended; the text is the reason, for the log.
+    Stop(&'static str),
+    /// The scope changed: the writer is out of date.
+    Rescope,
 }
 
 /// Saves `page` and, when the chapter now counts as read and the mark was not asked for yet,
-/// asks for it. The store is read and written off the async threads.
+/// asks for it. The store is read and written off the async threads. After a change of scope
+/// the writer is replaced once and the save is tried again.
 async fn report(work: &mut Work, page: u32) -> Flow {
     work.reached.page = page;
+    let first = attempt(work).await;
+    let flow = replaced(work, first).await;
+    stopped(work, flow)
+}
+
+/// The outcome after the one new writer a change of scope gets.
+async fn replaced(work: &mut Work, flow: Flow) -> Flow {
+    if flow != Flow::Rescope {
+        return flow;
+    }
+    if work.scope == WriterScope::Replaced {
+        return Flow::Stop("the scope changed again");
+    }
+    work.scope = WriterScope::Replaced;
+    work.marked = Marked::Not;
+    work.writer = work.log.begin();
+    match attempt(work).await {
+        Flow::Rescope => Flow::Stop("the scope changed again"),
+        other => other,
+    }
+}
+
+fn stopped(work: &Work, flow: Flow) -> Flow {
+    if let Flow::Stop(reason) = flow {
+        log_stop(&work.reached.chapter, reason);
+    }
+    flow
+}
+
+fn log_stop(chapter: &ChapterId, reason: &str) {
+    tracing::info!(
+        chapter = chapter.as_str(),
+        reason,
+        "the progress reports stopped"
+    );
+}
+
+async fn attempt(work: &mut Work) -> Flow {
     let (writer, reached, marked) = (Arc::clone(&work.writer), work.reached.clone(), work.marked);
     let outcome = tokio::task::spawn_blocking(move || persist(&*writer, &reached, marked)).await;
+    let (flow, now) = joined(work, outcome);
+    work.marked = now.unwrap_or(work.marked);
+    flow
+}
+
+fn joined(work: &Work, outcome: Result<(Flow, Marked), JoinError>) -> (Flow, Option<Marked>) {
     match outcome {
-        Ok((flow, now)) => {
-            work.marked = now;
-            flow
+        Ok((flow, now)) => (flow, Some(now)),
+        Err(error) => {
+            log_join(&work.reached.chapter, &error);
+            (Flow::Stop("the save task ended abnormally"), None)
         }
-        Err(_) => Flow::Stop,
     }
+}
+
+fn log_join(chapter: &ChapterId, error: &JoinError) {
+    tracing::warn!(
+        chapter = chapter.as_str(),
+        %error,
+        "the task that saves the progress ended abnormally"
+    );
 }
 
 fn persist(writer: &dyn ProgressWriter, reached: &Reached, marked: Marked) -> (Flow, Marked) {
     match writer.save(reached) {
         Ok(ReadState::Read) if marked == Marked::Not => mark(writer, reached),
         Ok(_) => (Flow::Proceed, marked),
-        Err(failure) => (after(failure), marked),
+        Err(failure) => (after(failure, reached), marked),
     }
 }
 
 fn mark(writer: &dyn ProgressWriter, reached: &Reached) -> (Flow, Marked) {
     match writer.mark_read(reached) {
         Ok(()) => (Flow::Proceed, Marked::Done),
-        Err(failure) => (after(failure), Marked::Not),
+        Err(failure) => (after(failure, reached), Marked::Not),
     }
 }
 
-fn after(failure: ReportFailure) -> Flow {
+fn after(failure: ReportFailure, reached: &Reached) -> Flow {
     match failure {
-        ReportFailure::Stopped => Flow::Stop,
-        ReportFailure::Failed => unsaved(),
+        ReportFailure::Stopped => Flow::Stop("the scope was cancelled"),
+        ReportFailure::Superseded => Flow::Rescope,
+        ReportFailure::Failed(detail) => unsaved(reached, &detail),
     }
 }
 
-fn unsaved() -> Flow {
-    tracing::warn!("the progress of the chapter was not saved");
+/// A failed save is lost when nothing later saves the chapter, so it is a warning.
+fn unsaved(reached: &Reached, detail: &str) -> Flow {
+    tracing::warn!(
+        chapter = reached.chapter.as_str(),
+        page = reached.page,
+        error = detail,
+        "the progress of the chapter was not saved"
+    );
     Flow::Proceed
 }
 
