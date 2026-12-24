@@ -5,16 +5,13 @@ inputs:
   key:
     description: The setup-native gradle-cache-key output.
     required: true
-  cache-hit:
-    description: The setup-native gradle-cache-hit output; nothing is saved when it is 'true'.
-    required: true
 
 runs:
   using: composite
   steps:
-    # A key is immutable once saved, so only a run that missed the exact key saves.
+    # The key ends in the run id, so it is new on every run; the oldest caches are evicted first
+    # when the repository passes its 10 GB limit.
     - name: Save Gradle cache
-      if: inputs.cache-hit != 'true'
       uses: actions/cache/save@v6
       with:
         path: |

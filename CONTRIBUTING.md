@@ -37,6 +37,15 @@ export `probePanic`, `probeScreen` or `ProbeScreen`) and compiles `:testing` and
 `:feature-api` against them. They run on every pull request, whatever
 files it changes.
 
+The native jobs share `.github/actions/setup-native`. It sets `GATUNO_MAVEN_MIRROR`, a
+Maven Central mirror that `android-native/settings.gradle.kts` tries before Central for the
+app's dependencies (plugins and `build-logic` stay on Central), and restores a Gradle and
+Robolectric dependency cache that `.github/actions/save-native-cache` saves at the end of the job
+even when it fails (#670, #721). The mirror is CI only and a hard dependency of those jobs: a
+mirror outage fails resolution, and its checksums come from the same origin, so they are not an
+integrity control. A future native release job must not use `setup-native` as it is, nor the
+mirror.
+
 `ci / native-instrumented` runs the instrumented tests of every module on an
 emulator (`just native-instrumented`, in the `ci-native-emulator` shell). It
 always starts, but its first step compares the changed files with `android-native/`,
