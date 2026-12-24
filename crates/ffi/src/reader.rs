@@ -455,10 +455,9 @@ impl ReaderScreen {
     /// # Errors
     ///
     /// The code of the gate, when the core refuses every command.
-    pub fn report_page_undecodable(&self, position: u32) -> Result<(), ErrorCode> {
-        self.gate.enter()?;
-        self.screen.report_page_undecodable(position);
-        Ok(())
+    pub async fn report_page_undecodable(&self, position: u32) -> Result<(), ErrorCode> {
+        let command = reported_undecodable(Arc::clone(&self.screen), position);
+        self.gate.run(command).await
     }
 
     /// Ends the session and loads `chapter_id` in this object with fresh state, at page 0.
@@ -483,12 +482,13 @@ impl ReaderScreen {
         Ok(())
     }
 
-    /// Ends the session and cancels its requests; every later command does nothing.
+    /// Ends the session and cancels its requests; every later command does nothing. Not named
+    /// `close`: that would collide with `close()` of the generated `Disposable` in Kotlin.
     ///
     /// # Errors
     ///
     /// The code of the gate, when the core refuses every command.
-    pub fn close(&self) -> Result<(), ErrorCode> {
+    pub fn finish(&self) -> Result<(), ErrorCode> {
         self.gate.enter()?;
         self.screen.close();
         Ok(())
@@ -498,6 +498,11 @@ impl ReaderScreen {
 async fn file_of(screen: Arc<Screen>, position: u32) -> Result<String, ReaderPageError> {
     let file = screen.page(position).await?;
     Ok(file.to_string_lossy().into_owned())
+}
+
+async fn reported_undecodable(screen: Arc<Screen>, position: u32) -> Result<(), ErrorCode> {
+    screen.report_page_undecodable(position).await;
+    Ok(())
 }
 
 async fn reported_missing(screen: Arc<Screen>, position: u32) -> Result<(), ErrorCode> {
@@ -609,9 +614,13 @@ pub enum ReaderPageError {
     /// No chapter is open.
     #[error("no chapter is open")]
     NotLoaded,
-    /// The chapter changed or the object closed.
+    /// The object closed.
     #[error("closed")]
     Closed,
+    /// The chapter changed (change chapter or retry) while the page was asked for: ask again
+    /// for the chapter that is open now.
+    #[error("superseded")]
+    Superseded,
     /// The server does not answer, and the page is not downloaded.
     #[error("offline")]
     Offline,
@@ -644,6 +653,7 @@ impl From<model::PageError> for ReaderPageError {
             model::PageError::OutOfRange => Self::OutOfRange,
             model::PageError::NotLoaded => Self::NotLoaded,
             model::PageError::Closed => Self::Closed,
+            model::PageError::Superseded => Self::Superseded,
             model::PageError::Offline => Self::Offline,
             model::PageError::TooLarge => Self::TooLarge,
             model::PageError::NotAnImage => Self::NotAnImage,

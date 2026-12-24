@@ -1,5 +1,6 @@
 //! The chapter session: what opens, in which state, and the commands on the object.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use gatuno_core::ErrorCode;
@@ -10,7 +11,8 @@ use gatuno_testkit::wiremock::ResponseTemplate;
 use serde_json::json;
 
 use super::common::{
-    AKIRA, chapter, mount, mount_images, page_requests, rig, run, serve, serve_once, settled,
+    AKIRA, alive_tasks, ask, chapter, mount, mount_images, page_requests, request_arrived, rig,
+    run, serve, serve_once, settled, tasks_back_to,
 };
 
 fn loaded(state: &Shown) -> &gatuno_reader::domain::Loaded {
@@ -207,22 +209,44 @@ fn a_chapter_that_was_replaced_while_loading_does_not_publish() {
     run(async {
         let rig = rig().await;
         let slow = ResponseTemplate::new(200)
-            .set_delay(Duration::from_millis(300))
+            .set_delay(Duration::from_secs(30))
             .set_body_json(super::common::image_chapter(1, 1));
-        serve(
-            &rig.api,
-            &format!("/chapters/{}", chapter(1).as_str()),
-            slow,
-        )
-        .await;
+        let route = format!("/chapters/{}", chapter(1).as_str());
+        serve(&rig.api, &route, slow).await;
         mount_images(&rig, 2, 2).await;
+        let baseline = alive_tasks();
         let screen = rig.reader.open(chapter(1), None);
+        request_arrived(&rig.api, &route, 1).await;
         screen.change_chapter(chapter(2));
         let state = settled(&screen).await;
         assert_eq!(loaded(&state).chapter_id, chapter(2));
-        tokio::time::sleep(Duration::from_millis(500)).await;
+        // The first load is aborted, not left to answer 30 seconds later.
+        tasks_back_to(baseline).await;
         assert_eq!(loaded(&screen.state()).chapter_id, chapter(2));
         assert_eq!(page_requests(&rig.api).await, 0);
+    });
+}
+
+#[test]
+fn a_chapter_change_answers_a_page_in_flight_as_superseded_and_a_close_as_closed() {
+    run(async {
+        let rig = rig().await;
+        let slow = ResponseTemplate::new(200)
+            .set_delay(Duration::from_secs(5))
+            .set_body_raw(super::common::PNG.to_vec(), "image/png");
+        mount(&rig, 1, &super::common::image_chapter(1, 1)).await;
+        mount_images(&rig, 2, 1).await;
+        serve(&rig.api, "/pages/1-0.png", slow).await;
+        let screen = Arc::new(rig.reader.open(chapter(1), None));
+        settled(&screen).await;
+        let asking = Arc::clone(&screen);
+        let request = ask(asking, 0);
+        request_arrived(&rig.api, "/pages/", 1).await;
+        screen.change_chapter(chapter(2));
+        assert_eq!(request.await.expect("joined"), Err(PageError::Superseded));
+        settled(&screen).await;
+        screen.close();
+        assert_eq!(screen.page(0).await, Err(PageError::Closed));
     });
 }
 
@@ -238,10 +262,10 @@ fn closing_ends_the_session_and_every_command_after_it_does_nothing() {
         assert_eq!(screen.page(0).await, Err(PageError::Closed));
         screen.change_chapter(chapter(2));
         screen.retry();
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        // A retry or a change would set `Loading` at once: the state is what it was.
         assert_eq!(screen.state(), before, "no load started");
         assert_eq!(page_requests(&rig.api).await, 0);
-        screen.report_page_undecodable(0);
+        screen.report_page_undecodable(0).await;
         screen.report_page_missing(0).await;
     });
 }
@@ -251,21 +275,16 @@ fn closing_while_loading_cancels_the_load() {
     run(async {
         let rig = rig().await;
         let slow = ResponseTemplate::new(200)
-            .set_delay(Duration::from_millis(200))
+            .set_delay(Duration::from_secs(30))
             .set_body_json(super::common::image_chapter(1, 1));
-        serve(
-            &rig.api,
-            &format!("/chapters/{}", chapter(1).as_str()),
-            slow,
-        )
-        .await;
+        let route = format!("/chapters/{}", chapter(1).as_str());
+        serve(&rig.api, &route, slow).await;
+        let baseline = alive_tasks();
         let screen = rig.reader.open(chapter(1), None);
+        request_arrived(&rig.api, &route, 1).await;
         screen.close();
-        tokio::time::sleep(Duration::from_millis(400)).await;
-        assert_eq!(
-            screen.state(),
-            Shown::Loading,
-            "nothing was published after the close"
-        );
+        // The load and its connection are gone while the server still holds the answer.
+        tasks_back_to(baseline).await;
+        assert_eq!(screen.state(), Shown::Loading);
     });
 }

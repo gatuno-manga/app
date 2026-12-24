@@ -4,16 +4,9 @@ use gatuno_reader::domain::PageError;
 use gatuno_testkit::wiremock::ResponseTemplate;
 
 use super::common::{
-    PNG, chapter, image_chapter, mount, mount_images, page_requests, rig, run, serve, settled,
-    unreachable,
+    PNG, ask, chapter, image_chapter, mount, mount_images, page_requests, request_arrived, rig,
+    run, serve, settled, unreachable,
 };
-
-fn ask(
-    screen: std::sync::Arc<gatuno_reader::application::Screen>,
-    position: u32,
-) -> tokio::task::JoinHandle<Result<std::path::PathBuf, PageError>> {
-    tokio::spawn(async move { screen.page(position).await })
-}
 
 fn is_png(file: &std::path::Path) -> bool {
     std::fs::read(file).is_ok_and(|bytes| bytes == PNG)
@@ -110,7 +103,7 @@ fn an_undecodable_file_is_dropped_and_fetched_again() {
         let screen = rig.reader.open(chapter(1), None);
         settled(&screen).await;
         screen.page(0).await.expect("page");
-        screen.report_page_undecodable(0);
+        screen.report_page_undecodable(0).await;
         screen.page(0).await.expect("page");
         assert_eq!(page_requests(&rig.api).await, 2);
     });
@@ -129,12 +122,10 @@ fn closing_cancels_a_page_request_in_flight() {
         settled(&screen).await;
         let asking = std::sync::Arc::clone(&screen);
         let request = ask(asking, 0);
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        request_arrived(&rig.api, "/pages/", 1).await;
         screen.close();
-        let answer = tokio::time::timeout(std::time::Duration::from_secs(2), request)
-            .await
-            .expect("answered at once")
-            .expect("joined");
+        // The slow answer is 5 seconds away: the request ends because it was cancelled.
+        let answer = request.await.expect("joined");
         assert_eq!(answer, Err(PageError::Closed));
     });
 }

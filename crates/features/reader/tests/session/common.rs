@@ -215,6 +215,65 @@ pub async fn page_requests(api: &HttpMock) -> usize {
     pages.count()
 }
 
+/// How many requests the server has seen for paths that start with `prefix`.
+pub async fn requests_to(api: &HttpMock, prefix: &str) -> usize {
+    let seen = api.server().received_requests().await.unwrap_or_default();
+    seen.iter()
+        .filter(|each| each.url.path().starts_with(prefix))
+        .count()
+}
+
+/// Waits until the server has seen `count` requests for paths that start with `prefix`: the
+/// signal that a slow answer is in flight.
+///
+/// # Panics
+///
+/// When they do not arrive in 10 seconds.
+pub async fn request_arrived(api: &HttpMock, prefix: &str, count: usize) {
+    tokio::time::timeout(Duration::from_secs(10), spin_until_seen(api, prefix, count))
+        .await
+        .expect("the request reaches the server");
+}
+
+async fn spin_until_seen(api: &HttpMock, prefix: &str, count: usize) {
+    while requests_to(api, prefix).await < count {
+        tokio::task::yield_now().await;
+    }
+}
+
+async fn spin_until_idle(baseline: usize) {
+    while alive_tasks() > baseline {
+        tokio::task::yield_now().await;
+    }
+}
+
+/// Asks for page `position` on a task of its own.
+pub fn ask(
+    screen: Arc<gatuno_reader::application::Screen>,
+    position: u32,
+) -> tokio::task::JoinHandle<Result<PathBuf, gatuno_reader::domain::PageError>> {
+    tokio::spawn(async move { screen.page(position).await })
+}
+
+/// The tasks alive on the runtime of the test.
+pub fn alive_tasks() -> usize {
+    tokio::runtime::Handle::current()
+        .metrics()
+        .num_alive_tasks()
+}
+
+/// Waits until no more than `baseline` tasks are alive: what was started was cancelled, long
+/// before the slow answer it waited for could come.
+///
+/// # Panics
+///
+/// When more are still alive after 3 seconds.
+pub async fn tasks_back_to(baseline: usize) {
+    tokio::time::timeout(Duration::from_secs(3), spin_until_idle(baseline))
+        .await
+        .expect("the cancelled work is gone");
+}
+
 /// An image chapter of `count` pages named `<number>-<n>.png`, as `GET /chapters/:id` sends it.
 pub fn image_chapter(number: u32, count: u32) -> Value {
     let target = chapter(number);

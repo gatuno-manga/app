@@ -68,6 +68,13 @@ impl Current {
     }
 }
 
+/// A session with the epoch it was read at.
+struct Pinned {
+    session: Arc<Session>,
+    epoch: u64,
+    changes: watch::Receiver<u64>,
+}
+
 #[derive(Debug)]
 struct Shared {
     ports: Ports,
@@ -143,13 +150,14 @@ impl Screen {
     ///
     /// # Errors
     ///
-    /// [`PageError`] says why there is none; [`PageError::Closed`] when the chapter changed or
-    /// the object closed before the answer.
+    /// [`PageError`] says why there is none; [`PageError::Closed`] when the object closed and
+    /// [`PageError::Superseded`] when the chapter changed before the answer.
     pub async fn page(&self, position: u32) -> Result<PathBuf, PageError> {
-        let session = self.shared.session()?;
-        let epoch = *self.shared.epoch.borrow();
-        let changes = self.shared.epoch.subscribe();
-        cancellable(session, position, (changes, epoch)).await
+        // The session and the epoch are read under one lock, and every change of either happens
+        // under it: a request cannot pair an old session with a new epoch.
+        let pinned = self.shared.pinned()?;
+        let shared = Arc::clone(&self.shared);
+        cancellable(&shared, pinned, position).await
     }
 
     /// The caller found the file of page `position` gone when it opened it.
@@ -158,10 +166,12 @@ impl Screen {
         missing(session, position).await;
     }
 
-    /// The caller found the file of page `position` there but not decodable.
-    pub fn report_page_undecodable(&self, position: u32) {
+    /// The caller found the file of page `position` there but not decodable. A cached page is
+    /// dropped; a downloaded one makes the session open the download again, which pauses a
+    /// broken record, and read online from then on.
+    pub async fn report_page_undecodable(&self, position: u32) {
         let session = self.shared.session().ok();
-        undecodable(session, position);
+        undecodable(session, position).await;
     }
 }
 
@@ -172,6 +182,22 @@ impl Drop for Screen {
 }
 
 impl Shared {
+    /// The session, the epoch it belongs to and a receiver of the epoch, read under one lock.
+    /// Every change of the session or of the epoch happens under that lock.
+    fn pinned(&self) -> Result<Pinned, PageError> {
+        let current = locked(&self.current);
+        let session = current.open_session();
+        let epoch = *self.epoch.borrow();
+        let changes = self.epoch.subscribe();
+        drop(current);
+        let session = session?;
+        Ok(Pinned {
+            session,
+            epoch,
+            changes,
+        })
+    }
+
     /// The session of the chapter that is open.
     fn session(&self) -> Result<Arc<Session>, PageError> {
         locked(&self.current).open_session()
@@ -256,20 +282,30 @@ fn adopt(current: &mut Current, session: Session) -> State {
 }
 
 /// The page, unless the chapter changes or the object closes first.
-async fn cancellable(
-    session: Arc<Session>,
-    position: u32,
-    (mut changes, epoch): (watch::Receiver<u64>, u64),
-) -> Result<PathBuf, PageError> {
+async fn cancellable(shared: &Shared, pinned: Pinned, position: u32) -> Result<PathBuf, PageError> {
+    let Pinned {
+        session,
+        epoch,
+        mut changes,
+    } = pinned;
     tokio::select! {
         answer = session.page(position) => answer,
-        _ = changes.wait_for(|now| *now != epoch) => Err(PageError::Closed),
+        _ = changes.wait_for(|now| *now != epoch) => Err(ended(shared)),
     }
 }
 
-fn undecodable(session: Option<Arc<Session>>, position: u32) {
+async fn undecodable(session: Option<Arc<Session>>, position: u32) {
     if let Some(each) = session {
-        each.report_undecodable(position);
+        each.report_undecodable(position).await;
+    }
+}
+
+/// Why a request in flight ended: the object closed, or only its chapter changed.
+fn ended(shared: &Shared) -> PageError {
+    if locked(&shared.current).is_open() {
+        PageError::Superseded
+    } else {
+        PageError::Closed
     }
 }
 

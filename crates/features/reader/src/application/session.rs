@@ -160,6 +160,7 @@ impl Session {
         }
     }
 
+    /// The plan changes here, and `loaded.source` does not: it stays the source at open time.
     async fn go_online(&self) {
         match self.ports.manifests.manifest(&self.chapter).await {
             Ok(found) => self.replace(Plan::Online(urls_of(&found.value.content))),
@@ -209,15 +210,37 @@ impl Session {
         let served = locked(&self.served).remove(&position);
         match served {
             Some(each) => self.ports.pages.missing(&each.request),
-            None => self.reopen_if_downloaded().await,
+            None => self.drop_download().await,
         }
+    }
+
+    /// A downloaded file that does not decode: the download is opened again, which pauses a
+    /// record that is damaged. One that still passes the length check has wrong bytes, which
+    /// `downloads` does not detect (#663): its record stays, and this session reads online.
+    async fn drop_download(&self) {
+        self.reopen_if_downloaded().await;
+        self.online_if_downloaded().await;
     }
 
     /// The caller found the file of page `position` there but not decodable. A page of the
     /// cache is dropped, and not asked for again in a loop (`gatuno-images` counts the reports).
-    pub fn report_undecodable(&self, position: u32) {
+    ///
+    /// A downloaded page was never served from the cache: its file is reported like a missing
+    /// one, so the download is opened again and a broken record is paused.
+    pub async fn report_undecodable(&self, position: u32) {
         let served = locked(&self.served).remove(&position);
-        undecodable(&*self.ports.pages, served);
+        match served {
+            Some(each) => undecodable(&*self.ports.pages, Some(each)),
+            None => self.drop_download().await,
+        }
+    }
+
+    async fn online_if_downloaded(&self) {
+        let plan = self.plan();
+        match &*plan {
+            Plan::Downloaded(_) => self.go_online().await,
+            Plan::Online(_) => (),
+        }
     }
 
     async fn reopen_if_downloaded(&self) {

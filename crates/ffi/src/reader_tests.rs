@@ -201,7 +201,7 @@ fn a_closed_screen_answers_closed_and_a_refusing_gate_is_a_shared_code() {
     let reader = wired(&runtime, &directory, gate.clone());
     let screen = reader.open(chapter(), None).unwrap();
     loaded(&runtime, || screen.state().unwrap());
-    screen.close().unwrap();
+    screen.finish().unwrap();
     assert_eq!(
         runtime.block_on(screen.page_file(0)),
         Err(ReaderPageError::Closed)

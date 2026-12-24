@@ -74,7 +74,9 @@ pub struct Loaded {
     pub title: Option<String>,
     /// Which reader to show.
     pub content_type: ContentType,
-    /// Where its pages come from.
+    /// Where its pages came from when the chapter opened. It is NOT live: a download that
+    /// breaks later moves the session online without changing this, so the UI must not read it
+    /// as where the pages come from now.
     pub source: Source,
     /// The pages of an image chapter, in reading order; none for the other types.
     pub pages: Vec<PageInfo>,
@@ -165,8 +167,11 @@ pub enum PageError {
     OutOfRange,
     /// No chapter is open: it is loading, not an image chapter, or it failed.
     NotLoaded,
-    /// The chapter changed or the object closed while the page was asked for.
+    /// The object closed while the page was asked for.
     Closed,
+    /// The chapter changed (change chapter or retry) while the page was asked for: the answer
+    /// belongs to a chapter that is no longer open, and the screen asks again for the new one.
+    Superseded,
     /// The server does not answer, and the page is not downloaded.
     Offline,
     /// The image is over the maximum size.

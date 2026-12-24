@@ -82,6 +82,23 @@ fn a_broken_download_falls_back_to_the_online_path_and_is_paused() {
 }
 
 #[test]
+fn a_downloaded_page_reported_undecodable_sends_the_session_online() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 2).await;
+        let files = download(&rig, 1, 2).await;
+        let screen = rig.reader.open(chapter(1), None);
+        settled(&screen).await;
+        let served = screen.page(0).await.expect("page");
+        assert!(files.contains(&served), "from the download");
+        screen.report_page_undecodable(0).await;
+        let page = screen.page(0).await.expect("read online");
+        assert!(!files.contains(&page), "from the page cache");
+        assert_eq!(page_requests(&rig.api).await, 1);
+    });
+}
+
+#[test]
 fn a_file_lost_after_the_chapter_opened_sends_the_session_online() {
     run(async {
         let rig = rig().await;
