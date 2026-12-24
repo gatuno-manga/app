@@ -33,7 +33,7 @@ gatuno-downloads = { path = "../domains/downloads", version = "0.1.0" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["rt", "time"] }
+tokio = { workspace = true, features = ["rt", "time", "sync"] }
 tracing.workspace = true
 
 # One line per capability crate, written once so the app-crate tasks add none (#539).
