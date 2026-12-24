@@ -416,6 +416,20 @@ destination has a "can be shown" mark (#408). `open` answers the error
 destination when the table marks the asked destination as one that cannot be
 shown (#551). #571 raises the fatal error global state only.
 
+**The global states** are the `GlobalState` value of the `global_state` module
+(#571), watchable like the navigation state and kept apart from it: the offline
+state (`HOME-O5`), the fatal error and the default settings detail
+(`SET-C17`). Offline is the reachability of `gatuno-http` while a server
+address is set; in the "no server" state it is online, so welcome shows no
+banner. The fatal error is none or one `ErrorCode`, set by one app-crate entry,
+`GlobalStates::raise_fatal`; the first code stays until the process ends. Its
+callers are Rust-side app-tier flows that reach a state the process cannot
+continue from; none exists yet, and an init error never reaches it (#564).
+The entry is not exported to Kotlin: a screen cannot raise it. The state offers
+the error screen (#593) the code only; Retry and a log export are not carried
+until #593 decides. The pop fallback (`READ-R4`) is the value `pop_fallback()`,
+home, read by the host.
+
 **No secret is a destination input.** The MFA challenge token is kept in
 memory in `gatuno-authentication` only and is never written to saved state
 (#408). The challenge destination carries the return target only. After

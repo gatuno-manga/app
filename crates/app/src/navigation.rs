@@ -111,6 +111,13 @@ pub struct Watch<T> {
     receiver: watch::Receiver<T>,
 }
 
+impl<T> Watch<T> {
+    /// A watch over `receiver`, for the other watchable states of this crate.
+    pub(crate) const fn new(receiver: watch::Receiver<T>) -> Self {
+        Self { receiver }
+    }
+}
+
 impl<T: Clone + Send + Sync> Watch<T> {
     /// The current value.
     #[must_use]
