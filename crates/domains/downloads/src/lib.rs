@@ -32,6 +32,13 @@
 //! (`DOWN-G2`). With the server unreachable the chapters wait for the connection and planning
 //! stops (`DOWN-O3`), and go on when `http` reports it reachable.
 //!
+//! The network rule of each book type (`DOWN-C13`) is read from `preferences` and the kind of
+//! network from `device`, both as values that change. A queued chapter whose rule is "Wi-Fi only"
+//! on a metered network waits for the unmetered network (`DOWN-G3`: the cause is named for the
+//! rule, not for Wi-Fi), and goes on when the rule or the network changes. A running chapter
+//! ends the file in transfer and holds before the next one (`DOWN-G4`); the files it finished
+//! stay.
+//!
 //! [`Engine::run`] runs under the scope of the session: [`Engine::cancel`] drops every transfer
 //! of a scope with its temporary file, and a write that comes after the session ended is
 //! refused. [`Downloads::totals`] and [`Downloads::totals_of`] are the count and the size
@@ -52,13 +59,14 @@ pub mod application;
 pub mod domain;
 
 pub use adapters::{
-    ContentCatalog, ContentManifests, ContentStored, DiskFiles, DiskSink, HttpNetwork, HttpReach,
-    SessionScopes, StoredRecords, sources_of,
+    ContentCatalog, ContentKinds, ContentManifests, ContentStored, DevicePolicy, DiskFiles,
+    DiskSink, HttpNetwork, HttpReach, SessionScopes, StoredRecords, sources_of,
 };
 pub use application::{
     AlreadyRunning, Applied, Cancelled, Downloads, Engine, Gear, Ports, Reading, Reconciled, Watch,
 };
 pub use domain::{Availability, Damage, Downloaded, DownloadedFile, Opened, StoredManifests};
+pub use domain::{Bearer, Kinds, Policy, PolicyWatch, Terms, Verdict};
 pub use domain::{
     Body, FetchFailure, Incoming, Limits, Link, MIN_FREE, Manifests, Network, Partial, PlanFailure,
     Reach, ReachWatch, Scopes, Sink, Source, WriteFailure, has_room, is_complete,
@@ -74,7 +82,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gatuno_content::{Content, CoverKeeper};
+use gatuno_device::Device;
 use gatuno_http::Http;
+use gatuno_preferences::Settings;
 use gatuno_session::Session;
 use gatuno_store::{Database, MigrationSet, Migrations, Tier};
 
@@ -125,6 +135,10 @@ pub struct TransferWiring {
     pub session: Arc<Session>,
     /// The download directory, the one of [`Wiring::directory`].
     pub directory: PathBuf,
+    /// The settings whose download rules the engine applies (`DOWN-C13`).
+    pub settings: Arc<Settings>,
+    /// The device whose network the shell feeds.
+    pub device: Arc<Device>,
 }
 
 impl Engine {
@@ -133,6 +147,8 @@ impl Engine {
     #[must_use]
     pub fn build(downloads: Arc<Downloads>, wiring: TransferWiring) -> Self {
         let gear = Gear {
+            kinds: Arc::new(ContentKinds::new(Arc::clone(&wiring.content))),
+            policy: Arc::new(DevicePolicy::new(wiring.settings, wiring.device)),
             manifests: Arc::new(ContentManifests::new(wiring.content)),
             network: Arc::new(HttpNetwork::new(Arc::clone(&wiring.http))),
             sink: Arc::new(DiskSink::new(wiring.directory)),

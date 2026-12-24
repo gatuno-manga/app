@@ -16,7 +16,9 @@ workspace = true
 [dependencies]
 gatuno-core = { path = "../../core", version = "0.1.0" }
 gatuno-content = { path = "../content", version = "0.1.0" }
+gatuno-device = { path = "../../capabilities/device", version = "0.1.0" }
 gatuno-http = { path = "../../capabilities/http", version = "0.1.0" }
+gatuno-preferences = { path = "../preferences", version = "0.1.0" }
 gatuno-session = { path = "../../capabilities/session", version = "0.1.0" }
 gatuno-store = { path = "../../capabilities/store", version = "0.1.0" }
 # The free space of the download directory, without `unsafe`: the version `gatuno-images` and
@@ -33,6 +35,7 @@ gatuno-session = { path = "../../capabilities/session", version = "0.1.0", featu
 gatuno-store = { path = "../../capabilities/store", version = "0.1.0", features = ["test-support"] }
 gatuno-images = { path = "../../capabilities/images", version = "0.1.0", features = ["test-support"] }
 gatuno-preferences = { path = "../preferences", version = "0.1.0" }
+gatuno-device = { path = "../../capabilities/device", version = "0.1.0", features = ["test-support"] }
 gatuno-core = { path = "../../core", version = "0.1.0" }
 gatuno-testkit = { path = "../../testkit", version = "0.1.0" }
 serde_json.workspace = true

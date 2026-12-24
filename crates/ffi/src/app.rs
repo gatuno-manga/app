@@ -3,7 +3,7 @@
 //! Empty until the crate's own task fills it: records, objects and error mapping go here and
 //! in no other file.
 
-use gatuno_app::bootstrap::Landing;
+use gatuno_app::bootstrap::{FirstSetup, Landing};
 
 use crate::gate::Gate;
 
@@ -16,16 +16,28 @@ pub struct App {
         expect(dead_code, reason = "#551 reads the landing through it")
     )]
     inner: gatuno_app::App,
-    _gate: Gate,
+    gate: Gate,
+    setup: FirstSetup,
 }
 
 impl App {
     /// Builds the object over the crate's own.
-    pub(crate) const fn build(gate: Gate, landing: Landing) -> Self {
+    pub(crate) const fn build(gate: Gate, landing: Landing, setup: FirstSetup) -> Self {
         Self {
             inner: gatuno_app::App::build(landing),
-            _gate: gate,
+            gate,
+            setup,
         }
+    }
+
+    /// The gate the commands of this object pass.
+    pub(crate) const fn gate(&self) -> &Gate {
+        &self.gate
+    }
+
+    /// What first set-up runs over, for a command that moves it into its task.
+    pub(crate) fn first_set_up_handle(&self) -> FirstSetup {
+        self.setup.clone()
     }
 
     /// The landing input the crate holds.

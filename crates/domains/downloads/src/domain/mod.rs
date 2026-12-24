@@ -6,6 +6,7 @@ pub mod limits;
 pub mod ports;
 pub mod reading;
 pub mod record;
+pub mod rules;
 pub mod state;
 pub mod transfer;
 
@@ -17,6 +18,7 @@ pub use crate::domain::reading::{
     Availability, Damage, Downloaded, DownloadedFile, Opened, StoredManifests,
 };
 pub use crate::domain::record::{Held, Record, Selection, Summary, Tally, Totals};
+pub use crate::domain::rules::{Bearer, Kinds, Policy, PolicyWatch, Terms, Verdict};
 pub use crate::domain::state::{
     Change, Completeness, Event, Failure, Integrity, Progress, Queued, Refused, Request, State,
     Waiting, event, reconcile, request,

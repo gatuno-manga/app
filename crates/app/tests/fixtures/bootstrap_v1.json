@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "server": "https://gatuno.example/api",
+  "device_id": "123e4567-e89b-12d3-a456-426614174000",
+  "marker": {
+    "server": "https://other.example",
+    "landing": "home"
+  },
+  "landing": "sign_in",
+  "shell_cleanup": "pending",
+  "clear_session": "pending"
+}

@@ -740,7 +740,7 @@ and no caller writes the file another way. Its fields (#402):
   in step 4 and resets it. So does a later sign-in whose tokens are saved
   (see [Sign-in and sign-out](#sign-in-and-sign-out)).
 
-**The acknowledge** is one call of `bootstrap.rs` (#402): one atomic rewrite
+**The acknowledge** is one call of the `bootstrap` module (#402): one atomic rewrite
 sets the landing field and the "shell clean-up pending" field to none and
 changes no other field. The acknowledge command of #552 is its only caller,
 and the shell calls that command in #573. The call changes the file only. It
@@ -751,6 +751,30 @@ A missing file means first start: no server and no marker. An unreadable file,
 or a version above the one the app knows, fails start with a typed init error
 and leaves the file untouched. A field the app does not know is kept unchanged
 by every rewrite. A missing known field reads as its default.
+
+*Format (#402).* The file is `bootstrap.json` in the directory of the config
+record, one JSON object. Every field is a string, a number or `null`; there is
+no Boolean field. `version` is `1` (a missing one reads as 1; `0` or anything
+that is not an integer is unreadable). `server` is the address as text or
+`null`. `device_id` is the id, written by the first write. `marker` is `null`
+or `{"server": ..., "landing": "sign_in" | "home"}`. `landing` is `null`,
+`"sign_in"` or `"home"`. `shell_cleanup` and `clear_session` are `null` or
+`"pending"`. A field of the wrong type, an address that is not a server
+address, or a malformed object is an unreadable file. A rewrite reads the file
+first and writes nothing when it cannot: an unreadable or newer file is never
+replaced (the rule of the settings file, #692). The write goes to
+`bootstrap.json.tmp` beside it, is synced and renamed over it; a failure before
+the rename removes the temporary file and leaves the old one. The device id is
+stored by the first write and has no setter, so no rewrite changes it. The call
+to read the file once is the filesystem-only entry; the typed calls are the set
+and the reset of "clear session pending" (#555), the acknowledge (#552, #573)
+and a general `update` that the marker write (#554) and the write of recovery
+(#552) use, so all of them hold the one lock.
+
+The higher-version rule is stricter than the settings file's (see
+[Open questions](#open-questions)): the app fails start on a version above 1,
+because the file holds the server address and the pending change, and
+guessing them from a newer layout could send credentials to the wrong server.
 
 **The device id.** Rust cannot read `ANDROID_ID`, so the shell supplies a
 candidate, derived as v0.4.1 does: SHA-256 of `ANDROID_ID` into a UUID, or a
@@ -794,7 +818,33 @@ against it. The provisional value is not above the newest api release that
 exists when #402 lands, so the probe refuses no server that device
 verification (#490) can use. The probe with the final value is checked once
 on the release candidate (#497). The probe takes the minimum as an argument,
-so its rule is tested for any value. Later code assumes
+so its rule is tested for any value.
+
+*What the probe reads (#402).* The liveness answer is a JSON object whose
+`version` field is the api version as text, `major.minor.patch` with an optional
+leading `v`; a pre-release or build suffix after `-` or `+` is ignored, so a
+release candidate counts as its release. The answer passes only on HTTP 200 (a
+204 does not). A 200 that is not a JSON object is "not a Gatuno server"; a JSON
+object with no readable `version` predates the field and is "server too old".
+The typed failures are: invalid URL (before any request), unreachable (no
+route, refused connection, timeout, a 502, 503 or 504), not a Gatuno server
+(any other status, or an answer that is not the liveness object), TLS (the
+platform verifier refused the certificate) and server too old. If the api does
+not carry the field yet, the author files an api issue and it blocks #496, not
+#402. The probe sends the full-URL request of `http` to
+`<address>/health/liveness`, so the base path is kept, and it works while
+`http` has no server. It adds no credentials of its own: the origin rule of
+`http` gives them only to the configured server's origin, so while `http` has
+no server none are sent, and a probe of another path on the origin of the
+configured server (the server change, #572) carries what the app already holds
+for that origin.
+
+*When it runs.* The api version is checked at first set-up and at a server
+change only, as the risks list accepts; the minimum is not checked again at a
+later start. The value of the constant is provisional (1.0.0, not above the
+newest release when #402 landed) and #496 sets the final one.
+
+Later code assumes
 what that release gives (server stamps, a status per pushed row, the broker
 fields) and has no path for a server without them.
 

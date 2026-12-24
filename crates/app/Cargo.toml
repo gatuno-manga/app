@@ -30,6 +30,8 @@ gatuno-account = { path = "../domains/account", version = "0.1.0" }
 gatuno-content = { path = "../domains/content", version = "0.1.0" }
 gatuno-progress = { path = "../domains/progress", version = "0.1.0" }
 gatuno-downloads = { path = "../domains/downloads", version = "0.1.0" }
+serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "time"] }
 tracing.workspace = true
