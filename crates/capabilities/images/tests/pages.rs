@@ -693,13 +693,30 @@ fn a_page_that_does_not_decode_is_fetched_again_once() {
         let first = rig.fetch("p1").await;
         leave(&first, &bad_blocks());
         assert_eq!(rig.fetch("p1").await, first, "the length cannot tell");
-        rig.images.page_undecodable(&page("p1"));
+        rig.images.page_undecodable(&page("p1"), &first);
         let again = rig.fetch("p1").await;
         assert_eq!(std::fs::read(&again).expect("file"), PNG);
         assert_eq!(requests(&api, "/p1").await, 2);
         leave(&again, &bad_blocks());
-        rig.images.page_undecodable(&page("p1"));
+        rig.images.page_undecodable(&page("p1"), &again);
         assert_eq!(rig.fetch("p1").await, again);
         assert_eq!(requests(&api, "/p1").await, 2, "never in a loop");
+    });
+}
+
+#[test]
+fn a_report_for_a_replaced_page_file_keeps_the_good_file_and_the_chance() {
+    scenario!(|api| {
+        serve_images(&api, &["/p1"]).await;
+        let rig = Rig::new(&api);
+        let first = rig.fetch("p1").await;
+        leave(&first, &bad_blocks());
+        let other = first.with_file_name("other");
+        rig.images.page_undecodable(&page("p1"), &other);
+        assert_eq!(rig.fetch("p1").await, first, "not the stored file");
+        assert_eq!(requests(&api, "/p1").await, 1);
+        rig.images.page_undecodable(&page("p1"), &first);
+        assert_eq!(std::fs::read(rig.fetch("p1").await).expect("file"), PNG);
+        assert_eq!(requests(&api, "/p1").await, 2, "the chance was not spent");
     });
 }

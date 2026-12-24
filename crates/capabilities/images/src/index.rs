@@ -127,8 +127,8 @@ impl Index {
         }
     }
 
-    /// The stored file of `key`, marked as used. A row whose file is gone, or has not the bytes
-    /// the row says, is dropped with what is left of the file.
+    /// The stored file of `key`, marked as used. A row whose file is gone, has not the bytes
+    /// the row says, or starts with zeros, is dropped with what is left of the file.
     #[must_use]
     pub fn find(&self, key: &str) -> Option<Stored> {
         let found = self.look_up(&self.database.connection(), key);
@@ -166,30 +166,42 @@ impl Index {
         sized && !zeroed_head(&path)
     }
 
-    /// Drops the row of `key` and its file because a decoder could not read it, so the next
-    /// request downloads it. It does so once per key: a file the server really serves broken
-    /// is not downloaded in a loop, so a second report for the key keeps what is there.
-    pub fn forget_undecodable(&self, key: &str) {
-        let connection = self.database.connection();
-        let first = self
+    /// Drops the row of `key` and its file because a decoder could not read `file`, the file
+    /// the store answered for it, so the next request downloads it.
+    ///
+    /// The report is for that file: when the row is gone, or a newer download replaced the
+    /// file, the report is stale and does nothing, and it spends nothing. A report that drops
+    /// a row does so once per key for the life of the process, and is not cleared by a
+    /// re-download, since a good one cannot be told from a broken one here: a file the server
+    /// really serves broken is not downloaded in a loop, so a second report keeps what is there.
+    pub fn forget_undecodable(&self, key: &str, file: &Path) {
+        let dropped = self.drop_undecodable(&self.database.connection(), (key, file));
+        dropped.unwrap_or_else(|failure| logged(&failure));
+    }
+
+    fn drop_undecodable(
+        &self,
+        connection: &Connection,
+        (key, file): (&str, &Path),
+    ) -> Result<(), Failure> {
+        let entry = self.rows(connection).entry_of(key)?;
+        let reported = entry.filter(|entry| self.file(entry.row_id) == file);
+        let first = reported.filter(|_| self.first_report(key));
+        first.map_or(Ok(()), |entry| self.forget(connection, entry.row_id))
+    }
+
+    /// Notes the report of `key`; whether it is the first.
+    fn first_report(&self, key: &str) -> bool {
+        let mut reported = self
             .undecodable
             .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(key.to_owned());
-        let dropped = first.then(|| self.drop_row(&connection, key));
-        dropped
-            .unwrap_or(Ok(()))
-            .unwrap_or_else(|failure| logged(&failure));
+            .unwrap_or_else(PoisonError::into_inner);
+        reported.insert(key.to_owned())
     }
 
-    fn drop_row(&self, connection: &Connection, key: &str) -> Result<(), Failure> {
-        let entry = self.rows(connection).entry_of(key)?;
-        entry.map_or(Ok(()), |entry| self.forget(connection, entry.row_id))
-    }
-
-    /// Drops the row of `key` when its file is gone or has not the bytes the row says, with
-    /// what is left of the file, so the next request downloads it. A whole file is kept, and
-    /// so is its place in the recency order.
+    /// Drops the row of `key` when its file is gone, has not the bytes the row says, or starts
+    /// with zeros, with what is left of the file, so the next request downloads it. A whole
+    /// file is kept, and so is its place in the recency order.
     pub fn forget_missing(&self, key: &str) {
         let dropped = self.drop_missing(&self.database.connection(), key);
         dropped.unwrap_or_else(|failure| logged(&failure));
@@ -598,10 +610,12 @@ fn write_file(path: &Path, body: &[u8]) -> Result<(), FileError> {
 /// Whether the file starts with a run of zeros, which no image does. An unreadable file does
 /// not: the length check owns that case.
 fn zeroed_head(path: &Path) -> bool {
-    let mut head = [0_u8; 16];
-    let read = File::open(path).and_then(|mut file| file.read(&mut head));
-    let read = read.ok().and_then(|count| head.get(..count));
-    read.is_some_and(|read| !read.is_empty() && read.iter().all(|byte| *byte == 0))
+    let read = File::open(path).and_then(|mut file| {
+        let size = file.metadata()?.len().min(16);
+        let mut head = vec![0_u8; usize::try_from(size).unwrap_or(16)];
+        file.read_exact(&mut head).map(|()| head)
+    });
+    read.is_ok_and(|head| !head.is_empty() && head.iter().all(|byte| *byte == 0))
 }
 
 fn discard_old(path: Option<PathBuf>) {

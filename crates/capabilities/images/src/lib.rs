@@ -30,7 +30,7 @@ pub mod flight;
 pub mod index;
 
 use std::fmt::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 #[cfg(feature = "test-support")]
 use std::sync::atomic::AtomicU64;
@@ -343,26 +343,29 @@ impl Images {
     /// Takes note that the file [`Images::page`] answered for `page` was not there when it was
     /// decoded. That is a miss: the next request for the page downloads it, once, whoever
     /// reports it and however often. A file that is there with the bytes it was stored with is
-    /// kept; one that was cut short, as a power loss can leave it, is dropped as a missing one.
+    /// kept, unless it starts with zeros; one that was cut short, as a power loss can leave it,
+    /// or that starts with zeros, is dropped as a missing one.
     pub fn page_missing(&self, page: &PageResource) {
         let key = self.page_key(&page.resource_id).ok();
         forget_missing(&self.inner.pages, key.as_deref());
     }
 
-    /// Takes note that the file [`Images::page`] answered for `page` is there but did not
-    /// decode: bad blocks of the right length, which only the decoder sees. The page is dropped
-    /// and the next request downloads it. That happens once per page: when the server serves it
-    /// broken, a second report keeps the file and nothing is fetched in a loop.
-    pub fn page_undecodable(&self, page: &PageResource) {
+    /// Takes note that `file`, the file [`Images::page`] answered for `page`, is there but did
+    /// not decode: bad blocks of the right length, which only the decoder sees. The page is
+    /// dropped and the next request downloads it. A report for another file than the stored
+    /// one, because a newer download replaced it, does nothing. A report that drops a page
+    /// counts once per page for the life of the process: when the server serves it broken, a
+    /// second report keeps the file and nothing is fetched in a loop.
+    pub fn page_undecodable(&self, page: &PageResource, file: &Path) {
         let key = self.page_key(&page.resource_id).ok();
-        forget_undecodable(&self.inner.pages, key.as_deref());
+        forget_undecodable(&self.inner.pages, key.as_deref(), file);
     }
 
-    /// The same as [`Images::page_undecodable`] for the file [`Images::path`] answered for
-    /// `resource`, a cover or any other image: dropped once, downloaded again at the next
-    /// request.
-    pub fn image_undecodable(&self, resource: &ImageResource) {
-        self.inner.covers.forget_undecodable(&resource.key());
+    /// The same as [`Images::page_undecodable`] for `file`, the file [`Images::path`] answered
+    /// for `resource`, a cover or any other image: dropped once, downloaded again at the next
+    /// request. A pinned cover stays pinned.
+    pub fn image_undecodable(&self, resource: &ImageResource, file: &Path) {
+        self.inner.covers.forget_undecodable(&resource.key(), file);
     }
 
     /// Whether the server answers, as `gatuno-http` knows it now.
@@ -427,9 +430,9 @@ fn forget_missing(pages: &Index, key: Option<&str>) {
 }
 
 /// With no server there is no key, and no page to forget.
-fn forget_undecodable(pages: &Index, key: Option<&str>) {
+fn forget_undecodable(pages: &Index, key: Option<&str>, file: &Path) {
     if let Some(key) = key {
-        pages.forget_undecodable(key);
+        pages.forget_undecodable(key, file);
     }
 }
 
