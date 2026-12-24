@@ -127,6 +127,11 @@ jobs:
           nix develop .#ci-native --command bash -c
           'cd android-native && ./gradlew :app:assembleDebug :app:processDebugManifest :app:processReleaseManifest'
 
+      # Builds the release library for both ABIs and its bindings (which must hold no
+      # probe symbol), then compiles :testing and :feature-api against them (#695).
+      - name: Compile :testing and :feature-api against the release bindings
+        run: nix develop .#ci-native --command just native-release-bindings
+
       # A dependency can add android:process through manifest merging.
       - name: Check merged manifests for android:process
         run: nix develop .#ci-native --command just check-android-process --require-merged
