@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gatuno_app::bootstrap::{self, Bootstrap};
+use gatuno_app::bootstrap::{self, Bootstrap, BootstrapFile, FirstSetup};
 use gatuno_app::config::{Config, CoverDir, PageCacheDir, SettingsFile};
 use gatuno_app::recovery;
 use gatuno_app::sign_out::{self, ClearSessionPending};
@@ -223,6 +223,7 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
 
     let each = Order { steps, gate };
     let landing = found.landing;
+    let file = BootstrapFile::new(&config);
     // `capabilities` takes the record, and `preferences` is built after it.
     let settings = Home {
         settings_file: config.settings_file.clone(),
@@ -233,11 +234,12 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
     let domains = domains(&capabilities, &each, &settings);
     let entries = Entries::new(capabilities.session.inner(), capabilities.http.inner());
     let wiring = wiring::start(&Handle::current(), &capabilities.device.inner(), &entries);
+    let setup = FirstSetup::new(file, capabilities.http.inner());
     Ok(Crates {
         capabilities,
         domains,
         features: features(&each),
-        app: Arc::new(app::App::build(each.gate_for("app"), landing)),
+        app: Arc::new(app::App::build(each.gate_for("app"), landing, setup)),
         wiring,
     })
 }
