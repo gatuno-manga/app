@@ -220,19 +220,35 @@ fn a_change_to_foreground_resumes_http_first_and_the_session_second() {
 }
 
 #[test]
-fn a_background_followed_at_once_by_a_foreground_gives_pause_resumed_resume() {
+fn a_background_followed_at_once_by_a_foreground_still_resumes() {
+    // The watch merges the two into one foreground: the foreground entries run all the same.
     let log = run(async {
         let world = world(AppState::Foreground, Reachability::Reachable, 600)?;
         secs(550).await;
-        // The refresh at 540 s failed and the token is inside its window, so a resume
-        // refreshes again.
+        // The merged value never paused the session, so its resume entry changes nothing a
+        // port could see; the probe of the "resumed" entry is what shows the entries ran.
         let before = world.log();
         world.set(AppState::Background);
-        millis(1).await;
         world.set(AppState::Foreground);
         millis(10).await;
-        let after = world.log();
-        Ok((before, after))
+        Ok((before, world.log()))
+    })
+    .expect("scenario");
+    assert_eq!(log.0, ["refresh"]);
+    assert_eq!(log.1, ["refresh", "probe"]);
+}
+
+#[test]
+fn a_background_and_a_foreground_the_task_sees_apart_give_pause_resumed_resume() {
+    let log = run(async {
+        let world = world(AppState::Foreground, Reachability::Reachable, 600)?;
+        secs(550).await;
+        world.set(AppState::Background);
+        millis(1).await;
+        let paused = world.log();
+        world.set(AppState::Foreground);
+        millis(10).await;
+        Ok((paused, world.log()))
     })
     .expect("scenario");
     assert_eq!(log.0, ["refresh"]);

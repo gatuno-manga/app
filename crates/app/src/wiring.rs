@@ -15,7 +15,9 @@
 //!
 //! The current values apply at start: a process that starts in the background pauses the
 //! session once. A start in the foreground and the network value at start call nothing, since
-//! both are the state the entries already assume and `http` probes at its own start.
+//! both are the state the entries already assume and `http` probes at its own start. Every
+//! wake-up to foreground calls the foreground entries, also when the state repeats, because
+//! the watch can merge a background and a foreground into one foreground.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
@@ -106,8 +108,12 @@ fn failed(entry: &'static str) {
 }
 
 /// Lifecycle changes are handled one at a time, in the order they arrived: this one task
-/// finishes both calls of a foreground before it reads the next value. A repeat of the state
-/// already applied (a new time, the same state) calls nothing.
+/// finishes both calls of a foreground before it reads the next value. The watch keeps only the
+/// newest value, so a background and a foreground that follow each other at once (a freeze, Doze)
+/// can reach this task as one foreground. For that reason every wake-up to foreground calls
+/// both entries, also when the state is the one applied last: they are safe to repeat.
+/// Background pauses only on a real transition (pausing twice is safe too, but there is
+/// nothing to gain).
 async fn lifecycle(mut watch: DeviceWatch<Lifecycle>, entries: Entries) {
     let mut applied = watch.current().state;
     if applied == AppState::Background {
@@ -118,12 +124,12 @@ async fn lifecycle(mut watch: DeviceWatch<Lifecycle>, entries: Entries) {
     }
 }
 
-/// Applies `next` when it differs from the state applied last; returns the state now applied.
+/// Applies `next`; returns the state now applied.
 fn step(applied: AppState, next: AppState, entries: &Entries) -> AppState {
-    match (applied == next, next) {
-        (true, _) => {}
-        (false, AppState::Background) => entries.pause(),
-        (false, AppState::Foreground) => entries.resume(),
+    match (applied, next) {
+        (AppState::Foreground, AppState::Background) => entries.pause(),
+        (_, AppState::Foreground) => entries.resume(),
+        (AppState::Background, AppState::Background) => {}
     }
     next
 }
