@@ -68,6 +68,6 @@ fn a_watcher_of_another_chapter_is_not_woken_by_a_change_that_leaves_its_value()
     let selection = Selection::Chapters(vec![chapter(1)]);
     fixture.request(Request::Download, &selection);
     let timeout = std::time::Duration::from_millis(100);
-    let waited = run(tokio::time::timeout(timeout, watch.changed()));
+    let waited = run(async { tokio::time::timeout(timeout, watch.changed()).await });
     assert!(waited.is_err());
 }
