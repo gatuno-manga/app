@@ -138,13 +138,16 @@ impl Engine {
         let _exclusive = Exclusive::take(&self.live).ok_or(AlreadyRunning)?;
         let scope = self.scope();
         let registration = self.operations.register(&scope);
-        let run = Run::new(Arc::clone(&self.shared), scope);
-        let ended = registration.run(drive(run)).await;
+        let mut run = Run::new(Arc::clone(&self.shared), scope);
+        let ended = registration.run(drive(&mut run)).await;
+        // Dropping a task set only asks its tasks to abort; they end, and their temporary files
+        // go, later. Waiting here makes a returned run mean that no transfer is left.
+        run.tasks.shutdown().await;
         Ok(ended.unwrap_or_else(|cancelled| cancelled))
     }
 }
 
-async fn drive(mut run: Run) -> Cancelled {
+async fn drive(run: &mut Run) -> Cancelled {
     run.reconcile();
     while run.is_current() {
         run.tick();
