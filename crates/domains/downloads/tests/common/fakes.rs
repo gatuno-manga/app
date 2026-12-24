@@ -197,3 +197,22 @@ impl Manifests for Counting {
         Box::pin(self.answer())
     }
 }
+
+/// Manifests whose planning panics, so the task of the chapter dies.
+#[derive(Debug, Default)]
+pub struct Panicking;
+
+impl Manifests for Panicking {
+    fn plan<'port>(
+        &'port self,
+        _chapter: &'port ChapterId,
+        _receive: Duration,
+    ) -> PortFuture<'port, Result<Vec<Source>, PlanFailure>> {
+        Box::pin(explode())
+    }
+}
+
+async fn explode() -> Result<Vec<Source>, PlanFailure> {
+    std::future::ready(()).await;
+    panic!("the manifest of the test panics")
+}

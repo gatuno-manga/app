@@ -4,6 +4,7 @@
 //! and the branches are free functions over a [`Task`].
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use gatuno_core::{ChapterId, RequestScope};
@@ -13,7 +14,7 @@ use crate::application::engine::Shared;
 use crate::domain::{
     Body, ByteCount, DownloadError, Event, Failure, FetchFailure, FileRecord, Finished, Incoming,
     Limits, Partial, PlanFailure, Progress, Source, Verdict, Waiting, WriteFailure, has_room,
-    is_complete,
+    is_complete, needed,
 };
 
 /// Why the work of a chapter stops before its end.
@@ -198,9 +199,16 @@ impl Task {
         let network = &self.shared.gear.network;
         let opened = network.open(&source.url, self.limits().file_receive).await;
         let Incoming { declared, mut body } = opened.map_err(Try::of)?;
+        let incoming = declared.or(source.size);
+        let reservation = Reservation::take(&self.shared.reserved, incoming);
+        // The file is judged with what the transfers already running declared, so that four
+        // chapters cannot each take the last of the room. A transfer's declared length stays
+        // reserved while it writes, and the disk already shows its written bytes as used, so
+        // the check is on the cautious side.
+        let others = reservation.others();
         let room = has_room(
             self.shared.gear.sink.free(),
-            declared.or(source.size),
+            Some(needed(incoming, others)),
             self.limits(),
         );
         room.then_some(()).ok_or(FULL)?;
@@ -212,6 +220,36 @@ impl Task {
             .then_some(())
             .ok_or(Try::Again(FetchFailure::Unknown))?;
         partial.finish(&source.name).await.map_err(Try::written)
+    }
+}
+
+/// Bytes held back for a file in transfer; dropping it gives them back.
+struct Reservation<'held> {
+    held: &'held AtomicU64,
+    bytes: u64,
+    others: u64,
+}
+
+impl<'held> Reservation<'held> {
+    fn take(held: &'held AtomicU64, incoming: Option<ByteCount>) -> Self {
+        let bytes = incoming.map_or(0, ByteCount::get);
+        let others = held.fetch_add(bytes, Ordering::SeqCst);
+        Self {
+            held,
+            bytes,
+            others,
+        }
+    }
+
+    /// What the transfers that reserved before this one hold.
+    const fn others(&self) -> ByteCount {
+        ByteCount::new(self.others)
+    }
+}
+
+impl Drop for Reservation<'_> {
+    fn drop(&mut self) {
+        self.held.fetch_sub(self.bytes, Ordering::SeqCst);
     }
 }
 

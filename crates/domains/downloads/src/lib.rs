@@ -69,7 +69,7 @@ pub use domain::{Availability, Damage, Downloaded, DownloadedFile, Opened, Store
 pub use domain::{Bearer, Kinds, Policy, PolicyWatch, Terms, Verdict};
 pub use domain::{
     Body, FetchFailure, Incoming, Limits, Link, MIN_FREE, Manifests, Network, Partial, PlanFailure,
-    Reach, ReachWatch, Scopes, Sink, Source, WriteFailure, has_room, is_complete,
+    Reach, ReachWatch, Scopes, Sink, Source, WriteFailure, has_room, is_complete, needed,
 };
 pub use domain::{
     ByteCount, Catalog, CatalogError, CatalogPage, Change, Completeness, DownloadError, Event,
