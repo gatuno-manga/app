@@ -110,11 +110,10 @@ fn liveness_status(status: u16) -> Mock {
         .respond_with(ResponseTemplate::new(status))
 }
 
+/// The requests the mock got apart from the client's background liveness probe, which reaches the
+/// route of the mock on its own schedule and so makes a raw count a race (#743, #748).
 async fn seen(mock: &HttpMock) -> usize {
-    mock.server()
-        .received_requests()
-        .await
-        .map_or(0, |all| all.len())
+    mock.requests_without_probe().await.len()
 }
 
 const FLOOR: ApiVersion = ApiVersion::new(1, 5, 0);
@@ -735,14 +734,20 @@ fn a_certificate_the_platform_does_not_trust_is_a_tls_failure() {
 /// The headers of the one request the probe sent, and the base URL of the client afterwards.
 async fn headers_of_probe() -> Result<(Vec<String>, Option<ServerAddress>), Box<dyn Error>> {
     let mock = HttpMock::start_without_health().await;
-    liveness(r#"{"version":"1.9.0"}"#)
+    // Under a path of its own, so the client's background probe of the root cannot be mistaken for
+    // the one under test (#743).
+    Mock::given(method("GET"))
+        .and(path("/own/health/liveness"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_raw(r#"{"version":"1.9.0"}"#, "application/json"),
+        )
         .mount(mock.server())
         .await;
     let client = client_without_server(&mock)?;
-    probe(&client, &mock.uri(), FLOOR)
+    probe(&client, &format!("{}/own", mock.uri()), FLOOR)
         .await
         .map_err(|error| error.to_string())?;
-    let requests = mock.server().received_requests().await.ok_or("recorded")?;
+    let requests = mock.requests_to("/own/health/liveness").await;
     let [only] = requests.as_slice() else {
         return Err("one request".into());
     };
@@ -794,6 +799,8 @@ fn first_set_up_saves_the_url_and_leaves_the_no_server_state_with_no_restart() {
     assert_eq!(status, 200);
 }
 
+const OTHER_LIVENESS: &str = "/other/health/liveness";
+
 async fn set_up_twice(
     dir: &Path,
 ) -> Result<(Result<(), FirstSetupError>, Vec<u8>, Vec<u8>, usize, usize), Box<dyn Error>> {
@@ -804,7 +811,8 @@ async fn set_up_twice(
         .await
         .map_err(|error| error.to_string())?;
     let before = std::fs::read(file_path(dir))?;
-    let requests = seen(&scene.mock).await;
+    // The second address has a path of its own: a probe of it would be the only request there,
+    // whatever the background probe of the client does at the root (#743).
     let again = scene
         .setup
         .run(&format!("{}/other", scene.mock.uri()))
@@ -813,8 +821,8 @@ async fn set_up_twice(
         again,
         before,
         std::fs::read(file_path(dir))?,
-        requests,
-        seen(&scene.mock).await,
+        0,
+        scene.mock.request_count(OTHER_LIVENESS).await,
     ))
 }
 
@@ -826,18 +834,24 @@ fn a_second_first_set_up_fails_and_changes_nothing() {
 
     assert_eq!(again, Err(FirstSetupError::AlreadySet));
     assert_eq!(before, after);
-    assert_eq!(requests_before, requests_after);
+    assert_eq!(
+        requests_before, requests_after,
+        "a probe of the second address"
+    );
 }
 
 async fn set_up_over_saved(
     dir: &Path,
 ) -> Result<(Result<(), FirstSetupError>, Option<ServerAddress>, usize), Box<dyn Error>> {
     let scene = scene(dir, "1.18.1").await?;
-    let result = scene.setup.run(&scene.mock.uri()).await;
+    let result = scene
+        .setup
+        .run(&format!("{}/other", scene.mock.uri()))
+        .await;
     Ok((
         result,
         scene.client.base_url().cloned(),
-        seen(&scene.mock).await,
+        scene.mock.request_count(OTHER_LIVENESS).await,
     ))
 }
 
