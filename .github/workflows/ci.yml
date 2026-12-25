@@ -74,8 +74,13 @@ jobs:
 
   # New stack (android-native + Rust core), in the lean `ci-native` shell
   # (JDK 17, Android SDK/NDK, cargo-ndk; no Flutter). release.yml is unaffected.
-  native-check:
-    name: ci / native-check
+  #
+  # `just native-check` is split in four parallel jobs below, each a set of its recipes, and
+  # `ci / native-check` (the required check, #505) passes only when all four do. The parts are
+  # the recipes of `just native-check` (rust-check = rust-check-static + rust-check-test); when
+  # that recipe gains a prerequisite, add it to a part here.
+  native-check-rust-static:
+    name: ci / native-check-rust-static
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -89,9 +94,78 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # Rust gate, Kotlin lints and tests, android:process guard on source manifests.
-      - name: Run native checks
-        run: nix develop .#ci-native --command just native-check
+      # Format, clippy (host and Android), guards, architecture boundaries, generated theme.
+      - name: Run the static Rust checks and the design tokens
+        run: nix develop .#ci-native --command just rust-check-static design-tokens
+
+  native-check-rust-test:
+    name: ci / native-check-rust-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # lfs: gradle-wrapper.jar is an LFS object; without it ./gradlew fails.
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+
+      - uses: ./.github/actions/setup-native
+        id: native
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Tests of the workspace and its feature runs, one run of each benchmark.
+      - name: Run the Rust tests
+        run: nix develop .#ci-native --command just rust-check-test
+
+  native-check-kotlin-lint:
+    name: ci / native-check-kotlin-lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # lfs: gradle-wrapper.jar is an LFS object; without it ./gradlew fails.
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+
+      - uses: ./.github/actions/setup-native
+        id: native
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # detekt, ktlint and the tests of the custom detekt rules.
+      - name: Run detekt, ktlint and the detekt rule tests
+        run: nix develop .#ci-native --command just kotlin-lint
+
+      # Even after a failure: a run that died on a download keeps what it fetched (#670, #721).
+      - name: Save Gradle cache
+        if: always() && steps.native.outputs.gradle-cache-key != ''
+        uses: ./.github/actions/save-native-cache
+        with:
+          key: ${{ steps.native.outputs.gradle-cache-key }}
+
+  native-check-kotlin-test:
+    name: ci / native-check-kotlin-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # lfs: gradle-wrapper.jar is an LFS object; without it ./gradlew fails.
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+
+      - uses: ./.github/actions/setup-native
+        id: native
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # Unit tests (builds the Rust core), android:process guard on source manifests, feature discovery.
+      - name: Run the Gradle unit tests and the source guards
+        # Three invocations: `check-android-process` takes variadic arguments, so a recipe
+        # named after it on the same command line would be passed to it, not run.
+        run: |
+          nix develop .#ci-native --command just kotlin-test
+          nix develop .#ci-native --command just check-android-process
+          nix develop .#ci-native --command just feature-sample-check
 
       # Even after a failure: a run that died on a download keeps what it fetched (#670, #721).
       - name: Save Gradle cache
@@ -105,12 +179,34 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: native-check-test-reports
+          name: native-check-kotlin-test-reports
           path: |
             android-native/**/build/reports/tests/
             android-native/**/build/test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  # The required check keeps its name (#505) and reports on every run: it fails when a part
+  # failed, was cancelled or was skipped.
+  native-check:
+    name: ci / native-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: always()
+    needs:
+      - native-check-rust-static
+      - native-check-rust-test
+      - native-check-kotlin-lint
+      - native-check-kotlin-test
+    steps:
+      - name: Require every part of native-check
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for r in $RESULTS; do
+            [ "$r" = success ] || { echo "::error::a part of native-check ended as $r"; exit 1; }
+          done
 
   native-build:
     name: ci / native-build
