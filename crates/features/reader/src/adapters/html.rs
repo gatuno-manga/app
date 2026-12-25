@@ -15,7 +15,7 @@ use html5ever::tokenizer::{
     BufferQueue, Tag, TagKind, Token, TokenSink, TokenSinkResult, Tokenizer, TokenizerOpts,
 };
 
-use crate::domain::{Builder, Document, Event, Kind, ListKind, Opening};
+use crate::domain::{Builder, Document, Event, Kind, ListKind, ListStart, Opening};
 
 /// The tags the adapter tracks, so an end tag knows what it closes.
 const TRACKED: [&str; 27] = [
@@ -191,6 +191,9 @@ fn start_tag(state: &mut State, tag: &Tag) -> TokenSinkResult<()> {
         state.mode = Mode::Skipping;
         return TokenSinkResult::RawData(*raw);
     }
+    if name == "code" && state.pre > 0 {
+        name_language(state, tag);
+    }
     match opening(state.pre, name, tag) {
         Some(found) => open_tag(state, name, found),
         None => other_tag(state, name, tag),
@@ -198,9 +201,16 @@ fn start_tag(state: &mut State, tag: &Tag) -> TokenSinkResult<()> {
     TokenSinkResult::Continue
 }
 
+/// The `code` of a `pre` names the language, as `CommonMark` writes a fence in HTML.
+fn name_language(state: &mut State, tag: &Tag) {
+    if let Some(name) = language(tag) {
+        state.builder.push(Event::Language(name));
+    }
+}
+
 fn open_tag(state: &mut State, name: &str, found: Opening<'_>) {
     track(state, name, found);
-    if found == Opening::CodeBlock {
+    if matches!(found, Opening::CodeBlock(_)) {
         state.pre = state.pre.saturating_add(1);
         state.mode = Mode::AfterPre;
     }
@@ -233,10 +243,10 @@ fn other_tag(state: &mut State, name: &str, tag: &Tag) {
 /// What the tag opens, when it is one the model has. Inside a `pre` the inline ones are
 /// plain text.
 fn opening<'src>(pre: usize, name: &str, tag: &'src Tag) -> Option<Opening<'src>> {
-    block_opening(name).or_else(|| inline_opening(name, tag).filter(|_| pre == 0))
+    block_opening(name, tag).or_else(|| inline_opening(name, tag).filter(|_| pre == 0))
 }
 
-fn block_opening(name: &str) -> Option<Opening<'static>> {
+fn block_opening<'src>(name: &str, tag: &'src Tag) -> Option<Opening<'src>> {
     Some(match name {
         "h1" => Opening::Heading(1),
         "h2" => Opening::Heading(2),
@@ -247,9 +257,9 @@ fn block_opening(name: &str) -> Option<Opening<'static>> {
         "p" => Opening::Paragraph,
         "blockquote" => Opening::Quote,
         "ul" | "menu" | "dir" => Opening::List(ListKind::Bulleted),
-        "ol" => Opening::List(ListKind::Numbered),
+        "ol" => Opening::List(ListKind::Numbered(list_start(attribute(tag, "start")))),
         "li" => Opening::Item,
-        "pre" => Opening::CodeBlock,
+        "pre" => Opening::CodeBlock(language(tag)),
         _ => return None,
     })
 }
@@ -308,12 +318,37 @@ const fn kind_of(found: Opening<'_>) -> Kind {
         Opening::Item => Kind::Item,
         Opening::Heading(_) => Kind::Heading,
         Opening::Paragraph => Kind::Paragraph,
-        Opening::CodeBlock => Kind::CodeBlock,
+        Opening::CodeBlock(_) => Kind::CodeBlock,
         Opening::Emphasis => Kind::Emphasis,
         Opening::Strong => Kind::Strong,
         Opening::CodeSpan => Kind::CodeSpan,
         Opening::Link(_) => Kind::Link,
     }
+}
+
+/// The number of a `start` attribute, read as HTML reads an integer: spaces before it and
+/// anything after its digits are ignored, and what is not a number is 1.
+fn list_start(value: &str) -> ListStart {
+    let text = value.trim_ascii_start();
+    let digits = text.strip_prefix(['-', '+']).unwrap_or(text);
+    let end = digits
+        .find(|chr: char| !chr.is_ascii_digit())
+        .unwrap_or(digits.len());
+    let sign = text.len().saturating_sub(digits.len());
+    let number = text.get(..sign.saturating_add(end)).unwrap_or_default();
+    number
+        .parse()
+        .map_or_else(|_| ListStart::default(), ListStart::new)
+}
+
+/// The language of the first `language-x` or `lang-x` class of the tag.
+fn language(tag: &Tag) -> Option<&str> {
+    let mut classes = attribute(tag, "class").split_ascii_whitespace();
+    classes.find_map(|class| {
+        class
+            .strip_prefix("language-")
+            .or_else(|| class.strip_prefix("lang-"))
+    })
 }
 
 /// The value of attribute `name`, empty when the tag has none.

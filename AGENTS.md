@@ -409,9 +409,9 @@ yet; remove the tag when that issue merges.
 - **Network and credentials.** Every request (API, covers, images, downloads,
   GraphQL, MQTT) goes through the Rust client; Kotlin never opens HTTP. The
   bearer token, cookies and device id go only to the configured server (its API
-  origin and the MQTT broker derived from the server URL); other-host images are
-  fetched without them and a redirect off the server drops them (#331 decisions
-  7 and 9a). A redirect from https to http is refused for every request
+  origin and the MQTT broker derived from the server URL); a redirect off the
+  server drops them (#331 decisions 7 and 9a). Images, downloaded files and
+  documents are in public storage: they are fetched `bare()`, from any host. A redirect from https to http is refused for every request
   (`HttpError::RedirectRefused`) unless the caller opts in with `allow_downgrade`
   (none does), and a probe of an address the user typed is `same_origin_only()`,
   `bare()` and has a `deadline()` (#738).

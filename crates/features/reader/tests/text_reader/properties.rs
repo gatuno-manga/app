@@ -1,6 +1,8 @@
 //! Properties: no input panics, and no model is deeper than the cap.
 
 use crate::common::{parse, references};
+use gatuno_core::{ChapterId, ServerAddress};
+use gatuno_reader::adapters::image_url;
 use gatuno_reader::domain::{ImageSource, LinkTarget, MAX_DEPTH, TextFormat};
 use proptest::prelude::*;
 
@@ -109,6 +111,34 @@ fn reference_allowed(reference: &str) -> bool {
     }
 }
 
+const HOST: &str = "https://host.example/api";
+const CHAPTER: &str = "c0000000-0000-4000-8000-000000000001";
+
+/// Whether `reference` resolves to nothing, or to a URL that is under the chapter unless the
+/// reference named a host itself.
+fn stays_under_its_chapter(reference: &str) -> bool {
+    let Ok(source) = ImageSource::new(reference) else {
+        return true;
+    };
+    let (Ok(server), Ok(chapter)) = (ServerAddress::new(HOST), ChapterId::new(CHAPTER)) else {
+        return false;
+    };
+    let base = format!("{HOST}/chapters/{CHAPTER}/");
+    let names_a_host = ["http://", "https://"]
+        .iter()
+        .any(|scheme| source.as_str().starts_with(scheme));
+    image_url(&server, &chapter, &source).is_none_or(|url| names_a_host || url.starts_with(&base))
+}
+
+/// References made of the pieces that mean something to a URL parser or a path normaliser.
+fn references_with_meaning() -> impl Strategy<Value = String> {
+    let piece = prop::sample::select(vec![
+        ".", "..", "/", "\\", ";", ":", "@", "?", "#", "%2e", "%2f", "%5c", "%25", "%3b", "%20",
+        "a", "//", "\t", " ", "\u{ff0e}", "\u{ff0f}", "\u{2025}",
+    ]);
+    prop::collection::vec(piece, 1..12).prop_map(|parts| parts.concat())
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
@@ -136,6 +166,11 @@ proptest! {
     #[test]
     fn every_reference_of_arbitrary_text_is_allowed(input in any::<String>()) {
         prop_assert!(references_allowed(&input));
+    }
+
+    #[test]
+    fn no_relative_reference_leaves_its_chapter(reference in references_with_meaning()) {
+        prop_assert!(stays_under_its_chapter(&reference));
     }
 
     #[test]
