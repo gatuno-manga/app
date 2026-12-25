@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use gatuno_core::RequestScope;
+use gatuno_core::{ErrorCode, RequestScope};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
@@ -172,11 +172,20 @@ impl Shared {
 
     /// The fetch of a sign-in. A failure keeps what is shown (`USER-C5`).
     pub(super) async fn fetch_quietly(&self, scope: &RequestScope) {
-        let fetched = self.refresh(scope).await;
-        fetched.map_or_else(note_failed_fetch, drop);
+        drop(self.refresh(scope).await);
     }
 
+    /// The one fetch every caller goes through, so the failure of each is noted here, once
+    /// (`USER-O1`).
     async fn refresh(&self, scope: &RequestScope) -> Result<Loaded, RefreshError> {
+        let refreshed = self.fetch(scope).await;
+        failure_of(&refreshed)
+            .into_iter()
+            .for_each(note_failed_fetch);
+        refreshed
+    }
+
+    async fn fetch(&self, scope: &RequestScope) -> Result<Loaded, RefreshError> {
         // Before the request is sent: the server can only read the profile later than this.
         let started = self.clock.now();
         let Loaded { profile, origin } = self.ports.profiles.refresh(scope).await?;
@@ -299,7 +308,23 @@ fn replace<T: PartialEq>(current: &mut T, next: T) -> bool {
     changed
 }
 
-/// On its own, because the macro alone reaches the complexity limit of a function.
+/// Why the server did not give the profile. The cached one answers only when it cannot be reached.
+const fn failure_of(refreshed: &Result<Loaded, RefreshError>) -> Option<RefreshError> {
+    match refreshed {
+        Ok(Loaded {
+            origin: Origin::Server,
+            ..
+        }) => None,
+        Ok(Loaded {
+            origin: Origin::Cache,
+            ..
+        }) => Some(RefreshError::Failed(ErrorCode::Offline)),
+        Err(error) => Some(*error),
+    }
+}
+
+/// On its own, because the macro alone reaches the complexity limit of a function. The typed
+/// error is all it says: nothing of the user, the address or the answer of the server.
 fn note_failed_fetch(error: RefreshError) {
-    tracing::debug!(?error, "the profile was not fetched after the sign-in");
+    tracing::debug!(?error, "the profile was not fetched");
 }
