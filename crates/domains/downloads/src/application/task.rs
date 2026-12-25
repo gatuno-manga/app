@@ -148,6 +148,8 @@ impl Task {
         let names = sources.iter().map(|source| source.name.clone()).collect();
         let planned = self.downloads().plan(&self.chapter, names);
         planned.map_err(|error| refused(&error))?;
+        let adopted = self.downloads().adopt(&self.chapter, sources);
+        adopted.map_err(|error| refused(&error))?;
         self.advance()
     }
 

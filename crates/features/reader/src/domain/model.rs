@@ -1,5 +1,7 @@
 //! The document model: what the renderer of a text chapter draws, and nothing else.
 
+use std::collections::HashSet;
+
 /// The deepest nesting a [`Document`] has, in levels.
 ///
 /// A block in a quote in a list is three levels, and a span inside a link inside a paragraph is
@@ -13,8 +15,8 @@ pub const MAX_INPUT_BYTES: usize = 2_097_152;
 /// The format a text chapter is written in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TextFormat {
-    /// HTML, read as a fragment: scripts, styles and attributes other than `href`, `src` and
-    /// `alt` are dropped.
+    /// HTML, read as a fragment: scripts, styles and attributes other than `href`, `src`, `alt`,
+    /// the `start` of a list and the language in the `class` of code are dropped.
     Html,
     /// `CommonMark`; raw HTML inside it is dropped.
     Markdown,
@@ -37,13 +39,74 @@ pub struct Document {
     pub blocks: Vec<Block>,
 }
 
+/// The largest [`ListStart`], above and below zero: the nine digits of a `CommonMark` marker.
+pub const MAX_LIST_START: i32 = 999_999_999;
+
+/// The longest [`CodeLanguage`], in bytes.
+pub const MAX_LANGUAGE_BYTES: usize = 32;
+
 /// The kind of a list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ListKind {
     /// Items with a bullet.
     Bulleted,
-    /// Items numbered from one.
-    Numbered,
+    /// Items numbered one by one from a start.
+    Numbered(ListStart),
+}
+
+/// The number of the first item of a numbered list, 1 unless the chapter says another. HTML
+/// allows zero and negative ones.
+///
+/// It is within [`MAX_LIST_START`] of zero, so the number of any item of a chapter fits an
+/// `i32`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ListStart(i32);
+
+impl ListStart {
+    /// The start `number`, or 1 when it is out of range.
+    #[must_use]
+    pub fn new(number: i64) -> Self {
+        let small = i32::try_from(number).ok();
+        small
+            .filter(|start| (-MAX_LIST_START..=MAX_LIST_START).contains(start))
+            .map_or_else(Self::default, Self)
+    }
+
+    /// The number.
+    #[must_use]
+    pub const fn get(self) -> i32 {
+        self.0
+    }
+}
+
+impl Default for ListStart {
+    fn default() -> Self {
+        Self(1)
+    }
+}
+
+/// The language a block of code says it is in, such as `rust` or `c++`, in lower case.
+///
+/// It is a short name of ASCII letters, digits and `+ - . _ #`, so what a chapter puts there
+/// cannot be a text of its own. It is not checked against a list of languages.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct CodeLanguage(String);
+
+impl CodeLanguage {
+    /// The language `name`, or `None` when it is empty, longer than [`MAX_LANGUAGE_BYTES`] or
+    /// holds another character.
+    #[must_use]
+    pub fn new(name: &str) -> Option<Self> {
+        let named = |byte: u8| byte.is_ascii_alphanumeric() || b"+-._#".contains(&byte);
+        let short = !name.is_empty() && name.len() <= MAX_LANGUAGE_BYTES;
+        (short && name.bytes().all(named)).then(|| Self(name.to_ascii_lowercase()))
+    }
+
+    /// The name.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 /// A reference that is not allowed: its scheme, its path or its characters.
@@ -72,8 +135,8 @@ impl LinkTarget {
 /// `\`, no `..` segment (also as `%2e%2e` or `..;x`), and no percent escape of `.`, `/`, `\`,
 /// `:`, `%` or a control character. Other escapes, such as `%20`, stay legal.
 ///
-/// The value is an opaque URL relative to the chapter base. A resolver resolves it as a URL
-/// against that base through the Rust HTTP client only, and never decodes it into a path, never
+/// The value is an opaque URL relative to the chapter base, `<server>/chapters/<chapter id>/`
+/// (#785). A resolver resolves it as a URL against that base through the Rust HTTP client only, and never decodes it into a path, never
 /// opens it as a file and never hands it to a platform URL parser or a default image loader.
 /// The renderer never fetches it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -116,6 +179,8 @@ pub enum Block {
     },
     /// A block of code, whitespace kept.
     Code {
+        /// The language, when the chapter names one.
+        language: Option<CodeLanguage>,
         /// The code.
         text: String,
     },
@@ -158,6 +223,29 @@ impl Document {
     #[must_use]
     pub fn depth(&self) -> usize {
         blocks_depth(&self.blocks)
+    }
+
+    /// The references of the images the chapter shows.
+    #[must_use]
+    pub fn images(&self) -> HashSet<ImageSource> {
+        let mut found = HashSet::new();
+        collect_images(&self.blocks, &mut found);
+        found
+    }
+}
+
+fn collect_images(blocks: &[Block], found: &mut HashSet<ImageSource>) {
+    for block in blocks {
+        collect_block(block, found);
+    }
+}
+
+fn collect_block(block: &Block, found: &mut HashSet<ImageSource>) {
+    match block {
+        Block::Image { source, .. } => found.extend([source.clone()]),
+        Block::List { items, .. } => items.iter().for_each(|item| collect_images(item, found)),
+        Block::Quote { blocks } => collect_images(blocks, found),
+        Block::Heading { .. } | Block::Paragraph { .. } | Block::Code { .. } | Block::Rule => {}
     }
 }
 

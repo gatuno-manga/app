@@ -181,7 +181,7 @@ pub enum State {
 /// Why a page has no file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PageError {
-    /// The chapter has no page at that position.
+    /// The chapter has no page at that position, or its text shows no such image.
     OutOfRange,
     /// No chapter is open: it is loading, not an image chapter, or it failed.
     NotLoaded,

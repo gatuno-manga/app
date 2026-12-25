@@ -3,7 +3,7 @@
 use pulldown_cmark::{CodeBlockKind, Event as Item, HeadingLevel, Options, Parser, Tag, TagEnd};
 
 use crate::adapters::html;
-use crate::domain::{Builder, Document, Event, Kind, ListKind, Opening};
+use crate::domain::{Builder, Document, Event, Kind, ListKind, ListStart, Opening};
 
 /// The builder and the image being read: its source and the text inside it, which is the alt
 /// text.
@@ -140,7 +140,7 @@ fn opening<'src>(tag: &'src Tag<'_>) -> Option<Opening<'src>> {
         Tag::Paragraph => Opening::Paragraph,
         Tag::Heading { level, .. } => Opening::Heading(heading(*level)),
         Tag::BlockQuote(_) => Opening::Quote,
-        Tag::CodeBlock(CodeBlockKind::Fenced(_) | CodeBlockKind::Indented) => Opening::CodeBlock,
+        Tag::CodeBlock(kind) => Opening::CodeBlock(language(kind)),
         Tag::List(start) => Opening::List(list_kind(*start)),
         Tag::Item => Opening::Item,
         Tag::Emphasis => Opening::Emphasis,
@@ -151,7 +151,16 @@ fn opening<'src>(tag: &'src Tag<'_>) -> Option<Opening<'src>> {
 }
 
 fn list_kind(start: Option<u64>) -> ListKind {
-    start.map_or(ListKind::Bulleted, |_| ListKind::Numbered)
+    let numbered = |start| ListKind::Numbered(ListStart::new(i64::try_from(start).unwrap_or(1)));
+    start.map_or(ListKind::Bulleted, numbered)
+}
+
+/// The first word of the info string of a fence.
+fn language<'src>(kind: &'src CodeBlockKind<'_>) -> Option<&'src str> {
+    match kind {
+        CodeBlockKind::Fenced(info) => info.split_whitespace().next(),
+        CodeBlockKind::Indented => None,
+    }
 }
 
 const fn closing(tag: TagEnd) -> Option<Kind> {

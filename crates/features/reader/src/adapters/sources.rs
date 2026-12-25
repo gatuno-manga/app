@@ -10,7 +10,7 @@ use gatuno_http::{Http, Reachability};
 use gatuno_images::{ImageError, Images, PageResource};
 
 use crate::domain::{
-    ChapterManifests, DownloadedChapter, DownloadedChapters, Held, PageFailure, PageFiles,
+    ChapterManifests, DownloadedChapter, DownloadedChapters, Held, Pace, PageFailure, PageFiles,
     PageRequest, PortFuture, Reach, ServerReach, Watcher, Watching,
 };
 
@@ -201,6 +201,10 @@ fn resource_of(request: &PageRequest) -> PageResource {
     PageResource {
         resource_id: request.resource_id.clone(),
         source: request.source.clone(),
+        pace: match request.pace {
+            Pace::Free => gatuno_images::Pace::Free,
+            Pace::Limited => gatuno_images::Pace::Limited,
+        },
     }
 }
 
