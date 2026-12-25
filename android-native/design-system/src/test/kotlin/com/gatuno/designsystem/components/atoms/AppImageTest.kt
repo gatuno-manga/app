@@ -1,6 +1,10 @@
 package com.gatuno.designsystem.components.atoms
 
 import android.content.Context
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import coil3.ImageLoader
 import com.gatuno.core.ffi.ImageException
+import com.gatuno.core.ffi.ImageResource
 import com.gatuno.designsystem.R
 import com.gatuno.designsystem.image.COVER
 import com.gatuno.designsystem.image.ImagePaths
@@ -34,6 +39,7 @@ import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.testing.stringRes
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -45,6 +51,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 import kotlin.coroutines.EmptyCoroutineContext
 
 private const val TAG = "subject"
@@ -177,6 +184,88 @@ class AppImageTest {
         assertErrorLabel(ImageErrorLabel.Shown)
         rule.onNodeWithContentDescription(DESCRIPTION).assert(state(stringRes(R.string.common_image_unavailable)))
         assertEquals(1, paths.asked.size)
+    }
+
+    @Test
+    fun an_image_that_failed_offline_shows_after_the_reconnection_and_says_nothing_meanwhile() {
+        val second = CompletableDeferred<String>()
+        val offline = ScriptedImagePaths({ throw ImageException.Unreachable() }, { second.await() })
+        show(offline) { AppImage(COVER, ImageStyle.Slot, DESCRIPTION, blurhash = BLURHASH) }
+        rule.waitForIdle()
+        val unavailable = state(stringRes(R.string.common_image_unavailable))
+        assertEquals(1, offline.asked.size)
+
+        offline.reconnect()
+        rule.waitForIdle()
+        // It loads again under the tile, with the same state for a screen reader.
+        assertEquals(2, offline.asked.size)
+        assertPlaceholder(ImageTestTags.ERROR)
+        rule.onNodeWithContentDescription(DESCRIPTION).assert(unavailable)
+
+        second.complete(storedPicture(folder.root))
+        rule.waitForIdle()
+        assertPlaceholder(null)
+        rule.onNodeWithContentDescription(DESCRIPTION).assert(state(null))
+        assertEquals(emptyList<ImageResource>(), offline.waiting)
+        offline.reconnect()
+        rule.waitForIdle()
+        assertEquals(2, offline.asked.size)
+    }
+
+    @Test
+    fun each_reconnection_asks_once_for_an_image_that_keeps_failing() {
+        val failure: suspend () -> String = { throw ImageException.Unreachable() }
+        val flapping = ScriptedImagePaths(failure, failure, failure)
+        show(flapping) { AppImage(COVER, ImageStyle.Slot, DESCRIPTION) }
+        for (asked in 1..3) {
+            rule.waitForIdle()
+            assertEquals(asked, flapping.asked.size)
+            assertEquals(listOf<ImageResource>(COVER), flapping.waiting)
+            if (asked < 3) flapping.reconnect()
+        }
+
+        flapping.giveUp()
+        rule.waitForIdle()
+        assertEquals(3, flapping.asked.size)
+        assertEquals(emptyList<ImageResource>(), flapping.waiting)
+        assertPlaceholder(ImageTestTags.ERROR)
+    }
+
+    /** Only the native graphics refuse a file that is no picture. */
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun a_file_that_does_not_decode_does_not_wait_to_be_asked_again() {
+        val text = folder.newFile("text").apply { writeText("not a picture") }
+        val broken = ScriptedImagePaths({ text.path })
+        show(broken) { AppImage(COVER, ImageStyle.Slot, DESCRIPTION) }
+        rule.waitForIdle()
+        assertPlaceholder(ImageTestTags.ERROR)
+        assertEquals(emptyList<ImageResource>(), broken.waiting)
+    }
+
+    @Test
+    fun only_the_images_on_screen_are_asked_again() {
+        val list = LazyListState()
+        val covers = List(20) { ImageResource.Url("/covers/$it.jpg") }
+        val failure: suspend () -> String = { throw ImageException.Unreachable() }
+        val offline = ScriptedImagePaths(*Array(60) { failure })
+        show(offline) {
+            LazyColumn(Modifier.height(480.dp), list) {
+                items(covers) { AppImage(it, ImageStyle.Slot, contentDescription = null) }
+            }
+        }
+        rule.runOnIdle { runBlocking { list.scrollToItem(10) } }
+        rule.waitForIdle()
+        val before = offline.asked.size
+        val shown = offline.waiting.toSet()
+        assertTrue(covers[10] in shown)
+        assertFalse(covers[0] in shown)
+
+        offline.reconnect()
+        rule.waitForIdle()
+
+        assertEquals(shown, offline.asked.drop(before).toSet())
+        assertEquals(before + shown.size, offline.asked.size)
     }
 
     @Test

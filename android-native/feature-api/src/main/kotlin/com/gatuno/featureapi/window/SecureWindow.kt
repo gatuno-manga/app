@@ -74,7 +74,7 @@ class SecureHold internal constructor(
 
 private fun Window.isSecure(): Boolean = attributes.flags and FLAG_SECURE != 0
 
-private tailrec fun Context.activity(): Activity? =
+internal tailrec fun Context.activity(): Activity? =
     when (this) {
         is Activity -> this
         is ContextWrapper -> baseContext.activity()

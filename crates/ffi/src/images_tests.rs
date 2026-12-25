@@ -1,6 +1,7 @@
 //! Tests of the `images` bindings.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use bytes::Bytes;
 use gatuno_core::{ErrorCode, ServerOrigin};
@@ -101,6 +102,24 @@ fn the_path_request_answers_a_file_of_the_cover_directory() {
             code: ErrorCode::ChangingServer
         })
     );
+}
+
+#[test]
+fn only_an_unanswered_image_waits_to_be_asked_again_and_a_refusing_core_ends_it() {
+    let (runtime, directory) = (runtime(), TempDir::new().unwrap());
+    let gate = Gate::new(runtime.handle().clone());
+    let images = images(&runtime, &directory, gate.clone());
+    runtime.block_on(images.path(avatar())).unwrap();
+    assert!(!runtime.block_on(images.may_ask_again(avatar())));
+    let offline = ImageResource::Url {
+        source: "/b.png".to_owned(),
+    };
+    runtime.block_on(images.path(offline.clone())).unwrap_err();
+    let wait = images.may_ask_again(offline.clone());
+    let wait = async { tokio::time::timeout(Duration::from_millis(50), wait).await };
+    assert!(runtime.block_on(wait).is_err());
+    gate.refuse(ErrorCode::ChangingServer);
+    assert!(!runtime.block_on(images.may_ask_again(offline)));
 }
 
 #[test]

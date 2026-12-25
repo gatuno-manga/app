@@ -1305,6 +1305,81 @@ recovery, with nothing else running (d49). Owner per step:
 A deliberate parity break: v0.4.1 keeps the session and the progress rows
 across a server change. `SET-C6` is amended.
 
+### Addendum: the relaunch spike (#553)
+
+Run on 2026-12-25. **Pass**: the app relaunches and exits in one process, with
+the downloads service running and Workers running and pending, and the result of
+the cancel awaited before the exit. Step 7 (#573) therefore relaunches and
+exits; exit without relaunch stays the fallback, not the rule. The relaunch
+works while the app is on screen. In the background the system blocks it and
+only the exit happens.
+
+| API level | Result | Image |
+| --- | --- | --- |
+| 34 (minSdk) | pass | emulator, Android 14, `google_apis`, x86_64 |
+| 35 | pass | emulator, Android 15, `google_apis`, x86_64 (the shared AVD, not asked for by the rule) |
+| 37.2, the newest non-preview level in the pinned nixpkgs | pass | emulator, Android 17, `google_apis_ps16k`, x86_64, 16 KB pages |
+
+Levels 36, 36.1, 37.0 and 37.1 and physical devices were not run. The app
+targets API 36; a higher target can bring other rules.
+
+**The calls.** Step 6 is `cancelDownloads` of the shell as it is today:
+`cancelUniqueWork(name).await()` for each unique work, `stopService`, then
+`Downloads.stopAndWait()`. The spike put it in a `withTimeoutOrNull` of 5 s.
+Step 7 is one block on the main thread, with nothing that suspends in it:
+
+```kotlin
+context.startActivity(
+    Intent.makeRestartActivityTask(ComponentName(context, MainActivity::class.java)),
+)
+Runtime.getRuntime().exit(0)
+```
+
+`context` is the application context. `Process.killProcess(Process.myPid())` in
+place of `exit(0)` gave the same result at 34 and 37.2; `exit(0)` is preferred because the
+system records it as `EXIT_SELF` and not as a signal. No alarm, `PendingIntent`,
+helper process or delay is needed.
+
+**What was observed**, 5 runs of each case per level, the same on every level
+unless a level is named. The debug build of the app ran, with the real `Core`,
+a real download held by a fake server in `DownloadsForegroundService`, one
+Worker running, one Worker pending and a second Activity on the back stack:
+
+| Case | Relaunch | Notes |
+| --- | --- | --- |
+| Activity on screen | yes, in every run | `BAL_ALLOW_VISIBLE_WINDOW`; the new Activity is resumed 0.4 to 1.4 s after the call |
+| Activity on screen, no cancel before the exit (what a step 6 that reaches its bound leaves) | yes, in every run | see "Without the cancel" |
+| App sent to the background with Home, 2 s before the call, and 25 s before it (25 s at 34 and 37.2 only) | no, blocked in every run | `BAL_BLOCK`; `startActivity` returns normally and throws nothing, so the app cannot tell; the process exits and stays gone |
+| Screen turned off, about 7 s before the call | blocked, but the app starts by itself when the device is unlocked | the task is still the top one |
+| Screen turned off, about 5 s before the call (a Worker, no service) | yes, behind the lock screen | `BAL_ALLOW_GRACE_PERIOD`: the system allows it for some seconds after an Activity started |
+
+- **Process.** The event log has one `am_proc_died` of the old pid and, after
+  it, one `am_proc_start` with a new pid under the same process name. Sampling
+  the process list through each run never showed two. No Activity was created
+  in the old process after the call, and the app logged no crash.
+- **Service and notification.** Both are gone before the exit. Neither comes
+  back.
+- **Workers.** The running one is cancelled and the pending one is removed;
+  no job is left in the JobScheduler, and none comes back. The whole of step 6
+  took 20 to 250 ms, far below its bound.
+- **Back stack and saved state.** The new task holds `MainActivity` alone, and
+  its saved state is null. A blocked relaunch clears the old stack too: the
+  next start from the launcher icon had one `MainActivity` and no saved state,
+  while the same start after a plain process kill (compared at 34 and 35)
+  restored the second Activity with its state. So `startActivity` is called also when the app is not on
+  screen.
+- **Without the cancel.** The system removes the service and its notification
+  with the process, but the unfinished Workers survive: WorkManager schedules
+  them again in the new process ("Found unfinished work, scheduling it"). A
+  step 6 that reaches its bound therefore relies on the clean-up at the next
+  Activity start (#573).
+
+**Not covered.** `Core` was not in the "changing server" state, which does not
+exist yet. `Downloads.stopAndWait()` passes the gate that the state closes, so
+as it is written it would be refused in step 6; #554 and #573 have to let it
+through or stop the engine another way. The wipe of step 8 was imitated by
+deleting the data of `Core` at the start of the new process.
+
 ## Sign-in and sign-out
 
 **Sign-in** stores the tokens and changes the auth state. Nothing else is
@@ -1763,6 +1838,19 @@ above (#378).
   when no other call waits for it: the request runs through
   `Gate::run_cancellable`, while every other command finishes whatever happens
   to its caller.
+- An image that got no answer loads again after a reconnection, on the screen
+  that stayed open (#865). `images` notes each such download with the
+  reachability and the session it had, and the `mayAskAgain` command waits on
+  them: it answers true once per reconnection, so a server that comes and goes
+  gives one request per image on screen each time and no loop, and a timeout on
+  a server that answers gives none. It answers false at once for an image that
+  was answered (refused, too large, not an image, not decodable), and after a
+  change of user. A 502, 503 or 504 counts as no answer. At most
+  `MAX_LIMITED_DOWNLOADS` such images download at once, and one whose slot left
+  the screen gives up its wait. An image of another host has no reachability
+  of its own and waits for the server's. The image atoms make the new request
+  when told, keep their error tile or fallback until the picture is there, and
+  hold no timer, count or reachability.
 - `images` keeps the pin owners of each cover. Only unpinned files count toward
   the 200 MB.
 - The page request takes a page (resource id and source) and answers with a

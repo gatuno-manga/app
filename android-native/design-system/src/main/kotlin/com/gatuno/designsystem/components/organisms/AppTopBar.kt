@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -29,7 +29,8 @@ import com.gatuno.designsystem.components.ShellIcons
 import com.gatuno.designsystem.components.atoms.AppIconButton
 import com.gatuno.designsystem.theme.GatunoSpacing
 
-private val BarHeight = 64.dp
+/** The height of the frames; the bar grows over it when a large font scale makes the title taller. */
+private val BarMinHeight = 64.dp
 private val LogoSize = 32.dp
 
 /** The back action of a top bar: what a screen reader says, and what a tap does. */
@@ -103,5 +104,5 @@ private fun Modifier.barSurface(): Modifier =
     fillMaxWidth()
         .background(MaterialTheme.colorScheme.background)
         .windowInsetsPadding(WindowInsets.statusBars)
-        .height(BarHeight)
+        .heightIn(min = BarMinHeight)
         .padding(horizontal = GatunoSpacing.sm)

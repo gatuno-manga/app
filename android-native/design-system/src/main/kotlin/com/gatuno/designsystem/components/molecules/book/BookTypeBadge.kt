@@ -8,21 +8,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
 
 private val BadgePaddingHorizontal = GatunoSpacing.sm
 private val BadgePaddingVertical = 2.dp
-private val SmallestBadgeText: TextUnit = 6.sp
+
+/** In dp: a floor in sp would grow with the font scale past what fits the cover of a list row. */
+private val SmallestBadgeText = 6.dp
 
 /**
  * The kind of a book as text on a `color/primary` pill. Over a cover it sits at the top-start
  * corner. A kind that does not fit the width it is given scales its text down instead of being
- * truncated. It says nothing apart from the molecule that holds it.
+ * truncated, at every font scale. It says nothing apart from the molecule that holds it.
  */
 @Composable
 fun BookTypeBadge(
@@ -30,6 +31,7 @@ fun BookTypeBadge(
     modifier: Modifier = Modifier,
 ) {
     val style = MaterialTheme.typography.labelSmall
+    val smallest = with(LocalDensity.current) { SmallestBadgeText.toSp() }
     Text(
         text = stringResource(kind.label),
         modifier =
@@ -39,6 +41,6 @@ fun BookTypeBadge(
         color = MaterialTheme.colorScheme.onPrimary,
         style = style,
         maxLines = 1,
-        autoSize = TextAutoSize.StepBased(minFontSize = SmallestBadgeText, maxFontSize = style.fontSize),
+        autoSize = TextAutoSize.StepBased(minFontSize = smallest, maxFontSize = style.fontSize),
     )
 }

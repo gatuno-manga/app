@@ -50,6 +50,7 @@ import com.gatuno.core.ffi.SignOutResult
 import com.gatuno.core.ids.UploadId
 import com.gatuno.featureapi.PanePlacement
 import com.gatuno.testing.fakes.idleProfile
+import com.gatuno.testing.fakes.pictureFile
 import com.gatuno.testing.stringRes
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
@@ -175,6 +176,31 @@ class ProfilePageTest {
         rule.onAllNodesWithText(stringRes(DesignR.string.common_image_unavailable)).assertCountEquals(0)
         rule.button(EDIT_AVATAR).assertIsEnabled()
         rule.button(EDIT_BANNER).assertIsEnabled()
+    }
+
+    @Test
+    fun `both pictures that failed offline load after the reconnection with the page open`() {
+        fixture = ProfileFixture()
+        val pictures = setOf(ImageResource.Url(AVATAR_URL), ImageResource.Url(BANNER_URL))
+        val reconnection = CompletableDeferred<Boolean>()
+        pictures.forEach { picture -> fixture.images.answer(picture) { throw ImageException.Unreachable() } }
+        fixture.images.askAgain = { reconnection.await() }
+        fixture.show(rule)
+        rule.waitForIdle()
+        assertEquals(2, fixture.images.asked.size)
+
+        val stored = pictureFile(appContext.cacheDir).path
+        pictures.forEach { picture -> fixture.images.answer(picture) { stored } }
+        reconnection.complete(true)
+        rule.waitForIdle()
+
+        assertEquals(
+            pictures,
+            fixture.images.asked
+                .drop(2)
+                .toSet(),
+        )
+        assertEquals(4, fixture.images.asked.size)
     }
 
     @Test

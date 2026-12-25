@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.gatuno.designsystem.R
@@ -25,8 +26,12 @@ private val OfflineIconSize = 64.dp
  * The title and the message are announced when they appear.
  *
  * A screen with no back bar of its own passes [onBack], which draws a back arrow at the top
- * start. [footer] is drawn under the Retry button, for a note that belongs to the retry (the
- * reader's "Still offline.").
+ * start. The view is then the whole screen, so it is a pane with the title as its name, which a
+ * screen reader announces when the pane appears: a live region alone was lost to the arrow, which
+ * takes the focus at that moment. The title is no live region there, so it is not spoken twice.
+ *
+ * [footer] is drawn under the Retry button, for a note that belongs to the retry (the reader's
+ * "Still offline.").
  */
 @Composable
 fun OfflineEmptyView(
@@ -41,8 +46,8 @@ fun OfflineEmptyView(
     if (onBack == null) {
         EmptyMessage(spec, modifier)
     } else {
-        Box(modifier.fillMaxSize()) {
-            EmptyMessage(spec)
+        Box(modifier.fillMaxSize().semantics { paneTitle = spec.title }) {
+            EmptyMessage(spec.copy(titleModifier = Modifier))
             AppIconButton(
                 icon = ArrowLeftIcon,
                 contentDescription = stringResource(R.string.error_back),
@@ -79,5 +84,8 @@ private fun offlineSpec(
         title = stringResource(R.string.offline_empty_title),
         message = message,
         action = action,
-        texts = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        titleModifier = Announced,
+        messageModifier = Announced,
     )
+
+private val Announced = Modifier.semantics { liveRegion = LiveRegionMode.Polite }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -16,6 +17,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -54,7 +56,8 @@ data class AppNavState(
  * and a tap action, and its visual children are excluded from semantics (`HOME-A4`). The selected
  * icon sits in a `primary` pill at 15%; one glyph serves both states. The design has 16 dp free
  * under the label: that room is not a padding, so the label can take it at a large font scale.
- * [labelInset] is kept free on both sides of the label.
+ * A label wider than its tab at a large font scale is drawn smaller, down to its size at font scale
+ * 1.0, and only then ellipsised. [labelInset] is kept free on both sides of the label.
  */
 @Composable
 fun AppNavItem(
@@ -127,13 +130,22 @@ private fun NavLabel(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val style = MaterialTheme.typography.labelSmall
+    // The size at font scale 1.0. Below that scale it is more than the size of the style, which then stays.
+    val unscaled =
+        with(LocalDensity.current) {
+            style.fontSize.value.dp
+                .toSp()
+        }
+    val smallest = if (unscaled < style.fontSize) unscaled else style.fontSize
     Text(
         text = label,
         modifier = modifier,
-        style = MaterialTheme.typography.labelSmall,
+        style = style,
         color = if (selected) colors.onBackground else colors.onSurfaceVariant,
         textAlign = TextAlign.Center,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
+        autoSize = TextAutoSize.StepBased(minFontSize = smallest, maxFontSize = style.fontSize),
     )
 }

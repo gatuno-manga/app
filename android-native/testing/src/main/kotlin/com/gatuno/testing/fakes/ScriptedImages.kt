@@ -22,7 +22,8 @@ fun pictureFile(
  * A [FakeImages] whose path request a test answers, image by image. An answer returns the path
  * of a file (see [pictureFile]), throws an [ImageException], or suspends for as long as the
  * image should load. An image with no answer is a miss, so a screen whose images a test does not
- * care about draws their error tiles.
+ * care about draws their error tiles. A failed image is not asked for again, unless the test says
+ * so with [askAgain].
  *
  * Give it to `FakeCore.images`. To draw a screen with it, wrap the screen in the
  * `ImagePathsProvider` of `:design-system`, over `imagePathsOf(core)`.
@@ -34,6 +35,12 @@ class ScriptedImages : FakeImages() {
     /** Every image whose path was asked, in order, one entry per call. */
     val asked: List<ImageResource>
         get() = synchronized(this) { calls.toList() }
+
+    /** What the core says of a failed image: true makes it be asked for again. It may suspend. */
+    @Volatile
+    var askAgain: suspend (ImageResource) -> Boolean = { false }
+
+    override suspend fun `mayAskAgain`(`resource`: ImageResource): Boolean = askAgain(`resource`)
 
     /** Makes [answer] the answer of every later path request for [resource]. */
     fun answer(
