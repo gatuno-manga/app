@@ -79,6 +79,7 @@ fn migration_sets() -> Vec<MigrationSet> {
         gatuno_content::Content::set(),
         gatuno_downloads::Downloads::set(),
         gatuno_progress::Progress::set(),
+        gatuno_book_requests::BookRequests::set(),
         gatuno_browse::Browse::set(),
     ]
 }
@@ -441,6 +442,15 @@ fn reader_wiring(
     }
 }
 
+/// What authentication is built over: the session, the client and the runtime its submits run on.
+fn authentication_wiring(built: &Capabilities) -> gatuno_authentication::Wiring {
+    gatuno_authentication::Wiring {
+        session: built.session.inner(),
+        http: built.http.inner(),
+        runtime: Handle::current(),
+    }
+}
+
 /// What the book details are built over: the three domains the screen joins, the session whose
 /// scope a screen is opened in and the client, which says when the server answers again. `build`
 /// runs inside the runtime.
@@ -477,6 +487,30 @@ fn home_wiring(built: &Capabilities, domains: &Domains) -> gatuno_home::Wiring {
         http: built.http.inner(),
         runtime: Handle::current(),
     }
+}
+
+/// The profile page, over `account`, the session and the client, and the runtime its screens
+/// work on. `build` runs inside the runtime, so the handle is the current one.
+fn profile_of(gate: Gate, (built, domains): (&Capabilities, &Domains)) -> Arc<profile::Profile> {
+    let wiring = gatuno_profile::Wiring {
+        account: domains.account.inner(),
+        session: built.session.inner(),
+        http: built.http.inner(),
+        runtime: Handle::current(),
+    };
+    Arc::new(profile::Profile::build(gate, wiring))
+}
+
+/// The book requests, over the store, the session, the client and the runtime their tasks run on.
+/// `build` runs inside the runtime, so the handle is the current one.
+fn book_requests_of(gate: Gate, built: &Capabilities) -> Arc<book_requests::BookRequests> {
+    let wiring = gatuno_book_requests::Wiring {
+        database: built.store.database(),
+        session: built.session.inner(),
+        http: built.http.inner(),
+        runtime: Handle::current(),
+    };
+    Arc::new(book_requests::BookRequests::build(gate, wiring))
 }
 
 /// The two directories of the config record that `images` writes in.
@@ -617,10 +651,11 @@ fn features(
 ) -> Features {
     let gate = |name| each.gate_for(name);
     Features {
-        authentication: Arc::new(authentication::Authentication::build(gate(
-            "authentication",
-        ))),
-        profile: Arc::new(profile::Profile::build(gate("profile"))),
+        authentication: Arc::new(authentication::Authentication::build(
+            gate("authentication"),
+            authentication_wiring(built),
+        )),
+        profile: profile_of(gate("profile"), (built, domains)),
         settings: Arc::new(settings::Settings::build(gate("settings"))),
         app_lock: Arc::new(app_lock::AppLock::build(gate("app_lock"))),
         home: Arc::new(home::Home::build(gate("home"), home_wiring(built, domains))),
@@ -636,7 +671,7 @@ fn features(
             gate("reader"),
             reader_wiring(built, domains, home.documents_dir.clone()),
         )),
-        book_requests: Arc::new(book_requests::BookRequests::build(gate("book_requests"))),
+        book_requests: book_requests_of(gate("book_requests"), built),
         certificates: Arc::new(certificates::Certificates::build(gate("certificates"))),
     }
 }

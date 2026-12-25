@@ -592,10 +592,20 @@ reported only after it has held for a short stable period. As built (#377):
 
 - The value is reachable until something disproves it, also with no server
   set, where no probe runs.
-- Only the server origin counts. A request that cannot connect, breaks or
-  times out flips the value at once and a probe confirms. A 502, 503 or 504
-  only triggers a probe. A refused certificate and any other status do not
-  flip it.
+- Only the server origin counts. A request that cannot connect flips the value
+  at once and a probe confirms. A request that times out or breaks after that,
+  and a 502, 503 or 504, only trigger a probe, and the probe decides (#814): a
+  server with one slow endpoint stays reachable and nobody who watches the
+  value is told anything, and a server that hangs is unreachable when the
+  probe has timed out, one receive timeout (3 s) after the request. A probe
+  already due or running is not started over. A request has 3 s for the
+  connection and the start of the answer together, so a connection that never
+  opens (packets dropped on the way) ends as a timeout too. A refused
+  certificate and any other status do not flip it.
+- A request that timed out is `Transient`, not `Offline`: the read-through
+  helper goes by the error of the request and not by this value, so it fails
+  and is not answered from the cache. No reload follows it, since there is no
+  reconnect.
 - A refused certificate is the rustls error `InvalidCertificate`, found by
   type in the causes of the failed request, whatever its reason (unknown
   issuer, another name, expired, not valid yet, revoked, bad signature, or a
@@ -618,7 +628,8 @@ reported only after it has held for a short stable period. As built (#377):
   changed" and "resumed" probe at once and restart these steps.
 - The stable period is 2 s. A passed probe, or any answer to a request other
   than 502, 503 or 504, starts it, and a second probe at its end must pass. A
-  failure inside it cancels it.
+  failure to connect inside it cancels it; a timeout or a break leaves the
+  answer to that second probe.
 - `http` spawns the probe task when it is built, so `build()` is called inside
   the tokio runtime; the task stops when the object is dropped.
 
@@ -1004,7 +1015,7 @@ with a typed result. The init-error screen and the log export of settings
 | Bootstrap file (app tier) | server address, marker, device id | kept, rewritten | kept |
 | Settings file (`preferences`) | reader, theme, sensitive-content flag, download rules | kept | kept |
 | Protected settings (`preferences`, in the secret store) | app lock: enabled, grace period, device-credential fallback | kept | kept |
-| Store directory | every SQLite file | wiped | kept, except the cached profile row, the cached tag and author lists and the cached books no download pins |
+| Store directory | every SQLite file | wiped | kept, except the cached profile row, the cached tag and author lists, the cached books no download pins and the saved book requests |
 | Cover, page cache and download directories | images and chapters | wiped | kept |
 | Log directory | the log files | wiped | kept |
 | Session secrets (`session`, in the secret store) | tokens, cookies | cleared | cleared |
@@ -1021,6 +1032,12 @@ with a typed result. The init-error screen and the log export of settings
   download pins are the parts of the store that sign-out removes: the sequence
   calls the clear of `account` (`USER-C14`) and of the lists and the unreferenced
   books of `content` (#555).
+- **The saved book requests are deleted by their own crate** (#457), not by the
+  sequence: `book-requests` follows the session, and every read and write of its
+  table first deletes the rows of a session that is over, under the lock of the
+  store. So a read that comes before the task that follows the session has run
+  finds nothing of the user before. A start with no user, or another one, deletes
+  what a sign-out cut short left.
 - **The log directory is a wiped root** (#552). It moves to the trash with the
   others, so a log export after a server change carries no line about the old
   server. `logging` is built after recovery and starts a new file.

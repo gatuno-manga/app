@@ -40,17 +40,13 @@ pub(super) fn guard(mut page: BookPage, sent: &ListQuery, value: SensitiveConten
     page
 }
 
-/// A book with a class never passes. One whose classes the server did not send, as every released
-/// api does up to v1.18.1, passes when the server chose it by the `Safe` filter.
+/// A book with a class never passes. One whose classes the server did not send passes when the
+/// request asked for `Safe`: every released api up to v1.18.1 sends none in a list, so taking them
+/// for sensitive would leave a search empty there. It goes when the request was made with the value
+/// at shown, because then nothing chose it by the rule.
 fn passes(book: &Book, sent: &ListQuery) -> bool {
     book.relations.as_ref().map_or_else(
-        || filtered(sent),
+        || sent.sensitive_content == [SAFE],
         |known| known.sensitive_content.is_empty(),
     )
-}
-
-/// Whether the server applied the `Safe` filter alone: it was asked to, and not in a search.
-fn filtered(sent: &ListQuery) -> bool {
-    let text = sent.search.as_deref().unwrap_or_default();
-    sent.sensitive_content == [SAFE] && text.trim().is_empty()
 }
