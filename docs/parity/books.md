@@ -23,7 +23,7 @@ The books feature is the Livros tab (searchable, filterable, sortable catalogue 
 - [ ] **BOOK-C17** Long-press (or the Select button) starts chapter selection; Select all picks every loaded chapter, and the bar offers download, pause, resume, retry and delete for the picked chapters; deleting more than one asks for confirmation with the size freed. Source: `lib/features/books/presentation/views/book_downloads_flows.dart`
 - [ ] **BOOK-C18** A downloads summary strip shows the book-wide phase and progress with one action (pause, resume or retry). Source: `lib/features/books/presentation/components/molecules/book_downloads_summary.dart`
 - [ ] **BOOK-C19** The book options sheet offers Download all, Delete all downloads (with count and size, confirmed) and an Auto download new chapters switch. Source: `lib/features/books/presentation/components/organisms/book_options_sheet.dart:50-92`
-- [ ] **BOOK-C20** A guest who tries to start a download gets a snackbar asking to sign in; guests can still pause and delete. Source: `lib/features/books/presentation/view_models/book_downloads_view_model.dart`
+- [ ] **BOOK-C20** A guest who tries to start a download gets a snackbar asking to sign in; guests can still pause and delete. **Amended (#464):** a guest downloads as a signed-in user does (`DOWN-G6`); only turning on the automatic download of new chapters asks to sign in, since no check of new chapters runs without an account (`DOWN-C17`). Source: `lib/features/books/presentation/view_models/book_downloads_view_model.dart`
 - [ ] **BOOK-C21** Download failures map to messages for sign-in required, storage full, not found, timed out, server error and unknown. Source: `lib/features/books/presentation/views/book_downloads_flows.dart:26-29`
 
 ## Routes and guards

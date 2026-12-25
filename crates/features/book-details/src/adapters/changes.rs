@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use gatuno_core::{BookId, ChapterId};
-use gatuno_downloads::{Downloads, State, Watch};
+use gatuno_downloads::{AutoDownload, Downloads, Setting, State, Watch};
 use gatuno_http::{Http, Reachability};
 use gatuno_progress::Progress;
 use gatuno_session::{AuthState, Session};
@@ -18,6 +18,8 @@ pub struct JoinChanges {
     pub progress: Arc<Progress>,
     /// The download changes.
     pub downloads: Arc<Downloads>,
+    /// The changes of the automatic download of the book.
+    pub automatic: Arc<AutoDownload>,
     /// The changes of the session.
     pub session: Arc<Session>,
     /// The client, which says whether the server answers.
@@ -29,6 +31,7 @@ impl Changes for JoinChanges {
         Box::new(Joined {
             progress: self.progress.changes(),
             downloads: self.downloads.watch_chapter_states(book),
+            automatic: self.automatic.watch_setting(book),
             session: self.session.auth_state(),
             reach: self.http.reachability(),
         })
@@ -39,6 +42,7 @@ impl Changes for JoinChanges {
 struct Joined {
     progress: gatuno_progress::Changes,
     downloads: Watch<Vec<(ChapterId, State)>>,
+    automatic: Watch<Setting>,
     session: gatuno_session::Watch<AuthState>,
     reach: gatuno_http::Watch<Reachability>,
 }
@@ -49,6 +53,7 @@ impl Joined {
         tokio::select! {
             Some(()) = self.progress.changed() => Some(Cause::Changed),
             Some(_) = self.downloads.changed() => Some(Cause::Changed),
+            Some(_) = self.automatic.changed() => Some(Cause::Changed),
             Some(_) = self.session.changed() => Some(Cause::Changed),
             Some(reach) = self.reach.changed() => Some(cause_of(reach)),
             else => None,

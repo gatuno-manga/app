@@ -12,11 +12,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gatuno_book_details::application::Screen;
-use gatuno_book_details::domain::{Details, Paging, Primary, Reading, State};
+use gatuno_book_details::domain::{ChapterRow, Details, Paging, Phase, Primary, Reading, State};
 use gatuno_book_details::{BookDetails, Wiring};
 use gatuno_content::{ChapterKind, Content, StoredCovers, Wiring as ContentWiring};
 use gatuno_core::{BookId, ChapterId, ServerAddress, UserId};
-use gatuno_downloads::{Downloads, State as DownloadState, Wiring as DownloadsWiring};
+use gatuno_device::{
+    AppState, CanAuthenticate, Device, ElapsedRealtime, Lifecycle, NetworkKind, StartValues,
+};
+use gatuno_downloads::{
+    AutoDownload, AutoWiring, Downloads, State as DownloadState, Wiring as DownloadsWiring,
+};
 use gatuno_http::{Config, Http, Reachability};
 use gatuno_images::{Directories, Images};
 use gatuno_preferences::{SensitiveContent, Settings};
@@ -26,7 +31,8 @@ use gatuno_store::Migrations;
 use gatuno_testkit::wiremock::matchers::{method, path, query_param};
 use gatuno_testkit::wiremock::{Mock, MockBuilder, ResponseTemplate};
 use gatuno_testkit::{
-    FakeSecretStore, HttpMock, RefusedPort, SilentPort, block_on, in_memory_store,
+    FakeBiometricPrompt, FakeSecretStore, HttpMock, RefusedPort, SilentPort, block_on,
+    in_memory_store,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -68,6 +74,8 @@ pub struct Rig {
     pub content: Arc<Content>,
     /// The downloads object.
     pub downloads: Arc<Downloads>,
+    /// The automatic download of new chapters.
+    pub automatic: Arc<AutoDownload>,
     /// Reading progress, over the same store and session.
     pub progress: Arc<Progress>,
     database: Arc<gatuno_store::Database>,
@@ -119,10 +127,24 @@ pub async fn rig_signed_in() -> Rig {
     rig_as(auth, Setup::Plain).await
 }
 
+/// A guest, over a server whose book has `count` chapters in one page.
+pub async fn rig_listing(api: HttpMock, count: u32) -> Rig {
+    serve_book(&api).await;
+    let items: Vec<Value> = (1..=count).map(|number| item(number, "ready")).collect();
+    let page = answer(&page_body(&items, None));
+    mount(&api, chapters_of("ASC").respond_with(page)).await;
+    rig_on(api, TestAuth::SignedOut)
+}
+
 async fn rig_as(auth: TestAuth, setup: Setup) -> Rig {
     let api = HttpMock::start().await;
     serve_book(&api).await;
     serve_chapters(&api, setup).await;
+    rig_on(api, auth)
+}
+
+/// A new device on the server of `api`.
+fn rig_on(api: HttpMock, auth: TestAuth) -> Rig {
     let sets = [
         Content::set(),
         Downloads::set(),
@@ -227,7 +249,17 @@ fn assemble(
         directory: downloaded.path().to_path_buf(),
         session: Arc::clone(&session),
     }));
+    let automatic = Arc::new(AutoDownload::build(
+        Arc::clone(&downloads),
+        AutoWiring {
+            database: Arc::clone(&database),
+            session: Arc::clone(&session),
+            http: Arc::clone(&http),
+            device: device(),
+        },
+    ));
     let details = BookDetails::build(Wiring {
+        automatic: Arc::clone(&automatic),
         content: Arc::clone(&content),
         downloads: Arc::clone(&downloads),
         progress: Arc::clone(&progress),
@@ -242,6 +274,7 @@ fn assemble(
         details,
         content,
         downloads,
+        automatic,
         progress,
         database,
         root,
@@ -249,6 +282,19 @@ fn assemble(
         refused: None,
         silence: None,
     }
+}
+
+fn device() -> Arc<Device> {
+    let start = StartValues {
+        lifecycle: Lifecycle {
+            state: AppState::Foreground,
+            elapsed: ElapsedRealtime::from_millis(0),
+        },
+        network: NetworkKind::Unmetered,
+        can_authenticate: CanAuthenticate::Nothing,
+    };
+    let prompt = Arc::new(FakeBiometricPrompt::default());
+    Arc::new(Device::with_port(prompt, start))
 }
 
 fn settings() -> Arc<Settings> {
@@ -508,6 +554,20 @@ pub fn ids(details: &Details) -> Vec<ChapterId> {
         .iter()
         .map(|row| row.chapter_id.clone())
         .collect()
+}
+
+/// The chapter at `row`.
+///
+/// # Panics
+///
+/// When there is none.
+pub fn row(details: &Details, row: usize) -> &ChapterRow {
+    details.chapters.get(row).expect("a row")
+}
+
+/// Details whose strip is in `phase`.
+pub fn in_phase(phase: Phase) -> impl Fn(&Details) -> bool + Send + Sync {
+    move |details| details.shelf.strip.map(|strip| strip.phase) == Some(phase)
 }
 
 /// Asserts that `found` is `expected`. A function of its own, so that a scenario of many checks

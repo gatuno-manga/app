@@ -79,6 +79,12 @@ impl Downloads {
         Arc::clone(&self.engine)
     }
 
+    /// The automatic download, for the screen of a book, which shows and changes its value: one
+    /// object, so that [`Downloads::subscribe_periodic_check`] hears of the change.
+    pub(crate) fn automatic_downloads(&self) -> Arc<AutoDownload> {
+        Arc::clone(&self.auto)
+    }
+
     /// The crate's object, for the crates built over it (the reader opens downloaded chapters).
     pub(crate) fn inner(&self) -> Arc<gatuno_downloads::Downloads> {
         Arc::clone(&self.inner)

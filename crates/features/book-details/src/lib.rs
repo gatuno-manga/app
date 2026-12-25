@@ -25,8 +25,25 @@
 //! another user) it stops reading, shows `Failed` with the shared code `SessionEnded` and takes
 //! no more commands, so nothing of one user is shown to another.
 //!
-//! The download actions are another task's (#464). Other features never depend on this crate;
-//! `gatuno-ffi` wires it.
+//! # The download actions (#464)
+//!
+//! They are commands of the same object, over `downloads`, which owns the queue and the files;
+//! the crate stores nothing of them either.
+//!
+//! - Each row says what a tap does ([`domain::Tap`], `DOWN-C1`) and [`domain::Details::shelf`]
+//!   says the rest: the selection with what each action fits (`DOWN-C4`), the strip (`DOWN-C5`),
+//!   the options of the book and what a delete would take away. All of it counts the states the
+//!   rows show, read once from the records.
+//! - [`Screen::act_on_chapter`], [`Screen::act_on_selection`] and [`Screen::act_on_book`] take the
+//!   action by name. An action a chapter is past does nothing, so a repeated one is harmless.
+//! - An order over many chapters is one change of the state, one chapter that fails does not stop
+//!   the others, and it stops at the first chapter it reaches after the session ended.
+//! - A guest downloads as a user does (`DOWN-G6`). Only the automatic download needs an account,
+//!   since no check of new chapters runs without one (`DOWN-C17`).
+//! - Offline, chapters are queued and wait for the connection; the whole book is not available
+//!   ([`domain::DownloadAll::NeedsServer`], `DOWN-O2`).
+//!
+//! Other features never depend on this crate; `gatuno-ffi` wires it.
 
 pub mod adapters;
 pub mod application;
@@ -36,13 +53,13 @@ use std::sync::Arc;
 
 use gatuno_content::Content;
 use gatuno_core::BookId;
-use gatuno_downloads::Downloads;
+use gatuno_downloads::{AutoDownload, Downloads};
 use gatuno_http::Http;
 use gatuno_progress::Progress;
 use gatuno_session::Session;
 use tokio::runtime::Handle;
 
-use crate::adapters::{ContentLibrary, DownloadStates, JoinChanges, StoredReadings};
+use crate::adapters::{ContentLibrary, DownloadDesk, JoinChanges, StoredReadings};
 pub use crate::application::{Ports, Screen};
 
 /// What the book-details object is built over.
@@ -50,8 +67,10 @@ pub use crate::application::{Ports, Screen};
 pub struct Wiring {
     /// The books and chapters.
     pub content: Arc<Content>,
-    /// The download records, read.
+    /// The download records, and the actions on them.
     pub downloads: Arc<Downloads>,
+    /// The automatic download of the new chapters of a book.
+    pub automatic: Arc<AutoDownload>,
     /// The reading progress, read.
     pub progress: Arc<Progress>,
     /// The session whose scope a screen is opened in.
@@ -77,10 +96,16 @@ impl BookDetails {
         let ports = Ports {
             library: Arc::new(ContentLibrary::new(wiring.content)),
             readings: Arc::new(StoredReadings::new(Arc::clone(&wiring.progress))),
-            states: Arc::new(DownloadStates::new(Arc::clone(&wiring.downloads))),
+            desk: Arc::new(DownloadDesk {
+                downloads: Arc::clone(&wiring.downloads),
+                automatic: Arc::clone(&wiring.automatic),
+                session: Arc::clone(&wiring.session),
+                http: Arc::clone(&wiring.http),
+            }),
             changes: Arc::new(JoinChanges {
                 progress: wiring.progress,
                 downloads: wiring.downloads,
+                automatic: wiring.automatic,
                 session: wiring.session,
                 http: wiring.http,
             }),

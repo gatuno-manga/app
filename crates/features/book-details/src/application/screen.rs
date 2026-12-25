@@ -3,14 +3,15 @@
 use std::sync::{Arc, Mutex};
 
 use gatuno_content::Order;
-use gatuno_core::{Ask, BookId};
+use gatuno_core::{Ask, BookId, ChapterId};
+use gatuno_downloads::{Request, Setting};
 use tokio::runtime::Handle;
-use tokio::sync::{Notify, watch};
+use tokio::sync::{Notify, mpsc, watch};
 
 use crate::application::list::List;
 use crate::application::loading::{self, Job};
 use crate::application::shared::{Inner, Ports, Shared, Wanted, locked};
-use crate::application::{joining, resolving};
+use crate::application::{acting, joining, resolving};
 use crate::domain::{Paging, State};
 
 /// One book details screen. Dropping it closes it.
@@ -26,12 +27,13 @@ impl Screen {
     #[must_use]
     pub fn open(ports: Ports, runtime: &Handle, book: BookId) -> Self {
         let (wanted, wishes) = watch::channel(Wanted::default());
+        let (sender, orders) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared {
             ports,
             runtime: runtime.clone(),
             book,
             state: watch::Sender::new(State::Loading),
-            inner: Mutex::new(Inner::new()),
+            inner: Mutex::new(Inner::new(sender)),
             changed: Notify::new(),
             wanted,
         });
@@ -40,6 +42,8 @@ impl Screen {
         inner.joiner = Some(runtime.spawn(joining::keep(Arc::clone(&shared))));
         inner.resolver = Some(runtime.spawn(resolving::resolve(Arc::clone(&shared), wishes)));
         drop(inner);
+        // Not one of the tasks a close ends: it carries out what was asked for before.
+        let _orders = runtime.spawn(acting::serve(Arc::clone(&shared), orders));
         Self { shared }
     }
 
@@ -76,8 +80,68 @@ impl Screen {
         again(&self.shared);
     }
 
+    /// Asks for `asked` for one chapter: the tap of its indicator, as its row says it
+    /// ([`Tap::Ask`](crate::domain::Tap::Ask)), or an action of its options. The caller names the
+    /// action it showed, so a second tap before the state is drawn asks the same again, which
+    /// does nothing, and never the opposite.
+    ///
+    /// This and the actions below change memory and return: a task carries them out in order, also
+    /// when the screen closes meanwhile. What could not be done is told as a
+    /// [`Notice`](crate::domain::Notice). A delete asks for no confirmation: the state says
+    /// what it takes away, and the caller asks.
+    pub fn act_on_chapter(&self, chapter: ChapterId, asked: Request) {
+        acting::on_chapter(&self.shared, chapter, asked);
+    }
+
+    /// Asks for `asked` for the chapters picked (`DOWN-C4`), and leaves the selection mode. It
+    /// does nothing when it can be asked for none of them.
+    pub fn act_on_selection(&self, asked: Request) {
+        acting::on_selection(&self.shared, asked);
+    }
+
+    /// Asks for `asked` for the whole book: the action of the strip, Delete all, or Download all,
+    /// which queues every chapter the server lists, loaded or not (`DOWN-C3`), and needs the
+    /// server for it.
+    pub fn act_on_book(&self, asked: Request) {
+        acting::on_book(&self.shared, asked);
+    }
+
+    /// Sets whether the book downloads its new chapters by itself (`DOWN-C14`). The last value
+    /// asked for stays. A guest cannot turn it on.
+    pub fn set_automatic(&self, setting: Setting) {
+        acting::turn(&self.shared, setting);
+    }
+
+    /// Starts to pick chapters, with `first` picked: the long press, or the Select button with
+    /// none (`DOWN-C4`).
+    pub fn start_selection(&self, first: Option<ChapterId>) {
+        acting::start_selection(&self.shared, first);
+    }
+
+    /// Picks a chapter, or no longer. The mode stays on with none picked; outside it this does
+    /// nothing.
+    pub fn toggle_selected(&self, chapter: &ChapterId) {
+        acting::toggle(&self.shared, chapter);
+    }
+
+    /// Picks every chapter loaded now; one that is loaded later is not picked.
+    pub fn select_all(&self) {
+        acting::select_all(&self.shared);
+    }
+
+    /// Leaves the selection mode.
+    pub fn clear_selection(&self) {
+        self.shared.select(|_, picked| *picked = None);
+    }
+
+    /// The screen has told the notice.
+    pub fn dismiss_notice(&self) {
+        self.shared.update(|data| data.notice = None);
+    }
+
     /// Closes the object: ends its watches and its loads, and makes every later command do
-    /// nothing. The state stays at what it was.
+    /// nothing. The state stays at what it was. The download actions asked for before are the
+    /// user's, and are carried out.
     pub fn close(&self) {
         locked(&self.shared.inner).stop();
     }

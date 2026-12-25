@@ -29,7 +29,7 @@ Downloads let a signed-in user save chapters for offline reading, with a native 
 ## Routes and guards
 
 - [ ] **DOWN-R1** No routes in the downloads feature. It surfaces in the book detail screen (indicators, strip, selection, options) and in the settings sub-page `/settings/download` (owned by settings, no auth guard because downloads outlive sign-out). Source: `lib/features/settings/settings_router.dart:72` Not ticked: there is no downloads route, and neither place it surfaces in is built: the book details are #579 and #580, the settings page is #467.
-- [ ] **DOWN-R2** Guests can pause and delete, but any action that starts a download (download, resume, retry, enable automatic download) shows "Sign in to download chapters" with a Sign in action. Source: `lib/features/books/presentation/view_models/book_downloads_view_model.dart:231`
+- [ ] **DOWN-R2** Guests can pause and delete, but any action that starts a download (download, resume, retry, enable automatic download) shows "Sign in to download chapters" with a Sign in action. **Amended (#464):** a guest also downloads, resumes and retries (`DOWN-G6`); only enabling the automatic download asks to sign in, since the check of new chapters does nothing without an account (`DOWN-C17`) and the value would never act. Source: `lib/features/books/presentation/view_models/book_downloads_view_model.dart:231`
 
 ## Offline behaviour
 
