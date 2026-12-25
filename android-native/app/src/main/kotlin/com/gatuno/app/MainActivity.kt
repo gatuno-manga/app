@@ -11,10 +11,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.gatuno.app.background.DownloadsForegroundService
 import com.gatuno.app.background.NotificationPermissionAsk
 import com.gatuno.app.background.queueWork
+import com.gatuno.app.background.renewPeriodicCheck
 import com.gatuno.app.logs.ShareSheetLogExport
 import com.gatuno.app.shell.AppThemeHost
 import com.gatuno.app.shell.ShellCovers
@@ -31,6 +33,8 @@ import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.Work
 import com.gatuno.featureapi.FeatureRegistry
 import com.gatuno.featureapi.slot.FeatureSlot
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 /**
  * Follows the init contract (#564): the system splash stays until the `Core` accessor answers,
@@ -58,6 +62,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         keepSplashWhile { startup.state == StartupState.Starting }
+    }
+
+    /** The periodic check of new chapters goes on also when its job was lost, from here at the latest (#888). */
+    override fun onStart() {
+        super.onStart()
+        lifecycleScope.launch(Dispatchers.Default) { renewPeriodicCheck(applicationContext) }
     }
 
     /** The request of `DOWN-C11`; registered here because an Activity registers its launchers before it starts. */
