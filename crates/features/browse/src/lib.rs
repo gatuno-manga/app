@@ -26,8 +26,9 @@
 //! # The filter, the layout and the launch intent (#577)
 //!
 //! - The filter is a typed value ([`domain::Filter`], `BOOK-C5`). The sheet edits a draft, which
-//!   the list follows on Apply only; Clear empties the draft and Cancel forgets it. A year of 0 is
-//!   never sent, because the server refuses it, and neither is an id that is not in the lists.
+//!   the list follows on Apply only; Clear empties the draft and Cancel forgets it. A year
+//!   outside 1 to [`domain::LAST_YEAR`] is never sent, because the server refuses 0, and
+//!   [`domain::Sheet::refused_year`] says so; neither is an id that is not in the lists sent.
 //! - [`domain::State::active`] is one entry per applied value, with the names of the tags and
 //!   authors from the lists of `content` (`BOOK-C6`); removing one restarts at once. The lists
 //!   belong to the signed-in user: a change of user drops them, keeps the chosen ids and names
@@ -37,10 +38,11 @@
 //!   the filter and the draft; they do not come back with the setting.
 //! - The layout and the column count are a choice of the device in the crate's own table
 //!   ([`Browse::set`], `BOOK-C8`), read and written off the caller's thread;
-//!   [`domain::State::layout`] is `None` until the read ends.
-//! - A launch intent is an input and a command (`BOOK-C10`), applied once by its nonce. The caller
-//!   saves [`domain::State::applied_launch`] and gives it back after process death. The focus it
-//!   asks for stays in the state until the screen took it.
+//!   [`domain::State::layout`] is `None` until the read ends. Nothing is written before a read
+//!   worked, and a read or write that failed is tried again on the next choice or screen (#822).
+//! - A launch intent is an input and a command (`BOOK-C10`), applied unless its nonce is the one
+//!   applied last. The caller saves [`domain::State::applied_launch`] and gives it back after
+//!   process death. The focus it asks for stays in the state until the screen took it.
 //!
 //! # Offline (#578)
 //!

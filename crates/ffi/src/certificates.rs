@@ -4,6 +4,7 @@
 //! in no other file.
 
 use crate::gate::Gate;
+use crate::start::{Feature, Over};
 
 /// The `certificates` object, held by `Core` and returned by its accessor. It has no `UniFFI`
 /// constructor: Kotlin gets it from `Core`.
@@ -13,9 +14,9 @@ pub struct Certificates {
     _gate: Gate,
 }
 
-impl Certificates {
-    /// Builds the object over the crate's own.
-    pub(crate) const fn build(gate: Gate) -> Self {
+impl Feature for Certificates {
+    /// Over nothing yet.
+    fn build(gate: Gate, _: &Over<'_>) -> Self {
         Self {
             _inner: gatuno_certificates::Certificates::build(),
             _gate: gate,

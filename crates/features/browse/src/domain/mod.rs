@@ -13,7 +13,7 @@ mod sort;
 mod state;
 
 pub use crate::domain::filter::{
-    ActiveFilter, Filter, FilterEdit, LAST_YEAR, Pick, SensitiveClass, TagPick,
+    ActiveFilter, Draft, Filter, FilterEdit, LAST_YEAR, Pick, SensitiveClass, TagPick,
 };
 pub use crate::domain::labels::{Label, LabelKind, Names, Options};
 pub use crate::domain::launch::{FocusRequest, Launch, LaunchFocus, Opening};

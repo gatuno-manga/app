@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.InputMode
@@ -17,6 +18,8 @@ import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalWindowInfo
+import kotlinx.coroutines.flow.first
 
 /** The sheets of the books list. The filter sheet is state of the books list object. */
 internal enum class BooksSheet { Sort, View, Filters }
@@ -40,13 +43,18 @@ internal fun rememberSheetOpeners(shown: BooksSheet?): SheetOpeners {
     val focusManager = LocalFocusManager.current
     val inputMode = LocalInputModeManager.current
     val context = LocalContext.current
+    val window = LocalWindowInfo.current
     var last by rememberSaveable { mutableStateOf<BooksSheet?>(null) }
     LaunchedEffect(shown) {
         val closed = last
         last = shown
         // Else the search field, still focused, would take the focus and the keyboard after the sheet.
         if (shown != null) focusManager.clearFocus()
-        if (shown == null && closed != null && inputMode.isFollowed(context)) openers.giveBack(closed)
+        if (shown == null && closed != null) {
+            // A screen reader follows the focus only in the window it is in, so not under the sheet.
+            snapshotFlow { window.isWindowFocused }.first { it }
+            if (inputMode.isFollowed(context)) openers.giveBack(closed)
+        }
     }
     return openers
 }

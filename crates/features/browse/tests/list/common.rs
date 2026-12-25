@@ -501,6 +501,15 @@ pub struct Harness {
     pub reach: Arc<FakeReach>,
     /// The settings `content` follows.
     pub settings: Arc<Settings>,
+    ports: Ports,
+}
+
+impl Harness {
+    /// Another screen over the same parts.
+    #[must_use]
+    pub fn another(&self) -> Screen {
+        Screen::open(self.ports.clone(), &Handle::current(), Opening::default())
+    }
 }
 
 /// Settings that show sensitive content.
@@ -580,7 +589,7 @@ pub fn open_stored(opening: Opening, told: Told, layout: Arc<dyn LayoutStore>) -
         scope: fake_scope,
         server: fake_reach,
     };
-    let screen = Screen::open(ports, &Handle::current(), opening);
+    let screen = Screen::open(ports.clone(), &Handle::current(), opening);
     Harness {
         screen,
         server,
@@ -588,6 +597,7 @@ pub fn open_stored(opening: Opening, told: Told, layout: Arc<dyn LayoutStore>) -
         scope,
         reach,
         settings,
+        ports,
     }
 }
 

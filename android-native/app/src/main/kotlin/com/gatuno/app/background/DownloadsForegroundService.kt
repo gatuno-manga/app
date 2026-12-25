@@ -8,6 +8,7 @@ import com.gatuno.app.startup.ProcessCoreStart
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.Downloads
 import com.gatuno.core.ffi.QueueEnd
+import com.gatuno.core.ffi.QueueRun
 
 /**
  * The `dataSync` foreground service of the downloads (#569). The Activity starts it while it is
@@ -63,11 +64,11 @@ internal open class DownloadsForegroundService(
 
     private suspend fun onRunEnded(
         downloads: Downloads,
-        result: DownloadsRunResult,
+        result: QueueRun,
     ) {
         if (result.end == QueueEnd.BUSY) return leaveNotification(downloads)
         notices.clearOngoing()
-        result.toTell()?.let(notices::post)
+        result.outcome.text()?.let(notices::post)
         // The run is over here, so a Worker that starts at once does not find it busy. A stop that
         // was not the time limit's is a sign-out or a server change, which decide what follows.
         val handsOver = timedOut || result.end != QueueEnd.STOPPED

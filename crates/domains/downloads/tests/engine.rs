@@ -567,10 +567,7 @@ async fn held_drain() {
 
 /// A drain ends by itself, also over chapters that are held: held is not pending.
 async fn drained(rig: &Rig) {
-    assert_eq!(
-        rig.engine.drain().await,
-        Ok(gatuno_downloads::Drained::Idle)
-    );
+    assert_eq!(rig.drain().await, Ok(gatuno_downloads::Drained::Idle));
 }
 
 fn assert_held_by_the_connection(rig: &Rig) {

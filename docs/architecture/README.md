@@ -953,7 +953,8 @@ and it blocks #496.
 - **Downloads in the background** (#569). `Core` builds the download `Engine`
   with the downloads object, and the `downloads` object of `ffi` holds both.
   Its commands are `run_queue` (runs until no chapter is queued or running, or
-  until a stop; answers `Drained`, `Stopped`, `Busy` or `SessionChanged`),
+  until a stop; answers `Drained`, `Stopped`, `Busy` or `SessionChanged`, and
+  what the notification it leaves says),
   `stop`, `stop_and_wait` (the shell's step 6 of the server change: it returns
   when no transfer is left), `pause_all` (the notification's Cancel), and two
   watchable values: whether the queue has work, and the counts and file
@@ -983,6 +984,25 @@ and it blocks #496.
   itself when nothing is ready. Every `QueueEnd` is mapped in the
   Worker: after `SessionChanged` it runs the queue of whoever is there now, at
   once, and the rest succeed. `:device-tests` checks this against the system.
+- **What the result notification counts** (`DOWN-C10`, #826). Rust counts the
+  chapters that ended, done or failed, each once with its last end, and
+  `run_queue` answers the text to show: nothing, N downloaded, or N of M
+  failed. For these counts a run lasts until the queue ends, which is when no
+  chapter is queued, held or running; v0.4.1 grouped its files the same way.
+  - The Worker, the service and the short runs of a held queue are parts of one
+    run: a part that ends with chapters left, by the time limit or a hold,
+    leaves nothing to tell, and the one that ends the queue counts for all.
+  - A chapter added before the queue ends is counted with the rest. One queued
+    after it ended is of a new run, also when no part was live as it ended.
+  - A Cancel ends the queue by pausing it. What ended before it is told; when
+    nothing did, no notification is left (v0.4.1 counted the cancelled files as
+    downloaded). A paused chapter is counted by the run that ends it.
+  - A failed chapter that is tried again in the run counts with its new end. A
+    chapter deleted during the run still counts: the run did download it.
+  - A change of session drops the counts and tells nothing: they are of the user
+    who left. The next user, and the same one signed in again, start from none.
+  - The counts are in memory. After a process death the run that goes on counts
+    what ends from then on, as v0.4.1 did.
 - **Automatic download of new chapters** (#570). The `downloads` object holds
   one more crate object, `AutoDownload`. The per-book value (`DOWN-C14`) is a
   row of `downloads_auto` of the owner (migration 3), with the chapters seen in

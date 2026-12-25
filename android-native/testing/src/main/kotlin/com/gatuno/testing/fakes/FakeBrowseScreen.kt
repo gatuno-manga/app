@@ -2,6 +2,8 @@ package com.gatuno.testing.fakes
 
 import com.gatuno.core.ffi.BrowseActiveFilter
 import com.gatuno.core.ffi.BrowseFilterEdit
+import com.gatuno.core.ffi.BrowseFilterLists
+import com.gatuno.core.ffi.BrowseFilterOptions
 import com.gatuno.core.ffi.BrowseLaunch
 import com.gatuno.core.ffi.BrowseLayoutMode
 import com.gatuno.core.ffi.BrowseListSort
@@ -10,6 +12,7 @@ import com.gatuno.core.ffi.BrowseState
 import com.gatuno.core.ffi.BrowseStateListener
 import com.gatuno.core.ffi.NoHandle
 import com.gatuno.core.ffi.Subscription
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * A [BrowseScreen] with no Rust object behind it, over a [FakeScreenObject] a test reads (#446). Set
@@ -21,11 +24,24 @@ open class FakeBrowseScreen(
     first: BrowseState,
 ) : BrowseScreen(NoHandle) {
     val script = FakeScreenObject(first)
+    private val reads = AtomicInteger(0)
 
     override fun state(): BrowseState = script.state
 
     override fun subscribeState(listener: BrowseStateListener): Subscription =
         script.subscribe(listener::value, listener::closed)
+
+    override fun subscribeStateWithoutOptions(listener: BrowseStateListener): Subscription =
+        script.subscribe({ listener.value(it.withoutOptions()) }, listener::closed)
+
+    /** How many times the lists of the filter sheet were asked for. */
+    val optionReads: Int get() = reads.get()
+
+    override fun filterOptions(): BrowseFilterLists? {
+        val lists = script.state.filterSheet?.let { BrowseFilterLists(it.optionsRevision, it.tags, it.authors) }
+        reads.incrementAndGet()
+        return lists
+    }
 
     override fun search(text: String) = script.command<Unit>("search", text)
 
@@ -63,6 +79,13 @@ open class FakeBrowseScreen(
 
     override fun close() = script.close()
 }
+
+/** As the core tells it: a list that is ready is left empty. */
+private fun BrowseState.withoutOptions(): BrowseState =
+    copy(filterSheet = filterSheet?.let { it.copy(tags = it.tags.emptied(), authors = it.authors.emptied()) })
+
+private fun BrowseFilterOptions.emptied(): BrowseFilterOptions =
+    if (this is BrowseFilterOptions.Ready) BrowseFilterOptions.Ready(emptyList()) else this
 
 /**
  * A [com.gatuno.core.ffi.Browse] whose `open` answers a new [FakeBrowseScreen] in [first] for each

@@ -19,9 +19,11 @@ use std::sync::Arc;
 use gatuno_authentication::domain as model;
 use gatuno_authentication::{SignIn, SignUp};
 use gatuno_core::ErrorCode;
+use tokio::runtime::Handle;
 use tokio::sync::watch;
 
 use crate::gate::Gate;
+use crate::start::{Feature, Over};
 use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
 
 /// The `authentication` object, held by `Core` and returned by its accessor. It has no `UniFFI`
@@ -32,9 +34,14 @@ pub struct Authentication {
     gate: Gate,
 }
 
-impl Authentication {
-    /// Builds the object over the crate's own.
-    pub(crate) fn build(gate: Gate, wiring: gatuno_authentication::Wiring) -> Self {
+impl Feature for Authentication {
+    /// Over the session, the client and the runtime its submits run on.
+    fn build(gate: Gate, over: &Over<'_>) -> Self {
+        let wiring = gatuno_authentication::Wiring {
+            session: over.capabilities.session.inner(),
+            http: over.capabilities.http.inner(),
+            runtime: Handle::current(),
+        };
         Self {
             inner: gatuno_authentication::Authentication::build(wiring),
             gate,

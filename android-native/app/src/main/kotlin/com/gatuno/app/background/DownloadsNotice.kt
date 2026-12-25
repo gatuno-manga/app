@@ -9,13 +9,17 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import androidx.annotation.StringRes
 import com.gatuno.app.R
+import com.gatuno.core.ffi.QueueOutcome
 import com.gatuno.core.ffi.QueueSummary
 
 internal const val DOWNLOADS_CHANNEL_ID = "downloads"
 internal const val DOWNLOADS_NOTIFICATION_ID = 0x4447
 internal const val DOWNLOADS_RESULT_NOTIFICATION_ID = DOWNLOADS_NOTIFICATION_ID + 1
 
-/** What the one notification of the downloads says (`DOWN-C10`), decided from the summary of the queue. */
+/**
+ * What the one notification of the downloads says (`DOWN-C10`): the summary of the queue while it
+ * runs, the outcome of the run after it.
+ */
 internal sealed interface DownloadsText {
     /** The title, a string resource of `:app` (`DOWN-A3`). */
     @get:StringRes val title: Int
@@ -34,7 +38,7 @@ internal sealed interface DownloadsText {
             context.getString(R.string.app_downloads_notification_running_body, finished, planned)
     }
 
-    /** Nothing is active any more and some chapters failed. */
+    /** The run ended and [failed] of the [total] chapters that ended failed. */
     data class Failed(
         val failed: Int,
         val total: Int,
@@ -45,7 +49,7 @@ internal sealed interface DownloadsText {
             context.getString(R.string.app_downloads_notification_error_body, failed, total)
     }
 
-    /** Nothing is active any more and every chapter that ran is done. */
+    /** The run ended and every chapter that ended is done. */
     data class Finished(
         val done: Int,
     ) : DownloadsText {
@@ -65,15 +69,15 @@ internal sealed interface DownloadsText {
 /** True while a chapter is queued or running. */
 internal fun QueueSummary.isActive(): Boolean = queued + running > 0u
 
-/** Whether a run that ended leaves something to tell: a chapter finished or failed. */
-internal fun QueueSummary.hasResult(): Boolean = !isActive() && (done > 0u || failed > 0u)
+/** The files of the chapters of [this] active summary. */
+internal fun QueueSummary.text(): DownloadsText = DownloadsText.Running(filesFinished.toInt(), filesPlanned.toInt())
 
-/** The text for [this] summary; only the counts of Rust are used, nothing is computed here. */
-internal fun QueueSummary.text(): DownloadsText =
-    when {
-        isActive() -> DownloadsText.Running(filesFinished.toInt(), filesPlanned.toInt())
-        failed > 0u -> DownloadsText.Failed(failed.toInt(), (failed + done).toInt())
-        else -> DownloadsText.Finished(done.toInt())
+/** What the notification a run leaves says, or null when it leaves none; the counts are Rust's (#826). */
+internal fun QueueOutcome.text(): DownloadsText? =
+    when (this) {
+        QueueOutcome.Empty -> null
+        is QueueOutcome.Downloaded -> DownloadsText.Finished(chapters.toInt())
+        is QueueOutcome.SomeFailed -> DownloadsText.Failed(failed.toInt(), total.toInt())
     }
 
 /** Builds the channel and the notifications of the downloads. */

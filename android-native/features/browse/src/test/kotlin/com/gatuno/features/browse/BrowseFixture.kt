@@ -222,6 +222,9 @@ internal class BrowseFixture(
     ) {
         setContent { CompositionLocalProvider(LocalViewModelStoreOwner provides remember { owner }) { Host(route) } }
         rule.waitForIdle()
+        // The lists of the filter sheet are read on another thread, once per revision.
+        if (state.filterSheet != null) rule.waitUntil { screen.optionReads > 0 }
+        rule.waitForIdle()
     }
 
     @Composable

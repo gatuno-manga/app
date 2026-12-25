@@ -69,6 +69,30 @@ class DownloadsNotificationTest {
         assertStaysPaused(book)
     }
 
+    @Test
+    fun theResultCountsTheChaptersOfTheRunAndACancelledRunLeavesNone() {
+        app.allowNotifications()
+        val (first, second, third) = listOf(2, 1, 1).map { api.addBook(chapterCount = it, pages = 3) }
+        device.queue(first)
+        device.awaitRunning(finished = 0, planned = 6)
+        api.release()
+        device.awaitFinished(chapters = 2)
+
+        // Another run, on a device that has 2 chapters: it tells its own one.
+        device.queue(second)
+        device.awaitFinished(chapters = 1)
+        app.probe("clearNotifications" to "now")
+        device.await(emptyList()) { app.notifications() }
+
+        api.hold()
+        device.queue(third)
+        device.awaitRunning(finished = 0, planned = 3)
+        device.awaitImages(third, 1)
+        pressCancel()
+
+        assertStaysPaused(third)
+    }
+
     private fun pressCancel() {
         app.shell("cmd statusbar expand-notifications")
         device.await(true) { app.click(app.string("app_downloads_notification_cancel")) }

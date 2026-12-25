@@ -1,5 +1,8 @@
 package com.gatuno.features.browse
 
+import com.gatuno.core.ffi.BrowseFilterDraft
+import com.gatuno.core.ffi.BrowseFilterOptions
+import com.gatuno.core.ffi.BrowseFilterSheet
 import com.gatuno.core.ffi.BrowseFocus
 import com.gatuno.core.ffi.BrowseLaunch
 import com.gatuno.core.ffi.BrowseListSort
@@ -105,5 +108,56 @@ class BrowseViewModelTest {
 
         assertNull(model.profile.value)
         assertEquals(3, model.state.value.books.size)
+    }
+
+    /** Runs the main thread until [done], for what another thread answers. */
+    private fun waitFor(done: () -> Boolean) {
+        repeat(WAITS) {
+            ShadowLooper.idleMainLooper()
+            if (done()) return
+            Thread.sleep(WAIT_MS)
+        }
+        error("not in time")
+    }
+
+    private fun open(
+        revision: Int,
+        tags: BrowseFilterOptions,
+        draft: BrowseFilterDraft = EmptyDraft,
+    ) = listed(3).copy(filterSheet = sheet(draft, tags).copy(optionsRevision = revision.toULong()))
+
+    private fun sheetOf(model: BrowseViewModel): BrowseFilterSheet? = model.state.value.filterSheet
+
+    @Test
+    fun `the options are read once and are in every state of their revision`() {
+        val model = viewModel()
+        fixture.state = open(1, options("Drama"))
+        waitFor { sheetOf(model)?.tags == options("Drama") }
+
+        val edited = EmptyDraft.copy(includedTags = listOf("id Drama"))
+        fixture.state = open(1, options("Drama"), edited)
+        waitFor { sheetOf(model)?.draft == edited }
+
+        assertEquals(options("Drama"), sheetOf(model)?.tags)
+        assertEquals(1, fixture.screen.optionReads)
+    }
+
+    @Test
+    fun `the options are read again when they change, and are gone with the sheet`() {
+        val model = viewModel()
+        fixture.state = open(1, options("Drama"))
+        waitFor { sheetOf(model) != null }
+
+        fixture.state = open(2, options("Drama", "Gore"))
+        waitFor { sheetOf(model)?.tags == options("Drama", "Gore") }
+        assertEquals(2, fixture.screen.optionReads)
+
+        fixture.state = listed(3)
+        waitFor { sheetOf(model) == null }
+    }
+
+    private companion object {
+        const val WAITS = 200
+        const val WAIT_MS = 10L
     }
 }

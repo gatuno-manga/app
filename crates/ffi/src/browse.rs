@@ -17,9 +17,12 @@ use std::sync::Arc;
 use gatuno_browse::domain::{self as model, Sort};
 use gatuno_content::{Book, BookType, Logic, Named, Publication, PublicationOperator};
 use gatuno_core::{BookId, ErrorCode};
+use gatuno_store::{MigrationSet, Migrations};
+use tokio::runtime::Handle;
 use tokio::sync::watch;
 
 use crate::gate::Gate;
+use crate::start::{Feature, Over};
 use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
 
 /// The `browse` object, held by `Core` and returned by its accessor. It has no `UniFFI`
@@ -30,9 +33,21 @@ pub struct Browse {
     gate: Gate,
 }
 
-impl Browse {
-    /// Builds the object over the crate's own.
-    pub(crate) fn build(gate: Gate, wiring: gatuno_browse::Wiring) -> Self {
+impl Feature for Browse {
+    fn migrations() -> Option<MigrationSet> {
+        Some(gatuno_browse::Browse::set())
+    }
+
+    /// Over the store, `content`, the session whose scope the list is held under, the client
+    /// whose reachability it follows and the runtime its screens load on.
+    fn build(gate: Gate, over: &Over<'_>) -> Self {
+        let wiring = gatuno_browse::Wiring {
+            database: over.capabilities.store.database(),
+            content: over.domains.content.inner(),
+            session: over.capabilities.session.inner(),
+            http: over.capabilities.http.inner(),
+            runtime: Handle::current(),
+        };
         Self {
             inner: gatuno_browse::Browse::build(wiring),
             gate,
@@ -489,7 +504,8 @@ impl From<BrowseTagPick> for model::TagPick {
 pub enum BrowseFilterEdit {
     /// The year of publication.
     Year {
-        /// The year, `None` for no year filter; 0 and more than 9999 are none too.
+        /// The year, `None` for no year filter; 0 and more than 9999 are none too, and
+        /// [`BrowseFilterSheet::refused_year`] then says so.
         year: Option<u32>,
     },
     /// How the year compares.
@@ -770,17 +786,66 @@ pub struct BrowseFilterSheet {
     /// The sensitive-content classes to choose from; empty while the setting hides sensitive
     /// content.
     pub sensitive: Vec<BrowseSensitiveClass>,
+    /// The year of the last [`BrowseFilterEdit::Year`], while it is not one the filter takes (1 to
+    /// 9999): the field shows it as an error. The draft then has no year, and Apply applies none.
+    #[uniffi(default = None)]
+    pub refused_year: Option<u32>,
+    /// Grows whenever `tags` or `authors` changes: with
+    /// [`BrowseScreen::subscribe_state_without_options`], what says that
+    /// [`BrowseScreen::filter_options`] has something new.
+    #[uniffi(default = 0)]
+    pub options_revision: u64,
 }
 
-impl From<&model::Sheet> for BrowseFilterSheet {
+/// How the options of the filter cross with a state.
+type CrossOptions = fn(&model::Options) -> BrowseFilterOptions;
+
+fn sheet_with(sheet: &model::Sheet, cross: CrossOptions) -> BrowseFilterSheet {
+    let classes = sheet.classes.iter().copied();
+    BrowseFilterSheet {
+        draft: BrowseFilterDraft::from(&sheet.draft),
+        chosen: sheet.chosen.iter().map(BrowseActiveFilter::from).collect(),
+        tags: cross(&sheet.tags),
+        authors: cross(&sheet.authors),
+        sensitive: classes.map(BrowseSensitiveClass::from).collect(),
+        refused_year: sheet.refused_year,
+        options_revision: sheet.options_revision,
+    }
+}
+
+/// The options as they are.
+fn with_list(options: &model::Options) -> BrowseFilterOptions {
+    options.into()
+}
+
+/// The options as they are, except that the list of [`BrowseFilterOptions::Ready`] is left empty.
+fn without_list(options: &model::Options) -> BrowseFilterOptions {
+    match options {
+        model::Options::Ready(_) => BrowseFilterOptions::Ready {
+            options: Vec::new(),
+        },
+        model::Options::Loading | model::Options::Failed(_) => BrowseFilterOptions::from(options),
+    }
+}
+
+/// The options of the filter sheet, asked for apart from the state
+/// ([`BrowseScreen::filter_options`]).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BrowseFilterLists {
+    /// The [`BrowseFilterSheet::options_revision`] they belong to.
+    pub options_revision: u64,
+    /// The tags to choose from.
+    pub tags: BrowseFilterOptions,
+    /// The authors to choose from.
+    pub authors: BrowseFilterOptions,
+}
+
+impl From<&model::Sheet> for BrowseFilterLists {
     fn from(sheet: &model::Sheet) -> Self {
-        let classes = sheet.classes.iter().copied();
         Self {
-            draft: BrowseFilterDraft::from(&sheet.draft),
-            chosen: sheet.chosen.iter().map(BrowseActiveFilter::from).collect(),
+            options_revision: sheet.options_revision,
             tags: BrowseFilterOptions::from(&sheet.tags),
             authors: BrowseFilterOptions::from(&sheet.authors),
-            sensitive: classes.map(BrowseSensitiveClass::from).collect(),
         }
     }
 }
@@ -863,7 +928,8 @@ impl From<model::LaunchFocus> for BrowseFocus {
 pub struct BrowseLaunch {
     /// The number of the opening it belongs to. The caller mints one per opening of the
     /// destination, also when the intent is equal to the one before, and sends the same one when
-    /// it sends the same opening again.
+    /// it sends the same opening again. Only the nonce applied last is compared: nonces need not
+    /// grow, and an older one is a new opening.
     pub nonce: u64,
     /// What to focus.
     pub focus: Option<BrowseFocus>,
@@ -932,20 +998,25 @@ pub struct BrowseState {
 
 impl From<&model::State> for BrowseState {
     fn from(state: &model::State) -> Self {
-        Self {
-            query: BrowseQuery::from(&state.query),
-            books: state.books.iter().map(BrowseBook::from).collect(),
-            total: state.total,
-            load: state.load.into(),
-            source: state.source.map(BrowseSource::from),
-            offline_notice: state.notice.map(BrowseOfflineNotice::from),
-            active_filters: state.active.iter().map(BrowseActiveFilter::from).collect(),
-            active_filter_count: u32::try_from(state.active.len()).unwrap_or(u32::MAX),
-            filter_sheet: state.sheet.as_ref().map(BrowseFilterSheet::from),
-            layout: state.layout.map(BrowseLayout::from),
-            focus: state.focus.map(BrowseFocusRequest::from),
-            applied_launch: state.applied_launch,
-        }
+        state_with(state, with_list)
+    }
+}
+
+fn state_with(state: &model::State, cross: CrossOptions) -> BrowseState {
+    let sheet = state.sheet.as_ref();
+    BrowseState {
+        query: BrowseQuery::from(&state.query),
+        books: state.books.iter().map(BrowseBook::from).collect(),
+        total: state.total,
+        load: state.load.into(),
+        source: state.source.map(BrowseSource::from),
+        offline_notice: state.notice.map(BrowseOfflineNotice::from),
+        active_filters: state.active.iter().map(BrowseActiveFilter::from).collect(),
+        active_filter_count: u32::try_from(state.active.len()).unwrap_or(u32::MAX),
+        filter_sheet: sheet.map(|sheet| sheet_with(sheet, cross)),
+        layout: state.layout.map(BrowseLayout::from),
+        focus: state.focus.map(BrowseFocusRequest::from),
+        applied_launch: state.applied_launch,
     }
 }
 
@@ -977,18 +1048,19 @@ impl Listener for StateSink {
 /// The state as one subscription watches it.
 struct WatchingState {
     state: watch::Receiver<model::State>,
+    cross: CrossOptions,
 }
 
 impl Watched for WatchingState {
     type Value = BrowseState;
 
     fn current(&self) -> BrowseState {
-        BrowseState::from(&*self.state.borrow())
+        state_with(&self.state.borrow(), self.cross)
     }
 
     async fn changed(&mut self) -> Option<BrowseState> {
         self.state.changed().await.ok()?;
-        Some(BrowseState::from(&*self.state.borrow_and_update()))
+        Some(state_with(&self.state.borrow_and_update(), self.cross))
     }
 }
 
@@ -1025,8 +1097,42 @@ impl BrowseScreen {
     ) -> Result<Arc<Subscription>, ErrorCode> {
         let watched = WatchingState {
             state: self.screen.watch(),
+            cross: with_list,
         };
         self.gate.subscribe(watched, StateSink(listener))
+    }
+
+    /// As [`Self::subscribe_state`], for a server with thousands of tags or authors: a `Ready` of
+    /// [`BrowseFilterSheet::tags`] and [`BrowseFilterSheet::authors`] always has an empty list, so
+    /// a change of the draft does not copy them. The lists come from [`Self::filter_options`], to
+    /// be asked for when [`BrowseFilterSheet::options_revision`] is another than the one held.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn subscribe_state_without_options(
+        &self,
+        listener: Arc<dyn BrowseStateListener>,
+    ) -> Result<Arc<Subscription>, ErrorCode> {
+        let watched = WatchingState {
+            state: self.screen.watch(),
+            cross: without_list,
+        };
+        self.gate.subscribe(watched, StateSink(listener))
+    }
+
+    /// The tags and authors of the open filter sheet, `None` while it is closed. It reads memory
+    /// only, but copies both lists, so not on the main thread. They can be newer than the last
+    /// state told: lists of another revision than that of the state are not shown with it.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn filter_options(&self) -> Result<Option<BrowseFilterLists>, ErrorCode> {
+        self.gate.enter()?;
+        let state = self.screen.watch();
+        let sheet = state.borrow().sheet.clone();
+        Ok(sheet.as_ref().map(BrowseFilterLists::from))
     }
 
     /// Sets the search text: the list empties at once and page 1 of the search loads after a
@@ -1189,7 +1295,8 @@ impl BrowseScreen {
         Ok(())
     }
 
-    /// Applies a launch intent to the open list, once per nonce. The search and the filter stay.
+    /// Applies a launch intent to the open list, unless its nonce is the one applied last. The
+    /// search and the filter stay.
     ///
     /// # Errors
     ///
@@ -1230,14 +1337,14 @@ mod tests {
         ActiveFilter, Failure, Filter, FilterEdit, Label, LaunchFocus, Load, More, Notice, Options,
         Query, SensitiveClass, Sheet, Source, State, TagPick,
     };
-    use gatuno_content::{Book, BookType, Logic, Publication, PublicationOperator};
+    use gatuno_content::{Book, BookType, Logic, Named, Publication, PublicationOperator};
     use gatuno_core::{BookId, ErrorCode};
 
     use super::{
-        BrowseActiveFilter, BrowseBook, BrowseFailure, BrowseFilterEdit, BrowseFilterOptions,
-        BrowseFocus, BrowseLaunch, BrowseListSort, BrowseLoad, BrowseLogic, BrowseMore,
-        BrowseOfflineNotice, BrowseQuery, BrowseSensitiveClass, BrowseSource, BrowseState,
-        BrowseTagPick, BrowseYearOperator, Sort,
+        BrowseActiveFilter, BrowseBook, BrowseFailure, BrowseFilterEdit, BrowseFilterLists,
+        BrowseFilterOptions, BrowseFocus, BrowseLaunch, BrowseListSort, BrowseLoad, BrowseLogic,
+        BrowseMore, BrowseOfflineNotice, BrowseQuery, BrowseSensitiveClass, BrowseSource,
+        BrowseState, BrowseTagPick, BrowseYearOperator, Sort, state_with, without_list,
     };
 
     #[test]
@@ -1318,6 +1425,8 @@ mod tests {
             tags: Options::Failed(Failure::Offline),
             authors: Options::Loading,
             classes: vec![SensitiveClass::Safe],
+            refused_year: Some(10_000),
+            options_revision: 3,
         });
         let state = BrowseState::from(&state);
         assert_eq!(state.active_filter_count, 2);
@@ -1328,6 +1437,35 @@ mod tests {
         assert_eq!(sheet.tags, BrowseFilterOptions::Failed { failure });
         assert_eq!(sheet.authors, BrowseFilterOptions::Loading);
         assert_eq!(sheet.sensitive, [BrowseSensitiveClass::Safe]);
+        assert_eq!(sheet.refused_year, Some(10_000));
+    }
+
+    #[test]
+    fn the_options_cross_apart_from_the_state_under_the_same_revision() {
+        let tag = Named {
+            identifier: "t1".to_owned(),
+            name: "Drama".to_owned(),
+        };
+        let sheet = Sheet {
+            draft: Filter::default(),
+            chosen: Vec::new(),
+            tags: Options::Ready(vec![tag].into()),
+            authors: Options::Failed(Failure::Offline),
+            classes: Vec::new(),
+            refused_year: None,
+            options_revision: 3,
+        };
+        let lists = BrowseFilterLists::from(&sheet);
+        let mut state = State::opening(Query::default());
+        state.sheet = Some(sheet);
+        let whole = BrowseState::from(&state).filter_sheet.expect("open");
+        assert_eq!((&whole.tags, &whole.authors), (&lists.tags, &lists.authors));
+        let light = state_with(&state, without_list);
+        let light = light.filter_sheet.expect("open");
+        let options = Vec::new();
+        assert_eq!(light.tags, BrowseFilterOptions::Ready { options });
+        assert_eq!(light.authors, lists.authors, "a failure still crosses");
+        assert_eq!(light.options_revision, lists.options_revision);
     }
 
     #[test]
