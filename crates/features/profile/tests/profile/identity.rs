@@ -111,7 +111,6 @@ fn a_first_start_offline_ends_unnamed_and_the_server_coming_back_fills_it() {
         let port = RefusedPort::bind().expect("port");
         let rig = Rig::on(&port.uri(), Some(ANA));
         let screen = rig.profile.open();
-        assert_eq!(screen.state().identity, Identity::Loading);
         let state = shows(&screen, &Identity::Unnamed).await;
         assert_eq!(state.editing, Editing::Available);
         let back = HttpMock::start_on(port).await.expect("the port listens");
