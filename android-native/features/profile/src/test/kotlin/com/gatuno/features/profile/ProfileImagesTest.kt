@@ -1,6 +1,8 @@
 package com.gatuno.features.profile
 
 import android.content.ComponentName
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -38,16 +40,45 @@ class ProfileImagesTest {
     fun forget() = forgetProviderDirectories()
 
     @Test
-    fun `cleaning deletes what an ended process left and keeps the photo that is waited for`() =
+    fun `cleaning deletes what an ended process left, but a photo only after a day`() =
         runBlocking {
             picture("left.jpg")
-            picture("awaited.jpg")
-
-            ProfileImages(appContext, kept = "awaited.jpg", io = EmptyCoroutineContext).clean()
-            assertEquals(listOf("awaited.jpg"), imageFiles())
+            val photo = picture("capture-awaited.jpg")
 
             images.clean()
+            assertEquals(listOf(photo.name), imageFiles())
+
+            photo.setLastModified(System.currentTimeMillis() - 25 * 60 * 60 * 1000)
+            images.clean()
             assertEquals(emptyList<String>(), imageFiles())
+        }
+
+    @Test
+    fun `the camera app loses its grant when it answered, used or not`() =
+        runBlocking {
+            val revoked = mutableListOf<Uri>()
+            val context =
+                object : ContextWrapper(appContext) {
+                    override fun getApplicationContext(): Context = this
+
+                    override fun revokeUriPermission(
+                        uri: Uri,
+                        modeFlags: Int,
+                    ) {
+                        revoked += uri
+                    }
+                }
+            val images = ProfileImages(context, EmptyCoroutineContext)
+            val used = checkNotNull(images.captureTarget())
+            picture(used.name)
+            images.reduced(PickedImage.Capture(used.name), limits) {
+                assertEquals(used.uri, revoked.first())
+                null
+            }
+            val cancelled = checkNotNull(images.captureTarget())
+            images.delete(cancelled.name)
+
+            assertEquals(setOf(used.uri, cancelled.uri), revoked.toSet())
         }
 
     @Test

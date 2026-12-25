@@ -2,6 +2,7 @@ package com.gatuno.features.profile
 
 import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,6 +58,9 @@ internal interface ImageIntake {
 
     /** A new file for the camera app; null when none can be made. */
     suspend fun captureTarget(): CaptureTarget?
+
+    /** A restored page still waits for the photo [name]. */
+    fun awaits(name: String)
 
     /** Deletes the file of a capture nothing came of. */
     fun discard(name: String)
@@ -136,5 +140,7 @@ internal fun rememberImagePicker(
     val scope = rememberCoroutineScope()
     val picker = remember(intake, pending, scope) { ImagePicker(intake, pending, scope) }
     picker.launcher = launchers.remembered(picker.results)
+    // After the launcher, which hands over at once a result that is there already.
+    LaunchedEffect(intake, pending) { pending.current?.capture?.let(intake::awaits) }
     return picker
 }

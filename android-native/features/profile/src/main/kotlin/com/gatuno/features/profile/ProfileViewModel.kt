@@ -3,6 +3,7 @@ package com.gatuno.features.profile
 import androidx.lifecycle.viewModelScope
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.ErrorCode
+import com.gatuno.core.ffi.ProfileIdentity
 import com.gatuno.core.ffi.ProfileImageKind
 import com.gatuno.core.ffi.ProfileScreen
 import com.gatuno.core.ffi.ProfileState
@@ -44,6 +45,17 @@ internal class ProfileViewModel(
     /** Before any file of this page: what an ended process left goes first. */
     private val cleaning = viewModelScope.launch { images.clean() }
 
+    /** The photo the camera app is taking. */
+    private var awaited: String? = null
+
+    init {
+        // The page goes with the session, and the photo nobody will use with it.
+        viewModelScope.launch {
+            screen.state.first { it.identity == ProfileIdentity.Guest }
+            awaited?.let { images.delete(it) }
+        }
+    }
+
     val state: StateFlow<ProfileState> = screen.state
 
     val work: StateFlow<ProfileWork> = doing.asStateFlow()
@@ -53,6 +65,7 @@ internal class ProfileViewModel(
         kind: ProfileImageKind,
         picked: PickedImage,
     ) {
+        awaited = null
         if (kind in doing.value.busy) {
             (picked as? PickedImage.Capture)?.let { discard(it.name) }
             return
@@ -66,7 +79,12 @@ internal class ProfileViewModel(
 
     override suspend fun captureTarget(): CaptureTarget? {
         cleaning.join()
-        return images.captureTarget()
+        return images.captureTarget()?.also { awaits(it.name) }
+    }
+
+    override fun awaits(name: String) {
+        awaited = name
+        if (state.value.identity == ProfileIdentity.Guest) discard(name)
     }
 
     override fun discard(name: String) {

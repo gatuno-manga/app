@@ -7,5 +7,5 @@ import androidx.compose.runtime.Immutable
 @Immutable
 internal class ProfileDevice(
     val launchers: ImageLaunchers = SystemImageLaunchers,
-    val images: (Context, String?) -> ProfileImages = { context, kept -> ProfileImages(context, kept) },
+    val images: (Context) -> ProfileImages = { ProfileImages(it) },
 )

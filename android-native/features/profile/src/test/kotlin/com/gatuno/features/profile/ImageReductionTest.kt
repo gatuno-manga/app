@@ -5,6 +5,7 @@ import android.util.Size
 import com.gatuno.core.ffi.ProfileImageLimits
 import com.gatuno.core.ffi.ProfileUploadReason
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
@@ -14,6 +15,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 import java.io.File
+
+/** The marker, the length, the id and the 64 steps of a table. */
+private const val TABLE_BYTES = 69
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -43,6 +47,26 @@ class ImageReductionTest {
         assertNull(reduce(png(200, 100)))
 
         assertEquals(64 to 32, jpegSize(copy))
+    }
+
+    /** The quantisation tables of a JPEG, which follow from its quality alone. */
+    private fun tables(jpeg: ByteArray): List<Byte> {
+        val start = (0 until jpeg.size - 1).first { jpeg[it] == 0xFF.toByte() && jpeg[it + 1] == 0xDB.toByte() }
+        return jpeg.slice(start until start + TABLE_BYTES)
+    }
+
+    private fun tablesOf(quality: Int): List<Byte> {
+        val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+        val out = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it) }
+        return tables(out.toByteArray())
+    }
+
+    @Test
+    fun `the quality is the one of the limits`() {
+        assertNull(reduce(png(200, 100)))
+
+        assertEquals(tablesOf(85), tables(copy.readBytes()))
+        assertNotEquals(tablesOf(84), tables(copy.readBytes()))
     }
 
     @Test

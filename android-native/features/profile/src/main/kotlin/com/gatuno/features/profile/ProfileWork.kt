@@ -18,18 +18,20 @@ internal enum class SignOutActivity {
  *
  * [failure] is of an image that never reached the object. [answered] is the failure the object still
  * shows although a newer image was picked since: the object forgets it when that upload starts.
+ * [picks] counts the images, so that two equal failures of two of them can be told apart.
  */
 internal data class ProfileWork(
     val busy: Set<ProfileImageKind> = emptySet(),
     val failure: ProfileUploadFailure? = null,
     val answered: ProfileUploadFailure? = null,
     val signOut: SignOutActivity = SignOutActivity.Idle,
+    val picks: Int = 0,
 ) {
     /** An image of [kind] was picked while the object showed [shown]. */
     fun started(
         kind: ProfileImageKind,
         shown: ProfileUploadFailure?,
-    ) = copy(busy = busy + kind, failure = null, answered = shown)
+    ) = copy(busy = busy + kind, failure = null, answered = shown, picks = picks + 1)
 
     /** The image of [kind] is done with: it failed here for [reason], or the object, now showing [shown], ended it. */
     fun ended(

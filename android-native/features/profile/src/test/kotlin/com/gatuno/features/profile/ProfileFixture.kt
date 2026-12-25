@@ -180,7 +180,7 @@ internal class ProfileFixture(
 
     val screen: FakeProfileScreen get() = profile.screens.last()
 
-    fun pageImages(kept: String? = null) = ProfileImages(appContext, kept, EmptyCoroutineContext)
+    fun pageImages() = ProfileImages(appContext, EmptyCoroutineContext)
 
     /** Uploads run from now on, with ids from 1, until [end]. */
     fun acceptUploads() {
@@ -239,10 +239,7 @@ internal class ProfileFixture(
         }
     }
 
-    private fun inline(
-        context: Context,
-        kept: String?,
-    ) = ProfileImages(context, kept, EmptyCoroutineContext)
+    private fun inline(context: Context) = ProfileImages(context, EmptyCoroutineContext)
 
     fun show(rule: ComposeContentTestRule) {
         rule.setContent { Content() }

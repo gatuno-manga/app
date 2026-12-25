@@ -44,6 +44,7 @@ import com.gatuno.testing.stringRes
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -270,6 +271,18 @@ class ProfilePageTest {
 
         rule.onNodeWithText(stringRes(R.string.profile_user_image_error_unknown)).assertExists()
         rule.button(EDIT_AVATAR).assertIsEnabled()
+    }
+
+    @Test
+    fun `a second equal failure is a new message, so it is announced and scrolled to again`() {
+        show()
+        fixture.launcher.opens = false
+        val message = hasText(stringRes(R.string.profile_user_image_error_unknown)) and live
+        choose(EDIT_AVATAR, GALLERY)
+        val first = rule.onNode(message).fetchSemanticsNode().id
+        choose(EDIT_AVATAR, GALLERY)
+
+        assertNotEquals(first, rule.onNode(message).fetchSemanticsNode().id)
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.gatuno.features.profile
 
 import com.gatuno.core.ffi.ErrorCode
+import com.gatuno.core.ffi.ProfileIdentity
 import com.gatuno.core.ffi.ProfileImageKind.AVATAR
 import com.gatuno.core.ffi.ProfileImageKind.BANNER
 import com.gatuno.core.ffi.ProfileUploadFailure
@@ -12,10 +13,12 @@ import com.gatuno.featureapi.route.ProfileRoute
 import com.gatuno.featureapi.screen.screenInputsOf
 import com.gatuno.testing.assertClosesItsHandles
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -30,8 +33,11 @@ private val none = emptyList<String>()
 class ProfileViewModelTest {
     private val fixture = ProfileFixture()
 
-    private fun model(kept: String? = null) =
-        ProfileViewModel(fixture.core, screenInputsOf(ProfileRoute), fixture.pageImages(kept)).also { idle() }
+    @Before
+    fun forget() = forgetProviderDirectories()
+
+    private fun model() =
+        ProfileViewModel(fixture.core, screenInputsOf(ProfileRoute), fixture.pageImages()).also { idle() }
 
     private fun idle() = ShadowLooper.idleMainLooper()
 
@@ -52,6 +58,50 @@ class ProfileViewModelTest {
         model()
 
         assertEquals(1, fixture.profile.screens.size)
+        assertEquals(none, imageFiles())
+    }
+
+    @Test
+    fun `another page that is built first leaves the photo a restored one waits for`() {
+        val photo = picture("capture-1.jpg", width = 30).name
+        model()
+        val waiting = model()
+        val screen = fixture.screen
+        waiting.awaits(photo)
+        fixture.acceptUploads()
+
+        waiting.upload(BANNER, PickedImage.Capture(photo))
+        idle()
+
+        assertEquals(1, screen.script.commands.size)
+        assertEquals(30 to 8, fixture.sent.single().size)
+    }
+
+    @Test
+    fun `a page that appears beside the one behind the camera leaves its photo, however old`() {
+        val waiting = model()
+        val target = checkNotNull(runBlocking { waiting.captureTarget() })
+        picture(target.name).setLastModified(0)
+
+        model()
+
+        assertEquals(listOf(target.name), imageFiles())
+        waiting.discard(target.name)
+        idle()
+        assertEquals(none, imageFiles())
+    }
+
+    @Test
+    fun `the photo goes when the session ends behind the camera, also for a page restored after it`() {
+        val waiting = model()
+        val target = checkNotNull(runBlocking { waiting.captureTarget() })
+        picture(target.name)
+        fixture.change { copy(identity = ProfileIdentity.Guest) }
+        idle()
+        assertEquals(none, imageFiles())
+
+        waiting.awaits(picture("capture-2.jpg").name)
+        idle()
         assertEquals(none, imageFiles())
     }
 

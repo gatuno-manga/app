@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -40,7 +41,7 @@ internal fun ProfilePage(
     val pending = rememberPendingPicks()
     val viewModel =
         screenViewModel<ProfileRoute, ProfileViewModel>(context.core) { core, inputs ->
-            ProfileViewModel(core, inputs, device.images(app, pending.current?.capture))
+            ProfileViewModel(core, inputs, device.images(app))
         }
     val picker = rememberImagePicker(viewModel, pending, device.launchers)
     val state by viewModel.state.collectAsState()
@@ -60,7 +61,8 @@ private fun ProfileContent(
 ) {
     var editing by rememberSaveable { mutableStateOf<ProfileImageKind?>(null) }
     ProfileHeader(state, work, onEdit = { editing = it })
-    failureOf(state, work)?.let { UploadFailure(it) }
+    // A pick that fails as the one before is news too: it is scrolled to and announced again.
+    failureOf(state, work)?.let { key(work.picks) { UploadFailure(it) } }
     AppOutlinedButton(
         label = ButtonLabel(stringResource(DesignR.string.common_logout)),
         onClick = onSignOut,

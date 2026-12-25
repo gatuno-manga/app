@@ -2,6 +2,7 @@ package com.gatuno.features.profile
 
 import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.util.Log
 import androidx.core.content.FileProvider
@@ -15,9 +16,20 @@ import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.CoroutineContext
+import kotlin.time.Duration.Companion.days
 
 private const val DIRECTORY = "profile-images"
+private const val CAPTURE_PREFIX = "capture-"
+private val AWAITED_FOR = 1.days
 private const val LOG_TAG = "ProfileImages"
+
+private fun isPhoto(name: String) = name.startsWith(CAPTURE_PREFIX)
+
+/** Whether a page may still wait for this photo; no camera is in front for a day. */
+private fun File.isAwaited(): Boolean =
+    isPhoto(name) && System.currentTimeMillis() - lastModified() < AWAITED_FOR.inWholeMilliseconds
+
+private fun newName() = "${UUID.randomUUID()}.jpg"
 
 /** An image the person chose. */
 internal sealed interface PickedImage {
@@ -41,44 +53,61 @@ internal class CaptureTarget(
 /**
  * The files of the profile page (#574): the photo the camera app writes and the reduced copy that
  * is uploaded, both in one subdirectory of the cache. Each file is deleted by who made it, on every
- * path; [clean] deletes what an ended process left. [kept] is the photo a restored page still waits
- * for: the process can end while the camera app is in front, and the result comes after.
+ * path; [clean] deletes what an ended process left. A photo has a name of its own kind, because the
+ * process can end while the camera app is in front, and the page that waits for it may be built
+ * after another one cleaned: every tab, and the settings hub in a wide window, can have a profile page.
  *
  * The file work runs in [io]; a test passes `EmptyCoroutineContext`.
  */
 internal class ProfileImages(
     context: Context,
-    private val kept: String? = null,
     private val io: CoroutineContext = Dispatchers.IO,
 ) {
     private val context = context.applicationContext
     private val directory by lazy { File(this.context.cacheDir, DIRECTORY) }
 
-    /** Empties the directory, but for [kept] and for what another profile page is uploading. */
+    /** Empties the directory, but for what a page of this process uses and a photo one may wait for. */
     suspend fun clean() =
         withContext(io) {
-            val left = directory.listFiles().orEmpty().filter { it.name != kept && it.name !in InUse }
+            val left = directory.listFiles().orEmpty().filterNot { it.name in InUse || it.isAwaited() }
             left.forEach { it.deleteRecursively() }
         }
 
     /** A new file for the camera app, or null when there is no room for one. */
     suspend fun captureTarget(): CaptureTarget? =
         withContext(io) {
-            val file = File(directory, newName())
+            val name = CAPTURE_PREFIX + newName()
             try {
                 directory.mkdirs()
-                val authority = context.packageName + ProfileImageProvider.AUTHORITY_SUFFIX
-                CaptureTarget(file.name, FileProvider.getUriForFile(context, authority, file))
+                CaptureTarget(name, uriOf(name)).also { InUse += name }
             } catch (failure: IllegalArgumentException) {
                 Log.w(LOG_TAG, "no file for the camera", failure)
                 null
             }
         }
 
-    /** Deletes the file of a capture that was cancelled. It runs to its end once called. */
+    /** Deletes a file, and takes the one of a photo back from the camera app. It runs to its end once called. */
     suspend fun delete(name: String) {
-        withContext(NonCancellable + io) { File(directory, name).delete() }
-        InUse -= name
+        try {
+            withContext(NonCancellable + io) {
+                if (isPhoto(name)) revoke(name)
+                File(directory, name).delete()
+            }
+        } finally {
+            InUse -= name
+        }
+    }
+
+    /** The camera app has answered: it can no longer read the photo or write over it. */
+    private fun revoke(name: String) =
+        context.revokeUriPermission(
+            uriOf(name),
+            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION,
+        )
+
+    private fun uriOf(name: String): Uri {
+        val authority = context.packageName + ProfileImageProvider.AUTHORITY_SUFFIX
+        return FileProvider.getUriForFile(context, authority, File(directory, name))
     }
 
     /**
@@ -107,7 +136,10 @@ internal class ProfileImages(
         val photo = (picked as? PickedImage.Capture)?.name
         if (photo != null) InUse += photo
         return try {
-            withContext(io) { write(picked, copy, limits) }
+            withContext(io) {
+                if (photo != null) revoke(photo)
+                write(picked, copy, limits)
+            }
         } finally {
             if (photo != null) delete(photo)
         }
@@ -140,8 +172,6 @@ internal class ProfileImages(
         } else {
             ProfileUploadReason.Unknown
         }
-
-    private fun newName() = "${UUID.randomUUID()}.jpg"
 
     private companion object {
         /** The files a page of this process works on; each tab can have its own profile page. */
