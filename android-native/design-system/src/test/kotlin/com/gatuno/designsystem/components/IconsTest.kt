@@ -35,6 +35,8 @@ class IconsTest {
             ActionIcons.Export,
             ActionIcons.File,
             ArrowRightIcon,
+            AboutIcons.Licences,
+            AboutIcons.Source,
             EyeIcon,
             EyeOffIcon,
         )

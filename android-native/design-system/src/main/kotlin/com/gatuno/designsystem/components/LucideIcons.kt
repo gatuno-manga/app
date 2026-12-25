@@ -243,3 +243,17 @@ internal val InfoIcon: ImageVector =
 object NoteIcons {
     val Info: ImageVector get() = InfoIcon
 }
+
+/** Lucide `link` (ISC), for an address that opens outside the app. */
+internal val LinkIcon: ImageVector =
+    lucide(
+        "Link",
+        "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71",
+        "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71",
+    )
+
+/** The Lucide glyphs of the about page. */
+object AboutIcons {
+    val Licences: ImageVector get() = FileTextIcon
+    val Source: ImageVector get() = LinkIcon
+}

@@ -16,8 +16,12 @@ import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.LocalGatunoColors
 import com.gatuno.features.settings.LogAction
 import com.gatuno.features.settings.R
+import com.gatuno.features.settings.components.molecules.SettingsNote
 
-/** The diagnostics of the about page: the logs go to the share sheet or open in another app (`SET-C14`). */
+/**
+ * The diagnostics of the about page: the logs go to the share sheet or open in another app
+ * (`SET-C14`), and a note says what they hold.
+ */
 @Composable
 internal fun DiagnosticsSection(
     onAction: (LogAction) -> Unit,
@@ -27,12 +31,13 @@ internal fun DiagnosticsSection(
         Text(
             text = stringResource(R.string.settings_settings_diagnostics_section),
             // The rows say what they are, so a screen reader does not stop at the caption (`SET-A2`).
-            modifier = Modifier.padding(bottom = GatunoSpacing.xs).clearAndSetSemantics {},
+            modifier = Modifier.padding(top = GatunoSpacing.lg, bottom = GatunoSpacing.xs).clearAndSetSemantics {},
             style = MaterialTheme.typography.labelMedium,
             color = LocalGatunoColors.current.textSecondary,
         )
         AppListItem(ActionIcons.Export, shareText(), onClick = { onAction(LogAction.Share) })
         AppListItem(ActionIcons.File, openText(), onClick = { onAction(LogAction.Open) })
+        SettingsNote(stringResource(R.string.settings_logs_contents), Modifier.padding(top = GatunoSpacing.sm))
     }
 }
 
