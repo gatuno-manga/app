@@ -144,16 +144,6 @@ class DownloadsWorkerTest {
         }
 
     @Test
-    fun the_work_of_held_chapters_comes_back_after_it_found_another_run_live() =
-        runTest {
-            start.answer(CoreInit.Ready(core))
-            downloads.workNow = Work.PENDING
-            downloads.finish(QueueEnd.BUSY)
-
-            assertEquals(Result.retry(), worker(HELD_WORK_NAME).doWork())
-        }
-
-    @Test
     fun a_run_of_a_queue_that_ends_held_leaves_the_wait_to_the_work_of_held_chapters() =
         runTest {
             start.answer(CoreInit.Ready(core))

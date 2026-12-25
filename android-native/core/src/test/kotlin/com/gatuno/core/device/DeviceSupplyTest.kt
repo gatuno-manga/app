@@ -5,6 +5,7 @@ import android.app.Application
 import android.hardware.biometrics.BiometricManager
 import android.hardware.biometrics.BiometricManager.Authenticators
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Handler
 import android.os.Looper
@@ -50,13 +51,19 @@ private class RecordingDevice : FakeDevice() {
     }
 }
 
-/** A connectivity service that refuses the default network callback while [refuses] is set. */
+/** A connectivity service that refuses the default network, and its callback, while [refuses] is set. */
 @Implements(ConnectivityManager::class)
 class RefusingConnectivityManager : ShadowConnectivityManager() {
     @Implementation
     override fun registerDefaultNetworkCallback(networkCallback: ConnectivityManager.NetworkCallback) {
         if (refuses) throw SecurityException("no ACCESS_NETWORK_STATE")
         super.registerDefaultNetworkCallback(networkCallback)
+    }
+
+    @Implementation
+    override fun getActiveNetwork(): Network? {
+        if (refuses) throw SecurityException("not the package of the caller")
+        return super.getActiveNetwork()
     }
 
     companion object {
@@ -143,6 +150,37 @@ class DeviceSupplyTest {
         watch.onLost(wifi)
 
         assertEquals(listOf("network UNMETERED", "network METERED", "network NONE"), device.calls)
+    }
+
+    /** What the system says of the default network before `Core` is built, with no callback yet (#864). */
+    @Test
+    fun theNetworkAtTheStartIsTheDefaultOneAndOneThatCannotBeReadIsMetered() {
+        val system = application.getSystemService(ConnectivityManager::class.java)
+        val read = { supply.startValues(application).network }
+        val network = requireNotNull(system.activeNetwork)
+        val unmetered = ShadowNetworkCapabilities.newInstance()
+        shadowOf(unmetered).addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+
+        connectivity.setNetworkCapabilities(network, unmetered)
+        assertEquals(NetworkKind.UNMETERED, read())
+        connectivity.setNetworkCapabilities(network, ShadowNetworkCapabilities.newInstance())
+        assertEquals(NetworkKind.METERED, read())
+        connectivity.setNetworkCapabilities(network, null)
+        assertEquals(NetworkKind.METERED, read())
+        connectivity.setDefaultNetworkActive(false)
+        connectivity.setActiveNetworkInfo(null)
+        assertEquals(NetworkKind.NONE, read())
+    }
+
+    @Test
+    @Config(shadows = [RefusingConnectivityManager::class])
+    fun aReadOfTheNetworkTheSystemRefusesIsMetered() {
+        RefusingConnectivityManager.refuses = true
+        try {
+            assertEquals(NetworkKind.METERED, supply.startValues(application).network)
+        } finally {
+            RefusingConnectivityManager.refuses = false
+        }
     }
 
     @Test

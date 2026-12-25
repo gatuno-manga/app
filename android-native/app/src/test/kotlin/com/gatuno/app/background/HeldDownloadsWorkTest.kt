@@ -13,6 +13,11 @@ import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.gatuno.app.startup.FakeCoreStart
+import com.gatuno.core.ffi.QueueEnd
+import com.gatuno.core.ffi.Work
+import com.gatuno.core.start.CoreInit
+import com.gatuno.testing.FakeCore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
@@ -22,6 +27,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.util.concurrent.TimeUnit
 
 /**
  * The works of a queue whose chapters are all held (#852): one for each cause, with the network the
@@ -34,6 +40,9 @@ class HeldDownloadsWorkTest {
     /** What each run of a work ends with, in order; a run with none left waits. */
     private val ends = ArrayDeque<ListenableWorker.Result>()
 
+    /** The accessor of the real Worker, once a test wants that one instead. */
+    private var start: FakeCoreStart? = null
+
     @Before
     fun setUp() {
         val factory =
@@ -41,6 +50,13 @@ class HeldDownloadsWorkTest {
                 override fun createWorker(
                     appContext: Context,
                     workerClassName: String,
+                    workerParameters: WorkerParameters,
+                ): ListenableWorker =
+                    start?.let { DownloadsWorker(appContext, workerParameters, it) }
+                        ?: scripted(appContext, workerParameters)
+
+                private fun scripted(
+                    appContext: Context,
                     workerParameters: WorkerParameters,
                 ): ListenableWorker =
                     object : CoroutineWorker(appContext, workerParameters) {
@@ -84,7 +100,7 @@ class HeldDownloadsWorkTest {
         WorkManager
             .getInstance(context)
             .getWorkInfosForUniqueWorkFlow(HELD_WORK_NAME)
-            .mapNotNull { works -> works.singleOrNull()?.takeIf(isReached) }
+            .mapNotNull { works -> works.singleOrNull { !it.state.isFinished }?.takeIf(isReached) }
             .first()
 
     @Test
@@ -115,6 +131,31 @@ class HeldDownloadsWorkTest {
 
             val kept = live(HELD_WORK_NAME).single()
             assertEquals(retried.id to 1, kept.id to kept.runAttemptCount)
+        }
+
+    /** A run of hours must not leave the hold that follows it waiting for hours too (#864). */
+    @Test
+    fun a_work_that_only_finds_another_run_live_waits_again_with_its_backoff_not_grown() =
+        runTest {
+            for (left in listOf(Work.PENDING, Work.HELD_BY_CONNECTION)) {
+                val downloads = ScriptedDownloads(workNow = left).apply { finish(QueueEnd.BUSY) }
+                val core = FakeCore().also { it.downloads = downloads }
+                start = FakeCoreStart().also { it.answer(CoreInit.Ready(core)) }
+                applyDownloadsSchedule(context, DownloadsSchedule.WAIT_FOR_CONNECTION)
+
+                repeat(3) {
+                    val before = live(HELD_WORK_NAME).single()
+                    meetConstraints(before)
+                    requireNotNull(WorkManagerTestInitHelper.getTestDriver(context)).setInitialDelayMet(before.id)
+                    val next = awaitHeld { it.id != before.id && it.state == WorkInfo.State.ENQUEUED }
+
+                    assertEquals(0, next.runAttemptCount)
+                    assertEquals(TimeUnit.SECONDS.toMillis(HELD_AFTER_BUSY_SECONDS), next.initialDelayMillis)
+                    assertEquals(NetworkType.CONNECTED, next.constraints.requiredNetworkType)
+                }
+                assertEquals(3, downloads.calls.count { it == "runQueue" })
+                applyDownloadsSchedule(context, DownloadsSchedule.NOTHING)
+            }
         }
 
     @Test

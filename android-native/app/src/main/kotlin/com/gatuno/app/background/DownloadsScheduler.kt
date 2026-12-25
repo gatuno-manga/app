@@ -13,8 +13,8 @@ import com.gatuno.app.startup.CoreStart
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.Work
 import com.gatuno.core.start.CoreInit
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import java.util.concurrent.TimeUnit
 
 internal const val DOWNLOADS_WORK_NAME = "downloads-queue"
 
@@ -42,6 +42,9 @@ internal const val HELD_WORK_NAME = "downloads-held"
 
 /** The work of chapters that wait for an unmetered network; also its tag, which says so to the Worker. */
 internal const val HELD_UNMETERED_WORK_NAME = "downloads-held-unmetered"
+
+/** When a work of held chapters that found another run live comes back: the first step of the backoff. */
+internal const val HELD_AFTER_BUSY_SECONDS = 30L
 
 /** What the shell does about the queue, decided from the value Rust tells. */
 internal enum class DownloadsSchedule {
@@ -92,11 +95,11 @@ internal suspend fun applyDownloadsSchedule(
     when (schedule) {
         DownloadsSchedule.RUN_NOW -> enqueueDownloads(context)
         DownloadsSchedule.WAIT_FOR_CONNECTION -> {
-            work.enqueueHeld(HELD_WORK_NAME, NetworkType.CONNECTED)
+            work.enqueueHeld(HELD_WORK_NAME)
             work.cancelWaiting(HELD_UNMETERED_WORK_NAME)
         }
         DownloadsSchedule.WAIT_FOR_UNMETERED -> {
-            work.enqueueHeld(HELD_UNMETERED_WORK_NAME, NetworkType.UNMETERED)
+            work.enqueueHeld(HELD_UNMETERED_WORK_NAME)
             work.cancelWaiting(HELD_WORK_NAME)
         }
         DownloadsSchedule.NOTHING -> {
@@ -107,20 +110,35 @@ internal suspend fun applyDownloadsSchedule(
 }
 
 /**
+ * Lets the work under [name], which runs now and found another run live, come back as a new one. That
+ * says nothing about the cause its chapters wait for, so it must not count in the backoff: a run of
+ * hours would leave the next hold waiting for hours too (#864).
+ */
+internal suspend fun waitAgain(
+    context: Context,
+    name: String,
+) = WorkManager.getInstance(context).enqueueHeld(name, HELD_AFTER_BUSY_SECONDS)
+
+/** The network that the cause of the work under [name] needs. */
+private fun networkOf(name: String): NetworkType =
+    if (name == HELD_UNMETERED_WORK_NAME) NetworkType.UNMETERED else NetworkType.CONNECTED
+
+/**
  * Makes sure that a work under [name] waits. One that waits already stays as it is, with its
  * backoff; one that is running may have read the queue for the last time, so another waits behind
  * it, and never more than one.
  */
 private suspend fun WorkManager.enqueueHeld(
     name: String,
-    network: NetworkType,
+    delaySeconds: Long = 0,
 ) {
     val states = unfinished(name)
     if (states.any { it != WorkInfo.State.RUNNING }) return
     val request =
         OneTimeWorkRequestBuilder<DownloadsWorker>()
             .addTag(name)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(networkOf(name)).build())
+            .setInitialDelay(delaySeconds, TimeUnit.SECONDS)
             .build()
     val policy = if (states.isEmpty()) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE
     enqueueUniqueWork(name, policy, request).await()
@@ -142,13 +160,18 @@ internal class DownloadsWorkWatcher(
     private val start: CoreStart,
     private val apply: suspend (DownloadsSchedule) -> Unit,
 ) {
-    /** Follows the value for as long as the caller lives: it returns only when Rust ends the value. */
+    /**
+     * Follows the value for as long as the caller lives: it returns only when Rust ends the value.
+     *
+     * Rust tells a value only when it changed, and the flow keeps the newest alone: the same value
+     * again is a change there and back whose middle was missed, such as a chapter queued as the
+     * queue went idle, and is applied again (#776).
+     */
     suspend fun watch() {
         val core = (start.awaitCore() as? CoreInit.Ready)?.core ?: return
         core
             .downloads()
             .queueWork()
-            .distinctUntilChanged()
             .collect { work -> apply(work.schedule()) }
     }
 }

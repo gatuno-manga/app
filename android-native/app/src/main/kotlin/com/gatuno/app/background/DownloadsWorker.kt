@@ -28,7 +28,8 @@ import kotlinx.coroutines.flow.firstOrNull
  *
  * The same Worker is the short run of a queue whose chapters are all held ([applyDownloadsSchedule]).
  * Its tag says what for, and when the queue still waits for that after the run the work is tried
- * again with the backoff: nothing tells the system that a server is back (#852).
+ * again with the backoff: nothing tells the system that a server is back (#852). A run that found
+ * another live did not look, so it does not count in the backoff ([waitAgain]).
  */
 internal class DownloadsWorker(
     context: Context,
@@ -41,11 +42,14 @@ internal class DownloadsWorker(
 
     private val notices = DownloadsNotices(context)
 
+    /** The name of the work of held chapters this is, or null when it is not one. */
+    private val heldName: String? = listOf(HELD_WORK_NAME, HELD_UNMETERED_WORK_NAME).firstOrNull { it in tags }
+
     /** What the chapters wait for whose work this is, or null when it is not the work of held ones. */
     private val waitsFor: Work? =
-        when {
-            HELD_WORK_NAME in tags -> Work.HELD_BY_CONNECTION
-            HELD_UNMETERED_WORK_NAME in tags -> Work.HELD_BY_NETWORK
+        when (heldName) {
+            HELD_WORK_NAME -> Work.HELD_BY_CONNECTION
+            HELD_UNMETERED_WORK_NAME -> Work.HELD_BY_NETWORK
             else -> null
         }
 
@@ -84,8 +88,13 @@ internal class DownloadsWorker(
             end = runOnce(core)
             pending = pendingAfter(core, end)
         }
-        // Still pending after the reruns, or a flow Rust closed before it emitted: hand it back.
-        return if (pending != false || isStillHeld(core, end)) Result.retry() else resultOf(end)
+        return when {
+            // Still pending after the reruns, or a flow Rust closed before it emitted: hand it back.
+            pending != false -> Result.retry()
+            end == QueueEnd.BUSY -> resultOf(end).also { heldName?.let { waitAgain(applicationContext, it) } }
+            isStillHeld(core) -> Result.retry()
+            else -> resultOf(end)
+        }
     }
 
     /** Whether Rust has work after a run that ended with [end]; `null` when it closed the flow without saying. */
@@ -104,16 +113,11 @@ internal class DownloadsWorker(
         }
 
     /**
-     * Whether the work of held chapters has to come back: they still wait for the same cause, or
-     * another run is live, which may hold them again. When the cause is another one the shell has
+     * Whether the chapters still wait for the cause of this work. When it is another one the shell has
      * enqueued the work for that, and when nothing is left it cancels this one.
      */
-    private suspend fun isStillHeld(
-        core: Core,
-        end: QueueEnd,
-    ): Boolean =
-        waitsFor != null &&
-            (end == QueueEnd.BUSY || core.downloads().queueWork().firstOrNull() == waitsFor)
+    private suspend fun isStillHeld(core: Core): Boolean =
+        waitsFor != null && core.downloads().queueWork().firstOrNull() == waitsFor
 
     /**
      * One run. The system refuses the foreground start of a Worker that begins with the app in the
@@ -143,7 +147,8 @@ internal class DownloadsWorker(
             // who asked decides whether another run follows.
             QueueEnd.STOPPED -> Result.success()
             // The foreground service holds the live run and feeds the notification; this Worker
-            // has nothing to do, and the watcher enqueues again when the queue has work.
+            // has nothing to do, and the watcher enqueues again when the queue has work. The work of
+            // held chapters has enqueued the next one of its kind ([waitAgain]).
             QueueEnd.BUSY -> Result.success()
             // The user of the session changed, and whoever is there now has nothing to run.
             QueueEnd.SESSION_CHANGED -> Result.success()

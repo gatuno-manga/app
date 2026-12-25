@@ -45,17 +45,30 @@ class DownloadsWatcherTest {
         }
 
     @Test
-    fun the_work_is_enqueued_when_the_queue_gets_work_and_again_only_after_it_went_idle() =
+    fun the_work_is_enqueued_when_the_queue_gets_work_and_again_after_it_went_idle() =
+        runTest {
+            val watching = launchWatch()
+            val listener = downloads.workListeners.single()
+
+            listener.value(Work.PENDING)
+            assertEquals(1, enqueued)
+
+            listener.value(Work.IDLE)
+            listener.value(Work.PENDING)
+            assertEquals(2, enqueued)
+            watching.cancel()
+        }
+
+    /** The queue went idle and got a chapter before the flow, which keeps the newest value alone, was read (#776). */
+    @Test
+    fun work_that_comes_back_before_the_idle_value_was_seen_is_enqueued_again() =
         runTest {
             val watching = launchWatch()
             val listener = downloads.workListeners.single()
 
             listener.value(Work.PENDING)
             listener.value(Work.PENDING)
-            assertEquals(1, enqueued)
 
-            listener.value(Work.IDLE)
-            listener.value(Work.PENDING)
             assertEquals(2, enqueued)
             watching.cancel()
         }
