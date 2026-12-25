@@ -72,6 +72,51 @@ jobs:
       - name: Run tests
         run: nix develop .#ci --command flutter test
 
+  # Decides whether the native jobs have anything to check. Only a pull request that changes
+  # nothing but documentation skips them; a push to main or develop always runs them. The jobs
+  # keep their names and report on every run (a required check that never reports blocks the
+  # merge, #505): `native-build` still starts and ends green, `ci / native-check` always runs.
+  changes:
+    name: ci / changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      native: ${{ steps.filter.outputs.native }}
+    steps:
+      # The merge commit of a pull request has the base as first parent: two commits give the diff.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - name: Decide whether the native stack changed
+        id: filter
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          native=true
+          if [ "$EVENT" = pull_request ]; then
+            files="$(git diff --name-only --no-renames HEAD^1 HEAD)"
+            echo "Changed files:"; echo "$files"
+            native=false
+            while IFS= read -r f; do
+              [ -n "$f" ] || continue
+              case "$f" in
+                # Read by the architecture tests.
+                docs/architecture/*) native=true ;;
+                docs/*|specs/*) ;;
+                # Read by `just design-tokens`.
+                DESIGN.md) native=true ;;
+                # Any other file in a directory (.github, .impeccable/surfaces/*.md, crates, ...).
+                */*) native=true ;;
+                # The other Markdown files at the root.
+                *.md) ;;
+                *) native=true ;;
+              esac
+            done <<< "$files"
+          fi
+          echo "native=$native" >> "$GITHUB_OUTPUT"
+          [ "$native" = true ] || echo "Only documentation changed: the native jobs are skipped."
+
   # New stack (android-native + Rust core), in the lean `ci-native` shell
   # (JDK 17, Android SDK/NDK, cargo-ndk; no Flutter). release.yml is unaffected.
   #
@@ -81,6 +126,8 @@ jobs:
   # that recipe gains a prerequisite, add it to a part here.
   native-check-rust-static:
     name: ci / native-check-rust-static
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -100,6 +147,8 @@ jobs:
 
   native-check-rust-test:
     name: ci / native-check-rust-test
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -119,6 +168,8 @@ jobs:
 
   native-check-kotlin-lint:
     name: ci / native-check-kotlin-lint
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -145,6 +196,8 @@ jobs:
 
   native-check-kotlin-test:
     name: ci / native-check-kotlin-test
+    needs: changes
+    if: needs.changes.outputs.native == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -194,6 +247,7 @@ jobs:
     timeout-minutes: 5
     if: always()
     needs:
+      - changes
       - native-check-rust-static
       - native-check-rust-test
       - native-check-kotlin-lint
@@ -201,15 +255,22 @@ jobs:
     steps:
       - name: Require every part of native-check
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
+          NATIVE: ${{ needs.changes.outputs.native }}
+          CHANGES: ${{ needs.changes.result }}
+          PARTS: ${{ needs.native-check-rust-static.result }} ${{ needs.native-check-rust-test.result }} ${{ needs.native-check-kotlin-lint.result }} ${{ needs.native-check-kotlin-test.result }}
         run: |
-          echo "Results: $RESULTS"
-          for r in $RESULTS; do
-            [ "$r" = success ] || { echo "::error::a part of native-check ended as $r"; exit 1; }
+          echo "changes: $CHANGES, native: $NATIVE, parts: $PARTS"
+          [ "$CHANGES" = success ] || { echo "::error::the changes job ended as $CHANGES"; exit 1; }
+          # Skipped parts are right only when the changes job found nothing native.
+          want=success
+          [ "$NATIVE" = true ] || want=skipped
+          for r in $PARTS; do
+            [ "$r" = "$want" ] || { echo "::error::a part of native-check ended as $r, expected $want"; exit 1; }
           done
 
   native-build:
     name: ci / native-build
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -219,6 +280,7 @@ jobs:
           lfs: true
 
       - uses: ./.github/actions/setup-native
+        if: needs.changes.outputs.native == 'true'
         id: native
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
@@ -228,6 +290,7 @@ jobs:
       # owner adds one.
       # assembleDebugAndroidTest compiles the androidTest sources without an emulator.
       - name: Build debug APK, androidTest APKs and merged manifests
+        if: needs.changes.outputs.native == 'true'
         run: >-
           nix develop .#ci-native --command bash -c
           'cd android-native && ./gradlew :app:assembleDebug :app:processDebugManifest :app:processReleaseManifest'
@@ -235,20 +298,23 @@ jobs:
       # Builds the release library for both ABIs and its bindings (which must hold no
       # probe symbol), then compiles :testing and :feature-api against them (#695).
       - name: Compile :testing and :feature-api against the release bindings
+        if: needs.changes.outputs.native == 'true'
         run: nix develop .#ci-native --command just native-release-bindings
 
       # A dependency can add android:process through manifest merging.
       - name: Check merged manifests for android:process
+        if: needs.changes.outputs.native == 'true'
         run: nix develop .#ci-native --command just check-android-process --require-merged
 
       # Even after a failure: a run that died on a download keeps what it fetched (#670, #721).
       - name: Save Gradle cache
-        if: always() && steps.native.outputs.gradle-cache-key != ''
+        if: always() && needs.changes.outputs.native == 'true' && steps.native.outputs.gradle-cache-key != ''
         uses: ./.github/actions/save-native-cache
         with:
           key: ${{ steps.native.outputs.gradle-cache-key }}
 
       - name: Upload debug APK
+        if: needs.changes.outputs.native == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: android-native-debug-apk
