@@ -82,25 +82,41 @@ fn an_image_keeps_http_https_and_plain_relative_references() {
     assert!(image_source(&long_prefix).is_none());
 }
 
+const HOSTILE_ESCAPES: [&str; 29] = [
+    "..;/x.png",
+    "a/..;x=1/y.png",
+    "%252e%252e/x",
+    "a%252fb.png",
+    "file%3A//x",
+    "file%3a//x",
+    "%2e%2e/x",
+    "a%2Fb.png",
+    "a%5Cb.png",
+    "a%00b.png",
+    "a%0ab.png",
+    "a%7fb.png",
+    "100%.png",
+    "a%zzb.png",
+    "a%2",
+    "..%3b/x",
+    "..%3B/x",
+    ".%2e/x",
+    "a/.%2E/x",
+    "%E0%80",
+    "a%E0%80b.png",
+    "a%C3.png",
+    "a%FF.png",
+    "\\\\host\\share\\i.png",
+    "a\\..\\b.png",
+    "a?x=1%00",
+    "a?x=%zz",
+    "a#%0a",
+    "%2f%2fhost/x.png",
+];
+
 #[test]
 fn a_relative_image_reference_with_a_hostile_escape_is_denied() {
-    for denied in [
-        "..;/x.png",
-        "a/..;x=1/y.png",
-        "%252e%252e/x",
-        "a%252fb.png",
-        "file%3A//x",
-        "file%3a//x",
-        "%2e%2e/x",
-        "a%2Fb.png",
-        "a%5Cb.png",
-        "a%00b.png",
-        "a%0ab.png",
-        "a%7fb.png",
-        "100%.png",
-        "a%zzb.png",
-        "a%2",
-    ] {
+    for denied in HOSTILE_ESCAPES {
         assert!(image_source(denied).is_none(), "{denied:?}");
     }
 }
@@ -113,6 +129,12 @@ fn an_encoded_space_and_other_plain_escapes_stay_legal() {
         "%C3%A9.png",
         "a;b/c.png",
         "a/.hidden",
+        "x.png?sig=a%2Fb",
+        "x.png?p=100%25",
+        "x.png?u=http%3A%2F%2Fh",
+        "x.png#a%2F..%2Fb",
+        "a%3Fb.png",
+        "a%23b.png",
     ] {
         let source = image_source(allowed).expect(allowed);
         assert_eq!(source.as_str(), allowed, "the value is never decoded");

@@ -113,11 +113,13 @@ fn scheme_kind(head: &str, rest: &str) -> Reference {
 }
 
 fn is_plain_relative(value: &str) -> bool {
-    let path = value.split(['?', '#']).next().unwrap_or("");
+    let (path, tail) = value.split_once(['?', '#']).unwrap_or((value, ""));
     let absolute = path.starts_with(['/', '\\']);
     !absolute
         && path.split(['/', '\\']).all(|segment| !is_parent(segment))
-        && !has_hostile_escape(value)
+        && escapes(path).all(|byte| byte.is_some_and(|byte| !is_hostile(byte)))
+        && escapes(tail).all(|byte| byte.is_some_and(|byte| !byte.is_ascii_control()))
+        && is_utf8_after_decoding(value)
 }
 
 /// `..`, also spelled with percent-encoded dots, or with a path parameter (`..;x`) that a
@@ -128,19 +130,39 @@ fn is_parent(segment: &str) -> bool {
     name == ".."
 }
 
-/// A percent escape that would change what a reader of the path sees once decoded: an encoded
-/// `.`, `/`, `\`, `:`, `%` (a double encoding) or control character, or a `%` that is not an
-/// escape at all. Any other escape stays legal: `%20` for a space is how a relative reference
-/// names a file with a space in it, and decoding it cannot make a new segment, scheme or
-/// parent. The reference is never decoded here, and the resolver must not decode it either.
-fn has_hostile_escape(value: &str) -> bool {
-    value.split('%').skip(1).any(|rest| {
+/// The byte each `%` of `value` introduces, `None` for a `%` that is not an escape.
+fn escapes(value: &str) -> impl Iterator<Item = Option<u8>> + '_ {
+    value.split('%').skip(1).map(|rest| {
         rest.get(..2)
             .and_then(|hex| u8::from_str_radix(hex, 16).ok())
-            .is_none_or(is_hostile)
     })
 }
 
+/// Whether the escapes of `value` decode to valid UTF-8 (`%E0%80` is not): a reader that
+/// decodes must not see a byte sequence that no text can hold. The reference is still never
+/// decoded here.
+fn is_utf8_after_decoding(value: &str) -> bool {
+    let mut bytes = Vec::with_capacity(value.len());
+    let mut rest = value;
+    while let Some((plain, escaped)) = rest.split_once('%') {
+        bytes.extend_from_slice(plain.as_bytes());
+        let hex = escaped
+            .get(..2)
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        bytes.extend(hex);
+        rest = escaped.get(2..).unwrap_or("");
+    }
+    bytes.extend_from_slice(rest.as_bytes());
+    std::str::from_utf8(&bytes).is_ok()
+}
+
+/// A path escape that would change what a reader of the path sees once decoded: an encoded
+/// `.`, `/`, `\`, `:`, `;` (a path parameter), `%` (a double encoding) or control character.
+/// A `%` that is not an escape is denied everywhere. Any other escape stays legal: `%20` for a
+/// space is how a relative reference names a file with a space in it, and `%3F` or `%23` cannot
+/// start a query or fragment, since the reference is never decoded. The query and fragment are
+/// not paths, so a signed URL (`?sig=a%2Fb`, `?p=100%25`) stays legal; only controls are denied
+/// there. The reference is never decoded here, and the resolver must not decode it either.
 const fn is_hostile(decoded: u8) -> bool {
-    matches!(decoded, b'.' | b'/' | b'\\' | b':' | b'%') || decoded.is_ascii_control()
+    matches!(decoded, b'.' | b'/' | b'\\' | b':' | b';' | b'%') || decoded.is_ascii_control()
 }
