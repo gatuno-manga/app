@@ -38,7 +38,18 @@ class BackupCodeList(
  * [text] for a screen reader: letter by letter, with a pause after each group. As it is written it
  * would be read as one word that cannot be typed.
  */
-internal fun spelled(text: String): String = text.chunked(GROUP).joinToString(", ") { it.toList().joinToString(" ") }
+internal fun spelled(text: String): String = text.chunked(GROUP).joinToString(", ", transform = ::letters)
+
+/**
+ * A backup [code] for a screen reader, letter by letter too. The hyphen is part of the code, and the
+ * server refuses a code without it, but a voice skips the sign: it is said as the word [hyphen].
+ */
+internal fun spelledCode(
+    code: String,
+    hyphen: String,
+): String = code.split('-').joinToString(", $hyphen, ", transform = ::letters)
+
+private fun letters(text: String): String = text.toList().joinToString(" ")
 
 /** [text] for the clipboard, marked as sensitive: the system does not show it in its preview. */
 internal fun secretClip(text: String): ClipEntry {

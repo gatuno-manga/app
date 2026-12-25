@@ -22,6 +22,7 @@ import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasContentDescriptionExactly
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
@@ -390,6 +391,27 @@ class MfaSettingsScreenTest {
         assertCopied(codes.joinToString("\n"))
         rule.tap(R.string.authentication_mfa_share_codes)
         assertEquals(listOf(codes.joinToString("\n")), fixture.apps.shared)
+    }
+
+    private fun assertSpelled(
+        code: String,
+        spelled: String,
+    ) = rule.onNodeWithText(code).assert(hasContentDescriptionExactly(spelled))
+
+    @Test
+    fun `the backup codes are spelled for a screen reader, with the hyphen the server asks for`() {
+        show(MfaSettingsPhase.BackupCodes)
+
+        assertSpelled("4F7A0-92CD1", "4 F 7 A 0, hyphen, 9 2 C D 1")
+        assertSpelled("09E1B-A85D7", "0 9 E 1 B, hyphen, A 8 5 D 7")
+    }
+
+    @Test
+    @Config(qualifiers = "pt")
+    fun `the backup codes are spelled in Portuguese`() {
+        show(MfaSettingsPhase.BackupCodes)
+
+        assertSpelled("4F7A0-92CD1", "4 F 7 A 0, hífen, 9 2 C D 1")
     }
 
     @Test
