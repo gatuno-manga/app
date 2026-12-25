@@ -25,7 +25,9 @@ use gatuno_session::{Session, TestAuth};
 use gatuno_store::Migrations;
 use gatuno_testkit::wiremock::matchers::{method, path, query_param};
 use gatuno_testkit::wiremock::{Mock, MockBuilder, ResponseTemplate};
-use gatuno_testkit::{FakeSecretStore, HttpMock, RefusedPort, block_on, in_memory_store};
+use gatuno_testkit::{
+    FakeSecretStore, HttpMock, RefusedPort, SilentPort, block_on, in_memory_store,
+};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::runtime::Handle;
@@ -72,6 +74,7 @@ pub struct Rig {
     root: TempDir,
     downloaded: TempDir,
     refused: Option<RefusedPort>,
+    silence: Option<SilentPort>,
 }
 
 impl std::fmt::Debug for Rig {
@@ -151,6 +154,31 @@ impl Rig {
         rig.refused = Some(port);
         rig
     }
+
+    /// The same device after a restart, on a server that drops connections and that the client
+    /// knows nothing of yet.
+    #[must_use]
+    pub fn on_a_silent_server(self) -> Self {
+        let silence = SilentPort::deaf(RefusedPort::bind().expect("port")).expect("silent");
+        let kept = (
+            self.database,
+            self.root,
+            self.downloaded,
+            TestAuth::SignedOut,
+        );
+        let mut rig = assemble(self.api, &silence.uri(), kept);
+        rig.silence = Some(silence);
+        rig
+    }
+
+    /// The silent server answers from now on.
+    pub async fn comes_back(&mut self) {
+        let silence = self.silence.take().expect("a silent server");
+        let port = silence.release().expect("the port");
+        self.api = HttpMock::start_on(port).await.expect("the server");
+        serve_book(&self.api).await;
+        serve_chapters(&self.api, Setup::Plain).await;
+    }
 }
 
 /// Serves the manifest of chapter `number` as a text chapter whose next chapter is `next`.
@@ -219,6 +247,7 @@ fn assemble(
         root,
         downloaded,
         refused: None,
+        silence: None,
     }
 }
 

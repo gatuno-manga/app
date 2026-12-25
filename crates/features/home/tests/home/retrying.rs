@@ -4,9 +4,9 @@
 use std::sync::atomic::Ordering;
 
 use gatuno_content::{ContentError, Origin, SensitiveContent};
-use gatuno_core::ErrorCode;
+use gatuno_core::{Ask, ErrorCode};
 use gatuno_home::Screen;
-use gatuno_home::domain::{Retry, SectionError, State, Status, Visibility};
+use gatuno_home::domain::{Reach, Retry, SectionError, State, Status, Visibility};
 
 use super::common::{ADA, run, titles, until};
 use super::scripted::{Controls, asked, open, quiet, scripted, started};
@@ -183,4 +183,57 @@ async fn failed_continue() -> (Screen, Controls) {
         |state: &State| state.continue_reading.error.is_some() && state.status == Status::Ready;
     until(&screen, wanted).await;
     (screen, controls)
+}
+
+#[test]
+fn a_reload_and_a_retry_ask_the_server_and_the_app_on_its_own_takes_what_is_saved() {
+    run(asks_case());
+}
+
+async fn asks_case() {
+    let (screen, controls) = failed_home().await;
+    let first = controls.script.last_asks(2);
+    screen.retry();
+    let retry = fails_again(&screen, &controls, 4).await;
+    screen.reload();
+    let reload = fails_again(&screen, &controls, 6).await;
+    controls.link.set(Reach::Unreachable);
+    controls.link.set(Reach::Reachable);
+    let reconnect = fails_again(&screen, &controls, 8).await;
+    let (saved, server) = (vec![Ask::Saved; 2], vec![Ask::Server; 2]);
+    let wanted = [saved.clone(), server.clone(), server, saved];
+    assert_eq!([first, retry, reload, reconnect], wanted);
+}
+
+/// Waits for the load that makes `reads` in all and lets it fail. How far it went for the server.
+async fn fails_again(screen: &Screen, controls: &Controls, reads: usize) -> Vec<Ask> {
+    started(&controls.script, reads).await;
+    controls.script.release(2);
+    until(screen, failed).await;
+    quiet().await;
+    controls.script.last_asks(2)
+}
+
+#[test]
+fn saved_books_of_a_server_that_is_there_offer_retry_until_it_is_found_away() {
+    run(saved_books_case());
+}
+
+async fn saved_books_case() {
+    let (ports, controls) = scripted(Origin::Cache, None);
+    let screen = open(&ports);
+    started(&controls.script, 2).await;
+    controls.script.release(2);
+    let state = until(&screen, |state| state.status == Status::Ready).await;
+    let slow = Some(SectionError::Failed(ErrorCode::Transient));
+    assert_eq!(errors(&state), [slow; 2]);
+    assert_eq!(titles(&state.latest_updates).len(), 1, "the books stay");
+    controls.link.set(Reach::Unreachable);
+    let away = until(&screen, |state| state.latest_updates.error.is_none()).await;
+    assert_eq!(errors(&away), [None; 2], "the banner says it");
+    assert_eq!(titles(&away.latest_updates).len(), 1);
+}
+
+fn errors(state: &State) -> [Option<SectionError>; 2] {
+    [state.latest_updates.error, state.recently_added.error]
 }

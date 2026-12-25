@@ -6,7 +6,7 @@
 //! once, as a test.
 
 use divan::Bencher;
-use gatuno_core::ErrorCode;
+use gatuno_core::{Ask, ErrorCode, ServerPresence};
 use gatuno_store::fixture;
 use gatuno_store::rusqlite::{self, OptionalExtension};
 use gatuno_store::{Database, Read, ReadError, read_through};
@@ -22,6 +22,19 @@ type Answer = Result<Read<String>, ReadError<ErrorCode>>;
 fn main() -> Result<(), TestkitError> {
     divan::main();
     verdict()
+}
+
+/// A server nothing is known against, so every read asks it.
+struct Reachable;
+
+impl ServerPresence for Reachable {
+    fn is_away(&self) -> bool {
+        false
+    }
+
+    fn confirm_away(&self) -> impl Future<Output = bool> + Send {
+        std::future::ready(false)
+    }
 }
 
 struct Rig {
@@ -60,9 +73,12 @@ impl Rig {
     /// as a failure of the benchmark, with its own error; the helper is told nothing is cached.
     fn read(&self, fetched: Result<String, ErrorCode>) -> Answer {
         self.runtime.block_on(read_through(
+            (&Reachable, Ask::Saved),
             || std::future::ready(fetched),
-            || Ok(counted(self.cached()).flatten()),
-            |value| counted(self.save(value)).map_or(Ok(()), Ok),
+            (
+                || Ok(counted(self.cached()).flatten()),
+                |value: &String| counted(self.save(value)).map_or(Ok(()), Ok),
+            ),
         ))
     }
 }

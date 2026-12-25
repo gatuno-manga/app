@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
-use gatuno_content::{ChapterQuery, Content, ContentError, Origin};
-use gatuno_core::{BookId, ChapterId};
+use gatuno_content::{ChapterQuery, Content, ContentError};
+use gatuno_core::{Ask, BookId, ChapterId};
 
 use crate::domain::{Catalog, CatalogError, CatalogPage, PortFuture, StoreFailure};
 
@@ -23,11 +23,9 @@ impl ContentCatalog {
     async fn read(&self, book: &BookId, cursor: Option<&str>) -> Result<CatalogPage, CatalogError> {
         let mut query = ChapterQuery::new(book.clone());
         query.cursor = cursor.map(str::to_owned);
-        let loaded = self.content.chapters(&query).await.map_err(refused)?;
-        match loaded.origin {
-            Origin::Cache => Err(CatalogError::NeedsConnection),
-            Origin::Server => Ok(page_of(loaded.value)),
-        }
+        // A saved list can be a part of the book, so it is not asked for.
+        let asked = self.content.chapters_asking(&query, Ask::ServerOnly);
+        Ok(page_of(asked.await.map_err(refused)?.value))
     }
 }
 

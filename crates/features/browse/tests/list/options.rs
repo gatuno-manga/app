@@ -268,14 +268,13 @@ async fn reconnect(harness: &Harness) {
 fn a_reconnect_asks_again_only_for_the_lists_that_ended_without_the_server() {
     run(async {
         let harness = open().await;
-        let timed_out = Err(ContentError::Failed(ErrorCode::Transient));
-        harness.labels.answer(LabelKind::Tags, timed_out.clone());
+        let refused = Err(ContentError::Failed(ErrorCode::ServerError));
+        harness.labels.answer(LabelKind::Tags, refused.clone());
         let saved = labels(Origin::Cache, &[(11, "Otomo")]);
         harness.labels.answer(LabelKind::Authors, saved);
         harness.screen.open_filters();
         idle().await;
-        // The authors time out too the second time: a third would go on for ever.
-        harness.labels.answer(LabelKind::Authors, timed_out);
+        harness.labels.answer(LabelKind::Authors, refused);
         for _ in 0..3 {
             reconnect(&harness).await;
         }

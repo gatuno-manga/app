@@ -7,7 +7,7 @@
 //! - [`ListScreen`]: the requests of the user, 20 per page (`REQ-C1`, `REQ-C2`). The first page
 //!   reads through the cache: with no server the list holds what this device saved, and says so
 //!   in its [`domain::Source`] and [`domain::More`], so it is never taken for a fresh or a whole
-//!   list (`REQ-G2`, `REQ-O1`).
+//!   list (`REQ-G2`, `REQ-O1`). When the server answers again the list asks it once more (#829).
 //! - [`FormScreen`]: the fields of a new request, their validation and the submit (`REQ-C6` to
 //!   `REQ-C8`). Creation is online only and has no queue (`REQ-O2`). A created request is put in
 //!   the open lists and in the cache with no refresh (`REQ-G1`).
@@ -33,7 +33,7 @@ use gatuno_store::{Database, MigrationSet, Migrations, Tier};
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
-use crate::adapters::{MIGRATIONS, ServerRequests, SessionAccounts};
+use crate::adapters::{HttpServer, MIGRATIONS, ServerRequests, SessionAccounts};
 pub use crate::application::{FormScreen, ListScreen};
 use crate::application::{Hub, Ports, forget_departed};
 use crate::domain::Journal;
@@ -66,13 +66,14 @@ impl BookRequests {
     pub fn build(wiring: Wiring) -> Self {
         let journal = Arc::new(Journal::default());
         let requests = ServerRequests::new(
-            wiring.http,
+            Arc::clone(&wiring.http),
             (wiring.database, Arc::clone(&wiring.session)),
             Arc::clone(&journal),
         );
         let ports = Ports {
             requests: Arc::new(requests),
             accounts: Arc::new(SessionAccounts::new(wiring.session)),
+            server: Arc::new(HttpServer::new(wiring.http)),
             hub: Arc::new(Hub::new(journal)),
         };
         // Subscribed before the task first reads the session, so no change is missed.

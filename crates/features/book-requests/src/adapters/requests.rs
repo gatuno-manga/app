@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gatuno_core::{ErrorCode, RequestScope, UserId};
+use gatuno_core::{Ask, ErrorCode, RequestScope, UserId};
 use gatuno_http::{Http, HttpError, Response, endpoint};
 use gatuno_session::Session;
 use gatuno_store::{Database, HasErrorCode, Read, ReadError, Source as ReadFrom, read_through};
@@ -83,7 +83,7 @@ impl Requests for ServerRequests {
     fn page<'port>(
         &'port self,
         scope: &'port RequestScope,
-        asked: (u32, Mark),
+        asked: (u32, Mark, Ask),
     ) -> PortFuture<'port, Result<Page, Failure>> {
         Box::pin(load(self, scope, asked))
     }
@@ -104,13 +104,13 @@ impl Requests for ServerRequests {
 async fn load(
     port: &ServerRequests,
     scope: &RequestScope,
-    (number, since): (u32, Mark),
+    (number, since, ask): (u32, Mark, Ask),
 ) -> Result<Page, Failure> {
     let user = scope
         .user_id()
         .ok_or(Failure::Code(ErrorCode::Unauthorized))?;
     if number <= 1 {
-        return first(port, scope, (user, since)).await;
+        return first(port, scope, (user, since, ask)).await;
     }
     let page = port.fetch(user, number).await.map_err(failure_of)?;
     settle(if is_whole_list(page.listed) {
@@ -121,22 +121,20 @@ async fn load(
     Ok(page)
 }
 
-/// Page 1, or the saved requests when the server cannot be reached (`REQ-G2`).
+/// Page 1, or the saved requests when the server does not answer (`REQ-G2`).
 async fn first(
     port: &ServerRequests,
     scope: &RequestScope,
-    (user, since): (&UserId, Mark),
+    (user, since, ask): (&UserId, Mark, Ask),
 ) -> Result<Page, Failure> {
     let cache = &port.cache;
-    let read = read_through(
-        || port.fetch(user, 1),
-        // Rows that cannot be read count as none.
-        || Ok(cache.read(scope).unwrap_or(None).map(saved)),
-        |page| {
-            settle(cache.replace((scope, since), &page.requests));
-            Ok(())
-        },
-    );
+    let store = |page: &Page| {
+        settle(cache.replace((scope, since), &page.requests));
+        Ok(())
+    };
+    // Rows that cannot be read count as none.
+    let rows = || Ok(cache.read(scope).unwrap_or(None).map(saved));
+    let read = read_through((&*port.http, ask), || port.fetch(user, 1), (rows, store));
     match read.await {
         Ok(Read { value, source, .. }) => Ok(Page {
             source: source_of(source),

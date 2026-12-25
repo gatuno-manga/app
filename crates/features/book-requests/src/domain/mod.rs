@@ -16,5 +16,7 @@ pub use crate::domain::list::{
     Failure, ListState, Load, More, PAGE_SIZE, Page, Source, is_whole_list,
 };
 pub use crate::domain::moment::Moment;
-pub use crate::domain::ports::{Accounts, CacheError, PortFuture, Requests, UserChanges};
+pub use crate::domain::ports::{
+    Accounts, CacheError, PortFuture, Requests, Returns, Server, UserChanges,
+};
 pub use crate::domain::request::{BookRequest, RequestId, Status};

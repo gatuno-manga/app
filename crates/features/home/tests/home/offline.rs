@@ -3,11 +3,11 @@
 use std::time::Duration;
 
 use gatuno_core::ErrorCode;
-use gatuno_home::domain::{SectionError, Status, Visibility};
+use gatuno_home::domain::{SectionError, State, Status, Visibility};
 use gatuno_http::Reachability;
 use gatuno_preferences::SensitiveContent;
 use gatuno_testkit::wiremock::ResponseTemplate;
-use gatuno_testkit::{HttpMock, RefusedPort};
+use gatuno_testkit::{HttpMock, RefusedPort, SilentPort};
 
 use super::common::{
     ADA, Kept, Rig, book_json, list_requests, mount, numbered, run, safe, serve_details,
@@ -168,4 +168,51 @@ async fn a_slow_list_of_a_healthy_server_is_asked_for_once_case() {
     assert_eq!(errors, [timed_out, timed_out]);
     stays_reachable(&rig).await;
     assert_eq!(list_requests(&api).await, 2, "one read per list, no more");
+}
+
+#[test]
+fn a_slow_list_of_a_healthy_server_shows_the_saved_books_with_retry_and_is_asked_for_once() {
+    run(slow_with_saved_books_case());
+}
+
+/// A healthy server whose lists take longer than a request waits.
+async fn slow_lists() -> HttpMock {
+    let api = server().await;
+    let slow = ResponseTemplate::new(200).set_delay(Duration::from_secs(4));
+    mount(&api, "/books", slow).await;
+    api
+}
+
+async fn slow_with_saved_books_case() {
+    let (_, kept, _port) = restarted_offline().await;
+    let api = slow_lists().await;
+    let rig = Rig::over(&api.uri(), &kept);
+    let screen = rig.home.open();
+    let state = settled(&screen).await;
+    let latest = &state.latest_updates;
+    let slow = Some(SectionError::Failed(ErrorCode::Transient));
+    assert_eq!((latest.books.len(), latest.error), (3, slow));
+    stays_reachable(&rig).await;
+    assert_eq!(list_requests(&api).await, 2, "one read per list, no more");
+}
+
+/// A home server left behind: the packets are dropped, and later the device is back.
+#[test]
+fn a_silent_server_shows_the_saved_home_and_the_home_reloads_once_when_it_is_back() {
+    run(silent_server_case());
+}
+
+async fn silent_server_case() {
+    let (_, kept, port) = restarted_offline().await;
+    let port = SilentPort::deaf(port).expect("silent");
+    let rig = Rig::over(&port.uri(), &kept);
+    let screen = rig.home.open();
+    // The check of the server ends at about the same time as the first read.
+    let offline =
+        |state: &State| state.status == Status::Ready && state.latest_updates.error.is_none();
+    until(&screen, offline).await;
+    let back = server_back(port.release().expect("port")).await;
+    let fresh = |state: &State| titles(&state.recently_added) == numbered(4, 6);
+    until(&screen, fresh).await;
+    assert_eq!(list_requests(&back).await, 2, "one read per list");
 }

@@ -12,8 +12,8 @@ use std::sync::Arc;
 use gatuno_account::{Loaded, Origin, ProfileState, ProfileSummary, RefreshError};
 use gatuno_core::ErrorCode;
 use gatuno_store::{Migrations, Tier};
-use gatuno_testkit::block_on;
 use gatuno_testkit::wiremock::{Request, ResponseTemplate};
+use gatuno_testkit::{RefusedPort, SilentPort, block_on};
 
 use common::{
     ANA, ANA_TOKEN, AVATAR_URL, BRUNO, BRUNO_TOKEN, Hold, PROFILE, Rig, ana, ana_json,
@@ -185,6 +185,26 @@ async fn unreachable() -> (Result<Loaded, RefreshError>, Result<Loaded, RefreshE
 #[test]
 fn offline_a_refresh_answers_the_cached_profile_or_the_typed_offline_error() {
     let (cached, empty) = block_on(unreachable()).expect("runtime");
+    let from_cache = Loaded {
+        profile: ana(),
+        origin: Origin::Cache,
+    };
+    assert_eq!(cached, Ok(from_cache));
+    assert_eq!(empty, Err(RefreshError::Failed(ErrorCode::Offline)));
+}
+
+/// The same on a port that drops connections, as a server on a network the device left does.
+async fn silent() -> (Result<Loaded, RefreshError>, Result<Loaded, RefreshError>) {
+    let rig = with_a_cached_profile().await;
+    let port = SilentPort::deaf(RefusedPort::bind().expect("port")).expect("silent");
+    let (_session, cached) = started(&port.uri(), &rig.database, Some(ANA_TOKEN));
+    let (_other, empty) = started(&port.uri(), &store(), Some(ANA_TOKEN));
+    tokio::join!(cached.refresh(), empty.refresh())
+}
+
+#[test]
+fn a_refresh_that_times_out_answers_the_cached_profile_or_the_typed_offline_error() {
+    let (cached, empty) = block_on(silent()).expect("runtime");
     let from_cache = Loaded {
         profile: ana(),
         origin: Origin::Cache,

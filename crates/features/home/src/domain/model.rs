@@ -189,6 +189,16 @@ impl Section {
         self.retry = self.error.map_or(Retry::Idle, |_| Retry::Running);
         self.retry != before
     }
+
+    /// The server is away: a list that keeps its books for want of an answer of it is no failure
+    /// any more. Answers whether that changed the section.
+    fn go_offline(&mut self) -> bool {
+        let unanswered = self.error == Some(SectionError::Failed(ErrorCode::Transient));
+        let excused = unanswered && !self.books.is_empty();
+        self.error = self.error.filter(|_| !excused);
+        self.retry = self.error.map_or(Retry::Idle, |_| self.retry);
+        excused
+    }
 }
 
 /// `books` without the later ones of an id that came before.
@@ -261,6 +271,13 @@ impl State {
     pub fn retry_lists(&mut self) -> bool {
         let latest = self.latest_updates.retried();
         let recent = self.recently_added.retried();
+        latest || recent
+    }
+
+    /// The server is away. Answers whether that changed the state.
+    pub fn go_offline(&mut self) -> bool {
+        let latest = self.latest_updates.go_offline();
+        let recent = self.recently_added.go_offline();
         latest || recent
     }
 

@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use gatuno_core::BookId;
+use gatuno_core::{Ask, BookId};
 use gatuno_preferences::{SensitiveContent, Settings, Watch};
 
 use super::rule;
@@ -50,8 +50,10 @@ impl Content {
         }
     }
 
-    /// One page of the list (`BOOK-C1`), fetched and cached; offline, the books this device has
-    /// seen that match the query, with local totals (`BOOK-O1`).
+    /// One page of the list (`BOOK-C1`), fetched and cached; when the server does not answer, the
+    /// books this device has seen that match the query, with local totals (`BOOK-O1`). While the
+    /// server is known to be away they are the answer at once; [`Content::books_asking`] can ask
+    /// it all the same.
     ///
     /// With the sensitive-content value at hidden, the query asks for `Safe` books only, whatever
     /// its own filter says, on the server and in the cache alike (`BOOK-C9`). A book that comes
@@ -64,8 +66,20 @@ impl Content {
     /// [`ContentError::Offline`] when offline and no book was ever cached; [`ContentError::Failed`]
     /// for any other failure, which is never replaced by cached data.
     pub async fn books(&self, query: &ListQuery) -> Result<Loaded<BookPage>, ContentError> {
+        self.books_asking(query, Ask::Saved).await
+    }
+
+    /// [`Content::books`], going as far for an answer of the server as `ask` says.
+    ///
+    /// # Errors
+    /// Those of [`Content::books`].
+    pub async fn books_asking(
+        &self,
+        query: &ListQuery,
+        ask: Ask,
+    ) -> Result<Loaded<BookPage>, ContentError> {
         let ruled = rule::apply(query, self.settings.sensitive_content().get());
-        let loaded = self.books.list(&ruled).await?;
+        let loaded = self.books.list(&ruled, ask).await?;
         Ok(Loaded {
             value: rule::guard(
                 loaded.value,
@@ -90,7 +104,19 @@ impl Content {
     /// [`ContentError::Offline`] when offline and the book was never cached (`BOOK-O7`);
     /// [`ContentError::Failed`] for any other failure.
     pub async fn book_details(&self, book: &BookId) -> Result<Loaded<Book>, ContentError> {
-        self.books.details(book).await
+        self.book_details_asking(book, Ask::Saved).await
+    }
+
+    /// [`Content::book_details`], going as far for an answer of the server as `ask` says.
+    ///
+    /// # Errors
+    /// Those of [`Content::book_details`].
+    pub async fn book_details_asking(
+        &self,
+        book: &BookId,
+        ask: Ask,
+    ) -> Result<Loaded<Book>, ContentError> {
+        self.books.details(book, ask).await
     }
 
     /// The public read API (exempt from the sensitive-content rule, so continue reading can use

@@ -5,14 +5,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use gatuno_core::{Generation, RequestScope, UserId};
+use gatuno_core::{Ask, Generation, RequestScope, UserId};
 use tokio::runtime::{Builder, Handle};
 use tokio::sync::Notify;
 
 use crate::application::{Hub, ListScreen, Ports};
 use crate::domain::{
     Accounts, BookRequest, Draft, Failure, ListState, Mark, Page, PortFuture, RequestId, Requests,
-    Source, SubmitError, UserChanges,
+    Returns, Server, Source, SubmitError, UserChanges,
 };
 
 fn user(first: char) -> UserId {
@@ -57,6 +57,22 @@ impl UserChanges for Flicker {
     }
 }
 
+/// A server that never goes away.
+#[derive(Debug)]
+struct Steady;
+
+impl Server for Steady {
+    fn returns(&self) -> Box<dyn Returns> {
+        Box::new(Self)
+    }
+}
+
+impl Returns for Steady {
+    fn next(&mut self) -> PortFuture<'_, ()> {
+        Box::pin(std::future::pending())
+    }
+}
+
 /// Answers one request, and counts how often it is asked.
 #[derive(Debug, Default)]
 struct OneRequest(AtomicUsize);
@@ -73,7 +89,7 @@ impl Requests for OneRequest {
     fn page<'port>(
         &'port self,
         _: &'port RequestScope,
-        _: (u32, Mark),
+        _: (u32, Mark, Ask),
     ) -> PortFuture<'port, Result<Page, Failure>> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Box::pin(std::future::ready(Ok(page())))
@@ -103,6 +119,7 @@ fn a_list_emptied_for_a_user_who_is_gone_again_loads_again() {
     let ports = Ports {
         requests: Arc::<OneRequest>::clone(&requests),
         accounts: Arc::new(flicker.clone()),
+        server: Arc::new(Steady),
         hub: Arc::new(Hub::new(Arc::default())),
     };
     let runtime = Builder::new_current_thread().enable_time().build().unwrap();

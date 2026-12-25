@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use gatuno_content::{ContentError, Loaded, Origin, SensitiveContent};
-use gatuno_core::BookId;
+use gatuno_core::{Ask, BookId};
 use gatuno_home::domain::{
     Accounts, HomeBook, Library, PortFuture, Reach, Recents, ServerReach, Sort, Watcher, Watching,
 };
@@ -86,6 +86,8 @@ pub struct Script {
     pub answer: Mutex<Result<Origin, ContentError>>,
     /// The reads started.
     pub calls: AtomicUsize,
+    /// How far each read of the lists went for the server.
+    pub asks: Mutex<Vec<Ask>>,
     /// A read waits for a permit.
     pub hold: Semaphore,
 }
@@ -94,6 +96,19 @@ impl Script {
     /// Lets `count` held reads end.
     pub fn release(&self, count: usize) {
         self.hold.add_permits(count);
+    }
+
+    fn note(&self, ask: Ask) {
+        self.asks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(ask);
+    }
+
+    /// How far the reads of the lists went for the server, the last `count` ones.
+    pub fn last_asks(&self, count: usize) -> Vec<Ask> {
+        let asks = self.asks.lock().unwrap_or_else(PoisonError::into_inner);
+        asks.iter().rev().take(count).copied().collect()
     }
 
     /// The reads started so far.
@@ -147,7 +162,12 @@ async fn held(script: Arc<Script>) -> Result<Loaded<Vec<HomeBook>>, ContentError
 }
 
 impl Library for Books {
-    fn books(&self, _sort: Sort) -> PortFuture<'_, Result<Loaded<Vec<HomeBook>>, ContentError>> {
+    fn books(
+        &self,
+        _: Sort,
+        ask: Ask,
+    ) -> PortFuture<'_, Result<Loaded<Vec<HomeBook>>, ContentError>> {
+        self.script.note(ask);
         Box::pin(held(Arc::clone(&self.script)))
     }
 
@@ -249,6 +269,7 @@ impl Controls {
         let script = Script {
             answer: Mutex::new(Ok(origin)),
             calls: AtomicUsize::new(0),
+            asks: Mutex::new(Vec::new()),
             hold: Semaphore::new(0),
         };
         Self {

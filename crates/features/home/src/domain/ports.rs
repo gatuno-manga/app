@@ -6,7 +6,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use gatuno_content::{ContentError, Loaded, SensitiveContent};
-use gatuno_core::BookId;
+use gatuno_core::{Ask, BookId};
 use gatuno_progress::{ProgressError, UserKey};
 
 use crate::domain::{HomeBook, Sort};
@@ -39,7 +39,11 @@ pub enum Reach {
 pub trait Library: Send + Sync + fmt::Debug {
     /// The first [`crate::domain::SECTION_BOOKS`] books in `sort` order, read network first.
     /// They arrive filtered by the sensitive-content rule of `content`.
-    fn books(&self, sort: Sort) -> PortFuture<'_, Result<Loaded<Vec<HomeBook>>, ContentError>>;
+    fn books(
+        &self,
+        sort: Sort,
+        ask: Ask,
+    ) -> PortFuture<'_, Result<Loaded<Vec<HomeBook>>, ContentError>>;
 
     /// A book of continue reading, exempt from the sensitive-content rule: the copy on this
     /// device, else the server. `None` when it is not saved and cannot be had.

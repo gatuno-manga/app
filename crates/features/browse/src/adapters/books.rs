@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use gatuno_content::{BookPage, Content, ContentError, ListQuery, Loaded, SensitiveContent, Watch};
+use gatuno_core::Ask;
 
 use crate::domain::{Books, PortFuture, Watcher, Watching};
 
@@ -24,8 +25,9 @@ impl Books for ContentBooks {
     fn page<'port>(
         &'port self,
         query: &'port ListQuery,
+        ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<BookPage>, ContentError>> {
-        Box::pin(self.content.books(query))
+        Box::pin(self.content.books_asking(query, ask))
     }
 
     fn sensitive_content(&self) -> Watcher<SensitiveContent> {
