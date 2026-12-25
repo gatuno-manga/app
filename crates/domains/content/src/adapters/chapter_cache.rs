@@ -6,10 +6,11 @@ use std::sync::Arc;
 
 use gatuno_core::{BookId, ChapterId, RequestScope};
 use gatuno_session::Session;
-use gatuno_store::rusqlite::{self, Connection};
+use gatuno_store::rusqlite;
 use gatuno_store::{Database, Migration};
 
 use super::chapter_rows::{self as rows, Listing, Persist};
+use super::owner::{OwnedRows, Shelf};
 use crate::domain::{CacheError, Chapter, ChapterPage, ChapterQuery, Manifest};
 
 /// The migration of the chapters. A chapter belongs to a cached book and goes with it
@@ -56,44 +57,63 @@ pub(super) const MIGRATION: Migration = Migration {
               PRIMARY KEY (chapter_id, position));",
 };
 
-/// The cached chapters, and the session a write is checked against.
+/// The cached chapters of the user of the session.
 #[derive(Debug, Clone)]
 pub(super) struct ChapterCache {
-    database: Arc<Database>,
-    session: Arc<Session>,
+    rows: OwnedRows,
 }
 
 impl ChapterCache {
     pub(super) const fn new(database: Arc<Database>, session: Arc<Session>) -> Self {
-        Self { database, session }
+        Self {
+            rows: OwnedRows::new(database, session),
+        }
     }
 
     /// The scope of the session now, read when a request starts.
     pub(super) fn scope(&self) -> RequestScope {
-        self.session.scope()
+        self.rows.scope()
     }
 
     pub(super) fn read_chapter(&self, chapter: &ChapterId) -> Result<Option<Chapter>, CacheError> {
-        self.read(|connection| rows::chapter(connection, chapter))
+        let found = self.rows.read(|shelf| rows::chapter(shelf, chapter));
+        found.map_err(|cause| failed(&cause))
     }
 
     pub(super) fn read_book(&self, book: &BookId) -> Result<Vec<Chapter>, CacheError> {
-        self.read(|connection| rows::of_book(connection, book))
+        let found = self.rows.read(|shelf| rows::of_book(shelf, book));
+        found.map_err(|cause| failed(&cause))
     }
 
+    /// The cached manifest, for a call that asks the cache alone.
     pub(super) fn read_manifest(
         &self,
         chapter: &ChapterId,
     ) -> Result<Option<Manifest>, CacheError> {
-        self.read(|connection| rows::manifest(connection, chapter))
+        let found = self.rows.read(|shelf| rows::manifest(shelf, chapter));
+        found.map_err(|cause| failed(&cause))
     }
 
-    /// The cached answer to `query`, `None` when the list of the book was never cached.
-    pub(super) fn read_page(
+    /// The cached manifest, for a request that started in `scope`.
+    pub(super) fn manifest_for(
         &self,
+        scope: &RequestScope,
+        chapter: &ChapterId,
+    ) -> Result<Option<Manifest>, CacheError> {
+        let read = |shelf: Shelf<'_>| rows::manifest(shelf, chapter);
+        let found = self.rows.read_for(scope, read);
+        found.map_err(|cause| failed(&cause))
+    }
+
+    /// The cached answer to `query`, asked in `scope`; `None` when the list of the book was
+    /// never cached.
+    pub(super) fn page_for(
+        &self,
+        scope: &RequestScope,
         query: &ChapterQuery,
     ) -> Result<Option<ChapterPage>, CacheError> {
-        self.read(|connection| rows::page(connection, query))
+        let found = self.rows.read_for(scope, |shelf| rows::page(shelf, query));
+        found.map_err(|cause| failed(&cause))
     }
 
     /// Writes a fetched page of the list of a book, while `scope` is the session's.
@@ -114,32 +134,10 @@ impl ChapterCache {
         self.write(scope, manifest)
     }
 
-    fn read<T>(
-        &self,
-        body: impl FnOnce(&Connection) -> rusqlite::Result<T>,
-    ) -> Result<T, CacheError> {
-        let connection = self.database.connection();
-        let found = body(&connection);
-        drop(connection);
-        found.map_err(|cause| failed(&cause))
-    }
-
-    /// A response of a session that has moved on is not cached: the check runs with the store
-    /// locked, as the write does.
     fn write(&self, scope: &RequestScope, value: &impl Persist) -> Result<(), CacheError> {
-        let connection = self.database.connection();
-        let current = scope.is_current(&self.session.scope());
-        let written = current.then(|| commit(&connection, value)).transpose();
-        drop(connection);
-        written.map(drop).map_err(|cause| failed(&cause))
+        let written = self.rows.write(scope, |shelf| value.persist(shelf));
+        written.map_err(|cause| failed(&cause))
     }
-}
-
-/// Runs `body` in a transaction and commits it.
-fn commit(connection: &Connection, value: &impl Persist) -> rusqlite::Result<()> {
-    let transaction = connection.unchecked_transaction()?;
-    value.persist(&transaction)?;
-    transaction.commit()
 }
 
 fn failed(cause: &rusqlite::Error) -> CacheError {
@@ -184,8 +182,8 @@ mod tests {
         };
         // The book is cached, so only the scope can be the reason for the skip.
         let seeded = database.connection().execute(
-            "INSERT INTO content_books (id, title, cached_at, last_accessed_at) \
-             VALUES (?1, 'Akira', 0, 0)",
+            "INSERT INTO content_books (owner, id, title, title_folded, cached_at, last_accessed_at) \
+             VALUES ('guest', ?1, 'Akira', 'akira', 0, 0)",
             [BOOK],
         );
         seeded.expect("book");

@@ -78,7 +78,7 @@ impl ServerChapters {
         let read = read_through(
             || self.fetch_page(query),
             // A cache that cannot be read counts as nothing cached.
-            || Ok(cache.read_page(query).unwrap_or(None)),
+            || Ok(cache.page_for(&scope, query).unwrap_or(None)),
             // A write that fails is logged by the cache; the page is still good.
             |page| store(page).or(Ok(())),
         )
@@ -90,7 +90,7 @@ impl ServerChapters {
         let scope = self.cache.scope();
         let read = read_through(
             || self.fetch_manifest(chapter),
-            || Ok(self.cache.read_manifest(chapter).unwrap_or(None)),
+            || Ok(self.cache.manifest_for(&scope, chapter).unwrap_or(None)),
             |manifest| self.cache.store_manifest(&scope, manifest).or(Ok(())),
         )
         .await;
