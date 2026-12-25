@@ -56,8 +56,8 @@ impl Content {
     /// With the sensitive-content value at hidden, the query asks for `Safe` books only, whatever
     /// its own filter says, on the server and in the cache alike (`BOOK-C9`). A book that comes
     /// anyway is taken out of the page, by the value when the answer arrives, and
-    /// [`BookPage::hidden`] counts it. A book that came without its classes stays when the server
-    /// applied the filter, and goes in a search or when the value changed meanwhile. The answer is cached whole, so the book is there when the
+    /// [`BookPage::hidden`] counts it. A book that came without its classes stays, unless the
+    /// value went to hidden during the request. The answer is cached whole, so the book is there when the
     /// value is shown again.
     ///
     /// # Errors

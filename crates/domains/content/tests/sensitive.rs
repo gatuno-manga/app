@@ -265,23 +265,37 @@ async fn released() -> gatuno_testkit::HttpMock {
 }
 
 #[test]
-fn hidden_a_book_with_no_word_of_its_classes_stays_when_the_server_filtered() {
-    let (listed, blank, found) = block_on(async {
+fn hidden_a_book_with_no_word_of_its_classes_stays_in_a_list_and_in_a_search() {
+    let (listed, found) = block_on(async {
         let api = released().await;
         let hidden = settings(SensitiveContent::Hidden);
         let content = started_with(&api.uri(), &store(), &hidden);
         let listed = content.books(&ListQuery::default()).await.expect("page");
-        let blank = content.books(&searching("  ")).await.expect("page");
         let found = content.books(&searching("a")).await.expect("page");
-        (listed.value, blank.value, found.value)
+        (listed.value, found.value)
     })
     .expect("runtime");
     assert_eq!(
         (names(&listed), listed.hidden),
         (vec!["Akira".to_owned()], 0)
     );
-    assert_eq!(names(&blank), ["Akira"], "a blank text is no search");
-    assert_eq!((names(&found), found.hidden), (Vec::new(), 1));
+    assert_eq!((names(&found), found.hidden), (vec!["Akira".to_owned()], 0));
+}
+
+#[test]
+fn hidden_a_mixed_page_loses_only_the_books_known_to_be_sensitive() {
+    let page = block_on(async {
+        let api = common::server().await;
+        let mut mixed = common::books();
+        mixed.push(without_relations());
+        serve(&api, get("/books"), taken(&page_json(&mixed, 4))).await;
+        let hidden = settings(SensitiveContent::Hidden);
+        let content = started_with(&api.uri(), &store(), &hidden);
+        content.books(&searching("a")).await.expect("page").value
+    })
+    .expect("runtime");
+    assert_eq!(names(&page), ["Akira", "Claymore", "Akira"]);
+    assert_eq!(page.hidden, 1);
 }
 
 #[test]
