@@ -117,6 +117,10 @@ private fun TabArea(
     deps: ShellDeps,
     shell: ShellController,
 ) {
+    LaunchedEffect(shell) {
+        // The tabs have their stacks now: show what was asked for before that.
+        shell.waiting?.also { shell.waiting = null }?.let(shell::show)
+    }
     Box(Modifier.fillMaxSize()) {
         shell.stacks.tabs.forEachIndexed { index, controller ->
             key(index) {

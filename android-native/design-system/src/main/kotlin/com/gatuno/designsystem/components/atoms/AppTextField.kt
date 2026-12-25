@@ -34,11 +34,19 @@ import com.gatuno.designsystem.theme.GatunoRadius
 
 private const val CONTAINER_ALPHA = 0.5f
 
-/** How a field takes input. [Password] masks the text and adds a show/hide toggle. */
+/**
+ * How a field takes input. [Password] masks the text and adds a show/hide toggle;
+ * [PasswordDisabled] is that field while it takes no input, and it is masked whatever the toggle says.
+ */
 enum class FieldMode {
     Enabled,
     Disabled,
     Password,
+    PasswordDisabled,
+    ;
+
+    internal val isPassword: Boolean get() = this == Password || this == PasswordDisabled
+    internal val isEnabled: Boolean get() = this == Enabled || this == Password
 }
 
 /** The optional parts of an [AppTextField]. */
@@ -47,6 +55,8 @@ data class TextFieldOptions(
     val hint: String? = null,
     /** Shown under the field, announced as its error, and draws the field in the error colour. */
     val errorText: String? = null,
+    /** Shown under the field, such as the rule of a password, until an [errorText] takes its place. */
+    val helpText: String? = null,
     val leadingIcon: ImageVector? = null,
     val keyboardType: KeyboardType = KeyboardType.Text,
     val imeAction: ImeAction = ImeAction.Default,
@@ -65,26 +75,33 @@ fun AppTextField(
     options: TextFieldOptions = TextFieldOptions(),
 ) {
     var revealed by rememberSaveable { mutableStateOf(false) }
-    val password = options.mode == FieldMode.Password
+    val masked = options.mode.isPassword && !(revealed && options.mode.isEnabled)
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         modifier = modifier.fieldSemantics(options),
-        enabled = options.mode != FieldMode.Disabled,
+        enabled = options.mode.isEnabled,
         label = { Text(label) },
         placeholder = options.hint?.let { { Text(it) } },
         leadingIcon = options.leadingIcon?.let { { Icon(it, contentDescription = null) } },
-        trailingIcon = if (password) ({ PasswordToggle(revealed) { revealed = !revealed } }) else null,
-        supportingText = options.errorText?.let { { ErrorText(it) } },
+        trailingIcon = options.mode.passwordToggle(masked) { revealed = !revealed },
+        supportingText = options.supportingText(),
         isError = options.errorText != null,
         singleLine = true,
-        visualTransformation = if (password && !revealed) PasswordVisualTransformation() else VisualTransformation.None,
+        visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = options.keyboardOptions(),
         keyboardActions = KeyboardActions(onAny = { options.onImeAction?.invoke() }),
         shape = RoundedCornerShape(GatunoRadius.md),
         colors = fieldColors(),
     )
 }
+
+private fun TextFieldOptions.supportingText(): (@Composable () -> Unit)? =
+    when {
+        errorText != null -> ({ ErrorText(errorText) })
+        helpText != null -> ({ Text(helpText) })
+        else -> null
+    }
 
 /** The error under the field: a polite live region, so a screen reader announces it when it appears. */
 @Composable
@@ -95,13 +112,7 @@ private fun ErrorText(text: String) {
 private fun TextFieldOptions.keyboardOptions(): KeyboardOptions =
     KeyboardOptions(
         keyboardType =
-            if (mode ==
-                FieldMode.Password
-            ) {
-                KeyboardType.Password
-            } else {
-                keyboardType
-            },
+            if (mode.isPassword) KeyboardType.Password else keyboardType,
         imeAction = imeAction,
     )
 
@@ -111,14 +122,20 @@ private fun Modifier.fieldSemantics(options: TextFieldOptions): Modifier =
         options.errorText?.let { error(it) }
     }
 
+@Suppress("NoBooleanParameter") // whether the text is hidden now, which only the field knows
+private fun FieldMode.passwordToggle(
+    masked: Boolean,
+    onToggle: () -> Unit,
+): (@Composable () -> Unit)? = if (isPassword) ({ PasswordToggle(masked, onToggle.takeIf { isEnabled }) }) else null
+
 @Composable
 private fun PasswordToggle(
-    revealed: Boolean,
-    onToggle: () -> Unit,
+    masked: Boolean,
+    onToggle: (() -> Unit)?,
 ) {
-    val description = stringResource(if (revealed) R.string.common_hide_password else R.string.common_show_password)
-    IconButton(onClick = onToggle) {
-        Icon(if (revealed) EyeOffIcon else EyeIcon, contentDescription = description)
+    val description = stringResource(if (masked) R.string.common_show_password else R.string.common_hide_password)
+    IconButton(onClick = { onToggle?.invoke() }, enabled = onToggle != null) {
+        Icon(if (masked) EyeIcon else EyeOffIcon, contentDescription = description)
     }
 }
 
