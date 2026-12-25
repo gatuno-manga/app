@@ -15,7 +15,7 @@ use tokio::task::JoinHandle;
 use crate::application::live::{Live, Refresh, Update, keep};
 use crate::application::reporting::{Flusher, Reporter};
 use crate::application::session::{Ports, Session, Unopened};
-use crate::domain::{Loaded, Offline, PageError, Reach, Source, State, Watcher};
+use crate::domain::{DocumentError, Loaded, Offline, PageError, Reach, Source, State, Watcher};
 
 /// What a screen is built from: the chapter and the page of the destination.
 #[derive(Debug, Clone)]
@@ -219,6 +219,25 @@ impl Screen {
         let pinned = self.shared.pinned()?;
         let shared = Arc::clone(&self.shared);
         cancellable(&shared, pinned, position).await
+    }
+
+    /// The file of the document of the open chapter (PDF or EPUB): the download, else the
+    /// server through the document cache.
+    ///
+    /// # Errors
+    ///
+    /// [`DocumentError`] says why there is none; [`DocumentError::Closed`] when the object
+    /// closed and [`DocumentError::Superseded`] when the chapter changed before the answer.
+    pub async fn document(&self) -> Result<PathBuf, DocumentError> {
+        let pinned = self.shared.pinned().map_err(document_error)?;
+        let shared = Arc::clone(&self.shared);
+        cancellable_document(&shared, pinned).await
+    }
+
+    /// The caller found the file of the document gone when it opened it.
+    pub async fn report_document_missing(&self) {
+        let session = self.shared.session().ok();
+        document_missing(session).await;
     }
 
     /// The caller found the file of page `position` gone when it opened it.
@@ -521,6 +540,33 @@ async fn cancellable(shared: &Shared, pinned: Pinned, position: u32) -> Result<P
     tokio::select! {
         answer = session.page(position) => answer,
         _ = changes.wait_for(|now| *now != epoch) => Err(ended(shared)),
+    }
+}
+
+async fn document_missing(session: Option<Arc<Session>>) {
+    if let Some(each) = session {
+        each.report_document_missing().await;
+    }
+}
+
+async fn cancellable_document(shared: &Shared, pinned: Pinned) -> Result<PathBuf, DocumentError> {
+    let Pinned {
+        session,
+        epoch,
+        mut changes,
+    } = pinned;
+    tokio::select! {
+        answer = session.document() => answer,
+        _ = changes.wait_for(|now| *now != epoch) => Err(document_error(ended(shared))),
+    }
+}
+
+/// The session was not there for a document request: the page error says why.
+const fn document_error(error: PageError) -> DocumentError {
+    match error {
+        PageError::Closed => DocumentError::Closed,
+        PageError::Superseded => DocumentError::Superseded,
+        _ => DocumentError::NotLoaded,
     }
 }
 

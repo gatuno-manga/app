@@ -2,6 +2,7 @@ package com.gatuno.designsystem.components.molecules
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -112,6 +113,21 @@ class FeedbackMoleculesTest {
         rule.onNodeWithText(stringRes(R.string.offline_empty_message)).assertIsDisplayed()
         rule.onNodeWithText(stringRes(R.string.error_retry)).performClick()
         assertEquals(1, retries)
+    }
+
+    @Test
+    fun offline_empty_view_has_no_back_arrow_unless_given_one_and_draws_its_footer() {
+        show { OfflineEmptyView({}, footer = { Text("footer") }) }
+        rule.onNodeWithContentDescription(stringRes(R.string.error_back)).assertDoesNotExist()
+        rule.onNodeWithText("footer").assertIsDisplayed()
+    }
+
+    @Test
+    fun offline_empty_view_back_arrow_calls_back() {
+        var backs = 0
+        show { OfflineEmptyView({}, onBack = { backs++ }) }
+        rule.onNodeWithContentDescription(stringRes(R.string.error_back)).performClick()
+        assertEquals(1, backs)
     }
 
     @Test

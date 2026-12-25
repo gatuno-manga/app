@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Gatuno Next</string>
+    <string name="app_downloads_channel_name">Downloads</string>
+    <string name="app_downloads_notification_cancel">Cancel</string>
     <string name="app_downloads_notification_running_title">Downloading chapters</string>
     <string name="app_downloads_notification_running_body">%1$s of %2$s files</string>
     <string name="app_downloads_notification_complete_title">Downloads finished</string>
-    <string name="app_downloads_notification_complete_body">%1$s files downloaded</string>
+    <string name="app_downloads_notification_complete_body">%1$s chapters downloaded</string>
     <string name="app_downloads_notification_error_title">Some downloads failed</string>
-    <string name="app_downloads_notification_error_body">%1$s of %2$s files failed</string>
+    <string name="app_downloads_notification_error_body">%1$s of %2$s chapters failed</string>
     <string name="app_shell_tab_home">Home</string>
     <string name="app_shell_tab_library">Library</string>
     <string name="app_shell_tab_browse">Books</string>

@@ -4,6 +4,7 @@
 //! enforces them. Nothing here reads a format: the adapters turn HTML, Markdown and plain text
 //! into [`Event`]s, and the [`Builder`] makes the one model out of them.
 
+mod body;
 mod builder;
 mod link;
 mod model;
@@ -12,6 +13,7 @@ mod ports;
 mod progress;
 mod session;
 
+pub use crate::domain::body::{Body, DocumentError, TextBody};
 pub use crate::domain::builder::{Builder, Event, Kind, Opening};
 pub use crate::domain::link::{image_source, link_target};
 pub use crate::domain::model::{
@@ -20,8 +22,9 @@ pub use crate::domain::model::{
 };
 pub use crate::domain::offline::{Held, Links, Neighbour, Neighbours, Offline, Reach};
 pub use crate::domain::ports::{
-    ChapterManifests, DownloadedChapter, DownloadedChapters, PageFailure, PageFiles, PageRequest,
-    PortFuture, ServerReach, Watcher, Watching,
+    ChapterManifests, DocumentFailure, DocumentFiles, DocumentRequest, DownloadedChapter,
+    DownloadedChapters, MAX_DOCUMENT_BYTES, PageFailure, PageFiles, PageRequest, PortFuture,
+    ServerReach, TextParsing, Watcher, Watching,
 };
 pub use crate::domain::progress::{ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure};
 pub use crate::domain::session::{

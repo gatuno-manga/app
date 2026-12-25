@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- The downloads (#569), the first task that needs them: the notification of the queue, and
+         a foreground service of type dataSync that keeps the queue running with the app closed.
+         The permission to post is requested at run time by the Activity (DOWN-C11); a denial
+         changes nothing but the notification. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <!-- The log export asks whether any app can receive the files before it opens the share
          sheet, so those apps must be visible to this one. -->
@@ -30,6 +39,23 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- The downloads service (#569): the Activity starts it while it is visible, and the
+             Worker of the queue runs the same queue through WorkManager's own foreground service,
+             typed below. The service type is declared; `startForeground` throws without it. -->
+        <service
+            android:name=".background.DownloadsForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <service
+            android:name="androidx.work.impl.foreground.SystemForegroundService"
+            android:foregroundServiceType="dataSync"
+            tools:node="merge" />
+
+        <!-- The "Cancel" action of the downloads notification: it pauses every active chapter. -->
+        <receiver
+            android:name=".background.DownloadsCancelReceiver"
+            android:exported="false" />
 
         <!-- The one provider for log files (#564): the init-error screen and the log export of
              settings (#425) both hand out its URIs, through the helper in :core. Its own class

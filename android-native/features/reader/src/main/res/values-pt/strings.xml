@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="reader_title">Leitor</string>
+    <string name="reader_load_processing">Este capítulo ainda está sendo processado e ainda não está disponível para leitura.</string>
+    <string name="reader_load_processing_failed">Este capítulo encontrou um erro durante o processamento e não pode ser lido.</string>
     <string name="reader_reading_deferred_document_message">O suporte para PDF e EPUB estará disponível em breve.</string>
     <string name="reader_reading_page_progress">Pág. %1$d de %2$d · %3$d%%</string>
     <string name="reader_reading_bar_previous">Anterior</string>

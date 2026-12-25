@@ -18,8 +18,9 @@ use tempfile::TempDir;
 use tokio::runtime::{Builder, Runtime};
 
 use super::{
-    Reader, ReaderChapter, ReaderContentType, ReaderNeighbour, ReaderPageError, ReaderSource,
-    ReaderState,
+    Reader, ReaderBody, ReaderChapter, ReaderContentType, ReaderDocumentError,
+    ReaderDocumentFormat, ReaderNeighbour, ReaderPageError, ReaderSource, ReaderState,
+    ReaderTextRefusal, TextFormat,
 };
 use crate::gate::Gate;
 
@@ -124,6 +125,7 @@ pub(super) fn wired(runtime: &Runtime, directory: &TempDir, gate: Gate) -> Reade
         content: Arc::clone(&content),
         covers: Arc::new(covers),
         directory: directory.path().join("downloads"),
+        session: Arc::clone(&session),
     });
     let reading = gatuno_downloads::Reading::build(Arc::new(downloads), Arc::clone(&content));
     let progress = gatuno_progress::Progress::build(database_for_progress, Arc::clone(&session));
@@ -133,6 +135,7 @@ pub(super) fn wired(runtime: &Runtime, directory: &TempDir, gate: Gate) -> Reade
         images,
         progress: Arc::new(progress),
         http,
+        documents: directory.path().join("documents"),
         runtime: runtime.handle().clone(),
     };
     Reader::build(gate, wiring)
@@ -171,6 +174,7 @@ fn unreachable_state() -> ReaderChapter {
         start_page: u32::MAX,
         previous: ReaderNeighbour::None,
         next: ReaderNeighbour::None,
+        body: ReaderBody::Pages,
     }
 }
 
@@ -193,6 +197,7 @@ fn the_screen_starts_loading_and_opens_the_chapter_with_typed_values() {
     assert_eq!(found.source, ReaderSource::Online);
     assert_eq!(found.start_page, 1);
     assert_pages(&found);
+    assert_eq!(found.body, ReaderBody::Pages);
     let file = runtime.block_on(screen.page_file(0)).unwrap();
     assert!(std::path::Path::new(&file).starts_with(directory.path().join("pages")));
     assert_eq!(
@@ -211,6 +216,20 @@ fn the_page_visible_command_moves_the_current_page() {
     assert_eq!(screen.current_page().unwrap(), 1);
     screen.page_visible(0).unwrap();
     assert_eq!(screen.current_page().unwrap(), 0);
+}
+
+#[test]
+fn an_image_chapter_has_no_document() {
+    let (runtime, directory) = (runtime(), TempDir::new().unwrap());
+    let gate = Gate::new(runtime.handle().clone());
+    let screen = wired(&runtime, &directory, gate)
+        .open(chapter(), None)
+        .unwrap();
+    loaded(&runtime, || screen.state().unwrap());
+    assert_eq!(
+        runtime.block_on(screen.document_file()),
+        Err(ReaderDocumentError::NotADocument)
+    );
 }
 
 #[test]
@@ -286,5 +305,65 @@ fn every_failure_and_state_of_the_crate_maps_to_its_own_variant() {
     ];
     for (inner, mapped) in errors {
         assert_eq!(ReaderPageError::from(inner), mapped);
+    }
+}
+
+#[test]
+fn the_body_of_a_chapter_and_the_document_errors_map_to_their_own_variants() {
+    use gatuno_content::DocumentFormat;
+    use gatuno_reader::domain as model;
+    use std::sync::Arc;
+    let refused = model::Body::Text(model::TextBody {
+        format: model::TextFormat::Html,
+        document: Err(model::ParseError::TooLarge),
+    });
+    assert_eq!(
+        ReaderBody::from(&refused),
+        ReaderBody::TextRefused {
+            format: TextFormat::Html,
+            reason: ReaderTextRefusal::TooLarge
+        }
+    );
+    let parsed = model::Body::Text(model::TextBody {
+        format: model::TextFormat::Plain,
+        document: Ok(Arc::new(model::Document::default())),
+    });
+    assert!(matches!(
+        ReaderBody::from(&parsed),
+        ReaderBody::Text {
+            format: TextFormat::Plain,
+            ..
+        }
+    ));
+    let document = model::Body::Document {
+        format: DocumentFormat::Epub,
+        size_bytes: Some(7),
+    };
+    assert_eq!(
+        ReaderBody::from(&document),
+        ReaderBody::Document {
+            format: ReaderDocumentFormat::Epub,
+            size_bytes: Some(7)
+        }
+    );
+    let errors = [
+        (model::DocumentError::Offline, ReaderDocumentError::Offline),
+        (
+            model::DocumentError::TooLarge,
+            ReaderDocumentError::TooLarge,
+        ),
+        (
+            model::DocumentError::NotTheFormat,
+            ReaderDocumentError::NotTheFormat,
+        ),
+        (
+            model::DocumentError::Code(ErrorCode::NotFound),
+            ReaderDocumentError::Shared {
+                code: ErrorCode::NotFound,
+            },
+        ),
+    ];
+    for (inner, mapped) in errors {
+        assert_eq!(ReaderDocumentError::from(inner), mapped);
     }
 }

@@ -542,3 +542,47 @@ fn the_free_space_floor_holds_across_the_files_in_transfer() {
         until("the other is done", || one_is(&rig, State::Done)).await;
     });
 }
+
+#[test]
+fn a_drain_over_held_chapters_releases_them_when_the_server_answers_and_ends_when_it_does_not() {
+    on_runtime(held_drain());
+}
+
+async fn held_drain() {
+    let api = HttpMock::start().await;
+    mount_text_chapter(&api, 1).await;
+    let switch = Switch::new(Link::Unreachable);
+    let mut setup = Setup::on(&api.uri());
+    setup.reach = Some(switch.clone());
+    let rig = rig(setup);
+    rig.queue(&[1]).await;
+    drained(&rig).await;
+    assert_held_by_the_connection(&rig);
+    // The server answers again: the short run the shell starts releases it and finishes it.
+    switch.set(Link::Reachable);
+    drained(&rig).await;
+    assert!(rig.is(1, State::Done));
+}
+
+/// A drain ends by itself, also over chapters that are held: held is not pending.
+async fn drained(rig: &Rig) {
+    assert_eq!(
+        rig.engine.drain().await,
+        Ok(gatuno_downloads::Drained::Idle)
+    );
+}
+
+fn assert_held_by_the_connection(rig: &Rig) {
+    let waiting = State::Queued(Queued::Waiting(Waiting::Connection));
+    assert!(rig.is(1, waiting));
+    let work = rig.downloads.watch_work().current();
+    assert_eq!(work, gatuno_downloads::Work::HeldByConnection);
+}
+
+/// A chapter of text: done with no file.
+async fn mount_text_chapter(api: &HttpMock, number: u32) {
+    let mut body = images(number, &book(AKIRA), &[]);
+    body["data"]["contentType"] = "text".into();
+    body["data"]["content"] = "# Hi".into();
+    mount(api, number, &body).await;
+}

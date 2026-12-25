@@ -12,10 +12,12 @@ use gatuno_core::{ChapterId, ErrorCode};
 use tokio::sync::watch;
 
 use crate::domain::{
-    ChapterManifests, DownloadedChapter, DownloadedChapters, Held, Links, Loaded, Neighbours,
-    NotReady, PageError, PageFailure, PageFiles, PageRequest, ProgressLog, Reach, ServerReach,
-    Source,
+    ChapterManifests, DocumentFiles, DocumentRequest, DownloadedChapter, DownloadedChapters, Held,
+    Links, Loaded, Neighbours, NotReady, PageError, PageFailure, PageFiles, PageRequest,
+    ProgressLog, Reach, ServerReach, Source, TextParsing,
 };
+
+mod document;
 
 /// What a session is built over.
 #[derive(Debug, Clone)]
@@ -26,6 +28,10 @@ pub struct Ports {
     pub manifests: Arc<dyn ChapterManifests>,
     /// The page cache.
     pub pages: Arc<dyn PageFiles>,
+    /// The document cache.
+    pub documents: Arc<dyn DocumentFiles>,
+    /// The parser of the text of a text chapter.
+    pub texts: Arc<dyn TextParsing>,
     /// The reports of what is read, and the kept page (`progress`).
     pub progress: Arc<dyn ProgressLog>,
     /// Whether the server answers.
@@ -74,6 +80,8 @@ pub struct Session {
     source: watch::Sender<Source>,
     plan: Mutex<Arc<Plan>>,
     served: Mutex<HashMap<u32, Served>>,
+    /// What the document cache served, so the report of a missing file needs no path.
+    document: Mutex<Option<DocumentRequest>>,
 }
 
 impl Session {
@@ -85,19 +93,24 @@ impl Session {
     /// [`Unopened`] says why there is no session.
     pub async fn open(ports: Ports, chapter: &ChapterId, page: u32) -> Result<Self, Unopened> {
         match ports.downloads.open(chapter).await {
-            Some(found) => Ok(Self::downloaded(ports, &found, page)),
+            Some(found) => Self::downloaded(ports, &found, page).await,
             None => online(ports, chapter, page).await,
         }
     }
 
-    fn downloaded(ports: Ports, found: &DownloadedChapter, page: u32) -> Self {
-        let loaded = Loaded::of(&found.manifest, Source::Downloaded, page);
+    async fn downloaded(
+        ports: Ports,
+        found: &DownloadedChapter,
+        page: u32,
+    ) -> Result<Self, Unopened> {
+        let opened = (Source::Downloaded, page);
+        let loaded = loaded_of(&ports.texts, &found.manifest, opened).await?;
         let links = Links::of(&found.manifest);
-        Self::new(
+        Ok(Self::new(
             ports,
             (loaded, links),
             Plan::Downloaded(found.files.clone()),
-        )
+        ))
     }
 
     fn new(ports: Ports, (mut loaded, links): (Loaded, Links), plan: Plan) -> Self {
@@ -110,6 +123,7 @@ impl Session {
             links,
             plan: Mutex::new(Arc::new(plan)),
             served: Mutex::default(),
+            document: Mutex::default(),
         }
     }
 
@@ -293,10 +307,22 @@ impl Session {
 async fn online(ports: Ports, chapter: &ChapterId, page: u32) -> Result<Session, Unopened> {
     let fetched = ports.manifests.manifest(chapter).await.map_err(failed)?;
     openable(&fetched)?;
-    let loaded = Loaded::of(&fetched.value, Source::Online, page);
+    let loaded = loaded_of(&ports.texts, &fetched.value, (Source::Online, page)).await?;
     let links = Links::of(&fetched.value);
     let plan = Plan::Online(urls_of(&fetched.value.content));
     Ok(Session::new(ports, (loaded, links), plan))
+}
+
+/// The loaded state of a manifest. A text is parsed (up to 2 MiB of markup), so the work runs off
+/// the async threads.
+async fn loaded_of(
+    texts: &Arc<dyn TextParsing>,
+    manifest: &Manifest,
+    opened: (Source, u32),
+) -> Result<Loaded, Unopened> {
+    let (texts, manifest) = (Arc::clone(texts), manifest.clone());
+    let parsed = tokio::task::spawn_blocking(move || Loaded::of(&manifest, opened, &*texts)).await;
+    parsed.map_err(|_| Unopened::Failed(ErrorCode::Transient))
 }
 
 /// Whether a manifest can be opened now. A cached manifest of an image or document chapter says
@@ -331,9 +357,8 @@ fn index_of(position: u32) -> usize {
 fn urls_of(content: &ChapterContent) -> Vec<String> {
     match content {
         ChapterContent::Images { pages } => pages.iter().map(|page| page.url.clone()).collect(),
-        ChapterContent::Document { .. }
-        | ChapterContent::Text { .. }
-        | ChapterContent::NotReady(_) => Vec::new(),
+        ChapterContent::Document { url, .. } => vec![url.clone()],
+        ChapterContent::Text { .. } | ChapterContent::NotReady(_) => Vec::new(),
     }
 }
 

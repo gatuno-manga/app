@@ -32,6 +32,7 @@ internal data class EmptySpec(
     val title: String,
     val message: String,
     val action: EmptyAction?,
+    val footer: (@Composable () -> Unit)? = null,
 )
 
 /** A centred icon, title and message for a screen with nothing to show yet. */
@@ -64,6 +65,7 @@ internal fun EmptyMessage(
             Spacer(Modifier.height(GatunoSpacing.x2l))
             AppButton(it.label, it.onClick, state = it.state)
         }
+        spec.footer?.invoke()
     }
 }
 

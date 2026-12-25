@@ -22,6 +22,17 @@
 //! for by position. Rust owns the files: the page request answers with a file of the page cache
 //! or of the download, for the image pipeline, and no image bytes cross the FFI.
 //!
+//! # Text and document chapters (#753)
+//!
+//! A text chapter is parsed when it opens: [`domain::Loaded::body`] is [`domain::Body::Text`]
+//! with the format and the [`domain::Document`], or the typed [`domain::ParseError`] when the
+//! text is over the limit of the parser. A document chapter is [`domain::Body::Document`], and
+//! its file is asked for with [`Screen::document`], the way a page is: the downloaded
+//! `document.<fmt>` first, else the server, fetched with the one HTTP client into the document
+//! directory of [`Wiring::documents`] (a Rust-owned one, at most four files and 128 MiB each,
+//! checked against the first bytes of the format, read only while the server answers). A file
+//! gone when it is answered is fetched once more, then fails (decision 47).
+//!
 //! # Progress (#582)
 //!
 //! The session reports what is read to `progress` under the scope that `progress` hands out
@@ -38,6 +49,7 @@ pub mod adapters;
 pub mod application;
 pub mod domain;
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gatuno_content::Content;
@@ -48,7 +60,10 @@ use gatuno_images::Images;
 use gatuno_progress::Progress;
 use tokio::runtime::Handle;
 
-use crate::adapters::{ContentManifests, DiskPages, HttpReach, ReadingDownloads, StoredReports};
+use crate::adapters::{
+    ContentManifests, DiskDocuments, DiskPages, HttpReach, ParsedText, ReadingDownloads,
+    StoredReports,
+};
 use crate::application::{Ports, Screen, Start};
 
 /// What the reader object is built over.
@@ -60,6 +75,8 @@ pub struct Wiring {
     pub reading: Arc<Reading>,
     /// The page cache.
     pub images: Arc<Images>,
+    /// The directory of the document cache: a Rust-owned one that holds nothing else.
+    pub documents: PathBuf,
     /// The reading progress: what the screens report and the page they resume at.
     pub progress: Arc<Progress>,
     /// The client, for whether the server answers.
@@ -84,6 +101,11 @@ impl Reader {
             downloads: Arc::new(ReadingDownloads::new(wiring.reading)),
             manifests: Arc::new(ContentManifests::new(wiring.content)),
             pages: Arc::new(DiskPages::new(wiring.images)),
+            documents: Arc::new(DiskDocuments::new(
+                Arc::clone(&wiring.http),
+                wiring.documents,
+            )),
+            texts: Arc::new(ParsedText::new()),
             progress: Arc::new(StoredReports::new(wiring.progress)),
             server: Arc::new(HttpReach::new(wiring.http)),
         };

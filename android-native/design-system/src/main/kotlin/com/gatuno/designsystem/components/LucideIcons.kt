@@ -90,7 +90,7 @@ internal val BookOpenIcon: ImageVector =
             "v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z",
     )
 
-/** Lucide `arrow-left` (ISC), for the back action of a top bar. */
+/** Lucide `arrow-left` (ISC), for a back action. */
 internal val ArrowLeftIcon: ImageVector =
     lucide(
         "ArrowLeft",

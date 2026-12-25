@@ -22,8 +22,9 @@ use gatuno_app::sign_out::{Backing, ClearSessionPending, Ports, SignOut, Signals
 use gatuno_content::{ChapterKind, Content, ContentError, Covers, Wiring as ContentWiring};
 use gatuno_core::{BookId, ChapterId, DeviceId, ServerAddress, ServerOrigin, UserId};
 use gatuno_device::{
-    AppState, CanAuthenticate, ElapsedRealtime, Lifecycle, NetworkKind, StartValues,
+    AppState, CanAuthenticate, Device, ElapsedRealtime, Lifecycle, NetworkKind, StartValues,
 };
+use gatuno_downloads::{Downloads, Engine, TransferWiring, Wiring as DownloadsWiring};
 use gatuno_http::{
     Config as HttpConfig, Http, Reply, ReplyFuture, SentRequest, TransportFailure, WireResponse,
 };
@@ -174,6 +175,7 @@ struct World {
     progress: Arc<Progress>,
     net: Arc<Net>,
     covers: Arc<Covers>,
+    engine: Arc<Engine>,
     sign_out: SignOut,
 }
 
@@ -184,6 +186,7 @@ struct Wiring {
     content: Arc<Content>,
     progress: Arc<Progress>,
     covers: Arc<Covers>,
+    engine: Arc<Engine>,
     ports: Ports,
 }
 
@@ -224,6 +227,57 @@ fn domains(
     (account, Arc::new(content), Arc::new(progress))
 }
 
+/// The downloads object over the same store, session and client.
+fn downloads_of(
+    session: &Arc<Session>,
+    directory: &std::path::Path,
+    (content, http, database): (&Arc<Content>, &Arc<Http>, &Arc<Database>),
+) -> Arc<Downloads> {
+    let directories = Directories {
+        covers: directory.join("covers"),
+        pages: directory.join("pages"),
+    };
+    let images = Images::build(directories, Arc::clone(database), Arc::clone(http));
+    let covers = gatuno_content::StoredCovers::new(Arc::clone(database), Arc::new(images));
+    Arc::new(Downloads::build(DownloadsWiring {
+        database: Arc::clone(database),
+        content: Arc::clone(content),
+        covers: Arc::new(covers),
+        directory: directory.to_path_buf(),
+        session: Arc::clone(session),
+    }))
+}
+
+/// The download engine over the same store, session and client.
+fn engine_of(
+    session: &Arc<Session>,
+    config: &Config,
+    parts: (&Arc<Content>, &Arc<Http>, &Arc<Database>),
+) -> Arc<Engine> {
+    let directory = config.download_dir.as_path().to_path_buf();
+    let downloads = downloads_of(session, &directory, parts);
+    let wiring = TransferWiring {
+        content: Arc::clone(parts.0),
+        http: Arc::clone(parts.1),
+        session: Arc::clone(session),
+        directory,
+        settings: settings_of(config),
+        device: Arc::new(Device::with_port(
+            Arc::new(FakeBiometricPrompt::new()),
+            device_start(),
+        )),
+    };
+    Arc::new(Engine::build(downloads, wiring))
+}
+
+fn settings_of(config: &Config) -> Arc<gatuno_preferences::Settings> {
+    let file = config.settings_file.as_path().to_path_buf();
+    Arc::new(gatuno_preferences::open(
+        file,
+        Arc::clone(&config.secret_store),
+    ))
+}
+
 /// The covers over the store and a cover directory of the world.
 fn covers_of(dir: &TempDir, database: &Arc<Database>, http: &Arc<Http>) -> Arc<Covers> {
     let directories = Directories {
@@ -253,7 +307,7 @@ fn ports_over(
         covers: Arc::clone(&built.covers),
         bootstrap_dir: config.bootstrap_dir.clone(),
         progress: Arc::clone(&built.progress),
-        engine: None,
+        engine: Some(Arc::clone(&built.engine)),
     })
 }
 
@@ -265,6 +319,7 @@ struct Built {
     content: Arc<Content>,
     progress: Arc<Progress>,
     covers: Arc<Covers>,
+    engine: Arc<Engine>,
 }
 
 fn built(
@@ -277,10 +332,12 @@ fn built(
         Account::set(),
         Content::set(),
         Progress::set(),
+        Downloads::set(),
     ];
     let database = Arc::new(in_memory_store(&sets)?);
     let (account, content, progress) = domains(session, config, (&http, &database));
     let covers = covers_of(dir, &database, &http);
+    let engine = engine_of(session, config, (&content, &http, &database));
     Ok(Built {
         http,
         database,
@@ -288,6 +345,7 @@ fn built(
         content,
         progress,
         covers,
+        engine,
     })
 }
 
@@ -304,6 +362,7 @@ fn wiring(
         content: built.content,
         progress: built.progress,
         covers: built.covers,
+        engine: built.engine,
         ports,
     })
 }
@@ -357,6 +416,7 @@ impl World {
             content: built.content,
             progress: built.progress,
             covers: built.covers,
+            engine: built.engine,
             net,
         })
     }
@@ -707,6 +767,35 @@ fn work_in_flight_is_cancelled_and_a_late_write_is_dropped() {
             "rows 0".to_owned(),
         ]
     );
+}
+
+async fn download_run_in_flight() -> Result<Facts, Box<dyn Error>> {
+    let world = World::new()?;
+    let engine = Arc::clone(&world.engine);
+    let running = tokio::spawn(async move { engine.run().await });
+    // Let the run register its scope before the sign-out captures it, and its reconcile, which
+    // sweeps the directory, go by before the file of a finished chapter is put there.
+    sleep(Duration::from_millis(100)).await;
+    let chapter = world.config.download_dir.as_path().join(ANA);
+    std::fs::create_dir_all(&chapter)?;
+    let file = chapter.join("1.png");
+    std::fs::write(&file, b"finished")?;
+    world.sign_out.run().await;
+    let ended = timeout(LIMIT, running).await??;
+    Ok(facts([
+        format!("run {ended:?}"),
+        format!("file {}", file.exists()),
+    ]))
+}
+
+/// What this shows is the outcome: the run is gone after the sign-out and the files of a
+/// finished chapter are not touched by it. It cannot tell the engine cancel of the ports from the
+/// engine waking on the change of the authentication state (`Scopes::watch`), since both end the
+/// run; the first is exercised by `Engine::cancel` in the downloads crate.
+#[test]
+fn a_download_run_does_not_outlive_the_sign_out_and_its_files_stay() {
+    let seen = run(download_run_in_flight()).expect("scenario");
+    assert_eq!(seen, ["run Ok(Cancelled)", "file true"]);
 }
 
 async fn cached_data() -> Result<Facts, Box<dyn Error>> {

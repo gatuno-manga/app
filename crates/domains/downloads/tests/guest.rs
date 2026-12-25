@@ -98,7 +98,7 @@ fn downloads_over(content: Arc<Content>, database: Arc<gatuno_store::Database>) 
     let root = std::env::temp_dir();
     let covers: Arc<dyn CoverKeeper> = Arc::new(Pins::default());
     Downloads::new(Ports {
-        records: Arc::new(StoredRecords::new(database)),
+        records: Arc::new(StoredRecords::new(database, common::Users::guest())),
         catalog: Arc::new(ContentCatalog::new(content)),
         files: Arc::new(DiskFiles::new(root)),
         covers,

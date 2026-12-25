@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use gatuno_core::RequestScope;
 use gatuno_http::{Http, Reachability, Watch};
-use gatuno_session::Session;
+use gatuno_session::{AuthState, Session};
 
-use crate::domain::{Link, PortFuture, Reach, ReachWatch, Scopes};
+use crate::domain::{Link, PortFuture, Reach, ReachWatch, ScopeWatch, Scopes};
 
 /// The (generation, user) the session holds now.
 #[derive(Debug, Clone)]
@@ -26,6 +26,34 @@ impl SessionScopes {
 impl Scopes for SessionScopes {
     fn current(&self) -> RequestScope {
         self.session.scope()
+    }
+
+    fn watch(&self) -> Box<dyn ScopeWatch> {
+        Box::new(Authenticating {
+            inner: self.session.auth_state(),
+        })
+    }
+}
+
+/// The scope changes with the authentication state: a sign-in, a sign-out, another account.
+#[derive(Debug)]
+struct Authenticating {
+    inner: gatuno_session::Watch<AuthState>,
+}
+
+impl Authenticating {
+    async fn next(&mut self) {
+        match self.inner.changed().await {
+            Some(_) => (),
+            // A session that is gone changes nothing more.
+            None => std::future::pending().await,
+        }
+    }
+}
+
+impl ScopeWatch for Authenticating {
+    fn changed(&mut self) -> PortFuture<'_, ()> {
+        Box::pin(self.next())
     }
 }
 
