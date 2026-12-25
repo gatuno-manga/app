@@ -395,6 +395,13 @@ impl Downloads {
         (!held).then(|| self.ports.files.remove_chapter(chapter));
     }
 
+    /// Removes the files of a chapter no owner has a record of, for a transfer that ends after the
+    /// delete. Under the lock of the writers, so that the files of one queued again are not taken.
+    pub(super) fn sweep_deleted(&self, chapter: &ChapterId) {
+        let _writing = self.writing();
+        self.sweep_files(chapter);
+    }
+
     /// Moves a chapter on an event of the engine and returns the state it is in now.
     ///
     /// A late event for a chapter that was paused or deleted meanwhile is refused

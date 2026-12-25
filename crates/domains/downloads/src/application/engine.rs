@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use gatuno_core::{ChapterId, RequestScope};
-use tokio::sync::{Notify, Semaphore, watch};
+use tokio::sync::{Notify, RwLock, Semaphore, watch};
 use tokio::task::{self, AbortHandle, JoinError, JoinSet};
 use tokio::time::Instant;
 
@@ -60,6 +60,9 @@ pub(super) struct Shared {
     pub(super) reserved: AtomicU64,
     /// The chapters whose host could not be reached (#864).
     pub(super) pauses: Pauses,
+    /// Read by each file that is getting its final name, which goes on when its transfer is
+    /// stopped; a run ends once it can write it.
+    pub(super) finishing: Arc<RwLock<()>>,
 }
 
 impl Shared {
@@ -162,6 +165,7 @@ impl Engine {
                 planning,
                 reserved: AtomicU64::new(0),
                 pauses: Pauses::default(),
+                finishing: Arc::default(),
             }),
             operations: Arc::new(Operations::default()),
             live: Arc::new(Live::default()),
@@ -216,6 +220,7 @@ impl Engine {
         // Dropping a task set only asks its tasks to abort; they end, and their temporary files
         // go, later. Waiting here makes a returned run mean that no transfer is left.
         run.tasks.shutdown().await;
+        drop(self.shared.finishing.write().await);
         ended.unwrap_or_else(|cancelled| cancelled)
     }
 
