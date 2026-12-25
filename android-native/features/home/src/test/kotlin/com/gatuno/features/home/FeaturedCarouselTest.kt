@@ -1,10 +1,12 @@
 package com.gatuno.features.home
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.down
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -12,10 +14,12 @@ import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.up
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import com.gatuno.features.home.components.ADVANCE_DURATION_MS
 import com.gatuno.features.home.components.ADVANCE_INTERVAL_MS
 import org.junit.Before
@@ -187,6 +191,61 @@ class FeaturedCarouselTest {
         pass(SLACK)
         passOneStep()
         assertSlide(2)
+    }
+
+    @Test
+    fun `it stays while a switch is on and goes on when the person comes back without it`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val services = shadowOf(context.getSystemService(AccessibilityManager::class.java))
+        val switch =
+            AccessibilityServiceInfo().apply {
+                flags = AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+            }
+        services.setEnabledAccessibilityServiceList(listOf(switch))
+        show()
+        assertStays()
+
+        fixture.lifecycle.move(Lifecycle.State.CREATED)
+        pass(SLACK)
+        services.setEnabledAccessibilityServiceList(listOf(AccessibilityServiceInfo()))
+        fixture.lifecycle.move(Lifecycle.State.RESUMED)
+        pass(SLACK)
+        passOneStep()
+        assertSlide(2)
+    }
+
+    @Test
+    fun `it stays while the focus of a keyboard is in it and goes on after a full interval`() {
+        show()
+        pass(ADVANCE_INTERVAL_MS - 1_000)
+
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        rule.onNode(button(text(R.string.home_home_featured_read_now))).requestFocus()
+        pass(SLACK)
+        rule.onNode(button(text(R.string.home_home_featured_read_now))).assertIsFocused()
+        assertStays()
+
+        rule.runOnIdle { fixture.focus.clearFocus() }
+        pass(SLACK)
+        pass(ADVANCE_INTERVAL_MS - 1_000)
+        assertSlide(1)
+        pass(1_000L + ADVANCE_DURATION_MS + SLACK)
+        assertSlide(2)
+    }
+
+    @Test
+    fun `a refresh that moves the book of the slide keeps the slide on it`() {
+        show()
+        passOneStep()
+        assertSlide(2)
+
+        fixture.screen.script.state = ready().copy(featured = shown(book(4), book(1), book(2), book(3)))
+        pass(SLACK)
+
+        rule.onNodeWithContentDescription(text(R.string.home_home_indicator, 3, 4)).assertIsDisplayed()
+        rule
+            .onNodeWithContentDescription(text(R.string.home_home_featured_slide, 3, 4, "Book 2"))
+            .assertIsDisplayed()
     }
 
     @Test

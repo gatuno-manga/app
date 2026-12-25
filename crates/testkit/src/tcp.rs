@@ -37,7 +37,19 @@ impl RefusedPort {
     /// Returns [`TestkitError::IoFailure`] when the socket cannot be created or bound.
     pub fn bind() -> Result<Self, TestkitError> {
         let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
-        socket.bind(&SockAddr::from(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))))?;
+        Self::take(socket, SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
+    }
+
+    /// Binds `addr`, the port of a server that just stopped: closed connections of it do not
+    /// stand in the way, a socket that still listens does.
+    pub(crate) fn bind_to(addr: SocketAddr) -> Result<Self, TestkitError> {
+        let socket = Socket::new(Domain::IPV4, Type::STREAM, Some(Protocol::TCP))?;
+        socket.set_reuse_address(true)?;
+        Self::take(socket, addr)
+    }
+
+    fn take(socket: Socket, addr: SocketAddr) -> Result<Self, TestkitError> {
+        socket.bind(&SockAddr::from(addr))?;
         let addr = socket.local_addr()?.as_socket().ok_or_else(not_inet)?;
         Ok(Self { addr, socket })
     }
@@ -49,6 +61,8 @@ impl RefusedPort {
     ///
     /// Returns [`TestkitError::IoFailure`] when the socket cannot listen.
     pub fn into_listener(self) -> Result<std::net::TcpListener, TestkitError> {
+        // The connections inherit it, so that `bind_to` can take the port after them.
+        self.socket.set_reuse_address(true)?;
         self.socket.listen(128)?;
         self.socket.set_nonblocking(true)?;
         Ok(self.socket.into())

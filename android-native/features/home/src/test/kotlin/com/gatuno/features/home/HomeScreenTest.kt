@@ -2,12 +2,16 @@ package com.gatuno.features.home
 
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.WindowInsets
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.down
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
@@ -20,16 +24,24 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.up
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsCompat.Type.navigationBars
 import com.gatuno.core.ffi.BrowseSort
 import com.gatuno.core.ffi.Connection
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ErrorCode
+import com.gatuno.core.ffi.HomeRetry
 import com.gatuno.core.ffi.HomeSectionError
 import com.gatuno.core.ffi.HomeStatus
 import com.gatuno.core.ffi.ImageResource
@@ -43,11 +55,18 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import com.gatuno.designsystem.R as DesignR
 
 private const val AVATAR = "https://example.com/avatars/1.png"
 private const val PHONE = "w390dp-h844dp"
+
+/** A medium window so low that every message of the page scrolls, and so fills it to its end. */
+private const val SHORT_MEDIUM = "w834dp-h180dp"
+private val SHORT_HEIGHT = 180.dp
+private const val GESTURE_PX = 24
+private val LONG = "Two classmates find out that they share the same secret. ".repeat(6)
 
 /** The home over the fake core: what each state draws, and where each action goes. */
 @RunWith(RobolectricTestRunner::class)
@@ -189,11 +208,7 @@ class HomeScreenTest {
 
         page().performScrollToNode(hasAnyDescendant(card(21)))
         rule.onNode(card(21)).assertExists()
-        rule
-            .onNode(
-                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite) and
-                    hasAnyDescendant(hasText(text(R.string.home_home_refresh_failed))),
-            ).assertExists()
+        assertAnnounced(text(R.string.home_home_refresh_failed))
         rule.onNode(button(text(DesignR.string.error_retry))).performClick()
         rule.waitForIdle()
 
@@ -202,6 +217,133 @@ class HomeScreenTest {
             fixture.screen.script.commands
                 .map { it.name },
         )
+    }
+
+    /** The live region is the node that holds the text: TalkBack reads no other when it appears. */
+    private fun assertAnnounced(message: String) {
+        val polite = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        rule.onNode(hasText(message) and polite, useUnmergedTree = true).assertExists()
+    }
+
+    private fun assertRetry(state: String?) {
+        val described =
+            if (state == null) {
+                SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription)
+            } else {
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, state)
+            }
+        rule.onNode(button(text(DesignR.string.error_retry))).assert(described)
+    }
+
+    @Test
+    fun `the Retry of a section is busy while its load runs and the message stays`() {
+        val state = ready().copy(latestUpdates = shown(book(21), sort = UPDATED, error = HomeSectionError.Offline))
+        val fixture = HomeFixture(state)
+        fixture.show(rule)
+        page().performScrollToNode(hasAnyDescendant(card(21)))
+        assertRetry(null)
+
+        val running = state.latestUpdates.copy(retry = HomeRetry.RUNNING)
+        fixture.screen.script.state = state.copy(latestUpdates = running)
+        rule.waitForIdle()
+
+        assertRetry(text(DesignR.string.common_loading))
+        rule.onNodeWithText(text(R.string.home_home_refresh_failed)).assertExists()
+        rule.onNode(button(text(DesignR.string.error_retry))).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `the Retry of the offline and of the failed page is busy while either list is loaded again`() {
+        val fixture = HomeFixture(nothing(HomeStatus.OfflineNothingSaved))
+        fixture.show(rule)
+        val running = hidden().copy(error = HomeSectionError.Offline, retry = HomeRetry.RUNNING)
+
+        listOf(HomeStatus.OfflineNothingSaved, HomeStatus.Failed(ErrorCode.ServerException())).forEach { status ->
+            val page = nothing(status)
+            for (busy in listOf(page.copy(latestUpdates = running), page.copy(recentlyAdded = running))) {
+                fixture.screen.script.state = page
+                rule.waitForIdle()
+                assertRetry(null)
+                fixture.screen.script.state = busy
+                rule.waitForIdle()
+                assertRetry(text(DesignR.string.common_loading))
+            }
+        }
+    }
+
+    @Test
+    fun `the page that says why it has nothing is announced`() {
+        val fixture = HomeFixture(nothing(HomeStatus.Empty))
+        fixture.show(rule)
+        assertAnnounced(text(R.string.home_home_empty))
+
+        fixture.screen.script.state = nothing(HomeStatus.Failed(ErrorCode.ServerException()))
+        rule.waitForIdle()
+        assertAnnounced(text(R.string.home_home_load_failed))
+
+        fixture.screen.script.state = nothing(HomeStatus.OfflineNothingSaved)
+        rule.waitForIdle()
+        assertAnnounced(text(DesignR.string.offline_empty_title))
+        assertAnnounced(text(DesignR.string.offline_empty_message))
+    }
+
+    // A silent refresh (HOME-C10)
+
+    private fun refreshed(vararg numbers: Int) = ready().copy(latestUpdates = shown(*books(*numbers), sort = UPDATED))
+
+    private fun books(vararg numbers: Int) = numbers.map { book(it) }.toTypedArray()
+
+    private fun left(number: Int) =
+        rule
+            .onNode(card(number))
+            .getBoundsInRoot()
+            .left.value
+
+    private fun row(vararg numbers: Int): HomeFixture {
+        val fixture = HomeFixture(refreshed(*numbers))
+        fixture.show(rule)
+        page().performScrollToNode(hasAnyDescendant(card(numbers.first())))
+        return fixture
+    }
+
+    @Test
+    fun `a row that rests at its start shows the book a refresh puts first`() {
+        val fixture = row(21, 22, 23, 24, 25, 26)
+        val start = left(21)
+
+        fixture.screen.script.state = refreshed(27, 21, 22, 23, 24, 25)
+        rule.waitForIdle()
+
+        rule.onNode(card(27)).assertIsDisplayed()
+        assertEquals(start, left(27), 1f)
+    }
+
+    @Test
+    fun `a row that was scrolled keeps its books in place when a refresh puts one before them`() {
+        val fixture = row(21, 22, 23, 24, 25, 26)
+        rule
+            .onNode(hasScrollToNodeAction() and hasAnyDescendant(card(21)) and !hasAnyDescendant(isHeading()))
+            .performScrollToIndex(2)
+        rule.waitForIdle()
+        val before = left(23)
+
+        fixture.screen.script.state = refreshed(27, 21, 22, 23, 24, 25)
+        rule.waitForIdle()
+
+        assertEquals(before, left(23), 1f)
+    }
+
+    @Test
+    fun `a refresh under a finger opens the book that was pressed and not the one that took its place`() {
+        val fixture = row(21, 22, 23)
+        rule.onNode(card(21)).performTouchInput { down(center) }
+
+        fixture.screen.script.state = refreshed(27, 21, 22)
+        rule.waitForIdle()
+        rule.onRoot().performTouchInput { up() }
+        rule.waitForIdle()
+
+        assertEquals(listOf<Destination>(Destination.BookDetails(bookId(21))), fixture.navigator.opened)
     }
 
     @Test
@@ -333,6 +475,89 @@ class HomeScreenTest {
         HomeFixture().show(rule)
         assertEquals((1194f - 48 - 5 * 16) / 6, cardWidth().value, 1f)
     }
+
+    @Test
+    @Config(qualifiers = "w1194dp-h834dp")
+    fun `on an expanded window the hero is 360 dp high between the edges with the texts beside the cover`() {
+        HomeFixture().show(rule)
+        assertHero(360.dp)
+
+        val hero = heroBounds()
+        assertEquals(1194f - 2 * 24, hero.width.value, 1f)
+        val title = rule.onNodeWithText("Book 1").getBoundsInRoot()
+        // The cover is 160 dp wide in a panel with 32 dp of padding, and the texts start 32 dp after it.
+        assertTrue("the title starts at ${title.left}", title.left > hero.left + 160.dp)
+        assertHeroFits()
+    }
+
+    @Test
+    fun `at font scale 200 the hero of a phone grows and holds its texts`() = assertLargeHero(620.dp)
+
+    @Test
+    @Config(qualifiers = "w834dp-h1194dp")
+    fun `at font scale 200 the hero of a medium window grows and holds its texts`() = assertLargeHero(360.dp)
+
+    @Test
+    @Config(qualifiers = "w1194dp-h834dp")
+    fun `at font scale 200 the hero of an expanded window grows and holds its texts`() = assertLargeHero(360.dp)
+
+    private fun assertLargeHero(height: Dp) {
+        RuntimeEnvironment.setFontScale(2f)
+        val long = book(1, title = "The Very Long Title of a Book That Needs Two Lines").copy(description = LONG)
+        HomeFixture(ready().copy(featured = shown(long, book(2)))).show(rule)
+
+        assertTrue("the hero grows", heroBounds().height > height)
+        assertHeroFits()
+    }
+
+    private fun heroBounds() =
+        rule
+            .onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
+            .onFirst()
+            .getBoundsInRoot()
+
+    /** The heading and "Read now" are whole inside the hero, and the button ends above the indicator. */
+    private fun assertHeroFits() {
+        val hero = heroBounds()
+        val heading = rule.onNode(isHeading() and hasContentDescription("Featured", substring = true))
+        val button = rule.onNode(button(text(R.string.home_home_featured_read_now)))
+        val dots = rule.onNode(hasContentDescription("Slide 1", substring = true)).getBoundsInRoot()
+        assertTrue("the title is cut", heading.getBoundsInRoot().top >= hero.top)
+        assertTrue("the button is under the dots", button.getBoundsInRoot().bottom <= dots.top)
+        assertTrue("the button is squeezed", button.getBoundsInRoot().height >= 48.dp)
+    }
+
+    // The gesture area beside the rail
+
+    private fun showOverGestureArea(status: HomeStatus): Dp {
+        val insets = WindowInsetsCompat.Builder().setInsets(navigationBars(), Insets.of(0, 0, 0, GESTURE_PX)).build()
+        val fixture = HomeFixture(nothing(status))
+        fixture.show(rule) { content ->
+            rule.setContent { DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(insets), content) }
+        }
+        val scroll = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+        return scroll.getBoundsInRoot().bottom
+    }
+
+    private fun assertEndsAboveGestureArea(status: HomeStatus) {
+        val bottom = showOverGestureArea(status)
+        val gestures = with(rule.density) { GESTURE_PX.toDp() }
+        assertTrue("$status ends at $bottom", bottom <= SHORT_HEIGHT - gestures + 1.dp)
+    }
+
+    @Test
+    @Config(qualifiers = SHORT_MEDIUM)
+    fun `beside the rail the empty page ends above the gesture area`() = assertEndsAboveGestureArea(HomeStatus.Empty)
+
+    @Test
+    @Config(qualifiers = SHORT_MEDIUM)
+    fun `beside the rail the offline page ends above the gesture area`() =
+        assertEndsAboveGestureArea(HomeStatus.OfflineNothingSaved)
+
+    @Test
+    @Config(qualifiers = SHORT_MEDIUM)
+    fun `beside the rail the failed page ends above the gesture area`() =
+        assertEndsAboveGestureArea(HomeStatus.Failed(ErrorCode.ServerException()))
 
     // The shell
 

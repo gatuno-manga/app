@@ -33,6 +33,10 @@ impl Group for Lists {
     /// The value of the rule the reads started under, and the two reads.
     type Read = (u64, Books, Books);
 
+    fn begin(&self) {
+        self.state.send_if_modified(State::retry_lists);
+    }
+
     async fn read(&self) -> Self::Read {
         let rules = self.rules.load(Ordering::Acquire);
         let library = &self.ports.library;
@@ -100,6 +104,11 @@ pub(super) struct Found {
 impl Group for Continuing {
     /// The user the read was for, and what it found.
     type Read = (UserKey, Result<Found, SectionError>);
+
+    fn begin(&self) {
+        self.state
+            .send_if_modified(|state| state.continue_reading.retried());
+    }
 
     async fn read(&self) -> Self::Read {
         let user = self.ports.accounts.current();

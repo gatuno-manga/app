@@ -12,7 +12,7 @@ pub use crate::domain::error::{CacheError, RefreshError, UploadError};
 pub use crate::domain::image::{HEAD_BYTES, ImageFormat, ImageKind, Upload, checked};
 pub use crate::domain::ports::{
     FileRead, FileUnreadable, Identity, IdentityChanges, ImageFiles, Loaded, Origin, PortFuture,
-    ProfileRepository,
+    ProfileRepository, Stored,
 };
 pub use crate::domain::profile::{BanState, BanStatus, Profile, Timestamp};
 pub use crate::domain::state::{ProfileState, ProfileSummary, SignedIn};

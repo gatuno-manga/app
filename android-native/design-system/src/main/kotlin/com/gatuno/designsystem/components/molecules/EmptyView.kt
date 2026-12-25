@@ -24,7 +24,10 @@ import com.gatuno.designsystem.theme.LocalGatunoColors
 
 private val DefaultIconSize = 48.dp
 
-/** What an empty-style message draws; the empty view and the offline empty view differ only here. */
+/**
+ * What an empty-style message draws; the empty view and the offline empty view differ only here.
+ * [texts] is added to the title and to the message.
+ */
 @Immutable
 internal data class EmptySpec(
     val icon: ImageVector,
@@ -33,6 +36,7 @@ internal data class EmptySpec(
     val message: String,
     val action: EmptyAction?,
     val footer: (@Composable () -> Unit)? = null,
+    val texts: Modifier = Modifier,
 )
 
 /** A centred icon, title and message for a screen with nothing to show yet. */
@@ -75,14 +79,14 @@ private fun EmptyTexts(spec: EmptySpec) {
         Spacer(Modifier.height(GatunoSpacing.lg))
         Text(
             text = spec.title,
-            modifier = Modifier.fillMaxWidth().semantics { heading() },
+            modifier = spec.texts.fillMaxWidth().semantics { heading() },
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(GatunoSpacing.sm))
         Text(
             text = spec.message,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = spec.texts.fillMaxWidth(),
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
         )

@@ -6,6 +6,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.gatuno.designsystem.R
 import com.gatuno.designsystem.components.ArrowLeftIcon
@@ -19,6 +22,7 @@ private val OfflineIconSize = 64.dp
 /**
  * Shown in place of content that is not saved on the device while the app is offline. [retry] is
  * [ButtonState.Loading] while the retry's work runs; the screen reloads when the server is back.
+ * The title and the message are announced when they appear.
  *
  * A screen with no back bar of its own passes [onBack], which draws a back arrow at the top
  * start. [footer] is drawn under the Retry button, for a note that belongs to the retry (the
@@ -40,6 +44,7 @@ fun OfflineEmptyView(
             message = stringResource(R.string.offline_empty_message),
             action = EmptyAction(ButtonLabel(stringResource(R.string.error_retry)), onRetry, retry),
             footer = footer,
+            texts = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
     if (onBack == null) {
         EmptyMessage(spec, modifier)
