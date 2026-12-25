@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,12 +14,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import com.gatuno.designsystem.components.atoms.ImageStyle
-import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.LocalGatunoColors
 
 private const val DESCRIPTION_LINES = 3
-private val RowShape = RoundedCornerShape(GatunoRadius.lg)
 
 /**
  * `Core/Molecule/Livro/Card` Type=List: a 70 by 100 dp cover with the type badge, the title on
@@ -53,7 +50,7 @@ fun BookListRow(
             }
             RowTexts(book, Modifier.weight(1f))
         }
-        InteractionOverlay(interaction, RowShape, Modifier.matchParentSize())
+        InteractionOverlay(interaction, Modifier.matchParentSize())
     }
 }
 

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -18,14 +17,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import com.gatuno.designsystem.components.atoms.ImageCorners
 import com.gatuno.designsystem.components.atoms.ImageStyle
-import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
 
 private const val TITLE_LINES = 2
 
 /** The cover slot of a grid or cover-only card: as wide as the cell, 2:3, `radius/lg`. */
 private val CellCover = ImageStyle.sized(DpSize.Unspecified, ImageCorners.Large)
-private val CoverShape = RoundedCornerShape(GatunoRadius.lg)
 
 /**
  * `Core/Molecule/Livro/Card` Type=Grid: the cover with the type badge, and the title under it.
@@ -54,7 +51,7 @@ fun BookGridCard(
         Box(Modifier.fillMaxWidth().aspectRatio(BookMetrics.COVER_ASPECT_RATIO)) {
             BookCover(book.cover, CellCover, Modifier.fillMaxSize(), book.blurhash)
             BadgeCorner(book.kind)
-            InteractionOverlay(interaction, CoverShape, Modifier.fillMaxSize())
+            InteractionOverlay(interaction, Modifier.fillMaxSize())
         }
         Spacer(Modifier.height(GatunoSpacing.sm))
         GridTitle(book.title)

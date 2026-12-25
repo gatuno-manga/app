@@ -35,6 +35,9 @@ import com.gatuno.features.home.retryState
 import com.gatuno.features.home.summary
 import com.gatuno.designsystem.R as DesignR
 
+/** What the focus ring of a card takes outside it; the row cuts what leaves its sides. */
+private val FocusRingRoom = GatunoSpacing.xs
+
 /**
  * A section of the home: its heading, the retry line when its refresh failed (`HOME-G3`) and the
  * books, or skeletons on the first load. "View all" shows on a section that is a sort of the books
@@ -130,7 +133,7 @@ private fun LoadingCards(layout: HomeLayout) {
 }
 
 private fun Modifier.rowEdges(layout: HomeLayout): Modifier =
-    if (layout.compact) this else padding(horizontal = layout.edge)
+    if (layout.compact) this else padding(horizontal = layout.edge - FocusRingRoom)
 
 private fun rowPadding(layout: HomeLayout): PaddingValues =
-    if (layout.compact) PaddingValues(horizontal = layout.edge) else PaddingValues()
+    if (layout.compact) PaddingValues(horizontal = layout.edge) else PaddingValues(horizontal = FocusRingRoom)

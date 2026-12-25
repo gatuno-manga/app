@@ -22,6 +22,7 @@ import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -467,6 +468,26 @@ class HomeScreenTest {
         HomeFixture().show(rule)
         assertHero(360.dp)
         assertEquals((834f - 48 - 3 * 16) / 4, cardWidth().value, 1f)
+    }
+
+    /** The row cuts what leaves its sides, and the ring of a focused card is 4 dp outside the card. */
+    @Test
+    @Config(qualifiers = "w834dp-h1194dp")
+    fun `on a medium window the row starts at the edge and has room for the focus ring of its first card`() {
+        HomeFixture().show(rule)
+        cardWidth()
+        val row = hasAnyDescendant(card(11)) and hasScrollToNodeAction()
+        val cards = rule.onAllNodes(row).onLast().getBoundsInRoot()
+        assertEquals(
+            24f,
+            rule
+                .onNode(card(11))
+                .getBoundsInRoot()
+                .left.value,
+            0.5f,
+        )
+        assertEquals(20f, cards.left.value, 0.5f)
+        assertEquals(834f - 20, cards.right.value, 0.5f)
     }
 
     @Test

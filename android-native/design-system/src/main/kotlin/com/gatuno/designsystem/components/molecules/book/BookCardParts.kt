@@ -1,6 +1,5 @@
 package com.gatuno.designsystem.components.molecules.book
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -10,25 +9,39 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import com.gatuno.designsystem.R
+import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.LocalGatunoColors
 
+/** The shape of a cover in a card, and of the whole list row. */
+internal val BookCardShape = RoundedCornerShape(GatunoRadius.lg)
+
 private val FocusRingWidth = 2.dp
+private val FocusRingGap = 2.dp
+private val FocusRingReach = FocusRingGap + FocusRingWidth
+private val FocusRingShape = RoundedCornerShape(GatunoRadius.lg + FocusRingReach)
 
 /** What a screen reader says of a book molecule: the [label], and the [actions] a long press opens. */
 @Immutable
@@ -85,23 +98,44 @@ private fun openActions(
 }
 
 /**
- * What the pressed and the focused state of a book molecule look like, drawn over the area it
- * fills: the `color/hover` tint while [interaction] is pressed, and a 2 dp `color/primary` ring
- * while it has focus.
+ * What the pressed and the focused state of a book molecule look like, over the area it fills: the
+ * `color/hover` tint while [interaction] is pressed, and the [FocusRing] while it has focus.
  */
 @Composable
 internal fun InteractionOverlay(
     interaction: MutableInteractionSource,
-    shape: RoundedCornerShape,
     modifier: Modifier = Modifier,
 ) {
     val pressed by interaction.collectIsPressedAsState()
     val focused by interaction.collectIsFocusedAsState()
-    var look = modifier
-    if (pressed) look = look.background(LocalGatunoColors.current.hover, shape)
-    if (focused) look = look.border(BorderStroke(FocusRingWidth, MaterialTheme.colorScheme.primary), shape)
-    Box(look)
+    Box(if (pressed) modifier.background(LocalGatunoColors.current.hover, BookCardShape) else modifier) {
+        if (focused) FocusRing(Modifier.matchParentSize())
+    }
 }
+
+/**
+ * The focus ring of the design: 2 dp of `color/primary` after a gap of 2 dp, outside the area it is
+ * given. A list scrolls to the edge of what has the focus, so the ring asks for its own room.
+ */
+@Composable
+private fun FocusRing(modifier: Modifier = Modifier) {
+    val room = remember { BringIntoViewRequester() }
+    LaunchedEffect(room) { room.bringIntoView() }
+    Box(
+        modifier
+            .outset(FocusRingReach)
+            .bringIntoViewRequester(room)
+            .border(FocusRingWidth, MaterialTheme.colorScheme.primary, FocusRingShape),
+    )
+}
+
+/** Draws what follows [by] larger on each side, and takes no more room for it. */
+private fun Modifier.outset(by: Dp): Modifier =
+    layout { measurable, constraints ->
+        val reach = by.roundToPx()
+        val placeable = measurable.measure(constraints.offset(2 * reach, 2 * reach))
+        layout(placeable.width - 2 * reach, placeable.height - 2 * reach) { placeable.place(-reach, -reach) }
+    }
 
 /** The type badge at the top-start corner of a cover, when the book has a kind. */
 @Composable

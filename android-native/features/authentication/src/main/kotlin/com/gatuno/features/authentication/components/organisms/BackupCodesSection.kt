@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -34,6 +35,7 @@ import com.gatuno.features.authentication.components.atoms.AppCheckboxRow
 import com.gatuno.features.authentication.components.molecules.SecretBox
 import com.gatuno.features.authentication.components.templates.FormParts
 import com.gatuno.features.authentication.components.templates.SubPageColumn
+import com.gatuno.features.authentication.spelledCode
 
 private const val CODES_PER_ROW = 2
 
@@ -75,9 +77,10 @@ private fun CodesHeader() {
     }
 }
 
-/** Two codes in a row, or one where a large font leaves no room for two. */
+/** Two codes in a row, or one where a large font leaves no room for two. A screen reader spells them. */
 @Composable
 private fun CodesBox(codes: BackupCodeList) {
+    val hyphen = stringResource(R.string.authentication_mfa_backup_code_hyphen)
     SecretBox {
         BoxWithConstraints {
             // At least half of the row, and the whole code always: a cut code is a lost one.
@@ -87,7 +90,13 @@ private fun CodesBox(codes: BackupCodeList) {
                 verticalArrangement = Arrangement.spacedBy(GatunoSpacing.sm),
                 maxItemsInEachRow = CODES_PER_ROW,
             ) {
-                codes.codes.forEach { Text(it, half, style = GatunoTextStyles.mono) }
+                codes.codes.forEach { code ->
+                    Text(
+                        text = code,
+                        modifier = half.semantics { contentDescription = spelledCode(code, hyphen) },
+                        style = GatunoTextStyles.mono,
+                    )
+                }
             }
         }
     }
