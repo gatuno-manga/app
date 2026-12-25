@@ -134,7 +134,7 @@ internal class FakeApi : AutoCloseable {
         id: String,
         chapter: ServedChapter,
     ): String =
-        """"id":"$id","title":null,"index":${chapter.index},"languageCode":"en","contentType":"image",""" +
+        """"id":"$id","title":"A chapter","index":${chapter.index},"languageCode":"en","contentType":"image",""" +
             """"scrapingStatus":"ready""""
 
     private companion object {

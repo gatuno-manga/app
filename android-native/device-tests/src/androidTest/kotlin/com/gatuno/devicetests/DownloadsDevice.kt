@@ -76,9 +76,9 @@ internal class DownloadsDevice : ExternalResource() {
             app.open()
             queue(book)
             awaitImages(book, 2)
-            // The one that found the other running is gone by the time the run asks for images.
-            await(1) { app.servicesInForeground().size }
-            if (app.servicesInForeground().single().service == DOWNLOADS_SERVICE) return book
+            // The one that found the other running shows up for a moment, also after the run began.
+            Thread.sleep(LOSER_MILLIS)
+            if (app.servicesInForeground().singleOrNull()?.service == DOWNLOADS_SERVICE) return book
             restart()
         }
         throw AssertionError("the service never got the run in $ATTEMPTS attempts")
@@ -107,6 +107,7 @@ internal class DownloadsDevice : ExternalResource() {
         const val WAIT_SECONDS = 25L
         private const val WAIT_NANOS = WAIT_SECONDS * 1_000_000_000L
         private const val ATTEMPTS = 20
+        private const val LOSER_MILLIS = 1_500L
         private const val POLL_MILLIS = 250L
 
         /** For what must not happen: long enough for it to have happened. */
