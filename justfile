@@ -208,6 +208,10 @@ emulator $profile='phone':
     echo "Timed out waiting for boot; see $log" >&2
     exit 1
 
+# Boot a shared AVD (gatuno-phone-1, gatuno-phone-2, gatuno-tablet-1, gatuno-tablet-2), run a command against it, stop it
+with-emulator avd +command:
+    @tool/with-emulator.sh "$@"
+
 # Rotate the running emulator: portrait, landscape (e.g. the 1194x834 dp tablet frames), or no argument to toggle
 emulator-rotate $orientation='toggle':
     #!/usr/bin/env bash

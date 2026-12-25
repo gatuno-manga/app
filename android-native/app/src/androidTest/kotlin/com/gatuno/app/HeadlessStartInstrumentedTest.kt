@@ -1,7 +1,14 @@
 package com.gatuno.app
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.content.Context
+import android.view.ViewGroup
+import androidx.compose.ui.node.RootForTest
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.core.view.children
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -23,6 +30,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.Executors
@@ -60,7 +68,7 @@ internal class AskingWorker(
  * Activity's start would wait for the test while `ActivityScenario.launch` waits for the
  * Activity's first frame, which the splash gate holds until the start has answered: neither
  * moves. Without the rule the Activity runs as it does on a device, and the screen is read
- * through the accessibility tree. Every wait here is bounded and says what it waited for.
+ * from its semantics. Every wait here is bounded and says what it waited for.
  */
 @RunWith(AndroidJUnit4::class)
 class HeadlessStartInstrumentedTest {
@@ -83,7 +91,8 @@ class HeadlessStartInstrumentedTest {
     /**
      * [block] on another thread, failing with [waitingFor] when it takes longer than the bound.
      * The thread is interrupted then, and a [block] that polls with `Thread.sleep` ends on it;
-     * `SystemClock.sleep` would swallow the interrupt and poll for ever.
+     * `SystemClock.sleep` would swallow the interrupt and poll for ever. The failure names the
+     * windows on screen, because one of another package in front can be the cause (#677).
      */
     private fun <T> bounded(
         waitingFor: String,
@@ -93,36 +102,65 @@ class HeadlessStartInstrumentedTest {
         try {
             return executor.submit(block).get(WAIT_SECONDS, TimeUnit.SECONDS)
         } catch (_: TimeoutException) {
-            throw AssertionError("Gave up after $WAIT_SECONDS s waiting for $waitingFor")
+            throw AssertionError(
+                "Gave up after $WAIT_SECONDS s waiting for $waitingFor. " +
+                    "Windows on screen, front first: ${windowsOnScreen()}",
+            )
         } finally {
             executor.shutdownNow()
         }
     }
 
-    /** The texts on screen, read as an accessibility service reads them; empty while no window is up. */
-    private fun textsOnScreen(): List<String> {
-        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return emptyList()
-        if (root.packageName != context.packageName) return emptyList()
+    /**
+     * The texts [activity] shows, read from the semantics of its own Compose views; empty while it
+     * shows none. They are not read through the accessibility windows: the system can put a dialog
+     * of its own in front ("Pixel Launcher isn't responding"), and it reports no window behind
+     * that one, although the app is on screen (#677). Runs on the main thread.
+     */
+    private fun textsOf(activity: Activity): List<String> {
         val texts = mutableListOf<String>()
-        val pending = ArrayDeque(listOf(root))
-        while (pending.isNotEmpty()) {
-            val node = pending.removeFirst()
-            node.text?.let { texts += it.toString() }
-            repeat(node.childCount) { index -> node.getChild(index)?.let(pending::add) }
+        val views = ArrayDeque(listOf(activity.window.decorView))
+        while (views.isNotEmpty()) {
+            val view = views.removeFirst()
+            if (view is RootForTest) texts += textsUnder(view.semanticsOwner.unmergedRootSemanticsNode)
+            if (view is ViewGroup) views += view.children
         }
         return texts
     }
 
+    private fun textsUnder(node: SemanticsNode): List<String> =
+        node.config
+            .getOrNull(SemanticsProperties.Text)
+            .orEmpty()
+            .map { it.text } + node.children.flatMap(::textsUnder)
+
+    /** Every window on screen, the front one first, for the message of a wait that gave up. */
+    private fun windowsOnScreen(): String =
+        instrumentation.uiAutomation.windows
+            .joinToString { window ->
+                val owner = window.root?.packageName ?: "no readable content"
+                "'${window.title}' ($owner${if (window.isActive) ", active" else ""})"
+            }.ifEmpty { "none" }
+
     /** The texts of the Activity once it shows any, polled up to the bound. */
-    private fun textsOnceShown(): List<String> =
+    private fun ActivityScenario<MainActivity>.textsOnceShown(): List<String> =
         bounded("the Activity to show its first text") {
-            var texts = textsOnScreen()
+            var texts = emptyList<String>()
+            onActivity { texts = textsOf(it) }
             while (texts.isEmpty()) {
                 Thread.sleep(POLL_MS)
-                texts = textsOnScreen()
+                onActivity { texts = textsOf(it) }
             }
             texts
         }
+
+    /** [android.app.UiAutomation.getWindows] is empty without the flag. */
+    @Before
+    fun readEveryWindow() {
+        val automation = instrumentation.uiAutomation
+        automation.serviceInfo =
+            automation.serviceInfo.apply { flags = flags or AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS }
+    }
 
     @Test
     fun aWorkerBuildsCoreWithNoActivityAndTheActivityThatStartsLaterGetsTheSameCore() {
@@ -156,7 +194,7 @@ class HeadlessStartInstrumentedTest {
             val fromActivity = bounded("the accessor to answer") { runBlocking { awaitCore(requireNotNull(activity)) } }
             assertSame(fromWorker, (fromActivity as CoreInit.Ready).core)
             // The Activity went on to the app: it is not on the init-error screen.
-            val texts = textsOnceShown()
+            val texts = scenario.textsOnceShown()
             assertFalse(
                 "the init-error screen is shown: $texts",
                 context.getString(R.string.app_init_error_title) in texts,

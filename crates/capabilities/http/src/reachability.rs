@@ -1,9 +1,12 @@
 //! Whether the server answers.
 //!
 //! The value is reachable until something disproves it. A request to the server that fails to
-//! connect or times out flips it at once and a probe of the health endpoint confirms; while it
-//! is unreachable the probe runs with backoff. A success (of a probe, or of any answered
-//! request) starts the stable period, and only a second probe at its end reports "reachable".
+//! connect flips it at once and a probe of the health endpoint confirms. One that times out or
+//! breaks after that, or that a gateway answers, only starts a probe, and the probe decides: one
+//! slow endpoint is not a server that is gone, and a value that flipped for it and came back
+//! would make its watchers send the slow request again, for ever (#814). While the value is
+//! unreachable the probe runs with backoff. A success (of a probe, or of any answered request)
+//! starts the stable period, and only a second probe at its end reports "reachable".
 //!
 //! [`Monitor`] makes every transition at once, on the caller's thread; [`drive`] is the task
 //! that sleeps and probes as the current [`Plan`] says.
@@ -38,10 +41,11 @@ pub enum Health {
 /// What happened.
 #[derive(Debug, Clone, Copy)]
 enum Event {
-    /// A request to the server could not connect, broke or timed out.
+    /// A request to the server could not connect.
     Failed,
-    /// A reverse proxy answered 502, 503 or 504: the probe decides.
-    Gateway,
+    /// A request timed out or broke, or a reverse proxy answered 502, 503 or 504: the probe
+    /// decides.
+    Doubted,
     /// The server answered a request with any other status.
     Answered,
     /// "Network changed", "resumed" or the first base URL.
@@ -111,7 +115,7 @@ const CONFIRM_NOW: (Phase, Option<Duration>) = (Phase::Down { step: 0 }, Some(Du
 fn transition(plan: Plan, event: Event) -> Next {
     match event {
         Event::Failed => on_failure(plan.phase),
-        Event::Gateway => on_gateway(plan),
+        Event::Doubted => on_doubt(plan),
         Event::Answered => on_answer(plan.phase),
         Event::Check => Some(on_check(plan.phase)),
         Event::Probed(health) => Some(on_probe(plan.phase, health)),
@@ -130,8 +134,9 @@ fn on_failure(phase: Phase) -> Next {
     }
 }
 
-/// A probe already due is kept, so a burst of gateway errors does not keep restarting it.
-const fn on_gateway(plan: Plan) -> Next {
+/// A probe already due or running is kept, so a burst of slow requests or gateway errors does not
+/// keep restarting it and putting its answer off.
+const fn on_doubt(plan: Plan) -> Next {
     match (plan.phase, plan.probe_after) {
         (Phase::Online, None) => Some(CHECK_NOW),
         _ => None,
@@ -164,9 +169,10 @@ fn on_probe(phase: Phase, health: Health) -> (Phase, Option<Duration>) {
 /// What a reply says about the server. A refused certificate says nothing.
 const fn event_of(reply: &Reply) -> Option<Event> {
     match reply {
-        Ok(wire) if matches!(wire.status.as_u16(), 502..=504) => Some(Event::Gateway),
+        Ok(wire) if matches!(wire.status.as_u16(), 502..=504) => Some(Event::Doubted),
         Ok(_) | Err(TransportFailure::TooLarge) => Some(Event::Answered),
-        Err(TransportFailure::Offline | TransportFailure::Transient) => Some(Event::Failed),
+        Err(TransportFailure::Offline) => Some(Event::Failed),
+        Err(TransportFailure::Transient) => Some(Event::Doubted),
         Err(TransportFailure::Tls) => None,
     }
 }

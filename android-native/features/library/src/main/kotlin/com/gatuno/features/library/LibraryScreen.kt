@@ -20,11 +20,11 @@ import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.ProfileSummary
 import com.gatuno.core.stream.profileSummary
+import com.gatuno.designsystem.components.atoms.ProfileAction
 import com.gatuno.designsystem.components.molecules.EmptyView
 import com.gatuno.designsystem.components.organisms.AppTopBar
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.features.library.components.BookmarkIcon
-import com.gatuno.features.library.components.atoms.ProfileAction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 

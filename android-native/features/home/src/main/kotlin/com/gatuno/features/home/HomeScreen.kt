@@ -1,0 +1,103 @@
+package com.gatuno.features.home
+
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import com.gatuno.core.ffi.Connection
+import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.HomeState
+import com.gatuno.core.ffi.HomeStatus
+import com.gatuno.core.ffi.ProfileSummary
+import com.gatuno.designsystem.components.atoms.ProfileAction
+import com.gatuno.designsystem.components.molecules.ErrorView
+import com.gatuno.designsystem.components.molecules.OfflineEmptyView
+import com.gatuno.designsystem.components.organisms.AppLogoBar
+import com.gatuno.featureapi.ScreenContext
+import com.gatuno.featureapi.TabReselected
+import com.gatuno.featureapi.route.HomeRoute
+import com.gatuno.featureapi.screen.screenViewModel
+import com.gatuno.features.home.components.organisms.HomeEmpty
+import com.gatuno.features.home.components.organisms.HomeFeed
+
+/** The home of a destination: the ViewModel of its back-stack entry and the page. */
+@Composable
+fun HomeScreen(context: ScreenContext) {
+    val viewModel = screenViewModel<HomeRoute, HomeViewModel>(context.core, ::HomeViewModel)
+    val state by viewModel.state.collectAsState()
+    val profile by viewModel.profile.collectAsState()
+    val connection by viewModel.connection.collectAsState()
+    HomePage(
+        content = HomeContent(state, profile, connection),
+        actions = HomeActions(context.navigator::open, viewModel::retry),
+        reselected = context.tabReselected,
+    )
+}
+
+/** What the home draws. [profile] and [connection] are null until their first value arrives. */
+@Immutable
+internal data class HomeContent(
+    val state: HomeState,
+    val profile: ProfileSummary?,
+    val connection: Connection?,
+)
+
+/** What a tap does: opens a destination (the app crate decides what shows), or retries. */
+@Immutable
+internal class HomeActions(
+    val open: (Destination) -> Unit,
+    val retry: () -> Unit,
+)
+
+/** The top bar (`HOME-C1`) over the page, over plain data. */
+@Composable
+private fun HomePage(
+    content: HomeContent,
+    actions: HomeActions,
+    reselected: TabReselected,
+    modifier: Modifier = Modifier,
+) {
+    Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        // The bar takes the top inset, and the shell the side of its rail.
+        Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))) {
+            AppLogoBar { ProfileAction(content.profile, onClick = { actions.open(Destination.SettingsHub) }) }
+            HomeBody(content, actions, reselected, Modifier.weight(1f))
+        }
+    }
+}
+
+/** The page the state asks for: the sections, or one view that says why there are none. */
+@Composable
+private fun HomeBody(
+    content: HomeContent,
+    actions: HomeActions,
+    reselected: TabReselected,
+    modifier: Modifier = Modifier,
+) {
+    val announced = modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    when (content.state.status) {
+        HomeStatus.Loading, HomeStatus.Ready ->
+            BoxWithConstraints(modifier) {
+                HomeFeed(content, HomeLayout(currentWindowClass(), maxWidth), actions, reselected)
+            }
+        HomeStatus.Empty -> HomeEmpty(content, currentWindowClass(), actions, modifier)
+        HomeStatus.OfflineNothingSaved -> OfflineEmptyView(onRetry = actions.retry, modifier = announced)
+        is HomeStatus.Failed ->
+            ErrorView(stringResource(R.string.home_home_load_failed), actions.retry, announced)
+    }
+}
