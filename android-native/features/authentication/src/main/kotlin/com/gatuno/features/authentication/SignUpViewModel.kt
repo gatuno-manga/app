@@ -87,10 +87,21 @@ class SignUpViewModel(
         }
     }
 
+    /**
+     * The user goes to sign in. True when the values of an unconfirmed sign-up are to be saved first:
+     * they are then the news in [SignUpForm.accepted], whose effect opens sign-in. Once per submit.
+     */
+    fun savesBeforeSignIn(): Boolean {
+        val mayExist = shown.value.account == AccountStage.Unconfirmed
+        val news = submits.news(Acceptance.AccountMayExist.takeIf { mayExist }) ?: return false
+        shown.update { it.copy(accepted = news) }
+        return true
+    }
+
     /** The screen acted on [SignUpForm.accepted]. */
     fun acted() {
         submits.acted()
-        // The server has them, and nothing on the screen needs them again.
+        // The server has them, or the user went to sign in with them, and nothing on the screen needs them again.
         password = Password()
         confirmation = Password()
         shown.update { it.copy(accepted = null) }
