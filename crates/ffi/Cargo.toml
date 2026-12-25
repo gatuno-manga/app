@@ -62,7 +62,8 @@ toml.workspace = true
 [features]
 # Exports the probes of the instrumented tests: the ones of `Core` (a Rust panic that reaches
 # Kotlin as an exception, an id and an error code across the FFI, a request through the built
-# client, and the screen object of #587 in `probe_screen.rs`, whose state is a tokio watch) and
+# client, the queueing and the sign-in of the device tests (#762), and the screen object of #587
+# in `probe_screen.rs`, whose state is a tokio watch) and
 # the ones of `Device`, which read the values the shell supplied. Off by default; only the
 # Android debug build enables it.
 test-probes = ["tokio/sync"]

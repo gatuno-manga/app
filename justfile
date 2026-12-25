@@ -506,7 +506,8 @@ gradle-verification-update:
     cd android-native
     export GRADLE_USER_HOME="$home"
     ./gradlew --no-daemon --no-build-cache --no-configuration-cache --write-verification-metadata sha256 \
-        :app:assembleDebug :app:assembleDebugAndroidTest testDebugUnitTest kotlinLint :detekt-rules:test \
+        :app:assembleDebug :app:assembleDebugAndroidTest :device-tests:assembleDebugAndroidTest \
+        testDebugUnitTest kotlinLint :detekt-rules:test \
         :testing:compileReleaseKotlin :feature-api:compileReleaseKotlin \
         :app:assembleRelease :app:processReleaseManifest
     cd ..
