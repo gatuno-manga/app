@@ -60,6 +60,17 @@ pub struct Spec {
     pub(crate) downgrade: Downgrade,
     /// The time the whole request may take, redirects and body included.
     pub(crate) deadline: Option<Duration>,
+    /// Which answers are a response.
+    pub(crate) accepts: Accepts,
+}
+
+/// Which statuses [`RequestBuilder::send`] answers with a response.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Accepts {
+    /// 2xx; any other is [`HttpError::Status`] (the default).
+    Success,
+    /// Every status.
+    Any,
 }
 
 /// Where the redirects of a request may lead.
@@ -138,6 +149,7 @@ impl<'client> RequestBuilder<'client> {
                 credentials: Credentials::Session,
                 downgrade: Downgrade::Refused,
                 deadline: None,
+                accepts: Accepts::Success,
             },
         }
     }
@@ -182,6 +194,15 @@ impl<'client> RequestBuilder<'client> {
     #[must_use]
     pub const fn deadline(mut self, total: Duration) -> Self {
         self.spec.deadline = Some(total);
+        self
+    }
+
+    /// Makes [`RequestBuilder::send`] answer with the [`Response`] of a status outside 2xx too,
+    /// in place of [`HttpError::Status`], for a caller that reads its headers (the wait of a
+    /// 429). It does not change [`RequestBuilder::send_stream`].
+    #[must_use]
+    pub const fn any_status(mut self) -> Self {
+        self.spec.accepts = Accepts::Any;
         self
     }
 
