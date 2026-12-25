@@ -1,0 +1,262 @@
+//! Automatic download of new chapters (`DOWN-C14` to `DOWN-C17`): the value of a book, the ledger
+//! of the chapters already seen, the pure rule of what is new, and the ports the check reads.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::fmt;
+
+use gatuno_core::{BookId, ChapterId, ErrorCode};
+
+use crate::domain::error::StoreFailure;
+use crate::domain::ports::PortFuture;
+
+/// Whether a book downloads its new chapters by itself (`DOWN-C14`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Setting {
+    /// It does not; the default.
+    #[default]
+    Disabled,
+    /// It does.
+    Enabled,
+}
+
+/// Whether some book of the user has automatic download on: what the periodic check of the shell
+/// is scheduled for (`DOWN-C17`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Wanted {
+    /// No book has it on.
+    #[default]
+    NotWanted,
+    /// At least one book has it on.
+    Wanted,
+}
+
+/// Whether the server has the content of a chapter, so that it can be downloaded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Readiness {
+    /// The server has it, or has nothing to scrape.
+    Ready,
+    /// The server is still scraping it, or the scraping failed.
+    Pending,
+}
+
+/// A chapter as the check sees it on the server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    /// The chapter.
+    pub chapter: ChapterId,
+    /// Whether it can be downloaded yet.
+    pub readiness: Readiness,
+}
+
+/// Whether the chapters that existed when automatic download was turned on are recorded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Baseline {
+    /// Not yet: the next check records what is listed and queues nothing.
+    Missing,
+    /// Recorded: a chapter not seen is new.
+    Taken,
+}
+
+/// The turn-on of a book: a number no other turn-on of the same owner has, so that a check can
+/// tell that the book was turned off, or off and on again, while it ran.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Since(u64);
+
+impl Since {
+    /// Wraps the number the ledger gave a turn-on.
+    #[must_use]
+    pub const fn new(number: u64) -> Self {
+        Self(number)
+    }
+
+    /// The number.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+/// A book with automatic download on, with what the ledger knows of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tracked {
+    /// The book.
+    pub book: BookId,
+    /// Whether its baseline is recorded.
+    pub baseline: Baseline,
+    /// Its turn-on.
+    pub since: Since,
+}
+
+/// What a book already has: the chapters seen, and the ones with a download.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Known {
+    /// Chapters seen by an earlier check: never queued by it.
+    pub seen: HashSet<ChapterId>,
+    /// Chapters that have a record of the user, queued by hand or paused: only recorded.
+    pub held: HashSet<ChapterId>,
+}
+
+/// What one book's check does with the chapters the server listed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Decision {
+    /// The new chapters to queue, ready, in the server's order.
+    pub queue: Vec<ChapterId>,
+    /// The chapters to add to the seen set.
+    pub record: BTreeSet<ChapterId>,
+}
+
+/// Picks the chapters of one book to queue (`DOWN-C14`, `DOWN-C15`).
+///
+/// Without a baseline every listed chapter is recorded and none is queued. Afterwards a chapter
+/// not seen is new: queued and recorded once ready, one still being scraped waits for a later
+/// check, and one that already has a download is only recorded, never resumed.
+#[must_use]
+pub fn decide(tracked: &Tracked, listed: &[Listed], known: &Known) -> Decision {
+    match tracked.baseline {
+        Baseline::Missing => Decision {
+            queue: Vec::new(),
+            record: listed.iter().map(|each| each.chapter.clone()).collect(),
+        },
+        Baseline::Taken => listed
+            .iter()
+            .filter(|each| !known.seen.contains(&each.chapter))
+            .fold(Decision::default(), |decision, each| {
+                take(decision, each, known)
+            }),
+    }
+}
+
+fn take(mut decision: Decision, each: &Listed, known: &Known) -> Decision {
+    if known.held.contains(&each.chapter) {
+        decision.record.insert(each.chapter.clone());
+    } else if each.readiness == Readiness::Ready && decision.record.insert(each.chapter.clone()) {
+        decision.queue.push(each.chapter.clone());
+    }
+    decision
+}
+
+/// Whether a write of the ledger applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Recorded {
+    /// It was written.
+    Written,
+    /// Nothing was written: the book was turned off, or off and on again, since the check read it.
+    Stale,
+}
+
+/// The per-book values and the chapters seen, of the owner of the session now.
+pub trait Ledger: Send + Sync + fmt::Debug {
+    /// The books with automatic download on, never checked first, then the least recently
+    /// checked (`DOWN-C16`).
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn tracked(&self) -> Result<Vec<Tracked>, StoreFailure>;
+
+    /// A book, when it has automatic download on.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn find(&self, book: &BookId) -> Result<Option<Tracked>, StoreFailure>;
+
+    /// Turns the book on, with no baseline and never checked; a book already on is left as it is.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not write it.
+    fn turn_on(&self, book: &BookId) -> Result<(), StoreFailure>;
+
+    /// Turns the book off and forgets what it had seen.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not write it.
+    fn turn_off(&self, book: &BookId) -> Result<(), StoreFailure>;
+
+    /// The chapters seen of a book.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn seen(&self, tracked: &Tracked) -> Result<HashSet<ChapterId>, StoreFailure>;
+
+    /// Records a check of the book: `chapters` join its seen set, or replace it when the baseline
+    /// was missing, which is then taken; the book counts as the most recently checked.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not write it.
+    fn record(
+        &self,
+        tracked: &Tracked,
+        chapters: &BTreeSet<ChapterId>,
+    ) -> Result<Recorded, StoreFailure>;
+
+    /// Records that the book was looked for and not found: it counts as checked, the seen set and
+    /// the baseline stay as they were.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not write it.
+    fn touch(&self, tracked: &Tracked) -> Result<Recorded, StoreFailure>;
+}
+
+/// The chapters of many books, as the server lists them.
+pub type Listings = HashMap<BookId, Vec<Listed>>;
+
+/// Why the chapters could not be listed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ListingError {
+    /// The server could not be reached: the check did not happen (`DOWN-O5`).
+    #[error("the server cannot be reached")]
+    Offline,
+    /// The request failed with a shared code.
+    #[error("the chapters could not be listed: {0}")]
+    Failed(ErrorCode),
+}
+
+/// The chapters of many books in one request (`DOWN-C16`).
+pub trait Listing: Send + Sync + fmt::Debug {
+    /// Lists the chapters of `books`, up to [`BATCH`] of them. A book the server does not return,
+    /// or whose chapters it could not resolve, is not in the answer.
+    fn list<'port>(
+        &'port self,
+        books: &'port [BookId],
+    ) -> PortFuture<'port, Result<Listings, ListingError>>;
+}
+
+/// How many books one request lists (`DOWN-C16`).
+pub const BATCH: usize = 50;
+
+/// What stops a check before it starts (`DOWN-C17`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    /// Nobody is signed in.
+    SignedOut,
+    /// A user is signed in and no server is set.
+    NoServer,
+    /// A user is signed in and a server is set.
+    Ready,
+}
+
+/// Whether a check may run.
+pub trait Standings: Send + Sync + fmt::Debug {
+    /// The standing now.
+    fn standing(&self) -> Standing;
+}
+
+/// What makes a check due.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Signal {
+    /// The app came to the foreground.
+    Foreground,
+    /// The server is reachable again.
+    Reachable,
+}
+
+/// The signals that make a check due, as a value that changes.
+pub trait Signals: Send + Sync + fmt::Debug {
+    /// A handle that sees the signals from now on.
+    fn watch(&self) -> Box<dyn SignalWatch>;
+}
+
+/// A handle on the signals.
+pub trait SignalWatch: Send + fmt::Debug {
+    /// Waits for the next signal; `None` when the sources are gone.
+    fn next(&mut self) -> PortFuture<'_, Option<Signal>>;
+}

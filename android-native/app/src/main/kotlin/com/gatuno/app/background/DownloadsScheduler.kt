@@ -110,6 +110,7 @@ internal suspend fun cancelDownloads(
 ) {
     WorkManager.getInstance(context).cancelUniqueWork(DOWNLOADS_WORK_NAME).await()
     WorkManager.getInstance(context).cancelUniqueWork(HELD_WORK_NAME).await()
+    WorkManager.getInstance(context).cancelUniqueWork(PERIODIC_CHECK_WORK_NAME).await()
     context.stopService(android.content.Intent(context, DownloadsForegroundService::class.java))
     core.downloads().stopAndWait()
 }

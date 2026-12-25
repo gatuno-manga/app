@@ -34,6 +34,8 @@ pub struct Ports {
 #[derive(Debug)]
 struct Slot<'chapter> {
     chapter: &'chapter ChapterId,
+    /// The book, when the caller knows it and the cache of `content` may not (#570).
+    book: Option<&'chapter BookId>,
     current: Option<Record>,
 }
 
@@ -68,6 +70,11 @@ impl Downloads {
             writing: Mutex::new(()),
             revision,
         }
+    }
+
+    /// The records, for the adapters built over the same ones.
+    pub(crate) fn records(&self) -> Arc<dyn Records> {
+        Arc::clone(&self.ports.records)
     }
 
     /// One writer at a time, so that a read and the write that follows it see the same record.
@@ -111,6 +118,29 @@ impl Downloads {
             .try_fold(Applied::default(), self.step(asked))
     }
 
+    /// Queues the chapters of a book the caller names, for the check of new chapters (`DOWN-C15`):
+    /// their own rows may not be in the cache of `content` yet, so the book is given and must be
+    /// there. A chapter that has a record is left as it is.
+    ///
+    /// # Errors
+    /// [`DownloadError::UnknownChapter`] when the book is not in the cache;
+    /// [`DownloadError::Store`] otherwise. The chapters before the one that failed are queued.
+    pub fn queue_for(
+        &self,
+        book: &BookId,
+        chapters: &[ChapterId],
+    ) -> Result<Applied, DownloadError> {
+        queue_all(self, book, chapters)
+    }
+
+    /// Removes the records of chapters the check queued, with their files, when its ledger write
+    /// found the book turned off meanwhile.
+    pub(super) fn discard(&self, chapters: &[ChapterId]) -> Result<(), DownloadError> {
+        chapters
+            .iter()
+            .try_for_each(|chapter| self.apply_one(Request::Delete, chapter).map(drop))
+    }
+
     /// Pauses every chapter that is queued or running: what cancelling the notification does
     /// (`DOWN-C10`). The files a chapter finished stay.
     ///
@@ -148,7 +178,14 @@ impl Downloads {
         let current = self.ports.records.get(chapter)?;
         let change = request(current.as_ref().map(|record| record.state), asked);
         match change {
-            Change::Set(state) => self.set(Slot { chapter, current }, state)?,
+            Change::Set(state) => self.set(
+                Slot {
+                    chapter,
+                    book: None,
+                    current,
+                },
+                state,
+            )?,
             Change::Remove => self.remove(chapter, current)?,
             Change::Keep => return Ok(change),
         }
@@ -160,7 +197,7 @@ impl Downloads {
         let created = slot.current.is_none();
         let record = match slot.current {
             Some(record) => Record { state, ..record },
-            None => self.fresh(slot.chapter, state)?,
+            None => self.fresh((slot.chapter, slot.book), state)?,
         };
         let saved = self.ports.records.save(&record);
         // A record that was not written leaves no download, so the pin `fresh` took goes back.
@@ -173,9 +210,19 @@ impl Downloads {
 
     /// A record for a chapter with none: its book is looked up, and the cover of the book is
     /// pinned for the downloads (`DOWN-C19`).
-    fn fresh(&self, chapter: &ChapterId, state: State) -> Result<Record, DownloadError> {
-        let book = self.ports.catalog.book_of(chapter)?;
-        let book = book.ok_or(DownloadError::UnknownChapter)?;
+    fn fresh(
+        &self,
+        (chapter, known): (&ChapterId, Option<&BookId>),
+        state: State,
+    ) -> Result<Record, DownloadError> {
+        let book = match known {
+            Some(given) => given.clone(),
+            None => self
+                .ports
+                .catalog
+                .book_of(chapter)?
+                .ok_or(DownloadError::UnknownChapter)?,
+        };
         self.ports
             .covers
             .pin(&book, PIN_OWNER)
@@ -184,10 +231,23 @@ impl Downloads {
         // ran between the lookup and the pin, the pin landed on a book that is gone and a record
         // would point at a chapter `content` no longer has: look again, and give the pin back,
         // whether the second look found nothing or failed.
-        match self.ports.catalog.book_of(chapter) {
-            Ok(Some(_)) => Ok(self.queued((chapter, book), state)),
-            Ok(None) => self.give_back(&book, DownloadError::UnknownChapter),
+        match self.still_there((chapter, &book), known) {
+            Ok(true) => Ok(self.queued((chapter, book), state)),
+            Ok(false) => self.give_back(&book, DownloadError::UnknownChapter),
             Err(failure) => self.give_back(&book, failure.into()),
+        }
+    }
+
+    /// Whether the book is still in the cache: by its chapter when the caller had only the
+    /// chapter, by the book itself when the caller named it.
+    fn still_there(
+        &self,
+        (chapter, book): (&ChapterId, &BookId),
+        named: Option<&BookId>,
+    ) -> Result<bool, StoreFailure> {
+        match named {
+            Some(_) => self.ports.catalog.knows_book(book),
+            None => Ok(self.ports.catalog.book_of(chapter)?.is_some()),
         }
     }
 
@@ -373,6 +433,38 @@ impl Downloads {
         let read = book_reader(Arc::clone(&self.ports.records), book.clone());
         Watch::new(self.revision.subscribe(), read)
     }
+}
+
+fn queue_all(
+    downloads: &Downloads,
+    book: &BookId,
+    chapters: &[ChapterId],
+) -> Result<Applied, DownloadError> {
+    chapters
+        .iter()
+        .try_fold(Applied::default(), |done, chapter| {
+            queue_one(downloads, (book, chapter)).map(|made| done.with(made))
+        })
+}
+
+fn queue_one(
+    downloads: &Downloads,
+    (book, chapter): (&BookId, &ChapterId),
+) -> Result<Change, DownloadError> {
+    let _writing = downloads.writing();
+    let current = downloads.ports.records.get(chapter)?;
+    let state = current.as_ref().map(|record| record.state);
+    let change = request(state, Request::Download);
+    if let Change::Set(next) = change {
+        let slot = Slot {
+            chapter,
+            book: Some(book),
+            current,
+        };
+        downloads.set(slot, next)?;
+        downloads.touched();
+    }
+    Ok(change)
 }
 
 impl Applied {

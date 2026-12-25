@@ -6,6 +6,12 @@
 //! unique work) and the counts and progress the one notification shows ([`QueueSummary`]). The
 //! shell holds no logic; the engine, the retries and the network rules are the crate's.
 //!
+//! Automatic download of new chapters (#570) is the same object: the value of a book
+//! ([`Downloads::set_automatic`], [`Downloads::automatic`]), the check the periodic Worker asks
+//! for ([`Downloads::check_new_chapters`]) and the value that says whether that Worker is wanted
+//! ([`PeriodicCheck`]). The checks at start, on foreground and when the server is reachable again
+//! are Rust's own: the crate follows `device` and `http` itself, so nothing calls it for them.
+//!
 //! The values are typed: no flag and no message crosses. No variant or field is named like a
 //! Kotlin standard type (`List`, `Map`, `Set`, `Result`, `Error`), and no exported object has a
 //! `close()` method: the generated code would clash with `Disposable.close()`, so the stop is
@@ -18,8 +24,11 @@
 
 use std::sync::Arc;
 
-use gatuno_core::ErrorCode;
-use gatuno_downloads::{AlreadyRunning, Drained, Engine, Summary, Watch, Work};
+use gatuno_core::{BookId, ErrorCode};
+use gatuno_downloads::{
+    AlreadyRunning, AutoDownload, Drained, Engine, Following, Outcome, Setting, Summary, Wanted,
+    Watch, Work,
+};
 
 use crate::gate::Gate;
 use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
@@ -30,8 +39,11 @@ use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
 pub struct Downloads {
     inner: Arc<gatuno_downloads::Downloads>,
     engine: Arc<Engine>,
+    auto: Arc<AutoDownload>,
     session: Arc<gatuno_session::Session>,
     gate: Gate,
+    /// The task that runs the check at start and at each signal; dropped with the object.
+    _following: Following,
 }
 
 impl Downloads {
@@ -39,16 +51,24 @@ impl Downloads {
     pub(crate) fn build(
         gate: Gate,
         wiring: gatuno_downloads::Wiring,
-        transfer: gatuno_downloads::TransferWiring,
+        (transfer, auto): (
+            gatuno_downloads::TransferWiring,
+            gatuno_downloads::AutoWiring,
+        ),
     ) -> Self {
         let session = Arc::clone(&transfer.session);
         let inner = Arc::new(gatuno_downloads::Downloads::build(wiring));
         let engine = Arc::new(Engine::build(Arc::clone(&inner), transfer));
+        let auto = Arc::new(AutoDownload::build(Arc::clone(&inner), auto));
+        // Spawned on the runtime of `Core`, which is entered while the crates are built.
+        let following = auto.follow();
         Self {
             inner,
             engine,
+            auto,
             session,
             gate,
+            _following: following,
         }
     }
 
@@ -77,6 +97,91 @@ pub enum QueueEnd {
     /// The session changed while the run was live (a sign-out, a sign-in, another user): the
     /// run stopped, and the queue of whoever is there now has not been run. The shell runs again.
     SessionChanged,
+}
+
+/// Whether a book downloads its new chapters by itself (`DOWN-C14`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AutomaticDownload {
+    /// It does not.
+    Disabled,
+    /// It does.
+    Enabled,
+}
+
+impl From<Setting> for AutomaticDownload {
+    fn from(setting: Setting) -> Self {
+        match setting {
+            Setting::Disabled => Self::Disabled,
+            Setting::Enabled => Self::Enabled,
+        }
+    }
+}
+
+impl From<AutomaticDownload> for Setting {
+    fn from(setting: AutomaticDownload) -> Self {
+        match setting {
+            AutomaticDownload::Disabled => Self::Disabled,
+            AutomaticDownload::Enabled => Self::Enabled,
+        }
+    }
+}
+
+/// Whether the periodic check of new chapters is wanted: some book of the user has automatic
+/// download on. The shell schedules its `WorkManager` work while it is [`PeriodicCheck::Needed`]
+/// and cancels it when it turns [`PeriodicCheck::NotNeeded`] (`DOWN-C17`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, uniffi::Enum)]
+pub enum PeriodicCheck {
+    /// No book has it on.
+    #[default]
+    NotNeeded,
+    /// At least one does.
+    Needed,
+}
+
+impl From<Wanted> for PeriodicCheck {
+    fn from(wanted: Wanted) -> Self {
+        match wanted {
+            Wanted::NotWanted => Self::NotNeeded,
+            Wanted::Wanted => Self::Needed,
+        }
+    }
+}
+
+/// How a check of new chapters ended. The Worker asks again later for none of them but
+/// [`CheckEnd::Failed`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum CheckEnd {
+    /// Every book was read.
+    Done,
+    /// One ran recently.
+    Skipped,
+    /// Nobody is signed in.
+    SignedOut,
+    /// No server is set.
+    NoServer,
+    /// The server cannot be reached: nothing was read, and it is not counted as tried.
+    Offline,
+    /// The session changed while it ran.
+    SessionChanged,
+    /// A stop or the end of the budget came first; the books not read go first next time.
+    Stopped,
+    /// The server answered with a failure, or the store could not be read.
+    Failed,
+}
+
+impl From<Outcome> for CheckEnd {
+    fn from(outcome: Outcome) -> Self {
+        match outcome {
+            Outcome::Done(_) => Self::Done,
+            Outcome::Skipped => Self::Skipped,
+            Outcome::SignedOut => Self::SignedOut,
+            Outcome::NoServer => Self::NoServer,
+            Outcome::Offline => Self::Offline,
+            Outcome::SessionChanged => Self::SessionChanged,
+            Outcome::Stopped => Self::Stopped,
+            Outcome::Failed(_) => Self::Failed,
+        }
+    }
 }
 
 /// What the queue of the user of the session asks of a run: a chapter ready or running is pending
@@ -155,6 +260,7 @@ impl Downloads {
     pub fn stop(&self) -> Result<(), ErrorCode> {
         let gate = &self.gate;
         gate.enter()?;
+        self.auto.stop();
         self.engine.cancel(&self.engine.scope());
         Ok(())
     }
@@ -168,8 +274,9 @@ impl Downloads {
     /// The code of the gate, when the core refuses every command.
     pub async fn stop_and_wait(&self) -> Result<(), ErrorCode> {
         let engine = Arc::clone(&self.engine);
+        let auto = Arc::clone(&self.auto);
         let gate = &self.gate;
-        gate.run(stopped(engine)).await
+        gate.run(stopped(engine, auto)).await
     }
 
     /// Pauses every chapter that is queued or running: what cancelling the notification does.
@@ -196,8 +303,79 @@ impl Downloads {
         listener: Arc<dyn QueueWorkListener>,
     ) -> Result<Arc<Subscription>, ErrorCode> {
         let gate = &self.gate;
-        let watched = Following::new(self.inner.watch_work(), &self.session);
+        let watched = Followed::new(self.inner.watch_work(), &self.session);
         gate.subscribe(watched, WorkSink(listener))
+    }
+
+    /// Whether a book downloads its new chapters by itself (`DOWN-C14`).
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, or `Transient` when the store could not be read.
+    pub async fn automatic(&self, book: BookId) -> Result<AutomaticDownload, ErrorCode> {
+        let auto = Arc::clone(&self.auto);
+        let gate = &self.gate;
+        gate.run(read_setting(auto, book)).await
+    }
+
+    /// Sets whether a book downloads its new chapters by itself. Turning it on downloads
+    /// nothing: the chapters that exist then are recorded as already seen, now when the server
+    /// answers and at the next check when it does not (`DOWN-C14`).
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, or `Transient` when the store could not be written.
+    pub async fn set_automatic(
+        &self,
+        book: BookId,
+        setting: AutomaticDownload,
+    ) -> Result<(), ErrorCode> {
+        let auto = Arc::clone(&self.auto);
+        let gate = &self.gate;
+        gate.run(write_setting(auto, (book, setting.into()))).await
+    }
+
+    /// The check of new chapters the periodic Worker runs: every book with automatic download
+    /// on, least recently checked first, within a budget of 8 minutes (`DOWN-C17`). It does
+    /// nothing when nobody is signed in or no server is set, and nothing while the server cannot
+    /// be reached, which does not count as tried (`DOWN-O5`). [`Downloads::stop`] ends it.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub async fn check_new_chapters(&self) -> Result<CheckEnd, ErrorCode> {
+        let auto = Arc::clone(&self.auto);
+        let gate = &self.gate;
+        gate.run(checked(auto)).await
+    }
+
+    /// Stops the check of new chapters, if one is live, and returns at once: it ends before the
+    /// next book, with [`CheckEnd::Stopped`]. The queue of downloads keeps running; the shell
+    /// calls it when its periodic Worker is cancelled or timed out.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn stop_check(&self) -> Result<(), ErrorCode> {
+        let gate = &self.gate;
+        gate.enter()?;
+        self.auto.stop();
+        Ok(())
+    }
+
+    /// Tells `listener` whether the periodic check is wanted now and then each change, until the
+    /// subscription is cancelled (`stream.rs`).
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn subscribe_periodic_check(
+        &self,
+        listener: Arc<dyn PeriodicCheckListener>,
+    ) -> Result<Arc<Subscription>, ErrorCode> {
+        let watched = PeriodicWatch(Followed::new(self.auto.watch_wanted(), &self.session));
+        let gate = &self.gate;
+        gate.subscribe(watched, PeriodicSink(listener))
     }
 
     /// Tells `listener` the summary of the queue now and then each change, until the
@@ -210,15 +388,41 @@ impl Downloads {
         &self,
         listener: Arc<dyn QueueSummaryListener>,
     ) -> Result<Arc<Subscription>, ErrorCode> {
-        let watched = SummaryWatch(Following::new(self.inner.watch_queue(), &self.session));
+        let watched = SummaryWatch(Followed::new(self.inner.watch_queue(), &self.session));
         let gate = &self.gate;
         gate.subscribe(watched, SummarySink(listener))
     }
 }
 
-async fn stopped(engine: Arc<Engine>) -> Result<(), ErrorCode> {
+async fn stopped(engine: Arc<Engine>, auto: Arc<AutoDownload>) -> Result<(), ErrorCode> {
+    auto.stop();
     engine.cancel_and_wait().await;
     Ok(())
+}
+
+/// The read is of the store, so it is off the thread of the caller.
+async fn read_setting(
+    auto: Arc<AutoDownload>,
+    book: BookId,
+) -> Result<AutomaticDownload, ErrorCode> {
+    let read = tokio::task::spawn_blocking(move || auto.setting(&book)).await;
+    let found = read.map_err(|_| ErrorCode::Transient)?;
+    found.map(Into::into).map_err(|_| ErrorCode::Transient)
+}
+
+async fn write_setting(
+    auto: Arc<AutoDownload>,
+    (book, setting): (BookId, Setting),
+) -> Result<(), ErrorCode> {
+    let written = auto.set(&book, setting).await;
+    written.map_err(|_| ErrorCode::Transient)
+}
+
+async fn checked(auto: Arc<AutoDownload>) -> Result<CheckEnd, ErrorCode> {
+    Ok(auto
+        .check_within(gatuno_downloads::WORKER_BUDGET)
+        .await
+        .into())
 }
 
 async fn pause(inner: Arc<gatuno_downloads::Downloads>) -> Result<(), ErrorCode> {
@@ -291,6 +495,16 @@ pub trait QueueWorkListener: Send + Sync + std::fmt::Debug {
     fn closed(&self) -> Result<(), ListenerFailure>;
 }
 
+/// Who is told whether the periodic check is wanted. A call returns at once and never calls the
+/// accessor of `Core`.
+#[uniffi::export(with_foreign)]
+pub trait PeriodicCheckListener: Send + Sync + std::fmt::Debug {
+    /// The value: the current one first, then each change.
+    fn value(&self, wanted: PeriodicCheck) -> Result<(), ListenerFailure>;
+    /// The value is gone: none follows.
+    fn closed(&self) -> Result<(), ListenerFailure>;
+}
+
 /// Who is told the summary of the queue. A call returns at once and never calls the accessor of
 /// `Core`.
 #[uniffi::export(with_foreign)]
@@ -315,6 +529,20 @@ impl Listener for WorkSink {
     }
 }
 
+struct PeriodicSink(Arc<dyn PeriodicCheckListener>);
+
+impl Listener for PeriodicSink {
+    type Value = PeriodicCheck;
+
+    fn value(&self, value: PeriodicCheck) -> Result<(), ListenerFailure> {
+        self.0.value(value)
+    }
+
+    fn closed(&self) -> Result<(), ListenerFailure> {
+        self.0.closed()
+    }
+}
+
 struct SummarySink(Arc<dyn QueueSummaryListener>);
 
 impl Listener for SummarySink {
@@ -331,12 +559,12 @@ impl Listener for SummarySink {
 
 /// A watch of the queue that also reads its value again when the user of the session changes:
 /// the records it counts are the user's, and a sign-out writes none.
-struct Following<T> {
+struct Followed<T> {
     inner: Watch<T>,
     auth: gatuno_session::Watch<gatuno_session::AuthState>,
 }
 
-impl<T: Clone + PartialEq + Send + Sync + Default> Following<T> {
+impl<T: Clone + PartialEq + Send + Sync + Default> Followed<T> {
     fn new(inner: Watch<T>, session: &gatuno_session::Session) -> Self {
         Self {
             inner,
@@ -345,7 +573,7 @@ impl<T: Clone + PartialEq + Send + Sync + Default> Following<T> {
     }
 }
 
-impl<T: Clone + PartialEq + Send + Sync + Default + 'static> Watched for Following<T> {
+impl<T: Clone + PartialEq + Send + Sync + Default + 'static> Watched for Followed<T> {
     type Value = T;
 
     fn current(&self) -> T {
@@ -361,7 +589,7 @@ impl<T: Clone + PartialEq + Send + Sync + Default + 'static> Watched for Followi
 }
 
 /// The summary watch, converted to what crosses.
-struct SummaryWatch(Following<Summary>);
+struct SummaryWatch(Followed<Summary>);
 
 impl Watched for SummaryWatch {
     type Value = QueueSummary;
@@ -371,6 +599,21 @@ impl Watched for SummaryWatch {
     }
 
     async fn changed(&mut self) -> Option<QueueSummary> {
+        self.0.changed().await.map(Into::into)
+    }
+}
+
+/// The periodic-check watch, converted to what crosses.
+struct PeriodicWatch(Followed<Wanted>);
+
+impl Watched for PeriodicWatch {
+    type Value = PeriodicCheck;
+
+    fn current(&self) -> PeriodicCheck {
+        self.0.current().into()
+    }
+
+    async fn changed(&mut self) -> Option<PeriodicCheck> {
         self.0.changed().await.map(Into::into)
     }
 }

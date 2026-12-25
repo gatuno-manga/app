@@ -1268,6 +1268,7 @@ dependencies = [
 name = "gatuno-downloads"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "gatuno-content",
  "gatuno-core",
  "gatuno-device",
@@ -1277,7 +1278,9 @@ dependencies = [
  "gatuno-session",
  "gatuno-store",
  "gatuno-testkit",
+ "http 1.6.0",
  "rustix",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",

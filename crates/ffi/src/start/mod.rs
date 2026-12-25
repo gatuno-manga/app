@@ -494,6 +494,18 @@ fn transfer_wiring(
     }
 }
 
+/// What the automatic download of new chapters is built over: the store, the session whose user
+/// owns the ledger, the client the chapters are listed through, and the device whose lifecycle
+/// makes a check due.
+fn auto_wiring(built: &Capabilities) -> gatuno_downloads::AutoWiring {
+    gatuno_downloads::AutoWiring {
+        database: built.store.database(),
+        session: built.session.inner(),
+        http: built.http.inner(),
+        device: built.device.inner(),
+    }
+}
+
 /// The downloads object and the engine that runs its queue.
 fn downloads_object(
     (gate, built): (Gate, &Capabilities),
@@ -506,7 +518,8 @@ fn downloads_object(
     let directory = directory.to_path_buf();
     let wiring = downloads_wiring(built, content, directory.clone());
     let transfer = transfer_wiring((built, content), (settings, directory));
-    downloads::Downloads::build(gate, wiring, transfer)
+    let auto = auto_wiring(built);
+    downloads::Downloads::build(gate, wiring, (transfer, auto))
 }
 
 fn progress_object(each: &Order<'_>, built: &Capabilities) -> progress::Progress {

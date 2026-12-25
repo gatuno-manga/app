@@ -25,7 +25,7 @@
 //! retried once. The refresh call itself is [`Http::refresh_port`].
 //!
 //! A GraphQL operation is [`Http::graphql`]: the same request path, with typed variables and a
-//! typed answer.
+//! typed answer. [`Http::graphql_partial`] also accepts the data beside the errors of an answer.
 
 mod client;
 pub mod constants;
@@ -50,6 +50,7 @@ mod test_support;
 pub use client::{Config, Http};
 pub use constants::endpoint;
 pub use error::{BaseUrlAlreadySet, BuildError, HttpError};
+pub use graphql::{Answer, Resolved};
 pub use reachability::Reachability;
 pub use request::{Credentials, Downgrade, Reach, RequestBuilder, Target, Timeouts};
 pub use response::{Download, Response};

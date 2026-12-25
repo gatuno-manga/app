@@ -64,6 +64,13 @@
 //! sweeps the files of every owner. A chapter has one record on the device, so one a user queues
 //! that another user holds moves to the user who asked: the files are the chapter's.
 //!
+//! [`AutoDownload`] is the automatic download of new chapters (#570, `DOWN-C14` to `DOWN-C17`):
+//! the value of a book, the ledger of the chapters already seen (both in the store directory,
+//! of the owner), and the check that lists up to 50 books per request, queues what is new and
+//! ready, and only records what already has a download. [`AutoDownload::follow`] runs it at start,
+//! on foreground and when the server is reachable again; the periodic Worker asks through
+//! [`AutoDownload::check_within`].
+//!
 //! The crate exports nothing over `UniFFI`.
 
 pub mod adapters;
@@ -71,14 +78,20 @@ pub mod application;
 pub mod domain;
 
 pub use adapters::{
-    ContentCatalog, ContentKinds, ContentManifests, ContentStored, DevicePolicy, DiskFiles,
-    DiskSink, HttpNetwork, HttpReach, SessionScopes, StoredRecords, sources_of,
+    ContentCatalog, ContentKinds, ContentManifests, ContentStored, DevicePolicy, DeviceSignals,
+    DiskFiles, DiskSink, HttpListing, HttpNetwork, HttpReach, SessionScopes, SessionStanding,
+    StoredLedger, StoredRecords, sources_of,
 };
 pub use application::{
-    AlreadyRunning, Applied, Cancelled, Downloads, Drained, Engine, Gear, Ports, Reading,
-    Reconciled, Watch,
+    AlreadyRunning, Applied, AutoDownload, AutoPorts, Cancelled, Downloads, Drained, Engine,
+    Following, Gear, Outcome, Ports, Reading, Reconciled, STALE_AFTER, WORKER_BUDGET, Watch,
 };
 pub use domain::{Availability, Damage, Downloaded, DownloadedFile, Opened, StoredManifests};
+pub use domain::{
+    BATCH, Baseline, Decision, Known, Ledger, Listed, Listing, ListingError, Listings, Readiness,
+    Recorded, Setting, Signal, SignalWatch, Signals, Since, Standing, Standings, Tracked, Wanted,
+    decide,
+};
 pub use domain::{Bearer, Kinds, Policy, PolicyWatch, Terms, Verdict};
 pub use domain::{
     Body, FetchFailure, Incoming, Limits, Link, MIN_FREE, Manifests, Network, Partial, PlanFailure,
@@ -166,7 +179,10 @@ impl Engine {
     #[must_use]
     pub fn build(downloads: Arc<Downloads>, wiring: TransferWiring) -> Self {
         let gear = Gear {
-            kinds: Arc::new(ContentKinds::new(Arc::clone(&wiring.content))),
+            kinds: Arc::new(ContentKinds::new(
+                Arc::clone(&wiring.content),
+                downloads.records(),
+            )),
             policy: Arc::new(DevicePolicy::new(wiring.settings, wiring.device)),
             manifests: Arc::new(ContentManifests::new(wiring.content)),
             network: Arc::new(HttpNetwork::new(Arc::clone(&wiring.http))),
@@ -175,6 +191,39 @@ impl Engine {
             scopes: Arc::new(SessionScopes::new(wiring.session)),
         };
         Self::new(downloads, gear, Limits::default())
+    }
+}
+
+/// The objects the automatic download is built over.
+#[derive(Debug, Clone)]
+pub struct AutoWiring {
+    /// The open store, migrated with [`Downloads::set`].
+    pub database: Arc<Database>,
+    /// The session whose user owns the ledger and whose sign-in a check needs.
+    pub session: Arc<Session>,
+    /// The one HTTP client of the app: the chapters are listed through it.
+    pub http: Arc<Http>,
+    /// The device whose lifecycle makes a check due.
+    pub device: Arc<Device>,
+}
+
+impl AutoDownload {
+    /// Builds the automatic download over the downloads object and the objects it reads.
+    #[must_use]
+    pub fn build(downloads: Arc<Downloads>, wiring: AutoWiring) -> Self {
+        let scopes: Arc<dyn Scopes> = Arc::new(SessionScopes::new(Arc::clone(&wiring.session)));
+        let ports = AutoPorts {
+            ledger: Arc::new(StoredLedger::new(wiring.database, Arc::clone(&scopes))),
+            listing: Arc::new(HttpListing::new(Arc::clone(&wiring.http))),
+            standings: Arc::new(SessionStanding::new(
+                wiring.session,
+                Arc::clone(&wiring.http),
+            )),
+            signals: Arc::new(DeviceSignals::new(wiring.device, Arc::clone(&wiring.http))),
+            reach: Arc::new(HttpReach::new(wiring.http)),
+            scopes,
+        };
+        Self::new(downloads, ports)
     }
 }
 

@@ -80,6 +80,13 @@ pub trait Catalog: Send + Sync + fmt::Debug {
     /// [`StoreFailure`] when the cache could not answer.
     fn book_of(&self, chapter: &ChapterId) -> Result<Option<BookId>, StoreFailure>;
 
+    /// Whether this device has the book in its cache: a book the check of new chapters queues for
+    /// must still be there when the record is written.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the cache could not answer.
+    fn knows_book(&self, book: &BookId) -> Result<bool, StoreFailure>;
+
     /// A page of the chapter list of a book, from `cursor` (`None`: the first page). A list that
     /// came from the cache because the server was unreachable is
     /// [`CatalogError::NeedsConnection`]: it may be a part.

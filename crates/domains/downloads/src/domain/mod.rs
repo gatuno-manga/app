@@ -1,5 +1,6 @@
 //! The domain of the crate: the state machine, the records and the ports.
 
+pub mod auto;
 pub mod error;
 pub mod file;
 pub mod limits;
@@ -10,6 +11,11 @@ pub mod rules;
 pub mod state;
 pub mod transfer;
 
+pub use crate::domain::auto::{
+    BATCH, Baseline, Decision, Known, Ledger, Listed, Listing, ListingError, Listings, Readiness,
+    Recorded, Setting, Signal, SignalWatch, Signals, Since, Standing, Standings, Tracked, Wanted,
+    decide,
+};
 pub use crate::domain::error::{CatalogError, DownloadError, StoreFailure};
 pub use crate::domain::file::{ByteCount, FileName, FileRecord, Finished, InvalidFileName};
 pub use crate::domain::limits::{Limits, MIN_FREE};

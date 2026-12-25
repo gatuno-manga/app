@@ -12,8 +12,8 @@ use std::sync::{Arc, OnceLock};
 use bytes::Bytes;
 use gatuno_core::{ErrorCode, ServerAddress, ServerOrigin, UserId};
 use gatuno_http::{
-    Config, Http, HttpError, Reachability, ReplyFuture, SentRequest, TransportFailure,
-    WireResponse, endpoint,
+    Answer, Config, Http, HttpError, Reachability, ReplyFuture, Resolved, SentRequest,
+    TransportFailure, WireResponse, endpoint,
 };
 use gatuno_session::{
     Clock, Cookies, RefreshOutcome, RefreshPort, Secret, Session, TestAuth, TestWiring, Token,
@@ -364,6 +364,41 @@ fn errors_without_a_data_field_are_a_failure() {
 fn an_empty_errors_list_beside_the_data_is_a_success() {
     let body = r#"{"errors":[],"data":{"books":{"data":[{"id":"book-1"}]}}}"#;
     assert_eq!(run!(asked_with(200, body)), Ok(books()));
+}
+
+/// What the partial call returns when the server answers 200 with `body`.
+async fn asked_partially(body: &str) -> Result<Answer<Data>, HttpError> {
+    let api = HttpMock::start().await;
+    answers(api.server(), endpoint::GRAPHQL, json_answer(200, body)).await;
+    let Ok(app) = try_real(&api.uri()) else {
+        return Err(HttpError::InvalidRequest);
+    };
+    app.http.graphql_partial(QUERY, &variables()).await
+}
+
+#[test]
+fn the_partial_call_returns_the_data_beside_errors_and_says_so() {
+    let body = r#"{"errors":[{"message":"partial"}],"data":{"books":{"data":[{"id":"book-1"}]}}}"#;
+    let answer = run!(asked_partially(body)).expect("data");
+    assert_eq!(answer.data, books());
+    assert_eq!(answer.resolved, Resolved::Partial);
+}
+
+#[test]
+fn the_partial_call_says_whole_for_an_answer_with_no_errors() {
+    let answer = run!(asked_partially(BOOKS)).expect("data");
+    assert_eq!(answer.resolved, Resolved::Whole);
+}
+
+#[test]
+fn the_partial_call_still_fails_for_errors_with_no_data_and_for_a_malformed_answer() {
+    let none = r#"{"errors":[{"message":"Syntax Error"}],"data":null}"#;
+    assert_eq!(run!(asked_partially(none)).err(), Some(HttpError::Graphql));
+    let wrong = r#"{"data":{"other":1}}"#;
+    assert_eq!(
+        run!(asked_partially(wrong)).err(),
+        Some(HttpError::Malformed)
+    );
 }
 
 #[test]

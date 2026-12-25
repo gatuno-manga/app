@@ -3,6 +3,7 @@
 //! What a caller asks of the queue, and the file transfer that runs it. It reaches the store,
 //! `content`, the server and the disk only through the ports of `domain`.
 
+mod auto;
 mod downloads;
 mod engine;
 mod operations;
@@ -11,6 +12,9 @@ mod reconcile;
 mod task;
 mod watch;
 
+pub use crate::application::auto::{
+    AutoDownload, AutoPorts, Following, Outcome, STALE_AFTER, WORKER_BUDGET,
+};
 pub use crate::application::downloads::{Applied, Downloads, Ports};
 pub use crate::application::engine::{AlreadyRunning, Drained, Engine, Gear};
 pub use crate::application::operations::Cancelled;
