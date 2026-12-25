@@ -78,7 +78,7 @@ async fn next<T: PartialEq + Send + Sync>(
 mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    use gatuno_testkit::block_on;
+    use tokio::runtime::Builder;
 
     use super::{Arc, Reader, Watch, watch};
 
@@ -96,6 +96,8 @@ mod tests {
         revision.send_modify(|count| *count += 1);
         drop(revision);
 
-        assert_eq!(block_on(watched.changed()).ok(), Some(Some(1)));
+        let runtime = Builder::new_current_thread().build().ok();
+        let told = runtime.map(|runtime| runtime.block_on(watched.changed()));
+        assert_eq!(told, Some(Some(1)));
     }
 }
