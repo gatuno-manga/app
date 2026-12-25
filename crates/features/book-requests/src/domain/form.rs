@@ -252,7 +252,7 @@ fn has_host(place: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Field, FieldState, FormState, Stage, SubmitError, url_state};
+    use crate::domain::form::{Field, FieldState, FormState, Stage, SubmitError, url_state};
 
     fn ready() -> FormState {
         let mut form = FormState::empty();

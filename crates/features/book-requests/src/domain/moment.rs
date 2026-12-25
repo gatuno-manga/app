@@ -97,7 +97,7 @@ fn days_of([year, month, day]: [i64; 3]) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
-    use super::Moment;
+    use crate::domain::Moment;
 
     fn millis(text: &str) -> Option<i64> {
         Moment::parse(text).map(Moment::as_millis)
