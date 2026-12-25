@@ -105,3 +105,14 @@ object ShellIcons {
     val Browse: ImageVector get() = BookOpenIcon
     val Back: ImageVector get() = ArrowLeftIcon
 }
+
+/** Lucide `file-text` (ISC), for a document the app does not open. */
+internal val FileTextIcon: ImageVector =
+    lucide(
+        "FileText",
+        "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z",
+        "M14 2v4a2 2 0 0 0 2 2h4",
+        "M10 9H8",
+        "M16 13H8",
+        "M16 17H8",
+    )

@@ -4,6 +4,8 @@
     <string name="reader_load_processing">This chapter is still being processed and is not yet available for reading.</string>
     <string name="reader_load_processing_failed">This chapter encountered an error during processing and cannot be read.</string>
     <string name="reader_reading_deferred_document_message">PDF and EPUB support is coming soon.</string>
+    <string name="reader_reading_deferred_document_format">Format: %1$s</string>
+    <string name="reader_reading_deferred_document_format_unknown">Unknown</string>
     <string name="reader_reading_page_progress">Page %1$d of %2$d · %3$d%%</string>
     <string name="reader_reading_bar_previous">Previous</string>
     <string name="reader_reading_bar_next">Next</string>
