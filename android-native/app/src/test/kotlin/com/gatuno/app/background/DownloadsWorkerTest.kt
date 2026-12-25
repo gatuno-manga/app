@@ -122,4 +122,15 @@ class DownloadsWorkerTest {
             assertEquals(Result.retry(), worker().doWork())
             assertEquals(4, downloads.calls.count { it == "runQueue" })
         }
+
+    @Test
+    fun a_work_watch_that_closes_before_it_emits_is_handed_back_to_work_manager() =
+        runTest {
+            start.answer(CoreInit.Ready(core))
+            downloads.finish(QueueEnd.DRAINED)
+            downloads.closesWorkBeforeEmitting = true
+
+            assertEquals(Result.retry(), worker().doWork())
+            assertEquals(listOf("runQueue"), downloads.calls)
+        }
 }

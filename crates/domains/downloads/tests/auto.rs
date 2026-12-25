@@ -9,13 +9,15 @@
 
 pub mod common;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gatuno_core::{BookId, ChapterId};
 use gatuno_device::{AppState, ElapsedRealtime};
 use gatuno_downloads::{
-    BATCH, Baseline, Known, Listed, Outcome, Readiness, Request, STALE_AFTER, Selection, Setting,
-    Since, State, Tracked, WORKER_BUDGET, Wanted, decide,
+    BATCH, Baseline, Known, Ledger, Listed, Outcome, Readiness, Request, STALE_AFTER, Selection,
+    Setting, Since, State, Tracked, WORKER_BUDGET, Wanted, decide,
 };
 use gatuno_http::Reachability;
 use gatuno_testkit::block_on_paused;
@@ -397,6 +399,93 @@ fn a_queued_chapter_is_of_the_user_and_pins_the_cover_of_its_book() {
             rig.pins.held(),
             vec![(akira.as_str().to_owned(), format!("download:{}", user('1')))]
         );
+    });
+}
+
+/// Runs `act` the first time the server gets a request, and not again.
+fn once(rig: &Check, act: impl Fn() + Send + Sync + 'static) {
+    let fired = AtomicBool::new(false);
+    rig.server.during(move || fire(&fired, &act));
+}
+
+fn fire(fired: &AtomicBool, act: &dyn Fn()) {
+    if !fired.swap(true, Ordering::SeqCst) {
+        act();
+    }
+}
+
+/// Another user signs in.
+fn switching(users: &Arc<Users>, tail: char) -> impl Fn() + Send + Sync + use<> {
+    let users = Arc::clone(users);
+    move || users.sign_in(&user(tail))
+}
+
+/// The book is turned off and on again.
+fn flipping(ledger: &Arc<dyn Ledger>, book: &BookId) -> impl Fn() + Send + Sync + use<> {
+    let (ledger, book) = (Arc::clone(ledger), book.clone());
+    move || {
+        ledger.turn_off(&book).expect("off");
+        ledger.turn_on(&book).expect("on");
+    }
+}
+
+#[test]
+fn a_user_switch_during_the_check_ends_it_and_writes_nothing_under_the_new_owner() {
+    block_on_paused(async {
+        let users = Users::guest();
+        users.sign_in(&user('1'));
+        let rig = build(Sign::SignedIn, Address::Set, Some(users.clone()));
+        let akira = numbered(1);
+        rig.publish(&akira, &[(1, READY)]);
+        rig.auto.set(&akira, Setting::Enabled).await.expect("set");
+        rig.publish(&akira, &[(1, READY), (2, READY)]);
+        once(&rig, switching(&users, '2'));
+        assert_eq!(
+            rig.auto.check_if_stale(STALE_AFTER).await,
+            Outcome::SessionChanged
+        );
+        assert!(queued(&rig).is_empty());
+        assert!(rig.ledger.tracked().expect("tracked").is_empty());
+        // The check cut short is not a check of the next user: it is not skipped for the hour.
+        assert_eq!(rig.auto.check_if_stale(STALE_AFTER).await, Outcome::Done(0));
+        // Nor did it record anything for the first: the chapter is still new for them.
+        users.sign_in(&user('1'));
+        assert_eq!(rig.auto.check_within(WORKER_BUDGET).await, Outcome::Done(1));
+        assert_eq!(queued(&rig), vec![2]);
+    })
+    .expect("runtime");
+}
+
+#[test]
+fn a_book_turned_off_and_on_again_while_the_check_reads_it_gets_nothing() {
+    run(async {
+        let rig = check();
+        let akira = numbered(1);
+        rig.publish(&akira, &[(1, READY)]);
+        rig.auto.set(&akira, Setting::Enabled).await.expect("set");
+        rig.publish(&akira, &[(1, READY), (2, READY)]);
+        once(&rig, flipping(&rig.ledger, &akira));
+        assert_eq!(rig.auto.check_book(&akira).await, Outcome::Done(0));
+        assert!(queued(&rig).is_empty());
+        // The new turn-on takes its own baseline, so the chapter that was new is not queued.
+        assert_eq!(rig.auto.check_book(&akira).await, Outcome::Done(0));
+        assert!(queued(&rig).is_empty());
+    });
+}
+
+#[test]
+fn a_book_with_a_chapter_that_failed_to_resolve_takes_no_baseline() {
+    run(async {
+        let rig = check();
+        let akira = numbered(1);
+        rig.publish(&akira, &[(1, READY), (2, READY)]);
+        rig.server.resolve(&akira, Resolver::NullElement);
+        rig.auto.set(&akira, Setting::Enabled).await.expect("set");
+        // Left out of the answer: nothing was baselined from the partial list.
+        rig.server.resolve(&akira, Resolver::Works);
+        assert_eq!(rig.auto.check_book(&akira).await, Outcome::Done(0));
+        assert_eq!(rig.auto.check_book(&akira).await, Outcome::Done(0));
+        assert!(queued(&rig).is_empty());
     });
 }
 

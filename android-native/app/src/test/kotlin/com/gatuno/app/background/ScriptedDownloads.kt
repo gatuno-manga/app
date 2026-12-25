@@ -31,6 +31,9 @@ internal class ScriptedDownloads(
     /** Called after each run ended, with the work the queue asks for then left in [workNow]. */
     var afterRun: (ScriptedDownloads) -> Unit = {}
     val workListeners = mutableListOf<QueueWorkListener>()
+
+    /** Makes the work watch end before it emits, as Rust does when it closes the stream. */
+    var closesWorkBeforeEmitting = false
     val periodicListeners = mutableListOf<PeriodicCheckListener>()
     private val checking = CompletableDeferred<CheckEnd>()
 
@@ -83,7 +86,7 @@ internal class ScriptedDownloads(
 
     override fun subscribeQueueWork(listener: QueueWorkListener): Subscription {
         workListeners += listener
-        listener.value(workNow)
+        if (closesWorkBeforeEmitting) listener.closed() else listener.value(workNow)
         return FakeSubscription()
     }
 }
