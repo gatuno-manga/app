@@ -11,10 +11,11 @@ use gatuno_core::{ChapterId, RequestScope};
 
 use crate::application::downloads::Downloads;
 use crate::application::engine::Shared;
+use crate::application::pauses::Paused;
 use crate::domain::{
-    Body, ByteCount, DownloadError, Event, Failure, FetchFailure, FileRecord, Finished, Incoming,
-    Limits, Partial, PlanFailure, Progress, Source, Verdict, Waiting, WriteFailure, has_room,
-    is_complete, needed,
+    Body, ByteCount, DownloadError, Event, Failure, FetchFailure, FileName, FileRecord, Finished,
+    Incoming, Limits, Link, Owner, Partial, PlanFailure, Progress, Source, Verdict, Waiting,
+    WriteFailure, has_room, is_complete, needed,
 };
 
 /// Why the work of a chapter stops before its end.
@@ -22,7 +23,7 @@ use crate::domain::{
 pub(super) enum Stop {
     /// The chapter fails with a reason.
     Failed(Failure),
-    /// The server cannot be reached: the chapter waits for it.
+    /// The server, or the host of a file, cannot be reached: the chapter waits for it.
     Offline,
     /// The rule of the book type no longer allows the next file (`DOWN-G4`): the chapter waits
     /// for the unmetered network, with the files it finished kept.
@@ -113,6 +114,16 @@ impl Task {
 
     fn limits(&self) -> &Limits {
         &self.shared.limits
+    }
+
+    fn paused(&self) -> Paused {
+        (Owner::of(self.scope.user_id()), self.chapter.clone())
+    }
+
+    /// Whether the server answers. A request that finds the server gone says so before it fails, so
+    /// one that could not connect while this holds was to another host.
+    fn has_server(&self) -> bool {
+        self.shared.gear.reach.watch().current() == Link::Reachable
     }
 
     /// A write is dropped when the session it started in is over (a sign-out or a server
@@ -221,8 +232,24 @@ impl Task {
         whole
             .then_some(())
             .ok_or(Try::Again(FetchFailure::Unknown))?;
-        partial.finish(&source.name).await.map_err(Try::written)
+        finish(self, partial, source.name.clone()).await
     }
+}
+
+/// Gives the file its final name in a task of its own, which goes on when the transfer is stopped:
+/// what was handed to the disk cannot be taken back, and it can bring the directory of a chapter back
+/// after a delete removed it (#864). So the end of it sweeps, and the run waits for it.
+async fn finish(task: &Task, partial: Box<dyn Partial>, name: FileName) -> Result<ByteCount, Try> {
+    let held = Arc::clone(&task.shared.finishing).read_owned().await;
+    let (shared, chapter) = (Arc::clone(&task.shared), task.chapter.clone());
+    let named = tokio::spawn(async move {
+        let _held = held;
+        let done = partial.finish(&name).await;
+        shared.downloads.sweep_deleted(&chapter);
+        done
+    });
+    let done = named.await.unwrap_or(Err(WriteFailure::Other));
+    done.map_err(Try::written)
 }
 
 /// Bytes held back for a file in transfer; dropping it gives them back.
@@ -303,7 +330,9 @@ async fn transfer(task: &Task, source: &Source) -> Result<(), Stop> {
         length,
     };
     let stored = task.downloads().complete(&task.chapter, &done);
-    stored.map_err(|error| refused(&error))
+    stored.map_err(|error| refused(&error))?;
+    task.downloads().pauses.forget(&task.paused());
+    Ok(())
 }
 
 /// The file with the tries it has (`DOWN-C12`: three in all).
@@ -342,10 +371,26 @@ fn settle(task: &Task, ended: Result<(), Stop>) {
         Err(Stop::Held) => Some(Event::Blocked(Waiting::UnmeteredNetwork)),
         Ok(()) | Err(Stop::Dropped) => None,
     };
+    // Before the state is stored: the gate must not see the chapter wait with no pause.
+    rest(task, ended);
     if let Some(event) = event.filter(|_| task.guard().is_ok()) {
-        task.downloads().report(&task.chapter, event).ok();
+        let reported = task.downloads().report(&task.chapter, event);
+        // Deleted meanwhile: the pause it was just given is of no chapter.
+        let gone = reported == Err(DownloadError::NoDownload);
+        gone.then(|| task.downloads().pauses.forget(&task.paused()));
     }
     sweep(task);
+}
+
+/// Pauses the chapter when a host that is not the server could not be reached (#864), and ends the
+/// pauses of one that ended.
+fn rest(task: &Task, ended: Result<(), Stop>) {
+    let pauses = &task.downloads().pauses;
+    match ended {
+        Err(Stop::Offline) if task.has_server() => pauses.grow(task.paused(), task.limits()),
+        Ok(()) | Err(Stop::Failed(_)) => pauses.forget(&task.paused()),
+        _ => (),
+    }
 }
 
 /// A chapter nobody has a record of has no files: a write that came after the delete is removed.
@@ -353,7 +398,5 @@ fn settle(task: &Task, ended: Result<(), Stop>) {
 /// a change of user the current owner has no record of a chapter another user finished, and that
 /// user's files stay (#761).
 fn sweep(task: &Task) {
-    if !task.downloads().held_by_anyone(&task.chapter) {
-        task.shared.files().remove_chapter(&task.chapter);
-    }
+    task.downloads().sweep_deleted(&task.chapter);
 }

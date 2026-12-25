@@ -8,11 +8,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use futures_util::FutureExt;
 use futures_util::future::{BoxFuture, Shared, WeakShared};
 
+use gatuno_core::RequestScope;
+
 use crate::ImageError;
 
 type Answer = Result<PathBuf, ImageError>;
 type Flight = Shared<BoxFuture<'static, Answer>>;
-/// What one download is for. Requests with the same route share it.
+/// What one download is for.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Route {
     /// An image of the cover store: its key and the source asked for, because a new source
@@ -31,8 +33,18 @@ pub enum Route {
     },
 }
 
+/// A download and the session it runs in. Requests with the same one share the download; those of
+/// another session start their own, because the first ends with nothing when its session does.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Asked {
+    /// What it is for.
+    pub route: Route,
+    /// The session.
+    pub scope: RequestScope,
+}
+
 type Weak = WeakShared<BoxFuture<'static, Answer>>;
-type Running = HashMap<Route, Weak>;
+type Running = HashMap<Asked, Weak>;
 
 /// The downloads in progress. It holds no flight alive: each caller holds one handle, and the
 /// download is dropped with the last of them.
@@ -46,45 +58,45 @@ impl Flights {
         self.running.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Waits for the running flight of `route`, or starts `download` when there is none.
-    pub async fn join<F>(self: &Arc<Self>, route: Route, download: F) -> Answer
+    /// Waits for the running flight of `asked`, or starts `download` when there is none.
+    pub async fn join<F>(self: &Arc<Self>, asked: Asked, download: F) -> Answer
     where
         F: Future<Output = Answer> + Send + 'static,
     {
-        self.handle(route, download).await
+        self.handle(asked, download).await
     }
 
-    fn handle<F>(self: &Arc<Self>, route: Route, download: F) -> Flight
+    fn handle<F>(self: &Arc<Self>, asked: Asked, download: F) -> Flight
     where
         F: Future<Output = Answer> + Send + 'static,
     {
         let mut running = self.running();
         running.retain(alive);
-        let found = running.get(&route).and_then(Weak::upgrade);
-        let flight = found.unwrap_or_else(|| self.start(route.clone(), download));
-        running.extend(flight.downgrade().map(|weak| (route, weak)));
+        let found = running.get(&asked).and_then(Weak::upgrade);
+        let flight = found.unwrap_or_else(|| self.start(asked.clone(), download));
+        running.extend(flight.downgrade().map(|weak| (asked, weak)));
         flight
     }
 
-    fn start<F>(self: &Arc<Self>, route: Route, download: F) -> Flight
+    fn start<F>(self: &Arc<Self>, asked: Asked, download: F) -> Flight
     where
         F: Future<Output = Answer> + Send + 'static,
     {
-        landing(Arc::clone(self), route, download).boxed().shared()
+        landing(Arc::clone(self), asked, download).boxed().shared()
     }
 }
 
-fn alive(_: &Route, flight: &mut Weak) -> bool {
+fn alive(_: &Asked, flight: &mut Weak) -> bool {
     flight.upgrade().is_some()
 }
 
 /// The download, taken off the list when it ends, so a later request starts again.
 async fn landing(
     flights: Arc<Flights>,
-    route: Route,
+    asked: Asked,
     download: impl Future<Output = Answer>,
 ) -> Answer {
     let answer = download.await;
-    flights.running().remove(&route);
+    flights.running().remove(&asked);
     answer
 }

@@ -577,17 +577,19 @@ the listener interface of its value and passes its `Watch<T>` to
   everything, the collector fails with the gate's `ErrorCode`. One that
   started goes on when the gate closes later.
 
-**Who calls the entries.** `session`, `http` and `device` cannot depend on
-each other, so the lifecycle entries of `session` and `http` need a caller.
+**Who calls the entries.** `session`, `http` and `images` cannot depend on
+`device`, so their lifecycle and network entries need a caller.
 The app crate is that caller, in its `wiring` module (#588). It watches the
 lifecycle and network values of `device` and the reachability of `http`, and
-calls five entries:
+calls six entries:
 
 - A change to background calls the pause entry of `session`.
 - A change to foreground calls the "resumed" entry of `http` first and the
   resume entry of `session` second.
 - A change of the network value calls the "network changed" entry of `http`.
   Changes less than 1 s apart give one call, made 1 s after the last of them.
+  The "network changed" entry of `images` comes second, unless the device is left
+  with no network (#878).
 - Each change of reachability to reachable, the first value included, calls
   the "server is reachable again" entry of `session`, because `session` cannot
   depend on `http`. A change to unreachable calls nothing.
@@ -774,8 +776,9 @@ a change between two networks of the same kind is a new value. `DeviceValues`
 starts in two steps (#652), because an Activity that asks for `Core` is already
 started while `Core` is being built. The application class registers the count
 of started Activities before any Activity starts. The accessor builds `Core`
-with the lifecycle of that moment as its start value and then hands the
-`Device` object to `DeviceValues`, once per process, on the thread that built
+with the lifecycle and the default network of that moment as its start values (a
+network that cannot be read counts as metered, #864) and then hands the `Device`
+object to `DeviceValues`, once per process, on the thread that built
 `Core` and whoever asked first, a Worker or an Activity. A change that happened
 during the build is reported then, with the time it happened at. An Activity
 the system recreates for a configuration change (a rotation, the dark theme)
@@ -988,27 +991,50 @@ and it blocks #496.
   it only changes records, and the queue value then asks the shell for a run.
   - *Held chapters, process alive* (`DOWN-C13`, `DOWN-O3`). It wakes on a change
     of the server, the rules, the network or the user, and lets go of what may
-    go; it has no timer of its own, and the only probe is the one of `http`. A
-    chapter whose rule is relaxed while the server is away changes its cause and
-    is not ready in between. With no network at all the rule lets nothing go
-    (`Verdict::Undecided`), or a chapter would start each time mobile data drops.
+    go; the only probe is the one of `http`, and the only timer is that of the
+    pauses below. A chapter whose rule is relaxed while the server is away
+    changes its cause and is not ready in between. With no network at all the
+    rule lets nothing go (`Verdict::Undecided`), or a chapter would start each
+    time mobile data drops.
   - *Held chapters, process gone.* The shell keeps one unique work per cause:
     `downloads-held` waits for a connection (`CONNECTED`, roaming included, since
     the rules know only metered and unmetered) and `downloads-held-unmetered` for
     an unmetered network (`UNMETERED`, the same capability `device` reads). No
     constraint stands for the server, so the Worker of a held work that finds
-    the queue still held for its cause answers "retry": after 30 seconds, then
-    twice as long each time, up to 5 hours. These are the earliest times: the
-    system may leave a work that is due waiting for others, up to half an hour.
-    A work in its backoff is kept when
-    the queue goes on and is held again, and is cancelled when the queue is idle.
-    At most one more waits behind one that runs.
-  - *No loop between held and starting.* The server seems to answer in a new
-    process until the first check, so with every chapter held both the run and
-    `follow` wait for that check (`Reach::settled`, one timeout at most), and the
-    reconcile of a run leaves a held chapter held. A short run that lets nothing
-    go changes no value, enqueues nothing and shows no notification: the summary
-    says how many chapters are held, and those do not count as active.
+    the queue still held for its cause leaves a new work behind it: after 30
+    seconds, then twice as long each time, up to 5 hours. It does not answer
+    "retry": WorkManager can then cancel the next job of the work and count it as
+    scheduled, when anything else is enqueued or cancelled as the run ends, and
+    the chapters stayed held until the app was opened (#864). A failed init and
+    a queue that keeps filling up leave a later work too, under the name
+    `downloads-queue-again`, so that nothing enqueued to run now waits behind it.
+    These are the earliest times: the system may leave a work that is due waiting
+    for others, up to half an hour. A work that waits is kept when the queue goes
+    on and is held again, and is cancelled when the queue is idle. At most one
+    more waits behind one that runs. A held work that finds another run live
+    learned nothing of its cause and leaves the notification alone. It comes back
+    with waits that grow too, and gives way to one with the first wait when the
+    queue is next held (#864).
+  - *No loop between held and starting, when the server is away.* The server
+    seems to answer in a new process until the first check, so with every
+    chapter held both the run and `follow` wait for that check
+    (`Reach::settled`, one timeout at most), and the reconcile of a run leaves a
+    held chapter held. A short run that lets nothing go changes no value,
+    enqueues nothing and shows no notification: the summary says how many
+    chapters are held, and those do not count as active.
+  - *A pause when another host is away* (#864). Images can be on a host that is
+    not the server. Its failures say nothing of the server and do not feed the
+    reachability, so a chapter that waits for such a host would be let go at
+    once, plan and fail again, without end. It is held by the connection too,
+    and goes on after a pause: 30 seconds, then twice as long each time in a
+    row, up to one hour (`Limits::host_pause`). A file that arrives starts them
+    over. The pauses are of a chapter of a user and live in memory
+    (`application/pauses.rs`); `follow` waits for the next one to pass, so no
+    run, no service and no notification is kept up for it. A failure while the
+    server is away gives no pause, and any change of the reachability lifts them
+    all, so a chapter that waited for its own server goes on as soon as that is
+    back. A chapter the user resumes starts at once. With the process gone the
+    held work above does the same with its waits.
   - *Lost files* (`DOWN-C21`). `Downloads::check_files` compares every done record
     of every owner with the disk at each start, on a blocking thread, in pages of
     50 records; it holds no lock while it reads the files, deletes nothing, and
@@ -1057,8 +1083,11 @@ and it blocks #496.
   signed out or with no server); `stop` and `stop_check` end a check before its
   next book. One full check runs at a time, but it holds the others off for one
   request only, so a book turned on meanwhile takes its baseline after the
-  request that runs, not after the check (#772). The shell follows the value
-  `subscribe_periodic_check` and schedules one unique periodic work every 6
+  request that runs, not after the check (#772). A check notes an `Intent` for
+  each of its books as it starts, as "Download all" does (below): the cancel of
+  the notification, or a pause or a delete of the book, stops what it has not
+  queued yet, and those chapters stay new for the next check (#864). The shell
+  follows the value `subscribe_periodic_check` and schedules one unique periodic work every 6
   hours on a connected network while it is `Needed`, and cancels it when it is
   `NotNeeded`. The rule of a book type is read from the cache of `content`, or
   from the record of the chapter when `content` does not have it.
@@ -1076,7 +1105,10 @@ and it blocks #496.
   delete or a pause of the book, from any screen, and the cancel of the
   notification stop every one about it at the moment they are asked for, whether
   its list is still being read or its records are being written, and a chapter
-  deleted meanwhile is left out. `Downloads::apply_each` goes on past a chapter
+  deleted meanwhile is left out. The other way round, what starts downloads
+  waits until every pause and delete asked for before it, from any screen, is
+  carried out (`Intent::after_stops`, #864): a book deleted and downloaded again
+  right away ends up downloaded. `Downloads::apply_each` goes on past a chapter
   that fails and tells the watchers once. A chapter that is ready is shown as
   waiting for the connection while the server is out of reach, also before a run
   of the queue has stored that. A delete is described (chapters and bytes) and
@@ -1808,23 +1840,41 @@ above (#378).
   book, or any other image by its source. A cover whose new source fails to
   load answers with the old file. A request fails only when nothing is stored:
   too large, not an image, unreachable, or a miss for every other cause.
-- Requests for one image share one download. A cancelled call stops it only
+- Requests for one image in one session share one download; a user who signs in
+  starts their own. A cancelled call stops it only
   when no other call waits for it: the request runs through
   `Gate::run_cancellable`, while every other command finishes whatever happens
   to its caller.
-- An image that got no answer loads again after a reconnection, on the screen
-  that stayed open (#865). `images` notes each such download with the
-  reachability and the session it had, and the `mayAskAgain` command waits on
-  them: it answers true once per reconnection, so a server that comes and goes
-  gives one request per image on screen each time and no loop, and a timeout on
-  a server that answers gives none. It answers false at once for an image that
-  was answered (refused, too large, not an image, not decodable), and after a
-  change of user. A 502, 503 or 504 counts as no answer. At most
-  `MAX_LIMITED_DOWNLOADS` such images download at once, and one whose slot left
-  the screen gives up its wait. An image of another host has no reachability
-  of its own and waits for the server's. The image atoms make the new request
-  when told, keep their error tile or fallback until the picture is there, and
-  hold no timer, count or reachability.
+- An image that got no answer loads again after a reconnection or a change of
+  network, on the screen that stayed open (#865, #878). `images` notes each such
+  download, at most `MAX_UNANSWERED`, with the reachability and the session it
+  had, and the `mayAskAgain` command waits on them: it answers true once per
+  reconnection, and once per change of network when the server answers on the
+  new one. It answers true at once when another slot of the image stored the
+  file meanwhile, and false at once for an image that was answered (refused, too
+  large, not an image), and after a change of user. A 502, 503 or 504 counts as
+  no answer. One whose slot left the screen gives up its wait. The image atoms
+  make the new request when told, keep their error tile or fallback until the
+  picture is there, and hold no timer, count or reachability.
+- What one reconnection or change of network lets through is a round. A timeout
+  on a server that still passes the health check brings no reconnection, and so
+  no round. When the requests of a round overload the server or the link until
+  the health check misses too, the round brings the next reconnection itself:
+  that is a loop, and only the pause between rounds slows it. A round fails when
+  an image of it got no answer and the check that this starts misses, whatever
+  the others got. The next round starts 10 s after the last such failure, then
+  20 s and so on to 5 min (`ROUND_PAUSES`). A round that succeeds, 10 min with
+  no failure or another user ends the pauses, and the first round never waits.
+- An image that gets no answer while the check passes is its own problem: it
+  waits by the same steps by itself and puts no other image off. From then on
+  its failures count for it alone, until it is answered. This also slows the
+  images of a phone that hops between networks. The clock of all pauses stops
+  while the device is in deep sleep.
+- At most `MAX_LIMITED_DOWNLOADS` images asked for again download at once. Those
+  of other hosts, together, have as many places and one pause between rounds of
+  their own, so a host that is down holds up no cover, but can hold up the
+  images of another such host. Such a host has no reachability of its own: its
+  images wait for the server's.
 - `images` keeps the pin owners of each cover. Only unpinned files count toward
   the 200 MB.
 - The page request takes a page (resource id and source) and answers with a

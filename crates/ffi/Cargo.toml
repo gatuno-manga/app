@@ -56,7 +56,7 @@ gatuno-http = { path = "../capabilities/http", version = "0.1.0", features = ["t
 gatuno-session = { path = "../capabilities/session", version = "0.1.0", features = ["test-support"] }
 gatuno-store = { path = "../capabilities/store", version = "0.1.0", features = ["test-support"] }
 tempfile.workspace = true
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["sync", "test-util"] }
 toml.workspace = true
 
 [features]

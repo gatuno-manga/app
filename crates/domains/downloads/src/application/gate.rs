@@ -2,6 +2,8 @@
 //! The run of the engine asks for its whole queue; with no run live, `follow.rs` asks for the
 //! chapters that are held.
 
+use tokio::time::Instant;
+
 use crate::application::engine::Shared;
 use crate::domain::{Event, Link, Queued, Record, State, Terms, Verdict, Waiting};
 
@@ -47,11 +49,13 @@ const fn gated(state: State, server: Link, verdict: Verdict) -> Option<Event> {
 }
 
 impl Shared {
-    /// Holds or lets go each chapter of `queue`.
-    pub(super) fn gate(&self, queue: &[Record], server: Link) {
+    /// Holds or lets go each chapter of `queue`, as things are `now`.
+    pub(super) fn gate(&self, queue: &[Record], (server, now): (Link, Instant)) {
         let terms = self.gear.policy.current();
+        let free = |record: &&Record| !self.is_paused(record, now);
         let due = queue
             .iter()
+            .filter(free)
             .filter_map(|record| Some((&record.chapter, self.event_for(record, (server, terms))?)));
         // An event the state refuses is of a chapter that was paused, deleted or let go meanwhile.
         due.for_each(|(chapter, event)| self.downloads.report(chapter, event).map_or((), drop));
@@ -59,9 +63,16 @@ impl Shared {
 
     /// [`Shared::gate`] for the held chapters of the user of the session alone: a chapter that is
     /// ready or running is of a run.
-    pub(super) fn gate_held(&self, server: Link) {
+    pub(super) fn gate_held(&self, seen: (Link, Instant)) {
         let held = self.downloads.ports.records.waiting();
-        self.gate(&held.unwrap_or_default(), server);
+        self.gate(&held.unwrap_or_default(), seen);
+    }
+
+    /// Whether a chapter waits for a host that is not the server, which may answer all the while
+    /// (`pauses.rs`): it stays as it is, whatever the server and the rule say.
+    fn is_paused(&self, record: &Record, now: Instant) -> bool {
+        record.state == State::Queued(Queued::Waiting(Waiting::Connection))
+            && self.downloads.pauses.holds(record, now)
     }
 
     fn event_for(&self, record: &Record, (server, terms): (Link, Terms)) -> Option<Event> {

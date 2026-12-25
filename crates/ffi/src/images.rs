@@ -109,9 +109,10 @@ impl Images {
     }
 
     /// Waits until `resource`, whose [`Images::path`] just failed, may be asked for again: `true`
-    /// when the server answers again after a request that got no answer. `false`, at once, for an
-    /// image that was refused or whose file does not decode, and when the user changed or the core
-    /// refuses commands. Cancelling the call ends the wait.
+    /// when the server answers again, or the network of the device changed, after a request that
+    /// got no answer. While the requests asked again keep failing, the wait grows. `true`, at
+    /// once, when the file is stored by now. `false`, at once, for an image that was refused, and
+    /// when the user changed or the core refuses commands. Cancelling the call ends the wait.
     pub async fn may_ask_again(&self, resource: ImageResource) -> bool {
         let waiting = again(Arc::clone(&self.inner), resource.into());
         self.gate.run_cancellable(waiting).await.unwrap_or(false)

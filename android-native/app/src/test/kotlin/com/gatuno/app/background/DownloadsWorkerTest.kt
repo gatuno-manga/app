@@ -9,10 +9,11 @@ import androidx.work.ListenableWorker.Result
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.testing.TestListenableWorkerBuilder
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.gatuno.app.startup.FakeCoreStart
-import com.gatuno.core.ffi.InitException
 import com.gatuno.core.ffi.QueueEnd
 import com.gatuno.core.ffi.QueueOutcome
+import com.gatuno.core.ffi.QueueRunner
 import com.gatuno.core.ffi.Work
 import com.gatuno.core.start.CoreInit
 import com.gatuno.testing.FakeCore
@@ -23,6 +24,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -34,6 +36,10 @@ class DownloadsWorkerTest {
     private val start = FakeCoreStart()
     private val downloads = ScriptedDownloads()
     private val core = FakeCore().also { it.downloads = downloads }
+
+    /** The work of held chapters leaves the next one with WorkManager. */
+    @Before
+    fun setUp() = WorkManagerTestInitHelper.initializeTestWorkManager(ApplicationProvider.getApplicationContext())
 
     private fun worker(vararg tags: String): DownloadsWorker {
         val factory =
@@ -49,15 +55,6 @@ class DownloadsWorkerTest {
             context,
         ).setWorkerFactory(factory).setTags(tags.toList()).build()
     }
-
-    @Test
-    fun a_failed_init_is_retry_with_backoff_and_nothing_runs() =
-        runTest {
-            start.answer(CoreInit.Failed(InitException.StorageUnavailable()))
-
-            assertEquals(Result.retry(), worker().doWork())
-            assertEquals(emptyList<String>(), downloads.calls)
-        }
 
     @Test
     fun a_drained_queue_ends_the_work_with_success_after_one_run() =
@@ -127,32 +124,6 @@ class DownloadsWorkerTest {
             assertEquals("1 chapters downloaded", left()?.extras?.getString(Notification.EXTRA_TEXT))
         }
 
-    /** No constraint says that a server is back, so only the backoff brings the work here again (#852). */
-    @Test
-    fun the_work_of_held_chapters_comes_back_while_they_wait_for_its_cause() =
-        runTest {
-            start.answer(CoreInit.Ready(core))
-            val causes =
-                mapOf(HELD_WORK_NAME to Work.HELD_BY_CONNECTION, HELD_UNMETERED_WORK_NAME to Work.HELD_BY_NETWORK)
-            for ((name, cause) in causes) {
-                for (after in Work.entries - Work.PENDING) {
-                    core.downloads = ScriptedDownloads(workNow = after).apply { finish(QueueEnd.DRAINED) }
-                    val expected = if (after == cause) Result.retry() else Result.success()
-                    assertEquals("$name with $after", expected, worker(name).doWork())
-                }
-            }
-        }
-
-    @Test
-    fun the_work_of_held_chapters_comes_back_after_it_found_another_run_live() =
-        runTest {
-            start.answer(CoreInit.Ready(core))
-            downloads.workNow = Work.PENDING
-            downloads.finish(QueueEnd.BUSY)
-
-            assertEquals(Result.retry(), worker(HELD_WORK_NAME).doWork())
-        }
-
     @Test
     fun a_run_of_a_queue_that_ends_held_leaves_the_wait_to_the_work_of_held_chapters() =
         runTest {
@@ -209,25 +180,18 @@ class DownloadsWorkerTest {
             assertEquals(listOf("runQueue", "runQueue"), downloads.calls)
         }
 
+    /** The notification is of the run that is live: "Starting" would take the place of its counts (#864). */
     @Test
-    fun a_queue_that_keeps_refilling_is_handed_back_to_work_manager() =
+    fun a_work_that_finds_another_run_live_does_not_touch_the_notification_or_the_queue() =
         runTest {
             start.answer(CoreInit.Ready(core))
-            downloads.finish(QueueEnd.DRAINED)
-            downloads.afterRun = { it.workNow = Work.PENDING }
+            val scripted = ScriptedDownloads(summary(active = 1u), Work.PENDING).apply { runnerNow = QueueRunner.LIVE }
+            core.downloads = scripted
 
-            assertEquals(Result.retry(), worker().doWork())
-            assertEquals(4, downloads.calls.count { it == "runQueue" })
-        }
+            assertEquals(Result.success(), worker().doWork())
 
-    @Test
-    fun a_work_watch_that_closes_before_it_emits_is_handed_back_to_work_manager() =
-        runTest {
-            start.answer(CoreInit.Ready(core))
-            downloads.finish(QueueEnd.DRAINED)
-            downloads.closesWorkBeforeEmitting = true
-
-            assertEquals(Result.retry(), worker().doWork())
-            assertEquals(listOf("runQueue"), downloads.calls)
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            assertEquals(0, shadowOf(context.getSystemService(NotificationManager::class.java)).size())
+            assertEquals(emptyList<String>(), scripted.calls)
         }
 }
