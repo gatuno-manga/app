@@ -71,3 +71,24 @@ fn a_watcher_of_another_chapter_is_not_woken_by_a_change_that_leaves_its_value()
     let waited = run(async { tokio::time::timeout(timeout, watch.changed()).await });
     assert!(waited.is_err());
 }
+
+#[test]
+fn the_chapter_states_of_a_book_are_read_and_watched_in_the_order_queued() {
+    let fixture = shelved();
+    let mut watch = fixture.downloads.watch_chapter_states(&book(AKIRA));
+    assert_eq!(watch.current(), Vec::new());
+    let selection = Selection::Chapters(vec![chapter(2), chapter(1)]);
+    fixture.request(Request::Download, &selection);
+    let queued = vec![(chapter(2), State::QUEUED), (chapter(1), State::QUEUED)];
+    assert_eq!(
+        fixture.downloads.chapter_states(&book(AKIRA)),
+        Ok(queued.clone())
+    );
+    assert_eq!(watch.current(), queued);
+    fixture.report(1, Event::Started);
+    let latest = run(watch.changed()).expect("value");
+    assert_eq!(
+        latest.get(1),
+        Some(&(chapter(1), State::Running(Progress::EMPTY)))
+    );
+}
