@@ -36,6 +36,7 @@ struct Work {
 }
 
 impl Work {
+    /// Drops the submit in flight, if there is one.
     fn cancel(&mut self) {
         self.submit.take().iter().for_each(JoinHandle::abort);
     }
@@ -113,12 +114,11 @@ impl FormScreen {
     }
 
     /// Closes the object: drops the request in flight and makes every later command do nothing.
-    /// The server may still create a request it already received.
+    /// The server may still create a request it already received, so the open lists load again
+    /// when one was in flight.
     pub fn close(&self) {
         self.follower.abort();
-        let mut work = locked(&self.shared.work);
-        work.phase = Phase::Closed;
-        work.cancel();
+        close(&self.shared);
     }
 }
 
@@ -130,6 +130,17 @@ impl Drop for FormScreen {
 
 fn locked(work: &Mutex<Work>) -> MutexGuard<'_, Work> {
     work.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn close(shared: &Shared) {
+    let mut work = locked(&shared.work);
+    work.phase = Phase::Closed;
+    let in_flight = work.submit.is_some();
+    work.cancel();
+    drop(work);
+    if in_flight {
+        shared.ports.hub.tell(&Order::Reload);
+    }
 }
 
 fn when_open(shared: &Shared, act: impl FnOnce(&mut Work)) {
@@ -177,6 +188,11 @@ fn finish(shared: &Shared, (work, turn): (&mut Work, u64), outcome: Result<(), S
 }
 
 /// Creates the request and hands it to the cache and the open lists before the form says "sent".
+///
+/// Known limit: the owner is checked against `scope`, and the client reads the scope and the
+/// token itself when the request starts, with no wait in between. A user replaced by another in
+/// that instant, with no sign-out, would have the draft sent as the other. The answer is dropped
+/// then, but the server has the request; only a client that takes the scope could refuse it.
 async fn create(
     ports: &Ports,
     scope: &RequestScope,

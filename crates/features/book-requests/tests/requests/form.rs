@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use gatuno_book_requests::FormScreen;
 use gatuno_book_requests::domain::{
-    Field, FieldState, FormState, Moment, Refusal, Refusals, Source, Stage, Status, SubmitError,
+    Field, FieldState, FormState, ListState, Load, Moment, More, Refusal, Refusals, Source, Stage,
+    Status, SubmitError,
 };
 use gatuno_core::ErrorCode;
 use gatuno_testkit::HttpMock;
@@ -12,8 +13,9 @@ use gatuno_testkit::wiremock::ResponseTemplate;
 use serde_json::{Value, json};
 
 use crate::common::{
-    ANA_TOKEN, App, CREATE, CREATED, MINE, answered, closed_port, created, entries, fill, held,
-    listed, run, serve_create, serve_list, serve_list_once, settled, store, titles, until,
+    ANA_TOKEN, App, CREATE, CREATED, MINE, answered, closed_port, created, entries, eventually,
+    fill, held, listed, run, serve_create, serve_list, serve_list_once, settled, store, titles,
+    until,
 };
 
 async fn submitted(form: &FormScreen) -> FormState {
@@ -263,5 +265,59 @@ fn a_closed_form_drops_its_request_and_takes_no_command() {
         assert_eq!(form.state(), before);
         assert!(app.owners().is_empty());
         assert_eq!(api.request_count(CREATE).await, 1);
+    });
+}
+
+/// The server may have taken the request that the close dropped.
+#[test]
+fn a_form_closed_during_its_submit_makes_the_open_list_load_again() {
+    run(async {
+        let api = HttpMock::start().await;
+        serve_list_once(&api, listed(&entries(1..2))).await;
+        serve_list(&api, listed(&entries(0..2))).await;
+        serve_create(&api, created().set_delay(Duration::from_secs(5))).await;
+        let app = App::on(&api);
+        let list = app.requests.open_list();
+        settled(&list).await;
+        let form = app.requests.open_form();
+        fill(&form);
+        form.submit();
+        eventually(async || api.request_count(CREATE).await > 0).await;
+        form.close();
+        let state = until(list.watch(), |state| state.requests.len() == 2).await;
+        assert_eq!(titles(&state), ["Book 0", "Book 1"]);
+        // A form with nothing in flight asks for nothing.
+        app.requests.open_form().close();
+        settled(&list).await;
+        assert_eq!(api.request_count(MINE).await, 2);
+    });
+}
+
+/// The whole path of the 401: the client asks for a new token and the refresh fails for now.
+#[test]
+fn a_refresh_that_fails_for_now_is_no_unconfirmed_creation() {
+    run(async {
+        assert_eq!(
+            error_for(ResponseTemplate::new(401)).await,
+            Some(SubmitError::Failed(ErrorCode::Transient))
+        );
+    });
+}
+
+#[test]
+fn a_creation_reloads_a_list_that_had_failed() {
+    run(async {
+        let api = HttpMock::start().await;
+        serve_list_once(&api, ResponseTemplate::new(500)).await;
+        serve_list(&api, listed(&entries(0..2))).await;
+        serve_create(&api, created()).await;
+        let app = App::on(&api);
+        let list = app.requests.open_list();
+        settled(&list).await;
+        submitted(&app.requests.open_form()).await;
+        let whole = |state: &ListState| state.requests.len() > 1;
+        let state = until(list.watch(), whole).await;
+        assert_eq!(state.source, Some(Source::Server));
+        assert_eq!(state.load, Load::Ready(More::Exhausted));
     });
 }

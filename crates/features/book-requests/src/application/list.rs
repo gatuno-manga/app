@@ -168,6 +168,7 @@ fn obey(list: &mut List, order: Order) {
     match (order, load) {
         (Order::Created(scope, request), _) if scope == list.scope => {
             list.state.send_modify(|state| state.insert(request));
+            reload_failed(list, load);
         }
         (Order::LoadMore, Load::Ready(More::Available)) | (Order::Retry, Load::MoreFailed(_)) => {
             ask_next(list);
@@ -179,6 +180,13 @@ fn obey(list: &mut List, order: Order) {
             refresh(list);
         }
         _ => {}
+    }
+}
+
+/// A creation worked, so the server answers again: a list that failed loads with it.
+fn reload_failed(list: &mut List, load: Load) {
+    if matches!(load, Load::Failed(_)) {
+        refresh(list);
     }
 }
 
@@ -214,12 +222,14 @@ fn start_over(list: &mut List) {
 /// The user may have changed. The same user with new roles is the same scope.
 fn follow_session(list: &mut List, user: Option<&UserId>) {
     // Reading the scope can wait for the secret store: what another user sees goes first.
-    if user != list.scope.user_id() {
+    let blanked = user != list.scope.user_id();
+    if blanked {
         list.asked = None;
         list.state.send_replace(ListState::loading());
     }
     let now = list.ports.accounts.scope();
-    if now != list.scope {
+    // The user may be back already: the list was emptied all the same.
+    if blanked || now != list.scope {
         list.scope = now;
         start_over(list);
     }
@@ -271,3 +281,7 @@ fn reject(list: &List, number: u32, failure: Failure) {
     };
     list.state.send_modify(|state| state.load = load);
 }
+
+#[cfg(test)]
+#[path = "list_tests.rs"]
+mod tests;

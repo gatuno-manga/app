@@ -136,6 +136,47 @@ fn a_start_deletes_what_a_sign_out_that_did_not_finish_left() {
     });
 }
 
+#[test]
+fn a_start_as_another_user_deletes_the_rows_of_the_first() {
+    run(async {
+        let api = HttpMock::start().await;
+        serve_list(&api, own).await;
+        let app = App::on(&api);
+        settled(&app.requests.open_list()).await;
+        assert_eq!(app.owners(), [ANA]);
+        let bruno = app.offline(Some(BRUNO_TOKEN));
+        let state = settled(&bruno.requests.open_list()).await;
+        assert_eq!(state.load, Load::Failed(Failure::Offline));
+        assert!(state.requests.is_empty());
+        owned_by(&bruno, &[]).await;
+    });
+}
+
+#[test]
+fn a_sign_out_during_a_submit_drops_it_and_empties_the_form() {
+    run(async {
+        let api = HttpMock::start().await;
+        let (answer, hold) = held(created());
+        serve_create(&api, answer).await;
+        let app = App::on(&api);
+        let form = app.requests.open_form();
+        fill(&form);
+        form.submit();
+        hold.arrived().await;
+        drop(app.session.detach());
+        until(form.watch(), |state| *state == FormState::empty()).await;
+        hold.release();
+        // Nothing says that a dropped answer will not come, so this waits a little for it.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(form.state(), FormState::empty());
+        assert!(app.owners().is_empty());
+        // The user back on the same device types a new form.
+        app.sign_in(ANA_TOKEN);
+        form.submit();
+        assert_eq!(api.request_count(CREATE).await, 1);
+    });
+}
+
 fn request(number: usize) -> BookRequest {
     let draft = Draft {
         title: format!("Book {number}"),

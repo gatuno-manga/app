@@ -3,6 +3,14 @@
 
 use gatuno_core::ErrorCode;
 
+/// The most characters of a title: the limit of the api and of its column.
+const TITLE_LIMIT: usize = 255;
+/// The most characters of a URL. The api checks no length but keeps 255, and fails with a 500
+/// that names no field for a longer one.
+const URL_LIMIT: usize = 255;
+/// The most characters of a reason, the limit of the api.
+const REASON_LIMIT: usize = 1000;
+
 /// A field of the form.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Field {
@@ -21,6 +29,8 @@ pub enum FieldState {
     Empty,
     /// Something that is not what the field asks for.
     Invalid,
+    /// More characters than the server keeps.
+    TooLong,
     /// Something that can be sent.
     Valid,
 }
@@ -28,7 +38,7 @@ pub enum FieldState {
 /// Where the form is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
-    /// A required field is empty or invalid: submit does nothing.
+    /// A required field is empty, or a field is invalid or too long: submit does nothing.
     NotReady,
     /// The form can be submitted.
     Ready,
@@ -105,7 +115,7 @@ pub struct FormState {
     pub title_state: FieldState,
     /// What the URL is.
     pub url_state: FieldState,
-    /// What the reason is: empty or valid.
+    /// What the reason is. It is optional, so the form is ready with it empty, not too long.
     pub reason_state: FieldState,
     /// Where the form is.
     pub stage: Stage,
@@ -144,10 +154,10 @@ impl FormState {
     }
 
     fn judge(&mut self) {
-        self.title_state = filled(&self.title);
-        self.reason_state = filled(&self.reason);
+        self.title_state = filled(&self.title, TITLE_LIMIT);
+        self.reason_state = filled(&self.reason, REASON_LIMIT);
         self.url_state = url_state(&self.url);
-        self.stage = stage_of([self.title_state, self.url_state]);
+        self.stage = stage_of([self.title_state, self.url_state], self.reason_state);
     }
 
     /// Starts a submit and answers what to send. `None`, with nothing changed, unless the form
@@ -191,30 +201,30 @@ fn submit(form: &mut FormState) -> Option<Draft> {
     })
 }
 
-fn stage_of(required: [FieldState; 2]) -> Stage {
-    if required == [FieldState::Valid; 2] {
+fn stage_of(required: [FieldState; 2], reason: FieldState) -> Stage {
+    if required == [FieldState::Valid; 2] && reason != FieldState::TooLong {
         Stage::Ready
     } else {
         Stage::NotReady
     }
 }
 
-fn filled(text: &str) -> FieldState {
-    if text.trim().is_empty() {
+/// What a free text of at most `limit` characters is, without the spaces around it.
+fn filled(text: &str, limit: usize) -> FieldState {
+    let text = text.trim();
+    if text.is_empty() {
         FieldState::Empty
+    } else if text.chars().count() > limit {
+        FieldState::TooLong
     } else {
         FieldState::Valid
     }
 }
 
 fn url_state(text: &str) -> FieldState {
-    let text = text.trim();
-    if text.is_empty() {
-        FieldState::Empty
-    } else if has_scheme_and_host(text) {
-        FieldState::Valid
-    } else {
-        FieldState::Invalid
+    match filled(text, URL_LIMIT) {
+        FieldState::Valid if !has_scheme_and_host(text.trim()) => FieldState::Invalid,
+        state => state,
     }
 }
 
@@ -304,6 +314,31 @@ mod tests {
             (form.url_state, form.stage),
             (FieldState::Invalid, Stage::NotReady)
         );
+    }
+
+    /// A field with `length` characters in it, spaces around them not counted.
+    fn with(field: Field, start: &str, length: usize) -> FormState {
+        let mut form = ready();
+        form.edit(field, &format!(" {start:é<length$} "));
+        form
+    }
+
+    #[test]
+    fn a_field_longer_than_the_server_keeps_is_too_long_and_blocks_the_form() {
+        let url = "https://books.example/";
+        let fits = [
+            with(Field::Title, "", 255),
+            with(Field::Url, url, 255),
+            with(Field::Reason, "", 1000),
+        ];
+        assert_eq!(fits.map(|form| form.stage), [Stage::Ready; 3]);
+        let title = with(Field::Title, "", 256);
+        let address = with(Field::Url, url, 256);
+        let reason = with(Field::Reason, "", 1001);
+        let found = [title.title_state, address.url_state, reason.reason_state];
+        assert_eq!(found, [FieldState::TooLong; 3]);
+        let stages = [title, address, reason].map(|form| form.stage);
+        assert_eq!(stages, [Stage::NotReady; 3]);
     }
 
     #[test]

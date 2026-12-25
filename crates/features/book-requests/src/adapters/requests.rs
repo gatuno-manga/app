@@ -21,7 +21,6 @@ const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 /// server is still working on leaves the user not knowing whether to send it again.
 const RECEIVE_TIMEOUT: Duration = Duration::from_secs(20);
 
-const BAD_REQUEST: u16 = 400;
 const FORBIDDEN: u16 = 403;
 
 /// `/book-requests` of the server, and the saved requests.
@@ -178,33 +177,40 @@ const fn failure_of(Refused(error): Refused) -> Failure {
     }
 }
 
-/// The request of an answer to a creation: a 2xx, or the 400 that says which field is wrong.
+/// The request of an answer to a creation.
 fn created_by(reply: &Response, draft: Draft) -> Result<BookRequest, SubmitError> {
-    if reply.status().as_u16() == BAD_REQUEST {
-        let refusals = refusals_of(reply.body());
-        return Err(refusals.map_or(
-            SubmitError::Failed(ErrorCode::Validation),
-            SubmitError::Refused,
-        ));
+    if !reply.status().is_success() {
+        return Err(refusal(reply.status().as_u16(), reply.body()));
     }
     id_of(reply.body())
         .map(|request_id| BookRequest::created(request_id, draft))
         .ok_or(SubmitError::Unconfirmed)
 }
 
-/// Why no request was created. A connection that broke after it opened, and a gateway that gave
-/// up on the server, say nothing about what the server did.
+/// Why the server refused a creation. A gateway that gave up on the server says nothing about
+/// what the server did.
+fn refusal(status: u16, body: &[u8]) -> SubmitError {
+    let validation = SubmitError::Failed(ErrorCode::Validation);
+    match status {
+        400 => refusals_of(body).map_or(validation, SubmitError::Refused),
+        // The server refused the token and the client could not get another for now. When it
+        // never will, the client answers "session ended" and not this.
+        401 => SubmitError::Failed(ErrorCode::Transient),
+        FORBIDDEN => SubmitError::Forbidden,
+        404 => SubmitError::Failed(ErrorCode::NotFound),
+        429 => SubmitError::Failed(ErrorCode::TooManyRequests),
+        402..=499 => validation,
+        502 | 504 => SubmitError::Unconfirmed,
+        _ => SubmitError::Failed(ErrorCode::ServerError),
+    }
+}
+
+/// Why a creation got no answer. A connection that broke after it opened says nothing about what
+/// the server did.
 const fn refusal_of(error: HttpError) -> SubmitError {
     match error {
         HttpError::Offline => SubmitError::Offline,
-        HttpError::Transient
-        | HttpError::DeadlineExceeded
-        | HttpError::Status {
-            status: 502 | 504, ..
-        } => SubmitError::Unconfirmed,
-        HttpError::Status {
-            status: FORBIDDEN, ..
-        } => SubmitError::Forbidden,
+        HttpError::Transient | HttpError::DeadlineExceeded => SubmitError::Unconfirmed,
         other => SubmitError::Failed(other.code()),
     }
 }
@@ -214,7 +220,7 @@ mod tests {
     use gatuno_core::ErrorCode;
     use gatuno_http::HttpError;
 
-    use super::{Refused, failure_of, refusal_of};
+    use super::{Refused, failure_of, refusal, refusal_of};
     use crate::domain::{Failure, SubmitError};
 
     const fn status(status: u16) -> HttpError {
@@ -226,19 +232,15 @@ mod tests {
 
     #[test]
     fn an_answer_that_never_came_is_unconfirmed_and_a_refusal_is_not() {
-        let unknown = [
-            HttpError::Transient,
-            HttpError::DeadlineExceeded,
-            status(502),
-            status(504),
-        ];
-        assert_eq!(unknown.map(refusal_of), [SubmitError::Unconfirmed; 4]);
+        let unknown = [HttpError::Transient, HttpError::DeadlineExceeded];
+        assert_eq!(unknown.map(refusal_of), [SubmitError::Unconfirmed; 2]);
         assert_eq!(refusal_of(HttpError::Offline), SubmitError::Offline);
-        assert_eq!(refusal_of(status(403)), SubmitError::Forbidden);
         assert_eq!(
-            refusal_of(status(500)),
-            SubmitError::Failed(ErrorCode::ServerError)
+            refusal_of(HttpError::SessionEnded),
+            SubmitError::Failed(ErrorCode::SessionEnded)
         );
+        let gateways = [502, 504].map(|status| refusal(status, b""));
+        assert_eq!(gateways, [SubmitError::Unconfirmed; 2]);
     }
 
     #[test]

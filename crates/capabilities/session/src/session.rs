@@ -26,6 +26,20 @@ pub enum SessionError {
     Encoding,
 }
 
+/// Why [`Session::store_sign_in_for`] did not store the tokens of a sign-in for good.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum SignInError {
+    /// A sign-out or another sign-in came since the scope was read. Nothing changed.
+    #[error("the sign-in belongs to an older session")]
+    Superseded,
+    /// The access token names no user. Nothing changed.
+    #[error("the access token names no user")]
+    NoIdentity,
+    /// The store failed, as in [`Session::store_sign_in`].
+    #[error(transparent)]
+    Session(#[from] SessionError),
+}
+
 /// The generation and the tokens a refresh starts from.
 #[derive(Debug)]
 #[expect(
@@ -265,13 +279,14 @@ impl Session {
     /// The generation and the user id, read when a request starts.
     #[must_use]
     pub fn scope(&self) -> RequestScope {
-        let inner = self.lock();
-        let scope = RequestScope::new(
+        self.scope_of(&self.lock())
+    }
+
+    fn scope_of(&self, inner: &Inner) -> RequestScope {
+        RequestScope::new(
             inner.generation,
             self.state.auth.borrow().user_id().cloned(),
-        );
-        drop(inner);
-        scope
+        )
     }
 
     /// The tokens, only for the origin that issued them.
@@ -324,10 +339,46 @@ impl Session {
     /// store call writes them again. An invalidation ends the session instead.
     pub fn store_sign_in(&self, credentials: Credentials) -> Result<(), SessionError> {
         self.store_rotated(credentials)?;
+        self.count_saved();
+        Ok(())
+    }
+
+    /// [`Session::store_sign_in`] for tokens that were asked for under `scope`: they are stored
+    /// only when no sign-out and no other sign-in came since. The check and the write happen
+    /// under one lock. It can wait for the secret store, so it is not for the main thread.
+    ///
+    /// # Errors
+    /// [`SignInError`]. With `Superseded` and `NoIdentity` nothing changed; `Session` is as in
+    /// [`Session::store_sign_in`].
+    pub fn store_sign_in_for(
+        &self,
+        scope: &RequestScope,
+        credentials: Credentials,
+    ) -> Result<(), SignInError> {
+        credentials
+            .access()
+            .claims()
+            .ok_or(SignInError::NoIdentity)?;
+        let mut inner = self.lock();
+        let current = self.ensure_current(&inner, scope);
+        let stored = current.map(|()| self.rotate(&mut inner, credentials));
+        drop(inner);
+        stored?.map_err(SessionError::from)?;
+        self.count_saved();
+        Ok(())
+    }
+
+    fn ensure_current(&self, inner: &Inner, scope: &RequestScope) -> Result<(), SignInError> {
+        scope
+            .is_current(&self.scope_of(inner))
+            .then_some(())
+            .ok_or(SignInError::Superseded)
+    }
+
+    fn count_saved(&self) {
         self.state
             .saved
             .send_modify(|count| *count = count.saturating_add(1));
-        Ok(())
     }
 
     /// Stores rotated tokens. It does not count as a sign-in.

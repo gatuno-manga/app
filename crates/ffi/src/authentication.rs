@@ -1,24 +1,576 @@
 //! `UniFFI` bindings of the `gatuno-authentication` crate.
 //!
-//! Empty until the crate's own task fills it: records, objects and error mapping go here and
-//! in no other file.
+//! The screens of sign-in and sign-up (#406): [`Authentication::open_sign_in`] and
+//! [`Authentication::open_sign_up`] build an object that takes no input and holds the field
+//! errors, whether a submit runs and the last outcome in one state, with a stream and one submit
+//! command. No message string crosses, and nothing here has a field for a token: an MFA-required
+//! outcome is a bare variant, and the challenge stays in the crate (`AUTH-C8`).
+//!
+//! What the screens read from the state:
+//!
+//! - `activity` is `Busy` while a submit runs; a submit sent then is ignored (`AUTH-C6`);
+//! - a field error is under its field, and nothing was sent when there is one (`AUTH-C2`,
+//!   `AUTH-C4`);
+//! - `outcome` stays until the next submit, so a late subscriber sees it: the screen acts on
+//!   `SignedIn` and `MfaRequired` once.
+
+use std::sync::Arc;
+
+use gatuno_authentication::domain as model;
+use gatuno_authentication::{SignIn, SignUp};
+use gatuno_core::ErrorCode;
+use tokio::sync::watch;
 
 use crate::gate::Gate;
+use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
 
 /// The `authentication` object, held by `Core` and returned by its accessor. It has no `UniFFI`
 /// constructor: Kotlin gets it from `Core`.
 #[derive(Debug, uniffi::Object)]
 pub struct Authentication {
-    _inner: gatuno_authentication::Authentication,
-    _gate: Gate,
+    inner: gatuno_authentication::Authentication,
+    gate: Gate,
 }
 
 impl Authentication {
     /// Builds the object over the crate's own.
-    pub(crate) const fn build(gate: Gate) -> Self {
+    pub(crate) fn build(gate: Gate, wiring: gatuno_authentication::Wiring) -> Self {
         Self {
-            _inner: gatuno_authentication::Authentication::build(),
-            _gate: gate,
+            inner: gatuno_authentication::Authentication::build(wiring),
+            gate,
         }
     }
 }
+
+#[uniffi::export]
+impl Authentication {
+    /// The screen of the sign-in destination. It takes no input and returns at once; the caller
+    /// closes it when the screen leaves the back stack.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn open_sign_in(&self) -> Result<Arc<SignInScreen>, ErrorCode> {
+        self.gate.enter()?;
+        Ok(Arc::new(SignInScreen {
+            screen: self.inner.open_sign_in(),
+            gate: self.gate.clone(),
+        }))
+    }
+
+    /// The screen of the sign-up destination, as [`Authentication::open_sign_in`].
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn open_sign_up(&self) -> Result<Arc<SignUpScreen>, ErrorCode> {
+        self.gate.enter()?;
+        Ok(Arc::new(SignUpScreen {
+            screen: self.inner.open_sign_up(),
+            gate: self.gate.clone(),
+        }))
+    }
+}
+
+/// The screen object of sign-in. Kotlin gets it from [`Authentication`] and closes it when the
+/// screen leaves the back stack.
+#[derive(Debug, uniffi::Object)]
+pub struct SignInScreen {
+    screen: SignIn,
+    gate: Gate,
+}
+
+#[uniffi::export]
+impl SignInScreen {
+    /// The state now, so the screen has one before the first value of the stream arrives.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn state(&self) -> Result<SignInState, ErrorCode> {
+        self.gate.enter()?;
+        Ok(SignInState::from(self.screen.state()))
+    }
+
+    /// Tells `listener` the state now and then each change, until the subscription is
+    /// cancelled (`stream.rs`).
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn subscribe_state(
+        &self,
+        listener: Arc<dyn SignInStateListener>,
+    ) -> Result<Arc<Subscription>, ErrorCode> {
+        let watched = WatchingSignIn {
+            state: self.screen.watch(),
+        };
+        self.gate.subscribe(watched, SignInSink(listener))
+    }
+
+    /// Checks the fields and signs in. It returns at once: the state says how it goes. While a
+    /// submit runs it does nothing.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn submit(&self, email: String, password: String) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.submit(model::SignInInput { email, password });
+        Ok(())
+    }
+
+    /// Ends a running submit and drops its answer; every later submit does nothing. An answer
+    /// already being stored stays stored. Not named `close`: that would collide with `close()`
+    /// of the generated `Disposable` in Kotlin.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn finish(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.close();
+        Ok(())
+    }
+}
+
+/// The screen object of sign-up. Kotlin gets it from [`Authentication`] and closes it when the
+/// screen leaves the back stack.
+#[derive(Debug, uniffi::Object)]
+pub struct SignUpScreen {
+    screen: SignUp,
+    gate: Gate,
+}
+
+#[uniffi::export]
+impl SignUpScreen {
+    /// The state now, so the screen has one before the first value of the stream arrives.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn state(&self) -> Result<SignUpState, ErrorCode> {
+        self.gate.enter()?;
+        Ok(SignUpState::from(self.screen.state()))
+    }
+
+    /// Tells `listener` the state now and then each change, until the subscription is
+    /// cancelled (`stream.rs`).
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn subscribe_state(
+        &self,
+        listener: Arc<dyn SignUpStateListener>,
+    ) -> Result<Arc<Subscription>, ErrorCode> {
+        let watched = WatchingSignUp {
+            state: self.screen.watch(),
+        };
+        self.gate.subscribe(watched, SignUpSink(listener))
+    }
+
+    /// Checks the fields, creates the account and signs in with the same values. It returns at
+    /// once: the state says how it goes. While a submit runs it does nothing.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn submit(&self, form: SignUpForm) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.submit(form.into());
+        Ok(())
+    }
+
+    /// Ends a running submit and drops its answer; every later submit does nothing. An answer
+    /// already being stored stays stored. Not named `close`: that would collide with `close()`
+    /// of the generated `Disposable` in Kotlin.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn finish(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.close();
+        Ok(())
+    }
+}
+
+/// The sign-up form as typed. It never prints its values here; the Kotlin class prints them in
+/// its `toString()`, so it is built in the call and never logged or kept.
+#[derive(Clone, uniffi::Record)]
+pub struct SignUpForm {
+    /// The email field.
+    pub email: String,
+    /// The password field.
+    pub password: String,
+    /// The repeated password.
+    pub confirmation: String,
+}
+
+impl std::fmt::Debug for SignUpForm {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("SignUpForm(<redacted>)")
+    }
+}
+
+impl From<SignUpForm> for model::SignUpInput {
+    fn from(form: SignUpForm) -> Self {
+        Self {
+            email: form.email,
+            password: form.password,
+            confirmation: form.confirmation,
+        }
+    }
+}
+
+/// Whether a submit is running.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FormActivity {
+    /// The form can be submitted.
+    Idle,
+    /// A submit runs; another one is ignored.
+    Busy,
+}
+
+impl From<model::Activity> for FormActivity {
+    fn from(value: model::Activity) -> Self {
+        match value {
+            model::Activity::Idle => Self::Idle,
+            model::Activity::Busy => Self::Busy,
+        }
+    }
+}
+
+/// What is wrong with the email field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum EmailFieldError {
+    /// Nothing was typed.
+    Missing,
+    /// It is not an email address.
+    Malformed,
+}
+
+impl From<model::EmailError> for EmailFieldError {
+    fn from(value: model::EmailError) -> Self {
+        match value {
+            model::EmailError::Missing => Self::Missing,
+            model::EmailError::Malformed => Self::Malformed,
+        }
+    }
+}
+
+/// What is wrong with the password of sign-in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PasswordFieldError {
+    /// Nothing was typed.
+    Missing,
+    /// Fewer than 8 characters: no account has such a password.
+    TooShort,
+}
+
+impl From<model::PasswordError> for PasswordFieldError {
+    fn from(value: model::PasswordError) -> Self {
+        match value {
+            model::PasswordError::Missing => Self::Missing,
+            model::PasswordError::TooShort => Self::TooShort,
+        }
+    }
+}
+
+/// The first rule the password of a sign-up breaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum NewPasswordFieldError {
+    /// Nothing was typed.
+    Missing,
+    /// Fewer than 8 characters.
+    TooShort,
+    /// No letter A to Z.
+    NoUppercase,
+    /// No letter a to z.
+    NoLowercase,
+    /// No digit 0 to 9.
+    NoDigit,
+    /// No symbol.
+    NoSymbol,
+}
+
+impl From<model::NewPasswordError> for NewPasswordFieldError {
+    fn from(value: model::NewPasswordError) -> Self {
+        match value {
+            model::NewPasswordError::Missing => Self::Missing,
+            model::NewPasswordError::TooShort => Self::TooShort,
+            model::NewPasswordError::NoUppercase => Self::NoUppercase,
+            model::NewPasswordError::NoLowercase => Self::NoLowercase,
+            model::NewPasswordError::NoDigit => Self::NoDigit,
+            model::NewPasswordError::NoSymbol => Self::NoSymbol,
+        }
+    }
+}
+
+/// What is wrong with the repeated password.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ConfirmationFieldError {
+    /// Nothing was typed.
+    Missing,
+    /// It is not the password.
+    Mismatch,
+}
+
+impl From<model::ConfirmationError> for ConfirmationFieldError {
+    fn from(value: model::ConfirmationError) -> Self {
+        match value {
+            model::ConfirmationError::Missing => Self::Missing,
+            model::ConfirmationError::Mismatch => Self::Mismatch,
+        }
+    }
+}
+
+/// Why a submit failed. The screen maps it to a string resource (`AUTH-G3`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SignInFailure {
+    /// No such account, or a wrong password.
+    InvalidCredentials,
+    /// Too many attempts.
+    RateLimited {
+        /// How many seconds the server asked to wait, when it said.
+        wait_seconds: Option<u64>,
+    },
+    /// The server refused the values. For a sign-up this is an email that already has an
+    /// account.
+    Rejected,
+    /// The server cannot be reached.
+    Offline,
+    /// The server answered something that is not an answer of the api.
+    Unexpected,
+    /// The device's secure storage lost its key: nobody is signed in. Another try can succeed.
+    NotStored,
+    /// A sign-out or another sign-in came while the request ran, so its answer was dropped.
+    Superseded,
+    /// Any other failure, with its shared code.
+    Failed {
+        /// The code.
+        code: ErrorCode,
+    },
+}
+
+impl From<model::Failure> for SignInFailure {
+    fn from(failure: model::Failure) -> Self {
+        match failure {
+            model::Failure::InvalidCredentials => Self::InvalidCredentials,
+            model::Failure::RateLimited { wait } => Self::RateLimited {
+                wait_seconds: wait.map(|wait| wait.as_secs()),
+            },
+            model::Failure::Rejected => Self::Rejected,
+            model::Failure::Offline => Self::Offline,
+            model::Failure::Unexpected => Self::Unexpected,
+            model::Failure::NotStored => Self::NotStored,
+            model::Failure::Superseded => Self::Superseded,
+            model::Failure::Failed(code) => Self::Failed { code },
+        }
+    }
+}
+
+/// How the last submit of sign-in ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SignInOutcome {
+    /// The user is signed in.
+    SignedIn,
+    /// The server asks for a second factor: the screen opens the challenge.
+    MfaRequired,
+    /// Nobody was signed in.
+    Failed {
+        /// Why.
+        failure: SignInFailure,
+    },
+}
+
+impl From<model::SignInOutcome> for SignInOutcome {
+    fn from(outcome: model::SignInOutcome) -> Self {
+        match outcome {
+            model::SignInOutcome::SignedIn => Self::SignedIn,
+            model::SignInOutcome::MfaRequired => Self::MfaRequired,
+            model::SignInOutcome::Failed(failure) => Self::Failed {
+                failure: failure.into(),
+            },
+        }
+    }
+}
+
+/// How the last submit of sign-up ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SignUpOutcome {
+    /// The account exists and the user is signed in.
+    SignedIn,
+    /// The account exists and its sign-in asks for a second factor.
+    MfaRequired,
+    /// No account is known to have been created.
+    Failed {
+        /// Why.
+        failure: SignInFailure,
+    },
+    /// The account was created and the sign-in after it failed: the user goes to sign-in, for
+    /// another sign-up would be refused.
+    AccountCreated {
+        /// Why the sign-in failed.
+        failure: SignInFailure,
+    },
+}
+
+impl From<model::SignUpOutcome> for SignUpOutcome {
+    fn from(outcome: model::SignUpOutcome) -> Self {
+        match outcome {
+            model::SignUpOutcome::SignedIn => Self::SignedIn,
+            model::SignUpOutcome::MfaRequired => Self::MfaRequired,
+            model::SignUpOutcome::Failed(failure) => Self::Failed {
+                failure: failure.into(),
+            },
+            model::SignUpOutcome::AccountCreated(failure) => Self::AccountCreated {
+                failure: failure.into(),
+            },
+        }
+    }
+}
+
+/// The state of the sign-in screen.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SignInState {
+    /// Whether a submit is running.
+    pub activity: FormActivity,
+    /// What is wrong with the email.
+    pub email_error: Option<EmailFieldError>,
+    /// What is wrong with the password.
+    pub password_error: Option<PasswordFieldError>,
+    /// How the last submit ended; `None` before the first, while one runs and when a field
+    /// error kept it from being sent.
+    pub outcome: Option<SignInOutcome>,
+}
+
+impl From<model::SignInState> for SignInState {
+    fn from(state: model::SignInState) -> Self {
+        Self {
+            activity: state.activity.into(),
+            email_error: state.errors.email.map(EmailFieldError::from),
+            password_error: state.errors.password.map(PasswordFieldError::from),
+            outcome: state.outcome.map(SignInOutcome::from),
+        }
+    }
+}
+
+/// Who is told the state of the sign-in screen. A call returns at once and never calls the
+/// accessor of `Core`.
+#[uniffi::export(with_foreign)]
+pub trait SignInStateListener: Send + Sync + std::fmt::Debug {
+    /// The state: the current one first, then each change.
+    fn value(&self, state: SignInState) -> Result<(), ListenerFailure>;
+    /// The screen is gone: no state follows.
+    fn closed(&self) -> Result<(), ListenerFailure>;
+}
+
+/// The bridge's listener over the interface Kotlin implements.
+struct SignInSink(Arc<dyn SignInStateListener>);
+
+impl Listener for SignInSink {
+    type Value = SignInState;
+
+    fn value(&self, value: Self::Value) -> Result<(), ListenerFailure> {
+        self.0.value(value)
+    }
+
+    fn closed(&self) -> Result<(), ListenerFailure> {
+        self.0.closed()
+    }
+}
+
+/// The state as one subscription watches it.
+struct WatchingSignIn {
+    state: watch::Receiver<model::SignInState>,
+}
+
+impl Watched for WatchingSignIn {
+    type Value = SignInState;
+
+    fn current(&self) -> SignInState {
+        SignInState::from(*self.state.borrow())
+    }
+
+    async fn changed(&mut self) -> Option<SignInState> {
+        self.state.changed().await.ok()?;
+        Some(SignInState::from(*self.state.borrow_and_update()))
+    }
+}
+
+/// The state of the sign-up screen.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SignUpState {
+    /// Whether a submit is running.
+    pub activity: FormActivity,
+    /// What is wrong with the email.
+    pub email_error: Option<EmailFieldError>,
+    /// The first rule the password breaks.
+    pub password_error: Option<NewPasswordFieldError>,
+    /// What is wrong with the repeated password.
+    pub confirmation_error: Option<ConfirmationFieldError>,
+    /// How the last submit ended; `None` before the first, while one runs and when a field
+    /// error kept it from being sent.
+    pub outcome: Option<SignUpOutcome>,
+}
+
+impl From<model::SignUpState> for SignUpState {
+    fn from(state: model::SignUpState) -> Self {
+        Self {
+            activity: state.activity.into(),
+            email_error: state.errors.email.map(EmailFieldError::from),
+            password_error: state.errors.password.map(NewPasswordFieldError::from),
+            confirmation_error: state.errors.confirmation.map(ConfirmationFieldError::from),
+            outcome: state.outcome.map(SignUpOutcome::from),
+        }
+    }
+}
+
+/// Who is told the state of the sign-up screen. A call returns at once and never calls the
+/// accessor of `Core`.
+#[uniffi::export(with_foreign)]
+pub trait SignUpStateListener: Send + Sync + std::fmt::Debug {
+    /// The state: the current one first, then each change.
+    fn value(&self, state: SignUpState) -> Result<(), ListenerFailure>;
+    /// The screen is gone: no state follows.
+    fn closed(&self) -> Result<(), ListenerFailure>;
+}
+
+/// The bridge's listener over the interface Kotlin implements.
+struct SignUpSink(Arc<dyn SignUpStateListener>);
+
+impl Listener for SignUpSink {
+    type Value = SignUpState;
+
+    fn value(&self, value: Self::Value) -> Result<(), ListenerFailure> {
+        self.0.value(value)
+    }
+
+    fn closed(&self) -> Result<(), ListenerFailure> {
+        self.0.closed()
+    }
+}
+
+/// The state as one subscription watches it.
+struct WatchingSignUp {
+    state: watch::Receiver<model::SignUpState>,
+}
+
+impl Watched for WatchingSignUp {
+    type Value = SignUpState;
+
+    fn current(&self) -> SignUpState {
+        SignUpState::from(*self.state.borrow())
+    }
+
+    async fn changed(&mut self) -> Option<SignUpState> {
+        self.state.changed().await.ok()?;
+        Some(SignUpState::from(*self.state.borrow_and_update()))
+    }
+}
+
+#[cfg(test)]
+#[path = "authentication_tests.rs"]
+mod screen_tests;

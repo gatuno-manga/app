@@ -128,6 +128,22 @@ fn load_more_appends_until_a_page_is_not_full() {
 }
 
 #[test]
+fn a_last_page_that_is_full_is_followed_by_an_empty_one() {
+    run(async {
+        let api = HttpMock::start().await;
+        serve_list(&api, paged(40)).await;
+        let list = App::on(&api).requests.open_list();
+        settled(&list).await;
+        let second = after(&list, ListScreen::load_more).await;
+        assert_eq!(second.load, Load::Ready(More::Available));
+        let third = after(&list, ListScreen::load_more).await;
+        assert_eq!(third.requests, second.requests);
+        assert_eq!(third.requests.len(), 40);
+        assert_eq!(third.load, Load::Ready(More::Exhausted));
+    });
+}
+
+#[test]
 fn load_more_calls_that_come_together_ask_for_one_page() {
     run(async {
         let api = HttpMock::start().await;

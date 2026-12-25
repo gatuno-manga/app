@@ -438,6 +438,8 @@ pub enum BookRequestFieldState {
     Empty,
     /// Something that is not what the field asks for.
     Invalid,
+    /// More characters than the server keeps: 255 for the title and the URL, 1000 for the reason.
+    TooLong,
     /// Something that can be sent.
     Valid,
 }
@@ -447,6 +449,7 @@ impl From<model::FieldState> for BookRequestFieldState {
         match state {
             model::FieldState::Empty => Self::Empty,
             model::FieldState::Invalid => Self::Invalid,
+            model::FieldState::TooLong => Self::TooLong,
             model::FieldState::Valid => Self::Valid,
         }
     }
@@ -455,7 +458,7 @@ impl From<model::FieldState> for BookRequestFieldState {
 /// Where the form is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum BookRequestFormStage {
-    /// A required field is empty or invalid.
+    /// A required field is empty, or a field is invalid or too long.
     NotReady,
     /// The form can be submitted.
     Ready,
@@ -552,7 +555,7 @@ pub struct BookRequestFormState {
     pub title_state: BookRequestFieldState,
     /// What the URL is.
     pub url_state: BookRequestFieldState,
-    /// What the reason is: empty or valid.
+    /// What the reason is; it may be empty.
     pub reason_state: BookRequestFieldState,
     /// Where the form is.
     pub stage: BookRequestFormStage,
