@@ -22,6 +22,7 @@ gatuno-preferences = { path = "../../domains/preferences", version = "0.1.0" }
 gatuno-session = { path = "../../capabilities/session", version = "0.1.0" }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt", "sync"] }
+tracing = { workspace = true }
 
 [dev-dependencies]
 base64 = { version = "=0.22.1", default-features = false, features = ["std"] }
@@ -33,3 +34,4 @@ gatuno-testkit = { path = "../../testkit", version = "0.1.0" }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tracing-subscriber = { workspace = true }
