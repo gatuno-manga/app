@@ -59,12 +59,22 @@ runs:
           ${{ runner.os }}-native-gradle-v2-${{ github.job }}-
           ${{ runner.os }}-native-gradle-v2-
 
-    - name: Restore cargo cache
-      uses: actions/cache@v6
+    - name: Cut the debug info of the Rust dev profile
+      shell: bash
+      run: echo 'CARGO_PROFILE_DEV_DEBUG=line-tables-only' >> "$GITHUB_ENV"
+
+    # Compiling the workspace and its dependencies from scratch was 2 to 9 minutes in every job
+    # (clippy, the test build, the Android library for both ABIs, the release library). rust-cache
+    # keeps the dependencies' build output of `target/` (not the workspace crates, which are rebuilt
+    # anyway) and the cargo registry, per job id and `Cargo.lock`; a run with an exact hit saves
+    # nothing. RUSTUP_TOOLCHAIN: the action only asks the runner's own rustc for its version, and
+    # without it rustup would first install the pinned toolchain of rust-toolchain.toml for that.
+    # Debug info of the dev and test profiles is cut to line tables: backtraces keep file and line,
+    # and the cached target/ is a fraction of the size.
+    - name: Restore the Rust build cache
+      uses: Swatinem/rust-cache@v2
+      env:
+        RUSTUP_TOOLCHAIN: stable
       with:
-        path: |
-          ~/.cargo/registry
-          ~/.cargo/git
-        key: ${{ runner.os }}-native-cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-        restore-keys: |
-          ${{ runner.os }}-native-cargo-
+        workspaces: .
+        cache-on-failure: true
