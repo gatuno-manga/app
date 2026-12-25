@@ -12,10 +12,9 @@ use gatuno_core::{ChapterId, ErrorCode};
 use tokio::sync::watch;
 
 use crate::domain::{
-    Access, ChapterManifests, DocumentFiles, DocumentRequest, DownloadedChapter,
-    DownloadedChapters, Held, ImageAddresses, ImageSource, Links, Loaded, Neighbours, NotReady,
-    PageError, PageFailure, PageFiles, PageRequest, ProgressLog, Reach, ServerReach, Source,
-    TextParsing,
+    ChapterManifests, DocumentFiles, DocumentRequest, DownloadedChapter, DownloadedChapters, Held,
+    ImageAddresses, ImageSource, Links, Loaded, Neighbours, NotReady, Pace, PageError, PageFailure,
+    PageFiles, PageRequest, ProgressLog, Reach, ServerReach, Source, TextParsing,
 };
 
 mod document;
@@ -234,7 +233,7 @@ impl Session {
         let request = PageRequest {
             resource_id: url.clone(),
             source: url.clone(),
-            access: Access::Session,
+            pace: Pace::Free,
         };
         let file = self.fetched(&request).await?;
         let served = Served {

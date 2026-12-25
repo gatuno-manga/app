@@ -10,8 +10,10 @@ use crate::domain::{Body, ByteCount, FetchFailure, Incoming, Network, PortFuture
 /// How long sending the request for a file may take: a `GET` with no body.
 const SEND: Duration = Duration::from_secs(1);
 
-/// The server's files over `gatuno-http`: a file is read chunk by chunk, never held whole, and
-/// its bytes are the ones the server sent (nothing is decoded).
+/// The server's files over `gatuno-http`.
+///
+/// A file is read chunk by chunk, never held whole, and its bytes are the ones the server sent
+/// (nothing is decoded). The files are in public storage, so a request carries no credentials.
 #[derive(Debug, Clone)]
 pub struct HttpNetwork {
     http: Arc<Http>,
@@ -28,6 +30,7 @@ impl HttpNetwork {
         let download = self
             .http
             .get(url)
+            .bare()
             .timeouts(SEND, receive)
             .send_stream()
             .await

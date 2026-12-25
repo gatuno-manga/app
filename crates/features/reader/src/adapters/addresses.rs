@@ -8,13 +8,6 @@
 //! base is the address the text came from, taken as a directory: a relative reference reaches
 //! what is under its own chapter and no other path of the server.
 //!
-//! # No credentials
-//!
-//! Every request is [`Access::Anonymous`], on the server too. The text of a chapter is written by
-//! whoever uploaded it or by the site it was scraped from, and the api has `GET` routes that act
-//! for the user, such as its sign-out of every device. The images the api mirrors are in public
-//! storage, so none needs a token.
-//!
 //! # Never a path
 //!
 //! The reference is joined by the URL parser the client sends with, so what is checked here is
@@ -27,7 +20,7 @@ use gatuno_core::{ChapterId, ServerAddress};
 use gatuno_http::{Http, endpoint};
 use url::Url;
 
-use crate::domain::{Access, ImageAddresses, ImageSource, PageRequest};
+use crate::domain::{ImageAddresses, ImageSource, Pace, PageRequest};
 
 /// The longest URL of an image that is asked for, in bytes. A text holds up to 2 MiB in one
 /// reference; servers refuse a request line longer than about this.
@@ -53,7 +46,7 @@ impl ImageAddresses for ServerAddresses {
         Some(PageRequest {
             resource_id: url.clone(),
             source: url,
-            access: Access::Anonymous,
+            pace: Pace::Limited,
         })
     }
 }

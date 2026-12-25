@@ -13,11 +13,9 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 
 use gatuno_core::{BookId, ServerAddress, ServerOrigin};
-use gatuno_http::{
-    Config, Credentials, Http, Reachability, ReplyFuture, SentRequest, WireResponse,
-};
+use gatuno_http::{Config, Http, Reachability, ReplyFuture, SentRequest, WireResponse};
 use gatuno_images::index::{Pinning, statements};
-use gatuno_images::{Directories, ImageError, ImageResource, Images, PageResource};
+use gatuno_images::{Directories, ImageError, ImageResource, Images, Pace, PageResource};
 use gatuno_store::rusqlite::Connection;
 use gatuno_store::{DATABASE_FILE, Database, MigrationSet, Migrations, Tier, snapshot};
 use gatuno_testkit::{TempSqlite, block_on, in_memory_store, signed_in_session};
@@ -243,7 +241,7 @@ fn page(name: &str) -> PageResource {
     PageResource {
         resource_id: name.to_owned(),
         source: format!("/p/{name}"),
-        credentials: Credentials::Session,
+        pace: Pace::Free,
     }
 }
 

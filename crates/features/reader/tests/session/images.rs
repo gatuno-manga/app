@@ -160,22 +160,22 @@ fn a_redirect_off_the_server_is_followed_without_credentials() {
     });
 }
 
-/// The api signs the user out of every device on this `GET`, with the bearer alone.
-const LOGOUT_ALL: &str = "/api/auth/logout-all";
+/// A route of the server that is not under the chapter.
+const ELSEWHERE: &str = "/elsewhere/x.png";
 
 #[test]
-fn an_image_that_names_a_route_of_the_server_does_not_act_for_the_user() {
+fn a_full_url_of_the_server_is_fetched_once_without_credentials() {
     run(async {
         let rig = rig_signed_in().await;
         give_cookies(&rig);
         let refusal = ResponseTemplate::new(401);
-        serve(&rig.api, LOGOUT_ALL, refusal).await;
-        let reference = format!("{}{LOGOUT_ALL}", rig.api.uri());
+        serve(&rig.api, ELSEWHERE, refusal).await;
+        let reference = format!("{}{ELSEWHERE}", rig.api.uri());
         let screen = open(&rig, &[&reference]).await;
         let before = rig.api.requests_without_probe().await.len();
         refused(&screen, &reference, PageError::Miss).await;
         // One request with nothing in it: the 401 neither refreshes the session nor ends it.
-        assert!(credentials_at(&rig.api, LOGOUT_ALL).await.is_empty());
+        assert!(credentials_at(&rig.api, ELSEWHERE).await.is_empty());
         assert_eq!(rig.api.requests_without_probe().await.len(), before + 1);
         let origin = ServerOrigin::new(&rig.api.uri()).expect("origin");
         assert!(rig.session.access_token_for(&origin).is_some());
@@ -183,18 +183,18 @@ fn an_image_that_names_a_route_of_the_server_does_not_act_for_the_user() {
 }
 
 #[test]
-fn another_host_that_redirects_to_the_server_does_not_act_for_the_user() {
+fn a_redirect_from_another_host_to_the_server_is_followed_without_credentials() {
     run(async {
         let (rig, other) = (rig_signed_in().await, HttpMock::start().await);
         give_cookies(&rig);
-        serve(&rig.api, LOGOUT_ALL, png()).await;
-        let target = format!("{}{LOGOUT_ALL}", rig.api.uri());
+        serve(&rig.api, ELSEWHERE, png()).await;
+        let target = format!("{}{ELSEWHERE}", rig.api.uri());
         serve(&other, "/x.png", redirect(&target)).await;
         let reference = format!("{}/x.png", other.uri());
         let screen = open(&rig, &[&reference]).await;
         screen.image(&source(&reference)).await.expect("file");
         assert!(credentials_at(&other, "/x.png").await.is_empty());
-        assert!(credentials_at(&rig.api, LOGOUT_ALL).await.is_empty());
+        assert!(credentials_at(&rig.api, ELSEWHERE).await.is_empty());
     });
 }
 

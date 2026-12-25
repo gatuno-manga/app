@@ -68,14 +68,13 @@ pub trait ChapterManifests: Send + Sync + fmt::Debug {
     ) -> PortFuture<'port, Result<Loaded<Manifest>, ContentError>>;
 }
 
-/// What the request for a page carries.
+/// How the download of a page shares the client with the others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Access {
-    /// The credentials of the session, on the server only: the api gave the URL.
-    Session,
-    /// None on any hop, the server included: the text of a chapter gave the URL, and a `GET`
-    /// that acts for the user (the api signs out on one) must not carry their token.
-    Anonymous,
+pub enum Pace {
+    /// It starts at once: a page of the list the api gave.
+    Free,
+    /// A few at once, each with a deadline: an image of a text, which can name any number.
+    Limited,
 }
 
 /// A page asked of the page cache.
@@ -85,14 +84,15 @@ pub struct PageRequest {
     pub resource_id: String,
     /// Where the page is: a path of the server or a full URL.
     pub source: String,
-    /// What the request carries.
-    pub access: Access,
+    /// How its download shares the client with the others.
+    pub pace: Pace,
 }
 
 /// Where an image of a text chapter is, from the reference the chapter wrote (#785).
 pub trait ImageAddresses: Send + Sync + fmt::Debug {
     /// The request for `source`, written in the text of `chapter`: a full URL, resolved as a URL
-    /// and never decoded, and always [`Access::Anonymous`]. `None` when there is no server, or the reference is not one to fetch.
+    /// and never decoded, at [`Pace::Limited`]. `None` when there is no server, or the reference
+    /// is not one to fetch.
     fn address(&self, chapter: &ChapterId, source: &ImageSource) -> Option<PageRequest>;
 }
 

@@ -2,9 +2,8 @@
 //!
 //! The reference the chapter wrote is resolved to a URL by the [`ImageAddresses`] port, and the
 //! page cache fetches that URL with the one HTTP client: its size limit and its content-type
-//! check apply. The request carries no credentials, also to the server, because the text of a
-//! chapter is not the server's own. The images are not part of a download, so a
-//! downloaded chapter asks for them the same way, and has none while the server does not answer.
+//! check apply. The images are not part of a download, so a downloaded chapter asks for them the
+//! same way, and has none while the server does not answer.
 //!
 //! [`ImageAddresses`]: crate::domain::ImageAddresses
 

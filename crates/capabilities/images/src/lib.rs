@@ -1,8 +1,9 @@
-//! The images capability crate: authenticated image loading and caching.
+//! The images capability crate: image loading and caching.
 //!
 //! [`Images::path`] answers with the file of an image, downloading it through `gatuno-http` on a
 //! miss. Files live in the cover directory and are indexed in the store. A download is stored
-//! only when it is an image of at most [`MAX_FILE_BYTES`]. Unpinned files share
+//! only when it is an image of at most [`MAX_FILE_BYTES`]. No request carries credentials: images
+//! are in public storage. Unpinned files share
 //! [`COVER_CAP_BYTES`] and leave least recently used first.
 //!
 //! A stored file is a hit only while it has the bytes it was stored with: a file that is gone,
@@ -37,7 +38,7 @@ use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
 use gatuno_core::{BookId, ServerOrigin};
-use gatuno_http::{Credentials, Http, HttpError, Reachability, RequestBuilder};
+use gatuno_http::{Http, HttpError, Reachability};
 use gatuno_store::{Database, Migration, MigrationSet, Migrations, Tier};
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
@@ -55,13 +56,13 @@ pub const COVER_CAP_BYTES: u64 = 200 * 1024 * 1024;
 /// The most bytes the page cache may have, however much space is free: 512 MB.
 pub const PAGE_CAP_BYTES: u64 = 512 * 1024 * 1024;
 
-/// The most bare pages downloaded at once. Each holds up to [`MAX_FILE_BYTES`] in memory, and
-/// the text of one chapter can name any number of them.
-pub const MAX_BARE_DOWNLOADS: usize = 4;
+/// The most [`Pace::Limited`] pages downloaded at once. Each holds up to [`MAX_FILE_BYTES`] in
+/// memory.
+pub const MAX_LIMITED_DOWNLOADS: usize = 4;
 
-/// The time one bare page may take, redirects and body included, so that a host that drips its
-/// answer cannot hold a place for ever. The wait for a place does not count.
-pub const BARE_DEADLINE: Duration = Duration::from_secs(60);
+/// The time one [`Pace::Limited`] page may take, redirects and body included, so that a host
+/// that drips its answer cannot hold a place for ever. The wait for a place does not count.
+pub const LIMITED_DEADLINE: Duration = Duration::from_secs(60);
 
 /// The table of the cover store.
 const COVER_TABLE: &str = "image_files";
@@ -167,6 +168,16 @@ fn cover_key(book_id: &BookId) -> String {
     format!("cover:{}", book_id.as_str())
 }
 
+/// How the download of a page shares the client with the others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pace {
+    /// It starts at once: a page of a list the api gave.
+    Free,
+    /// At most [`MAX_LIMITED_DOWNLOADS`] at once, each for [`LIMITED_DEADLINE`]: an image of a
+    /// text, which can name any number of them.
+    Limited,
+}
+
 /// A page of a chapter read online.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageResource {
@@ -175,12 +186,8 @@ pub struct PageResource {
     pub resource_id: String,
     /// Where the page is: a path of the server or a full URL.
     pub source: String,
-    /// What the request carries. [`Credentials::Bare`] is for a source that somebody other than
-    /// the server wrote, such as an image in the text of a chapter: a `GET` with the token of
-    /// the user could act for them. No redirect hop gets a credential, a 401 refreshes nothing,
-    /// and at most [`MAX_BARE_DOWNLOADS`] run at once, each for [`BARE_DEADLINE`]. Its file is
-    /// not the one of the same resource asked with the session.
-    pub credentials: Credentials,
+    /// How its download shares the client with the others.
+    pub pace: Pace,
 }
 
 /// The key of a page: the SHA-256 of the server origin and the resource id, in hexadecimal.
@@ -191,14 +198,6 @@ fn page_key(origin: &ServerOrigin, resource_id: &str) -> String {
     hasher.update([0]);
     hasher.update(resource_id);
     hex(&hasher.finalize())
-}
-
-/// Keeps a bare page apart: neither its file nor its download is shared with the session's.
-fn kept_as(key: String, credentials: Credentials) -> String {
-    match credentials {
-        Credentials::Session => key,
-        Credentials::Bare => format!("bare:{key}"),
-    }
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -269,8 +268,8 @@ struct Inner {
     covers: Index,
     pages: Index,
     http: Arc<Http>,
-    /// The places for the bare downloads.
-    bare: Semaphore,
+    /// The places for the [`Pace::Limited`] downloads.
+    limited: Semaphore,
 }
 
 /// The images capability object, built once by `gatuno-ffi` in tier order.
@@ -298,7 +297,7 @@ impl Images {
                 covers,
                 pages,
                 http,
-                bare: Semaphore::new(MAX_BARE_DOWNLOADS),
+                limited: Semaphore::new(MAX_LIMITED_DOWNLOADS),
             }),
             flights: Arc::default(),
         }
@@ -406,8 +405,7 @@ impl Images {
     /// The key of a page on the server of the client. With no server there is no page.
     fn page_key(&self, page: &PageResource) -> Result<String, ImageError> {
         let address = self.inner.http.base_url().ok_or(HttpError::NoServer)?;
-        let key = page_key(address.origin(), &page.resource_id);
-        Ok(kept_as(key, page.credentials))
+        Ok(page_key(address.origin(), &page.resource_id))
     }
 
     /// Keeps the cover of a book until every owner has unpinned it. The cover need not be
@@ -488,7 +486,7 @@ async fn load(inner: Arc<Inner>, resource: ImageResource) -> Result<PathBuf, Ima
         return Ok(path.clone());
     }
     let wanted = (key.as_str(), resource.source());
-    let fetched = fetch(&inner.http, &inner.covers, wanted).await;
+    let fetched = fetch(&inner.http, &inner.covers, (wanted, None)).await;
     fetched.or_else(|error| stored.map(|old| old.path).ok_or(error))
 }
 
@@ -502,36 +500,39 @@ async fn load_page(
         return Ok(cached.path);
     }
     let wanted = (key.as_str(), page.source.as_str());
-    match page.credentials {
-        Credentials::Session => fetch(&inner.http, &inner.pages, wanted).await,
-        Credentials::Bare => fetch_bare(&inner, wanted).await,
+    match page.pace {
+        Pace::Free => fetch(&inner.http, &inner.pages, (wanted, None)).await,
+        Pace::Limited => fetch_limited(&inner, wanted).await,
     }
 }
 
-/// A bare download, once it has a place. The place is held until the body is written, and is
-/// given back when the future is dropped, as is the wait for one.
-async fn fetch_bare(inner: &Inner, wanted: (&str, &str)) -> Result<PathBuf, ImageError> {
+/// A download that waits for its place, held until the file is written. The place, or the wait
+/// for one, is given back when the future is dropped.
+async fn fetch_limited(inner: &Inner, wanted: (&str, &str)) -> Result<PathBuf, ImageError> {
     // The semaphore is never closed.
-    let place = inner.bare.acquire().await.map_err(|_| ImageError::Miss)?;
-    let request = inner.http.get(&target_of(wanted.1));
-    let request = request.bare().deadline(BARE_DEADLINE);
-    let kept = store(request, &inner.pages, wanted).await;
+    let place = inner.limited.acquire().await;
+    let place = place.map_err(|_| ImageError::Miss)?;
+    let deadline = Some(LIMITED_DEADLINE);
+    let kept = fetch(&inner.http, &inner.pages, (wanted, deadline)).await;
     drop(place);
     kept
 }
 
-/// A download with the credentials of the session, by the origin rule of `http`.
-async fn fetch(http: &Http, index: &Index, wanted: (&str, &str)) -> Result<PathBuf, ImageError> {
-    store(http.get(&target_of(wanted.1)), index, wanted).await
-}
-
 /// The one download path: the size limit, the content-type check, then the file in `index`.
-async fn store(
-    request: RequestBuilder<'_>,
+///
+/// Images are in public storage, so they need no credentials: no hop carries any, and a 401
+/// refreshes nothing.
+async fn fetch(
+    http: &Http,
     index: &Index,
-    (key, source): (&str, &str),
+    ((key, source), deadline): ((&str, &str), Option<Duration>),
 ) -> Result<PathBuf, ImageError> {
-    let response = request.max_body(MAX_FILE_BYTES).send().await?;
+    let request = http.get(&target_of(source)).bare().max_body(MAX_FILE_BYTES);
+    let request = match deadline {
+        Some(total) => request.deadline(total),
+        None => request,
+    };
+    let response = request.send().await?;
     let content_type = response.headers().get("content-type");
     let content_type = content_type.and_then(|value| value.to_str().ok());
     if !content::is_image(content_type, response.body()) {
