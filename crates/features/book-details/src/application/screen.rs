@@ -36,6 +36,7 @@ impl Screen {
             inner: Mutex::new(Inner::new(sender)),
             changed: Notify::new(),
             wanted,
+            turn: tokio::sync::Mutex::new(()),
         });
         // Held while the tasks start, so none ends the screen before its handle is kept.
         let mut inner = locked(&shared.inner);
@@ -93,15 +94,16 @@ impl Screen {
         acting::on_chapter(&self.shared, chapter, asked);
     }
 
-    /// Asks for `asked` for the chapters picked (`DOWN-C4`), and leaves the selection mode. It
-    /// does nothing when it can be asked for none of them.
+    /// Asks for `asked` for the chapters picked (`DOWN-C4`), and leaves the selection mode. When
+    /// it does nothing to any of them, as they are shown, the selection stays.
     pub fn act_on_selection(&self, asked: Request) {
         acting::on_selection(&self.shared, asked);
     }
 
     /// Asks for `asked` for the whole book: the action of the strip, Delete all, or Download all,
-    /// which queues every chapter the server lists, loaded or not (`DOWN-C3`), and needs the
-    /// server for it.
+    /// which queues every ready chapter the server lists, loaded or not (`DOWN-C3`), and needs the
+    /// server for it. To pause or delete the book stops one that is on its way, whichever screen
+    /// asked for it.
     pub fn act_on_book(&self, asked: Request) {
         acting::on_book(&self.shared, asked);
     }

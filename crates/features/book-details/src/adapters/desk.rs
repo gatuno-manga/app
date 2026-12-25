@@ -2,13 +2,16 @@
 
 use std::sync::Arc;
 
-use gatuno_core::{BookId, ChapterId, RequestScope};
-use gatuno_downloads::{AutoDownload, Bulk, DownloadError, Downloads, Record, Setting};
+use gatuno_core::{BookId, RequestScope};
+use gatuno_downloads::{
+    Asking, AutoDownload, DownloadError, Downloads, Intent, Listed, Owner, Record, Request,
+    Selection, Setting,
+};
 use gatuno_http::{Http, Reachability};
 use gatuno_session::Session;
 use tokio::task::{JoinHandle, spawn_blocking};
 
-use crate::domain::{Desk, Link, Order, PortFuture, Saved, Target, Turn};
+use crate::domain::{Desk, Link, Order, PortFuture, Saved, Turn};
 
 /// Reads and changes the downloads of a book through [`Downloads`] and [`AutoDownload`].
 #[derive(Debug, Clone)]
@@ -35,17 +38,17 @@ fn saved(record: Record) -> Saved {
 /// say what the book holds counts as one.
 fn carry_out(desk: &DownloadDesk, order: &Order) -> u32 {
     let goes_on = || order.scope.is_current(&desk.session.scope());
-    let apply = |chapters: &[ChapterId]| {
-        let done = desk.downloads.apply_each((order.asked, chapters), goes_on);
-        Ok::<Bulk, DownloadError>(done)
+    let owner = Owner::of(order.scope.user_id());
+    let asking = Asking {
+        asked: order.asked,
+        owner: &owner,
+        intent: &order.intent,
     };
-    let done = match &order.target {
-        Target::Chapters(chapters) => apply(chapters),
-        Target::Recorded(book) => desk.downloads.records_of(book).and_then(|records| {
-            let chapters: Vec<_> = records.into_iter().map(|each| each.chapter).collect();
-            apply(&chapters)
-        }),
+    let chapters = match &order.target {
+        Selection::Chapters(chapters) => Ok(chapters.clone()),
+        Selection::Book(book) => desk.downloads.recorded(book),
     };
+    let done = chapters.map(|each| desk.downloads.apply_each((&asking, &each), goes_on));
     done.map_or(1, |bulk| bulk.failed)
 }
 
@@ -64,6 +67,10 @@ async fn turn(desk: &DownloadDesk, change: Turn) -> Result<(), DownloadError> {
 impl Desk for DownloadDesk {
     fn scope(&self) -> RequestScope {
         self.session.scope()
+    }
+
+    fn begin(&self, asked: (Request, &Selection), book: &BookId) -> Intent {
+        self.downloads.begin(asked, Some(book))
     }
 
     fn link(&self) -> Link {
@@ -86,7 +93,7 @@ impl Desk for DownloadDesk {
     fn listed<'port>(
         &'port self,
         book: &'port BookId,
-    ) -> PortFuture<'port, Result<Vec<ChapterId>, DownloadError>> {
+    ) -> PortFuture<'port, Result<Vec<Listed>, DownloadError>> {
         Box::pin(self.downloads.listed(book))
     }
 

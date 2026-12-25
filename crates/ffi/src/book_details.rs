@@ -158,8 +158,8 @@ impl BookDetailsScreen {
         Ok(())
     }
 
-    /// Asks for `action` for the chapters picked and leaves the selection mode. It does nothing
-    /// when it can be asked for none of them.
+    /// Asks for `action` for the chapters picked and leaves the selection mode. When it does
+    /// nothing to any of them the selection stays.
     ///
     /// # Errors
     ///
@@ -171,7 +171,7 @@ impl BookDetailsScreen {
     }
 
     /// Asks for `action` for the whole book: the action of the summary strip, Download all (every
-    /// chapter the server lists, loaded or not) or Delete all.
+    /// ready chapter the server lists, loaded or not) or Delete all.
     ///
     /// # Errors
     ///
@@ -831,6 +831,13 @@ pub enum BookDetailsNotice {
         /// How many.
         chapters: u32,
     },
+    /// The server listed fewer chapters than it says the book has: only those were queued.
+    ListCutShort {
+        /// The chapters listed.
+        listed: u32,
+        /// The chapters the server says there are.
+        total: u32,
+    },
     /// Nothing was done.
     Shared {
         /// The shared code.
@@ -844,6 +851,7 @@ impl From<model::Notice> for BookDetailsNotice {
             model::Notice::SignInNeeded => Self::SignInNeeded,
             model::Notice::ServerNeeded => Self::ServerNeeded,
             model::Notice::Incomplete { chapters } => Self::Incomplete { chapters },
+            model::Notice::ListCutShort { listed, total } => Self::ListCutShort { listed, total },
             model::Notice::Failed(code) => Self::Shared { code },
         }
     }

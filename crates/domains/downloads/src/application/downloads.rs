@@ -8,12 +8,13 @@ use gatuno_core::{BookId, ChapterId};
 use tokio::sync::watch;
 
 use crate::application::ended::{Counting, Ended};
+use crate::application::intent::{Intent, Intents};
 use crate::application::seen::Seen;
 use crate::application::watch::{Reader, Watch};
 use crate::domain::{
     Catalog, CatalogPage, Change, DownloadError, Event, FileName, FileRecord, Files, Finished,
-    Owner, Record, Records, Request, Selection, Source, State, StoreFailure, Summary, Totals, Work,
-    event, request,
+    Listed, Owner, Readiness, Record, Records, Request, Selection, Source, State, StoreFailure,
+    Summary, Totals, Work, event, request,
 };
 
 /// The one pin key every download carried before the pins were per owner (#766): a release of it
@@ -46,7 +47,20 @@ struct Slot<'chapter> {
     chapter: &'chapter ChapterId,
     /// The book, when the caller knows it and the cache of `content` may not (#570).
     book: Option<&'chapter BookId>,
+    /// Who asked: the owner of the record, whoever the session has by now.
+    owner: &'chapter Owner,
     current: Option<Record>,
+}
+
+/// A request over chapters: what is asked, as whom, and whether it still holds.
+#[derive(Debug, Clone, Copy)]
+pub struct Asking<'request> {
+    /// What is asked.
+    pub asked: Request,
+    /// The owner of the records it reads and writes.
+    pub owner: &'request Owner,
+    /// The intent it was noted with.
+    pub intent: &'request Intent,
 }
 
 /// What a request did.
@@ -72,6 +86,8 @@ pub struct Downloads {
     revision: watch::Sender<u64>,
     /// What the runs of the engine ended (#826).
     pub(super) counting: Counting,
+    /// What was asked to be queued and is not yet (#464).
+    pub(super) intents: Intents,
 }
 
 impl Downloads {
@@ -86,6 +102,7 @@ impl Downloads {
             writing: Mutex::new(()),
             revision,
             counting: Counting::default(),
+            intents: Intents::default(),
         }
     }
 
@@ -113,7 +130,9 @@ impl Downloads {
     /// Applies a request to a selection (`DOWN-C1`, `DOWN-C4`): download, pause, resume, retry or
     /// delete, for a chapter, several chapters or a whole book. A chapter the request does not
     /// fit is left as it is. Downloading a whole book queues every chapter the server lists,
-    /// loaded or not, by paging the chapter list of `content` (`DOWN-C3`).
+    /// loaded or not, by paging the chapter list of `content` (`DOWN-C3`), but those the server has
+    /// not ready, which have nothing to download yet (`DOWN-C9`). A pause or a delete of the book
+    /// that is asked for meanwhile stops it, and a chapter deleted meanwhile is not queued.
     ///
     /// The files of a download that is removed go with it, unless another owner has a record of
     /// the chapter, whose files they are too (#765), and so does the pin of the cover of its book
@@ -130,10 +149,17 @@ impl Downloads {
         asked: Request,
         selection: &Selection,
     ) -> Result<Applied, DownloadError> {
+        let owner = self.ports.records.owner();
+        let intent = self.begin((asked, selection), None);
         let chapters = self.chapters_of(asked, selection).await?;
+        let asking = Asking {
+            asked,
+            owner: &owner,
+            intent: &intent,
+        };
         chapters
             .iter()
-            .try_fold(Applied::default(), self.step(asked))
+            .try_fold(Applied::default(), self.step(&asking))
     }
 
     /// Queues the chapters of a book the caller names, for the check of new chapters (`DOWN-C15`):
@@ -154,29 +180,43 @@ impl Downloads {
     /// Removes the records of chapters the check queued, with their files, when its ledger write
     /// found the book turned off meanwhile.
     pub(super) fn discard(&self, chapters: &[ChapterId]) -> Result<(), DownloadError> {
+        let owner = self.ports.records.owner();
+        let asking = Asking {
+            asked: Request::Delete,
+            owner: &owner,
+            intent: &Intent::unmarked(),
+        };
         chapters
             .iter()
-            .try_for_each(|chapter| self.apply_one(Request::Delete, chapter).map(drop))
+            .try_for_each(|chapter| self.apply_one(&asking, chapter).map(drop))
     }
 
     /// Pauses every chapter that is queued or running: what cancelling the notification does
-    /// (`DOWN-C10`). The files a chapter finished stay.
+    /// (`DOWN-C10`). The files a chapter finished stay. What was asked to be queued and is not yet,
+    /// such as a whole book whose list is being read, is not queued any more.
     ///
     /// # Errors
     /// As [`Downloads::apply`].
     pub async fn pause_active(&self) -> Result<Applied, DownloadError> {
-        let active = self.queue()?.into_iter().filter(Record::is_active);
-        let chapters = active.map(|record| record.chapter).collect();
+        self.intents.stop_all();
+        let chapters = self.active()?;
         self.apply(Request::Pause, &Selection::Chapters(chapters))
             .await
     }
 
+    /// The chapters queued, held or running, after the write under way, if any.
+    fn active(&self) -> Result<Vec<ChapterId>, DownloadError> {
+        let _writing = self.writing();
+        let active = self.queue()?.into_iter().filter(Record::is_active);
+        Ok(active.map(|record| record.chapter).collect())
+    }
+
     /// Applies the request to one more chapter and counts it when it did something.
-    fn step(
-        &self,
-        asked: Request,
-    ) -> impl Fn(Applied, &ChapterId) -> Result<Applied, DownloadError> + '_ {
-        move |done, chapter| self.apply_one(asked, chapter).map(|made| done.with(made))
+    fn step<'request>(
+        &'request self,
+        asking: &'request Asking<'_>,
+    ) -> impl Fn(Applied, &ChapterId) -> Result<Applied, DownloadError> + 'request {
+        move |done, chapter| self.apply_one(asking, chapter).map(|made| done.with(made))
     }
 
     async fn chapters_of(
@@ -186,13 +226,13 @@ impl Downloads {
     ) -> Result<Vec<ChapterId>, DownloadError> {
         match (selection, asked) {
             (Selection::Chapters(chapters), _) => Ok(chapters.clone()),
-            (Selection::Book(book), Request::Download) => listed(&*self.ports.catalog, book).await,
-            (Selection::Book(book), _) => recorded(&*self.ports.records, book),
+            (Selection::Book(book), Request::Download) => Ok(ready(self.listed(book).await?)),
+            (Selection::Book(book), _) => self.recorded(book),
         }
     }
 
-    fn apply_one(&self, asked: Request, chapter: &ChapterId) -> Result<Change, DownloadError> {
-        let change = self.change_one(asked, chapter)?;
+    fn apply_one(&self, asking: &Asking<'_>, chapter: &ChapterId) -> Result<Change, DownloadError> {
+        let change = self.change_one(asking, chapter)?;
         match change {
             Change::Keep => (),
             _ => self.touched(),
@@ -203,24 +243,28 @@ impl Downloads {
     /// Applies the request to one chapter and tells no watcher.
     pub(super) fn change_one(
         &self,
-        asked: Request,
+        asking: &Asking<'_>,
         chapter: &ChapterId,
     ) -> Result<Change, DownloadError> {
         let _writing = self.writing();
         // What the user acts on is what was shown: a chapter that lost a file resumes, also before
         // the check of the start got to it (#852).
-        let current = self.seen.get(chapter)?;
-        let change = request(current.as_ref().map(|record| record.state), asked);
+        let current = self.seen.get_of(asking.owner, chapter)?;
+        // Under the lock of the writers: after a delete or a pause marked it, nothing is written.
+        let state = current.as_ref().map(|record| record.state);
+        let wanted = asking.intent.wants(chapter).then_some(asking.asked);
+        let change = wanted.map_or(Change::Keep, |asked| request(state, asked));
         match change {
             Change::Set(state) => self.set(
                 Slot {
                     chapter,
                     book: None,
+                    owner: asking.owner,
                     current,
                 },
                 state,
             )?,
-            Change::Remove => self.remove(chapter, current)?,
+            Change::Remove => self.remove((asking.owner, chapter), current)?,
             Change::Keep => (),
         }
         Ok(change)
@@ -231,12 +275,12 @@ impl Downloads {
         let created = slot.current.is_none();
         let record = match slot.current {
             Some(record) => Record { state, ..record },
-            None => self.fresh((slot.chapter, slot.book), state)?,
+            None => self.fresh(&slot, state)?,
         };
         let saved = self.ports.records.save(&record);
         // A record that was not written leaves no download, so the pin `fresh` took goes back.
         let undo = saved.is_err() && created;
-        undo.then(|| release(&self.ports, &record.book))
+        undo.then(|| release(&self.ports, &record.owner, &record.book))
             .into_iter()
             .for_each(drop);
         saved?;
@@ -270,11 +314,8 @@ impl Downloads {
 
     /// A record for a chapter with none: its book is looked up, and the cover of the book is
     /// pinned for the downloads (`DOWN-C19`).
-    fn fresh(
-        &self,
-        (chapter, known): (&ChapterId, Option<&BookId>),
-        state: State,
-    ) -> Result<Record, DownloadError> {
+    fn fresh(&self, slot: &Slot<'_>, state: State) -> Result<Record, DownloadError> {
+        let (chapter, known) = (slot.chapter, slot.book);
         let book = match known {
             Some(given) => given.clone(),
             None => self
@@ -283,19 +324,22 @@ impl Downloads {
                 .book_of(chapter)?
                 .ok_or(DownloadError::UnknownChapter)?,
         };
-        let key = pin_key(&self.ports.records.owner());
         self.ports
             .covers
-            .pin(&book, &key)
+            .pin(&book, &pin_key(slot.owner))
             .map_err(|_| StoreFailure)?;
         // A sign-out or a change of user wipes the books and the covers without this lock. If it
         // ran between the lookup and the pin, the pin landed on a book that is gone and a record
         // would point at a chapter `content` no longer has: look again, and give the pin back,
         // whether the second look found nothing or failed.
         match self.still_there((chapter, &book), known) {
-            Ok(true) => Ok(self.queued((chapter, book), state)),
-            Ok(false) => self.give_back(&book, DownloadError::UnknownChapter),
-            Err(failure) => self.give_back(&book, failure.into()),
+            Ok(true) => Ok(Record {
+                owner: slot.owner.clone(),
+                state,
+                ..Record::queued(chapter.clone(), book)
+            }),
+            Ok(false) => self.give_back((slot.owner, &book), DownloadError::UnknownChapter),
+            Err(failure) => self.give_back((slot.owner, &book), failure.into()),
         }
     }
 
@@ -312,29 +356,25 @@ impl Downloads {
         }
     }
 
-    /// A new record of the user of the session.
-    fn queued(&self, (chapter, book): (&ChapterId, BookId), state: State) -> Record {
-        let owner = self.ports.records.owner();
-        let queued = Record::queued(chapter.clone(), book);
-        Record {
-            owner,
-            state,
-            ..queued
-        }
-    }
-
     /// Releases the pin of a request that lost its book, and fails it with `cause`.
-    fn give_back(&self, book: &BookId, cause: DownloadError) -> Result<Record, DownloadError> {
-        let key = pin_key(&self.ports.records.owner());
-        let unpinned = self.ports.covers.unpin(book, &key);
+    fn give_back(
+        &self,
+        (owner, book): (&Owner, &BookId),
+        cause: DownloadError,
+    ) -> Result<Record, DownloadError> {
+        let unpinned = self.ports.covers.unpin(book, &pin_key(owner));
         unpinned.map_err(|_| StoreFailure)?;
         Err(cause)
     }
 
-    fn remove(&self, chapter: &ChapterId, current: Option<Record>) -> Result<(), DownloadError> {
-        self.ports.records.remove(chapter)?;
+    fn remove(
+        &self,
+        (owner, chapter): (&Owner, &ChapterId),
+        current: Option<Record>,
+    ) -> Result<(), DownloadError> {
+        self.ports.records.remove_of(owner, chapter)?;
         self.sweep_files(chapter);
-        current.map_or(Ok(()), |record| release(&self.ports, &record.book))
+        current.map_or(Ok(()), |record| release(&self.ports, owner, &record.book))
     }
 
     /// The files are the chapter's, shared by the records of every owner that has one (#765).
@@ -548,25 +588,28 @@ fn queue_all(
     book: &BookId,
     chapters: &[ChapterId],
 ) -> Result<Applied, DownloadError> {
+    let owner = downloads.ports.records.owner();
     chapters
         .iter()
         .try_fold(Applied::default(), |done, chapter| {
-            queue_one(downloads, (book, chapter)).map(|made| done.with(made))
+            queue_one(downloads, &owner, (book, chapter)).map(|made| done.with(made))
         })
 }
 
 fn queue_one(
     downloads: &Downloads,
+    owner: &Owner,
     (book, chapter): (&BookId, &ChapterId),
 ) -> Result<Change, DownloadError> {
     let _writing = downloads.writing();
-    let current = downloads.ports.records.get(chapter)?;
+    let current = downloads.ports.records.get_of(owner, chapter)?;
     let state = current.as_ref().map(|record| record.state);
     let change = request(state, Request::Download);
     if let Change::Set(next) = change {
         let slot = Slot {
             chapter,
             book: Some(book),
+            owner,
             current,
         };
         downloads.set(slot, next)?;
@@ -597,7 +640,7 @@ enum Cursor {
 
 #[derive(Debug, Default)]
 struct Paging {
-    chapters: Vec<ChapterId>,
+    chapters: Vec<Listed>,
     cursor: Cursor,
 }
 
@@ -628,7 +671,7 @@ impl Paging {
 pub(super) async fn listed(
     catalog: &dyn Catalog,
     book: &BookId,
-) -> Result<Vec<ChapterId>, DownloadError> {
+) -> Result<Vec<Listed>, DownloadError> {
     let mut paging = Paging::default();
     while !paging.read() {
         let page = catalog.page(book, paging.cursor()).await?;
@@ -637,16 +680,18 @@ pub(super) async fn listed(
     Ok(paging.chapters)
 }
 
-/// The chapters of a book that have a record.
-fn recorded(records: &dyn Records, book: &BookId) -> Result<Vec<ChapterId>, DownloadError> {
-    let found = records.of_book(book)?;
-    Ok(found.into_iter().map(|record| record.chapter).collect())
+/// The chapters of a list that can be downloaded.
+fn ready(listed: Vec<Listed>) -> Vec<ChapterId> {
+    let ready = listed
+        .into_iter()
+        .filter(|each| each.readiness == Readiness::Ready);
+    ready.map(|each| each.chapter).collect()
 }
 
 /// Unpins the cover of a book when its last download is gone.
-fn release(ports: &Ports, book: &BookId) -> Result<(), DownloadError> {
-    if !ports.records.has_book(book)? {
-        let key = pin_key(&ports.records.owner());
+fn release(ports: &Ports, owner: &Owner, book: &BookId) -> Result<(), DownloadError> {
+    if !ports.records.has_book(owner, book)? {
+        let key = pin_key(owner);
         ports.covers.unpin(book, &key).map_err(|_| StoreFailure)?;
     }
     Ok(())

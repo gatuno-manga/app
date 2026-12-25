@@ -7,10 +7,10 @@ use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use gatuno_book_details::application::Screen;
-use gatuno_book_details::domain::{Cause, DownloadAll, Link, Notice, Pick, State, Target};
+use gatuno_book_details::domain::{Cause, DownloadAll, Link, Notice, Pick, State};
 use gatuno_content::{Order, Origin};
 use gatuno_core::ErrorCode;
-use gatuno_downloads::{DownloadError, Request, Setting, State as DownloadState};
+use gatuno_downloads::{DownloadError, Request, Selection, Setting, State as DownloadState};
 
 use super::common::{akira, chapter, idle, loaded, row, run, same};
 use super::desk::these;
@@ -64,8 +64,52 @@ async fn stopped_run(asked: Request) {
     same(download_all(&stage, &screen).await, DownloadAll::Available);
     stage.desk.let_lists_go();
     idle().await;
-    let only = vec![(asked, Target::Recorded(akira()))];
+    let only = vec![(asked, Selection::Book(akira()))];
     same(stage.desk.orders(), only);
+}
+
+#[test]
+fn another_screen_of_the_book_stops_the_list_the_first_one_asked_for() {
+    play(two_screens_run(Request::Delete));
+    play(two_screens_run(Request::Pause));
+}
+
+async fn two_screens_run(asked: Request) {
+    let (stage, first) = stage().await;
+    stage.desk.hold_lists();
+    first.act_on_book(Request::Download);
+    idle().await;
+    drop(first);
+    let again = stage.beside(&[plain(1), plain(2)]);
+    let second = again.open();
+    again.settle(&second).await;
+    second.act_on_book(asked);
+    idle().await;
+    stage.desk.let_lists_go();
+    idle().await;
+    let only = vec![(asked, Selection::Book(akira()))];
+    same(stage.desk.orders(), only);
+}
+
+#[test]
+fn an_action_that_fits_none_of_the_picked_chapters_does_nothing_and_keeps_them() {
+    play(async {
+        let (stage, screen) = stage().await;
+        stage.desk.hold(1, (DownloadState::Paused, 5));
+        stage.wake(Cause::Changed);
+        idle().await;
+        screen.start_selection(Some(chapter(1)));
+        screen.act_on_selection(Request::Download);
+        screen.act_on_selection(Request::Pause);
+        screen.act_on_selection(Request::Retry);
+        let selected = stage.settle(&screen).await.shelf.selected;
+        same(selected.map(|all| all.chapters), Some(1));
+        same(stage.desk.orders(), Vec::new());
+        screen.toggle_selected(&chapter(2));
+        screen.act_on_selection(Request::Resume);
+        same(stage.settle(&screen).await.shelf.selected, None);
+        same(stage.desk.orders(), vec![(Request::Resume, these(&[1]))]);
+    });
 }
 
 #[test]
@@ -177,6 +221,14 @@ fn the_last_value_of_the_automatic_download_stays() {
         screen.set_automatic(Setting::Disabled);
         idle().await;
         same(stage.desk.setting(), Setting::Disabled);
+        screen.set_automatic(Setting::Enabled);
+        screen.set_automatic(Setting::Disabled);
+        idle().await;
+        same(stage.desk.setting(), Setting::Disabled);
+        // One that never started must not let the one before it go on.
+        screen.set_automatic(Setting::Enabled);
+        idle().await;
+        screen.set_automatic(Setting::Disabled);
         screen.set_automatic(Setting::Enabled);
         screen.set_automatic(Setting::Disabled);
         idle().await;

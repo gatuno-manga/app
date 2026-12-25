@@ -6,9 +6,10 @@
 
 use gatuno_core::{BookId, ChapterId};
 
-use crate::application::downloads::{Downloads, listed};
+use crate::application::downloads::{Asking, Downloads, listed};
+use crate::application::intent::Intent;
 use crate::application::watch::Changes;
-use crate::domain::{Change, DownloadError, Record, Request};
+use crate::domain::{Change, DownloadError, Listed, Owner, Record, Request, Selection};
 
 /// What [`Downloads::apply_each`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -40,20 +41,22 @@ fn with_failure(bulk: Bulk, error: DownloadError) -> Bulk {
 }
 
 impl Downloads {
-    /// Applies `asked` to each of `chapters`, as [`Downloads::apply`] does to one, while
+    /// Applies a request to each of `chapters`, as [`Downloads::apply`] does to one, while
     /// `goes_on` says so: it is asked before every chapter, so that a session that ends in the
-    /// middle stops the request before it reaches the records of the next user. A chapter that
-    /// fails is counted and the rest go on. Watchers are told once, at the end.
+    /// middle stops the request. The one chapter it may have reached by then is read and written
+    /// as the owner of the request, never as the next user. A chapter the intent does not want any
+    /// more is left as it is, and one that fails is counted while the rest go on. Watchers are
+    /// told once, at the end.
     ///
     /// It writes the store once per chapter and does not yield: a caller with many chapters runs
     /// it on a thread that may block.
     pub fn apply_each(
         &self,
-        (asked, chapters): (Request, &[ChapterId]),
+        (asking, chapters): (&Asking<'_>, &[ChapterId]),
         goes_on: impl Fn() -> bool,
     ) -> Bulk {
         let reached = chapters.iter().take_while(|_| goes_on());
-        let each = reached.map(|chapter| self.change_one(asked, chapter));
+        let each = reached.map(|chapter| self.change_one(asking, chapter));
         let done = each.fold(Bulk::default(), counted);
         // A chapter that failed may have changed first: a delete that could not unpin the cover.
         match done {
@@ -66,13 +69,38 @@ impl Downloads {
         done
     }
 
-    /// Every chapter of `book` the server lists, loaded on a screen or not (`DOWN-C3`): what a
-    /// download of the whole book queues, for a caller that applies it by itself.
+    /// The owner of the records now: the user of the session, or the guest.
+    #[must_use]
+    pub fn owner(&self) -> Owner {
+        self.ports.records.owner()
+    }
+
+    /// Notes a request at the moment it is asked for, for a caller that carries it out later
+    /// ([`Intents::begin`](crate::Intents::begin)). It touches memory only.
+    #[must_use]
+    pub fn begin(&self, asked: (Request, &Selection), book: Option<&BookId>) -> Intent {
+        self.intents.begin(asked, book)
+    }
+
+    /// The chapters of `book` that have a record now. A write that was under way when it is called
+    /// is waited for, so what a request that was just stopped wrote last is there.
+    ///
+    /// # Errors
+    /// [`DownloadError::Store`].
+    pub fn recorded(&self, book: &BookId) -> Result<Vec<ChapterId>, DownloadError> {
+        let _writing = self.writing();
+        let found = self.ports.records.of_book(book)?;
+        Ok(found.into_iter().map(|record| record.chapter).collect())
+    }
+
+    /// Every chapter of `book` the server lists, loaded on a screen or not, and whether it can be
+    /// downloaded yet (`DOWN-C3`): what a download of the whole book queues, for a caller that
+    /// applies it by itself.
     ///
     /// # Errors
     /// [`DownloadError::NeedsConnection`] while the server cannot be reached (`DOWN-O2`);
     /// [`DownloadError::Catalog`] otherwise.
-    pub async fn listed(&self, book: &BookId) -> Result<Vec<ChapterId>, DownloadError> {
+    pub async fn listed(&self, book: &BookId) -> Result<Vec<Listed>, DownloadError> {
         listed(&*self.ports.catalog, book).await
     }
 
@@ -82,12 +110,13 @@ impl Downloads {
         Changes::new(self.subscribe())
     }
 
-    /// The records of `book`, in the order the chapters were first queued: one read gives the
+    /// The records of `book` as a reader sees them, with the files checked (#852), in the order the
+    /// chapters were first queued: one read gives the
     /// states and the size of the files.
     ///
     /// # Errors
     /// [`DownloadError::Store`].
     pub fn records_of(&self, book: &BookId) -> Result<Vec<Record>, DownloadError> {
-        Ok(self.ports.records.of_book(book)?)
+        Ok(self.seen.of_book(book)?)
     }
 }

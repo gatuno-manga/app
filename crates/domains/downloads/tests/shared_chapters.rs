@@ -280,12 +280,20 @@ impl Records for Unreadable {
         broken.then_some(StoreFailure).map_or(Ok(all), Err)
     }
 
+    fn has_book(&self, owner: &Owner, book: &gatuno_core::BookId) -> Result<bool, StoreFailure> {
+        self.inner.has_book(owner, book)
+    }
+
     fn done_from(&self, place: Place, most: u32) -> Result<Vec<(Place, Record)>, StoreFailure> {
         self.inner.done_from(place, most)
     }
 
-    fn get(&self, chapter: &gatuno_core::ChapterId) -> Result<Option<Record>, StoreFailure> {
-        self.inner.get(chapter)
+    fn get_of(
+        &self,
+        owner: &Owner,
+        chapter: &gatuno_core::ChapterId,
+    ) -> Result<Option<Record>, StoreFailure> {
+        self.inner.get_of(owner, chapter)
     }
 
     fn of_book(&self, book: &gatuno_core::BookId) -> Result<Vec<Record>, StoreFailure> {
@@ -304,8 +312,12 @@ impl Records for Unreadable {
         self.inner.save(record)
     }
 
-    fn remove(&self, chapter: &gatuno_core::ChapterId) -> Result<(), StoreFailure> {
-        self.inner.remove(chapter)
+    fn remove_of(
+        &self,
+        owner: &Owner,
+        chapter: &gatuno_core::ChapterId,
+    ) -> Result<(), StoreFailure> {
+        self.inner.remove_of(owner, chapter)
     }
 }
 

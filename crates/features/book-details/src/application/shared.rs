@@ -119,7 +119,7 @@ pub(super) struct Inner {
     pub(super) listing: Option<Listing>,
     /// Counts the lists of the whole book, so that one that was stopped queues nothing.
     listings: u64,
-    /// The change of the automatic download in flight.
+    /// The change of the automatic download asked for last.
     pub(super) turning: Option<JoinHandle<()>>,
 }
 
@@ -127,8 +127,6 @@ pub(super) struct Inner {
 #[derive(Debug)]
 pub(super) struct Listing {
     pub(super) number: u64,
-    /// The chapters deleted since it was asked for.
-    pub(super) spared: HashSet<ChapterId>,
     pub(super) task: JoinHandle<()>,
 }
 
@@ -192,12 +190,6 @@ impl Inner {
         stopped.map(|each| each.task.abort()).unwrap_or_default();
     }
 
-    /// Keeps `chapters` out of the list that is on its way.
-    pub(super) fn spare(&mut self, chapters: &[ChapterId]) {
-        let listing = self.listing.iter_mut();
-        listing.for_each(|each| each.spared.extend(chapters.iter().cloned()));
-    }
-
     /// Starts another load: the one in flight is replaced.
     pub(super) fn restart(&mut self) -> u64 {
         self.generation = self.generation.saturating_add(1);
@@ -225,6 +217,8 @@ pub(super) struct Shared {
     /// What the last join could not settle. A channel of its own: it can change while the state
     /// stays equal.
     pub(super) wanted: watch::Sender<Wanted>,
+    /// Held by the change of the automatic download that is being made.
+    pub(super) turn: tokio::sync::Mutex<()>,
 }
 
 /// Locks, ignoring a poisoned lock: nothing under it is left half written.

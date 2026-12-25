@@ -71,6 +71,16 @@ pub fn tap_of(saved: Option<&Saved>, openable: Openable) -> Option<Tap> {
     }
 }
 
+/// Whether `asked` does something to the chapter of a row, as it is shown.
+#[must_use]
+pub fn fits(row: &ChapterRow, asked: Request) -> bool {
+    match (asked, row.tap) {
+        (Request::Retry, Some(Tap::FailedOptions(_))) => true,
+        (Request::Delete, _) => row.download.is_some(),
+        (_, tap) => tap == Some(Tap::Ask(asked)),
+    }
+}
+
 /// Where a chapter stands in the selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pick {
@@ -305,6 +315,14 @@ pub enum Notice {
     Incomplete {
         /// The chapters.
         chapters: u32,
+    },
+    /// The server listed fewer chapters than it says the book has, so the whole book was not
+    /// queued: only what it listed was.
+    ListCutShort {
+        /// The chapters listed.
+        listed: u32,
+        /// The chapters the server says there are.
+        total: u32,
     },
     /// Nothing was done, for a shared code.
     Failed(ErrorCode),

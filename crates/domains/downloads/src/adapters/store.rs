@@ -36,6 +36,9 @@ use crate::domain::{
 /// record. The files on disk stay keyed by chapter, shared by the records that name it, so the
 /// code deletes them only when no owner has a record left. The tables are rebuilt with their rows
 /// and `seq` kept, files first, since the parent may not be dropped under a child that cascades.
+///
+/// Version 5 adds the indexes of what is asked once for each chapter of a long request (#464):
+/// whether any owner holds the chapter, and whether an owner has one that is active.
 pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
@@ -115,6 +118,11 @@ pub const MIGRATIONS: &[Migration] = &[
           ALTER TABLE downloads_files_next RENAME TO downloads_files; \
           CREATE INDEX downloads_chapters_book ON downloads_chapters (book_id); \
           CREATE INDEX downloads_chapters_owner ON downloads_chapters (owner);",
+    },
+    Migration {
+        version: 5,
+        sql: "CREATE INDEX downloads_chapters_chapter ON downloads_chapters (chapter_id); \
+              CREATE INDEX downloads_chapters_state ON downloads_chapters (owner, state);",
     },
 ];
 
@@ -312,9 +320,8 @@ impl Records for StoredRecords {
         found.map_err(|cause| failed(&cause))
     }
 
-    fn get(&self, chapter: &ChapterId) -> Result<Option<Record>, StoreFailure> {
+    fn get_of(&self, owner: &Owner, chapter: &ChapterId) -> Result<Option<Record>, StoreFailure> {
         let sql = format!("{SELECT} WHERE chapter_id = ?1 AND owner = ?2");
-        let owner = self.owner();
         let keys = [chapter.as_str(), owner.as_text()];
         Ok(self.query(&sql, &keys)?.into_iter().next())
     }
@@ -344,10 +351,9 @@ impl Records for StoredRecords {
         written.map_err(|cause| failed(&cause))
     }
 
-    fn remove(&self, chapter: &ChapterId) -> Result<(), StoreFailure> {
+    fn remove_of(&self, owner: &Owner, chapter: &ChapterId) -> Result<(), StoreFailure> {
         let connection = self.database.connection();
         let sql = "DELETE FROM downloads_chapters WHERE chapter_id = ?1 AND owner = ?2";
-        let owner = self.owner();
         let removed = connection.execute(sql, [chapter.as_str(), owner.as_text()]);
         drop(connection);
         removed.map(drop).map_err(|cause| failed(&cause))
@@ -357,8 +363,7 @@ impl Records for StoredRecords {
         self.any("chapter_id = ?1", &[chapter.as_str()])
     }
 
-    fn has_book(&self, book: &BookId) -> Result<bool, StoreFailure> {
-        let owner = self.owner();
+    fn has_book(&self, owner: &Owner, book: &BookId) -> Result<bool, StoreFailure> {
         let keys = [book.as_str(), owner.as_text()];
         self.any("book_id = ?1 AND owner = ?2", &keys)
     }

@@ -99,6 +99,16 @@ fn each_notice_crosses_as_itself() {
             BookDetailsNotice::Incomplete { chapters: 3 },
         ),
         (
+            model::Notice::ListCutShort {
+                listed: 200,
+                total: 250,
+            },
+            BookDetailsNotice::ListCutShort {
+                listed: 200,
+                total: 250,
+            },
+        ),
+        (
             model::Notice::Failed(ErrorCode::ServerError),
             BookDetailsNotice::Shared {
                 code: ErrorCode::ServerError,

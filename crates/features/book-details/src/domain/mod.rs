@@ -17,9 +17,9 @@ pub use crate::domain::model::{
     failure_of, source_of,
 };
 pub use crate::domain::ports::{
-    Cause, Changes, Desk, Library, Order, PortFuture, Readings, Reads, Target, Turn, Wake, Watcher,
+    Cause, Changes, Desk, Library, Order, PortFuture, Readings, Reads, Turn, Wake, Watcher,
 };
 pub use crate::domain::shelf::{
     DownloadAll, Holding, Link, Mode, Notice, Phase, Pick, Removal, Said, Saved, Selected, Shelf,
-    Strip, Tap, marked, shown, tap_of,
+    Strip, Tap, fits, marked, shown, tap_of,
 };

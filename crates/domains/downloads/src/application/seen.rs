@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use gatuno_core::{BookId, ChapterId};
 
 use crate::domain::{
-    FileName, FileRecord, Files, Integrity, Record, Records, State, StoreFailure, reconcile,
+    FileName, FileRecord, Files, Integrity, Owner, Record, Records, State, StoreFailure, reconcile,
 };
 
 /// The records, for whoever shows them.
@@ -40,6 +40,15 @@ impl Seen {
 
     pub(super) fn get(&self, chapter: &ChapterId) -> Result<Option<Record>, StoreFailure> {
         Ok(self.records.get(chapter)?.map(|record| self.of(record)))
+    }
+
+    pub(super) fn get_of(
+        &self,
+        owner: &Owner,
+        chapter: &ChapterId,
+    ) -> Result<Option<Record>, StoreFailure> {
+        let found = self.records.get_of(owner, chapter)?;
+        Ok(found.map(|record| self.of(record)))
     }
 
     pub(super) fn of_book(&self, book: &BookId) -> Result<Vec<Record>, StoreFailure> {

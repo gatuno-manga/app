@@ -205,6 +205,21 @@ impl Rig {
     }
 }
 
+impl Rig {
+    /// Where file `name` of chapter `number` is on this device.
+    pub fn file(&self, number: u32, name: &str) -> std::path::PathBuf {
+        let directory = self.downloaded.path().join(chapter(number).as_str());
+        directory.join(name)
+    }
+
+    /// From now on the server answers a list of the chapters `numbers` in one page, after `delay`.
+    pub async fn lists_only(&self, numbers: &[u32], delay: Duration) {
+        let page = answer(&page_body(&items_of(numbers, 0), None)).set_delay(delay);
+        let first = chapters_of("ASC").respond_with(page).with_priority(1);
+        mount(&self.api, first).await;
+    }
+}
+
 /// Serves the manifest of chapter `number` as a text chapter whose next chapter is `next`.
 pub async fn serve_manifest(api: &HttpMock, number: u32, next: Option<u32>) {
     let target = chapter(number);

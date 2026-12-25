@@ -1061,21 +1061,25 @@ and it blocks #496.
   `NotNeeded`. The rule of a book type is read from the cache of `content`, or
   from the record of the chapter when `content` does not have it.
 - **Download actions of the book details** (#464). They are commands of the
-  screen object of `book-details`, which stores nothing of them. A command
-  names the action it showed (download, pause, resume, retry, delete), so a
-  repeated tap does nothing and never the opposite; it changes memory and hands
-  an order to one task of the screen, which carries the orders out one after the
-  other on a blocking thread. An order that was given is the user's: it is
-  carried out also when the screen closes, and it stops at the first chapter it
-  reaches after the session it was given in ended. "Download all" lists the
-  chapters of the server beside that task, so a pause does not wait for the
-  pages; pausing or deleting all stops the list, and a chapter deleted meanwhile
-  is left out of it. `Downloads::apply_each` goes on past a chapter that fails
-  and tells the watchers once. A chapter that is ready is shown as waiting for
-  the connection while the server is out of reach, also before a run of the
-  queue has stored that. A delete is described (chapters and bytes) and never
-  confirmed by the core; the bytes are those of the user's records, and files
-  another account holds too stay on the disk.
+  screen object of `book-details`, which stores nothing of them. A command names
+  the action it showed (download, pause, resume, retry, delete), so a repeated
+  tap does nothing and never the opposite; it changes memory and hands an order
+  to one task of the screen, which carries the orders out one after the other on
+  a blocking thread. An order that was given is the user's: it is carried out
+  also when the screen closes, and it stops at the first chapter it reaches
+  after the session it was given in ended; the chapter it has reached is read
+  and written as the owner that asked. "Download all" lists the chapters of the
+  server beside that task, so a pause does not wait for the pages. What starts
+  downloads carries an `Intent`, kept in `Downloads` for the whole process: a
+  delete or a pause of the book, from any screen, and the cancel of the
+  notification stop every one about it at the moment they are asked for, whether
+  its list is still being read or its records are being written, and a chapter
+  deleted meanwhile is left out. `Downloads::apply_each` goes on past a chapter
+  that fails and tells the watchers once. A chapter that is ready is shown as
+  waiting for the connection while the server is out of reach, also before a run
+  of the queue has stored that. A delete is described (chapters and bytes) and
+  never confirmed by the core; the bytes are those of the user's records, and
+  files another account holds too stay on the disk.
 - **A queue is of a user** (#761). A record of `gatuno-downloads` has an `owner`
   column (the word `guest` or the user id, as the progress crate keys its rows;
   migration 2, rows from before it are the guest's). New records take the user

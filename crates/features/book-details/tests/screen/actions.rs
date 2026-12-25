@@ -2,12 +2,13 @@
 //! strip, the book options, the guest, offline, and a session that ends.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use gatuno_book_details::adapters::{DownloadDesk, JoinChanges};
 use gatuno_book_details::application::Screen;
 use gatuno_book_details::domain::{
     Cause, Changes, Desk, Details, DownloadAll, Notice, Order as Given, Phase, Pick, Removal,
-    Selected, State, Tap, Target,
+    Selected, State, Tap, Turn,
 };
 use gatuno_downloads::{
     ByteCount, Event, Failure, FileName, Finished, Progress, Queued, Request, Selection, Setting,
@@ -42,6 +43,10 @@ fn transfer(rig: &Rig, number: u32, (size, planned): (u64, u32)) {
         name: name(1),
         length: bytes(size),
     };
+    let file = rig.file(number, "1.webp");
+    std::fs::create_dir_all(file.parent().expect("parent")).expect("directory");
+    let content = vec![0_u8; usize::try_from(size).expect("size")];
+    std::fs::write(file, content).expect("written");
     rig.downloads.complete(&target, &done).expect("complete");
     let progress = Event::Advanced(Progress::new(1, planned));
     rig.downloads.report(&target, progress).expect("advanced");
@@ -498,10 +503,12 @@ async fn sign_out_run() {
     loaded(&rig.details.open(akira())).await;
     queue(&rig, &[1]).await;
     // Ordered before the sign-out, and reached after it.
+    let whole = Selection::Book(akira());
     let late = Given {
+        intent: desk.begin((Request::Delete, &whole), &akira()),
         scope,
         asked: Request::Delete,
-        target: Target::Recorded(akira()),
+        target: whole,
     };
     same(desk.apply(late).await, 0);
     screen.act_on_chapter(chapter(1), Request::Delete);
@@ -554,4 +561,131 @@ fn changes_of(rig: &Rig) -> JoinChanges {
         session: Arc::clone(&rig.session),
         http: Arc::clone(&rig.http),
     }
+}
+
+#[test]
+fn a_change_of_the_automatic_download_ordered_before_a_sign_out_is_not_made() {
+    run(late_turn_run());
+}
+
+async fn late_turn_run() {
+    let rig = rig_signed_in().await;
+    let desk = desk_of(&rig);
+    let late = Turn {
+        scope: desk.scope(),
+        book: akira(),
+        setting: Setting::Enabled,
+    };
+    let _detached = rig.session.detach();
+    same(desk.set_automatic(late).await, Ok(()));
+    same(rig.automatic.setting(&akira()), Ok(Setting::Disabled));
+}
+
+#[test]
+fn a_chapter_that_lost_its_file_is_shown_as_paused_and_not_as_done() {
+    run(lost_file_run());
+}
+
+async fn lost_file_run() {
+    let rig = rig().await;
+    let screen = rig.details.open(akira());
+    loaded(&screen).await;
+    queue(&rig, &[1, 2]).await;
+    finish(&rig, 1, 100);
+    finish(&rig, 2, 50);
+    details_where(&screen, in_phase(Phase::Done)).await;
+    screen.close();
+    std::fs::remove_file(rig.file(1, "1.webp")).expect("lost");
+    let screen = rig.details.open(akira());
+    let details = loaded(&screen).await;
+    same(tap(&details, 0), Some(Tap::Ask(Request::Resume)));
+    let strip = details.shelf.strip.expect("a strip");
+    same((strip.done, strip.size), (1, bytes(50)));
+    same(strip.phase, Phase::Paused { chapters: 1 });
+}
+
+#[test]
+fn a_list_shorter_than_the_book_is_queued_and_told() {
+    run(cut_short_run());
+}
+
+async fn cut_short_run() {
+    let rig = rig().await;
+    let screen = rig.details.open(akira());
+    loaded(&screen).await;
+    rig.lists_only(&[1, 2], Duration::ZERO).await;
+    screen.act_on_book(Request::Download);
+    let cut = Notice::ListCutShort {
+        listed: 2,
+        total: 3,
+    };
+    let told = move |details: &Details| details.shelf.notice == Some(cut);
+    details_where(&screen, told).await;
+    details_where(&screen, in_phase(Phase::Downloading { chapters: 2 })).await;
+}
+
+#[test]
+fn download_all_leaves_out_a_chapter_that_is_not_ready_and_says_nothing_of_it() {
+    run(unready_run());
+}
+
+async fn unready_run() {
+    let rig = rig_with(Setup::Processing).await;
+    let screen = rig.details.open(akira());
+    loaded(&screen).await;
+    screen.act_on_book(Request::Download);
+    let all = details_where(&screen, in_phase(Phase::Downloading { chapters: 2 })).await;
+    same(all.shelf.notice, None);
+    same(rig.downloads.state(&chapter(2)), Ok(None));
+}
+
+const SLOW: Duration = Duration::from_millis(400);
+
+/// "Download all" on a server that takes [`SLOW`] to list, from a screen that is closed then.
+async fn asked_and_closed(rig: &Rig) {
+    let screen = rig.details.open(akira());
+    loaded(&screen).await;
+    rig.lists_only(&[1, 2, 3], SLOW).await;
+    let before = list_requests(&rig.api).await;
+    screen.act_on_book(Request::Download);
+    while list_requests(&rig.api).await == before {
+        tokio::task::yield_now().await;
+    }
+}
+
+async fn nothing_is_queued(rig: &Rig) {
+    tokio::time::sleep(SLOW.saturating_mul(3)).await;
+    same(rig.downloads.queue().map(|all| all.len()), Ok(0));
+}
+
+#[test]
+fn delete_all_from_another_screen_stops_the_list_of_the_first() {
+    run(async {
+        let rig = rig().await;
+        asked_and_closed(&rig).await;
+        let again = rig.details.open(akira());
+        until(&again, |state| matches!(state, State::Loaded(_))).await;
+        again.act_on_book(Request::Delete);
+        nothing_is_queued(&rig).await;
+    });
+}
+
+#[test]
+fn the_cancel_of_the_notification_stops_the_list_of_a_closed_screen() {
+    run(async {
+        let rig = rig().await;
+        asked_and_closed(&rig).await;
+        rig.downloads.pause_active().await.expect("paused");
+        nothing_is_queued(&rig).await;
+    });
+}
+
+#[test]
+fn a_list_nobody_stopped_is_queued_after_the_screen_closed() {
+    run(async {
+        let rig = rig().await;
+        asked_and_closed(&rig).await;
+        tokio::time::sleep(SLOW.saturating_mul(3)).await;
+        same(rig.downloads.queue().map(|all| all.len()), Ok(3));
+    });
 }

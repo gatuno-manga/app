@@ -8,9 +8,12 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use gatuno_book_details::domain::{Desk, Link, Order, PortFuture, Saved, Target, Turn};
-use gatuno_core::{BookId, ChapterId, Generation, RequestScope, UserId};
-use gatuno_downloads::{ByteCount, DownloadError, Request, Setting, State};
+use gatuno_book_details::domain::{Desk, Link, Order, PortFuture, Saved, Turn};
+use gatuno_core::{BookId, Generation, RequestScope, UserId};
+use gatuno_downloads::{
+    ByteCount, DownloadError, Intent, Intents, Listed, Readiness, Request, Selection, Setting,
+    State,
+};
 use tokio::sync::Semaphore;
 
 use super::common::{ADA, chapter};
@@ -22,15 +25,17 @@ struct Script {
     records: Vec<Saved>,
     automatic: Setting,
     /// The whole list of the server, or why it is not given.
-    list: Result<Vec<ChapterId>, DownloadError>,
+    list: Result<Vec<Listed>, DownloadError>,
     lists: usize,
-    orders: Vec<(Request, Target)>,
+    orders: Vec<(Request, Selection)>,
 }
 
 /// The downloads of one screen.
 #[derive(Debug)]
 pub struct FakeDesk {
     script: Mutex<Script>,
+    /// The real marks, as every screen shares them.
+    intents: Intents,
     /// A permit for each answer that is let through; closed when nothing is held back.
     listing: Arc<Semaphore>,
     turning: Arc<Semaphore>,
@@ -52,6 +57,7 @@ impl Default for FakeDesk {
                 lists: 0,
                 orders: Vec::new(),
             }),
+            intents: Intents::default(),
             listing: open(),
             turning: open(),
         }
@@ -59,8 +65,8 @@ impl Default for FakeDesk {
 }
 
 /// These chapters, as a target.
-pub fn these(numbers: &[u32]) -> Target {
-    Target::Chapters(numbers.iter().map(|number| chapter(*number)).collect())
+pub fn these(numbers: &[u32]) -> Selection {
+    Selection::Chapters(numbers.iter().map(|number| chapter(*number)).collect())
 }
 
 impl FakeDesk {
@@ -80,7 +86,11 @@ impl FakeDesk {
 
     /// The server lists these chapters.
     pub fn list(&self, numbers: &[u32]) {
-        self.script().list = Ok(numbers.iter().map(|number| chapter(*number)).collect());
+        let ready = |number: &u32| Listed {
+            chapter: chapter(*number),
+            readiness: Readiness::Ready,
+        };
+        self.script().list = Ok(numbers.iter().map(ready).collect());
     }
 
     /// The list of the server fails.
@@ -113,7 +123,7 @@ impl FakeDesk {
     }
 
     /// What was ordered since the last call.
-    pub fn orders(&self) -> Vec<(Request, Target)> {
+    pub fn orders(&self) -> Vec<(Request, Selection)> {
         std::mem::take(&mut self.script().orders)
     }
 
@@ -140,7 +150,7 @@ impl FakeDesk {
         script.lists = script.lists.saturating_add(1);
     }
 
-    async fn answer(&self) -> Result<Vec<ChapterId>, DownloadError> {
+    async fn answer(&self) -> Result<Vec<Listed>, DownloadError> {
         self.count_list();
         let _let_through = self.listing.acquire().await.expect("open");
         self.script().list.clone()
@@ -156,9 +166,24 @@ impl FakeDesk {
     }
 }
 
+/// What an order is still for when it is carried out.
+fn wanted(order: &Order) -> Selection {
+    match &order.target {
+        Selection::Chapters(chapters) => {
+            let left = chapters.iter().filter(|each| order.intent.wants(each));
+            Selection::Chapters(left.cloned().collect())
+        }
+        whole @ Selection::Book(_) => whole.clone(),
+    }
+}
+
 impl Desk for FakeDesk {
     fn scope(&self) -> RequestScope {
         RequestScope::new(Generation::new(0), self.script().user.clone())
+    }
+
+    fn begin(&self, asked: (Request, &Selection), book: &BookId) -> Intent {
+        self.intents.begin(asked, Some(book))
     }
 
     fn link(&self) -> Link {
@@ -176,12 +201,13 @@ impl Desk for FakeDesk {
     fn listed<'port>(
         &'port self,
         _book: &'port BookId,
-    ) -> PortFuture<'port, Result<Vec<ChapterId>, DownloadError>> {
+    ) -> PortFuture<'port, Result<Vec<Listed>, DownloadError>> {
         Box::pin(self.answer())
     }
 
     fn apply(&self, order: Order) -> PortFuture<'_, u32> {
-        self.script().orders.push((order.asked, order.target));
+        let left = wanted(&order);
+        self.script().orders.push((order.asked, left));
         Box::pin(std::future::ready(0))
     }
 

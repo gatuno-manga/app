@@ -7,6 +7,7 @@ use std::pin::Pin;
 
 use gatuno_core::{BookId, ChapterId};
 
+use crate::domain::auto::Listed;
 use crate::domain::error::{CatalogError, StoreFailure};
 use crate::domain::file::{ByteCount, FileName};
 use crate::domain::record::{Owner, Record};
@@ -65,7 +66,16 @@ pub trait Records: Send + Sync + fmt::Debug {
     ///
     /// # Errors
     /// [`StoreFailure`] when the store could not answer.
-    fn get(&self, chapter: &ChapterId) -> Result<Option<Record>, StoreFailure>;
+    fn get(&self, chapter: &ChapterId) -> Result<Option<Record>, StoreFailure> {
+        self.get_of(&self.owner(), chapter)
+    }
+
+    /// The record `owner` has of a chapter: for a request that was made as that owner, whoever
+    /// the session has by now.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn get_of(&self, owner: &Owner, chapter: &ChapterId) -> Result<Option<Record>, StoreFailure>;
 
     /// The records of a book, in queue order.
     ///
@@ -97,7 +107,15 @@ pub trait Records: Send + Sync + fmt::Debug {
     ///
     /// # Errors
     /// [`StoreFailure`] when the store could not remove it.
-    fn remove(&self, chapter: &ChapterId) -> Result<(), StoreFailure>;
+    fn remove(&self, chapter: &ChapterId) -> Result<(), StoreFailure> {
+        self.remove_of(&self.owner(), chapter)
+    }
+
+    /// Removes the record `owner` has of a chapter, as [`Records::get_of`] reads it.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not remove it.
+    fn remove_of(&self, owner: &Owner, chapter: &ChapterId) -> Result<(), StoreFailure>;
 
     /// Whether any owner has a record of `chapter`. Asked for every chapter that is deleted, so
     /// the store answers it without reading the records.
@@ -109,12 +127,14 @@ pub trait Records: Send + Sync + fmt::Debug {
         Ok(everyone.iter().any(|record| record.chapter == *chapter))
     }
 
-    /// Whether `book` has a record. Asked as [`Records::is_held`] is.
+    /// Whether `owner` has a record of `book`. Asked as [`Records::is_held`] is.
     ///
     /// # Errors
     /// [`StoreFailure`] when the store could not answer.
-    fn has_book(&self, book: &BookId) -> Result<bool, StoreFailure> {
-        Ok(!self.of_book(book)?.is_empty())
+    fn has_book(&self, owner: &Owner, book: &BookId) -> Result<bool, StoreFailure> {
+        let everyone = self.everyone()?;
+        let mut own = everyone.iter().filter(|record| record.owner == *owner);
+        Ok(own.any(|record| record.book == *book))
     }
 
     /// Whether a chapter is queued, held or running. Asked as [`Records::is_held`] is, for a
@@ -130,8 +150,8 @@ pub trait Records: Send + Sync + fmt::Debug {
 /// One page of the chapter ids of a book.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogPage {
-    /// The chapters of the page.
-    pub chapters: Vec<ChapterId>,
+    /// The chapters of the page, and whether each can be downloaded yet.
+    pub chapters: Vec<Listed>,
     /// The cursor of the next page, `None` on the last.
     pub next: Option<String>,
 }

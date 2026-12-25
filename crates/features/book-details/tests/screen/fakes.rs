@@ -104,6 +104,16 @@ impl Stage {
     /// A book whose list of one page is `list`, answered by `origin`; every chapter is
     /// offline.
     pub fn new(origin: Origin, list: &[Chapter]) -> Self {
+        Self::over(Arc::new(FakeDesk::default()), origin, list)
+    }
+
+    /// Another screen of the same book on the same device: the downloads are the same.
+    #[must_use]
+    pub fn beside(&self, list: &[Chapter]) -> Self {
+        Self::over(Arc::clone(&self.desk), Origin::Server, list)
+    }
+
+    fn over(desk: Arc<FakeDesk>, origin: Origin, list: &[Chapter]) -> Self {
         let (wake, causes) = unbounded_channel();
         let script = Script {
             list: list.to_vec(),
@@ -116,7 +126,6 @@ impl Stage {
             cached: HashMap::new(),
             calls: Vec::new(),
         };
-        let desk = Arc::new(FakeDesk::default());
         let world = Arc::new(World {
             desk: Arc::clone(&desk),
             script: Mutex::new(script),
