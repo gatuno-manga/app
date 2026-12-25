@@ -9,6 +9,7 @@ class AndroidLibraryConventionPlugin : Plugin<Project> {
         target.pluginManager.apply("com.android.library")
         target.pluginManager.apply("gatuno.kotlin.lint")
         target.logFailedTests()
+        target.limitDexMerges()
         target.extensions.configure<LibraryExtension> {
             compileSdk = COMPILE_SDK
             buildToolsVersion = BUILD_TOOLS
