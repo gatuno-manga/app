@@ -192,6 +192,7 @@ impl Engine {
     /// # Errors
     /// [`AlreadyRunning`] when another run is live; nothing is touched.
     pub async fn drain(&self) -> Result<Drained, AlreadyRunning> {
+        let scope = self.scope();
         let work = self.shared.downloads.watch_work();
         let mut run = std::pin::pin!(self.run());
         let mut quiet = std::pin::pin!(idle(work));
@@ -200,8 +201,15 @@ impl Engine {
             ended = &mut run => return ended.map(|_| Drained::Cancelled),
             () = &mut quiet => {}
         }
-        self.cancel(&self.scope());
-        run.await.map(|_| Drained::Idle)
+        // The queue read is the one of the user of the session, so a sign-out makes it idle at
+        // once, and that may win over the run noticing it. Cancelled is what it was (#781), and
+        // the run is stopped under the scope it holds, not the one of whoever is there now.
+        self.cancel(&scope);
+        let ended = run.await;
+        let how = (scope.is_current(&self.scope())).then_some(Drained::Idle);
+        // A session that changed meanwhile is a cancel.
+        let how = how.unwrap_or(Drained::Cancelled);
+        ended.map(|_| how)
     }
 }
 
