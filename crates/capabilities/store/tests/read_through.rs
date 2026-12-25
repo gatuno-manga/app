@@ -1,5 +1,7 @@
 //! The read-through helper on the in-memory store with scripted fetches (#374).
 
+#![cfg(test)]
+
 use std::cell::Cell;
 use std::future::{Future, ready};
 
