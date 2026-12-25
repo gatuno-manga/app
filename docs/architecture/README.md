@@ -998,7 +998,9 @@ and it blocks #496.
     an unmetered network (`UNMETERED`, the same capability `device` reads). No
     constraint stands for the server, so the Worker of a held work that finds
     the queue still held for its cause answers "retry": after 30 seconds, then
-    twice as long each time, up to 5 hours. A work in its backoff is kept when
+    twice as long each time, up to 5 hours. These are the earliest times: the
+    system may leave a work that is due waiting for others, up to half an hour.
+    A work in its backoff is kept when
     the queue goes on and is held again, and is cancelled when the queue is idle.
     At most one more waits behind one that runs.
   - *No loop between held and starting.* The server seems to answer in a new

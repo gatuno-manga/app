@@ -3,8 +3,8 @@
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use gatuno_authentication::domain::Activity;
-use gatuno_authentication::{Authentication, SignIn};
+use gatuno_authentication::domain::{Activity, MfaSettingsState};
+use gatuno_authentication::{Authentication, MfaChallenge, MfaSettings, SignIn};
 use gatuno_core::UserId;
 use gatuno_http::Config;
 use gatuno_session::{Owner, Secret, SecretId, SecretStore, SecretStoreError, Session, TestAuth};
@@ -57,11 +57,32 @@ fn slow() -> Slow {
     let config = Config::new(Arc::clone(&session), Some(server), "device-1");
     let (http, script) = scripted_client(config);
     Slow {
-        auth: built(&session, http),
+        auth: built(&session, Arc::new(http)),
         session,
         store,
         script,
     }
+}
+
+/// Every command of the two screens of the second factor.
+fn command_mfa(challenge: &MfaChallenge, settings: &MfaSettings) {
+    let code = || "123456".to_owned();
+    challenge.verify(code());
+    let over = challenge.state().outcome;
+    assert!(over.is_some(), "no challenge");
+    // The tokens are in memory before they are written, so a user is signed in.
+    assert_eq!(settings.state(), MfaSettingsState::loading());
+    settings.retry();
+    settings.begin_setup();
+    settings.confirm_setup(code());
+    settings.cancel_setup();
+    settings.codes_saved();
+    settings.disable(code());
+    let shown = (settings.setup_secret(), settings.authenticator_link());
+    assert_eq!(shown, (None, None));
+    assert!(settings.backup_codes().is_empty());
+    settings.close();
+    challenge.close();
 }
 
 /// Every command a screen has, on new screens and on `busy`, whose answer is being stored.
@@ -69,6 +90,9 @@ fn command_all(auth: &Authentication, busy: &SignIn) -> [Activity; 2] {
     let (sign_in, sign_up) = (auth.open_sign_in(), auth.open_sign_up());
     sign_in.submit(sign_in_input());
     sign_up.submit(sign_up_input());
+    let (challenge, settings) = (auth.open_mfa_challenge(), auth.open_mfa_settings());
+    command_mfa(&challenge, &settings);
+    assert_eq!(sign_in.take_notice(), None);
     auth.clear_challenge();
     let seen = [busy.state().activity, sign_in.state().activity];
     busy.close();

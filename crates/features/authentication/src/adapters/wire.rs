@@ -33,24 +33,27 @@ struct Body<'text> {
     password: &'text str,
 }
 
-/// The JSON body of both requests. Its memory is zeroed when the client drops it.
+/// The JSON body of both requests.
 pub(super) fn body_of(account: &Account) -> Result<Bytes, Failure> {
     let body = Body {
         email: account.email(),
         password: account.expose_password(),
     };
-    let mut json = Zeroizing::new(Vec::with_capacity(capacity_for(account)));
-    serde_json::to_writer(&mut *json, &body).map_err(|_| Failure::Unexpected)?;
-    Ok(Bytes::from_owner(json))
-}
-
-/// Room for the whole body, each byte escaped (`\u001f`), so it never moves and leaves no copy.
-fn capacity_for(account: &Account) -> usize {
     let typed = account
         .email()
         .len()
         .saturating_add(account.expose_password().len());
-    typed.saturating_mul(6).saturating_add(64)
+    json_of(&body, typed)
+}
+
+/// `body` as JSON, whose texts are `typed` bytes long together. There is room for all of it with
+/// each byte escaped (`\u001f`), so it never moves and leaves no copy. Its memory is zeroed when
+/// the client drops it.
+pub(super) fn json_of(body: &impl Serialize, typed: usize) -> Result<Bytes, Failure> {
+    let room = typed.saturating_mul(6).saturating_add(64);
+    let mut json = Zeroizing::new(Vec::with_capacity(room));
+    serde_json::to_writer(&mut *json, body).map_err(|_| Failure::Unexpected)?;
+    Ok(Bytes::from_owner(json))
 }
 
 #[derive(Deserialize)]
@@ -78,21 +81,18 @@ fn challenge_in(body: &[u8]) -> Option<Answer> {
     (required.mfa_required == true).then_some(Answer::Challenge(held))
 }
 
-fn tokens_in(body: &[u8], origin: &ServerOrigin) -> Option<Answer> {
+/// The tokens in a 2xx answer from `origin`.
+pub(super) fn tokens_in(body: &[u8], origin: &ServerOrigin) -> Option<Credentials> {
     let tokens: Tokens = serde_json::from_slice(body).ok()?;
     let (access, refresh) = (token(tokens.access_token)?, token(tokens.refresh_token)?);
-    Some(Answer::Tokens(Credentials::new(
-        origin.clone(),
-        access,
-        refresh,
-    )))
+    Some(Credentials::new(origin.clone(), access, refresh))
 }
 
 /// What a 2xx answer to a sign-in from `origin` says. Anything the api does not send, as the
 /// page of a captive portal, is unexpected.
 pub(super) fn answer_in(body: &[u8], origin: &ServerOrigin) -> Result<Answer, Failure> {
     challenge_in(body)
-        .or_else(|| tokens_in(body, origin))
+        .or_else(|| tokens_in(body, origin).map(Answer::Tokens))
         .ok_or(Failure::Unexpected)
 }
 
