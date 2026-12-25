@@ -55,7 +55,7 @@ fn block_text(block: &Block) -> String {
         Block::Heading { spans, .. } | Block::Paragraph { spans } => spans_text(spans),
         Block::List { items, .. } => items.iter().map(|item| all_text(item)).collect(),
         Block::Quote { blocks } => all_text(blocks),
-        Block::Code { text } => text.clone(),
+        Block::Code { text, .. } => text.clone(),
         Block::Rule | Block::Image { .. } => String::new(),
     }
 }

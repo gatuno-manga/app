@@ -15,7 +15,9 @@ use tokio::task::JoinHandle;
 use crate::application::live::{Live, Refresh, Update, keep};
 use crate::application::reporting::{Flusher, Reporter};
 use crate::application::session::{Ports, Session, Unopened};
-use crate::domain::{DocumentError, Loaded, Offline, PageError, Reach, Source, State, Watcher};
+use crate::domain::{
+    DocumentError, ImageSource, Loaded, Offline, PageError, Reach, Source, State, Watcher,
+};
 
 /// What a screen is built from: the chapter and the page of the destination.
 #[derive(Debug, Clone)]
@@ -232,6 +234,29 @@ impl Screen {
         let pinned = self.shared.pinned().map_err(document_error)?;
         let shared = Arc::clone(&self.shared);
         cancellable_document(&shared, pinned).await
+    }
+
+    /// The file of the image that the text of the open chapter shows from `source` (#785): the
+    /// reference is resolved to a URL in Rust and fetched through the page cache.
+    ///
+    /// # Errors
+    ///
+    /// [`PageError`], as for [`Screen::page`]; [`PageError::OutOfRange`] when the open chapter
+    /// shows no such image.
+    pub async fn image(&self, source: &ImageSource) -> Result<PathBuf, PageError> {
+        let pinned = self.shared.pinned()?;
+        let shared = Arc::clone(&self.shared);
+        cancellable_image(&shared, pinned, source).await
+    }
+
+    /// The caller found the file of the image from `source` gone when it opened it.
+    pub fn report_image_missing(&self, source: &ImageSource) {
+        image_missing(self.shared.session().ok(), source);
+    }
+
+    /// The caller found the file of the image from `source` there but not decodable.
+    pub fn report_image_undecodable(&self, source: &ImageSource) {
+        image_undecodable(self.shared.session().ok(), source);
     }
 
     /// The caller found the file of the document gone when it opened it.
@@ -540,6 +565,35 @@ async fn cancellable(shared: &Shared, pinned: Pinned, position: u32) -> Result<P
     tokio::select! {
         answer = session.page(position) => answer,
         _ = changes.wait_for(|now| *now != epoch) => Err(ended(shared)),
+    }
+}
+
+/// The image, unless the chapter changes or the object closes first.
+async fn cancellable_image(
+    shared: &Shared,
+    pinned: Pinned,
+    source: &ImageSource,
+) -> Result<PathBuf, PageError> {
+    let Pinned {
+        session,
+        epoch,
+        mut changes,
+    } = pinned;
+    tokio::select! {
+        answer = session.image(source) => answer,
+        _ = changes.wait_for(|now| *now != epoch) => Err(ended(shared)),
+    }
+}
+
+fn image_missing(session: Option<Arc<Session>>, source: &ImageSource) {
+    if let Some(each) = session {
+        each.report_image_missing(source);
+    }
+}
+
+fn image_undecodable(session: Option<Arc<Session>>, source: &ImageSource) {
+    if let Some(each) = session {
+        each.report_image_undecodable(source);
     }
 }
 

@@ -1614,6 +1614,10 @@ above (#378).
   reaches, more than the maximum size per file is aborted with a typed error.
   Nothing of a refused, aborted or failed download is stored. Covers, pages,
   avatars and banners go through this path (#545).
+- Images, downloaded files and documents are in public storage, so they need no
+  credentials and none is sent: their requests are bare on every hop, on the
+  server too, and a 401 refreshes nothing. The session is for the routes the
+  app builds itself.
 - The maximum size per file is 20 MiB (`MAX_FILE_BYTES`), and `http` stops
   reading a body at it. A response with no `Content-Type`, or with
   `application/octet-stream` (a raw upload the server has not processed), is
@@ -1705,6 +1709,18 @@ above (#378).
   is fetched once more and then fails (d47). A text chapter needs no file: the
   session parses its text (limits of #477) and the loaded state carries the
   document, or the typed `TooLarge` refusal.
+- An image of a text chapter is asked for by the reference its text shows
+  (`ReaderScreen.image_file`, #785), and goes through the page cache like an
+  online page, for a downloaded chapter too. The reference is resolved as a
+  URL against `<server address>/chapters/<chapter id>/`, never decoded and
+  never a path. The api sends the text as it was uploaded, with no base, in
+  the answer of `GET /chapters/<chapter id>`; it rewrites the images it
+  mirrors to full URLs and serves nothing for a relative one. So the base is
+  the address the text came from, taken as a directory. At most four download
+  at once (`MAX_LIMITED_DOWNLOADS`), each within 60 seconds. A reference the
+  open chapter does not show, one with a user name or password, and one over 8
+  KiB are refused with no request. The bitmap is bounded by Coil, which
+  samples a picture down to 4096 by 4096.
 - The page cache is read only while the server answers: while `http` says
   "unreachable", a page request fails as unreachable, reads no file and sends
   no request. Offline reading means downloads, as in v0.4.1 (d53).

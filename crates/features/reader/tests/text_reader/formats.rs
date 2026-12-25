@@ -1,7 +1,9 @@
 //! One fixture per block and span kind, for each of the three formats.
 
 use crate::common::{blocks, line, paragraph, parse, run, text};
-use gatuno_reader::domain::{Block, ListKind, Span, TextFormat, image_source, link_target};
+use gatuno_reader::domain::{
+    Block, CodeLanguage, ListKind, ListStart, Span, TextFormat, image_source, link_target,
+};
 
 const HTML: TextFormat = TextFormat::Html;
 const MARKDOWN: TextFormat = TextFormat::Markdown;
@@ -57,11 +59,109 @@ fn list_of(kind: ListKind) -> Vec<Block> {
 #[test]
 fn lists() {
     let bulleted = list_of(ListKind::Bulleted);
-    let numbered = list_of(ListKind::Numbered);
+    let numbered = list_of(ListKind::Numbered(ListStart::default()));
     assert_eq!(blocks(HTML, "<ul><li>a</li><li>b</li></ul>"), bulleted);
     assert_eq!(blocks(HTML, "<ol><li>a<li>b</ol>"), numbered);
     assert_eq!(blocks(MARKDOWN, "- a\n- b"), bulleted);
     assert_eq!(blocks(MARKDOWN, "1. a\n2. b"), numbered);
+}
+
+/// The start of the numbered list that is the only block of `input`.
+fn start_of(format: TextFormat, input: &str) -> Option<i32> {
+    match blocks(format, input).as_slice() {
+        [
+            Block::List {
+                kind: ListKind::Numbered(start),
+                ..
+            },
+        ] => Some(start.get()),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_numbered_list_keeps_its_start() {
+    for (value, start) in [
+        ("5", 5),
+        ("0", 0),
+        ("-3", -3),
+        (" +7x", 7),
+        ("999999999", 999_999_999),
+        ("-999999999", -999_999_999),
+        ("1000000000", 1),
+        ("-1000000000", 1),
+        ("99999999999999999999999", 1),
+        ("", 1),
+        ("-", 1),
+        ("a5", 1),
+        ("\u{665}", 1),
+    ] {
+        let html = format!("<ol start=\"{value}\"><li>a</ol>");
+        assert_eq!(start_of(HTML, &html), Some(start), "{value:?}");
+    }
+    assert_eq!(start_of(MARKDOWN, "7. a\n9. b"), Some(7));
+    assert_eq!(start_of(MARKDOWN, "0) a"), Some(0));
+    assert_eq!(start_of(MARKDOWN, "999999999. a"), Some(999_999_999));
+}
+
+/// The language of the block of code that is the first block of `input`.
+fn language_of(format: TextFormat, input: &str) -> Option<String> {
+    match blocks(format, input).first() {
+        Some(Block::Code { language, .. }) => {
+            language.as_ref().map(|name| name.as_str().to_owned())
+        }
+        _ => Some("no block of code".to_owned()),
+    }
+}
+
+#[test]
+fn a_block_of_code_in_html_keeps_its_language() {
+    for (html, expected) in [
+        (
+            "<pre><code class=\"language-Rust\">x</code></pre>",
+            Some("rust"),
+        ),
+        (
+            "<pre>\n<code class=\"hl lang-c++\">x</code></pre>",
+            Some("c++"),
+        ),
+        (
+            "<pre class=\"language-c#\"><code>x</code></pre>",
+            Some("c#"),
+        ),
+        (
+            "<pre class=\"language-a\"><code class=\"language-b\">x</code></pre>",
+            Some("a"),
+        ),
+        ("<pre>x<code class=\"language-b\">y</code></pre>", None),
+        ("<pre><code class=\"rust\">x</code></pre>", None),
+        ("<pre><code class=\"language-\">x</code></pre>", None),
+    ] {
+        assert_eq!(language_of(HTML, html).as_deref(), expected, "{html}");
+    }
+}
+
+#[test]
+fn a_fence_in_markdown_keeps_its_language() {
+    for (info, expected) in [
+        ("rust", Some("rust")),
+        (" Kotlin title=x", Some("kotlin")),
+        ("", None),
+        ("<b>", None),
+    ] {
+        let fenced = format!("```{info}\nx\n```");
+        assert_eq!(language_of(MARKDOWN, &fenced).as_deref(), expected);
+    }
+    assert_eq!(language_of(MARKDOWN, "    x"), None);
+}
+
+#[test]
+fn a_language_is_a_short_name_and_nothing_else() {
+    assert!(CodeLanguage::new(&"a".repeat(32)).is_some());
+    for name in ["", " ", "a b", "a\u{202e}b", "\u{e9}", "a/b", "a\nb"] {
+        assert_eq!(CodeLanguage::new(name), None, "{name:?}");
+    }
+    assert_eq!(CodeLanguage::new(&"a".repeat(33)), None);
 }
 
 #[test]
@@ -77,6 +177,7 @@ fn quotes() {
 #[test]
 fn code_blocks_keep_whitespace() {
     let code = vec![Block::Code {
+        language: None,
         text: "a  b\n  c".to_owned(),
     }];
     assert_eq!(blocks(HTML, "<pre>\na  b\n  c\n</pre>"), code);
