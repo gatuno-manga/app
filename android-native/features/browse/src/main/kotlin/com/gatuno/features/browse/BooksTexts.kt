@@ -10,6 +10,7 @@ import com.gatuno.core.ffi.BrowseListSort
 import com.gatuno.core.ffi.BrowseSensitiveClass
 import com.gatuno.core.ffi.BrowseYearOperator
 import com.gatuno.core.ffi.ImageResource
+import com.gatuno.designsystem.book.PressedBook
 import com.gatuno.designsystem.components.molecules.book.BookKind
 import com.gatuno.designsystem.components.molecules.book.BookSummary
 import com.gatuno.features.browse.components.atoms.ChipTone
@@ -23,6 +24,9 @@ internal fun BrowseBook.summary(): BookSummary =
         cover = cover?.let { ImageResource.Cover(bookId, it) },
         description = description,
     )
+
+/** The book as its quick actions need it. */
+internal fun BrowseBook.pressed(): PressedBook = PressedBook(bookId, summary())
 
 private fun BrowseBookType.kind(): BookKind =
     when (this) {

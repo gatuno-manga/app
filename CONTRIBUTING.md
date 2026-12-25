@@ -347,6 +347,9 @@ The Kotlin modules under `android-native/features/` are `welcome`, `authenticati
   feature-sample-check` adds a throwaway module and proves nothing else needs editing.
   The plugin also gives every feature, the Kotlin-only ones included, `:core` (the UniFFI
   bindings) and `:design-system`, and `:testing` for its tests.
+- **A page the user must not leave yet** (backup codes nobody saved) calls `HoldPage(context.holds,
+  onLeave)` of `:feature-api` while that is so, and says why in `onHeld`, in a live region (#866).
+  The shell then holds every way out of it but another tab; it never holds the end of a session.
 - **Destinations and routes.** A `FeatureEntry` is the screens for the app crate's destinations:
   `screen(destination)` returns the screen (`FeatureScreen`, which takes a `ScreenContext(core,
   tabReselected)`: build the ViewModel with `screenViewModel(context.core, ::MyViewModel)`) or `null` for a destination the module does not own, and `slot(slot)` returns the
@@ -362,7 +365,9 @@ The Kotlin modules under `android-native/features/` are `welcome`, `authenticati
 - **`:design-system`** (`android-native/design-system`, namespace `com.gatuno.designsystem`)
   is the one shared UI module: the theme (`...designsystem.theme`), atoms
   (`...designsystem.components.atoms`), molecules (`...designsystem.components.molecules`),
-  the book molecules two features share (`...designsystem.components.molecules.book`), the
+  the book molecules two features share (`...designsystem.components.molecules.book`) with the
+  quick actions of a book card (`BookActions` in the ViewModel of the screen, `BookActionsHost`
+  around its page, #611), the
   image atom, and the `common`, `error` and `offline` strings. It depends on `:core` and on no
   feature. An image of the server is drawn with `AppImage` (`...designsystem.components.atoms`)
   and never with Coil directly: its loader (`...designsystem.image`) has the one fetcher that

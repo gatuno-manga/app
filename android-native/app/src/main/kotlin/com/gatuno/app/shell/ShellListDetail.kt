@@ -34,8 +34,8 @@ import com.gatuno.designsystem.theme.GatunoSizes
  * most [GatunoSizes.paneDetailMax], each scrolls on its own, and one top bar spans both. The
  * layout is a rendering mode: the caller passes what the stack already holds.
  *
- * The arrow asks for back as the gesture does, so a page that holds back, such as the backup codes
- * nobody saved yet (#412), holds the arrow too.
+ * The arrow asks for back as the gesture does, so a page that holds the way out (`HoldPage`), such as
+ * the backup codes nobody saved yet (#412), holds the arrow too.
  *
  * When a row of the list is tapped, focus moves into the detail pane, so a screen reader and the
  * keyboard follow the page that opened.

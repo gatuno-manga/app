@@ -14,8 +14,8 @@ use std::sync::Arc;
 use gatuno_content::{Content, CoverKeeper, Wiring};
 use gatuno_core::{ServerAddress, UserId};
 use gatuno_downloads::{
-    ContentCatalog, DiskFiles, DownloadError, Downloads, Event, Failure, Ports, Request, Selection,
-    State, StoredRecords,
+    Catalog, ContentCatalog, DiskFiles, DownloadError, Downloads, Event, Failure, Ports, Request,
+    Selection, State, StoredRecords,
 };
 use gatuno_http::{Config, Http};
 use gatuno_session::{Session, TestAuth};
@@ -182,4 +182,22 @@ async fn cached_list_offline() {
 #[test]
 fn a_whole_book_needs_the_server_even_when_its_list_is_cached() {
     block_on(cached_list_offline()).expect("runtime");
+}
+
+#[test]
+fn the_count_of_a_book_is_the_one_of_the_server_and_never_a_saved_one() {
+    let outcome = block_on(counts());
+    assert_eq!(outcome.expect("runtime"), (Some(3), None));
+}
+
+/// What the catalog says of the book with the server there, and with it gone and the book saved.
+async fn counts() -> (Option<u32>, Option<u32>) {
+    let (api, database) = (HttpMock::start().await, store());
+    serve(&api).await;
+    let (_session, content) = content_on(&api.uri(), &database);
+    let there = ContentCatalog::new(content).stated(&book(AKIRA)).await;
+    let (_session, content) = content_on(&common::closed_port(), &database);
+    assert!(content.book(&book(AKIRA)).expect("cache").is_some());
+    let gone = ContentCatalog::new(content).stated(&book(AKIRA)).await;
+    (there, gone)
 }

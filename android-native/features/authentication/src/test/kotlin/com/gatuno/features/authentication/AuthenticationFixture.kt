@@ -24,6 +24,7 @@ import com.gatuno.core.ffi.ReturnTarget
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.featureapi.Navigator
+import com.gatuno.featureapi.PageHolds
 import com.gatuno.featureapi.PanePlacement
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.DestinationCodec
@@ -69,6 +70,19 @@ internal class RecordingNavigator : Navigator {
     }
 }
 
+/** The shell's side of a hold: [stop] does what a tap that would leave the page does (#866). */
+internal class RecordingHolds : PageHolds {
+    private val held = mutableListOf<() -> Unit>()
+
+    override fun hold(onLeave: () -> Unit): () -> Unit {
+        held += onLeave
+        return { held -= onLeave }
+    }
+
+    /** Whether the page holds; if so it was told. */
+    fun stop(): Boolean = held.lastOrNull()?.invoke() != null
+}
+
 /** The other apps of the device: notes what the page opens and shares. */
 internal class FakeOtherApps : OtherApps {
     val opened = mutableListOf<String>()
@@ -98,6 +112,7 @@ internal class AuthenticationFixture(
     val challenge: FakeMfaChallengeScreen get() = authentication.challengeScreens.last()
     val settings: FakeMfaSettingsScreen get() = authentication.settingsScreens.last()
     val apps = FakeOtherApps()
+    val holds = RecordingHolds()
 
     /** Where the shell draws the screen. */
     var pane: PanePlacement by mutableStateOf(PanePlacement.Page)
@@ -113,7 +128,7 @@ internal class AuthenticationFixture(
                 composable<MfaChallengeRoute> { screen(ScreenContext(core, navigator = navigator)) }
                 composable<MfaSettingsRoute> {
                     // Not through the entry: the test reads what the page gives to other apps.
-                    MfaSettingsScreen(ScreenContext(core, navigator = navigator, pane = pane), apps)
+                    MfaSettingsScreen(ScreenContext(core, navigator = navigator, pane = pane, holds = holds), apps)
                 }
             }
         }

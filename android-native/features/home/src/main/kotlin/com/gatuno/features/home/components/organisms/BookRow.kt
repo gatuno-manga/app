@@ -30,6 +30,7 @@ import com.gatuno.features.home.booksList
 import com.gatuno.features.home.components.molecules.BookCardSkeleton
 import com.gatuno.features.home.components.molecules.RefreshFailedLine
 import com.gatuno.features.home.components.molecules.SectionHeader
+import com.gatuno.features.home.pressed
 import com.gatuno.features.home.retryState
 import com.gatuno.features.home.summary
 import com.gatuno.designsystem.R as DesignR
@@ -60,7 +61,7 @@ internal fun BookRow(
             LoadingCards(layout)
         } else {
             if (section.error != null) RefreshFailedLine(layout, actions.retry, retry = section.retryState())
-            Cards(section, layout, onOpen = actions.open)
+            Cards(section, layout, actions)
         }
     }
 }
@@ -70,7 +71,7 @@ internal fun BookRow(
 private fun Cards(
     section: HomeSection,
     layout: HomeLayout,
-    onOpen: (Destination) -> Unit,
+    actions: HomeActions,
 ) {
     val row = rememberLazyListState()
     KeepStart(row, section.books.firstOrNull()?.bookId)
@@ -84,8 +85,9 @@ private fun Cards(
         items(section.books, key = { it.bookId.value }) { book ->
             BookGridCard(
                 book = book.summary(),
-                onClick = { onOpen(Destination.BookDetails(book.bookId)) },
+                onClick = { actions.open(Destination.BookDetails(book.bookId)) },
                 modifier = Modifier.width(layout.cardWidth),
+                onLongPress = { actions.showActions(book.pressed()) },
             )
         }
     }

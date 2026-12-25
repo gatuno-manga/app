@@ -12,6 +12,7 @@ import com.gatuno.core.ffi.MfaSettingsPhase
 import com.gatuno.core.ffi.MfaSettingsState
 import com.gatuno.designsystem.components.atoms.LoadingIndicator
 import com.gatuno.designsystem.components.atoms.LoadingSize
+import com.gatuno.featureapi.HoldPage
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.MfaSettingsRoute
 import com.gatuno.featureapi.screen.screenViewModel
@@ -40,11 +41,14 @@ fun MfaSettingsScreen(
     val around = rememberMfaSurroundings(apps)
     val actions = remember(viewModel, around) { viewModel.actions(around) }
     val input = CodeInput(viewModel.code, page.question.submit(actions), actions.type)
+    val held = page.state.heldBecause()?.let { why -> { actions.sayWhyHeld(why) } }
     val instead = actions.insteadOfBack(page.state)
     // What a notice said is over when the page changes.
     LaunchedEffect(page.state.phase, page.state.activity) { around.quiet() }
     BackHandler(enabled = instead != null) { instead?.invoke() }
-    SubPage(barOf(page.state, instead ?: context.navigator::back), context.pane, around.notices) {
+    // After the one above: a page that holds comes first.
+    HoldPage(context.holds, held)
+    SubPage(barOf(page.state, held ?: instead ?: context.navigator::back), context.pane, around.notices) {
         MfaPhase(page, MfaShown(viewModel.secret, viewModel.backupCodes), input, actions)
     }
     MfaQuestions(page, input, actions)

@@ -11,7 +11,8 @@ interface Navigator {
     /**
      * Forward navigation to another screen (case (a) of #551). The host asks the app crate and
      * pushes the destination it answers, which is not always [destination]: a guest who asks for
-     * a signed-in-only destination gets sign-in with a return target.
+     * a signed-in-only destination gets sign-in with a return target. While the page shown holds
+     * ([HoldPage]), what would cover or replace it is not shown.
      */
     fun open(destination: Destination)
 
@@ -22,7 +23,10 @@ interface Navigator {
      */
     fun signedIn(returnTo: ReturnTarget?)
 
-    /** Back, as the system back gesture does: pops the stack shown, or does nothing at its root. */
+    /**
+     * Back, as the system back gesture does: pops the stack shown, or does nothing at its root or on
+     * a page that holds.
+     */
     fun back()
 
     companion object {

@@ -51,11 +51,14 @@ internal data class ShellStacks(
      */
     fun tabsReady(): Boolean = of(current()).isNotEmpty()
 
-    /** The entry the user is looking at: the top of the root above the tabs, else of the selected tab. */
+    /** The entry the user is looking at: the top of the root outside the tabs, else of the selected tab. */
     fun shown(): NavBackStackEntry? {
-        val rootStack = of(root)
-        return if (rootStack.size > 1) rootStack.last() else of(current()).lastOrNull()
+        val top = of(root).lastOrNull()
+        return if (top != null && isAboveTabs(top)) top else of(current()).lastOrNull()
     }
+
+    /** Whether [entry] sits on the root, outside the tabs. */
+    fun isAboveTabs(entry: NavBackStackEntry): Boolean = rootHolds(entry.id) && entry.destination.route != TABS_ROUTE
 
     /** Pops the root down to the tab area, so a destination of a tab can be shown. */
     fun showTabs() {

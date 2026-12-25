@@ -5,6 +5,7 @@
 
 pub mod common;
 
+use std::future::Future;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
@@ -12,9 +13,9 @@ use std::time::Duration;
 
 use gatuno_core::{BookId, ChapterId};
 use gatuno_downloads::{
-    Applied, Asking, Catalog, CatalogError, CatalogPage, DiskFiles, DownloadError, Downloads,
-    Outcome, PortFuture, Ports, QueuedFor, Request, Selection, Setting, State, StoreFailure,
-    StoredRecords, WORKER_BUDGET,
+    Applied, Asking, BookQueue, Catalog, CatalogError, CatalogPage, DiskFiles, DownloadError,
+    Downloads, Outcome, PortFuture, Ports, QueuedFor, Request, Selection, Setting, State,
+    StoreFailure, StoredRecords, WORKER_BUDGET, WholeBook,
 };
 use tempfile::TempDir;
 
@@ -129,6 +130,10 @@ impl Catalog for Interrupted {
     ) -> PortFuture<'port, Result<CatalogPage, CatalogError>> {
         Box::pin(std::future::ready(Err(CatalogError::NeedsConnection)))
     }
+
+    fn stated<'port>(&'port self, _: &'port BookId) -> PortFuture<'port, Option<u32>> {
+        Box::pin(std::future::ready(None))
+    }
 }
 
 type Cancelling = Arc<Mutex<Option<JoinHandle<Result<Applied, DownloadError>>>>>;
@@ -178,37 +183,60 @@ fn a_cancel_while_the_check_queues_leaves_the_rest_of_the_chapters_out() {
     assert_eq!(states, vec![paused, paused, None, None]);
 }
 
-async fn download(downloads: Arc<Downloads>, asked: Selection) -> Result<Applied, DownloadError> {
-    downloads.apply(Request::Download, &asked).await
+async fn download(downloads: Arc<Downloads>, asked: Selection) -> Result<(), DownloadError> {
+    downloads.apply(Request::Download, &asked).await.map(drop)
 }
 
-/// Another screen deletes the book, and has only read what there is to delete when this one asks for
-/// all of it again.
+/// The same from the card of the book (#611).
+async fn download_from_a_card(downloads: Arc<Downloads>) -> Result<(), DownloadError> {
+    let asked = WholeBook {
+        book: book(AKIRA),
+        asked_by: downloads.owner(),
+    };
+    let queue = BookQueue::new(downloads, Users::guest());
+    queue.begin(asked).carry_out().await.map(drop)
+}
+
+/// Another screen deletes the book, and has only read what there is to delete when `again` asks for
+/// all of it once more.
+async fn deleted_while<Again>(again: impl FnOnce(Arc<Downloads>) -> Again)
+where
+    Again: Future<Output = Result<(), DownloadError>> + Send + 'static,
+{
+    let fixture = shelved();
+    let downloads = Arc::new(fixture.downloads);
+    let all = Selection::Chapters((1..=3).map(chapter).collect());
+    let first = download(Arc::clone(&downloads), all).await;
+    first.expect("queued");
+    let whole = Selection::Book(book(AKIRA));
+    let deleting = downloads.begin((Request::Delete, &whole), None);
+    let there = downloads.recorded(&book(AKIRA)).expect("records");
+    let queueing = tokio::spawn(again(Arc::clone(&downloads)));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let owner = downloads.owner();
+    let asking = Asking {
+        asked: Request::Delete,
+        owner: &owner,
+        intent: &deleting,
+    };
+    assert_eq!(downloads.apply_each((&asking, &there), || true).changed, 3);
+    drop(deleting);
+
+    queueing.await.expect("joined").expect("queued");
+    let left = downloads.recorded(&book(AKIRA));
+    assert_eq!(left.map(|all| all.len()), Ok(3));
+}
+
 #[test]
 fn a_book_downloaded_right_after_its_delete_is_queued_whole() {
-    let fixture = shelved();
-    fixture.queue(&[1, 2, 3]);
-    let downloads = Arc::new(fixture.downloads);
-    run(async {
-        let whole = Selection::Book(book(AKIRA));
-        let deleting = downloads.begin((Request::Delete, &whole), None);
-        let there = downloads.recorded(&book(AKIRA)).expect("records");
-        let queueing = tokio::spawn(download(Arc::clone(&downloads), whole.clone()));
-        tokio::time::sleep(Duration::from_millis(50)).await;
+    let whole = Selection::Book(book(AKIRA));
+    run(deleted_while(|downloads| download(downloads, whole)));
+}
 
-        let owner = downloads.owner();
-        let asking = Asking {
-            asked: Request::Delete,
-            owner: &owner,
-            intent: &deleting,
-        };
-        assert_eq!(downloads.apply_each((&asking, &there), || true).changed, 3);
-        drop(deleting);
-
-        let queued = queueing.await.expect("joined").expect("queued");
-        assert_eq!(queued.changed, 3);
-        assert_eq!(downloads.recorded(&book(AKIRA)).map(|all| all.len()), Ok(3));
-    });
+#[test]
+fn a_book_downloaded_from_its_card_right_after_its_delete_is_queued_whole() {
+    run(deleted_while(download_from_a_card));
 }
 
 #[test]

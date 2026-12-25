@@ -179,6 +179,10 @@ pub trait Catalog: Send + Sync + fmt::Debug {
         book: &'port BookId,
         cursor: Option<&'port str>,
     ) -> PortFuture<'port, Result<CatalogPage, CatalogError>>;
+
+    /// How many chapters the server says the book has, asked for now. `None` when it does not say or
+    /// does not answer: a count from the cache can be old and says nothing.
+    fn stated<'port>(&'port self, book: &'port BookId) -> PortFuture<'port, Option<u32>>;
 }
 
 /// The files on the disk.

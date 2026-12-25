@@ -28,12 +28,15 @@ private val RowShape = RoundedCornerShape(GatunoRadius.lg)
  * and grows with the font scale; its width is the one it is given ([BookMetrics.Row] is the
  * design size for a skeleton). It is one button for a screen reader, named by the title and the
  * kind.
+ *
+ * [onLongPress] opens the quick actions of the book (#611); null for a card that has none.
  */
 @Composable
 fun BookListRow(
     book: BookSummary,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongPress: (() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     Box(
@@ -41,7 +44,7 @@ fun BookListRow(
             modifier
                 .fillMaxWidth()
                 .heightIn(min = BookMetrics.RowCover.height)
-                .bookButton(bookLabel(book), interaction, onClick),
+                .bookButton(bookButtonNames(book), interaction, BookPresses(onClick, onLongPress)),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.md)) {
             Box {
