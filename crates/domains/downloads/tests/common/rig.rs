@@ -29,7 +29,7 @@ use gatuno_testkit::{FakeBiometricPrompt, FakeSecretStore, HttpMock};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use super::fakes::{Meddled, Mode};
+use super::fakes::{Meddled, Mode, Observed, Writing};
 use super::{AKIRA, Library, Pins, Users, book, chapter, store};
 
 /// The limits of a test: no wait between tries, no room to keep free, a file that is silent for
@@ -120,6 +120,8 @@ pub struct Rig {
     pub settings: Arc<Settings>,
     /// The device the shell feeds the network through.
     pub device: Arc<Device>,
+    /// The files that hold bytes.
+    pub writing: Writing,
 }
 
 /// The session and the client of a start of the app on `api`.
@@ -185,11 +187,12 @@ impl Kinds for Untyped {
     }
 }
 
-fn sink_of(root: PathBuf, fault: Option<Mode>) -> Arc<dyn Sink> {
-    match fault {
+fn sink_of(root: PathBuf, fault: Option<Mode>, writing: Writing) -> Arc<dyn Sink> {
+    let inner: Arc<dyn Sink> = match fault {
         Some(mode) => Meddled::new(root, mode),
         None => Arc::new(DiskSink::new(root)),
-    }
+    };
+    Arc::new(Observed { inner, writing })
 }
 
 /// The parts a transfer is built over, before the test's own are put in their place.
@@ -198,6 +201,7 @@ struct Built {
     session: Arc<Session>,
     settings: Arc<Settings>,
     device: Arc<Device>,
+    writing: Writing,
 }
 
 /// The user of the test when it chose one, else the session of the app.
@@ -212,14 +216,13 @@ fn gear_over(setup: &mut Setup, database: &Arc<Database>, root: &Path) -> Built 
     let (session, http) = parts(&setup.api);
     let (settings, device) = (settings_on_disk(), device_on(setup.network_kind));
     let content = content_over(database, (&session, &http), &settings);
-    let kinds = setup.kinds.take();
-    let manifests = setup.manifests.take();
-    let network = setup.network.take();
-    let reach = setup.reach.take();
+    let (kinds, reach) = (setup.kinds.take(), setup.reach.take());
+    let (manifests, network) = (setup.manifests.take(), setup.network.take());
+    let writing = Writing::default();
     let gear = Gear {
         manifests: manifests.unwrap_or_else(|| Arc::new(ContentManifests::new(Arc::new(content)))),
         network: network.unwrap_or_else(|| Arc::new(HttpNetwork::new(Arc::clone(&http)))),
-        sink: sink_of(root.to_path_buf(), setup.fault),
+        sink: sink_of(root.to_path_buf(), setup.fault, writing.clone()),
         reach: reach.unwrap_or_else(|| Arc::new(HttpReach::new(http))),
         scopes: scopes_of(setup.users.as_ref(), &session),
         policy: Arc::new(DevicePolicy::new(
@@ -233,6 +236,7 @@ fn gear_over(setup: &mut Setup, database: &Arc<Database>, root: &Path) -> Built 
         session,
         settings,
         device,
+        writing,
     }
 }
 
@@ -251,22 +255,25 @@ fn downloads_over(
     (Arc::new(downloads), pins)
 }
 
+fn nothing_before() -> Before {
+    Before {
+        database: store(),
+        library: Library::new(2),
+        directory: tempfile::tempdir().expect("directory"),
+    }
+}
+
 /// Builds the transfer over `setup`.
 ///
 /// # Panics
 /// When a fixture cannot be set up, which fails the test.
 #[must_use]
 pub fn rig(mut setup: Setup) -> Rig {
-    let before = setup.before.take().unwrap_or_else(|| Before {
-        database: store(),
-        library: Library::new(2),
-        directory: tempfile::tempdir().expect("directory"),
-    });
     let Before {
         database,
         library,
         directory,
-    } = before;
+    } = setup.before.take().unwrap_or_else(nothing_before);
     let built = gear_over(&mut setup, &database, directory.path());
     let (downloads, pins) =
         downloads_over(&database, &library, (directory.path(), &built.gear.scopes));
@@ -281,6 +288,7 @@ pub fn rig(mut setup: Setup) -> Rig {
         directory,
         settings: built.settings,
         device: built.device,
+        writing: built.writing,
     }
 }
 
@@ -362,10 +370,11 @@ impl Rig {
         temporaries_in(self.directory.path())
     }
 
-    /// Whether a file is being written.
+    /// Whether a file is being written: its temporary file is there and the transfer has put
+    /// bytes in it, so it is past the opening of the file.
     #[must_use]
     pub fn is_writing(&self) -> bool {
-        !self.temporaries().is_empty()
+        self.writing.any() && !self.temporaries().is_empty()
     }
 
     /// Whether no file is being written.

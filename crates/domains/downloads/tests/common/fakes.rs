@@ -12,6 +12,102 @@ use gatuno_downloads::{
 };
 use tokio::sync::watch;
 
+/// How many files hold bytes and are neither finished nor dropped.
+#[derive(Debug, Clone, Default)]
+pub struct Writing(Arc<AtomicUsize>);
+
+impl Writing {
+    /// Whether a file holds bytes.
+    #[must_use]
+    pub fn any(&self) -> bool {
+        self.0.load(Ordering::SeqCst) > 0
+    }
+}
+
+/// A sink that tells which files hold bytes. The name of a file in the directory does not: it is
+/// there before the transfer has the file.
+#[derive(Debug)]
+pub struct Observed {
+    /// The sink.
+    pub inner: Arc<dyn Sink>,
+    /// What it tells.
+    pub writing: Writing,
+}
+
+impl Observed {
+    async fn open(&self, chapter: &ChapterId) -> Result<Box<dyn Partial>, WriteFailure> {
+        let inner = self.inner.create(chapter).await?;
+        Ok(Box::new(ObservedFile {
+            inner,
+            mark: Mark {
+                writing: self.writing.clone(),
+                counted: 0,
+            },
+        }))
+    }
+}
+
+impl Sink for Observed {
+    fn create<'port>(
+        &'port self,
+        chapter: &'port ChapterId,
+    ) -> PortFuture<'port, Result<Box<dyn Partial>, WriteFailure>> {
+        Box::pin(self.open(chapter))
+    }
+
+    fn free(&self) -> Option<ByteCount> {
+        self.inner.free()
+    }
+}
+
+/// The count of one file, given back when the file ends.
+#[derive(Debug)]
+struct Mark {
+    writing: Writing,
+    counted: usize,
+}
+
+impl Mark {
+    fn count(&mut self) {
+        let more = 1_usize.saturating_sub(self.counted);
+        self.writing.0.fetch_add(more, Ordering::SeqCst);
+        self.counted = 1;
+    }
+}
+
+impl Drop for Mark {
+    fn drop(&mut self) {
+        self.writing.0.fetch_sub(self.counted, Ordering::SeqCst);
+    }
+}
+
+#[derive(Debug)]
+struct ObservedFile {
+    inner: Box<dyn Partial>,
+    mark: Mark,
+}
+
+impl ObservedFile {
+    async fn append(&mut self, bytes: &[u8]) -> Result<(), WriteFailure> {
+        self.inner.write(bytes).await?;
+        self.mark.count();
+        Ok(())
+    }
+}
+
+impl Partial for ObservedFile {
+    fn write<'port>(
+        &'port mut self,
+        bytes: &'port [u8],
+    ) -> PortFuture<'port, Result<(), WriteFailure>> {
+        Box::pin(self.append(bytes))
+    }
+
+    fn finish(self: Box<Self>, name: &FileName) -> PortFuture<'_, Result<ByteCount, WriteFailure>> {
+        self.inner.finish(name)
+    }
+}
+
 /// How the disk misbehaves.
 #[derive(Debug, Clone, Copy)]
 pub enum Mode {
@@ -192,9 +288,21 @@ pub struct Counting {
     now: AtomicUsize,
     most: AtomicUsize,
     asked: AtomicUsize,
+    /// How many must have been asked at once before any answer is given.
+    together: usize,
 }
 
 impl Counting {
+    /// Manifests that give no answer until `together` were asked at once, so that a machine too
+    /// slow to ask for them in the moment an answer takes does not count fewer.
+    #[must_use]
+    pub fn together(together: usize) -> Self {
+        Self {
+            together,
+            ..Self::default()
+        }
+    }
+
     /// How many manifests were asked at the same moment, at most.
     #[must_use]
     pub fn most(&self) -> usize {
@@ -211,9 +319,17 @@ impl Counting {
         self.asked.fetch_add(1, Ordering::SeqCst);
         let now = self.now.fetch_add(1, Ordering::SeqCst).saturating_add(1);
         self.most.fetch_max(now, Ordering::SeqCst);
+        all_there(self).await;
+        // The moment in which one more than allowed would be seen.
         tokio::time::sleep(Duration::from_millis(100)).await;
         self.now.fetch_sub(1, Ordering::SeqCst);
         Ok(Vec::new())
+    }
+}
+
+async fn all_there(counting: &Counting) {
+    while counting.most() < counting.together {
+        tokio::time::sleep(Duration::from_millis(5)).await;
     }
 }
 

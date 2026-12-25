@@ -150,10 +150,13 @@ fn a_page_asked_for_before_the_client_knows_is_cut_and_the_list_goes_on_later() 
         let Scene { api, rig, screen } = scene().await;
         let port = take_down(api, &rig).await;
         notice(&screen, Notice::PagingPaused).await;
+        // The port takes the connection and says nothing until the state was read, then refuses.
+        let port = SilentPort::mute(port).expect("silent");
         rig.http.set_reachability(Reachability::Reachable);
         until(&screen, |state| state.notice.is_none()).await;
         screen.load_more();
         assert_eq!(screen.state().load, Load::LoadingMore);
+        let port = port.release().expect("port");
         let cut = notice(&screen, Notice::PagingPaused).await;
         assert_eq!((cut.books.len(), cut.total), (3, 23));
         let cut = until(&screen, is_ready).await;
