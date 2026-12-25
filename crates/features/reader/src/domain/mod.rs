@@ -17,8 +17,8 @@ pub use crate::domain::body::{Body, DocumentError, TextBody};
 pub use crate::domain::builder::{Builder, Event, Kind, Opening};
 pub use crate::domain::link::{image_source, link_target};
 pub use crate::domain::model::{
-    Block, Document, ImageSource, InvalidReference, LinkTarget, ListKind, MAX_DEPTH,
-    MAX_INPUT_BYTES, ParseError, Span, TextFormat,
+    Block, CodeLanguage, Document, ImageSource, InvalidReference, LinkTarget, ListKind, ListStart,
+    MAX_DEPTH, MAX_INPUT_BYTES, MAX_LANGUAGE_BYTES, MAX_LIST_START, ParseError, Span, TextFormat,
 };
 pub use crate::domain::offline::{Held, Links, Neighbour, Neighbours, Offline, Reach};
 pub use crate::domain::ports::{

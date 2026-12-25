@@ -157,8 +157,12 @@ pub struct TextDocument {
 pub enum TextListKind {
     /// Items with a bullet.
     Bulleted,
-    /// Items numbered from one.
-    Numbered,
+    /// Items numbered one by one.
+    Numbered {
+        /// The number of the first item: 1 unless the chapter says another, within 999,999,999
+        /// of zero and possibly negative.
+        start: i32,
+    },
 }
 
 /// One item of a list.
@@ -201,6 +205,9 @@ pub enum TextBlock {
     },
     /// A block of code, whitespace kept.
     Code {
+        /// The language the chapter names, such as `rust`, in lower case: at most 32 ASCII
+        /// letters, digits and `+ - . _ #`. A name to look up, not one of a known list.
+        language: Option<String>,
         /// The code.
         text: String,
     },
@@ -276,7 +283,10 @@ fn block(source: &model::Block) -> TextBlock {
         model::Block::Quote { blocks: inner } => TextBlock::Quote {
             blocks: blocks(inner),
         },
-        model::Block::Code { text } => TextBlock::Code { text: text.clone() },
+        model::Block::Code { language, text } => TextBlock::Code {
+            language: language.as_ref().map(|name| name.as_str().to_owned()),
+            text: text.clone(),
+        },
         model::Block::Rule => TextBlock::Rule,
         model::Block::Image { source, alt } => TextBlock::Image {
             reference: source.clone(),
@@ -288,7 +298,7 @@ fn block(source: &model::Block) -> TextBlock {
 fn list(kind: model::ListKind, items: &[Vec<model::Block>]) -> TextBlock {
     let kind = match kind {
         model::ListKind::Bulleted => TextListKind::Bulleted,
-        model::ListKind::Numbered => TextListKind::Numbered,
+        model::ListKind::Numbered(start) => TextListKind::Numbered { start: start.get() },
     };
     let items = items
         .iter()
@@ -330,7 +340,7 @@ mod screen_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::{Reader, TextBlock, TextFormat, TextParseError, TextSpan};
+    use super::{Reader, TextBlock, TextFormat, TextListKind, TextParseError, TextSpan};
     use crate::gate::Gate;
 
     const LIMIT: usize = 2_097_152;
@@ -389,6 +399,27 @@ mod tests {
             document.blocks.get(1),
             Some(TextBlock::Image { reference, .. }) if reference.as_str() == "p.png"
         ));
+    }
+
+    #[test]
+    fn a_list_start_and_a_code_language_cross() {
+        let input = b"<ol start=-3><li>a</ol><pre><code class=language-C++>x</code></pre>".to_vec();
+        let document = reader()
+            .parse_text(TextFormat::Html, input)
+            .expect("parses");
+        assert!(matches!(
+            document.blocks.first(),
+            Some(TextBlock::ListBlock {
+                kind: TextListKind::Numbered { start: -3 },
+                ..
+            })
+        ));
+        let language = Some("c++".to_owned());
+        let text = "x".to_owned();
+        assert_eq!(
+            document.blocks.get(1),
+            Some(&TextBlock::Code { language, text })
+        );
     }
 
     #[test]
