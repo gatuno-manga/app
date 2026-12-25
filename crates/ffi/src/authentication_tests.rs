@@ -74,6 +74,7 @@ fn every_other_failure_maps() {
         ),
         (Failure::Rejected, SignInFailure::Rejected),
         (Failure::Offline, SignInFailure::Offline),
+        (Failure::NoAnswer, SignInFailure::NoAnswer),
         (Failure::Unexpected, SignInFailure::Unexpected),
         (Failure::NotStored, SignInFailure::NotStored),
         (Failure::Superseded, SignInFailure::Superseded),
@@ -109,6 +110,7 @@ fn every_outcome_of_sign_up_maps() {
         (Outcome::SignedIn, SignUpOutcome::SignedIn),
         (Outcome::MfaRequired, SignUpOutcome::MfaRequired),
         (Outcome::Failed(offline), SignUpOutcome::Failed { failure }),
+        (Outcome::Unconfirmed, SignUpOutcome::Unconfirmed),
         (
             Outcome::AccountCreated(offline),
             SignUpOutcome::AccountCreated { failure },

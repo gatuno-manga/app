@@ -250,13 +250,32 @@ async fn answered(answer: oneshot::Receiver<Reply>) -> Reply {
         .unwrap_or(Err(gatuno_http::TransportFailure::Transient))
 }
 
-/// A client whose requests wait for the test.
+/// The answer to a health probe, which the client sends after a timeout: the server is there,
+/// only slow.
+fn healthy() -> WireResponse {
+    WireResponse {
+        status: StatusCode::OK,
+        headers: HeaderMap::new(),
+        body: Bytes::new(),
+    }
+}
+
+/// Hands `request` to the test, except a health probe.
+fn ask(test: &mpsc::UnboundedSender<Asked>, request: SentRequest) -> oneshot::Receiver<Reply> {
+    let (answer, reply) = oneshot::channel();
+    if request.url.path() == endpoint::HEALTH_LIVENESS {
+        answer.send(Ok(healthy())).ok();
+    } else {
+        test.send(Asked { request, answer }).ok();
+    }
+    reply
+}
+
+/// A client whose requests wait for the test. Its health probes are answered at once.
 pub fn scripted_client(config: Config) -> (Http, Script) {
     let (sender, asked) = mpsc::unbounded_channel();
     let http = Http::with_reachability(config, Reachability::Reachable, move |request| {
-        let (answer, reply) = oneshot::channel();
-        sender.send(Asked { request, answer }).ok();
-        Box::pin(answered(reply))
+        Box::pin(answered(ask(&sender, request)))
     });
     (http, Script { asked })
 }

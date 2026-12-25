@@ -87,6 +87,16 @@ class AutofillTest {
     }
 
     @Test
+    fun `an account that may exist is not saved`() {
+        show(SignUpRoute())
+        val script = fixture.signUp.script
+        script.answer("submit") { script.state = idleSignUp().copy(outcome = SignUpOutcome.Unconfirmed) }
+        rule.tap(R.string.authentication_auth_create_account_button)
+
+        assertEquals(emptyList<String>(), autofill.asked)
+    }
+
+    @Test
     fun `a failure saves nothing, and leaving after it cancels the session`() {
         signIn(SignInOutcome.Failed(SignInFailure.InvalidCredentials))
         assertEquals(emptyList<String>(), autofill.asked)

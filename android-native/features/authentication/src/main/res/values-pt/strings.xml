@@ -26,11 +26,13 @@
     <string name="authentication_form_error_rate_limited_minutes">Muitas tentativas. Aguarde %1$d minutos e tente novamente.</string>
     <string name="authentication_form_error_rejected">O servidor recusou estes dados. Confira o email e a senha e tente novamente.</string>
     <string name="authentication_form_error_offline">Não foi possível acessar o servidor. Verifique sua conexão.</string>
+    <string name="authentication_form_error_no_answer">O servidor não respondeu. Tente novamente.</string>
     <string name="authentication_form_error_unexpected">O servidor enviou uma resposta que o app não entende. Verifique sua rede e o endereço do servidor e tente novamente.</string>
     <string name="authentication_form_error_not_stored">Não foi possível salvar seu acesso neste dispositivo. Tente novamente.</string>
     <string name="authentication_form_error_superseded">Este acesso foi substituído por outro. Tente novamente.</string>
     <string name="authentication_form_account_created">Sua conta foi criada. Entre para continuar.</string>
     <string name="authentication_form_account_created_failed">Sua conta foi criada, mas não foi possível entrar. %1$s</string>
+    <string name="authentication_form_account_unconfirmed">O servidor não respondeu, então sua conta pode ou não ter sido criada. Tente entrar primeiro.</string>
     <string name="authentication_mfa_code_required">Informe seu código de autenticação</string>
     <string name="authentication_mfa_challenge_title">Confirme que é você</string>
     <string name="authentication_mfa_challenge_description">Informe o código de 6 dígitos do seu aplicativo autenticador ou um código de backup.</string>

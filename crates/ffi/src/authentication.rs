@@ -324,8 +324,11 @@ pub enum SignInFailure {
     /// The server refused the values. For a sign-up this is an email that already has an
     /// account.
     Rejected,
-    /// The server cannot be reached.
+    /// The server cannot be reached: nothing was sent.
     Offline,
+    /// The request went out and no answer came, so what the server did is not known. Another try
+    /// can succeed.
+    NoAnswer,
     /// The server answered something that is not an answer of the api.
     Unexpected,
     /// The device's secure storage lost its key: nobody is signed in. Another try can succeed.
@@ -349,6 +352,7 @@ impl From<model::Failure> for SignInFailure {
             },
             model::Failure::Rejected => Self::Rejected,
             model::Failure::Offline => Self::Offline,
+            model::Failure::NoAnswer => Self::NoAnswer,
             model::Failure::Unexpected => Self::Unexpected,
             model::Failure::NotStored => Self::NotStored,
             model::Failure::Superseded => Self::Superseded,
@@ -390,11 +394,14 @@ pub enum SignUpOutcome {
     SignedIn,
     /// The account exists and its sign-in asks for a second factor.
     MfaRequired,
-    /// No account is known to have been created.
+    /// No account is known to have been created. It is never `NoAnswer`.
     Failed {
         /// Why.
         failure: SignInFailure,
     },
+    /// No answer came to the creation, so the account may exist or not: the user tries to sign in
+    /// first. Another sign-up is refused when the account exists.
+    Unconfirmed,
     /// The account was created and the sign-in after it failed: the user goes to sign-in, for
     /// another sign-up would be refused.
     AccountCreated {
@@ -411,6 +418,7 @@ impl From<model::SignUpOutcome> for SignUpOutcome {
             model::SignUpOutcome::Failed(failure) => Self::Failed {
                 failure: failure.into(),
             },
+            model::SignUpOutcome::Unconfirmed => Self::Unconfirmed,
             model::SignUpOutcome::AccountCreated(failure) => Self::AccountCreated {
                 failure: failure.into(),
             },

@@ -31,6 +31,9 @@ enum class AccountStage {
     /** No account is known to have been created. */
     None,
 
+    /** No answer came to the creation, so it may exist or not: the way on is to try to sign in first. */
+    Unconfirmed,
+
     /** It exists and its sign-in failed: another sign-up would be refused, so the way on is sign-in. */
     Created,
 }
@@ -100,29 +103,33 @@ class SignUpViewModel(
                 passwordError = state.passwordError,
                 confirmationError = state.confirmationError,
                 failure = outcome?.failure(),
-                account = if (outcome.accountWaits()) AccountStage.Created else AccountStage.None,
+                account = outcome.account(),
                 accepted = submits.news(acceptance),
             )
     }
 }
 
-/** Whether the account exists and nobody is signed in to it. The challenge of an MFA outcome is over once shown. */
-private fun SignUpOutcome?.accountWaits(): Boolean =
-    this is SignUpOutcome.AccountCreated || this == SignUpOutcome.MfaRequired
+/** What is known of an account nobody is signed in to. The challenge of an MFA outcome is over once shown. */
+private fun SignUpOutcome?.account(): AccountStage =
+    when (this) {
+        is SignUpOutcome.AccountCreated, SignUpOutcome.MfaRequired -> AccountStage.Created
+        SignUpOutcome.Unconfirmed -> AccountStage.Unconfirmed
+        is SignUpOutcome.Failed, SignUpOutcome.SignedIn, null -> AccountStage.None
+    }
 
 private fun SignUpOutcome.acceptance(): Acceptance? =
     when (this) {
         SignUpOutcome.SignedIn -> Acceptance.SignedIn
         SignUpOutcome.MfaRequired -> Acceptance.MfaRequired
         is SignUpOutcome.AccountCreated -> Acceptance.AccountCreated
-        is SignUpOutcome.Failed -> null
+        is SignUpOutcome.Failed, SignUpOutcome.Unconfirmed -> null
     }
 
 private fun SignUpOutcome.failure(): SignInFailure? =
     when (this) {
         is SignUpOutcome.Failed -> failure
         is SignUpOutcome.AccountCreated -> failure
-        SignUpOutcome.SignedIn, SignUpOutcome.MfaRequired -> null
+        SignUpOutcome.SignedIn, SignUpOutcome.MfaRequired, SignUpOutcome.Unconfirmed -> null
     }
 
 /** The state of the object, as a flow. See [watchFlow] for what it guarantees. */
