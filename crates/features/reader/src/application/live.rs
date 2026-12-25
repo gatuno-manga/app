@@ -8,8 +8,7 @@
 
 use std::future::pending;
 
-use gatuno_content::Origin;
-use gatuno_core::ChapterId;
+use gatuno_core::{Ask, ChapterId};
 use tokio::sync::watch;
 
 use crate::application::session::{Ports, neighbours_of};
@@ -79,8 +78,7 @@ pub(super) async fn keep(live: Live, publish: impl Fn(Update) + Send + Sync) {
 }
 
 /// The links the server has now, when a copy on this device is to be checked against it and the
-/// server answers. An answer from the cache says nothing new, so it is tried again at the next
-/// reconnect.
+/// server answers. No answer says nothing new, so it is tried again at the next reconnect.
 async fn fresh_links(ports: &Ports, chapter: &ChapterId, due: (Refresh, Reach)) -> Option<Links> {
     match due {
         (Refresh::Wanted, Reach::Reachable) => read_links(ports, chapter).await,
@@ -89,8 +87,8 @@ async fn fresh_links(ports: &Ports, chapter: &ChapterId, due: (Refresh, Reach)) 
 }
 
 async fn read_links(ports: &Ports, chapter: &ChapterId) -> Option<Links> {
-    let fetched = ports.manifests.manifest(chapter).await.ok()?;
-    (fetched.origin == Origin::Server).then(|| Links::of(&fetched.value))
+    let asked = ports.manifests.manifest(chapter, Ask::ServerOnly);
+    Some(Links::of(&asked.await.ok()?.value))
 }
 
 impl Keeper {

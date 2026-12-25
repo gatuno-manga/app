@@ -1,20 +1,22 @@
 //! What the list does without the server (`BOOK-O2` to `BOOK-O6`).
 //!
-//! `content` answers a page from this device when the server cannot be reached, and says so. The
+//! `content` answers a page from this device when the server does not answer, and says so. The
 //! pages of the two sources do not line up, so a list is of one source: the one of its page 1. A
 //! server list that meets a saved page stops there, with paging paused; a saved list that meets a
 //! page of the server starts again.
 //!
-//! The reachability of `http` only marks a server list as paused and says when to try again. A
-//! reconnect repeats what ended without the server and nothing else: a request that timed out can
-//! itself be what makes the value move, so repeating it could go on for ever. It is left to Retry.
+//! The paused state is the reachability of `http` and nothing else: a request can time out on a
+//! server that is there, and then no word that it is back would ever come (#829). Such an append
+//! fails, with Retry. A reconnect repeats once what ended without the server. That ends: since #814
+//! a timeout does not move the reachability, only a server that is really away does.
 
 use std::sync::Arc;
 
 use gatuno_content::{BookPage, ContentError, Loaded, Origin};
+use gatuno_core::ErrorCode;
 
 use super::options;
-use super::screen::{Current, Keep, Shared, restart};
+use super::screen::{Current, Keep, Shared, ask_next, restart};
 use crate::domain::{Failure, Load, More, Notice, Reach, Source, State};
 
 /// What the last answer to page 1 was. A failure that is not "offline" leaves it as it was while
@@ -34,8 +36,10 @@ pub(super) enum Found {
 pub(super) enum Verdict {
     /// It goes in the list, or its failure in the state.
     Take,
-    /// It cannot continue the server list on screen, which stays as it is.
+    /// The server is away: the list on screen stays as it is, with paging paused.
     Cut,
+    /// The server is there and did not answer this page in time: the page failed.
+    Slow,
     /// The list starts again from page 1.
     Restart,
 }
@@ -44,7 +48,7 @@ pub(super) enum Verdict {
 pub(super) const fn without_server<T>(answer: &Result<Loaded<T>, ContentError>) -> bool {
     matches!(
         answer,
-        Err(ContentError::Offline)
+        Err(ContentError::Offline | ContentError::Failed(ErrorCode::Transient))
             | Ok(Loaded {
                 origin: Origin::Cache,
                 ..
@@ -61,37 +65,39 @@ pub(super) enum Since {
     Reconnected,
 }
 
-/// Takes note of what the answer says of the server, and decides what to do with it. `listed`
-/// are the books on screen.
+/// Decides what to do with an answer. `listed` are the books on screen.
 pub(super) fn judge(
-    current: &mut Current,
+    current: &Current,
     (page, since, listed): (u32, Since, usize),
     answer: &Result<Loaded<BookPage>, ContentError>,
 ) -> Verdict {
-    if without_server(answer) {
-        silent(current, since);
-        without(current, (page, since, listed))
-    } else if page > 1 && answer.is_ok() && is_of(current, Source::Cache) {
+    if !without_server(answer) {
+        let joins_saved = page > 1 && answer.is_ok() && is_of(current, Source::Cache);
+        given(joins_saved.then_some(Source::Cache))
+    } else if page > 1 && is_of(current, Source::Server) {
+        unanswered(current.reach, since, listed)
+    } else if since == Since::Reconnected {
         Verdict::Restart
     } else {
         Verdict::Take
     }
 }
 
-/// The server had no part in an answer. `http` says it too, but its watcher may not have run yet.
-fn silent(current: &mut Current, since: Since) {
-    if since == Since::Same {
-        current.reach = Reach::Unreachable;
+/// An answer of the server. It does not continue the saved books it `joins`.
+const fn given(joins: Option<Source>) -> Verdict {
+    match joins {
+        Some(_) => Verdict::Restart,
+        None => Verdict::Take,
     }
 }
 
-fn without(current: &Current, (page, since, listed): (u32, Since, usize)) -> Verdict {
-    let joins_server = page > 1 && is_of(current, Source::Server);
-    match (joins_server, since) {
-        (true, _) if listed > 0 => Verdict::Cut,
+/// A later page of a server list that the server did not give.
+const fn unanswered(reach: Reach, since: Since, listed: usize) -> Verdict {
+    match (reach, since, listed) {
+        (Reach::Reachable, Since::Same, _) => Verdict::Slow,
         // The pages so far had only hidden books: nothing is lost by starting on the saved ones.
-        (true, _) | (false, Since::Reconnected) => Verdict::Restart,
-        (false, Since::Same) => Verdict::Take,
+        (_, _, 0) => Verdict::Restart,
+        _ => Verdict::Cut,
     }
 }
 
@@ -140,9 +146,12 @@ fn notice_of(state: &State, current: &Current) -> Option<Notice> {
 }
 
 fn saved_notice(state: &State) -> Notice {
+    // The books stay while page 1 loads again, and so does what was said of them.
+    let kept = matches!(state.load, Load::Refreshing | Load::Failed(_))
+        && state.notice == Some(Notice::EndOfSaved);
     if state.books.is_empty() {
         Notice::NoMatch
-    } else if state.load == Load::Ready(More::Exhausted) {
+    } else if kept || state.load == Load::Ready(More::Exhausted) {
         Notice::EndOfSaved
     } else {
         Notice::Saved
@@ -167,22 +176,30 @@ pub(super) fn turned(shared: &Arc<Shared>, current: &mut Current, reach: Reach) 
 
 fn repeat(shared: &Arc<Shared>, current: &mut Current) {
     let load = shared.state.borrow().load;
-    if ended_without(load, current) {
-        restart(shared, current, Keep::Books);
+    match load {
+        Load::AppendFailed(failure) if is_silence(failure) && !is_of(current, Source::Cache) => {
+            ask_next(shared, current);
+        }
+        _ if ended_without(load, current) => restart(shared, current, Keep::Books),
+        _ => {}
     }
 }
 
 /// Whether what is on screen came without the server. A first page in flight is judged when it
-/// ends.
+/// ends, and an error of the server is left to Retry.
 fn ended_without(load: Load, current: &Current) -> bool {
     match load {
-        Load::Failed(Failure::Offline) => true,
-        Load::Loading
-        | Load::Refreshing
-        | Load::Failed(Failure::Code(_))
-        | Load::AppendFailed(Failure::Code(_)) => false,
-        Load::Ready(_) | Load::LoadingMore | Load::AppendFailed(Failure::Offline) => {
-            is_of(current, Source::Cache)
-        }
+        Load::Loading | Load::Refreshing => false,
+        Load::Failed(failure) => is_silence(failure),
+        Load::AppendFailed(failure) => is_silence(failure) && is_of(current, Source::Cache),
+        Load::Ready(_) | Load::LoadingMore => is_of(current, Source::Cache),
     }
+}
+
+/// Whether the server gave no answer.
+const fn is_silence(failure: Failure) -> bool {
+    matches!(
+        failure,
+        Failure::Offline | Failure::Code(ErrorCode::Transient)
+    )
 }

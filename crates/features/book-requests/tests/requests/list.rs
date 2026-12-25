@@ -7,8 +7,8 @@ use gatuno_book_requests::domain::{
     BookRequest, Failure, ListState, Load, Moment, More, PAGE_SIZE, RequestId, Source, Status,
 };
 use gatuno_core::ErrorCode;
-use gatuno_testkit::HttpMock;
 use gatuno_testkit::wiremock::{Request, ResponseTemplate};
+use gatuno_testkit::{HttpMock, RefusedPort, SilentPort};
 use serde_json::{Value, json};
 
 use crate::common::{
@@ -277,6 +277,45 @@ fn offline_with_nothing_saved_is_its_own_state() {
         let state = settled(&app.requests.open_list()).await;
         assert_eq!(state.load, Load::Failed(Failure::Offline));
         assert_eq!((state.requests.len(), state.source), (0, None));
+    });
+}
+
+/// The next run of the app over what `app` saved, on a port that drops connections.
+fn restarted_away(app: &App) -> (App, SilentPort) {
+    let port = SilentPort::deaf(RefusedPort::bind().expect("port")).expect("silent");
+    let away = App::start(&port.uri(), &app.database, Some(ANA_TOKEN));
+    (away, port)
+}
+
+#[test]
+fn a_server_that_says_nothing_is_offline_and_the_list_loads_once_when_it_is_back() {
+    run(async {
+        let api = HttpMock::start().await;
+        serve_list(&api, listed(&entries(0..2))).await;
+        let app = App::on(&api);
+        settled(&app.requests.open_list()).await;
+        let (away, port) = restarted_away(&app);
+        let list = away.requests.open_list();
+        let saved = settled(&list).await;
+        assert_eq!(saved.source, Some(Source::Saved));
+        assert_eq!(saved.requests.len(), 2);
+        let back = HttpMock::start_on(port.release().expect("port")).await;
+        let back = back.expect("server");
+        serve_list(&back, listed(&entries(0..3))).await;
+        // Nobody calls the list: the client finds the server and says so.
+        let fresh = until(list.watch(), |state| state.source == Some(Source::Server)).await;
+        assert_eq!(fresh.requests.len(), 3);
+        assert_eq!(back.request_count("/book-requests/me").await, 1);
+    });
+}
+
+#[test]
+fn nothing_saved_and_a_server_that_says_nothing_is_offline() {
+    run(async {
+        let port = SilentPort::mute(RefusedPort::bind().expect("port")).expect("silent");
+        let app = App::start(&port.uri(), &store(), Some(ANA_TOKEN));
+        let state = settled(&app.requests.open_list()).await;
+        assert_eq!(state.load, Load::Failed(Failure::Offline));
     });
 }
 

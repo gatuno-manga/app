@@ -17,6 +17,10 @@ import com.gatuno.core.ffi.QueueEnd
  * Rust allows one run at a time, so a service and a Worker that start together do not collide:
  * the second answers [QueueEnd.BUSY] and ends.
  *
+ * The Activity starts it again every time it becomes visible with work in the queue. A command
+ * that finds the run of this service live leaves it alone: stopping for that command would stop
+ * the service, and the run with it (#762).
+ *
  * The system gives a `dataSync` service a time limit. [onTimeout] stops the run, which persists
  * as the records Rust keeps, and hands what is left to WorkManager.
  */
@@ -25,37 +29,79 @@ internal open class DownloadsForegroundService(
 ) : CoreForegroundService(startOf) {
     @Volatile private var running: Downloads? = null
 
+    /** The id of the last command: the service stops only for that one. */
+    private var latest = 0
+
+    private var timedOut = false
+
     private val notices by lazy { DownloadsNotices(this) }
 
-    override fun foregroundNotice(): ForegroundNotice = notices.ongoing(DownloadsText.Starting)
+    /** What the notification says now: a command that joins a live run shows it again as it is. */
+    private var shown: DownloadsText = DownloadsText.Starting
+
+    override fun foregroundNotice(): ForegroundNotice = notices.ongoing(shown)
 
     override suspend fun onCommand(
         core: Core,
         startId: Int,
     ) {
+        latest = startId
+        if (running != null) return
         val downloads = core.downloads()
         running = downloads
         try {
             val result =
                 downloads.runWithSummaries { summary ->
-                    if (summary.isActive()) notices.update(summary.text())
+                    if (summary.isActive()) notices.update(summary.text().also { shown = it })
                 }
-            val last = result.last
-            if (result.end == QueueEnd.DRAINED && last?.hasResult() == true) notices.post(last.text())
+            onRunEnded(downloads, result)
         } finally {
             running = null
-            stopSelf(startId)
+            stopSelf(latest)
         }
     }
 
-    /** The time limit of a `dataSync` service (API 35 and later): stop the run and hand the rest to WorkManager. */
+    private suspend fun onRunEnded(
+        downloads: Downloads,
+        result: DownloadsRunResult,
+    ) {
+        if (result.end == QueueEnd.BUSY) return leaveNotification(downloads)
+        notices.clearOngoing()
+        result.toTell()?.let(notices::post)
+        // The run is over here, so a Worker that starts at once does not find it busy. A stop that
+        // was not the time limit's is a sign-out or a server change, which decide what follows.
+        val handsOver = timedOut || result.end != QueueEnd.STOPPED
+        if (handsOver && downloads.isPending()) enqueueDownloads(applicationContext)
+    }
+
+    /**
+     * Another run is live and the notification is its own, with its progress and its Cancel: it
+     * stays when this service stops. When that run ended meanwhile it could not remove a
+     * notification of a foreground service, so this does.
+     */
+    private suspend fun leaveNotification(downloads: Downloads) {
+        stopForeground(STOP_FOREGROUND_DETACH)
+        if (downloads.summaryNow()?.isActive() != true) notices.clearOngoing()
+    }
+
+    /**
+     * The time limit of a `dataSync` service (API 35 and later): the service leaves the foreground
+     * at once, as the system asks, and the run is stopped. What is left goes to WorkManager when
+     * the run has ended ([onRunEnded]), or here when none had begun.
+     */
     override fun onTimeout(
         startId: Int,
         fgsType: Int,
     ) {
-        running?.stop()
-        enqueueDownloads(applicationContext)
-        stopSelf(startId)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        val live = running
+        if (live == null) {
+            enqueueDownloads(applicationContext)
+            stopSelf()
+        } else {
+            timedOut = true
+            live.stop()
+        }
     }
 
     internal companion object {

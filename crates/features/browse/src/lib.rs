@@ -47,15 +47,16 @@
 //! - The crate watches the reachability of `http` itself. [`domain::State::source`] says where the
 //!   books come from, and [`domain::State::notice`] is what the list says of being offline:
 //!   the saved books, the end of them, no match, nothing saved, or paging paused.
-//! - Going offline reloads nothing (`BOOK-O2`). A refresh asks the server and, when that cannot
-//!   be reached, shows the saved books. The request is the probe.
+//! - Going offline reloads nothing (`BOOK-O2`). A refresh asks the server and, when no answer
+//!   comes, shows the saved books. The request is the probe. What the app loads on its own while
+//!   the server is known to be away comes from this device at once (#829).
 //! - A list is of one source, that of its page 1. A saved page never continues a server list,
 //!   which stays with paging paused and its own total (`BOOK-O3`), and a page of the server on a
-//!   saved list starts it again.
+//!   saved list starts it again. A page that times out while the server is there is a failed
+//!   append.
 //! - A reconnect reloads from page 1 what came from this device or found nothing on it, and keeps
-//!   a server list (`BOOK-O5`). A load that failed for another reason, a timeout too, is not
-//!   repeated: Retry does it. Whether a timeout counts as offline is up to `content` and `http`;
-//!   today it does not, so a server that hangs gives a failure and not the saved books.
+//!   a server list (`BOOK-O5`). It repeats a request that timed out too, once; one that failed
+//!   with an error of the server is left to Retry.
 //! - Offline the filters run on the cache. The tag and author options say
 //!   [`domain::Failure::Offline`] when they were never saved (`BOOK-O6`), and are asked for again
 //!   on a reconnect while the sheet is open or a chip needs their names.

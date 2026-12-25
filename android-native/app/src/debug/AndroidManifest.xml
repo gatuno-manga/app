@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <!-- What the device tests of the downloads do to the app from outside it (#762), in the
+             debug build alone. Only a sender that holds DUMP reaches it, which on a device is
+             the shell of adb and of an instrumented test, and no installed app. -->
+        <receiver
+            android:name=".probe.DownloadsProbe"
+            android:exported="true"
+            android:permission="android.permission.DUMP" />
+    </application>
+</manifest>

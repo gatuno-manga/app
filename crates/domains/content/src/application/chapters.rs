@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use gatuno_core::{BookId, ChapterId};
+use gatuno_core::{Ask, BookId, ChapterId};
 
 use super::Content;
 use crate::domain::{
@@ -26,7 +26,19 @@ impl Content {
         &self,
         query: &ChapterQuery,
     ) -> Result<Loaded<ChapterPage>, ContentError> {
-        self.chapters.list(query).await
+        self.chapters_asking(query, Ask::Saved).await
+    }
+
+    /// [`Content::chapters`], going as far for an answer of the server as `ask` says.
+    ///
+    /// # Errors
+    /// Those of [`Content::chapters`].
+    pub async fn chapters_asking(
+        &self,
+        query: &ChapterQuery,
+        ask: Ask,
+    ) -> Result<Loaded<ChapterPage>, ContentError> {
+        self.chapters.list(query, ask).await
     }
 
     /// The manifest of a chapter, fetched and cached; offline, the stored one. As for
@@ -39,7 +51,19 @@ impl Content {
         &self,
         chapter: &ChapterId,
     ) -> Result<Loaded<Manifest>, ContentError> {
-        self.chapters.manifest(chapter).await
+        self.chapter_manifest_asking(chapter, Ask::Saved).await
+    }
+
+    /// [`Content::chapter_manifest`], going as far for an answer of the server as `ask` says.
+    ///
+    /// # Errors
+    /// Those of [`Content::chapter_manifest`].
+    pub async fn chapter_manifest_asking(
+        &self,
+        chapter: &ChapterId,
+        ask: Ask,
+    ) -> Result<Loaded<Manifest>, ContentError> {
+        self.chapters.manifest(chapter, ask).await
     }
 
     /// One attempt to fetch the manifest of a chapter from the server, for a download: it never

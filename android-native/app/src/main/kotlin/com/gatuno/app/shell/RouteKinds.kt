@@ -25,6 +25,9 @@ import com.gatuno.featureapi.route.SettingsHubRoute
 import com.gatuno.featureapi.route.SignInRoute
 import com.gatuno.featureapi.route.SignUpRoute
 import com.gatuno.featureapi.route.WelcomeRoute
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.serializer
 
 /**
  * What a navigation graph draws for an entry: the entry and the route it was opened with, which is
@@ -39,22 +42,48 @@ internal typealias EntryContent = @Composable (NavBackStackEntry, Route?) -> Uni
  */
 internal class RouteKind(
     val matches: (NavBackStackEntry) -> Boolean,
-    val read: (NavBackStackEntry) -> Route?,
     val register: (NavGraphBuilder, EntryContent) -> Unit,
+    val codec: RouteCodec,
+)
+
+/**
+ * How a route of one type is read: from the entry that shows it ([read]), or as the string the saved
+ * state of another entry holds ([write] and [parse]). Each answers `null` for a route or a string
+ * of another type, and for what no longer decodes.
+ */
+internal class RouteCodec(
+    val read: (NavBackStackEntry) -> Route?,
+    val write: (Route) -> String?,
+    val parse: (String) -> Route?,
 )
 
 private inline fun <reified T : Route> kind(): RouteKind =
     RouteKind(
         matches = { entry -> entry.destination.hasRoute<T>() },
-        // The inputs now: the saved state of the entry, where `replaceInputs` writes them (#587).
-        read = { entry -> decoded { entry.savedStateHandle.toRoute<T>() } },
         register = {
             graph,
             content,
             ->
             graph.composable<T> { entry -> content(entry, decoded { entry.toRoute<T>() }) }
         },
+        codec = codec<T>(serializer<T>()),
     )
+
+private inline fun <reified T : Route> codec(serializer: KSerializer<T>): RouteCodec {
+    val prefix = serializer.descriptor.serialName + " "
+    return RouteCodec(
+        // The inputs now: the saved state of the entry, where `replaceInputs` writes them (#587).
+        read = { entry -> decoded { entry.savedStateHandle.toRoute<T>() } },
+        write = { route -> (route as? T)?.let { prefix + Json.encodeToString(serializer, it) } },
+        parse = { text ->
+            if (text.startsWith(prefix)) {
+                decoded { Json.decodeFromString(serializer, text.removePrefix(prefix)) }
+            } else {
+                null
+            }
+        },
+    )
+}
 
 /** Arguments that no longer decode (a value saved by an older version) answer `null`, not a crash. */
 @Suppress("TooGenericExceptionCaught") // the failure type depends on the codec; any of them means "drop"
@@ -94,8 +123,23 @@ internal fun NavGraphBuilder.screens(content: EntryContent) {
 }
 
 /**
- * The inputs of [entry] now, read from its saved state, or `null` for an entry of a graph or whose
- * saved arguments do not decode. `NavBackStackEntry.toRoute` keeps the route the entry was opened
- * with, so it is not used here.
+ * The page [entry] shows now: its inputs, read from its saved state, or `null` for an entry of a
+ * graph or whose saved arguments do not decode. `NavBackStackEntry.toRoute` keeps the route the
+ * entry was opened with, so it is not used here. A settings entry with a sub-page chosen in its list
+ * is that sub-page for the rules of the stack (`SET-R7`).
  */
-internal fun routeOf(entry: NavBackStackEntry): Route? = RouteKinds.firstOrNull { it.matches(entry) }?.read(entry)
+internal fun routeOf(entry: NavBackStackEntry): Route? {
+    val route =
+        RouteKinds
+            .firstOrNull { it.matches(entry) }
+            ?.codec
+            ?.read
+            ?.invoke(entry)
+    return if (route == SettingsHubRoute) chosenPage(entry) ?: route else route
+}
+
+/** [route] as a string the saved state of an entry can hold; [routeFrom] reads it back. */
+internal fun textOf(route: Route): String = RouteKinds.firstNotNullOf { it.codec.write(route) }
+
+/** The route [textOf] wrote, or `null` for a text that no longer decodes. */
+internal fun routeFrom(text: String): Route? = RouteKinds.firstNotNullOfOrNull { it.codec.parse(text) }

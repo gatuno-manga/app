@@ -23,6 +23,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gatuno.core.ffi.Connection
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.Cover
@@ -213,6 +215,10 @@ internal class StandIns : FeatureEntry {
     val composed = mutableListOf<String>()
     var focused by mutableStateOf(false)
 
+    /** The screens whose ViewModel was created, and those whose ViewModel was cleared, in order. */
+    val created = mutableListOf<String>()
+    val cleared = mutableListOf<String>()
+
     override fun screen(destination: Destination): FeatureScreen =
         { context -> StandIn(destination, nameOf(destination), context) }
 
@@ -223,6 +229,7 @@ internal class StandIns : FeatureEntry {
         context: ScreenContext,
     ) {
         contexts[name] = context
+        viewModel(key = name) { Probe { cleared += name }.also { created += name } }
         composed += name
         var count by rememberSaveable { mutableIntStateOf(0) }
         var text by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
@@ -243,6 +250,13 @@ internal class StandIns : FeatureEntry {
             }
         }
     }
+}
+
+/** The stand-in of a screen's ViewModel: it only reports its end. */
+private class Probe(
+    private val onCleared: () -> Unit,
+) : ViewModel() {
+    override fun onCleared() = onCleared.invoke()
 }
 
 private val LIST_HEIGHT = 60.dp

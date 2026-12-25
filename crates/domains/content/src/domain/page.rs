@@ -7,7 +7,7 @@ use crate::domain::book::Book;
 pub enum Origin {
     /// The server answered just now.
     Server,
-    /// The cache, because the server could not be reached.
+    /// The cache, because the server did not answer or is known to be away.
     Cache,
 }
 

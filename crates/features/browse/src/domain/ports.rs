@@ -6,7 +6,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use gatuno_content::{BookPage, ContentError, ListQuery, Loaded, Named, SensitiveContent};
-use gatuno_core::{RequestScope, UserId};
+use gatuno_core::{Ask, RequestScope, UserId};
 
 use crate::domain::labels::LabelKind;
 use crate::domain::layout::Layout;
@@ -26,10 +26,11 @@ pub type Watcher<T> = Box<dyn Watching<T>>;
 /// The book list of `content`, network first with the cache as the offline source, already under
 /// the sensitive-content rule.
 pub trait Books: Send + Sync + fmt::Debug {
-    /// One page of the list.
+    /// One page of the list, going as far for an answer of the server as `ask` says.
     fn page<'port>(
         &'port self,
         query: &'port ListQuery,
+        ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<BookPage>, ContentError>>;
 
     /// A watcher of the sensitive-content value the rule follows. A change made after the call

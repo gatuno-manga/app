@@ -18,12 +18,13 @@ import kotlinx.coroutines.flow.firstOrNull
  *
  * A stopped Worker (cancelled, timed out) asks Rust to stop the run, so no transfer outlives it.
  * Every [QueueEnd] is mapped on purpose, in [resultOf]: a queue is of the user of the session
- * (#761), so a run that the session changed under is run again for whoever is there now.
+ * (#761), so a run that the session changed under is followed by one for whoever is there now.
  *
- * It is enqueued as expedited work ([enqueueDownloads]), so that the system lets it start its
- * foreground notification from the background. A system that has no expedited quota left runs it
- * as ordinary work, which may refuse the foreground start and then stops at the limit of 10
- * minutes: the unique work is enqueued again when the queue has work and no run is live.
+ * It is enqueued as expedited work ([enqueueDownloads]), so that the system starts it soon. It
+ * gets a foreground service only when the app is allowed one at that moment, as it is while the
+ * Activity is visible: from the background the system refuses it, expedited or not, and the run
+ * is then an ordinary Worker, with its notification and the time limit of a job. WorkManager runs
+ * a Worker that reached the limit again.
  */
 internal class DownloadsWorker(
     context: Context,
@@ -39,22 +40,28 @@ internal class DownloadsWorker(
     override suspend fun getForegroundInfo(): ForegroundInfo = foregroundInfoOf(DownloadsText.Starting)
 
     override suspend fun doWork(core: Core): Result {
-        // The system may refuse a foreground start from the background; the work then runs
-        // as an ordinary Worker, within its own time limit, and the next one resumes the queue.
-        try {
-            setForeground(foregroundInfoOf(DownloadsText.Starting))
-        } catch (_: IllegalStateException) {
-            // Not allowed from the background right now.
+        // The system refuses a foreground start from the background; the work then runs as an
+        // ordinary Worker, within its own time limit, and the next one resumes the queue.
+        // A Worker appended to one that ran the whole queue finds it idle and shows nothing.
+        if (core.downloads().queueWork().firstOrNull() != Work.IDLE) {
+            try {
+                setForeground(foregroundInfoOf(DownloadsText.Starting))
+            } catch (_: IllegalStateException) {
+                // Not allowed from the background right now.
+            }
         }
         return runUntilQuiet(core)
     }
 
     /**
-     * Runs the queue, and again while Rust says it has work after a drained run (#764): the unique
-     * work is enqueued with KEEP, so a chapter that became ready as this run was returning found
-     * the work still there and enqueued nothing, and the edge was spent. Reading the value once
-     * the run ended is what picks that chapter up. A queue that keeps refilling is handed back to
-     * WorkManager after [MAX_RERUNS] reruns, so one Worker never holds the run forever.
+     * Runs the queue, and again while Rust says it has work after a drained run (#764): a chapter
+     * that became ready as this run was returning is picked up by reading the value once more. A
+     * queue that keeps refilling is handed back to WorkManager after [MAX_RERUNS] reruns, so one
+     * Worker never holds the run forever.
+     *
+     * The same goes for a run the session changed under: the queue of the new user is run here, at
+     * once. A retry waits for the backoff, 30 seconds and more, and until then every work enqueued
+     * for that user waits behind this one (#762).
      */
     private suspend fun runUntilQuiet(core: Core): Result {
         var end = runOnce(core)
@@ -73,7 +80,7 @@ internal class DownloadsWorker(
         core: Core,
         end: QueueEnd,
     ): Boolean? =
-        if (end != QueueEnd.DRAINED) {
+        if (end != QueueEnd.DRAINED && end != QueueEnd.SESSION_CHANGED) {
             false
         } else {
             core
@@ -83,12 +90,23 @@ internal class DownloadsWorker(
                 ?.let { it == Work.PENDING }
         }
 
+    /**
+     * One run. The system refuses the foreground start of a Worker that begins with the app in the
+     * background, so the notification is then an ordinary one and nothing but this removes it
+     * (#762). A run that found another live leaves it: it is the notification of that other run.
+     */
     private suspend fun runOnce(core: Core): QueueEnd {
+        var end: QueueEnd? = null
         val result =
-            core.downloads().runWithSummaries { summary ->
-                if (summary.isActive()) notices.update(summary.text())
+            try {
+                core
+                    .downloads()
+                    .runWithSummaries { summary -> if (summary.isActive()) notices.update(summary.text()) }
+                    .also { end = it.end }
+            } finally {
+                if (end != QueueEnd.BUSY) notices.clearOngoing()
             }
-        result.last?.takeIf { result.end == QueueEnd.DRAINED && it.hasResult() }?.let { notices.post(it.text()) }
+        result.toTell()?.let(notices::post)
         return result.end
     }
 
@@ -102,8 +120,8 @@ internal class DownloadsWorker(
             // The foreground service holds the live run and feeds the notification; this Worker
             // has nothing to do, and the watcher enqueues again when the queue has work.
             QueueEnd.BUSY -> Result.success()
-            // The user of the session changed: another queue may be waiting, so run again.
-            QueueEnd.SESSION_CHANGED -> Result.retry()
+            // The user of the session changed, and whoever is there now has nothing to run.
+            QueueEnd.SESSION_CHANGED -> Result.success()
         }
 
     private fun foregroundInfoOf(text: DownloadsText): ForegroundInfo {

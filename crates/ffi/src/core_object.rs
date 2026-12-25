@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 #[cfg(feature = "test-probes")]
-use gatuno_core::{ErrorCode, UserId};
+use gatuno_core::{BookId, ErrorCode, UserId};
 use tokio::runtime::Runtime;
 #[cfg(feature = "test-probes")]
 use tokio::sync::watch;
@@ -165,6 +165,31 @@ impl Core {
         self.gate.run(get(http, url)).await
     }
 
+    /// Queues every chapter the server lists for `book`, as "Download all" does, and first reads
+    /// the book from the server, as its screen does. The device tests of the downloads drive the
+    /// queue with it (#762): no exported command queues a chapter by its own.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, or `Transient` when the book could not be read or queued.
+    pub async fn probe_download_book(&self, book: BookId) -> Result<(), ErrorCode> {
+        let domains = &self.crates.domains;
+        let (content, downloads) = (domains.content.inner(), domains.downloads.inner());
+        self.gate.run(download(content, downloads, book)).await
+    }
+
+    /// Stores a sign-in with `access`, the token of a user, on the configured server (#762): the
+    /// session is what decides whose queue runs, and no exported command signs in yet.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, or `Transient` when no server is set or the tokens were not stored.
+    pub async fn probe_sign_in(&self, access: String) -> Result<(), ErrorCode> {
+        let capabilities = &self.crates.capabilities;
+        let (http, session) = (capabilities.http.inner(), capabilities.session.inner());
+        self.gate.run(sign_in(http, session, access)).await
+    }
+
     /// A screen object built from `start`, as a feature object builds one from the inputs of
     /// its destination (#587). Kotlin closes it when the screen leaves the back stack.
     ///
@@ -208,6 +233,41 @@ impl Core {
 async fn none_left(live: watch::Sender<u32>) -> Result<(), ErrorCode> {
     ProbeScreen::none_left(live).await;
     Ok(())
+}
+
+/// The queueing of the probe.
+#[cfg(feature = "test-probes")]
+async fn download(
+    content: Arc<gatuno_content::Content>,
+    downloads: Arc<gatuno_downloads::Downloads>,
+    book: BookId,
+) -> Result<(), ErrorCode> {
+    let read = content.book_details(&book).await;
+    read.map_err(|_| ErrorCode::Transient)?;
+    let whole = gatuno_downloads::Selection::Book(book);
+    let queued = downloads
+        .apply(gatuno_downloads::Request::Download, &whole)
+        .await;
+    queued.map(drop).map_err(|_| ErrorCode::Transient)
+}
+
+/// The sign-in of the probe. The write is of the secret store, so it is off the thread of the
+/// runtime.
+#[cfg(feature = "test-probes")]
+async fn sign_in(
+    http: Arc<gatuno_http::Http>,
+    session: Arc<gatuno_session::Session>,
+    access: String,
+) -> Result<(), ErrorCode> {
+    let server = http.base_url().ok_or(ErrorCode::Transient)?;
+    let held = gatuno_session::Credentials::new(
+        server.origin().clone(),
+        gatuno_session::Token::new(access),
+        gatuno_session::Token::new("probe-refresh"),
+    );
+    let stored = tokio::task::spawn_blocking(move || session.store_sign_in(held)).await;
+    let stored = stored.map_err(|_| ErrorCode::Transient)?;
+    stored.map_err(|_| ErrorCode::Transient)
 }
 
 /// The request of the probe.

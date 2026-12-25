@@ -191,6 +191,26 @@ internal class ShellRecreationTest : ShellTest() {
         assertBackLeavesTheApp()
     }
 
+    @Test
+    fun the_chosen_page_is_kept_when_the_recreation_crosses_840dp_in_both_directions() {
+        start(StartDestination.HOME, EXPANDED)
+        open("Home", Destination.SettingsHub)
+        compose.onNodeWithText("row AppLock").performClick()
+        compose.waitForIdle()
+        scroll("AppLock")
+        scroll("SettingsHub")
+
+        recreate(ShellFixture.WIDE)
+        assertScrolled("AppLock")
+        screen("SettingsHub").assertDoesNotExist()
+
+        recreate(EXPANDED)
+        assertScrolled("AppLock")
+        assertScrolled("SettingsHub")
+        back()
+        screen("Home").assertIsDisplayed()
+    }
+
     private companion object {
         const val LINE = 30
         val EXPANDED = 900.dp

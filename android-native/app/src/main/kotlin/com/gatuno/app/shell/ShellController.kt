@@ -34,14 +34,14 @@ internal class ShellController(
     /** True while a cover is shown: back and tab taps do nothing. */
     var covered: Boolean = false
 
-    /** True from 840 dp: the settings pages are drawn as list-detail, and a sub-page replaces (`SET-R7`). */
+    /** True from 840 dp: the settings pages are drawn as list-detail, and the list holds the sub-page (`SET-R7`). */
     var expanded: Boolean by mutableStateOf(false)
 
     /** What the settings list shows beside it when no sub-page is chosen (`SET-C17`); the app crate's value. */
     var settingsDetail: Destination? by mutableStateOf(null)
 
-    /** The detail the panes showed last, so a change of it moves focus into the pane (#594). */
-    var paneDetail: Destination? = null
+    /** The entry whose detail pane takes the focus next: a row of its list was tapped (#594). */
+    var focusDetailOf: String? by mutableStateOf(null)
 
     /** A destination of the tabs that was asked for before they were composed. */
     var waiting: Destination? = null
@@ -77,6 +77,8 @@ internal class ShellController(
         val rootEntries = stacks.of(stacks.root)
         if (rootEntries.size > 1) {
             stacks.root.popBackStack()
+        } else if (closeSettingsPage()) {
+            return
         } else if (stacks.of(stacks.current()).size > 1) {
             stacks.current().popBackStack()
         } else if (stacks.needsFallback(rootEntries)) {
@@ -132,7 +134,7 @@ internal class ShellController(
             Mounting.PUSHED_IN_TAB -> {
                 stacks.showTabs()
                 if (expanded && table.isSettingsDetail(destination)) {
-                    replaceSettingsPage(route)
+                    chooseSettingsPage(route)
                 } else {
                     stacks.current().navigate(route)
                 }

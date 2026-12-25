@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use gatuno_browse::domain::{Failure, Load, More, Notice, Query, Reach, Sort, Source, State};
 use gatuno_content::{ContentError, Origin, SensitiveContent};
-use gatuno_core::ErrorCode;
+use gatuno_core::{Ask, ErrorCode};
 
 use crate::common::{CATALOGUE, Harness, USER_B, idle, load, open, open_on, pass, run, titles};
 
@@ -13,8 +13,10 @@ use crate::common::{CATALOGUE, Harness, USER_B, idle, load, open, open_on, pass,
 const SAVED: u32 = 25;
 const TIMED_OUT: ErrorCode = ErrorCode::Transient;
 
-/// The server goes away: the answers come from the saved books. `http` has not said so yet.
+/// The server goes away: the answers come from the saved books. A request that is refused moves
+/// the value of `http` before it ends, so the value says it too.
 fn cut(harness: &Harness) {
+    harness.reach.turn(Reach::Unreachable);
     harness.server.answer_from(Origin::Cache);
     harness.server.hold(SAVED);
 }
@@ -33,7 +35,6 @@ async fn turn(harness: &Harness, reach: Reach) {
 /// A list opened with the server away: the first page of the saved books.
 async fn open_saved() -> Harness {
     let harness = open_on(Query::default());
-    harness.reach.turn(Reach::Unreachable);
     cut(&harness);
     idle().await;
     harness
@@ -110,10 +111,11 @@ fn a_refresh_the_server_answers_stays_a_server_list() {
 /// A server list whose page 2 finds what `missed` sets up, and what the list says then.
 async fn append_without_the_server(missed: fn(&Harness)) {
     let harness = open().await;
-    missed(&harness);
+    harness.server.slow_for("", Duration::from_secs(2));
     harness.screen.load_more();
     idle().await;
-    // `http` told nothing: the answer did.
+    missed(&harness);
+    pass(Duration::from_secs(3)).await;
     let paused = Some(Notice::PagingPaused);
     assert_eq!(now(&harness), (20, 45, SERVER, paused));
     assert_eq!(load(&harness), Load::Ready(More::Available), "not the end");
@@ -127,7 +129,7 @@ async fn goes_on_later(harness: &Harness) {
     assert_eq!(now(harness), (20, 45, SERVER, None));
     assert_eq!(harness.server.pages(), [1, 2]);
     harness.screen.load_more();
-    idle().await;
+    pass(Duration::from_secs(3)).await;
     assert_eq!(now(harness), (40, 45, SERVER, None));
     assert_eq!(harness.server.pages(), [1, 2, 2]);
 }
@@ -140,6 +142,7 @@ fn a_saved_page_never_continues_nor_ends_a_server_list() {
 #[test]
 fn an_append_with_nothing_saved_pauses_the_server_list_too() {
     run(append_without_the_server(|harness| {
+        harness.reach.turn(Reach::Unreachable);
         harness.server.fail_once(2, ContentError::Offline);
     }));
 }
@@ -149,10 +152,10 @@ fn an_append_that_ends_offline_after_the_server_is_back_is_not_paused() {
     run(async {
         let harness = open().await;
         harness.server.slow_for("", Duration::from_secs(2));
-        cut(&harness);
         harness.screen.load_more();
         idle().await;
-        turn(&harness, Reach::Unreachable).await;
+        cut(&harness);
+        idle().await;
         assert_eq!(load(&harness), Load::LoadingMore);
         turn(&harness, Reach::Reachable).await;
         pass(Duration::from_secs(3)).await;
@@ -228,6 +231,7 @@ fn nothing_saved_stays_on_screen_while_retry_runs() {
     run(async {
         let harness = open_on(Query::default());
         harness.server.fail_once(1, ContentError::Offline);
+        harness.reach.turn(Reach::Unreachable);
         idle().await;
         let offline = Load::Failed(Failure::Offline);
         assert_eq!(load(&harness), offline);
@@ -269,7 +273,11 @@ fn a_reconnect_reloads_saved_books_from_page_one_once() {
         harness.server.slow_for("", Duration::from_secs(2));
         turn(&harness, Reach::Reachable).await;
         assert_eq!(load(&harness), Load::Refreshing);
-        assert_eq!(now(&harness), (25, 25, CACHE, Some(Notice::Saved)), "kept");
+        assert_eq!(
+            now(&harness),
+            (25, 25, CACHE, Some(Notice::EndOfSaved)),
+            "kept"
+        );
         pass(Duration::from_secs(600)).await;
         assert_eq!(now(&harness), (20, 45, SERVER, None));
         assert_eq!(harness.server.pages(), [1, 2, 1]);
@@ -343,60 +351,127 @@ fn a_first_page_the_server_answered_is_not_asked_for_again_on_the_reconnect() {
     });
 }
 
-/// The value goes down and up a few times, as a timeout can make it do.
-async fn flicker(harness: &Harness) {
-    for _ in 0..3 {
-        turn(harness, Reach::Unreachable).await;
-        turn(harness, Reach::Reachable).await;
-        pass(Duration::from_secs(5)).await;
-    }
+/// The server goes away and comes back.
+async fn outage(harness: &Harness) {
+    turn(harness, Reach::Unreachable).await;
+    turn(harness, Reach::Reachable).await;
 }
 
 #[test]
-fn a_first_page_that_timed_out_is_never_repeated_by_a_reconnect() {
+fn a_first_page_that_timed_out_is_asked_for_once_more_after_an_outage() {
     run(async {
         let harness = open_on(Query::default());
         harness.server.fail_once(1, ContentError::Failed(TIMED_OUT));
         idle().await;
-        flicker(&harness).await;
         assert_eq!(load(&harness), Load::Failed(Failure::Code(TIMED_OUT)));
         assert_eq!(now(&harness), (0, 0, None, None));
-        assert_eq!(harness.server.pages(), [1]);
-    });
-}
-
-#[test]
-fn saved_books_whose_reload_timed_out_wait_for_retry() {
-    run(async {
-        let harness = open_saved().await;
-        restore(&harness);
-        harness.server.fail_once(1, ContentError::Failed(TIMED_OUT));
-        turn(&harness, Reach::Reachable).await;
-        assert_eq!(load(&harness), Load::Failed(Failure::Code(TIMED_OUT)));
-        assert_eq!(now(&harness), (20, 25, CACHE, Some(Notice::Saved)), "kept");
-        flicker(&harness).await;
-        assert_eq!(harness.server.pages(), [1, 1], "asked once");
-        harness.screen.retry();
-        idle().await;
+        pass(Duration::from_secs(600)).await;
+        assert_eq!(harness.server.pages(), [1], "nothing repeats it by itself");
+        outage(&harness).await;
         assert_eq!(now(&harness), (20, 45, SERVER, None));
+        outage(&harness).await;
+        assert_eq!(harness.server.pages(), [1, 1]);
     });
 }
 
 #[test]
-fn an_append_that_timed_out_is_never_repeated_by_a_reconnect() {
+fn an_error_of_the_server_is_never_repeated_by_a_reconnect() {
     run(async {
-        for harness in [open().await, open_saved().await] {
-            let before = now(&harness);
-            let error = ContentError::Failed(TIMED_OUT);
-            harness.server.fail_once(2, error);
+        let failure = ContentError::Failed(ErrorCode::ServerError);
+        let first = open_on(Query::default());
+        first.server.fail_once(1, failure);
+        idle().await;
+        outage(&first).await;
+        assert_eq!(first.server.pages(), [1]);
+        let later = open().await;
+        later.server.fail_once(2, failure);
+        later.screen.load_more();
+        idle().await;
+        outage(&later).await;
+        assert_eq!(later.server.pages(), [1, 2]);
+    });
+}
+
+#[test]
+fn a_page_that_times_out_on_a_server_that_is_there_is_a_failed_append() {
+    run(async {
+        let failed = Load::AppendFailed(Failure::Code(TIMED_OUT));
+        for saved in [Origin::Cache, Origin::Server] {
+            let harness = open().await;
+            // Page 2 is saved, or it is not.
+            harness.server.answer_from(saved);
+            if saved == Origin::Server {
+                let error = ContentError::Failed(TIMED_OUT);
+                harness.server.fail_once(2, error);
+            }
             harness.screen.load_more();
             idle().await;
-            flicker(&harness).await;
-            let failed = Load::AppendFailed(Failure::Code(TIMED_OUT));
             assert_eq!(load(&harness), failed);
-            assert_eq!(now(&harness), before);
-            assert_eq!(harness.server.pages(), [1, 2]);
+            assert_eq!(now(&harness), (20, 45, SERVER, None), "not paused");
+            harness.server.answer_from(Origin::Server);
+            harness.screen.retry();
+            idle().await;
+            assert_eq!(now(&harness), (40, 45, SERVER, None));
         }
+    });
+}
+
+#[test]
+fn an_append_that_timed_out_is_asked_for_once_more_after_an_outage() {
+    run(async {
+        let harness = open().await;
+        let error = ContentError::Failed(TIMED_OUT);
+        harness.server.fail_once(2, error);
+        harness.screen.load_more();
+        idle().await;
+        // The check of the server that the timeout started finds it away.
+        turn(&harness, Reach::Unreachable).await;
+        assert_eq!(now(&harness).3, Some(Notice::PagingPaused));
+        turn(&harness, Reach::Reachable).await;
+        assert_eq!(now(&harness), (40, 45, SERVER, None));
+        outage(&harness).await;
+        assert_eq!(harness.server.pages(), [1, 2, 2]);
+    });
+}
+
+#[test]
+fn a_run_of_hidden_pages_that_times_out_fails_and_does_not_start_over() {
+    run(async {
+        let harness = open_on(Query::default());
+        let hidden = harness
+            .settings
+            .set_sensitive_content(SensitiveContent::Hidden);
+        hidden.expect("value");
+        harness.server.mark_sensitive(26..=45);
+        let error = ContentError::Failed(TIMED_OUT);
+        harness.server.fail_once(2, error);
+        idle().await;
+        assert_eq!(load(&harness), Load::Failed(Failure::Code(TIMED_OUT)));
+        pass(Duration::from_secs(600)).await;
+        assert!(harness.server.pages().ends_with(&[1, 2]));
+    });
+}
+
+#[test]
+fn only_what_the_user_asks_for_goes_to_a_server_known_to_be_away() {
+    run(async {
+        let harness = open_saved().await;
+        harness.screen.load_more();
+        idle().await;
+        harness.screen.sort(Sort::TitleAscending);
+        idle().await;
+        assert_eq!(harness.server.asks(), [Ask::Saved; 3]);
+        harness.screen.refresh();
+        idle().await;
+        harness.screen.sort(Sort::TitleDescending);
+        idle().await;
+        let last = harness.server.asks().split_off(3);
+        assert_eq!(last, [Ask::Server, Ask::Saved]);
+        // A page of the server is the only one that can continue its list.
+        let online = open().await;
+        online.screen.load_more();
+        idle().await;
+        assert_eq!(online.server.asks(), [Ask::Saved, Ask::Server]);
     });
 }
 

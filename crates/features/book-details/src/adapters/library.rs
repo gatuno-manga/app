@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use gatuno_content::{Book, Chapter, ChapterPage, ChapterQuery, Content, ContentError, Loaded};
-use gatuno_core::{BookId, ChapterId};
+use gatuno_core::{Ask, BookId, ChapterId};
 
 use crate::domain::{Library, PortFuture};
 
@@ -25,15 +25,17 @@ impl Library for ContentLibrary {
     fn book<'port>(
         &'port self,
         book: &'port BookId,
+        ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<Book>, ContentError>> {
-        Box::pin(self.content.book_details(book))
+        Box::pin(self.content.book_details_asking(book, ask))
     }
 
     fn chapters<'port>(
         &'port self,
         query: &'port ChapterQuery,
+        ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<ChapterPage>, ContentError>> {
-        Box::pin(self.content.chapters(query))
+        Box::pin(self.content.chapters_asking(query, ask))
     }
 
     fn chapter<'port>(

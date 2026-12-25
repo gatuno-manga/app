@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use gatuno_content::Chapter;
-use gatuno_core::ErrorCode;
+use gatuno_core::{Ask as Attempt, ErrorCode};
 use gatuno_progress::{ChapterProgress, Scope};
 
 use crate::application::loading::{self, Job};
@@ -20,17 +20,23 @@ pub(super) async fn keep(shared: Arc<Shared>) {
     // made before the first load reads, so no change falls between the two.
     let scope = shared.ports.readings.scope();
     let mut wake = shared.ports.changes.watch(&shared.book);
-    loading::launch(&shared, &mut locked(&shared.inner), Job::Book);
+    loading::launch(
+        &shared,
+        &mut locked(&shared.inner),
+        Job::Book(Attempt::Saved),
+    );
     while join(&shared, &scope) {
         let cause = next_cause(&shared, &mut wake).await;
         take(&shared, cause);
     }
 }
 
-/// A lookup that failed because the server was gone can succeed when it answers again.
-fn take(shared: &Shared, cause: Cause) {
+/// What failed because the server was gone can succeed when it answers again, and what this device
+/// answered in its place can be renewed.
+fn take(shared: &Arc<Shared>, cause: Cause) {
     if cause == Cause::Reconnected {
         shared.update(Data::reconnected);
+        loading::reconnected(shared);
     }
 }
 

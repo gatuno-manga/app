@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gatuno_core::{ErrorCode, RequestScope, UserId};
+use gatuno_core::{Ask, ErrorCode, RequestScope, UserId};
 use gatuno_http::{Http, HttpError, Response, endpoint};
 use gatuno_session::Session;
 use gatuno_store::{Database, HasErrorCode, Read, ReadError, Source, read_through};
@@ -60,11 +60,14 @@ impl ServerProfiles {
     async fn load(&self, scope: &RequestScope) -> Result<Loaded, RefreshError> {
         let user = scope.user_id().ok_or(RefreshError::SignedOut)?;
         let read = read_through(
+            (&*self.http, Ask::Saved),
             || self.fetch(user),
-            // A cache that cannot be read counts as nothing cached.
-            || Ok(self.cache.read(user).unwrap_or(None)),
-            // The caller stores it, once it knows that no newer answer came meanwhile.
-            |_profile| Ok(()),
+            (
+                // A cache that cannot be read counts as nothing cached.
+                || Ok(self.cache.read(user).unwrap_or(None)),
+                // The caller stores it, once it knows that no newer answer came meanwhile.
+                |_profile: &Profile| Ok(()),
+            ),
         );
         loaded(read.await)
     }

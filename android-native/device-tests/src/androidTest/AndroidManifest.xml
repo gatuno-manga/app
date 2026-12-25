@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The server the tests put on the loopback of the device. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- The tests read the strings and the manifest of the installed app. -->
+    <queries>
+        <package android:name="com.gatuno.app.next" />
+    </queries>
+</manifest>
