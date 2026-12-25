@@ -26,7 +26,7 @@ pub use crate::domain::reading::{
 };
 pub use crate::domain::record::{Held, Owner, Record, Selection, Summary, Tally, Totals, Work};
 pub use crate::domain::resume::{
-    Coding, Head, Portion, RESUMABLE, Reply, Saved, Span, Validator, Version,
+    Coding, Head, Modified, Portion, RESUMABLE, Reply, Saved, Span, Validator, Version,
 };
 pub use crate::domain::rules::{Bearer, Kinds, Policy, PolicyWatch, Terms, Verdict};
 pub use crate::domain::state::{

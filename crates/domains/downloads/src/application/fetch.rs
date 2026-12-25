@@ -61,7 +61,7 @@ struct Tries {
     last: FetchFailure,
 }
 
-/// Whether the server answered a request for the rest of the file with an error.
+/// Whether the last request for the rest of the file brought nothing of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Refusal {
     #[default]
@@ -85,7 +85,20 @@ struct Trace {
     from: ByteCount,
     /// The bytes there were at its end, when they are kept.
     reached: ByteCount,
-    refusal: Refusal,
+}
+
+impl Trace {
+    fn has_grown(&self) -> bool {
+        self.reached > self.from
+    }
+
+    /// Whether a request for the rest brought nothing: an error, or a host that hangs on it.
+    fn refusal(&self) -> Refusal {
+        match self.from.get() {
+            from if from > 0 && !self.has_grown() => Refusal::Rest,
+            _ => Refusal::None,
+        }
+    }
 }
 
 impl Tries {
@@ -101,8 +114,8 @@ impl Tries {
     }
 
     /// What the next try asks for, `None` when there is none. The last one asks for the whole file
-    /// when the server failed a request for the rest: one that cannot serve ranges must not keep
-    /// the chapter from ever ending.
+    /// when a request for the rest brought nothing: a host that fails or hangs on ranges must not
+    /// keep the chapter from ever ending.
     const fn next(&self) -> Option<Ask> {
         match (self.left, self.refusal) {
             (0, _) => None,
@@ -119,7 +132,7 @@ impl Tries {
         };
         self.made = self.made.saturating_add(1);
         self.reached = self.reached.max(trace.from).max(trace.reached);
-        self.refusal = trace.refusal;
+        self.refusal = trace.refusal();
         self.last = failure;
     }
 }
@@ -132,13 +145,22 @@ pub(super) async fn fetch(task: &Task, source: &Source) -> Result<ByteCount, Sto
         // A hold before a retry ends the work as held, so it spends no try and fails nothing.
         task.admit()?;
         let mut trace = Trace::default();
-        match attempt(task, source, (ask, &mut trace)).await {
+        let ended = attempt(task, source, (ask, &mut trace)).await;
+        note_progress(task, &trace);
+        match ended {
             Ok(length) => return Ok(length),
             Err(Try::Final(stop)) => return Err(stop),
             Err(Try::Again(failure)) => tries.missed(failure, &trace),
         }
     }
     Err(Stop::Failed(tries.last.failure()))
+}
+
+/// A host that brings bytes is not away: the pauses of the chapter start over (#864).
+fn note_progress(task: &Task, trace: &Trace) {
+    if trace.has_grown() {
+        task.reached_host();
+    }
 }
 
 /// An answer that gives the file, or what is missing of it.
@@ -236,31 +258,21 @@ async fn open_rest(
         saved: Some(&resumed.saved),
     };
     match network.open(asked, receive).await {
-        Ok(incoming) => Ok(continued(source, resumed, incoming)),
+        Ok(incoming) => Ok(continued(source, resumed, incoming).await),
         Err(FetchFailure::NoSuchPart) => {
-            resumed.partial.discard();
+            resumed.partial.discard().await;
             Ok(None)
         }
-        Err(failure) => {
-            trace.refusal = refusal(failure);
-            Err(Try::of(failure))
-        }
+        Err(failure) => Err(Try::of(failure)),
     }
 }
 
-const fn refusal(failure: FetchFailure) -> Refusal {
-    match failure {
-        FetchFailure::Server | FetchFailure::Unknown => Refusal::Rest,
-        _ => Refusal::None,
-    }
-}
-
-fn continued(source: &Source, resumed: Resumed, incoming: Incoming) -> Option<Transfer> {
+async fn continued(source: &Source, resumed: Resumed, incoming: Incoming) -> Option<Transfer> {
     let reply = resumed.saved.judge(&incoming.head);
     if reply == Reply::Rest {
         return Some(Transfer::rest(resumed, incoming));
     }
-    resumed.partial.discard();
+    resumed.partial.discard().await;
     (reply == Reply::Whole).then(|| Transfer::whole(source, incoming))
 }
 
@@ -277,7 +289,7 @@ async fn attempt(
     let mut partial = file_of(task, &mut transfer).await?;
     let written = copy(&mut transfer, &mut *partial, trace).await?;
     if !is_complete(written, transfer.total, source.size) {
-        partial.discard();
+        partial.discard().await;
         return Err(Try::Again(FetchFailure::Unknown));
     }
     finish(task, partial, source.name.clone()).await

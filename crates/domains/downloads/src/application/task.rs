@@ -87,6 +87,11 @@ impl Task {
         (Owner::of(self.scope.user_id()), self.chapter.clone())
     }
 
+    /// The host of the files answered: the next pause of the chapter is a first one.
+    pub(super) fn reached_host(&self) {
+        self.downloads().pauses.forget(&self.paused());
+    }
+
     /// Whether the server answers. A request that finds the server gone says so before it fails, so
     /// one that could not connect while this holds was to another host.
     fn has_server(&self) -> bool {
@@ -222,7 +227,7 @@ async fn transfer(task: &Task, source: &Source) -> Result<(), Stop> {
     };
     let stored = task.downloads().complete(&task.chapter, &done);
     stored.map_err(|error| refused(&error))?;
-    task.downloads().pauses.forget(&task.paused());
+    task.reached_host();
     Ok(())
 }
 

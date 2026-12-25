@@ -126,7 +126,9 @@ pub use domain::{
     PortFuture, Progress, Queued, Record, Records, Refused, Request, Selection, State,
     StoreFailure, Summary, Tally, Totals, Waiting, Work, event, reconcile, request,
 };
-pub use domain::{Coding, Head, Portion, RESUMABLE, Reply, Saved, Span, Validator, Version};
+pub use domain::{
+    Coding, Head, Modified, Portion, RESUMABLE, Reply, Saved, Span, Validator, Version,
+};
 
 use std::path::PathBuf;
 use std::sync::Arc;

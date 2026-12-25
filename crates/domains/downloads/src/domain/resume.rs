@@ -7,6 +7,8 @@
 //! storage that ignores `If-Range` answers with the range of whatever it has now (`RustFS` did until
 //! 1.1.0). Anything else means the whole file again.
 
+use std::time::SystemTime;
+
 use crate::domain::file::{ByteCount, FileName};
 use crate::domain::transfer::Source;
 
@@ -27,13 +29,24 @@ pub enum Validator {
     Date(String),
 }
 
+/// The `Last-Modified` of an answer.
+#[derive(Debug, Clone, Copy)]
+pub struct Modified<'head> {
+    /// The header, as it came.
+    pub text: &'head str,
+    /// The moment it names.
+    pub moment: SystemTime,
+    /// The `Date` of the answer.
+    pub answered: SystemTime,
+}
+
 impl Validator {
     /// The validator of an answer with these headers. A weak `ETag` names no exact bytes, and with
     /// one the date may not be used either (RFC 9110, 13.1.5).
     #[must_use]
-    pub fn of(tag: Option<&str>, modified: Option<&str>, date: Option<&str>) -> Option<Self> {
-        let older = modified.filter(|modified| date.is_some_and(|date| date != *modified));
-        let dated = || older.map(|modified| Self::Date(modified.to_owned()));
+    pub fn of(tag: Option<&str>, modified: Option<&Modified<'_>>) -> Option<Self> {
+        let older = modified.filter(|each| each.moment < each.answered);
+        let dated = || older.map(|each| Self::Date(each.text.to_owned()));
         tag.map_or_else(dated, Self::strong)
     }
 

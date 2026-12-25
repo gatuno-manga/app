@@ -9,9 +9,9 @@ use gatuno_core::ChapterId;
 use rustix::fs::statvfs;
 use tokio::sync::{Mutex as Turn, OwnedMutexGuard};
 
-use crate::adapters::partial::{Claimed, Spot, Written};
+use crate::adapters::partial::{Claimed, Spot};
 use crate::domain::{
-    ByteCount, FileName, Partial, PortFuture, Resumed, Sink, Source, Version, WriteFailure,
+    ByteCount, FileName, Partial, PortFuture, Resumed, Saved, Sink, Source, Version, WriteFailure,
 };
 
 /// ENOSPC, for the platforms whose `ErrorKind` does not say it.
@@ -51,10 +51,16 @@ impl DiskSink {
         Arc::clone(turns.entry(chapter.clone()).or_default())
     }
 
-    fn holding(&self, chapter: &ChapterId, (written, claim): Held) -> Box<dyn Partial> {
+    /// The turns somebody may have.
+    fn held(&self) -> Vec<Arc<Turn<()>>> {
+        let turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
+        turns.values().map(Arc::clone).collect()
+    }
+
+    fn holding(&self, chapter: &ChapterId, claimed: Claimed) -> Box<dyn Partial> {
         Box::new(Temporary {
             home: self.root.join(chapter.as_str()),
-            claimed: Some(Claimed { written, claim }),
+            claimed: Some(claimed),
         })
     }
 
@@ -67,23 +73,47 @@ impl DiskSink {
         let spot = Spot::of(&self.root, chapter);
         // The file and the value that deletes it are made in one step. A transfer that is stopped
         // here drops the answer, and the file goes with it, also when it is made after the stop.
-        let made = blocking(move || Ok((spot.create(version.as_ref())?, claim))).await?;
+        let made = blocking(move || created(spot, version.as_ref(), claim)).await?;
         Ok(self.holding(chapter, made))
     }
 
     async fn reopen(&self, chapter: &ChapterId, source: Source) -> Option<Resumed> {
         let claim = self.claim(chapter).await;
         let spot = Spot::of(&self.root, chapter);
-        let work = move || Ok(spot.reopen(&source).map(|found| (found, claim)));
-        let ((saved, written), claim) = blocking(work).await.ok().flatten()?;
+        let work = move || Ok(reopened(&spot, &source, claim));
+        let (saved, claimed) = blocking(work).await.ok().flatten()?;
         Some(Resumed {
             saved,
-            partial: self.holding(chapter, (written, claim)),
+            partial: self.holding(chapter, claimed),
         })
     }
 }
 
-type Held = (Written, OwnedMutexGuard<()>);
+/// Waits for each turn once.
+async fn all_free(turns: Vec<Arc<Turn<()>>>) {
+    for turn in turns {
+        drop(turn.lock().await);
+    }
+}
+
+fn created(
+    spot: Spot,
+    version: Option<&Version>,
+    claim: OwnedMutexGuard<()>,
+) -> std::io::Result<Claimed> {
+    Ok(Claimed::new(spot.create(version)?, claim))
+}
+
+/// Writes what waits, and gives the file back.
+fn flushed(mut claimed: Claimed) -> std::io::Result<Claimed> {
+    claimed.written()?.write_waiting()?;
+    Ok(claimed)
+}
+
+fn reopened(spot: &Spot, source: &Source, claim: OwnedMutexGuard<()>) -> Option<(Saved, Claimed)> {
+    let (saved, written) = spot.clone().reopen(source)?;
+    Some((saved, Claimed::new(written, claim)))
+}
 
 /// Runs `work` on a thread that may block. It goes on when the caller is stopped, and what it answers
 /// is dropped there.
@@ -129,6 +159,10 @@ impl Sink for DiskSink {
         Box::pin(self.open(chapter, version.cloned()))
     }
 
+    fn settled(&self) -> PortFuture<'_, ()> {
+        Box::pin(all_free(self.held()))
+    }
+
     fn free(&self) -> Option<ByteCount> {
         let existing = self.root.ancestors().find(|path| path.exists())?;
         let found = statvfs(existing).ok()?;
@@ -152,7 +186,7 @@ impl Temporary {
         let due = self
             .claimed
             .as_mut()
-            .map(|claimed| claimed.written.take(bytes));
+            .map(|claimed| claimed.written().is_ok_and(|written| written.take(bytes)));
         match due {
             Some(false) => Ok(()),
             Some(true) => self.flush().await,
@@ -162,15 +196,16 @@ impl Temporary {
 
     /// Hands the file to the write and takes it back, so that a stop leaves it with the write.
     async fn flush(&mut self) -> Result<(), WriteFailure> {
-        let mut claimed = self.claimed.take().ok_or(WriteFailure::Other)?;
-        let work = move || claimed.written.write_blocks().map(|()| claimed);
+        let claimed = self.claimed.take().ok_or(WriteFailure::Other)?;
+        let work = move || flushed(claimed);
         self.claimed = Some(blocking(work).await?);
         Ok(())
     }
 
     async fn commit(self, name: FileName) -> Result<ByteCount, WriteFailure> {
         let Self { home, claimed } = self;
-        let Claimed { written, claim } = claimed.ok_or(WriteFailure::Other)?;
+        let mut claimed = claimed.ok_or(WriteFailure::Other)?;
+        let (written, claim) = claimed.take().ok_or(WriteFailure::Other)?;
         // The claim comes back with the answer, after the last write.
         let named = blocking(move || Ok((written.name(&home, &name)?, claim))).await;
         named.map(|(length, _claim)| length)
@@ -189,10 +224,25 @@ impl Partial for Temporary {
         Box::pin((*self).commit(name.clone()))
     }
 
-    fn discard(mut self: Box<Self>) {
-        let claimed = self.claimed.as_mut();
-        claimed
-            .map(|claimed| claimed.written.spoil())
-            .unwrap_or_default();
+    fn discard(mut self: Box<Self>) -> PortFuture<'static, ()> {
+        let claimed = self.claimed.take();
+        Box::pin(thrown_away(claimed))
+    }
+}
+
+/// Deletes the file, and returns when it is gone.
+async fn thrown_away(claimed: Option<Claimed>) {
+    let work = move || {
+        spoiled(claimed);
+        Ok(())
+    };
+    blocking(work).await.unwrap_or_default();
+}
+
+fn spoiled(claimed: Option<Claimed>) {
+    // The pair is dropped as one: the file goes before the claim is given back.
+    let mut held = claimed.and_then(|mut claimed| claimed.take());
+    if let Some((written, _)) = held.as_mut() {
+        written.spoil();
     }
 }

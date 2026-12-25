@@ -10,6 +10,7 @@ pub mod common;
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gatuno_downloads::{ByteCount, Drained, Failure, RESUMABLE, Request, Selection, State};
 use gatuno_testkit::HttpMock;
@@ -21,9 +22,8 @@ use common::storage::{Edition, Manner, Storage};
 use common::{AKIRA, Users, book, chapter, user};
 
 const MIB: usize = 1024 * 1024;
-/// The file ends inside a block.
 const SIZE: usize = 2 * MIB + 123;
-/// A cut a little after the first MiB: the blocks before it are 1 MiB.
+/// A cut in the middle of the file.
 const CUT: usize = MIB + 5;
 const PAGE: &str = "pages/0001.webp";
 const ONE: &str = "ETag: \"one\"\r\n";
@@ -159,7 +159,7 @@ fn a_lost_connection_goes_on_from_the_saved_bytes() {
         case.storage.cut([CUT]);
         case.drain().await;
         case.assert_done(1);
-        assert_eq!(case.storage.asked(), [None, Some(MIB)]);
+        assert_eq!(case.storage.asked(), [None, Some(CUT)]);
         let last = case.storage.heads().pop().expect("a request");
         assert!(last.contains("if-range: \"one\"\r\n"), "{last}");
         assert!(last.contains("accept-encoding: identity\r\n"), "{last}");
@@ -170,30 +170,60 @@ fn a_lost_connection_goes_on_from_the_saved_bytes() {
 fn the_end_of_a_run_keeps_the_bytes_for_the_next_one() {
     on_runtime(async {
         let case = stopped().await;
-        assert_eq!(case.saved(), MIB);
+        assert_eq!(case.saved(), CUT);
+        let found = case.rig.temporaries();
+        let note = found
+            .iter()
+            .find(|path| path.extension() == Some("json".as_ref()));
+        let note = std::fs::read_to_string(note.expect("the note")).expect("read");
+        assert!(!note.contains("p1.webp"), "{note}");
         assert!(!case.rig.file(1, PAGE).exists());
         let record = case.rig.downloads.record(&chapter(1)).expect("record");
         assert_eq!(record.expect("held").files[0].length, None);
         case.drain().await;
         case.assert_done(1);
-        assert_eq!(case.storage.asked(), [None, Some(MIB)]);
+        assert_eq!(case.storage.asked(), [None, Some(CUT)]);
     });
 }
 
-/// A killed process writes nothing more: what waited for a write is lost, and fetched again.
+fn large(seed: u32) -> Edition {
+    Edition {
+        bytes: noise(seed, 6 * MIB),
+        named: ONE.to_owned(),
+    }
+}
+
+/// Overwrites the temporary file from `from` on with zeros, its length kept: what a power cut
+/// leaves of bytes that were written and not synced.
+fn lose_after(rig: &Rig, from: usize) {
+    let found = rig.temporaries();
+    let path = found
+        .iter()
+        .find(|path| path.extension() == Some("part".as_ref()));
+    let path = path.expect("the bytes");
+    let mut bytes = std::fs::read(path).expect("read");
+    assert!(bytes.len() > from, "{}", bytes.len());
+    bytes[from..].fill(0);
+    std::fs::write(path, bytes).expect("written");
+}
+
+/// A killed process notes nothing more: the bytes after the last sync are not used, whatever the
+/// length of the file says.
 #[test]
-fn a_killed_process_goes_on_from_what_reached_the_disk() {
+fn a_killed_process_goes_on_from_what_was_synced() {
     on_runtime(async {
         let killed = |setup: &mut Setup| setup.fault = Some(Mode::Killed);
-        let case = case_with(edition(1, ONE), killed).await;
-        let gate = case.storage.hold(CUT + 100_000);
-        case.stop_at((&gate, CUT + 100_000)).await;
-        let saved = case.saved();
-        assert!((MIB / 2..=CUT + 100_000).contains(&saved), "{saved}");
+        let case = case_with(large(1), killed).await;
+        let sent = 5 * MIB + MIB / 2;
+        let gate = case.storage.hold(sent);
+        case.stop_at((&gate, sent)).await;
+        lose_after(&case.rig, 4 * MIB + MIB / 2);
         let case = case.started_again(|_| ());
         case.drain().await;
-        case.assert_done(1);
-        assert_eq!(case.storage.asked(), [None, Some(saved)]);
+        assert_eq!(case.rig.state(1), Some(State::Done));
+        assert!(case.has(&large(1).bytes));
+        let from = case.storage.asked()[1].expect("the rest");
+        assert!((4 * MIB..5 * MIB).contains(&from), "{from}");
     });
 }
 
@@ -205,7 +235,7 @@ fn a_file_that_changed_is_fetched_whole() {
         case.storage.replace(edition(2, TWO));
         case.drain().await;
         case.assert_done(2);
-        assert_eq!(case.storage.asked(), [None, Some(MIB)]);
+        assert_eq!(case.storage.asked(), [None, Some(CUT)]);
     });
 }
 
@@ -215,7 +245,7 @@ async fn changed_behind(manner: Manner) {
     case.storage.behave(manner);
     case.drain().await;
     case.assert_done(2);
-    assert_eq!(case.storage.asked(), [None, Some(MIB), None], "{manner:?}");
+    assert_eq!(case.storage.asked(), [None, Some(CUT), None], "{manner:?}");
 }
 
 #[test]
@@ -234,8 +264,8 @@ async fn answered_with(manner: Manner, asked: &[Option<usize>]) {
 
 #[test]
 fn an_answer_that_is_not_the_rest_gives_the_whole_file() {
-    on_runtime(answered_with(Manner::NoRanges, &[None, Some(MIB)]));
-    let again = [None, Some(MIB), None];
+    on_runtime(answered_with(Manner::NoRanges, &[None, Some(CUT)]));
+    let again = [None, Some(CUT), None];
     on_runtime(answered_with(Manner::Shifted, &again));
     on_runtime(answered_with(Manner::OtherTotal, &again));
     on_runtime(answered_with(Manner::Compressed, &again));
@@ -245,8 +275,22 @@ fn an_answer_that_is_not_the_rest_gives_the_whole_file() {
 /// The last try asks for the whole file, so the chapter ends all the same.
 #[test]
 fn a_storage_that_fails_every_range_does_not_hold_the_chapter_for_ever() {
-    let asked = [None, Some(MIB), Some(MIB), None];
+    let asked = [None, Some(CUT), Some(CUT), None];
     on_runtime(answered_with(Manner::Fails, &asked));
+}
+
+/// A host that takes a request for a range and never answers it.
+#[test]
+fn a_storage_that_hangs_on_every_range_does_not_hold_the_chapter_for_ever() {
+    on_runtime(async {
+        let hurried = |setup: &mut Setup| setup.limits.file_receive = Duration::from_millis(300);
+        let case = stopped().await.started_again(hurried);
+        case.storage.behave(Manner::Hangs);
+        case.drain().await;
+        case.assert_done(1);
+        let asked = [None, Some(CUT), Some(CUT), None];
+        assert_eq!(case.storage.asked(), asked);
+    });
 }
 
 async fn starts_again(edition: Edition) {
@@ -265,6 +309,8 @@ fn a_file_nothing_names_the_version_of_starts_again() {
         "",
         "ETag: W/\"one\"\r\n",
         "ETag: W/\"one\"\r\nLast-Modified: Mon, 02 Nov 2026 10:00:00 GMT\r\n",
+        // Later than the answer: a clock that is wrong says nothing.
+        "Last-Modified: Wed, 02 Dec 2026 10:00:00 GMT\r\n",
         // The second it was answered in: it may change once more in it.
         "Last-Modified: Tue, 01 Dec 2026 10:00:00 GMT\r\n",
         "ETag: \"one\"\r\nContent-Encoding: gzip\r\n",
@@ -282,7 +328,7 @@ fn a_date_names_a_version_when_there_is_no_tag() {
         case.storage.cut([CUT]);
         case.drain().await;
         case.assert_done(1);
-        assert_eq!(case.storage.asked(), [None, Some(MIB)]);
+        assert_eq!(case.storage.asked(), [None, Some(CUT)]);
     });
 }
 
@@ -310,25 +356,20 @@ fn a_server_that_cuts_every_answer_after_a_few_bytes_gets_three_tries() {
         case.storage.cut([100_000; 9]);
         case.drain().await;
         assert_eq!(case.rig.state(1), Some(State::Failed(Failure::TimedOut)));
-        let block = 64 * 1024;
-        assert_eq!(case.storage.asked(), [None, Some(block), Some(2 * block)]);
+        assert_eq!(case.storage.asked(), [None, Some(100_000), Some(200_000)]);
         // What was saved stays for the retry of the user.
         case.storage.mend();
         case.ask(Request::Retry).await;
         case.drain().await;
         case.assert_done(1);
-        assert_eq!(case.storage.asked().last(), Some(&Some(3 * block)));
+        assert_eq!(case.storage.asked().last(), Some(&Some(300_000)));
     });
 }
 
 #[test]
 fn a_try_that_brings_a_good_part_of_the_file_is_not_counted() {
     on_runtime(async {
-        let large = Edition {
-            bytes: noise(1, 6 * MIB),
-            named: ONE.to_owned(),
-        };
-        let case = case_with(large, |_| ()).await;
+        let case = case_with(large(1), |_| ()).await;
         case.storage.cut([MIB; 5]);
         case.drain().await;
         assert_eq!(case.rig.state(1), Some(State::Done));
@@ -344,7 +385,7 @@ fn a_delete_takes_the_saved_bytes() {
     on_runtime(async {
         let case = stopped().await;
         case.ask(Request::Pause).await;
-        assert_eq!(case.saved(), MIB);
+        assert_eq!(case.saved(), CUT);
         case.ask(Request::Delete).await;
         assert_eq!(case.rig.temporaries(), Vec::<PathBuf>::new());
         case.rig.queue(&[1]).await;
@@ -438,7 +479,7 @@ fn the_rest_is_asked_for_through_a_redirect_with_no_credentials() {
         case.storage.cut([CUT]);
         case.drain().await;
         case.assert_done(1);
-        assert_eq!(case.storage.asked(), [None, Some(MIB)]);
+        assert_eq!(case.storage.asked(), [None, Some(CUT)]);
         let heads = case.storage.heads().concat();
         let named = ["authorization:", "cookie:", "x-device-id:"];
         assert!(!named.iter().any(|name| heads.contains(name)), "{heads}");
@@ -455,11 +496,11 @@ const fn roomy(setup: &mut Setup, free: u64) {
 #[test]
 fn the_free_space_counts_only_the_bytes_that_are_missing() {
     on_runtime(async {
-        let missing = u64::try_from(SIZE - MIB).expect("size");
+        let missing = u64::try_from(SIZE - CUT).expect("size");
         let case = stopped().await.started_again(|setup| roomy(setup, missing));
         case.drain().await;
         assert_eq!(case.rig.state(1), Some(State::Failed(Failure::StorageFull)));
-        assert_eq!(case.saved(), MIB);
+        assert_eq!(case.saved(), CUT);
         let case = case.started_again(|setup| roomy(setup, missing + 1));
         case.ask(Request::Retry).await;
         case.drain().await;
@@ -497,7 +538,7 @@ fn a_second_user_goes_on_from_the_bytes_of_the_first() {
         let (case, users) = shared().await;
         case.drain().await;
         case.assert_done(1);
-        assert_eq!(case.storage.asked(), [None, Some(MIB)]);
+        assert_eq!(case.storage.asked(), [None, Some(CUT)]);
         users.sign_in(&user('1'));
         assert_ne!(case.rig.state(1), Some(State::Done));
     });
@@ -508,9 +549,9 @@ fn the_saved_bytes_go_with_the_last_user_who_has_the_chapter() {
     on_runtime(async {
         let (case, users) = shared().await;
         case.ask(Request::Delete).await;
-        assert_eq!(case.saved(), MIB);
+        assert_eq!(case.saved(), CUT);
         case.rig.downloads.reconcile().expect("reconcile");
-        assert_eq!(case.saved(), MIB);
+        assert_eq!(case.saved(), CUT);
         users.sign_in(&user('1'));
         case.ask(Request::Delete).await;
         assert_eq!(case.rig.temporaries(), Vec::<PathBuf>::new());

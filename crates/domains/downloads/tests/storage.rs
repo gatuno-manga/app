@@ -5,6 +5,8 @@
 
 pub mod common;
 
+use std::future::Future;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use gatuno_content::{
@@ -43,6 +45,7 @@ fn a_file_has_its_final_name_only_after_finish_and_a_dropped_one_leaves_nothing(
         let stopped = sink.create(&chapter(1), None).await.expect("create");
         assert_eq!(temporaries_in(directory.path()).len(), 1);
         drop(stopped);
+        sink.settled().await;
         assert!(temporaries_in(directory.path()).is_empty());
     });
 }
@@ -237,7 +240,7 @@ fn a_file_of_unknown_length_still_counts_the_transfers_running() {
 }
 
 const DOCUMENT: &str = "document.pdf";
-const BLOCK: u64 = 64 * 1024;
+const HALF: u64 = 700_000;
 
 fn document() -> Source {
     Source {
@@ -269,22 +272,47 @@ async fn left(sink: &DiskSink) -> Option<u64> {
     Some(found.saved.length.get())
 }
 
+fn temporary(root: &Path, extension: &str) -> PathBuf {
+    let name = format!("{}.{extension}", chapter(1).as_str());
+    root.join(".partial").join(name)
+}
+
+/// The bytes on the disk are of the length and more, and not the ones that were written: only what
+/// was noted after its sync counts, and the next bytes go right after it.
 #[test]
-fn what_a_power_cut_did_not_write_is_not_taken_for_bytes() {
+fn bytes_that_were_not_synced_are_not_gone_on_from() {
     on_runtime(async {
         let directory = tempfile::tempdir().expect("directory");
         let sink = DiskSink::new(directory.path().to_path_buf());
         drop(half_written(&sink, 1).await);
-        let whole = 700_000 / BLOCK * BLOCK;
-        assert_eq!(left(&sink).await, Some(whole));
-        let path = directory.path().join(".partial");
-        let path = path.join(format!("{}.part", chapter(1).as_str()));
-        let file = std::fs::File::options().write(true).open(path);
-        // The length of the file ran ahead of its blocks.
-        file.expect("file")
-            .set_len(whole + 3 * BLOCK)
-            .expect("length");
-        assert_eq!(left(&sink).await, Some(whole));
+        sink.settled().await;
+        let path = temporary(directory.path(), "part");
+        let mut bytes = std::fs::read(&path).expect("read");
+        bytes.resize(3_000_000, 0);
+        std::fs::write(&path, bytes).expect("written");
+        let found = sink.saved(&chapter(1), &document()).await.expect("saved");
+        assert_eq!(found.saved.length, ByteCount::new(HALF));
+        let mut partial = found.partial;
+        partial.write(b"end").await.expect("write");
+        let length = partial.finish(&name(DOCUMENT)).await.expect("finish");
+        assert_eq!(length, ByteCount::new(HALF + 3));
+        let target = directory.path().join(chapter(1).as_str()).join(DOCUMENT);
+        let stored = std::fs::read(target).expect("file");
+        assert!(stored.ends_with(b"\x07end"));
+        assert!(!temporary(directory.path(), "json").exists());
+    });
+}
+
+/// The note says more than there is: the file is not the one it was made for.
+#[test]
+fn a_file_shorter_than_its_note_is_not_gone_on_from() {
+    on_runtime(async {
+        let directory = tempfile::tempdir().expect("directory");
+        let sink = DiskSink::new(directory.path().to_path_buf());
+        drop(half_written(&sink, 1).await);
+        sink.settled().await;
+        std::fs::write(temporary(directory.path(), "part"), [7; 100]).expect("written");
+        assert_eq!(left(&sink).await, None);
     });
 }
 
@@ -294,31 +322,54 @@ fn a_note_that_was_cut_off_makes_the_bytes_useless() {
         let directory = tempfile::tempdir().expect("directory");
         let sink = DiskSink::new(directory.path().to_path_buf());
         drop(half_written(&sink, 1).await);
-        let path = directory.path().join(".partial");
-        let path = path.join(format!("{}.json", chapter(1).as_str()));
+        sink.settled().await;
+        let path = temporary(directory.path(), "json");
         std::fs::write(path, b"{\"name\":").expect("note");
         assert_eq!(left(&sink).await, None);
         assert!(temporaries_in(directory.path()).is_empty());
     });
 }
 
+/// Whether `work` does not end while the disk has all the time it needs.
+async fn waits(work: impl Future<Output: Send> + Unpin) -> bool {
+    let early = tokio::time::timeout(Duration::from_millis(300), work).await;
+    early.is_err()
+}
+
 #[test]
-fn a_transfer_waits_for_the_one_that_has_the_file() {
+fn a_transfer_goes_on_only_when_the_one_that_has_the_file_let_go() {
     on_runtime(async {
         let directory = tempfile::tempdir().expect("directory");
         let sink = DiskSink::new(directory.path().to_path_buf());
         let first = half_written(&sink, 1).await;
+        // Another chapter waits for nobody.
         let other = half_written(&sink, 2).await;
-        let mut next = std::pin::pin!(left(&sink));
-        let early = tokio::select! {
-            biased;
-            found = &mut next => Some(found),
-            () = tokio::task::yield_now() => None,
-        };
-        assert_eq!(early, None);
+        let mut next = Box::pin(left(&sink));
+        assert!(waits(&mut next).await);
         drop(first);
-        assert_eq!(next.await, Some(700_000 / BLOCK * BLOCK));
-        other.discard();
+        assert_eq!(next.await, Some(HALF));
+        other.discard().await;
+    });
+}
+
+#[test]
+fn a_new_file_is_made_only_when_the_transfer_that_has_the_last_one_let_go() {
+    on_runtime(async {
+        let directory = tempfile::tempdir().expect("directory");
+        let sink = DiskSink::new(directory.path().to_path_buf());
+        let mut first = half_written(&sink, 1).await;
+        let ident = chapter(1);
+        let mut next = sink.create(&ident, None);
+        assert!(waits(&mut next).await);
+        first
+            .write(b"more")
+            .await
+            .expect("the file is still its own");
+        first.finish(&name("first.bin")).await.expect("finish");
+        let mut second = next.await.expect("create");
+        second.write(b"second").await.expect("write");
+        let length = second.finish(&name("second.bin")).await;
+        assert_eq!(length, Ok(ByteCount::new(6)));
     });
 }
 
@@ -342,7 +393,7 @@ fn the_reconcile_keeps_the_saved_bytes_of_the_chapters_that_want_them() {
     assert_eq!(temporaries_in(&root).len(), 7);
     fixture.downloads.reconcile().expect("reconcile");
     let left = temporaries_in(&root);
-    let own = |path: &std::path::PathBuf| path.to_string_lossy().contains(chapter(1).as_str());
+    let own = |path: &PathBuf| path.to_string_lossy().contains(chapter(1).as_str());
     assert!(left.len() == 2 && left.iter().all(own), "{left:?}");
 }
 
@@ -362,7 +413,7 @@ const fn span(first: u64, last: u64, total: u64) -> Portion {
 fn judged(head: &Head) -> Reply {
     let saved = Saved {
         version: version(),
-        length: ByteCount::new(BLOCK),
+        length: ByteCount::new(HALF),
     };
     saved.judge(head)
 }
@@ -370,7 +421,7 @@ fn judged(head: &Head) -> Reply {
 #[test]
 fn only_the_exact_rest_of_the_same_version_goes_on() {
     let total = version().total.get();
-    let rest = head(span(BLOCK, total - 1, total));
+    let rest = head(span(HALF, total - 1, total));
     assert_eq!(judged(&rest), Reply::Rest);
     assert_eq!(judged(&head(Portion::Whole)), Reply::Whole);
     let shorter = Head {
@@ -384,8 +435,8 @@ fn only_the_exact_rest_of_the_same_version_goes_on() {
     let others = [
         head(Portion::Unknown),
         head(span(0, total - 1, total)),
-        head(span(BLOCK, total - 2, total)),
-        head(span(BLOCK, total - 1, total + 1)),
+        head(span(HALF, total - 2, total)),
+        head(span(HALF, total - 1, total + 1)),
         shorter,
         unnamed,
     ];

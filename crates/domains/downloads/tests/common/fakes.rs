@@ -86,6 +86,10 @@ impl Sink for Observed {
         Box::pin(self.open(chapter, version))
     }
 
+    fn settled(&self) -> PortFuture<'_, ()> {
+        self.inner.settled()
+    }
+
     fn free(&self) -> Option<ByteCount> {
         self.inner.free()
     }
@@ -140,9 +144,13 @@ impl Partial for ObservedFile {
         self.inner.finish(name)
     }
 
-    fn discard(self: Box<Self>) {
-        self.inner.discard();
+    fn discard(self: Box<Self>) -> PortFuture<'static, ()> {
+        self.inner.discard()
     }
+}
+
+fn nothing() -> PortFuture<'static, ()> {
+    Box::pin(std::future::ready(()))
 }
 
 /// How the disk misbehaves.
@@ -213,6 +221,14 @@ impl Sink for Meddled {
         Box::pin(self.open(chapter, version))
     }
 
+    /// The files of a killed process are never let go.
+    fn settled(&self) -> PortFuture<'_, ()> {
+        match self.mode {
+            Mode::Killed => Box::pin(std::future::ready(())),
+            _ => self.inner.settled(),
+        }
+    }
+
     fn free(&self) -> Option<ByteCount> {
         match self.mode {
             Mode::Free(bytes) => Some(bytes),
@@ -230,15 +246,18 @@ struct Wrapped {
 
 impl Wrapped {
     /// The disk is full: as the real one does, it lets go of the file.
-    fn fill(&mut self) -> WriteFailure {
-        self.inner.take().into_iter().for_each(Partial::discard);
+    async fn fill(&mut self) -> WriteFailure {
+        let inner = self.inner.take().map(Partial::discard);
+        inner
+            .unwrap_or_else(|| Box::pin(std::future::ready(())))
+            .await;
         WriteFailure::Full
     }
 
     async fn append(&mut self, bytes: &[u8]) -> Result<(), WriteFailure> {
         self.written = self.written.saturating_add(bytes.len());
         match (self.mode, self.inner.as_mut()) {
-            (Mode::FullAfter(limit), _) if self.written > limit => Err(self.fill()),
+            (Mode::FullAfter(limit), _) if self.written > limit => Err(self.fill().await),
             (_, Some(inner)) => inner.write(bytes).await,
             (_, None) => Err(WriteFailure::Other),
         }
@@ -264,8 +283,9 @@ impl Partial for Wrapped {
         Box::pin((*self).close(name))
     }
 
-    fn discard(mut self: Box<Self>) {
-        self.inner.take().into_iter().for_each(Partial::discard);
+    fn discard(mut self: Box<Self>) -> PortFuture<'static, ()> {
+        let inner = self.inner.take();
+        inner.map_or_else(nothing, Partial::discard)
     }
 }
 

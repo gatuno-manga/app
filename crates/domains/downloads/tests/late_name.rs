@@ -64,6 +64,10 @@ impl Sink for SlowDisk {
         Box::pin(self.open(chapter, version))
     }
 
+    fn settled(&self) -> PortFuture<'_, ()> {
+        self.inner.settled()
+    }
+
     fn free(&self) -> Option<ByteCount> {
         None
     }
@@ -102,8 +106,8 @@ impl Partial for SlowFile {
         Box::pin((*self).detached(name.clone()))
     }
 
-    fn discard(self: Box<Self>) {
-        self.inner.discard();
+    fn discard(self: Box<Self>) -> PortFuture<'static, ()> {
+        self.inner.discard()
     }
 }
 
@@ -226,6 +230,10 @@ impl Sink for LateDisk {
         Box::pin(self.open(chapter, version))
     }
 
+    fn settled(&self) -> PortFuture<'_, ()> {
+        self.inner.settled()
+    }
+
     fn free(&self) -> Option<ByteCount> {
         None
     }
@@ -250,7 +258,9 @@ impl Partial for LateFile {
         Box::pin(std::future::ready(Err(WriteFailure::Other)))
     }
 
-    fn discard(self: Box<Self>) {}
+    fn discard(self: Box<Self>) -> PortFuture<'static, ()> {
+        Box::pin(std::future::ready(()))
+    }
 }
 
 impl Drop for LateFile {

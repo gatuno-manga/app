@@ -27,6 +27,8 @@ pub enum Manner {
     Refuses,
     /// It answers 500 to every range.
     Fails,
+    /// It takes a request for a range and says nothing.
+    Hangs,
 }
 
 /// A version of the file, and the header that names it, if any.
@@ -120,6 +122,7 @@ impl Shelf {
             (Manner::NoRanges, _) | (_, None) => self.whole(),
             (Manner::Refuses, _) => empty("416 Range Not Satisfiable"),
             (Manner::Fails, _) => empty("500 Internal Server Error"),
+            (Manner::Hangs, _) => (Vec::new(), Vec::new()),
             (Manner::Shifted, Some(wanted)) => self.part(wanted.first.saturating_add(1)),
             (Manner::Standard, Some(wanted)) if !self.is_current(&wanted) => self.whole(),
             (_, Some(wanted)) => self.part(wanted.first),
@@ -135,6 +138,8 @@ impl Shelf {
         let mut steps = vec![Step::Send([opening, sent.to_vec()].concat())];
         let held = self.gate.take().filter(|_| !rest.is_empty());
         steps.extend(held.map(Step::Wait));
+        let hangs = self.manner == Manner::Hangs && wanted(asked).is_some();
+        steps.extend(hangs.then(|| Step::Wait(Gate::new())));
         steps
     }
 }

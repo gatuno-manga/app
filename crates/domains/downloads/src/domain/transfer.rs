@@ -191,7 +191,8 @@ pub trait Partial: Send + fmt::Debug {
     fn finish(self: Box<Self>, name: &FileName) -> PortFuture<'_, Result<ByteCount, WriteFailure>>;
 
     /// Deletes the temporary file, also one that would be kept: its bytes are no use.
-    fn discard(self: Box<Self>);
+    /// It returns when the file is gone, so that the free space counts without it.
+    fn discard(self: Box<Self>) -> PortFuture<'static, ()>;
 }
 
 /// The saved bytes of a file, and the file to go on writing.
@@ -226,6 +227,9 @@ pub trait Sink: Send + Sync + fmt::Debug {
         chapter: &'port ChapterId,
         version: Option<&'port Version>,
     ) -> PortFuture<'port, Result<Box<dyn Partial>, WriteFailure>>;
+
+    /// Returns when every file that was let go has had its last write: with that the run has ended.
+    fn settled(&self) -> PortFuture<'_, ()>;
 
     /// The bytes still free on the disk of the download directory; `None` when that is not
     /// known.

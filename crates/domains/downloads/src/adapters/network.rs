@@ -6,8 +6,8 @@ use std::time::Duration;
 use gatuno_http::{Download, Http, HttpError, RequestBuilder};
 
 use crate::domain::{
-    Asked, Body, ByteCount, Coding, FetchFailure, Head, Incoming, Network, PortFuture, Portion,
-    Saved, Span, Validator,
+    Asked, Body, ByteCount, Coding, FetchFailure, Head, Incoming, Modified, Network, PortFuture,
+    Portion, Saved, Span, Validator,
 };
 
 /// How long sending the request for a file may take: a `GET` with no body.
@@ -75,16 +75,26 @@ fn head_of(download: &Download) -> Head {
     // A tag that is no text is there all the same, and says nothing this side can repeat.
     let tag = download.headers().get("etag");
     let tag = tag.map(|value| value.to_str().unwrap_or_default());
+    let modified = modified(text("last-modified"), text("date"));
     Head {
         declared: length.map(ByteCount::new),
         portion: portion(download.status().as_u16(), text("content-range")),
-        validator: Validator::of(tag, text("last-modified"), text("date")),
+        validator: Validator::of(tag, modified.as_ref()),
         coding: if plain {
             Coding::Identity
         } else {
             Coding::Encoded
         },
     }
+}
+
+fn modified<'head>(text: Option<&'head str>, date: Option<&str>) -> Option<Modified<'head>> {
+    let text = text?;
+    Some(Modified {
+        text,
+        moment: httpdate::parse_http_date(text).ok()?,
+        answered: httpdate::parse_http_date(date?).ok()?,
+    })
 }
 
 fn portion(status: u16, range: Option<&str>) -> Portion {

@@ -223,8 +223,9 @@ impl Engine {
         // Dropping a task set only asks its tasks to abort; they end, and let go of their temporary
         // files, later. Waiting here makes a returned run mean that no transfer is left.
         run.tasks.shutdown().await;
-        run.sweep_all();
         drop(self.shared.finishing.write().await);
+        self.shared.gear.sink.settled().await;
+        run.sweep_all();
         ended.unwrap_or_else(|cancelled| cancelled)
     }
 
