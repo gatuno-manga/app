@@ -1,6 +1,6 @@
 //! The reconcile of the start (`DOWN-O4`, `DOWN-C21`).
 
-use crate::application::downloads::{Downloads, PIN_OWNER};
+use crate::application::downloads::{Downloads, LEGACY_PIN, pin_key};
 use crate::domain::{
     DownloadError, FileName, FileRecord, Integrity, Record, Records, State, StoreFailure, reconcile,
 };
@@ -77,13 +77,20 @@ impl Downloads {
         Ok(summary)
     }
 
-    /// Pins the cover of every book that has a record; a pin is idempotent, so one that a crash
-    /// lost between the pin and the write of the record is made again.
+    /// Pins the cover of every book that has a record, with the key of the owner of the record; a
+    /// pin is idempotent, so one that a crash lost between the pin and the write of the record is
+    /// made again. The one key of the releases before #766 goes once every book has its own:
+    /// kept, it would hold the covers of books nobody downloads any more.
     fn repin(&self, records: &[Record]) -> Result<(), StoreFailure> {
-        let pin = |record: &Record| self.ports.covers.pin(&record.book, PIN_OWNER);
+        let covers = &self.ports.covers;
+        let pin = |record: &Record| covers.pin(&record.book, &pin_key(&record.owner));
         records
             .iter()
-            .try_for_each(|record| pin(record).map_err(|_| StoreFailure))
+            .try_for_each(|record| pin(record).map_err(|_| StoreFailure))?;
+        let release = |record: &Record| covers.unpin(&record.book, LEGACY_PIN);
+        records
+            .iter()
+            .try_for_each(|record| release(record).map_err(|_| StoreFailure))
     }
 
     /// Pauses a done record whose files `broken` names, as the reconcile of the start does, when

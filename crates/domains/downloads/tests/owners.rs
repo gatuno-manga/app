@@ -210,25 +210,6 @@ async fn a_sign_out_while_a_run_is_in_flight_ends_the_run_run() {
 }
 
 #[test]
-fn a_chapter_another_user_holds_moves_to_the_user_who_queues_it() {
-    on_runtime(a_chapter_another_user_holds_moves_to_the_user_who_queues_it_run());
-}
-
-async fn a_chapter_another_user_holds_moves_to_the_user_who_queues_it_run() {
-    let api = HttpMock::start().await;
-    let users = Users::guest();
-    users.sign_in(&user('1'));
-    let rig = rig_of(&api, &users);
-    rig.queue(&[1]).await;
-    users.sign_in(&user('2'));
-    assert_eq!(rig.state(1), None);
-    rig.queue(&[1]).await;
-    assert_eq!(rig.state(1), Some(State::QUEUED));
-    users.sign_in(&user('1'));
-    assert_eq!(rig.state(1), None);
-}
-
-#[test]
 fn a_chapter_held_by_the_connection_or_the_network_is_held_work_not_pending_work() {
     on_runtime(a_chapter_held_by_the_connection_or_the_network_is_held_work_not_pending_work_run());
 }

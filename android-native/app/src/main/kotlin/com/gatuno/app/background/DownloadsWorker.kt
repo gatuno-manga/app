@@ -7,6 +7,8 @@ import com.gatuno.app.startup.CoreStart
 import com.gatuno.app.startup.ProcessCoreStart
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.QueueEnd
+import com.gatuno.core.ffi.Work
+import kotlinx.coroutines.flow.first
 
 /**
  * Runs the download queue with the app closed (`DOWN-C10`). It holds no logic: the Work input
@@ -44,12 +46,33 @@ internal class DownloadsWorker(
         } catch (_: IllegalStateException) {
             // Not allowed from the background right now.
         }
+        return runUntilQuiet(core)
+    }
+
+    /**
+     * Runs the queue, and again while Rust says it has work after a drained run (#764): the unique
+     * work is enqueued with KEEP, so a chapter that became ready as this run was returning found
+     * the work still there and enqueued nothing, and the edge was spent. Reading the value once
+     * the run ended is what picks that chapter up. A queue that keeps refilling is handed back to
+     * WorkManager after [MAX_RERUNS] reruns, so one Worker never holds the run forever.
+     */
+    private suspend fun runUntilQuiet(core: Core): Result {
+        var end = runOnce(core)
+        var reruns = 0
+        while (end == QueueEnd.DRAINED && core.downloads().queueWork().first() == Work.PENDING) {
+            if (reruns++ == MAX_RERUNS) return Result.retry()
+            end = runOnce(core)
+        }
+        return resultOf(end)
+    }
+
+    private suspend fun runOnce(core: Core): QueueEnd {
         val result =
             core.downloads().runWithSummaries { summary ->
                 if (summary.isActive()) notices.update(summary.text())
             }
         result.last?.takeIf { result.end == QueueEnd.DRAINED && it.hasResult() }?.let { notices.post(it.text()) }
-        return resultOf(result.end)
+        return result.end
     }
 
     private fun resultOf(end: QueueEnd): Result =
@@ -69,5 +92,10 @@ internal class DownloadsWorker(
     private fun foregroundInfoOf(text: DownloadsText): ForegroundInfo {
         val notice = notices.ongoing(text)
         return ForegroundInfo(notice.id, notice.notification, notice.type)
+    }
+
+    private companion object {
+        /** Runs after the first one in the same Worker; the work is retried beyond them. */
+        const val MAX_RERUNS = 3
     }
 }

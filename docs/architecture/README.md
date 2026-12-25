@@ -974,8 +974,11 @@ and it blocks #496.
   only, so another user's queue is neither run nor counted nor read, and is there
   again when that user is back. The reconcile of the start reads every owner's
   records, so it does not sweep their files as left over. A chapter has one
-  record on the device (the files are the chapter's): a chapter another user
-  holds moves to the user who queues it. The engine wakes on a change of the
+  record per owner (#765, migration 4: `UNIQUE (owner, chapter_id)`, the files
+  of a record hang off its `seq`); the files on disk are the chapter's, shared by
+  those records, and a delete removes them only when no owner has a record left.
+  The cover of a book is pinned with the key `download:<owner>` (#766), and the
+  reconcile lets the one `download` key of the releases before go. The engine wakes on a change of the
   authentication state (`Scopes::watch`) and ends a run whose user left
   (`SessionChanged` for the shell); the watchable values of the ffi follow the
   same change.
@@ -1644,7 +1647,7 @@ above (#378).
   `Reading::open` again: it returns `Damaged` (a missing, short, symlinked or
   non-regular file, or a manifest `content` no longer stores) and pauses the
   record, and the reader falls back online. The manifest is kept alive by the
-  cover pin of the owner `download`, which keeps the book row past the 90 days;
+  cover pin of the owner `download:<owner>`, which keeps the book row past the 90 days;
   without that pin the eviction takes the manifest too (tested against the real
   cache).
 - A document chapter (PDF or EPUB) gives its file the way a page does, with its

@@ -990,7 +990,7 @@ async fn seed_books(world: &World) -> Outcome {
         world.content.book_details(&BookId::new(book)?).await?;
         insert_chapter(world, book, chapter)?;
     }
-    world.covers.pin(&BookId::new(BOOK_A)?, "download")?;
+    world.covers.pin(&BookId::new(BOOK_A)?, "download:guest")?;
     Ok(())
 }
 

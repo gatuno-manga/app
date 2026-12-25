@@ -302,7 +302,7 @@ fn the_cover_is_pinned_with_the_first_download_and_released_with_the_last() {
         rig.queue(&[1]).await;
         assert_eq!(
             rig.pins.held(),
-            vec![(AKIRA.to_owned(), "download".to_owned())]
+            vec![(AKIRA.to_owned(), "download:guest".to_owned())]
         );
         let _engine = rig.start();
         until("done", || rig.is(1, State::Done)).await;

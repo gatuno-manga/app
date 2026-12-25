@@ -27,6 +27,9 @@ internal class ScriptedDownloads(
 ) : FakeDownloads() {
     private val ending = CompletableDeferred<QueueEnd>()
     val calls = mutableListOf<String>()
+
+    /** Called after each run ended, with the work the queue asks for then left in [workNow]. */
+    var afterRun: (ScriptedDownloads) -> Unit = {}
     val workListeners = mutableListOf<QueueWorkListener>()
     val periodicListeners = mutableListOf<PeriodicCheckListener>()
     private val checking = CompletableDeferred<CheckEnd>()
@@ -58,7 +61,7 @@ internal class ScriptedDownloads(
 
     override suspend fun runQueue(): QueueEnd {
         calls += "runQueue"
-        return ending.await()
+        return ending.await().also { afterRun(this) }
     }
 
     override fun stop() {

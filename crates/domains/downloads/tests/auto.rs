@@ -395,7 +395,7 @@ fn a_queued_chapter_is_of_the_user_and_pins_the_cover_of_its_book() {
         assert_eq!(record.map(|each| each.book), Some(akira.clone()));
         assert_eq!(
             rig.pins.held(),
-            vec![(akira.as_str().to_owned(), "download".to_owned())]
+            vec![(akira.as_str().to_owned(), format!("download:{}", user('1')))]
         );
     });
 }
