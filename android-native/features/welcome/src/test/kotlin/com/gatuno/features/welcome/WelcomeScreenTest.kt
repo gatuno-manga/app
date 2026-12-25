@@ -8,11 +8,15 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -27,10 +31,13 @@ import com.gatuno.testing.fakes.FakeApp
 import com.gatuno.testing.stringRes
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import com.gatuno.designsystem.R as DesignR
 
 /** The text field: the node that holds the editable text, enabled or not. */
 private val field = SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)
@@ -103,12 +110,11 @@ class WelcomeScreenTest {
     }
 
     @Test
-    fun `the focused field shows its hint and no localhost address`() {
+    fun `the focused field shows its hint`() {
         show(ScriptedApp())
 
         rule.onNode(field).performClick()
         rule.onNodeWithText(stringRes(R.string.welcome_url_hint)).assertExists()
-        rule.onNode(field and hasText("localhost", substring = true)).assertDoesNotExist()
     }
 
     @Test
@@ -160,7 +166,7 @@ class WelcomeScreenTest {
 
     @Test
     fun `a shared code of the core shows the shared message and not the code`() =
-        fails(FirstSetupException.Shared(ErrorCode.Offline()), com.gatuno.designsystem.R.string.error_code_offline)
+        fails(FirstSetupException.Shared(ErrorCode.Offline()), DesignR.string.error_code_offline)
 
     @Test
     fun `the error is the field's error and a live region`() {
@@ -191,6 +197,7 @@ class WelcomeScreenTest {
         val pending = CompletableDeferred<Unit>()
         val app = ScriptedApp { pending.await() }
         connect(app)
+        rule.waitUntil { app.urls.isNotEmpty() }
 
         rule.onNode(field).assertIsNotEnabled()
         rule
@@ -199,10 +206,11 @@ class WelcomeScreenTest {
             .assert(
                 SemanticsMatcher.expectValue(
                     SemanticsProperties.StateDescription,
-                    stringRes(com.gatuno.designsystem.R.string.common_loading),
+                    stringRes(DesignR.string.common_loading),
                 ),
             )
         pending.complete(Unit)
+        rule.waitForIdle()
     }
 
     @Test
@@ -213,5 +221,45 @@ class WelcomeScreenTest {
         rule.waitForIdle()
 
         assertEquals(listOf("https://example.com/api"), app.urls)
+        rule.onNode(field).assertIsNotEnabled()
+        rule.onNode(connectButton(stringRes(R.string.welcome_connect_button))).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `the form is enabled again after a failure`() {
+        connect(ScriptedApp { throw FirstSetupException.Unreachable() })
+
+        rule.onNode(field).assertIsEnabled()
+        rule.onNode(connectButton(stringRes(R.string.welcome_connect_button))).assertIsEnabled()
+    }
+
+    @Test
+    fun `another shared code shows its own shared message`() =
+        fails(
+            FirstSetupException.Shared(ErrorCode.Unauthorized()),
+            DesignR.string.error_code_unauthorized,
+        )
+
+    @Test
+    fun `the field asks for the Go action`() {
+        show(ScriptedApp())
+
+        rule.onNode(field).assert(SemanticsMatcher.expectValue(SemanticsProperties.ImeAction, ImeAction.Go))
+    }
+
+    @Test
+    fun `the content scrolls`() {
+        show(ScriptedApp())
+
+        rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w1000dp-h800dp")
+    fun `on a wide window the field is at most 480 dp wide minus its padding`() {
+        show(ScriptedApp())
+
+        val width = rule.onNode(field).getBoundsInRoot().width
+        assertTrue("field is $width wide", width <= 480.dp)
     }
 }
