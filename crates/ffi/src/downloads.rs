@@ -120,6 +120,15 @@ pub enum QueueEnd {
     SessionChanged,
 }
 
+/// Whether a run of the queue is live.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum QueueRunner {
+    /// None is.
+    Free,
+    /// One is.
+    Live,
+}
+
 /// What the chapters that ended came to, for the notification a run leaves (`DOWN-C10`).
 ///
 /// It covers what ended since the queue last ended, in this process and this session: a run that
@@ -371,6 +380,19 @@ impl Downloads {
         let engine = Arc::clone(&self.engine);
         let gate = &self.gate;
         gate.run(drain(engine)).await
+    }
+
+    /// Whether a run of the queue is live now: the Worker that finds one leaves its notification
+    /// alone. A run may still begin or end right after; [`QueueEnd::Busy`] is the answer that holds.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn queue_runner(&self) -> Result<QueueRunner, ErrorCode> {
+        let gate = &self.gate;
+        gate.enter()?;
+        let live = self.engine.is_live().then_some(QueueRunner::Live);
+        Ok(live.unwrap_or(QueueRunner::Free))
     }
 
     /// Stops the run of the queue, if one is live, and returns at once. Transfers in flight

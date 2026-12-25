@@ -2,11 +2,13 @@ package com.gatuno.app.background
 
 import android.content.Context
 import androidx.work.ForegroundInfo
+import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.gatuno.app.startup.CoreStart
 import com.gatuno.app.startup.ProcessCoreStart
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.QueueEnd
+import com.gatuno.core.ffi.QueueRunner
 import com.gatuno.core.ffi.Work
 import kotlinx.coroutines.flow.firstOrNull
 
@@ -27,8 +29,8 @@ import kotlinx.coroutines.flow.firstOrNull
  * a Worker that reached the limit again.
  *
  * The same Worker is the short run of a queue whose chapters are all held ([applyDownloadsSchedule]).
- * Its tag says what for, and when the queue still waits for that after the run the work is tried
- * again with the backoff: nothing tells the system that a server is back (#852).
+ * Its tag says what for, and when the queue still waits for that after the run it leaves another work
+ * that waits longer ([waitAgain]): nothing tells the system that a server is back (#852).
  */
 internal class DownloadsWorker(
     context: Context,
@@ -41,17 +43,25 @@ internal class DownloadsWorker(
 
     private val notices = DownloadsNotices(context)
 
+    /** The name of the work of held chapters this is, or null when it is not one. */
+    private val heldName: String? = listOf(HELD_WORK_NAME, HELD_UNMETERED_WORK_NAME).firstOrNull { it in tags }
+
     /** What the chapters wait for whose work this is, or null when it is not the work of held ones. */
     private val waitsFor: Work? =
-        when {
-            HELD_WORK_NAME in tags -> Work.HELD_BY_CONNECTION
-            HELD_UNMETERED_WORK_NAME in tags -> Work.HELD_BY_NETWORK
+        when (heldName) {
+            HELD_WORK_NAME -> Work.HELD_BY_CONNECTION
+            HELD_UNMETERED_WORK_NAME -> Work.HELD_BY_NETWORK
             else -> null
         }
 
     override suspend fun getForegroundInfo(): ForegroundInfo = foregroundInfoOf(DownloadsText.Starting)
 
+    /** As a retry, with a work that has an id of its own; see [waitAgain]. */
+    override suspend fun onInitFailed(): Result = comesBack(heldName ?: QUEUE_AGAIN_WORK_NAME, ComesBack.TRIED)
+
     override suspend fun doWork(core: Core): Result {
+        // Another run is live: the notification is its own, and this Worker does not touch it.
+        if (core.downloads().queueRunner() == QueueRunner.LIVE) return after(core, QueueEnd.BUSY)
         // The system refuses a foreground start from the background; the work then runs as an
         // ordinary Worker, within its own time limit, and the next one resumes the queue.
         // A Worker appended to one that ran the whole queue finds it idle and shows nothing, and
@@ -69,12 +79,11 @@ internal class DownloadsWorker(
     /**
      * Runs the queue, and again while Rust says it has work after a drained run (#764): a chapter
      * that became ready as this run was returning is picked up by reading the value once more. A
-     * queue that keeps refilling is handed back to WorkManager after [MAX_RERUNS] reruns, so one
+     * queue that keeps refilling is handed over to a later work after [MAX_RERUNS] reruns, so one
      * Worker never holds the run forever.
      *
      * The same goes for a run the session changed under: the queue of the new user is run here, at
-     * once. A retry waits for the backoff, 30 seconds and more, and until then every work enqueued
-     * for that user waits behind this one (#762).
+     * once, and does not wait for a later work (#762).
      */
     private suspend fun runUntilQuiet(core: Core): Result {
         var end = runOnce(core)
@@ -84,8 +93,31 @@ internal class DownloadsWorker(
             end = runOnce(core)
             pending = pendingAfter(core, end)
         }
-        // Still pending after the reruns, or a flow Rust closed before it emitted: hand it back.
-        return if (pending != false || isStillHeld(core, end)) Result.retry() else resultOf(end)
+        // Still pending after the reruns, or a flow Rust closed before it emitted.
+        return if (pending != false) comesBack(QUEUE_AGAIN_WORK_NAME, ComesBack.TRIED) else after(core, end)
+    }
+
+    /** What follows a run that left nothing to run now: the work of held chapters may have to come back. */
+    private suspend fun after(
+        core: Core,
+        end: QueueEnd,
+    ): Result =
+        when {
+            heldName == null -> resultOf(end)
+            end == QueueEnd.BUSY -> comesBack(heldName, ComesBack.BUSY)
+            // They still wait for the cause of this work. When it is another one the shell has enqueued
+            // the work for that, and when nothing is left it cancels this one.
+            core.downloads().queueWork().firstOrNull() == waitsFor -> comesBack(heldName, ComesBack.TRIED)
+            else -> resultOf(end)
+        }
+
+    /** Leaves a later work under [name], and ends this one. */
+    private suspend fun comesBack(
+        name: String,
+        reason: ComesBack,
+    ): Result {
+        WorkManager.getInstance(applicationContext).waitAgain(name, tags, reason)
+        return Result.success()
     }
 
     /** Whether Rust has work after a run that ended with [end]; `null` when it closed the flow without saying. */
@@ -102,18 +134,6 @@ internal class DownloadsWorker(
                 .firstOrNull()
                 ?.let { it == Work.PENDING }
         }
-
-    /**
-     * Whether the work of held chapters has to come back: they still wait for the same cause, or
-     * another run is live, which may hold them again. When the cause is another one the shell has
-     * enqueued the work for that, and when nothing is left it cancels this one.
-     */
-    private suspend fun isStillHeld(
-        core: Core,
-        end: QueueEnd,
-    ): Boolean =
-        waitsFor != null &&
-            (end == QueueEnd.BUSY || core.downloads().queueWork().firstOrNull() == waitsFor)
 
     /**
      * One run. The system refuses the foreground start of a Worker that begins with the app in the
@@ -155,7 +175,7 @@ internal class DownloadsWorker(
     }
 
     private companion object {
-        /** Runs after the first one in the same Worker; the work is retried beyond them. */
+        /** Runs after the first one in the same Worker; a later work goes on beyond them. */
         const val MAX_RERUNS = 3
     }
 }

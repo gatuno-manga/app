@@ -77,7 +77,7 @@ pub trait Manifests: Send + Sync + fmt::Debug {
 /// Why a try of a file got nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FetchFailure {
-    /// The server cannot be reached.
+    /// The host of the file cannot be reached: the server, or another one.
     Offline,
     /// The request timed out, or the connection broke before the body ended.
     TimedOut,
