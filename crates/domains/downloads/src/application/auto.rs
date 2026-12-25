@@ -30,6 +30,10 @@ pub const STALE_AFTER: Duration = Duration::from_hours(1);
 /// What a check of the periodic Worker may take (`DOWN-C17`).
 pub const WORKER_BUDGET: Duration = Duration::from_mins(8);
 
+/// What a check started by a signal may take: a turn-on of a book waits for the check that runs,
+/// so it must not run for long.
+const FOREGROUND_BUDGET: Duration = Duration::from_mins(2);
+
 /// What the check works through.
 #[derive(Debug, Clone)]
 pub struct AutoPorts {
@@ -84,6 +88,13 @@ struct Plan {
     budget: Option<Duration>,
 }
 
+/// When a full check started, and for which session: another user is not skipped by it.
+#[derive(Debug)]
+struct Stamp {
+    scope: RequestScope,
+    started: Instant,
+}
+
 /// The next step of a check after a batch of books.
 enum Step {
     Next(u32),
@@ -97,7 +108,7 @@ pub struct AutoDownload {
     ports: AutoPorts,
     /// When the last full check started; held for the whole of a check, which makes them one
     /// at a time.
-    last: Mutex<Option<Instant>>,
+    last: Mutex<Option<Stamp>>,
     stops: AtomicU64,
     revision: watch::Sender<u64>,
 }
@@ -160,7 +171,7 @@ impl AutoDownload {
         let plan = Plan {
             only: None,
             stale_after: Some(age),
-            budget: None,
+            budget: Some(FOREGROUND_BUDGET),
         };
         run(self, plan).await
     }
@@ -232,23 +243,26 @@ async fn turned(auto: &AutoDownload, book: &BookId, setting: Setting) -> Result<
 
 async fn run(auto: &AutoDownload, plan: Plan) -> Outcome {
     let mut last = auto.last.lock().await;
-    match skipped(auto, &plan, *last) {
+    match skipped(auto, &plan, last.as_ref()) {
         Some(outcome) => outcome,
         None => counted(auto, &plan, &mut last).await,
     }
 }
 
-fn skipped(auto: &AutoDownload, plan: &Plan, last: Option<Instant>) -> Option<Outcome> {
-    fresh(last, plan.stale_after)
+fn skipped(auto: &AutoDownload, plan: &Plan, last: Option<&Stamp>) -> Option<Outcome> {
+    fresh(last, plan.stale_after, &auto.ports.scopes.current())
         .then_some(Outcome::Skipped)
         .or_else(|| auto.refused())
 }
 
 /// Runs the check; a full one counts as tried from its start, unless the server did not answer.
-async fn counted(auto: &AutoDownload, plan: &Plan, last: &mut Option<Instant>) -> Outcome {
+async fn counted(auto: &AutoDownload, plan: &Plan, last: &mut Option<Stamp>) -> Outcome {
     let full = plan.only.is_none();
     if full {
-        *last = Some(Instant::now());
+        *last = Some(Stamp {
+            scope: auto.ports.scopes.current(),
+            started: Instant::now(),
+        });
     }
     let outcome = pass(auto, plan).await;
     if full && outcome == Outcome::Offline {
@@ -393,9 +407,10 @@ fn only(all: Vec<Tracked>, book: Option<&BookId>) -> Vec<Tracked> {
         .collect()
 }
 
-fn fresh(last: Option<Instant>, age: Option<Duration>) -> bool {
-    last.zip(age)
-        .is_some_and(|(started, limit)| started.elapsed() < limit)
+fn fresh(last: Option<&Stamp>, age: Option<Duration>, now: &RequestScope) -> bool {
+    last.zip(age).is_some_and(|(stamp, limit)| {
+        stamp.scope.is_current(now) && stamp.started.elapsed() < limit
+    })
 }
 
 const fn unlisted(failure: ListingError) -> Outcome {

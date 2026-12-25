@@ -45,12 +45,15 @@ pub enum Resolver {
     Works,
     /// Its chapters resolver fails: `null`, with an error beside.
     Fails,
+    /// One chapter of the list failed to resolve: a `null` element, with an error beside.
+    NullElement,
 }
 
 #[derive(Debug, Default)]
 struct Shelf {
     chapters: HashMap<String, Vec<(ChapterId, Scraping)>>,
     broken: Vec<String>,
+    holes: Vec<String>,
     asked: Vec<Vec<String>>,
 }
 
@@ -86,8 +89,11 @@ impl Server {
     pub fn resolve(&self, book: &BookId, resolver: Resolver) {
         let mut held = self.held();
         held.broken.retain(|each| each != book.as_str());
-        let failing = (resolver == Resolver::Fails).then(|| book.as_str().to_owned());
-        held.broken.extend(failing);
+        held.holes.retain(|each| each != book.as_str());
+        let name = || book.as_str().to_owned();
+        held.broken.extend((resolver == Resolver::Fails).then(name));
+        held.holes
+            .extend((resolver == Resolver::NullElement).then(name));
     }
 
     /// Runs `hook` when the server gets a request, after it read it and before it answers.
@@ -134,10 +140,16 @@ impl Server {
         let rows = self.rows(&ids);
         let errors = rows
             .iter()
-            .any(|each| each["chapters"].is_null())
+            .any(|each| each["chapters"].is_null() || has_hole(each))
             .then(|| json!([{"message": "chapters failed"}]));
         json!({"data": {"books": {"data": rows}}, "errors": errors})
     }
+}
+
+fn has_hole(row: &Value) -> bool {
+    row["chapters"]["data"]
+        .as_array()
+        .is_some_and(|data| data.iter().any(Value::is_null))
 }
 
 fn row(shelf: &Shelf, ident: &str) -> Option<Value> {
@@ -145,15 +157,17 @@ fn row(shelf: &Shelf, ident: &str) -> Option<Value> {
     if shelf.broken.iter().any(|each| each == ident) {
         return Some(json!({"id": ident, "chapters": null}));
     }
-    let data: Vec<Value> = listed
-        .iter()
-        .map(|(each, state)| {
+    let hole = shelf.holes.iter().any(|each| each == ident);
+    let data: Vec<Value> = hole
+        .then_some(Value::Null)
+        .into_iter()
+        .chain(listed.iter().map(|(each, state)| {
             let status = match state {
                 Scraping::Ready => "READY",
                 Scraping::Running => "PROCESSING",
             };
             json!({"id": each.as_str(), "scrapingStatus": status})
-        })
+        }))
         .collect();
     Some(json!({"id": ident, "chapters": {"data": data}}))
 }

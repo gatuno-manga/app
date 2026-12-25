@@ -15,7 +15,8 @@ use crate::domain::{
 };
 
 /// The one pin key every download carried before the pins were per owner (#766): a release of it
-/// would have dropped the cover for every user, so the reconcile lets it go.
+/// would have dropped the cover for every user, so the reconcile lets it go for the books that
+/// have a record.
 pub(super) const LEGACY_PIN: &str = "download";
 
 /// Whose pin the cover of a downloaded book carries (`DOWN-C19`): one key per owner, so that the

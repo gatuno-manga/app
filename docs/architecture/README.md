@@ -978,7 +978,9 @@ and it blocks #496.
   of a record hang off its `seq`); the files on disk are the chapter's, shared by
   those records, and a delete removes them only when no owner has a record left.
   The cover of a book is pinned with the key `download:<owner>` (#766), and the
-  reconcile lets the one `download` key of the releases before go. The engine wakes on a change of the
+  reconcile lets the one `download` key of the releases before go, for the books
+  that have a record (a book with none keeps its old pin: the pin port has no way
+  to list the books of a key). The engine wakes on a change of the
   authentication state (`Scopes::watch`) and ends a run whose user left
   (`SessionChanged` for the shell); the watchable values of the ffi follow the
   same change.

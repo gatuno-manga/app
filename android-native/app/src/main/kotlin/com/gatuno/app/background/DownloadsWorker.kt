@@ -8,7 +8,7 @@ import com.gatuno.app.startup.ProcessCoreStart
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.QueueEnd
 import com.gatuno.core.ffi.Work
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.firstOrNull
 
 /**
  * Runs the download queue with the app closed (`DOWN-C10`). It holds no logic: the Work input
@@ -59,12 +59,29 @@ internal class DownloadsWorker(
     private suspend fun runUntilQuiet(core: Core): Result {
         var end = runOnce(core)
         var reruns = 0
-        while (end == QueueEnd.DRAINED && core.downloads().queueWork().first() == Work.PENDING) {
-            if (reruns++ == MAX_RERUNS) return Result.retry()
+        var pending = pendingAfter(core, end)
+        while (pending == true && reruns++ < MAX_RERUNS) {
             end = runOnce(core)
+            pending = pendingAfter(core, end)
         }
-        return resultOf(end)
+        // Still pending after the reruns, or a flow Rust closed before it emitted: hand it back.
+        return if (pending != false) Result.retry() else resultOf(end)
     }
+
+    /** Whether Rust has work after a run that ended with [end]; `null` when it closed the flow without saying. */
+    private suspend fun pendingAfter(
+        core: Core,
+        end: QueueEnd,
+    ): Boolean? =
+        if (end != QueueEnd.DRAINED) {
+            false
+        } else {
+            core
+                .downloads()
+                .queueWork()
+                .firstOrNull()
+                ?.let { it == Work.PENDING }
+        }
 
     private suspend fun runOnce(core: Core): QueueEnd {
         val result =

@@ -79,8 +79,10 @@ impl Downloads {
 
     /// Pins the cover of every book that has a record, with the key of the owner of the record; a
     /// pin is idempotent, so one that a crash lost between the pin and the write of the record is
-    /// made again. The one key of the releases before #766 goes once every book has its own:
-    /// kept, it would hold the covers of books nobody downloads any more.
+    /// made again. The one key of the releases before #766 goes for every book that has a
+    /// record, once it has its own: kept, it would hold the covers of books nobody downloads any
+    /// more. A book with no record keeps the old pin, since the pin port cannot list the books of
+    /// a key.
     fn repin(&self, records: &[Record]) -> Result<(), StoreFailure> {
         let covers = &self.ports.covers;
         let pin = |record: &Record| covers.pin(&record.book, &pin_key(&record.owner));

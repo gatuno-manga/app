@@ -66,7 +66,7 @@ impl HttpListing {
     }
 
     /// One book's chapters can be resolved while another's fail, so the data beside errors is
-    /// used (#570): a book whose chapters are `null` is left out of the answer, like one the
+    /// used (#570): a book whose chapters, or one of them, are `null` is left out of the answer, like one the
     /// server did not return.
     async fn read(&self, books: &[BookId]) -> Result<Listings, ListingError> {
         let variables = Variables {
@@ -106,8 +106,11 @@ const fn readiness_of(status: Option<&str>) -> Readiness {
 
 fn listed(row: BookRow) -> Option<(BookId, Vec<Listed>)> {
     let book = BookId::new(&row.ident).ok()?;
-    let chapters = row.chapters?.data.into_iter().flatten();
+    // A `null` element is a chapter that failed to resolve (a partial answer): the list is not
+    // whole, so the book is left out and no baseline is taken from it (#772).
+    let chapters = row.chapters?.data.into_iter().collect::<Option<Vec<_>>>()?;
     let found = chapters
+        .into_iter()
         .filter_map(|each| {
             let readiness = readiness_of(each.status.as_deref());
             ChapterId::new(&each.ident)
