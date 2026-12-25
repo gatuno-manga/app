@@ -1,19 +1,21 @@
-//! The rows of the cached books: writing a book with its relations, and reading it back.
+//! The rows of the cached books of one owner: writing a book with its relations, and reading it
+//! back.
 
 use gatuno_core::BookId;
 use gatuno_store::rusqlite::types::Value;
-use gatuno_store::rusqlite::{self, Connection, OptionalExtension, Row, named_params};
+use gatuno_store::rusqlite::{self, OptionalExtension, Row, named_params};
 
 use super::filter::{clause, ordering};
+use super::owner::Shelf;
 use super::wire::{cover_of, cover_text};
 use crate::domain::{Book, BookPage, BookType, ListQuery, Named, Relations, Timestamp};
 
-const UPSERT: &str = "INSERT INTO content_books (id, title, description, cover, cover_metadata, \
+const UPSERT: &str = "INSERT INTO content_books (owner, id, title, description, cover, cover_metadata, \
      type, publication, total_chapters, created_at, updated_at, cached_at, last_accessed_at, \
      title_folded) \
-     VALUES (:id, :title, :description, :cover, :cover_metadata, :type, :publication, \
+     VALUES (:owner, :id, :title, :description, :cover, :cover_metadata, :type, :publication, \
      :total_chapters, :created_at, :updated_at, unixepoch(), unixepoch(), :title_folded) \
-     ON CONFLICT (id) DO UPDATE SET title = excluded.title, description = excluded.description, \
+     ON CONFLICT (owner, id) DO UPDATE SET title = excluded.title, description = excluded.description, \
      title_folded = excluded.title_folded, \
      cover = excluded.cover, cover_metadata = excluded.cover_metadata, type = excluded.type, \
      publication = excluded.publication, total_chapters = excluded.total_chapters, \
@@ -24,9 +26,10 @@ const COLUMNS: &str = "id, title, description, cover, cover_metadata, type, publ
      total_chapters, created_at, updated_at, relations_known";
 
 /// Writes `book`. Its relations replace the stored ones only when it has them.
-pub(super) fn write(connection: &Connection, book: &Book) -> rusqlite::Result<()> {
+pub(super) fn write(shelf: Shelf<'_>, book: &Book) -> rusqlite::Result<()> {
     let cover = book.cover_metadata.as_ref().and_then(cover_text);
     let values = named_params! {
+        ":owner": shelf.owner,
         ":id": book.book_id.as_str(),
         ":title": book.title,
         ":title_folded": book.title.to_lowercase(),
@@ -39,33 +42,29 @@ pub(super) fn write(connection: &Connection, book: &Book) -> rusqlite::Result<()
         ":created_at": book.created_at.as_ref().map(Timestamp::as_str),
         ":updated_at": book.updated_at.as_ref().map(Timestamp::as_str),
     };
-    connection.execute(UPSERT, values)?;
+    shelf.connection.execute(UPSERT, values)?;
     book.relations.as_ref().map_or(Ok(()), |relations| {
-        write_relations(connection, &book.book_id, relations)
+        write_relations(shelf, &book.book_id, relations)
     })
 }
 
-fn write_relations(
-    connection: &Connection,
-    book: &BookId,
-    relations: &Relations,
-) -> rusqlite::Result<()> {
-    let key = book.as_str();
+fn write_relations(shelf: Shelf<'_>, book: &BookId, relations: &Relations) -> rusqlite::Result<()> {
+    let (connection, owner, key) = (shelf.connection, shelf.owner, book.as_str());
     for table in ["authors", "tags", "sensitive_content"] {
-        let delete = format!("DELETE FROM content_book_{table} WHERE book_id = ?1");
-        connection.execute(&delete, [key])?;
+        let delete = format!("DELETE FROM content_book_{table} WHERE owner = ?1 AND book_id = ?2");
+        connection.execute(&delete, [owner, key])?;
     }
-    link(connection, (key, &AUTHORS), &relations.authors)?;
-    link(connection, (key, &TAGS), &relations.tags)?;
+    link(shelf, (key, &AUTHORS), &relations.authors)?;
+    link(shelf, (key, &TAGS), &relations.tags)?;
     for name in &relations.sensitive_content {
-        let insert = "INSERT OR IGNORE INTO content_book_sensitive_content (book_id, name) \
-                      VALUES (?1, ?2)";
-        connection.execute(insert, [key, name])?;
+        let insert = "INSERT OR IGNORE INTO content_book_sensitive_content \
+                      (owner, book_id, name) VALUES (?1, ?2, ?3)";
+        connection.execute(insert, [owner, key, name])?;
     }
     connection
         .execute(
-            "UPDATE content_books SET relations_known = 1 WHERE id = ?1",
-            [key],
+            "UPDATE content_books SET relations_known = 1 WHERE owner = ?1 AND id = ?2",
+            [owner, key],
         )
         .map(drop)
 }
@@ -80,36 +79,39 @@ struct Kind {
 const AUTHORS: Kind = Kind {
     entity: "INSERT INTO content_authors (id, name) VALUES (?1, ?2) \
              ON CONFLICT (id) DO UPDATE SET name = excluded.name",
-    join: "INSERT OR IGNORE INTO content_book_authors (book_id, author_id, position) \
-           VALUES (?1, ?2, ?3)",
+    join: "INSERT OR IGNORE INTO content_book_authors (owner, book_id, author_id, position) \
+           VALUES (?1, ?2, ?3, ?4)",
     read: "SELECT item.id, item.name FROM content_book_authors AS link \
            JOIN content_authors AS item ON item.id = link.author_id \
-           WHERE link.book_id = ?1 ORDER BY link.position",
+           WHERE link.owner = ?1 AND link.book_id = ?2 ORDER BY link.position",
 };
 
 const TAGS: Kind = Kind {
     entity: "INSERT INTO content_tags (id, name) VALUES (?1, ?2) \
              ON CONFLICT (id) DO UPDATE SET name = excluded.name",
-    join: "INSERT OR IGNORE INTO content_book_tags (book_id, tag_id, position) \
-           VALUES (?1, ?2, ?3)",
+    join: "INSERT OR IGNORE INTO content_book_tags (owner, book_id, tag_id, position) \
+           VALUES (?1, ?2, ?3, ?4)",
     read: "SELECT item.id, item.name FROM content_book_tags AS link \
            JOIN content_tags AS item ON item.id = link.tag_id \
-           WHERE link.book_id = ?1 ORDER BY link.position",
+           WHERE link.owner = ?1 AND link.book_id = ?2 ORDER BY link.position",
 };
 
-fn link(connection: &Connection, target: (&str, &Kind), items: &[Named]) -> rusqlite::Result<()> {
+fn link(shelf: Shelf<'_>, target: (&str, &Kind), items: &[Named]) -> rusqlite::Result<()> {
     let (book, kind) = target;
     for (index, item) in items.iter().enumerate() {
         let position = i64::try_from(index).unwrap_or(i64::MAX);
-        connection.execute(kind.entity, [&item.identifier, &item.name])?;
-        connection.execute(kind.join, (book, &item.identifier, position))?;
+        let joined = (shelf.owner, book, &item.identifier, position);
+        shelf
+            .connection
+            .execute(kind.entity, [&item.identifier, &item.name])?;
+        shelf.connection.execute(kind.join, joined)?;
     }
     Ok(())
 }
 
-fn named_of(connection: &Connection, book: &str, kind: &Kind) -> rusqlite::Result<Vec<Named>> {
-    let mut statement = connection.prepare(kind.read)?;
-    let rows = statement.query_map([book], |row| {
+fn named_of(shelf: Shelf<'_>, book: &str, kind: &Kind) -> rusqlite::Result<Vec<Named>> {
+    let mut statement = shelf.connection.prepare(kind.read)?;
+    let rows = statement.query_map([shelf.owner, book], |row| {
         Ok(Named {
             identifier: row.get(0)?,
             name: row.get(1)?,
@@ -118,14 +120,15 @@ fn named_of(connection: &Connection, book: &str, kind: &Kind) -> rusqlite::Resul
     rows.collect()
 }
 
-fn relations_of(connection: &Connection, book: &str) -> rusqlite::Result<Relations> {
-    let mut statement = connection.prepare(
-        "SELECT name FROM content_book_sensitive_content WHERE book_id = ?1 ORDER BY name",
+fn relations_of(shelf: Shelf<'_>, book: &str) -> rusqlite::Result<Relations> {
+    let mut statement = shelf.connection.prepare(
+        "SELECT name FROM content_book_sensitive_content WHERE owner = ?1 AND book_id = ?2 \
+         ORDER BY name",
     )?;
-    let names = statement.query_map([book], |row| row.get(0))?;
+    let names = statement.query_map([shelf.owner, book], |row| row.get(0))?;
     Ok(Relations {
-        authors: named_of(connection, book, &AUTHORS)?,
-        tags: named_of(connection, book, &TAGS)?,
+        authors: named_of(shelf, book, &AUTHORS)?,
+        tags: named_of(shelf, book, &TAGS)?,
         sensitive_content: names.collect::<rusqlite::Result<_>>()?,
     })
 }
@@ -161,10 +164,10 @@ fn read_row(row: &Row<'_>) -> rusqlite::Result<Option<(Book, bool)>> {
 }
 
 /// A book with its relations, when they are known. Marking it as read is the caller's.
-fn complete(connection: &Connection, found: (Book, bool)) -> rusqlite::Result<Book> {
+fn complete(shelf: Shelf<'_>, found: (Book, bool)) -> rusqlite::Result<Book> {
     let (mut book, known) = found;
     if known {
-        book.relations = Some(relations_of(connection, book.book_id.as_str())?);
+        book.relations = Some(relations_of(shelf, book.book_id.as_str())?);
     }
     Ok(book)
 }
@@ -173,53 +176,59 @@ fn complete(connection: &Connection, found: (Book, bool)) -> rusqlite::Result<Bo
 const TOUCH_BATCH: usize = 500;
 
 /// Marks the books as read just now, in as few statements as the limit on bound values allows.
-fn touch(connection: &Connection, books: &[Book]) -> rusqlite::Result<()> {
+fn touch(shelf: Shelf<'_>, books: &[Book]) -> rusqlite::Result<()> {
     for batch in books.chunks(TOUCH_BATCH) {
         let marks = vec!["?"; batch.len()].join(", ");
         let sql = format!(
-            "UPDATE content_books SET last_accessed_at = unixepoch() WHERE id IN ({marks})"
+            "UPDATE content_books SET last_accessed_at = unixepoch() \
+             WHERE owner = ? AND id IN ({marks})"
         );
         let ids = batch.iter().map(|book| book.book_id.as_str());
-        connection.execute(&sql, rusqlite::params_from_iter(ids))?;
+        let values = std::iter::once(shelf.owner).chain(ids);
+        shelf
+            .connection
+            .execute(&sql, rusqlite::params_from_iter(values))?;
     }
     Ok(())
 }
 
-/// The cached book, `None` when this device never saw it.
-pub(super) fn read(connection: &Connection, book: &BookId) -> rusqlite::Result<Option<Book>> {
-    let sql = format!("SELECT {COLUMNS} FROM content_books WHERE id = :id");
-    let found = connection
-        .query_row(&sql, named_params! {":id": book.as_str()}, read_row)
+/// The cached book, `None` when the owner never saw it on this device.
+pub(super) fn read(shelf: Shelf<'_>, book: &BookId) -> rusqlite::Result<Option<Book>> {
+    let sql = format!("SELECT {COLUMNS} FROM content_books WHERE owner = :owner AND id = :id");
+    let values = named_params! {":owner": shelf.owner, ":id": book.as_str()};
+    let found = shelf
+        .connection
+        .query_row(&sql, values, read_row)
         .optional()?;
     let book = found
         .flatten()
-        .map(|row| complete(connection, row))
+        .map(|row| complete(shelf, row))
         .transpose()?;
     if let Some(found) = &book {
-        touch(connection, std::slice::from_ref(found))?;
+        touch(shelf, std::slice::from_ref(found))?;
     }
     Ok(book)
 }
 
 /// The page of the cached books that match `query`, with the local totals. `None` when no book
-/// is cached at all, so that "nothing saved" is told from "no match".
-pub(super) fn page(
-    connection: &Connection,
-    query: &ListQuery,
-) -> rusqlite::Result<Option<BookPage>> {
-    let any = connection.query_row("SELECT EXISTS (SELECT 1 FROM content_books)", [], |row| {
-        row.get::<_, i64>(0)
-    })?;
+/// of the owner is cached at all, so that "nothing saved" is told from "no match".
+pub(super) fn page(shelf: Shelf<'_>, query: &ListQuery) -> rusqlite::Result<Option<BookPage>> {
+    let connection = shelf.connection;
+    let any = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM content_books WHERE owner = ?1)",
+        [shelf.owner],
+        |row| row.get::<_, i64>(0),
+    )?;
     if any == 0 {
         return Ok(None);
     }
-    let filter = clause(query);
+    let filter = clause(shelf.owner, query);
     let count = format!("SELECT COUNT(*) FROM content_books WHERE {}", filter.sql());
     let total: i64 =
         connection.query_row(&count, rusqlite::params_from_iter(filter.values()), |row| {
             row.get(0)
         })?;
-    let books = rows_of(connection, query)?;
+    let books = rows_of(shelf, query)?;
     let total = u32::try_from(total).unwrap_or(u32::MAX);
     Ok(Some(BookPage {
         books,
@@ -230,8 +239,8 @@ pub(super) fn page(
     }))
 }
 
-fn rows_of(connection: &Connection, query: &ListQuery) -> rusqlite::Result<Vec<Book>> {
-    let filter = clause(query);
+fn rows_of(shelf: Shelf<'_>, query: &ListQuery) -> rusqlite::Result<Vec<Book>> {
+    let filter = clause(shelf.owner, query);
     let sql = format!(
         "SELECT {COLUMNS} FROM content_books WHERE {} ORDER BY {} LIMIT ? OFFSET ?",
         filter.sql(),
@@ -245,15 +254,15 @@ fn rows_of(connection: &Connection, query: &ListQuery) -> rusqlite::Result<Vec<B
     let mut values = filter.values();
     values.push(Value::Integer(i64::from(query.effective_limit())));
     values.push(Value::Integer(i64::from(skipped)));
-    let mut statement = connection.prepare(&sql)?;
+    let mut statement = shelf.connection.prepare(&sql)?;
     let found = statement
         .query_map(rusqlite::params_from_iter(values), read_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let books = found
         .into_iter()
         .flatten()
-        .map(|row| complete(connection, row))
+        .map(|row| complete(shelf, row))
         .collect::<rusqlite::Result<Vec<_>>>()?;
-    touch(connection, &books)?;
+    touch(shelf, &books)?;
     Ok(books)
 }

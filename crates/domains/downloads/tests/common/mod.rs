@@ -174,7 +174,7 @@ impl CoverKeeper for Pins {
         Ok(0)
     }
 
-    fn clear_unreferenced(&self) -> Result<usize, CacheError> {
+    fn clear_unreferenced(&self, _reader: Option<&UserId>) -> Result<usize, CacheError> {
         Ok(0)
     }
 }

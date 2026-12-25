@@ -12,14 +12,17 @@ use gatuno_content::TextFormat;
 use gatuno_content::{Chapter, ChapterContent, ChapterKind, DocumentFormat, Manifest, PageImage};
 use gatuno_core::ChapterId;
 use gatuno_downloads::{
-    Availability, ByteCount, Damage, Downloaded, DownloadedFile, Opened, Reading, State,
-    StoreFailure, StoredManifests,
+    Availability, ByteCount, Damage, Downloaded, DownloadedFile, Downloads, Event, Opened, Reading,
+    State, StoreFailure, StoredManifests,
 };
 use gatuno_testkit::HttpMock;
 
 use common::raw::{self, Raw};
 use common::rig::{Rig, Setup, images, mount, on_runtime, rig, until};
-use common::{AKIRA, Server, book, chapter, name, write_file};
+use common::{
+    AKIRA, Fixture, Library, Pins, Server, Users, book, built_for, chapter, name, store, user,
+    write_file,
+};
 
 /// The manifests `content` would have stored.
 #[derive(Debug, Default)]
@@ -372,4 +375,70 @@ fn in_place(position: usize, file: &DownloadedFile) {
         expected.as_bytes()
     );
     assert_eq!(file.name().as_str(), format!("pages/{number:04}.webp"));
+}
+
+/// Manifests under which the user of the session changes while one is read: the cache of
+/// `content` then answers for the new user.
+#[derive(Debug)]
+struct Switching {
+    users: Arc<Users>,
+    answer: Option<Manifest>,
+}
+
+impl StoredManifests for Switching {
+    fn get(&self, _: &ChapterId) -> Result<Option<Manifest>, StoreFailure> {
+        self.users.sign_in(&user('2'));
+        Ok(self.answer.clone())
+    }
+}
+
+/// A chapter of one page that user 1 downloaded, and the session they are in.
+fn downloaded_by_one() -> (tempfile::TempDir, Arc<Downloads>, Arc<Users>) {
+    let users = Users::guest();
+    users.sign_in(&user('1'));
+    let (library, pins) = (Library::new(2), Arc::new(Pins::default()));
+    library.shelve(&book(AKIRA), &[chapter(1)]);
+    let directory = tempfile::tempdir().expect("directory");
+    let with = (directory.path(), Arc::clone(&users));
+    let downloads = built_for(store(), (&library, &pins), with);
+    let fixture = Fixture {
+        downloads,
+        library,
+        pins,
+        directory,
+    };
+    fixture.queue(&[1]);
+    fixture.report(1, Event::Started);
+    fixture.store_files(1, &[("pages/0001.webp", 6)]);
+    fixture.report(1, Event::Finished);
+    let Fixture {
+        downloads,
+        directory,
+        ..
+    } = fixture;
+    (directory, Arc::new(downloads), users)
+}
+
+#[test]
+fn a_change_of_user_while_the_manifest_is_read_neither_opens_nor_pauses_the_download() {
+    let held = Shelf::default();
+    held.keep(
+        1,
+        page_images(&[("https://cdn.example/1".to_owned(), None)]),
+    );
+    let found = held.get(&chapter(1)).expect("manifest");
+    for answer in [None, found] {
+        let (_directory, downloads, users) = downloaded_by_one();
+        assert_eq!(downloads.state(&chapter(1)), Ok(Some(State::Done)));
+        let switching = Switching {
+            users: Arc::clone(&users),
+            answer,
+        };
+        let reading = Reading::new(Arc::clone(&downloads), Arc::new(switching));
+
+        assert_eq!(opened(&reading, 1), Opened::NotDownloaded);
+
+        users.sign_in(&user('1'));
+        assert_eq!(downloads.state(&chapter(1)), Ok(Some(State::Done)));
+    }
 }

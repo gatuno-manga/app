@@ -31,6 +31,11 @@
 //! the receive timeout the caller gives, a typed [`ManifestFailure`], and the manifest cached
 //! when it arrives.
 //!
+//! Every cached row belongs to the user it was stored for, or to the guest, and a read answers
+//! with the rows of the user of the session only (#804): the reads by id too, whatever the wipe
+//! of a sign-out has or has not removed yet. A request answered from the cache after its user
+//! left is [`ContentError::Offline`].
+//!
 //! The tables are the crate's own migration set ([`Content::set`]); they live in the store
 //! directory, so a server change removes them with no code here.
 //! [`Covers`] pins the cover of a book for a named owner, which keeps the row too, and runs the
@@ -70,7 +75,8 @@ use crate::adapters::MIGRATIONS;
 pub struct Wiring {
     /// The open store, migrated with [`Content::set`].
     pub database: Arc<Database>,
-    /// The session whose scope a write to the cache is checked against.
+    /// The session whose user the cached rows are read for, and whose scope a write is checked
+    /// against.
     pub session: Arc<Session>,
     /// The client of the server.
     pub http: Arc<Http>,

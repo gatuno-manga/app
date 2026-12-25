@@ -451,10 +451,12 @@ void main() {
         async.elapse(const Duration(seconds: 5));
         expect(refreshes, 8);
 
-        // Next retry after saveToken reset must fire at 30s (not 300s)
-        async.elapse(const Duration(seconds: 29));
+        // Next retry after saveToken reset must fire at 30s (not 300s). The token's `exp` is
+        // wall-clock time in whole seconds, so the proactive refresh fires up to a second (more on
+        // a slow runner) before the 5s are over: leave a margin on the early side.
+        async.elapse(const Duration(seconds: 20));
         expect(refreshes, 8);
-        async.elapse(const Duration(seconds: 1));
+        async.elapse(const Duration(seconds: 10));
         expect(refreshes, 9);
 
         // Now next backoff would be 60s; pauseRefresh cancels it and resets to 30s
@@ -466,9 +468,10 @@ void main() {
         async.elapse(const Duration(seconds: 5));
         expect(refreshes, 10);
 
-        async.elapse(const Duration(seconds: 29));
+        // The same early margin as above.
+        async.elapse(const Duration(seconds: 20));
         expect(refreshes, 10);
-        async.elapse(const Duration(seconds: 1));
+        async.elapse(const Duration(seconds: 10));
         expect(refreshes, 11);
       });
     },

@@ -62,7 +62,7 @@ impl ServerBooks {
         let read = read_through(
             || self.fetch_page(query),
             // A cache that cannot be read counts as nothing cached.
-            || Ok(self.cache.read_page(query).unwrap_or(None)),
+            || Ok(self.cache.page_for(&scope, query).unwrap_or(None)),
             // A write that fails is logged by the cache; the page is still good.
             |page| self.cache.store_page(&scope, page).or(Ok(())),
         )
@@ -74,7 +74,7 @@ impl ServerBooks {
         let scope = self.cache.scope();
         let read = read_through(
             || self.fetch_book(book),
-            || Ok(self.cache.read_book(book).unwrap_or(None)),
+            || Ok(self.cache.book_for(&scope, book).unwrap_or(None)),
             |book| self.cache.store_book(&scope, book).or(Ok(())),
         )
         .await;

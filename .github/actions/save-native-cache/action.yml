@@ -1,5 +1,5 @@
 name: Save the native Gradle cache
-description: "Saves the Gradle and Robolectric dependency cache restored by setup-native. Run it with `if: always()` as the last step of a job, so a job that failed on a download still keeps what it fetched (#670, #721)."
+description: "Saves the Gradle and Robolectric dependency cache restored by setup-native. Run it as the last step of a job, on a push and on any failure, so a job that failed on a download still keeps what it fetched (#670, #721)."
 
 inputs:
   key:
