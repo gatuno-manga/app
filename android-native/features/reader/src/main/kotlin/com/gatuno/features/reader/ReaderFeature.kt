@@ -35,5 +35,13 @@ private fun ReaderScreenHost(context: ScreenContext) {
     val theme by viewModel.theme.collectAsState()
     val navigator = context.navigator
     val actions = remember(viewModel, navigator) { ReaderActions(viewModel::retry, navigator::back) }
-    ReaderFrame(state = state, theme = theme, actions = actions, slots = ReaderSlots())
+    ReaderFrame(
+        state = state,
+        theme = theme,
+        actions = actions,
+        slots =
+            ReaderSlots(document = {
+                DocumentPlaceholder(it, actions.onBack)
+            }),
+    )
 }
