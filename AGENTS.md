@@ -113,6 +113,7 @@ docs/                      Reports, checklists, decisions (ADRs), parity/ (check
 tool/                      Repository scripts (design token check) and the
                            gatuno_lints analyzer plugin
 android-native/            New stack, Kotlin: :app, :core, :feature-api, :testing,
+                           :device-tests (drives the installed app from outside),
                            features/<name>/, detekt-rules/, build-logic/
 crates/                    New stack, Rust: core/ (registration contract),
                            features/<name>/, ffi/ (UniFFI), testkit/, uniffi-bindgen/
