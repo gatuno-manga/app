@@ -296,8 +296,8 @@ impl Records for Unreadable {
         self.inner.all()
     }
 
-    fn held(&self) -> Result<Vec<Record>, StoreFailure> {
-        self.inner.held()
+    fn waiting(&self) -> Result<Vec<Record>, StoreFailure> {
+        self.inner.waiting()
     }
 
     fn save(&self, record: &Record) -> Result<(), StoreFailure> {

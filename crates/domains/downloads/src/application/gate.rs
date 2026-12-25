@@ -60,7 +60,7 @@ impl Shared {
     /// [`Shared::gate`] for the held chapters of the user of the session alone: a chapter that is
     /// ready or running is of a run.
     pub(super) fn gate_held(&self, server: Link) {
-        let held = self.downloads.ports.records.held();
+        let held = self.downloads.ports.records.waiting();
         self.gate(&held.unwrap_or_default(), server);
     }
 

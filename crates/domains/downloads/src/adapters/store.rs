@@ -317,7 +317,7 @@ impl Records for StoredRecords {
         self.query(&sql, &[owner.as_text()])
     }
 
-    fn held(&self) -> Result<Vec<Record>, StoreFailure> {
+    fn waiting(&self) -> Result<Vec<Record>, StoreFailure> {
         let sql = format!("{SELECT} WHERE owner = ?1 AND waiting IS NOT NULL ORDER BY seq");
         let owner = self.owner();
         self.query(&sql, &[owner.as_text()])

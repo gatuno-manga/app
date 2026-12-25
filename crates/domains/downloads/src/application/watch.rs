@@ -6,7 +6,7 @@
 //! value is not the one it last gave.
 
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tokio::sync::watch;
 
@@ -14,11 +14,14 @@ use tokio::sync::watch;
 pub(super) type Reader<T> = Arc<dyn Fn() -> Option<T> + Send + Sync>;
 
 /// A watchable value: the current one at any time, and the next one when it changes.
-#[derive(Clone)]
+///
+/// A change is one from the value this handle gave last, by [`Watch::current`] or by
+/// [`Watch::changed`]. A handle that compared with the value it was made with instead lost the
+/// change back to that value, and its reader kept showing the one in between (#762, #852).
 pub struct Watch<T> {
     revision: watch::Receiver<u64>,
     read: Reader<T>,
-    seen: T,
+    given: Mutex<T>,
 }
 
 impl<T> fmt::Debug for Watch<T> {
@@ -27,49 +30,60 @@ impl<T> fmt::Debug for Watch<T> {
     }
 }
 
+impl<T: Clone> Clone for Watch<T> {
+    fn clone(&self) -> Self {
+        Self {
+            revision: self.revision.clone(),
+            read: Arc::clone(&self.read),
+            given: Mutex::new(self.last().clone()),
+        }
+    }
+}
+
+impl<T> Watch<T> {
+    fn last(&self) -> MutexGuard<'_, T> {
+        self.given.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
 impl<T: Clone + PartialEq + Send + Sync + Default> Watch<T> {
     pub(super) fn new(revision: watch::Receiver<u64>, read: Reader<T>) -> Self {
-        let seen = read().unwrap_or_default();
+        let given = Mutex::new(read().unwrap_or_default());
         Self {
             revision,
             read,
-            seen,
+            given,
         }
     }
 
-    /// The current value; the last one read when the store cannot answer.
+    /// The current value; the last one given when the store cannot answer. The next
+    /// [`Watch::changed`] is a change from it.
     #[must_use]
     pub fn current(&self) -> T {
-        (self.read)().unwrap_or_else(|| self.seen.clone())
-    }
-
-    /// Reads the value again for a reason that is no write to a record, such as another user of the
-    /// session, and returns it. The next [`Watch::changed`] is a change from this value: a caller
-    /// that hands out [`Watch::current`] instead loses the change back to the value it gave
-    /// before (#762).
-    pub fn refresh(&mut self) -> T {
-        self.seen = self.current();
-        self.seen.clone()
+        let value = (self.read)().unwrap_or_else(|| self.last().clone());
+        self.last().clone_from(&value);
+        value
     }
 
     /// Waits for the next change and returns the value then. `None` when the object is gone.
     pub async fn changed(&mut self) -> Option<T> {
-        let value = next(&mut self.revision, &self.read, &self.seen).await?;
-        self.seen.clone_from(&value);
-        Some(value)
+        next(self).await
+    }
+
+    /// The value now, when it is not the one given last; it is the one given last from then on.
+    fn newer(&self) -> Option<T> {
+        let read = (self.read)()?;
+        let before = std::mem::replace(&mut *self.last(), read.clone());
+        (before != read).then_some(read)
     }
 }
 
-/// Waits until the value read differs from `seen`.
-async fn next<T: PartialEq + Send + Sync>(
-    revision: &mut watch::Receiver<u64>,
-    read: &Reader<T>,
-    seen: &T,
-) -> Option<T> {
+/// Waits until the value read is not the one given last.
+async fn next<T: Clone + PartialEq + Send + Sync + Default>(watched: &mut Watch<T>) -> Option<T> {
     let mut found = None;
     while found.is_none() {
-        revision.changed().await.ok()?;
-        found = read().filter(|value| value != seen);
+        watched.revision.changed().await.ok()?;
+        found = watched.newer();
     }
     found
 }
@@ -83,7 +97,7 @@ mod tests {
     use super::{Arc, Reader, Watch, watch};
 
     #[test]
-    fn a_change_back_to_the_value_given_before_a_refresh_is_told() {
+    fn a_change_back_to_the_value_before_the_current_one_was_given_is_told() {
         let value = Arc::new(AtomicU32::new(1));
         let source = Arc::clone(&value);
         let read: Reader<u32> = Arc::new(move || Some(source.load(Ordering::SeqCst)));
@@ -91,7 +105,7 @@ mod tests {
         let mut watched = Watch::new(revision.subscribe(), read);
 
         value.store(0, Ordering::SeqCst);
-        assert_eq!(watched.refresh(), 0);
+        assert_eq!(watched.current(), 0);
         value.store(1, Ordering::SeqCst);
         revision.send_modify(|count| *count += 1);
         drop(revision);

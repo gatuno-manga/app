@@ -84,7 +84,7 @@ pub trait Records: Send + Sync + fmt::Debug {
     ///
     /// # Errors
     /// [`StoreFailure`] when the store could not answer.
-    fn held(&self) -> Result<Vec<Record>, StoreFailure>;
+    fn waiting(&self) -> Result<Vec<Record>, StoreFailure>;
 
     /// Writes the record whole, under its own owner, its files with it. A chapter keeps its place
     /// in the queue, and the record another owner has of it is left alone (#765).
