@@ -3,11 +3,11 @@
 use std::sync::Arc;
 
 use gatuno_content::{BookType as Cached, Content};
-use gatuno_core::ChapterId;
+use gatuno_core::{BookId, ChapterId};
 use gatuno_device::{Device, Network, NetworkKind, Watch as NetworkWatch};
 use gatuno_preferences::{BookType, DownloadRules, Settings, Watch as RulesWatch};
 
-use crate::domain::{Bearer, Kinds, Policy, PolicyWatch, PortFuture, Terms};
+use crate::domain::{Bearer, Kinds, Policy, PolicyWatch, PortFuture, Records, Terms};
 
 const fn bearer_of(kind: NetworkKind) -> Bearer {
     match kind {
@@ -78,16 +78,28 @@ impl PolicyWatch for Watching {
 }
 
 /// The book types of the cache of `content`.
+///
+/// A chapter the check of new chapters queued is not in that cache, so its book is read from its
+/// record (#570): the rule of its type applies from the first file.
 #[derive(Debug, Clone)]
 pub struct ContentKinds {
     content: Arc<Content>,
+    records: Arc<dyn Records>,
 }
 
 impl ContentKinds {
-    /// The kinds over the content object.
+    /// The kinds over the content object and the records of the downloads.
     #[must_use]
-    pub const fn new(content: Arc<Content>) -> Self {
-        Self { content }
+    pub const fn new(content: Arc<Content>, records: Arc<dyn Records>) -> Self {
+        Self { content, records }
+    }
+
+    fn book_of(&self, chapter: &ChapterId) -> Option<BookId> {
+        let cached = self.content.chapter(chapter).ok().flatten();
+        let recorded = || self.records.get(chapter).ok().flatten();
+        cached
+            .map(|each| each.book_id)
+            .or_else(|| recorded().map(|each| each.book))
     }
 }
 
@@ -105,8 +117,9 @@ const fn kind_of(cached: Cached) -> BookType {
 /// [`BookType::Other`], so such a chapter follows the "other" rule, as an untyped book does.
 impl Kinds for ContentKinds {
     fn book_type_of(&self, chapter: &ChapterId) -> BookType {
-        let book = self.content.chapter(chapter).ok().flatten();
-        let book = book.and_then(|each| self.content.book(&each.book_id).ok().flatten());
+        let book = self
+            .book_of(chapter)
+            .and_then(|each| self.content.book(&each).ok().flatten());
         book.and_then(|each| each.book_type)
             .map_or(BookType::Other, kind_of)
     }

@@ -943,6 +943,29 @@ and it blocks #496.
   passed (`DOWN-O3`, `DOWN-G3`); that run lets go of what it can and ends by
   itself when nothing is ready. Every `QueueEnd` is mapped in the
   Worker: `SessionChanged` retries, the rest succeed.
+- **Automatic download of new chapters** (#570). The `downloads` object holds
+  one more crate object, `AutoDownload`. The per-book value (`DOWN-C14`) is a
+  row of `downloads_auto` of the owner (migration 3), with the chapters seen in
+  `downloads_seen`; both are in the store directory, so a sign-out keeps them
+  and a server change wipes them. A turn-on has a number that is never reused,
+  so a check that read a book before it was turned off, or off and on again,
+  finds the book stale and writes nothing. A check lists up to 50 books per
+  GraphQL request, the least recently checked first, through
+  `Http::graphql_partial`, which returns the `data` beside `errors`: a book whose
+  `chapters` did not resolve is left out like a book the server did not return,
+  and the others are used. A new ready chapter is queued with its book given (its
+  rows may not be in `content` yet) and then recorded, so a failure in between
+  leaves it new; a chapter with a record is only recorded. The crate follows
+  the lifecycle of `device` and the reachability of `http` itself: it checks at
+  start, on foreground and when the server is reachable again, unless a check
+  started in the last hour; an unreachable server does nothing and does not count
+  as tried. The periodic Worker calls `check_new_chapters` (8 minute budget, no
+  hour rule, nothing when signed out or with no server); `stop` and
+  `stop_check` end a check before its next book. The shell follows the value
+  `subscribe_periodic_check` and schedules one unique periodic work every 6
+  hours on a connected network while it is `Needed`, and cancels it when it is
+  `NotNeeded`. The rule of a book type is read from the cache of `content`, or
+  from the record of the chapter when `content` does not have it.
 - **A queue is of a user** (#761). A record of `gatuno-downloads` has an
   `owner` column (the word `guest` or the user id, as the progress crate keys
   its rows; migration 2, rows from before it are the guest's). New records take

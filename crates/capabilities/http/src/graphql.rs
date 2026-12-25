@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::client::Http;
 use crate::constants::endpoint;
 use crate::error::HttpError;
+use crate::response::Response;
 
 /// The media type of the request body and of the answer asked for.
 const JSON: &str = "application/json";
@@ -57,17 +58,64 @@ impl Http {
         V: Serialize + Sync + ?Sized,
         T: DeserializeOwned,
     {
+        let response = self.post_call(query, variables).await?;
+        decode(response.body())
+    }
+
+    /// [`Http::graphql`] for a caller that can use the part of the data an answer with errors
+    /// carries: the one that asks for many records in one call, where one failing resolver must
+    /// not fail the others (#570). The answer says whether it was whole.
+    ///
+    /// The call fails like [`Http::graphql`], except that an answer that lists errors beside
+    /// data of the type asked for is a result. Errors with no such data are still
+    /// [`HttpError::Graphql`].
+    ///
+    /// # Errors
+    /// As [`Http::graphql`].
+    pub async fn graphql_partial<V, T>(
+        &self,
+        query: &str,
+        variables: &V,
+    ) -> Result<Answer<T>, HttpError>
+    where
+        V: Serialize + Sync + ?Sized,
+        T: DeserializeOwned,
+    {
+        let response = self.post_call(query, variables).await?;
+        decode_partial(response.body())
+    }
+
+    async fn post_call<V>(&self, query: &str, variables: &V) -> Result<Response, HttpError>
+    where
+        V: Serialize + Sync + ?Sized,
+    {
         let body = encode(query, variables)?;
-        let response = self
-            .post(endpoint::GRAPHQL)
+        self.post(endpoint::GRAPHQL)
             .header("content-type", JSON)
             .header("accept", JSON)
             .body(body)
             .refusal_in_body()
             .send()
-            .await?;
-        decode(response.body())
+            .await
     }
+}
+
+/// Whether an answer was whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Resolved {
+    /// The answer lists no error.
+    Whole,
+    /// The answer lists errors beside its data: some of the data may be missing or `null`.
+    Partial,
+}
+
+/// The data of an answer of [`Http::graphql_partial`], and whether it was whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answer<T> {
+    /// The `data` member.
+    pub data: T,
+    /// Whether the answer listed errors.
+    pub resolved: Resolved,
 }
 
 fn encode<V: Serialize + ?Sized>(query: &str, variables: &V) -> Result<Bytes, HttpError> {
@@ -81,15 +129,35 @@ fn is_object(body: &[u8]) -> bool {
     body.trim_ascii_start().first() == Some(&b'{')
 }
 
-fn decode<T: DeserializeOwned>(body: &[u8]) -> Result<T, HttpError> {
+/// Reads the `errors` of an answer; the answer must be a JSON object.
+fn resolved_of(body: &[u8]) -> Result<Resolved, HttpError> {
     let object = Some(body).filter(|bytes| is_object(bytes));
     let listed: Errors = object
         .and_then(|bytes| serde_json::from_slice(bytes).ok())
         .ok_or(HttpError::Malformed)?;
-    if listed.errors.is_some_and(|errors| !errors.is_empty()) {
-        return Err(HttpError::Graphql);
+    let failed = listed.errors.is_some_and(|errors| !errors.is_empty());
+    Ok(if failed {
+        Resolved::Partial
+    } else {
+        Resolved::Whole
+    })
+}
+
+fn decode<T: DeserializeOwned>(body: &[u8]) -> Result<T, HttpError> {
+    match resolved_of(body)? {
+        Resolved::Partial => Err(HttpError::Graphql),
+        Resolved::Whole => serde_json::from_slice(body)
+            .map(|answer: Data<T>| answer.data)
+            .map_err(|_| HttpError::Malformed),
     }
-    serde_json::from_slice(body)
-        .map(|answer: Data<T>| answer.data)
-        .map_err(|_| HttpError::Malformed)
+}
+
+fn decode_partial<T: DeserializeOwned>(body: &[u8]) -> Result<Answer<T>, HttpError> {
+    let resolved = resolved_of(body)?;
+    let read = serde_json::from_slice(body).map(|answer: Data<T>| answer.data);
+    match (read, resolved) {
+        (Ok(data), _) => Ok(Answer { data, resolved }),
+        (Err(_), Resolved::Partial) => Err(HttpError::Graphql),
+        (Err(_), Resolved::Whole) => Err(HttpError::Malformed),
+    }
 }

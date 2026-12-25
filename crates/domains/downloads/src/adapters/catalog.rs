@@ -55,6 +55,11 @@ impl Catalog for ContentCatalog {
         Ok(found.map(|each| each.book_id))
     }
 
+    fn knows_book(&self, book: &BookId) -> Result<bool, StoreFailure> {
+        let found = self.content.book(book).map_err(|_| StoreFailure)?;
+        Ok(found.is_some())
+    }
+
     fn page<'port>(
         &'port self,
         book: &'port BookId,

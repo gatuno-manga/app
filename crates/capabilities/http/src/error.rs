@@ -57,7 +57,7 @@ pub enum HttpError {
     #[error("deadline exceeded")]
     DeadlineExceeded,
     /// The server answered a GraphQL call with a list of errors. Any data beside them is
-    /// dropped.
+    /// dropped, unless the call was [`crate::Http::graphql_partial`].
     #[error("the GraphQL answer lists errors")]
     Graphql,
     /// The server answered 2xx with a body that is not the answer asked for.

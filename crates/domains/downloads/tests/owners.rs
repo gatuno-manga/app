@@ -298,6 +298,10 @@ impl Catalog for Failing {
         (*seen == 1).then(|| Some(book(AKIRA))).ok_or(StoreFailure)
     }
 
+    fn knows_book(&self, _: &BookId) -> Result<bool, StoreFailure> {
+        Ok(false)
+    }
+
     fn page<'port>(
         &'port self,
         _: &'port BookId,

@@ -1,5 +1,8 @@
 package com.gatuno.app.background
 
+import com.gatuno.core.ffi.CheckEnd
+import com.gatuno.core.ffi.PeriodicCheck
+import com.gatuno.core.ffi.PeriodicCheckListener
 import com.gatuno.core.ffi.QueueEnd
 import com.gatuno.core.ffi.QueueSummary
 import com.gatuno.core.ffi.QueueSummaryListener
@@ -25,10 +28,32 @@ internal class ScriptedDownloads(
     private val ending = CompletableDeferred<QueueEnd>()
     val calls = mutableListOf<String>()
     val workListeners = mutableListOf<QueueWorkListener>()
+    val periodicListeners = mutableListOf<PeriodicCheckListener>()
+    private val checking = CompletableDeferred<CheckEnd>()
 
     /** Ends the run with [end]. */
     fun finish(end: QueueEnd) {
         ending.complete(end)
+    }
+
+    /** Ends the check for new chapters with [end]. */
+    fun finishCheck(end: CheckEnd) {
+        checking.complete(end)
+    }
+
+    override suspend fun checkNewChapters(): CheckEnd {
+        calls += "checkNewChapters"
+        return checking.await()
+    }
+
+    override fun stopCheck() {
+        calls += "stopCheck"
+    }
+
+    override fun subscribePeriodicCheck(listener: PeriodicCheckListener): Subscription {
+        periodicListeners += listener
+        listener.value(PeriodicCheck.NOT_NEEDED)
+        return FakeSubscription()
     }
 
     override suspend fun runQueue(): QueueEnd {

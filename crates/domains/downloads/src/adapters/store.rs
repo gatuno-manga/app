@@ -24,6 +24,12 @@ use crate::domain::{
 /// Version 2 puts the owner on the row (#761): the word `guest` or the user id, as the progress
 /// crate keys its rows. A row written before it belongs to the guest, since that is who the
 /// queue ran for in every release that had no owner.
+///
+/// Version 3 is the automatic download of new chapters (#570): `downloads_auto` is the per-book
+/// value, one row per owner and book with automatic download on, where `seq` is its turn-on (it is
+/// never reused, so a book turned off and on again is another one), `baseline` says whether the
+/// chapters that existed at the turn-on are recorded and `checked` orders the books for the check,
+/// 0 for never; `downloads_seen` is the ledger of the chapters seen, which goes with its book.
 pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
@@ -52,6 +58,20 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 2,
         sql: "ALTER TABLE downloads_chapters ADD COLUMN owner TEXT NOT NULL DEFAULT 'guest'; \
               CREATE INDEX downloads_chapters_owner ON downloads_chapters (owner);",
+    },
+    Migration {
+        version: 3,
+        sql: "CREATE TABLE downloads_auto (\
+              seq INTEGER PRIMARY KEY AUTOINCREMENT, \
+              owner TEXT NOT NULL, \
+              book_id TEXT NOT NULL, \
+              baseline INTEGER NOT NULL DEFAULT 0 CHECK (baseline IN (0, 1)), \
+              checked INTEGER NOT NULL DEFAULT 0, \
+              UNIQUE (owner, book_id)); \
+          CREATE TABLE downloads_seen (\
+              auto_seq INTEGER NOT NULL REFERENCES downloads_auto (seq) ON DELETE CASCADE, \
+              chapter_id TEXT NOT NULL, \
+              PRIMARY KEY (auto_seq, chapter_id));",
     },
 ];
 

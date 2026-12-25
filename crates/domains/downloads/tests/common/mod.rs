@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
+pub mod auto;
 pub mod fakes;
 pub mod raw;
 pub mod rig;
@@ -126,6 +127,10 @@ impl Library {
 impl Catalog for Library {
     fn book_of(&self, chapter: &ChapterId) -> Result<Option<BookId>, StoreFailure> {
         Ok(locked(&self.shelf).books.get(chapter).cloned())
+    }
+
+    fn knows_book(&self, book: &BookId) -> Result<bool, StoreFailure> {
+        Ok(locked(&self.shelf).lists.contains_key(book))
     }
 
     fn page<'port>(

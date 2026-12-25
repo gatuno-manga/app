@@ -120,6 +120,10 @@ impl Catalog for Wiped {
         Ok((seen == 0).then(|| book(AKIRA)))
     }
 
+    fn knows_book(&self, _: &BookId) -> Result<bool, StoreFailure> {
+        Ok(false)
+    }
+
     fn page<'port>(
         &'port self,
         _: &'port BookId,

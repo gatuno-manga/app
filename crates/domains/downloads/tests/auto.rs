@@ -1,0 +1,460 @@
+//! The automatic download of new chapters (#570): the per-book value, the ledger of the chapters
+//! seen, the check and what makes it due.
+//!
+//! The real `gatuno-http` over the scripted transport of `test-support`, which answers the check
+//! request and records it, the real `gatuno-session` over the fake secret store, the in-memory
+//! store, and the paused-time runner for the rules about time.
+
+#![cfg(test)]
+
+pub mod common;
+
+use std::time::Duration;
+
+use gatuno_core::{BookId, ChapterId};
+use gatuno_device::{AppState, ElapsedRealtime};
+use gatuno_downloads::{
+    BATCH, Baseline, Known, Listed, Outcome, Readiness, Request, STALE_AFTER, Selection, Setting,
+    Since, State, Tracked, WORKER_BUDGET, Wanted, decide,
+};
+use gatuno_http::Reachability;
+use gatuno_testkit::block_on_paused;
+
+use common::auto::{Address, Check, Resolver, Scraping, Sign, build, check, numbered};
+use common::{Users, chapter, run, user};
+
+const READY: Scraping = Scraping::Ready;
+
+fn queued(check: &Check) -> Vec<u32> {
+    (1..=40)
+        .filter(|number| {
+            check
+                .downloads
+                .state(&chapter(*number))
+                .expect("state")
+                .is_some()
+        })
+        .collect()
+}
+
+#[test]
+fn turning_it_on_downloads_nothing_and_records_what_exists_as_seen() {
+    run(async {
+        let rig = check();
+        let akira = numbered(1);
+        rig.publish(&akira, &[(1, READY), (2, READY), (3, READY)]);
+        assert_eq!(rig.auto.setting(&akira), Ok(Setting::Disabled));
+        rig.auto.set(&akira, Setting::Enabled).await.expect("set");
+        assert_eq!(rig.auto.setting(&akira), Ok(Setting::Enabled));
+        assert!(queued(&rig).is_empty());
+        rig.publish(&akira, &[(1, READY), (2, READY), (3, READY), (4, READY)]);
+        assert_eq!(rig.auto.check_book(&akira).await, Outcome::Done(1));
+        assert_eq!(queued(&rig), vec![4]);
+    });
+}
+
+#[test]
+fn a_new_ready_chapter_is_queued_and_one_still_scraping_waits_for_the_next_check() {
+    run(async {
+        let rig = check();
+        let akira = numbered(1);
+        rig.publish(&akira, &[(1, READY)]);
+        rig.auto.set(&akira, Setting::Enabled).await.expect("set");
+        rig.publish(&akira, &[(1, READY), (2, READY), (3, Scraping::Running)]);
+        assert_eq!(rig.auto.check_within(WORKER_BUDGET).await, Outcome::Done(1));
+        assert_eq!(queued(&rig), vec![2]);
+        rig.publish(&akira, &[(1, READY), (2, READY), (3, READY)]);
+        assert_eq!(rig.auto.check_within(WORKER_BUDGET).await, Outcome::Done(1));
+        assert_eq!(queued(&rig), vec![2, 3]);
+        assert_eq!(rig.auto.check_within(WORKER_BUDGET).await, Outcome::Done(0));
+    });
+}
+
+#[test]
+fn a_new_chapter_that_already_has_a_download_is_only_recorded_never_resumed() {
+    run(async {
+        let rig = check();
+        let akira = numbered(1);
+        rig.publish(&akira, &[(1, READY)]);
+        rig.auto.set(&akira, Setting::Enabled).await.expect("set");
+        rig.publish(&akira, &[(1, READY), (2, READY)]);
+        let by_hand = Selection::Chapters(vec![chapter(2)]);
+        rig.downloads
+            .apply(Request::Download, &by_hand)
+            .await
+            .expect("queue");
+        rig.downloads
+            .apply(Request::Pause, &by_hand)
+            .await
+            .expect("pause");
+        assert_eq!(rig.auto.check_within(WORKER_BUDGET).await, Outcome::Done(0));
+        assert_eq!(rig.downloads.state(&chapter(2)), Ok(Some(State::Paused)));
+        // It was recorded: once the download is deleted the check does not queue it again.
+        rig.downloads
+            .apply(Request::Delete, &by_hand)
+            .await
+            .expect("delete");
+        assert_eq!(rig.auto.check_within(WORKER_BUDGET).await, Outcome::Done(0));
+        assert!(queued(&rig).is_empty());
+    });
+}
+
+#[test]
+fn up_to_fifty_books_go_in_one_request_least_recently_checked_first() {
+    run(async {
+        let rig = check();
+        let total = 120_u32;
+        enable_many(&rig, total).await;
+        let before = rig.server.asked().len();
+        assert_eq!(rig.auto.check_within(WORKER_BUDGET).await, Outcome::Done(0));
+        let asked = rig.server.asked();
+        let sizes: Vec<usize> = asked.iter().skip(before).map(Vec::len).collect();
+        assert_eq!(sizes, vec![BATCH, BATCH, 20]);
+        // Every book was checked by `set`, in the order of its turn-on; the full check goes on
+        // from the one checked first.
+        let first = asked.get(before).and_then(|ids| ids.first());
+        assert_eq!(first.map(String::as_str), Some(numbered(1).as_str()));
+    });
+}
+
+#[test]
+fn a_book_never_checked_goes_before_one_checked_before() {
+    run(async {
+        let rig = check();
+        let (older, newer) = (numbered(1), numbered(2));
+        rig.publish(&older, &[(1, READY)]);
+        rig.publish(&newer, &[(1, READY)]);
+        rig.auto.set(&older, Setting::Enabled).await.expect("set");
+        rig.ledger.turn_on(&newer).expect("on");
+        assert_eq!(rig.auto.check_within(WORKER_BUDGET).await, Outcome::Done(0));
+        let asked = rig.server.asked();
+        let last = asked.last().expect("asked");
+        assert_eq!(
+            last,
+            &vec![newer.as_str().to_owned(), older.as_str().to_owned()]
+        );
+    });
+}
+
+#[test]
+fn a_book_whose_chapters_fail_to_resolve_does_not_fail_the_others() {
+    run(async {
+        let rig = check();
+        let (good, bad) = (numbered(1), numbered(2));
+        rig.publish(&good, &[(1, READY)]);
+        rig.publish(&bad, &[(11, READY)]);
+        rig.auto.set(&good, Setting::Enabled).await.expect("set");
+        rig.auto.set(&bad, Setting::Enabled).await.expect("set");
+        rig.publish(&good, &[(1, READY), (2, READY)]);
+        rig.publish(&bad, &[(11, READY), (12, READY)]);
+        rig.server.resolve(&bad, Resolver::Fails);
+        assert_eq!(rig.auto.check_within(WORKER_BUDGET).await, Outcome::Done(1));
+        assert_eq!(queued(&rig), vec![2]);
+        // Its chapters came back: the one it missed is still new.
+        rig.server.resolve(&bad, Resolver::Works);
+        assert_eq!(rig.auto.check_within(WORKER_BUDGET).await, Outcome::Done(1));
+        assert_eq!(queued(&rig), vec![2, 12]);
+    });
+}
+
+#[test]
+fn nothing_happens_signed_out_or_with_no_server() {
+    run(async {
+        let signed_out = build(Sign::SignedOut, Address::Set, None);
+        assert_eq!(
+            signed_out.auto.check_within(WORKER_BUDGET).await,
+            Outcome::SignedOut
+        );
+        let no_server = build(Sign::SignedIn, Address::Missing, None);
+        assert_eq!(
+            no_server.auto.check_within(WORKER_BUDGET).await,
+            Outcome::NoServer
+        );
+        assert!(signed_out.server.asked().is_empty());
+        assert!(no_server.server.asked().is_empty());
+    });
+}
+
+#[test]
+fn an_unreachable_server_is_not_asked_and_the_check_is_not_counted_as_tried() {
+    block_on_paused(async {
+        let rig = check();
+        let akira = numbered(1);
+        rig.publish(&akira, &[(1, READY)]);
+        rig.ledger.turn_on(&akira).expect("on");
+        rig.http.set_reachability(Reachability::Unreachable);
+        assert_eq!(rig.auto.check_if_stale(STALE_AFTER).await, Outcome::Offline);
+        assert!(rig.server.asked().is_empty());
+        // Not counted as tried: the check runs at once when the server answers again.
+        rig.http.set_reachability(Reachability::Reachable);
+        assert_eq!(rig.auto.check_if_stale(STALE_AFTER).await, Outcome::Done(0));
+        assert_eq!(rig.server.asked().len(), 1);
+    })
+    .expect("runtime");
+}
+
+#[test]
+fn a_check_is_skipped_when_one_ran_in_the_last_hour() {
+    block_on_paused(async {
+        let rig = check();
+        let akira = numbered(1);
+        rig.publish(&akira, &[(1, READY)]);
+        rig.ledger.turn_on(&akira).expect("on");
+        assert_eq!(rig.auto.check_if_stale(STALE_AFTER).await, Outcome::Done(0));
+        tokio::time::advance(Duration::from_mins(59)).await;
+        assert_eq!(rig.auto.check_if_stale(STALE_AFTER).await, Outcome::Skipped);
+        tokio::time::advance(Duration::from_mins(2)).await;
+        assert_eq!(rig.auto.check_if_stale(STALE_AFTER).await, Outcome::Done(0));
+        assert_eq!(rig.server.asked().len(), 2);
+        // The Worker does not wait for the hour.
+        assert_eq!(rig.auto.check_within(WORKER_BUDGET).await, Outcome::Done(0));
+    })
+    .expect("runtime");
+}
+
+/// Publishes `total` books of one chapter each and turns them on, one after the other.
+async fn enable_many(rig: &Check, total: u32) {
+    for number in 1..=total {
+        let each = numbered(number);
+        rig.publish(&each, &[(1, READY)]);
+        rig.auto.set(&each, Setting::Enabled).await.expect("set");
+    }
+}
+
+async fn settle() {
+    tokio::time::sleep(Duration::from_millis(50)).await;
+}
+
+/// The device comes to the foreground, after a moment in the background.
+fn foreground(rig: &Check, millis: u64) {
+    rig.device
+        .set_lifecycle(AppState::Foreground, ElapsedRealtime::from_millis(millis));
+}
+
+#[test]
+fn a_check_runs_at_start_and_on_foreground_once_the_hour_is_up() {
+    block_on_paused(async {
+        let rig = check();
+        let akira = numbered(1);
+        rig.publish(&akira, &[(1, READY)]);
+        rig.ledger.turn_on(&akira).expect("on");
+        let _following = rig.auto.follow();
+        settle().await;
+        assert_eq!(rig.server.asked().len(), 1);
+        // Inside the hour: a foreground is skipped.
+        foreground(&rig, 2);
+        settle().await;
+        assert_eq!(rig.server.asked().len(), 1);
+        tokio::time::advance(Duration::from_mins(61)).await;
+        foreground(&rig, 3);
+        settle().await;
+        assert_eq!(rig.server.asked().len(), 2);
+    })
+    .expect("runtime");
+}
+
+#[test]
+fn a_check_runs_when_the_server_is_reachable_again_and_not_when_it_goes_away() {
+    block_on_paused(async {
+        let rig = check();
+        let akira = numbered(1);
+        rig.publish(&akira, &[(1, READY)]);
+        rig.ledger.turn_on(&akira).expect("on");
+        let _following = rig.auto.follow();
+        settle().await;
+        tokio::time::advance(Duration::from_mins(61)).await;
+        rig.http.set_reachability(Reachability::Unreachable);
+        settle().await;
+        assert_eq!(rig.server.asked().len(), 1);
+        rig.http.set_reachability(Reachability::Reachable);
+        settle().await;
+        assert_eq!(rig.server.asked().len(), 2);
+    })
+    .expect("runtime");
+}
+
+#[test]
+fn dropping_the_following_ends_the_checks() {
+    block_on_paused(async {
+        let rig = check();
+        let akira = numbered(1);
+        rig.publish(&akira, &[(1, READY)]);
+        rig.ledger.turn_on(&akira).expect("on");
+        let following = rig.auto.follow();
+        settle().await;
+        drop(following);
+        tokio::time::advance(Duration::from_mins(61)).await;
+        rig.device
+            .set_lifecycle(AppState::Foreground, ElapsedRealtime::from_millis(5));
+        settle().await;
+        assert_eq!(rig.server.asked().len(), 1);
+    })
+    .expect("runtime");
+}
+
+#[test]
+fn periodic_check_is_wanted_while_some_book_has_it_on() {
+    run(async {
+        let rig = check();
+        let akira = numbered(1);
+        rig.publish(&akira, &[(1, READY)]);
+        let mut wanted = rig.auto.watch_wanted();
+        assert_eq!(wanted.current(), Wanted::NotWanted);
+        rig.auto.set(&akira, Setting::Enabled).await.expect("set");
+        assert_eq!(wanted.changed().await, Some(Wanted::Wanted));
+        rig.auto.set(&akira, Setting::Disabled).await.expect("set");
+        assert_eq!(wanted.changed().await, Some(Wanted::NotWanted));
+    });
+}
+
+#[test]
+fn a_book_turned_off_while_the_check_reads_it_gets_nothing() {
+    run(async {
+        let rig = check();
+        let akira = numbered(1);
+        rig.publish(&akira, &[(1, READY)]);
+        rig.auto.set(&akira, Setting::Enabled).await.expect("set");
+        rig.publish(&akira, &[(1, READY), (2, READY)]);
+        let ledger = rig.ledger.clone();
+        let book = akira.clone();
+        rig.server
+            .during(move || ledger.turn_off(&book).expect("off"));
+        assert_eq!(rig.auto.check_book(&akira).await, Outcome::Done(0));
+        assert!(queued(&rig).is_empty());
+        assert_eq!(rig.auto.setting(&akira), Ok(Setting::Disabled));
+    });
+}
+
+#[test]
+fn a_book_turned_off_and_on_again_is_another_one_with_its_own_baseline() {
+    run(async {
+        let rig = check();
+        let akira = numbered(1);
+        rig.publish(&akira, &[(1, READY)]);
+        rig.auto.set(&akira, Setting::Enabled).await.expect("set");
+        let before = rig.ledger.find(&akira).expect("find").expect("on");
+        rig.auto.set(&akira, Setting::Disabled).await.expect("set");
+        rig.publish(&akira, &[(1, READY), (2, READY)]);
+        rig.ledger.turn_on(&akira).expect("on");
+        let after = rig.ledger.find(&akira).expect("find").expect("on");
+        assert_ne!(before.since, after.since);
+        // The new turn-on has no baseline: the check records what exists, and queues nothing.
+        assert_eq!(rig.auto.check_book(&akira).await, Outcome::Done(0));
+        assert!(queued(&rig).is_empty());
+    });
+}
+
+#[test]
+fn a_stop_or_an_empty_budget_ends_the_check_before_it_reads() {
+    run(async {
+        let rig = check();
+        let akira = numbered(1);
+        rig.publish(&akira, &[(1, READY)]);
+        rig.ledger.turn_on(&akira).expect("on");
+        assert_eq!(
+            rig.auto.check_within(Duration::ZERO).await,
+            Outcome::Stopped
+        );
+        assert!(rig.server.asked().is_empty());
+    });
+}
+
+#[test]
+fn the_values_and_the_ledger_are_of_the_user_of_the_session() {
+    run(async {
+        let users = Users::guest();
+        users.sign_in(&user('1'));
+        let rig = build(Sign::SignedIn, Address::Set, Some(users.clone()));
+        let akira = numbered(1);
+        rig.publish(&akira, &[(1, READY)]);
+        rig.auto.set(&akira, Setting::Enabled).await.expect("set");
+        let wanted = rig.auto.watch_wanted();
+        assert_eq!(wanted.current(), Wanted::Wanted);
+        users.sign_in(&user('2'));
+        assert_eq!(rig.auto.setting(&akira), Ok(Setting::Disabled));
+        assert_eq!(wanted.current(), Wanted::NotWanted);
+        assert_eq!(rig.auto.check_within(WORKER_BUDGET).await, Outcome::Done(0));
+        assert_eq!(rig.server.asked().len(), 1);
+        users.sign_in(&user('1'));
+        assert_eq!(rig.auto.setting(&akira), Ok(Setting::Enabled));
+    });
+}
+
+#[test]
+fn a_queued_chapter_is_of_the_user_and_pins_the_cover_of_its_book() {
+    run(async {
+        let users = Users::guest();
+        users.sign_in(&user('1'));
+        let rig = build(Sign::SignedIn, Address::Set, Some(users));
+        let akira = numbered(1);
+        rig.publish(&akira, &[(1, READY)]);
+        rig.auto.set(&akira, Setting::Enabled).await.expect("set");
+        rig.publish(&akira, &[(1, READY), (2, READY)]);
+        assert_eq!(rig.auto.check_within(WORKER_BUDGET).await, Outcome::Done(1));
+        let record = rig.downloads.record(&chapter(2)).expect("record");
+        assert_eq!(record.map(|each| each.book), Some(akira.clone()));
+        assert_eq!(
+            rig.pins.held(),
+            vec![(akira.as_str().to_owned(), "download".to_owned())]
+        );
+    });
+}
+
+fn listed(number: u32, readiness: Readiness) -> Listed {
+    Listed {
+        chapter: chapter(number),
+        readiness,
+    }
+}
+
+fn tracked(baseline: Baseline) -> Tracked {
+    Tracked {
+        book: BookId::new("123e4567-e89b-12d3-a456-426614174001").expect("id"),
+        baseline,
+        since: Since::new(1),
+    }
+}
+
+#[test]
+fn the_rule_records_everything_and_queues_nothing_without_a_baseline() {
+    let all = [listed(1, Readiness::Ready), listed(2, Readiness::Pending)];
+    let decision = decide(&tracked(Baseline::Missing), &all, &Known::default());
+    assert!(decision.queue.is_empty());
+    assert_eq!(decision.record.len(), 2);
+}
+
+#[test]
+fn the_rule_queues_a_new_ready_chapter_and_leaves_a_pending_one() {
+    let all = [
+        listed(1, Readiness::Ready),
+        listed(2, Readiness::Ready),
+        listed(3, Readiness::Pending),
+    ];
+    let known = Known {
+        seen: [chapter(1)].into(),
+        ..Known::default()
+    };
+    let decision = decide(&tracked(Baseline::Taken), &all, &known);
+    let expected: Vec<ChapterId> = vec![chapter(2)];
+    assert_eq!(decision.queue, expected);
+    assert!(!decision.record.contains(&chapter(3)));
+}
+
+#[test]
+fn the_rule_only_records_a_new_chapter_that_has_a_download() {
+    let all = [listed(2, Readiness::Pending)];
+    let known = Known {
+        held: [chapter(2)].into(),
+        ..Known::default()
+    };
+    let decision = decide(&tracked(Baseline::Taken), &all, &known);
+    assert!(decision.queue.is_empty());
+    assert!(decision.record.contains(&chapter(2)));
+}
+
+#[test]
+fn the_rule_queues_a_chapter_listed_twice_once() {
+    let all = [listed(2, Readiness::Ready), listed(2, Readiness::Ready)];
+    let decision = decide(&tracked(Baseline::Taken), &all, &Known::default());
+    assert_eq!(decision.queue, vec![chapter(2)]);
+}
