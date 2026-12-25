@@ -5,6 +5,7 @@
 
 mod account;
 mod follow;
+mod order;
 mod watch;
 
 pub use account::{Account, Ports};

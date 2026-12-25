@@ -232,6 +232,7 @@ pub(super) fn page(shelf: Shelf<'_>, query: &ListQuery) -> rusqlite::Result<Opti
     let total = u32::try_from(total).unwrap_or(u32::MAX);
     Ok(Some(BookPage {
         books,
+        hidden: 0,
         total,
         page: query.page.max(1),
         limit: query.effective_limit(),

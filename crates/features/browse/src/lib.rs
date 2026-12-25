@@ -16,10 +16,11 @@
 //!   (`BOOK-C4`). An answer to an older query never replaces a newer one.
 //! - A change of the sensitive-content value reloads from page 1 (`BOOK-C9`); the rule itself is
 //!   applied by `content`, which this crate sends no filter of its own to.
+//! - `content` also takes hidden books out of an answer, because the server ignores the filter in
+//!   a search (#821). A page left with none is not the end: the list goes on by itself for
+//!   [`domain::HIDDEN_RUN`] pages in a row, then rests at [`domain::More::OnRequest`].
 //! - A sign-out, a sign-in or a change of user empties the list and loads it again for the new
-//!   scope; an answer that comes after the scope changed is dropped. What `content` answers from
-//!   its cache is taken as the current user's: right after an offline sign-out that can still be
-//!   the previous user's rows, until #804 is fixed there.
+//!   scope; an answer that comes after the scope changed is dropped.
 //! - A failure is a typed [`domain::Failure`], never text.
 //!
 //! # The filter, the layout and the launch intent (#577)
@@ -41,7 +42,23 @@
 //!   saves [`domain::State::applied_launch`] and gives it back after process death. The focus it
 //!   asks for stays in the state until the screen took it.
 //!
-//! The offline and reconnect states are #578.
+//! # Offline (#578)
+//!
+//! - The crate watches the reachability of `http` itself. [`domain::State::source`] says where the
+//!   books come from, and [`domain::State::notice`] is what the list says of being offline:
+//!   the saved books, the end of them, no match, nothing saved, or paging paused.
+//! - Going offline reloads nothing (`BOOK-O2`). A refresh asks the server and, when that cannot
+//!   be reached, shows the saved books. The request is the probe.
+//! - A list is of one source, that of its page 1. A saved page never continues a server list,
+//!   which stays with paging paused and its own total (`BOOK-O3`), and a page of the server on a
+//!   saved list starts it again.
+//! - A reconnect reloads from page 1 what came from this device or found nothing on it, and keeps
+//!   a server list (`BOOK-O5`). A load that failed for another reason, a timeout too, is not
+//!   repeated: Retry does it. Whether a timeout counts as offline is up to `content` and `http`;
+//!   today it does not, so a server that hangs gives a failure and not the saved books.
+//! - Offline the filters run on the cache. The tag and author options say
+//!   [`domain::Failure::Offline`] when they were never saved (`BOOK-O6`), and are asked for again
+//!   on a reconnect while the sheet is open or a chip needs their names.
 //!
 //! Other features never depend on this crate; `gatuno-ffi` wires it.
 
@@ -52,11 +69,14 @@ pub mod domain;
 use std::sync::Arc;
 
 use gatuno_content::Content;
+use gatuno_http::Http;
 use gatuno_session::Session;
 use gatuno_store::{Database, MigrationSet, Migrations, Tier};
 use tokio::runtime::Handle;
 
-use crate::adapters::{ContentBooks, ContentLabels, MIGRATIONS, SessionScope, StoredLayout};
+use crate::adapters::{
+    ContentBooks, ContentLabels, HttpReach, MIGRATIONS, SessionScope, StoredLayout,
+};
 use crate::application::{Layouts, Ports, Screen};
 use crate::domain::Opening;
 
@@ -69,6 +89,8 @@ pub struct Wiring {
     pub content: Arc<Content>,
     /// The session whose scope the list is held under.
     pub session: Arc<Session>,
+    /// The client whose reachability the list follows.
+    pub http: Arc<Http>,
     /// The runtime the loads of the screens run on.
     pub runtime: Handle,
 }
@@ -91,6 +113,7 @@ impl Browse {
             labels: Arc::new(ContentLabels::new(wiring.content)),
             layouts: Arc::new(Layouts::new(layout, wiring.runtime.clone())),
             scope: Arc::new(SessionScope::new(wiring.session)),
+            server: Arc::new(HttpReach::new(wiring.http)),
         };
         Self {
             ports,

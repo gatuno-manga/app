@@ -6,6 +6,7 @@
 
 mod filters;
 mod layouts;
+mod offline;
 mod options;
 mod screen;
 

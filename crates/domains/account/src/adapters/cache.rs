@@ -8,7 +8,7 @@ use gatuno_session::Session;
 use gatuno_store::rusqlite::{self, Connection, OptionalExtension, Row, named_params};
 use gatuno_store::{Database, Migration};
 
-use crate::domain::{BanState, BanStatus, CacheError, Profile, Timestamp};
+use crate::domain::{BanState, BanStatus, CacheError, Profile, Stored, Timestamp};
 
 /// The migrations of the crate's set. The table holds one row at most: the last profile the
 /// server gave, with the user it belongs to.
@@ -47,15 +47,6 @@ const DELETE_OF: &str = "DELETE FROM account_profile WHERE user_id = :user_id";
 
 const BANNED: &str = "banned";
 const NOT_BANNED: &str = "not_banned";
-
-/// What became of a profile handed to [`Cache::store`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Stored {
-    /// The row holds it.
-    Written,
-    /// The session moved on since the request started: nothing was written.
-    Stale,
-}
 
 /// The cached profile row, and the session a write is checked against.
 #[derive(Debug, Clone)]

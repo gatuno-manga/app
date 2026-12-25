@@ -2,7 +2,8 @@
 //!
 //! A list is loaded when the sheet opens, or when an applied filter needs its names, and is kept
 //! while the user stays the same. One that failed, or came from the stored copy, is asked for
-//! again the next time the sheet opens. The lists depend on who is signed in, so a change of
+//! again the next time the sheet opens, and one that ended without the server when it answers
+//! again (`BOOK-O6`). The lists depend on who is signed in, so a change of
 //! user drops them at once, and an answer asked for under another session scope is thrown away.
 
 use std::sync::Arc;
@@ -11,7 +12,8 @@ use gatuno_content::{ContentError, Loaded, Named, Origin};
 use tokio::task::JoinHandle;
 
 use super::filters::redraw;
-use super::screen::{Current, Scopes, Shared, when_open};
+use super::offline::{Since, without_server};
+use super::screen::{Current, Scopes, Shared, since, when_open};
 use crate::domain::{Failure, Filter, LabelKind, Names, Options};
 
 /// Where the options held came from.
@@ -25,11 +27,21 @@ enum Held {
     Fresh,
 }
 
+/// How the last request for a list ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ended {
+    /// Without the server: a reconnect asks again.
+    Offline,
+    /// Any other way, or not at all. A request that timed out is one of these.
+    Otherwise,
+}
+
 /// One list and the request for it.
 #[derive(Debug)]
 pub(super) struct Shelf {
     options: Options,
     held: Held,
+    ended: Ended,
     /// Counts the requests, so an answer to an older one cannot publish.
     generation: u64,
     job: Option<JoinHandle<()>>,
@@ -40,6 +52,7 @@ impl Shelf {
         Self {
             options: Options::Loading,
             held: Held::Nothing,
+            ended: Ended::Otherwise,
             generation: 0,
             job: None,
         }
@@ -57,6 +70,7 @@ impl Shelf {
         self.cancel();
         self.options = Options::Loading;
         self.held = Held::Nothing;
+        self.ended = Ended::Otherwise;
     }
 }
 
@@ -111,6 +125,27 @@ pub(super) fn retry_failed(shared: &Arc<Shared>, current: &mut Current) {
     redraw(shared, current);
 }
 
+/// Loads again the lists that ended without the server, when something on screen needs them. The
+/// others wait for the sheet.
+pub(super) fn reconnected(shared: &Arc<Shared>, current: &mut Current) {
+    let mut kinds = KINDS.to_vec();
+    kinds.retain(|kind| {
+        current.shelves.shelf(*kind).ended == Ended::Offline && is_needed(current, *kind)
+    });
+    if kinds.is_empty() {
+        return;
+    }
+    for kind in kinds {
+        ask(shared, current, kind);
+    }
+    redraw(shared, current);
+}
+
+/// Whether the sheet is open or an applied filter needs the names of the list.
+const fn is_needed(current: &Current, kind: LabelKind) -> bool {
+    current.draft.is_some() || names_one_of(&current.query.filter, kind)
+}
+
 fn ask_where(shared: &Arc<Shared>, current: &mut Current, wanted: fn(&Shelf) -> bool) {
     let mut kinds = KINDS.to_vec();
     kinds.retain(|kind| wanted(current.shelves.shelf(*kind)));
@@ -126,7 +161,7 @@ pub(super) fn change_user(shared: &Arc<Shared>, current: &mut Current) {
     for kind in KINDS {
         current.shelves.shelf(kind).forget();
     }
-    kinds.retain(|kind| current.draft.is_some() || names_one_of(&current.query.filter, *kind));
+    kinds.retain(|kind| is_needed(current, *kind));
     for kind in kinds {
         ask(shared, current, kind);
     }
@@ -141,6 +176,7 @@ const fn names_one_of(filter: &Filter, kind: LabelKind) -> bool {
 
 /// Asks for a list, unless a request for it runs. Options that are here stay until the answer.
 fn ask(shared: &Arc<Shared>, current: &mut Current, kind: LabelKind) {
+    let reconnects = current.reconnects;
     let shelf = current.shelves.shelf(kind);
     if shelf.job.is_some() {
         return;
@@ -149,30 +185,45 @@ fn ask(shared: &Arc<Shared>, current: &mut Current, kind: LabelKind) {
         shelf.options = Options::Loading;
     }
     shelf.generation = shelf.generation.saturating_add(1);
-    let loading = load(Arc::clone(shared), kind, shelf.generation);
+    let job = Job {
+        kind,
+        generation: shelf.generation,
+        reconnects,
+    };
+    let loading = load(Arc::clone(shared), job);
     shelf.job = Some(shared.runtime.spawn(loading));
+}
+
+/// One request.
+#[derive(Debug, Clone, Copy)]
+struct Job {
+    kind: LabelKind,
+    generation: u64,
+    /// The count of reconnects when it started.
+    reconnects: u64,
 }
 
 type Answer = Result<Loaded<Vec<Named>>, ContentError>;
 
-async fn load(shared: Arc<Shared>, kind: LabelKind, generation: u64) {
+async fn load(shared: Arc<Shared>, job: Job) {
     // The scope is read here and never under the lock the commands take: it can wait.
     let asked = shared.ports.scope.current();
-    let answer = shared.ports.labels.list(kind).await;
+    let answer = shared.ports.labels.list(job.kind).await;
     let now = shared.ports.scope.current();
     let scopes = Scopes { asked, now };
     when_open(&shared, |current| {
-        settle(&shared, current, ((kind, generation), &scopes, answer));
+        settle(&shared, current, (job, &scopes, answer));
     });
 }
 
 fn settle(
     shared: &Arc<Shared>,
     current: &mut Current,
-    ((kind, generation), scopes, answer): ((LabelKind, u64), &Scopes, Answer),
+    (job, scopes, answer): (Job, &Scopes, Answer),
 ) {
-    let shelf = current.shelves.shelf(kind);
-    if shelf.generation != generation {
+    let missed = without_server(&answer) && since(current, job.reconnects) == Since::Reconnected;
+    let shelf = current.shelves.shelf(job.kind);
+    if shelf.generation != job.generation {
         return;
     }
     // The handle is this task's own: dropping it detaches, it does not abort.
@@ -181,13 +232,21 @@ fn settle(
         accept(shelf, answer);
     } else {
         shelf.forget();
-        ask(shared, current, kind);
+    }
+    // Missed: the server answers again since the request started, and it ended without it.
+    if missed || !scopes.agree(None) {
+        ask(shared, current, job.kind);
     }
     redraw(shared, current);
 }
 
 /// Puts the answer on the shelf. A failure does not take away options that are here.
 fn accept(shelf: &mut Shelf, answer: Answer) {
+    shelf.ended = if without_server(&answer) {
+        Ended::Offline
+    } else {
+        Ended::Otherwise
+    };
     match answer {
         Ok(loaded) => {
             shelf.held = match loaded.origin {

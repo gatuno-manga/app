@@ -1,4 +1,4 @@
-//! `UniFFI` bindings of the `gatuno-browse` crate (#445, #577).
+//! `UniFFI` bindings of the `gatuno-browse` crate (#445, #577, #578).
 //!
 //! The books list screen: [`Browse::open`] builds a [`BrowseScreen`] from the destination. It has
 //! a state stream, which a late subscriber starts with the current state of, and the commands
@@ -236,6 +236,10 @@ impl From<model::Failure> for BrowseFailure {
 pub enum BrowseMore {
     /// Load more appends the next page.
     Available,
+    /// There is a next page, but the last ones had only books the sensitive-content setting
+    /// hides, so the list stopped asking on its own. The screen offers load more as an action,
+    /// also when no book is listed, and does not call it on a scroll.
+    OnRequest,
     /// The last page is loaded.
     Exhausted,
 }
@@ -244,6 +248,7 @@ impl From<model::More> for BrowseMore {
     fn from(more: model::More) -> Self {
         match more {
             model::More::Available => Self::Available,
+            model::More::OnRequest => Self::OnRequest,
             model::More::Exhausted => Self::Exhausted,
         }
     }
@@ -252,7 +257,7 @@ impl From<model::More> for BrowseMore {
 /// Where the list is in loading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum BrowseLoad {
-    /// The first page loads and no book is shown.
+    /// The first books load and none is shown.
     Loading,
     /// The first page loads again and the books of the last answer stay.
     Refreshing,
@@ -268,7 +273,7 @@ pub enum BrowseLoad {
         /// Why.
         failure: BrowseFailure,
     },
-    /// The first page failed.
+    /// The first page failed, or a later one while no book is listed.
     Failed {
         /// Why.
         failure: BrowseFailure,
@@ -288,6 +293,54 @@ impl From<model::Load> for BrowseLoad {
             model::Load::Failed(failure) => Self::Failed {
                 failure: failure.into(),
             },
+        }
+    }
+}
+
+/// Where the listed books come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BrowseSource {
+    /// The server.
+    Server,
+    /// This device: only the books it has seen, with a local total. With filters applied, a book
+    /// that was never opened can be missing.
+    Device,
+}
+
+impl From<model::Source> for BrowseSource {
+    fn from(source: model::Source) -> Self {
+        match source {
+            model::Source::Server => Self::Server,
+            model::Source::Cache => Self::Device,
+        }
+    }
+}
+
+/// What the list says of being offline. It stays during a refresh or a Retry, until the answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BrowseOfflineNotice {
+    /// The books are those saved on this device.
+    SavedBooks,
+    /// They are, and the last of them is listed.
+    EndOfSavedBooks,
+    /// No saved book matches the query.
+    NoMatch,
+    /// No book was ever saved on this device: the offline view, whose Retry is busy while the
+    /// load is [`BrowseLoad::Loading`].
+    NothingSaved,
+    /// The books are of the server, which stopped answering: load more does nothing. The action
+    /// of the note is [`BrowseScreen::refresh`].
+    PagingPaused,
+}
+
+impl From<model::Notice> for BrowseOfflineNotice {
+    fn from(notice: model::Notice) -> Self {
+        match notice {
+            model::Notice::Saved => Self::SavedBooks,
+            model::Notice::EndOfSaved => Self::EndOfSavedBooks,
+            model::Notice::NoMatch => Self::NoMatch,
+            model::Notice::NothingSaved => Self::NothingSaved,
+            model::Notice::PagingPaused => Self::PagingPaused,
         }
     }
 }
@@ -850,10 +903,15 @@ pub struct BrowseState {
     pub query: BrowseQuery,
     /// The books loaded so far, in order.
     pub books: Vec<BrowseBook>,
-    /// How many books match.
+    /// How many books match. In a search it can count books the sensitive-content setting
+    /// hides.
     pub total: u32,
     /// Where the list is in loading.
     pub load: BrowseLoad,
+    /// Where the books come from, `None` until an answer came.
+    pub source: Option<BrowseSource>,
+    /// What the list says of being offline, `None` when it has nothing to say.
+    pub offline_notice: Option<BrowseOfflineNotice>,
     /// The values the list is filtered by, one per chip.
     pub active_filters: Vec<BrowseActiveFilter>,
     /// How many there are, for the filter action.
@@ -876,6 +934,8 @@ impl From<&model::State> for BrowseState {
             books: state.books.iter().map(BrowseBook::from).collect(),
             total: state.total,
             load: state.load.into(),
+            source: state.source.map(BrowseSource::from),
+            offline_notice: state.notice.map(BrowseOfflineNotice::from),
             active_filters: state.active.iter().map(BrowseActiveFilter::from).collect(),
             active_filter_count: u32::try_from(state.active.len()).unwrap_or(u32::MAX),
             filter_sheet: state.sheet.as_ref().map(BrowseFilterSheet::from),
@@ -1164,16 +1224,17 @@ impl BrowseScreen {
 #[cfg(test)]
 mod tests {
     use gatuno_browse::domain::{
-        ActiveFilter, Failure, Filter, FilterEdit, Label, LaunchFocus, Load, More, Options, Query,
-        SensitiveClass, Sheet, State, TagPick,
+        ActiveFilter, Failure, Filter, FilterEdit, Label, LaunchFocus, Load, More, Notice, Options,
+        Query, SensitiveClass, Sheet, Source, State, TagPick,
     };
     use gatuno_content::{BookType, Logic, Publication, PublicationOperator};
     use gatuno_core::ErrorCode;
 
     use super::{
         BrowseActiveFilter, BrowseFailure, BrowseFilterEdit, BrowseFilterOptions, BrowseFocus,
-        BrowseLaunch, BrowseListSort, BrowseLoad, BrowseLogic, BrowseMore, BrowseQuery,
-        BrowseSensitiveClass, BrowseState, BrowseTagPick, BrowseYearOperator, Sort,
+        BrowseLaunch, BrowseListSort, BrowseLoad, BrowseLogic, BrowseMore, BrowseOfflineNotice,
+        BrowseQuery, BrowseSensitiveClass, BrowseSource, BrowseState, BrowseTagPick,
+        BrowseYearOperator, Sort,
     };
 
     #[test]
@@ -1299,5 +1360,26 @@ mod tests {
                 sort: BrowseListSort::AddedNewest
             }
         );
+    }
+
+    #[test]
+    fn the_source_and_each_offline_notice_cross_as_themselves() {
+        let mut state = State::opening(Query::default());
+        assert_eq!(BrowseState::from(&state).offline_notice, None);
+        assert_eq!(BrowseState::from(&state).source, None);
+        state.source = Some(Source::Cache);
+        assert_eq!(BrowseState::from(&state).source, Some(BrowseSource::Device));
+        let notices = [
+            (Notice::Saved, BrowseOfflineNotice::SavedBooks),
+            (Notice::EndOfSaved, BrowseOfflineNotice::EndOfSavedBooks),
+            (Notice::NoMatch, BrowseOfflineNotice::NoMatch),
+            (Notice::NothingSaved, BrowseOfflineNotice::NothingSaved),
+            (Notice::PagingPaused, BrowseOfflineNotice::PagingPaused),
+        ];
+        let across = notices.map(|(notice, _)| BrowseOfflineNotice::from(notice));
+        assert_eq!(across, notices.map(|(_, crossed)| crossed));
+        state.notice = Some(Notice::NoMatch);
+        let crossed = BrowseState::from(&state).offline_notice;
+        assert_eq!(crossed, Some(BrowseOfflineNotice::NoMatch));
     }
 }
