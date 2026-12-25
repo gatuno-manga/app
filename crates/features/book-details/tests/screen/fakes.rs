@@ -23,7 +23,7 @@ use gatuno_content::{
     Book, Chapter, ChapterKind, ChapterPage, ChapterQuery, ContentError, Loaded, Neighbours, Order,
     Origin, ScrapingStatus,
 };
-use gatuno_core::{BookId, ChapterId, ErrorCode, Generation, RequestScope};
+use gatuno_core::{Ask, BookId, ChapterId, ErrorCode, Generation, RequestScope};
 use gatuno_downloads::State as DownloadState;
 use gatuno_progress::{ChapterProgress, Save, Scope, Target};
 use gatuno_testkit::block_on_paused;
@@ -296,6 +296,7 @@ impl Library for World {
     fn book<'port>(
         &'port self,
         book: &'port BookId,
+        _: Ask,
     ) -> PortFuture<'port, Result<Loaded<Book>, ContentError>> {
         Box::pin(ready(Ok(details_of(book))))
     }
@@ -303,8 +304,11 @@ impl Library for World {
     fn chapters<'port>(
         &'port self,
         query: &'port ChapterQuery,
+        ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<ChapterPage>, ContentError>> {
-        Box::pin(ready(Ok(self.page(query))))
+        let page = self.page(query);
+        let useful = ask != Ask::ServerOnly || page.origin == Origin::Server;
+        Box::pin(ready(useful.then_some(page).ok_or(ContentError::Offline)))
     }
 
     fn chapter<'port>(

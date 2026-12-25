@@ -5,7 +5,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use bytes::Bytes;
-use gatuno_core::{RequestScope, ServerAddress, ServerOrigin};
+use gatuno_core::{RequestScope, ServerAddress, ServerOrigin, ServerPresence};
 use gatuno_session::{RefreshPort, Session, Token};
 use http::header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, LOCATION, REFERER};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
@@ -78,6 +78,19 @@ struct Hop {
     url: Url,
     headers: HeaderMap,
     body: Option<Bytes>,
+}
+
+/// The reachability, for a read that chooses between the server and what is saved.
+impl ServerPresence for Http {
+    fn is_away(&self) -> bool {
+        self.reachability().current() == Reachability::Unreachable
+    }
+
+    /// A probe has the timeouts of any request, so the wait is one receive timeout at most. With
+    /// no server set there is none to wait for.
+    async fn confirm_away(&self) -> bool {
+        self.base_url().is_some() && self.link.monitor.settled().await == Reachability::Unreachable
+    }
 }
 
 impl Http {

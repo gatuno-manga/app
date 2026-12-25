@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gatuno_content::{ChapterContent, ContentError, Loaded as Fetched, Manifest, Origin};
-use gatuno_core::{ChapterId, ErrorCode};
+use gatuno_core::{Ask, ChapterId, ErrorCode};
 use tokio::sync::watch;
 
 use crate::domain::{
@@ -213,7 +213,12 @@ impl Session {
 
     /// The plan changes here, and the source with it.
     async fn go_online(&self) {
-        match self.ports.manifests.manifest(&self.chapter).await {
+        match self
+            .ports
+            .manifests
+            .manifest(&self.chapter, Ask::Saved)
+            .await
+        {
             Ok(found) => self.replace(Plan::Online(urls_of(&found.value.content))),
             Err(error) => no_manifest(error),
         }
@@ -305,12 +310,25 @@ impl Session {
 
 /// The session of a chapter that is not downloaded: its manifest from `content`.
 async fn online(ports: Ports, chapter: &ChapterId, page: u32) -> Result<Session, Unopened> {
-    let fetched = ports.manifests.manifest(chapter).await.map_err(failed)?;
-    openable(&fetched)?;
+    let fetched = usable(&ports, chapter).await.map_err(failed)?;
+    openable(&fetched.value)?;
     let loaded = loaded_of(&ports.texts, &fetched.value, (Source::Online, page)).await?;
     let links = Links::of(&fetched.value);
     let plan = Plan::Online(urls_of(&fetched.value.content));
     Ok(Session::new(ports, (loaded, links), plan))
+}
+
+/// A manifest that something can be opened with. A saved one of an image or document chapter says
+/// what to fetch, but the page cache is not read without the server (decision 53), so it is as good
+/// as none and the server is asked for it. A saved text chapter has its text.
+async fn usable(ports: &Ports, chapter: &ChapterId) -> Result<Fetched<Manifest>, ContentError> {
+    let fetched = ports.manifests.manifest(chapter, Ask::Saved).await?;
+    match (&fetched.value.content, fetched.origin) {
+        (ChapterContent::Images { .. } | ChapterContent::Document { .. }, Origin::Cache) => {
+            ports.manifests.manifest(chapter, Ask::ServerOnly).await
+        }
+        _ => Ok(fetched),
+    }
 }
 
 /// The loaded state of a manifest. A text is parsed (up to 2 MiB of markup), so the work runs off
@@ -325,14 +343,11 @@ async fn loaded_of(
     parsed.map_err(|_| Unopened::Failed(ErrorCode::Transient))
 }
 
-/// Whether a manifest can be opened now. A cached manifest of an image or document chapter says
-/// what to fetch, but the page cache is not read without the server (decision 53): nothing
-/// opens it. A cached text chapter has its text.
-fn openable(fetched: &Fetched<Manifest>) -> Result<(), Unopened> {
-    match (&fetched.value.content, fetched.origin) {
-        (ChapterContent::NotReady(state), _) => Err(Unopened::NotReady((*state).into())),
-        (ChapterContent::Text { .. }, _) | (_, Origin::Server) => Ok(()),
-        (_, Origin::Cache) => Err(Unopened::Offline),
+/// Whether the server has finished the chapter.
+fn openable(manifest: &Manifest) -> Result<(), Unopened> {
+    match &manifest.content {
+        ChapterContent::NotReady(state) => Err(Unopened::NotReady((*state).into())),
+        _ => Ok(()),
     }
 }
 
@@ -362,10 +377,9 @@ fn urls_of(content: &ChapterContent) -> Vec<String> {
     }
 }
 
-/// Only a server that does not answer is the offline state (`READ-O2`). A timeout or a broken
-/// connection is [`ErrorCode::Transient`], a failure Retry can try again: the offline state
-/// reloads on its own when `http` says the server answers again, and a request that times out
-/// while `/health` passes would loop on that.
+/// Only a server that is away is the offline state (`READ-O2`), which reloads on its own when
+/// `http` says the server answers again. A request that times out while the server is there is
+/// [`ErrorCode::Transient`], a failure for Retry: no such word would follow it.
 const fn failed(error: ContentError) -> Unopened {
     match error {
         ContentError::Offline | ContentError::Failed(ErrorCode::Offline) => Unopened::Offline,

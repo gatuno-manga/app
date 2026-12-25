@@ -4,7 +4,7 @@
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use gatuno_core::{ErrorCode, RequestScope, UserId};
+use gatuno_core::{Ask, ErrorCode, RequestScope, UserId};
 use gatuno_http::{Http, HttpError, Response, endpoint};
 use gatuno_session::Session;
 use gatuno_store::{Database, HasErrorCode, Read, ReadError, Source, read_through};
@@ -63,12 +63,15 @@ impl ServerProfiles {
         let user = scope.user_id().ok_or(RefreshError::SignedOut)?;
         let stored = OnceLock::new();
         let read = read_through(
+            (&*self.http, Ask::Saved),
             || self.fetch(user),
-            // A cache that cannot be read counts as nothing cached.
-            || Ok(self.cache.read(user).unwrap_or(None)),
-            // The helper is told the write is done either way: `loaded` reads what became
-            // of it.
-            |profile| stored.set(self.cache.store(scope, profile)).or(Ok(())),
+            (
+                // A cache that cannot be read counts as nothing cached.
+                || Ok(self.cache.read(user).unwrap_or(None)),
+                // The helper is told the write is done either way: `loaded` reads what became
+                // of it.
+                |profile| stored.set(self.cache.store(scope, profile)).or(Ok(())),
+            ),
         )
         .await;
         // Nothing is written when the answer came from the cache.

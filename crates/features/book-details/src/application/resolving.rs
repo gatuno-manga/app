@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use gatuno_content::{Chapter, ChapterQuery, ContentError, Loaded};
-use gatuno_core::ChapterId;
+use gatuno_core::{Ask as Attempt, ChapterId, ErrorCode};
 use tokio::sync::watch;
 
 use crate::application::list::correct;
@@ -49,7 +49,7 @@ async fn look(shared: &Shared, wanted: &Wanted) {
 
 async fn look_for_first(shared: &Shared, wanted: &Wanted) {
     let query = ChapterQuery::new(shared.book.clone());
-    let loaded = shared.ports.library.chapters(&query).await;
+    let loaded = shared.ports.library.chapters(&query, Attempt::Saved).await;
     shared.update(|data| {
         let learned = loaded.map(|found| learn_page(data, &query, &found));
         settle(data, wanted, learned);
@@ -76,8 +76,10 @@ fn learn_chapter(data: &mut Data, found: &Loaded<Chapter>) -> Option<()> {
 fn settle(data: &mut Data, wanted: &Wanted, learned: Result<Option<()>, ContentError>) {
     let miss = match learned {
         Ok(Some(())) => return,
-        // The cache answers only when the server cannot be reached.
-        Ok(None) | Err(ContentError::Offline) => Miss::Offline,
+        // The cache answers only when the server does not.
+        Ok(None) | Err(ContentError::Offline | ContentError::Failed(ErrorCode::Transient)) => {
+            Miss::Silent
+        }
         Err(ContentError::Failed(_)) => Miss::Failed,
     };
     if data.round == wanted.round {

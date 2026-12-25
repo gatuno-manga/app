@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gatuno_core::{BookId, ChapterId};
+use gatuno_core::{Ask, BookId, ChapterId};
 use gatuno_http::{Http, HttpError, endpoint};
 use gatuno_session::Session;
 use gatuno_store::{Database, read_through};
@@ -71,27 +71,41 @@ impl ServerChapters {
         Ok(manifest)
     }
 
-    async fn load_page(&self, query: &ChapterQuery) -> Result<Loaded<ChapterPage>, ContentError> {
+    async fn load_page(
+        &self,
+        query: &ChapterQuery,
+        ask: Ask,
+    ) -> Result<Loaded<ChapterPage>, ContentError> {
         let (cache, book) = (&self.cache, &query.book);
         let scope = cache.scope();
         let store = |page: &ChapterPage| cache.store_page(&scope, &Listing::new(book, page));
         let read = read_through(
+            (&*self.http, ask),
             || self.fetch_page(query),
-            // A cache that cannot be read counts as nothing cached.
-            || Ok(cache.page_for(&scope, query).unwrap_or(None)),
-            // A write that fails is logged by the cache; the page is still good.
-            |page| store(page).or(Ok(())),
+            (
+                // A cache that cannot be read counts as nothing cached.
+                || Ok(cache.page_for(&scope, query).unwrap_or(None)),
+                // A write that fails is logged by the cache; the page is still good.
+                |page| store(page).or(Ok(())),
+            ),
         )
         .await;
         loaded(read)
     }
 
-    async fn load_manifest(&self, chapter: &ChapterId) -> Result<Loaded<Manifest>, ContentError> {
+    async fn load_manifest(
+        &self,
+        chapter: &ChapterId,
+        ask: Ask,
+    ) -> Result<Loaded<Manifest>, ContentError> {
         let scope = self.cache.scope();
         let read = read_through(
+            (&*self.http, ask),
             || self.fetch_manifest(chapter),
-            || Ok(self.cache.manifest_for(&scope, chapter).unwrap_or(None)),
-            |manifest| self.cache.store_manifest(&scope, manifest).or(Ok(())),
+            (
+                || Ok(self.cache.manifest_for(&scope, chapter).unwrap_or(None)),
+                |manifest| self.cache.store_manifest(&scope, manifest).or(Ok(())),
+            ),
         )
         .await;
         loaded(read)
@@ -137,15 +151,17 @@ impl ChapterRepository for ServerChapters {
     fn list<'port>(
         &'port self,
         query: &'port ChapterQuery,
+        ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<ChapterPage>, ContentError>> {
-        Box::pin(self.load_page(query))
+        Box::pin(self.load_page(query, ask))
     }
 
     fn manifest<'port>(
         &'port self,
         chapter: &'port ChapterId,
+        ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<Manifest>, ContentError>> {
-        Box::pin(self.load_manifest(chapter))
+        Box::pin(self.load_manifest(chapter, ask))
     }
 
     fn fetch_manifest<'port>(

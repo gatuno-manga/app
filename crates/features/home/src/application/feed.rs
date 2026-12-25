@@ -3,6 +3,7 @@
 
 use std::future::Future;
 
+use gatuno_core::Ask;
 use tokio::sync::mpsc;
 
 /// Why a group loads.
@@ -10,7 +11,7 @@ use tokio::sync::mpsc;
 pub(super) enum Trigger {
     /// Load, unless a load in flight already read the server: Retry, a reload and a reconnect
     /// that come together fetch once (`HOME-O4`).
-    Refresh,
+    Refresh(Ask),
     /// What the load in flight read is no longer valid (another user, another value of the
     /// sensitive-content setting): drop it and load again.
     Restart,
@@ -33,8 +34,8 @@ pub(super) trait Group: Send + Sync + 'static {
     /// What a read found.
     type Read: Send;
 
-    /// Reads what the group shows.
-    fn read(&self) -> impl Future<Output = Self::Read> + Send;
+    /// Reads what the group shows, going as far for an answer of the server as `ask` says.
+    fn read(&self, ask: Ask) -> impl Future<Output = Self::Read> + Send;
 
     /// Puts what the read found in the state, unless it is no longer valid, and says how much of
     /// it came from the server.
@@ -72,28 +73,62 @@ enum Ended {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Heard {
     Nothing,
-    Refresh,
+    Refresh(Ask),
 }
 
-/// Loads the group on each trigger until the feed is dropped or the task is aborted.
-pub(super) async fn keep<G: Group>(group: G, mut triggers: mpsc::UnboundedReceiver<Trigger>) {
-    while triggers.recv().await.is_some() && cycle(&group, &mut triggers).await {}
-}
-
-/// Loads until the group is up to date. `false` when the feed is gone.
-async fn cycle<G: Group>(group: &G, triggers: &mut mpsc::UnboundedReceiver<Trigger>) -> bool {
-    loop {
-        match one(group, triggers).await {
-            Ended::Done(Freshness::Stale, Heard::Refresh) | Ended::Restart => (),
-            Ended::Done(..) => return true,
-            Ended::Closed => return false,
+impl Heard {
+    /// With one more Refresh. The one that goes further for the server is kept.
+    const fn and(self, ask: Ask) -> Self {
+        match self {
+            Self::Refresh(Ask::Server) => self,
+            Self::Nothing | Self::Refresh(_) => Self::Refresh(ask),
         }
     }
 }
 
+/// Loads the group on each trigger until the feed is dropped or the task is aborted.
+pub(super) async fn keep<G: Group>(group: G, mut triggers: mpsc::UnboundedReceiver<Trigger>) {
+    while next_cycle(&group, &mut triggers).await {}
+}
+
+/// Waits for a trigger and loads. `false` when the feed is gone.
+async fn next_cycle<G: Group>(group: &G, triggers: &mut mpsc::UnboundedReceiver<Trigger>) -> bool {
+    match triggers.recv().await {
+        Some(trigger) => cycle(group, ask_of(trigger), triggers).await,
+        None => false,
+    }
+}
+
+const fn ask_of(trigger: Trigger) -> Ask {
+    match trigger {
+        Trigger::Refresh(ask) => ask,
+        Trigger::Restart => Ask::Saved,
+    }
+}
+
+/// Loads until the group is up to date. `false` when the feed is gone.
+async fn cycle<G: Group>(
+    group: &G,
+    mut ask: Ask,
+    triggers: &mut mpsc::UnboundedReceiver<Trigger>,
+) -> bool {
+    loop {
+        ask = match one(group, ask, triggers).await {
+            Ended::Done(Freshness::Stale, Heard::Refresh(next)) => next,
+            Ended::Restart => Ask::Saved,
+            Ended::Done(..) => return true,
+            Ended::Closed => return false,
+        };
+    }
+}
+
 /// One load, with the triggers that come in while it runs.
-async fn one<G: Group>(group: &G, triggers: &mut mpsc::UnboundedReceiver<Trigger>) -> Ended {
-    let load = group.read();
+async fn one<G: Group>(
+    group: &G,
+    ask: Ask,
+    triggers: &mut mpsc::UnboundedReceiver<Trigger>,
+) -> Ended {
+    let load = group.read(ask);
     tokio::pin!(load);
     let mut heard = Heard::Nothing;
     loop {
@@ -104,7 +139,7 @@ async fn one<G: Group>(group: &G, triggers: &mut mpsc::UnboundedReceiver<Trigger
         match next {
             None => return Ended::Closed,
             Some(Trigger::Restart) => return Ended::Restart,
-            Some(Trigger::Refresh) => heard = Heard::Refresh,
+            Some(Trigger::Refresh(ask)) => heard = heard.and(ask),
         }
     }
 }
@@ -119,7 +154,7 @@ fn after<G: Group>(
     while let Ok(trigger) = triggers.try_recv() {
         match trigger {
             Trigger::Restart => return Ended::Restart,
-            Trigger::Refresh => heard = Heard::Refresh,
+            Trigger::Refresh(ask) => heard = heard.and(ask),
         }
     }
     Ended::Done(group.publish(found), heard)

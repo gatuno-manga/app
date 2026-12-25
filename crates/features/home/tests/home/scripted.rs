@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use gatuno_content::{ContentError, Loaded, Origin, SensitiveContent};
-use gatuno_core::BookId;
+use gatuno_core::{Ask, BookId};
 use gatuno_home::domain::{
     Accounts, HomeBook, Library, PortFuture, Reach, Recents, ServerReach, Sort, Watcher, Watching,
 };
@@ -142,7 +142,11 @@ async fn held(script: Arc<Script>) -> Result<Loaded<Vec<HomeBook>>, ContentError
 }
 
 impl Library for Books {
-    fn books(&self, _sort: Sort) -> PortFuture<'_, Result<Loaded<Vec<HomeBook>>, ContentError>> {
+    fn books(
+        &self,
+        _: Sort,
+        _: Ask,
+    ) -> PortFuture<'_, Result<Loaded<Vec<HomeBook>>, ContentError>> {
         Box::pin(held(Arc::clone(&self.script)))
     }
 

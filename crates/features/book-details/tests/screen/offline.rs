@@ -3,7 +3,7 @@
 
 use gatuno_book_details::domain::{Failure, Paging, Reading, Source, State};
 
-use super::common::{akira, chapter, loaded, rig, run, same, save, until};
+use super::common::{akira, chapter, details_where, loaded, rig, run, same, save, until};
 
 #[test]
 fn a_book_opened_before_reads_from_the_cache_and_says_so() {
@@ -42,4 +42,22 @@ async fn never_opened_run() {
     let screen = rig.details.open(akira());
     let failed = until(&screen, |state| matches!(state, State::Failed(_))).await;
     same(failed, State::Failed(Failure::Offline));
+}
+
+#[test]
+fn a_book_on_a_server_that_says_nothing_reads_from_the_cache_until_it_is_back() {
+    run(silent_run());
+}
+
+async fn silent_run() {
+    let rig = rig().await;
+    loaded(&rig.details.open(akira())).await;
+    let mut rig = rig.on_a_silent_server();
+    let screen = rig.details.open(akira());
+    let saved = loaded(&screen).await;
+    same(saved.book_source, Source::Cache);
+    same(saved.chapters_source, Some(Source::Cache));
+    rig.comes_back().await;
+    let fresh = details_where(&screen, |each| each.book_source == Source::Server).await;
+    same(fresh.chapters_source, Some(Source::Server));
 }

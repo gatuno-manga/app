@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
 use gatuno_content::{ContentError, DocumentFormat, Loaded, Manifest};
-use gatuno_core::{ChapterId, ErrorCode};
+use gatuno_core::{Ask, ChapterId, ErrorCode};
 
 use crate::domain::{Document, ParseError, TextFormat};
 
@@ -65,6 +65,7 @@ pub trait ChapterManifests: Send + Sync + fmt::Debug {
     fn manifest<'port>(
         &'port self,
         chapter: &'port ChapterId,
+        ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<Manifest>, ContentError>>;
 }
 

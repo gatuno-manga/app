@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use gatuno_content::{ContentError, Loaded, Origin};
-use gatuno_core::ErrorCode;
+use gatuno_core::{Ask, ErrorCode};
 use gatuno_progress::UserKey;
 use tokio::sync::watch;
 
@@ -33,12 +33,12 @@ impl Group for Lists {
     /// The value of the rule the reads started under, and the two reads.
     type Read = (u64, Books, Books);
 
-    async fn read(&self) -> Self::Read {
+    async fn read(&self, ask: Ask) -> Self::Read {
         let rules = self.rules.load(Ordering::Acquire);
         let library = &self.ports.library;
         let (latest, recent) = tokio::join!(
-            library.books(Sort::LATEST_UPDATES),
-            library.books(Sort::RECENTLY_ADDED)
+            library.books(Sort::LATEST_UPDATES, ask),
+            library.books(Sort::RECENTLY_ADDED, ask)
         );
         (rules, latest, recent)
     }
@@ -101,7 +101,7 @@ impl Group for Continuing {
     /// The user the read was for, and what it found.
     type Read = (UserKey, Result<Found, SectionError>);
 
-    async fn read(&self) -> Self::Read {
+    async fn read(&self, _: Ask) -> Self::Read {
         let user = self.ports.accounts.current();
         let found = read(&self.ports, &user).await;
         (user, found)

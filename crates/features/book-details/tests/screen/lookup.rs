@@ -6,7 +6,7 @@ use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use gatuno_book_details::application::Screen;
-use gatuno_book_details::domain::{Cause, Openable, Paging, Primary, State};
+use gatuno_book_details::domain::{Cause, Openable, Paging, Primary, Source, State};
 use gatuno_content::{Order, Origin, Unfinished};
 
 use super::common::{chapter, idle, loaded, run, same};
@@ -144,7 +144,34 @@ async fn reconnect_run() {
 }
 
 #[test]
-fn a_lookup_that_times_out_is_not_asked_again_by_the_reconnections_it_causes() {
+fn saved_chapters_are_renewed_once_when_the_server_answers_again() {
+    play(renewed_run());
+}
+
+async fn renewed_run() {
+    let stage = Stage::new(Origin::Cache, &[plain(1)]);
+    let screen = stage.open();
+    let saved = stage.settle(&screen).await;
+    same(saved.chapters_source, Some(Source::Cache));
+    same(stage.calls(), vec![Call::List(Order::Asc); 2]);
+    // It said it was back and is not: the saved chapters stay.
+    stage.wake(Cause::Reconnected);
+    let still = stage.settle(&screen).await;
+    same((still.chapters.len(), still.paging), (1, Paging::Cached));
+    stage.calls();
+    stage.list(Origin::Server, &[plain(1), plain(2)]);
+    stage.wake(Cause::Reconnected);
+    let fresh = stage.settle(&screen).await;
+    same(fresh.chapters_source, Some(Source::Server));
+    same((fresh.chapters.len(), fresh.paging), (2, Paging::End));
+    stage.calls();
+    stage.wake(Cause::Reconnected);
+    stage.settle(&screen).await;
+    same(stage.calls(), vec![]);
+}
+
+#[test]
+fn a_lookup_that_times_out_is_asked_again_once_for_each_time_the_server_comes_back() {
     play(times_out_run());
 }
 
@@ -158,10 +185,12 @@ async fn times_out_run() {
     same(stage.calls(), asked);
     for _ in 0..5 {
         stage.wake(Cause::Changed);
-        stage.wake(Cause::Reconnected);
         stage.settle(&screen).await;
     }
     same(stage.calls(), vec![]);
+    stage.wake(Cause::Reconnected);
+    stage.settle(&screen).await;
+    same(stage.calls(), vec![Call::Chapter(chapter(1))]);
     screen.retry();
     stage.settle(&screen).await;
     same(stage.calls(), vec![Call::Chapter(chapter(1))]);
