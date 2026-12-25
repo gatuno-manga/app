@@ -5,7 +5,7 @@ use std::sync::Arc;
 use gatuno_content::{
     Content, ContentError, ListQuery, Loaded, Order, OrderBy, SensitiveContent, Watch,
 };
-use gatuno_core::BookId;
+use gatuno_core::{Ask, BookId};
 
 use crate::domain::{
     HomeBook, Library, PortFuture, SECTION_BOOKS, Sort, SortDirection, SortField, Watcher, Watching,
@@ -24,14 +24,14 @@ impl ContentLibrary {
         Self { content }
     }
 
-    async fn page(&self, sort: Sort) -> Result<Loaded<Vec<HomeBook>>, ContentError> {
+    async fn page(&self, sort: Sort, ask: Ask) -> Result<Loaded<Vec<HomeBook>>, ContentError> {
         let query = ListQuery {
             limit: SECTION_BOOKS,
             order_by: field_of(sort.field),
             order: direction_of(sort.direction),
             ..ListQuery::default()
         };
-        let loaded = self.content.books(&query).await?;
+        let loaded = self.content.books_asking(&query, ask).await?;
         let books = loaded.value.books.iter().map(HomeBook::from).collect();
         Ok(Loaded {
             value: books,
@@ -67,8 +67,12 @@ const fn direction_of(direction: SortDirection) -> Order {
 }
 
 impl Library for ContentLibrary {
-    fn books(&self, sort: Sort) -> PortFuture<'_, Result<Loaded<Vec<HomeBook>>, ContentError>> {
-        Box::pin(self.page(sort))
+    fn books(
+        &self,
+        sort: Sort,
+        ask: Ask,
+    ) -> PortFuture<'_, Result<Loaded<Vec<HomeBook>>, ContentError>> {
+        Box::pin(self.page(sort, ask))
     }
 
     fn book<'port>(&'port self, book: &'port BookId) -> PortFuture<'port, Option<HomeBook>> {

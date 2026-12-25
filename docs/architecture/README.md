@@ -277,12 +277,34 @@ Notes on the table:
 The generic read-through helper (network first, cache when offline) that
 `content`, `account` and features with private data all need is one generic
 async function in `gatuno-store` (#374). The caller supplies the fetch, the
-cache read and the cache write, so the helper needs no edge to `http` and no
-crate of its own. A fetch that fails with the offline error code returns the
-cached value, marked as coming from the cache. Offline with nothing cached
-returns the typed offline error. Any other failure is returned as it is. The
-cache write runs only after a fetch that succeeded. The capability tier stays
-at seven crates.
+cache read and the cache write, and the server as a `ServerPresence` (a trait of
+`gatuno-core` that `Http` implements), so the helper needs no edge to `http` and
+no crate of its own. The capability tier stays at seven crates.
+
+The rule on a server that does not answer is in that helper alone (#829):
+
+- A fetch that cannot connect or times out returns the cached value, marked as
+  coming from the cache. A 4xx, a 5xx and any other failure is returned as it
+  is: the server answered. The error of `http` stays `Transient` for a timeout,
+  because a write that timed out may have reached the server.
+- With nothing cached, a fetch that timed out waits for the probe the timeout
+  started. The server is away: the typed offline error. It is there, and one
+  route is slow: the timeout itself, for Retry. A user waits one timeout (3 s)
+  for saved data, and two at most (6 s) to read "offline".
+- While `http` knows the server is away, a cached value is returned at once,
+  with no fetch. With nothing cached the fetch runs, because the server may be
+  back.
+- `Ask` says how far a read goes. `Saved` is that rule, for what the app loads
+  on its own. `Server` asks the server also while it is known to be away, for a
+  refresh or Retry of the user, and then falls back. `ServerOnly` never falls
+  back: the list of a whole-book download, the images of a chapter.
+- Whoever shows saved data asks again once when the server is reachable again:
+  the home, the books list, the book details, the profile and the book requests.
+  What failed with a timeout is repeated then too. An error of the server is
+  not. This cannot loop: only a server that failed its probe, or refused a
+  connection, comes back (#814).
+
+The cache write runs only after a fetch that succeeded.
 
 ## The app tier
 
@@ -602,10 +624,9 @@ reported only after it has held for a short stable period. As built (#377):
   connection and the start of the answer together, so a connection that never
   opens (packets dropped on the way) ends as a timeout too. A refused
   certificate and any other status do not flip it.
-- A request that timed out is `Transient`, not `Offline`: the read-through
-  helper goes by the error of the request and not by this value, so it fails
-  and is not answered from the cache. No reload follows it, since there is no
-  reconnect.
+- A request that timed out is `Transient`, not `Offline`. A read falls back to
+  the cache on both (see the read-through helper). On a server that passes the
+  probe no reload follows, since there is no reconnect.
 - A refused certificate is the rustls error `InvalidCertificate`, found by
   type in the causes of the failed request, whatever its reason (unknown
   issuer, another name, expired, not valid yet, revoked, bad signature, or a
@@ -941,11 +962,18 @@ and it blocks #496.
   Activity is visible, starts the `dataSync` foreground service and asks for
   the notification permission once per process (`DOWN-C11`). The Worker (with
   WorkManager's foreground service, typed `dataSync` in the manifest) and the
-  service both call `run_queue`; one run at a time makes the second `Busy`. A
-  `dataSync` timeout stops the run and enqueues the Worker. The Worker is
-  enqueued as expedited work (falling back to ordinary work when the quota is
-  out), and the service start from the Activity is caught when the system
-  refuses it, in which case the Worker runs. The queue value is `Pending` (a
+  service both call `run_queue`; one run at a time makes the second `Busy`: a
+  `Busy` service leaves the shared notification to the live run. A `dataSync`
+  timeout stops the run. Whoever ends a run hands over what is still `Pending`
+  once the run is over, so nobody finds it busy, except after a stop by a
+  sign-out or a server change. The Worker is appended to one that is finishing.
+  It is enqueued as expedited work (falling back to ordinary work when the
+  quota is out) so that it starts soon. It gets its foreground service only
+  while the app is visible: from the background the system refuses it, expedited
+  or not, and the run is an ordinary Worker with an ordinary notification, which
+  it removes itself (#762). The service start from the Activity is caught when
+  the system refuses it, in which case the Worker runs. The queue value is
+  `Pending` (a
   chapter ready or running: run now), `HeldByConnection` or `HeldByNetwork` (no
   chapter ready, one waits for the server or for the unmetered network its rule
   asks for) or `Idle`. Held chapters do not keep a foreground service up: the
@@ -953,7 +981,8 @@ and it blocks #496.
   (connected, or unmetered), which the system starts when the cause may have
   passed (`DOWN-O3`, `DOWN-G3`); that run lets go of what it can and ends by
   itself when nothing is ready. Every `QueueEnd` is mapped in the
-  Worker: `SessionChanged` retries, the rest succeed.
+  Worker: after `SessionChanged` it runs the queue of whoever is there now, at
+  once, and the rest succeed. `:device-tests` checks this against the system.
 - **Automatic download of new chapters** (#570). The `downloads` object holds
   one more crate object, `AutoDownload`. The per-book value (`DOWN-C14`) is a
   row of `downloads_auto` of the owner (migration 3), with the chapters seen in

@@ -5,7 +5,7 @@ use gatuno_core::ErrorCode;
 /// Why books were not returned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ContentError {
-    /// The server could not be reached and this device has nothing to answer from: the typed
+    /// The server is away and this device has nothing to answer from: the typed
     /// offline miss (`BOOK-O4`, `BOOK-O7`). It is never an empty result.
     #[error("offline and nothing is cached")]
     Offline,

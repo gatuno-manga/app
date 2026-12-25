@@ -25,7 +25,15 @@ internal class DownloadsCancelReceiver(
         val pending = goAsync()
         val start = startOf(context.applicationContext)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val pausing = scope.launch { (start.awaitCore() as? CoreInit.Ready)?.let { pauseAll(it.core) } }
+        val pausing =
+            scope.launch {
+                (start.awaitCore() as? CoreInit.Ready)?.let {
+                    pauseAll(it.core)
+                    // The run removes its notification as it ends, but on a cold process no run is
+                    // left: the process died under it and only the notification stayed (#762).
+                    DownloadsNotices(context.applicationContext).clearOngoing()
+                }
+            }
         // A receiver has about ten seconds, and Core may still be starting on a cold process. The
         // broadcast ends at the budget; the pause goes on in the scope after it, as far as the
         // system keeps the process alive. Nothing downloads without Core, so a process that

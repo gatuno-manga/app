@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use gatuno_core::{ErrorCode, RequestScope};
+use gatuno_core::{Ask, ErrorCode, RequestScope};
 use gatuno_http::{Http, HttpError, endpoint};
 use gatuno_session::Session;
 use gatuno_store::rusqlite;
@@ -107,11 +107,14 @@ impl ServerLabels {
     async fn load(&self, list: List) -> Result<Loaded<Vec<Named>>, ContentError> {
         let scope = self.rows.scope();
         let read = read_through(
+            (&*self.http, Ask::Saved),
             || self.fetch(list),
-            // A cache that cannot be read counts as nothing cached.
-            || Ok(self.read(&scope, list).unwrap_or(None)),
-            // A write that fails is logged; the list is still good.
-            |names| self.store(&scope, (list, names)).or(Ok(())),
+            (
+                // A cache that cannot be read counts as nothing cached.
+                || Ok(self.read(&scope, list).unwrap_or(None)),
+                // A write that fails is logged; the list is still good.
+                |names| self.store(&scope, (list, names)).or(Ok(())),
+            ),
         )
         .await;
         match read {

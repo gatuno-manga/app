@@ -6,8 +6,9 @@ use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use gatuno_book_details::application::Screen;
-use gatuno_book_details::domain::{Cause, Openable, Paging, Primary, State};
-use gatuno_content::{Order, Origin, Unfinished};
+use gatuno_book_details::domain::{Cause, Openable, Paging, Primary, Source, State};
+use gatuno_content::{ContentError, Order, Origin, Unfinished};
+use gatuno_core::{Ask, ErrorCode};
 
 use super::common::{chapter, idle, loaded, run, same};
 use super::fakes::{
@@ -144,7 +145,139 @@ async fn reconnect_run() {
 }
 
 #[test]
-fn a_lookup_that_times_out_is_not_asked_again_by_the_reconnections_it_causes() {
+fn saved_chapters_are_renewed_once_when_the_server_answers_again() {
+    play(renewed_run());
+}
+
+async fn renewed_run() {
+    let stage = Stage::new(Origin::Cache, &[plain(1)]);
+    let screen = stage.open();
+    let saved = stage.settle(&screen).await;
+    same(saved.chapters_source, Some(Source::Cache));
+    same(stage.calls(), vec![Call::List(Order::Asc); 2]);
+    // It said it was back and is not: the saved chapters stay.
+    stage.wake(Cause::Reconnected);
+    let still = stage.settle(&screen).await;
+    same((still.chapters.len(), still.paging), (1, Paging::Cached));
+    stage.calls();
+    stage.list(Origin::Server, &[plain(1), plain(2)]);
+    stage.wake(Cause::Reconnected);
+    let fresh = stage.settle(&screen).await;
+    same(fresh.chapters_source, Some(Source::Server));
+    same((fresh.chapters.len(), fresh.paging), (2, Paging::End));
+    stage.calls();
+    stage.wake(Cause::Reconnected);
+    stage.settle(&screen).await;
+    same(stage.calls(), vec![]);
+}
+
+/// Three pages of one chapter each, the first two loaded, and what the server makes of the third.
+async fn two_pages_loaded(silence: ContentError) -> (Stage, Screen) {
+    let stage = Stage::new(Origin::Server, &[plain(1)]);
+    stage.later(&[vec![plain(2)], vec![plain(3)]]);
+    let screen = stage.open();
+    stage.settle(&screen).await;
+    screen.load_more();
+    let two = stage.settle(&screen).await;
+    same((two.chapters.len(), two.paging), (2, Paging::More));
+    stage.later_pages_fail(Some(silence));
+    screen.load_more();
+    let kept = stage.settle(&screen).await;
+    same(kept.chapters.len(), 2);
+    same(kept.chapters_source, Some(Source::Server));
+    assert!(
+        matches!(kept.paging, Paging::Failed(_)),
+        "{:?}",
+        kept.paging
+    );
+    stage.later_pages_fail(None);
+    stage.calls();
+    stage.asks();
+    (stage, screen)
+}
+
+/// The third page alone was asked for, and joined the two that stayed.
+async fn whole(stage: &Stage, screen: &Screen) {
+    let whole = stage.settle(screen).await;
+    same((whole.chapters.len(), whole.paging), (3, Paging::End));
+    same(stage.calls(), vec![Call::List(Order::Asc)]);
+    same(stage.asks(), vec![Ask::ServerOnly]);
+}
+
+const TIMED_OUT: ContentError = ContentError::Failed(ErrorCode::Transient);
+
+#[test]
+fn a_page_without_the_server_keeps_the_place_and_is_repeated_alone_on_a_reconnect() {
+    play(reconnected_pages_run());
+}
+
+async fn reconnected_pages_run() {
+    for silence in [ContentError::Offline, TIMED_OUT] {
+        let (stage, screen) = two_pages_loaded(silence).await;
+        stage.wake(Cause::Reconnected);
+        whole(&stage, &screen).await;
+    }
+}
+
+#[test]
+fn a_page_without_the_server_is_repeated_alone_by_retry() {
+    play(retried_pages_run());
+}
+
+async fn retried_pages_run() {
+    for silence in [ContentError::Offline, TIMED_OUT] {
+        let (stage, screen) = two_pages_loaded(silence).await;
+        screen.retry();
+        whole(&stage, &screen).await;
+    }
+}
+
+#[test]
+fn a_saved_book_is_renewed_without_touching_the_pages_of_the_server() {
+    play(saved_book_run());
+}
+
+async fn saved_book_run() {
+    let stage = Stage::new(Origin::Server, &[plain(1)]);
+    stage.later(&[vec![plain(2)]]);
+    stage.book_from(Origin::Cache);
+    let screen = stage.open();
+    stage.settle(&screen).await;
+    screen.load_more();
+    let saved = stage.settle(&screen).await;
+    same(
+        (saved.book_source, saved.chapters.len()),
+        (Source::Cache, 2),
+    );
+    stage.calls();
+    stage.book_from(Origin::Server);
+    stage.wake(Cause::Reconnected);
+    let fresh = stage.settle(&screen).await;
+    same(
+        (fresh.book_source, fresh.chapters.len()),
+        (Source::Server, 2),
+    );
+    same(stage.calls(), vec![]);
+}
+
+#[test]
+fn retry_asks_the_server_and_the_first_load_takes_what_is_saved() {
+    play(asks_run());
+}
+
+async fn asks_run() {
+    let stage = Stage::new(Origin::Cache, &[plain(1)]);
+    let screen = stage.open();
+    stage.settle(&screen).await;
+    same(stage.asks(), vec![Ask::Saved; 3]);
+    screen.retry();
+    stage.settle(&screen).await;
+    let first = stage.asks().first().copied();
+    same(first, Some(Ask::Server));
+}
+
+#[test]
+fn a_lookup_that_times_out_is_asked_again_once_for_each_time_the_server_comes_back() {
     play(times_out_run());
 }
 
@@ -158,10 +291,12 @@ async fn times_out_run() {
     same(stage.calls(), asked);
     for _ in 0..5 {
         stage.wake(Cause::Changed);
-        stage.wake(Cause::Reconnected);
         stage.settle(&screen).await;
     }
     same(stage.calls(), vec![]);
+    stage.wake(Cause::Reconnected);
+    stage.settle(&screen).await;
+    same(stage.calls(), vec![Call::Chapter(chapter(1))]);
     screen.retry();
     stage.settle(&screen).await;
     same(stage.calls(), vec![Call::Chapter(chapter(1))]);

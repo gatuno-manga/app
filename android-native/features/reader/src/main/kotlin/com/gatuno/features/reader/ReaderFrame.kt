@@ -2,10 +2,12 @@ package com.gatuno.features.reader
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -171,5 +173,8 @@ private fun ReaderThemed(
             onSurfaceVariant = palette.textSoft,
             outlineVariant = palette.border,
         )
-    MaterialTheme(colorScheme = colors, typography = MaterialTheme.typography, content = content)
+    MaterialTheme(colorScheme = colors, typography = MaterialTheme.typography) {
+        // The app theme sets the content colour from its own palette.
+        CompositionLocalProvider(LocalContentColor provides palette.text, content = content)
+    }
 }

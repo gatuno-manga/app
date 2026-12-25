@@ -16,6 +16,8 @@
 //! - Each chapter row carries its read state and the page to open it at, whether it can be
 //!   opened (`BOOK-C15`) and its download state; the primary action is start or continue
 //!   (`BOOK-C13`, [`domain::decide`]).
+//! - When the server answers again after it did not, what this device answered in its place is
+//!   renewed once, and stays on screen until then (#829).
 //! - A failure is typed ([`domain::Failure`]): an unknown book is `NotFound` (`BOOK-R3`), a book
 //!   never opened and unreachable is `Offline` (`BOOK-O7`), never raw text (`BOOK-G5`).
 //!

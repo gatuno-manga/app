@@ -23,7 +23,7 @@ use std::future::pending;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gatuno_content::{Book, BookPage, ContentError, Loaded, SensitiveContent};
-use gatuno_core::{RequestScope, UserId};
+use gatuno_core::{Ask, ErrorCode, RequestScope, UserId};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -35,7 +35,7 @@ use super::{filters, options};
 use crate::domain::{
     ActiveFilter, Books, Columns, DEBOUNCE, Failure, Filter, FilterEdit, FocusRequest, HIDDEN_RUN,
     Labels, Launch, Layout, LayoutMode, Load, More, Notice, Opening, Query, Reach, Scope,
-    ServerReach, Sort, State, Watcher,
+    ServerReach, Sort, Source, State, Watcher,
 };
 
 /// What a screen is built over.
@@ -77,6 +77,8 @@ struct Job {
     query: Query,
     /// The sensitive-content value the query follows.
     rule: SensitiveContent,
+    /// How far it goes for an answer of the server.
+    ask: Ask,
     /// [`Current::reconnects`] when the request started.
     reconnects: u64,
 }
@@ -94,8 +96,10 @@ pub(super) struct Current {
     pub(super) focus: Option<FocusRequest>,
     /// The nonce of the last intent applied.
     pub(super) applied: Option<u64>,
-    /// Whether the server answers, as last told or found.
+    /// Whether the server answers, as `http` said last.
     pub(super) reach: Reach,
+    /// How far the next request of a page goes: the user asked again, or the app loads on its own.
+    ask: Ask,
     /// What the last answer to page 1 was.
     pub(super) found: Found,
     /// Counts how often the server was found to answer again.
@@ -216,11 +220,11 @@ impl Screen {
     }
 
     /// The refresh command (`BOOK-C2`): reloads from page 1, keeping the books on screen until
-    /// the answer. Its request asks the server also while that does not answer; when it cannot
-    /// be reached, the list switches to the saved books (`BOOK-O2`). After the close it does nothing.
+    /// the answer. It asks the server also while that is known to be away; when no answer comes,
+    /// the list switches to the saved books (`BOOK-O2`). After the close it does nothing.
     pub fn refresh(&self) {
         let shared = &self.shared;
-        when_open(shared, |current| restart(shared, current, Keep::Books));
+        when_open(shared, |current| reload(shared, current));
     }
 
     /// The Retry command: after a failed first page it asks for page 1 again; after a failed
@@ -328,6 +332,7 @@ fn opened(opening: Opening, (rule, reach): (SensitiveContent, Reach)) -> Current
         focus: launch.and_then(|launch| launch.focus_request()),
         applied: launch.map(|launch| launch.nonce).or(opening.applied),
         reach,
+        ask: Ask::Saved,
         found: Found::Nothing,
         reconnects: 0,
         held: None,
@@ -455,14 +460,23 @@ fn more(shared: &Arc<Shared>, current: &mut Current) {
 fn retry(shared: &Arc<Shared>, current: &mut Current) {
     let load = shared.state.borrow().load;
     match load {
-        Load::Failed(_) => restart(shared, current, Keep::Books),
-        Load::AppendFailed(_) => ask_next(shared, current),
+        Load::Failed(_) => reload(shared, current),
+        Load::AppendFailed(_) => {
+            current.ask = Ask::Server;
+            ask_next(shared, current);
+        }
         Load::Loading | Load::Refreshing | Load::Ready(_) | Load::LoadingMore => {}
     }
 }
 
-/// Asks for the page after the last one loaded, for a command.
-fn ask_next(shared: &Arc<Shared>, current: &mut Current) {
+/// Page 1 again, because the user asked for it.
+fn reload(shared: &Arc<Shared>, current: &mut Current) {
+    current.ask = Ask::Server;
+    restart(shared, current, Keep::Books);
+}
+
+/// Asks for the page after the last one loaded, for a command or a reconnect.
+pub(super) fn ask_next(shared: &Arc<Shared>, current: &mut Current) {
     current.hidden_run = 0;
     put_load(shared, current, loading_after);
     let page = current.next;
@@ -521,20 +535,31 @@ pub(super) fn restart(shared: &Arc<Shared>, current: &mut Current, keep: Keep) {
 }
 
 fn spawn_load(shared: &Arc<Shared>, current: &mut Current, page: u32) {
+    let wanted = std::mem::take(&mut current.ask);
     let job = Job {
         generation: current.generation,
         page,
         query: current.query.clone(),
         rule: current.rule,
+        ask: ask_for(current, page, wanted),
         reconnects: current.reconnects,
     };
     current.load = Some(shared.runtime.spawn(load(Arc::clone(shared), job)));
 }
 
+/// A saved page cannot continue a server list, so only the server is of use for it.
+fn ask_for(current: &Current, page: u32, wanted: Ask) -> Ask {
+    if page > 1 && current.found == Found::Page(Source::Server) {
+        Ask::Server
+    } else {
+        wanted
+    }
+}
+
 async fn load(shared: Arc<Shared>, job: Job) {
     let request = job.query.page(job.page);
     let asked = shared.ports.scope.current();
-    let answer = Box::pin(shared.ports.books.page(&request)).await;
+    let answer = Box::pin(shared.ports.books.page(&request, job.ask)).await;
     // Read before the lock is taken. A change after this is told by the watcher of `follow`.
     let scopes = Scopes {
         asked,
@@ -594,6 +619,8 @@ fn settle(
         restart(shared, current, Keep::Nothing);
         return;
     }
+    // A request that could not connect moved the value already; its watcher may not have run yet.
+    current.reach = shared.ports.server.current();
     let listed = shared.state.borrow().books.len();
     match judge(
         current,
@@ -602,9 +629,13 @@ fn settle(
     ) {
         Verdict::Restart => restart(shared, current, Keep::Books),
         Verdict::Cut => put_load(shared, current, |_| Load::Ready(More::Available)),
+        Verdict::Slow => reject(shared, current, (job.page, SLOW)),
         Verdict::Take => take(shared, current, (job.page, scopes.now, answer)),
     }
 }
+
+/// A request that timed out on a server that is there.
+const SLOW: Failure = Failure::Code(ErrorCode::Transient);
 
 /// What happened to the server since `reconnects` was counted.
 pub(super) const fn since(current: &Current, reconnects: u64) -> Since {

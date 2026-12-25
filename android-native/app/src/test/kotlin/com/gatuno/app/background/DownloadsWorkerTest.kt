@@ -16,7 +16,7 @@ import com.gatuno.testing.FakeCore
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -77,13 +77,26 @@ class DownloadsWorkerTest {
         }
 
     @Test
-    fun a_run_the_session_changed_under_is_retried_for_whoever_is_there_now() =
+    fun a_run_the_session_changed_under_ends_when_whoever_is_there_now_has_nothing_to_run() =
         runTest {
             start.answer(CoreInit.Ready(core))
             downloads.finish(QueueEnd.SESSION_CHANGED)
 
-            assertEquals(Result.retry(), worker().doWork())
+            assertEquals(Result.success(), worker().doWork())
             assertEquals(listOf("runQueue"), downloads.calls)
+        }
+
+    @Test
+    fun a_run_the_session_changed_under_is_followed_at_once_by_one_for_whoever_is_there_now() =
+        runTest {
+            start.answer(CoreInit.Ready(core))
+            downloads.finish(QueueEnd.SESSION_CHANGED)
+            downloads.afterRun = { scripted ->
+                scripted.workNow = if (scripted.calls.count { it == "runQueue" } < 2) Work.PENDING else Work.IDLE
+            }
+
+            assertEquals(Result.success(), worker().doWork())
+            assertEquals(listOf("runQueue", "runQueue"), downloads.calls)
         }
 
     @Test
@@ -91,7 +104,7 @@ class DownloadsWorkerTest {
         runTest {
             start.answer(CoreInit.Ready(core))
             val work = async(start = CoroutineStart.UNDISPATCHED) { worker().doWork() }
-            advanceUntilIdle()
+            runCurrent()
 
             work.cancelAndJoin()
 
