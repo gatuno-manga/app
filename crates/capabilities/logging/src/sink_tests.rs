@@ -2,6 +2,7 @@
 
 use std::fs::{metadata, read_to_string, remove_dir_all, write};
 
+use crate::LineSink;
 use crate::file_sink::FileSink;
 use crate::test_support::capture;
 
@@ -249,4 +250,19 @@ fn the_file_sink_recreates_a_directory_removed_after_build() {
         event("after");
     });
     assert_eq!(FileSink::files(&logs).len(), 1);
+}
+
+#[test]
+fn the_flushed_files_are_the_newest_first_and_never_an_empty_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let sink = FileSink::new(dir.path(), 40);
+    assert!(sink.flushed_files().is_empty());
+    write(dir.path().join("gatuno.log"), b"").unwrap();
+    assert!(sink.flushed_files().is_empty());
+    sink.write(tracing::Level::INFO, "first");
+    sink.write(tracing::Level::INFO, "second");
+    let files = sink.flushed_files();
+    assert_eq!(files.len(), 2);
+    assert!(read_to_string(&files[0]).unwrap().ends_with("second\n"));
+    assert!(read_to_string(&files[1]).unwrap().ends_with("first\n"));
 }

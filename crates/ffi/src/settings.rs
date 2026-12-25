@@ -1,5 +1,8 @@
 //! `UniFFI` bindings of the `gatuno-settings` crate.
 //!
+//! Records, objects and error mapping go here and in no other file: the settings hub, the page of
+//! the download rules and, at the end, the diagnostics of the about page (#425).
+//!
 //! The settings hub (#421): [`Settings::open_hub`] builds a [`SettingsHubScreen`], which takes no
 //! input. The hub (#575) and its Appearance and Reading pages (#576) each open one; they show
 //! the same values and share one queue of writes. The state has a stream, is whole at the first
@@ -21,17 +24,25 @@
 //!
 //! The state holds the name and the email. `Debug` here leaves them out; the `toString()` of the
 //! generated Kotlin data class does not, so Kotlin never logs a state.
+//!
+//! The page of the download rules (#467): [`Settings::open_download_rules`] builds a
+//! [`DownloadRulesScreen`], which takes no input and is ready at once unless the settings file could not be read. A choice shows at once; one
+//! that is not saved is taken back, and [`DownloadRulesState::failed_saves`] grows, which is when
+//! the page says so (`SET-C8`). Nothing of it asks who is signed in or whether the server answers.
 
 use std::future::Future;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gatuno_core::ErrorCode;
 use gatuno_preferences::{
-    DyslexiaPreset, FontFamily as ReaderFontFamily, Italics, ReaderNumber, ReaderTheme,
-    ReadingRuler, SensitiveContent, StepDirection, TextAlignment as ReaderTextAlignment,
-    Theme as AppTheme,
+    BookType as DownloadRuleType, DownloadNetwork, DyslexiaPreset, FontFamily as ReaderFontFamily,
+    Italics, ReaderNumber, ReaderTheme, ReadingRuler, SensitiveContent, StepDirection,
+    TextAlignment as ReaderTextAlignment, Theme as AppTheme,
 };
 use gatuno_settings::Screen;
+use gatuno_settings::adapters::LoggerFiles;
+use gatuno_settings::application::{Diagnostics, DownloadRulesScreen as RulesPage, RulesWatch};
 use gatuno_settings::domain::{self as model, Change, WriteError};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -46,12 +57,13 @@ use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
 #[derive(Debug, uniffi::Object)]
 pub struct Settings {
     inner: gatuno_settings::Settings,
+    diagnostics: Diagnostics,
     gate: Gate,
 }
 
 impl Feature for Settings {
-    /// Over `preferences`, `account`, the session, the device, the client and the runtime its
-    /// screens work on.
+    /// Over `preferences`, `account`, the session, the device, the client, the logger and
+    /// the runtime its screens work on.
     fn build(gate: Gate, over: &Over<'_>) -> Self {
         let wiring = gatuno_settings::Wiring {
             preferences: over.domains.preferences.shared_settings(),
@@ -61,8 +73,10 @@ impl Feature for Settings {
             http: over.capabilities.http.inner(),
             runtime: Handle::current(),
         };
+        let logs = LoggerFiles::new(over.capabilities.logging.installed());
         Self {
             inner: gatuno_settings::Settings::build(wiring),
+            diagnostics: Diagnostics::new(Arc::new(logs)),
             gate,
         }
     }
@@ -80,6 +94,34 @@ impl Settings {
         self.gate.enter()?;
         Ok(Arc::new(SettingsHubScreen {
             screen: self.inner.open_hub(),
+            gate: self.gate.clone(),
+        }))
+    }
+
+    /// The page of the download rules. It takes no input and returns at once; the caller closes it
+    /// when the page leaves the back stack. A guest can open it (`SET-R2`).
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn open_download_rules(&self) -> Result<Arc<DownloadRulesScreen>, ErrorCode> {
+        self.gate.enter()?;
+        Ok(Arc::new(DownloadRulesScreen {
+            page: self.inner.open_download_rules(),
+            gate: self.gate.clone(),
+        }))
+    }
+
+    /// The diagnostics of the about page. It takes no input and reads nothing yet; the caller
+    /// closes it when the page leaves the back stack. A guest can open it.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn open_diagnostics(&self) -> Result<Arc<DiagnosticsScreen>, ErrorCode> {
+        self.gate.enter()?;
+        Ok(Arc::new(DiagnosticsScreen {
+            diagnostics: self.diagnostics.clone(),
             gate: self.gate.clone(),
         }))
     }
@@ -449,6 +491,214 @@ impl Watched for WatchingState {
     async fn changed(&mut self) -> Option<SettingsHubState> {
         self.state.changed().await.ok()?;
         Some(SettingsHubState::from(&*self.state.borrow_and_update()))
+    }
+}
+
+// The page of the download rules (#467).
+
+/// The screen object of the download rules. Closing it ends its watches; a choice already made is
+/// still stored.
+#[derive(Debug, uniffi::Object)]
+pub struct DownloadRulesScreen {
+    page: RulesPage,
+    gate: Gate,
+}
+
+#[uniffi::export]
+impl DownloadRulesScreen {
+    /// The state now, so the page has one before the first value of the stream arrives.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn state(&self) -> Result<DownloadRulesState, ErrorCode> {
+        self.gate.enter()?;
+        Ok(self.page.state().into())
+    }
+
+    /// Tells `listener` the state now and then each change, until the subscription is cancelled
+    /// (`stream.rs`).
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn subscribe_state(
+        &self,
+        listener: Arc<dyn DownloadRulesStateListener>,
+    ) -> Result<Arc<Subscription>, ErrorCode> {
+        let watched = self.page.watch();
+        self.gate.subscribe(watched, RulesSink(listener))
+    }
+
+    /// Lets books of `book_type` download over `network`. Every open page shows it at once, and it
+    /// is stored in the background. It is ignored while the saved rules are not known.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn choose(
+        &self,
+        book_type: DownloadRuleType,
+        network: DownloadNetwork,
+    ) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.page.choose(book_type, network);
+        Ok(())
+    }
+}
+
+/// The book types that have a download rule, `BookType` in the crate. Declared again here so
+/// `UniFFI` implements its traits for the crate's type itself.
+#[uniffi::remote(Enum)]
+pub enum DownloadRuleType {
+    Manga,
+    Manhwa,
+    Manhua,
+    Book,
+    Other,
+}
+
+/// The networks a download may use.
+#[uniffi::remote(Enum)]
+pub enum DownloadNetwork {
+    WifiOnly,
+    WifiAndMobile,
+}
+
+/// Whether the saved rules are known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum DownloadRulesPhase {
+    /// They are not: the rules are the defaults and the page takes no choice.
+    Loading,
+    /// They are.
+    Ready,
+}
+
+impl From<model::RulesPhase> for DownloadRulesPhase {
+    fn from(phase: model::RulesPhase) -> Self {
+        match phase {
+            model::RulesPhase::Loading => Self::Loading,
+            model::RulesPhase::Ready => Self::Ready,
+        }
+    }
+}
+
+/// The rule of one book type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct DownloadRule {
+    /// The book type; `Other` includes books with no type.
+    pub book_type: DownloadRuleType,
+    /// The networks its downloads may use.
+    pub network: DownloadNetwork,
+}
+
+/// The state of the page.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DownloadRulesState {
+    /// Whether the saved rules are known.
+    pub phase: DownloadRulesPhase,
+    /// One rule for each book type, in the order the page shows them.
+    pub rules: Vec<DownloadRule>,
+    /// How many choices of this page could not be saved and were taken back. The page says so when
+    /// it grows.
+    pub failed_saves: u32,
+}
+
+impl From<model::RulesState> for DownloadRulesState {
+    fn from(state: model::RulesState) -> Self {
+        let model::ShownRules { phase, rules } = state.shown;
+        let rule = |book_type| DownloadRule {
+            book_type,
+            network: rules.get(book_type),
+        };
+        Self {
+            phase: phase.into(),
+            rules: DownloadRuleType::ALL.into_iter().map(rule).collect(),
+            failed_saves: state.failed_saves,
+        }
+    }
+}
+
+/// Who is told the state of the page. A call returns at once and never calls the accessor of
+/// `Core`.
+#[uniffi::export(with_foreign)]
+pub trait DownloadRulesStateListener: Send + Sync + std::fmt::Debug {
+    /// The state: the current one first, then each change.
+    fn value(&self, state: DownloadRulesState) -> Result<(), ListenerFailure>;
+    /// The page is gone: no state follows.
+    fn closed(&self) -> Result<(), ListenerFailure>;
+}
+
+/// The bridge's listener over the interface Kotlin implements.
+struct RulesSink(Arc<dyn DownloadRulesStateListener>);
+
+impl Listener for RulesSink {
+    type Value = DownloadRulesState;
+
+    fn value(&self, value: Self::Value) -> Result<(), ListenerFailure> {
+        self.0.value(value)
+    }
+
+    fn closed(&self) -> Result<(), ListenerFailure> {
+        self.0.closed()
+    }
+}
+
+impl Watched for RulesWatch {
+    type Value = DownloadRulesState;
+
+    fn current(&self) -> DownloadRulesState {
+        Self::current(self).into()
+    }
+
+    async fn changed(&mut self) -> Option<DownloadRulesState> {
+        Self::changed(self).await.map(Into::into)
+    }
+}
+
+// The diagnostics of the about page (#425).
+
+/// The diagnostics object of the about page (`SET-C14`). It has one command and no state.
+#[derive(Debug, uniffi::Object)]
+pub struct DiagnosticsScreen {
+    diagnostics: Diagnostics,
+    gate: Gate,
+}
+
+#[uniffi::export]
+impl DiagnosticsScreen {
+    /// Flushes the log and answers the paths of its files, newest first: the current one, then
+    /// the rotated ones. Empty when nothing was logged. It needs no server.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command, or `Transient` when it stops
+    /// meanwhile.
+    pub async fn log_files(&self) -> Result<LogFileList, ErrorCode> {
+        let diagnostics = self.diagnostics.clone();
+        self.gate.run_cancellable(listed(diagnostics)).await
+    }
+}
+
+/// The log files of the app.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LogFileList {
+    /// The absolute path of each file, newest first.
+    pub paths: Vec<String>,
+}
+
+/// Lists the files on a blocking thread, since the flush and the listing wait for the disk.
+async fn listed(diagnostics: Diagnostics) -> Result<LogFileList, ErrorCode> {
+    let files = tokio::task::spawn_blocking(move || diagnostics.log_files()).await;
+    files
+        .map(|paths| list_of(&paths))
+        .map_err(|_| ErrorCode::Transient)
+}
+
+fn list_of(files: &[PathBuf]) -> LogFileList {
+    let paths = files.iter().map(|path| path.to_string_lossy().into_owned());
+    LogFileList {
+        paths: paths.collect(),
     }
 }
 

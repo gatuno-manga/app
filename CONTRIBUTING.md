@@ -368,8 +368,9 @@ The Kotlin modules under `android-native/features/` are `welcome`, `authenticati
   the book molecules two features share (`...designsystem.components.molecules.book`) with the
   quick actions of a book card (`BookActions` in the ViewModel of the screen, `BookActionsHost`
   around its page, #611), the
-  image atom, and the `common`, `error` and `offline` strings. It depends on `:core` and on no
-  feature. An image of the server is drawn with `AppImage` (`...designsystem.components.atoms`)
+  image atom, and the `common`, `error` and `offline` strings, and the
+  template of a settings sub-page (`SubPage`, `...designsystem.components.templates`). It
+  depends on `:core`, on `:feature-api` and on no feature. An image of the server is drawn with `AppImage` (`...designsystem.components.atoms`)
   and never with Coil directly: its loader (`...designsystem.image`) has the one fetcher that
   asks the Rust core for a file, no disk cache and no network artifact ("Images" in
   `docs/architecture/README.md`). Its size, corners and error tile come from an

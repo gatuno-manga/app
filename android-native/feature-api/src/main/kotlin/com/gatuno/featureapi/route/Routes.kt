@@ -111,6 +111,10 @@ data object ProfileRoute : Route
 @Serializable
 data object CertificatesRoute : Route
 
+/** The about page. */
+@Serializable
+data object AboutRoute : Route
+
 /** The requests list. */
 @Serializable
 data object RequestsListRoute : Route

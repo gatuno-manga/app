@@ -25,4 +25,5 @@
     <string name="app_shell_page_app_lock">App lock</string>
     <string name="app_shell_page_mfa">Two-factor authentication</string>
     <string name="app_shell_page_certificates">Certificates</string>
+    <string name="app_shell_page_about">About</string>
 </resources>

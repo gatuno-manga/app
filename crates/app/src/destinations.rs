@@ -108,6 +108,7 @@ impl ReturnTarget {
             | Destination::DownloadRules
             | Destination::AppLock
             | Destination::Certificates
+            | Destination::About
             | Destination::Welcome
             | Destination::Failure => None,
         }
@@ -165,6 +166,8 @@ pub enum Destination {
     Profile,
     /// The certificates page, a detail of the settings hub.
     Certificates,
+    /// The about page with the log export (`SET-C14`), a detail of the settings hub.
+    About,
     /// The requests list.
     RequestsList,
     /// The request form.
@@ -226,6 +229,7 @@ impl Destination {
             | Self::SettingsHub
             | Self::DownloadRules
             | Self::AppLock
+            | Self::About
             | Self::MfaSettings
             | Self::Profile
             | Self::Certificates
@@ -262,6 +266,7 @@ impl Destination {
             | Self::SettingsHub
             | Self::DownloadRules
             | Self::AppLock
+            | Self::About
             | Self::Certificates
             | Self::Welcome
             | Self::Failure => Guard::Open,
@@ -274,6 +279,7 @@ impl Destination {
         match self {
             Self::DownloadRules
             | Self::AppLock
+            | Self::About
             | Self::MfaSettings
             | Self::Profile
             | Self::Certificates => true,
@@ -311,6 +317,7 @@ impl Destination {
             | Self::SettingsHub
             | Self::DownloadRules
             | Self::AppLock
+            | Self::About
             | Self::MfaSettings
             | Self::Profile
             | Self::RequestsList

@@ -12,11 +12,11 @@ pub mod domain;
 pub use adapters::{SecretProtected, SettingsFile};
 pub use application::{Setting, Settings, Watch};
 pub use domain::{
-    BookType, DeviceCredential, DownloadNetwork, DownloadRules, DyslexiaPreset, FontFamily,
-    FontSize, Italics, LetterSpacing, LineChars, LineHeight, LineWidth, LockMode, LockSnapshot,
-    LockState, LockValues, PreferencesError, ProtectedRead, ReaderNumber, ReaderStyle, ReaderTheme,
-    ReaderValues, ReadingRuler, SensitiveContent, StepDirection, StepLimit, TextAlignment, Theme,
-    Unreadable, WordSpacing,
+    BookType, DeviceCredential, DownloadNetwork, DownloadRules, DyslexiaPreset, FileState,
+    FontFamily, FontSize, Italics, LetterSpacing, LineChars, LineHeight, LineWidth, LockMode,
+    LockSnapshot, LockState, LockValues, PreferencesError, ProtectedRead, ReaderNumber,
+    ReaderStyle, ReaderTheme, ReaderValues, ReadingRuler, SensitiveContent, StepDirection,
+    StepLimit, TextAlignment, Theme, Unreadable, WordSpacing,
 };
 
 use std::path::PathBuf;

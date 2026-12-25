@@ -21,6 +21,25 @@
 //!   first takes long or fails. The state changes when the value is stored, never before, so a
 //!   failed write leaves it as it was (`SET-G3`).
 //!
+//! # The download rules
+//!
+//! [`Settings::open_download_rules`] builds the page of the download rules (#467): one rule for
+//! each book type, read from and written through `preferences`. The page calls nothing of
+//! `downloads`, which watches the same value and applies it.
+//!
+//! - A choice shows at once and is stored after it, in the order of the taps; one that a later
+//!   choice of its type replaced before its write began is not stored. When its write
+//!   fails, the saved rule shows again and the page that asked counts one failed save. A failed
+//!   write that a later choice of the same type replaced changes nothing and is not told
+//!   (`SET-C8`).
+//! - Every open page shows the same rules, the choices not stored yet included: the back stack of
+//!   each tab can hold one. Closing a page does not take its choices back.
+//! - The page is ready at once, since `preferences` holds its values in memory. It is loading only
+//!   while the settings file exists and could not be read: the rules are then the defaults, not the
+//!   saved ones, so no choice is taken, and the open page has the file read again until it works.
+//!
+//! It works for a guest and with no server: nothing here knows of either (`SET-R2`).
+//!
 //! Other features never depend on this crate; `gatuno-ffi` wires it. It names the entries only:
 //! the destination of each is of the app crate, and the groups and texts are the screen's.
 
@@ -38,7 +57,7 @@ use gatuno_session::Session;
 use tokio::runtime::Handle;
 
 use crate::adapters::{DeviceScreenLock, HttpServer, SessionUsers};
-use crate::application::Writer;
+use crate::application::{Desk, DownloadRulesScreen, Writer};
 pub use crate::application::{Screen, Sources};
 
 /// What the settings object is built over.
@@ -58,12 +77,13 @@ pub struct Wiring {
     pub runtime: Handle,
 }
 
-/// The settings feature object, built once by `gatuno-ffi` in tier order. Its screens share one
-/// queue of writes.
+/// The settings feature object, built once by `gatuno-ffi` in tier order. The screens of the hub share one
+/// queue of writes, and the pages of the download rules one desk.
 #[derive(Debug)]
 pub struct Settings {
     sources: Sources,
     writer: Writer,
+    rules: Arc<Desk>,
     runtime: Handle,
 }
 
@@ -72,6 +92,7 @@ impl Settings {
     #[must_use]
     pub fn build(wiring: Wiring) -> Self {
         let writer = Writer::start(Arc::clone(&wiring.preferences), &wiring.runtime);
+        let rules = Desk::open(Arc::clone(&wiring.preferences), wiring.runtime.clone());
         let sources = Sources {
             preferences: wiring.preferences,
             account: wiring.account,
@@ -82,6 +103,7 @@ impl Settings {
         Self {
             sources,
             writer,
+            rules: Arc::new(rules),
             runtime: wiring.runtime,
         }
     }
@@ -90,5 +112,11 @@ impl Settings {
     #[must_use]
     pub fn open_hub(&self) -> Screen {
         Screen::open(&self.sources, &self.writer, &self.runtime)
+    }
+
+    /// A page of the download rules. It takes no input and returns before any I/O.
+    #[must_use]
+    pub fn open_download_rules(&self) -> DownloadRulesScreen {
+        DownloadRulesScreen::open(Arc::clone(&self.rules))
     }
 }
