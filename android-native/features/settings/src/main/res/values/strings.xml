@@ -29,7 +29,7 @@
     <string name="settings_settings_download_wifi_only">Wi-Fi only</string>
     <string name="settings_settings_download_wifi_and_mobile">Wi-Fi and data</string>
     <string name="settings_settings_download_other_hint">Includes books with no type</string>
-    <string name="settings_settings_download_network_notice">When you switch to Wi-Fi only, downloads in progress on mobile data pause until there is Wi-Fi, and files that were halfway start over. Changes apply right away.</string>
+    <string name="settings_settings_download_network_notice">Changes apply right away. When you switch to Wi-Fi only, a file already downloading on mobile data finishes, and the rest waits for Wi-Fi.</string>
     <string name="settings_settings_download_save_error">Could not save. The previous rule was kept.</string>
     <string name="settings_settings_diagnostics_section">Diagnostics</string>
     <string name="settings_settings_export_logs">Export Logs</string>
