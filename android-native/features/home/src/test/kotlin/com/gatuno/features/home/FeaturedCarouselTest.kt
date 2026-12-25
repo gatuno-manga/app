@@ -1,0 +1,223 @@
+package com.gatuno.features.home
+
+import android.content.Context
+import android.view.accessibility.AccessibilityManager
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.down
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.up
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ApplicationProvider
+import com.gatuno.features.home.components.ADVANCE_DURATION_MS
+import com.gatuno.features.home.components.ADVANCE_INTERVAL_MS
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+private const val SLACK = 100L
+
+/** The animation scale of the system, as `Remove animations` sets it to 0. */
+private class SystemMotion : MotionDurationScale {
+    override var scaleFactor = 1f
+}
+
+/** The carousel: its timer (`HOME-C3`, `HOME-C4`, `HOME-G2`) and what it says (`HOME-G5`). */
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w390dp-h844dp")
+class FeaturedCarouselTest {
+    private val motion = SystemMotion()
+
+    @get:Rule
+    val rule = createComposeRule(motion)
+
+    private val fixture = HomeFixture()
+
+    @Before
+    fun manualClock() {
+        rule.mainClock.autoAdvance = false
+    }
+
+    private fun show(fixture: HomeFixture = this.fixture) {
+        fixture.show(rule)
+        pass(SLACK)
+    }
+
+    /** A change made by the test is seen at the end of a pass, so a test passes [SLACK] after one. */
+    private fun pass(millis: Long) {
+        rule.mainClock.advanceTimeBy(millis)
+        rule.waitForIdle()
+    }
+
+    /** One interval and the animation that ends it. */
+    private fun passOneStep() = pass(ADVANCE_INTERVAL_MS + ADVANCE_DURATION_MS + SLACK)
+
+    private fun assertSlide(
+        number: Int,
+        count: Int = 3,
+    ) {
+        rule.onNodeWithContentDescription(text(R.string.home_home_indicator, number, count)).assertIsDisplayed()
+        rule
+            .onNode(isHeading() and hasContentDescription(title(number, count)))
+            .assertIsDisplayed()
+    }
+
+    private fun title(
+        number: Int,
+        count: Int = 3,
+    ) = text(R.string.home_home_featured_slide, number, count, "Book $number")
+
+    private fun assertStays() {
+        passOneStep()
+        passOneStep()
+        assertSlide(1)
+    }
+
+    @Test
+    fun `it advances every 8 seconds and wraps around`() {
+        show()
+        assertSlide(1)
+
+        pass(ADVANCE_INTERVAL_MS - 2 * SLACK)
+        assertSlide(1)
+        pass(ADVANCE_DURATION_MS + 3 * SLACK)
+        assertSlide(2)
+        passOneStep()
+        assertSlide(3)
+        passOneStep()
+        assertSlide(1)
+    }
+
+    @Test
+    fun `the advance takes 800 ms`() {
+        show()
+
+        pass(ADVANCE_INTERVAL_MS + ADVANCE_DURATION_MS / 2 - SLACK)
+
+        // Half way both slides are in the pager.
+        rule.onNodeWithContentDescription(title(1)).assertExists()
+        rule.onNodeWithContentDescription(title(2)).assertExists()
+        pass(ADVANCE_DURATION_MS / 2 + 2 * SLACK)
+        rule.onNodeWithContentDescription(title(1)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a manual page change restarts the interval`() {
+        show()
+        pass(ADVANCE_INTERVAL_MS - 1_000)
+
+        rule.onNodeWithContentDescription(title(1)).performTouchInput { swipeLeft() }
+        pass(1_500)
+        assertSlide(2)
+        pass(ADVANCE_INTERVAL_MS - 2_000)
+        assertSlide(2)
+        pass(2_500)
+        assertSlide(3)
+    }
+
+    @Test
+    fun `it stays while a finger is on it and goes on after a full interval`() {
+        show()
+        pass(ADVANCE_INTERVAL_MS - 1_000)
+
+        rule.onNodeWithContentDescription(title(1)).performTouchInput { down(center) }
+        assertStays()
+        rule.onNodeWithContentDescription(title(1)).performTouchInput { up() }
+        pass(SLACK)
+        pass(ADVANCE_INTERVAL_MS - 1_000)
+        assertSlide(1)
+        pass(1_000L + ADVANCE_DURATION_MS + SLACK)
+        assertSlide(2)
+    }
+
+    @Test
+    fun `it stays while the home is hidden and goes on after a full interval`() {
+        show()
+        pass(ADVANCE_INTERVAL_MS - 1_000)
+
+        fixture.lifecycle.move(Lifecycle.State.CREATED)
+        assertStays()
+        fixture.lifecycle.move(Lifecycle.State.RESUMED)
+        pass(SLACK)
+        pass(ADVANCE_INTERVAL_MS - 1_000)
+        assertSlide(1)
+        pass(1_000L + ADVANCE_DURATION_MS + SLACK)
+        assertSlide(2)
+    }
+
+    @Test
+    fun `a pause in the middle of an advance does not leave it between two slides`() {
+        show()
+        pass(ADVANCE_INTERVAL_MS + ADVANCE_DURATION_MS / 2 - SLACK)
+
+        fixture.lifecycle.move(Lifecycle.State.CREATED)
+        pass(1_000)
+
+        rule.onAllNodes(isHeading() and hasContentDescription("Featured", substring = true)).assertCountEquals(1)
+    }
+
+    @Test
+    fun `it stays when animations are off`() {
+        motion.scaleFactor = 0f
+        show()
+
+        assertStays()
+    }
+
+    @Test
+    fun `it stays while a screen reader is on and goes on when it is turned off`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val reader = shadowOf(context.getSystemService(AccessibilityManager::class.java))
+        reader.setTouchExplorationEnabled(true)
+        show()
+        assertStays()
+
+        reader.setTouchExplorationEnabled(false)
+        pass(SLACK)
+        passOneStep()
+        assertSlide(2)
+    }
+
+    @Test
+    fun `a single slide has no indicator and does not move`() {
+        show(HomeFixture(ready().copy(featured = shown(book(1)))))
+
+        passOneStep()
+
+        rule.onNodeWithContentDescription(title(1, count = 1)).assertIsDisplayed()
+        rule.onNodeWithContentDescription(text(R.string.home_home_indicator, 1, 1)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a refresh with fewer books shows a slide that exists`() {
+        show()
+        passOneStep()
+        passOneStep()
+        assertSlide(3)
+
+        fixture.screen.script.state = ready().copy(featured = shown(book(1), book(2)))
+        pass(1_000)
+
+        assertSlide(2, count = 2)
+    }
+
+    @Test
+    fun `the indicator is one label and not a button`() {
+        show()
+
+        rule
+            .onNode(hasContentDescription(text(R.string.home_home_indicator, 1, 3)) and hasClickAction())
+            .assertDoesNotExist()
+    }
+}
