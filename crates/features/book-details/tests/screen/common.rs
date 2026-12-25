@@ -121,6 +121,8 @@ pub async fn rig_signed_in() -> Rig {
 
 async fn rig_as(auth: TestAuth, setup: Setup) -> Rig {
     let api = HttpMock::start().await;
+    // The probe of the client keeps no connection either.
+    serve(&api, "/health/liveness", ResponseTemplate::new(200)).await;
     serve_book(&api).await;
     serve_chapters(&api, setup).await;
     let sets = [
@@ -279,13 +281,19 @@ async fn mount(api: &HttpMock, mock: Mock) {
     mock.mount(api.server()).await;
 }
 
+/// `answer` on a connection the client does not keep. A kept connection is a task that lives on,
+/// and how many there are, and when the start probe makes its own, changes from run to run.
+fn closing(answer: ResponseTemplate) -> ResponseTemplate {
+    answer.insert_header("connection", "close")
+}
+
 /// Mounts an answer for the `GET` of `route`.
 pub async fn serve(api: &HttpMock, route: &str, answer: ResponseTemplate) {
     mount(
         api,
         Mock::given(method("GET"))
             .and(path(route))
-            .respond_with(answer),
+            .respond_with(closing(answer)),
     )
     .await;
 }
@@ -299,7 +307,7 @@ async fn serve_chapters(api: &HttpMock, setup: Setup) {
     };
     match setup {
         Setup::SecondPageMissesOnce => {
-            let miss = cursor().respond_with(ResponseTemplate::new(404));
+            let miss = cursor().respond_with(closing(ResponseTemplate::new(404)));
             mount(api, miss.up_to_n_times(1)).await;
         }
         Setup::SecondPageRepeats => {
@@ -373,7 +381,7 @@ fn chapters_of(order: &str) -> MockBuilder {
 }
 
 fn answer(body: &Value) -> ResponseTemplate {
-    ResponseTemplate::new(200).set_body_json(body)
+    closing(ResponseTemplate::new(200).set_body_json(body))
 }
 
 /// How many requests the server has seen for paths that start with `prefix`.
@@ -436,11 +444,6 @@ pub async fn details_where(
     }
 }
 
-/// The tasks alive on the runtime of the test.
-pub fn alive_tasks() -> usize {
-    Handle::current().metrics().num_alive_tasks()
-}
-
 /// Saves page `page` of chapter `number`, which has `total` pages, as the reader does.
 pub fn save(rig: &Rig, number: u32, (page, total): (u32, u32)) {
     let target = Target {
@@ -453,22 +456,32 @@ pub fn save(rig: &Rig, number: u32, (page, total): (u32, u32)) {
     operation.save(&Save { target, page }).expect("saved");
 }
 
-async fn spin_until_below(running: usize) {
-    while alive_tasks() >= running {
+/// The tasks that live as long as the client: its reachability probe. The answers of the
+/// fixtures keep no connection, so a quiet runtime has exactly these.
+const CLIENT_TASKS: usize = 1;
+
+/// How long cancelled work may take to end. It is under the 3 seconds after which the client gives
+/// up on an answer: a load that was not cancelled ends then too, and would pass for one that was.
+const ENDED_WITHIN: Duration = Duration::from_secs(2);
+
+fn alive_tasks() -> usize {
+    Handle::current().metrics().num_alive_tasks()
+}
+
+async fn spin_until_quiet() {
+    while alive_tasks() != CLIENT_TASKS {
         tokio::task::yield_now().await;
     }
 }
 
-/// Waits until fewer than `running` tasks are alive: the watch of the screen, which was among
-/// them, is gone.
+/// Waits until only the client has tasks: the watches of the screen and its loads are gone.
 ///
 /// # Panics
 ///
-/// When it is still alive after 3 seconds.
-pub async fn watch_ended(running: usize) {
-    tokio::time::timeout(Duration::from_secs(3), spin_until_below(running))
-        .await
-        .expect("the watch of the screen is gone");
+/// When another count is alive after [`ENDED_WITHIN`].
+pub async fn only_client_tasks() {
+    let waiting = tokio::time::timeout(ENDED_WITHIN, spin_until_quiet()).await;
+    assert!(waiting.is_ok(), "{} tasks alive", alive_tasks());
 }
 
 /// Lets what is ready run: a command that changes nothing has had its chance to.

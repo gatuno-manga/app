@@ -9,7 +9,7 @@ use gatuno_testkit::wiremock::ResponseTemplate;
 use gatuno_testkit::{HttpMock, RefusedPort};
 
 use super::common::{
-    Rig, alive_tasks, chapter, image_chapter, rig, run, serve, serve_page, settled, tasks_back_to,
+    Rig, chapter, image_chapter, only_client_tasks_and, rig, run, serve, serve_page, settled,
 };
 
 /// The route the server answers a chapter on.
@@ -150,9 +150,10 @@ fn closing_the_screen_cancels_the_wait_for_the_server() {
         let (rig, port) = down().await;
         let screen = rig.reader.open(chapter(1), None);
         settled(&screen).await;
-        let waiting = alive_tasks();
+        // The load of the screen waits for the server.
+        only_client_tasks_and(1).await;
         screen.close();
-        tasks_back_to(waiting.saturating_sub(1)).await;
+        only_client_tasks_and(0).await;
         let back = server_back(port, 1).await;
         rig.http.set_reachability(Reachability::Reachable);
         tokio::task::yield_now().await;
