@@ -231,7 +231,7 @@ class BooksScreenTest {
     @Test
     fun `a failed page and hidden pages are not asked for by the end of the list`() {
         val fixture = shown(listed(2, BrowseLoad.AppendFailed(Refused)))
-        rule.onNodeWithText(text(R.string.browse_books_load_more_error)).assertExists()
+        rule.onNode(isPolite and hasText(text(R.string.browse_books_load_more_error))).assertExists()
         assertEquals(emptyList<String>(), fixture.commands)
         rule.onNode(button(text(DesignR.string.error_retry))).performClick()
         rule.waitForIdle()
@@ -288,7 +288,7 @@ class BooksScreenTest {
     fun `a failed first load shows a message and a Retry (BOOK-G2)`() {
         val fixture = shown(listed(0, BrowseLoad.Failed(Refused)))
 
-        rule.onNodeWithText(text(R.string.browse_books_load_failed)).assertIsDisplayed()
+        rule.onNode(isPolite and hasText(text(R.string.browse_books_load_failed))).assertIsDisplayed()
         rule.onNode(button(text(DesignR.string.error_retry))).performClick()
         rule.waitForIdle()
 
@@ -371,7 +371,7 @@ class BooksScreenTest {
         val nothing = listed(0, BrowseLoad.Failed(BrowseFailure.Offline))
         fixture.state = nothing.noticed(BrowseOfflineNotice.NOTHING_SAVED)
         rule.waitForIdle()
-        rule.onNodeWithText(text(DesignR.string.offline_empty_title)).assertIsDisplayed()
+        rule.onNode(isPolite and hasText(text(DesignR.string.offline_empty_title))).assertIsDisplayed()
         rule.onNode(button(text(DesignR.string.error_retry))).performClick()
         fixture.state = fixture.state.copy(load = BrowseLoad.Loading)
         rule.waitForIdle()

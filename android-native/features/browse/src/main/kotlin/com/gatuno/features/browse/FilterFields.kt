@@ -105,7 +105,7 @@ internal class OptionIndex(
     )
 
     private companion object {
-        const val BLOCK = 24
+        const val BLOCK = 48
     }
 }
 

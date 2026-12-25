@@ -47,7 +47,7 @@ class BooksLayoutTest {
         val names = (1..60).map { "Tag $it" } + "Ação"
         val index = OptionIndex(options(*names.toTypedArray()), first = setOf("id Tag 50"))
         val all = index.blocks("")
-        assertEquals(listOf(24, 24, 13), all.map { it.options.size })
+        assertEquals(listOf(48, 13), all.map { it.options.size })
         assertEquals(
             "Tag 50",
             all

@@ -3,9 +3,6 @@ package com.gatuno.features.browse.components.organisms
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import com.gatuno.designsystem.components.ShellIcons
 import com.gatuno.designsystem.components.atoms.ButtonLabel
 import com.gatuno.designsystem.components.atoms.ButtonState
@@ -26,7 +23,6 @@ internal fun BooksView(
     onCommand: (BooksCommand) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val announced = modifier.semantics { liveRegion = LiveRegionMode.Polite }
     val retry = { onCommand(BooksCommand.Retry) }
     when (body) {
         BooksBody.NoBooks ->
@@ -34,9 +30,9 @@ internal fun BooksView(
         BooksBody.NoMatch ->
             BooksMessage(BrowseIcons.Search, stringResource(R.string.browse_books_no_books_found), modifier)
         is BooksBody.NoSavedMatch -> NoSavedMatch(body.waiting.button, onCommand, modifier)
-        is BooksBody.NothingSaved -> OfflineEmptyView(retry, announced, body.waiting.button)
+        is BooksBody.NothingSaved -> OfflineEmptyView(retry, modifier, body.waiting.button)
         BooksBody.OnlyHidden -> OnlyHidden(onCommand, modifier)
-        BooksBody.Failed -> ErrorView(stringResource(R.string.browse_books_load_failed), retry, announced)
+        BooksBody.Failed -> ErrorView(stringResource(R.string.browse_books_load_failed), retry, modifier)
         // The list draws these two itself.
         BooksBody.Loading, is BooksBody.Listed -> Unit
     }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -197,6 +198,7 @@ internal fun OptionsFailed(
     Column(modifier) {
         BooksNote(stringResource(R.string.browse_books_filter_load_error))
         val retry = ButtonLabel(stringResource(R.string.browse_books_filter_retry))
-        AppTextButton(retry, onRetry, tone = AppTextButtonTone.Primary)
+        // In line with the message: the padding of a text button is part of its target.
+        AppTextButton(retry, onRetry, Modifier.offset(x = -GatunoSpacing.md), AppTextButtonTone.Primary)
     }
 }

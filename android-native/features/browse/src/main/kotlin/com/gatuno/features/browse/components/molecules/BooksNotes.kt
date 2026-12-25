@@ -89,7 +89,7 @@ private fun FailedEnd(
     modifier: Modifier = Modifier,
 ) {
     val state = LoadMoreState.Failed(stringResource(message)) { onCommand(BooksCommand.Retry) }
-    LoadMoreFooter(state, modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    LoadMoreFooter(state, modifier)
 }
 
 /**
