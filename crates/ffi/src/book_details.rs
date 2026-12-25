@@ -1,24 +1,675 @@
-//! `UniFFI` bindings of the `gatuno-book-details` crate.
+//! `UniFFI` bindings of the `gatuno-book-details` crate (#449): the object `Core` holds, which
+//! builds the screen of a book details destination, and the screen's state, commands and typed
+//! failures. No logic lives here: each record and enum maps one of the crate's types, and no
+//! message string, no Boolean field and no path crosses.
 //!
-//! Empty until the crate's own task fills it: records, objects and error mapping go here and
-//! in no other file.
+//! The record and enum names carry the prefix `BookDetails`, so none collides with the types of
+//! another feature or with a Kotlin one (`List`, `Map`, `Result`, `Error`).
+
+use std::sync::Arc;
+
+use gatuno_book_details::application::Screen;
+use gatuno_book_details::domain as model;
+use gatuno_content::{BookType, ChapterKind, Named, Order, Unfinished};
+use gatuno_core::{BookId, ChapterId, ErrorCode};
+use gatuno_downloads::{Failure, Queued, State as DownloadState, Waiting};
+use tokio::sync::watch;
 
 use crate::gate::Gate;
+use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
 
 /// The `book-details` object, held by `Core` and returned by its accessor. It has no `UniFFI`
 /// constructor: Kotlin gets it from `Core`.
 #[derive(Debug, uniffi::Object)]
 pub struct BookDetails {
-    _inner: gatuno_book_details::BookDetails,
-    _gate: Gate,
+    inner: gatuno_book_details::BookDetails,
+    gate: Gate,
 }
 
 impl BookDetails {
     /// Builds the object over the crate's own.
-    pub(crate) const fn build(gate: Gate) -> Self {
+    pub(crate) fn build(gate: Gate, wiring: gatuno_book_details::Wiring) -> Self {
         Self {
-            _inner: gatuno_book_details::BookDetails::build(),
-            _gate: gate,
+            inner: gatuno_book_details::BookDetails::build(wiring),
+            gate,
         }
+    }
+}
+
+#[uniffi::export]
+impl BookDetails {
+    /// The screen of the destination of `book_id`. A guest can open it. It loads on its own and
+    /// returns at once with the loading state; the caller closes it when the screen leaves the
+    /// back stack, and builds a new one from the book id after the process was recreated.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn open(&self, book_id: BookId) -> Result<Arc<BookDetailsScreen>, ErrorCode> {
+        self.gate.enter()?;
+        Ok(Arc::new(BookDetailsScreen {
+            screen: self.inner.open(book_id),
+            gate: self.gate.clone(),
+        }))
+    }
+}
+
+/// The screen object of the book details. Kotlin gets it from [`BookDetails::open`] and
+/// finishes it when the screen leaves the back stack.
+#[derive(Debug, uniffi::Object)]
+pub struct BookDetailsScreen {
+    screen: Screen,
+    gate: Gate,
+}
+
+#[uniffi::export]
+impl BookDetailsScreen {
+    /// The state now, so the screen has one before the first value of the stream arrives.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn state(&self) -> Result<BookDetailsState, ErrorCode> {
+        self.gate.enter()?;
+        Ok(BookDetailsState::from(&self.screen.state()))
+    }
+
+    /// Tells `listener` the state now and then each change, until the subscription is
+    /// cancelled (`stream.rs`).
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn subscribe_state(
+        &self,
+        listener: Arc<dyn BookDetailsStateListener>,
+    ) -> Result<Arc<Subscription>, ErrorCode> {
+        let watched = WatchingState {
+            state: self.screen.watch(),
+        };
+        self.gate.subscribe(watched, StateSink(listener))
+    }
+
+    /// Appends the next page of chapters. It does nothing unless the state says there is more.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn load_more(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.load_more();
+        Ok(())
+    }
+
+    /// Fetches the chapter list again from the start, in `order`.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn set_order(&self, order: BookDetailsOrder) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.set_order(order.into());
+        Ok(())
+    }
+
+    /// Loads the book again after a failure, or the chapters from the start after a failed page
+    /// or an offline list.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn retry(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.retry();
+        Ok(())
+    }
+
+    /// Ends the watches of the screen; every later command does nothing. Not named `close`:
+    /// that would collide with `close()` of the generated `Disposable` in Kotlin.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn finish(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.close();
+        Ok(())
+    }
+}
+
+/// The order of the chapter list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BookDetailsOrder {
+    /// The lowest index first.
+    Ascending,
+    /// The highest index first.
+    Descending,
+}
+
+impl From<BookDetailsOrder> for Order {
+    fn from(order: BookDetailsOrder) -> Self {
+        match order {
+            BookDetailsOrder::Ascending => Self::Asc,
+            BookDetailsOrder::Descending => Self::Desc,
+        }
+    }
+}
+
+impl From<Order> for BookDetailsOrder {
+    fn from(order: Order) -> Self {
+        match order {
+            Order::Asc => Self::Ascending,
+            Order::Desc => Self::Descending,
+        }
+    }
+}
+
+/// Where the book or the chapter list came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BookDetailsSource {
+    /// The server answered.
+    Server,
+    /// The server did not, and the copy of this device did.
+    Cache,
+}
+
+impl From<model::Source> for BookDetailsSource {
+    fn from(source: model::Source) -> Self {
+        match source {
+            model::Source::Server => Self::Server,
+            model::Source::Cache => Self::Cache,
+        }
+    }
+}
+
+/// Why there is nothing to show, or a page is missing. Never a message: the screen maps each
+/// variant to a string of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BookDetailsFailure {
+    /// The server does not answer and nothing of the book is stored.
+    Offline,
+    /// The server does not know the book.
+    NotFound,
+    /// Any other failure, as a shared code. A session that ended is one.
+    Shared {
+        /// The code.
+        code: ErrorCode,
+    },
+}
+
+impl From<model::Failure> for BookDetailsFailure {
+    fn from(failure: model::Failure) -> Self {
+        match failure {
+            model::Failure::Offline => Self::Offline,
+            model::Failure::NotFound => Self::NotFound,
+            model::Failure::Code(code) => Self::Shared { code },
+        }
+    }
+}
+
+/// The type of a book.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BookDetailsBookType {
+    /// A Japanese comic.
+    Manga,
+    /// A Korean comic.
+    Manhwa,
+    /// A Chinese comic.
+    Manhua,
+    /// A book.
+    Book,
+    /// Anything else.
+    Other,
+}
+
+impl From<BookType> for BookDetailsBookType {
+    fn from(kind: BookType) -> Self {
+        match kind {
+            BookType::Manga => Self::Manga,
+            BookType::Manhwa => Self::Manhwa,
+            BookType::Manhua => Self::Manhua,
+            BookType::Book => Self::Book,
+            BookType::Other => Self::Other,
+        }
+    }
+}
+
+/// An author or a tag.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BookDetailsLabel {
+    /// The identifier on the server.
+    pub identifier: String,
+    /// The name.
+    pub name: String,
+}
+
+impl From<&Named> for BookDetailsLabel {
+    fn from(named: &Named) -> Self {
+        Self {
+            identifier: named.identifier.clone(),
+            name: named.name.clone(),
+        }
+    }
+}
+
+/// The book fields of the header.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BookDetailsBook {
+    /// The book.
+    pub book_id: BookId,
+    /// The title.
+    pub title: String,
+    /// The description, when the server has one.
+    pub description: Option<String>,
+    /// The cover, as the server gives it; the image pipeline fetches it by book.
+    pub cover: Option<String>,
+    /// The authors; none for a book this device saw only in a list.
+    pub authors: Vec<BookDetailsLabel>,
+    /// The tags; none for a book this device saw only in a list.
+    pub tags: Vec<BookDetailsLabel>,
+    /// The type, when the server says it.
+    pub book_type: Option<BookDetailsBookType>,
+    /// The year of publication.
+    pub publication_year: Option<u32>,
+    /// The chapter count the server states.
+    pub chapter_count: Option<u32>,
+}
+
+impl From<&model::BookInfo> for BookDetailsBook {
+    fn from(book: &model::BookInfo) -> Self {
+        Self {
+            book_id: book.book_id.clone(),
+            title: book.title.clone(),
+            description: book.description.clone(),
+            cover: book.cover.clone(),
+            authors: book.authors.iter().map(BookDetailsLabel::from).collect(),
+            tags: book.tags.iter().map(BookDetailsLabel::from).collect(),
+            book_type: book.book_type.map(BookDetailsBookType::from),
+            publication_year: book.publication_year,
+            chapter_count: book.chapter_count,
+        }
+    }
+}
+
+/// How a chapter is delivered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BookDetailsChapterKind {
+    /// Page images.
+    Image,
+    /// A document file: PDF or EPUB.
+    Document,
+    /// Text.
+    Text,
+}
+
+impl From<ChapterKind> for BookDetailsChapterKind {
+    fn from(kind: ChapterKind) -> Self {
+        match kind {
+            ChapterKind::Image => Self::Image,
+            ChapterKind::Document => Self::Document,
+            ChapterKind::Text => Self::Text,
+        }
+    }
+}
+
+/// Whether a chapter can be opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BookDetailsOpenable {
+    /// It can.
+    Ready,
+    /// The server is still processing it.
+    Processing,
+    /// The server failed to process it.
+    ProcessingFailed,
+}
+
+impl From<model::Openable> for BookDetailsOpenable {
+    fn from(openable: model::Openable) -> Self {
+        match openable {
+            model::Openable::Ready => Self::Ready,
+            model::Openable::NotReady(Unfinished::Processing) => Self::Processing,
+            model::Openable::NotReady(Unfinished::Failed) => Self::ProcessingFailed,
+        }
+    }
+}
+
+/// What progress holds of a chapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BookDetailsReading {
+    /// Nothing is kept.
+    Unread,
+    /// Opened, not far enough to count as read.
+    Started,
+    /// Read: far enough, or marked.
+    Read,
+    /// Read to the end.
+    Completed,
+}
+
+impl From<model::Reading> for BookDetailsReading {
+    fn from(reading: model::Reading) -> Self {
+        match reading {
+            model::Reading::Unread => Self::Unread,
+            model::Reading::Started { .. } => Self::Started,
+            model::Reading::Read { .. } => Self::Read,
+            model::Reading::Completed { .. } => Self::Completed,
+        }
+    }
+}
+
+/// Why a download failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BookDetailsDownloadFailure {
+    /// The user must sign in again.
+    SignInAgain,
+    /// The device has no room.
+    StorageFull,
+    /// The chapter is not on the server.
+    NotFound,
+    /// The server did not answer in time.
+    TimedOut,
+    /// The server failed.
+    Server,
+    /// Any other cause.
+    Unknown,
+}
+
+impl From<Failure> for BookDetailsDownloadFailure {
+    fn from(failure: Failure) -> Self {
+        match failure {
+            Failure::SignInAgain => Self::SignInAgain,
+            Failure::StorageFull => Self::StorageFull,
+            Failure::NotFound => Self::NotFound,
+            Failure::TimedOut => Self::TimedOut,
+            Failure::Server => Self::Server,
+            Failure::Unknown => Self::Unknown,
+        }
+    }
+}
+
+/// The download state of a chapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BookDetailsDownload {
+    /// The chapter has no download.
+    NotDownloaded,
+    /// Queued and ready to run.
+    Queued,
+    /// Queued, held for the unmetered network.
+    WaitingForUnmeteredNetwork,
+    /// Queued, held for the connection.
+    WaitingForConnection,
+    /// Being transferred.
+    Running {
+        /// Files finished.
+        finished: u32,
+        /// Files planned; 0 until the chapter is planned.
+        planned: u32,
+    },
+    /// Paused.
+    Paused,
+    /// Failed.
+    Failed {
+        /// Why.
+        reason: BookDetailsDownloadFailure,
+    },
+    /// Downloaded.
+    Done,
+}
+
+impl From<Option<DownloadState>> for BookDetailsDownload {
+    fn from(state: Option<DownloadState>) -> Self {
+        state.map_or(Self::NotDownloaded, Self::from)
+    }
+}
+
+impl From<DownloadState> for BookDetailsDownload {
+    fn from(state: DownloadState) -> Self {
+        match state {
+            DownloadState::Queued(queued) => held(queued),
+            DownloadState::Running(progress) => Self::Running {
+                finished: progress.finished(),
+                planned: progress.planned(),
+            },
+            DownloadState::Paused => Self::Paused,
+            DownloadState::Failed(failure) => Self::Failed {
+                reason: failure.into(),
+            },
+            DownloadState::Done => Self::Done,
+        }
+    }
+}
+
+/// A queued chapter: ready, or held by a cause.
+const fn held(queued: Queued) -> BookDetailsDownload {
+    match queued {
+        Queued::Ready => BookDetailsDownload::Queued,
+        Queued::Waiting(Waiting::UnmeteredNetwork) => {
+            BookDetailsDownload::WaitingForUnmeteredNetwork
+        }
+        Queued::Waiting(Waiting::Connection) => BookDetailsDownload::WaitingForConnection,
+    }
+}
+
+/// One chapter of the list with what progress and downloads say of it.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct BookDetailsChapter {
+    /// The chapter.
+    pub chapter_id: ChapterId,
+    /// The title, when the server has one.
+    pub title: Option<String>,
+    /// The index in the book; a chapter can be numbered between two others.
+    pub index: f64,
+    /// The language of the chapter.
+    pub language_code: String,
+    /// How it is delivered.
+    pub kind: BookDetailsChapterKind,
+    /// Whether it can be opened.
+    pub openable: BookDetailsOpenable,
+    /// The read state.
+    pub reading: BookDetailsReading,
+    /// The page to open it at: the saved one, else 0.
+    pub open_at: u32,
+    /// The state of its download.
+    pub download: BookDetailsDownload,
+}
+
+impl From<&model::ChapterRow> for BookDetailsChapter {
+    fn from(row: &model::ChapterRow) -> Self {
+        Self {
+            chapter_id: row.chapter_id.clone(),
+            title: row.title.clone(),
+            index: row.index,
+            language_code: row.language_code.clone(),
+            kind: row.kind.into(),
+            openable: row.openable.into(),
+            reading: row.reading.into(),
+            open_at: row.open_at,
+            download: row.download.into(),
+        }
+    }
+}
+
+/// The primary action of the screen.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum BookDetailsPrimary {
+    /// Nothing to open yet.
+    Unavailable,
+    /// Start reading at the first chapter.
+    Start {
+        /// The chapter.
+        chapter_id: ChapterId,
+    },
+    /// Continue at the last read chapter and its page, or at the next one when the last was
+    /// completed.
+    Continue {
+        /// The chapter.
+        chapter_id: ChapterId,
+        /// The page.
+        page: u32,
+    },
+}
+
+impl From<&model::Primary> for BookDetailsPrimary {
+    fn from(primary: &model::Primary) -> Self {
+        match primary {
+            model::Primary::Unavailable => Self::Unavailable,
+            model::Primary::Start { chapter } => Self::Start {
+                chapter_id: chapter.clone(),
+            },
+            model::Primary::Continue { chapter, page } => Self::Continue {
+                chapter_id: chapter.clone(),
+                page: *page,
+            },
+        }
+    }
+}
+
+/// Where the paging of the chapter list stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BookDetailsPaging {
+    /// The first page is being fetched.
+    Loading,
+    /// The server has more: load more.
+    More,
+    /// The next page is being fetched.
+    LoadingMore,
+    /// The server said the list is whole.
+    End,
+    /// The list is what this device saw, which can be a part of it: never shown as whole.
+    Cached,
+    /// A page could not be fetched; Retry asks again.
+    Failed {
+        /// Why.
+        failure: BookDetailsFailure,
+    },
+}
+
+impl From<model::Paging> for BookDetailsPaging {
+    fn from(paging: model::Paging) -> Self {
+        match paging {
+            model::Paging::Loading => Self::Loading,
+            model::Paging::More => Self::More,
+            model::Paging::LoadingMore => Self::LoadingMore,
+            model::Paging::End => Self::End,
+            model::Paging::Cached => Self::Cached,
+            model::Paging::Failed(failure) => Self::Failed {
+                failure: failure.into(),
+            },
+        }
+    }
+}
+
+/// The book, loaded.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct BookDetailsContent {
+    /// The header fields.
+    pub book: BookDetailsBook,
+    /// Where the book came from.
+    pub book_source: BookDetailsSource,
+    /// The order of the chapter list.
+    pub order: BookDetailsOrder,
+    /// The chapters loaded, in that order.
+    pub chapters: Vec<BookDetailsChapter>,
+    /// Where the chapters came from; none until a page arrived.
+    pub chapters_source: Option<BookDetailsSource>,
+    /// Where the paging stands.
+    pub paging: BookDetailsPaging,
+    /// The primary action.
+    pub primary: BookDetailsPrimary,
+}
+
+impl From<&model::Details> for BookDetailsContent {
+    fn from(details: &model::Details) -> Self {
+        Self {
+            book: (&details.book).into(),
+            book_source: details.book_source.into(),
+            order: details.order.into(),
+            chapters: details
+                .chapters
+                .iter()
+                .map(BookDetailsChapter::from)
+                .collect(),
+            chapters_source: details.chapters_source.map(BookDetailsSource::from),
+            paging: details.paging.into(),
+            primary: (&details.primary).into(),
+        }
+    }
+}
+
+/// What the book details screen shows.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "the state crosses the FFI by value, once per change; a UniFFI enum field cannot be boxed"
+)]
+#[derive(Debug, Clone, PartialEq, uniffi::Enum)]
+pub enum BookDetailsState {
+    /// The book is being loaded.
+    Loading,
+    /// The book is loaded.
+    Loaded {
+        /// What it holds.
+        content: BookDetailsContent,
+    },
+    /// There is no book to show; Retry asks again, except after the end of the session.
+    Failed {
+        /// Why.
+        failure: BookDetailsFailure,
+    },
+}
+
+impl From<&model::State> for BookDetailsState {
+    fn from(state: &model::State) -> Self {
+        match state {
+            model::State::Loading => Self::Loading,
+            model::State::Loaded(details) => Self::Loaded {
+                content: BookDetailsContent::from(&**details),
+            },
+            model::State::Failed(failure) => Self::Failed {
+                failure: (*failure).into(),
+            },
+        }
+    }
+}
+
+/// Who is told the state of the screen. A call returns at once and never calls the accessor of
+/// `Core`.
+#[uniffi::export(with_foreign)]
+pub trait BookDetailsStateListener: Send + Sync + std::fmt::Debug {
+    /// The state: the current one first, then each change.
+    fn value(&self, state: BookDetailsState) -> Result<(), ListenerFailure>;
+    /// The screen is gone: no state follows.
+    fn closed(&self) -> Result<(), ListenerFailure>;
+}
+
+/// The bridge's listener over the interface Kotlin implements.
+struct StateSink(Arc<dyn BookDetailsStateListener>);
+
+impl Listener for StateSink {
+    type Value = BookDetailsState;
+
+    fn value(&self, value: Self::Value) -> Result<(), ListenerFailure> {
+        self.0.value(value)
+    }
+
+    fn closed(&self) -> Result<(), ListenerFailure> {
+        self.0.closed()
+    }
+}
+
+/// The state as one subscription watches it.
+struct WatchingState {
+    state: watch::Receiver<model::State>,
+}
+
+impl Watched for WatchingState {
+    type Value = BookDetailsState;
+
+    fn current(&self) -> BookDetailsState {
+        BookDetailsState::from(&*self.state.borrow())
+    }
+
+    async fn changed(&mut self) -> Option<BookDetailsState> {
+        self.state.changed().await.ok()?;
+        Some(BookDetailsState::from(&*self.state.borrow_and_update()))
     }
 }

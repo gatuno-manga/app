@@ -440,6 +440,18 @@ fn reader_wiring(
     }
 }
 
+/// What the book details are built over: the three domains the screen joins and the session
+/// whose scope a screen is opened in. `build` runs inside the runtime.
+fn book_details_wiring(built: &Capabilities, domains: &Domains) -> gatuno_book_details::Wiring {
+    gatuno_book_details::Wiring {
+        content: domains.content.inner(),
+        downloads: domains.downloads.inner(),
+        progress: domains.progress.inner(),
+        session: built.session.inner(),
+        runtime: Handle::current(),
+    }
+}
+
 /// The two directories of the config record that `images` writes in.
 fn image_directories(covers: &CoverDir, pages: &PageCacheDir) -> gatuno_images::Directories {
     gatuno_images::Directories {
@@ -586,7 +598,10 @@ fn features(
         app_lock: Arc::new(app_lock::AppLock::build(gate("app_lock"))),
         home: Arc::new(home::Home::build(gate("home"))),
         browse: Arc::new(browse::Browse::build(gate("browse"))),
-        book_details: Arc::new(book_details::BookDetails::build(gate("book_details"))),
+        book_details: Arc::new(book_details::BookDetails::build(
+            gate("book_details"),
+            book_details_wiring(built, domains),
+        )),
         reader: Arc::new(reader::Reader::build(
             gate("reader"),
             reader_wiring(built, domains, home.documents_dir.clone()),

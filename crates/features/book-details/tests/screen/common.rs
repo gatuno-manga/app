@@ -1,0 +1,464 @@
+//! The screen over real parts. A book `AKIRA` of three chapters in two pages, by cursor.
+
+#![expect(
+    clippy::missing_panics_doc,
+    clippy::must_use_candidate,
+    clippy::too_many_lines,
+    reason = "the fixtures of a test: a failure fails the test"
+)]
+
+use std::future::Future;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gatuno_book_details::application::Screen;
+use gatuno_book_details::domain::{Details, Paging, Primary, Reading, State};
+use gatuno_book_details::{BookDetails, Wiring};
+use gatuno_content::{ChapterKind, Content, StoredCovers, Wiring as ContentWiring};
+use gatuno_core::{BookId, ChapterId, ServerAddress, UserId};
+use gatuno_downloads::{Downloads, State as DownloadState, Wiring as DownloadsWiring};
+use gatuno_http::{Config, Http, Reachability};
+use gatuno_images::{Directories, Images};
+use gatuno_preferences::{SensitiveContent, Settings};
+use gatuno_progress::{Progress, Save, Target};
+use gatuno_session::{Session, TestAuth};
+use gatuno_store::Migrations;
+use gatuno_testkit::wiremock::matchers::{method, path, query_param};
+use gatuno_testkit::wiremock::{Mock, MockBuilder, ResponseTemplate};
+use gatuno_testkit::{FakeSecretStore, HttpMock, RefusedPort, block_on, in_memory_store};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use tokio::runtime::Handle;
+
+/// The book of the fixtures.
+pub const AKIRA: &str = "123e4567-e89b-12d3-a456-426614174001";
+/// A book the server does not know.
+pub const GONE: &str = "123e4567-e89b-12d3-a456-4266141740ff";
+/// A signed-in user.
+pub const ADA: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+
+/// The id of the book of the fixtures.
+pub fn akira() -> BookId {
+    BookId::new(AKIRA).expect("id")
+}
+
+/// The id of chapter `number`.
+pub fn chapter(number: u32) -> ChapterId {
+    ChapterId::new(&format!("c0000000-0000-4000-8000-{number:012}")).expect("id")
+}
+
+/// Runs a scenario on a runtime.
+pub fn run<F: Future>(scenario: F) -> F::Output {
+    block_on(scenario).expect("runtime")
+}
+
+/// Everything a test touches.
+pub struct Rig {
+    /// The server.
+    pub api: HttpMock,
+    /// The session.
+    pub session: Arc<Session>,
+    /// The client of the server.
+    pub http: Arc<Http>,
+    /// The object under test.
+    pub details: BookDetails,
+    /// The content object.
+    pub content: Arc<Content>,
+    /// The downloads object.
+    pub downloads: Arc<Downloads>,
+    /// Reading progress, over the same store and session.
+    pub progress: Arc<Progress>,
+    database: Arc<gatuno_store::Database>,
+    root: TempDir,
+    downloaded: TempDir,
+    refused: Option<RefusedPort>,
+}
+
+impl std::fmt::Debug for Rig {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Rig")
+    }
+}
+
+/// A guest, over a server that has the book and its three chapters.
+pub async fn rig() -> Rig {
+    rig_as(TestAuth::SignedOut, Setup::Plain).await
+}
+
+/// How the server behaves.
+#[derive(Debug, Clone, Copy)]
+pub enum Setup {
+    /// Every chapter is ready.
+    Plain,
+    /// Chapter 2 is still processing.
+    Processing,
+    /// The second page of the list is not found the first time it is asked for.
+    SecondPageMissesOnce,
+}
+
+/// As [`rig`], with the server behaving as `setup` says.
+pub async fn rig_with(setup: Setup) -> Rig {
+    rig_as(TestAuth::SignedOut, setup).await
+}
+
+/// As [`rig`], with `ADA` signed in.
+pub async fn rig_signed_in() -> Rig {
+    let user_id = UserId::new(ADA).expect("id");
+    let auth = TestAuth::SignedIn {
+        user_id,
+        roles: Vec::new(),
+        expires_at: u64::MAX,
+    };
+    rig_as(auth, Setup::Plain).await
+}
+
+async fn rig_as(auth: TestAuth, setup: Setup) -> Rig {
+    let api = HttpMock::start().await;
+    serve_book(&api).await;
+    serve_chapters(&api, setup).await;
+    let sets = [
+        Content::set(),
+        Downloads::set(),
+        Images::set(),
+        Progress::set(),
+    ];
+    let database = Arc::new(in_memory_store(&sets).expect("store"));
+    let (root, downloaded) = (TempDir::new().expect("dir"), TempDir::new().expect("dir"));
+    let uri = api.uri();
+    assemble(api, &uri, (database, root, downloaded, auth))
+}
+
+impl Rig {
+    /// The same device after a restart with the server gone: the same store, a client whose
+    /// server does not answer.
+    #[must_use]
+    pub fn offline(self) -> Self {
+        let port = RefusedPort::bind().expect("port");
+        let Self {
+            api,
+            database,
+            root,
+            downloaded,
+            ..
+        } = self;
+        let kept = (database, root, downloaded, TestAuth::SignedOut);
+        let mut rig = assemble(api, &port.uri(), kept);
+        rig.http.set_reachability(Reachability::Unreachable);
+        rig.refused = Some(port);
+        rig
+    }
+}
+
+fn assemble(
+    api: HttpMock,
+    server: &str,
+    kept: (Arc<gatuno_store::Database>, TempDir, TempDir, TestAuth),
+) -> Rig {
+    let (database, root, downloaded, auth) = kept;
+    let address = ServerAddress::new(server).expect("address");
+    let secrets = Arc::new(FakeSecretStore::new());
+    let session = Session::with_auth_state(secrets, address.origin().clone(), &auth);
+    let session = Arc::new(session.expect("session"));
+    let config = Config::new(Arc::clone(&session), Some(address), "device-1");
+    let http = Arc::new(Http::build(config).expect("client"));
+    let images = Arc::new(Images::build(
+        Directories {
+            covers: root.path().join("covers"),
+            pages: root.path().join("pages"),
+        },
+        Arc::clone(&database),
+        Arc::clone(&http),
+    ));
+    let progress = Arc::new(Progress::build(Arc::clone(&database), Arc::clone(&session)));
+    let content = Arc::new(Content::build(ContentWiring {
+        database: Arc::clone(&database),
+        session: Arc::clone(&session),
+        http: Arc::clone(&http),
+        settings: settings(),
+    }));
+    let covers = StoredCovers::new(Arc::clone(&database), images);
+    let downloads = Arc::new(Downloads::build(DownloadsWiring {
+        database: Arc::clone(&database),
+        content: Arc::clone(&content),
+        covers: Arc::new(covers),
+        directory: downloaded.path().to_path_buf(),
+        session: Arc::clone(&session),
+    }));
+    let details = BookDetails::build(Wiring {
+        content: Arc::clone(&content),
+        downloads: Arc::clone(&downloads),
+        progress: Arc::clone(&progress),
+        session: Arc::clone(&session),
+        runtime: Handle::current(),
+    });
+    Rig {
+        api,
+        session,
+        http,
+        details,
+        content,
+        downloads,
+        progress,
+        database,
+        root,
+        downloaded,
+        refused: None,
+    }
+}
+
+fn settings() -> Arc<Settings> {
+    let dir = TempDir::new().expect("dir");
+    let file = dir.path().join("settings.json");
+    let _kept = dir.keep();
+    let settings = gatuno_preferences::open(file, Arc::new(FakeSecretStore::new()));
+    settings
+        .set_sensitive_content(SensitiveContent::Shown)
+        .expect("value");
+    Arc::new(settings)
+}
+
+fn book_json() -> Value {
+    json!({
+        "id": AKIRA, "title": "Akira", "description": "About Akira",
+        "cover": "https://cdn.example/akira.webp",
+        "coverMetadata": {"width": 300, "height": 450, "sizeBytes": 1234},
+        "type": "manga", "publication": 1988, "totalChapters": 3,
+        "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
+        "authors": [{"id": "a1", "name": "Otomo", "biography": null}],
+        "tags": [{"id": "t1", "name": "Action", "description": null}],
+        "sensitiveContent": [],
+    })
+}
+
+async fn mount(api: &HttpMock, mock: Mock) {
+    mock.mount(api.server()).await;
+}
+
+/// Mounts an answer for the `GET` of `route`.
+pub async fn serve(api: &HttpMock, route: &str, answer: ResponseTemplate) {
+    mount(
+        api,
+        Mock::given(method("GET"))
+            .and(path(route))
+            .respond_with(answer),
+    )
+    .await;
+}
+
+async fn serve_chapters(api: &HttpMock, setup: Setup) {
+    if matches!(setup, Setup::SecondPageMissesOnce) {
+        let route = format!("/books/{AKIRA}/chapters");
+        let miss = Mock::given(method("GET"))
+            .and(path(route))
+            .and(query_param("cursor", "Mg=="))
+            .respond_with(ResponseTemplate::new(404))
+            .up_to_n_times(1);
+        mount(api, miss).await;
+    }
+    let second = if matches!(setup, Setup::Processing) {
+        "process"
+    } else {
+        "ready"
+    };
+    serve_list(api, &[1, 2, 3], second).await;
+}
+
+async fn serve_book(api: &HttpMock) {
+    let body = json!({"data": book_json(), "meta": null, "links": null});
+    let route = format!("/books/{AKIRA}");
+    serve(api, &route, ResponseTemplate::new(200).set_body_json(&body)).await;
+}
+
+/// A chapter of the list, as `BookChapterCursorItemDto` has it.
+pub fn item(number: u32, status: &str) -> Value {
+    json!({"id": chapter(number).as_str(), "title": format!("Chapter {number}"),
+           "index": number, "languageCode": "pt-BR", "contentType": "image",
+           "scrapingStatus": status})
+}
+
+fn page_body(data: &[Value], next: Option<&str>) -> Value {
+    json!({"data": data, "nextCursor": next, "hasNextPage": next.is_some(),
+           "availableLanguages": ["pt-BR"]})
+}
+
+/// Serves the list of the book by cursor, ascending and descending. The first page holds the
+/// first two of the order and the cursor `Mg==` leads to the rest. `second` is the status of
+/// chapter 2.
+pub async fn serve_list(api: &HttpMock, numbers: &[u32], second: &str) {
+    let mut descending: Vec<u32> = numbers.to_vec();
+    descending.reverse();
+    for (order, list) in [("ASC", numbers), ("DESC", &descending[..])] {
+        let (head, tail) = list.split_at(list.len().min(2));
+        let items = |each: &[u32]| items_of(each, second);
+        let rest = page_body(&items(tail), None);
+        let first = page_body(&items(head), Some("Mg=="));
+        let more = chapters_of(order).and(query_param("cursor", "Mg=="));
+        mount(api, more.respond_with(answer(&rest))).await;
+        mount(api, chapters_of(order).respond_with(answer(&first))).await;
+    }
+}
+
+fn items_of(numbers: &[u32], second: &str) -> Vec<Value> {
+    let status = |number: u32| if number == 2 { second } else { "ready" };
+    let item_of = |number: &u32| item(*number, status(*number));
+    numbers.iter().map(item_of).collect()
+}
+
+fn chapters_of(order: &str) -> MockBuilder {
+    let route = format!("/books/{AKIRA}/chapters");
+    Mock::given(method("GET"))
+        .and(path(route))
+        .and(query_param("order", order))
+}
+
+fn answer(body: &Value) -> ResponseTemplate {
+    ResponseTemplate::new(200).set_body_json(body)
+}
+
+/// How many requests the server has seen for paths that start with `prefix`.
+pub async fn requests_to(api: &HttpMock, prefix: &str) -> usize {
+    let seen = api.server().received_requests().await.unwrap_or_default();
+    seen.iter()
+        .filter(|each| each.url.path().starts_with(prefix))
+        .count()
+}
+
+/// How many times the chapter list was asked for.
+pub async fn list_requests(api: &HttpMock) -> usize {
+    requests_to(api, &format!("/books/{AKIRA}/chapters")).await
+}
+
+/// Waits for a state that `found` accepts, as the stream tells it.
+///
+/// # Panics
+///
+/// When none arrives in 10 seconds.
+pub async fn until(screen: &Screen, found: impl Fn(&State) -> bool + Send + Sync) -> State {
+    let mut states = screen.watch();
+    let wait = states.wait_for(|state| found(state));
+    let seen = tokio::time::timeout(Duration::from_secs(10), wait)
+        .await
+        .expect("the state arrives")
+        .expect("the screen is alive");
+    seen.clone()
+}
+
+/// The details once no page is being fetched.
+///
+/// # Panics
+///
+/// When the screen does not load them.
+pub async fn loaded(screen: &Screen) -> Details {
+    let idle = |state: &State| {
+        matches!(state, State::Loaded(details)
+            if !matches!(details.paging, Paging::Loading | Paging::LoadingMore))
+    };
+    match until(screen, idle).await {
+        State::Loaded(details) => *details,
+        other => panic!("not loaded: {other:?}"),
+    }
+}
+
+/// The details once `found` accepts them.
+///
+/// # Panics
+///
+/// When none arrive.
+pub async fn details_where(
+    screen: &Screen,
+    found: impl Fn(&Details) -> bool + Send + Sync,
+) -> Details {
+    let accepted = |state: &State| matches!(state, State::Loaded(details) if found(details));
+    match until(screen, accepted).await {
+        State::Loaded(details) => *details,
+        other => panic!("not loaded: {other:?}"),
+    }
+}
+
+/// The tasks alive on the runtime of the test.
+pub fn alive_tasks() -> usize {
+    Handle::current().metrics().num_alive_tasks()
+}
+
+/// Saves page `page` of chapter `number`, which has `total` pages, as the reader does.
+pub fn save(rig: &Rig, number: u32, (page, total): (u32, u32)) {
+    let target = Target {
+        book: akira(),
+        chapter: chapter(number),
+        kind: ChapterKind::Image,
+        total_pages: Some(total),
+    };
+    let operation = rig.progress.begin();
+    operation.save(&Save { target, page }).expect("saved");
+}
+
+async fn spin_until_below(running: usize) {
+    while alive_tasks() >= running {
+        tokio::task::yield_now().await;
+    }
+}
+
+/// Waits until fewer than `running` tasks are alive: the watch of the screen, which was among
+/// them, is gone.
+///
+/// # Panics
+///
+/// When it is still alive after 3 seconds.
+pub async fn watch_ended(running: usize) {
+    tokio::time::timeout(Duration::from_secs(3), spin_until_below(running))
+        .await
+        .expect("the watch of the screen is gone");
+}
+
+/// Lets what is ready run: a command that changes nothing has had its chance to.
+pub async fn idle() {
+    for _ in 0..50 {
+        tokio::task::yield_now().await;
+    }
+}
+
+/// Details whose chapter at `row` reads as `reading`.
+pub fn reads(row: usize, reading: Reading) -> impl Fn(&Details) -> bool + Send + Sync {
+    move |details| details.chapters.get(row).map(|each| each.reading) == Some(reading)
+}
+
+/// Details whose chapter at `row` has the download `state`.
+pub fn downloading(
+    row: usize,
+    state: Option<DownloadState>,
+) -> impl Fn(&Details) -> bool + Send + Sync {
+    move |details| details.chapters.get(row).map(|each| each.download) == Some(state)
+}
+
+/// Details whose paging is `paging`.
+pub fn paged(paging: Paging) -> impl Fn(&Details) -> bool + Send + Sync {
+    move |details| details.paging == paging
+}
+
+/// Details whose primary action is `primary`.
+pub fn acting(primary: Primary) -> impl Fn(&Details) -> bool + Send + Sync {
+    move |details| details.primary == primary
+}
+
+/// The chapters of `details`, by id.
+pub fn ids(details: &Details) -> Vec<ChapterId> {
+    details
+        .chapters
+        .iter()
+        .map(|row| row.chapter_id.clone())
+        .collect()
+}
+
+/// Asserts that `found` is `expected`. A function of its own, so that a scenario of many checks
+/// stays under the complexity limit.
+///
+/// # Panics
+///
+/// When they differ.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "both sides are built in the call: a borrow would make every caller write one"
+)]
+pub fn same<T: PartialEq + std::fmt::Debug>(found: T, expected: T) {
+    assert_eq!(found, expected);
+}

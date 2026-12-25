@@ -444,6 +444,25 @@ impl Downloads {
         Watch::new(self.revision.subscribe(), work_reader(records))
     }
 
+    /// The state of every chapter of a book that has a record, in the order the chapters were
+    /// queued.
+    ///
+    /// # Errors
+    /// [`DownloadError::Store`].
+    pub fn chapter_states(&self, book: &BookId) -> Result<Vec<(ChapterId, State)>, DownloadError> {
+        Ok(states_of(self.ports.records.of_book(book)?))
+    }
+
+    /// [`Downloads::chapter_states`] as a watchable value: a screen of the chapters of a book
+    /// updates one chapter from it without asking for the list again.
+    #[must_use]
+    pub fn watch_chapter_states(&self, book: &BookId) -> Watch<Vec<(ChapterId, State)>> {
+        let (records, book) = (Arc::clone(&self.ports.records), book.clone());
+        let read: Reader<Vec<(ChapterId, State)>> =
+            Arc::new(move || Some(states_of(records.of_book(&book).ok()?)));
+        Watch::new(self.revision.subscribe(), read)
+    }
+
     /// The summary of a book as a watchable value.
     #[must_use]
     pub fn watch_book(&self, book: &BookId) -> Watch<Summary> {
@@ -587,6 +606,11 @@ fn has(records: &[Record], chapter: &ChapterId) -> bool {
 
 const fn is_active(record: &Record) -> bool {
     matches!(record.state, State::Queued(_) | State::Running(_))
+}
+
+fn states_of(records: Vec<Record>) -> Vec<(ChapterId, State)> {
+    let state = |record: Record| (record.chapter, record.state);
+    records.into_iter().map(state).collect()
 }
 
 fn queue_reader(records: Arc<dyn Records>) -> Reader<Summary> {
