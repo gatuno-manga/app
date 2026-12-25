@@ -24,6 +24,7 @@ internal enum class FormPart {
     Email,
     Password,
     Confirmation,
+    Code,
     Message,
     Submit,
 }
@@ -65,7 +66,7 @@ internal fun Modifier.formField(
 /**
  * Keeps the submit button in view with the last field when the keyboard takes its room (#235).
  * The field comes second, so it wins where both do not fit. In a window too short for the two, such
- * as a phone in landscape, nothing is moved: the field already keeps its cursor in view.
+ * as a phone in landscape, only the field is brought in: it can be below the edge when it is tapped.
  */
 @Composable
 internal fun KeepSubmitInView(
@@ -74,8 +75,8 @@ internal fun KeepSubmitInView(
 ) {
     val tallEnough = parts.viewportHeight >= with(LocalDensity.current) { FieldAndSubmitHeight.roundToPx() }
     LaunchedEffect(parts, lastField, parts.viewportHeight, parts.lastFieldFocused) {
-        if (!parts.lastFieldFocused || !tallEnough) return@LaunchedEffect
-        parts.show(FormPart.Submit)
+        if (!parts.lastFieldFocused) return@LaunchedEffect
+        if (tallEnough) parts.show(FormPart.Submit)
         parts.show(lastField)
     }
 }
@@ -83,21 +84,22 @@ internal fun KeepSubmitInView(
 /**
  * Shows what is wrong once per [submit] that got an answer: it may be out of view, so it is scrolled
  * to, and a field takes the focus. The submit button is brought in first, so it stays in view where
- * both fit. A rotation does not move the focus again.
+ * both fit. A rotation does not move the focus again. [focus] is for a message that asks to type again.
  */
 @Composable
 internal fun ShowProblem(
     parts: FormParts,
     submit: Int,
     problem: FormPart?,
+    focus: FormPart? = problem.takeUnless { it == FormPart.Message },
 ) {
     var answered by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(parts, submit, problem) {
+    LaunchedEffect(parts, submit, problem, focus) {
         // Process death keeps the saved number and starts the submits again at 0.
         if (submit == 0) answered = 0
         if (submit == answered || problem == null) return@LaunchedEffect
         answered = submit
-        if (problem != FormPart.Message) parts.focus(problem)
+        focus?.let(parts::focus)
         parts.show(FormPart.Submit)
         parts.show(problem)
     }

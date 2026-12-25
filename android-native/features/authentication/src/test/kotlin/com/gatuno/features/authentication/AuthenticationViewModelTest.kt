@@ -1,17 +1,25 @@
 package com.gatuno.features.authentication
 
+import androidx.compose.ui.text.input.TextFieldValue
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.FormActivity
+import com.gatuno.core.ffi.MfaChallengeState
+import com.gatuno.core.ffi.MfaSettingsActivity
+import com.gatuno.core.ffi.MfaSettingsPhase
 import com.gatuno.core.ffi.SignInFailure
 import com.gatuno.core.ffi.SignInOutcome
 import com.gatuno.core.ffi.SignInState
 import com.gatuno.core.ffi.SignUpOutcome
+import com.gatuno.featureapi.route.MfaChallengeRoute
+import com.gatuno.featureapi.route.MfaSettingsRoute
 import com.gatuno.featureapi.route.SignInRoute
 import com.gatuno.featureapi.route.SignUpRoute
 import com.gatuno.featureapi.screen.screenInputsOf
 import com.gatuno.testing.assertClosesItsHandles
 import com.gatuno.testing.fakes.idleSignIn
 import com.gatuno.testing.fakes.idleSignUp
+import com.gatuno.testing.fakes.mfaSettings
+import com.gatuno.testing.fakes.noChallenge
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -91,6 +99,73 @@ class AuthenticationViewModelTest {
         assertEquals(1, script.commands.size)
 
         assertClosesItsHandles(signUp(), fixture.signUp.script)
+    }
+
+    private fun challenge() =
+        MfaChallengeViewModel(fixture.core, screenInputsOf(MfaChallengeRoute())).also { ShadowLooper.idleMainLooper() }
+
+    private fun settings() =
+        MfaSettingsViewModel(fixture.core, screenInputsOf(MfaSettingsRoute)).also { ShadowLooper.idleMainLooper() }
+
+    @Test
+    fun `two codes in one frame send one`() {
+        val model = challenge()
+        val script = fixture.challenge.script
+        script.answer("verify") { script.state = MfaChallengeState(FormActivity.BUSY, null, null) }
+        model.verify()
+        model.verify()
+        assertEquals(1, script.commands.size)
+
+        val page = settings()
+        val settings = fixture.settings.script
+        settings.state = mfaSettings(MfaSettingsPhase.Setup)
+        settings.answer("confirmSetup") {
+            settings.state = mfaSettings(MfaSettingsPhase.Setup, MfaSettingsActivity.CONFIRMING_SETUP)
+        }
+        ShadowLooper.idleMainLooper()
+        page.confirmSetup()
+        page.confirmSetup()
+        page.cancelSetup()
+        assertEquals(listOf("confirmSetup"), settings.commands.map { it.name })
+    }
+
+    @Test
+    fun `with no challenge the first state says so, before the stream`() {
+        fixture.authentication.firstChallenge = noChallenge()
+        val model = MfaChallengeViewModel(fixture.core, screenInputsOf(MfaChallengeRoute()))
+
+        assertEquals(ChallengeEnd.Gone, model.form.value.end)
+        model.verify()
+        assertEquals(emptyList<Any>(), fixture.challenge.script.commands)
+    }
+
+    @Test
+    fun `the MFA screens close their objects`() {
+        assertClosesItsHandles(challenge(), fixture.challenge.script)
+        assertClosesItsHandles(settings(), fixture.settings.script)
+    }
+
+    @Test
+    fun `the secrets are held only in their phase and printed by nothing`() {
+        val model = settings()
+        val fake = fixture.settings
+        fake.script.state = mfaSettings(MfaSettingsPhase.Setup)
+        ShadowLooper.idleMainLooper()
+        model.code = TypedCode(TextFieldValue("123456"))
+        assertEquals(fake.secret, model.secret?.text)
+        val printed = mutableListOf(model.secret, model.code, model.page.value, model).toString()
+
+        fake.script.state = mfaSettings(MfaSettingsPhase.BackupCodes)
+        ShadowLooper.idleMainLooper()
+        assertNull(model.secret)
+        assertEquals(fake.codes, model.backupCodes?.codes)
+        val later = listOf(model.backupCodes, model.page.value).toString()
+        (fake.codes + fake.secret + "123456").forEach { assertFalse(it in printed + later) }
+
+        fake.script.state = mfaSettings(MfaSettingsPhase.Loading)
+        ShadowLooper.idleMainLooper()
+        assertNull(model.backupCodes)
+        assertEquals("", model.code.text)
     }
 
     @Test

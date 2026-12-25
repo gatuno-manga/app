@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -30,6 +31,7 @@ import com.gatuno.core.ffi.FormActivity
 import com.gatuno.core.ffi.PasswordFieldError
 import com.gatuno.core.ffi.ReturnTarget
 import com.gatuno.core.ffi.SignInFailure
+import com.gatuno.core.ffi.SignInNotice
 import com.gatuno.core.ffi.SignInOutcome
 import com.gatuno.core.ffi.SignInState
 import com.gatuno.features.authentication.components.organisms.KnownEmail
@@ -370,5 +372,28 @@ class SignInScreenTest {
         rule.onNode(field(PASSWORD_LABEL)).performImeAction()
         rule.waitForIdle()
         rule.onNodeWithText(stringRes(R.string.authentication_form_error_invalid_credentials)).assertIsDisplayed()
+    }
+
+    private val expired get() = stringRes(R.string.authentication_mfa_error_challenge_expired)
+
+    @Test
+    fun `the notice of an expired challenge shows once, as a live region over the form`() {
+        fixture.authentication.nextNotice = SignInNotice.CHALLENGE_EXPIRED
+        val tester = StateRestorationTester(rule)
+        tester.setContent { fixture.Content() }
+        rule.waitForIdle()
+
+        val notice = rule.onNodeWithText(expired).assertIsDisplayed()
+        notice.assert(polite.or(hasAnyAncestor(polite)))
+        rule.onNode(button(SUBMIT)).assertIsEnabled()
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNodeWithText(expired).assertDoesNotExist()
+    }
+
+    @Test
+    fun `with no notice the sign-in says nothing`() {
+        fixture.show(rule)
+
+        rule.onNodeWithText(expired).assertDoesNotExist()
     }
 }
