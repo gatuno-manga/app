@@ -227,9 +227,11 @@ async fn refused_with(status: u16) -> (Option<UploadError>, ProfileState) {
 
 #[test]
 fn each_refusal_of_the_server_has_its_typed_failure_and_the_old_image_stays() {
-    let seen = [400, 413, 403, 500].map(|status| block_on(refused_with(status)).expect("runtime"));
+    let seen =
+        [400, 415, 413, 403, 500].map(|status| block_on(refused_with(status)).expect("runtime"));
     let old = signed_in(ANA, Some(ana()));
     let reasons = [
+        UploadError::UnsupportedType,
         UploadError::UnsupportedType,
         UploadError::TooLarge { limit_megabytes: 5 },
         UploadError::Forbidden,
