@@ -6,9 +6,13 @@ use tokio::runtime::Handle;
 use tokio::sync::watch;
 use zeroize::Zeroize as _;
 
-use crate::application::form::Form;
+use crate::application::form::{Form, Shows};
 use crate::application::sealed::Sealed;
-use crate::domain::{Attempt, Entered, Entrance, Failure, SignInInput, SignInOutcome, SignInState};
+use crate::domain::{
+    Account, Attempt, Entered, Entrance, Failure, Notice, SignInInput, SignInOutcome, SignInState,
+};
+
+impl Shows for SignInState {}
 
 /// One sign-in screen. Dropping it closes it.
 #[derive(Debug)]
@@ -52,10 +56,17 @@ impl SignIn {
         }
     }
 
-    fn send(&self, account: Sealed) {
+    fn send(&self, account: Sealed<Account>) {
         let submit = run(Arc::clone(&self.form), self.entrance.begin(), account);
         self.form
             .start(&self.runtime, (SignInState::busy(), submit));
+    }
+
+    /// Takes what the screen tells once (`AUTH-C10`): the next call, on any sign-in screen,
+    /// answers `None`. It touches memory only.
+    #[must_use]
+    pub fn take_notice(&self) -> Option<Notice> {
+        self.entrance.take_notice()
     }
 
     /// Closes the object: a request still running is ended and its answer is dropped. An answer
@@ -71,9 +82,9 @@ impl Drop for SignIn {
     }
 }
 
-async fn run(form: Arc<Form<SignInState>>, attempt: Arc<dyn Attempt>, sealed: Sealed) {
-    let answer = attempt.enter(sealed.account()).await;
-    if let Some(result) = form.land(answer).await {
+async fn run(form: Arc<Form<SignInState>>, attempt: Arc<dyn Attempt>, sealed: Sealed<Account>) {
+    let answer = attempt.enter(sealed.get()).await;
+    if let Some(result) = form.land(|| answer.land()).await {
         form.settle(SignInState::ended(outcome_of(result)));
     }
 }
