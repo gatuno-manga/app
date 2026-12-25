@@ -67,8 +67,19 @@ impl Reading {
         Ok(Opened::Damaged(Damage::Files(broken)))
     }
 
+    /// The manifests answer for the user of the session at that moment. When that is no longer
+    /// the owner of the record (a sign-out, another account), the answer says nothing of the
+    /// download, so it is neither opened nor paused.
     fn with_manifest(&self, record: Record) -> Result<Opened, DownloadError> {
         let stored = self.manifests.get(&record.chapter)?;
+        let owned = self.downloads.ports.records.owner() == record.owner;
+        owned
+            .then_some(record)
+            .map_or(Ok(Opened::NotDownloaded), |held| self.fitting(held, stored))
+    }
+
+    /// Opens the record with the manifest when it fits the files, or pauses it.
+    fn fitting(&self, record: Record, stored: Option<Manifest>) -> Result<Opened, DownloadError> {
         let count = record.files.len();
         match stored.filter(|each| fits(&each.content, count)) {
             Some(manifest) => Ok(self.ready(&record, manifest)),

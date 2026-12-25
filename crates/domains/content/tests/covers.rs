@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gatuno_content::{Content, Covers};
-use gatuno_core::BookId;
+use gatuno_core::{BookId, UserId};
 use gatuno_images::{Directories, ImageResource, Images};
 use gatuno_store::{Database, Migrations};
 use gatuno_testkit::wiremock::ResponseTemplate;
@@ -109,7 +109,7 @@ impl Start {
     fn age(&self, book: &str, moment: i64) {
         let connection = self.database.connection();
         let changed = connection.execute(
-            "UPDATE content_books SET last_accessed_at = ?1 WHERE id = ?2",
+            "UPDATE content_books SET last_accessed_at = ?1 WHERE id = ?2 AND owner = 'guest'",
             (moment, book),
         );
         drop(connection);
@@ -240,11 +240,11 @@ impl Start {
     /// Gives the book a chapter with a manifest and one page, written straight into the tables.
     fn add_chapter(&self, book: &str, chapter: &str) {
         let connection = self.database.connection();
-        let sql = "INSERT INTO content_chapters (id, book_id, chapter_index, language_code, \
-                       content_type, cached_at, last_accessed_at) VALUES (?1, ?2, 1, 'en', 'image', 0, 0); \
-                   INSERT INTO content_manifests (chapter_id, kind, cached_at) VALUES (?1, 'image', 0); \
-                   INSERT INTO content_manifest_pages (chapter_id, position, page_index, url) \
-                       VALUES (?1, 0, 0, 'https://cdn.example/p.webp');";
+        let sql = "INSERT INTO content_chapters (owner, id, book_id, chapter_index, language_code, \
+                       content_type, cached_at, last_accessed_at) VALUES ('guest', ?1, ?2, 1, 'en', 'image', 0, 0); \
+                   INSERT INTO content_manifests (owner, chapter_id, kind, cached_at) VALUES ('guest', ?1, 'image', 0); \
+                   INSERT INTO content_manifest_pages (owner, chapter_id, position, page_index, url) \
+                       VALUES ('guest', ?1, 0, 0, 'https://cdn.example/p.webp');";
         let added = connection.execute_batch(
             &sql.replace("?1", &format!("'{chapter}'"))
                 .replace("?2", &format!("'{book}'")),
@@ -293,8 +293,8 @@ fn an_evicted_book_takes_its_chapters_manifests_and_pages_with_it() {
 fn add_chapter(start: &Start, book: &str, chapter: &str) {
     let connection = start.database.connection();
     let added = connection.execute(
-        "INSERT INTO content_chapters (id, book_id, chapter_index, language_code, content_type, \
-         cached_at, last_accessed_at) VALUES (?1, ?2, 1, 'en', 'image', 0, 0)",
+        "INSERT INTO content_chapters (owner, id, book_id, chapter_index, language_code, \
+         content_type, cached_at, last_accessed_at) VALUES ('guest', ?1, ?2, 1, 'en', 'image', 0, 0)",
         (chapter, book),
     );
     drop(connection);
@@ -310,6 +310,11 @@ fn chapter_rows(start: &Start) -> i64 {
     count.expect("count")
 }
 
+/// A user who signed in after the guest whose books the tests cache.
+fn someone() -> UserId {
+    UserId::new("223e4567-e89b-12d3-a456-426614174000").expect("id")
+}
+
 #[test]
 fn clearing_the_unreferenced_removes_the_books_nothing_pins_with_their_chapters() {
     block_on(async {
@@ -321,11 +326,94 @@ fn clearing_the_unreferenced_removes_the_books_nothing_pins_with_their_chapters(
         add_chapter(&start, BERSERK, "c2");
         start.pin(AKIRA, "download");
 
-        assert_eq!(start.covers.clear_unreferenced().expect("clear"), 1);
+        assert_eq!(
+            start
+                .covers
+                .clear_unreferenced(Some(&someone()))
+                .expect("clear"),
+            1
+        );
 
         assert!(start.has_row(AKIRA) && saved.exists());
         assert!(!start.has_row(BERSERK) && !private.exists());
         assert_eq!(chapter_rows(&start), 1);
+    })
+    .expect("runtime");
+}
+
+#[test]
+fn a_book_that_cannot_be_removed_makes_the_clearing_fail_and_the_others_leave() {
+    block_on(async {
+        let (api, root) = (api().await, tempfile::tempdir().expect("dir"));
+        let start = start(root.path(), &api.uri());
+        start.fetch(&api, AKIRA).await;
+        start.fetch(&api, BERSERK).await;
+        let guard = format!(
+            "CREATE TRIGGER keep BEFORE DELETE ON content_books WHEN OLD.id = '{AKIRA}' \
+             BEGIN SELECT RAISE(ABORT, 'no'); END;"
+        );
+        let guarded = start.database.connection().execute_batch(&guard);
+        guarded.expect("trigger");
+
+        assert!(start.covers.clear_unreferenced(Some(&someone())).is_err());
+
+        assert!(start.has_row(AKIRA) && !start.has_row(BERSERK));
+        // The eviction of the start goes on: the book is tried again at the next one.
+        assert_eq!(start.covers.evict_stale(SystemTime::now()), Ok(0));
+    })
+    .expect("runtime");
+}
+
+#[test]
+fn a_book_one_user_left_and_another_reads_stays_with_its_cover() {
+    block_on(async {
+        let (api, root) = (api().await, tempfile::tempdir().expect("dir"));
+        let start = start(root.path(), &api.uri());
+        let cover = start.fetch(&api, AKIRA).await;
+        let now = SystemTime::now();
+        let other = start.database.connection().execute(
+            "INSERT INTO content_books (owner, id, title, title_folded, cached_at, \
+             last_accessed_at) VALUES ('another', ?1, 'Akira', 'akira', 0, ?2)",
+            (AKIRA, ago(now, 100)),
+        );
+        assert_eq!(other.expect("row"), 1);
+
+        assert_eq!(start.covers.evict_stale(now).expect("evict"), 0);
+        assert!(cover.exists());
+
+        start.age(AKIRA, ago(now, 90));
+        assert_eq!(start.covers.evict_stale(now).expect("evict"), 1);
+        assert!(!start.has_row(AKIRA) && !cover.exists());
+    })
+    .expect("runtime");
+}
+
+#[test]
+fn clearing_the_unreferenced_spares_the_books_of_the_user_of_the_session() {
+    block_on(async {
+        let (api, root) = (api().await, tempfile::tempdir().expect("dir"));
+        let start = start(root.path(), &api.uri());
+        let shared = start.fetch(&api, AKIRA).await;
+        let own = start.fetch(&api, BERSERK).await;
+        let left = start.database.connection().execute(
+            "INSERT INTO content_books (owner, id, title, title_folded, cached_at, \
+             last_accessed_at) VALUES ('left', ?1, 'Akira', 'akira', 0, 0)",
+            [AKIRA],
+        );
+        assert_eq!(left.expect("row"), 1);
+
+        assert_eq!(start.covers.clear_unreferenced(None).expect("clear"), 1);
+
+        let connection = start.database.connection();
+        let count = "SELECT COUNT(*) FROM content_books WHERE owner = 'left'";
+        let of_left: i64 = connection
+            .query_row(count, [], |row| row.get(0))
+            .expect("count");
+        drop(connection);
+        assert_eq!(of_left, 0);
+        assert!(start.has_row(AKIRA) && start.has_row(BERSERK) && own.exists());
+        // The cover was of both; the one who stays downloads it again.
+        assert!(!shared.exists());
     })
     .expect("runtime");
 }

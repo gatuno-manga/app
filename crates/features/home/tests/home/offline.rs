@@ -1,13 +1,17 @@
 //! `HOME-O1`, `HOME-O2`, `HOME-C12`, `HOME-O4`: offline, Retry and the reload on reconnect.
 
+use std::time::Duration;
+
+use gatuno_core::ErrorCode;
 use gatuno_home::domain::{SectionError, Status, Visibility};
 use gatuno_http::Reachability;
 use gatuno_preferences::SensitiveContent;
+use gatuno_testkit::wiremock::ResponseTemplate;
 use gatuno_testkit::{HttpMock, RefusedPort};
 
 use super::common::{
-    ADA, Kept, Rig, book_json, list_requests, numbered, run, safe, serve_details, serve_lists,
-    server, settled, titles, until,
+    ADA, Kept, Rig, book_json, list_requests, mount, numbered, run, safe, serve_details,
+    serve_lists, server, settled, titles, until,
 };
 
 /// A device that has seen the lists, restarted with a server that does not answer.
@@ -134,4 +138,34 @@ async fn the_home_reloads_once_on_its_own_when_the_server_is_reachable_again_cas
     rig.http.set_reachability(Reachability::Reachable);
     until(&screen, |state| state.status == Status::Ready).await;
     assert_eq!(list_requests(&back).await, 2, "one read per list, no more");
+}
+
+#[test]
+fn a_slow_list_of_a_healthy_server_is_asked_for_once() {
+    run(a_slow_list_of_a_healthy_server_is_asked_for_once_case());
+}
+
+/// Fails when the reachability changes in 3 seconds, longer than the stable period after which
+/// the value came back before #814.
+async fn stays_reachable(rig: &Rig) {
+    let mut reach = rig.http.reachability();
+    let changed = tokio::time::timeout(Duration::from_secs(3), reach.changed()).await;
+    assert!(changed.is_err(), "the value changed: {changed:?}");
+    assert_eq!(reach.current(), Reachability::Reachable);
+}
+
+/// Before #814 the timeout flipped the reachability, the probe flipped it back 2 s later and the
+/// open home asked again, every 5 s.
+async fn a_slow_list_of_a_healthy_server_is_asked_for_once_case() {
+    let api = server().await;
+    let slow = ResponseTemplate::new(200).set_delay(Duration::from_secs(4));
+    mount(&api, "/books", slow).await;
+    let rig = Rig::over(&api.uri(), &Kept::new(SensitiveContent::Shown));
+    let screen = rig.home.open();
+    let state = settled(&screen).await;
+    let timed_out = Some(SectionError::Failed(ErrorCode::Transient));
+    let errors = [state.latest_updates.error, state.recently_added.error];
+    assert_eq!(errors, [timed_out, timed_out]);
+    stays_reachable(&rig).await;
+    assert_eq!(list_requests(&api).await, 2, "one read per list, no more");
 }

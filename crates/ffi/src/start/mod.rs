@@ -440,6 +440,20 @@ fn reader_wiring(
     }
 }
 
+/// What the book details are built over: the three domains the screen joins, the session whose
+/// scope a screen is opened in and the client, which says when the server answers again. `build`
+/// runs inside the runtime.
+fn book_details_wiring(built: &Capabilities, domains: &Domains) -> gatuno_book_details::Wiring {
+    gatuno_book_details::Wiring {
+        content: domains.content.inner(),
+        downloads: domains.downloads.inner(),
+        progress: domains.progress.inner(),
+        session: built.session.inner(),
+        http: built.http.inner(),
+        runtime: Handle::current(),
+    }
+}
+
 /// What browse is built over: `content`, the session whose scope the list is held under, and the
 /// runtime its screens load on. `build` runs inside the runtime, so the handle is the current one.
 fn browse_wiring(built: &Capabilities, domains: &Domains) -> gatuno_browse::Wiring {
@@ -611,7 +625,10 @@ fn features(
             gate("browse"),
             browse_wiring(built, domains),
         )),
-        book_details: Arc::new(book_details::BookDetails::build(gate("book_details"))),
+        book_details: Arc::new(book_details::BookDetails::build(
+            gate("book_details"),
+            book_details_wiring(built, domains),
+        )),
         reader: Arc::new(reader::Reader::build(
             gate("reader"),
             reader_wiring(built, domains, home.documents_dir.clone()),

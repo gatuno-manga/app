@@ -13,10 +13,11 @@ use std::sync::Arc;
 use gatuno_core::{ErrorCode, RequestScope};
 use gatuno_http::{Http, HttpError, endpoint};
 use gatuno_session::Session;
-use gatuno_store::rusqlite::{self, Connection};
+use gatuno_store::rusqlite;
 use gatuno_store::{Database, HasErrorCode, ReadError, Source, read_through};
 use serde::Deserialize;
 
+use super::owner::{OwnedRows, Shelf};
 use crate::domain::{CacheError, ContentError, LabelRepository, Loaded, Named, Origin, PortFuture};
 
 /// The two lists, each with the table that holds it and the route that serves it.
@@ -65,8 +66,7 @@ struct Entry {
 #[derive(Debug, Clone)]
 pub struct ServerLabels {
     http: Arc<Http>,
-    database: Arc<Database>,
-    session: Arc<Session>,
+    rows: OwnedRows,
 }
 
 /// A failed request, as the read-through helper wants it: with its shared code.
@@ -86,8 +86,7 @@ impl ServerLabels {
     pub const fn new(http: Arc<Http>, database: Arc<Database>, session: Arc<Session>) -> Self {
         Self {
             http,
-            database,
-            session,
+            rows: OwnedRows::new(database, session),
         }
     }
 
@@ -106,11 +105,11 @@ impl ServerLabels {
     }
 
     async fn load(&self, list: List) -> Result<Loaded<Vec<Named>>, ContentError> {
-        let scope = self.session.scope();
+        let scope = self.rows.scope();
         let read = read_through(
             || self.fetch(list),
             // A cache that cannot be read counts as nothing cached.
-            || Ok(self.read(list).unwrap_or(None)),
+            || Ok(self.read(&scope, list).unwrap_or(None)),
             // A write that fails is logged; the list is still good.
             |names| self.store(&scope, (list, names)).or(Ok(())),
         )
@@ -125,21 +124,17 @@ impl ServerLabels {
         }
     }
 
-    /// The stored list, `None` when it was never loaded.
-    fn read(&self, list: List) -> Result<Option<Vec<Named>>, CacheError> {
-        let connection = self.database.connection();
-        let found = read_list(&connection, list);
-        drop(connection);
+    /// The stored list, asked in `scope`; `None` when it was never loaded.
+    fn read(&self, scope: &RequestScope, list: List) -> Result<Option<Vec<Named>>, CacheError> {
+        let found = self.rows.read_for(scope, |shelf| read_list(shelf, list));
         found.map_err(|cause| failed(&cause))
     }
 
     /// Replaces the stored list, while `scope` is the session's: the answer to a session that
-    /// has moved on is not stored. The check runs with the store locked, as the write does.
+    /// has moved on is not stored.
     fn store(&self, scope: &RequestScope, whole: (List, &[Named])) -> Result<(), CacheError> {
-        let connection = self.database.connection();
-        let written = write_if_current(&connection, (scope, &self.session.scope()), whole);
-        drop(connection);
-        written.map(drop).map_err(|cause| failed(&cause))
+        let written = self.rows.write(scope, |shelf| write_list(shelf, whole));
+        written.map_err(|cause| failed(&cause))
     }
 }
 
@@ -153,25 +148,26 @@ impl LabelRepository for ServerLabels {
     }
 
     fn clear(&self) -> Result<(), CacheError> {
-        let connection = self.database.connection();
-        let cleared = clear_lists(&connection);
-        drop(connection);
+        let cleared = self.rows.wipe(clear_lists);
         cleared.map_err(|cause| failed(&cause))
     }
 }
 
-fn read_list(connection: &Connection, list: List) -> rusqlite::Result<Option<Vec<Named>>> {
-    let loaded: i64 = connection.query_row(
-        "SELECT COUNT(*) FROM content_list_loads WHERE list = ?1",
-        [list.key()],
+fn read_list(shelf: Shelf<'_>, list: List) -> rusqlite::Result<Option<Vec<Named>>> {
+    let loaded: i64 = shelf.connection.query_row(
+        "SELECT COUNT(*) FROM content_list_loads WHERE owner = ?1 AND list = ?2",
+        [shelf.owner, list.key()],
         |row| row.get(0),
     )?;
     if loaded == 0 {
         return Ok(None);
     }
-    let sql = format!("SELECT id, name FROM {} ORDER BY position", list.table());
-    let mut statement = connection.prepare(&sql)?;
-    let rows = statement.query_map([], |row| {
+    let sql = format!(
+        "SELECT id, name FROM {} WHERE owner = ?1 ORDER BY position",
+        list.table()
+    );
+    let mut statement = shelf.connection.prepare(&sql)?;
+    let rows = statement.query_map([shelf.owner], |row| {
         Ok(Named {
             identifier: row.get(0)?,
             name: row.get(1)?,
@@ -180,51 +176,44 @@ fn read_list(connection: &Connection, list: List) -> rusqlite::Result<Option<Vec
     rows.collect::<rusqlite::Result<Vec<_>>>().map(Some)
 }
 
-/// Writes the list unless the scope asked under is no longer the session's (`(asked, now)`);
-/// whether it did.
-fn write_if_current(
-    connection: &Connection,
-    (asked, now): (&RequestScope, &RequestScope),
-    whole: (List, &[Named]),
-) -> rusqlite::Result<bool> {
-    if !asked.is_current(now) {
-        return Ok(false);
-    }
-    write_list(connection, whole).map(|()| true)
-}
-
-fn write_list(connection: &Connection, whole: (List, &[Named])) -> rusqlite::Result<()> {
+fn write_list(shelf: Shelf<'_>, whole: (List, &[Named])) -> rusqlite::Result<()> {
     let (list, names) = whole;
-    let transaction = connection.unchecked_transaction()?;
-    transaction.execute(&format!("DELETE FROM {}", list.table()), [])?;
+    let delete = format!("DELETE FROM {} WHERE owner = ?1", list.table());
+    shelf.connection.execute(&delete, [shelf.owner])?;
     let insert = format!(
-        "INSERT OR REPLACE INTO {} (id, name, position) VALUES (?1, ?2, ?3)",
+        "INSERT OR REPLACE INTO {} (owner, id, name, position) VALUES (?1, ?2, ?3, ?4)",
         list.table()
     );
-    let mut statement = transaction.prepare(&insert)?;
+    let mut statement = shelf.connection.prepare(&insert)?;
     for (position, named) in names.iter().enumerate() {
         statement.execute(rusqlite::params![
+            shelf.owner,
             named.identifier,
             named.name,
             i64::try_from(position).unwrap_or(i64::MAX)
         ])?;
     }
-    drop(statement);
-    transaction.execute(
-        "INSERT OR REPLACE INTO content_list_loads (list, cached_at) VALUES (?1, unixepoch())",
-        [list.key()],
-    )?;
-    transaction.commit()
+    shelf
+        .connection
+        .execute(
+            "INSERT OR REPLACE INTO content_list_loads (owner, list, cached_at) \
+             VALUES (?1, ?2, unixepoch())",
+            [shelf.owner, list.key()],
+        )
+        .map(drop)
 }
 
-/// Deletes both lists and their load records in one transaction.
-fn clear_lists(connection: &Connection) -> rusqlite::Result<()> {
-    let transaction = connection.unchecked_transaction()?;
-    for list in [List::Tags, List::Authors] {
-        transaction.execute(&format!("DELETE FROM {}", list.table()), [])?;
+/// Deletes both lists and their load records of every owner but the one of `spared`.
+fn clear_lists(spared: Shelf<'_>) -> rusqlite::Result<()> {
+    for table in [
+        List::Tags.table(),
+        List::Authors.table(),
+        "content_list_loads",
+    ] {
+        let delete = format!("DELETE FROM {table} WHERE owner <> ?1");
+        spared.connection.execute(&delete, [spared.owner])?;
     }
-    transaction.execute("DELETE FROM content_list_loads", [])?;
-    transaction.commit()
+    Ok(())
 }
 
 fn failed(cause: &rusqlite::Error) -> CacheError {
@@ -242,20 +231,15 @@ const fn origin_of(source: Source) -> Origin {
 #[cfg(test)]
 mod tests {
     use gatuno_core::{Generation, RequestScope};
-    use gatuno_store::rusqlite::Connection;
 
-    use super::{List, read_list, write_if_current};
-    use crate::adapters::MIGRATIONS;
+    use super::super::owner::OwnedRows;
+    use super::super::scope_fixture::parts;
+    use super::{List, read_list, write_list};
     use crate::domain::Named;
 
-    fn connection() -> Connection {
-        let connection = Connection::open_in_memory().expect("store");
-        let lists = MIGRATIONS
-            .iter()
-            .find(|each| each.version == 3)
-            .expect("the lists migration");
-        connection.execute_batch(lists.sql).expect("tables");
-        connection
+    fn rows() -> OwnedRows {
+        let (database, session) = parts();
+        OwnedRows::new(database, session)
     }
 
     fn one() -> Vec<Named> {
@@ -267,24 +251,21 @@ mod tests {
 
     #[test]
     fn a_write_for_the_session_that_asked_is_stored() {
-        let connection = connection();
-        let scope = RequestScope::new(Generation::new(1), None);
-        let list = one();
-        let written = write_if_current(&connection, (&scope, &scope), (List::Tags, &list));
-        assert!(written.expect("write"));
-        assert_eq!(
-            read_list(&connection, List::Tags).expect("read"),
-            Some(list)
-        );
+        let (rows, list) = (rows(), one());
+        let whole = (List::Tags, list.as_slice());
+        let written = rows.write(&rows.scope(), |shelf| write_list(shelf, whole));
+        written.expect("write");
+        let stored = rows.read(|shelf| read_list(shelf, List::Tags));
+        assert_eq!(stored.expect("read"), Some(list));
     }
 
     #[test]
     fn a_write_after_the_session_moved_on_is_skipped() {
-        let connection = connection();
-        let asked = RequestScope::new(Generation::new(1), None);
-        let now = RequestScope::new(Generation::new(2), None);
-        let written = write_if_current(&connection, (&asked, &now), (List::Tags, &one()));
-        assert!(!written.expect("skipped, not failed"));
-        assert_eq!(read_list(&connection, List::Tags).expect("read"), None);
+        let rows = rows();
+        let asked = RequestScope::new(Generation::new(u64::MAX), None);
+        rows.write(&asked, |shelf| write_list(shelf, (List::Tags, &one())))
+            .expect("skipped, not failed");
+        let stored = rows.read(|shelf| read_list(shelf, List::Tags));
+        assert_eq!(stored.expect("read"), None);
     }
 }

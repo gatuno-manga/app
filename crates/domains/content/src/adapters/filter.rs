@@ -3,10 +3,11 @@
 //!
 //! The title is searched and ordered through `title_folded`, the title lowercased by Rust when
 //! the book is written: SQLite's `lower()` folds ASCII only, so "Épée" would not match "épée".
-//! A book cached before that column existed has the ASCII fold until the server sends it again.
 //!
 //! A book whose relations are not known never passes a filter on tags, authors or sensitive
 //! content: hiding it is safer than guessing.
+//!
+//! Every clause starts with the owner of the rows, so no query reads the books of another user.
 
 use gatuno_store::rusqlite::types::Value;
 
@@ -28,11 +29,9 @@ impl Clause {
         self.values.extend(values);
     }
 
-    /// The conditions joined by `AND`, true when there is none.
+    /// The conditions joined by `AND`. The owner is always one of them.
     pub(super) fn sql(&self) -> String {
-        Some(self.conditions.join(" AND "))
-            .filter(|joined| !joined.is_empty())
-            .unwrap_or_else(|| "1 = 1".to_owned())
+        self.conditions.join(" AND ")
     }
 
     /// The values to bind.
@@ -41,9 +40,10 @@ impl Clause {
     }
 }
 
-/// The clause of `query`.
-pub(super) fn clause(query: &ListQuery) -> Clause {
+/// The clause of `query` over the books of `owner`.
+pub(super) fn clause(owner: &str, query: &ListQuery) -> Clause {
     let mut clause = Clause::default();
+    clause.push("content_books.owner = ?".to_owned(), [text(owner)]);
     search(query, &mut clause);
     types(query, &mut clause);
     publication(query, &mut clause);
@@ -129,8 +129,8 @@ fn relation(each: (&IdFilter, Link, Match), clause: &mut Clause) {
         Link::Authors => ("content_book_authors", "author_id"),
     };
     let one = format!(
-        "EXISTS (SELECT 1 FROM {table} WHERE {table}.book_id = content_books.id \
-         AND {table}.{column} = ?)"
+        "EXISTS (SELECT 1 FROM {table} WHERE {table}.owner = content_books.owner \
+         AND {table}.book_id = content_books.id AND {table}.{column} = ?)"
     );
     let glue = match filter.logic {
         Logic::All => " AND ",
@@ -167,15 +167,16 @@ fn sensitive_options(names: usize, asked: usize) -> String {
     let mut options = Vec::new();
     if names > 0 {
         options.push(format!(
-            "EXISTS (SELECT 1 FROM content_book_sensitive_content WHERE book_id = \
-             content_books.id AND lower(name) IN ({}))",
+            "EXISTS (SELECT 1 FROM content_book_sensitive_content AS class \
+             WHERE class.owner = content_books.owner AND class.book_id = content_books.id \
+             AND lower(class.name) IN ({}))",
             marks(names)
         ));
     }
     if names < asked {
         options.push(
-            "NOT EXISTS (SELECT 1 FROM content_book_sensitive_content WHERE book_id = \
-             content_books.id)"
+            "NOT EXISTS (SELECT 1 FROM content_book_sensitive_content AS class \
+             WHERE class.owner = content_books.owner AND class.book_id = content_books.id)"
                 .to_owned(),
         );
     }

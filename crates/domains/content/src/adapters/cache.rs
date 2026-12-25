@@ -5,9 +5,10 @@ use std::sync::Arc;
 
 use gatuno_core::{BookId, RequestScope};
 use gatuno_session::Session;
-use gatuno_store::rusqlite::{self, Connection};
+use gatuno_store::rusqlite;
 use gatuno_store::{Database, Migration};
 
+use super::owner::{OwnedRows, Shelf};
 use super::rows;
 use crate::domain::{Book, BookPage, CacheError, ListQuery};
 
@@ -21,6 +22,8 @@ use crate::domain::{Book, BookPage, CacheError, ListQuery};
 /// Version 4 adds `title_folded`, the title lowercased with Unicode rules by `rows::write`, which
 /// the search and the title order read (SQLite `lower()` folds ASCII only); existing rows get the
 /// ASCII fold until the server sends the book again.
+///
+/// Version 5 gives every row its owner, the user it was stored for (#804).
 ///
 /// A book keeps `relations_known` as 0 until a response
 /// carried its authors, tags and sensitive content; `last_accessed_at` is what the eviction of
@@ -82,38 +85,50 @@ pub const MIGRATIONS: &[Migration] = &[
         sql: "ALTER TABLE content_books ADD COLUMN title_folded TEXT NOT NULL DEFAULT ''; \
           UPDATE content_books SET title_folded = lower(title);",
     },
+    super::owner_migration::MIGRATION,
 ];
 
-/// The cached books, and the session a write is checked against.
+/// The cached books of the user of the session.
 #[derive(Debug, Clone)]
 pub(super) struct Cache {
-    database: Arc<Database>,
-    session: Arc<Session>,
+    rows: OwnedRows,
 }
 
 impl Cache {
     pub(super) const fn new(database: Arc<Database>, session: Arc<Session>) -> Self {
-        Self { database, session }
+        Self {
+            rows: OwnedRows::new(database, session),
+        }
     }
 
     /// The scope of the session now, read when a request starts.
     pub(super) fn scope(&self) -> RequestScope {
-        self.session.scope()
+        self.rows.scope()
     }
 
-    /// The cached book.
+    /// The cached book, for a call that asks the cache alone.
     pub(super) fn read_book(&self, book: &BookId) -> Result<Option<Book>, CacheError> {
-        let connection = self.database.connection();
-        let found = rows::read(&connection, book);
-        drop(connection);
+        let found = self.rows.read(|shelf| rows::read(shelf, book));
         found.map_err(|cause| failed(&cause))
     }
 
-    /// The cached answer to `query`, `None` when no book is cached.
-    pub(super) fn read_page(&self, query: &ListQuery) -> Result<Option<BookPage>, CacheError> {
-        let connection = self.database.connection();
-        let found = rows::page(&connection, query);
-        drop(connection);
+    /// The cached book, for a request that started in `scope`.
+    pub(super) fn book_for(
+        &self,
+        scope: &RequestScope,
+        book: &BookId,
+    ) -> Result<Option<Book>, CacheError> {
+        let found = self.rows.read_for(scope, |shelf| rows::read(shelf, book));
+        found.map_err(|cause| failed(&cause))
+    }
+
+    /// The cached answer to `query`, asked in `scope`; `None` when no book is cached.
+    pub(super) fn page_for(
+        &self,
+        scope: &RequestScope,
+        query: &ListQuery,
+    ) -> Result<Option<BookPage>, CacheError> {
+        let found = self.rows.read_for(scope, |shelf| rows::page(shelf, query));
         found.map_err(|cause| failed(&cause))
     }
 
@@ -131,23 +146,14 @@ impl Cache {
         self.store(scope, std::slice::from_ref(book))
     }
 
-    /// A response of a session that has moved on is not cached: the check runs with the store
-    /// locked, as the write does.
     fn store(&self, scope: &RequestScope, books: &[Book]) -> Result<(), CacheError> {
-        let connection = self.database.connection();
-        let current = scope.is_current(&self.session.scope());
-        let written = current.then(|| write_all(&connection, books)).transpose();
-        drop(connection);
-        written.map(drop).map_err(|cause| failed(&cause))
+        let written = self.rows.write(scope, |shelf| write_all(shelf, books));
+        written.map_err(|cause| failed(&cause))
     }
 }
 
-fn write_all(connection: &Connection, books: &[Book]) -> rusqlite::Result<()> {
-    let transaction = connection.unchecked_transaction()?;
-    for book in books {
-        rows::write(&transaction, book)?;
-    }
-    transaction.commit()
+fn write_all(shelf: Shelf<'_>, books: &[Book]) -> rusqlite::Result<()> {
+    books.iter().try_for_each(|book| rows::write(shelf, book))
 }
 
 fn failed(cause: &rusqlite::Error) -> CacheError {

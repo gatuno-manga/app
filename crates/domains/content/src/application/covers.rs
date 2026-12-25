@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use gatuno_core::BookId;
+use gatuno_core::{BookId, UserId};
 
 use crate::domain::{CacheError, CoverKeeper};
 
@@ -47,14 +47,16 @@ impl Covers {
         self.keeper.evict_stale(now)
     }
 
-    /// Removes the cached books that nothing references: no pin of any owner (a download pins
-    /// its book), whatever their age, with their covers, chapters and manifests. The sign-out
-    /// and a change of user call it, so the next user cannot read what the server would not
-    /// have given them. Answers how many books were removed.
+    /// Removes the cached books of everyone but `reader`, the user of the session (`None` is the
+    /// guest), whatever their age, with their covers, chapters and manifests. A book whose cover
+    /// anybody pinned (a download) stays for every user who has it; only they can read it. The
+    /// sign-out, a change of user and a start that owes a wipe call it, so nothing of a user who
+    /// left stays on the device longer than it must. Answers how many books were removed.
     ///
     /// # Errors
-    /// [`CacheError`] when the store could not list the books.
-    pub fn clear_unreferenced(&self) -> Result<usize, CacheError> {
-        self.keeper.clear_unreferenced()
+    /// [`CacheError`] when the store could not list the books, or one that is not pinned may
+    /// remain, so the wipe is owed. The others are removed all the same.
+    pub fn clear_unreferenced(&self, reader: Option<&UserId>) -> Result<usize, CacheError> {
+        self.keeper.clear_unreferenced(reader)
     }
 }
