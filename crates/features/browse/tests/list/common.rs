@@ -9,7 +9,8 @@ use gatuno_browse::Browse;
 use gatuno_browse::adapters::{ContentBooks, ContentLabels, StoredLayout};
 use gatuno_browse::application::{Layouts, Ports, Screen};
 use gatuno_browse::domain::{
-    LabelKind, LayoutStore, Load, Opening, Query, Scope, Sheet, State, Watcher, Watching,
+    LabelKind, LayoutStore, Load, Opening, Query, Reach, Scope, ServerReach, Sheet, State, Watcher,
+    Watching,
 };
 use gatuno_content::domain::PortFuture;
 use gatuno_content::{
@@ -424,6 +425,39 @@ impl Scope for FakeScope {
     }
 }
 
+/// The reachability of the server, which the test turns. It has no say in what the server answers.
+#[derive(Debug)]
+pub struct FakeReach(watch::Sender<Reach>);
+
+impl FakeReach {
+    /// The value changes.
+    pub fn turn(&self, reach: Reach) {
+        self.0.send_replace(reach);
+    }
+}
+
+#[derive(Debug)]
+struct ReachChanges(watch::Receiver<Reach>);
+
+impl Watching<Reach> for ReachChanges {
+    fn changed(&mut self) -> PortFuture<'_, Option<Reach>> {
+        Box::pin(async {
+            self.0.changed().await.ok()?;
+            Some(*self.0.borrow_and_update())
+        })
+    }
+}
+
+impl ServerReach for FakeReach {
+    fn current(&self) -> Reach {
+        *self.0.borrow()
+    }
+
+    fn watch(&self) -> Watcher<Reach> {
+        Box::new(ReachChanges(self.0.subscribe()))
+    }
+}
+
 /// One screen and what it runs over.
 #[derive(Debug)]
 pub struct Harness {
@@ -435,6 +469,8 @@ pub struct Harness {
     pub labels: Arc<FakeLabels>,
     /// The scope of the session.
     pub scope: Arc<FakeScope>,
+    /// Whether the server answers, as `http` says.
+    pub reach: Arc<FakeReach>,
     /// The settings `content` follows.
     pub settings: Arc<Settings>,
 }
@@ -507,11 +543,14 @@ pub fn open_stored(opening: Opening, told: Told, layout: Arc<dyn LayoutStore>) -
     let content = Arc::new(content_over(&server, &labels, &settings));
     let scope = Arc::new(FakeScope::new(told));
     let fake_scope: Arc<dyn Scope> = scope.clone();
+    let reach = Arc::new(FakeReach(watch::Sender::new(Reach::Reachable)));
+    let fake_reach: Arc<dyn ServerReach> = reach.clone();
     let ports = Ports {
         books: Arc::new(ContentBooks::new(Arc::clone(&content))),
         labels: Arc::new(ContentLabels::new(content)),
         layouts: Arc::new(Layouts::new(layout, Handle::current())),
         scope: fake_scope,
+        server: fake_reach,
     };
     let screen = Screen::open(ports, &Handle::current(), opening);
     Harness {
@@ -519,6 +558,7 @@ pub fn open_stored(opening: Opening, told: Told, layout: Arc<dyn LayoutStore>) -
         server,
         labels,
         scope,
+        reach,
         settings,
     }
 }

@@ -45,6 +45,34 @@ pub enum More {
     Exhausted,
 }
 
+/// Where the listed books come from. A list is never a mix of the two.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Source {
+    /// The server.
+    Server,
+    /// This device, because the server could not be reached: only books it has seen, with local
+    /// totals (`BOOK-O1`).
+    Cache,
+}
+
+/// What the list says of being offline (`BOOK-O2` to `BOOK-O4`). It stays during a refresh or a
+/// Retry, until the answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Notice {
+    /// The books are the saved ones.
+    Saved,
+    /// The books are the saved ones and the last of them is listed.
+    EndOfSaved,
+    /// Books are saved on this device, and none matches the query.
+    NoMatch,
+    /// No book was ever saved on this device.
+    NothingSaved,
+    /// The books are of the server, which stopped answering: load more does nothing. The refresh
+    /// command asks the server again and else shows the saved books. It also shows when the last
+    /// page is loaded, because that way to the saved books is still there.
+    PagingPaused,
+}
+
 /// Where the list is in loading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Load {
@@ -90,11 +118,17 @@ pub struct State {
     /// The books loaded so far, in order. Each already went through the sensitive-content rule
     /// of `content`.
     pub books: Vec<Book>,
-    /// How many books match, as the last answer said. In a search the server counts the books
+    /// How many books match, as the last answer said: of all the books of the server, or of those
+    /// saved on this device (see `source`). In a search the server counts the books
     /// the sensitive-content setting hides too, so it can be more than the list ever shows.
     pub total: u32,
     /// Where the list is in loading.
     pub load: Load,
+    /// Where the books come from; for an empty list, who said that none matches. `None` until an
+    /// answer came.
+    pub source: Option<Source>,
+    /// What the list says of being offline; `None` when it has nothing to say.
+    pub notice: Option<Notice>,
     /// The applied filter values, one per chip (`BOOK-C6`).
     pub active: Vec<ActiveFilter>,
     /// The filter sheet, while it is open.
@@ -116,6 +150,8 @@ impl State {
             books: Vec::new(),
             total: 0,
             load: Load::Loading,
+            source: None,
+            notice: None,
             active: Vec::new(),
             sheet: None,
             layout: None,

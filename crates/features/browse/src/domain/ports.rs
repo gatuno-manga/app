@@ -1,4 +1,5 @@
-//! The ports of the list. `adapters` implements them over `content`, `session` and `store`.
+//! The ports of the list. `adapters` implements them over `content`, `http`, `session` and
+//! `store`.
 
 use std::fmt;
 use std::future::Future;
@@ -63,6 +64,25 @@ pub trait LayoutStore: Send + Sync + fmt::Debug {
     /// # Errors
     /// [`LayoutError`] when the choice was not stored.
     fn write(&self, layout: Layout) -> Result<(), LayoutError>;
+}
+
+/// Whether the server answers: the reachability of `http`, which the crate watches itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Reach {
+    /// The server answers, or nothing has disproved it yet.
+    Reachable,
+    /// The server does not answer.
+    Unreachable,
+}
+
+/// The reachability of the server.
+pub trait ServerReach: Send + Sync + fmt::Debug {
+    /// The value now. The call touches memory only.
+    fn current(&self) -> Reach;
+
+    /// A watcher of the value. A change made after the call is seen by it; changes that follow
+    /// each other at once can come as the last one alone.
+    fn watch(&self) -> Watcher<Reach>;
 }
 
 /// The scope of the session: whose books the list holds.

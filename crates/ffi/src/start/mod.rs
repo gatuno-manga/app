@@ -441,13 +441,14 @@ fn reader_wiring(
     }
 }
 
-/// What browse is built over: the store, `content`, the session whose scope the list is held under
-/// and the runtime its screens load on. `build` runs inside the runtime, so the handle is the current one.
+/// What browse is built over: the store, `content`, the session whose scope the list is held under,
+/// the client whose reachability it follows and the runtime its screens load on. `build` runs inside the runtime, so the handle is the current one.
 fn browse_wiring(built: &Capabilities, domains: &Domains) -> gatuno_browse::Wiring {
     gatuno_browse::Wiring {
         database: built.store.database(),
         content: domains.content.inner(),
         session: built.session.inner(),
+        http: built.http.inner(),
         runtime: Handle::current(),
     }
 }
