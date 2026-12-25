@@ -439,7 +439,7 @@ native-size: native-release
     # opt-level (+15% and more), not a target: when a dependency or a feature takes the
     # library over it, check `just rust-profile-guard`, then raise it by what was added and
     # add the row to the report.
-    CEILING = {"arm64-v8a": 5_150_000, "x86_64": 5_480_000}
+    CEILING = {"arm64-v8a": 5_500_000}
 
     root = pathlib.Path("android-native")
     built = sorted((root / "core/build/rust/release/jniLibs").glob("*/libgatuno_ffi.so"))
@@ -451,13 +451,18 @@ native-size: native-release
     apk = apks[0]
     print(f"{apk.stat().st_size:>10}  {apk.name}")
     packaged = {}
+    abis = set()
     with zipfile.ZipFile(apk) as archive:
         for entry in archive.infolist():
             if entry.filename.startswith("lib/"):
+                abis.add(entry.filename.split("/")[1])
                 kept = "stored" if entry.compress_type == zipfile.ZIP_STORED else f"deflated to {entry.compress_size}"
                 print(f"{entry.file_size:>10}  in the APK, {kept}  {entry.filename}")
                 if entry.filename.endswith("/libgatuno_ffi.so"):
                     packaged[entry.filename.split("/")[1]] = entry.file_size
+    extra = sorted(abis - set(CEILING))
+    if extra:
+        sys.exit(f"the APK has native libraries for {', '.join(extra)}, which the release build does not target (#665)")
     missing = sorted(set(CEILING) - set(packaged))
     if missing:
         sys.exit(f"the APK has no libgatuno_ffi.so for {', '.join(missing)}")

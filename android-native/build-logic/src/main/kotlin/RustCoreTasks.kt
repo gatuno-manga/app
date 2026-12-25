@@ -18,8 +18,11 @@ import org.gradle.process.ExecOperations
 import java.security.MessageDigest
 import javax.inject.Inject
 
-/** ABIs the Rust core ships for: devices (arm64-v8a) and the emulator and CI (x86_64). */
+/** ABIs of the debug build: devices (arm64-v8a) and the emulator and CI (x86_64). */
 internal val RUST_ABIS = listOf("arm64-v8a", "x86_64")
+
+/** ABIs of the release build: devices only. The emulator runs the debug build (#665). */
+internal val RUST_RELEASE_ABIS = listOf("arm64-v8a")
 
 /**
  * The cargo command of every variant, after `cargo ndk`. `rustc --crate-type cdylib` and not `build`:
@@ -48,6 +51,10 @@ abstract class CargoNdkBuildTask
         @get:Input
         abstract val cargoArgs: ListProperty<String>
 
+        /** The ABIs to build (`-t`), one cargo-ndk target each. */
+        @get:Input
+        abstract val abis: ListProperty<String>
+
         /** Android platform level passed to cargo-ndk (`-P`). */
         @get:Input
         abstract val platform: Property<Int>
@@ -67,12 +74,12 @@ abstract class CargoNdkBuildTask
                     ?: throw GradleException(
                         "ANDROID_NDK_HOME is not set. Run inside `nix develop` (see CONTRIBUTING.md).",
                     )
-            val abis = RUST_ABIS.flatMap { listOf("-t", it) }
+            val targets = abis.get().flatMap { listOf("-t", it) }
             exec.exec {
                 workingDir = workspaceDir.get().asFile
                 environment("ANDROID_NDK_HOME", ndk)
                 commandLine(
-                    listOf("cargo", "ndk", "-P", platform.get().toString()) + abis +
+                    listOf("cargo", "ndk", "-P", platform.get().toString()) + targets +
                         listOf("-o", jniLibsDir.get().asFile.absolutePath) + RUST_CARGO_ARGS + cargoArgs.get(),
                 )
             }
