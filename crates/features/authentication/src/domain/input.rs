@@ -5,6 +5,7 @@
 
 use std::fmt;
 
+use crate::domain::Secrets;
 use crate::domain::email::{self, EmailError};
 
 const MIN_PASSWORD: usize = 8;
@@ -69,7 +70,7 @@ pub struct SignUpErrors {
 }
 
 /// An email and a password that passed the rules. It never prints either, and it is not `Clone`,
-/// so the one password it holds can be wiped ([`Account::password_mut`]).
+/// so the one password it holds can be wiped ([`Secrets::wipe`]).
 #[derive(PartialEq, Eq)]
 pub struct Account {
     email: String,
@@ -88,10 +89,11 @@ impl Account {
     pub fn expose_password(&self) -> &str {
         &self.password
     }
+}
 
-    /// The password, for whoever holds the account to wipe it.
-    pub const fn password_mut(&mut self) -> &mut String {
-        &mut self.password
+impl Secrets for Account {
+    fn wipe(&mut self, wipe: fn(&mut String)) {
+        wipe(&mut self.password);
     }
 }
 

@@ -1,4 +1,4 @@
-//! The mapping of the states of sign-in and sign-up to what crosses the FFI.
+//! The mapping of the states of the screens to what crosses the FFI.
 
 use std::time::Duration;
 
@@ -6,8 +6,11 @@ use gatuno_authentication::domain as model;
 use gatuno_core::ErrorCode;
 
 use super::{
-    ConfirmationFieldError, EmailFieldError, FormActivity, NewPasswordFieldError,
-    PasswordFieldError, SignInFailure, SignInOutcome, SignInState, SignUpOutcome, SignUpState,
+    ConfirmationFieldError, EmailFieldError, FormActivity, MfaChallengeFailure,
+    MfaChallengeOutcome, MfaChallengeState, MfaCodeFieldError, MfaSettingsActivity,
+    MfaSettingsFailure, MfaSettingsPhase, MfaSettingsState, NewPasswordFieldError,
+    PasswordFieldError, SignInFailure, SignInNotice, SignInOutcome, SignInState, SignUpOutcome,
+    SignUpState,
 };
 
 #[test]
@@ -119,4 +122,87 @@ fn every_outcome_of_sign_up_maps() {
     for (outcome, wanted) in pairs {
         assert_eq!(SignUpOutcome::from(outcome), wanted);
     }
+}
+
+#[test]
+fn each_end_of_a_challenge_crosses_as_its_own() {
+    use model::ChallengeFailure as Failure;
+    let failed = |failure| MfaChallengeOutcome::Failed { failure };
+    let offline = SignInFailure::Offline;
+    let cases = [
+        (Failure::NoChallenge, MfaChallengeFailure::NoChallenge),
+        (Failure::Expired, MfaChallengeFailure::Expired),
+        (Failure::WrongCode, MfaChallengeFailure::WrongCode),
+        (
+            Failure::Other(model::Failure::Offline),
+            MfaChallengeFailure::Other { failure: offline },
+        ),
+    ];
+    for (failure, wanted) in cases {
+        let outcome = model::ChallengeOutcome::Failed(failure);
+        let state = MfaChallengeState::from(model::ChallengeState::ended(outcome));
+        assert_eq!(state.outcome, Some(failed(wanted)));
+    }
+    let signed_in = model::ChallengeState::ended(model::ChallengeOutcome::SignedIn);
+    let state = MfaChallengeState::from(signed_in);
+    assert_eq!(state.outcome, Some(MfaChallengeOutcome::SignedIn));
+}
+
+#[test]
+fn a_challenge_that_was_not_sent_keeps_its_field_error() {
+    let refused = model::ChallengeState::invalid(model::CodeError::Malformed);
+    let wanted = MfaChallengeState {
+        activity: FormActivity::Idle,
+        code_error: Some(MfaCodeFieldError::Malformed),
+        outcome: None,
+    };
+    assert_eq!(MfaChallengeState::from(refused), wanted);
+}
+
+#[test]
+fn each_phase_of_the_settings_crosses_as_its_own() {
+    let enabled = model::TotpStatus::Enabled { backup_codes: 3 };
+    let cases = [
+        (model::MfaPhase::Loading, MfaSettingsPhase::Loading),
+        (model::MfaPhase::Unavailable, MfaSettingsPhase::Unavailable),
+        (
+            model::MfaPhase::Status(model::TotpStatus::Disabled),
+            MfaSettingsPhase::Disabled,
+        ),
+        (
+            model::MfaPhase::Status(enabled),
+            MfaSettingsPhase::Enabled {
+                backup_codes_left: 3,
+            },
+        ),
+        (model::MfaPhase::Setup, MfaSettingsPhase::Setup),
+        (model::MfaPhase::BackupCodes, MfaSettingsPhase::BackupCodes),
+    ];
+    for (phase, wanted) in cases {
+        let state = MfaSettingsState::from(model::MfaSettingsState::at(phase));
+        assert_eq!(state.phase, wanted);
+        assert_eq!(state.activity, MfaSettingsActivity::Idle);
+    }
+}
+
+#[test]
+fn a_failure_of_the_settings_keeps_its_reason() {
+    let guest = MfaSettingsState::from(model::MfaSettingsState::signed_out());
+    assert_eq!(guest.failure, Some(MfaSettingsFailure::NotSignedIn));
+    let server = model::Failure::Failed(ErrorCode::ServerError);
+    let failure = model::MfaFailure::Other(server);
+    let failed = model::MfaSettingsState::at(model::MfaPhase::Setup).failed(failure);
+    let code = ErrorCode::ServerError;
+    let wanted = MfaSettingsFailure::Other {
+        failure: SignInFailure::Failed { code },
+    };
+    assert_eq!(MfaSettingsState::from(failed).failure, Some(wanted));
+    let wrong = MfaSettingsFailure::from(model::MfaFailure::WrongCode);
+    assert_eq!(wrong, MfaSettingsFailure::WrongCode);
+}
+
+#[test]
+fn the_notice_crosses() {
+    let notice = SignInNotice::from(model::Notice::ChallengeExpired);
+    assert_eq!(notice, SignInNotice::ChallengeExpired);
 }

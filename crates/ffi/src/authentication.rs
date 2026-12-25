@@ -6,6 +6,12 @@
 //! command. No message string crosses, and nothing here has a field for a token: an MFA-required
 //! outcome is a bare variant, and the challenge stays in the crate (`AUTH-C8`).
 //!
+//! The two screens of the second factor (#411) are the same: [`Authentication::open_mfa_challenge`]
+//! and [`Authentication::open_mfa_settings`]. The TOTP secret, the authenticator link and the
+//! backup codes are in no record, because the generated Kotlin `toString()` would print them: the
+//! state says that they are there, and [`MfaSettingsScreen`] hands each out by a call of its own.
+//! Kotlin keeps none of them in a data class, a saved state or a log.
+//!
 //! What the screens read from the state:
 //!
 //! - `activity` is `Busy` while a submit runs; a submit sent then is ignored (`AUTH-C6`);
@@ -17,7 +23,7 @@
 use std::sync::Arc;
 
 use gatuno_authentication::domain as model;
-use gatuno_authentication::{SignIn, SignUp};
+use gatuno_authentication::{MfaChallenge, MfaSettings, SignIn, SignUp};
 use gatuno_core::ErrorCode;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -77,6 +83,35 @@ impl Authentication {
             gate: self.gate.clone(),
         }))
     }
+
+    /// The screen of the MFA challenge destination, for the challenge that is pending now. It
+    /// takes no input and returns at once. The caller closes it when the screen leaves the back
+    /// stack, which clears the challenge.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn open_mfa_challenge(&self) -> Result<Arc<MfaChallengeScreen>, ErrorCode> {
+        self.gate.enter()?;
+        Ok(Arc::new(MfaChallengeScreen {
+            screen: self.inner.open_mfa_challenge(),
+            gate: self.gate.clone(),
+        }))
+    }
+
+    /// The screen of the MFA settings destination. It takes no input, returns at once and starts
+    /// to read the status.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn open_mfa_settings(&self) -> Result<Arc<MfaSettingsScreen>, ErrorCode> {
+        self.gate.enter()?;
+        Ok(Arc::new(MfaSettingsScreen {
+            screen: self.inner.open_mfa_settings(),
+            gate: self.gate.clone(),
+        }))
+    }
 }
 
 /// The screen object of sign-in. Kotlin gets it from [`Authentication`] and closes it when the
@@ -125,6 +160,17 @@ impl SignInScreen {
         self.gate.enter()?;
         self.screen.submit(model::SignInInput { email, password });
         Ok(())
+    }
+
+    /// Takes the notice the screen tells once (`AUTH-C10`): the next call answers `None`, on any
+    /// sign-in screen. The screen calls it each time it is shown.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn take_notice(&self) -> Result<Option<SignInNotice>, ErrorCode> {
+        self.gate.enter()?;
+        Ok(self.screen.take_notice().map(SignInNotice::from))
     }
 
     /// Ends a running submit and drops its answer; every later submit does nothing. An answer
@@ -569,6 +615,526 @@ impl Watched for WatchingSignUp {
     async fn changed(&mut self) -> Option<SignUpState> {
         self.state.changed().await.ok()?;
         Some(SignUpState::from(*self.state.borrow_and_update()))
+    }
+}
+
+/// What the sign-in screen tells once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum SignInNotice {
+    /// The MFA challenge expired, so the user signs in again.
+    ChallengeExpired,
+}
+
+impl From<model::Notice> for SignInNotice {
+    fn from(notice: model::Notice) -> Self {
+        match notice {
+            model::Notice::ChallengeExpired => Self::ChallengeExpired,
+        }
+    }
+}
+
+/// The screen object of the MFA challenge. Kotlin gets it from [`Authentication`] and closes it
+/// when the screen leaves the back stack.
+#[derive(Debug, uniffi::Object)]
+pub struct MfaChallengeScreen {
+    screen: MfaChallenge,
+    gate: Gate,
+}
+
+#[uniffi::export]
+impl MfaChallengeScreen {
+    /// The state now. With no pending challenge the first one says so.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn state(&self) -> Result<MfaChallengeState, ErrorCode> {
+        self.gate.enter()?;
+        Ok(MfaChallengeState::from(self.screen.state()))
+    }
+
+    /// Tells `listener` the state now and then each change, until the subscription is
+    /// cancelled (`stream.rs`).
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn subscribe_state(
+        &self,
+        listener: Arc<dyn MfaChallengeStateListener>,
+    ) -> Result<Arc<Subscription>, ErrorCode> {
+        let watched = WatchingChallenge {
+            state: self.screen.watch(),
+        };
+        self.gate.subscribe(watched, ChallengeSink(listener))
+    }
+
+    /// Trims and checks the code, a TOTP or a backup code, and signs in with it. It returns at
+    /// once: the state says how it goes. It does nothing while a verify runs and once the
+    /// challenge is over.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn verify(&self, code: String) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.verify(code);
+        Ok(())
+    }
+
+    /// Ends a running verify, drops its answer and clears the pending challenge. An answer
+    /// already being stored stays stored. Not named `close`: that would collide with `close()`
+    /// of the generated `Disposable` in Kotlin.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn finish(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.close();
+        Ok(())
+    }
+}
+
+/// The screen object of the MFA settings. Kotlin gets it from [`Authentication`] and closes it
+/// when the screen leaves the back stack.
+#[derive(Debug, uniffi::Object)]
+pub struct MfaSettingsScreen {
+    screen: MfaSettings,
+    gate: Gate,
+}
+
+#[uniffi::export]
+impl MfaSettingsScreen {
+    /// The state now, so the screen has one before the first value of the stream arrives.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn state(&self) -> Result<MfaSettingsState, ErrorCode> {
+        self.gate.enter()?;
+        Ok(MfaSettingsState::from(self.screen.state()))
+    }
+
+    /// Tells `listener` the state now and then each change, until the subscription is
+    /// cancelled (`stream.rs`).
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn subscribe_state(
+        &self,
+        listener: Arc<dyn MfaSettingsStateListener>,
+    ) -> Result<Arc<Subscription>, ErrorCode> {
+        let watched = WatchingSettings {
+            state: self.screen.watch(),
+        };
+        self.gate.subscribe(watched, SettingsSink(listener))
+    }
+
+    /// The TOTP secret while the phase is `Setup`, `None` otherwise: a state can be older than
+    /// this call. It is a secret: never log it or save it.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn setup_secret(&self) -> Result<Option<String>, ErrorCode> {
+        self.gate.enter()?;
+        Ok(self.screen.setup_secret())
+    }
+
+    /// The `otpauth://` link that hands the secret to an authenticator app, as
+    /// [`MfaSettingsScreen::setup_secret`].
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn authenticator_link(&self) -> Result<Option<String>, ErrorCode> {
+        self.gate.enter()?;
+        Ok(self.screen.authenticator_link())
+    }
+
+    /// The backup codes while the phase is `BackupCodes`, empty otherwise. They are secrets:
+    /// never log them or save them.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn backup_codes(&self) -> Result<Vec<String>, ErrorCode> {
+        self.gate.enter()?;
+        Ok(self.screen.backup_codes())
+    }
+
+    /// Reads the status again when the phase is `Unavailable`.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn retry(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.retry();
+        Ok(())
+    }
+
+    /// Starts a set-up from the status, to enable or to reconfigure. The server turns the second
+    /// factor off until the set-up is confirmed, and asks for no code: when it is on, the screen
+    /// asks the user first.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn begin_setup(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.begin_setup();
+        Ok(())
+    }
+
+    /// Confirms the set-up with the code the authenticator app shows.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn confirm_setup(&self, code: String) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.confirm_setup(code);
+        Ok(())
+    }
+
+    /// Leaves the set-up. It does nothing while a code is being confirmed.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn cancel_setup(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.cancel_setup();
+        Ok(())
+    }
+
+    /// The user has saved the backup codes: they are wiped and the status is read again.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn codes_saved(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.codes_saved();
+        Ok(())
+    }
+
+    /// Turns the second factor off with a TOTP or backup code.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn disable(&self, code: String) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.disable(code);
+        Ok(())
+    }
+
+    /// Ends the request that runs and wipes the secret and the codes; every later command does
+    /// nothing. The server may still do what it was asked. Not named `close`: that would collide
+    /// with `close()` of the generated `Disposable` in Kotlin.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn finish(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.close();
+        Ok(())
+    }
+}
+
+/// What is wrong with a code field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MfaCodeFieldError {
+    /// Nothing was typed.
+    Missing,
+    /// No code has that length. It was not sent.
+    Malformed,
+}
+
+impl From<model::CodeError> for MfaCodeFieldError {
+    fn from(error: model::CodeError) -> Self {
+        match error {
+            model::CodeError::Missing => Self::Missing,
+            model::CodeError::Malformed => Self::Malformed,
+        }
+    }
+}
+
+/// Why a code signed nobody in (`AUTH-C10`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MfaChallengeFailure {
+    /// There is no pending challenge: the screen asks for back.
+    NoChallenge,
+    /// The challenge expired: the screen asks for back, and the sign-in screen tells it.
+    Expired,
+    /// A wrong code, or one that was used before.
+    WrongCode,
+    /// Any other failure, never `InvalidCredentials`. The user can try again; after `NoAnswer`
+    /// with another code, for the server may have used this one up.
+    Other {
+        /// Why.
+        failure: SignInFailure,
+    },
+}
+
+impl From<model::ChallengeFailure> for MfaChallengeFailure {
+    fn from(failure: model::ChallengeFailure) -> Self {
+        match failure {
+            model::ChallengeFailure::NoChallenge => Self::NoChallenge,
+            model::ChallengeFailure::Expired => Self::Expired,
+            model::ChallengeFailure::WrongCode => Self::WrongCode,
+            model::ChallengeFailure::Other(failure) => Self::Other {
+                failure: failure.into(),
+            },
+        }
+    }
+}
+
+/// How the last verify ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MfaChallengeOutcome {
+    /// The user is signed in.
+    SignedIn,
+    /// Nobody was signed in.
+    Failed {
+        /// Why.
+        failure: MfaChallengeFailure,
+    },
+}
+
+impl From<model::ChallengeOutcome> for MfaChallengeOutcome {
+    fn from(outcome: model::ChallengeOutcome) -> Self {
+        match outcome {
+            model::ChallengeOutcome::SignedIn => Self::SignedIn,
+            model::ChallengeOutcome::Failed(failure) => Self::Failed {
+                failure: failure.into(),
+            },
+        }
+    }
+}
+
+/// The state of the MFA challenge screen.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MfaChallengeState {
+    /// Whether a verify is running.
+    pub activity: FormActivity,
+    /// What is wrong with the code, which was not sent.
+    pub code_error: Option<MfaCodeFieldError>,
+    /// How the last verify ended; `None` before the first, while one runs and when a field error
+    /// kept it from being sent. With no challenge it is there from the start.
+    pub outcome: Option<MfaChallengeOutcome>,
+}
+
+impl From<model::ChallengeState> for MfaChallengeState {
+    fn from(state: model::ChallengeState) -> Self {
+        Self {
+            activity: state.activity.into(),
+            code_error: state.code_error.map(MfaCodeFieldError::from),
+            outcome: state.outcome.map(MfaChallengeOutcome::from),
+        }
+    }
+}
+
+/// What the MFA settings page shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MfaSettingsPhase {
+    /// The status is being read for the first time.
+    Loading,
+    /// The status could not be read: `failure` says why, and `retry()` reads it again.
+    Unavailable,
+    /// The second factor is off.
+    Disabled,
+    /// The second factor is on.
+    Enabled {
+        /// How many backup codes are left.
+        backup_codes_left: u32,
+    },
+    /// A set-up waits for its first code: the secret and the link can be read.
+    Setup,
+    /// The second factor is on and its backup codes can be read, this once.
+    BackupCodes,
+}
+
+impl From<model::MfaPhase> for MfaSettingsPhase {
+    fn from(phase: model::MfaPhase) -> Self {
+        match phase {
+            model::MfaPhase::Loading => Self::Loading,
+            model::MfaPhase::Unavailable => Self::Unavailable,
+            model::MfaPhase::Status(model::TotpStatus::Disabled) => Self::Disabled,
+            model::MfaPhase::Status(model::TotpStatus::Enabled { backup_codes }) => Self::Enabled {
+                backup_codes_left: backup_codes,
+            },
+            model::MfaPhase::Setup => Self::Setup,
+            model::MfaPhase::BackupCodes => Self::BackupCodes,
+        }
+    }
+}
+
+/// What the MFA settings page is doing. A command sent meanwhile is ignored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MfaSettingsActivity {
+    /// Nothing.
+    Idle,
+    /// Reading the status.
+    Loading,
+    /// Starting a set-up.
+    StartingSetup,
+    /// Confirming the set-up.
+    ConfirmingSetup,
+    /// Turning the second factor off.
+    Disabling,
+}
+
+impl From<model::MfaActivity> for MfaSettingsActivity {
+    fn from(activity: model::MfaActivity) -> Self {
+        match activity {
+            model::MfaActivity::Idle => Self::Idle,
+            model::MfaActivity::Loading => Self::Loading,
+            model::MfaActivity::StartingSetup => Self::StartingSetup,
+            model::MfaActivity::ConfirmingSetup => Self::ConfirmingSetup,
+            model::MfaActivity::Disabling => Self::Disabling,
+        }
+    }
+}
+
+/// Why a command of the MFA settings page failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum MfaSettingsFailure {
+    /// Nobody is signed in.
+    NotSignedIn,
+    /// A wrong code, or one that was used before.
+    WrongCode,
+    /// Any other failure, never `InvalidCredentials`.
+    Other {
+        /// Why.
+        failure: SignInFailure,
+    },
+}
+
+impl From<model::MfaFailure> for MfaSettingsFailure {
+    fn from(failure: model::MfaFailure) -> Self {
+        match failure {
+            model::MfaFailure::NotSignedIn => Self::NotSignedIn,
+            model::MfaFailure::WrongCode => Self::WrongCode,
+            model::MfaFailure::Other(failure) => Self::Other {
+                failure: failure.into(),
+            },
+        }
+    }
+}
+
+/// The state of the MFA settings page. It holds no secret (see the module).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct MfaSettingsState {
+    /// What the page shows.
+    pub phase: MfaSettingsPhase,
+    /// What it is doing.
+    pub activity: MfaSettingsActivity,
+    /// What is wrong with the code of the last command, which was not sent.
+    pub code_error: Option<MfaCodeFieldError>,
+    /// Why the last command failed. A retry keeps it while it runs.
+    pub failure: Option<MfaSettingsFailure>,
+}
+
+impl From<model::MfaSettingsState> for MfaSettingsState {
+    fn from(state: model::MfaSettingsState) -> Self {
+        Self {
+            phase: state.phase.into(),
+            activity: state.activity.into(),
+            code_error: state.code_error.map(MfaCodeFieldError::from),
+            failure: state.failure.map(MfaSettingsFailure::from),
+        }
+    }
+}
+
+/// Who is told the state of the MFA challenge screen. A call returns at once and never calls the
+/// accessor of `Core`.
+#[uniffi::export(with_foreign)]
+pub trait MfaChallengeStateListener: Send + Sync + std::fmt::Debug {
+    /// The state: the current one first, then each change.
+    fn value(&self, state: MfaChallengeState) -> Result<(), ListenerFailure>;
+    /// The screen is gone: no state follows.
+    fn closed(&self) -> Result<(), ListenerFailure>;
+}
+
+/// The bridge's listener over the interface Kotlin implements.
+struct ChallengeSink(Arc<dyn MfaChallengeStateListener>);
+
+impl Listener for ChallengeSink {
+    type Value = MfaChallengeState;
+
+    fn value(&self, value: Self::Value) -> Result<(), ListenerFailure> {
+        self.0.value(value)
+    }
+
+    fn closed(&self) -> Result<(), ListenerFailure> {
+        self.0.closed()
+    }
+}
+
+/// The state as one subscription watches it.
+struct WatchingChallenge {
+    state: watch::Receiver<model::ChallengeState>,
+}
+
+impl Watched for WatchingChallenge {
+    type Value = MfaChallengeState;
+
+    fn current(&self) -> MfaChallengeState {
+        MfaChallengeState::from(*self.state.borrow())
+    }
+
+    async fn changed(&mut self) -> Option<MfaChallengeState> {
+        self.state.changed().await.ok()?;
+        Some(MfaChallengeState::from(*self.state.borrow_and_update()))
+    }
+}
+
+/// Who is told the state of the MFA settings page. A call returns at once and never calls the
+/// accessor of `Core`.
+#[uniffi::export(with_foreign)]
+pub trait MfaSettingsStateListener: Send + Sync + std::fmt::Debug {
+    /// The state: the current one first, then each change.
+    fn value(&self, state: MfaSettingsState) -> Result<(), ListenerFailure>;
+    /// The screen is gone: no state follows.
+    fn closed(&self) -> Result<(), ListenerFailure>;
+}
+
+/// The bridge's listener over the interface Kotlin implements.
+struct SettingsSink(Arc<dyn MfaSettingsStateListener>);
+
+impl Listener for SettingsSink {
+    type Value = MfaSettingsState;
+
+    fn value(&self, value: Self::Value) -> Result<(), ListenerFailure> {
+        self.0.value(value)
+    }
+
+    fn closed(&self) -> Result<(), ListenerFailure> {
+        self.0.closed()
+    }
+}
+
+/// The state as one subscription watches it.
+struct WatchingSettings {
+    state: watch::Receiver<model::MfaSettingsState>,
+}
+
+impl Watched for WatchingSettings {
+    type Value = MfaSettingsState;
+
+    fn current(&self) -> MfaSettingsState {
+        MfaSettingsState::from(*self.state.borrow())
+    }
+
+    async fn changed(&mut self) -> Option<MfaSettingsState> {
+        self.state.changed().await.ok()?;
+        Some(MfaSettingsState::from(*self.state.borrow_and_update()))
     }
 }
 

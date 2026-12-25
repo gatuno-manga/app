@@ -1,4 +1,4 @@
-//! What the two screens share: one submit at a time, and nothing applied after the close.
+//! What the forms of sign-in, sign-up and the challenge share: one submit at a time, and nothing applied after the close.
 //!
 //! The commands run on the main thread, so the one lock here is held for memory only.
 
@@ -9,7 +9,7 @@ use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
 
-use crate::domain::{Entered, Failure, Landing};
+use crate::domain::PortFuture;
 
 /// Where the form is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,8 +60,12 @@ pub(super) struct Form<S> {
 
 impl<S: Clone + Default + Send + Sync> Form<S> {
     pub(super) fn new() -> Self {
+        Self::starting_at(S::default())
+    }
+
+    pub(super) fn starting_at(state: S) -> Self {
         Self {
-            state: watch::Sender::new(S::default()),
+            state: watch::Sender::new(state),
             work: Mutex::new(Work {
                 phase: Phase::Idle,
                 task: None,
@@ -105,10 +109,14 @@ impl<S: Clone + Default + Send + Sync> Form<S> {
         drop(work);
     }
 
-    /// Applies an answer. `None` when the screen was closed first: the answer is dropped.
-    pub(super) async fn land(&self, answer: Box<dyn Landing>) -> Option<Result<Entered, Failure>> {
+    /// Applies an answer with `land`. `None` when the screen was closed first: `land` is dropped
+    /// and the answer with it.
+    pub(super) async fn land<T>(
+        &self,
+        land: impl FnOnce() -> PortFuture<'static, T> + Send,
+    ) -> Option<T> {
         let lands = self.work().land();
-        let landing = lands.then(|| answer.land())?;
+        let landing = lands.then(land)?;
         Some(landing.await)
     }
 
