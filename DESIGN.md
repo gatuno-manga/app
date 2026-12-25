@@ -549,6 +549,9 @@ Issue #401 drew every state the Compose welcome screen (#403) shows. Frames only
 | TLS (**provisional**) | O certificado do servidor não é confiável. Se o servidor usa um certificado próprio, instale-o como certificado de CA nas configurações de segurança deste aparelho e conecte de novo. | The server's certificate is not trusted. If the server uses its own certificate, install it as a CA certificate in this device's security settings, then connect again. | `1179:12729` |
 | Server too old (the minimum api rule) | Este servidor é antigo demais para este app. Atualize o servidor Gatuno e conecte de novo. | This server is too old for this app. Update the Gatuno server, then connect again. | `1179:12776` |
 | Could not save | Não foi possível salvar a URL do servidor neste aparelho. Tente de novo. | Could not save the server URL on this device. Try again. | `1179:12823` |
+| Redirected to another host or to http (#403, not drawn: the text is the same slot as the others) | O servidor redirecionou para outro endereço. Digite o endereço final. | The server redirected to another address. Enter the final address instead. | none |
+| Redirected to https (#403, not drawn) | O servidor só aceita conexões seguras. Digite o endereço começando com https://. | The server only accepts secure connections. Enter the address starting with https://. | none |
+| Server already set (#403, not drawn; a race, the shell leaves the screen) | Já existe um servidor configurado neste aparelho. | A server is already set up on this device. | none |
 
 **The TLS recovery text is provisional.** #434 has not decided whether the in-app certificates feature is kept. The text above assumes the platform trust store (a user CA), which is what `docs/architecture/README.md` states today, and it offers no in-app trust action. When #434 decides, #401 is reopened for the final text and the frames named "TLS (provisório)" are redrawn.
 

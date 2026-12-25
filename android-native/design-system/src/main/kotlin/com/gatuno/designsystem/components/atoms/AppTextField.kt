@@ -20,8 +20,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -73,7 +75,7 @@ fun AppTextField(
         placeholder = options.hint?.let { { Text(it) } },
         leadingIcon = options.leadingIcon?.let { { Icon(it, contentDescription = null) } },
         trailingIcon = if (password) ({ PasswordToggle(revealed) { revealed = !revealed } }) else null,
-        supportingText = options.errorText?.let { { Text(it) } },
+        supportingText = options.errorText?.let { { ErrorText(it) } },
         isError = options.errorText != null,
         singleLine = true,
         visualTransformation = if (password && !revealed) PasswordVisualTransformation() else VisualTransformation.None,
@@ -82,6 +84,12 @@ fun AppTextField(
         shape = RoundedCornerShape(GatunoRadius.md),
         colors = fieldColors(),
     )
+}
+
+/** The error under the field: a polite live region, so a screen reader announces it when it appears. */
+@Composable
+private fun ErrorText(text: String) {
+    Text(text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
 }
 
 private fun TextFieldOptions.keyboardOptions(): KeyboardOptions =

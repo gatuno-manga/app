@@ -4,16 +4,16 @@ First-run screen where the user enters the server (API) URL before anything else
 
 ## Capabilities
 
-- [ ] **WELC-C1** Shows the logo icon, title, instructions, a server URL field prefilled with `http://localhost:3000/api` and a Connect button. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:16`
-- [ ] **WELC-C2** An empty URL shows the inline error "Please enter a URL" (English, not localized) without a request. Source: `lib/features/welcome/presentation/view_models/welcome_view_model.dart:33`
+- [x] **WELC-C1** Shows the logo icon, title, instructions, a server URL field and a Connect button. Amended by #403: the field starts empty and shows a hint, not the localhost URL (`WELC-G2`). Source: `lib/features/welcome/presentation/views/welcome_screen.dart:16` Ticked by #403.
+- [x] **WELC-C2** An empty URL shows the inline error "Please enter a URL" (English, not localized) without a request. Source: `lib/features/welcome/presentation/view_models/welcome_view_model.dart:33` Ticked by #403.
 - [ ] **WELC-C3** Connect checks the server with `GET <url>` + the liveness health endpoint and requires HTTP 200; only a 200 saves the URL. Source: `lib/features/settings/domain/use_cases/settings_service.dart:156` Amended by #402: a server that answers 200 with an api version below the minimum is refused with "server too old" and its URL is not saved; the reason is the minimum api rule (decision 11 of the second plan review).
 - [ ] **WELC-C4** A trailing slash on the URL is removed before checking and saving. Source: `lib/features/welcome/presentation/view_models/welcome_view_model.dart:44`
 - [ ] **WELC-C5** On success the URL is saved in settings and the app goes to `/home`. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:86` Amended by #402: the URL is saved in the bootstrap file, not in settings; the reason is that the HTTP client needs the server address before the preferences are built.
-- [ ] **WELC-C6** A failed check shows the inline error "Could not connect to the server. Please check the URL and certificate." (English); an unexpected error shows "An unexpected error occurred while saving the URL." Source: `lib/features/welcome/presentation/view_models/welcome_view_model.dart:50`
-- [ ] **WELC-C7** While connecting, the field is disabled and the button shows a spinner and is disabled. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:73`
-- [ ] **WELC-C8** The URL field uses the URL keyboard; the URL is not trimmed or scheme-checked client-side. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:72`
+- [x] **WELC-C6** A failed check shows the inline error "Could not connect to the server. Please check the URL and certificate." (English); an unexpected error shows "An unexpected error occurred while saving the URL." Source: `lib/features/welcome/presentation/view_models/welcome_view_model.dart:50` Ticked by #403.
+- [x] **WELC-C7** While connecting, the field is disabled and the button shows a spinner and is disabled. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:73` Ticked by #403.
+- [x] **WELC-C8** The URL field uses the URL keyboard; the URL is not trimmed or scheme-checked client-side. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:72` Ticked by #403.
 - [x] **WELC-C9** The app opens on this screen only when no server URL is saved; otherwise it opens on `/home`. Source: `lib/main.dart:24` Ticked by #742.
-- [ ] **WELC-C10** Content is capped to a max width, centred and scrollable. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:41`
+- [x] **WELC-C10** Content is capped to a max width, centred and scrollable. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:41` Ticked by #403.
 
 ## Routes and guards
 
@@ -22,13 +22,13 @@ First-run screen where the user enters the server (API) URL before anything else
 
 ## Offline behaviour
 
-- [ ] **WELC-O1** Needs the server: with it unreachable the check fails and the user sees the "Could not connect" inline error; there is no offline path and nothing is saved. Source: `lib/features/welcome/presentation/view_models/welcome_view_model.dart:50`
+- [x] **WELC-O1** Needs the server: with it unreachable the check fails and the user sees the "Could not connect" inline error; there is no offline path and nothing is saved. Source: `lib/features/welcome/presentation/view_models/welcome_view_model.dart:50` Ticked by #403.
 
 ## Accessibility
 
-- [ ] **WELC-A1** The URL field is a `TextField` with a visible label, hint and inline error text, which TalkBack reads as the field's name and error. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:64`
-- [ ] **WELC-A2** v1 keeps an accessible name and a busy state on the Connect button while it connects (v0.4.1 does not: see WELC-G4). Source: `lib/features/welcome/presentation/views/welcome_screen.dart:93`
-- [ ] **WELC-A3** The connection error is shown as the URL field's error text. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:69`
+- [x] **WELC-A1** The URL field is a `TextField` with a visible label, hint and inline error text, which TalkBack reads as the field's name and error. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:64` Ticked by #403.
+- [x] **WELC-A2** v1 keeps an accessible name and a busy state on the Connect button while it connects (v0.4.1 does not: see WELC-G4). Source: `lib/features/welcome/presentation/views/welcome_screen.dart:93` Ticked by #403.
+- [x] **WELC-A3** The connection error is shown as the URL field's error text. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:69` Ticked by #403.
 
 ## Known gaps
 
