@@ -3,8 +3,8 @@
 
 use std::sync::Arc;
 
-use gatuno_core::{BookId, ChapterId};
-use gatuno_downloads::{Downloads, State, Watch};
+use gatuno_core::BookId;
+use gatuno_downloads::{AutoDownload, Downloads};
 use gatuno_http::{Http, Reachability};
 use gatuno_progress::Progress;
 use gatuno_session::{AuthState, Session};
@@ -18,6 +18,8 @@ pub struct JoinChanges {
     pub progress: Arc<Progress>,
     /// The download changes.
     pub downloads: Arc<Downloads>,
+    /// The changes of the automatic download of the book.
+    pub automatic: Arc<AutoDownload>,
     /// The changes of the session.
     pub session: Arc<Session>,
     /// The client, which says whether the server answers.
@@ -25,10 +27,14 @@ pub struct JoinChanges {
 }
 
 impl Changes for JoinChanges {
-    fn watch(&self, book: &BookId) -> Watcher {
+    fn watch(&self, _book: &BookId) -> Watcher {
+        // The join reads the stores by itself, so it is woken by every write and not by a value
+        // that differs from the last one told: a download that is queued and deleted at once
+        // would leave the row as queued.
         Box::new(Joined {
             progress: self.progress.changes(),
-            downloads: self.downloads.watch_chapter_states(book),
+            downloads: self.downloads.changes(),
+            automatic: self.automatic.changes(),
             session: self.session.auth_state(),
             reach: self.http.reachability(),
         })
@@ -38,7 +44,8 @@ impl Changes for JoinChanges {
 #[derive(Debug)]
 struct Joined {
     progress: gatuno_progress::Changes,
-    downloads: Watch<Vec<(ChapterId, State)>>,
+    downloads: gatuno_downloads::Changes,
+    automatic: gatuno_downloads::Changes,
     session: gatuno_session::Watch<AuthState>,
     reach: gatuno_http::Watch<Reachability>,
 }
@@ -48,7 +55,8 @@ impl Joined {
         // A source that is gone is skipped; none left ends the watch.
         tokio::select! {
             Some(()) = self.progress.changed() => Some(Cause::Changed),
-            Some(_) = self.downloads.changed() => Some(Cause::Changed),
+            Some(()) = self.downloads.changed() => Some(Cause::Changed),
+            Some(()) = self.automatic.changed() => Some(Cause::Changed),
             Some(_) = self.session.changed() => Some(Cause::Changed),
             Some(reach) = self.reach.changed() => Some(cause_of(reach)),
             else => None,

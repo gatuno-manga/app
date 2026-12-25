@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use gatuno_content::Content;
 use gatuno_downloads::adapters::MIGRATIONS;
 use gatuno_downloads::{
-    ByteCount, DiskFiles, Downloads, Event, Finished, Ledger, Owner, Ports, Record, Records,
+    ByteCount, DiskFiles, Downloads, Event, Finished, Ledger, Owner, Place, Ports, Record, Records,
     Request, Selection, State, StoreFailure, StoredLedger, StoredRecords,
 };
 use gatuno_store::{Database, Migration, MigrationSet, Migrations, Tier};
@@ -280,8 +280,20 @@ impl Records for Unreadable {
         broken.then_some(StoreFailure).map_or(Ok(all), Err)
     }
 
-    fn get(&self, chapter: &gatuno_core::ChapterId) -> Result<Option<Record>, StoreFailure> {
-        self.inner.get(chapter)
+    fn has_book(&self, owner: &Owner, book: &gatuno_core::BookId) -> Result<bool, StoreFailure> {
+        self.inner.has_book(owner, book)
+    }
+
+    fn done_from(&self, place: Place, most: u32) -> Result<Vec<(Place, Record)>, StoreFailure> {
+        self.inner.done_from(place, most)
+    }
+
+    fn get_of(
+        &self,
+        owner: &Owner,
+        chapter: &gatuno_core::ChapterId,
+    ) -> Result<Option<Record>, StoreFailure> {
+        self.inner.get_of(owner, chapter)
     }
 
     fn of_book(&self, book: &gatuno_core::BookId) -> Result<Vec<Record>, StoreFailure> {
@@ -292,12 +304,20 @@ impl Records for Unreadable {
         self.inner.all()
     }
 
+    fn waiting(&self) -> Result<Vec<Record>, StoreFailure> {
+        self.inner.waiting()
+    }
+
     fn save(&self, record: &Record) -> Result<(), StoreFailure> {
         self.inner.save(record)
     }
 
-    fn remove(&self, chapter: &gatuno_core::ChapterId) -> Result<(), StoreFailure> {
-        self.inner.remove(chapter)
+    fn remove_of(
+        &self,
+        owner: &Owner,
+        chapter: &gatuno_core::ChapterId,
+    ) -> Result<(), StoreFailure> {
+        self.inner.remove_of(owner, chapter)
     }
 }
 

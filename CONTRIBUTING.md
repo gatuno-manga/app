@@ -272,7 +272,10 @@ object of `Core.probeScreen()`, used by the instrumented tests).
   own, drive the installed debug app with shell commands and with `DownloadsProbe` (a receiver
   of the debug build that only the shell can reach), and read what the system reports. They run
   after those of the other modules: `./gradlew :device-tests:connectedDebugAndroidTest` runs
-  them alone.
+  them alone. Each of its tests switches the device to Wi-Fi first (`svc wifi`, `svc data`) and
+  fails at once when no validated unmetered network comes; some also need the emulator's mobile
+  data. Their server is on the loopback of the device, so a test takes the network and the server
+  away separately (`DeviceNetwork`, `FakeApi`).
 - `just rust-check` also runs `rust-clippy-android`, which lints the JNI code the host
   build skips, and `rust-check-unwind`, which rejects `panic = "abort"`.
 - The release library is built with the `[profile.release]` of the root `Cargo.toml`

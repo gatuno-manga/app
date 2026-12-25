@@ -41,6 +41,7 @@ fn row(index: usize) -> (BookType, DownloadNetwork, Bearer) {
 const fn expected(rule: DownloadNetwork, bearer: Bearer) -> Verdict {
     match (rule, bearer) {
         (DownloadNetwork::WifiOnly, Bearer::Metered) => Verdict::Hold,
+        (DownloadNetwork::WifiOnly, Bearer::Absent) => Verdict::Undecided,
         _ => Verdict::Allow,
     }
 }

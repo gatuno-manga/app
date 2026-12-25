@@ -9,9 +9,11 @@
 //! are the watchable state of a chapter and the summary of a book.
 //!
 //! A record lists the files of its chapter by final name, with the length of each once it is
-//! complete; a chapter is done only when every file has one. [`Downloads::reconcile`] runs at
-//! start: a done record with a missing or short file becomes paused, an active one is planned
-//! again (`DOWN-O4`, `DOWN-C21`). The files, their temporary names and the transfer are another
+//! complete; a chapter is done only when every file has one. [`Downloads::reconcile`] runs before
+//! each run of the queue: a done record with a missing or short file becomes paused, a running one
+//! is planned again (`DOWN-O4`, `DOWN-C21`). [`Engine::follow`] works while no run is live (#852):
+//! it checks the files of the done records at every start ([`Downloads::check_files`]; until that
+//! is over a read checks its own) and lets held chapters go when their cause passes. The files, their temporary names and the transfer are another
 //! task's.
 //!
 //! The cover of a book with a download is pinned with a key of the owner of the record (#766), and
@@ -48,7 +50,8 @@
 //! stored manifest and the file of every page or document, after checking from the metadata that
 //! each is there with its stored length; a file that is not makes the chapter paused and the
 //! answer [`Opened::Damaged`], so the reader falls back to the server. [`Reading::availability`],
-//! [`Reading::availability_of`] and [`Reading::watch`] read the records only. None of them makes
+//! [`Reading::availability_of`] and [`Reading::watch`] read the records only, and the metadata of the files until those were
+//! checked in this process. None of them makes
 //! a network call. The paths are for Rust callers: a page reaches the image pipeline as the
 //! chapter id and position, and Rust opens the file; Kotlin never receives a path.
 //!
@@ -86,9 +89,9 @@ pub use adapters::{
     StoredLedger, StoredRecords, sources_of,
 };
 pub use application::{
-    AlreadyRunning, Applied, AutoDownload, AutoPorts, Cancelled, Downloads, Drain, Drained, Ended,
-    Engine, Following, Gear, Outcome, Ports, Reading, Reconciled, STALE_AFTER, WORKER_BUDGET,
-    Watch,
+    AlreadyRunning, Applied, Asking, AutoDownload, AutoPorts, Bulk, Cancelled, Changes, Downloads,
+    Drain, Drained, Ended, Engine, Following, Gear, Intent, Intents, Outcome, Ports, Reading,
+    Reconciled, STALE_AFTER, WORKER_BUDGET, Watch,
 };
 pub use domain::{Availability, Damage, Downloaded, DownloadedFile, Opened, StoredManifests};
 pub use domain::{
@@ -104,7 +107,7 @@ pub use domain::{
 };
 pub use domain::{
     ByteCount, Catalog, CatalogError, CatalogPage, Change, Completeness, DownloadError, Event,
-    Failure, FileName, FileRecord, Files, Finished, Held, Integrity, InvalidFileName, Owner,
+    Failure, FileName, FileRecord, Files, Finished, Held, Integrity, InvalidFileName, Owner, Place,
     PortFuture, Progress, Queued, Record, Records, Refused, Request, Selection, State,
     StoreFailure, Summary, Tally, Totals, Waiting, Work, event, reconcile, request,
 };

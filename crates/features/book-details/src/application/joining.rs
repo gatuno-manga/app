@@ -4,13 +4,15 @@
 use std::sync::Arc;
 
 use gatuno_content::Chapter;
-use gatuno_core::{Ask as Attempt, ErrorCode};
+use gatuno_core::{Ask as Attempt, ErrorCode, RequestScope};
+use gatuno_downloads::Setting;
 use gatuno_progress::{ChapterProgress, Scope};
 
 use crate::application::loading::{self, Job};
 use crate::application::shared::{Data, Shared, Shown, Wanted, locked};
 use crate::domain::{
-    Ask, Cause, Decision, Details, Evidence, Failure, Inputs, Paging, State, Watcher, decide, rows,
+    Ask, Cause, ChapterRow, Decision, Details, DownloadAll, Evidence, Failure, Holding, Inputs,
+    Link, Mode, Paging, Primary, Said, Shelf, State, Watcher, decide, marked, rows, shown,
 };
 
 /// Starts the first load, then joins again at every change, until the session is not the one the
@@ -18,17 +20,22 @@ use crate::domain::{
 pub(super) async fn keep(shared: Arc<Shared>) {
     // Both may wait for a store, so they are not read by the caller of `open`. The watcher is
     // made before the first load reads, so no change falls between the two.
-    let scope = shared.ports.readings.scope();
+    let request = shared.ports.desk.scope();
+    let scope = Scope::new(&request);
     let mut wake = shared.ports.changes.watch(&shared.book);
-    loading::launch(
-        &shared,
-        &mut locked(&shared.inner),
-        Job::Book(Attempt::Saved),
-    );
+    start(&shared, request);
     while join(&shared, &scope) {
         let cause = next_cause(&shared, &mut wake).await;
         take(&shared, cause);
     }
+}
+
+/// Lets the actions in, held to the session of the screen, and starts the first load.
+fn start(shared: &Arc<Shared>, scope: RequestScope) {
+    let mut inner = locked(&shared.inner);
+    inner.scope = Some(scope);
+    loading::launch(shared, &mut inner, Job::Book(Attempt::Saved));
+    drop(inner);
 }
 
 /// What failed because the server was gone can succeed when it answers again, and what this device
@@ -51,8 +58,8 @@ async fn next_cause(shared: &Shared, wake: &mut Watcher) -> Cause {
 /// Reads the sources and publishes the state, or ends the screen when the session changed.
 /// Whether it goes on.
 fn join(shared: &Shared, scope: &Scope) -> bool {
-    let data = locked(&shared.inner).data.clone();
-    let (state, ask) = view(shared, scope, &data);
+    let copy = copied(shared);
+    let (state, ask) = view(shared, scope, &copy);
     // Checked after the reads: what was read for another session is not published.
     let standing = scope.is_current(&shared.ports.readings.scope());
     let mut inner = locked(&shared.inner);
@@ -61,13 +68,13 @@ fn join(shared: &Shared, scope: &Scope) -> bool {
     }
     if standing {
         publish(shared, state);
-        want(shared, ask, data.round);
+        want(shared, ask, copy.data.round);
     } else {
         publish(
             shared,
             State::Failed(Failure::Code(ErrorCode::SessionEnded)),
         );
-        inner.stop();
+        inner.end();
     }
     drop(inner);
     standing
@@ -89,10 +96,26 @@ fn want(shared: &Shared, ask: Ask, round: u64) {
     });
 }
 
-fn view(shared: &Shared, scope: &Scope, data: &Data) -> (State, Ask) {
-    match (&data.book, data.failure) {
+/// What the join takes of the screen.
+struct Copy {
+    data: Data,
+    /// Whether the whole book is being listed.
+    whole: DownloadAll,
+}
+
+fn copied(shared: &Shared) -> Copy {
+    let inner = locked(&shared.inner);
+    let listing = inner.listing.as_ref();
+    Copy {
+        whole: listing.map_or(DownloadAll::Available, |_| DownloadAll::Listing),
+        data: inner.data.clone(),
+    }
+}
+
+fn view(shared: &Shared, scope: &Scope, copy: &Copy) -> (State, Ask) {
+    match (&copy.data.book, copy.data.failure) {
         (Some(book), _) => {
-            let (details, ask) = details(shared, scope, (data, book));
+            let (details, ask) = details(shared, scope, (copy, book));
             (State::Loaded(Box::new(details)), ask)
         }
         (None, Some(failure)) => (State::Failed(failure), Ask::Nothing),
@@ -100,24 +123,59 @@ fn view(shared: &Shared, scope: &Scope, data: &Data) -> (State, Ask) {
     }
 }
 
-fn details(shared: &Shared, scope: &Scope, (data, book): (&Data, &Shown)) -> (Details, Ask) {
+fn details(shared: &Shared, scope: &Scope, (copy, book): (&Copy, &Shown)) -> (Details, Ask) {
+    let data = &copy.data;
     let reads = shared.ports.readings.of_book(scope, &shared.book);
-    let downloads = shared.ports.states.of_book(&shared.book);
+    let link = shared.ports.desk.link();
+    let downloads = shown(shared.ports.desk.records(&shared.book), link);
     let decision = decision(shared, data, reads.progress.first());
-    let details = Details {
+    let chapters = rows(&Inputs {
+        chapters: &data.list.chapters,
+        reads: &reads,
+        downloads: &downloads,
+    });
+    let chapters = match &data.picked {
+        Some(picked) => marked(chapters, |each| picked.contains(each)),
+        None => chapters,
+    };
+    let holding = Holding {
+        records: &downloads,
+        total: book.info.chapter_count,
+        said: said(copy, link, shared.ports.desk.automatic(&shared.book)),
+    };
+    let shelf = Shelf::of(&chapters, &holding);
+    let details = detailed((data, book), (chapters, shelf), decision.primary);
+    (details, decision.ask)
+}
+
+fn detailed(
+    (data, book): (&Data, &Shown),
+    (chapters, shelf): (Vec<ChapterRow>, Shelf),
+    primary: Primary,
+) -> Details {
+    Details {
         book: book.info.clone(),
         book_source: book.source,
         order: data.order,
-        chapters: rows(&Inputs {
-            chapters: &data.list.chapters,
-            reads: &reads,
-            downloads: &downloads,
-        }),
+        chapters,
         chapters_source: data.list.source,
         paging: data.list.paging,
-        primary: decision.primary,
-    };
-    (details, decision.ask)
+        primary,
+        shelf,
+    }
+}
+
+fn said(copy: &Copy, link: Link, automatic: Setting) -> Said {
+    let picked = copy.data.picked.as_ref();
+    Said {
+        mode: picked.map_or(Mode::Reading, |_| Mode::Selecting),
+        download_all: match link {
+            Link::Online => copy.whole,
+            Link::Offline => DownloadAll::NeedsServer,
+        },
+        automatic,
+        notice: copy.data.notice,
+    }
 }
 
 /// The primary action and what to look up for it: nothing while the first page, which can say

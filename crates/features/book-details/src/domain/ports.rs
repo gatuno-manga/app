@@ -6,9 +6,11 @@ use std::future::Future;
 use std::pin::Pin;
 
 use gatuno_content::{Book, Chapter, ChapterPage, ChapterQuery, ContentError, Loaded};
-use gatuno_core::{Ask, BookId, ChapterId};
-use gatuno_downloads::State;
+use gatuno_core::{Ask, BookId, ChapterId, RequestScope};
+use gatuno_downloads::{DownloadError, Intent, Listed, Request, Selection, Setting};
 use gatuno_progress::{ChapterProgress, ReadMark, Scope};
+
+use crate::domain::shelf::{Link, Saved};
 
 /// The future an async port call returns.
 pub type PortFuture<'port, T> = Pin<Box<dyn Future<Output = T> + Send + 'port>>;
@@ -57,10 +59,65 @@ pub trait Readings: Send + Sync + fmt::Debug {
     fn of_book(&self, scope: &Scope, book: &BookId) -> Reads;
 }
 
-/// The download states of the chapters of a book.
-pub trait States: Send + Sync + fmt::Debug {
-    /// The state of each chapter of `book` that has a record, for the user of the session now.
-    fn of_book(&self, book: &BookId) -> Vec<(ChapterId, State)>;
+/// An action on the downloads, given in the session of `scope`.
+#[derive(Debug)]
+pub struct Order {
+    /// The session it was given in: it does nothing in another one.
+    pub scope: RequestScope,
+    /// What is asked. A chapter it does not fit is left as it is.
+    pub asked: Request,
+    /// The chapters; for a book, every one that has a download when the order is carried out.
+    pub target: Selection,
+    /// The mark a later delete or pause moves, noted when the action was asked for.
+    pub intent: Intent,
+}
+
+/// A change of the automatic download of a book, given in the session of `scope`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Turn {
+    /// The session it was given in: it does nothing in another one.
+    pub scope: RequestScope,
+    /// The book.
+    pub book: BookId,
+    /// The value.
+    pub setting: Setting,
+}
+
+/// The downloads of a book, read for the user of the session now, and the actions on them.
+///
+/// Every call but [`Desk::begin`] may wait for a store: none of the others is made on the main
+/// thread.
+pub trait Desk: Send + Sync + fmt::Debug {
+    /// The scope of the session now, which the orders of a screen are held to.
+    fn scope(&self) -> RequestScope;
+
+    /// Notes that `asked` is asked for `target`, chapters of `book`: a delete or a pause stops at
+    /// once what any screen asked to be queued and is not yet. It touches memory only.
+    fn begin(&self, asked: (Request, &Selection), book: &BookId) -> Intent;
+
+    /// Whether the server answers.
+    fn link(&self) -> Link;
+
+    /// The records of `book`, in queue order. A store that cannot answer gives none.
+    fn records(&self, book: &BookId) -> Vec<Saved>;
+
+    /// Whether `book` downloads its new chapters by itself (`DOWN-C14`).
+    fn automatic(&self, book: &BookId) -> Setting;
+
+    /// Every chapter of `book` the server lists, loaded or not, and whether it is ready
+    /// (`DOWN-C3`).
+    fn listed<'port>(
+        &'port self,
+        book: &'port BookId,
+    ) -> PortFuture<'port, Result<Vec<Listed>, DownloadError>>;
+
+    /// Carries `order` out, all of it for one change of the state, and answers how many chapters
+    /// could not be changed; those after them are.
+    fn apply(&self, order: Order) -> PortFuture<'_, u32>;
+
+    /// Sets the automatic download. Turning it on then asks the server what exists already, so
+    /// it can take long after the value is written.
+    fn set_automatic(&self, change: Turn) -> PortFuture<'_, Result<(), DownloadError>>;
 }
 
 /// Why the screen woke.

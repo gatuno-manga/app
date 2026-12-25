@@ -27,7 +27,7 @@ internal data class InForeground(
 internal class InstalledApp(
     private val instrumentation: Instrumentation,
 ) {
-    private val context: Context = instrumentation.context
+    val context: Context = instrumentation.context
     private val resources = context.createPackageContext(APP, 0).resources
     private val automation = instrumentation.uiAutomation
 
@@ -40,12 +40,17 @@ internal class InstalledApp(
     fun shell(command: String): String =
         AutoCloseInputStream(automation.executeShellCommand(command)).use { it.readBytes().decodeToString() }
 
-    /** As after an install: no data, no process, no permission asked or granted. */
+    /**
+     * As after an install: no data, no process, no permission asked or granted. But the system takes
+     * it for an app in use, as after its user opened it: it runs no job of an app nobody opened yet, so
+     * no work of a closed app would start (#852).
+     */
     fun clear() {
         shell("input keyevent HOME")
         shell("run-as $APP pm default-state --user 0 $APP/$DOWNLOADS_SERVICE")
         shell("pm clear $APP")
         shell("pm clear-permission-flags $APP $POST_NOTIFICATIONS user-set user-fixed")
+        shell("am set-standby-bucket $APP active")
     }
 
     /** Takes [service] out of the app until the next [clear]; only the app itself may, not the shell. */
@@ -62,18 +67,31 @@ internal class InstalledApp(
         shell("am stack remove ${requireNotNull(task) { "the app has no task" }}")
     }
 
+    /** Asks the system to run the works of the app whose constraints and delay are all met now. */
+    fun runDueWorks() {
+        val jobs = Regex("JOB $WORK_NAMESPACE:u0a\\d+/(\\d+): ").findAll(shell("dumpsys jobscheduler $APP"))
+        for (job in jobs) shell("cmd jobscheduler run -s -n $WORK_NAMESPACE $APP ${job.groupValues[1]}")
+    }
+
     /** The process, or null while there is none. */
     fun pid(): String? = shell("pidof $APP").trim().ifEmpty { null }
 
     /** Kills the process as the system does for memory: nothing of the app runs, its notification stays. */
     fun killProcess() = shell("run-as $APP kill -9 ${requireNotNull(pid()) { "no process to kill" }}")
 
-    /** Hands `DownloadsProbe` of the debug build its [extras]; fails when it did not carry them out. */
-    fun probe(vararg extras: Pair<String, String>) {
+    /** Runs [command] in the data of the app, as the app; paths are relative to its data directory. */
+    fun runInData(command: String) = shell("run-as $APP $command")
+
+    /**
+     * Hands `DownloadsProbe` of the debug build its [extras] and returns what it answered; fails when
+     * it did not carry them out.
+     */
+    fun probe(vararg extras: Pair<String, String>): String {
         val given = extras.joinToString(" ") { (name, value) -> "--es $name $value" }
         // The flag reaches an app that has not run since it was installed or cleared.
         val answer = shell("am broadcast -f 0x20 -n $APP/com.gatuno.app.probe.DownloadsProbe $given")
         check("result=-1" in answer) { "the probe failed: $answer" }
+        return answer.substringAfter("data=\"", "").substringBefore('"')
     }
 
     fun string(
@@ -141,5 +159,8 @@ internal class InstalledApp(
     private companion object {
         const val POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
         const val HEX = 16
+
+        /** Where WorkManager keeps its jobs. */
+        const val WORK_NAMESPACE = "androidx.work.systemjobscheduler"
     }
 }

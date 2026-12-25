@@ -7,6 +7,7 @@ use std::pin::Pin;
 
 use gatuno_core::{BookId, ChapterId};
 
+use crate::domain::auto::Listed;
 use crate::domain::error::{CatalogError, StoreFailure};
 use crate::domain::file::{ByteCount, FileName};
 use crate::domain::record::{Owner, Record};
@@ -14,10 +15,34 @@ use crate::domain::record::{Owner, Record};
 /// The future an async port call returns.
 pub type PortFuture<'port, T> = Pin<Box<dyn Future<Output = T> + Send + 'port>>;
 
+/// The place of a record in the queue of every owner, for a read in pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub struct Place(i64);
+
+impl Place {
+    /// The place `seq` names.
+    #[must_use]
+    pub const fn new(seq: i64) -> Self {
+        Self(seq)
+    }
+
+    /// The number of the place.
+    #[must_use]
+    pub const fn get(self) -> i64 {
+        self.0
+    }
+
+    /// The place after this one.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        Self(self.0.saturating_add(1))
+    }
+}
+
 /// The records of the downloads.
 ///
-/// Every record is of one owner, and every read and write below, except [`Records::everyone`],
-/// sees only the records of the owner of the session now ([`Records::owner`]): another user's
+/// Every record is of one owner, and every read and write below, except [`Records::everyone`] and
+/// [`Records::done_from`], sees only the records of the owner of the session now ([`Records::owner`]): another user's
 /// queue is neither run nor counted nor read, and it is there again when that user is back.
 pub trait Records: Send + Sync + fmt::Debug {
     /// Who the session is now: the owner of the records the other calls see.
@@ -30,11 +55,27 @@ pub trait Records: Send + Sync + fmt::Debug {
     /// [`StoreFailure`] when the store could not answer.
     fn everyone(&self) -> Result<Vec<Record>, StoreFailure>;
 
+    /// At most `most` done records of every owner, from `place` on, in queue order: the check of the
+    /// files at start reads them in pages, so that it never holds the store for long.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn done_from(&self, place: Place, most: u32) -> Result<Vec<(Place, Record)>, StoreFailure>;
+
     /// The record of a chapter.
     ///
     /// # Errors
     /// [`StoreFailure`] when the store could not answer.
-    fn get(&self, chapter: &ChapterId) -> Result<Option<Record>, StoreFailure>;
+    fn get(&self, chapter: &ChapterId) -> Result<Option<Record>, StoreFailure> {
+        self.get_of(&self.owner(), chapter)
+    }
+
+    /// The record `owner` has of a chapter: for a request that was made as that owner, whoever
+    /// the session has by now.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn get_of(&self, owner: &Owner, chapter: &ChapterId) -> Result<Option<Record>, StoreFailure>;
 
     /// The records of a book, in queue order.
     ///
@@ -48,6 +89,13 @@ pub trait Records: Send + Sync + fmt::Debug {
     /// [`StoreFailure`] when the store could not answer.
     fn all(&self) -> Result<Vec<Record>, StoreFailure>;
 
+    /// The queued records that wait for a cause, in queue order. It is read at each change of the
+    /// network with no run live, so it does not go through the done ones.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn waiting(&self) -> Result<Vec<Record>, StoreFailure>;
+
     /// Writes the record whole, under its own owner, its files with it. A chapter keeps its place
     /// in the queue, and the record another owner has of it is left alone (#765).
     ///
@@ -59,14 +107,51 @@ pub trait Records: Send + Sync + fmt::Debug {
     ///
     /// # Errors
     /// [`StoreFailure`] when the store could not remove it.
-    fn remove(&self, chapter: &ChapterId) -> Result<(), StoreFailure>;
+    fn remove(&self, chapter: &ChapterId) -> Result<(), StoreFailure> {
+        self.remove_of(&self.owner(), chapter)
+    }
+
+    /// Removes the record `owner` has of a chapter, as [`Records::get_of`] reads it.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not remove it.
+    fn remove_of(&self, owner: &Owner, chapter: &ChapterId) -> Result<(), StoreFailure>;
+
+    /// Whether any owner has a record of `chapter`. Asked for every chapter that is deleted, so
+    /// the store answers it without reading the records.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn is_held(&self, chapter: &ChapterId) -> Result<bool, StoreFailure> {
+        let everyone = self.everyone()?;
+        Ok(everyone.iter().any(|record| record.chapter == *chapter))
+    }
+
+    /// Whether `owner` has a record of `book`. Asked as [`Records::is_held`] is.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn has_book(&self, owner: &Owner, book: &BookId) -> Result<bool, StoreFailure> {
+        let everyone = self.everyone()?;
+        let mut own = everyone.iter().filter(|record| record.owner == *owner);
+        Ok(own.any(|record| record.book == *book))
+    }
+
+    /// Whether a chapter is queued, held or running. Asked as [`Records::is_held`] is, for a
+    /// chapter that is queued.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn is_active(&self) -> Result<bool, StoreFailure> {
+        Ok(self.all()?.iter().any(Record::is_active))
+    }
 }
 
 /// One page of the chapter ids of a book.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CatalogPage {
-    /// The chapters of the page.
-    pub chapters: Vec<ChapterId>,
+    /// The chapters of the page, and whether each can be downloaded yet.
+    pub chapters: Vec<Listed>,
     /// The cursor of the next page, `None` on the last.
     pub next: Option<String>,
 }

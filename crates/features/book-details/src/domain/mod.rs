@@ -1,10 +1,14 @@
-//! Domain layer of the book-details feature: the state of the screen, the join of the three
-//! domains it reads, the choice of the primary action, and the ports the application layer reads them through.
+//! Domain layer of the book-details feature.
+//!
+//! The state of the screen, the join of the three domains it reads, the choice of the primary
+//! action, what is offered of the downloads, and the ports the application layer reads them
+//! through.
 
 mod action;
 mod join;
 mod model;
 mod ports;
+mod shelf;
 
 pub use crate::domain::action::{Ask, Decision, Evidence, First, Follow, Learned, Run, decide};
 pub use crate::domain::join::{Inputs, rows};
@@ -13,5 +17,9 @@ pub use crate::domain::model::{
     failure_of, source_of,
 };
 pub use crate::domain::ports::{
-    Cause, Changes, Library, PortFuture, Readings, Reads, States, Wake, Watcher,
+    Cause, Changes, Desk, Library, Order, PortFuture, Readings, Reads, Turn, Wake, Watcher,
+};
+pub use crate::domain::shelf::{
+    DownloadAll, Holding, Link, Mode, Notice, Phase, Pick, Removal, Said, Saved, Selected, Shelf,
+    Strip, Tap, fits, marked, shown, tap_of,
 };

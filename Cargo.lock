@@ -1202,6 +1202,7 @@ version = "0.1.0"
 dependencies = [
  "gatuno-content",
  "gatuno-core",
+ "gatuno-device",
  "gatuno-downloads",
  "gatuno-http",
  "gatuno-images",

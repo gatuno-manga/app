@@ -1,17 +1,18 @@
 //! What the tasks and the commands of one screen share.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use gatuno_content::{ChapterQuery, Order};
-use gatuno_core::BookId;
+use gatuno_content::{Chapter, ChapterQuery, Order as Direction};
+use gatuno_core::{BookId, ChapterId, RequestScope};
 use tokio::runtime::Handle;
+use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
 use crate::application::list::List;
 use crate::domain::{
-    Ask, BookInfo, Changes, Failure, Learned, Library, Readings, Source, State, States,
+    Ask, BookInfo, Changes, Desk, Failure, Learned, Library, Notice, Order, Readings, Source, State,
 };
 
 /// The domains the screen is joined from.
@@ -21,8 +22,8 @@ pub struct Ports {
     pub library: Arc<dyn Library>,
     /// The reading progress.
     pub readings: Arc<dyn Readings>,
-    /// The download states.
-    pub states: Arc<dyn States>,
+    /// The downloads, and the actions on them.
+    pub desk: Arc<dyn Desk>,
     /// What wakes the join.
     pub changes: Arc<dyn Changes>,
 }
@@ -44,7 +45,7 @@ pub(super) struct Shown {
 /// What the loads and the lookups brought, which the join reads as one copy.
 #[derive(Debug, Clone)]
 pub(super) struct Data {
-    pub(super) order: Order,
+    pub(super) order: Direction,
     pub(super) book: Option<Shown>,
     pub(super) failure: Option<Failure>,
     pub(super) list: List,
@@ -54,6 +55,10 @@ pub(super) struct Data {
     pub(super) missed: HashMap<Ask, Miss>,
     /// Counts the times failed lookups were let go again, so that one in flight then starts over.
     pub(super) round: u64,
+    /// The chapters picked, loaded now or before; none outside the selection mode.
+    pub(super) picked: Option<Arc<HashSet<ChapterId>>>,
+    /// What the last action could not do.
+    pub(super) notice: Option<Notice>,
 }
 
 /// Why a lookup gave nothing.
@@ -81,6 +86,15 @@ impl Data {
     }
 }
 
+fn select(data: &mut Data, change: impl FnOnce(&[Chapter], &mut Option<HashSet<ChapterId>>)) {
+    if data.book.is_none() {
+        return;
+    }
+    let mut picked = data.picked.take().map(Arc::unwrap_or_clone);
+    change(&data.list.chapters, &mut picked);
+    data.picked = picked.map(Arc::new);
+}
+
 /// What the commands and the tasks change, under one lock. The lock is only ever held to read or
 /// change memory, because the commands take it on the main thread: no store, session or port
 /// call runs under it.
@@ -96,26 +110,51 @@ pub(super) struct Inner {
     pub(super) joiner: Option<JoinHandle<()>>,
     /// What looks up what the pages do not say.
     pub(super) resolver: Option<JoinHandle<()>>,
+    /// The session the actions are of; none until the joiner read it.
+    pub(super) scope: Option<RequestScope>,
+    /// The way to the task that carries the orders out; none once the screen takes no more. That
+    /// task ends by itself, after what it was given.
+    pub(super) orders: Option<UnboundedSender<Order>>,
+    /// The whole book being listed.
+    pub(super) listing: Option<Listing>,
+    /// Counts the lists of the whole book, so that one that was stopped queues nothing.
+    listings: u64,
+    /// The change of the automatic download asked for last.
+    pub(super) turning: Option<JoinHandle<()>>,
+}
+
+/// The chapter list of the whole book on its way, to be queued.
+#[derive(Debug)]
+pub(super) struct Listing {
+    pub(super) number: u64,
+    pub(super) task: JoinHandle<()>,
 }
 
 impl Inner {
     /// A screen not yet loaded, open to commands.
-    pub(super) fn new() -> Self {
+    pub(super) fn new(orders: UnboundedSender<Order>) -> Self {
         Self {
             phase: Phase::Open,
             generation: 0,
             data: Data {
-                order: Order::Asc,
+                order: Direction::Asc,
                 book: None,
                 failure: None,
                 list: List::empty(),
                 learned: Arc::default(),
                 missed: HashMap::new(),
                 round: 0,
+                picked: None,
+                notice: None,
             },
             loader: None,
             joiner: None,
             resolver: None,
+            scope: None,
+            orders: Some(orders),
+            listing: None,
+            listings: 0,
+            turning: None,
         }
     }
 
@@ -123,11 +162,32 @@ impl Inner {
         self.phase == Phase::Open
     }
 
-    /// Ends every task and the commands.
+    /// Ends the commands and the tasks of the screen. The actions already asked for are the
+    /// user's, and go on.
     pub(super) fn stop(&mut self) {
         self.phase = Phase::Closed;
+        self.orders = None;
         let tasks = [self.loader.take(), self.joiner.take(), self.resolver.take()];
         tasks.iter().flatten().for_each(JoinHandle::abort);
+    }
+
+    /// Ends the screen with its session: the list of the whole book is dropped too, and what was
+    /// ordered stops by itself, by its scope.
+    pub(super) fn end(&mut self) {
+        self.stop();
+        self.stop_listing();
+    }
+
+    /// The number of the next list of the whole book.
+    pub(super) const fn next_listing(&mut self) -> u64 {
+        self.listings = self.listings.saturating_add(1);
+        self.listings
+    }
+
+    /// Drops the list of the whole book that is on its way: it queues nothing.
+    pub(super) fn stop_listing(&mut self) {
+        let stopped = self.listing.take();
+        stopped.map(|each| each.task.abort()).unwrap_or_default();
     }
 
     /// Starts another load: the one in flight is replaced.
@@ -157,6 +217,8 @@ pub(super) struct Shared {
     /// What the last join could not settle. A channel of its own: it can change while the state
     /// stays equal.
     pub(super) wanted: watch::Sender<Wanted>,
+    /// Held by the change of the automatic download that is being made.
+    pub(super) turn: tokio::sync::Mutex<()>,
 }
 
 /// Locks, ignoring a poisoned lock: nothing under it is left half written.
@@ -171,6 +233,11 @@ impl Shared {
         query.cursor = cursor;
         query.order = locked(&self.inner).data.order;
         query
+    }
+
+    /// Changes the chapters picked on a screen that shows a book, given those loaded.
+    pub(super) fn select(&self, change: impl FnOnce(&[Chapter], &mut Option<HashSet<ChapterId>>)) {
+        self.update(|data| select(data, change));
     }
 
     /// Changes the data of an open screen and has it joined again.

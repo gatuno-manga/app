@@ -1,4 +1,4 @@
-//! `UniFFI` bindings of the `gatuno-book-details` crate (#449): the object `Core` holds, which
+//! `UniFFI` bindings of the `gatuno-book-details` crate (#449, #464): the object `Core` holds, which
 //! builds the screen of a book details destination, and the screen's state, commands and typed
 //! failures. No logic lives here: each record and enum maps one of the crate's types, and no
 //! message string, no Boolean field and no path crosses.
@@ -12,10 +12,11 @@ use gatuno_book_details::application::Screen;
 use gatuno_book_details::domain as model;
 use gatuno_content::{BookType, ChapterKind, Named, Order, Unfinished};
 use gatuno_core::{BookId, ChapterId, ErrorCode};
-use gatuno_downloads::{Failure, Queued, State as DownloadState, Waiting};
+use gatuno_downloads::{Failure, Queued, Request, State as DownloadState, Waiting};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 
+use crate::downloads::AutomaticDownload;
 use crate::gate::Gate;
 use crate::start::{Feature, Over};
 use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
@@ -35,6 +36,7 @@ impl Feature for BookDetails {
         let wiring = gatuno_book_details::Wiring {
             content: over.domains.content.inner(),
             downloads: over.domains.downloads.inner(),
+            automatic: over.domains.downloads.automatic_downloads(),
             progress: over.domains.progress.inner(),
             session: over.capabilities.session.inner(),
             http: over.capabilities.http.inner(),
@@ -135,7 +137,124 @@ impl BookDetailsScreen {
         Ok(())
     }
 
-    /// Ends the watches of the screen; every later command does nothing. Not named `close`:
+    /// Asks for `action` for one chapter: the one its [`BookDetailsChapter::tap`] says, or one of
+    /// its options. Asking the same twice does nothing the second time.
+    ///
+    /// This and the calls below return at once: the action is carried out by a task, also when
+    /// the screen is finished meanwhile, and the state shows it. What could not be done is
+    /// [`BookDetailsDownloads::notice`]. A delete asks nothing: the state says what it takes away,
+    /// and the screen asks for the confirmation before the call.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn act_on_chapter(
+        &self,
+        chapter_id: ChapterId,
+        action: BookDetailsAction,
+    ) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.act_on_chapter(chapter_id, action.into());
+        Ok(())
+    }
+
+    /// Asks for `action` for the chapters picked and leaves the selection mode. When it does
+    /// nothing to any of them the selection stays.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn act_on_selection(&self, action: BookDetailsAction) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.act_on_selection(action.into());
+        Ok(())
+    }
+
+    /// Asks for `action` for the whole book: the action of the summary strip, Download all (every
+    /// ready chapter the server lists, loaded or not) or Delete all.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn act_on_book(&self, action: BookDetailsAction) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.act_on_book(action.into());
+        Ok(())
+    }
+
+    /// Sets whether the book downloads its new chapters by itself. A guest cannot turn it on:
+    /// the notice says so.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn set_automatic_download(&self, setting: AutomaticDownload) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.set_automatic(setting.into());
+        Ok(())
+    }
+
+    /// Starts to pick chapters, with `first` picked when there is one.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn start_selection(&self, first: Option<ChapterId>) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.start_selection(first);
+        Ok(())
+    }
+
+    /// Picks a chapter, or no longer. It does nothing outside the selection mode.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an exported method takes its arguments by value"
+    )]
+    pub fn toggle_selected(&self, chapter_id: ChapterId) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.toggle_selected(&chapter_id);
+        Ok(())
+    }
+
+    /// Picks every chapter loaded now.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn select_all(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.select_all();
+        Ok(())
+    }
+
+    /// Leaves the selection mode.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn clear_selection(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.clear_selection();
+        Ok(())
+    }
+
+    /// The screen has shown the notice: it leaves the state, so that the same one can come again.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn dismiss_notice(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.dismiss_notice();
+        Ok(())
+    }
+
+    /// Ends the watches of the screen; every later command does nothing, and the download actions
+    /// asked for before are carried out. Not named `close`:
     /// that would collide with `close()` of the generated `Disposable` in Kotlin.
     ///
     /// # Errors
@@ -461,6 +580,313 @@ const fn held(queued: Queued) -> BookDetailsDownload {
     }
 }
 
+/// What can be asked of the download of a chapter, of the chapters picked or of the whole book. A
+/// chapter the action does not fit is left as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BookDetailsAction {
+    /// Queue what has no download.
+    Download,
+    /// Stop what is queued or running.
+    Pause,
+    /// Queue what is paused.
+    Resume,
+    /// Queue what failed.
+    Retry,
+    /// Remove the download and its files.
+    Delete,
+}
+
+impl From<BookDetailsAction> for Request {
+    fn from(action: BookDetailsAction) -> Self {
+        match action {
+            BookDetailsAction::Download => Self::Download,
+            BookDetailsAction::Pause => Self::Pause,
+            BookDetailsAction::Resume => Self::Resume,
+            BookDetailsAction::Retry => Self::Retry,
+            BookDetailsAction::Delete => Self::Delete,
+        }
+    }
+}
+
+impl From<Request> for BookDetailsAction {
+    fn from(asked: Request) -> Self {
+        match asked {
+            Request::Download => Self::Download,
+            Request::Pause => Self::Pause,
+            Request::Resume => Self::Resume,
+            Request::Retry => Self::Retry,
+            Request::Delete => Self::Delete,
+        }
+    }
+}
+
+/// What a tap on the download indicator of a chapter does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BookDetailsTap {
+    /// It asks for the action ([`BookDetailsScreen::act_on_chapter`]).
+    Ask {
+        /// Download, Pause or Resume.
+        action: BookDetailsAction,
+    },
+    /// It opens the options of a failed chapter: Try again and Delete.
+    FailedOptions {
+        /// Why it failed.
+        reason: BookDetailsDownloadFailure,
+    },
+    /// It opens the options of a downloaded chapter: Delete.
+    DoneOptions {
+        /// The size of the chapter on this device.
+        size_bytes: u64,
+    },
+}
+
+impl From<model::Tap> for BookDetailsTap {
+    fn from(tap: model::Tap) -> Self {
+        match tap {
+            model::Tap::Ask(asked) => Self::Ask {
+                action: asked.into(),
+            },
+            model::Tap::FailedOptions(reason) => Self::FailedOptions {
+                reason: reason.into(),
+            },
+            model::Tap::DoneOptions(size) => Self::DoneOptions {
+                size_bytes: size.get(),
+            },
+        }
+    }
+}
+
+/// Where a chapter stands in the selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BookDetailsPick {
+    /// It cannot be picked: it is not ready and has no download.
+    Unavailable,
+    /// Not picked.
+    Unpicked,
+    /// Picked.
+    Picked,
+}
+
+impl From<model::Pick> for BookDetailsPick {
+    fn from(pick: model::Pick) -> Self {
+        match pick {
+            model::Pick::Unavailable => Self::Unavailable,
+            model::Pick::Unpicked => Self::Unpicked,
+            model::Pick::Picked => Self::Picked,
+        }
+    }
+}
+
+/// What a delete takes away, for the confirmation the screen asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct BookDetailsRemoval {
+    /// Chapters with a download, in any state.
+    pub chapters: u32,
+    /// The size of their files.
+    pub size_bytes: u64,
+}
+
+impl From<model::Removal> for BookDetailsRemoval {
+    fn from(removal: model::Removal) -> Self {
+        Self {
+            chapters: removal.chapters,
+            size_bytes: removal.size.get(),
+        }
+    }
+}
+
+/// The chapters picked, and how many of them each action fits: one that fits none is not offered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct BookDetailsSelection {
+    /// Chapters picked, of those loaded.
+    pub chapters: u32,
+    /// Those Download queues.
+    pub to_download: u32,
+    /// Those Pause stops.
+    pub to_pause: u32,
+    /// Those Resume queues.
+    pub to_resume: u32,
+    /// Those Retry queues.
+    pub to_retry: u32,
+    /// What Delete takes away; none when no picked chapter has a download.
+    pub removal: Option<BookDetailsRemoval>,
+}
+
+impl From<model::Selected> for BookDetailsSelection {
+    fn from(selected: model::Selected) -> Self {
+        Self {
+            chapters: selected.chapters,
+            to_download: selected.download,
+            to_pause: selected.pause,
+            to_resume: selected.resume,
+            to_retry: selected.retry,
+            removal: selected.removal.map(BookDetailsRemoval::from),
+        }
+    }
+}
+
+/// What the downloads of the book are doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BookDetailsPhase {
+    /// Chapters are queued or being transferred.
+    Downloading {
+        /// How many, those held included.
+        chapters: u32,
+    },
+    /// Every active chapter waits for the unmetered network its rule asks for.
+    WaitingForUnmeteredNetwork,
+    /// Every active chapter waits, one at least for the connection.
+    WaitingForConnection,
+    /// Nothing is active and some are paused.
+    Paused {
+        /// How many.
+        chapters: u32,
+    },
+    /// Nothing is active or paused, and some failed.
+    Failed {
+        /// How many: the count of Try again.
+        chapters: u32,
+    },
+    /// Every one is downloaded.
+    Done,
+}
+
+impl From<model::Phase> for BookDetailsPhase {
+    fn from(phase: model::Phase) -> Self {
+        match phase {
+            model::Phase::Downloading { chapters } => Self::Downloading { chapters },
+            model::Phase::WaitingForUnmeteredNetwork => Self::WaitingForUnmeteredNetwork,
+            model::Phase::WaitingForConnection => Self::WaitingForConnection,
+            model::Phase::Paused { chapters } => Self::Paused { chapters },
+            model::Phase::Failed { chapters } => Self::Failed { chapters },
+            model::Phase::Done => Self::Done,
+        }
+    }
+}
+
+/// The summary strip of the downloads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct BookDetailsStrip {
+    /// Chapters downloaded.
+    pub downloaded: u32,
+    /// Chapters of the book, when the server said it.
+    pub total: Option<u32>,
+    /// The size of the chapters downloaded.
+    pub size_bytes: u64,
+    /// What the downloads are doing.
+    pub phase: BookDetailsPhase,
+    /// Files finished of the active chapters.
+    pub files_finished: u32,
+    /// Files planned of the active chapters; 0 until one is planned.
+    pub files_planned: u32,
+    /// The one action, for [`BookDetailsScreen::act_on_book`]; none when all are downloaded.
+    pub action: Option<BookDetailsAction>,
+}
+
+impl From<model::Strip> for BookDetailsStrip {
+    fn from(strip: model::Strip) -> Self {
+        Self {
+            downloaded: strip.done,
+            total: strip.total,
+            size_bytes: strip.size.get(),
+            phase: strip.phase.into(),
+            files_finished: strip.finished,
+            files_planned: strip.planned,
+            action: strip.action.map(BookDetailsAction::from),
+        }
+    }
+}
+
+/// Whether the whole book can be downloaded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BookDetailsDownloadAll {
+    /// It can.
+    Available,
+    /// It was asked for and the chapter list is being read.
+    Listing,
+    /// Not now: it needs a connection to the server.
+    NeedsServer,
+}
+
+impl From<model::DownloadAll> for BookDetailsDownloadAll {
+    fn from(whole: model::DownloadAll) -> Self {
+        match whole {
+            model::DownloadAll::Available => Self::Available,
+            model::DownloadAll::Listing => Self::Listing,
+            model::DownloadAll::NeedsServer => Self::NeedsServer,
+        }
+    }
+}
+
+/// Why the last action did not do what was asked. The screen tells it once and calls
+/// [`BookDetailsScreen::dismiss_notice`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BookDetailsNotice {
+    /// The automatic download needs an account; nothing was turned on.
+    SignInNeeded,
+    /// The whole book needs the server; nothing was queued.
+    ServerNeeded,
+    /// Some chapters could not be changed; the others were.
+    Incomplete {
+        /// How many.
+        chapters: u32,
+    },
+    /// The server listed fewer chapters than it says the book has: only those were queued.
+    ListCutShort {
+        /// The chapters listed.
+        listed: u32,
+        /// The chapters the server says there are.
+        total: u32,
+    },
+    /// Nothing was done.
+    Shared {
+        /// The shared code.
+        code: ErrorCode,
+    },
+}
+
+impl From<model::Notice> for BookDetailsNotice {
+    fn from(notice: model::Notice) -> Self {
+        match notice {
+            model::Notice::SignInNeeded => Self::SignInNeeded,
+            model::Notice::ServerNeeded => Self::ServerNeeded,
+            model::Notice::Incomplete { chapters } => Self::Incomplete { chapters },
+            model::Notice::ListCutShort { listed, total } => Self::ListCutShort { listed, total },
+            model::Notice::Failed(code) => Self::Shared { code },
+        }
+    }
+}
+
+/// The downloads of the book, and what can be asked of them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct BookDetailsDownloads {
+    /// The summary strip; none for a book with no download.
+    pub strip: Option<BookDetailsStrip>,
+    /// The selection; none outside the selection mode.
+    pub selection: Option<BookDetailsSelection>,
+    /// The option "Download all".
+    pub download_all: BookDetailsDownloadAll,
+    /// What the option "Delete all downloads" takes away; none when there is nothing.
+    pub removal: Option<BookDetailsRemoval>,
+    /// The option "Auto download new chapters".
+    pub automatic: AutomaticDownload,
+    /// What the last action could not do.
+    pub notice: Option<BookDetailsNotice>,
+}
+
+impl From<&model::Shelf> for BookDetailsDownloads {
+    fn from(shelf: &model::Shelf) -> Self {
+        Self {
+            strip: shelf.strip.map(BookDetailsStrip::from),
+            selection: shelf.selected.map(BookDetailsSelection::from),
+            download_all: shelf.download_all.into(),
+            removal: shelf.removal.map(BookDetailsRemoval::from),
+            automatic: shelf.automatic.into(),
+            notice: shelf.notice.map(BookDetailsNotice::from),
+        }
+    }
+}
+
 /// One chapter of the list with what progress and downloads say of it.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct BookDetailsChapter {
@@ -482,6 +908,10 @@ pub struct BookDetailsChapter {
     pub open_at: u32,
     /// The state of its download.
     pub download: BookDetailsDownload,
+    /// What a tap on its download indicator does; none when it has no indicator.
+    pub tap: Option<BookDetailsTap>,
+    /// Where it stands in the selection.
+    pub pick: BookDetailsPick,
 }
 
 impl From<&model::ChapterRow> for BookDetailsChapter {
@@ -496,6 +926,8 @@ impl From<&model::ChapterRow> for BookDetailsChapter {
             reading: row.reading.into(),
             open_at: row.open_at,
             download: row.download.into(),
+            tap: row.tap.map(BookDetailsTap::from),
+            pick: row.pick.into(),
         }
     }
 }
@@ -590,6 +1022,8 @@ pub struct BookDetailsContent {
     pub paging: BookDetailsPaging,
     /// The primary action.
     pub primary: BookDetailsPrimary,
+    /// The downloads of the book.
+    pub downloads: BookDetailsDownloads,
 }
 
 impl From<&model::Details> for BookDetailsContent {
@@ -606,6 +1040,7 @@ impl From<&model::Details> for BookDetailsContent {
             chapters_source: details.chapters_source.map(BookDetailsSource::from),
             paging: details.paging.into(),
             primary: (&details.primary).into(),
+            downloads: (&details.shelf).into(),
         }
     }
 }
@@ -687,3 +1122,7 @@ impl Watched for WatchingState {
         Some(BookDetailsState::from(&*self.state.borrow_and_update()))
     }
 }
+
+#[cfg(test)]
+#[path = "book_details_tests.rs"]
+mod screen_tests;
