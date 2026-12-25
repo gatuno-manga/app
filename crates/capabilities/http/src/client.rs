@@ -19,7 +19,9 @@ use crate::constants::{
 use crate::error::{BaseUrlAlreadySet, BuildError, HttpError};
 use crate::reachability::{Health, Link, Monitor, Reachability, drive};
 use crate::refresh::{HttpRefresh, carries_bearer, is_unauthenticated, renew, retries_after_401};
-use crate::request::{Credentials, Downgrade, Reach, Refusal, RequestBuilder, Spec, Target};
+use crate::request::{
+    Accepts, Credentials, Downgrade, Reach, Refusal, RequestBuilder, Spec, Target,
+};
 use crate::response::{Download, Response};
 use crate::transport::{
     Limits, Opened, Reply, SentRequest, Transport, TransportFailure, WireResponse,
@@ -497,7 +499,7 @@ fn health_of(wire: &WireResponse) -> Health {
 async fn exchange(http: &Http, spec: Spec, scope: &RequestScope) -> Result<Response, HttpError> {
     let first = follow(http, &spec, scope).await?;
     let Some(refused) = first.expired else {
-        return finish(first.wire);
+        return finish(first.wire, spec.accepts);
     };
     http.ensure_current(scope)?;
     http.renew_after(refused).await?;
@@ -506,7 +508,7 @@ async fn exchange(http: &Http, spec: Spec, scope: &RequestScope) -> Result<Respo
         // The new token was refused too: the same answer as a second 401.
         return Err(HttpError::from_status(StatusCode::UNAUTHORIZED.as_u16()));
     }
-    finish(second.wire)
+    finish(second.wire, spec.accepts)
 }
 
 /// [`exchange`] for a body that is read by the caller: the same refresh and redirect rules.
@@ -695,8 +697,8 @@ fn becomes_get(status: u16, method: &Method) -> bool {
     }
 }
 
-fn finish(wire: WireResponse) -> Result<Response, HttpError> {
-    if wire.status.is_success() {
+fn finish(wire: WireResponse, accepts: Accepts) -> Result<Response, HttpError> {
+    if wire.status.is_success() || accepts == Accepts::Any {
         Ok(Response::new(wire))
     } else {
         Err(HttpError::from_status(wire.status.as_u16()))

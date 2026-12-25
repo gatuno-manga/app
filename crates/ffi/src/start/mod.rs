@@ -440,6 +440,15 @@ fn reader_wiring(
     }
 }
 
+/// What authentication is built over: the session, the client and the runtime its submits run on.
+fn authentication_wiring(built: &Capabilities) -> gatuno_authentication::Wiring {
+    gatuno_authentication::Wiring {
+        session: built.session.inner(),
+        http: built.http.inner(),
+        runtime: Handle::current(),
+    }
+}
+
 /// What the book details are built over: the three domains the screen joins, the session whose
 /// scope a screen is opened in and the client, which says when the server answers again. `build`
 /// runs inside the runtime.
@@ -614,9 +623,10 @@ fn features(
 ) -> Features {
     let gate = |name| each.gate_for(name);
     Features {
-        authentication: Arc::new(authentication::Authentication::build(gate(
-            "authentication",
-        ))),
+        authentication: Arc::new(authentication::Authentication::build(
+            gate("authentication"),
+            authentication_wiring(built),
+        )),
         profile: Arc::new(profile::Profile::build(gate("profile"))),
         settings: Arc::new(settings::Settings::build(gate("settings"))),
         app_lock: Arc::new(app_lock::AppLock::build(gate("app_lock"))),
