@@ -1,6 +1,7 @@
 package com.gatuno.features.reader
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.gatuno.core.ffi.ReaderBody
 import com.gatuno.core.ffi.ReaderChapter
@@ -29,5 +30,6 @@ internal fun DocumentPlaceholder(
         detail = stringResource(R.string.reader_reading_deferred_document_format, format),
         actionLabel = stringResource(DesignR.string.error_back),
         onAction = onBack,
+        modifier = Modifier.clearOfSystemBars(),
     )
 }

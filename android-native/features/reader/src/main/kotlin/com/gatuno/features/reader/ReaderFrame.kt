@@ -1,7 +1,10 @@
 package com.gatuno.features.reader
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -116,7 +119,12 @@ private fun ReaderError(
     message: String,
     actions: ReaderActions,
 ) {
-    ErrorView(message = message, onRetry = actions.onRetry, onBack = actions.onBack)
+    ErrorView(
+        message = message,
+        onRetry = actions.onRetry,
+        modifier = Modifier.clearOfSystemBars(),
+        onBack = actions.onBack,
+    )
 }
 
 @Composable
@@ -126,6 +134,7 @@ private fun ReaderOffline(
 ) {
     OfflineEmptyView(
         onRetry = actions.onRetry,
+        modifier = Modifier.clearOfSystemBars(),
         onBack = actions.onBack,
         footer = { StillOffline(stillOffline) },
     )
@@ -150,13 +159,23 @@ private fun StillOffline(failedTries: UInt) {
     }
 }
 
+/**
+ * Keeps a full-screen message of the reader off the system bars and a cutout. The reader is drawn
+ * edge to edge with no bar of the shell around it, and only its background goes under them.
+ */
+@Composable
+internal fun Modifier.clearOfSystemBars(): Modifier = windowInsetsPadding(WindowInsets.safeDrawing)
+
 private fun ReaderNotReady.messageRes(): Int =
     when (this) {
         ReaderNotReady.PROCESSING -> R.string.reader_load_processing
         ReaderNotReady.PROCESSING_FAILED -> R.string.reader_load_processing_failed
     }
 
-/** Draws [content] with the colours of [palette], so the shared views and the readers follow the reader theme. */
+/**
+ * Draws [content] with the colours of [palette], so the shared views and the readers follow the
+ * reader theme. The typography and the shapes stay those of the app theme.
+ */
 @Composable
 private fun ReaderThemed(
     palette: ReaderPalette,
@@ -173,7 +192,7 @@ private fun ReaderThemed(
             onSurfaceVariant = palette.textSoft,
             outlineVariant = palette.border,
         )
-    MaterialTheme(colorScheme = colors, typography = MaterialTheme.typography) {
+    MaterialTheme(colorScheme = colors) {
         // The app theme sets the content colour from its own palette.
         CompositionLocalProvider(LocalContentColor provides palette.text, content = content)
     }
