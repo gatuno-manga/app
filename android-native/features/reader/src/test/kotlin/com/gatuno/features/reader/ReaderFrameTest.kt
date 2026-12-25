@@ -28,7 +28,6 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -139,11 +138,13 @@ class ReaderFrameTest {
     /**
      * The arrow takes the focus of a screen reader as the view appears, and a live region is lost to
      * that. A pane is announced when it appears, so the error view must not be one with the same name.
+     * A live region beside it is often spoken before it, so the pane says the message too.
      */
     @Test
-    fun the_offline_view_that_replaces_the_error_view_appears_as_a_pane_named_by_its_title() {
+    fun the_offline_view_that_replaces_the_error_view_appears_as_a_pane_that_says_the_title_and_then_the_message() {
         val title = stringRes(DesignR.string.offline_empty_title)
-        val pane = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, title)
+        val message = stringRes(DesignR.string.offline_empty_message)
+        val pane = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "$title. $message")
         show(ReaderState.Failed(ErrorCode.NotFound()))
         rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle)).assertDoesNotExist()
 
@@ -152,11 +153,10 @@ class ReaderFrameTest {
 
         rule.onNode(pane).assertIsDisplayed()
         rule.onNode(pane and hasAnyDescendant(hasContentDescription(back))).assertExists()
-        // Once: the title is not announced a second time, and the message still is.
-        rule.onNodeWithText(title).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
-        rule
-            .onNodeWithText(stringRes(DesignR.string.offline_empty_message))
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        // Once: neither text is announced a second time, or before the pane.
+        val silent = SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion)
+        rule.onNodeWithText(title).assert(silent)
+        rule.onNodeWithText(message).assert(silent)
     }
 
     @Test
@@ -166,8 +166,7 @@ class ReaderFrameTest {
         val live = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
         rule.onNodeWithText(stillOffline).assertDoesNotExist()
-        // The message of the view is a live region too; the footer is the last.
-        rule.onAllNodes(live).onLast().assertHeightIsAtLeast(1.dp)
+        rule.onNode(live).assertHeightIsAtLeast(1.dp)
 
         state = ReaderState.Offline(stillOffline = 1u)
         rule.waitForIdle()
