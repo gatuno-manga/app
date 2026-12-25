@@ -181,7 +181,8 @@ class BooksSheetsTest {
     @Test
     fun `the logic and the operator are menus`() {
         val fixture = filters()
-        found(hasContentDescription(text(R.string.browse_books_year_operator))).performClick()
+        val after = hasStateDescription(text(R.string.browse_books_operator_after))
+        found(hasContentDescription(text(R.string.browse_books_year_operator)) and after).performClick()
         rule.onNode(hasText(text(R.string.browse_books_operator_equal))).performClick()
         rule.waitForIdle()
         assertEquals(BrowseFilterEdit.YearOperator(BrowseYearOperator.EQUAL), fixture.lastOf("editFilter"))

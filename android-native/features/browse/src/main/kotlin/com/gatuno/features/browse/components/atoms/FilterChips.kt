@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -38,7 +39,10 @@ private val Target = 48.dp
 private val ChipHeight = 30.dp
 private val GlyphSize = 12.dp
 
-/** The colours of a chip (`Core/Atom/Filtro/Ativo`). */
+/**
+ * The colours of a chip (`Core/Atom/Filtro/Ativo`). The badge tokens stand in for the yellow, the cyan
+ * and the lilac of the frames, which are not legible as text on the light theme.
+ */
 internal enum class ChipTone { Neutral, Year, Type, Tag, Excluded, Author, Sensitive }
 
 @Immutable
@@ -54,11 +58,14 @@ private fun ChipTone.colors(): ChipColors {
     val colors = LocalGatunoColors.current
     return when (this) {
         ChipTone.Neutral -> ChipColors(scheme.surfaceContainerHighest, scheme.outline, scheme.onSurface)
-        ChipTone.Year -> ChipColors(colors.warning15, colors.warning40, colors.warning)
+        ChipTone.Year ->
+            ChipColors(colors.badgePublicationBg, colors.badgePublicationBorder, colors.badgePublicationText)
         ChipTone.Type -> ChipColors(colors.primary15, colors.primary40, scheme.primary)
-        ChipTone.Tag, ChipTone.Author -> ChipColors(colors.cyan15, colors.cyan40, colors.cyan)
+        ChipTone.Tag, ChipTone.Author ->
+            ChipColors(colors.badgeAuthorBg, colors.badgeAuthorBorder, colors.badgeAuthorText)
         ChipTone.Excluded -> ChipColors(colors.danger15, colors.danger40, scheme.error)
-        ChipTone.Sensitive -> ChipColors(colors.lilac15, colors.lilac40, colors.lilac)
+        ChipTone.Sensitive ->
+            ChipColors(colors.badgeSensitiveBg, colors.badgeSensitiveBorder, colors.badgeSensitiveText)
     }
 }
 
@@ -77,7 +84,7 @@ internal fun ActiveFilterChip(
     ChipTarget(
         modifier
             .clickable(role = Role.Button, onClick = onRemove)
-            .semantics(mergeDescendants = true) { contentDescription = removeLabel },
+            .clearAndSetSemantics { contentDescription = removeLabel },
     ) {
         ChipBody(text, tone, trailing = BrowseIcons.Close)
     }

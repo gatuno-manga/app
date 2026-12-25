@@ -27,9 +27,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
@@ -77,32 +79,40 @@ internal fun SelectField(
     }
 }
 
+/** A screen reader says the label, then the choice as the state of the field. */
 @Composable
 private fun SelectedValue(
     options: SelectOptions,
     onOpen: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(GatunoRadius.md)
+    val value = options.texts[options.selected]
+    val spoken =
+        Modifier.clickable(role = Role.DropdownList, onClick = onOpen).clearAndSetSemantics {
+            contentDescription = options.label
+            stateDescription = value
+        }
     Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = MinHeight)
-                .clip(shape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                .border(1.dp, MaterialTheme.colorScheme.outline, shape)
-                .clickable(role = Role.DropdownList, onClick = onOpen)
-                .semantics(mergeDescendants = true) { contentDescription = options.label }
-                .padding(horizontal = GatunoSpacing.md, vertical = GatunoSpacing.sm),
+        modifier = Modifier.fieldSurface().then(spoken).padding(GatunoSpacing.md, GatunoSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.sm),
     ) {
         Text(
-            text = options.texts[options.selected],
+            text = value,
             modifier = Modifier.weight(1f),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface,
         )
         Icon(BrowseIcons.ChevronDown, null, Modifier.size(ChevronSize), LocalGatunoColors.current.textSecondary)
     }
+}
+
+@Composable
+private fun Modifier.fieldSurface(): Modifier {
+    val shape = RoundedCornerShape(GatunoRadius.md)
+    val scheme = MaterialTheme.colorScheme
+    return fillMaxWidth()
+        .heightIn(min = MinHeight)
+        .clip(shape)
+        .background(scheme.surfaceContainerHighest)
+        .border(1.dp, scheme.outline, shape)
 }
