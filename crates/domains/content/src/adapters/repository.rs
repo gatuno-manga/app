@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use gatuno_core::{BookId, ErrorCode};
+use gatuno_core::{Ask, BookId, ErrorCode};
 use gatuno_http::{Http, HttpError, endpoint};
 use gatuno_session::Session;
 use gatuno_store::{Database, HasErrorCode, Read, ReadError, Source, read_through};
@@ -57,25 +57,35 @@ impl ServerBooks {
             .ok_or(Failure(HttpError::Malformed))
     }
 
-    async fn load_page(&self, query: &ListQuery) -> Result<Loaded<BookPage>, ContentError> {
+    async fn load_page(
+        &self,
+        query: &ListQuery,
+        ask: Ask,
+    ) -> Result<Loaded<BookPage>, ContentError> {
         let scope = self.cache.scope();
         let read = read_through(
+            (&*self.http, ask),
             || self.fetch_page(query),
-            // A cache that cannot be read counts as nothing cached.
-            || Ok(self.cache.page_for(&scope, query).unwrap_or(None)),
-            // A write that fails is logged by the cache; the page is still good.
-            |page| self.cache.store_page(&scope, page).or(Ok(())),
+            (
+                // A cache that cannot be read counts as nothing cached.
+                || Ok(self.cache.page_for(&scope, query).unwrap_or(None)),
+                // A write that fails is logged by the cache; the page is still good.
+                |page| self.cache.store_page(&scope, page).or(Ok(())),
+            ),
         )
         .await;
         loaded(read)
     }
 
-    async fn load_book(&self, book: &BookId) -> Result<Loaded<Book>, ContentError> {
+    async fn load_book(&self, book: &BookId, ask: Ask) -> Result<Loaded<Book>, ContentError> {
         let scope = self.cache.scope();
         let read = read_through(
+            (&*self.http, ask),
             || self.fetch_book(book),
-            || Ok(self.cache.book_for(&scope, book).unwrap_or(None)),
-            |book| self.cache.store_book(&scope, book).or(Ok(())),
+            (
+                || Ok(self.cache.book_for(&scope, book).unwrap_or(None)),
+                |book| self.cache.store_book(&scope, book).or(Ok(())),
+            ),
         )
         .await;
         loaded(read)
@@ -86,15 +96,17 @@ impl BookRepository for ServerBooks {
     fn list<'port>(
         &'port self,
         query: &'port ListQuery,
+        ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<BookPage>, ContentError>> {
-        Box::pin(self.load_page(query))
+        Box::pin(self.load_page(query, ask))
     }
 
     fn details<'port>(
         &'port self,
         book: &'port BookId,
+        ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<Book>, ContentError>> {
-        Box::pin(self.load_book(book))
+        Box::pin(self.load_book(book, ask))
     }
 
     fn cached(&self, book: &BookId) -> Result<Option<Book>, CacheError> {

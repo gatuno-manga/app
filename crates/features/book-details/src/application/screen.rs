@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use gatuno_content::Order;
-use gatuno_core::BookId;
+use gatuno_core::{Ask, BookId};
 use tokio::runtime::Handle;
 use tokio::sync::{Notify, watch};
 
@@ -67,9 +67,11 @@ impl Screen {
         reorder(&self.shared, order);
     }
 
-    /// The Retry command (`BOOK-R3`, `BOOK-G5`): loads the book again after a failure, or the
-    /// chapters from the start after a failed page or an offline list. Whatever the list says, it
-    /// asks again for what the primary action misses.
+    /// The Retry command (`BOOK-R3`, `BOOK-G5`): loads the book again after a failure, the page
+    /// alone that got no answer, or the chapters from the start after an error of the server or an
+    /// offline list; else a book that is the saved copy. Whatever the list says, it
+    /// asks again for what the primary action misses. It asks the server also while that is known
+    /// to be away.
     pub fn retry(&self) {
         again(&self.shared);
     }
@@ -91,9 +93,9 @@ impl Drop for Screen {
 // publishes what they changed.
 
 /// Fetches the list again from the start.
-fn restart_list(shared: &Arc<Shared>, inner: &mut Inner) {
+fn restart_list(shared: &Arc<Shared>, inner: &mut Inner, ask: Ask) {
     inner.data.list = List::empty();
-    loading::launch(shared, inner, Job::Page(None));
+    loading::launch(shared, inner, Job::Page(None, ask));
 }
 
 fn more(shared: &Arc<Shared>) {
@@ -103,7 +105,7 @@ fn more(shared: &Arc<Shared>) {
         return;
     }
     inner.data.list.paging = Paging::LoadingMore;
-    loading::launch(shared, &mut inner, Job::Page(cursor));
+    loading::launch(shared, &mut inner, Job::Page(cursor, Ask::Saved));
     drop(inner);
     shared.changed.notify_one();
 }
@@ -116,7 +118,7 @@ fn reorder(shared: &Arc<Shared>, order: Order) {
     inner.data.order = order;
     // Before the book is read the first page has not been asked for: it will use the order.
     if inner.data.book.is_some() {
-        restart_list(shared, &mut inner);
+        restart_list(shared, &mut inner, Ask::Saved);
     }
     drop(inner);
     shared.changed.notify_one();
@@ -130,9 +132,13 @@ fn again(shared: &Arc<Shared>) {
     inner.data.rearm();
     Arc::make_mut(&mut inner.data.learned).refresh();
     if inner.data.failure.take().is_some() {
-        loading::launch(shared, &mut inner, Job::Book);
+        loading::launch(shared, &mut inner, Job::Book(Ask::Server));
+    } else if let Some(page) = loading::unanswered_page(&mut inner.data, Ask::Server) {
+        loading::launch(shared, &mut inner, page);
     } else if matches!(inner.data.list.paging, Paging::Failed(_) | Paging::Cached) {
-        restart_list(shared, &mut inner);
+        restart_list(shared, &mut inner, Ask::Server);
+    } else if inner.loader.is_none() && loading::is_book_saved(&inner.data) {
+        loading::launch(shared, &mut inner, Job::Renew);
     }
     drop(inner);
     shared.changed.notify_one();

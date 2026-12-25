@@ -5,7 +5,7 @@ use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 
-use gatuno_core::{RequestScope, UserId};
+use gatuno_core::{Ask, RequestScope, UserId};
 
 use crate::domain::{BookRequest, Draft, Failure, Mark, Page, SubmitError};
 
@@ -23,11 +23,11 @@ pub struct CacheError;
 /// and what is saved is answered, only while that scope is still the one of the session.
 pub trait Requests: Send + Sync + fmt::Debug {
     /// The page `number` (from 1) of the user of `scope`, asked for at `since`. Page 1 falls back
-    /// to every saved request when the server cannot be reached.
+    /// to every saved request when the server does not answer, or is known not to (see [`Ask`]).
     fn page<'port>(
         &'port self,
         scope: &'port RequestScope,
-        asked: (u32, Mark),
+        asked: (u32, Mark, Ask),
     ) -> PortFuture<'port, Result<Page, Failure>>;
 
     /// Creates a request on the server. It is asked for once and never queued.
@@ -58,4 +58,17 @@ pub trait UserChanges: Send + fmt::Debug {
     /// Waits for the next change and gives the user then. It never ends once the session is
     /// gone.
     fn next(&mut self) -> PortFuture<'_, Option<UserId>>;
+}
+
+/// Whether the server answers, as this crate sees it.
+pub trait Server: Send + Sync + fmt::Debug {
+    /// A watcher of the server coming back. A return after it is made is seen by it.
+    fn returns(&self) -> Box<dyn Returns>;
+}
+
+/// The returns of the server, one subscriber's view.
+pub trait Returns: Send + fmt::Debug {
+    /// Waits until the server answers again after it did not. It never ends once the client is
+    /// gone.
+    fn next(&mut self) -> PortFuture<'_, ()>;
 }

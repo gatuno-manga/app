@@ -1,8 +1,10 @@
 //! The content domain crate: the books of the server, cached on this device.
 //!
-//! A book list page and a book's details are each fetched network first and stored; with the
-//! server unreachable the cached copy is returned and the answer says it came from the cache
-//! ([`Origin::Cache`]). Offline, the list holds only the books this device has seen, with local
+//! A book list page and a book's details are each fetched network first and stored; when the
+//! server does not answer the cached copy is returned and the answer says it came from the cache
+//! ([`Origin::Cache`]). A request that times out counts as no answer, and while the server is
+//! known to be away the cached copy comes at once, unless the caller asks for more
+//! ([`gatuno_core::Ask`], #829). Offline, the list holds only the books this device has seen, with local
 //! totals, and accepts the year, type, sensitive-content, tag and author filters; a book never
 //! opened has no offline copy and gives [`ContentError::Offline`], never an empty result.
 //! [`Content::book`] is the read API for the Rust crates that need a book (`progress`,
