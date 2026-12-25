@@ -44,6 +44,17 @@ class CoreImagePathsTest {
         }
 
     @Test
+    fun whether_an_image_is_asked_again_is_what_the_images_object_says() =
+        runTest {
+            images.askAgain = { it == COVER }
+
+            assertTrue(paths.mayAskAgain(COVER))
+            assertFalse(paths.mayAskAgain(ImageResource.Url("/avatars/7.png")))
+            assertTrue(imagePathsOf(core).mayAskAgain(COVER))
+            assertFalse(CoreImagePaths { CoreInit.Failed(InitException.StorageUnavailable()) }.mayAskAgain(COVER))
+        }
+
+    @Test
     fun a_typed_failure_of_the_core_is_thrown_as_it_is() =
         runTest {
             val typed = ImageException.TooLarge()

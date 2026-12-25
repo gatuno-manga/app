@@ -1737,6 +1737,19 @@ above (#378).
   when no other call waits for it: the request runs through
   `Gate::run_cancellable`, while every other command finishes whatever happens
   to its caller.
+- An image that got no answer loads again after a reconnection, on the screen
+  that stayed open (#865). `images` notes each such download with the
+  reachability and the session it had, and the `mayAskAgain` command waits on
+  them: it answers true once per reconnection, so a server that comes and goes
+  gives one request per image on screen each time and no loop, and a timeout on
+  a server that answers gives none. It answers false at once for an image that
+  was answered (refused, too large, not an image, not decodable), and after a
+  change of user. A 502, 503 or 504 counts as no answer. At most
+  `MAX_LIMITED_DOWNLOADS` such images download at once, and one whose slot left
+  the screen gives up its wait. An image of another host has no reachability
+  of its own and waits for the server's. The image atoms make the new request
+  when told, keep their error tile or fallback until the picture is there, and
+  hold no timer, count or reachability.
 - `images` keeps the pin owners of each cover. Only unpinned files count toward
   the 200 MB.
 - The page request takes a page (resource id and source) and answers with a

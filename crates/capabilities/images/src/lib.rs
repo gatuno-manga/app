@@ -17,6 +17,10 @@
 //!
 //! Callers that ask for one image at once share one download. It stops when the last of them
 //! is dropped.
+//!
+//! An image that got no answer may be asked for again after a reconnection, and
+//! [`Images::may_ask_again`] says when. Such downloads run at most [`MAX_LIMITED_DOWNLOADS`] at
+//! once, so a screen full of them does not ask for all at once.
 
 // The modules are public because the crate lints forbid both `pub(crate)` and an unreachable
 // `pub` in a private module; they are hidden from the documentation, and only the items
@@ -29,6 +33,8 @@ pub mod content;
 pub mod flight;
 #[doc(hidden)]
 pub mod index;
+#[doc(hidden)]
+pub mod unanswered;
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -37,7 +43,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
-use gatuno_core::{BookId, ServerOrigin};
+use gatuno_core::{BookId, RequestScope, ServerOrigin};
 use gatuno_http::{Http, HttpError, Reachability};
 use gatuno_store::{Database, Migration, MigrationSet, Migrations, Tier};
 use sha2::{Digest, Sha256};
@@ -46,6 +52,7 @@ use tokio::sync::Semaphore;
 use bound::{Bound, FreeSpace};
 use flight::{Flights, Route};
 use index::{Download, Index, Pinning, Shelf, Stored};
+use unanswered::{Attempt, Unanswered, reconnected};
 
 /// The most bytes one image file may have: 20 MiB. The page cache uses the same value.
 pub const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
@@ -56,11 +63,12 @@ pub const COVER_CAP_BYTES: u64 = 200 * 1024 * 1024;
 /// The most bytes the page cache may have, however much space is free: 512 MB.
 pub const PAGE_CAP_BYTES: u64 = 512 * 1024 * 1024;
 
-/// The most [`Pace::Limited`] pages downloaded at once. Each holds up to [`MAX_FILE_BYTES`] in
+/// The most [`Pace::Limited`] pages downloaded at once, and apart from them the most images asked
+/// for again after they got no answer. Each holds up to [`MAX_FILE_BYTES`] in
 /// memory.
 pub const MAX_LIMITED_DOWNLOADS: usize = 4;
 
-/// The time one [`Pace::Limited`] page may take, redirects and body included, so that a host
+/// The time one download that holds a place may take, redirects and body included, so that a host
 /// that drips its answer cannot hold a place for ever. The wait for a place does not count.
 pub const LIMITED_DEADLINE: Duration = Duration::from_secs(60);
 
@@ -154,6 +162,13 @@ impl ImageResource {
         match self {
             Self::Cover { book_id, .. } => cover_key(book_id),
             Self::Url { source } => format!("url:{source}"),
+        }
+    }
+
+    fn route(&self) -> Route {
+        Route::Image {
+            key: self.key(),
+            source: self.source().to_owned(),
         }
     }
 
@@ -251,6 +266,54 @@ fn missed(error: HttpError) -> ImageError {
     ImageError::Miss
 }
 
+/// A download that failed.
+#[derive(Debug, Clone, Copy)]
+struct Failure {
+    error: ImageError,
+    ending: Ending,
+}
+
+/// How a download that failed ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ending {
+    /// Neither the server nor the other host of the image gave an answer.
+    Silence,
+    /// With an answer, or without a request.
+    Settled,
+}
+
+impl From<HttpError> for Failure {
+    fn from(error: HttpError) -> Self {
+        Self {
+            error: error.into(),
+            ending: ending_of(error),
+        }
+    }
+}
+
+impl From<ImageError> for Failure {
+    fn from(error: ImageError) -> Self {
+        Self {
+            error,
+            ending: Ending::Settled,
+        }
+    }
+}
+
+/// A gateway that answers 502, 503 or 504 says that the server behind it gave no answer, as
+/// `gatuno-http` reads it too.
+const fn ending_of(error: HttpError) -> Ending {
+    match error {
+        HttpError::Offline
+        | HttpError::Transient
+        | HttpError::DeadlineExceeded
+        | HttpError::Status {
+            status: 502..=504, ..
+        } => Ending::Silence,
+        _ => Ending::Settled,
+    }
+}
+
 /// Why a cover could not be pinned, unpinned or removed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum CoverError {
@@ -270,6 +333,9 @@ struct Inner {
     http: Arc<Http>,
     /// The places for the [`Pace::Limited`] downloads.
     limited: Semaphore,
+    /// The places for the images asked for again.
+    again: Semaphore,
+    unanswered: Unanswered,
 }
 
 /// The images capability object, built once by `gatuno-ffi` in tier order.
@@ -298,6 +364,8 @@ impl Images {
                 pages,
                 http,
                 limited: Semaphore::new(MAX_LIMITED_DOWNLOADS),
+                again: Semaphore::new(MAX_LIMITED_DOWNLOADS),
+                unanswered: Unanswered::default(),
             }),
             flights: Arc::default(),
         }
@@ -335,12 +403,25 @@ impl Images {
     /// # Errors
     /// [`ImageError`], only when no file is stored.
     pub async fn path(&self, resource: ImageResource) -> Result<PathBuf, ImageError> {
-        let flight = Route::Image {
-            key: resource.key(),
-            source: resource.source().to_owned(),
-        };
+        let flight = resource.route();
         let inner = Arc::clone(&self.inner);
         self.flights.join(flight, load(inner, resource)).await
+    }
+
+    /// Waits until `resource`, which [`Images::path`] just failed for, may be asked for again:
+    /// `true` once the server answers again after a download that got no answer. It is `true`
+    /// once per reconnection, so an image asked for again at each `true` makes no loop.
+    ///
+    /// It is `false` at once when the image was answered: refused, too large, not an image, or a
+    /// file that does not decode. It is `false` too when the session of the failed download is
+    /// over by then.
+    ///
+    /// The reachability is the one of the server. An image of another host, which has none, waits
+    /// for the server as well: what cut both off is most often the network of the device. When
+    /// only that host was away, nothing here says that it is back.
+    pub async fn may_ask_again(&self, resource: ImageResource) -> bool {
+        let last = self.inner.unanswered.last(&resource.route());
+        goes_on(&self.inner.http, last).await
     }
 
     /// The file of `page` in the page-cache directory: the cached one, or else a download by
@@ -486,8 +567,49 @@ async fn load(inner: Arc<Inner>, resource: ImageResource) -> Result<PathBuf, Ima
         return Ok(path.clone());
     }
     let wanted = (key.as_str(), resource.source());
-    let fetched = fetch(&inner.http, &inner.covers, (wanted, None)).await;
+    let fetched = fetch_image(&inner, resource.route(), wanted).await;
     fetched.or_else(|error| stored.map(|old| old.path).ok_or(error))
+}
+
+/// Whether `last`, a download with no answer, may be repeated, once the server answers again.
+async fn goes_on(http: &Http, last: Option<Attempt>) -> bool {
+    let Some(mut attempt) = last else {
+        return false;
+    };
+    reconnected(&mut attempt.reach).await && attempt.scope.is_current(&http.scope())
+}
+
+/// The download of an image, noted when it gets no answer. One that got none before waits for a
+/// place. It belongs to the session it was asked in: a change of user while it waits drops it.
+async fn fetch_image(
+    inner: &Inner,
+    route: Route,
+    wanted: (&str, &str),
+) -> Result<PathBuf, ImageError> {
+    let scope = inner.http.scope();
+    let last = inner.unanswered.last(&route);
+    let place = match last.filter(|last| last.scope.is_current(&scope)) {
+        // The semaphore is never closed.
+        Some(_) => Some(inner.again.acquire().await.map_err(|_| ImageError::Miss)?),
+        None => None,
+    };
+    let attempt = Attempt {
+        reach: inner.http.reachability(),
+        scope,
+    };
+    let terms = Terms {
+        deadline: place.as_ref().map(|_| LIMITED_DEADLINE),
+        scope: Some(&attempt.scope),
+    };
+    let fetched = fetch(&inner.http, &inner.covers, (wanted, terms)).await;
+    drop(place);
+    match fetched {
+        Err(failure) if failure.ending == Ending::Silence => {
+            inner.unanswered.missed(route, attempt);
+        }
+        _ => inner.unanswered.answered(&route),
+    }
+    fetched.map_err(|failure| failure.error)
 }
 
 /// The cached page, or the download that fills the cache.
@@ -501,21 +623,34 @@ async fn load_page(
     }
     let wanted = (key.as_str(), page.source.as_str());
     match page.pace {
-        Pace::Free => fetch(&inner.http, &inner.pages, (wanted, None)).await,
+        Pace::Free => fetch(&inner.http, &inner.pages, (wanted, Terms::default())).await,
         Pace::Limited => fetch_limited(&inner, wanted).await,
     }
+    .map_err(|failure| failure.error)
 }
 
 /// A download that waits for its place, held until the file is written. The place, or the wait
 /// for one, is given back when the future is dropped.
-async fn fetch_limited(inner: &Inner, wanted: (&str, &str)) -> Result<PathBuf, ImageError> {
+async fn fetch_limited(inner: &Inner, wanted: (&str, &str)) -> Result<PathBuf, Failure> {
     // The semaphore is never closed.
     let place = inner.limited.acquire().await;
     let place = place.map_err(|_| ImageError::Miss)?;
-    let deadline = Some(LIMITED_DEADLINE);
-    let kept = fetch(&inner.http, &inner.pages, (wanted, deadline)).await;
+    let terms = Terms {
+        deadline: Some(LIMITED_DEADLINE),
+        scope: None,
+    };
+    let kept = fetch(&inner.http, &inner.pages, (wanted, terms)).await;
     drop(place);
     kept
+}
+
+/// What bounds a download.
+#[derive(Debug, Clone, Copy, Default)]
+struct Terms<'terms> {
+    /// The time it may take.
+    deadline: Option<Duration>,
+    /// The only session it may run in.
+    scope: Option<&'terms RequestScope>,
 }
 
 /// The one download path: the size limit, the content-type check, then the file in `index`.
@@ -525,24 +660,29 @@ async fn fetch_limited(inner: &Inner, wanted: (&str, &str)) -> Result<PathBuf, I
 async fn fetch(
     http: &Http,
     index: &Index,
-    ((key, source), deadline): ((&str, &str), Option<Duration>),
-) -> Result<PathBuf, ImageError> {
+    ((key, source), terms): ((&str, &str), Terms<'_>),
+) -> Result<PathBuf, Failure> {
     let request = http.get(&target_of(source)).bare().max_body(MAX_FILE_BYTES);
-    let request = match deadline {
+    let request = match terms.deadline {
         Some(total) => request.deadline(total),
+        None => request,
+    };
+    let request = match terms.scope {
+        Some(scope) => request.for_scope(scope),
         None => request,
     };
     let response = request.send().await?;
     let content_type = response.headers().get("content-type");
     let content_type = content_type.and_then(|value| value.to_str().ok());
     if !content::is_image(content_type, response.body()) {
-        return Err(ImageError::NotAnImage);
+        return Err(ImageError::NotAnImage.into());
     }
-    index.keep(Download {
+    let kept = index.keep(Download {
         key,
         source,
         body: response.body(),
-    })
+    });
+    kept.map_err(Failure::from)
 }
 
 /// A source with no scheme is a path of the server, so `http` joins it to the server address.
