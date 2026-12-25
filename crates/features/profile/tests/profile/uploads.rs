@@ -75,6 +75,7 @@ fn two_images_are_sent_one_after_the_other_and_both_are_uploading() {
         assert_eq!(both, (UploadStatus::Uploading, UploadStatus::Uploading));
         assert_eq!(uploads(&api, BANNER).await, 0);
         let state = uploaded(&screen).await;
+        uploaded(&other).await;
         assert_eq!(uploads(&api, BANNER).await, 2);
         assert_eq!(state.identity, known(ANA, NEW));
         // The one that ended well does not take the message of the other away.
