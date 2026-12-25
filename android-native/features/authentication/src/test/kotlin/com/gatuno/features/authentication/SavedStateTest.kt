@@ -4,6 +4,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.MfaSettingsPhase
+import com.gatuno.core.ffi.ReturnTarget
+import com.gatuno.testing.fakes.mfaSettings
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -11,7 +14,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** What an Activity writes to its saved state: the email, and no password. */
+/** What an Activity writes to its saved state: the email, and no password, code or secret. */
 @RunWith(RobolectricTestRunner::class)
 class SavedStateTest {
     @get:Rule
@@ -39,9 +42,36 @@ class SavedStateTest {
             else -> value.toString()
         }
 
-    private fun show(destination: Destination) {
-        val fixture = AuthenticationFixture(destination)
-        fixture.show(rule)
+    private fun show(destination: Destination) =
+        AuthenticationFixture(destination).also {
+            it.show(rule)
+        }
+
+    @Test
+    fun `the challenge saves its return target and not the code, and no field for a token`() {
+        show(Destination.MfaChallenge(ReturnTarget.Profile))
+        rule.type(CODE_LABEL, "4F7A0-92CD1")
+
+        val saved = saved()
+
+        assertTrue(saved, "PROFILE" in saved)
+        assertFalse("4F7A0-92CD1" in saved)
+        assertFalse(saved, saved.contains("token", ignoreCase = true))
+    }
+
+    @Test
+    fun `the MFA page saves no secret, link, backup code or typed code`() {
+        val fixture = show(Destination.MfaSettings)
+        val fake = fixture.settings
+        fake.script.state = mfaSettings(MfaSettingsPhase.Setup)
+        rule.type(CODE_LABEL, "271828")
+        val setup = saved()
+        assertTrue(listOf(fake.secret, "otpauth", "JBSW", "271828").none { it in setup })
+
+        fake.script.state = mfaSettings(MfaSettingsPhase.BackupCodes)
+        rule.waitForIdle()
+        val codes = saved()
+        assertTrue(fake.codes.none { it in codes })
     }
 
     @Test

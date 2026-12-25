@@ -12,17 +12,25 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.FormActivity
+import com.gatuno.core.ffi.MfaChallengeFailure
+import com.gatuno.core.ffi.MfaChallengeOutcome
+import com.gatuno.core.ffi.MfaSettingsPhase
 import com.gatuno.core.ffi.SignInFailure
+import com.gatuno.core.ffi.SignInNotice
 import com.gatuno.core.ffi.SignInOutcome
 import com.gatuno.core.ffi.SignUpOutcome
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.HomeRoute
+import com.gatuno.featureapi.route.MfaChallengeRoute
+import com.gatuno.featureapi.route.MfaSettingsRoute
 import com.gatuno.featureapi.route.SignInRoute
 import com.gatuno.featureapi.route.SignUpRoute
+import com.gatuno.testing.fakes.idleChallenge
 import com.gatuno.testing.fakes.idleSignIn
 import com.gatuno.testing.fakes.idleSignUp
+import com.gatuno.testing.fakes.mfaSettings
 import com.gatuno.testing.stringRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -52,6 +60,8 @@ class AutofillTest {
                         composable<HomeRoute> {}
                         composable<SignInRoute> { SignInScreen(context, returnTo = null) }
                         composable<SignUpRoute> { SignUpScreen(context, returnTo = null) }
+                        composable<MfaChallengeRoute> { MfaChallengeScreen(context, returnTo = null) }
+                        composable<MfaSettingsRoute> { MfaSettingsScreen(context, fixture.apps) }
                     }
                 }
             }
@@ -242,5 +252,62 @@ class AutofillTest {
 
         rule.onNodeWithText(stringRes(R.string.authentication_form_account_created)).assertExists()
         assertEquals(1, script.commands.size)
+    }
+
+    private val expired get() = stringRes(R.string.authentication_mfa_error_challenge_expired)
+
+    /** Sign-in with the challenge above it, as the shell stacks them. */
+    private fun signInThenChallenge() {
+        fixture.navigator.onOpen = { controller.navigate(MfaChallengeRoute()) }
+        fixture.navigator.onBack = { controller.popBackStack() }
+        signIn(SignInOutcome.MfaRequired)
+        rule.type(CODE_LABEL, CODE)
+    }
+
+    @Test
+    fun `an expired challenge goes back to the sign-in, which tells it once`() {
+        signInThenChallenge()
+        fixture.signIn.notice = SignInNotice.CHALLENGE_EXPIRED
+        val script = fixture.challenge.script
+        script.answer("verify") {
+            script.state =
+                idleChallenge().copy(outcome = MfaChallengeOutcome.Failed(MfaChallengeFailure.Expired))
+        }
+        rule.tap(R.string.authentication_mfa_verify_button)
+
+        assertEquals(1, fixture.navigator.backs)
+        assertEquals(1, script.closeCount)
+        rule.onNodeWithText(expired).assertExists()
+        assertEquals(1, fixture.authentication.signInScreens.size)
+        assertEquals(listOf("commit"), autofill.asked.filter { it == "commit" })
+    }
+
+    @Test
+    fun `a verified code is not offered to the password manager`() {
+        signInThenChallenge()
+        fixture.navigator.onSignedIn = { repeat(2) { controller.popBackStack() } }
+        val script = fixture.challenge.script
+        script.answer("verify") { script.state = idleChallenge().copy(outcome = MfaChallengeOutcome.SignedIn) }
+        rule.tap(R.string.authentication_mfa_verify_button)
+
+        assertEquals(1, fixture.navigator.signedIn.size)
+        // The one save is of the password.
+        assertEquals(1, autofill.asked.count { it == "commit" })
+        assertEquals("cancel", autofill.asked.last())
+    }
+
+    @Test
+    fun `back from a set-up stays on the page after another app was in front`() {
+        show(MfaSettingsRoute)
+        val script = fixture.settings.script
+        script.state = mfaSettings(MfaSettingsPhase.Setup)
+        rule.waitForIdle()
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+
+        assertEquals(listOf("cancelSetup"), script.commands.map { it.name })
+        assertEquals(0, script.closeCount)
     }
 }

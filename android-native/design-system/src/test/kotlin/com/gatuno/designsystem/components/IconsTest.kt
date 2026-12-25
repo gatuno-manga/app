@@ -25,6 +25,12 @@ class IconsTest {
             FileTextIcon,
             UserIcon,
             ActionIcons.Add,
+            ActionIcons.Edit,
+            ActionIcons.Gallery,
+            ActionIcons.Camera,
+            ActionIcons.OpenApp,
+            ActionIcons.Copy,
+            ActionIcons.Share,
             EyeIcon,
             EyeOffIcon,
         )
