@@ -19,9 +19,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.gatuno.core.ffi.Connection
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.Cover
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.ErrorCode
+import com.gatuno.core.ffi.GlobalState
+import com.gatuno.core.ffi.GlobalStateListener
 import com.gatuno.core.ffi.Guard
 import com.gatuno.core.ffi.LaunchIntent
 import com.gatuno.core.ffi.Mounting
@@ -34,6 +38,7 @@ import com.gatuno.core.ffi.Standing
 import com.gatuno.core.ffi.StartDestination
 import com.gatuno.core.ffi.Subscription
 import com.gatuno.core.ids.BookId
+import com.gatuno.core.stream.globalState
 import com.gatuno.core.stream.navigationState
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
@@ -82,6 +87,10 @@ internal class WatchedApp(
     private val listeners = mutableListOf<NavigationListener>()
     val opens = mutableListOf<Destination>()
     val signedIns = mutableListOf<ReturnTarget?>()
+    private val globalListeners = mutableListOf<GlobalStateListener>()
+    var globalCurrent: GlobalState = GLOBAL
+    var popFallbackReads = 0
+        private set
     var signInClosedCalls = 0
         private set
 
@@ -98,6 +107,25 @@ internal class WatchedApp(
         listeners += listener
         listener.value(current)
         return FakeSubscription()
+    }
+
+    override fun subscribeGlobalState(listener: GlobalStateListener): Subscription {
+        globalListeners += listener
+        listener.value(globalCurrent)
+        return FakeSubscription()
+    }
+
+    var failPopFallback = false
+
+    override fun popFallback(): Destination {
+        popFallbackReads += 1
+        if (failPopFallback) throw ErrorCode.ChangingServer()
+        return Destination.Home
+    }
+
+    fun tellGlobal(next: GlobalState) {
+        globalCurrent = next
+        globalListeners.forEach { it.value(next) }
     }
 
     override fun open(asked: Destination): Destination {
@@ -124,6 +152,9 @@ internal class WatchedApp(
         listeners.forEach { it.value(next) }
     }
 }
+
+/** Online, no fatal error: a test changes what it needs with `copy`. */
+internal val GLOBAL = GlobalState(Connection.ONLINE, null, Destination.DownloadRules)
 
 /** Home, no cover, signed in, no server change: a test changes what it needs with `copy`. */
 internal val NAV = NavigationState(StartDestination.HOME, Cover.CLEAR, Standing.SignedIn, ServerChange.IDLE)
@@ -208,7 +239,8 @@ internal class ShellFixture(
         modifier: Modifier = Modifier,
         options: ShellOptions = ShellOptions(),
     ) {
-        val deps = remember { ShellDeps(core, registry, FakeTable, core.app().navigationState()) }
+        val deps =
+            remember { ShellDeps(core, registry, FakeTable, core.app().navigationState(), core.app().globalState()) }
         val wired =
             remember(options) {
                 ShellOptions(options.covers, options.dropSavedNavigation) {

@@ -6,6 +6,7 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph
 import androidx.navigation.NavHostController
 import com.gatuno.featureapi.route.Route
+import com.gatuno.featureapi.route.WelcomeRoute
 
 /** The route of the root entry that holds the tab area; it is not a destination of the app crate. */
 internal const val TABS_ROUTE = "shell/tabs"
@@ -30,6 +31,16 @@ internal data class ShellStacks(
 
     /** Whether the root still holds the entry [id]. */
     fun rootHolds(id: String): Boolean = of(root).any { it.id == id }
+
+    /**
+     * Whether a back request now has nothing to pop and the screen shown is not the root of a tab
+     * (`READ-R4`): the only entry of the root is a destination outside the tabs. The welcome
+     * screen is the first screen of the app and has no fallback to go to: back leaves the app.
+     */
+    fun needsFallback(rootEntries: List<NavBackStackEntry>): Boolean {
+        val only = rootEntries.filter { it.destination !is NavGraph }.singleOrNull() ?: return false
+        return only.destination.route != TABS_ROUTE && routeOf(only) !is WelcomeRoute
+    }
 
     /** The stack of the tab that is selected. */
     fun current(): NavHostController = tabs[selected.intValue]

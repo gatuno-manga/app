@@ -1969,7 +1969,7 @@ It does not edit this table: #494 removes the answered rows.
 | The minimum interval between two sync runs and the retry backoff; #568 proposes 30 s, and 30 s doubling up to 5 min | the author, in the review of #568 | the sync triggers (#568) |
 | The maximum size per image file; v0.4.1 has no limit | the author, on #375; #545 uses the same value | the cover store (#375), the page cache (#545) |
 | What raises the fatal error state after start | the author, on #571, written in "The app tier" | the global states (#571) |
-| Whether the fatal error screen needs Retry or a log export beside the button to home | the author, on #571 and #593 | the error screen (#593) |
+| Whether the fatal error screen needs Retry or a log export. Decided in #593: it shows the message only, with no button to home (the state never clears, so home would reveal nothing) and no back arrow; system Back is not swallowed and leaves the app, so the user is never trapped. Retry and log export stay open | the author, on #571 and #593 | the error screen (#593) |
 | Whether system and user CAs replace the certificates feature | spike #433/#434 | `certificates` |
 | Where the one global trust prompt at a time (`CERT-C11`, `CERT-O3`) goes, if the feature is kept | spike #433/#434; noted on #571 | `certificates` |
 | Whether the certificate trust list survives a server change, as it does in v0.4.1 | the author, with #434; noted on #552 | the survivors test |

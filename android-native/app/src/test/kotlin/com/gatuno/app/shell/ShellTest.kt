@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.gatuno.app.ComposeHostRule
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.GlobalState
 import com.gatuno.core.ffi.NavigationState
 import com.gatuno.core.ffi.ReturnTarget
 import org.junit.Rule
@@ -68,6 +69,11 @@ internal abstract class ShellTest {
 
     protected fun tell(next: NavigationState) {
         compose.runOnUiThread { app.tell(next) }
+        compose.waitForIdle()
+    }
+
+    protected fun tellGlobal(next: GlobalState) {
+        compose.runOnUiThread { app.tellGlobal(next) }
         compose.waitForIdle()
     }
 
