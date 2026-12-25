@@ -1,6 +1,5 @@
 package com.gatuno.features.reader
 
-import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -26,7 +25,7 @@ class ReaderFeature : FeatureEntry {
 
 /**
  * The reader destination: its ViewModel is the one of the back-stack entry, and Back is the
- * system Back the shell applies (it pops, or goes home when nothing can pop, #398). The frame
+ * navigator's, which the shell applies like the system Back. The frame
  * starts no forward navigation.
  */
 @Composable
@@ -34,7 +33,7 @@ private fun ReaderScreenHost(context: ScreenContext) {
     val viewModel = screenViewModel<ReaderRoute, ReaderViewModel>(context.core, ::ReaderViewModel)
     val state by viewModel.state.collectAsState()
     val theme by viewModel.theme.collectAsState()
-    val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
-    val actions = remember(viewModel, dispatcher) { ReaderActions(viewModel::retry) { dispatcher?.onBackPressed() } }
+    val navigator = context.navigator
+    val actions = remember(viewModel, navigator) { ReaderActions(viewModel::retry, navigator::back) }
     ReaderFrame(state = state, theme = theme, actions = actions, slots = ReaderSlots())
 }

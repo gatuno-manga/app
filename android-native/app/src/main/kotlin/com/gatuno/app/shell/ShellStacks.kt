@@ -1,0 +1,72 @@
+package com.gatuno.app.shell
+
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraph
+import androidx.navigation.NavHostController
+import com.gatuno.featureapi.route.Route
+
+/** The route of the root entry that holds the tab area; it is not a destination of the app crate. */
+internal const val TABS_ROUTE = "shell/tabs"
+
+/**
+ * The stacks of the shell: the root `NavController`, which holds the tab area and the
+ * destinations mounted outside the tabs, and one per tab, plus the selected tab and the "tab
+ * reselected" counters. The stacks are those of navigation-compose.
+ */
+internal data class ShellStacks(
+    val root: NavHostController,
+    val tabs: List<NavHostController>,
+    val tabRoots: List<Route>,
+    val selected: MutableIntState,
+    val reselections: SnapshotStateList<Int>,
+) {
+    val all: List<NavHostController> get() = listOf(root) + tabs
+
+    /** The entries of [controller] without the graph entries, bottom first. */
+    fun of(controller: NavHostController): List<NavBackStackEntry> =
+        controller.currentBackStack.value.filter { it.destination !is NavGraph }
+
+    /** Whether the root still holds the entry [id]. */
+    fun rootHolds(id: String): Boolean = of(root).any { it.id == id }
+
+    /** The stack of the tab that is selected. */
+    fun current(): NavHostController = tabs[selected.intValue]
+
+    /** The entry the user is looking at: the top of the root above the tabs, else of the selected tab. */
+    fun shown(): NavBackStackEntry? {
+        val rootStack = of(root)
+        return if (rootStack.size > 1) rootStack.last() else of(current()).lastOrNull()
+    }
+
+    /** Pops the root down to the tab area, so a destination of a tab can be shown. */
+    fun showTabs() {
+        root.popBackStack(TABS_ROUTE, inclusive = false)
+    }
+
+    fun popToRoot(index: Int) {
+        val controller = tabs[index]
+        repeat((of(controller).size - 1).coerceAtLeast(0)) { controller.popBackStack() }
+    }
+
+    /**
+     * Removes the entries of [controller] that [doomed] picks, never its first, and answers their
+     * ids. Navigation-compose can only pop from the top, so it pops down to the first one and pushes
+     * the survivors again: a survivor above a removed entry is rebuilt from the route it was opened
+     * with, and its ViewModel state with it.
+     */
+    fun remove(
+        controller: NavHostController,
+        doomed: (NavBackStackEntry) -> Boolean,
+    ): Set<String> {
+        val entries = of(controller)
+        val gone = entries.drop(1).filter(doomed)
+        if (gone.isEmpty()) return emptySet()
+        val first = entries.indexOf(gone.first())
+        val survivors = entries.drop(first).filterNot { it in gone }.mapNotNull(::routeOf)
+        repeat(entries.size - first) { controller.popBackStack() }
+        survivors.forEach { controller.navigate(it) }
+        return gone.mapTo(mutableSetOf()) { it.id }
+    }
+}
