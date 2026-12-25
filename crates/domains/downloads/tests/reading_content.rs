@@ -174,7 +174,10 @@ fn a_chapter_the_engine_downloaded_opens_with_the_manifest_content_stored() {
 fn the_pin_of_a_download_keeps_the_book_and_its_manifest_past_the_retention() {
     on_runtime(async {
         let world = world().await;
-        world.covers.pin(&book(AKIRA), "download").expect("pin");
+        world
+            .covers
+            .pin(&book(AKIRA), "download:guest")
+            .expect("pin");
         world.age_book(100);
         let evicted = world.covers.evict_stale(SystemTime::now()).expect("evict");
         assert_eq!(evicted, 0);

@@ -10,12 +10,19 @@ use tokio::sync::watch;
 use crate::application::watch::{Reader, Watch};
 use crate::domain::{
     Catalog, CatalogPage, Change, DownloadError, Event, FileName, FileRecord, Files, Finished,
-    Record, Records, Request, Selection, State, StoreFailure, Summary, Totals, Work, event,
+    Owner, Record, Records, Request, Selection, State, StoreFailure, Summary, Totals, Work, event,
     request,
 };
 
-/// Whose pin the cover of a downloaded book carries (`DOWN-C19`).
-pub(super) const PIN_OWNER: &str = "download";
+/// The one pin key every download carried before the pins were per owner (#766): a release of it
+/// would have dropped the cover for every user, so the reconcile lets it go.
+pub(super) const LEGACY_PIN: &str = "download";
+
+/// Whose pin the cover of a downloaded book carries (`DOWN-C19`): one key per owner, so that the
+/// last download of one user does not unpin a book another user still has downloads of (#766).
+pub(super) fn pin_key(owner: &Owner) -> String {
+    format!("{LEGACY_PIN}:{}", owner.as_text())
+}
 
 /// What the object is built over.
 #[derive(Debug, Clone)]
@@ -98,8 +105,9 @@ impl Downloads {
     /// fit is left as it is. Downloading a whole book queues every chapter the server lists,
     /// loaded or not, by paging the chapter list of `content` (`DOWN-C3`).
     ///
-    /// The files of a download that is removed go with it, and so does the pin of the cover
-    /// of its book when it was the last. A transfer of that chapter that is still running finds
+    /// The files of a download that is removed go with it, unless another owner has a record of
+    /// the chapter, whose files they are too (#765), and so does the pin of the cover of its book
+    /// when it was the last of the owner. A transfer of that chapter that is still running finds
     /// its record gone and drops its work.
     ///
     /// # Errors
@@ -223,9 +231,10 @@ impl Downloads {
                 .book_of(chapter)?
                 .ok_or(DownloadError::UnknownChapter)?,
         };
+        let key = pin_key(&self.ports.records.owner());
         self.ports
             .covers
-            .pin(&book, PIN_OWNER)
+            .pin(&book, &key)
             .map_err(|_| StoreFailure)?;
         // A sign-out or a change of user wipes the books and the covers without this lock. If it
         // ran between the lookup and the pin, the pin landed on a book that is gone and a record
@@ -264,15 +273,22 @@ impl Downloads {
 
     /// Releases the pin of a request that lost its book, and fails it with `cause`.
     fn give_back(&self, book: &BookId, cause: DownloadError) -> Result<Record, DownloadError> {
-        let unpinned = self.ports.covers.unpin(book, PIN_OWNER);
+        let key = pin_key(&self.ports.records.owner());
+        let unpinned = self.ports.covers.unpin(book, &key);
         unpinned.map_err(|_| StoreFailure)?;
         Err(cause)
     }
 
     fn remove(&self, chapter: &ChapterId, current: Option<Record>) -> Result<(), DownloadError> {
         self.ports.records.remove(chapter)?;
-        self.ports.files.remove_chapter(chapter);
+        self.sweep_files(chapter);
         current.map_or(Ok(()), |record| release(&self.ports, &record.book))
+    }
+
+    /// The files are the chapter's, shared by the records of every owner that has one (#765).
+    fn sweep_files(&self, chapter: &ChapterId) {
+        let held = self.held_by_anyone(chapter);
+        (!held).then(|| self.ports.files.remove_chapter(chapter));
     }
 
     /// Moves a chapter on an event of the engine and returns the state it is in now.
@@ -535,10 +551,8 @@ fn recorded(records: &dyn Records, book: &BookId) -> Result<Vec<ChapterId>, Down
 /// Unpins the cover of a book when its last download is gone.
 fn release(ports: &Ports, book: &BookId) -> Result<(), DownloadError> {
     if ports.records.of_book(book)?.is_empty() {
-        ports
-            .covers
-            .unpin(book, PIN_OWNER)
-            .map_err(|_| StoreFailure)?;
+        let key = pin_key(&ports.records.owner());
+        ports.covers.unpin(book, &key).map_err(|_| StoreFailure)?;
     }
     Ok(())
 }

@@ -30,6 +30,12 @@ use crate::domain::{
 /// never reused, so a book turned off and on again is another one), `baseline` says whether the
 /// chapters that existed at the turn-on are recorded and `checked` orders the books for the check,
 /// 0 for never; `downloads_seen` is the ledger of the chapters seen, which goes with its book.
+///
+/// Version 4 lets two owners hold the same chapter (#765): the key of `downloads_chapters` is
+/// `(owner, chapter_id)`, not the chapter alone, and `downloads_files` hangs off the `seq` of its
+/// record. The files on disk stay keyed by chapter, shared by the records that name it, so the
+/// code deletes them only when no owner has a record left. The tables are rebuilt with their rows
+/// and `seq` kept, files first, since the parent may not be dropped under a child that cascades.
 pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
@@ -72,6 +78,43 @@ pub const MIGRATIONS: &[Migration] = &[
               auto_seq INTEGER NOT NULL REFERENCES downloads_auto (seq) ON DELETE CASCADE, \
               chapter_id TEXT NOT NULL, \
               PRIMARY KEY (auto_seq, chapter_id));",
+    },
+    Migration {
+        version: 4,
+        sql: "CREATE TABLE downloads_chapters_next (\
+              seq INTEGER PRIMARY KEY AUTOINCREMENT, \
+              chapter_id TEXT NOT NULL, \
+              book_id TEXT NOT NULL, \
+              state TEXT NOT NULL CHECK (state IN \
+                  ('queued', 'running', 'paused', 'failed', 'done')), \
+              waiting TEXT CHECK (waiting IN ('unmetered_network', 'connection')), \
+              failure TEXT CHECK (failure IN \
+                  ('sign_in_again', 'storage_full', 'not_found', 'timed_out', 'server', 'unknown')), \
+              files_finished INTEGER NOT NULL DEFAULT 0, \
+              files_planned INTEGER NOT NULL DEFAULT 0, \
+              owner TEXT NOT NULL DEFAULT 'guest', \
+              UNIQUE (owner, chapter_id), \
+              CHECK (waiting IS NULL OR state = 'queued'), \
+              CHECK ((state = 'failed') = (failure IS NOT NULL))); \
+          INSERT INTO downloads_chapters_next \
+              (seq, chapter_id, book_id, state, waiting, failure, files_finished, files_planned, owner) \
+              SELECT seq, chapter_id, book_id, state, waiting, failure, files_finished, \
+                     files_planned, owner FROM downloads_chapters; \
+          CREATE TABLE downloads_files_next (\
+              record_seq INTEGER NOT NULL REFERENCES downloads_chapters_next (seq) ON DELETE CASCADE, \
+              position INTEGER NOT NULL, \
+              name TEXT NOT NULL, \
+              length INTEGER CHECK (length IS NULL OR length >= 0), \
+              PRIMARY KEY (record_seq, name)); \
+          INSERT INTO downloads_files_next (record_seq, position, name, length) \
+              SELECT c.seq, f.position, f.name, f.length FROM downloads_files f \
+              JOIN downloads_chapters c ON c.chapter_id = f.chapter_id; \
+          DROP TABLE downloads_files; \
+          DROP TABLE downloads_chapters; \
+          ALTER TABLE downloads_chapters_next RENAME TO downloads_chapters; \
+          ALTER TABLE downloads_files_next RENAME TO downloads_files; \
+          CREATE INDEX downloads_chapters_book ON downloads_chapters (book_id); \
+          CREATE INDEX downloads_chapters_owner ON downloads_chapters (owner);",
     },
 ];
 
@@ -140,9 +183,12 @@ fn assemble(chapter: &str, book: &str, state: Option<State>) -> Option<Record> {
 }
 
 fn with_files(connection: &Connection, mut record: Record) -> rusqlite::Result<Record> {
-    let sql = "SELECT name, length FROM downloads_files WHERE chapter_id = ?1 ORDER BY position";
+    let sql = "SELECT f.name, f.length FROM downloads_files f \
+               JOIN downloads_chapters c ON c.seq = f.record_seq \
+               WHERE c.chapter_id = ?1 AND c.owner = ?2 ORDER BY f.position";
     let mut statement = connection.prepare_cached(sql)?;
-    let rows = statement.query_map([record.chapter.as_str()], |each| {
+    let keys = [record.chapter.as_str(), record.owner.as_text()];
+    let rows = statement.query_map(keys, |each| {
         Ok((each.get::<_, String>(0)?, each.get::<_, Option<i64>>(1)?))
     })?;
     let pairs = rows.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -167,22 +213,20 @@ fn failed(cause: &rusqlite::Error) -> StoreFailure {
 
 fn write(connection: &mut Connection, record: &Record) -> rusqlite::Result<()> {
     let transaction = connection.transaction()?;
-    upsert(&transaction, record)?;
-    transaction.execute(
-        "DELETE FROM downloads_files WHERE chapter_id = ?1",
-        [record.chapter.as_str()],
-    )?;
-    insert_files(&transaction, record)?;
+    let seq = upsert(&transaction, record)?;
+    transaction.execute("DELETE FROM downloads_files WHERE record_seq = ?1", [seq])?;
+    insert_files(&transaction, (seq, record))?;
     transaction.commit()
 }
 
-fn upsert(connection: &Connection, record: &Record) -> rusqlite::Result<()> {
+/// Writes the row of the record, and answers its `seq`.
+fn upsert(connection: &Connection, record: &Record) -> rusqlite::Result<i64> {
     let columns = encode(record.state);
     let sql = "INSERT INTO downloads_chapters \
                (chapter_id, book_id, state, waiting, failure, files_finished, files_planned, owner) \
                VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) \
-               ON CONFLICT (chapter_id) DO UPDATE SET book_id = ?2, state = ?3, waiting = ?4, \
-               failure = ?5, files_finished = ?6, files_planned = ?7, owner = ?8";
+               ON CONFLICT (owner, chapter_id) DO UPDATE SET book_id = ?2, state = ?3, waiting = ?4, \
+               failure = ?5, files_finished = ?6, files_planned = ?7";
     connection.execute(
         sql,
         (
@@ -196,11 +240,15 @@ fn upsert(connection: &Connection, record: &Record) -> rusqlite::Result<()> {
             record.owner.as_text(),
         ),
     )?;
-    Ok(())
+    connection.query_row(
+        "SELECT seq FROM downloads_chapters WHERE chapter_id = ?1 AND owner = ?2",
+        [record.chapter.as_str(), record.owner.as_text()],
+        |row| row.get(0),
+    )
 }
 
-fn insert_files(connection: &Connection, record: &Record) -> rusqlite::Result<()> {
-    let sql = "INSERT INTO downloads_files (chapter_id, position, name, length) \
+fn insert_files(connection: &Connection, (seq, record): (i64, &Record)) -> rusqlite::Result<()> {
+    let sql = "INSERT INTO downloads_files (record_seq, position, name, length) \
                VALUES (?1, ?2, ?3, ?4)";
     let mut statement = connection.prepare_cached(sql)?;
     let positions = (0_u32..).zip(&record.files);
@@ -209,12 +257,7 @@ fn insert_files(connection: &Connection, record: &Record) -> rusqlite::Result<()
             .length
             .map(|count| i64::try_from(count.get()).unwrap_or(i64::MAX));
         statement
-            .execute((
-                record.chapter.as_str(),
-                position,
-                each.name.as_str(),
-                length,
-            ))
+            .execute((seq, position, each.name.as_str(), length))
             .map(drop)
     })
 }

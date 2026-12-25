@@ -10,6 +10,7 @@ import androidx.work.testing.TestListenableWorkerBuilder
 import com.gatuno.app.startup.FakeCoreStart
 import com.gatuno.core.ffi.InitException
 import com.gatuno.core.ffi.QueueEnd
+import com.gatuno.core.ffi.Work
 import com.gatuno.core.start.CoreInit
 import com.gatuno.testing.FakeCore
 import kotlinx.coroutines.CoroutineStart
@@ -95,5 +96,30 @@ class DownloadsWorkerTest {
             work.cancelAndJoin()
 
             assertEquals(listOf("runQueue", "stop"), downloads.calls)
+        }
+
+    @Test
+    fun a_chapter_that_became_ready_as_the_run_returned_is_run_in_the_same_work() =
+        runTest {
+            start.answer(CoreInit.Ready(core))
+            downloads.finish(QueueEnd.DRAINED)
+            downloads.workNow = Work.PENDING
+            downloads.afterRun = { scripted ->
+                scripted.workNow = if (scripted.calls.count { it == "runQueue" } < 2) Work.PENDING else Work.IDLE
+            }
+
+            assertEquals(Result.success(), worker().doWork())
+            assertEquals(listOf("runQueue", "runQueue"), downloads.calls)
+        }
+
+    @Test
+    fun a_queue_that_keeps_refilling_is_handed_back_to_work_manager() =
+        runTest {
+            start.answer(CoreInit.Ready(core))
+            downloads.finish(QueueEnd.DRAINED)
+            downloads.afterRun = { it.workNow = Work.PENDING }
+
+            assertEquals(Result.retry(), worker().doWork())
+            assertEquals(4, downloads.calls.count { it == "runQueue" })
         }
 }

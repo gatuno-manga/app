@@ -123,7 +123,7 @@ fn the_cover_is_pinned_with_the_first_download_of_a_book_and_released_with_the_l
     apply(&fixture, Request::Download, &both).expect("queued");
     assert_eq!(
         fixture.pins.held(),
-        vec![(AKIRA.to_owned(), "download".to_owned())]
+        vec![(AKIRA.to_owned(), "download:guest".to_owned())]
     );
     apply(&fixture, Request::Delete, &one(1)).expect("deleted");
     assert_eq!(fixture.pins.held().len(), 1);

@@ -212,11 +212,14 @@ fn a_resumed_chapter_is_not_done_until_its_lost_files_are_complete_again() {
 fn reconcile_pins_the_cover_of_every_book_with_a_record() {
     let fixture = shelved();
     fixture.queue(&[1]);
-    fixture.pins.unpin(&book(AKIRA), "download").expect("unpin");
+    fixture
+        .pins
+        .unpin(&book(AKIRA), "download:guest")
+        .expect("unpin");
     assert!(fixture.pins.held().is_empty());
     reconciled(&fixture);
     assert_eq!(
         fixture.pins.held(),
-        vec![(AKIRA.to_owned(), "download".to_owned())]
+        vec![(AKIRA.to_owned(), "download:guest".to_owned())]
     );
 }
