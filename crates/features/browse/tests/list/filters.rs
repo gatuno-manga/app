@@ -335,19 +335,45 @@ fn a_tag_is_included_or_excluded_never_both_and_each_value_is_held_once() {
 }
 
 #[test]
-fn a_year_the_server_refuses_is_no_year() {
+fn a_year_the_server_refuses_is_no_year_and_the_sheet_says_which() {
     run(async {
         let harness = open().await;
-        for (asked, held) in [
-            (Some(0), None),
-            (Some(1), Some(1)),
-            (Some(9999), Some(9999)),
-            (Some(10_000), None),
-            (None, None),
+        for (asked, held, refused) in [
+            (Some(0), None, Some(0)),
+            (Some(1), Some(1), None),
+            (Some(9999), Some(9999), None),
+            (Some(10_000), None, Some(10_000)),
+            (None, None, None),
         ] {
             draft(&harness, &[FilterEdit::Year(asked)]).await;
-            assert_eq!(sheet(&harness).draft.year, held, "{asked:?}");
+            let open = sheet(&harness);
+            assert_eq!(open.draft.year, held, "{asked:?}");
+            assert_eq!(open.refused_year, refused, "{asked:?}");
         }
+    });
+}
+
+#[test]
+fn a_refused_year_stays_until_the_year_changes_or_the_draft_goes() {
+    run(async {
+        let harness = open().await;
+        let refused = || sheet(&harness).refused_year;
+        draft(&harness, &[FilterEdit::Year(Some(0)), manga()]).await;
+        assert_eq!(refused(), Some(0), "another edit leaves it");
+        harness.screen.clear_filters();
+        assert_eq!(refused(), None);
+        draft(&harness, &[FilterEdit::Year(Some(0))]).await;
+        harness.screen.cancel_filters();
+        harness.screen.open_filters();
+        assert_eq!(refused(), None);
+        draft(&harness, &[FilterEdit::Year(Some(10_000)), manga()]).await;
+        harness.screen.apply_filters();
+        idle().await;
+        let asked = harness.server.requests();
+        let last = asked.last().expect("a request");
+        assert_eq!((last.publication, last.types.len()), (None, 1));
+        harness.screen.open_filters();
+        assert_eq!(refused(), None);
     });
 }
 
