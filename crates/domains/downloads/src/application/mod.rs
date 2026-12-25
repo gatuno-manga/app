@@ -24,4 +24,4 @@ pub use crate::application::engine::{AlreadyRunning, Drain, Drained, Engine, Gea
 pub use crate::application::operations::Cancelled;
 pub use crate::application::reading::Reading;
 pub use crate::application::reconcile::Reconciled;
-pub use crate::application::watch::Watch;
+pub use crate::application::watch::{Changes, Watch};

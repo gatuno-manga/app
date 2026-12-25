@@ -13,6 +13,25 @@ use tokio::sync::watch;
 /// How a handle reads its value; `None` when the store could not answer.
 pub(super) type Reader<T> = Arc<dyn Fn() -> Option<T> + Send + Sync>;
 
+/// Wakes at every write, whatever it changed: for a caller that reads the values by itself.
+///
+/// A [`Watch`] tells of a value that differs from the one it last gave. A caller that reads the
+/// store on its own can have seen another value in between, and would not be told of the change
+/// back.
+#[derive(Debug, Clone)]
+pub struct Changes(watch::Receiver<u64>);
+
+impl Changes {
+    pub(super) const fn new(revision: watch::Receiver<u64>) -> Self {
+        Self(revision)
+    }
+
+    /// Waits for a write after the last one told. `None` when the object is gone.
+    pub async fn changed(&mut self) -> Option<()> {
+        self.0.changed().await.ok()
+    }
+}
+
 /// A watchable value: the current one at any time, and the next one when it changes.
 #[derive(Clone)]
 pub struct Watch<T> {

@@ -18,7 +18,7 @@ use tokio::task::AbortHandle;
 use tokio::time::Instant;
 
 use crate::application::downloads::Downloads;
-use crate::application::watch::{Reader, Watch};
+use crate::application::watch::{Changes, Reader, Watch};
 use crate::domain::{
     BATCH, Baseline, DownloadError, Known, Ledger, Link, Listed, Listing, ListingError, Listings,
     Reach, Recorded, Scopes, Setting, SignalWatch, Signals, Standing, Standings, Tracked, Wanted,
@@ -137,7 +137,8 @@ impl AutoDownload {
     /// # Errors
     /// [`DownloadError::Store`].
     pub fn setting(&self, book: &BookId) -> Result<Setting, DownloadError> {
-        Ok(setting_of(self.ports.ledger.find(book)?.as_ref()))
+        let found = self.ports.ledger.find(book)?;
+        Ok(found.map_or(Setting::Disabled, |_| Setting::Enabled))
     }
 
     /// Sets the value of a book. Turning it on downloads nothing: the chapters that exist then
@@ -160,13 +161,10 @@ impl AutoDownload {
         Watch::new(self.revision.subscribe(), read)
     }
 
-    /// The value of a book as a watchable value, for the screen that shows it (#464).
+    /// Every change of the value of any book, from now on, for the screen that shows one (#464).
     #[must_use]
-    pub fn watch_setting(&self, book: &BookId) -> Watch<Setting> {
-        let (ledger, book) = (Arc::clone(&self.ports.ledger), book.clone());
-        let read: Reader<Setting> =
-            Arc::new(move || Some(setting_of(ledger.find(&book).ok()?.as_ref())));
-        Watch::new(self.revision.subscribe(), read)
+    pub fn changes(&self) -> Changes {
+        Changes::new(self.revision.subscribe())
     }
 
     fn touched(&self) {
@@ -425,13 +423,6 @@ fn known(auto: &AutoDownload, tracked: &Tracked) -> Result<Known, DownloadError>
 fn take_back(auto: &AutoDownload, chapters: &[ChapterId]) -> Result<u32, DownloadError> {
     auto.downloads.discard(chapters)?;
     Ok(0)
-}
-
-const fn setting_of(found: Option<&Tracked>) -> Setting {
-    match found {
-        Some(_) => Setting::Enabled,
-        None => Setting::Disabled,
-    }
 }
 
 fn wanted_of(ledger: &dyn Ledger) -> Option<Wanted> {

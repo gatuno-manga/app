@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
-use gatuno_book_details::adapters::DownloadDesk;
+use gatuno_book_details::adapters::{DownloadDesk, JoinChanges};
 use gatuno_book_details::application::Screen;
 use gatuno_book_details::domain::{
-    Desk, Details, DownloadAll, Notice, Order as Given, Phase, Pick, Removal, Selected, State, Tap,
-    Target,
+    Cause, Changes, Desk, Details, DownloadAll, Notice, Order as Given, Phase, Pick, Removal,
+    Selected, State, Tap, Target,
 };
 use gatuno_downloads::{
     ByteCount, Event, Failure, FileName, Finished, Progress, Queued, Request, Selection, Setting,
@@ -513,6 +513,42 @@ async fn sign_out_run() {
 
 fn desk_of(rig: &Rig) -> DownloadDesk {
     DownloadDesk {
+        downloads: Arc::clone(&rig.downloads),
+        automatic: Arc::clone(&rig.automatic),
+        session: Arc::clone(&rig.session),
+        http: Arc::clone(&rig.http),
+    }
+}
+
+#[test]
+fn a_change_that_is_taken_back_at_once_still_wakes_the_screen() {
+    run(taken_back_run());
+}
+
+/// A join between the two would show what is not there any more.
+async fn taken_back_run() {
+    let rig = rig_signed_in().await;
+    loaded(&rig.details.open(akira())).await;
+    let mut wake = changes_of(&rig).watch(&akira());
+    queue(&rig, &[1]).await;
+    let selection = Selection::Book(akira());
+    let deleted = rig.downloads.apply(Request::Delete, &selection).await;
+    same(deleted.map(|done| done.changed), Ok(1));
+    same(wake.changed().await, Some(Cause::Changed));
+    set_twice(&rig).await;
+    same(wake.changed().await, Some(Cause::Changed));
+}
+
+async fn set_twice(rig: &Rig) {
+    for setting in [Setting::Enabled, Setting::Disabled] {
+        let done = rig.automatic.set(&akira(), setting).await;
+        done.expect("set");
+    }
+}
+
+fn changes_of(rig: &Rig) -> JoinChanges {
+    JoinChanges {
+        progress: Arc::clone(&rig.progress),
         downloads: Arc::clone(&rig.downloads),
         automatic: Arc::clone(&rig.automatic),
         session: Arc::clone(&rig.session),

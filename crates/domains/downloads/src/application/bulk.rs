@@ -7,6 +7,7 @@
 use gatuno_core::{BookId, ChapterId};
 
 use crate::application::downloads::{Downloads, listed};
+use crate::application::watch::Changes;
 use crate::domain::{Change, DownloadError, Record, Request};
 
 /// What [`Downloads::apply_each`] did.
@@ -73,6 +74,12 @@ impl Downloads {
     /// [`DownloadError::Catalog`] otherwise.
     pub async fn listed(&self, book: &BookId) -> Result<Vec<ChapterId>, DownloadError> {
         listed(&*self.ports.catalog, book).await
+    }
+
+    /// Every write to a record of any book and any user, from now on.
+    #[must_use]
+    pub fn changes(&self) -> Changes {
+        Changes::new(self.subscribe())
     }
 
     /// The records of `book`, in the order the chapters were first queued: one read gives the
