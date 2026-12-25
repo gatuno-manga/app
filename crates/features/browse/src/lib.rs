@@ -2,7 +2,7 @@
 //!
 //! # The books list (#445)
 //!
-//! [`Browse::open`] builds the [`Screen`] of the books list from a [`domain::Query`]. The screen
+//! [`Browse::open`] builds the [`Screen`] of the books list from a [`domain::Opening`]. The screen
 //! owns the search text, the sort, the page-number pagination and the reload rules; Kotlin holds
 //! presentation state only. Its state is [`domain::State`]: the books so far, the query, the
 //! total and a [`domain::Load`]. A late subscriber gets the current state.
@@ -22,8 +22,26 @@
 //!   the previous user's rows, until #804 is fixed there.
 //! - A failure is a typed [`domain::Failure`], never text.
 //!
-//! The filter, the layout and the launch intent are #577; the offline and reconnect states are
-//! #578.
+//! # The filter, the layout and the launch intent (#577)
+//!
+//! - The filter is a typed value ([`domain::Filter`], `BOOK-C5`). The sheet edits a draft, which
+//!   the list follows on Apply only; Clear empties the draft and Cancel forgets it. A year of 0 is
+//!   never sent, because the server refuses it, and neither is an id that is not in the lists.
+//! - [`domain::State::active`] is one entry per applied value, with the names of the tags and
+//!   authors from the lists of `content` (`BOOK-C6`); removing one restarts at once. The lists
+//!   belong to the signed-in user: a change of user drops them, keeps the chosen ids and names
+//!   them again from the lists of the new user.
+//! - Each applied change restarts the list once, and one that asks for the same books not at all.
+//! - With the sensitive-content setting at hidden no class is on offer and the chosen ones leave
+//!   the filter and the draft; they do not come back with the setting.
+//! - The layout and the column count are a choice of the device in the crate's own table
+//!   ([`Browse::set`], `BOOK-C8`), read and written off the caller's thread;
+//!   [`domain::State::layout`] is `None` until the read ends.
+//! - A launch intent is an input and a command (`BOOK-C10`), applied once by its nonce. The caller
+//!   saves [`domain::State::applied_launch`] and gives it back after process death. The focus it
+//!   asks for stays in the state until the screen took it.
+//!
+//! The offline and reconnect states are #578.
 //!
 //! Other features never depend on this crate; `gatuno-ffi` wires it.
 
@@ -35,16 +53,19 @@ use std::sync::Arc;
 
 use gatuno_content::Content;
 use gatuno_session::Session;
+use gatuno_store::{Database, MigrationSet, Migrations, Tier};
 use tokio::runtime::Handle;
 
-use crate::adapters::{ContentBooks, SessionScope};
-use crate::application::{Ports, Screen};
-use crate::domain::Query;
+use crate::adapters::{ContentBooks, ContentLabels, MIGRATIONS, SessionScope, StoredLayout};
+use crate::application::{Layouts, Ports, Screen};
+use crate::domain::Opening;
 
 /// What the browse object is built over.
 #[derive(Debug, Clone)]
 pub struct Wiring {
-    /// The books.
+    /// The open store, migrated with [`Browse::set`].
+    pub database: Arc<Database>,
+    /// The books, the tags and the authors.
     pub content: Arc<Content>,
     /// The session whose scope the list is held under.
     pub session: Arc<Session>,
@@ -61,11 +82,14 @@ pub struct Browse {
 }
 
 impl Browse {
-    /// Builds the object over `content` and the session.
+    /// Builds the object over `content`, the session and the store. It reads nothing.
     #[must_use]
     pub fn build(wiring: Wiring) -> Self {
+        let layout = Arc::new(StoredLayout::new(wiring.database));
         let ports = Ports {
-            books: Arc::new(ContentBooks::new(wiring.content)),
+            books: Arc::new(ContentBooks::new(Arc::clone(&wiring.content))),
+            labels: Arc::new(ContentLabels::new(wiring.content)),
+            layouts: Arc::new(Layouts::new(layout, wiring.runtime.clone())),
             scope: Arc::new(SessionScope::new(wiring.session)),
         };
         Self {
@@ -74,10 +98,16 @@ impl Browse {
         }
     }
 
-    /// The screen of the books list on `query`: a guest can open it (`BOOK-R1`). It starts
+    /// The screen of the books list on `opening`: a guest can open it (`BOOK-R1`). It starts
     /// loading and returns at once, before any I/O.
     #[must_use]
-    pub fn open(&self, query: Query) -> Screen {
-        Screen::open(self.ports.clone(), &self.runtime, query)
+    pub fn open(&self, opening: Opening) -> Screen {
+        Screen::open(self.ports.clone(), &self.runtime, opening)
+    }
+}
+
+impl Migrations for Browse {
+    fn set() -> MigrationSet {
+        MigrationSet::new("gatuno-browse", Tier::Feature, MIGRATIONS)
     }
 }

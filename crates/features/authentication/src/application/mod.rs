@@ -1,6 +1,7 @@
 //! Application layer of the authentication feature: the objects of the two screens.
 
 mod form;
+mod sealed;
 mod sign_in;
 mod sign_up;
 

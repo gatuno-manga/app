@@ -102,7 +102,13 @@ fn a_rate_limit_says_how_long_to_wait() {
     let named = refusal(429, "x").insert_header("Retry-After-short", "58");
     let plain = refusal(429, "x").insert_header("Retry-After", "7");
     let date = refusal(429, "x").insert_header("Retry-After", "Wed, 21 Oct 2026 07:28:00 GMT");
-    let waits = [(named, Some(58)), (plain, Some(7)), (date, None)];
+    let days = refusal(429, "x").insert_header("Retry-After", "864000");
+    let waits = [
+        (named, Some(58)),
+        (plain, Some(7)),
+        (date, None),
+        (days, Some(3600)),
+    ];
     for (answer, seconds) in waits {
         let wait = seconds.map(Duration::from_secs);
         assert_eq!(failure_of(answer), Failure::RateLimited { wait });

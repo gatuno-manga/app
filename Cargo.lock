@@ -1192,13 +1192,26 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "zeroize",
 ]
 
 [[package]]
 name = "gatuno-book-details"
 version = "0.1.0"
 dependencies = [
+ "gatuno-content",
  "gatuno-core",
+ "gatuno-downloads",
+ "gatuno-http",
+ "gatuno-images",
+ "gatuno-preferences",
+ "gatuno-progress",
+ "gatuno-session",
+ "gatuno-store",
+ "gatuno-testkit",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -1232,6 +1245,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

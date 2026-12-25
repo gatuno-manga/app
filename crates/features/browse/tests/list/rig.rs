@@ -111,7 +111,8 @@ fn token_of(user: &str, roles: &[&str]) -> Token {
 /// What outlives a restart of the app: the store and the settings.
 #[derive(Debug, Clone)]
 pub struct Kept {
-    database: Arc<Database>,
+    /// The store.
+    pub database: Arc<Database>,
     settings: Arc<Settings>,
 }
 
@@ -119,7 +120,7 @@ impl Kept {
     /// A fresh device.
     pub fn new() -> Self {
         Self {
-            database: Arc::new(in_memory_store(&[Content::set()]).expect("store")),
+            database: Arc::new(in_memory_store(&[Content::set(), Browse::set()]).expect("store")),
             settings: crate::common::settings(),
         }
     }
@@ -155,6 +156,7 @@ impl Rig {
             settings: Arc::clone(&kept.settings),
         });
         let browse = Browse::build(Wiring {
+            database: Arc::clone(&kept.database),
             content: Arc::new(content),
             session: Arc::clone(&session),
             runtime: Handle::current(),

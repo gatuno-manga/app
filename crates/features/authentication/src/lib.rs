@@ -8,8 +8,8 @@
 //!   domain crate and orders nothing else (`AUTH-C1`). A sign-up creates the account and then
 //!   signs in with the same values (`AUTH-C3`).
 //! - A failure is a [`domain::Failure`], never the text of the server (`AUTH-G3`).
-//! - An answer is dropped when its screen was closed, when a sign-out or another sign-in came
-//!   since its request started, or when a newer attempt has won.
+//! - An answer is dropped when its screen was closed, when a sign-out or a sign-in as another
+//!   user came since its request started, or when a newer attempt has won.
 //!
 //! **The pending MFA challenge** (`AUTH-C8`) is held here, in memory only, one at most. A later
 //! challenge replaces it; a sign-in, a failed sign-in and a sign-out clear it, all through

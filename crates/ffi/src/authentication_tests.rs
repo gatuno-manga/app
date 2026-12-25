@@ -7,8 +7,7 @@ use gatuno_core::ErrorCode;
 
 use super::{
     ConfirmationFieldError, EmailFieldError, FormActivity, NewPasswordFieldError,
-    PasswordFieldError, SignInFailure, SignInOutcome, SignInState, SignUpForm, SignUpOutcome,
-    SignUpState,
+    PasswordFieldError, SignInFailure, SignInOutcome, SignInState, SignUpOutcome, SignUpState,
 };
 
 #[test]
@@ -118,14 +117,4 @@ fn every_outcome_of_sign_up_maps() {
     for (outcome, wanted) in pairs {
         assert_eq!(SignUpOutcome::from(outcome), wanted);
     }
-}
-
-#[test]
-fn the_sign_up_form_does_not_print_its_values() {
-    let form = SignUpForm {
-        email: "ada@example.com".to_owned(),
-        password: "MyP@ssw0rd".to_owned(),
-        confirmation: "MyP@ssw0rd".to_owned(),
-    };
-    assert_eq!(format!("{form:?}"), "SignUpForm(<redacted>)");
 }

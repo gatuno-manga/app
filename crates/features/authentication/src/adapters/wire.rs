@@ -3,11 +3,13 @@
 
 use std::time::Duration;
 
+use bytes::Bytes;
 use gatuno_core::{ErrorCode, ServerOrigin};
 use gatuno_http::{HttpError, Response};
 use gatuno_session::{Credentials, Token};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use zeroize::Zeroizing;
 
 use crate::adapters::desk::Answer;
 use crate::domain::{Account, Failure};
@@ -21,19 +23,34 @@ const WAIT_HEADERS: [&str; 4] = [
     "retry-after-long",
 ];
 
+/// The longest wait reported. The api blocks for a minute; a larger value comes from a proxy or
+/// is wrong, and the screen must not count down for days.
+const MAX_WAIT: Duration = Duration::from_secs(3600);
+
 #[derive(Serialize)]
 struct Body<'text> {
     email: &'text str,
     password: &'text str,
 }
 
-/// The JSON body of both requests.
-pub(super) fn body_of(account: &Account) -> Result<Vec<u8>, Failure> {
+/// The JSON body of both requests. Its memory is zeroed when the client drops it.
+pub(super) fn body_of(account: &Account) -> Result<Bytes, Failure> {
     let body = Body {
         email: account.email(),
         password: account.expose_password(),
     };
-    serde_json::to_vec(&body).map_err(|_| Failure::Unexpected)
+    let mut json = Zeroizing::new(Vec::with_capacity(capacity_for(account)));
+    serde_json::to_writer(&mut *json, &body).map_err(|_| Failure::Unexpected)?;
+    Ok(Bytes::from_owner(json))
+}
+
+/// Room for the whole body, each byte escaped (`\u001f`), so it never moves and leaves no copy.
+fn capacity_for(account: &Account) -> usize {
+    let typed = account
+        .email()
+        .len()
+        .saturating_add(account.expose_password().len());
+    typed.saturating_mul(6).saturating_add(64)
 }
 
 #[derive(Deserialize)]
@@ -79,6 +96,12 @@ pub(super) fn answer_in(body: &[u8], origin: &ServerOrigin) -> Result<Answer, Fa
         .ok_or(Failure::Unexpected)
 }
 
+/// Whether a 2xx answer to a sign-up says the account exists: the api answers with its tokens,
+/// which are not used. The page of a captive portal created nothing.
+pub(super) fn created_in(body: &[u8], origin: &ServerOrigin) -> Result<(), Failure> {
+    tokens_in(body, origin).map(drop).ok_or(Failure::Unexpected)
+}
+
 /// The response when it is 2xx, else what its status says. `refused` is what a 401 means.
 pub(super) fn accepted(response: Response, refused: Failure) -> Result<Response, Failure> {
     match response.status().as_u16() {
@@ -93,13 +116,17 @@ pub(super) fn accepted(response: Response, refused: Failure) -> Result<Response,
     }
 }
 
-/// The longest wait the answer names, in whole seconds.
+/// The longest wait the answer names, in whole seconds and at most [`MAX_WAIT`].
 fn wait_of(response: &Response) -> Option<Duration> {
     let seconds = |name: &&str| {
         let value = response.headers().get(*name)?.to_str().ok()?;
         value.trim().parse().ok().map(Duration::from_secs)
     };
-    WAIT_HEADERS.iter().filter_map(seconds).max()
+    WAIT_HEADERS
+        .iter()
+        .filter_map(seconds)
+        .max()
+        .map(|wait| wait.min(MAX_WAIT))
 }
 
 /// What a request with no answer says.

@@ -66,6 +66,12 @@ fn a_refused_creation_does_not_sign_in() {
         (limited, Failure::RateLimited { wait }),
         // Only a sign-in can have wrong credentials.
         (refusal(401, "Failed to create user"), Failure::Unexpected),
+        // A 200 that is not the api's, as the page of a captive portal, created nothing.
+        (
+            ResponseTemplate::new(200).set_body_string("<html>Hotel</html>"),
+            Failure::Unexpected,
+        ),
+        (created(&json!({})), Failure::Unexpected),
     ];
     for (answer, failure) in cases {
         run(refused_creation(answer, failure));

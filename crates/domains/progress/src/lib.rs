@@ -36,7 +36,7 @@ pub mod application;
 pub mod domain;
 
 pub use adapters::{SessionScopes, StoredProgress};
-pub use application::{Cancelled, Operation, Operations, Progress, Registration};
+pub use application::{Cancelled, Changes, Operation, Operations, Progress, Registration};
 pub use domain::{
     ChapterProgress, ChapterRef, Completion, ProgressError, ProgressStore, RECENT_BOOKS_LIMIT,
     ReadMark, Save, Scope, ScopeSource, SyncState, Target, UserKey, WriteError, counts_as_read,

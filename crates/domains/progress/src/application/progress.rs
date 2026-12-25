@@ -4,6 +4,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use gatuno_core::{BookId, ChapterId};
+use tokio::sync::watch;
 
 use crate::application::operations::{Cancelled, Operations, Registration};
 use crate::domain::{
@@ -29,6 +30,22 @@ pub struct Progress {
     store: Arc<dyn ProgressStore>,
     scopes: Arc<dyn ScopeSource>,
     operations: Arc<Operations>,
+    /// Counts the saves and read marks stored, for [`Changes`].
+    revision: Arc<watch::Sender<u64>>,
+}
+
+/// A handle that wakes when a save or a read mark was stored through the object, so a screen
+/// that shows progress reads it again. It wraps the tokio type so that it is not public API.
+#[derive(Debug)]
+pub struct Changes {
+    revision: watch::Receiver<u64>,
+}
+
+impl Changes {
+    /// Waits for the next stored save or read mark; `None` when the object is gone.
+    pub async fn changed(&mut self) -> Option<()> {
+        self.revision.changed().await.ok()
+    }
 }
 
 impl Progress {
@@ -39,7 +56,25 @@ impl Progress {
             store,
             scopes,
             operations: Arc::new(Operations::default()),
+            revision: Arc::new(watch::Sender::new(0)),
         }
+    }
+
+    /// A handle that wakes when a save or a read mark is stored, by any caller of this object.
+    #[must_use]
+    pub fn changes(&self) -> Changes {
+        Changes {
+            revision: self.revision.subscribe(),
+        }
+    }
+
+    fn stored<T>(&self, written: Result<T, WriteError>) -> Result<T, WriteError> {
+        written.inspect(|_| self.touched())
+    }
+
+    fn touched(&self) {
+        self.revision
+            .send_modify(|count| *count = count.wrapping_add(1));
     }
 
     /// The scope of the session now: the (generation, user) an operation captures when it starts.
@@ -78,7 +113,7 @@ impl Progress {
     /// [`WriteError::Stale`] when `scope` is older than the session's, with nothing stored;
     /// [`WriteError::Store`] when the store failed.
     pub fn save(&self, scope: &Scope, save: &Save) -> Result<ChapterProgress, WriteError> {
-        self.store.save(scope, save)
+        self.stored(self.store.save(scope, save))
     }
 
     /// The progress of one chapter.
@@ -133,7 +168,7 @@ impl Progress {
     /// [`WriteError::Stale`] when `scope` is older than the session's, with nothing stored;
     /// [`WriteError::Store`] when the store failed.
     pub fn mark_read(&self, scope: &Scope, chapter: &ChapterRef) -> Result<ReadMark, WriteError> {
-        self.store.mark_read(scope, chapter)
+        self.stored(self.store.mark_read(scope, chapter))
     }
 
     /// The read mark of one chapter.

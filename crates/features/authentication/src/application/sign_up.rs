@@ -4,11 +4,11 @@ use std::sync::Arc;
 
 use tokio::runtime::Handle;
 use tokio::sync::watch;
+use zeroize::Zeroize as _;
 
 use crate::application::form::Form;
-use crate::domain::{
-    Account, Attempt, Entered, Entrance, Failure, SignUpInput, SignUpOutcome, SignUpState,
-};
+use crate::application::sealed::Sealed;
+use crate::domain::{Attempt, Entered, Entrance, Failure, SignUpInput, SignUpOutcome, SignUpState};
 
 /// One sign-up screen. Dropping it closes it.
 #[derive(Debug)]
@@ -44,14 +44,17 @@ impl SignUp {
     /// Checks the form, creates the account and signs in with the same values (`AUTH-C3`,
     /// `AUTH-C4`). A form that breaks a rule shows its field errors and sends nothing. While a
     /// submit runs, and after the close, it does nothing.
-    pub fn submit(&self, input: SignUpInput) {
-        match input.check() {
+    pub fn submit(&self, mut input: SignUpInput) {
+        let checked = input.check().map(Sealed::new);
+        input.password.zeroize();
+        input.confirmation.zeroize();
+        match checked {
             Ok(account) => self.send(account),
             Err(errors) => self.form.refuse(SignUpState::invalid(errors)),
         }
     }
 
-    fn send(&self, account: Account) {
+    fn send(&self, account: Sealed) {
         let submit = run(Arc::clone(&self.form), self.entrance.begin(), account);
         self.form
             .start(&self.runtime, (SignUpState::busy(), submit));
@@ -70,12 +73,12 @@ impl Drop for SignUp {
     }
 }
 
-async fn run(form: Arc<Form<SignUpState>>, attempt: Arc<dyn Attempt>, account: Account) {
-    if let Err(failure) = attempt.create(&account).await {
+async fn run(form: Arc<Form<SignUpState>>, attempt: Arc<dyn Attempt>, sealed: Sealed) {
+    if let Err(failure) = attempt.create(sealed.account()).await {
         form.settle(SignUpState::ended(SignUpOutcome::Failed(failure)));
         return;
     }
-    let answer = attempt.enter(&account).await;
+    let answer = attempt.enter(sealed.account()).await;
     if let Some(result) = form.land(answer).await {
         form.settle(SignUpState::ended(outcome_of(result)));
     }

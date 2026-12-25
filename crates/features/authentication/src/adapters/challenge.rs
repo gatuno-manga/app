@@ -83,7 +83,9 @@ struct Times {
 }
 
 /// How long the api made the token last (5 minutes unless its operator changed it). It is
-/// measured from when the answer came, so the clock of the device does not matter. `None` for a
+/// measured from when the answer came, so the clock of the device does not matter. The monotonic
+/// clock stops while the device is in deep sleep, so a challenge can be handed out after its time;
+/// the server then refuses it as expired. It is never ended too early. `None` for a
 /// token that does not say; the server then says when it is over.
 fn lifetime(token: &Token) -> Option<Duration> {
     let payload = token.expose().split('.').nth(1)?;
