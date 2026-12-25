@@ -62,16 +62,8 @@ private fun outlineBorder(
             AppOutlinedButtonTone.Neutral -> MaterialTheme.colorScheme.outline
             AppOutlinedButtonTone.Danger -> LocalGatunoColors.current.danger40
         }
-    return BorderStroke(
-        1.dp,
-        if (state ==
-            ButtonState.Disabled
-        ) {
-            outline.copy(alpha = outline.alpha * DISABLED_ALPHA)
-        } else {
-            outline
-        },
-    )
+    val alpha = if (state == ButtonState.Disabled) DISABLED_ALPHA else 1f
+    return BorderStroke(1.dp, outline.copy(alpha = outline.alpha * alpha))
 }
 
 @Composable

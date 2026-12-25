@@ -139,7 +139,16 @@ internal val UserIcon: ImageVector =
 /** Lucide `plus` (ISC), for an action that adds or asks for something. */
 internal val PlusIcon: ImageVector = lucide("Plus", "M5 12h14", "M12 5v14")
 
-/** Lucide `smartphone` (ISC), for an action that opens another app of the device. */
+/** Lucide `pencil` (ISC), `edit-2` in the Figma set, for an action that changes something. */
+internal val PencilIcon: ImageVector =
+    lucide(
+        "Pencil",
+        "M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352" +
+            "a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z",
+        "m15 5 4 4",
+    )
+
+/** Lucide `smartphone` (ISC), for another app of the device, and for its camera: the Figma set has no camera. */
 internal val SmartphoneIcon: ImageVector =
     lucide(
         "Smartphone",
@@ -169,7 +178,15 @@ internal val ShareIcon: ImageVector =
 /** The Lucide glyphs a feature gives to a button of the design system. */
 object ActionIcons {
     val Add: ImageVector get() = PlusIcon
+    val Edit: ImageVector get() = PencilIcon
+    val Gallery: ImageVector get() = ImageIcon
+    val Camera: ImageVector get() = SmartphoneIcon
     val OpenApp: ImageVector get() = SmartphoneIcon
     val Copy: ImageVector get() = CopyIcon
     val Share: ImageVector get() = ShareIcon
+}
+
+/** The Lucide glyph that stands for a person: a guest, or a user with no photo. */
+object ProfileIcons {
+    val Person: ImageVector get() = UserIcon
 }
