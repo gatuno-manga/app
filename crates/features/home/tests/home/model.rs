@@ -1,0 +1,138 @@
+//! The state model: what each section and the page say for each outcome of a load.
+
+use gatuno_core::ErrorCode;
+use gatuno_home::domain::{HomeBook, Section, SectionError, State, Status, Visibility};
+
+use super::common::book;
+
+fn card(number: u32) -> HomeBook {
+    HomeBook {
+        book_id: book(number),
+        title: format!("Book {number}"),
+        description: None,
+        cover: None,
+        book_type: None,
+        total_chapters: None,
+    }
+}
+
+fn first() -> State {
+    State::first(Section::hidden(None))
+}
+
+#[test]
+fn a_section_is_hidden_when_empty_and_shown_when_it_has_books() {
+    let empty = Section::loading(None).loaded(Vec::new());
+    let full = Section::loading(None).loaded(vec![card(1)]);
+    assert_eq!(
+        (empty.visibility, full.visibility),
+        (Visibility::Hidden, Visibility::Shown)
+    );
+}
+
+#[test]
+fn a_failure_keeps_the_books_and_a_section_with_none_stays_hidden() {
+    let kept = Section::loading(None)
+        .loaded(vec![card(1)])
+        .failed(SectionError::Offline);
+    let none = Section::loading(None).failed(SectionError::Offline);
+    let seen = (
+        (kept.visibility, kept.books.len()),
+        (none.visibility, none.error),
+    );
+    let wanted = (
+        (Visibility::Shown, 1),
+        (Visibility::Hidden, Some(SectionError::Offline)),
+    );
+    assert_eq!(seen, wanted);
+}
+
+#[test]
+fn a_load_that_ends_well_clears_the_error() {
+    let section = Section::loading(None)
+        .failed(SectionError::Failed(ErrorCode::Transient))
+        .loaded(vec![card(1)]);
+    assert_eq!(section.error, None);
+}
+
+#[test]
+fn the_page_is_loading_until_both_lists_end() {
+    let mut state = first();
+    let latest = Section::loading(None).loaded(vec![card(1)]);
+    state.put_lists(latest, Section::loading(None));
+    assert_eq!(state.status, Status::Loading);
+}
+
+#[test]
+fn the_page_says_why_it_has_nothing() {
+    let outcome = |latest: Section, recent: Section| {
+        let mut state = first();
+        state.put_lists(latest, recent);
+        state.status
+    };
+    let loading = || Section::loading(None);
+    let offline = || loading().failed(SectionError::Offline);
+    let broken = || loading().failed(SectionError::Failed(ErrorCode::ServerError));
+    let said = [
+        outcome(loading().loaded(Vec::new()), loading().loaded(Vec::new())),
+        outcome(offline(), offline()),
+        outcome(broken(), offline()),
+        outcome(loading().loaded(Vec::new()), broken()),
+    ];
+    let failed = Status::Failed(ErrorCode::ServerError);
+    assert_eq!(
+        said,
+        [Status::Empty, Status::OfflineNothingSaved, failed, failed]
+    );
+}
+
+#[test]
+fn continue_reading_alone_makes_the_page_ready() {
+    let mut state = first();
+    state.put_lists(
+        Section::loading(None).loaded(Vec::new()),
+        Section::loading(None).loaded(Vec::new()),
+    );
+    state.put_continue(Section::loading(None).loaded(vec![card(1)]));
+    assert_eq!(state.status, Status::Ready);
+}
+
+#[test]
+fn featured_is_the_first_five_of_latest_updates_without_its_error() {
+    let mut state = first();
+    let books: Vec<HomeBook> = (1..=9).map(card).collect();
+    let latest = Section::loading(None)
+        .loaded(books)
+        .failed(SectionError::Offline);
+    state.put_lists(latest, Section::loading(None));
+    let seen = (state.featured.books.len(), state.featured.error);
+    assert_eq!(seen, (5, None));
+}
+
+#[test]
+fn restarting_the_lists_keeps_continue_reading() {
+    let mut state = first();
+    state.put_continue(Section::loading(None).loaded(vec![card(1)]));
+    state.put_lists(
+        Section::loading(None).loaded(vec![card(2)]),
+        Section::loading(None),
+    );
+    state.restart_lists();
+    let seen = (
+        state.latest_updates.visibility,
+        state.continue_reading.books.len(),
+    );
+    assert_eq!(seen, (Visibility::Loading, 1));
+}
+
+#[test]
+fn the_page_stays_loading_while_continue_reading_may_still_fill_it() {
+    let mut state = State::first(Section::loading(None));
+    state.put_lists(
+        Section::loading(None).failed(SectionError::Offline),
+        Section::loading(None).failed(SectionError::Offline),
+    );
+    let before = state.status;
+    state.put_continue(Section::loading(None).loaded(vec![card(1)]));
+    assert_eq!((before, state.status), (Status::Loading, Status::Ready));
+}
