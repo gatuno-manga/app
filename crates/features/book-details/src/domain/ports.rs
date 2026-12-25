@@ -5,7 +5,7 @@ use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 
-use gatuno_content::{Book, Chapter, ChapterPage, ChapterQuery, ContentError, Loaded};
+use gatuno_content::{Book, Chapter, ChapterPage, ChapterQuery, ContentError, Loaded, Neighbours};
 use gatuno_core::{BookId, ChapterId};
 use gatuno_downloads::State;
 use gatuno_progress::{ChapterProgress, ReadMark, Scope};
@@ -26,6 +26,12 @@ pub trait Library: Send + Sync + fmt::Debug {
         &'port self,
         query: &'port ChapterQuery,
     ) -> PortFuture<'port, Result<Loaded<ChapterPage>, ContentError>>;
+
+    /// The chapters next to `chapter`, as the server says them (the cache offline).
+    fn neighbours<'port>(
+        &'port self,
+        chapter: &'port ChapterId,
+    ) -> PortFuture<'port, Result<Option<Neighbours>, ContentError>>;
 
     /// A chapter from the cache alone, with its neighbours when a response gave them.
     fn cached_chapter(&self, chapter: &ChapterId) -> Option<Chapter>;

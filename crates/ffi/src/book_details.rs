@@ -494,11 +494,13 @@ impl From<&model::ChapterRow> for BookDetailsChapter {
 pub enum BookDetailsPrimary {
     /// Nothing to open yet.
     Unavailable,
-    /// Start reading at the first chapter.
+    /// Start reading at the first chapter of the book.
     Start {
         /// The chapter.
         chapter_id: ChapterId,
     },
+    /// Every chapter was read; there is nothing to continue.
+    Finished,
     /// Continue at the last read chapter and its page, or at the next one when the last was
     /// completed.
     Continue {
@@ -513,6 +515,7 @@ impl From<&model::Primary> for BookDetailsPrimary {
     fn from(primary: &model::Primary) -> Self {
         match primary {
             model::Primary::Unavailable => Self::Unavailable,
+            model::Primary::Finished => Self::Finished,
             model::Primary::Start { chapter } => Self::Start {
                 chapter_id: chapter.clone(),
             },

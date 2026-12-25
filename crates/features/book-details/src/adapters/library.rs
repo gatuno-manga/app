@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use gatuno_content::{Book, Chapter, ChapterPage, ChapterQuery, Content, ContentError, Loaded};
+use gatuno_content::{
+    Book, Chapter, ChapterPage, ChapterQuery, Content, ContentError, Loaded, Neighbours,
+};
 use gatuno_core::{BookId, ChapterId};
 
 use crate::domain::{Library, PortFuture};
@@ -36,8 +38,23 @@ impl Library for ContentLibrary {
         Box::pin(self.content.chapters(query))
     }
 
+    fn neighbours<'port>(
+        &'port self,
+        chapter: &'port ChapterId,
+    ) -> PortFuture<'port, Result<Option<Neighbours>, ContentError>> {
+        Box::pin(neighbours_in(&self.content, chapter))
+    }
+
     fn cached_chapter(&self, chapter: &ChapterId) -> Option<Chapter> {
         // A cache that cannot be read counts as nothing cached.
         self.content.chapter(chapter).unwrap_or(None)
     }
+}
+
+async fn neighbours_in(
+    content: &Content,
+    chapter: &ChapterId,
+) -> Result<Option<Neighbours>, ContentError> {
+    let found = content.chapter_manifest(chapter).await?;
+    Ok(found.value.chapter.neighbours)
 }

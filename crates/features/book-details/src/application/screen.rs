@@ -8,7 +8,7 @@ use tokio::runtime::Handle;
 use tokio::sync::watch;
 
 use crate::application::loading::{self, Job};
-use crate::application::shared::{Inner, List, Phase, Ports, Shared, locked, publish};
+use crate::application::shared::{Inner, List, Ports, Shared, Wanted, locked, publish};
 use crate::domain::{Paging, State};
 
 /// One book details screen. Dropping it closes it.
@@ -24,16 +24,7 @@ impl Screen {
     #[must_use]
     pub fn open(ports: Ports, runtime: &Handle, book: BookId) -> Self {
         let scope = ports.readings.scope();
-        let inner = Inner {
-            phase: Phase::Open,
-            generation: 0,
-            order: Order::Asc,
-            book: None,
-            failure: None,
-            list: List::empty(),
-            loader: None,
-            watcher: None,
-        };
+        let inner = Inner::new();
         let shared = Arc::new(Shared {
             ports,
             runtime: runtime.clone(),
@@ -41,9 +32,14 @@ impl Screen {
             scope,
             state: watch::Sender::new(State::Loading),
             inner: Mutex::new(inner),
+            wanted: Mutex::new(Wanted::default()),
         });
         let task = runtime.spawn(loading::watch(Arc::clone(&shared)));
-        locked(&shared.inner).watcher = Some(task);
+        let resolver = runtime.spawn(loading::resolve(Arc::clone(&shared)));
+        let mut kept = locked(&shared.inner);
+        kept.watcher = Some(task);
+        kept.resolver = Some(resolver);
+        drop(kept);
         Self { shared }
     }
 

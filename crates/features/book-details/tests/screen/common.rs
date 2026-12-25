@@ -92,8 +92,12 @@ pub enum Setup {
     Plain,
     /// Chapter 2 is still processing.
     Processing,
+    /// Chapter 1 is still processing.
+    FirstProcessing,
     /// The second page of the list is not found the first time it is asked for.
     SecondPageMissesOnce,
+    /// The list shifted between two pages: the second repeats chapter 2.
+    SecondPageRepeats,
 }
 
 /// As [`rig`], with the server behaving as `setup` says.
@@ -147,6 +151,17 @@ impl Rig {
         rig.refused = Some(port);
         rig
     }
+}
+
+/// Serves the manifest of chapter `number` as a text chapter whose next chapter is `next`.
+pub async fn serve_manifest(api: &HttpMock, number: u32, next: Option<u32>) {
+    let target = chapter(number);
+    let following = next.map(|each| chapter(each).as_str().to_owned());
+    let body = json!({"data": {"id": target.as_str(), "bookId": AKIRA,
+        "title": format!("Chapter {number}"), "index": number, "languageCode": "pt-BR",
+        "contentType": "text", "content": "# Hi", "contentFormat": "markdown",
+        "scrapingStatus": "ready", "next": following}, "meta": null, "links": null});
+    serve(api, &format!("/chapters/{target}"), answer(&body)).await;
 }
 
 fn assemble(
@@ -246,21 +261,29 @@ pub async fn serve(api: &HttpMock, route: &str, answer: ResponseTemplate) {
 }
 
 async fn serve_chapters(api: &HttpMock, setup: Setup) {
-    if matches!(setup, Setup::SecondPageMissesOnce) {
+    let cursor = || {
         let route = format!("/books/{AKIRA}/chapters");
-        let miss = Mock::given(method("GET"))
+        Mock::given(method("GET"))
             .and(path(route))
             .and(query_param("cursor", "Mg=="))
-            .respond_with(ResponseTemplate::new(404))
-            .up_to_n_times(1);
-        mount(api, miss).await;
-    }
-    let second = if matches!(setup, Setup::Processing) {
-        "process"
-    } else {
-        "ready"
     };
-    serve_list(api, &[1, 2, 3], second).await;
+    match setup {
+        Setup::SecondPageMissesOnce => {
+            let miss = cursor().respond_with(ResponseTemplate::new(404));
+            mount(api, miss.up_to_n_times(1)).await;
+        }
+        Setup::SecondPageRepeats => {
+            let repeated = page_body(&[item(2, "ready"), item(3, "ready")], None);
+            mount(api, cursor().respond_with(answer(&repeated))).await;
+        }
+        Setup::Plain | Setup::Processing | Setup::FirstProcessing => (),
+    }
+    let processing = match setup {
+        Setup::Processing => 2,
+        Setup::FirstProcessing => 1,
+        _ => 0,
+    };
+    serve_list(api, &[1, 2, 3], processing).await;
 }
 
 async fn serve_book(api: &HttpMock) {
@@ -281,15 +304,16 @@ fn page_body(data: &[Value], next: Option<&str>) -> Value {
            "availableLanguages": ["pt-BR"]})
 }
 
-/// Serves the list of the book by cursor, ascending and descending. The first page holds the
-/// first two of the order and the cursor `Mg==` leads to the rest. `second` is the status of
-/// chapter 2.
-pub async fn serve_list(api: &HttpMock, numbers: &[u32], second: &str) {
+/// Serves the list of the book by cursor, ascending and descending.
+///
+/// The first page holds the first two of the order and the cursor `Mg==` leads to the rest.
+/// `processing` is the number of the chapter the server has not finished, 0 for none.
+pub async fn serve_list(api: &HttpMock, numbers: &[u32], processing: u32) {
     let mut descending: Vec<u32> = numbers.to_vec();
     descending.reverse();
     for (order, list) in [("ASC", numbers), ("DESC", &descending[..])] {
         let (head, tail) = list.split_at(list.len().min(2));
-        let items = |each: &[u32]| items_of(each, second);
+        let items = |each: &[u32]| items_of(each, processing);
         let rest = page_body(&items(tail), None);
         let first = page_body(&items(head), Some("Mg=="));
         let more = chapters_of(order).and(query_param("cursor", "Mg=="));
@@ -298,10 +322,17 @@ pub async fn serve_list(api: &HttpMock, numbers: &[u32], second: &str) {
     }
 }
 
-fn items_of(numbers: &[u32], second: &str) -> Vec<Value> {
-    let status = |number: u32| if number == 2 { second } else { "ready" };
-    let item_of = |number: &u32| item(*number, status(*number));
+fn items_of(numbers: &[u32], processing: u32) -> Vec<Value> {
+    let item_of = |number: &u32| item(*number, status_of(*number, processing));
     numbers.iter().map(item_of).collect()
+}
+
+fn status_of(number: u32, processing: u32) -> &'static str {
+    if number == processing {
+        "process"
+    } else {
+        "ready"
+    }
 }
 
 fn chapters_of(order: &str) -> MockBuilder {

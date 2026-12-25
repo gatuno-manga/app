@@ -99,3 +99,17 @@ async fn failed_page_run() {
     let whole = details_where(&screen, paged(Paging::End)).await;
     same(ids(&whole), vec![chapter(1), chapter(2), chapter(3)]);
 }
+
+#[test]
+fn a_shifted_list_does_not_repeat_a_row() {
+    run(shifted_run());
+}
+
+async fn shifted_run() {
+    let rig = rig_with(Setup::SecondPageRepeats).await;
+    let screen = rig.details.open(akira());
+    loaded(&screen).await;
+    screen.load_more();
+    let whole = details_where(&screen, paged(Paging::End)).await;
+    same(ids(&whole), vec![chapter(1), chapter(2), chapter(3)]);
+}

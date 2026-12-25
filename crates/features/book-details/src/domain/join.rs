@@ -2,13 +2,14 @@
 //! `progress` and the download states of `downloads`. A pure function of its inputs.
 
 use std::collections::HashMap;
+use std::fmt;
 
 use gatuno_content::Chapter;
 use gatuno_core::ChapterId;
 use gatuno_downloads::State;
 use gatuno_progress::{ChapterProgress, Completion, ReadMark};
 
-use crate::domain::model::{ChapterRow, Openable, Primary, Reading};
+use crate::domain::model::{ChapterRow, First, Follow, Openable, Primary, Reading};
 use crate::domain::ports::Reads;
 
 /// What the rows are joined from.
@@ -80,54 +81,71 @@ fn reading_of(kept: Option<&ChapterProgress>, mark: Option<&ReadMark>) -> Readin
     }
 }
 
-/// The primary action (`BOOK-C13`). `last` is the chapter last saved; `cached_next` is the chapter
-/// after a chapter when the cache knows it, for a chapter the list has not loaded.
+/// What the primary action reads besides the progress.
+pub trait Knowledge: fmt::Debug {
+    /// The chapter after `chapter`, as far as the screen knows it.
+    fn follow(&self, chapter: &ChapterId) -> Follow;
+
+    /// Whether `chapter` can be opened; a chapter nothing is known of can.
+    fn openable(&self, chapter: &ChapterId) -> Openable;
+}
+
+/// What [`primary`] decides from.
+#[derive(Debug, Clone, Copy)]
+pub struct Context<'data> {
+    /// The chapter saved last.
+    pub last: Option<&'data ChapterProgress>,
+    /// The first chapter of the book.
+    pub first: &'data First,
+    /// What else is known of the chapters.
+    pub know: &'data dyn Knowledge,
+}
+
+/// The primary action (`BOOK-C13`).
 ///
-/// With no progress it starts at the openable chapter of the lowest index among those loaded.
-/// With a completed last chapter it continues at the openable chapter after it, else at it.
+/// With no progress it starts at the real first chapter, which only the server says, whatever
+/// order or pages are shown; until it is known there is nothing to offer. A chapter being read
+/// is continued at its saved page. A completed chapter is never offered again: the action is
+/// the chapter after it, nothing until that is known, or [`Primary::Finished`] when there is
+/// none. A chapter that cannot be opened is never offered.
 #[must_use]
-pub fn primary(
-    rows: &[ChapterRow],
-    last: Option<&ChapterProgress>,
-    cached_next: &dyn Fn(&ChapterId) -> Option<ChapterId>,
-) -> Primary {
-    match last {
-        None => first(rows).map_or(Primary::Unavailable, |chapter| Primary::Start { chapter }),
-        Some(row) if row.completion == Completion::Completed => Primary::Continue {
-            chapter: after(rows, &row.chapter, cached_next).unwrap_or_else(|| row.chapter.clone()),
-            page: 0,
-        },
-        Some(row) => Primary::Continue {
-            chapter: row.chapter.clone(),
-            page: row.page,
-        },
+pub fn primary(context: &Context<'_>) -> Primary {
+    match context.last {
+        None => start(context.first),
+        Some(row) if row.completion == Completion::Completed => after(context, &row.chapter),
+        Some(row) => resume(context, row),
     }
 }
 
-fn ready(rows: &[ChapterRow]) -> impl Iterator<Item = &ChapterRow> {
-    rows.iter().filter(|row| row.openable == Openable::Ready)
+fn start(first: &First) -> Primary {
+    match first {
+        First::Ready(chapter) => Primary::Start {
+            chapter: chapter.clone(),
+        },
+        First::Unknown | First::NotOpenable => Primary::Unavailable,
+    }
 }
 
-fn first(rows: &[ChapterRow]) -> Option<ChapterId> {
-    let lowest = ready(rows).min_by(|left, right| left.index.total_cmp(&right.index));
-    lowest.map(|row| row.chapter_id.clone())
+fn resume(context: &Context<'_>, row: &ChapterProgress) -> Primary {
+    match context.know.openable(&row.chapter) {
+        Openable::Ready => Primary::Continue {
+            chapter: row.chapter.clone(),
+            page: row.page,
+        },
+        Openable::NotReady(_) => Primary::Unavailable,
+    }
 }
 
-fn after(
-    rows: &[ChapterRow],
-    chapter: &ChapterId,
-    cached_next: &dyn Fn(&ChapterId) -> Option<ChapterId>,
-) -> Option<ChapterId> {
-    let index = rows
-        .iter()
-        .find(|row| row.chapter_id == *chapter)
-        .map(|row| row.index);
-    let higher = index.and_then(|above| {
-        ready(rows)
-            .filter(|row| row.index > above)
-            .min_by(|left, right| left.index.total_cmp(&right.index))
-    });
-    higher
-        .map(|row| row.chapter_id.clone())
-        .or_else(|| cached_next(chapter))
+fn after(context: &Context<'_>, done: &ChapterId) -> Primary {
+    match context.know.follow(done) {
+        Follow::Unknown => Primary::Unavailable,
+        Follow::Last => Primary::Finished,
+        Follow::Next(next) => match context.know.openable(&next) {
+            Openable::Ready => Primary::Continue {
+                chapter: next,
+                page: 0,
+            },
+            Openable::NotReady(_) => Primary::Unavailable,
+        },
+    }
 }

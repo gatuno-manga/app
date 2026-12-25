@@ -5,10 +5,10 @@ mod join;
 mod model;
 mod ports;
 
-pub use crate::domain::join::{Inputs, primary, rows};
+pub use crate::domain::join::{Context, Inputs, Knowledge, primary, rows};
 pub use crate::domain::model::{
-    BookInfo, ChapterRow, Details, Failure, Openable, Paging, Primary, Reading, Source, State,
-    failure_of, source_of,
+    BookInfo, ChapterRow, Details, Failure, First, Follow, Openable, Paging, Primary, Reading,
+    Source, State, failure_of, source_of,
 };
 pub use crate::domain::ports::{
     Changes, Library, PortFuture, Readings, Reads, States, Wake, Watcher,

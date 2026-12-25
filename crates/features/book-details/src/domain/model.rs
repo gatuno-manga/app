@@ -162,11 +162,15 @@ pub struct ChapterRow {
 pub enum Primary {
     /// Nothing to open yet.
     Unavailable,
-    /// Start reading at the first chapter.
+    /// Start reading at the first chapter of the book: the real first one, known from the
+    /// server and not from the pages loaded in the order shown.
     Start {
         /// The chapter.
         chapter: ChapterId,
     },
+    /// Every chapter was read: the last one was completed and has no next. Nothing to
+    /// continue.
+    Finished,
     /// Continue at the last read chapter and its saved page, or at the next one when the last
     /// was completed.
     Continue {
@@ -175,6 +179,29 @@ pub enum Primary {
         /// The page.
         page: u32,
     },
+}
+
+/// What is known of the first chapter of the book, independent of the order shown.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum First {
+    /// Not known yet: the server has not said (or cannot be reached).
+    #[default]
+    Unknown,
+    /// The first chapter, which can be opened.
+    Ready(ChapterId),
+    /// The first chapter, or the book, has nothing that can be opened yet.
+    NotOpenable,
+}
+
+/// What is known of the chapter after another.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Follow {
+    /// Not known yet.
+    Unknown,
+    /// The chapter that comes next.
+    Next(ChapterId),
+    /// There is none: the chapter is the last.
+    Last,
 }
 
 /// Where the paging of the chapter list stands (`BOOK-C14`).
