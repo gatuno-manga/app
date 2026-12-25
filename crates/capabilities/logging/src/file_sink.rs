@@ -1,9 +1,9 @@
 //! The file sink: one current file and one rotated file, each capped, written over `std::fs`.
 
-use std::fs::{File, OpenOptions, create_dir_all, rename};
+use std::fs::{File, OpenOptions, create_dir_all, metadata, rename};
 use std::io::{Error, Result, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tracing::Level;
@@ -60,6 +60,32 @@ impl FileSink {
             .map(|name| dir.join(name))
             .filter(|path| path.is_file())
             .collect()
+    }
+
+    /// Flushes the current file and returns the files that hold a line, the current one first.
+    /// It waits for a line that is being written, and with it for its rotation, so a file is
+    /// never listed while it changes its name.
+    #[must_use]
+    pub fn flushed_files(&self) -> Vec<PathBuf> {
+        let mut guard = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        // A file that cannot be flushed is listed with the lines it has.
+        drop(guard.as_mut().map(|open| open.file.flush()));
+        let mut files = Self::files(&self.dir);
+        drop(guard);
+        files.retain(|path| holds_a_line(path));
+        files.reverse();
+        files
+    }
+}
+
+/// Whether the file is there and not empty.
+fn holds_a_line(path: &Path) -> bool {
+    metadata(path).is_ok_and(|found| found.len() > 0)
+}
+
+impl LineSink for Arc<FileSink> {
+    fn write(&self, level: Level, line: &str) {
+        self.as_ref().write(level, line);
     }
 }
 

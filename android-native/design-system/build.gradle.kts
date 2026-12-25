@@ -14,9 +14,11 @@ android {
 }
 
 // The one home of the theme, the atoms and molecules, the image atom and the shared strings.
-// It depends on :core and on no feature module.
+// It depends on :core, on :feature-api (where the shell places a page) and on no feature module.
 dependencies {
     implementation(project(":core"))
+    // `PanePlacement` is a parameter of the sub-page template.
+    api(project(":feature-api"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.material3)

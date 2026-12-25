@@ -178,7 +178,8 @@ Notes on the table:
   the `common`, `error` and `offline` strings with the error-code helper. The
   feature convention plugin adds `:design-system` and `:core` to every feature
   module, the Kotlin-only ones included. `:app` depends on `:design-system`;
-  `:design-system` depends on `:core` and on no feature module.
+  `:design-system` depends on `:core`, on `:feature-api`
+  (`PanePlacement`, for the sub-page template) and on no feature module.
 - **The theme is generated** (#390). `tools/design-tokens` (`gatuno-design-tokens`)
   reads `.impeccable/design.json` and writes the colour schemes of the five
   themes, the extra Gatuno colours, the reader palettes, the typography, the

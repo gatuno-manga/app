@@ -20,6 +20,7 @@ pub mod redact;
 pub mod test_support;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use thiserror::Error;
 use tracing::Level;
@@ -78,6 +79,8 @@ pub enum LoggingError {
 pub struct Logging {
     /// The log directory the file sink writes to.
     dir: PathBuf,
+    /// The file sink, for the export to flush.
+    file: Arc<FileSink>,
 }
 
 impl Logging {
@@ -90,12 +93,22 @@ impl Logging {
     /// [`LoggingError::AlreadyInstalled`] when a subscriber is already installed; nothing is
     /// installed then.
     pub fn build(log_dir: &Path, level: LogLevel) -> Result<Self, LoggingError> {
-        let subscriber = subscriber(level.into(), sinks(log_dir, MAX_FILE_BYTES));
+        let file = Arc::new(FileSink::new(log_dir, MAX_FILE_BYTES));
+        let subscriber = subscriber(level.into(), sinks(&file));
         tracing::subscriber::set_global_default(subscriber)
             .map_err(|_| LoggingError::AlreadyInstalled)?;
         Ok(Self {
             dir: log_dir.to_path_buf(),
+            file,
         })
+    }
+
+    /// Flushes the log and returns the files that hold a line, newest first: the current one,
+    /// then the rotated one. The log export hands them to another app (`SET-C14`). It can wait
+    /// for the disk, so it is not for the main thread.
+    #[must_use]
+    pub fn flushed_files(&self) -> Vec<PathBuf> {
+        self.file.flushed_files()
     }
 
     /// The log files that exist, the rotated one first and the current one last.
@@ -106,9 +119,9 @@ impl Logging {
 }
 
 /// The sinks of a build: logcat when there is one, then the file.
-fn sinks(log_dir: &Path, max_file_bytes: u64) -> Vec<Box<dyn LineSink>> {
+fn sinks(file: &Arc<FileSink>) -> Vec<Box<dyn LineSink>> {
     let mut sinks: Vec<Box<dyn LineSink>> = logcat::sink().into_iter().collect();
-    sinks.push(Box::new(FileSink::new(log_dir, max_file_bytes)));
+    sinks.push(Box::new(Arc::clone(file)));
     sinks
 }
 

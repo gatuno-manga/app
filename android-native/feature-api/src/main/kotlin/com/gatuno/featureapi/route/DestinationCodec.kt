@@ -39,6 +39,7 @@ object DestinationCodec {
             Destination.MfaSettings -> MfaSettingsRoute
             Destination.Profile -> ProfileRoute
             Destination.Certificates -> CertificatesRoute
+            Destination.About -> AboutRoute
             Destination.RequestsList -> RequestsListRoute
             Destination.RequestForm -> RequestFormRoute
             Destination.Welcome -> WelcomeRoute
@@ -79,6 +80,7 @@ object DestinationCodec {
             MfaSettingsRoute -> Destination.MfaSettings
             ProfileRoute -> Destination.Profile
             CertificatesRoute -> Destination.Certificates
+            AboutRoute -> Destination.About
             RequestsListRoute -> Destination.RequestsList
             RequestFormRoute -> Destination.RequestForm
             WelcomeRoute -> Destination.Welcome

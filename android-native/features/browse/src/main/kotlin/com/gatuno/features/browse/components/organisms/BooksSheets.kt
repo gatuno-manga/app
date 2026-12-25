@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.BrowseLayout
 import com.gatuno.core.ffi.BrowseLayoutMode
 import com.gatuno.core.ffi.BrowseListSort
+import com.gatuno.designsystem.components.atoms.TextSegment
 import com.gatuno.designsystem.components.organisms.AppBottomSheet
 import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
@@ -37,7 +38,6 @@ import com.gatuno.features.browse.WindowClass
 import com.gatuno.features.browse.components.BrowseIcons
 import com.gatuno.features.browse.components.atoms.IconSegment
 import com.gatuno.features.browse.components.atoms.RadioRow
-import com.gatuno.features.browse.components.atoms.TextSegment
 import com.gatuno.features.browse.currentWindowClass
 import com.gatuno.features.browse.text
 

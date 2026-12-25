@@ -12,6 +12,9 @@ import com.gatuno.core.ffi.MfaSettingsPhase
 import com.gatuno.core.ffi.MfaSettingsState
 import com.gatuno.designsystem.components.atoms.LoadingIndicator
 import com.gatuno.designsystem.components.atoms.LoadingSize
+import com.gatuno.designsystem.components.templates.SubPage
+import com.gatuno.designsystem.components.templates.SubPageBar
+import com.gatuno.designsystem.components.templates.SubPageCentre
 import com.gatuno.featureapi.HoldPage
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.MfaSettingsRoute
@@ -23,9 +26,6 @@ import com.gatuno.features.authentication.components.organisms.ReconfigureDialog
 import com.gatuno.features.authentication.components.organisms.SetupSection
 import com.gatuno.features.authentication.components.organisms.StatusSection
 import com.gatuno.features.authentication.components.organisms.UnavailableSection
-import com.gatuno.features.authentication.components.templates.SubPage
-import com.gatuno.features.authentication.components.templates.SubPageBar
-import com.gatuno.features.authentication.components.templates.SubPageCentre
 
 /**
  * The MFA page of the settings (`SET-C11`): the status, the set-up, the backup codes and the two

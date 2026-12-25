@@ -7,11 +7,11 @@ use super::document::Document;
 use super::setting::Setting;
 use super::watch::Watch;
 use crate::domain::{
-    BookType, DeviceCredential, DownloadNetwork, DownloadRules, DyslexiaPreset, FontFamily,
-    Italics, LockMode, LockSnapshot, LockValues, PreferencesError, ProtectedFailure, ProtectedKey,
-    ProtectedRead, ProtectedValues, ReaderNumber, ReaderStyle, ReaderTheme, ReaderValues,
-    ReadingRuler, SensitiveContent, SettingsText, SettingsTextError, StepDirection, TextAlignment,
-    Theme,
+    BookType, DeviceCredential, DownloadNetwork, DownloadRules, DyslexiaPreset, FileState,
+    FontFamily, Italics, LockMode, LockSnapshot, LockValues, PreferencesError, ProtectedFailure,
+    ProtectedKey, ProtectedRead, ProtectedValues, ReaderNumber, ReaderStyle, ReaderTheme,
+    ReaderValues, ReadingRuler, SensitiveContent, SettingsText, SettingsTextError, StepDirection,
+    TextAlignment, Theme,
 };
 
 /// The grace period when none is stored, in whole seconds.
@@ -34,6 +34,15 @@ enum Pending {
 struct Store {
     document: Document,
     pending: Pending,
+}
+
+impl Store {
+    const fn file_state(&self) -> FileState {
+        match self.pending {
+            Pending::Unreadable => FileState::Unread,
+            Pending::Settled | Pending::Corrupt(_) => FileState::Read,
+        }
+    }
 }
 
 fn load(read: Result<Option<String>, SettingsTextError>) -> Store {
@@ -93,6 +102,7 @@ pub struct Settings {
     file: Arc<dyn SettingsText>,
     protected: Arc<dyn ProtectedValues>,
     document: Mutex<Store>,
+    file_state: Setting<FileState>,
     theme: Setting<Theme>,
     sensitive_content: Setting<SensitiveContent>,
     downloads: Setting<DownloadRules>,
@@ -110,6 +120,7 @@ impl Settings {
         let store = load(file.read());
         let lock = read_lock(protected.as_ref());
         Self {
+            file_state: Setting::new(store.file_state()),
             theme: Setting::new(store.document.theme()),
             sensitive_content: Setting::new(store.document.sensitive_content()),
             downloads: Setting::new(store.document.download_rules()),
@@ -119,6 +130,26 @@ impl Settings {
             file,
             protected,
         }
+    }
+
+    /// Whether the values are those of the file. While they are not, the file exists and could not
+    /// be read, and every value is its default (`SET-C8`: such a value is not the saved one).
+    #[must_use]
+    pub const fn file_state(&self) -> &Setting<FileState> {
+        &self.file_state
+    }
+
+    /// Reads the file again when it could not be read, and publishes the values it holds. It does
+    /// nothing once the file was read. It reads the disk: not for the main thread.
+    ///
+    /// # Errors
+    /// [`PreferencesError::FileUnreadable`] while it still cannot be read.
+    pub fn read_again(&self) -> Result<(), PreferencesError> {
+        let mut guard = self.document.lock().unwrap_or_else(PoisonError::into_inner);
+        let reloaded = reload(self.file.as_ref(), &mut guard)?;
+        drop(reloaded.inspect(|document| self.publish_all(document)));
+        drop(guard);
+        Ok(())
     }
 
     /// The theme (`SET-C2`).
@@ -157,9 +188,10 @@ impl Settings {
     /// # Errors
     /// [`PreferencesError::FileWrite`] or [`PreferencesError::FileUnreadable`]; the previous value stays.
     pub fn set_theme(&self, theme: Theme) -> Result<(), PreferencesError> {
-        self.patch(|document| document.set_theme(theme))?;
-        self.theme.publish(theme);
-        Ok(())
+        self.patch(
+            |document| document.set_theme(theme),
+            || self.theme.publish(theme),
+        )
     }
 
     /// Stores the sensitive-content choice.
@@ -167,9 +199,10 @@ impl Settings {
     /// # Errors
     /// [`PreferencesError::FileWrite`] or [`PreferencesError::FileUnreadable`]; the previous value stays.
     pub fn set_sensitive_content(&self, value: SensitiveContent) -> Result<(), PreferencesError> {
-        self.patch(|document| document.set_sensitive_content(value))?;
-        self.sensitive_content.publish(value);
-        Ok(())
+        self.patch(
+            |document| document.set_sensitive_content(value),
+            || self.sensitive_content.publish(value),
+        )
     }
 
     /// Stores the download rule of one book type.
@@ -181,10 +214,11 @@ impl Settings {
         book_type: BookType,
         network: DownloadNetwork,
     ) -> Result<(), PreferencesError> {
-        self.patch(|document| document.set_download_rule(book_type, network))?;
-        self.downloads
-            .publish(self.downloads.get().with(book_type, network));
-        Ok(())
+        let rules = || self.downloads.get().with(book_type, network);
+        self.patch(
+            |document| document.set_download_rule(book_type, network),
+            || self.downloads.publish(rules()),
+        )
     }
 
     /// Makes the document safe to write over the file: an unreadable file is read again (and
@@ -200,11 +234,18 @@ impl Settings {
         self.sensitive_content.publish(document.sensitive_content());
         self.downloads.publish(document.download_rules());
         self.reader.publish(document.reader());
+        // Last: who sees the file read sees its values.
+        self.file_state.publish(FileState::Read);
     }
 
     /// Applies `change` to a copy of the document and writes it; the document is replaced only
-    /// when the write succeeded.
-    fn patch(&self, change: impl FnOnce(&mut Document)) -> Result<(), PreferencesError> {
+    /// when the write succeeded. `publish` tells the new value under the lock of the write, so
+    /// two writes at once publish in the order they are stored and neither undoes the other.
+    fn patch(
+        &self,
+        change: impl FnOnce(&mut Document),
+        publish: impl FnOnce(),
+    ) -> Result<(), PreferencesError> {
         let mut guard = self.document.lock().unwrap_or_else(PoisonError::into_inner);
         self.prepare(&mut guard)?;
         let mut next = guard.document.clone();
@@ -212,6 +253,7 @@ impl Settings {
         let written = self.file.write(&next.render());
         written.map_err(|_| PreferencesError::FileWrite)?;
         guard.document = next;
+        publish();
         drop(guard);
         Ok(())
     }

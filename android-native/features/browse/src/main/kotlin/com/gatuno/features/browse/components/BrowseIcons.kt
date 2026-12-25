@@ -40,7 +40,6 @@ internal object BrowseIcons {
     val Sort = lucide("ArrowUpDown", "m21 16-4 4-4-4", "M17 20V4", "m3 8 4-4 4 4", "M7 4v16")
     val Filter = lucide("ListFilter", "M3 6h18", "M7 12h10", "M10 18h4")
     val ChevronDown = lucide("ChevronDown", "m6 9 6 6 6-6")
-    val Check = lucide("Check", "M20 6 9 17l-5-5")
     val Rows = lucide("List", "M3 12h.01", "M3 18h.01", "M3 6h.01", "M8 12h13", "M8 18h13", "M8 6h13")
     val ViewOptions =
         lucide(
