@@ -1,5 +1,6 @@
 package com.gatuno.features.reader
 
+import com.gatuno.core.ffi.ReaderBody
 import com.gatuno.core.ffi.ReaderChapter
 import com.gatuno.core.ffi.ReaderContentType
 import com.gatuno.core.ffi.ReaderNeighbour
@@ -20,4 +21,5 @@ internal fun chapter(type: ReaderContentType = ReaderContentType.IMAGE) =
         startPage = 0u,
         previous = ReaderNeighbour.None,
         next = ReaderNeighbour.None,
+        body = ReaderBody.Pages,
     )
