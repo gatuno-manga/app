@@ -15,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -56,7 +58,7 @@ internal fun ButtonContent(
                 Icon(imageVector = label.icon, contentDescription = null, modifier = Modifier.size(IconSize))
             }
             // Centred when a large font wraps it.
-            Text(text = label.text, textAlign = TextAlign.Center)
+            Text(text = label.text, modifier = label.spoken(), textAlign = TextAlign.Center)
         }
         if (loading) {
             CircularProgressIndicator(
@@ -67,6 +69,9 @@ internal fun ButtonContent(
         }
     }
 }
+
+private fun ButtonLabel.spoken(): Modifier =
+    if (spokenName == null) Modifier else Modifier.clearAndSetSemantics { contentDescription = spokenName }
 
 /** Reports the busy state to accessibility services; the button role comes from the Material button. */
 @Composable

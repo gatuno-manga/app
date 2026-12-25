@@ -26,9 +26,11 @@ private val OfflineIconSize = 64.dp
  * The title and the message are announced when they appear.
  *
  * A screen with no back bar of its own passes [onBack], which draws a back arrow at the top
- * start. The view is then the whole screen, so it is a pane with the title as its name, which a
- * screen reader announces when the pane appears: a live region alone was lost to the arrow, which
- * takes the focus at that moment. The title is no live region there, so it is not spoken twice.
+ * start. The view is then the whole screen, so it is a pane, whose name a screen reader announces
+ * when the pane appears: a live region alone was lost to the arrow, which takes the focus at that
+ * moment. The name is the title and then the message, in one announcement, because a live region
+ * is announced at a time of its own, often before the pane. Neither text is a live region there,
+ * so neither is spoken twice.
  *
  * [footer] is drawn under the Retry button, for a note that belongs to the retry (the reader's
  * "Still offline.").
@@ -46,8 +48,8 @@ fun OfflineEmptyView(
     if (onBack == null) {
         EmptyMessage(spec, modifier)
     } else {
-        Box(modifier.fillMaxSize().semantics { paneTitle = spec.title }) {
-            EmptyMessage(spec.copy(titleModifier = Modifier))
+        Box(modifier.fillMaxSize().semantics { paneTitle = "${spec.title}. ${spec.message}" }) {
+            EmptyMessage(spec.copy(titleModifier = Modifier, messageModifier = Modifier))
             AppIconButton(
                 icon = ArrowLeftIcon,
                 contentDescription = stringResource(R.string.error_back),
