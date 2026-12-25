@@ -69,6 +69,31 @@ async fn hidden_a_sensitive_book_the_server_sends_anyway_is_in_no_list_case() {
     assert_eq!(state.recently_added.visibility, Visibility::Hidden);
 }
 
+/// Books 1 to 3 as every released api sends them up to v1.18.1: without their relations.
+fn bare() -> Vec<Value> {
+    let mut books = safe(1, 3);
+    for book in &mut books {
+        let fields = book.as_object_mut().expect("object");
+        fields.retain(|key, _| !["authors", "tags", "sensitiveContent"].contains(&key.as_str()));
+    }
+    books
+}
+
+#[test]
+fn hidden_the_lists_of_a_server_that_sends_no_classes_are_not_empty() {
+    run(hidden_the_lists_of_a_server_that_sends_no_classes_are_not_empty_case());
+}
+
+async fn hidden_the_lists_of_a_server_that_sends_no_classes_are_not_empty_case() {
+    let api = server().await;
+    serve_lists(&api, &bare(), &bare()).await;
+    let rig = Rig::over(&api.uri(), &Kept::new(SensitiveContent::Hidden));
+    let state = settled(&rig.home.open()).await;
+    assert_eq!(titles(&state.latest_updates), numbered(1, 3));
+    assert_eq!(titles(&state.recently_added), numbered(1, 3));
+    assert_eq!(state.status, Status::Ready);
+}
+
 #[test]
 fn shown_the_lists_hold_every_book() {
     run(shown_the_lists_hold_every_book_case());

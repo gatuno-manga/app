@@ -129,15 +129,3 @@ pub struct Book {
     /// The relations; `None` when the server did not send them, so they are not known.
     pub relations: Option<Relations>,
 }
-
-impl Book {
-    /// Whether the book is known to have no sensitive-content class at all: what the `Safe`
-    /// filter means on the server and in the cache. The weight and the name of a class do not
-    /// matter, and a book whose relations are not known is not safe, because hiding it is safer
-    /// than guessing.
-    #[must_use]
-    pub fn is_safe(&self) -> bool {
-        let relations = self.relations.as_ref();
-        relations.is_some_and(|known| known.sensitive_content.is_empty())
-    }
-}

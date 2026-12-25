@@ -22,4 +22,7 @@
     <string name="common_hide_password">Ocultar senha</string>
     <string name="common_image_unavailable">Imagem indisponível</string>
     <string name="book_card_label">%1$s, %2$s</string>
+    <string name="common_sign_in">Entrar</string>
+    <string name="common_profile">Perfil</string>
+    <string name="common_profile_named">Perfil: %1$s</string>
 </resources>

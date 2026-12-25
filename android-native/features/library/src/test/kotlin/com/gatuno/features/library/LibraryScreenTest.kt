@@ -45,6 +45,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.coroutines.EmptyCoroutineContext
+import com.gatuno.designsystem.R as DesignR
 
 private const val AVATAR = "https://example.com/avatars/1.png"
 private const val NEW_AVATAR = "https://example.com/avatars/2.png"
@@ -133,13 +134,13 @@ class LibraryScreenTest {
             node.config.getOrElse(SemanticsProperties.Text) { emptyList() }.any { it.text == stringRes(id) }
         }
 
-    private fun named(name: String) = stringRes(R.string.library_library_profile_named).replace("%1\$s", name)
+    private fun named(name: String) = stringRes(DesignR.string.common_profile_named).replace("%1\$s", name)
 
     @Test
     fun `a guest sees the placeholder and a sign-in action`() {
         show(WatchedAccount(ProfileSummary.Guest))
 
-        assertPlaceholder(stringRes(R.string.library_library_sign_in))
+        assertPlaceholder(stringRes(DesignR.string.common_sign_in))
         assertEquals(emptyList<ImageResource>(), images.asked)
     }
 
@@ -155,7 +156,7 @@ class LibraryScreenTest {
     fun `a user whose profile is not known yet has a plain profile action`() {
         show(WatchedAccount(ProfileSummary.SignedIn(null, null)))
 
-        assertPlaceholder(stringRes(R.string.library_library_profile))
+        assertPlaceholder(stringRes(DesignR.string.common_profile))
         assertEquals(emptyList<ImageResource>(), images.asked)
     }
 
@@ -163,14 +164,14 @@ class LibraryScreenTest {
     fun `the placeholder does not wait for the summary`() {
         show(WatchedAccount(null))
 
-        assertPlaceholder(stringRes(R.string.library_library_profile))
+        assertPlaceholder(stringRes(DesignR.string.common_profile))
     }
 
     @Test
     fun `the screen survives a core that refuses the summary`() {
         show(WatchedAccount(ProfileSummary.Guest).apply { refusal = ErrorCode.ChangingServer() })
 
-        assertPlaceholder(stringRes(R.string.library_library_profile))
+        assertPlaceholder(stringRes(DesignR.string.common_profile))
     }
 
     @Test
@@ -188,7 +189,7 @@ class LibraryScreenTest {
 
         account.tell(ProfileSummary.Guest)
         rule.waitForIdle()
-        assertPlaceholder(stringRes(R.string.library_library_sign_in))
+        assertPlaceholder(stringRes(DesignR.string.common_sign_in))
         rule.onNodeWithContentDescription(named("Ana")).assertDoesNotExist()
     }
 
@@ -196,7 +197,7 @@ class LibraryScreenTest {
     fun `a tap opens the settings hub for a guest and for a signed-in user`() {
         val account = WatchedAccount(ProfileSummary.Guest)
         show(account)
-        rule.onNodeWithContentDescription(stringRes(R.string.library_library_sign_in)).performClick()
+        rule.onNodeWithContentDescription(stringRes(DesignR.string.common_sign_in)).performClick()
         assertEquals(listOf<Destination>(Destination.SettingsHub), navigator.opened)
 
         account.tell(ProfileSummary.SignedIn("Ana", null))
