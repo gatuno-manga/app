@@ -384,6 +384,25 @@ fn a_refused_refresh_fails_the_request_with_session_ended() {
     });
 }
 
+/// The status a caller of `any_status` gets for a 401, with the refresh answering `refresh`.
+async fn any_status_after(refresh: u16) -> Result<u16, HttpError> {
+    let api = HttpMock::start().await;
+    answers(api.server(), "/books", ResponseTemplate::new(401)).await;
+    refresh_answers(api.server(), ResponseTemplate::new(refresh), 1).await;
+    let app = try_real(&api.uri(), &signed_in().unwrap_or(TestAuth::SignedOut));
+    let app = app.map_err(|_| HttpError::NoServer)?;
+    let sent = app.http.get("/books").any_status().send().await;
+    sent.map(|answer| answer.status().as_u16())
+}
+
+#[test]
+fn any_status_answers_the_401_when_the_refresh_fails_for_now_only() {
+    run!(async {
+        assert_eq!(any_status_after(500).await, Ok(401));
+        assert_eq!(any_status_after(401).await, Err(HttpError::SessionEnded));
+    });
+}
+
 #[test]
 fn a_transient_refresh_failure_fails_the_request_as_transient() {
     run!(async {
