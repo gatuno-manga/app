@@ -1562,7 +1562,19 @@ dependencies = [
 name = "gatuno-settings"
 version = "0.1.0"
 dependencies = [
+ "gatuno-content",
  "gatuno-core",
+ "gatuno-device",
+ "gatuno-downloads",
+ "gatuno-http",
+ "gatuno-images",
+ "gatuno-preferences",
+ "gatuno-session",
+ "gatuno-store",
+ "gatuno-testkit",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

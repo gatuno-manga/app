@@ -15,3 +15,18 @@ workspace = true
 
 [dependencies]
 gatuno-core = { path = "../../core", version = "0.1.0" }
+gatuno-preferences = { path = "../../domains/preferences", version = "0.1.0" }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+
+[dev-dependencies]
+gatuno-content = { path = "../../domains/content", version = "0.1.0" }
+gatuno-device = { path = "../../capabilities/device", version = "0.1.0", features = ["test-support"] }
+gatuno-downloads = { path = "../../domains/downloads", version = "0.1.0" }
+gatuno-http = { path = "../../capabilities/http", version = "0.1.0", features = ["test-support"] }
+gatuno-images = { path = "../../capabilities/images", version = "0.1.0", features = ["test-support"] }
+gatuno-session = { path = "../../capabilities/session", version = "0.1.0", features = ["test-support"] }
+gatuno-store = { path = "../../capabilities/store", version = "0.1.0", features = ["test-support"] }
+gatuno-testkit = { path = "../../testkit", version = "0.1.0" }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
