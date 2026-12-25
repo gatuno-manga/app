@@ -1,4 +1,4 @@
-//! The books list screen over the real `content` and `preferences` crates (#445): with a fake
+//! The books list screen over the real `content` and `preferences` crates (#445, #577): with a fake
 //! server behind `content` and the paused-time runner of `testkit`, and in `session` over the
 //! real session, client and in-memory store.
 
@@ -11,6 +11,10 @@
 // Public for the reason the modules of the content tests are: the lints forbid both `pub(crate)`
 // and an unreachable `pub`.
 pub mod common;
+mod filters;
+mod launch;
+mod layout;
+mod options;
 mod paging;
 mod reload;
 pub mod rig;
@@ -18,3 +22,4 @@ mod scope;
 mod search;
 mod session;
 mod sort;
+mod wire;

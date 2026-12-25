@@ -152,6 +152,14 @@ fn status_401_of_an_excluded_url_is_unauthorized() {
 }
 
 #[test]
+fn any_status_answers_with_the_response_of_a_refusal() {
+    let http = on_server!(always(429));
+    let response = run!(http.post("/auth/signin").any_status().send()).expect("response");
+    assert_eq!(response.status().as_u16(), 429);
+    assert_eq!(response.body().as_ref(), b"body");
+}
+
+#[test]
 fn status_400_is_validation() {
     status_maps_to!(400, ErrorCode::Validation);
 }
