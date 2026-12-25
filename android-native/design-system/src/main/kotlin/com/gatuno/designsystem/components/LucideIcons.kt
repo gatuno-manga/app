@@ -199,3 +199,20 @@ object ActionIcons {
 object ProfileIcons {
     val Person: ImageVector get() = UserIcon
 }
+
+/** Lucide `check` (ISC), for the chosen segment of a control. */
+internal val CheckIcon: ImageVector = lucide("Check", "M20 6 9 17l-5-5")
+
+/** Lucide `info` (ISC), for a note that explains. */
+internal val InfoIcon: ImageVector =
+    lucide(
+        "Info",
+        "M22 12a10 10 0 1 1-20 0a10 10 0 0 1 20 0z",
+        "M12 16v-4",
+        "M12 8h.01",
+    )
+
+/** The Lucide glyphs of a note in a page. */
+object NoteIcons {
+    val Info: ImageVector get() = InfoIcon
+}
