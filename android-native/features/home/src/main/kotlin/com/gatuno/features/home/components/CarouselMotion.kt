@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.onFocusChanged
@@ -105,7 +106,7 @@ internal fun CarouselTimer(
     LaunchedEffect(pager, motion, pager.settledPage, pager.pageCount) {
         when (motion) {
             CarouselMotion.Held -> Unit
-            CarouselMotion.Still -> unlessTaken { pager.settle() }
+            CarouselMotion.Still -> untilNotTaken { pager.settle() }
             CarouselMotion.Advancing -> pager.advance()
         }
     }
@@ -113,7 +114,7 @@ internal fun CarouselTimer(
 
 private suspend fun PagerState.advance() {
     while (true) {
-        unlessTaken {
+        untilNotTaken {
             settle()
             delay(ADVANCE_INTERVAL_MS)
             val next = (currentPage + 1) % pageCount.coerceAtLeast(1)
@@ -129,14 +130,21 @@ private suspend fun PagerState.settle() {
 }
 
 /**
- * Runs [scroll] and ends quietly when a scroll of the person takes the pager from it. A
+ * Runs [scroll], and again from its start when a scroll of the person takes the pager from it. A
  * cancellation of the effect itself goes on.
+ *
+ * The pager refuses a scroll at once, without suspending, from the moment a finger lands. The new
+ * try has to wait for a frame: the finger is handled, and this effect restarted for it, on the same
+ * thread, so without the wait the tries would never end (#900).
  */
-private suspend fun unlessTaken(scroll: suspend () -> Unit) {
-    try {
-        scroll()
-    } catch (_: CancellationException) {
-        currentCoroutineContext().ensureActive()
+private suspend fun untilNotTaken(scroll: suspend () -> Unit) {
+    while (true) {
+        try {
+            return scroll()
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive()
+        }
+        withFrameNanos { }
     }
 }
 
