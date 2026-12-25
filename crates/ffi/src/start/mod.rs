@@ -79,6 +79,7 @@ fn migration_sets() -> Vec<MigrationSet> {
         gatuno_content::Content::set(),
         gatuno_downloads::Downloads::set(),
         gatuno_progress::Progress::set(),
+        gatuno_browse::Browse::set(),
     ]
 }
 
@@ -440,10 +441,11 @@ fn reader_wiring(
     }
 }
 
-/// What browse is built over: `content`, the session whose scope the list is held under, and the
-/// runtime its screens load on. `build` runs inside the runtime, so the handle is the current one.
+/// What browse is built over: the store, `content`, the session whose scope the list is held under
+/// and the runtime its screens load on. `build` runs inside the runtime, so the handle is the current one.
 fn browse_wiring(built: &Capabilities, domains: &Domains) -> gatuno_browse::Wiring {
     gatuno_browse::Wiring {
+        database: built.store.database(),
         content: domains.content.inner(),
         session: built.session.inner(),
         runtime: Handle::current(),
