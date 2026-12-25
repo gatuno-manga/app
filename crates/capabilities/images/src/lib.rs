@@ -16,11 +16,12 @@
 //! download path and the eviction are the cover store's: both are an `index::Index`.
 //!
 //! Callers that ask for one image at once share one download. It stops when the last of them
-//! is dropped.
+//! is dropped. A user who signs in shares none with the one before.
 //!
-//! An image that got no answer may be asked for again after a reconnection, and
-//! [`Images::may_ask_again`] says when. Such downloads run at most [`MAX_LIMITED_DOWNLOADS`] at
-//! once, so a screen full of them does not ask for all at once.
+//! An image that got no answer may be asked for again after a reconnection or a change of
+//! network, and [`Images::may_ask_again`] says when. Such downloads run at most
+//! [`MAX_LIMITED_DOWNLOADS`] at once, so a screen full of them does not ask for all at once, and
+//! while they keep failing the pause before the next round of them grows.
 
 // The modules are public because the crate lints forbid both `pub(crate)` and an unreachable
 // `pub` in a private module; they are hidden from the documentation, and only the items
@@ -33,6 +34,8 @@ pub mod content;
 pub mod flight;
 #[doc(hidden)]
 pub mod index;
+#[doc(hidden)]
+pub mod rounds;
 #[doc(hidden)]
 pub mod unanswered;
 
@@ -47,12 +50,13 @@ use gatuno_core::{BookId, RequestScope, ServerOrigin};
 use gatuno_http::{Http, HttpError, Reachability};
 use gatuno_store::{Database, Migration, MigrationSet, Migrations, Tier};
 use sha2::{Digest, Sha256};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, SemaphorePermit, watch};
 
 use bound::{Bound, FreeSpace};
-use flight::{Flights, Route};
+use flight::{Asked, Flights, Route};
 use index::{Download, Index, Pinning, Shelf, Stored};
-use unanswered::{Attempt, Unanswered, reconnected};
+use rounds::Rounds;
+use unanswered::{Attempt, Noted, Unanswered};
 
 /// The most bytes one image file may have: 20 MiB. The page cache uses the same value.
 pub const MAX_FILE_BYTES: u64 = 20 * 1024 * 1024;
@@ -63,9 +67,10 @@ pub const COVER_CAP_BYTES: u64 = 200 * 1024 * 1024;
 /// The most bytes the page cache may have, however much space is free: 512 MB.
 pub const PAGE_CAP_BYTES: u64 = 512 * 1024 * 1024;
 
-/// The most [`Pace::Limited`] pages downloaded at once, and apart from them the most images asked
-/// for again after they got no answer. Each holds up to [`MAX_FILE_BYTES`] in
-/// memory.
+/// The most [`Pace::Limited`] pages downloaded at once.
+///
+/// Apart from them it is the most images of the server, and the most of all other hosts, asked
+/// for again at once after they got no answer. Each holds up to [`MAX_FILE_BYTES`] in memory.
 pub const MAX_LIMITED_DOWNLOADS: usize = 4;
 
 /// The time one download that holds a place may take, redirects and body included, so that a host
@@ -325,6 +330,44 @@ pub enum CoverError {
     Storage,
 }
 
+/// The images asked for again of one kind: their places and the pause between their rounds.
+#[derive(Debug)]
+struct Lane {
+    places: Semaphore,
+    rounds: Rounds,
+}
+
+impl Lane {
+    fn new(http: &Http, network: &watch::Sender<u64>) -> Self {
+        Self {
+            places: Semaphore::new(MAX_LIMITED_DOWNLOADS),
+            rounds: Rounds::new(http.reachability(), network.subscribe()),
+        }
+    }
+}
+
+/// The lane of an image by where it is.
+fn lane_of<'inner>(inner: &'inner Inner, source: &str) -> &'inner Lane {
+    if inner.http.is_on_server(&target_of(source)) {
+        &inner.of_server
+    } else {
+        &inner.of_others
+    }
+}
+
+/// A place for an image whose `last` download got no answer; the others need none.
+async fn place_in<'lane>(
+    lane: &'lane Lane,
+    last: Option<&Noted>,
+) -> Result<Option<SemaphorePermit<'lane>>, ImageError> {
+    if last.is_none() {
+        return Ok(None);
+    }
+    // The semaphore is never closed.
+    let place = lane.places.acquire().await;
+    place.map(Some).map_err(|_| ImageError::Miss)
+}
+
 /// What the flights share.
 #[derive(Debug)]
 struct Inner {
@@ -333,9 +376,37 @@ struct Inner {
     http: Arc<Http>,
     /// The places for the [`Pace::Limited`] downloads.
     limited: Semaphore,
-    /// The places for the images asked for again.
-    again: Semaphore,
+    /// The images of the server asked for again.
+    of_server: Lane,
+    /// Those of every other host, so that one that is down holds no place of a cover and puts
+    /// no cover off.
+    of_others: Lane,
     unanswered: Unanswered,
+    /// Counts the changes of network.
+    network: watch::Sender<u64>,
+}
+
+impl Inner {
+    /// `route` in the session of now.
+    fn asked(&self, route: Route) -> Asked {
+        Asked {
+            route,
+            scope: self.http.scope(),
+        }
+    }
+
+    fn attempt(&self) -> Attempt {
+        Attempt {
+            reach: self.http.reachability(),
+            network: self.network.subscribe(),
+        }
+    }
+
+    /// Whether the file `resource` asks for is stored.
+    fn holds(&self, resource: &ImageResource) -> bool {
+        let stored = self.covers.find(&resource.key());
+        stored.is_some_and(|stored| stored.source == resource.source())
+    }
 }
 
 /// The images capability object, built once by `gatuno-ffi` in tier order.
@@ -358,14 +429,17 @@ impl Images {
         let pages = Index::new(pages, database, PAGE_BOUND);
         covers.sweep();
         pages.sweep();
+        let network = watch::Sender::new(0);
         Self {
             inner: Arc::new(Inner {
                 covers,
                 pages,
-                http,
                 limited: Semaphore::new(MAX_LIMITED_DOWNLOADS),
-                again: Semaphore::new(MAX_LIMITED_DOWNLOADS),
+                of_server: Lane::new(&http, &network),
+                of_others: Lane::new(&http, &network),
                 unanswered: Unanswered::default(),
+                network,
+                http,
             }),
             flights: Arc::default(),
         }
@@ -403,25 +477,43 @@ impl Images {
     /// # Errors
     /// [`ImageError`], only when no file is stored.
     pub async fn path(&self, resource: ImageResource) -> Result<PathBuf, ImageError> {
-        let flight = resource.route();
+        let asked = self.inner.asked(resource.route());
         let inner = Arc::clone(&self.inner);
-        self.flights.join(flight, load(inner, resource)).await
+        let download = load(inner, asked.clone(), resource);
+        self.flights.join(asked, download).await
     }
 
     /// Waits until `resource`, which [`Images::path`] just failed for, may be asked for again:
-    /// `true` once the server answers again after a download that got no answer. It is `true`
-    /// once per reconnection, so an image asked for again at each `true` makes no loop.
+    /// `true` after a download that got no answer, once the server answers again, or once the
+    /// network of the device changed and the server answers on the new one. That is one request
+    /// per reconnection or change of network.
     ///
-    /// It is `false` at once when the image was answered: refused, too large, not an image, or a
-    /// file that does not decode. It is `false` too when the session of the failed download is
-    /// over by then.
+    /// The requests let through together are a round. After a round that got no answer the next
+    /// one waits, longer each time (`rounds::ROUND_PAUSES`), because the requests themselves can
+    /// overload a server until it seems away. A round that succeeds ends the pauses, and a first
+    /// one never waits.
+    ///
+    /// It is `true` at once when the file is stored, because another slot of the same image got
+    /// it meanwhile. It is `false` at once when the image was answered: refused, too large or not
+    /// an image. It is `false` too when the session of the failed download is over by then.
     ///
     /// The reachability is the one of the server. An image of another host, which has none, waits
     /// for the server as well: what cut both off is most often the network of the device. When
     /// only that host was away, nothing here says that it is back.
     pub async fn may_ask_again(&self, resource: ImageResource) -> bool {
-        let last = self.inner.unanswered.last(&resource.route());
-        goes_on(&self.inner.http, last).await
+        let asked = self.inner.asked(resource.route());
+        let lane = lane_of(&self.inner, resource.source());
+        let answer = answer_for(&self.inner, &asked, lane).await;
+        answer.unwrap_or_else(|| self.inner.holds(&resource))
+    }
+
+    /// The device is on another network, or on one again: images that got no answer may be asked
+    /// for again there. Call it once per change, after the client was told
+    /// (`Http::network_changed`), whose probe decides whether the server answers there.
+    pub fn network_changed(&self) {
+        self.inner
+            .network
+            .send_modify(|change| *change = change.wrapping_add(1));
     }
 
     /// The file of `page` in the page-cache directory: the cached one, or else a download by
@@ -441,10 +533,10 @@ impl Images {
     pub async fn page(&self, page: PageResource) -> Result<PathBuf, ImageError> {
         self.answering()?;
         let key = self.page_key(&page)?;
-        let flight = Route::Page { key: key.clone() };
+        let asked = self.inner.asked(Route::Page { key: key.clone() });
         let inner = Arc::clone(&self.inner);
         let download = load_page(inner, key, page);
-        self.flights.join(flight, download).await
+        self.flights.join(asked, download).await
     }
 
     /// Takes note that the file [`Images::page`] answered for `page` was not there when it was
@@ -557,8 +649,50 @@ impl Migrations for Images {
     }
 }
 
+/// Whether `asked` may be asked for again, once that is known. `None` when its last download, if
+/// any, got an answer.
+async fn answer_for(inner: &Inner, asked: &Asked, lane: &Lane) -> Option<bool> {
+    let mut answer = None;
+    while answer.is_none() {
+        let noted = inner.unanswered.last(asked)?;
+        answer = turn_of(inner, (asked, noted), lane).await;
+    }
+    answer
+}
+
+/// Waits for the turn of `asked`, whose last download is `noted`. `None` when it has to be looked
+/// at again: someone else asked for it meanwhile, or the server is away once more.
+async fn turn_of(inner: &Inner, (asked, noted): (&Asked, Noted), lane: &Lane) -> Option<bool> {
+    let (mut attempt, mut replaced) = (noted.attempt, noted.replaced);
+    let there = tokio::select! {
+        biased;
+        there = attempt.chance(&inner.http) => there,
+        _ = replaced.changed() => return None,
+    };
+    if !there {
+        return Some(false);
+    }
+    lane.rounds.pause().await;
+    let reach = inner.http.reachability().current();
+    (reach == Reachability::Reachable).then(|| enter(inner, asked, lane))
+}
+
+/// Lets `asked` into the round, unless its session is over.
+fn enter(inner: &Inner, asked: &Asked, lane: &Lane) -> bool {
+    let goes_on = asked.scope.is_current(&inner.http.scope());
+    if goes_on {
+        let round = lane.rounds.enter();
+        inner.unanswered.entered(asked, round);
+    }
+    goes_on
+}
+
 /// The stored file, or the download that replaces it.
-async fn load(inner: Arc<Inner>, resource: ImageResource) -> Result<PathBuf, ImageError> {
+async fn load(
+    inner: Arc<Inner>,
+    asked: Asked,
+    resource: ImageResource,
+) -> Result<PathBuf, ImageError> {
     let key = resource.key();
     let stored = inner.covers.find(&key);
     if let Some(Stored { path, source }) = &stored
@@ -567,47 +701,37 @@ async fn load(inner: Arc<Inner>, resource: ImageResource) -> Result<PathBuf, Ima
         return Ok(path.clone());
     }
     let wanted = (key.as_str(), resource.source());
-    let fetched = fetch_image(&inner, resource.route(), wanted).await;
+    let fetched = fetch_image(&inner, asked, wanted).await;
     fetched.or_else(|error| stored.map(|old| old.path).ok_or(error))
-}
-
-/// Whether `last`, a download with no answer, may be repeated, once the server answers again.
-async fn goes_on(http: &Http, last: Option<Attempt>) -> bool {
-    let Some(mut attempt) = last else {
-        return false;
-    };
-    reconnected(&mut attempt.reach).await && attempt.scope.is_current(&http.scope())
 }
 
 /// The download of an image, noted when it gets no answer. One that got none before waits for a
 /// place. It belongs to the session it was asked in: a change of user while it waits drops it.
 async fn fetch_image(
     inner: &Inner,
-    route: Route,
+    asked: Asked,
     wanted: (&str, &str),
 ) -> Result<PathBuf, ImageError> {
-    let scope = inner.http.scope();
-    let last = inner.unanswered.last(&route);
-    let place = match last.filter(|last| last.scope.is_current(&scope)) {
-        // The semaphore is never closed.
-        Some(_) => Some(inner.again.acquire().await.map_err(|_| ImageError::Miss)?),
-        None => None,
-    };
-    let attempt = Attempt {
-        reach: inner.http.reachability(),
-        scope,
-    };
+    let lane = lane_of(inner, wanted.1);
+    let last = inner.unanswered.last(&asked);
+    let place = place_in(lane, last.as_ref()).await?;
+    let attempt = inner.attempt();
     let terms = Terms {
         deadline: place.as_ref().map(|_| LIMITED_DEADLINE),
-        scope: Some(&attempt.scope),
+        scope: Some(&asked.scope),
     };
     let fetched = fetch(&inner.http, &inner.covers, (wanted, terms)).await;
     drop(place);
-    match fetched {
+    let round = last.and_then(|last| last.round);
+    match &fetched {
         Err(failure) if failure.ending == Ending::Silence => {
-            inner.unanswered.missed(route, attempt);
+            lane.rounds.failed(round);
+            inner.unanswered.missed(asked, attempt);
         }
-        _ => inner.unanswered.answered(&route),
+        _ => {
+            lane.rounds.answered(round);
+            inner.unanswered.answered(&asked);
+        }
     }
     fetched.map_err(|failure| failure.error)
 }
