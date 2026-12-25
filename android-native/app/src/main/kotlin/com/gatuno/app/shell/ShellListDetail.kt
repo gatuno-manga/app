@@ -1,5 +1,6 @@
 package com.gatuno.app.shell
 
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,9 @@ import com.gatuno.designsystem.theme.GatunoSizes
  * most [GatunoSizes.paneDetailMax], each scrolls on its own, and one top bar spans both. The
  * layout is a rendering mode: the caller passes what the stack already holds.
  *
+ * The arrow asks for back as the gesture does, so a page that holds back, such as the backup codes
+ * nobody saved yet (#412), holds the arrow too.
+ *
  * When a row of the list is tapped, focus moves into the detail pane, so a screen reader and the
  * keyboard follow the page that opened.
  */
@@ -47,7 +51,7 @@ internal fun ListDetailPanes(
     Column(Modifier.fillMaxSize()) {
         AppTopBar(
             title = stringResource(R.string.app_shell_settings_title),
-            back = BackAction(stringResource(R.string.app_shell_back), shell::back),
+            back = BackAction(stringResource(R.string.app_shell_back), systemBack(shell::back)),
         )
         Row(Modifier.fillMaxSize()) {
             Box(
@@ -60,6 +64,13 @@ internal fun ListDetailPanes(
             DetailPane(requester, pageTitle(shown.page), detail)
         }
     }
+}
+
+/** Back through the dispatcher of the Activity, where a page can hold it; [fallback] where there is none. */
+@Composable
+private fun systemBack(fallback: () -> Unit): () -> Unit {
+    val dispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
+    return { dispatcher?.onBackPressed() ?: fallback() }
 }
 
 /**

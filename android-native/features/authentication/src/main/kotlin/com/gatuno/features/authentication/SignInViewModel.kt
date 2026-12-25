@@ -9,6 +9,7 @@ import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.FormActivity
 import com.gatuno.core.ffi.PasswordFieldError
 import com.gatuno.core.ffi.SignInFailure
+import com.gatuno.core.ffi.SignInNotice
 import com.gatuno.core.ffi.SignInOutcome
 import com.gatuno.core.ffi.SignInScreen
 import com.gatuno.core.ffi.SignInState
@@ -79,6 +80,19 @@ class SignInViewModel(
         password = Password()
         shown.update { it.copy(accepted = null) }
     }
+
+    /**
+     * Hands to [tell] what the core has to say once, if anything (`AUTH-C10`). A core that refuses
+     * keeps it for later, and the form shows nothing for a question the user did not ask.
+     */
+    fun takeNotice(tell: (SignInNotice) -> Unit) =
+        screen.command {
+            try {
+                it.takeNotice()?.let(tell)
+            } catch (_: ErrorCode) {
+                return@command
+            }
+        }
 
     override fun refused(error: ErrorCode) =
         shown.update { SignInForm(submit = submits.last, failure = SignInFailure.Failed(error)) }
