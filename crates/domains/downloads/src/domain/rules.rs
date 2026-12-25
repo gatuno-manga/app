@@ -18,7 +18,7 @@ pub enum Bearer {
     /// A metered network (mobile data).
     Metered,
     /// No network. Whether the server answers is [`Link`](crate::domain::Link)'s question, so
-    /// this never holds a file by itself: the cause would flip between the two gates.
+    /// this never holds a file by itself ([`Verdict::Undecided`]).
     Absent,
 }
 
@@ -38,6 +38,9 @@ pub enum Verdict {
     Allow,
     /// It waits for an unmetered network (`DOWN-G3`).
     Hold,
+    /// The rule asks for an unmetered network and there is none at all: nothing is held for it, and
+    /// nothing held is let go, or a chapter would start each time mobile data drops (#852).
+    Undecided,
 }
 
 impl Terms {
@@ -46,7 +49,8 @@ impl Terms {
     pub const fn verdict(self, book: BookType) -> Verdict {
         match (self.rules.get(book), self.bearer) {
             (DownloadNetwork::WifiOnly, Bearer::Metered) => Verdict::Hold,
-            (DownloadNetwork::WifiOnly, Bearer::Unmetered | Bearer::Absent)
+            (DownloadNetwork::WifiOnly, Bearer::Absent) => Verdict::Undecided,
+            (DownloadNetwork::WifiOnly, Bearer::Unmetered)
             | (DownloadNetwork::WifiAndMobile, _) => Verdict::Allow,
         }
     }

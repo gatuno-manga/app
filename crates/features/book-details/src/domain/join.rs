@@ -5,11 +5,12 @@ use std::collections::{HashMap, HashSet};
 
 use gatuno_content::Chapter;
 use gatuno_core::ChapterId;
-use gatuno_downloads::State;
+use gatuno_downloads::ByteCount;
 use gatuno_progress::{ChapterProgress, Completion};
 
 use crate::domain::model::{ChapterRow, Openable, Reading};
 use crate::domain::ports::Reads;
+use crate::domain::shelf::{Pick, Saved, tap_of};
 
 /// What the rows are joined from.
 #[derive(Debug, Clone, Copy)]
@@ -18,8 +19,8 @@ pub struct Inputs<'data> {
     pub chapters: &'data [Chapter],
     /// What `progress` holds of the book.
     pub reads: &'data Reads,
-    /// The download states of the book.
-    pub downloads: &'data [(ChapterId, State)],
+    /// The downloads of the book, as they are shown.
+    pub downloads: &'data [Saved],
 }
 
 /// One row for each chapter, in the order of the chapters.
@@ -31,10 +32,10 @@ pub fn rows(inputs: &Inputs<'_>) -> Vec<ChapterRow> {
         .iter()
         .map(|each| (&each.chapter, each))
         .collect();
-    let downloads: HashMap<&ChapterId, State> = inputs
+    let downloads: HashMap<&ChapterId, &Saved> = inputs
         .downloads
         .iter()
-        .map(|(chapter, state)| (chapter, *state))
+        .map(|each| (&each.chapter, each))
         .collect();
     let marks: HashSet<&ChapterId> = inputs
         .reads
@@ -51,17 +52,22 @@ pub fn rows(inputs: &Inputs<'_>) -> Vec<ChapterRow> {
     inputs.chapters.iter().map(joined).collect()
 }
 
-fn row(chapter: &Chapter, reading: Reading, download: Option<State>) -> ChapterRow {
+fn row(chapter: &Chapter, reading: Reading, saved: Option<&Saved>) -> ChapterRow {
+    let openable = Openable::of(chapter.status);
+    let tap = tap_of(saved, openable);
     ChapterRow {
         chapter_id: chapter.chapter_id.clone(),
         title: chapter.title.clone(),
         index: chapter.index,
         language_code: chapter.language_code.clone(),
         kind: chapter.kind,
-        openable: Openable::of(chapter.status),
+        openable,
         reading,
         open_at: page_of(reading),
-        download,
+        download: saved.map(|each| each.state),
+        size: saved.map_or_else(ByteCount::default, |each| each.size),
+        tap,
+        pick: tap.map_or(Pick::Unavailable, |_| Pick::Unpicked),
     }
 }
 

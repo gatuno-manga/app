@@ -23,8 +23,8 @@ use crate::application::operations::{Cancelled, Operations};
 use crate::application::task::Task;
 use crate::application::watch::Watch;
 use crate::domain::{
-    Event, Failure, Files, Kinds, Limits, Link, Manifests, Network, Policy, PolicyWatch, Queued,
-    Reach, ReachWatch, Record, ScopeWatch, Scopes, Sink, State, Terms, Verdict, Waiting, Work,
+    Event, Failure, Files, Kinds, Limits, Link, Manifests, Network, Policy, PolicyWatch, Reach,
+    ReachWatch, Record, ScopeWatch, Scopes, Sink, State, Work,
 };
 
 /// What the engine works through.
@@ -78,7 +78,7 @@ impl Shared {
 /// After a [`Engine::cancel`], wait for the first run to return before starting the next.
 #[derive(Debug)]
 pub struct Engine {
-    shared: Arc<Shared>,
+    pub(super) shared: Arc<Shared>,
     operations: Arc<Operations>,
     live: Arc<Live>,
 }
@@ -183,7 +183,7 @@ impl Engine {
     /// [`AlreadyRunning`] when another run is live; nothing is touched.
     pub async fn run(&self) -> Result<Cancelled, AlreadyRunning> {
         let (_exclusive, scope) = self.claim()?;
-        Ok(self.work(scope).await)
+        Ok(self.work((scope, Arc::default())).await)
     }
 
     /// Takes the one run, under the scope of the session now.
@@ -195,10 +195,11 @@ impl Engine {
         Ok((exclusive, scope))
     }
 
-    /// The run itself, for who holds the claim.
-    async fn work(&self, scope: RequestScope) -> Cancelled {
+    /// The run itself, for who holds the claim. It tells `begun` once it went over the queue.
+    async fn work(&self, (scope, begun): (RequestScope, Arc<Notify>)) -> Cancelled {
         let registration = self.operations.register(&scope);
         let mut run = Run::new(Arc::clone(&self.shared), scope);
+        run.begun = begun;
         let ended = registration.run(drive(&mut run)).await;
         // Dropping a task set only asks its tasks to abort; they end, and their temporary files
         // go, later. Waiting here makes a returned run mean that no transfer is left.
@@ -225,8 +226,9 @@ impl Engine {
 
     async fn until_idle(&self, scope: &RequestScope) -> Drained {
         let work = self.shared.downloads.watch_work();
-        let mut run = std::pin::pin!(self.work(scope.clone()));
-        let mut quiet = std::pin::pin!(idle(work));
+        let begun = Arc::<Notify>::default();
+        let mut run = std::pin::pin!(self.work((scope.clone(), Arc::clone(&begun))));
+        let mut quiet = std::pin::pin!(idle(work, begun));
         tokio::select! {
             biased;
             _ = &mut run => return Drained::Cancelled,
@@ -270,15 +272,28 @@ pub enum Drained {
     Cancelled,
 }
 
-/// Returns when the queue has no work, or the object that holds it is gone.
-async fn idle(mut work: Watch<Work>) {
+/// Returns when the queue has no work, or the object that holds it is gone. A queue that is all
+/// held has none until the run went over it, which may let a chapter go.
+async fn idle(mut work: Watch<Work>, begun: Arc<Notify>) {
+    begun.notified().await;
     while work.current() == Work::Pending && work.changed().await.is_some() {}
+}
+
+/// Waits until it is certain whether the server answers, when every chapter is held: in a new
+/// process it seems to until a request fails, so each short run of a held queue would start
+/// chapters only to hold them again (#852). A chapter that is ready waits for nothing.
+async fn settle(run: &mut Run) {
+    if run.is_all_held() {
+        run.server = run.shared.gear.reach.settled().await;
+    }
 }
 
 async fn drive(run: &mut Run) -> Cancelled {
     run.reconcile();
+    settle(run).await;
     while run.is_current() {
         run.tick();
+        run.begun.notify_one();
         run.wait().await;
     }
     Cancelled
@@ -296,40 +311,13 @@ struct Run {
     server: Link,
     tasks: JoinSet<ChapterId>,
     handles: HashMap<ChapterId, AbortHandle>,
+    /// Told after each pass over the queue.
+    begun: Arc<Notify>,
 }
 
 impl std::fmt::Debug for Run {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.debug_struct("Run").finish_non_exhaustive()
-    }
-}
-
-const BLOCK: Event = Event::Blocked(Waiting::Connection);
-const HOLD: Event = Event::Blocked(Waiting::UnmeteredNetwork);
-
-/// What the connection does to a chapter (`DOWN-O3`): with the server out of reach a chapter
-/// that is ready waits for it instead of starting to plan, and when it answers again the waiting
-/// ones go on. A chapter already running is left to its own tries: a request that finds the
-/// server gone ends it as waiting, and one that only timed out is tried again up to its limit,
-/// so that a flapping probe cannot restart its count for ever.
-///
-/// The rule of the book type (`DOWN-C13`) holds a chapter that is ready, or waits for the
-/// connection, while the network is not the unmetered one it asks for, and releases it when the
-/// rule or the network changes. The connection comes first: with the server out of reach the
-/// cause is the connection, whatever the rule says.
-const fn gated(state: State, server: Link, verdict: Verdict) -> Option<Event> {
-    match (state, server, verdict) {
-        (State::Queued(Queued::Ready), Link::Unreachable, _) => Some(BLOCK),
-        (
-            State::Queued(Queued::Ready | Queued::Waiting(Waiting::Connection)),
-            Link::Reachable,
-            Verdict::Hold,
-        ) => Some(HOLD),
-        (State::Queued(Queued::Waiting(Waiting::Connection)), Link::Reachable, Verdict::Allow)
-        | (State::Queued(Queued::Waiting(Waiting::UnmeteredNetwork)), _, Verdict::Allow) => {
-            Some(Event::Unblocked)
-        }
-        _ => None,
     }
 }
 
@@ -372,6 +360,7 @@ impl Run {
             session: shared.gear.scopes.watch(),
             tasks: JoinSet::new(),
             handles: HashMap::new(),
+            begun: Arc::default(),
             scope,
             shared,
         }
@@ -388,6 +377,13 @@ impl Run {
             |error| tracing::warn!(%error, "downloads not reconciled at start"),
             drop,
         );
+    }
+
+    /// Whether the queue has chapters and every one of them is held.
+    fn is_all_held(&self) -> bool {
+        let queue = self.shared.downloads.queue().unwrap_or_default();
+        let work = Work::of(queue.into_iter().map(|record| record.state));
+        matches!(work, Work::HeldByConnection | Work::HeldByNetwork)
     }
 
     /// Waits for something to change: a record, the server, or the end of a task.
@@ -437,30 +433,8 @@ impl Run {
         let queue = self.shared.downloads.queue().unwrap_or_default();
         self.handles
             .retain(|chapter, handle| is_wanted(&queue, chapter, handle));
-        self.gate(&queue);
+        self.shared.gate(&queue, self.server);
         self.start(&queue);
-    }
-
-    fn gate(&self, queue: &[Record]) {
-        let downloads = &self.shared.downloads;
-        let terms = self.shared.gear.policy.current();
-        let held = queue
-            .iter()
-            .filter_map(|record| Some((&record.chapter, self.event_for(terms, record)?)));
-        held.for_each(|(chapter, event)| downloads.report(chapter, event).map_or((), drop));
-    }
-
-    fn event_for(&self, terms: Terms, record: &Record) -> Option<Event> {
-        gated(record.state, self.server, self.verdict(terms, record))
-    }
-
-    /// What the rule of the book type says about a queued chapter; only a queued chapter is
-    /// asked, so a long queue of finished ones costs no lookup.
-    fn verdict(&self, terms: Terms, record: &Record) -> Verdict {
-        match record.state {
-            State::Queued(_) => terms.verdict(self.shared.gear.kinds.book_type_of(&record.chapter)),
-            _ => Verdict::Allow,
-        }
     }
 
     /// Takes the ready chapters, in queue order, up to the free slots; none while the server is

@@ -7,7 +7,9 @@ use gatuno_content::{
     Book, BookType, ChapterKind, ContentError, Named, Order, Origin, ScrapingStatus, Unfinished,
 };
 use gatuno_core::{BookId, ChapterId, ErrorCode};
-use gatuno_downloads::State as DownloadState;
+use gatuno_downloads::{ByteCount, State as DownloadState};
+
+use crate::domain::shelf::{Pick, Shelf, Tap};
 
 /// Where a book or a list of chapters came from, so the screen can say it is offline data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,6 +157,12 @@ pub struct ChapterRow {
     pub open_at: u32,
     /// The state of its download, from `downloads`; none when it has no record.
     pub download: Option<DownloadState>,
+    /// The bytes of its files on this device; 0 when it has none.
+    pub size: ByteCount,
+    /// What a tap on its download indicator does; none when it has no indicator.
+    pub tap: Option<Tap>,
+    /// Where it stands in the selection.
+    pub pick: Pick,
 }
 
 /// The primary action of the screen (`BOOK-C13`).
@@ -216,6 +224,8 @@ pub struct Details {
     pub paging: Paging,
     /// The primary action.
     pub primary: Primary,
+    /// The downloads of the book, and what can be asked of them.
+    pub shelf: Shelf,
 }
 
 /// The state of the screen.

@@ -10,7 +10,7 @@ use gatuno_store::{Database, Migration};
 
 use super::encoding::{Columns, decode, encode};
 use crate::domain::{
-    ByteCount, FileName, FileRecord, Owner, Record, Records, Scopes, State, StoreFailure,
+    ByteCount, FileName, FileRecord, Owner, Place, Record, Records, Scopes, State, StoreFailure,
 };
 
 /// The migrations of the crate's set.
@@ -36,6 +36,9 @@ use crate::domain::{
 /// record. The files on disk stay keyed by chapter, shared by the records that name it, so the
 /// code deletes them only when no owner has a record left. The tables are rebuilt with their rows
 /// and `seq` kept, files first, since the parent may not be dropped under a child that cascades.
+///
+/// Version 5 adds the indexes of what is asked once for each chapter of a long request (#464):
+/// whether any owner holds the chapter, and whether an owner has one that is active.
 pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
@@ -116,6 +119,11 @@ pub const MIGRATIONS: &[Migration] = &[
           CREATE INDEX downloads_chapters_book ON downloads_chapters (book_id); \
           CREATE INDEX downloads_chapters_owner ON downloads_chapters (owner);",
     },
+    Migration {
+        version: 5,
+        sql: "CREATE INDEX downloads_chapters_chapter ON downloads_chapters (chapter_id); \
+              CREATE INDEX downloads_chapters_state ON downloads_chapters (owner, state);",
+    },
 ];
 
 /// The records over the store.
@@ -138,10 +146,24 @@ impl StoredRecords {
         drop(connection);
         found.map_err(|cause| failed(&cause))
     }
+
+    /// Whether a record matches `condition`, without reading any.
+    fn any(&self, condition: &str, keys: &[&str]) -> Result<bool, StoreFailure> {
+        let sql = format!("SELECT EXISTS (SELECT 1 FROM downloads_chapters WHERE {condition})");
+        let connection = self.database.connection();
+        let found = exists(&connection, &sql, keys);
+        drop(connection);
+        found.map_err(|cause| failed(&cause))
+    }
+}
+
+fn exists(connection: &Connection, sql: &str, keys: &[&str]) -> rusqlite::Result<bool> {
+    let mut statement = connection.prepare_cached(sql)?;
+    statement.query_row(rusqlite::params_from_iter(keys), |row| row.get(0))
 }
 
 const SELECT: &str = "SELECT chapter_id, book_id, state, waiting, failure, files_finished, \
-                      files_planned, owner FROM downloads_chapters";
+                      files_planned, owner, seq FROM downloads_chapters";
 
 fn read(connection: &Connection, sql: &str, keys: &[&str]) -> rusqlite::Result<Vec<Record>> {
     let mut statement = connection.prepare_cached(sql)?;
@@ -152,6 +174,26 @@ fn read(connection: &Connection, sql: &str, keys: &[&str]) -> rusqlite::Result<V
         .flatten()
         .map(|found| with_files(connection, found))
         .collect()
+}
+
+/// The done records of every owner from a place on, each with its place.
+fn read_done(
+    connection: &Connection,
+    (place, most): (Place, u32),
+) -> rusqlite::Result<Vec<(Place, Record)>> {
+    let sql = format!("{SELECT} WHERE state = 'done' AND seq >= ?1 ORDER BY seq LIMIT ?2");
+    let mut statement = connection.prepare_cached(&sql)?;
+    let rows = statement.query_map((place.get(), most), placed)?;
+    let heads = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    heads
+        .into_iter()
+        .filter_map(|(found, record)| Some((found, record?)))
+        .map(|(found, record)| Ok((found, with_files(connection, record)?)))
+        .collect()
+}
+
+fn placed(each: &Row<'_>) -> rusqlite::Result<(Place, Option<Record>)> {
+    Ok((Place::new(each.get(8)?), head(each)?))
 }
 
 /// A record without its files, `Ok(None)` for a row this version cannot read.
@@ -271,9 +313,15 @@ impl Records for StoredRecords {
         self.query(&format!("{SELECT} ORDER BY seq"), &[])
     }
 
-    fn get(&self, chapter: &ChapterId) -> Result<Option<Record>, StoreFailure> {
+    fn done_from(&self, place: Place, most: u32) -> Result<Vec<(Place, Record)>, StoreFailure> {
+        let connection = self.database.connection();
+        let found = read_done(&connection, (place, most));
+        drop(connection);
+        found.map_err(|cause| failed(&cause))
+    }
+
+    fn get_of(&self, owner: &Owner, chapter: &ChapterId) -> Result<Option<Record>, StoreFailure> {
         let sql = format!("{SELECT} WHERE chapter_id = ?1 AND owner = ?2");
-        let owner = self.owner();
         let keys = [chapter.as_str(), owner.as_text()];
         Ok(self.query(&sql, &keys)?.into_iter().next())
     }
@@ -290,6 +338,12 @@ impl Records for StoredRecords {
         self.query(&sql, &[owner.as_text()])
     }
 
+    fn waiting(&self) -> Result<Vec<Record>, StoreFailure> {
+        let sql = format!("{SELECT} WHERE owner = ?1 AND waiting IS NOT NULL ORDER BY seq");
+        let owner = self.owner();
+        self.query(&sql, &[owner.as_text()])
+    }
+
     fn save(&self, record: &Record) -> Result<(), StoreFailure> {
         let mut connection = self.database.connection();
         let written = write(&mut connection, record);
@@ -297,12 +351,28 @@ impl Records for StoredRecords {
         written.map_err(|cause| failed(&cause))
     }
 
-    fn remove(&self, chapter: &ChapterId) -> Result<(), StoreFailure> {
+    fn remove_of(&self, owner: &Owner, chapter: &ChapterId) -> Result<(), StoreFailure> {
         let connection = self.database.connection();
         let sql = "DELETE FROM downloads_chapters WHERE chapter_id = ?1 AND owner = ?2";
-        let owner = self.owner();
         let removed = connection.execute(sql, [chapter.as_str(), owner.as_text()]);
         drop(connection);
         removed.map(drop).map_err(|cause| failed(&cause))
+    }
+
+    fn is_held(&self, chapter: &ChapterId) -> Result<bool, StoreFailure> {
+        self.any("chapter_id = ?1", &[chapter.as_str()])
+    }
+
+    fn has_book(&self, owner: &Owner, book: &BookId) -> Result<bool, StoreFailure> {
+        let keys = [book.as_str(), owner.as_text()];
+        self.any("book_id = ?1 AND owner = ?2", &keys)
+    }
+
+    fn is_active(&self) -> Result<bool, StoreFailure> {
+        let owner = self.owner();
+        self.any(
+            "owner = ?1 AND state IN ('queued', 'running')",
+            &[owner.as_text()],
+        )
     }
 }

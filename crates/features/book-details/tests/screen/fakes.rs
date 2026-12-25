@@ -16,21 +16,21 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use gatuno_book_details::Ports;
 use gatuno_book_details::application::Screen;
 use gatuno_book_details::domain::{
-    Cause, Changes, Details, Library, PortFuture, Primary, Readings, Reads, State, States, Wake,
+    Cause, Changes, Desk, Details, Library, PortFuture, Primary, Readings, Reads, State, Wake,
     Watcher,
 };
 use gatuno_content::{
     Book, Chapter, ChapterKind, ChapterPage, ChapterQuery, ContentError, Loaded, Neighbours, Order,
     Origin, ScrapingStatus,
 };
-use gatuno_core::{Ask, BookId, ChapterId, ErrorCode, Generation, RequestScope};
-use gatuno_downloads::State as DownloadState;
+use gatuno_core::{Ask, BookId, ChapterId, ErrorCode};
 use gatuno_progress::{ChapterProgress, Save, Scope, Target};
 use gatuno_testkit::block_on_paused;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::common::{akira, chapter, idle};
+use super::desk::FakeDesk;
 
 /// Runs a scenario on one thread.
 pub fn play<F: Future>(scenario: F) -> F::Output {
@@ -80,6 +80,8 @@ struct Script {
 /// The library, the progress and the wakes of one screen.
 #[derive(Debug)]
 struct World {
+    /// The downloads, which also say who the user is.
+    desk: Arc<FakeDesk>,
     script: Mutex<Script>,
     progress: Mutex<Vec<ChapterProgress>>,
     causes: Mutex<Option<UnboundedReceiver<Cause>>>,
@@ -93,6 +95,8 @@ fn held<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Debug)]
 pub struct Stage {
     world: Arc<World>,
+    /// The downloads of the book.
+    pub desk: Arc<FakeDesk>,
     wake: UnboundedSender<Cause>,
 }
 
@@ -100,6 +104,16 @@ impl Stage {
     /// A book whose list of one page is `list`, answered by `origin`; every chapter is
     /// offline.
     pub fn new(origin: Origin, list: &[Chapter]) -> Self {
+        Self::over(Arc::new(FakeDesk::default()), origin, list)
+    }
+
+    /// Another screen of the same book on the same device: the downloads are the same.
+    #[must_use]
+    pub fn beside(&self, list: &[Chapter]) -> Self {
+        Self::over(Arc::clone(&self.desk), Origin::Server, list)
+    }
+
+    fn over(desk: Arc<FakeDesk>, origin: Origin, list: &[Chapter]) -> Self {
         let (wake, causes) = unbounded_channel();
         let script = Script {
             list: list.to_vec(),
@@ -113,11 +127,12 @@ impl Stage {
             calls: Vec::new(),
         };
         let world = Arc::new(World {
+            desk: Arc::clone(&desk),
             script: Mutex::new(script),
             progress: Mutex::new(Vec::new()),
             causes: Mutex::new(Some(causes)),
         });
-        Self { world, wake }
+        Self { world, desk, wake }
     }
 
     /// The pages of the list after the first.
@@ -145,7 +160,7 @@ impl Stage {
         let ports = Ports {
             library: Arc::<World>::clone(&self.world),
             readings: Arc::<World>::clone(&self.world),
-            states: Arc::<World>::clone(&self.world),
+            desk: Arc::<FakeDesk>::clone(&self.desk),
             changes: Arc::<World>::clone(&self.world),
         };
         Screen::open(ports, &Handle::current(), akira())
@@ -373,7 +388,7 @@ impl Library for World {
 
 impl Readings for World {
     fn scope(&self) -> Scope {
-        Scope::new(&RequestScope::new(Generation::new(0), None))
+        Scope::new(&self.desk.scope())
     }
 
     fn of_book(&self, _scope: &Scope, _book: &BookId) -> Reads {
@@ -381,12 +396,6 @@ impl Readings for World {
             progress: held(&self.progress).clone(),
             marks: Vec::new(),
         }
-    }
-}
-
-impl States for World {
-    fn of_book(&self, _book: &BookId) -> Vec<(ChapterId, DownloadState)> {
-        Vec::new()
     }
 }
 

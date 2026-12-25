@@ -18,7 +18,7 @@ use tokio::task::AbortHandle;
 use tokio::time::Instant;
 
 use crate::application::downloads::Downloads;
-use crate::application::watch::{Reader, Watch};
+use crate::application::watch::{Changes, Reader, Watch};
 use crate::domain::{
     BATCH, Baseline, DownloadError, Known, Ledger, Link, Listed, Listing, ListingError, Listings,
     Reach, Recorded, Scopes, Setting, SignalWatch, Signals, Standing, Standings, Tracked, Wanted,
@@ -159,6 +159,12 @@ impl AutoDownload {
         let ledger = Arc::clone(&self.ports.ledger);
         let read: Reader<Wanted> = Arc::new(move || wanted_of(&*ledger));
         Watch::new(self.revision.subscribe(), read)
+    }
+
+    /// Every change of the value of any book, from now on, for the screen that shows one (#464).
+    #[must_use]
+    pub fn changes(&self) -> Changes {
+        Changes::new(self.revision.subscribe())
     }
 
     fn touched(&self) {
@@ -456,7 +462,7 @@ async fn follow(auto: Arc<AutoDownload>, mut signals: Box<dyn SignalWatch>) {
 
 /// The task that follows the signals; dropping it ends the task.
 #[derive(Debug)]
-pub struct Following(AbortHandle);
+pub struct Following(pub(super) AbortHandle);
 
 impl Drop for Following {
     fn drop(&mut self) {

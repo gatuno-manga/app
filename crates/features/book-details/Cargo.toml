@@ -23,6 +23,7 @@ gatuno-session = { path = "../../capabilities/session", version = "0.1.0" }
 tokio = { workspace = true, features = ["macros", "rt", "sync"] }
 
 [dev-dependencies]
+gatuno-device = { path = "../../capabilities/device", version = "0.1.0", features = ["test-support"] }
 gatuno-http = { path = "../../capabilities/http", version = "0.1.0", features = ["test-support"] }
 gatuno-images = { path = "../../capabilities/images", version = "0.1.0", features = ["test-support"] }
 gatuno-preferences = { path = "../../domains/preferences", version = "0.1.0" }

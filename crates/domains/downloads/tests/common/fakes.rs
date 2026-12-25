@@ -114,6 +114,8 @@ impl Drop for Wrapped {
 #[derive(Debug)]
 pub struct Switch {
     sender: watch::Sender<Link>,
+    /// What the check that is due will find, when one is.
+    due: Option<Link>,
 }
 
 impl Switch {
@@ -122,7 +124,30 @@ impl Switch {
     pub fn new(start: Link) -> Arc<Self> {
         Arc::new(Self {
             sender: watch::channel(start).0,
+            due: None,
         })
+    }
+
+    /// A connection as a new process has it: it seems to answer, until a check that takes a moment
+    /// finds `truth`.
+    #[must_use]
+    pub fn unsure(truth: Link) -> Arc<Self> {
+        Arc::new(Self {
+            sender: watch::channel(Link::Reachable).0,
+            due: Some(truth),
+        })
+    }
+
+    async fn after_the_check(&self) -> Link {
+        let wait = Duration::from_millis(50).saturating_mul(u32::from(self.due.is_some()));
+        tokio::time::sleep(wait).await;
+        self.due.map(|truth| self.find(truth)).unwrap_or_default();
+        *self.sender.borrow()
+    }
+
+    fn find(&self, truth: Link) {
+        let found = |now: &mut Link| std::mem::replace(now, truth) != truth;
+        self.sender.send_if_modified(found);
     }
 
     /// Makes the server answer or not.
@@ -134,6 +159,10 @@ impl Switch {
 impl Reach for Switch {
     fn watch(&self) -> Box<dyn ReachWatch> {
         Box::new(Seen(self.sender.subscribe()))
+    }
+
+    fn settled(&self) -> PortFuture<'_, Link> {
+        Box::pin(self.after_the_check())
     }
 }
 

@@ -237,13 +237,15 @@ pub enum Integrity {
 
 /// The state a record takes at the start (`DOWN-O4`, `DOWN-C21`).
 ///
-/// A done record whose files are not intact becomes paused; an active one, whose work died with
-/// the process, is planned again; the rest stay.
+/// A done record whose files are not intact becomes paused; a running one, whose work died with
+/// the process, is planned again; the rest stay. A held one stays held: whether its cause has
+/// passed is the engine's to say, and a chapter that is ready for a moment at every start would
+/// ask for a run each time (#852).
 #[must_use]
 pub const fn reconcile(current: State, files: Integrity) -> State {
     match (current, files) {
         (State::Done, Integrity::Broken) => State::Paused,
-        (State::Queued(_) | State::Running(_), _) => State::QUEUED,
+        (State::Running(_), _) => State::QUEUED,
         (other, _) => other,
     }
 }

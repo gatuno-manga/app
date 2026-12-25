@@ -66,8 +66,8 @@ internal sealed interface DownloadsText {
     }
 }
 
-/** True while a chapter is queued or running. */
-internal fun QueueSummary.isActive(): Boolean = queued + running > 0u
+/** True while a chapter is ready or running; one that is held runs nothing, so nothing is shown for it (#852). */
+internal fun QueueSummary.isActive(): Boolean = queued - held + running > 0u
 
 /** The files of the chapters of [this] active summary. */
 internal fun QueueSummary.text(): DownloadsText = DownloadsText.Running(filesFinished.toInt(), filesPlanned.toInt())

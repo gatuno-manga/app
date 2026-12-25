@@ -158,14 +158,14 @@ fn every_other_event_is_refused() {
 }
 
 #[test]
-fn reconcile_pauses_a_done_chapter_with_a_broken_file_and_plans_active_ones_again() {
+fn reconcile_pauses_a_broken_done_chapter_plans_a_running_one_again_and_keeps_the_rest() {
     assert_eq!(reconcile(State::Done, Integrity::Broken), State::Paused);
     assert_eq!(reconcile(State::Done, Integrity::Intact), State::Done);
-    for active in [State::QUEUED, HELD, RUNNING] {
+    for active in [State::QUEUED, RUNNING] {
         assert_eq!(reconcile(active, Integrity::Intact), State::QUEUED);
         assert_eq!(reconcile(active, Integrity::Broken), State::QUEUED);
     }
-    for kept in [State::Paused, FAILED] {
+    for kept in [State::Paused, FAILED, HELD] {
         assert_eq!(reconcile(kept, Integrity::Broken), kept);
     }
 }

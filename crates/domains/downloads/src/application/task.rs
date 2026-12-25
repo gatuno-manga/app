@@ -130,7 +130,7 @@ impl Task {
         let gear = &self.shared.gear;
         let book = gear.kinds.book_type_of(&self.chapter);
         match gear.policy.current().verdict(book) {
-            Verdict::Allow => Ok(()),
+            Verdict::Allow | Verdict::Undecided => Ok(()),
             Verdict::Hold => Err(Stop::Held),
         }
     }

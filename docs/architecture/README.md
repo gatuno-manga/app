@@ -978,13 +978,44 @@ and it blocks #496.
   `Pending` (a
   chapter ready or running: run now), `HeldByConnection` or `HeldByNetwork` (no
   chapter ready, one waits for the server or for the unmetered network its rule
-  asks for) or `Idle`. Held chapters do not keep a foreground service up: the
-  shell enqueues a second unique work with a WorkManager network constraint
-  (connected, or unmetered), which the system starts when the cause may have
-  passed (`DOWN-O3`, `DOWN-G3`); that run lets go of what it can and ends by
-  itself when nothing is ready. Every `QueueEnd` is mapped in the
+  asks for) or `Idle`. Held chapters do not keep a foreground service up; who
+  lets them go is the next item. Every `QueueEnd` is mapped in the
   Worker: after `SessionChanged` it runs the queue of whoever is there now, at
   once, and the rest succeed. `:device-tests` checks this against the system.
+- **What the downloads notice with no run live** (#852). A run gates the queue
+  while it lives; `Engine::follow`, which `ffi` starts with the object, does what
+  is left, under the same rules (`application/gate.rs`). It never runs the queue:
+  it only changes records, and the queue value then asks the shell for a run.
+  - *Held chapters, process alive* (`DOWN-C13`, `DOWN-O3`). It wakes on a change
+    of the server, the rules, the network or the user, and lets go of what may
+    go; it has no timer of its own, and the only probe is the one of `http`. A
+    chapter whose rule is relaxed while the server is away changes its cause and
+    is not ready in between. With no network at all the rule lets nothing go
+    (`Verdict::Undecided`), or a chapter would start each time mobile data drops.
+  - *Held chapters, process gone.* The shell keeps one unique work per cause:
+    `downloads-held` waits for a connection (`CONNECTED`, roaming included, since
+    the rules know only metered and unmetered) and `downloads-held-unmetered` for
+    an unmetered network (`UNMETERED`, the same capability `device` reads). No
+    constraint stands for the server, so the Worker of a held work that finds
+    the queue still held for its cause answers "retry": after 30 seconds, then
+    twice as long each time, up to 5 hours. These are the earliest times: the
+    system may leave a work that is due waiting for others, up to half an hour.
+    A work in its backoff is kept when
+    the queue goes on and is held again, and is cancelled when the queue is idle.
+    At most one more waits behind one that runs.
+  - *No loop between held and starting.* The server seems to answer in a new
+    process until the first check, so with every chapter held both the run and
+    `follow` wait for that check (`Reach::settled`, one timeout at most), and the
+    reconcile of a run leaves a held chapter held. A short run that lets nothing
+    go changes no value, enqueues nothing and shows no notification: the summary
+    says how many chapters are held, and those do not count as active.
+  - *Lost files* (`DOWN-C21`). `Downloads::check_files` compares every done record
+    of every owner with the disk at each start, on a blocking thread, in pages of
+    50 records; it holds no lock while it reads the files, deletes nothing, and
+    looks at a record again under the lock of the writers before it pauses it, so
+    it can run beside a run, a delete or a download. Nothing waits for it: until
+    it is over each read of a done record checks the files of that record
+    (`application/seen.rs`), and a request acts on what the read showed.
 - **What the result notification counts** (`DOWN-C10`, #826). Rust counts the
   chapters that ended, done or failed, each once with its last end, and
   `run_queue` answers the text to show: nothing, N downloaded, or N of M
@@ -1031,6 +1062,26 @@ and it blocks #496.
   hours on a connected network while it is `Needed`, and cancels it when it is
   `NotNeeded`. The rule of a book type is read from the cache of `content`, or
   from the record of the chapter when `content` does not have it.
+- **Download actions of the book details** (#464). They are commands of the
+  screen object of `book-details`, which stores nothing of them. A command names
+  the action it showed (download, pause, resume, retry, delete), so a repeated
+  tap does nothing and never the opposite; it changes memory and hands an order
+  to one task of the screen, which carries the orders out one after the other on
+  a blocking thread. An order that was given is the user's: it is carried out
+  also when the screen closes, and it stops at the first chapter it reaches
+  after the session it was given in ended; the chapter it has reached is read
+  and written as the owner that asked. "Download all" lists the chapters of the
+  server beside that task, so a pause does not wait for the pages. What starts
+  downloads carries an `Intent`, kept in `Downloads` for the whole process: a
+  delete or a pause of the book, from any screen, and the cancel of the
+  notification stop every one about it at the moment they are asked for, whether
+  its list is still being read or its records are being written, and a chapter
+  deleted meanwhile is left out. `Downloads::apply_each` goes on past a chapter
+  that fails and tells the watchers once. A chapter that is ready is shown as
+  waiting for the connection while the server is out of reach, also before a run
+  of the queue has stored that. A delete is described (chapters and bytes) and
+  never confirmed by the core; the bytes are those of the user's records, and
+  files another account holds too stay on the disk.
 - **A queue is of a user** (#761). A record of `gatuno-downloads` has an `owner`
   column (the word `guest` or the user id, as the progress crate keys its rows;
   migration 2, rows from before it are the guest's). New records take the user

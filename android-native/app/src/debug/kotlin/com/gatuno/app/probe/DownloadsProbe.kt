@@ -12,11 +12,14 @@ import androidx.work.await
 import com.gatuno.app.background.DOWNLOADS_WORK_NAME
 import com.gatuno.app.background.DownloadsForegroundService
 import com.gatuno.app.background.DownloadsWorker
+import com.gatuno.app.background.queueSummaries
 import com.gatuno.app.startup.ProcessCoreStart
 import com.gatuno.core.ffi.BookId
+import com.gatuno.core.ffi.Core
 import com.gatuno.core.start.CoreInit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
@@ -26,7 +29,8 @@ import java.util.concurrent.TimeUnit
  * from the background, which the system refuses to the app itself, and it dies with the app.
  *
  * The extras are carried out in the order of [carryOut]. The result code is `RESULT_OK` once all
- * are done, or `RESULT_CANCELED` with the failure as the data, which `am broadcast` prints.
+ * are done, or `RESULT_CANCELED` with the failure as the data, which `am broadcast` prints. With
+ * "count" the data is the chapters done and paused.
  */
 internal class DownloadsProbe : BroadcastReceiver() {
     override fun onReceive(
@@ -35,8 +39,9 @@ internal class DownloadsProbe : BroadcastReceiver() {
     ) {
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
-            val failure = runCatching { carryOut(context, intent) }.exceptionOrNull()
-            pending.setResult(if (failure == null) Activity.RESULT_OK else Activity.RESULT_CANCELED, "$failure", null)
+            val answer = runCatching { carryOut(context, intent) }
+            val code = if (answer.isSuccess) Activity.RESULT_OK else Activity.RESULT_CANCELED
+            pending.setResult(code, answer.getOrElse { "$it" }, null)
             pending.finish()
         }
     }
@@ -44,17 +49,24 @@ internal class DownloadsProbe : BroadcastReceiver() {
     private suspend fun carryOut(
         context: Context,
         intent: Intent,
-    ) {
+    ): String {
         val core = (ProcessCoreStart(context.applicationContext).awaitCore() as CoreInit.Ready).core
         intent.getStringExtra("worker")?.let { occupyWorker(WorkManager.getInstance(context), it) }
         intent.getStringExtra("server")?.let { core.app().firstSetUp(it) }
         if (intent.hasExtra("signOut")) core.app().signOut()
         intent.getStringExtra("signIn")?.let { core.probeSignIn(it) }
+        if (intent.hasExtra("allowMobileData")) core.probeAllowMobileData()
         intent.getStringExtra("download")?.let { core.probeDownloadBook(BookId(it)) }
         if (intent.hasExtra("clearNotifications")) {
             context.getSystemService(NotificationManager::class.java).cancelAll()
         }
         if (intent.hasExtra("startService")) DownloadsForegroundService.start(context.applicationContext)
+        return if (intent.hasExtra("count")) core.count() else ""
+    }
+
+    private suspend fun Core.count(): String {
+        val summary = downloads().queueSummaries().first()
+        return "done ${summary.done} paused ${summary.paused}"
     }
 
     /**

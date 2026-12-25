@@ -1,7 +1,7 @@
 //! What the tests share: the downloads object over the in-memory store of `testkit`, a catalog
 //! the test fills, a recording cover keeper and a temporary download directory.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
@@ -15,7 +15,8 @@ use gatuno_content::{CacheError, Content, CoverKeeper};
 use gatuno_core::{BookId, ChapterId, Generation, RequestScope, UserId};
 use gatuno_downloads::{
     ByteCount, Catalog, CatalogError, CatalogPage, DiskFiles, Downloads, Event, FileName, Finished,
-    PortFuture, Ports, Request, ScopeWatch, Scopes, Selection, State, StoreFailure, StoredRecords,
+    Listed, PortFuture, Ports, Readiness, Request, ScopeWatch, Scopes, Selection, State,
+    StoreFailure, StoredRecords,
 };
 use gatuno_store::{Database, Migrations};
 use gatuno_testkit::in_memory_store;
@@ -67,6 +68,7 @@ pub enum Server {
 struct Shelf {
     books: HashMap<ChapterId, BookId>,
     lists: HashMap<BookId, Vec<ChapterId>>,
+    pending: HashSet<ChapterId>,
     server: Server,
 }
 
@@ -100,6 +102,11 @@ impl Library {
         inner.lists.insert(book.clone(), chapters.to_vec());
     }
 
+    /// The server has not `chapter` ready.
+    pub fn unready(&self, chapter: ChapterId) {
+        locked(&self.shelf).pending.insert(chapter);
+    }
+
     /// Makes the server reachable or not.
     pub fn set_server(&self, server: Server) {
         locked(&self.shelf).server = server;
@@ -108,19 +115,32 @@ impl Library {
     fn read(&self, book: &BookId, cursor: Option<&str>) -> Result<CatalogPage, CatalogError> {
         let held = locked(&self.shelf);
         let all = held.lists.get(book).cloned().unwrap_or_default();
-        let server = held.server;
+        let (server, pending) = (held.server, held.pending.clone());
         drop(held);
         let start = cursor
             .and_then(|text| text.parse::<usize>().ok())
             .unwrap_or(0);
         let end = start.saturating_add(self.page_size).min(all.len());
+        let listed = all.get(start..end).unwrap_or_default().iter();
         let page = CatalogPage {
-            chapters: all.get(start..end).unwrap_or_default().to_vec(),
+            chapters: listed.map(|chapter| entry(&pending, chapter)).collect(),
             next: (end < all.len()).then(|| end.to_string()),
         };
         (server == Server::Reachable)
             .then_some(page)
             .ok_or(CatalogError::NeedsConnection)
+    }
+}
+
+fn entry(pending: &HashSet<ChapterId>, chapter: &ChapterId) -> Listed {
+    let readiness = if pending.contains(chapter) {
+        Readiness::Pending
+    } else {
+        Readiness::Ready
+    };
+    Listed {
+        chapter: chapter.clone(),
+        readiness,
     }
 }
 

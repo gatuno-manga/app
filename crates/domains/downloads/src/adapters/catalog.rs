@@ -2,10 +2,12 @@
 
 use std::sync::Arc;
 
-use gatuno_content::{ChapterQuery, Content, ContentError};
+use gatuno_content::{Chapter, ChapterQuery, Content, ContentError, ScrapingStatus};
 use gatuno_core::{Ask, BookId, ChapterId};
 
-use crate::domain::{Catalog, CatalogError, CatalogPage, PortFuture, StoreFailure};
+use crate::domain::{
+    Catalog, CatalogError, CatalogPage, Listed, PortFuture, Readiness, StoreFailure,
+};
 
 /// The chapter list and the chapter cache of `content`.
 #[derive(Debug, Clone)]
@@ -31,12 +33,19 @@ impl ContentCatalog {
 
 fn page_of(page: gatuno_content::ChapterPage) -> CatalogPage {
     CatalogPage {
-        chapters: page
-            .chapters
-            .into_iter()
-            .map(|each| each.chapter_id)
-            .collect(),
+        chapters: page.chapters.into_iter().map(entry).collect(),
         next: page.next_cursor,
+    }
+}
+
+fn entry(chapter: Chapter) -> Listed {
+    Listed {
+        readiness: match chapter.status {
+            // The list says nothing of a chapter that was never scraped: its content is there.
+            Some(ScrapingStatus::Ready) | None => Readiness::Ready,
+            Some(ScrapingStatus::Processing | ScrapingStatus::Failed) => Readiness::Pending,
+        },
+        chapter: chapter.chapter_id,
     }
 }
 

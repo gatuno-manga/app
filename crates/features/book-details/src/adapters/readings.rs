@@ -1,12 +1,11 @@
-//! The ports over `progress` and `downloads`.
+//! The port over `progress`.
 
 use std::sync::Arc;
 
-use gatuno_core::{BookId, ChapterId};
-use gatuno_downloads::{Downloads, State};
+use gatuno_core::BookId;
 use gatuno_progress::{Progress, Scope};
 
-use crate::domain::{Readings, Reads, States};
+use crate::domain::{Readings, Reads};
 
 /// Reads the progress of a book through [`Progress`].
 #[derive(Debug, Clone)]
@@ -34,25 +33,5 @@ impl Readings for StoredReadings {
             progress: self.progress.book_progress(user, book).unwrap_or_default(),
             marks: self.progress.read_marks(user, book).unwrap_or_default(),
         }
-    }
-}
-
-/// Reads the download states of a book through [`Downloads`].
-#[derive(Debug, Clone)]
-pub struct DownloadStates {
-    downloads: Arc<Downloads>,
-}
-
-impl DownloadStates {
-    /// The port over `downloads`.
-    #[must_use]
-    pub const fn new(downloads: Arc<Downloads>) -> Self {
-        Self { downloads }
-    }
-}
-
-impl States for DownloadStates {
-    fn of_book(&self, book: &BookId) -> Vec<(ChapterId, State)> {
-        self.downloads.chapter_states(book).unwrap_or_default()
     }
 }

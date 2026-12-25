@@ -2,13 +2,14 @@
 //! state, and what keeps it true while the screen is open.
 
 use gatuno_book_details::domain::{Openable, Paging, Reading, Source, State};
-use gatuno_content::{BookType, ChapterKind, Order, Unfinished};
+use gatuno_content::{BookType, ChapterKind, Order, Origin, Unfinished};
 use gatuno_downloads::{Event, Progress as Transfer, State as Download};
 
 use super::common::{
     Setup, akira, chapter, details_where, downloading, idle, ids, list_requests, loaded,
     only_client_tasks, reads, rig, rig_with, run, same, save,
 };
+use super::fakes::{Stage, plain, play};
 
 #[test]
 fn a_guest_opens_the_book_with_its_fields_and_the_first_page_of_chapters() {
@@ -18,7 +19,6 @@ fn a_guest_opens_the_book_with_its_fields_and_the_first_page_of_chapters() {
 async fn a_guest_opens_run() {
     let rig = rig().await;
     let screen = rig.details.open(akira());
-    same(screen.state(), State::Loading);
     let details = loaded(&screen).await;
     header(&details.book);
     same(details.book_source, Source::Server);
@@ -26,6 +26,15 @@ async fn a_guest_opens_run() {
     same(details.order, Order::Asc);
     same(details.paging, Paging::More);
     same(ids(&details), vec![chapter(1), chapter(2)]);
+}
+
+#[test]
+fn a_screen_just_opened_is_loading() {
+    play(async {
+        // One thread: no task of the screen ran yet.
+        let screen = Stage::new(Origin::Server, &[plain(1)]).open();
+        same(screen.state(), State::Loading);
+    });
 }
 
 #[test]

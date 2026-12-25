@@ -204,6 +204,7 @@ fn the_client_answering_again_is_a_reconnection() {
 async fn reconnected_run() {
     let rig = rig().await;
     let changes = JoinChanges {
+        automatic: Arc::clone(&rig.automatic),
         progress: Arc::clone(&rig.progress),
         downloads: Arc::clone(&rig.downloads),
         session: Arc::clone(&rig.session),

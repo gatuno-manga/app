@@ -4,6 +4,9 @@
     <!-- The server the tests put on the loopback of the device. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- The tests wait until the network they asked for is the one of the device. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <!-- The tests read the strings and the manifest of the installed app. -->
     <queries>
         <package android:name="com.gatuno.app.next" />
