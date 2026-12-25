@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.AnnotatedString
 import com.gatuno.designsystem.R
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
@@ -89,5 +90,26 @@ class AppTextFieldTest {
     fun no_toggle_without_password_mode() {
         show()
         rule.onNodeWithContentDescription(stringRes(R.string.common_show_password)).assertDoesNotExist()
+    }
+
+    @Test
+    fun help_text_is_shown_until_an_error_takes_its_place() {
+        show(TextFieldOptions(helpText = "8 characters"))
+        rule.onNodeWithText("8 characters").assertExists()
+    }
+
+    @Test
+    fun an_error_replaces_the_help_text() {
+        show(TextFieldOptions(helpText = "8 characters", errorText = "Too short"))
+        rule.onNodeWithText("Too short").assertExists()
+        rule.onNodeWithText("8 characters").assertDoesNotExist()
+    }
+
+    @Test
+    fun a_disabled_password_field_is_masked_and_its_toggle_does_nothing() {
+        show(TextFieldOptions(mode = FieldMode.PasswordDisabled), initial = "secret")
+        val drawn = SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("\u2022".repeat(6)))
+        rule.onNode(drawn).assertIsNotEnabled()
+        rule.onNodeWithContentDescription(stringRes(R.string.common_show_password)).assertIsNotEnabled()
     }
 }

@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.ReturnTarget
 import com.gatuno.core.ffi.StartDestination
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -213,5 +214,21 @@ internal class ShellRecreationTest : ShellTest() {
     private companion object {
         const val LINE = 30
         val EXPANDED = 900.dp
+    }
+
+    @Test
+    fun a_sign_in_after_a_recreation_opens_its_return_target_over_the_tab() {
+        start(StartDestination.HOME)
+        tapTab("Library")
+        open("Library", Destination.SignIn(ReturnTarget.BookDetails(BOOK)))
+
+        recreate()
+        // The tabs are under the sign-in, so this Activity has not composed them yet.
+        signedIn("SignIn", ReturnTarget.BookDetails(BOOK))
+
+        screen("BookDetails 0").assertIsDisplayed()
+        tab("Library").assertIsSelected()
+        back()
+        screen("Library").assertIsDisplayed()
     }
 }

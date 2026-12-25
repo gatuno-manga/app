@@ -40,11 +40,12 @@ data class BackAction(
 
 /**
  * The top bar of a screen: a [title], an optional [back] action and a slot for [actions] on the
- * right. It takes the status bar inset, so a screen draws it first and edge to edge.
+ * right. It takes the status bar inset, so a screen draws it first and edge to edge. A null [title]
+ * draws none, for a screen whose content has its own heading.
  */
 @Composable
 fun AppTopBar(
-    title: String,
+    title: String?,
     modifier: Modifier = Modifier,
     back: BackAction? = null,
     actions: @Composable RowScope.() -> Unit = {},
@@ -55,16 +56,24 @@ fun AppTopBar(
         horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.xs),
     ) {
         if (back != null) AppIconButton(ShellIcons.Back, back.contentDescription, back.onClick)
-        Text(
-            text = title,
-            modifier = Modifier.weight(1f).padding(horizontal = GatunoSpacing.sm).semantics { heading() },
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (title == null) Spacer(Modifier.weight(1f)) else BarTitle(title, Modifier.weight(1f))
         actions()
     }
+}
+
+@Composable
+private fun BarTitle(
+    title: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = title,
+        modifier = modifier.padding(horizontal = GatunoSpacing.sm).semantics { heading() },
+        style = MaterialTheme.typography.titleLarge,
+        color = MaterialTheme.colorScheme.onBackground,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 /**
