@@ -1,4 +1,4 @@
-package com.gatuno.features.authentication.components.templates
+package com.gatuno.designsystem.components.templates
 
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.findRootCoordinates
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
@@ -41,21 +40,21 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.gatuno.designsystem.R
+import com.gatuno.designsystem.components.molecules.Notices
 import com.gatuno.designsystem.components.organisms.AppTopBar
 import com.gatuno.designsystem.components.organisms.BackAction
 import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSizes
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.featureapi.PanePlacement
-import com.gatuno.features.authentication.R
-import com.gatuno.features.authentication.components.molecules.Notices
 
-/** The content column is 480 dp at most, side padding included, as the form of sign-in. */
+/** The content column is 480 dp at most, side padding included. */
 private val ColumnMaxWidth = 480.dp
 
 /** The title of a sub-page, the heading it has in a pane, and its back arrow; null draws none. */
 @Immutable
-internal class SubPageBar(
+class SubPageBar(
     val title: String,
     val paneHeading: String?,
     val onBack: (() -> Unit)?,
@@ -68,7 +67,7 @@ internal class SubPageBar(
  * with the last buttons. Everything stays above the keyboard.
  */
 @Composable
-internal fun SubPage(
+fun SubPage(
     bar: SubPageBar,
     pane: PanePlacement,
     notices: SnackbarHostState,
@@ -78,7 +77,7 @@ internal fun SubPage(
     val side = WindowInsets.safeDrawing.only(WindowInsetsSides.End)
     Column(modifier.fillMaxSize()) {
         if (pane == PanePlacement.Page) {
-            val back = bar.onBack?.let { BackAction(stringResource(R.string.authentication_auth_back), it) }
+            val back = bar.onBack?.let { BackAction(stringResource(R.string.page_back), it) }
             AppTopBar(bar.title, Modifier.windowInsetsPadding(side), back)
         }
         Column(
@@ -145,17 +144,15 @@ private fun PaneHeading(text: String) {
     )
 }
 
-/** The scrolling column of a sub-page, start-aligned at the top. [parts] is told the height left. */
+/** The scrolling column of a sub-page, start-aligned at the top. */
 @Composable
-internal fun SubPageColumn(
-    parts: FormParts,
+fun SubPageColumn(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Box(
         modifier
             .fillMaxSize()
-            .onSizeChanged { parts.viewportHeight = it.height }
             .verticalScroll(rememberScrollState()),
     ) {
         Column(
@@ -172,7 +169,7 @@ internal fun SubPageColumn(
 
 /** The middle of a sub-page. */
 @Composable
-internal fun SubPageCentre(
+fun SubPageCentre(
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit,
 ) {

@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -22,6 +23,7 @@ import com.gatuno.designsystem.components.atoms.AppTextButton
 import com.gatuno.designsystem.components.atoms.ButtonLabel
 import com.gatuno.designsystem.components.atoms.FieldMode
 import com.gatuno.designsystem.components.molecules.FormMessage
+import com.gatuno.designsystem.components.templates.SubPageColumn
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.GatunoTextStyles
 import com.gatuno.featureapi.window.SecureWindow
@@ -37,7 +39,6 @@ import com.gatuno.features.authentication.components.templates.FormPart
 import com.gatuno.features.authentication.components.templates.FormParts
 import com.gatuno.features.authentication.components.templates.KeepSubmitInView
 import com.gatuno.features.authentication.components.templates.ShowProblem
-import com.gatuno.features.authentication.components.templates.SubPageColumn
 import com.gatuno.features.authentication.components.templates.formField
 import com.gatuno.features.authentication.components.templates.formPart
 import com.gatuno.features.authentication.fieldErrorRes
@@ -60,7 +61,7 @@ internal fun SetupSection(
     SecureWindow()
     KeepSubmitInView(parts, FormPart.Code)
     ShowProblem(parts, page.submit, page.setupProblem(), FormPart.Code.takeIf { page.state.needsAnotherCode() })
-    SubPageColumn(parts, modifier) {
+    SubPageColumn(modifier.onSizeChanged { parts.viewportHeight = it.height }) {
         SecretPart(secret, actions)
         CodeField(
             input = input,

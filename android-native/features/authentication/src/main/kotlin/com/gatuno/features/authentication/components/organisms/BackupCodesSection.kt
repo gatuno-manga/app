@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -23,6 +24,7 @@ import com.gatuno.designsystem.components.atoms.AppButton
 import com.gatuno.designsystem.components.atoms.AppOutlinedButton
 import com.gatuno.designsystem.components.atoms.ButtonLabel
 import com.gatuno.designsystem.components.atoms.ButtonState
+import com.gatuno.designsystem.components.templates.SubPageColumn
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.GatunoTextStyles
 import com.gatuno.featureapi.window.SecureWindow
@@ -34,7 +36,6 @@ import com.gatuno.features.authentication.R
 import com.gatuno.features.authentication.components.atoms.AppCheckboxRow
 import com.gatuno.features.authentication.components.molecules.SecretBox
 import com.gatuno.features.authentication.components.templates.FormParts
-import com.gatuno.features.authentication.components.templates.SubPageColumn
 import com.gatuno.features.authentication.spelledCode
 
 private const val CODES_PER_ROW = 2
@@ -49,7 +50,7 @@ internal fun BackupCodesSection(
 ) {
     val parts = remember { FormParts() }
     SecureWindow()
-    SubPageColumn(parts, modifier) {
+    SubPageColumn(modifier.onSizeChanged { parts.viewportHeight = it.height }) {
         CodesHeader()
         if (codes != null) CodesBox(codes)
         CodesButtons(codes, actions)

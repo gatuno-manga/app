@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -23,6 +24,7 @@ import com.gatuno.designsystem.components.atoms.AppOutlinedButtonTone
 import com.gatuno.designsystem.components.atoms.ButtonLabel
 import com.gatuno.designsystem.components.atoms.ButtonState
 import com.gatuno.designsystem.components.molecules.FormMessage
+import com.gatuno.designsystem.components.templates.SubPageColumn
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.LocalGatunoColors
 import com.gatuno.features.authentication.MfaActions
@@ -31,7 +33,6 @@ import com.gatuno.features.authentication.R
 import com.gatuno.features.authentication.components.templates.FormPart
 import com.gatuno.features.authentication.components.templates.FormParts
 import com.gatuno.features.authentication.components.templates.ShowProblem
-import com.gatuno.features.authentication.components.templates.SubPageColumn
 import com.gatuno.features.authentication.components.templates.formPart
 import com.gatuno.features.authentication.messageKind
 import com.gatuno.features.authentication.settingsFailureMessage
@@ -46,7 +47,7 @@ internal fun StatusSection(
     val parts = remember { FormParts() }
     val state = page.state
     ShowProblem(parts, page.submit, FormPart.Message.takeIf { state.failure != null })
-    SubPageColumn(parts, modifier) {
+    SubPageColumn(modifier.onSizeChanged { parts.viewportHeight = it.height }) {
         StatusTexts(state.phase)
         state.failure?.let {
             FormMessage(
