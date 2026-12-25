@@ -28,9 +28,11 @@ use gatuno_account::ImageKind;
 use gatuno_core::ErrorCode;
 use gatuno_profile::Screen;
 use gatuno_profile::domain::{self as model, UploadId};
+use tokio::runtime::Handle;
 use tokio::sync::watch;
 
 use crate::gate::Gate;
+use crate::start::{Feature, Over};
 use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
 
 /// The `profile` object, held by `Core` and returned by its accessor. It has no `UniFFI`
@@ -41,9 +43,15 @@ pub struct Profile {
     gate: Gate,
 }
 
-impl Profile {
-    /// Builds the object over the crate's own.
-    pub(crate) fn build(gate: Gate, wiring: gatuno_profile::Wiring) -> Self {
+impl Feature for Profile {
+    /// Over `account`, the session, the client and the runtime its screens work on.
+    fn build(gate: Gate, over: &Over<'_>) -> Self {
+        let wiring = gatuno_profile::Wiring {
+            account: over.domains.account.inner(),
+            session: over.capabilities.session.inner(),
+            http: over.capabilities.http.inner(),
+            runtime: Handle::current(),
+        };
         Self {
             inner: gatuno_profile::Profile::build(wiring),
             gate,

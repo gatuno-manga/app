@@ -18,9 +18,11 @@ use gatuno_core::{ChapterId, ErrorCode};
 use gatuno_reader::adapters::FormatParser;
 use gatuno_reader::application::{ParseText, Screen};
 use gatuno_reader::domain::{self as model, ImageSource, LinkTarget};
+use tokio::runtime::Handle;
 use tokio::sync::watch;
 
 use crate::gate::Gate;
+use crate::start::{Feature, Over};
 use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
 
 /// The `reader` object, held by `Core` and returned by its accessor. It has no `UniFFI`
@@ -31,9 +33,22 @@ pub struct Reader {
     gate: Gate,
 }
 
-impl Reader {
-    /// Builds the object over the crate's own.
-    pub(crate) fn build(gate: Gate, wiring: gatuno_reader::Wiring) -> Self {
+impl Feature for Reader {
+    /// Over `content`, the downloaded copies, the page cache, `progress`, the client, the
+    /// documents directory and the runtime its screens load on.
+    fn build(gate: Gate, over: &Over<'_>) -> Self {
+        let content = over.domains.content.inner();
+        let downloads = over.domains.downloads.inner();
+        let reading = gatuno_downloads::Reading::build(downloads, Arc::clone(&content));
+        let wiring = gatuno_reader::Wiring {
+            content,
+            reading: Arc::new(reading),
+            images: over.capabilities.images.inner(),
+            progress: over.domains.progress.inner(),
+            http: over.capabilities.http.inner(),
+            documents: over.documents_dir.to_path_buf(),
+            runtime: Handle::current(),
+        };
         Self {
             inner: gatuno_reader::Reader::build(wiring),
             gate,
