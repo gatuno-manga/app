@@ -452,6 +452,17 @@ fn home_wiring(built: &Capabilities, domains: &Domains) -> gatuno_home::Wiring {
     }
 }
 
+/// What the profile page is built over: `account`, the session and the client, and the runtime
+/// its screens work on. `build` runs inside the runtime, so the handle is the current one.
+fn profile_wiring(built: &Capabilities, domains: &Domains) -> gatuno_profile::Wiring {
+    gatuno_profile::Wiring {
+        account: domains.account.inner(),
+        session: built.session.inner(),
+        http: built.http.inner(),
+        runtime: Handle::current(),
+    }
+}
+
 /// The two directories of the config record that `images` writes in.
 fn image_directories(covers: &CoverDir, pages: &PageCacheDir) -> gatuno_images::Directories {
     gatuno_images::Directories {
@@ -593,7 +604,10 @@ fn features(
         authentication: Arc::new(authentication::Authentication::build(gate(
             "authentication",
         ))),
-        profile: Arc::new(profile::Profile::build(gate("profile"))),
+        profile: Arc::new(profile::Profile::build(
+            gate("profile"),
+            profile_wiring(built, domains),
+        )),
         settings: Arc::new(settings::Settings::build(gate("settings"))),
         app_lock: Arc::new(app_lock::AppLock::build(gate("app_lock"))),
         home: Arc::new(home::Home::build(gate("home"), home_wiring(built, domains))),
