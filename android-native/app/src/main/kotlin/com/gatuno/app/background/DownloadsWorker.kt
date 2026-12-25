@@ -42,24 +42,26 @@ internal class DownloadsWorker(
     override suspend fun doWork(core: Core): Result {
         // The system refuses a foreground start from the background; the work then runs as an
         // ordinary Worker, within its own time limit, and the next one resumes the queue.
-        try {
-            setForeground(foregroundInfoOf(DownloadsText.Starting))
-        } catch (_: IllegalStateException) {
-            // Not allowed from the background right now.
+        // A Worker appended to one that ran the whole queue finds it idle and shows nothing.
+        if (core.downloads().queueWork().firstOrNull() != Work.IDLE) {
+            try {
+                setForeground(foregroundInfoOf(DownloadsText.Starting))
+            } catch (_: IllegalStateException) {
+                // Not allowed from the background right now.
+            }
         }
         return runUntilQuiet(core)
     }
 
     /**
-     * Runs the queue, and again while Rust says it has work after a drained run (#764): the unique
-     * work is enqueued with KEEP, so a chapter that became ready as this run was returning found
-     * the work still there and enqueued nothing, and the edge was spent. Reading the value once
-     * the run ended is what picks that chapter up. A queue that keeps refilling is handed back to
-     * WorkManager after [MAX_RERUNS] reruns, so one Worker never holds the run forever.
+     * Runs the queue, and again while Rust says it has work after a drained run (#764): a chapter
+     * that became ready as this run was returning is picked up by reading the value once more. A
+     * queue that keeps refilling is handed back to WorkManager after [MAX_RERUNS] reruns, so one
+     * Worker never holds the run forever.
      *
      * The same goes for a run the session changed under: the queue of the new user is run here, at
-     * once. A retry waits for the backoff, 30 seconds and more, and until then KEEP drops every
-     * enqueue for that user (#762).
+     * once. A retry waits for the backoff, 30 seconds and more, and until then every work enqueued
+     * for that user waits behind this one (#762).
      */
     private suspend fun runUntilQuiet(core: Core): Result {
         var end = runOnce(core)
@@ -104,7 +106,7 @@ internal class DownloadsWorker(
             } finally {
                 if (end != QueueEnd.BUSY) notices.clearOngoing()
             }
-        result.last?.takeIf { result.end == QueueEnd.DRAINED && it.hasResult() }?.let { notices.post(it.text()) }
+        result.toTell()?.let(notices::post)
         return result.end
     }
 

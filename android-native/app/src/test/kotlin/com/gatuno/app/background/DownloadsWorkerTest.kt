@@ -16,7 +16,7 @@ import com.gatuno.testing.FakeCore
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -104,7 +104,7 @@ class DownloadsWorkerTest {
         runTest {
             start.answer(CoreInit.Ready(core))
             val work = async(start = CoroutineStart.UNDISPATCHED) { worker().doWork() }
-            advanceUntilIdle()
+            runCurrent()
 
             work.cancelAndJoin()
 

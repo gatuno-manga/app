@@ -32,6 +32,8 @@ internal open class DownloadsForegroundService(
     /** The id of the last command: the service stops only for that one. */
     private var latest = 0
 
+    private var timedOut = false
+
     private val notices by lazy { DownloadsNotices(this) }
 
     /** What the notification says now: a command that joins a live run shows it again as it is. */
@@ -52,24 +54,54 @@ internal open class DownloadsForegroundService(
                 downloads.runWithSummaries { summary ->
                     if (summary.isActive()) notices.update(summary.text().also { shown = it })
                 }
-            val last = result.last
-            if (result.end == QueueEnd.DRAINED && last?.hasResult() == true) notices.post(last.text())
-            // The queue of whoever is there now has not been run; the Worker ends at once when it is empty.
-            if (result.end == QueueEnd.SESSION_CHANGED) enqueueDownloads(applicationContext)
+            onRunEnded(downloads, result)
         } finally {
             running = null
             stopSelf(latest)
         }
     }
 
-    /** The time limit of a `dataSync` service (API 35 and later): stop the run and hand the rest to WorkManager. */
+    private suspend fun onRunEnded(
+        downloads: Downloads,
+        result: DownloadsRunResult,
+    ) {
+        if (result.end == QueueEnd.BUSY) return leaveNotification(downloads)
+        notices.clearOngoing()
+        result.toTell()?.let(notices::post)
+        // The run is over here, so a Worker that starts at once does not find it busy. A stop that
+        // was not the time limit's is a sign-out or a server change, which decide what follows.
+        val handsOver = timedOut || result.end != QueueEnd.STOPPED
+        if (handsOver && downloads.isPending()) enqueueDownloads(applicationContext)
+    }
+
+    /**
+     * Another run is live and the notification is its own, with its progress and its Cancel: it
+     * stays when this service stops. When that run ended meanwhile it could not remove a
+     * notification of a foreground service, so this does.
+     */
+    private suspend fun leaveNotification(downloads: Downloads) {
+        stopForeground(STOP_FOREGROUND_DETACH)
+        if (downloads.summaryNow()?.isActive() != true) notices.clearOngoing()
+    }
+
+    /**
+     * The time limit of a `dataSync` service (API 35 and later): the service leaves the foreground
+     * at once, as the system asks, and the run is stopped. What is left goes to WorkManager when
+     * the run has ended ([onRunEnded]), or here when none had begun.
+     */
     override fun onTimeout(
         startId: Int,
         fgsType: Int,
     ) {
-        running?.stop()
-        enqueueDownloads(applicationContext)
-        stopSelf(startId)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        val live = running
+        if (live == null) {
+            enqueueDownloads(applicationContext)
+            stopSelf()
+        } else {
+            timedOut = true
+            live.stop()
+        }
     }
 
     internal companion object {

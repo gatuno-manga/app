@@ -10,6 +10,7 @@ import androidx.work.testing.WorkManagerTestInitHelper
 import com.gatuno.app.startup.CoreStart
 import com.gatuno.app.startup.FakeCoreStart
 import com.gatuno.core.ffi.QueueEnd
+import com.gatuno.core.ffi.Work
 import com.gatuno.core.start.CoreInit
 import com.gatuno.testing.FakeCore
 import org.junit.Assert.assertEquals
@@ -114,12 +115,33 @@ class DownloadsForegroundServiceTest {
     fun a_run_the_session_changed_under_hands_the_queue_to_workmanager() {
         val controller = service()
         controller.create().startCommand(0, START_ID)
+        downloads.workNow = Work.PENDING
         downloads.finish(QueueEnd.SESSION_CHANGED)
         idle()
 
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val works = WorkManager.getInstance(context).getWorkInfosForUniqueWork(DOWNLOADS_WORK_NAME).get()
         assertEquals(1, works.size)
+        assertTrue(shadowOf(controller.get()).isStoppedBySelf)
+    }
+
+    @Test
+    fun a_stop_that_is_not_the_time_limit_hands_nothing_over() {
+        val controller = service()
+        controller.create().startCommand(0, START_ID)
+        downloads.workNow = Work.PENDING
+        downloads.finish(QueueEnd.STOPPED)
+        idle()
+
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        assertEquals(
+            0,
+            WorkManager
+                .getInstance(context)
+                .getWorkInfosForUniqueWork(DOWNLOADS_WORK_NAME)
+                .get()
+                .size,
+        )
         assertTrue(shadowOf(controller.get()).isStoppedBySelf)
     }
 
@@ -132,8 +154,23 @@ class DownloadsForegroundServiceTest {
         controller.get().onTimeout(START_ID, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
 
         assertEquals(listOf("runQueue", "stop"), downloads.calls)
-        assertTrue(shadowOf(controller.get()).isStoppedBySelf)
+        assertTrue(shadowOf(controller.get()).isForegroundStopped)
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        // A Worker enqueued before the run is over would find it busy and end.
+        assertEquals(
+            0,
+            WorkManager
+                .getInstance(context)
+                .getWorkInfosForUniqueWork(DOWNLOADS_WORK_NAME)
+                .get()
+                .size,
+        )
+
+        downloads.workNow = Work.PENDING
+        downloads.finish(QueueEnd.STOPPED)
+        idle()
+
+        assertTrue(shadowOf(controller.get()).isStoppedBySelf)
         val works = WorkManager.getInstance(context).getWorkInfosForUniqueWork(DOWNLOADS_WORK_NAME).get()
         assertEquals(1, works.count { it.state == WorkInfo.State.ENQUEUED || it.state == WorkInfo.State.RUNNING })
     }
