@@ -8,9 +8,13 @@ use gatuno_http::{Http, Reachability, Watch};
 use tokio::sync::watch;
 
 use crate::flight::Asked;
+use crate::rounds::Backoff;
 
-/// The most images remembered: many times what one screen shows. Over it the oldest leave, those
-/// that nobody waits for first. An image that left stays failed until the screen is built again.
+/// The most images remembered: many times what one screen shows.
+///
+/// Over it the oldest leave, those
+/// that nobody waits for first, and never the one just noted. An image that left stays failed
+/// until the screen is built again.
 pub const MAX_UNANSWERED: usize = 256;
 
 /// One download, noted before its request is sent.
@@ -54,6 +58,8 @@ pub struct Noted {
     pub attempt: Attempt,
     /// The round it was let into, once it was.
     pub round: Option<u64>,
+    /// Its failures while the server was there.
+    pub own: Backoff,
     /// It changes, once, when someone else asked for the image or when it was forgotten: nothing
     /// is ever sent, but the sender goes with the entry.
     pub replaced: watch::Receiver<()>,
@@ -63,6 +69,7 @@ pub struct Noted {
 struct Entry {
     attempt: Attempt,
     round: Option<u64>,
+    own: Backoff,
     /// Entries leave oldest first.
     order: u64,
     /// Dropped with the entry, which wakes those who wait on it.
@@ -74,6 +81,7 @@ impl Entry {
         Noted {
             attempt: self.attempt.clone(),
             round: self.round,
+            own: self.own,
             replaced: self.waiters.subscribe(),
         }
     }
@@ -91,23 +99,26 @@ struct Entries {
 }
 
 impl Entries {
-    fn add(&mut self, asked: Asked, attempt: Attempt) {
+    fn add(&mut self, asked: Asked, (attempt, own): (Attempt, Backoff)) {
         self.noted = self.noted.saturating_add(1);
         let entry = Entry {
             attempt,
             round: None,
+            own,
             order: self.noted,
             waiters: watch::Sender::new(()),
         };
         self.by_image.insert(asked, entry);
+        shrink(self);
     }
 }
 
-fn shrink(by_image: &mut HashMap<Asked, Entry>) {
+fn shrink(Entries { by_image, noted }: &mut Entries) {
     if by_image.len() <= MAX_UNANSWERED {
         return;
     }
-    let least = by_image.iter().min_by_key(|(_, entry)| entry.worth());
+    let older = by_image.iter().filter(|(_, entry)| entry.order != *noted);
+    let least = older.min_by_key(|(_, entry)| entry.worth());
     if let Some(asked) = least.map(|(asked, _)| asked.clone()) {
         by_image.remove(&asked);
     }
@@ -131,11 +142,9 @@ impl Unanswered {
         self.entries().by_image.get(asked).map(Entry::noted)
     }
 
-    /// Notes that `attempt` got no answer.
-    pub fn missed(&self, asked: Asked, attempt: Attempt) {
-        let mut entries = self.entries();
-        entries.add(asked, attempt);
-        shrink(&mut entries.by_image);
+    /// Notes that `attempt` got no answer, and the failures of the image's own.
+    pub fn missed(&self, asked: Asked, (attempt, own): (Attempt, Backoff)) {
+        self.entries().add(asked, (attempt, own));
     }
 
     /// Notes that `asked` was let into `round`.

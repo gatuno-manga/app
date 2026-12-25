@@ -46,16 +46,17 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
-use gatuno_core::{BookId, RequestScope, ServerOrigin};
+use gatuno_core::{BookId, RequestScope, ServerOrigin, ServerPresence};
 use gatuno_http::{Http, HttpError, Reachability};
 use gatuno_store::{Database, Migration, MigrationSet, Migrations, Tier};
 use sha2::{Digest, Sha256};
 use tokio::sync::{Semaphore, SemaphorePermit, watch};
+use tokio::time::Instant;
 
 use bound::{Bound, FreeSpace};
 use flight::{Asked, Flights, Route};
 use index::{Download, Index, Pinning, Shelf, Stored};
-use rounds::Rounds;
+use rounds::{Backoff, Rounds};
 use unanswered::{Attempt, Noted, Unanswered};
 
 /// The most bytes one image file may have: 20 MiB. The page cache uses the same value.
@@ -283,8 +284,10 @@ struct Failure {
 enum Ending {
     /// Neither the server nor the other host of the image gave an answer.
     Silence,
-    /// With an answer, or without a request.
-    Settled,
+    /// With an answer.
+    Answered,
+    /// With nothing said about the server: no request was sent, or its session ended.
+    Dropped,
 }
 
 impl From<HttpError> for Failure {
@@ -300,7 +303,7 @@ impl From<ImageError> for Failure {
     fn from(error: ImageError) -> Self {
         Self {
             error,
-            ending: Ending::Settled,
+            ending: Ending::Answered,
         }
     }
 }
@@ -315,7 +318,11 @@ const fn ending_of(error: HttpError) -> Ending {
         | HttpError::Status {
             status: 502..=504, ..
         } => Ending::Silence,
-        _ => Ending::Settled,
+        HttpError::NoServer
+        | HttpError::Stale
+        | HttpError::SessionEnded
+        | HttpError::InvalidRequest => Ending::Dropped,
+        _ => Ending::Answered,
     }
 }
 
@@ -488,10 +495,10 @@ impl Images {
     /// network of the device changed and the server answers on the new one. That is one request
     /// per reconnection or change of network.
     ///
-    /// The requests let through together are a round. After a round that got no answer the next
-    /// one waits, longer each time (`rounds::ROUND_PAUSES`), because the requests themselves can
-    /// overload a server until it seems away. A round that succeeds ends the pauses, and a first
-    /// one never waits.
+    /// The requests let through together are a round. After a round whose requests made the server
+    /// seem away the next one waits, longer each time (`rounds::ROUND_PAUSES`). A round that
+    /// succeeds ends the pauses, and a first one never waits. An image that gets no answer while
+    /// the server is there waits as long by itself, and puts no other off.
     ///
     /// It is `true` at once when the file is stored, because another slot of the same image got
     /// it meanwhile. It is `false` at once when the image was answered: refused, too large or not
@@ -663,25 +670,39 @@ async fn answer_for(inner: &Inner, asked: &Asked, lane: &Lane) -> Option<bool> {
 /// Waits for the turn of `asked`, whose last download is `noted`. `None` when it has to be looked
 /// at again: someone else asked for it meanwhile, or the server is away once more.
 async fn turn_of(inner: &Inner, (asked, noted): (&Asked, Noted), lane: &Lane) -> Option<bool> {
-    let (mut attempt, mut replaced) = (noted.attempt, noted.replaced);
+    let mut replaced = noted.replaced;
     let there = tokio::select! {
         biased;
-        there = attempt.chance(&inner.http) => there,
+        there = ready(inner, (noted.attempt, noted.own), (lane, &asked.scope)) => there,
         _ = replaced.changed() => return None,
     };
     if !there {
         return Some(false);
     }
-    lane.rounds.pause().await;
     let reach = inner.http.reachability().current();
     (reach == Reachability::Reachable).then(|| enter(inner, asked, lane))
+}
+
+/// Waits for a chance of an answer, and then for the pause of the image and the one of the round.
+/// `false` when the client is gone.
+async fn ready(
+    inner: &Inner,
+    (mut attempt, own): (Attempt, Backoff),
+    (lane, scope): (&Lane, &RequestScope),
+) -> bool {
+    let there = attempt.chance(&inner.http).await;
+    if there {
+        own.pause().await;
+        lane.rounds.pause(scope).await;
+    }
+    there
 }
 
 /// Lets `asked` into the round, unless its session is over.
 fn enter(inner: &Inner, asked: &Asked, lane: &Lane) -> bool {
     let goes_on = asked.scope.is_current(&inner.http.scope());
     if goes_on {
-        let round = lane.rounds.enter();
+        let round = lane.rounds.enter(&asked.scope);
         inner.unanswered.entered(asked, round);
     }
     goes_on
@@ -722,18 +743,42 @@ async fn fetch_image(
     };
     let fetched = fetch(&inner.http, &inner.covers, (wanted, terms)).await;
     drop(place);
-    let round = last.and_then(|last| last.round);
-    match &fetched {
-        Err(failure) if failure.ending == Ending::Silence => {
-            lane.rounds.failed(round);
-            inner.unanswered.missed(asked, attempt);
-        }
-        _ => {
-            lane.rounds.answered(round);
-            inner.unanswered.answered(&asked);
-        }
+    if matches!(&fetched, Err(failure) if failure.ending == Ending::Silence) {
+        let own = own_failures(inner, last, lane).await;
+        inner.unanswered.missed(asked, (attempt, own));
+    } else {
+        note_answer(&fetched, last, lane);
+        inner.unanswered.answered(&asked);
     }
     fetched.map_err(|failure| failure.error)
+}
+
+/// The round is told of an image it let in that was answered.
+fn note_answer(fetched: &Result<PathBuf, Failure>, last: Option<Noted>, lane: &Lane) {
+    let dropped = matches!(fetched, Err(failure) if failure.ending == Ending::Dropped);
+    let round = last.and_then(|last| last.round);
+    if let Some(round) = round.filter(|_| !dropped) {
+        lane.rounds.answered(round);
+    }
+}
+
+/// The failures of an image's own, once more got no answer after `last`.
+///
+/// Only one that a round let in counts. When the check of the server that the failure started
+/// misses, the server or the link cannot cope, and the whole round failed. When it passes, only
+/// the image did. One that failed so before says nothing about the server any more.
+async fn own_failures(inner: &Inner, last: Option<Noted>, lane: &Lane) -> Backoff {
+    let Some(last) = last else {
+        return Backoff::default();
+    };
+    let Some(round) = last.round else {
+        return last.own;
+    };
+    if last.own.is_clean() && inner.http.confirm_away().await {
+        lane.rounds.failed(round);
+        return last.own;
+    }
+    last.own.failed(Instant::now())
 }
 
 /// The cached page, or the download that fills the cache.

@@ -1830,16 +1830,21 @@ above (#378).
   on a server that still passes the health check brings no reconnection, and so
   no round. When the requests of a round overload the server or the link until
   the health check misses too, the round brings the next reconnection itself:
-  that is a loop, and only the pause between rounds slows it. A round in which an
-  image got no answer has failed, and the next one starts 10 s after its last
-  failure, then 20 s and so on to 5 min (`ROUND_PAUSES`), for reconnections and
-  changes of network alike. A round that succeeds, or 10 min with no failure,
-  ends the pauses, and the first round never waits. The rounds of a phone that
-  hops between networks are slowed the same way.
+  that is a loop, and only the pause between rounds slows it. A round fails when
+  an image of it got no answer and the check that this starts misses, whatever
+  the others got. The next round starts 10 s after the last such failure, then
+  20 s and so on to 5 min (`ROUND_PAUSES`). A round that succeeds, 10 min with
+  no failure or another user ends the pauses, and the first round never waits.
+- An image that gets no answer while the check passes is its own problem: it
+  waits by the same steps by itself and puts no other image off. From then on
+  its failures count for it alone, until it is answered. This also slows the
+  images of a phone that hops between networks. The clock of all pauses stops
+  while the device is in deep sleep.
 - At most `MAX_LIMITED_DOWNLOADS` images asked for again download at once. Those
-  of other hosts, together, have as many places of their own and their own
-  rounds, so a host that is down holds up no cover. Such a host has no
-  reachability of its own: its images wait for the server's.
+  of other hosts, together, have as many places and one pause between rounds of
+  their own, so a host that is down holds up no cover, but can hold up the
+  images of another such host. Such a host has no reachability of its own: its
+  images wait for the server's.
 - `images` keeps the pin owners of each cover. Only unpinned files count toward
   the 200 MB.
 - The page request takes a page (resource id and source) and answers with a

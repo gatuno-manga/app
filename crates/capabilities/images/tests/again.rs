@@ -36,6 +36,9 @@ const CHOKED: Duration = Duration::from_secs(1);
 /// period.
 const BACK: Duration = Duration::from_secs(4);
 
+/// The path of the image that a server in [`Mode::OneDead`] never answers.
+const DEAD: &str = "/image/dead";
+
 /// The other host the tests take images from.
 const ELSEWHERE: &str = "elsewhere.example";
 
@@ -50,6 +53,8 @@ enum Mode {
     Gateway,
     /// It answers, but images time out.
     SlowImages,
+    /// It answers, but [`DEAD`] times out.
+    OneDead,
     /// Images time out, and each makes the health check miss for [`CHOKED`].
     Overloaded,
     /// It answers, but images are gone.
@@ -159,7 +164,7 @@ fn image_answer(mode: Mode) -> Result<WireResponse, TransportFailure> {
         Mode::SlowImages | Mode::Overloaded => Err(TransportFailure::Transient),
         Mode::Refusing => Ok(reply(StatusCode::NOT_FOUND, b"")),
         Mode::NoImages => Ok(reply(StatusCode::OK, b"a text")),
-        Mode::Answering | Mode::Away | Mode::Gateway => health_answer(mode),
+        Mode::Answering | Mode::OneDead | Mode::Away | Mode::Gateway => health_answer(mode),
     }
 }
 
@@ -178,7 +183,10 @@ async fn serve_image(
 ) -> Result<WireResponse, TransportFailure> {
     let _running = Running::new(Arc::clone(&server));
     sleep(SLOW).await;
-    let mode = server.mode_for(sent.url.host_str());
+    let mode = match (server.mode_for(sent.url.host_str()), sent.url.path()) {
+        (Mode::OneDead, DEAD) => Mode::SlowImages,
+        (mode, _) => mode,
+    };
     if mode == Mode::Overloaded {
         server.choke();
     }
@@ -629,7 +637,7 @@ async fn mixed_round() {
 }
 
 #[test]
-fn a_round_with_one_image_unanswered_has_failed() {
+fn a_round_that_lost_the_server_has_failed_whatever_was_answered() {
     run(mixed_round());
 }
 
@@ -803,4 +811,102 @@ async fn rounds_elsewhere() {
 #[test]
 fn the_failures_of_another_host_put_no_cover_off() {
     run(rounds_elsewhere());
+}
+
+/// One outage of a minute, in which the cover `name` fails: how long it waits after the server
+/// is there again.
+async fn outage(scene: &Scene, name: &str) -> Duration {
+    scene.server.turn(Mode::Away);
+    scene.fails(name).await;
+    scene.server.turn(Mode::OneDead);
+    scene.http.set_reachability(Reachability::Reachable);
+    let wait = scene.wait_of(name).await;
+    assert_eq!(scene.ask(name).await, Ok(()));
+    sleep(Duration::from_secs(40)).await;
+    wait
+}
+
+async fn dead_image() {
+    let scene = scene(Mode::OneDead);
+    let _dead = tokio::spawn(scene.tile(image("dead")));
+    sleep(Duration::from_secs(30)).await;
+    let mut waits = Vec::new();
+    for number in 0..15 {
+        waits.push(outage(&scene, &number.to_string()).await);
+    }
+    assert_eq!(waits, [Duration::ZERO; 15]);
+    let dead = scene.http.recorded().into_iter();
+    let dead = dead.filter(|sent| sent.url.path() == DEAD).count();
+    // The first request, one at once, and one after each pause of its own that fits.
+    assert!((4..=8).contains(&dead), "{dead} requests");
+}
+
+#[test]
+fn an_image_that_never_answers_puts_off_itself_and_no_healthy_cover() {
+    run(dead_image());
+}
+
+async fn stored_in_the_pause() {
+    let scene = scene(Mode::Overloaded);
+    fail_rounds(&scene, 4).await;
+    let start = Instant::now();
+    let (again, ()) = tokio::join!(scene.again("a"), async {
+        // The server is there again, and the first slot waits out the pause of 80 s.
+        sleep(Duration::from_secs(20)).await;
+        scene.server.turn(Mode::Answering);
+        scene.ask("a").await.expect("the second slot");
+    });
+    assert_eq!(again, Some(true));
+    assert_eq!(start.elapsed(), Duration::from_secs(30));
+}
+
+#[test]
+fn a_slot_in_the_pause_shows_the_file_that_another_slot_loaded() {
+    run(stored_in_the_pause());
+}
+
+async fn next_user_waits_for_nothing() {
+    let scene = scene(Mode::Overloaded);
+    fail_rounds(&scene, 4).await;
+    (scene.sign_out)();
+    // The server is there again before the first request of the next user ends.
+    assert_eq!(next_wait(&scene).await, Duration::ZERO);
+}
+
+#[test]
+fn the_pauses_of_a_user_are_not_those_of_the_next() {
+    run(next_user_waits_for_nothing());
+}
+
+async fn all_waited_for() {
+    let scene = scene(Mode::Away);
+    let mut tiles = JoinSet::new();
+    for number in 0..MAX_UNANSWERED {
+        tiles.spawn(scene.tile(image(&number.to_string())));
+    }
+    sleep(SLOW.saturating_mul(2)).await;
+    scene.fails("newest").await;
+    scene.server.turn(Mode::Answering);
+    assert_eq!(scene.again("newest").await, Some(true));
+}
+
+#[test]
+fn the_newest_failure_is_kept_when_every_other_is_waited_for() {
+    run(all_waited_for());
+}
+
+async fn newcomer() {
+    let scene = scene(Mode::Overloaded);
+    fail_rounds(&scene, 3).await;
+    // It failed only once itself, and that took a part of the pause of the round.
+    scene.fails("b").await;
+    assert_eq!(
+        scene.wait_of("b").await,
+        ROUND_PAUSES[2].saturating_sub(SLOW)
+    );
+}
+
+#[test]
+fn an_overloaded_server_puts_off_the_images_that_just_failed_too() {
+    run(newcomer());
 }
