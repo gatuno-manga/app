@@ -51,6 +51,7 @@ import com.gatuno.featureapi.route.HomeRoute
 import com.gatuno.testing.FakeCore
 import com.gatuno.testing.fakes.FakeAccount
 import com.gatuno.testing.fakes.FakeApp
+import com.gatuno.testing.fakes.FakeBookActions
 import com.gatuno.testing.fakes.FakeHomeObject
 import com.gatuno.testing.fakes.FakeHomeScreen
 import com.gatuno.testing.fakes.FakeScreenObject
@@ -156,6 +157,7 @@ internal class HomeFixture(
     val home = FakeHomeObject(first)
     val account = WatchedAccount(profile)
     val app = WatchedApp(connection)
+    val bookActions = FakeBookActions()
     val images = ScriptedImages()
     val navigator = RecordingNavigator()
     val lifecycle = DrivenLifecycle()
@@ -168,6 +170,7 @@ internal class HomeFixture(
 
     val core =
         FakeCore().also {
+            bookActions.install(it)
             it.home = home
             it.account = account
             it.app = app

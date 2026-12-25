@@ -139,6 +139,15 @@ internal val UserIcon: ImageVector =
 /** Lucide `plus` (ISC), for an action that adds or asks for something. */
 internal val PlusIcon: ImageVector = lucide("Plus", "M5 12h14", "M12 5v14")
 
+/** Lucide `download` (ISC), for an action that downloads. */
+internal val DownloadIcon: ImageVector =
+    lucide(
+        "Download",
+        "M12 15V3",
+        "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4",
+        "m7 10 5 5 5-5",
+    )
+
 /** The Lucide glyphs a feature gives to a button of the design system. */
 object ActionIcons {
     val Add: ImageVector get() = PlusIcon

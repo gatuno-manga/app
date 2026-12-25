@@ -23,10 +23,12 @@ import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.HomeState
 import com.gatuno.core.ffi.HomeStatus
 import com.gatuno.core.ffi.ProfileSummary
+import com.gatuno.designsystem.book.PressedBook
 import com.gatuno.designsystem.components.atoms.ProfileAction
 import com.gatuno.designsystem.components.molecules.ErrorView
 import com.gatuno.designsystem.components.molecules.OfflineEmptyView
 import com.gatuno.designsystem.components.organisms.AppLogoBar
+import com.gatuno.designsystem.components.organisms.BookActionsHost
 import com.gatuno.featureapi.Navigator
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.TabReselected
@@ -42,11 +44,10 @@ fun HomeScreen(context: ScreenContext) {
     val state by viewModel.state.collectAsState()
     val profile by viewModel.profile.collectAsState()
     val connection by viewModel.connection.collectAsState()
-    HomePage(
-        content = HomeContent(state, profile, connection),
-        actions = rememberHomeActions(context.navigator, viewModel),
-        reselected = context.tabReselected,
-    )
+    val actions = rememberHomeActions(context.navigator, viewModel)
+    BookActionsHost(viewModel.bookActions, onOpen = { actions.open(Destination.BookDetails(it)) }) {
+        HomePage(HomeContent(state, profile, connection), actions, context.tabReselected)
+    }
 }
 
 /** What the home draws. [profile] and [connection] are null until their first value arrives. */
@@ -57,11 +58,12 @@ internal data class HomeContent(
     val connection: Connection?,
 )
 
-/** What a tap does: opens a destination (the app crate decides what shows), or retries. */
+/** What a tap does: opens a destination (the app crate decides what shows), retries, or opens the quick actions. */
 @Immutable
 internal class HomeActions(
     val open: (Destination) -> Unit,
     val retry: () -> Unit,
+    val showActions: (PressedBook) -> Unit,
 )
 
 /** The actions of the screen, the same object until the host or the ViewModel changes. */
@@ -69,7 +71,10 @@ internal class HomeActions(
 private fun rememberHomeActions(
     navigator: Navigator,
     viewModel: HomeViewModel,
-): HomeActions = remember(navigator, viewModel) { HomeActions(navigator::open, viewModel::retry) }
+): HomeActions =
+    remember(navigator, viewModel) {
+        HomeActions(navigator::open, viewModel::retry, viewModel.bookActions::show)
+    }
 
 /** The top bar (`HOME-C1`) over the page, over plain data. */
 @Composable

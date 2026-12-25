@@ -7,6 +7,7 @@ import com.gatuno.core.ffi.BrowseLayoutMode
 import com.gatuno.core.ffi.BrowseListSort
 import com.gatuno.core.ffi.BrowseScreen
 import com.gatuno.core.ffi.Destination
+import com.gatuno.designsystem.book.PressedBook
 
 /** One thing the page asks of the books list object. [run] is the call it stands for. */
 internal sealed class BooksCommand(
@@ -68,9 +69,13 @@ internal sealed class BooksCommand(
     data object RetryOptions : BooksCommand({ retryFilterOptions() })
 }
 
-/** What a tap does: opens a destination (the app crate decides what shows), or sends a command. */
+/**
+ * What a tap does: opens a destination (the app crate decides what shows) or sends a command. A long
+ * press on a book opens its quick actions.
+ */
 @Immutable
 internal class BooksActions(
     val open: (Destination) -> Unit,
     val send: (BooksCommand) -> Unit,
+    val showActions: (PressedBook) -> Unit,
 )

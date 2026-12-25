@@ -26,6 +26,7 @@ import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ProfileSummary
 import com.gatuno.designsystem.components.atoms.ProfileAction
 import com.gatuno.designsystem.components.organisms.AppTopBar
+import com.gatuno.designsystem.components.organisms.BookActionsHost
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.TabReselected
@@ -43,11 +44,17 @@ fun BooksScreen(context: ScreenContext) {
     val viewModel = screenViewModel<BrowseRoute, BrowseViewModel>(context.core, ::BrowseViewModel)
     val state by viewModel.state.collectAsState()
     val profile by viewModel.profile.collectAsState()
-    BooksPage(
-        content = BooksContent(state, profile, viewModel.openingSearch, viewModel::filterFields),
-        actions = remember(viewModel, context.navigator) { BooksActions(context.navigator::open, viewModel::send) },
-        reselected = context.tabReselected,
-    )
+    val actions =
+        remember(viewModel, context.navigator) {
+            BooksActions(context.navigator::open, viewModel::send, viewModel.bookActions::show)
+        }
+    BookActionsHost(viewModel.bookActions, onOpen = { actions.open(Destination.BookDetails(it)) }) {
+        BooksPage(
+            content = BooksContent(state, profile, viewModel.openingSearch, viewModel::filterFields),
+            actions = actions,
+            reselected = context.tabReselected,
+        )
+    }
 }
 
 /**

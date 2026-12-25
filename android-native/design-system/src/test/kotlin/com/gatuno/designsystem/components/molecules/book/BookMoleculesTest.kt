@@ -8,6 +8,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -18,21 +19,26 @@ import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import com.gatuno.core.ffi.ImageException
 import com.gatuno.core.ffi.ImageResource
+import com.gatuno.designsystem.R
 import com.gatuno.designsystem.components.atoms.ImageTestTags
 import com.gatuno.designsystem.image.COVER
 import com.gatuno.designsystem.image.ImagePathsProvider
 import com.gatuno.designsystem.image.ScriptedImagePaths
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
+import com.gatuno.testing.stringRes
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -132,6 +138,45 @@ class BookMoleculesTest {
 
     @Test
     fun a_tap_on_the_list_row_calls_on_click_once() = assertTapOnce(Row)
+
+    /** The long press is an action of its own for a screen reader, with a label, and the tap stays. */
+    private fun assertLongPress(card: @Composable (onLongPress: () -> Unit) -> Unit) {
+        var presses = 0
+        show { card { presses++ } }
+        val node = rule.onNodeWithContentDescription(LABEL).assert(hasClickAction())
+        val label = stringRes(R.string.book_actions)
+        node.assert(
+            SemanticsMatcher("has a labelled long press") {
+                it.config.getOrNull(SemanticsActions.OnLongClick)?.label == label
+            },
+        )
+        node.performTouchInput { longClick() }
+        assertEquals(1, presses)
+        val custom = node.fetchSemanticsNode().config[SemanticsActions.CustomActions].single()
+        assertEquals(label, custom.label)
+        rule.runOnIdle { custom.action() }
+        assertEquals(2, presses)
+    }
+
+    @Test
+    fun a_long_press_of_the_grid_card_is_a_custom_action() =
+        assertLongPress { BookGridCard(manga(TITLE), {}, Modifier, it) }
+
+    @Test
+    fun a_long_press_of_the_cover_card_is_a_custom_action() =
+        assertLongPress { BookCoverCard(manga(TITLE), {}, Modifier, it) }
+
+    @Test
+    fun a_long_press_of_the_list_row_is_a_custom_action() =
+        assertLongPress { BookListRow(manga(TITLE), {}, Modifier, it) }
+
+    @Test
+    fun a_card_with_no_quick_actions_offers_none() {
+        show { BookGridCard(manga(TITLE), {}) }
+        val config = rule.onNodeWithContentDescription(LABEL).fetchSemanticsNode().config
+        assertNull(config.getOrNull(SemanticsActions.OnLongClick))
+        assertNull(config.getOrNull(SemanticsActions.CustomActions))
+    }
 
     @Test
     fun a_grid_card_with_no_cover_shows_the_placeholder() = assertNoCover(Grid)

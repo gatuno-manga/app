@@ -43,6 +43,7 @@ import com.gatuno.features.browse.SheetOpeners
 import com.gatuno.features.browse.bodyOf
 import com.gatuno.features.browse.components.molecules.ActiveFilters
 import com.gatuno.features.browse.components.molecules.BookItem
+import com.gatuno.features.browse.components.molecules.BookItemActions
 import com.gatuno.features.browse.components.molecules.BookSkeleton
 import com.gatuno.features.browse.components.molecules.BooksControls
 import com.gatuno.features.browse.components.molecules.BooksEnd
@@ -50,6 +51,7 @@ import com.gatuno.features.browse.components.molecules.SavedBooksNote
 import com.gatuno.features.browse.currentWindowClass
 import com.gatuno.features.browse.edge
 import com.gatuno.features.browse.listsSavedBooks
+import com.gatuno.features.browse.pressed
 import com.gatuno.features.browse.summary
 
 private const val SKELETON_ROWS = 4
@@ -142,7 +144,7 @@ private fun LazyGridScope.body(
     when (val body = bodyOf(state)) {
         is BooksBody.Listed -> {
             items(state.books, key = { it.bookId.value }, contentType = { "book" }) {
-                Book(it, room.layout.mode, actions.open)
+                Book(it, room.layout.mode, actions)
             }
             wide("end") { BooksEnd(body.footer, actions.send) }
         }
@@ -162,10 +164,16 @@ private fun LazyGridScope.skeletons(layout: BooksLayout) {
 private fun Book(
     book: BrowseBook,
     mode: BrowseLayoutMode,
-    onOpen: (Destination) -> Unit,
+    actions: BooksActions,
 ) {
-    val id = book.bookId
-    BookItem(book.summary(), mode, onClick = remember(id, onOpen) { { onOpen(Destination.BookDetails(id)) } })
+    val presses =
+        remember(book, actions) {
+            BookItemActions(
+                open = { actions.open(Destination.BookDetails(book.bookId)) },
+                showActions = { actions.showActions(book.pressed()) },
+            )
+        }
+    BookItem(book.summary(), mode, presses)
 }
 
 @Composable

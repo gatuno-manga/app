@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.BrowseLayout
 import com.gatuno.core.ffi.BrowseLayoutMode
 import com.gatuno.core.ffi.BrowseListSort
+import com.gatuno.designsystem.components.organisms.AppBottomSheet
 import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.LocalGatunoColors
@@ -81,7 +82,7 @@ private fun SortSheet(
     onClose: () -> Unit,
 ) {
     val title = stringResource(R.string.browse_books_sort_title)
-    BottomSheet(title, onClose) { close ->
+    AppBottomSheet(title, onClose) { close ->
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = GatunoSpacing.lg)) {
             SheetTitle(title, Modifier.padding(horizontal = GatunoSpacing.lg, vertical = GatunoSpacing.sm))
             Column(Modifier.selectableGroup()) {
@@ -106,7 +107,7 @@ private fun ViewSheet(
 ) {
     val title = stringResource(R.string.browse_books_view_options)
     val compact = currentWindowClass() == WindowClass.Compact
-    BottomSheet(title, onClose) {
+    AppBottomSheet(title, onClose) {
         Column(
             modifier =
                 Modifier

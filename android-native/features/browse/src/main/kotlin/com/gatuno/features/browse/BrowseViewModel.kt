@@ -6,6 +6,7 @@ import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.ProfileSummary
 import com.gatuno.core.stream.profileSummary
+import com.gatuno.designsystem.book.BookActions
 import com.gatuno.featureapi.route.BrowseRoute
 import com.gatuno.featureapi.screen.ScreenInputs
 import com.gatuno.featureapi.screen.ScreenViewModel
@@ -41,6 +42,9 @@ class BrowseViewModel(
             .profileSummary()
             .catch { refusal -> if (refusal !is ErrorCode) throw refusal }
             .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /** The quick actions of the book cards (#611). */
+    val bookActions: BookActions = BookActions(core, viewModelScope)
 
     private var fields: FilterFields? = null
 

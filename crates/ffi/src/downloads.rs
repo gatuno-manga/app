@@ -29,10 +29,10 @@
 
 use std::sync::Arc;
 
-use gatuno_core::{BookId, ErrorCode};
+use gatuno_core::{BookId, ErrorCode, UserId};
 use gatuno_downloads::{
-    AlreadyRunning, AutoDownload, Drain, Drained, Ended, Engine, Following, Outcome, Setting,
-    Summary, Wanted, Watch, Work,
+    AlreadyRunning, AutoDownload, BookOrder, BookQueue, BookQueued, DownloadError, Drain, Drained,
+    Ended, Engine, Following, Outcome, Owner, Setting, Summary, Wanted, Watch, WholeBook, Work,
 };
 
 use crate::gate::Gate;
@@ -45,6 +45,7 @@ pub struct Downloads {
     inner: Arc<gatuno_downloads::Downloads>,
     engine: Arc<Engine>,
     auto: Arc<AutoDownload>,
+    books: BookQueue,
     session: Arc<gatuno_session::Session>,
     gate: Gate,
     /// The task that runs the check of new chapters at start and at each signal; dropped with the
@@ -69,6 +70,7 @@ impl Downloads {
         let inner = Arc::new(gatuno_downloads::Downloads::build(wiring));
         let engine = Arc::new(Engine::build(Arc::clone(&inner), transfer));
         let auto = Arc::new(AutoDownload::build(Arc::clone(&inner), auto));
+        let books = BookQueue::build(Arc::clone(&inner), Arc::clone(&session));
         // Spawned on the runtime of `Core`, which is entered while the crates are built.
         let following = auto.follow();
         let queue = engine.follow();
@@ -76,6 +78,7 @@ impl Downloads {
             inner,
             engine,
             auto,
+            books,
             session,
             gate,
             _following: following,
@@ -160,6 +163,60 @@ pub struct QueueRun {
     pub end: QueueEnd,
     /// What the notification says after it.
     pub outcome: QueueOutcome,
+}
+
+/// A book to download whole, as the quick actions of its card ask it (#611).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BookToDownload {
+    /// The book.
+    pub book_id: BookId,
+    /// The user the card was shown to, none for a guest. The download is theirs or it is not made.
+    pub asked_by: Option<UserId>,
+    /// The chapters the card says the book has, when it does.
+    pub total_chapters: Option<u32>,
+}
+
+/// What came of [`Downloads::download_book`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BookDownload {
+    /// Every chapter that is ready is queued, or was.
+    Queued,
+    /// The server listed fewer chapters than the book has, and those are queued.
+    CutShort {
+        /// The chapters listed.
+        listed: u32,
+        /// The chapters the book has.
+        total: u32,
+    },
+    /// Some chapters could not be queued; the others are.
+    Incomplete {
+        /// How many could not.
+        chapters: u32,
+    },
+    /// The session is not the one of the user who asked: there is nothing to tell whoever is there.
+    SessionChanged,
+}
+
+impl From<BookQueued> for BookDownload {
+    fn from(queued: BookQueued) -> Self {
+        match queued {
+            BookQueued::Whole => Self::Queued,
+            BookQueued::CutShort { listed, stated } => Self::CutShort {
+                listed,
+                total: stated,
+            },
+            BookQueued::Incomplete { chapters } => Self::Incomplete { chapters },
+            BookQueued::SessionChanged => Self::SessionChanged,
+        }
+    }
+}
+
+const fn code_of(error: DownloadError) -> ErrorCode {
+    match error {
+        DownloadError::NeedsConnection => ErrorCode::Offline,
+        DownloadError::Catalog(code) => code,
+        _ => ErrorCode::Transient,
+    }
 }
 
 /// Whether a book downloads its new chapters by itself (`DOWN-C14`).
@@ -359,6 +416,26 @@ impl Downloads {
         gate.run(pause(inner)).await
     }
 
+    /// Downloads a whole book for a caller that shows no chapters (#611): every ready chapter the
+    /// server lists is queued (`DOWN-C3`). It runs on the runtime of `Core`, so a caller that is
+    /// cancelled, as a screen that closes, does not end it. A pause or a delete of the book that
+    /// comes after this call stops it. A guest downloads as a user does (`DOWN-G6`).
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate; `Offline` when the server cannot be reached (`DOWN-O2`), or the code
+    /// the chapter list failed with. Nothing is queued then.
+    pub async fn download_book(&self, wanted: BookToDownload) -> Result<BookDownload, ErrorCode> {
+        let gate = &self.gate;
+        gate.enter()?;
+        let order = self.books.begin(WholeBook {
+            book: wanted.book_id,
+            asked_by: Owner::of(wanted.asked_by.as_ref()),
+            stated: wanted.total_chapters,
+        });
+        gate.run(queue_whole(order)).await
+    }
+
     /// Tells `listener` whether the queue has work now and then each change, until the
     /// subscription is cancelled (`stream.rs`).
     ///
@@ -497,6 +574,11 @@ async fn pause(inner: Arc<gatuno_downloads::Downloads>) -> Result<(), ErrorCode>
     paused.map(drop).map_err(|_| ErrorCode::Transient)
 }
 
+async fn queue_whole(order: BookOrder) -> Result<BookDownload, ErrorCode> {
+    let queued = order.carry_out().await;
+    queued.map(Into::into).map_err(code_of)
+}
+
 async fn drain(engine: Arc<Engine>) -> Result<QueueRun, ErrorCode> {
     let started = engine.scope();
     let drained = engine.drain().await;
@@ -536,10 +618,29 @@ enum Session {
 
 #[cfg(test)]
 mod tests {
+    use gatuno_core::ErrorCode;
+
     use super::{
-        AlreadyRunning, Drain, Drained, Ended, QueueEnd, QueueOutcome, QueueRun, Session, end_of,
-        run_of,
+        AlreadyRunning, BookDownload, BookQueued, DownloadError, Drain, Drained, Ended, QueueEnd,
+        QueueOutcome, QueueRun, Session, code_of, end_of, run_of,
     };
+
+    #[test]
+    fn a_whole_book_answers_what_came_of_it_and_the_code_it_failed_with() {
+        let cut = BookQueued::CutShort {
+            listed: 200,
+            stated: 250,
+        };
+        let told = BookDownload::CutShort {
+            listed: 200,
+            total: 250,
+        };
+        assert_eq!(BookDownload::from(cut), told);
+        assert_eq!(code_of(DownloadError::NeedsConnection), ErrorCode::Offline);
+        let refused = DownloadError::Catalog(ErrorCode::TooManyRequests);
+        assert_eq!(code_of(refused), ErrorCode::TooManyRequests);
+        assert_eq!(code_of(DownloadError::UnknownChapter), ErrorCode::Transient);
+    }
 
     #[test]
     fn the_outcome_says_what_ended_and_is_empty_when_nothing_did() {

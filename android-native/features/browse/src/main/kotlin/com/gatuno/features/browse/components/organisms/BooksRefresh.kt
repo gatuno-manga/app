@@ -2,9 +2,7 @@ package com.gatuno.features.browse.components.organisms
 
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -25,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.gatuno.core.ffi.BrowseLoad
 import com.gatuno.core.ffi.BrowseState
+import com.gatuno.designsystem.components.molecules.AppSnackbarHost
 import com.gatuno.features.browse.BooksCommand
 import com.gatuno.features.browse.R
 import kotlinx.coroutines.delay
@@ -121,12 +120,5 @@ private fun RefreshFailed(
             command(BooksCommand.Retry)
         }
     }
-    SnackbarHost(host, modifier) { data ->
-        Snackbar(
-            snackbarData = data,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            actionColor = MaterialTheme.colorScheme.primary,
-        )
-    }
+    AppSnackbarHost(host, modifier)
 }

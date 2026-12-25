@@ -62,6 +62,7 @@ import com.gatuno.featureapi.TabReselected
 import com.gatuno.featureapi.route.BrowseRoute
 import com.gatuno.testing.FakeCore
 import com.gatuno.testing.fakes.FakeAccount
+import com.gatuno.testing.fakes.FakeBookActions
 import com.gatuno.testing.fakes.FakeBrowseObject
 import com.gatuno.testing.fakes.FakeBrowseScreen
 import com.gatuno.testing.fakes.FakeScreenObject
@@ -181,6 +182,7 @@ internal class BrowseFixture(
 ) {
     val browse = FakeBrowseObject(first)
     val account = WatchedAccount()
+    val bookActions = FakeBookActions()
     val navigator = RecordingNavigator()
     var reselected by mutableStateOf(TabReselected.None)
 
@@ -193,6 +195,7 @@ internal class BrowseFixture(
     val screen: FakeBrowseScreen get() = browse.screens.last()
     val core =
         FakeCore().also {
+            bookActions.install(it)
             it.browse = browse
             it.account = account
             it.images = ScriptedImages()

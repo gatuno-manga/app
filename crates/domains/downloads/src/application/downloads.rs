@@ -681,7 +681,7 @@ pub(super) async fn listed(
 }
 
 /// The chapters of a list that can be downloaded.
-fn ready(listed: Vec<Listed>) -> Vec<ChapterId> {
+pub(super) fn ready(listed: Vec<Listed>) -> Vec<ChapterId> {
     let ready = listed
         .into_iter()
         .filter(|each| each.readiness == Readiness::Ready);

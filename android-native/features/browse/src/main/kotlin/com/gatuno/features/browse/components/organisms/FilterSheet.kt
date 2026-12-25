@@ -30,6 +30,7 @@ import com.gatuno.designsystem.components.atoms.AppIconButton
 import com.gatuno.designsystem.components.atoms.AppTextButton
 import com.gatuno.designsystem.components.atoms.ButtonLabel
 import com.gatuno.designsystem.components.atoms.ButtonState
+import com.gatuno.designsystem.components.organisms.AppBottomSheet
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.features.browse.BooksCommand
 import com.gatuno.features.browse.BooksContent
@@ -80,7 +81,7 @@ internal fun FilterSheet(
     if (currentWindowClass() == WindowClass.Expanded) {
         SideSheet(name, cancel) { FilterPanel(content, FilterActions(onCommand, apply, cancel)) }
     } else {
-        BottomSheet(name, onClose = cancel) { close ->
+        AppBottomSheet(name, onClose = cancel) { close ->
             FilterPanel(content, FilterActions(onCommand, onApply = { close(apply) }))
         }
     }

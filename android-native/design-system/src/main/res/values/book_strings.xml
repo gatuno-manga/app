@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="book_actions">Quick actions</string>
+    <string name="book_actions_open">Open</string>
+    <string name="book_actions_download">Download</string>
+    <string name="book_actions_needs_server">Needs a connection to the server</string>
+    <string name="book_actions_download_offline">Could not download: it needs a connection to the server.</string>
+    <string name="book_actions_download_incomplete">Not every chapter could be queued. Try again.</string>
+    <string name="book_actions_download_cut_short">The server listed %1$d of %2$d chapters, and those are queued.</string>
+</resources>
