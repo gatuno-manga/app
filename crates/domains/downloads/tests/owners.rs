@@ -93,6 +93,33 @@ async fn a_users_queue_is_not_counted_or_shown_as_a_guest_run() {
 }
 
 #[test]
+fn the_chapter_states_of_a_book_are_those_of_the_user_of_the_session() {
+    on_runtime(chapter_states_run());
+}
+
+async fn chapter_states_run() {
+    let api = HttpMock::start().await;
+    let (rig, users) = signed_in(&api, '1');
+    rig.queue(&[1]).await;
+    let own = vec![(chapter(1), State::QUEUED)];
+    states_are(&rig, &own);
+    users.sign_out();
+    states_are(&rig, &[]);
+    rig.queue(&[2]).await;
+    states_are(&rig, &[(chapter(2), State::QUEUED)]);
+    users.sign_in(&user('1'));
+    states_are(&rig, &own);
+}
+
+/// The states read and watched for the book are `expected`.
+fn states_are(rig: &Rig, expected: &[(ChapterId, State)]) {
+    let read = rig.downloads.chapter_states(&book(AKIRA));
+    assert_eq!(read, Ok(expected.to_vec()));
+    let watch = rig.downloads.watch_chapter_states(&book(AKIRA));
+    assert_eq!(watch.current(), expected.to_vec());
+}
+
+#[test]
 fn a_users_queue_is_not_run_as_a_guest_and_runs_again_when_the_user_is_back() {
     on_runtime(a_users_queue_is_not_run_as_a_guest_run());
 }

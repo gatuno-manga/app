@@ -5,4 +5,4 @@ mod operations;
 mod progress;
 
 pub use crate::application::operations::{Cancelled, Operations, Registration};
-pub use crate::application::progress::{Operation, Progress};
+pub use crate::application::progress::{Changes, Operation, Progress};

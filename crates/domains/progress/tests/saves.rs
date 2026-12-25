@@ -303,3 +303,28 @@ fn concurrent_saves_lose_no_revision_and_keep_the_highest_page() {
         THREADS.saturating_mul(PER_THREAD).saturating_sub(1)
     );
 }
+
+#[test]
+fn a_stored_save_or_read_mark_wakes_the_changes_and_a_refused_one_does_not() {
+    let progress = progress();
+    let ada = user(ADA);
+    let scope = progress.as_user(&ada);
+    let mut changes = progress.changes();
+    progress.save(&scope, &image((1, 10, 0))).unwrap();
+    progress
+        .mark_read(&scope, &common::chapter_ref(1, 1))
+        .unwrap();
+    progress.set(&common::scope_at(1, &ada));
+    assert!(progress.save(&scope, &image((1, 10, 1))).is_err());
+    let (woken, quiet) = gatuno_testkit::block_on(async {
+        let wait = std::time::Duration::from_secs(5);
+        let woken = tokio::time::timeout(wait, changes.changed()).await;
+        // The two stored writes are one wake: the revision is read at the latest, and the
+        // refused save adds none.
+        let short = std::time::Duration::from_millis(100);
+        (woken, tokio::time::timeout(short, changes.changed()).await)
+    })
+    .unwrap();
+    assert_eq!(woken.unwrap(), Some(()));
+    assert!(quiet.is_err(), "a stale save changes nothing");
+}
