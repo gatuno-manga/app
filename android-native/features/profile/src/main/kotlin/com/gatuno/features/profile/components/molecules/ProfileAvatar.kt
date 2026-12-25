@@ -3,6 +3,8 @@ package com.gatuno.features.profile.components.molecules
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,7 +12,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -59,14 +63,17 @@ internal fun ProfileAvatar(
     val uploading = image.mode == ImageMode.Uploading
     val busy = stringResource(DesignR.string.common_loading)
     val label = image.editLabel
+    val presses = remember { MutableInteractionSource() }
     Box(
         modifier
             .size(AvatarSide)
             .semantics(mergeDescendants = true) {
                 if (uploading) uploadingImage(label, busy) else contentDescription = label
-            }.then(if (uploading) Modifier else Modifier.editButton(image.mode, onEdit)),
+            }.then(if (uploading) Modifier else Modifier.editButton(image.mode, presses, onEdit)),
     ) {
-        if (owner == AvatarOwner.Guest) GuestPicture() else UserPicture(image.url)
+        Box(Modifier.clip(CircleShape).indication(presses, ripple())) {
+            if (owner == AvatarOwner.Guest) GuestPicture() else UserPicture(image.url)
+        }
         if (uploading) {
             UploadOverlay(CircleShape) { LoadingIndicator(LoadingSize.Medium, label = LoadingLabel.Decorative) }
         } else {
@@ -75,10 +82,19 @@ internal fun ProfileAvatar(
     }
 }
 
+/** The press shows on the picture alone: a clip here would cut the disc, which reaches past the circle. */
 private fun Modifier.editButton(
     mode: ImageMode,
+    presses: MutableInteractionSource,
     onEdit: () -> Unit,
-): Modifier = clip(CircleShape).clickable(enabled = mode == ImageMode.Editable, role = Role.Button, onClick = onEdit)
+): Modifier =
+    clickable(
+        interactionSource = presses,
+        indication = null,
+        enabled = mode == ImageMode.Editable,
+        role = Role.Button,
+        onClick = onEdit,
+    )
 
 @Composable
 private fun GuestPicture() {

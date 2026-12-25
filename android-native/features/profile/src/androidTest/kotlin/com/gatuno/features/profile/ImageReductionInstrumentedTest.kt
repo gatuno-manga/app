@@ -19,6 +19,9 @@ import java.io.File
 private const val ROTATE_90 = 6
 private const val TOLERANCE = 40
 
+/** Less than the picture data of a small photo, so the header stays. */
+private const val CUT = 60
+
 /** The reduction over the decoder and the encoder of a device, with JPEG photos. */
 class ImageReductionInstrumentedTest {
     @get:Rule
@@ -118,7 +121,7 @@ class ImageReductionInstrumentedTest {
     fun an_image_that_ends_early_fails_as_unknown() {
         val whole = halves(200, 100).bytes()
 
-        assertEquals(ProfileUploadReason.Unknown, reduce(whole.copyOf(whole.size / 2)))
+        assertEquals(ProfileUploadReason.Unknown, reduce(whole.copyOf(whole.size - CUT)))
     }
 
     @Test
