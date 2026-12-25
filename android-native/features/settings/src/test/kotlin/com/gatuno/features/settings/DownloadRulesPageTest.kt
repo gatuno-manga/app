@@ -239,13 +239,14 @@ class DownloadRulesPageTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Config(qualifiers = "pt-w320dp-h480dp", fontScale = 2f)
     fun `with a large font on a small phone no name is cut and every control is reached`() {
-        show()
+        // The widest case: the longer name with its check.
+        show(downloadRules(*DownloadRuleType.entries.toTypedArray()))
 
         val segments = rule.onAllNodes(radio)
         repeat(10) { index ->
             segments[index].performScrollTo().assertIsDisplayed()
             assertTrue(segments[index].getUnclippedBoundsInRoot().height >= TOUCH_TARGET)
-            assertFalse(layoutOf(segments[index]).hasVisualOverflow)
+            assertWhole(layoutOf(segments[index]))
         }
         // The two of a group are as high as each other.
         val heights = List(2) { segments[it].getUnclippedBoundsInRoot().height.value }
@@ -253,6 +254,16 @@ class DownloadRulesPageTest {
         rule.onNodeWithText(stringRes(NOTICE)).performScrollTo().assertIsDisplayed()
         become(downloadRules().copy(failedSaves = 1u))
         rule.onNodeWithText(stringRes(NOT_SAVED)).assertIsDisplayed()
+    }
+
+    /**
+     * Every line fits in the text as it is drawn. `hasVisualOverflow` cannot say so: a centred text
+     * narrower than its room counts as too wide.
+     */
+    private fun assertWhole(layout: TextLayoutResult) {
+        val widest = (0 until layout.lineCount).maxOf { layout.getLineRight(it) - layout.getLineLeft(it) }
+        assertTrue("$widest in ${layout.size}", widest <= layout.size.width + 1f)
+        assertFalse(layout.didOverflowHeight)
     }
 
     private fun layoutOf(node: SemanticsNodeInteraction): TextLayoutResult {

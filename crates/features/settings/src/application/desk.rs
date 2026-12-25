@@ -56,6 +56,11 @@ impl Pending {
         Some(self.choices.swap_remove(position))
     }
 
+    /// Whether the choice `number` still waits; a later one of its type takes its place.
+    fn holds(&self, number: u64) -> bool {
+        self.choices.iter().any(|each| each.number == number)
+    }
+
     fn over(&self, saved: DownloadRules) -> DownloadRules {
         let chosen = |rules: DownloadRules, each: &Choice| rules.with(each.book_type, each.network);
         self.choices.iter().fold(saved, chosen)
@@ -216,8 +221,13 @@ async fn keep(shared: Arc<Shared>, mut writes: mpsc::UnboundedReceiver<Choice>) 
     }
 }
 
-/// Stores one choice, on a blocking thread since a write waits for the disk.
+/// Stores one choice, on a blocking thread since a write waits for the disk. A choice replaced
+/// before its write began is never stored: `downloads` would act on it, and mobile data chosen for
+/// a moment would let a held file start.
 async fn store(shared: &Shared, choice: Choice) {
+    if !shared.pending().holds(choice.number) {
+        return;
+    }
     let settings = Arc::clone(&shared.settings);
     let (book_type, network) = (choice.book_type, choice.network);
     let done = spawn_blocking(move || settings.set_download_rule(book_type, network)).await;

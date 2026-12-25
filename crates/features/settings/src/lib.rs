@@ -27,7 +27,8 @@
 //! each book type, read from and written through `preferences`. The page calls nothing of
 //! `downloads`, which watches the same value and applies it.
 //!
-//! - A choice shows at once and is stored after it, in the order of the taps. When its write
+//! - A choice shows at once and is stored after it, in the order of the taps; one that a later
+//!   choice of its type replaced before its write began is not stored. When its write
 //!   fails, the saved rule shows again and the page that asked counts one failed save. A failed
 //!   write that a later choice of the same type replaced changes nothing and is not told
 //!   (`SET-C8`).

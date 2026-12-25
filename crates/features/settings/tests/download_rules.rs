@@ -12,11 +12,12 @@ use std::time::Duration;
 
 use gatuno_preferences::domain::{SettingsText, SettingsTextError};
 use gatuno_preferences::{
-    BookType, DownloadNetwork, SecretProtected, Settings as Preferences, Theme, open,
+    BookType, DownloadNetwork, SecretProtected, Settings as Preferences, open,
 };
 use gatuno_settings::application::{Desk, DownloadRulesScreen, RulesWatch};
 use gatuno_settings::domain::{RulesPhase, RulesState};
 use gatuno_testkit::{FakeSecretStore, block_on};
+use serde_json::Value;
 use tempfile::TempDir;
 use tokio::runtime::Handle;
 
@@ -90,6 +91,12 @@ fn told(page: &DownloadRulesScreen) -> (DownloadNetwork, u32) {
     (manga(&state), state.failed_saves)
 }
 
+/// The rule of `book_type` in a settings text.
+fn rule_in(text: &str, book_type: &str) -> Value {
+    let file: Value = serde_json::from_str(text).expect("json");
+    file["downloads"][book_type].clone()
+}
+
 /// The settings text of a test. A write waits until the test answers it.
 #[derive(Debug)]
 struct Held {
@@ -103,6 +110,12 @@ type Answers = Sender<Result<(), SettingsTextError>>;
 impl Held {
     fn begun(&self) -> usize {
         lock(&self.begun).len()
+    }
+
+    /// Whether any write that began holds `network` for `book_type`.
+    fn ever_wrote(&self, book_type: &str, network: DownloadNetwork) -> bool {
+        let wrote = |text: &String| rule_in(text, book_type) == network.as_wire();
+        lock(&self.begun).iter().any(wrote)
     }
 }
 
@@ -275,27 +288,32 @@ async fn quick_choices() {
     let (text, answers, preferences) = held();
     let feature = feature(&preferences);
     let page = feature.open_download_rules();
+    let book = |state: &RulesState| state.shown.rules.get(BookType::Book);
+    // Its write begins and is held, so the ones of manga wait.
+    page.choose(BookType::Book, MOBILE);
+    writes(&text, 1).await;
     page.choose(MANGA, MOBILE);
     page.choose(MANGA, WIFI);
-    page.choose(BookType::Book, MOBILE);
-    assert_eq!(manga(&page.state()), WIFI);
-    for count in 1..=3 {
-        writes(&text, count).await;
-        // A write of another choice never flips the ones that wait.
-        assert_eq!(manga(&page.state()), WIFI);
-        assert_eq!(page.state().shown.rules.get(BookType::Book), MOBILE);
-        answers.send(Ok(())).expect("waiting");
-    }
-    tokio::time::sleep(AWHILE).await;
-    let saved = preferences.downloads().get();
+    assert_eq!((told(&page), book(&page.state())), ((WIFI, 0), MOBILE));
+    answers.send(Ok(())).expect("waiting");
+    writes(&text, 2).await;
+    // The write of another choice does not flip the one that waits.
+    assert_eq!((told(&page), book(&page.state())), ((WIFI, 0), MOBILE));
+    let mut saved = preferences.downloads().subscribe();
+    answers.send(Ok(())).expect("waiting");
+    let rules = saved.changed().await.expect("settings");
     assert_eq!(
-        (saved.get(MANGA), saved.get(BookType::Book)),
+        (rules.get(MANGA), rules.get(BookType::Book)),
         (WIFI, MOBILE)
+    );
+    assert!(
+        !text.ever_wrote("manga", MOBILE),
+        "a replaced choice was stored"
     );
 }
 
 #[test]
-fn the_last_of_quick_choices_is_the_one_stored() {
+fn the_last_of_quick_choices_is_the_only_one_stored() {
     run(quick_choices());
 }
 
@@ -309,7 +327,8 @@ async fn both_fail() {
     writes(&text, 2).await;
     page.choose(MANGA, MOBILE);
     page.choose(MANGA, WIFI);
-    for _ in 0..3 {
+    // The one in the middle was replaced before its write began.
+    for _ in 0..2 {
         answers.send(Err(SettingsTextError)).expect("waiting");
     }
     let after = until(&page, |state| state.failed_saves > 0).await;
@@ -371,14 +390,14 @@ async fn never_waits() {
     page.choose(MANGA, MOBILE);
     writes(&text, 1).await;
     // The write holds the lock of the settings and does not end; the main thread goes on.
-    let calls = std::thread::spawn(move || {
+    let calls = tokio::task::spawn_blocking(move || {
         page.choose(BookType::Book, MOBILE);
         let more = feature.open_download_rules();
         more.state().shown.rules.get(BookType::Book)
     });
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    assert!(calls.is_finished(), "a command waited for the disk");
-    assert_eq!(calls.join().expect("thread"), MOBILE);
+    let shown = tokio::time::timeout(Duration::from_secs(10), calls).await;
+    let shown = shown.expect("a command waited for the disk");
+    assert_eq!(shown.expect("joined"), MOBILE);
     drop(answers);
 }
 
@@ -401,6 +420,19 @@ fn a_rule_changed_elsewhere_shows() {
     run(changed_elsewhere());
 }
 
+/// A choice made once the file was read is stored beside the rule the file had.
+async fn stores_after_reading(page: &DownloadRulesScreen, preferences: &Preferences, path: &Path) {
+    let mut saved = preferences.downloads().subscribe();
+    page.choose(BookType::Book, MOBILE);
+    let rules = saved.changed().await.expect("settings");
+    assert_eq!(
+        (rules.get(MANGA), rules.get(BookType::Book)),
+        (MOBILE, MOBILE)
+    );
+    let stored = on_disk(path).downloads().get();
+    assert_eq!(stored, rules);
+}
+
 async fn unread_file() {
     let (_dir, path) = file();
     // A directory where the file belongs: it exists, and reading it fails.
@@ -419,12 +451,7 @@ async fn unread_file() {
     assert_eq!(manga(&ready), MOBILE);
     assert_eq!(ready.shown.rules.get(BookType::Book), WIFI);
     assert_eq!(ready.failed_saves, 0);
-    page.choose(BookType::Book, MOBILE);
-    preferences.set_theme(Theme::Dark).expect("writes work");
-    until(&page, |state| {
-        state.shown.rules.get(BookType::Book) == MOBILE
-    })
-    .await;
+    stores_after_reading(&page, &preferences, &path).await;
 }
 
 #[test]
