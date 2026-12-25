@@ -22,13 +22,28 @@ internal class DeviceNetwork(
 ) {
     private val connectivity by lazy { app.context.getSystemService(ConnectivityManager::class.java) }
 
-    /** Switches the device to [bearer] and waits until the system uses it, validated as WorkManager asks. */
+    /**
+     * Switches the device to [bearer] and waits until the system uses it, validated as WorkManager
+     * asks. The Wi-Fi of the emulator sometimes hangs as it connects, for minutes, and connects at
+     * once when it is switched off and on again: each new try does that.
+     */
     fun use(bearer: Bearer) {
         app.shell("svc data ${if (bearer == Bearer.NONE) "disable" else "enable"}")
-        app.shell("svc wifi ${if (bearer == Bearer.WIFI) "enable" else "disable"}")
-        val end = System.nanoTime() + WAIT_NANOS
-        while (now() != bearer && System.nanoTime() < end) Thread.sleep(POLL_MILLIS)
+        var tries = 0
+        while (now() != bearer && tries++ < TRIES) {
+            app.shell("svc wifi disable")
+            if (bearer == Bearer.WIFI) app.shell("svc wifi enable")
+            awaitFor(TRY_NANOS, bearer)
+        }
         assertEquals("the network this test needs is not there", bearer, now())
+    }
+
+    private fun awaitFor(
+        nanos: Long,
+        bearer: Bearer,
+    ) {
+        val end = System.nanoTime() + nanos
+        while (now() != bearer && System.nanoTime() < end) Thread.sleep(POLL_MILLIS)
     }
 
     /** The bearer now, or null for a network that is none of them or not validated yet. */
@@ -45,7 +60,8 @@ internal class DeviceNetwork(
     }
 
     private companion object {
-        const val WAIT_NANOS = 60_000_000_000L
+        const val TRIES = 6
+        const val TRY_NANOS = 15_000_000_000L
         const val POLL_MILLIS = 250L
     }
 }
