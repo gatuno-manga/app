@@ -62,6 +62,7 @@
     <string name="authentication_mfa_codes_not_seen">Two-factor authentication was turned on, but its backup codes never reached this device. Reconfigure it to get new ones.</string>
     <string name="authentication_mfa_backup_codes_title">Save your backup codes</string>
     <string name="authentication_mfa_backup_codes_warning">Each code works once if you lose access to your authenticator. They will not be shown again.</string>
+    <string name="authentication_mfa_backup_code_hyphen">hyphen</string>
     <string name="authentication_mfa_share_codes">Save or share</string>
     <string name="authentication_mfa_copy_codes">Copy all</string>
     <string name="authentication_mfa_saved_confirm">I saved these codes</string>
