@@ -25,4 +25,5 @@
     <string name="app_shell_page_app_lock">Bloqueio do app</string>
     <string name="app_shell_page_mfa">Autenticação em dois fatores</string>
     <string name="app_shell_page_certificates">Certificados</string>
+    <string name="app_shell_page_about">Sobre</string>
 </resources>

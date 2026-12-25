@@ -123,6 +123,15 @@ wire_enum! {
     } default Allowed
 }
 
+/// Whether the settings file was read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileState {
+    /// The values are those of the file, or the defaults because there is none.
+    Read,
+    /// The file exists and could not be read: the values are the defaults, not the saved ones.
+    Unread,
+}
+
 /// The download rule of each book type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct DownloadRules {

@@ -2,6 +2,7 @@
 
 use std::fs::{metadata, read_to_string, remove_dir_all, write};
 
+use crate::LineSink;
 use crate::file_sink::FileSink;
 use crate::test_support::capture;
 
@@ -73,6 +74,139 @@ fn no_secret_reaches_the_memory_sink_or_the_file() {
     assert!(on_disk.contains("https://cdn.example/a.png?[redacted]"));
 }
 
+/// The account the tests below log: its id, its names, its device and its credentials.
+const ACCOUNT: [&str; 8] = [
+    "123e4567-e89b-12d3-a456-426614174000",
+    "Ana",
+    "Souza",
+    "ana.s",
+    "d0000000-0000-4000-8000-000000000001",
+    "hun",
+    "ter2",
+    "naruto",
+];
+
+fn log_all(events: &[&dyn Fn()]) {
+    for event in events {
+        event();
+    }
+}
+
+/// The text of the log file after each of `events`, which must hold nothing of [`ACCOUNT`].
+fn clean_file(events: &[&dyn Fn()]) -> String {
+    let dir = tempfile::tempdir().unwrap();
+    let ((), _) = capture(dir.path(), 1 << 20, || log_all(events));
+    let text = read_to_string(dir.path().join("gatuno.log")).unwrap();
+    for part in ACCOUNT {
+        assert!(!text.contains(part), "{part} reached the file: {text}");
+    }
+    text
+}
+
+#[test]
+fn a_topic_in_the_file_has_no_id() {
+    let topic = "users/123e4567-e89b-12d3-a456-426614174000/reading-progress";
+    let text = clean_file(&[
+        &|| tracing::warn!(topic, status = 128, "refused"),
+        &|| tracing::warn!(cause = topic, "refused"),
+        &|| tracing::warn!(topics = ?[topic, "users/ana.s/notifications"], "refused"),
+        &|| tracing::warn!("no answer on {topic}, attempt 3"),
+    ]);
+    assert!(
+        text.contains("refused topic=[redacted] status=128"),
+        "{text}"
+    );
+    assert!(
+        text.contains("no answer on users/[redacted]/reading-progress, attempt 3"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_field_that_names_an_account_is_replaced_in_the_file() {
+    let account = "123e4567-e89b-12d3-a456-426614174000";
+    let device = "d0000000-0000-4000-8000-000000000001";
+    let text = clean_file(&[
+        &|| tracing::info!(name = "Ana Souza", username = "ana.s", code = 7, "one"),
+        &|| tracing::info!(user_id = account, userId = %account, user = ?Some(account), status = 500, "two"),
+        &|| tracing::info!(device_id = device, client_id = %format!("gatuno_{account}_{device}"), "three"),
+    ]);
+    assert!(text.contains("username=[redacted] code=7"), "{text}");
+    assert!(text.contains("user=[redacted] status=500"), "{text}");
+    assert!(text.contains("client_id=[redacted]"), "{text}");
+}
+
+/// A value as a derived `Debug` prints it.
+#[derive(Debug)]
+#[expect(dead_code, reason = "the fields are read by Debug only")]
+struct Person {
+    name: Option<&'static str>,
+    user_id: &'static str,
+    pages: u32,
+}
+
+#[test]
+fn an_account_inside_a_message_or_a_value_is_replaced_in_the_file() {
+    let person = Person {
+        name: Some("Ana Souza"),
+        user_id: "123e4567-e89b-12d3-a456-426614174000",
+        pages: 12,
+    };
+    let json = r#"{"username":"ana.s","name":"Ana Souza","password":"hun,ter2","status":409}"#;
+    let text = clean_file(&[
+        &|| tracing::warn!(?person, "one"),
+        &|| tracing::warn!("answer {json}"),
+        &|| tracing::warn!(answer = json, "three"),
+        &|| tracing::warn!("Cookie: sid=hun; other=ter2"),
+    ]);
+    assert!(text.contains("pages: 12"), "{text}");
+    assert_eq!(text.matches("409").count(), 2, "{text}");
+}
+
+#[test]
+fn an_address_with_a_comma_is_replaced_whole_in_the_file() {
+    let text = clean_file(&[
+        &|| {
+            tracing::warn!(
+                status = 401,
+                "GET https://ana.s:hun,ter2@host.example/a failed"
+            );
+        },
+        &|| {
+            tracing::warn!(
+                url = "https://host.example/a?q=one,naruto",
+                took_ms = 31,
+                "two"
+            );
+        },
+        &|| tracing::warn!("GET /books?search=one,naruto 200 in 12ms"),
+    ]);
+    assert!(text.contains("GET [redacted] failed status=401"), "{text}");
+    assert!(
+        text.contains(r#"url="https://host.example/a?[redacted]" took_ms=31"#),
+        "{text}"
+    );
+    assert!(text.contains("GET /books?[redacted] 200 in 12ms"), "{text}");
+}
+
+#[test]
+fn what_makes_a_log_useful_stays_in_the_file() {
+    let text = clean_file(&[
+        &|| tracing::warn!(cause = "Invalid column name: title", "the store failed"),
+        &|| tracing::info!(host = "manga.example", port = 8883, "connecting"),
+        &|| tracing::warn!(error = ?Some("SecretStore(Unavailable)"), took_ms = 31, "kept"),
+    ]);
+    assert!(
+        text.contains(r#"cause="Invalid column name: title""#),
+        "{text}"
+    );
+    assert!(text.contains(r#"host="manga.example" port=8883"#), "{text}");
+    assert!(
+        text.contains(r#"error=Some("SecretStore(Unavailable)") took_ms=31"#),
+        "{text}"
+    );
+}
+
 #[test]
 fn rotation_keeps_two_files_within_the_cap() {
     let dir = tempfile::tempdir().unwrap();
@@ -116,4 +250,19 @@ fn the_file_sink_recreates_a_directory_removed_after_build() {
         event("after");
     });
     assert_eq!(FileSink::files(&logs).len(), 1);
+}
+
+#[test]
+fn the_flushed_files_are_the_newest_first_and_never_an_empty_one() {
+    let dir = tempfile::tempdir().unwrap();
+    let sink = FileSink::new(dir.path(), 40);
+    assert!(sink.flushed_files().is_empty());
+    write(dir.path().join("gatuno.log"), b"").unwrap();
+    assert!(sink.flushed_files().is_empty());
+    sink.write(tracing::Level::INFO, "first");
+    sink.write(tracing::Level::INFO, "second");
+    let files = sink.flushed_files();
+    assert_eq!(files.len(), 2);
+    assert!(read_to_string(&files[0]).unwrap().ends_with("second\n"));
+    assert!(read_to_string(&files[1]).unwrap().ends_with("first\n"));
 }

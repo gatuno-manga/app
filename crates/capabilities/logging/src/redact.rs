@@ -1,131 +1,88 @@
 //! Redaction: the field-name rule and the scrubber that every line passes before a sink.
+//!
+//! A line of the log names no account and holds no credential. Error codes, statuses, times,
+//! the host and the ids of books and chapters stay.
+
+use crate::address::scrub_addresses;
+use crate::keyed::scrub_keyed;
 
 /// What replaces a secret value.
 pub const MARKER: &str = "[redacted]";
-/// What replaces the query string of a URL.
-const QUERY_MARKER: &str = "?[redacted]";
-
-/// A key whose value is a secret, and whether the value runs to the end of the line (a header)
-/// or to the next delimiter.
-struct SecretKey {
-    /// Lowercase name, matched anywhere in a name (`accessToken` holds `token`).
-    name: &'static str,
-    /// Where its value ends.
-    end: End,
+/// What the name of a key says about its value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyKind {
+    /// A header: its value runs to the end of the line unless it is quoted.
+    Header,
+    /// A name with no other use: its value is always replaced.
+    Secret,
+    /// An ordinary word that is also the name of a field (`name`, `user`).
+    Word,
 }
 
-/// Where the value of a secret key ends.
-#[derive(Debug, Clone, Copy)]
-enum End {
-    /// Header values hold spaces (`Authorization: Bearer abc`), so they end with the line.
-    Line,
-    /// Other values end at the next delimiter.
-    Delimiter,
-}
-
-const SECRET_KEYS: [SecretKey; 7] = [
-    SecretKey {
-        name: "authorization",
-        end: End::Line,
-    },
-    SecretKey {
-        name: "cookie",
-        end: End::Line,
-    },
-    SecretKey {
-        name: "token",
-        end: End::Delimiter,
-    },
-    SecretKey {
-        name: "password",
-        end: End::Delimiter,
-    },
-    SecretKey {
-        name: "passwd",
-        end: End::Delimiter,
-    },
-    SecretKey {
-        name: "secret",
-        end: End::Delimiter,
-    },
-    SecretKey {
-        name: "email",
-        end: End::Delimiter,
-    },
+/// Names matched anywhere in a key (`accessToken` holds `token`), as [`simplified`] writes them.
+const HEADERS: [&str; 2] = ["authorization", "cookie"];
+/// As [`HEADERS`], for the values that end at the next delimiter.
+const SECRETS: [&str; 9] = [
+    "token", "password", "passwd", "secret", "email", "username", "userid", "deviceid", "clientid",
 ];
+/// Names that must be the whole key: `file_name` and `user_agent` name nobody.
+const WORDS: [&str; 9] = [
+    "name",
+    "user",
+    "login",
+    "nickname",
+    "displayname",
+    "firstname",
+    "lastname",
+    "fullname",
+    "sub",
+];
+/// The types whose `Debug` text, `UserId("x")`, names an account.
+const NEWTYPES: [&str; 5] = ["userid", "deviceid", "username", "email", "password"];
 
-/// Field names that hold a whole request or response body.
-const BODY_FIELDS: [&str; 3] = ["body", "payload", "headers"];
+/// Field names that hold a whole request or response body, or a topic with the id of its user.
+const WHOLE_FIELDS: [&str; 5] = ["body", "payload", "headers", "topic", "topics"];
+
+/// A name without case and separators: `user_id`, `userId` and `User-Id` are one name.
+fn simplified(name: &str) -> String {
+    name.chars()
+        .filter(|character| !matches!(character, '_' | '-' | '.'))
+        .map(|character| character.to_ascii_lowercase())
+        .collect()
+}
+
+/// What a key says about its value, or `None` when the value is not a secret.
+#[must_use]
+pub fn key_kind(name: &str) -> Option<KeyKind> {
+    let plain = simplified(name);
+    let holds = |known: &[&str]| known.iter().any(|part| plain.contains(part));
+    if holds(&HEADERS) {
+        return Some(KeyKind::Header);
+    }
+    if holds(&SECRETS) {
+        return Some(KeyKind::Secret);
+    }
+    WORDS.contains(&plain.as_str()).then_some(KeyKind::Word)
+}
+
+/// Whether `name` is a type whose text is the id or the name of an account.
+#[must_use]
+pub fn names_newtype(name: &str) -> bool {
+    name.starts_with(|first: char| first.is_ascii_uppercase())
+        && NEWTYPES.contains(&simplified(name).as_str())
+}
 
 /// Whether the value of a structured field must be replaced whole, by its name.
 #[must_use]
 pub fn is_secret_field(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    SECRET_KEYS.iter().any(|key| lower.contains(key.name))
-        || BODY_FIELDS.iter().any(|field| lower == *field)
+    key_kind(name).is_some() || WHOLE_FIELDS.contains(&simplified(name).as_str())
 }
 
-/// Runs both passes over a formatted line.
+/// Runs the passes over the message of an event, or over the text of one field. Addresses go
+/// first: a keyed value inside one would end the address early.
 #[must_use]
-pub fn scrub(line: &str) -> String {
-    scrub_words(&scrub_keyed(line))
-}
-
-/// Replaces the value that follows a secret key (`password=x`, `"accessToken":"x"`,
-/// `Cookie: a=1; b=2`) by the marker.
-fn scrub_keyed(input: &str) -> String {
-    let mut out = String::with_capacity(input.len());
-    let mut rest = input;
-    while let Some(next) = scrub_step(rest, &mut out) {
-        rest = next;
-    }
-    out.push_str(rest);
-    out
-}
-
-/// Copies the text up to the next secret key and its value, redacted, into `out`; returns the
-/// text after the value, or `None` when no key is left.
-fn scrub_step<'text>(rest: &'text str, out: &mut String) -> Option<&'text str> {
-    let (index, key) = next_key(rest)?;
-    let (head, tail) = rest.split_at_checked(index)?;
-    let (name, after) = tail.split_at_checked(key.name.len())?;
-    out.push_str(head);
-    out.push_str(name);
-    Some(redact_value(after, key, out))
-}
-
-/// The earliest secret key in the text, matched without case.
-fn next_key(text: &str) -> Option<(usize, &'static SecretKey)> {
-    let lower = text.to_ascii_lowercase();
-    SECRET_KEYS
-        .iter()
-        .filter_map(|key| lower.find(key.name).map(|index| (index, key)))
-        .min_by_key(|(index, _)| *index)
-}
-
-/// Writes what follows a key into `out`, with the value replaced when a separator follows,
-/// and returns the text after the value.
-fn redact_value<'text>(after: &'text str, key: &SecretKey, out: &mut String) -> &'text str {
-    let Some(separated) = after
-        .trim_start_matches(['"', '\'', ' '])
-        .strip_prefix(['=', ':'])
-    else {
-        return after;
-    };
-    let value = separated.trim_start_matches([' ', '"', '\'']);
-    let kept = after.len().saturating_sub(value.len());
-    out.push_str(after.get(..kept).unwrap_or_default());
-    out.push_str(MARKER);
-    let end = match key.end {
-        End::Line => value.find('\n'),
-        End::Delimiter => value.find(is_value_end),
-    };
-    end.and_then(|index| value.get(index..)).unwrap_or_default()
-}
-
-/// Characters that end an unquoted value.
-const fn is_value_end(character: char) -> bool {
-    character.is_whitespace() || matches!(character, '&' | ',' | ';' | '"' | '\'' | '}')
+pub fn scrub(text: &str) -> String {
+    scrub_words(&scrub_keyed(&scrub_addresses(text)))
 }
 
 /// Characters that separate words for the per-word rules.
@@ -137,7 +94,7 @@ const fn is_word_break(character: char) -> bool {
         )
 }
 
-/// Applies the per-word rules: emails, URLs, bearer and basic credentials, JWT-shaped tokens.
+/// Applies the per-word rules: emails, bearer and basic credentials, JWT-shaped tokens.
 fn scrub_words(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut expect = Expect::Word;
@@ -183,25 +140,10 @@ const fn is_scheme(word: &str) -> bool {
 
 /// Rewrites one word, or returns it unchanged.
 fn scrub_word(word: &str) -> String {
-    if word.contains("://") {
-        return scrub_url(word);
-    }
-    if is_jwt(word) || is_email(word) {
+    if word.split(['=', ':', '/', '&']).any(is_jwt) || is_email(word) {
         return MARKER.to_owned();
     }
     word.to_owned()
-}
-
-/// Drops the query string and the fragment of a URL, and the whole URL when it carries a
-/// user name and password.
-fn scrub_url(word: &str) -> String {
-    if word.contains('@') {
-        return MARKER.to_owned();
-    }
-    word.find(['?', '#']).map_or_else(
-        || word.to_owned(),
-        |index| format!("{}{QUERY_MARKER}", word.get(..index).unwrap_or_default()),
-    )
 }
 
 /// Three base64url parts joined by dots, the first starting with `eyJ`.
@@ -221,6 +163,8 @@ fn is_email(word: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, Instant};
+
     use super::{is_secret_field, scrub};
 
     #[test]
@@ -261,6 +205,29 @@ mod tests {
         assert!(!scrub("https://user:pw@host/x").contains("pw"));
     }
 
+    /// Scrubs a line of about a megabyte. A pass that read it again from the start for each
+    /// part would take minutes.
+    fn scrubs_in_time(part: &str) {
+        let line = part.repeat(1 << 17);
+        let started = Instant::now();
+        assert!(!scrub(&line).is_empty());
+        assert!(started.elapsed() < Duration::from_secs(20), "{part}");
+    }
+
+    #[test]
+    fn a_long_line_costs_what_its_length_costs() {
+        let parts = [
+            "password: ",
+            "name:",
+            "token=(",
+            "\\\"",
+            "users/",
+            "a://b?c ",
+            "UserId(",
+        ];
+        parts.into_iter().for_each(scrubs_in_time);
+    }
+
     #[test]
     fn clean_lines_pass_unchanged() {
         let line = "INFO gatuno_http: GET /books 200 in 12ms";
@@ -272,6 +239,16 @@ mod tests {
         assert!(is_secret_field("accessToken"));
         assert!(is_secret_field("Set-Cookie"));
         assert!(is_secret_field("body"));
-        assert!(!is_secret_field("status"));
+        let accounts = [
+            "user_id",
+            "userId",
+            "username",
+            "name",
+            "device-id",
+            "topic",
+        ];
+        assert_eq!(accounts.map(is_secret_field), [true; 6]);
+        let kept = ["status", "chapter", "kind", "host", "file_name", "code"];
+        assert_eq!(kept.map(is_secret_field), [false; 6]);
     }
 }

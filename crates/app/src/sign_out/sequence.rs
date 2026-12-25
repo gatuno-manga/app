@@ -248,12 +248,12 @@ async fn retry(wipes: &dyn Wipes) -> Result<(), StepFailed> {
     again
 }
 
-fn log_wipe(name: &'static str, done: Result<(), StepFailed>) {
-    done.unwrap_or_else(|_| tracing::warn!(wipe = name, "a sign-out wipe failed"));
+fn log_wipe(wipe: &'static str, done: Result<(), StepFailed>) {
+    done.unwrap_or_else(|_| tracing::warn!(wipe, "a sign-out wipe failed"));
 }
 
-fn ran_out_wipe(name: &'static str) -> Result<(), StepFailed> {
-    tracing::warn!(wipe = name, "a sign-out wipe ran out of time");
+fn ran_out_wipe(wipe: &'static str) -> Result<(), StepFailed> {
+    tracing::warn!(wipe, "a sign-out wipe ran out of time");
     Err(StepFailed)
 }
 

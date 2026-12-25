@@ -6,6 +6,7 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
+import com.gatuno.featureapi.route.AboutRoute
 import com.gatuno.featureapi.route.AppLockRoute
 import com.gatuno.featureapi.route.BookDetailsRoute
 import com.gatuno.featureapi.route.BrowseRoute
@@ -111,6 +112,7 @@ internal val RouteKinds: List<RouteKind> =
         kind<MfaSettingsRoute>(),
         kind<ProfileRoute>(),
         kind<CertificatesRoute>(),
+        kind<AboutRoute>(),
         kind<RequestsListRoute>(),
         kind<RequestFormRoute>(),
         kind<WelcomeRoute>(),

@@ -1,15 +1,20 @@
 //! The logging capability crate: the `tracing` sink of every crate.
 //!
 //! [`Logging::build`] installs one subscriber. Every event is formatted once, redacted once
-//! (`AUTH-G1`: credentials, emails and URL query strings never reach a sink) and then handed
-//! as the same line to logcat (Android only) and to a rotating file: the current file and one
-//! rotated file, each capped at [`MAX_FILE_BYTES`].
+//! (`AUTH-G1`: credentials, URL query strings and what names an account, such as an id, a name
+//! or an email, never reach a sink) and then handed as the same line to logcat (Android only)
+//! and to a rotating file: the current file and one rotated file, each capped at
+//! [`MAX_FILE_BYTES`].
 
 // The modules are public because the crate lints forbid both `pub(crate)` and an unreachable
 // `pub` in a private module; they are hidden from the documentation, and only the items
 // re-exported below are the API.
 #[doc(hidden)]
+pub mod address;
+#[doc(hidden)]
 pub mod file_sink;
+#[doc(hidden)]
+pub mod keyed;
 #[doc(hidden)]
 pub mod logcat;
 #[doc(hidden)]
@@ -20,6 +25,7 @@ pub mod redact;
 pub mod test_support;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use thiserror::Error;
 use tracing::Level;
@@ -78,6 +84,8 @@ pub enum LoggingError {
 pub struct Logging {
     /// The log directory the file sink writes to.
     dir: PathBuf,
+    /// The file sink, for the export to flush.
+    file: Arc<FileSink>,
 }
 
 impl Logging {
@@ -90,12 +98,22 @@ impl Logging {
     /// [`LoggingError::AlreadyInstalled`] when a subscriber is already installed; nothing is
     /// installed then.
     pub fn build(log_dir: &Path, level: LogLevel) -> Result<Self, LoggingError> {
-        let subscriber = subscriber(level.into(), sinks(log_dir, MAX_FILE_BYTES));
+        let file = Arc::new(FileSink::new(log_dir, MAX_FILE_BYTES));
+        let subscriber = subscriber(level.into(), sinks(&file));
         tracing::subscriber::set_global_default(subscriber)
             .map_err(|_| LoggingError::AlreadyInstalled)?;
         Ok(Self {
             dir: log_dir.to_path_buf(),
+            file,
         })
+    }
+
+    /// Flushes the log and returns the files that hold a line, newest first: the current one,
+    /// then the rotated one. The log export hands them to another app (`SET-C14`). It can wait
+    /// for the disk, so it is not for the main thread.
+    #[must_use]
+    pub fn flushed_files(&self) -> Vec<PathBuf> {
+        self.file.flushed_files()
     }
 
     /// The log files that exist, the rotated one first and the current one last.
@@ -106,9 +124,9 @@ impl Logging {
 }
 
 /// The sinks of a build: logcat when there is one, then the file.
-fn sinks(log_dir: &Path, max_file_bytes: u64) -> Vec<Box<dyn LineSink>> {
+fn sinks(file: &Arc<FileSink>) -> Vec<Box<dyn LineSink>> {
     let mut sinks: Vec<Box<dyn LineSink>> = logcat::sink().into_iter().collect();
-    sinks.push(Box::new(FileSink::new(log_dir, max_file_bytes)));
+    sinks.push(Box::new(Arc::clone(file)));
     sinks
 }
 

@@ -25,11 +25,11 @@ import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ReturnTarget
 import com.gatuno.core.ffi.SignInNotice
 import com.gatuno.designsystem.components.molecules.FormMessage
+import com.gatuno.designsystem.components.molecules.Notices
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.SignInRoute
 import com.gatuno.featureapi.screen.screenViewModel
 import com.gatuno.features.authentication.components.molecules.FieldInput
-import com.gatuno.features.authentication.components.molecules.Notices
 import com.gatuno.features.authentication.components.organisms.FormAction
 import com.gatuno.features.authentication.components.organisms.SignInFields
 import com.gatuno.features.authentication.components.organisms.SignInTyped

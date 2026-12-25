@@ -184,6 +184,31 @@ internal val ShareIcon: ImageVector =
         "M15.41 6.51l-6.82 3.98",
     )
 
+/** Lucide `arrow-right` (ISC), at the end of a row of a list. */
+internal val ArrowRightIcon: ImageVector =
+    lucide(
+        "ArrowRight",
+        "M5 12h14",
+        "m12 5 7 7-7 7",
+    )
+
+/** Lucide `upload` (ISC), for an action that hands files to another app. */
+internal val UploadIcon: ImageVector =
+    lucide(
+        "Upload",
+        "M12 3v12",
+        "m17 8-5-5-5 5",
+        "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4",
+    )
+
+/** Lucide `file` (ISC). */
+internal val FileIcon: ImageVector =
+    lucide(
+        "File",
+        "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z",
+        "M14 2v4a2 2 0 0 0 2 2h4",
+    )
+
 /** The Lucide glyphs a feature gives to a button of the design system. */
 object ActionIcons {
     val Add: ImageVector get() = PlusIcon
@@ -193,9 +218,28 @@ object ActionIcons {
     val OpenApp: ImageVector get() = SmartphoneIcon
     val Copy: ImageVector get() = CopyIcon
     val Share: ImageVector get() = ShareIcon
+    val Export: ImageVector get() = UploadIcon
+    val File: ImageVector get() = FileIcon
 }
 
 /** The Lucide glyph that stands for a person: a guest, or a user with no photo. */
 object ProfileIcons {
     val Person: ImageVector get() = UserIcon
+}
+
+/** Lucide `check` (ISC), for the chosen segment of a control. */
+internal val CheckIcon: ImageVector = lucide("Check", "M20 6 9 17l-5-5")
+
+/** Lucide `info` (ISC), for a note that explains. */
+internal val InfoIcon: ImageVector =
+    lucide(
+        "Info",
+        "M22 12a10 10 0 1 1-20 0a10 10 0 0 1 20 0z",
+        "M12 16v-4",
+        "M12 8h.01",
+    )
+
+/** The Lucide glyphs of a note in a page. */
+object NoteIcons {
+    val Info: ImageVector get() = InfoIcon
 }

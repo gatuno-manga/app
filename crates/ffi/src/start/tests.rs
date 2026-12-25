@@ -213,7 +213,6 @@ fn preferences_is_opened_over_the_settings_file_of_the_config_record() {
     assert_eq!(settings.reader().get().font_size.get(), 24);
 }
 
-/// A bootstrap entry that answers values of its own, and a sign-out step that notes its input.
 /// The commands of the settings hub go through the gate, are stored in the order Kotlin called
 /// them, and nothing is queued once the gate refuses.
 #[test]
@@ -235,6 +234,7 @@ fn the_settings_hub_of_the_built_core_stores_through_the_gate() {
     assert_eq!(settings.theme().get(), Theme::Slate);
 }
 
+/// A bootstrap entry that answers values of its own, and a sign-out step that notes its input.
 fn stand_ins(journal: &Journal, clear: Result<(), InitError>) -> Steps {
     let (at_bootstrap, at_clear) = (Arc::clone(journal), Arc::clone(journal));
     Steps {
