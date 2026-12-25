@@ -223,6 +223,10 @@ const fn opened(escapes: usize) -> Quote {
 mod tests {
     use super::scrub_keyed;
 
+    fn becomes((raw, clean): (&str, &str)) {
+        assert_eq!(scrub_keyed(raw), clean);
+    }
+
     #[test]
     fn a_quoted_value_ends_at_its_own_quote() {
         [
@@ -236,7 +240,7 @@ mod tests {
             (r#"password="cut"#, r#"password="[redacted]"#),
         ]
         .into_iter()
-        .for_each(|(raw, clean)| assert_eq!(scrub_keyed(raw), clean));
+        .for_each(becomes);
     }
 
     #[test]
@@ -266,7 +270,7 @@ mod tests {
             (r#"password: Some("cut"#, "password: [redacted]"),
         ]
         .into_iter()
-        .for_each(|(raw, clean)| assert_eq!(scrub_keyed(raw), clean));
+        .for_each(becomes);
     }
 
     #[test]
@@ -279,7 +283,8 @@ mod tests {
             "file_name=a.png host=example.org kind=book",
         ]
         .into_iter()
-        .for_each(|kept| assert_eq!(scrub_keyed(kept), kept));
+        .map(|kept| (kept, kept))
+        .for_each(becomes);
         assert_eq!(scrub_keyed("name=Ana ok"), "name=[redacted] ok");
         assert_eq!(scrub_keyed(r#"name: "Ana Lu""#), r#"name: "[redacted]""#);
     }

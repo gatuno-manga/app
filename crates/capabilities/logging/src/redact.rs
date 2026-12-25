@@ -239,18 +239,16 @@ mod tests {
         assert!(is_secret_field("accessToken"));
         assert!(is_secret_field("Set-Cookie"));
         assert!(is_secret_field("body"));
-        [
+        let accounts = [
             "user_id",
             "userId",
             "username",
             "name",
             "device-id",
             "topic",
-        ]
-        .into_iter()
-        .for_each(|account| assert!(is_secret_field(account), "{account}"));
-        ["status", "chapter", "kind", "host", "file_name", "code"]
-            .into_iter()
-            .for_each(|kept| assert!(!is_secret_field(kept), "{kept}"));
+        ];
+        assert_eq!(accounts.map(is_secret_field), [true; 6]);
+        let kept = ["status", "chapter", "kind", "host", "file_name", "code"];
+        assert_eq!(kept.map(is_secret_field), [false; 6]);
     }
 }

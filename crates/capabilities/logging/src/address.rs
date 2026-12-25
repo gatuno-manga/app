@@ -111,6 +111,10 @@ fn names_nobody(segment: &str) -> bool {
 mod tests {
     use super::scrub_addresses;
 
+    fn becomes((raw, clean): (&str, &str)) {
+        assert_eq!(scrub_addresses(raw), clean);
+    }
+
     #[test]
     fn an_address_with_a_comma_goes_whole() {
         [
@@ -119,7 +123,8 @@ mod tests {
             "to mqtts://ana@host.example ok",
         ]
         .into_iter()
-        .for_each(|raw| assert_eq!(scrub_addresses(raw), "to [redacted] ok"));
+        .map(|raw| (raw, "to [redacted] ok"))
+        .for_each(becomes);
     }
 
     #[test]
@@ -137,7 +142,7 @@ mod tests {
             ("retry and/or? yes", "retry and/or? yes"),
         ]
         .into_iter()
-        .for_each(|(raw, clean)| assert_eq!(scrub_addresses(raw), clean));
+        .for_each(becomes);
     }
 
     #[test]
@@ -156,6 +161,6 @@ mod tests {
             ("superusers/1", "superusers/1"),
         ]
         .into_iter()
-        .for_each(|(raw, clean)| assert_eq!(scrub_addresses(raw), clean));
+        .for_each(becomes);
     }
 }

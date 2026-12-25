@@ -85,10 +85,16 @@ const ACCOUNT: [&str; 8] = [
     "naruto",
 ];
 
-/// The text of the log file after `run`, which must hold nothing of [`ACCOUNT`].
-fn clean_file(run: impl FnOnce()) -> String {
+fn log_all(events: &[&dyn Fn()]) {
+    for event in events {
+        event();
+    }
+}
+
+/// The text of the log file after each of `events`, which must hold nothing of [`ACCOUNT`].
+fn clean_file(events: &[&dyn Fn()]) -> String {
     let dir = tempfile::tempdir().unwrap();
-    let ((), _) = capture(dir.path(), 1 << 20, run);
+    let ((), _) = capture(dir.path(), 1 << 20, || log_all(events));
     let text = read_to_string(dir.path().join("gatuno.log")).unwrap();
     for part in ACCOUNT {
         assert!(!text.contains(part), "{part} reached the file: {text}");
@@ -99,12 +105,12 @@ fn clean_file(run: impl FnOnce()) -> String {
 #[test]
 fn a_topic_in_the_file_has_no_id() {
     let topic = "users/123e4567-e89b-12d3-a456-426614174000/reading-progress";
-    let text = clean_file(|| {
-        tracing::warn!(topic, status = 128, "refused");
-        tracing::warn!(cause = topic, "refused");
-        tracing::warn!(topics = ?[topic, "users/ana.s/notifications"], "refused");
-        tracing::warn!("no answer on {topic}, attempt 3");
-    });
+    let text = clean_file(&[
+        &|| tracing::warn!(topic, status = 128, "refused"),
+        &|| tracing::warn!(cause = topic, "refused"),
+        &|| tracing::warn!(topics = ?[topic, "users/ana.s/notifications"], "refused"),
+        &|| tracing::warn!("no answer on {topic}, attempt 3"),
+    ]);
     assert!(
         text.contains("refused topic=[redacted] status=128"),
         "{text}"
@@ -117,13 +123,13 @@ fn a_topic_in_the_file_has_no_id() {
 
 #[test]
 fn a_field_that_names_an_account_is_replaced_in_the_file() {
-    let id = "123e4567-e89b-12d3-a456-426614174000";
+    let account = "123e4567-e89b-12d3-a456-426614174000";
     let device = "d0000000-0000-4000-8000-000000000001";
-    let text = clean_file(|| {
-        tracing::info!(name = "Ana Souza", username = "ana.s", code = 7, "one");
-        tracing::info!(user_id = id, userId = %id, user = ?Some(id), status = 500, "two");
-        tracing::info!(device_id = device, client_id = %format!("gatuno_{id}_{device}"), "three");
-    });
+    let text = clean_file(&[
+        &|| tracing::info!(name = "Ana Souza", username = "ana.s", code = 7, "one"),
+        &|| tracing::info!(user_id = account, userId = %account, user = ?Some(account), status = 500, "two"),
+        &|| tracing::info!(device_id = device, client_id = %format!("gatuno_{account}_{device}"), "three"),
+    ]);
     assert!(text.contains("username=[redacted] code=7"), "{text}");
     assert!(text.contains("user=[redacted] status=500"), "{text}");
     assert!(text.contains("client_id=[redacted]"), "{text}");
@@ -146,30 +152,34 @@ fn an_account_inside_a_message_or_a_value_is_replaced_in_the_file() {
         pages: 12,
     };
     let json = r#"{"username":"ana.s","name":"Ana Souza","password":"hun,ter2","status":409}"#;
-    let text = clean_file(|| {
-        tracing::warn!(?person, "one");
-        tracing::warn!("answer {json}");
-        tracing::warn!(answer = json, "three");
-        tracing::warn!("Cookie: sid=hun; other=ter2");
-    });
+    let text = clean_file(&[
+        &|| tracing::warn!(?person, "one"),
+        &|| tracing::warn!("answer {json}"),
+        &|| tracing::warn!(answer = json, "three"),
+        &|| tracing::warn!("Cookie: sid=hun; other=ter2"),
+    ]);
     assert!(text.contains("pages: 12"), "{text}");
     assert_eq!(text.matches("409").count(), 2, "{text}");
 }
 
 #[test]
 fn an_address_with_a_comma_is_replaced_whole_in_the_file() {
-    let text = clean_file(|| {
-        tracing::warn!(
-            status = 401,
-            "GET https://ana.s:hun,ter2@host.example/a failed"
-        );
-        tracing::warn!(
-            url = "https://host.example/a?q=one,naruto",
-            took_ms = 31,
-            "two"
-        );
-        tracing::warn!("GET /books?search=one,naruto 200 in 12ms");
-    });
+    let text = clean_file(&[
+        &|| {
+            tracing::warn!(
+                status = 401,
+                "GET https://ana.s:hun,ter2@host.example/a failed"
+            );
+        },
+        &|| {
+            tracing::warn!(
+                url = "https://host.example/a?q=one,naruto",
+                took_ms = 31,
+                "two"
+            );
+        },
+        &|| tracing::warn!("GET /books?search=one,naruto 200 in 12ms"),
+    ]);
     assert!(text.contains("GET [redacted] failed status=401"), "{text}");
     assert!(
         text.contains(r#"url="https://host.example/a?[redacted]" took_ms=31"#),
@@ -180,11 +190,11 @@ fn an_address_with_a_comma_is_replaced_whole_in_the_file() {
 
 #[test]
 fn what_makes_a_log_useful_stays_in_the_file() {
-    let text = clean_file(|| {
-        tracing::warn!(cause = "Invalid column name: title", "the store failed");
-        tracing::info!(host = "manga.example", port = 8883, "connecting");
-        tracing::warn!(error = ?Some("SecretStore(Unavailable)"), took_ms = 31, "kept");
-    });
+    let text = clean_file(&[
+        &|| tracing::warn!(cause = "Invalid column name: title", "the store failed"),
+        &|| tracing::info!(host = "manga.example", port = 8883, "connecting"),
+        &|| tracing::warn!(error = ?Some("SecretStore(Unavailable)"), took_ms = 31, "kept"),
+    ]);
     assert!(
         text.contains(r#"cause="Invalid column name: title""#),
         "{text}"
