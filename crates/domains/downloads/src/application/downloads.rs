@@ -7,6 +7,7 @@ use gatuno_content::CoverKeeper;
 use gatuno_core::{BookId, ChapterId};
 use tokio::sync::watch;
 
+use crate::application::ended::{Counting, Ended};
 use crate::application::watch::{Reader, Watch};
 use crate::domain::{
     Catalog, CatalogPage, Change, DownloadError, Event, FileName, FileRecord, Files, Finished,
@@ -66,6 +67,8 @@ pub struct Downloads {
     pub(super) ports: Ports,
     writing: Mutex<()>,
     revision: watch::Sender<u64>,
+    /// What the runs of the engine ended (#826).
+    pub(super) counting: Counting,
 }
 
 impl Downloads {
@@ -77,6 +80,7 @@ impl Downloads {
             ports,
             writing: Mutex::new(()),
             revision,
+            counting: Counting::default(),
         }
     }
 
@@ -203,6 +207,7 @@ impl Downloads {
     }
 
     fn set(&self, slot: Slot<'_>, state: State) -> Result<(), DownloadError> {
+        self.forget_counts();
         let created = slot.current.is_none();
         let record = match slot.current {
             Some(record) => Record { state, ..record },
@@ -214,7 +219,34 @@ impl Downloads {
         undo.then(|| release(&self.ports, &record.book))
             .into_iter()
             .for_each(drop);
-        Ok(saved?)
+        saved?;
+        self.counting.note(&record.chapter, state);
+        Ok(())
+    }
+
+    /// Drops the counts a run left when the queue ended with none live, such as the last held chapter
+    /// paused by the user: what is queued now is of another run (#826).
+    fn forget_counts(&self) {
+        let over = self.counting.is_left_over() && !self.is_active();
+        over.then(|| self.counting.take())
+            .into_iter()
+            .for_each(drop);
+    }
+
+    /// Whether a chapter is queued, held or running; a store that cannot answer says yes, so that
+    /// nothing is told or dropped on a guess.
+    fn is_active(&self) -> bool {
+        let all = self.ports.records.all();
+        all.map_or(true, |records| records.iter().any(is_active))
+    }
+
+    /// What the run ended, for the engine as it returns: none while the queue still has a chapter
+    /// queued, held or running, since the run goes on then. Under the lock of the writers, so a
+    /// chapter queued meanwhile is either of this run or of the next.
+    pub(super) fn take_ended(&self) -> Ended {
+        let _writing = self.writing();
+        let over = (!self.is_active()).then(|| self.counting.take());
+        over.unwrap_or_default()
     }
 
     /// A record for a chapter with none: its book is looked up, and the cover of the book is
@@ -307,6 +339,7 @@ impl Downloads {
         let record = self.record(chapter)?.ok_or(DownloadError::NoDownload)?;
         let state = event(record.state, reported, record.completeness())?;
         self.ports.records.save(&Record { state, ..record })?;
+        self.counting.note(chapter, state);
         self.touched();
         Ok(state)
     }

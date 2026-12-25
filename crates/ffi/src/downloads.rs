@@ -3,8 +3,9 @@
 //! What the Worker and the foreground service of the shell ask of the queue: run it until there
 //! is nothing left to run ([`Downloads::run_queue`]), stop it ([`Downloads::stop`]), and two
 //! watchable values: whether the queue has work ([`QueueWork`], what decides to enqueue the one
-//! unique work) and the counts and progress the one notification shows ([`QueueSummary`]). The
-//! shell holds no logic; the engine, the retries and the network rules are the crate's.
+//! unique work) and the counts and progress the one notification shows ([`QueueSummary`]). What the
+//! notification says after a run is in the answer of the run ([`QueueRun`], #826): the summary
+//! counts every chapter of the user, so it cannot say what a run did. The shell holds no logic; the engine, the retries and the network rules are the crate's.
 //!
 //! Automatic download of new chapters (#570) is the same object: the value of a book
 //! ([`Downloads::set_automatic`], [`Downloads::automatic`]), the check the periodic Worker asks
@@ -26,8 +27,8 @@ use std::sync::Arc;
 
 use gatuno_core::{BookId, ErrorCode};
 use gatuno_downloads::{
-    AlreadyRunning, AutoDownload, Drained, Engine, Following, Outcome, Setting, Summary, Wanted,
-    Watch, Work,
+    AlreadyRunning, AutoDownload, Drain, Drained, Ended, Engine, Following, Outcome, Setting,
+    Summary, Wanted, Watch, Work,
 };
 
 use crate::gate::Gate;
@@ -97,6 +98,52 @@ pub enum QueueEnd {
     /// The session changed while the run was live (a sign-out, a sign-in, another user): the
     /// run stopped, and the queue of whoever is there now has not been run. The shell runs again.
     SessionChanged,
+}
+
+/// What the chapters that ended came to, for the notification a run leaves (`DOWN-C10`).
+///
+/// It covers what ended since the queue last ended, in this process and this session: a run that
+/// was stopped with chapters left, or that ended with some held, is [`QueueOutcome::Empty`], and
+/// what it ended is in the answer of the run that ends the queue (#826).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum QueueOutcome {
+    /// Nothing to tell: no notification is left.
+    Empty,
+    /// Every chapter that ended is done.
+    Downloaded {
+        /// The chapters done.
+        chapters: u32,
+    },
+    /// Some chapters failed.
+    SomeFailed {
+        /// The chapters that failed.
+        failed: u32,
+        /// The chapters that ended, done or failed.
+        total: u32,
+    },
+}
+
+impl From<Ended> for QueueOutcome {
+    fn from(ended: Ended) -> Self {
+        let Ended { done, failed } = ended;
+        match (done, failed) {
+            (0, 0) => Self::Empty,
+            (chapters, 0) => Self::Downloaded { chapters },
+            _ => Self::SomeFailed {
+                failed,
+                total: done.saturating_add(failed),
+            },
+        }
+    }
+}
+
+/// The answer of [`Downloads::run_queue`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct QueueRun {
+    /// How the run ended.
+    pub end: QueueEnd,
+    /// What the notification says after it.
+    pub outcome: QueueOutcome,
 }
 
 /// Whether a book downloads its new chapters by itself (`DOWN-C14`).
@@ -244,7 +291,7 @@ impl Downloads {
     /// # Errors
     ///
     /// The code of the gate, when the core refuses every command.
-    pub async fn run_queue(&self) -> Result<QueueEnd, ErrorCode> {
+    pub async fn run_queue(&self) -> Result<QueueRun, ErrorCode> {
         let engine = Arc::clone(&self.engine);
         let gate = &self.gate;
         gate.run(drain(engine)).await
@@ -430,15 +477,23 @@ async fn pause(inner: Arc<gatuno_downloads::Downloads>) -> Result<(), ErrorCode>
     paused.map(drop).map_err(|_| ErrorCode::Transient)
 }
 
-async fn drain(engine: Arc<Engine>) -> Result<QueueEnd, ErrorCode> {
+async fn drain(engine: Arc<Engine>) -> Result<QueueRun, ErrorCode> {
     let started = engine.scope();
-    let ended = engine.drain().await;
+    let drained = engine.drain().await;
     let session = if started.is_current(&engine.scope()) {
         Session::Same
     } else {
         Session::Changed
     };
-    Ok(end_of(ended, session))
+    Ok(run_of(drained, session))
+}
+
+/// What a drain did, for the shell; a run that found another live did nothing.
+fn run_of(drained: Result<Drain, AlreadyRunning>, session: Session) -> QueueRun {
+    QueueRun {
+        end: end_of(drained.map(|run| run.how), session),
+        outcome: drained.map(|run| run.ended).unwrap_or_default().into(),
+    }
 }
 
 /// How a drain ended, for the shell: a cancel is a stop when the session is the one the run
@@ -461,7 +516,38 @@ enum Session {
 
 #[cfg(test)]
 mod tests {
-    use super::{AlreadyRunning, Drained, QueueEnd, Session, end_of};
+    use super::{
+        AlreadyRunning, Drain, Drained, Ended, QueueEnd, QueueOutcome, QueueRun, Session, end_of,
+        run_of,
+    };
+
+    #[test]
+    fn the_outcome_says_what_ended_and_is_empty_when_nothing_did() {
+        let outcome = |done, failed| QueueOutcome::from(Ended { done, failed });
+        assert_eq!(outcome(0, 0), QueueOutcome::Empty);
+        assert_eq!(outcome(3, 0), QueueOutcome::Downloaded { chapters: 3 });
+        let failed = |failed, total| QueueOutcome::SomeFailed { failed, total };
+        assert_eq!(outcome(0, 1), failed(1, 1));
+        assert_eq!(outcome(2, 1), failed(1, 3));
+    }
+
+    #[test]
+    fn a_run_answers_its_end_and_its_outcome_and_a_busy_one_has_nothing_to_tell() {
+        let drained = Drain {
+            how: Drained::Idle,
+            ended: Ended { done: 1, failed: 0 },
+        };
+        let told = QueueRun {
+            end: QueueEnd::Drained,
+            outcome: QueueOutcome::Downloaded { chapters: 1 },
+        };
+        assert_eq!(run_of(Ok(drained), Session::Same), told);
+        let busy = QueueRun {
+            end: QueueEnd::Busy,
+            outcome: QueueOutcome::Empty,
+        };
+        assert_eq!(run_of(Err(AlreadyRunning), Session::Same), busy);
+    }
 
     #[test]
     fn a_cancel_is_a_stop_in_the_same_session_and_a_changed_session_in_another() {

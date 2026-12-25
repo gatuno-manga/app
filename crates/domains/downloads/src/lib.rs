@@ -53,7 +53,8 @@
 //! chapter id and position, and Rust opens the file; Kotlin never receives a path.
 //!
 //! [`Engine::drain`] is the entry of the Worker and the foreground service (#569): it runs the
-//! queue until no chapter is queued or running, or until a cancel, and answers which. The queue as
+//! queue until no chapter is queued or running, or until a cancel, and answers which, with the
+//! chapters that ended since the queue last ended ([`Ended`], #826). The queue as
 //! a watchable value is [`Downloads::watch_queue`] (counts and progress for the one notification)
 //! and [`Downloads::watch_work`] (whether there is anything to run).
 //!
@@ -85,8 +86,9 @@ pub use adapters::{
     StoredLedger, StoredRecords, sources_of,
 };
 pub use application::{
-    AlreadyRunning, Applied, AutoDownload, AutoPorts, Cancelled, Downloads, Drained, Engine,
-    Following, Gear, Outcome, Ports, Reading, Reconciled, STALE_AFTER, WORKER_BUDGET, Watch,
+    AlreadyRunning, Applied, AutoDownload, AutoPorts, Cancelled, Downloads, Drain, Drained, Ended,
+    Engine, Following, Gear, Outcome, Ports, Reading, Reconciled, STALE_AFTER, WORKER_BUDGET,
+    Watch,
 };
 pub use domain::{Availability, Damage, Downloaded, DownloadedFile, Opened, StoredManifests};
 pub use domain::{

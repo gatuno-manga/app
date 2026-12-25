@@ -1,6 +1,7 @@
 package com.gatuno.app.probe
 
 import android.app.Activity
+import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -50,6 +51,9 @@ internal class DownloadsProbe : BroadcastReceiver() {
         if (intent.hasExtra("signOut")) core.app().signOut()
         intent.getStringExtra("signIn")?.let { core.probeSignIn(it) }
         intent.getStringExtra("download")?.let { core.probeDownloadBook(BookId(it)) }
+        if (intent.hasExtra("clearNotifications")) {
+            context.getSystemService(NotificationManager::class.java).cancelAll()
+        }
         if (intent.hasExtra("startService")) DownloadsForegroundService.start(context.applicationContext)
     }
 

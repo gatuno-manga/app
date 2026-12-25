@@ -37,7 +37,7 @@ fn drain_runs_the_queue_and_returns_idle_when_nothing_is_left() {
         mount_text(&api, 2).await;
         let rig = rig(Setup::on(&api.uri()));
         rig.queue(&[1, 2]).await;
-        let drained = rig.engine.drain().await;
+        let drained = rig.drain().await;
         assert_eq!(drained, Ok(Drained::Idle));
         assert!(rig.all_done(&[1, 2]));
     });
@@ -48,7 +48,7 @@ fn drain_over_an_empty_queue_returns_idle_at_once() {
     on_runtime(async {
         let api = HttpMock::start().await;
         let rig = rig(Setup::on(&api.uri()));
-        assert_eq!(rig.engine.drain().await, Ok(Drained::Idle));
+        assert_eq!(rig.drain().await, Ok(Drained::Idle));
         assert_eq!(rig.downloads.watch_work().current(), Work::Idle);
     });
 }
@@ -60,7 +60,7 @@ fn a_second_drain_while_one_is_live_is_already_running() {
         let rig = rig(Setup::on(&api.uri()));
         let first = rig.start();
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        assert_eq!(rig.engine.drain().await, Err(AlreadyRunning));
+        assert_eq!(rig.drain().await, Err(AlreadyRunning));
         rig.engine.cancel(&rig.engine.scope());
         first.await.expect("joined").expect("the run ends");
     });
@@ -68,7 +68,7 @@ fn a_second_drain_while_one_is_live_is_already_running() {
 
 fn drain_in_background(rig: &Rig) -> JoinHandle<Result<Drained, AlreadyRunning>> {
     let engine = Arc::clone(&rig.engine);
-    tokio::spawn(async move { engine.drain().await })
+    tokio::spawn(async move { engine.drain().await.map(|run| run.how) })
 }
 
 fn is_running(rig: &Rig) -> bool {
@@ -102,7 +102,7 @@ fn the_queue_summary_and_the_work_value_follow_the_records() {
         rig.queue(&[1]).await;
         assert_eq!(rig.downloads.watch_work().current(), Work::Pending);
         assert_eq!(rig.downloads.watch_queue().current().chapters.queued, 1);
-        rig.engine.drain().await.expect("drained");
+        rig.drain().await.expect("drained");
         assert_eq!(rig.downloads.watch_work().current(), Work::Idle);
         assert_eq!(rig.downloads.watch_queue().current().chapters.done, 1);
     });
@@ -158,7 +158,7 @@ fn pausing_the_active_chapters_leaves_done_and_failed_ones_alone() {
         mount_text(&api, 1).await;
         let rig = rig(Setup::on(&api.uri()));
         rig.queue(&[1]).await;
-        rig.engine.drain().await.expect("drained");
+        rig.drain().await.expect("drained");
         rig.queue(&[2, 3]).await;
         let paused = rig.downloads.pause_active().await.expect("paused");
         assert_eq!(paused.changed, 2);

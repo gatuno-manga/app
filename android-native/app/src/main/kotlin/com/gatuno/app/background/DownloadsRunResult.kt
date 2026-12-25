@@ -2,7 +2,7 @@ package com.gatuno.app.background
 
 import com.gatuno.core.ffi.Downloads
 import com.gatuno.core.ffi.ErrorCode
-import com.gatuno.core.ffi.QueueEnd
+import com.gatuno.core.ffi.QueueRun
 import com.gatuno.core.ffi.QueueSummary
 import com.gatuno.core.ffi.Work
 import kotlinx.coroutines.CancellationException
@@ -24,20 +24,6 @@ private const val SUMMARY_SPACING_MILLIS = 500L
 /** How often a summary with none after it is told again; see [runWithSummaries]. */
 private const val SUMMARY_REPEAT_MILLIS = 1_000L
 
-/** What a run of the queue ended with, and the summary of the queue before and after it. */
-internal data class DownloadsRunResult(
-    val end: QueueEnd,
-    val before: QueueSummary?,
-    val last: QueueSummary?,
-) {
-    /** What the result notification says, or null when the run drained nothing to tell. */
-    fun toTell(): DownloadsText? {
-        val finished = last?.takeIf { end == QueueEnd.DRAINED && it.hasResult() } ?: return null
-        val moved = finished.done > (before?.done ?: 0u) || finished.failed > (before?.failed ?: 0u)
-        return finished.text().takeIf { moved }
-    }
-}
-
 /**
  * One run of the queue for a Worker or the service: Rust runs it ([Downloads.runQueue]); this
  * only forwards the summaries to [onSummary] while it runs, spaced and always the newest, and asks
@@ -47,14 +33,11 @@ internal data class DownloadsRunResult(
  * notification, and the system can show the first, count-less one of either at any moment, over
  * the counts of the run that is live; [DownloadsNotices.update] puts them back (#762).
  */
-internal suspend fun Downloads.runWithSummaries(onSummary: (QueueSummary) -> Unit): DownloadsRunResult =
+internal suspend fun Downloads.runWithSummaries(onSummary: (QueueSummary) -> Unit): QueueRun =
     coroutineScope {
-        val before = queueSummaries().firstOrNull()
-        var last = before
         val watching =
             launch {
                 spacedSummaries().collectLatest { summary ->
-                    last = summary
                     while (true) {
                         onSummary(summary)
                         delay(SUMMARY_REPEAT_MILLIS)
@@ -62,8 +45,7 @@ internal suspend fun Downloads.runWithSummaries(onSummary: (QueueSummary) -> Uni
                 }
             }
         try {
-            val end = runQueue()
-            DownloadsRunResult(end, before, if (end == QueueEnd.DRAINED) summaryNow() ?: last else last)
+            runQueue()
         } catch (cancelled: CancellationException) {
             // The run is on the runtime of Rust, so a cancelled caller does not end it.
             stop()
@@ -84,10 +66,7 @@ internal suspend fun Downloads.isPending(): Boolean =
         false
     }
 
-/**
- * The summary as a run ends. The run returns as its last chapter ends, which can be before the
- * watch was told about it, and the result notification was then lost (#762).
- */
+/** The summary now, or null when the core refuses every command. */
 internal suspend fun Downloads.summaryNow(): QueueSummary? =
     try {
         queueSummaries().firstOrNull()
