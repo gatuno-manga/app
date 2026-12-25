@@ -67,8 +67,9 @@ impl Screen {
         reorder(&self.shared, order);
     }
 
-    /// The Retry command (`BOOK-R3`, `BOOK-G5`): loads the book again after a failure, or the
-    /// chapters from the start after a failed page or an offline list. Whatever the list says, it
+    /// The Retry command (`BOOK-R3`, `BOOK-G5`): loads the book again after a failure, the page
+    /// alone that got no answer, or the chapters from the start after an error of the server or an
+    /// offline list; else a book that is the saved copy. Whatever the list says, it
     /// asks again for what the primary action misses. It asks the server also while that is known
     /// to be away.
     pub fn retry(&self) {
@@ -132,8 +133,12 @@ fn again(shared: &Arc<Shared>) {
     Arc::make_mut(&mut inner.data.learned).refresh();
     if inner.data.failure.take().is_some() {
         loading::launch(shared, &mut inner, Job::Book(Ask::Server));
+    } else if let Some(page) = loading::unanswered_page(&mut inner.data, Ask::Server) {
+        loading::launch(shared, &mut inner, page);
     } else if matches!(inner.data.list.paging, Paging::Failed(_) | Paging::Cached) {
         restart_list(shared, &mut inner, Ask::Server);
+    } else if inner.loader.is_none() && loading::is_book_saved(&inner.data) {
+        loading::launch(shared, &mut inner, Job::Renew);
     }
     drop(inner);
     shared.changed.notify_one();

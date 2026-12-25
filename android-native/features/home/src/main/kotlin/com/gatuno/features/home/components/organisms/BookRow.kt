@@ -6,9 +6,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -16,6 +21,7 @@ import androidx.compose.ui.semantics.contentDescription
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.HomeSection
 import com.gatuno.core.ffi.HomeVisibility
+import com.gatuno.core.ids.BookId
 import com.gatuno.designsystem.components.molecules.book.BookGridCard
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.features.home.HomeActions
@@ -24,6 +30,7 @@ import com.gatuno.features.home.booksList
 import com.gatuno.features.home.components.molecules.BookCardSkeleton
 import com.gatuno.features.home.components.molecules.RefreshFailedLine
 import com.gatuno.features.home.components.molecules.SectionHeader
+import com.gatuno.features.home.retryState
 import com.gatuno.features.home.summary
 import com.gatuno.designsystem.R as DesignR
 
@@ -52,7 +59,7 @@ internal fun BookRow(
         if (section.visibility == HomeVisibility.LOADING) {
             LoadingCards(layout)
         } else {
-            if (section.error != null) RefreshFailedLine(layout, actions.retry)
+            if (section.error != null) RefreshFailedLine(layout, actions.retry, retry = section.retryState())
             Cards(section, layout, onOpen = actions.open)
         }
     }
@@ -65,18 +72,40 @@ private fun Cards(
     layout: HomeLayout,
     onOpen: (Destination) -> Unit,
 ) {
+    val row = rememberLazyListState()
+    KeepStart(row, section.books.firstOrNull()?.bookId)
     LazyRow(
         modifier = Modifier.fillMaxWidth().rowEdges(layout),
+        state = row,
         contentPadding = rowPadding(layout),
         horizontalArrangement = Arrangement.spacedBy(layout.cardGap),
     ) {
-        items(section.books) { book ->
+        // A refresh moves the card of a book with its book, so it never changes under a finger.
+        items(section.books, key = { it.bookId.value }) { book ->
             BookGridCard(
                 book = book.summary(),
                 onClick = { onOpen(Destination.BookDetails(book.bookId)) },
                 modifier = Modifier.width(layout.cardWidth),
             )
         }
+    }
+}
+
+/**
+ * With keys, a row keeps its [first] book where it is when a refresh puts another one before it,
+ * which would leave the new one out of sight. A row that rests at its start stays there; one
+ * that was scrolled, or that a finger moves, keeps its books in place.
+ */
+@Composable
+private fun KeepStart(
+    row: LazyListState,
+    first: BookId?,
+) {
+    val drawn = remember(row) { mutableStateOf(first) }
+    SideEffect {
+        if (first == drawn.value) return@SideEffect
+        drawn.value = first
+        if (!row.canScrollBackward && !row.isScrollInProgress) row.requestScrollToItem(0)
     }
 }
 

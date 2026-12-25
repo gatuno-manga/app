@@ -19,8 +19,8 @@ import com.gatuno.core.ffi.HomeSection
 import com.gatuno.core.ffi.HomeVisibility
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.features.home.HomeLayout
+import com.gatuno.features.home.components.CarouselHold
 import com.gatuno.features.home.components.CarouselTimer
-import com.gatuno.features.home.components.CarouselTouch
 import com.gatuno.features.home.components.carouselMotion
 import com.gatuno.features.home.components.molecules.CarouselIndicator
 import com.gatuno.features.home.components.molecules.FeaturedBook
@@ -69,11 +69,12 @@ private fun Slides(
 ) {
     val books = section.books
     val pager = rememberPagerState { books.size }
-    val touch = remember { CarouselTouch() }
-    CarouselTimer(pager, carouselMotion(touch))
-    Box(touch.watching(modifier), contentAlignment = Alignment.BottomCenter) {
-        HorizontalPager(pager) { page ->
-            // A refresh can shorten the list before the pager has measured again.
+    val hold = remember { CarouselHold() }
+    CarouselTimer(pager, carouselMotion(hold))
+    Box(hold.watching(modifier), contentAlignment = Alignment.BottomCenter) {
+        // A refresh can shorten the list before the pager has measured again. The key keeps the slide
+        // that shows on its book when a refresh moves it.
+        HorizontalPager(pager, key = { books.getOrNull(it)?.bookId?.value ?: it }) { page ->
             books.getOrNull(page)?.let { book ->
                 FeaturedSlide(FeaturedBook(book, page + 1, books.size), style, onRead = { onRead(book) })
             }

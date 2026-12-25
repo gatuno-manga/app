@@ -11,7 +11,7 @@ use tokio::sync::watch;
 
 use crate::application::feed::{Freshness, Group};
 use crate::application::screen::Ports;
-use crate::domain::{HomeBook, Section, SectionError, Sort, State};
+use crate::domain::{HomeBook, Reach, Section, SectionError, Sort, State};
 
 /// The result of a list read, as the section it fills.
 type Books = Result<Loaded<Vec<HomeBook>>, ContentError>;
@@ -33,6 +33,10 @@ impl Group for Lists {
     /// The value of the rule the reads started under, and the two reads.
     type Read = (u64, Books, Books);
 
+    fn begin(&self) {
+        self.state.send_if_modified(State::retry_lists);
+    }
+
     async fn read(&self, ask: Ask) -> Self::Read {
         let rules = self.rules.load(Ordering::Acquire);
         let library = &self.ports.library;
@@ -45,17 +49,20 @@ impl Group for Lists {
 
     fn publish(&self, (rules, latest, recent): Self::Read) -> Freshness {
         let freshness = freshness_of(&[&latest, &recent]);
-        let put = |state: &mut State| put_lists(state, (rules, &self.rules), (latest, recent));
-        self.state.send_modify(put);
+        // The value is read with the state locked: a change after this finds the state as it is
+        // put here.
+        self.state
+            .send_modify(|state| put_lists(state, (self, rules), (latest, recent)));
         freshness
     }
 }
 
 /// Puts what the two reads found in the state, unless the rule changed since they started.
-fn put_lists(state: &mut State, rules: (u64, &AtomicU64), reads: (Books, Books)) {
-    if rules.0 == rules.1.load(Ordering::Acquire) {
-        let latest = section_of(&state.latest_updates, reads.0);
-        let recent = section_of(&state.recently_added, reads.1);
+fn put_lists(state: &mut State, (lists, rules): (&Lists, u64), reads: (Books, Books)) {
+    if rules == lists.rules.load(Ordering::Acquire) {
+        let reach = lists.ports.server.watch().current();
+        let latest = section_of(&state.latest_updates, reads.0, reach);
+        let recent = section_of(&state.recently_added, reads.1, reach);
         state.put_lists(latest, recent);
     }
 }
@@ -70,12 +77,22 @@ fn freshness_of(reads: &[&Books]) -> Freshness {
 }
 
 /// The section after a read: its books, or the books it had and why the read failed.
-fn section_of(current: &Section, read: Books) -> Section {
+///
+/// Saved books from a server that is there say that the refresh failed (`HOME-G3`): nothing else
+/// on the page would, and no reconnect would renew them. While the server is away the offline
+/// banner says it for the whole app.
+fn section_of(current: &Section, read: Books, reach: Reach) -> Section {
     match read {
+        Ok(loaded) if loaded.origin == Origin::Cache && reach == Reach::Reachable => {
+            current.clone().loaded(loaded.value).failed(NO_ANSWER)
+        }
         Ok(loaded) => current.clone().loaded(loaded.value),
         Err(error) => current.clone().failed(error_of(error)),
     }
 }
+
+/// A server that is there and did not answer in time.
+const NO_ANSWER: SectionError = SectionError::Failed(ErrorCode::Transient);
 
 const fn error_of(error: ContentError) -> SectionError {
     match error {
@@ -100,6 +117,11 @@ pub(super) struct Found {
 impl Group for Continuing {
     /// The user the read was for, and what it found.
     type Read = (UserKey, Result<Found, SectionError>);
+
+    fn begin(&self) {
+        self.state
+            .send_if_modified(|state| state.continue_reading.retried());
+    }
 
     async fn read(&self, _: Ask) -> Self::Read {
         let user = self.ports.accounts.current();

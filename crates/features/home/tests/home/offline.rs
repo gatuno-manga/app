@@ -171,7 +171,7 @@ async fn a_slow_list_of_a_healthy_server_is_asked_for_once_case() {
 }
 
 #[test]
-fn a_slow_list_of_a_healthy_server_shows_the_saved_books_and_is_asked_for_once() {
+fn a_slow_list_of_a_healthy_server_shows_the_saved_books_with_retry_and_is_asked_for_once() {
     run(slow_with_saved_books_case());
 }
 
@@ -190,7 +190,8 @@ async fn slow_with_saved_books_case() {
     let screen = rig.home.open();
     let state = settled(&screen).await;
     let latest = &state.latest_updates;
-    assert_eq!((latest.books.len(), latest.error), (3, None));
+    let slow = Some(SectionError::Failed(ErrorCode::Transient));
+    assert_eq!((latest.books.len(), latest.error), (3, slow));
     stays_reachable(&rig).await;
     assert_eq!(list_requests(&api).await, 2, "one read per list, no more");
 }
@@ -206,9 +207,10 @@ async fn silent_server_case() {
     let port = SilentPort::deaf(port).expect("silent");
     let rig = Rig::over(&port.uri(), &kept);
     let screen = rig.home.open();
-    let state = settled(&screen).await;
-    let error = state.latest_updates.error;
-    assert_eq!((state.status, error), (Status::Ready, None));
+    // The check of the server ends at about the same time as the first read.
+    let offline =
+        |state: &State| state.status == Status::Ready && state.latest_updates.error.is_none();
+    until(&screen, offline).await;
     let back = server_back(port.release().expect("port")).await;
     let fresh = |state: &State| titles(&state.recently_added) == numbered(4, 6);
     until(&screen, fresh).await;

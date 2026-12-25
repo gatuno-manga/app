@@ -58,6 +58,6 @@ async fn silent_run() {
     same(saved.book_source, Source::Cache);
     same(saved.chapters_source, Some(Source::Cache));
     rig.comes_back().await;
-    let fresh = details_where(&screen, |each| each.book_source == Source::Server).await;
-    same(fresh.chapters_source, Some(Source::Server));
+    let fresh = details_where(&screen, |each| each.chapters_source == Some(Source::Server)).await;
+    same(fresh.book_source, Source::Server);
 }

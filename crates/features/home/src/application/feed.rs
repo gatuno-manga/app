@@ -34,6 +34,10 @@ pub(super) trait Group: Send + Sync + 'static {
     /// What a read found.
     type Read: Send;
 
+    /// Says in the state that a load starts. The task says it at the start of every load, so what
+    /// it says is cleared by the publication of the same load, or by the reset that dropped it.
+    fn begin(&self);
+
     /// Reads what the group shows, going as far for an answer of the server as `ask` says.
     fn read(&self, ask: Ask) -> impl Future<Output = Self::Read> + Send;
 
@@ -128,6 +132,7 @@ async fn one<G: Group>(
     ask: Ask,
     triggers: &mut mpsc::UnboundedReceiver<Trigger>,
 ) -> Ended {
+    group.begin();
     let load = group.read(ask);
     tokio::pin!(load);
     let mut heard = Heard::Nothing;

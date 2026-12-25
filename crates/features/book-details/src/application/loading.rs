@@ -16,8 +16,8 @@ pub(super) enum Job {
     Book(Ask),
     /// A page of the chapters, from the start when there is no cursor.
     Page(Option<String>, Ask),
-    /// The book and the first page of its chapters from the server, in place of the saved ones,
-    /// which stay until both are here.
+    /// What came without the server, from it: a saved book, and a saved list from its first page or
+    /// the one page that failed. What is on screen stays until each is here.
     Renew,
 }
 
@@ -89,14 +89,22 @@ fn missing(data: &mut Data) -> Option<Job> {
         data.failure = None;
         return Some(Job::Book(Ask::Saved));
     }
-    let saved = Some(Source::Cache);
-    if data.book.as_ref().map(|book| book.source) == saved || data.list.source == saved {
-        return Some(Job::Renew);
-    }
+    let page = matches!(data.list.paging, Paging::Failed(failure) if is_silence(failure));
+    let saved = data.list.source == Some(Source::Cache) || is_book_saved(data);
+    (page || saved).then_some(Job::Renew)
+}
+
+pub(super) fn is_book_saved(data: &Data) -> bool {
+    let book = data.book.as_ref();
+    book.is_some_and(|book| book.source == Source::Cache)
+}
+
+/// The page that got no answer, to ask for it alone: the chapters before it stay.
+pub(super) fn unanswered_page(data: &mut Data, ask: Ask) -> Option<Job> {
     match data.list.paging {
         Paging::Failed(failure) if is_silence(failure) => {
             data.list.paging = Paging::LoadingMore;
-            Some(Job::Page(data.list.cursor.clone(), Ask::Saved))
+            Some(Job::Page(data.list.cursor.clone(), ask))
         }
         _ => None,
     }
@@ -110,19 +118,37 @@ const fn is_silence(failure: Failure) -> bool {
 }
 
 async fn renew(shared: &Shared, generation: u64) {
-    let library = &shared.ports.library;
-    let Ok(book) = library.book(&shared.book, Ask::ServerOnly).await else {
+    if is_book_saved(&locked(&shared.inner).data) {
+        renew_book(shared, generation).await;
+    }
+    let (source, page) = {
+        let data = &mut locked(&shared.inner).data;
+        (data.list.source, unanswered_page(data, Ask::ServerOnly))
+    };
+    match (source, page) {
+        (Some(Source::Cache), _) => renew_list(shared, generation).await,
+        (_, Some(Job::Page(cursor, ask))) => self::page(shared, generation, (cursor, ask)).await,
+        _ => {}
+    }
+}
+
+async fn renew_book(shared: &Shared, generation: u64) {
+    let asked = shared.ports.library.book(&shared.book, Ask::ServerOnly);
+    let (Ok(book), Some(mut inner)) = (asked.await, current(shared, generation)) else {
         return;
     };
+    inner.data.book = Some(shown(&book));
+    drop(inner);
+    shared.changed.notify_one();
+}
+
+async fn renew_list(shared: &Shared, generation: u64) {
     let query = shared.query(None);
-    let Ok(page) = library.chapters(&query, Ask::ServerOnly).await else {
-        return;
-    };
-    let Some(mut inner) = current(shared, generation) else {
+    let asked = shared.ports.library.chapters(&query, Ask::ServerOnly);
+    let (Ok(page), Some(mut inner)) = (asked.await, current(shared, generation)) else {
         return;
     };
     let data = &mut inner.data;
-    data.book = Some(shown(&book));
     data.list = List::empty();
     let _learned = learn_page(data, &query, &page);
     data.list.append(Ok(page));
@@ -163,8 +189,16 @@ fn keep(data: &mut Data, found: Result<Shown, ContentError>) -> bool {
     data.book.is_some()
 }
 
+/// Saved chapters do not continue a list of the server: they would make all of it a saved one,
+/// which the next reconnect takes back to its first page.
+fn is_of_server(shared: &Shared) -> bool {
+    locked(&shared.inner).data.list.source == Some(Source::Server)
+}
+
 async fn page(shared: &Shared, generation: u64, (cursor, ask): (Option<String>, Ask)) {
+    let continues = cursor.is_some() && is_of_server(shared);
     let query = shared.query(cursor);
+    let ask = if continues { Ask::ServerOnly } else { ask };
     let loaded = shared.ports.library.chapters(&query, ask).await;
     let Some(mut inner) = current(shared, generation) else {
         return;

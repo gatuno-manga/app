@@ -106,8 +106,9 @@ impl Screen {
     }
 
     /// The Retry command (`HOME-G3`, `HOME-O2`): loads again the sections whose last load
-    /// failed, or that have nothing because the server did not answer. It asks the server also
-    /// while that is known to be away; while it does not answer the state stays as it is.
+    /// failed, or that have nothing because the server did not answer. They say
+    /// [`Retry::Running`](crate::domain::Retry::Running) while the load runs. It asks the server
+    /// also while that is known to be away; while it does not answer nothing else changes.
     /// After the close it does nothing.
     pub fn retry(&self) {
         let (lists, continuing) = failed_groups(&self.state.borrow());
@@ -219,9 +220,10 @@ struct Hooks {
 }
 
 impl Hooks {
-    /// `HOME-C12`, `HOME-O4`: the server answers again.
+    /// `HOME-C12`, `HOME-O4`: the server answers again. When it is found away, the books that
+    /// stayed for want of an answer are the offline ones, which the banner tells.
     fn reached(&self, reach: Reach) {
-        refresh_on(reach, &self.feeds);
+        turned(reach, self);
     }
 
     /// `HOME-C8`: another user, or none. What continue reading held belongs to the one before,
@@ -243,9 +245,11 @@ impl Hooks {
     }
 }
 
-fn refresh_on(reach: Reach, feeds: &Feeds) {
+fn turned(reach: Reach, hooks: &Hooks) {
     if reach == Reach::Reachable {
-        feeds.send(Trigger::Refresh(Ask::Saved));
+        hooks.feeds.send(Trigger::Refresh(Ask::Saved));
+    } else {
+        hooks.state.send_if_modified(State::go_offline);
     }
 }
 
