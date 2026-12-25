@@ -9,6 +9,8 @@
 
 pub mod common;
 
+use std::future::poll_fn;
+use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
@@ -21,6 +23,7 @@ use gatuno_downloads::{
 };
 use gatuno_http::Reachability;
 use gatuno_testkit::block_on_paused;
+use tokio::sync::oneshot;
 
 use common::auto::{Address, Check, Resolver, Scraping, Sign, build, check, numbered};
 use common::{Users, chapter, run, user};
@@ -496,16 +499,30 @@ fn turn_on_many(rig: &Check, total: u32) {
     }
 }
 
-async fn turn_on(auto: Arc<AutoDownload>, book: BookId) {
-    auto.set(&book, Setting::Enabled).await.expect("set");
+/// Turns the book on, and signals `waiting` after the first poll. The first thing `set` awaits is
+/// the turn, which the request that runs holds, so by then it stands in the queue of the turn.
+async fn turn_on(auto: Arc<AutoDownload>, book: BookId, waiting: oneshot::Sender<()>) {
+    let mut setting = pin!(auto.set(&book, Setting::Enabled));
+    let mut waiting = Some(waiting);
+    poll_fn(|context| {
+        let polled = setting.as_mut().poll(context);
+        waiting.take().map(|signal| signal.send(()));
+        polled
+    })
+    .await
+    .expect("set");
 }
 
-/// Turns the book on from another task, as the user does while a check runs.
+/// Turns the book on from another task, as the user does while a check runs. The request that runs
+/// is answered only once that task waits for its turn: otherwise the check could take the next turn
+/// before it.
 fn toggling(rig: &Check, book: &BookId) -> impl Fn() + Send + Sync + use<> {
-    let (auto, book) = (Arc::clone(&rig.auto), book.clone());
+    let (auto, server) = (Arc::clone(&rig.auto), Arc::clone(&rig.server));
+    let book = book.clone();
     move || {
-        let (auto, book) = (Arc::clone(&auto), book.clone());
-        tokio::spawn(turn_on(auto, book));
+        let (waiting, gate) = oneshot::channel();
+        server.hold_until(gate);
+        tokio::spawn(turn_on(Arc::clone(&auto), book.clone(), waiting));
     }
 }
 
