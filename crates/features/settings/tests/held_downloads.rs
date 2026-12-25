@@ -25,7 +25,7 @@ use gatuno_http::{Config, Http};
 use gatuno_images::{Directories, Images};
 use gatuno_preferences::{BookType, DownloadNetwork, Settings as Preferences};
 use gatuno_session::{Session, TestAuth};
-use gatuno_settings::{Settings, Wiring};
+use gatuno_settings::application::{Desk, DownloadRulesScreen};
 use gatuno_store::Migrations;
 use gatuno_testkit::wiremock::matchers::{method, path};
 use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
@@ -170,11 +170,8 @@ async fn relax_with_everything_held() {
     let parts = parts(&api.uri(), root.path());
     hold(&parts).await;
     let _following = parts.engine.follow();
-    let feature = Settings::build(Wiring {
-        preferences: Arc::clone(&parts.preferences),
-        runtime: Handle::current(),
-    });
-    let page = feature.open_download_rules();
+    let desk = Desk::open(Arc::clone(&parts.preferences), Handle::current());
+    let page = DownloadRulesScreen::open(Arc::new(desk));
 
     page.choose(BookType::Book, DownloadNetwork::WifiAndMobile);
     tokio::time::sleep(Duration::from_millis(250)).await;

@@ -8,7 +8,7 @@ use tokio::sync::watch;
 use tokio::task::{AbortHandle, spawn_blocking};
 
 use crate::application::desk::{Desk, Failures};
-use crate::domain::{Phase, Shown, State};
+use crate::domain::{RulesPhase, RulesState, ShownRules};
 
 /// The wait before the settings file is read once more; it doubles up to [`LONGEST_WAIT`].
 const FIRST_WAIT: Duration = Duration::from_millis(500);
@@ -25,8 +25,10 @@ pub struct DownloadRulesScreen {
 }
 
 impl DownloadRulesScreen {
-    pub(crate) fn open(desk: Arc<Desk>) -> Self {
-        let loading = desk.shown().phase == Phase::Loading;
+    /// A page over `desk`, with nothing told yet.
+    #[must_use]
+    pub fn open(desk: Arc<Desk>) -> Self {
+        let loading = desk.shown().phase == RulesPhase::Loading;
         let reading = loading.then(|| desk.runtime().spawn(read_again(desk.settings())));
         Self {
             desk,
@@ -37,14 +39,14 @@ impl DownloadRulesScreen {
 
     /// The state now.
     #[must_use]
-    pub fn state(&self) -> State {
+    pub fn state(&self) -> RulesState {
         self.watch().current()
     }
 
     /// A watch of the state: the current one, then each change.
     #[must_use]
-    pub fn watch(&self) -> StateWatch {
-        StateWatch {
+    pub fn watch(&self) -> RulesWatch {
+        RulesWatch {
             shown: self.desk.watch(),
             failures: self.failures.subscribe(),
         }
@@ -65,23 +67,23 @@ impl Drop for DownloadRulesScreen {
 
 /// The state of a page as one subscriber follows it.
 #[derive(Debug)]
-pub struct StateWatch {
-    shown: watch::Receiver<Shown>,
+pub struct RulesWatch {
+    shown: watch::Receiver<ShownRules>,
     failures: watch::Receiver<u32>,
 }
 
-impl StateWatch {
+impl RulesWatch {
     /// The state now.
     #[must_use]
-    pub fn current(&self) -> State {
-        State {
+    pub fn current(&self) -> RulesState {
+        RulesState {
             shown: *self.shown.borrow(),
             failed_saves: *self.failures.borrow(),
         }
     }
 
     /// Waits for the next change and answers the state then; `None` when the page is closed.
-    pub async fn changed(&mut self) -> Option<State> {
+    pub async fn changed(&mut self) -> Option<RulesState> {
         tokio::select! {
             changed = self.shown.changed() => changed.ok()?,
             changed = self.failures.changed() => changed.ok()?,

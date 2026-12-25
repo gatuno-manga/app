@@ -8,7 +8,7 @@ use tokio::runtime::Handle;
 use tokio::sync::{mpsc, watch};
 use tokio::task::spawn_blocking;
 
-use crate::domain::{Phase, Shown};
+use crate::domain::{RulesPhase, ShownRules};
 
 /// The count of failed saves of a page. A page that closed is told nothing.
 pub(super) type Failures = watch::Sender<u32>;
@@ -67,7 +67,7 @@ impl Pending {
 struct Shared {
     settings: Arc<Settings>,
     pending: Mutex<Pending>,
-    shown: watch::Sender<Shown>,
+    shown: watch::Sender<ShownRules>,
 }
 
 impl Shared {
@@ -107,7 +107,7 @@ fn count(page: Option<&Failures>) {
 }
 
 /// Sets `now` and says whether that changed it, so an equal state wakes no watcher.
-fn replace(now: &mut Shown, next: Shown) -> bool {
+fn replace(now: &mut ShownRules, next: ShownRules) -> bool {
     let changed = *now != next;
     *now = next;
     changed
@@ -120,21 +120,21 @@ enum End {
     Failed,
 }
 
-fn shown(settings: &Settings, pending: &Pending) -> Shown {
+fn shown(settings: &Settings, pending: &Pending) -> ShownRules {
     // Read before the rules: when it says that the file was read, the rules are those of the file.
     let phase = match settings.file_state().get() {
-        FileState::Read => Phase::Ready,
-        FileState::Unread => Phase::Loading,
+        FileState::Read => RulesPhase::Ready,
+        FileState::Unread => RulesPhase::Loading,
     };
-    Shown {
+    ShownRules {
         phase,
         rules: pending.over(settings.downloads().get()),
     }
 }
 
 /// Whether a choice changes what is shown.
-fn takes(now: Shown, (book_type, network): (BookType, DownloadNetwork)) -> bool {
-    now.phase == Phase::Ready && now.rules.get(book_type) != network
+fn takes(now: ShownRules, (book_type, network): (BookType, DownloadNetwork)) -> bool {
+    now.phase == RulesPhase::Ready && now.rules.get(book_type) != network
 }
 
 /// The download rules as the pages show and change them. One for all the pages, so they agree and
@@ -174,12 +174,12 @@ impl Desk {
         Arc::clone(&self.shared.settings)
     }
 
-    pub(super) fn shown(&self) -> Shown {
+    pub(super) fn shown(&self) -> ShownRules {
         self.shared.show();
         *self.shared.shown.borrow()
     }
 
-    pub(super) fn watch(&self) -> watch::Receiver<Shown> {
+    pub(super) fn watch(&self) -> watch::Receiver<ShownRules> {
         self.shared.show();
         self.shared.shown.subscribe()
     }

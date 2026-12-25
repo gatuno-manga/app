@@ -14,9 +14,8 @@ use gatuno_preferences::domain::{SettingsText, SettingsTextError};
 use gatuno_preferences::{
     BookType, DownloadNetwork, SecretProtected, Settings as Preferences, Theme, open,
 };
-use gatuno_settings::application::{DownloadRulesScreen, StateWatch};
-use gatuno_settings::domain::{Phase, State};
-use gatuno_settings::{Settings, Wiring};
+use gatuno_settings::application::{Desk, DownloadRulesScreen, RulesWatch};
+use gatuno_settings::domain::{RulesPhase, RulesState};
 use gatuno_testkit::{FakeSecretStore, block_on};
 use tempfile::TempDir;
 use tokio::runtime::Handle;
@@ -30,11 +29,18 @@ fn run<F: Future>(scenario: F) -> F::Output {
     block_on(scenario).expect("runtime")
 }
 
-fn feature(preferences: &Arc<Preferences>) -> Settings {
-    Settings::build(Wiring {
-        preferences: Arc::clone(preferences),
-        runtime: Handle::current(),
-    })
+/// What the feature object keeps for its pages.
+struct Feature(Arc<Desk>);
+
+impl Feature {
+    fn open_download_rules(&self) -> DownloadRulesScreen {
+        DownloadRulesScreen::open(Arc::clone(&self.0))
+    }
+}
+
+fn feature(preferences: &Arc<Preferences>) -> Feature {
+    let desk = Desk::open(Arc::clone(preferences), Handle::current());
+    Feature(Arc::new(desk))
 }
 
 fn on_disk(path: &Path) -> Arc<Preferences> {
@@ -49,7 +55,10 @@ fn file() -> (TempDir, PathBuf) {
 }
 
 /// The first state that `found` accepts, as the stream tells it.
-async fn arrives(mut watch: StateWatch, found: impl Fn(&State) -> bool + Send + Sync) -> State {
+async fn arrives(
+    mut watch: RulesWatch,
+    found: impl Fn(&RulesState) -> bool + Send + Sync,
+) -> RulesState {
     let mut now = watch.current();
     while !found(&now) {
         now = watch.changed().await.expect("the page is open");
@@ -58,13 +67,16 @@ async fn arrives(mut watch: StateWatch, found: impl Fn(&State) -> bool + Send + 
 }
 
 /// Waits for a state that `found` accepts.
-async fn until(page: &DownloadRulesScreen, found: impl Fn(&State) -> bool + Send + Sync) -> State {
+async fn until(
+    page: &DownloadRulesScreen,
+    found: impl Fn(&RulesState) -> bool + Send + Sync,
+) -> RulesState {
     let arriving = arrives(page.watch(), found);
     let waited = tokio::time::timeout(Duration::from_secs(10), arriving).await;
     waited.expect("the state arrives")
 }
 
-fn manga(state: &State) -> DownloadNetwork {
+fn manga(state: &RulesState) -> DownloadNetwork {
     state.shown.rules.get(MANGA)
 }
 
@@ -143,7 +155,7 @@ fn first_state() {
     std::fs::write(&path, r#"{"downloads":{"manga":"wifi_and_mobile"}}"#).expect("file");
     let page = feature(&on_disk(&path)).open_download_rules();
     let state = page.state();
-    assert_eq!(state.shown.phase, Phase::Ready);
+    assert_eq!(state.shown.phase, RulesPhase::Ready);
     assert_eq!(manga(&state), MOBILE);
     assert_eq!(state.shown.rules.get(BookType::Manhwa), WIFI);
 }
@@ -222,7 +234,10 @@ async fn disk_fails() {
     let page = feature(&on_disk(&blocker.join("settings.json"))).open_download_rules();
     page.choose(MANGA, MOBILE);
     let after = until(&page, |state| state.failed_saves == 1).await;
-    assert_eq!((after.shown.phase, manga(&after)), (Phase::Ready, WIFI));
+    assert_eq!(
+        (after.shown.phase, manga(&after)),
+        (RulesPhase::Ready, WIFI)
+    );
 }
 
 #[test]
@@ -393,14 +408,14 @@ async fn unread_file() {
     let preferences = on_disk(&path);
     let feature = feature(&preferences);
     let page = feature.open_download_rules();
-    assert_eq!(page.state().shown.phase, Phase::Loading);
+    assert_eq!(page.state().shown.phase, RulesPhase::Loading);
     page.choose(BookType::Book, MOBILE);
     assert_eq!(page.state().shown.rules.get(BookType::Book), WIFI);
 
     std::fs::remove_dir(&path).expect("dir");
     std::fs::write(&path, r#"{"downloads":{"manga":"wifi_and_mobile"}}"#).expect("file");
 
-    let ready = until(&page, |state| state.shown.phase == Phase::Ready).await;
+    let ready = until(&page, |state| state.shown.phase == RulesPhase::Ready).await;
     assert_eq!(manga(&ready), MOBILE);
     assert_eq!(ready.shown.rules.get(BookType::Book), WIFI);
     assert_eq!(ready.failed_saves, 0);
