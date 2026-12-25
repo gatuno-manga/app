@@ -217,6 +217,7 @@ mod tests {
         assert!(!stale.is_current(&cache.scope()));
         let page = BookPage {
             books: vec![book()],
+            hidden: 0,
             total: 1,
             page: 1,
             limit: 20,

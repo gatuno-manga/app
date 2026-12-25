@@ -14,6 +14,8 @@
 //!
 //! The sensitive-content rule (`BOOK-C9`) holds for every list: with the value of `gatuno-preferences`
 //! at hidden, [`Content::books`] asks for `Safe` books only, on the server and in the cache, and
+//! takes out of the answer any book known to have a class, because the server ignores that filter
+//! in a search.
 //! [`Content::sensitive_content`] is the watchable value a caller that holds a list reloads on.
 //! A book read by id ([`Content::book`], [`Content::book_details`]), which is how continue
 //! reading reads, is exempt.

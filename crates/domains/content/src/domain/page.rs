@@ -23,9 +23,15 @@ pub struct Loaded<T> {
 /// One page of the book list.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BookPage {
-    /// The books of the page.
+    /// The books of the page. While sensitive content is hidden, the safe ones only.
     pub books: Vec<Book>,
-    /// How many books match: the server's count, or the local one from the cache.
+    /// How many books of the answer the sensitive-content rule took out of `books` (`BOOK-C9`).
+    /// A page is past the end of the list when it has no book and none was taken out, so a page
+    /// the rule emptied is not the last one.
+    pub hidden: u32,
+    /// How many books match: the server's count, or the local one from the cache. The server
+    /// ignores the sensitive-content filter in a search (gatuno-manga/api#138), so there it
+    /// counts the hidden ones too.
     pub total: u32,
     /// The page number, from 1.
     pub page: u32,
