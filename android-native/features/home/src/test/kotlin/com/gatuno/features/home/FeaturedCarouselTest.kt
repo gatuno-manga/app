@@ -12,6 +12,8 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.requestFocus
@@ -22,6 +24,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.gatuno.features.home.components.ADVANCE_DURATION_MS
 import com.gatuno.features.home.components.ADVANCE_INTERVAL_MS
+import org.junit.Assert.assertFalse
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -29,8 +32,14 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.util.Timer
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.schedule
 
 private const val SLACK = 100L
+
+/** Real time, not the test clock: far more than a test needs, far less than CI waits. */
+private const val SPIN_LIMIT_MS = 15_000L
 
 /** The animation scale of the system, as `Remove animations` sets it to 0. */
 private class SystemMotion : MotionDurationScale {
@@ -170,6 +179,107 @@ class FeaturedCarouselTest {
 
         rule.onAllNodes(isHeading() and hasContentDescription("Featured", substring = true)).assertCountEquals(1)
     }
+
+    /**
+     * Runs [block], and fails when the main thread spins in it. A spin leaves no thread to a timeout
+     * of JUnit or of the rule, so another thread ends the effects.
+     */
+    private fun withoutSpinning(block: () -> Unit) {
+        val spun = AtomicBoolean()
+        val timer = Timer(true)
+        timer.schedule(SPIN_LIMIT_MS) {
+            spun.set(true)
+            fixture.effects.cancel()
+        }
+        val outcome = runCatching(block)
+        timer.cancel()
+        assertFalse("an effect of the carousel kept the main thread", spun.get())
+        outcome.getOrThrow()
+    }
+
+    /** Shows the home and stops the clock half way the first advance, between two slides. */
+    private fun showHalfWay() {
+        show()
+        pass(ADVANCE_INTERVAL_MS + ADVANCE_DURATION_MS / 2 - SLACK)
+        rule.onNodeWithContentDescription(title(1)).assertExists()
+        rule.onNodeWithContentDescription(title(2)).assertExists()
+    }
+
+    private val carousel get() = rule.onNodeWithContentDescription(title(1))
+
+    private val slides get() = rule.onAllNodes(isHeading() and hasContentDescription("Featured", substring = true))
+
+    private fun assertLinedUp() {
+        slides.assertCountEquals(1)
+    }
+
+    /** From a carousel that was just let go: lined up, on a slide for a full interval, then on the next. */
+    private fun assertGoesOnAfterAFullInterval() {
+        pass(ADVANCE_INTERVAL_MS - SLACK)
+        assertLinedUp()
+        val at = if (rule.onAllNodesWithContentDescription(title(1)).fetchSemanticsNodes().isEmpty()) 2 else 1
+        assertSlide(at)
+        // The slide lines up first, and the interval is counted from there.
+        pass(2_000L + ADVANCE_DURATION_MS)
+        assertSlide(at + 1)
+    }
+
+    @Test
+    fun `a finger that lands in the middle of an advance and does not move holds it`() =
+        withoutSpinning {
+            showHalfWay()
+
+            carousel.performTouchInput { down(center) }
+            passOneStep()
+            passOneStep()
+            carousel.performTouchInput { up() }
+
+            assertGoesOnAfterAFullInterval()
+        }
+
+    @Test
+    fun `a finger that lands in the middle of an advance and leaves in the same frame does not stop it`() =
+        withoutSpinning {
+            showHalfWay()
+
+            carousel.performTouchInput {
+                down(center)
+                up()
+            }
+
+            assertGoesOnAfterAFullInterval()
+        }
+
+    @Test
+    fun `a finger that lands in the middle of an advance while the books change holds it`() =
+        withoutSpinning {
+            showHalfWay()
+
+            carousel.performTouchInput { down(center) }
+            fixture.screen.script.state = ready().copy(featured = shown(book(1), book(2)))
+            pass(1_000)
+            slides.onFirst().performTouchInput { up() }
+            pass(1_000)
+
+            assertLinedUp()
+        }
+
+    @Test
+    fun `a touch while a carousel that stopped lines up does not leave it between two slides`() =
+        withoutSpinning {
+            showHalfWay()
+
+            services.setTouchExplorationEnabled(true)
+            pass(32)
+            rule.onNodeWithContentDescription(title(2)).assertExists()
+            carousel.performTouchInput {
+                down(center)
+                up()
+            }
+            pass(1_000)
+
+            assertLinedUp()
+        }
 
     @Test
     fun `it stays when animations are off`() {

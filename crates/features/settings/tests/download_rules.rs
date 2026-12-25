@@ -415,6 +415,25 @@ async fn changed_elsewhere() {
     until(&page, |state| manga(state) == MOBILE).await;
 }
 
+/// On a runtime of one thread the task of the desk has not started when the rule changes.
+async fn changed_before_the_task() {
+    let (_dir, path) = file();
+    let preferences = on_disk(&path);
+    let page = feature(&preferences).open_download_rules();
+    let mut watch = page.watch();
+    preferences.set_download_rule(MANGA, MOBILE).expect("saved");
+    let next = tokio::time::timeout(Duration::from_secs(10), watch.changed()).await;
+    let next = next.expect("the change shows").expect("open");
+    assert_eq!(manga(&next), MOBILE);
+}
+
+#[test]
+fn a_rule_changed_before_the_desk_starts_to_follow_shows() {
+    let mut runtime = tokio::runtime::Builder::new_current_thread();
+    let runtime = runtime.enable_time().build().expect("runtime");
+    runtime.block_on(changed_before_the_task());
+}
+
 #[test]
 fn a_rule_changed_elsewhere_shows() {
     run(changed_elsewhere());
@@ -434,9 +453,9 @@ async fn stores_after_reading(page: &DownloadRulesScreen, preferences: &Preferen
 }
 
 async fn unread_file() {
-    let (_dir, path) = file();
-    // A directory where the file belongs: it exists, and reading it fails.
-    std::fs::create_dir(&path).expect("dir");
+    let (dir, path) = file();
+    // A link to a directory where the file belongs: it exists, and reading it fails.
+    std::os::unix::fs::symlink(dir.path(), &path).expect("link");
     let preferences = on_disk(&path);
     let feature = feature(&preferences);
     let page = feature.open_download_rules();
@@ -444,8 +463,10 @@ async fn unread_file() {
     page.choose(BookType::Book, MOBILE);
     assert_eq!(page.state().shown.rules.get(BookType::Book), WIFI);
 
-    std::fs::remove_dir(&path).expect("dir");
-    std::fs::write(&path, r#"{"downloads":{"manga":"wifi_and_mobile"}}"#).expect("file");
+    // In one step: the page reads meanwhile, and no file at all would read as the defaults.
+    let whole = dir.path().join("whole.json");
+    std::fs::write(&whole, r#"{"downloads":{"manga":"wifi_and_mobile"}}"#).expect("file");
+    std::fs::rename(&whole, &path).expect("replaced");
 
     let ready = until(&page, |state| state.shown.phase == RulesPhase::Ready).await;
     assert_eq!(manga(&ready), MOBILE);

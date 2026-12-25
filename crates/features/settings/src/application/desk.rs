@@ -3,7 +3,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use gatuno_preferences::{BookType, DownloadNetwork, DownloadRules, FileState, Settings};
+use gatuno_preferences::{BookType, DownloadNetwork, DownloadRules, FileState, Settings, Watch};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, watch};
 use tokio::task::spawn_blocking;
@@ -155,6 +155,12 @@ impl Desk {
     /// The desk over the settings, whose writes run on `runtime` until it is dropped.
     #[must_use]
     pub fn open(settings: Arc<Settings>, runtime: Handle) -> Self {
+        // Made before the rules are read, and not in the task, which can start later: a change in
+        // between would never show.
+        let follows = Follows {
+            rules: settings.downloads().subscribe(),
+            file: settings.file_state().subscribe(),
+        };
         let pending = Pending::default();
         let first = shown(&settings, &pending);
         let shared = Arc::new(Shared {
@@ -163,7 +169,7 @@ impl Desk {
             shown: watch::Sender::new(first),
         });
         let (writes, queued) = mpsc::unbounded_channel();
-        runtime.spawn(keep(Arc::clone(&shared), queued));
+        runtime.spawn(keep(Arc::clone(&shared), queued, follows));
         Self {
             shared,
             writes,
@@ -203,11 +209,20 @@ impl Desk {
     }
 }
 
+/// What else changes the rules.
+#[derive(Debug)]
+struct Follows {
+    rules: Watch<DownloadRules>,
+    file: Watch<FileState>,
+}
+
 /// Stores the choices one at a time and follows what else changes the rules. It ends when the desk
 /// is dropped, after the choices already made.
-async fn keep(shared: Arc<Shared>, mut writes: mpsc::UnboundedReceiver<Choice>) {
-    let mut rules = shared.settings.downloads().subscribe();
-    let mut file = shared.settings.file_state().subscribe();
+async fn keep(
+    shared: Arc<Shared>,
+    mut writes: mpsc::UnboundedReceiver<Choice>,
+    mut follows: Follows,
+) {
     loop {
         tokio::select! {
             biased;
@@ -215,8 +230,8 @@ async fn keep(shared: Arc<Shared>, mut writes: mpsc::UnboundedReceiver<Choice>) 
                 Some(choice) => store(&shared, choice).await,
                 None => return,
             },
-            _ = rules.changed() => shared.show(),
-            _ = file.changed() => shared.show(),
+            _ = follows.rules.changed() => shared.show(),
+            _ = follows.file.changed() => shared.show(),
         }
     }
 }
