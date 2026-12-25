@@ -5,6 +5,10 @@ inputs:
   github-token:
     description: Token for Nix, to avoid the unauthenticated GitHub API rate limit when fetching flake inputs.
     required: true
+  nix-shell:
+    description: The dev shell the job enters (ci-native or ci-native-emulator); part of the Nix store cache key, because the emulator shell adds the emulator and a system image.
+    required: false
+    default: ci-native
 
 outputs:
   gradle-cache-key:
@@ -22,6 +26,18 @@ runs:
       uses: cachix/install-nix-action@v31
       with:
         extra_nix_config: access-tokens = github.com=${{ inputs.github-token }}
+
+    # The dev shell builds the Rust toolchain, arch-lint and tools from source and downloads the Android
+    # SDK, the NDK (and, in the emulator shell, the emulator and system image): 4 to 6 minutes per job
+    # that no other cache covered, and the same on every run. The key is the shell plus the files that
+    # define it; a run with an exact hit saves nothing, so the cache is written once per flake change
+    # (by main, or by the first pull request that changes it) and every other ref restores it through
+    # the prefix. No garbage collection: it would drop the shell's own paths, which nothing roots.
+    - name: Restore and save the Nix store
+      uses: nix-community/cache-nix-action@v7
+      with:
+        primary-key: ${{ runner.os }}-nix-${{ inputs.nix-shell }}-${{ hashFiles('flake.nix', 'flake.lock', 'rust-toolchain.toml') }}
+        restore-prefixes-first-match: ${{ runner.os }}-nix-${{ inputs.nix-shell }}-
 
     # Maven Central rate-limits and drops connections from shared runners (#670, #721), and
     # retries alone did not save a run. The app's dependencies (settings.gradle.kts) resolve from

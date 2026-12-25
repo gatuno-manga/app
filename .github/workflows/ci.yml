@@ -200,6 +200,7 @@ jobs:
         if: steps.changes.outputs.run == 'true'
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
+          nix-shell: ci-native-emulator
 
       # /dev/kvm exists on ubuntu-latest but the runner user cannot open it.
       - name: Enable KVM for the runner user
