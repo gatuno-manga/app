@@ -383,8 +383,14 @@ rust-verifier-guard package="gatuno-http":
 rust-profile-guard:
     tool/check-release-profile.sh
 
+# The static half of the Rust gate: format check, clippy (host and Android), unwind guard, release profile guard, feature guard and its self-test, verifier guard and architecture boundaries. CI runs it beside `rust-check-test` as one job
+rust-check-static: rust-fmt-check rust-clippy rust-clippy-android rust-check-unwind rust-profile-guard rust-feature-guard rust-feature-guard-test rust-verifier-guard rust-arch
+
+# The test half of the Rust gate: the tests (with the test-probes and test-roots runs) and one run of each benchmark
+rust-check-test: rust-test rust-bench-check
+
 # Rust gate: format check, clippy (host and Android), tests, one run of each benchmark, unwind guard, release profile guard, feature guard and its self-test, verifier guard and architecture boundaries
-rust-check: rust-fmt-check rust-clippy rust-clippy-android rust-test rust-bench-check rust-check-unwind rust-profile-guard rust-feature-guard rust-feature-guard-test rust-verifier-guard rust-arch
+rust-check: rust-check-static rust-check-test
 
 # Generate the Kotlin bindings from the built ffi library into target/bindings/kotlin, with the
 # crates/ffi/uniffi.toml that the `:core` Gradle task passes (package com.gatuno.core.ffi, newtypes
