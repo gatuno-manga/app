@@ -24,7 +24,7 @@ rustix = { version = "=1.1.6", default-features = false, features = ["fs", "std"
 # The key of a cached page is a hash that must not change between releases.
 sha2 = { version = "=0.11.3", default-features = false }
 thiserror.workspace = true
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["macros", "sync", "time"] }
 tracing.workspace = true
 
 # Test constructors and seams live behind this feature (#591). Off by default; enabled

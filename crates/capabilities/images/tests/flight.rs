@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use bytes::Bytes;
 use gatuno_core::ServerOrigin;
 use gatuno_http::{Config, Http, Reachability, ReplyFuture, SentRequest, WireResponse};
-use gatuno_images::{Directories, ImageError, ImageResource, Images};
+use gatuno_images::{Directories, ImageError, ImageResource, Images, Pace, PageResource};
 use gatuno_store::Migrations;
 use gatuno_testkit::{block_on_paused, in_memory_store, signed_in_session};
 use http::header::CONTENT_TYPE;
@@ -47,16 +47,25 @@ fn scripted(
     directory: &TempDir,
     script: impl Fn(SentRequest) -> ReplyFuture + Send + Sync + 'static,
 ) -> Arc<Images> {
+    signed_in(directory, script).0
+}
+
+/// The images, and what ends the session as a sign-out does.
+fn signed_in(
+    directory: &TempDir,
+    script: impl Fn(SentRequest) -> ReplyFuture + Send + Sync + 'static,
+) -> (Arc<Images>, impl Fn()) {
     let origin = ServerOrigin::new("https://gatuno.example").expect("origin");
     let session = signed_in_session(&origin).expect("session");
-    let config = Config::new(session, Some(origin.into()), "device-1");
+    let config = Config::new(Arc::clone(&session), Some(origin.into()), "device-1");
     let http = Http::with_reachability(config, Reachability::Reachable, script);
     let database = Arc::new(in_memory_store(&[Images::set()]).expect("store"));
     let directories = Directories {
         covers: directory.path().to_path_buf(),
         pages: directory.path().join("pages"),
     };
-    Arc::new(Images::build(directories, database, Arc::new(http)))
+    let images = Images::build(directories, database, Arc::new(http));
+    (Arc::new(images), move || drop(session.detach()))
 }
 
 fn images(directory: &TempDir, server: &Arc<Server>) -> Arc<Images> {
@@ -84,6 +93,16 @@ fn ask(images: &Arc<Images>) -> Asked {
     let images = Arc::clone(images);
     let source = "/a.png".to_owned();
     tokio::spawn(async move { images.path(ImageResource::Url { source }).await.is_ok() })
+}
+
+fn ask_page(images: &Arc<Images>) -> Asked {
+    let images = Arc::clone(images);
+    let page = PageResource {
+        resource_id: "page".to_owned(),
+        source: "/a.png".to_owned(),
+        pace: Pace::Free,
+    };
+    tokio::spawn(async move { images.page(page).await.is_ok() })
 }
 
 /// Lets every ready task run.
@@ -182,6 +201,30 @@ async fn over_size_with_no_length() -> Option<ImageError> {
 fn an_over_size_response_with_no_length_is_too_large_and_not_stored() {
     block_on_paused(async {
         assert_eq!(over_size_with_no_length().await, Some(ImageError::TooLarge));
+    })
+    .expect("runtime");
+}
+
+async fn next_user(ask: fn(&Arc<Images>) -> Asked) {
+    let (directory, server) = (TempDir::new().expect("directory"), Arc::<Server>::default());
+    let seen = Arc::clone(&server);
+    let (images, sign_out) = signed_in(&directory, move |_| answer(Arc::clone(&seen)));
+    let previous = ask(&images);
+    settle().await;
+    sign_out();
+    let next = ask(&images);
+    settle().await;
+    assert_eq!(self::seen(&server), (2, 0));
+    server.release.notify_waiters();
+    assert!(!previous.await.expect("previous user"));
+    assert!(next.await.expect("next user"));
+}
+
+#[test]
+fn a_user_who_signs_in_does_not_join_the_download_of_the_one_before() {
+    block_on_paused(async {
+        next_user(ask).await;
+        next_user(ask_page).await;
     })
     .expect("runtime");
 }
