@@ -38,8 +38,9 @@ runs:
     # edit. The job name is in the key (the jobs resolve different configurations); the second
     # prefix lets a job start from another's cache. Caches are scoped per ref: a pull request
     # reads its own and the base branch's (main's), so main is the shared fallback. The save is a
-    # separate step of each job (./.github/actions/save-native-cache) that runs even when the job
-    # fails, so a run that died on a download keeps what it fetched. ~/.m2/repository holds what
+    # separate step of each job (./.github/actions/save-native-cache). It runs on a push, and on a
+    # pull request only when the job failed, so a run that died on a download keeps what it fetched
+    # and the pull requests do not fill the 10 GB of the repository. ~/.m2/repository holds what
     # Robolectric downloads when a unit test starts (android-all and its native runtime).
     - name: Compute the Gradle cache key
       id: gradle-key
@@ -59,12 +60,25 @@ runs:
           ${{ runner.os }}-native-gradle-v2-${{ github.job }}-
           ${{ runner.os }}-native-gradle-v2-
 
-    - name: Restore cargo cache
-      uses: actions/cache@v6
+    - name: Cut the debug info of the Rust dev profile
+      shell: bash
+      run: echo 'CARGO_PROFILE_DEV_DEBUG=line-tables-only' >> "$GITHUB_ENV"
+
+    # Compiling the workspace and its dependencies from scratch was 2 to 9 minutes in every job
+    # (clippy, the test build, the Android library for both ABIs, the release library). rust-cache
+    # keeps the dependencies' build output of `target/` (not the workspace crates, which are rebuilt
+    # anyway) and the cargo registry, per job id and `Cargo.lock`; a run with an exact hit saves
+    # nothing. RUSTUP_TOOLCHAIN: the action only asks the runner's own rustc for its version, and
+    # without it rustup would first install the pinned toolchain of rust-toolchain.toml for that.
+    # Debug info of the dev and test profiles is cut to line tables: backtraces keep file and line,
+    # and the cached target/ is a fraction of the size.
+    - name: Restore the Rust build cache
+      uses: Swatinem/rust-cache@v2
+      env:
+        RUSTUP_TOOLCHAIN: stable
       with:
-        path: |
-          ~/.cargo/registry
-          ~/.cargo/git
-        key: ${{ runner.os }}-native-cargo-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-        restore-keys: |
-          ${{ runner.os }}-native-cargo-
+        workspaces: .
+        cache-on-failure: true
+        # The caches of one pull request took 5 GB of the repository's 10 GB and pushed out main's,
+        # which every pull request reads. So only a push saves.
+        save-if: ${{ github.event_name == 'push' }}
