@@ -20,6 +20,7 @@
 use std::fmt::Debug;
 use std::ops::Not;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use gatuno_device::{
@@ -27,7 +28,7 @@ use gatuno_device::{
     Watch as DeviceWatch,
 };
 use gatuno_preferences::{
-    DeviceCredential, LockMode, LockSnapshot, LockState, LockValues, Settings,
+    DeviceCredential, LockMode, LockSnapshot, LockState, LockValues, ProtectedRead, Settings,
 };
 use tokio::runtime::Handle;
 use tokio::sync::{Mutex, watch};
@@ -139,6 +140,9 @@ struct Inner {
     finishing: Mutex<()>,
     /// Serialises resets: a second one waits and then sees the state the first left.
     resetting: Mutex<()>,
+    /// Prompts this machine decided to ask for and has not finished: the pause such a prompt
+    /// causes is its own even before the gate says "showing".
+    asking: AtomicUsize,
 }
 
 /// The lock state machine and the tasks that drive it. Dropping it stops them.
@@ -168,10 +172,18 @@ const fn enabled_of(lock: LockState) -> LockEnabled {
     }
 }
 
+/// A value unreadable for now gives the stricter answer (biometric only): a store that fails for a
+/// moment must not widen what unlocks the app. A key that is gone gives the default, allowed,
+/// because the person could otherwise be shut out on a device with no biometric; recover then
+/// writes the default under a fresh key.
 const fn fallback_of(snapshot: &LockSnapshot) -> CredentialFallback {
-    match snapshot.credential.readable() {
-        Some(DeviceCredential::Denied) => CredentialFallback::Denied,
-        Some(DeviceCredential::Allowed) | None => CredentialFallback::Allowed,
+    match snapshot.credential {
+        ProtectedRead::Value(DeviceCredential::Denied)
+        | ProtectedRead::Missing(DeviceCredential::Denied)
+        | ProtectedRead::UnreadableForNow => CredentialFallback::Denied,
+        ProtectedRead::Value(DeviceCredential::Allowed)
+        | ProtectedRead::Missing(DeviceCredential::Allowed)
+        | ProtectedRead::KeyGone => CredentialFallback::Allowed,
     }
 }
 
@@ -261,6 +273,9 @@ enum ColdStart {
 /// What the lifecycle task remembers between changes.
 #[derive(Debug)]
 struct Tracker {
+    /// The last change seen: a foreground that follows a foreground means the watch merged a
+    /// background into it.
+    last: Option<Lifecycle>,
     away_since: Option<ElapsedRealtime>,
     cold: ColdStart,
 }
@@ -283,8 +298,12 @@ impl Inner {
         self.status.send_if_modified(open_to_locked);
     }
 
-    fn prompting(&self) -> bool {
-        self.parts.device.prompt_showing().current() == PromptShowing::Showing
+    /// Whether a prompt of this machine is open or about to open. The gate also serves the
+    /// settings page, whose prompt shows while the app is unlocked: leaving during it is away.
+    fn own_prompt(&self) -> bool {
+        let showing = self.parts.device.prompt_showing().current() == PromptShowing::Showing;
+        let asking = self.asking.load(Ordering::SeqCst) > 0;
+        (showing || asking) && !self.is_open()
     }
 
     fn snapshot(&self) -> LockSnapshot {
@@ -316,8 +335,10 @@ async fn unlock(inner: &Inner) -> Result<(), UnlockError> {
     error_of(outcome).map_or_else(|| unlocked(inner), |error| stay(inner, outcome, error))
 }
 
+/// A prompt that did not unlock. An app that something else unlocked meanwhile (a reset, another
+/// request) stays unlocked: a stale failure must not cover it again.
 fn stay(inner: &Inner, outcome: PromptOutcome, error: UnlockError) -> Result<(), UnlockError> {
-    inner.set_status(status_after(outcome));
+    (!inner.is_open()).then(|| inner.set_status(status_after(outcome)));
     Err(error)
 }
 
@@ -347,8 +368,18 @@ async fn reset(inner: &Inner) -> Result<(), ResetError> {
     }
     match inner.parts.sign_out.run().await {
         SignOutResult::MayRemain => Err(ResetError::SessionMayRemain),
-        SignOutResult::Cleared | SignOutResult::MarkedPending => switch_off(inner),
+        SignOutResult::Cleared | SignOutResult::MarkedPending => finish_reset(inner).await,
     }
+}
+
+/// The sign-out takes long and an unlock can pass meanwhile: the state is read again, with the
+/// lock of what follows a prompt held, so the lock is never written off over a success.
+async fn finish_reset(inner: &Inner) -> Result<(), ResetError> {
+    let _turn = inner.finishing.lock().await;
+    if !inner.can_only_reset() {
+        return Err(ResetError::NotCannotPrompt);
+    }
+    switch_off(inner)
 }
 
 fn switch_off(inner: &Inner) -> Result<(), ResetError> {
@@ -361,11 +392,13 @@ fn switch_off(inner: &Inner) -> Result<(), ResetError> {
 /// Asks for the prompt on its own task: the pause the prompt causes arrives at the lifecycle
 /// task meanwhile and must be read while the gate says "showing".
 fn ask(inner: &Arc<Inner>) {
+    inner.asking.fetch_add(1, Ordering::SeqCst);
     tokio::spawn(prompt_task(Arc::clone(inner)));
 }
 
 async fn prompt_task(inner: Arc<Inner>) {
     let answer = unlock(&inner).await;
+    inner.asking.fetch_sub(1, Ordering::SeqCst);
     answer.unwrap_or_else(note_stayed);
 }
 
@@ -378,22 +411,35 @@ fn on_lifecycle(inner: &Arc<Inner>, tracker: &mut Tracker, lifecycle: Lifecycle)
         AppState::Background => on_background(inner, tracker, lifecycle.elapsed),
         AppState::Foreground => on_foreground(inner, tracker, lifecycle.elapsed),
     }
+    tracker.last = Some(lifecycle);
 }
 
 /// A pause while the prompt shows is the prompt's own: it starts no time away.
 fn on_background(inner: &Inner, tracker: &mut Tracker, since: ElapsedRealtime) {
-    let own = inner.prompting();
+    let own = inner.own_prompt();
     tracker.away_since = tracker.away_since.or_else(|| (!own).then_some(since));
 }
 
 fn on_foreground(inner: &Arc<Inner>, tracker: &mut Tracker, now: ElapsedRealtime) {
     let cold = std::mem::replace(&mut tracker.cold, ColdStart::Done) == ColdStart::Owed;
+    let merged = merged_since(tracker, now);
     let long = tracker
         .away_since
         .take()
+        .or(merged)
         .is_some_and(|since| away_is_long(inner, since, now));
     long.then(|| inner.relock());
     (cold || long).then(|| ask_when_locked(inner));
+}
+
+/// A foreground right after a foreground at another time: the watch kept only the newest value,
+/// so a background happened in between. It counts as away since the last change, which fails
+/// closed.
+fn merged_since(tracker: &Tracker, now: ElapsedRealtime) -> Option<ElapsedRealtime> {
+    tracker
+        .last
+        .filter(|last| last.state == AppState::Foreground && last.elapsed != now)
+        .map(|last| last.elapsed)
 }
 
 fn ask_when_locked(inner: &Arc<Inner>) {
@@ -412,6 +458,7 @@ fn away_is_long(inner: &Inner, since: ElapsedRealtime, now: ElapsedRealtime) -> 
 
 async fn follow_lifecycle(inner: Arc<Inner>, mut watch: DeviceWatch<Lifecycle>) {
     let mut tracker = Tracker {
+        last: None,
         away_since: None,
         cold: ColdStart::Owed,
     };
@@ -456,6 +503,7 @@ impl LockMachine {
             enabled: watch::Sender::new(enabled_of(snapshot.state())),
             finishing: Mutex::new(()),
             resetting: Mutex::new(()),
+            asking: AtomicUsize::new(0),
         });
         let status = Watch::new(inner.status.subscribe());
         let tasks = vec![

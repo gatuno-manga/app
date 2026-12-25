@@ -29,7 +29,7 @@ use gatuno_session::{
     Clock, Owner, RefreshOutcome, RefreshPort, Secret, SecretId, SecretName, SecretStore, Session,
     TestAuth, TestWiring, Token,
 };
-use gatuno_testkit::{FakeBiometricPrompt, FakeSecretStore, PendingPrompt, block_on};
+use gatuno_testkit::{FakeBiometricPrompt, FakeSecretStore, PendingPrompt, block_on_paused};
 use tempfile::TempDir;
 use tokio::runtime::Handle;
 use tokio::time::{sleep, timeout};
@@ -38,7 +38,7 @@ const WAIT: Duration = Duration::from_secs(5);
 const SETTLE: Duration = Duration::from_millis(150);
 
 fn run(scenario: impl Future<Output = ()>) {
-    block_on(scenario).expect("runtime");
+    block_on_paused(scenario).expect("runtime");
 }
 
 #[derive(Debug)]
@@ -797,4 +797,155 @@ fn the_lock_switch_is_on_when_unreadable_and_follows_the_setting() {
         rig.settings.set_lock_mode(LockMode::Disabled).expect("off");
         reaches(&mut enabled, LockEnabled::Disabled).await;
     });
+}
+
+/// Two changes with nothing between them reach the machine as one value: the runtime of these
+/// tests has one thread and the clock is paused, so no task runs between the two calls.
+fn merged_background_and_foreground(rig: &Rig, back_at: u64) {
+    rig.device
+        .set_lifecycle(AppState::Background, ElapsedRealtime::from_millis(2_000));
+    rig.device
+        .set_lifecycle(AppState::Foreground, ElapsedRealtime::from_millis(back_at));
+}
+
+#[test]
+fn a_background_merged_into_a_foreground_still_relocks_after_the_grace_period() {
+    run(async {
+        let rig = rig(armed(30), AppState::Background);
+        rig.unlock_with(PromptOutcome::Success)
+            .await
+            .expect("unlocked");
+        rig.lifecycle(AppState::Foreground, 1_000).await;
+        rig.prompt.answer(PromptOutcome::Cancelled);
+        merged_background_and_foreground(&rig, 100_000);
+        rig.prompts(2).await;
+        assert_eq!(rig.status(), LockStatus::Locked);
+    });
+}
+
+#[test]
+fn a_background_merged_into_a_foreground_within_the_grace_period_keeps_the_app_open() {
+    run(async {
+        let rig = rig(armed(30), AppState::Background);
+        rig.unlock_with(PromptOutcome::Success)
+            .await
+            .expect("unlocked");
+        rig.lifecycle(AppState::Foreground, 1_000).await;
+        merged_background_and_foreground(&rig, 1_500);
+        sleep(SETTLE).await;
+        assert_eq!(
+            (rig.status(), rig.prompt.calls().len()),
+            (LockStatus::Unlocked, 1)
+        );
+    });
+}
+
+#[test]
+fn leaving_during_the_prompt_of_the_settings_page_counts_as_time_away() {
+    run(async {
+        let rig = rig(armed(0), AppState::Background);
+        rig.unlock_with(PromptOutcome::Success)
+            .await
+            .expect("unlocked");
+        rig.lifecycle(AppState::Foreground, 1_000).await;
+        let page = rig.settings_page_prompt().await;
+        rig.lifecycle(AppState::Background, 2_000).await;
+        rig.prompt.answer(PromptOutcome::Cancelled);
+        page.finish().await;
+        rig.lifecycle(AppState::Foreground, 3_000).await;
+        rig.prompts(3).await;
+        assert_eq!(rig.status(), LockStatus::Locked);
+    });
+}
+
+/// A prompt the settings page opens through the same gate while the app is unlocked.
+struct PagePrompt {
+    pending: PendingPrompt,
+    task: tokio::task::JoinHandle<PromptOutcome>,
+}
+
+impl PagePrompt {
+    async fn finish(self) {
+        self.pending.release(PromptOutcome::Success);
+        assert_eq!(self.task.await.expect("task"), PromptOutcome::Success);
+    }
+}
+
+impl Rig {
+    async fn settings_page_prompt(&self) -> PagePrompt {
+        let before = self.prompt.calls().len();
+        let pending = self.prompt.pending();
+        let device = self.device.clone();
+        let task = tokio::spawn(page_prompt(device));
+        self.prompts(before.saturating_add(1)).await;
+        PagePrompt { pending, task }
+    }
+}
+
+#[test]
+fn an_unreadable_credential_value_asks_for_a_biometric_only_while_it_cannot_be_read() {
+    run(async {
+        let rig = rig(armed(60), AppState::Background);
+        rig.secrets.fail_next_calls_transient(Owner::Preferences, 3);
+        rig.unlock_with(PromptOutcome::Cancelled)
+            .await
+            .expect_err("cancelled");
+        rig.unlock_with(PromptOutcome::Cancelled)
+            .await
+            .expect_err("cancelled");
+        let calls = rig.prompt.calls();
+        assert_eq!(
+            calls,
+            [CredentialFallback::Denied, CredentialFallback::Allowed]
+        );
+    });
+}
+
+#[test]
+fn an_unlock_that_passes_during_the_sign_out_of_a_reset_is_not_written_off() {
+    run(async {
+        let sign_out =
+            ScriptedSignOut::answering(&[SignOutResult::Cleared], Duration::from_millis(100));
+        let rig = rig_with(armed(300), AppState::Background, sign_out);
+        rig.cannot_prompt().await;
+        let pending = rig.prompt.pending();
+        let (first, second) = (rig.reset(), rig.unlock());
+        let release = release_after(&rig, pending, (10, PromptOutcome::Success));
+        let (reset, unlock, ()) = tokio::join!(first, second, release);
+        assert_eq!((reset, unlock), (Err(ResetError::NotCannotPrompt), Ok(())));
+        assert_eq!(
+            (rig.status(), rig.values().0),
+            (LockStatus::Unlocked, LockMode::Enabled)
+        );
+    });
+}
+
+#[test]
+fn a_prompt_that_fails_after_the_reset_unlocked_the_app_does_not_cover_it_again() {
+    run(async {
+        let sign_out =
+            ScriptedSignOut::answering(&[SignOutResult::Cleared], Duration::from_millis(10));
+        let rig = rig_with(armed(300), AppState::Background, sign_out);
+        rig.cannot_prompt().await;
+        let pending = rig.prompt.pending();
+        let (first, second) = (rig.unlock(), rig.reset());
+        let release = release_after(&rig, pending, (50, PromptOutcome::Failed));
+        let (unlock, reset, ()) = tokio::join!(first, second, release);
+        assert_eq!((unlock, reset), (Err(UnlockError::Failed), Ok(())));
+        assert_eq!(
+            (rig.status(), rig.values().0),
+            (LockStatus::Unlocked, LockMode::Disabled)
+        );
+    });
+}
+
+async fn page_prompt(device: Arc<Device>) -> PromptOutcome {
+    device.request_prompt(CredentialFallback::Allowed).await
+}
+
+/// Waits until the second prompt of the test is open, then ends it after `millis`.
+async fn release_after(rig: &Rig, pending: PendingPrompt, (millis, outcome): (u64, PromptOutcome)) {
+    rig.prompts(2).await;
+    sleep(Duration::from_millis(millis)).await;
+    pending.release(outcome);
 }
