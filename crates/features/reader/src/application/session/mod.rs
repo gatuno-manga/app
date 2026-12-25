@@ -3,7 +3,7 @@
 //! The functions that branch are free functions or flat methods: the lints of the workspace
 //! allow two levels of nesting, and a method of an `impl` already is one.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -12,9 +12,10 @@ use gatuno_core::{ChapterId, ErrorCode};
 use tokio::sync::watch;
 
 use crate::domain::{
-    ChapterManifests, DocumentFiles, DocumentRequest, DownloadedChapter, DownloadedChapters, Held,
-    ImageAddresses, ImageSource, Links, Loaded, Neighbours, NotReady, PageError, PageFailure,
-    PageFiles, PageRequest, ProgressLog, Reach, ServerReach, Source, TextParsing,
+    Access, ChapterManifests, DocumentFiles, DocumentRequest, DownloadedChapter,
+    DownloadedChapters, Held, ImageAddresses, ImageSource, Links, Loaded, Neighbours, NotReady,
+    PageError, PageFailure, PageFiles, PageRequest, ProgressLog, Reach, ServerReach, Source,
+    TextParsing,
 };
 
 mod document;
@@ -83,6 +84,8 @@ pub struct Session {
     source: watch::Sender<Source>,
     plan: Mutex<Arc<Plan>>,
     served: Mutex<HashMap<u32, Served>>,
+    /// The references of the images the text shows.
+    images: HashSet<ImageSource>,
     /// What the page cache served for the images of a text chapter.
     shown: Mutex<HashMap<ImageSource, Served>>,
     /// What the document cache served, so the report of a missing file needs no path.
@@ -124,6 +127,7 @@ impl Session {
             ports,
             chapter: loaded.chapter_id.clone(),
             source: watch::Sender::new(loaded.source),
+            images: image::shown_by(&loaded.body),
             loaded,
             links,
             plan: Mutex::new(Arc::new(plan)),
@@ -230,6 +234,7 @@ impl Session {
         let request = PageRequest {
             resource_id: url.clone(),
             source: url.clone(),
+            access: Access::Session,
         };
         let file = self.fetched(&request).await?;
         let served = Served {

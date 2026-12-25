@@ -25,6 +25,8 @@ use super::common::{
 };
 use super::raw;
 
+type Answer = Result<PathBuf, PageError>;
+
 const CREDENTIALS: [&str; 4] = [
     "authorization",
     "cookie",
@@ -71,7 +73,7 @@ async fn open(rig: &Rig, references: &[&str]) -> Screen {
     screen
 }
 
-fn ask(screen: &Arc<Screen>, reference: &str) -> JoinHandle<Result<PathBuf, PageError>> {
+fn ask(screen: &Arc<Screen>, reference: &str) -> JoinHandle<Answer> {
     let (screen, wanted) = (Arc::clone(screen), source(reference));
     tokio::spawn(async move { screen.image(&wanted).await })
 }
@@ -101,7 +103,7 @@ fn cached_files(rig: &Rig) -> usize {
 }
 
 #[test]
-fn a_relative_image_is_fetched_under_its_chapter_with_the_credentials_of_the_server() {
+fn a_relative_image_is_fetched_under_its_chapter_without_credentials() {
     run(async {
         let rig = rig_signed_in_under("/api").await;
         give_cookies(&rig);
@@ -120,7 +122,7 @@ fn a_relative_image_is_fetched_under_its_chapter_with_the_credentials_of_the_ser
         let wanted = source("img/a%20b.png?v=1%2F2");
         let file = screen.image(&wanted).await.expect("file");
         assert_eq!(std::fs::read(&file).expect("bytes"), PNG);
-        assert_eq!(credentials_at(&rig.api, &image).await, CREDENTIALS);
+        assert!(credentials_at(&rig.api, &image).await.is_empty());
         let seen = rig.api.requests_to(&image).await;
         assert_eq!(seen[0].url.query(), Some("v=1%2F2"));
         assert_eq!(screen.image(&wanted).await, Ok(file));
@@ -143,7 +145,7 @@ fn an_image_on_another_host_or_port_is_fetched_without_credentials() {
 }
 
 #[test]
-fn a_redirect_off_the_server_drops_the_credentials() {
+fn a_redirect_off_the_server_is_followed_without_credentials() {
     run(async {
         let (rig, other) = (rig_signed_in().await, HttpMock::start().await);
         give_cookies(&rig);
@@ -153,8 +155,46 @@ fn a_redirect_off_the_server_drops_the_credentials() {
         let screen = open(&rig, &["x.png"]).await;
         screen.image(&source("x.png")).await.expect("file");
         let first = credentials_at(&rig.api, &under_chapter("x.png")).await;
-        assert_eq!(first, CREDENTIALS);
+        assert!(first.is_empty());
         assert!(credentials_at(&other, "/x.png").await.is_empty());
+    });
+}
+
+/// The api signs the user out of every device on this `GET`, with the bearer alone.
+const LOGOUT_ALL: &str = "/api/auth/logout-all";
+
+#[test]
+fn an_image_that_names_a_route_of_the_server_does_not_act_for_the_user() {
+    run(async {
+        let rig = rig_signed_in().await;
+        give_cookies(&rig);
+        let refusal = ResponseTemplate::new(401);
+        serve(&rig.api, LOGOUT_ALL, refusal).await;
+        let reference = format!("{}{LOGOUT_ALL}", rig.api.uri());
+        let screen = open(&rig, &[&reference]).await;
+        let before = rig.api.requests_without_probe().await.len();
+        refused(&screen, &reference, PageError::Miss).await;
+        // One request with nothing in it: the 401 neither refreshes the session nor ends it.
+        assert!(credentials_at(&rig.api, LOGOUT_ALL).await.is_empty());
+        assert_eq!(rig.api.requests_without_probe().await.len(), before + 1);
+        let origin = ServerOrigin::new(&rig.api.uri()).expect("origin");
+        assert!(rig.session.access_token_for(&origin).is_some());
+    });
+}
+
+#[test]
+fn another_host_that_redirects_to_the_server_does_not_act_for_the_user() {
+    run(async {
+        let (rig, other) = (rig_signed_in().await, HttpMock::start().await);
+        give_cookies(&rig);
+        serve(&rig.api, LOGOUT_ALL, png()).await;
+        let target = format!("{}{LOGOUT_ALL}", rig.api.uri());
+        serve(&other, "/x.png", redirect(&target)).await;
+        let reference = format!("{}/x.png", other.uri());
+        let screen = open(&rig, &[&reference]).await;
+        screen.image(&source(&reference)).await.expect("file");
+        assert!(credentials_at(&other, "/x.png").await.is_empty());
+        assert!(credentials_at(&rig.api, LOGOUT_ALL).await.is_empty());
     });
 }
 
@@ -403,5 +443,63 @@ fn a_file_reported_gone_or_undecodable_is_downloaded_again() {
         screen.report_image_undecodable(&wanted);
         screen.image(&wanted).await.expect("kept");
         assert_eq!(rig.api.request_count(&under_chapter("x.png")).await, 3);
+    });
+}
+
+/// Chapter 1 with ten images on a host that never ends its answers, all asked for.
+async fn ten_held(rig: &Rig, host: &raw::Raw) -> (Arc<Screen>, Vec<JoinHandle<Answer>>) {
+    let references: Vec<String> = (0..10)
+        .map(|number| format!("{}/{number}.png", host.address))
+        .collect();
+    let shown: Vec<&str> = references.iter().map(String::as_str).collect();
+    let screen = Arc::new(open(rig, &shown).await);
+    let asked = shown.iter().map(|each| ask(&screen, each)).collect();
+    (screen, asked)
+}
+
+fn requests_at(host: &raw::Raw) -> usize {
+    host.heads.lock().expect("lock").len()
+}
+
+async fn four_arrived(host: &raw::Raw) {
+    while requests_at(host) < 4 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// A host that sends the head of an image and never its body.
+async fn holding_host() -> raw::Raw {
+    let head = b"HTTP/1.1 200 OK\r\ncontent-type: image/png\r\ncontent-length: 9\r\n\r\n";
+    raw::serve(raw::Script {
+        first: head.to_vec(),
+        then: None,
+    })
+    .await
+}
+
+async fn all_superseded(asked: Vec<JoinHandle<Answer>>) {
+    for each in asked {
+        assert_eq!(each.await.expect("task"), Err(PageError::Superseded));
+    }
+}
+
+#[test]
+fn four_images_are_fetched_at_once_and_leaving_the_chapter_releases_the_rest() {
+    run(async {
+        let (rig, host) = (rig().await, holding_host().await);
+        let next = text_chapter(2, "html", "<img src=\"y.png\">");
+        mount(&rig, 2, &next).await;
+        let route = format!("/chapters/{}/y.png", chapter(2).as_str());
+        serve(&rig.api, &route, png()).await;
+        let (screen, asked) = ten_held(&rig, &host).await;
+        let four = tokio::time::timeout(Duration::from_secs(2), four_arrived(&host));
+        four.await.expect("four requests");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(requests_at(&host), 4);
+        screen.change_chapter(chapter(2));
+        all_superseded(asked).await;
+        settled(&screen).await;
+        screen.image(&source("y.png")).await.expect("a free place");
+        assert_eq!(requests_at(&host), 4, "no waiting one was sent");
     });
 }

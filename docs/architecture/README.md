@@ -1666,15 +1666,21 @@ above (#378).
   document, or the typed `TooLarge` refusal.
 - An image of a text chapter is asked for by the reference its text shows
   (`ReaderScreen.image_file`, #785), and goes through the page cache like an
-  online page, for a downloaded chapter too. The reference is resolved as a URL
-  against `<server address>/chapters/<chapter id>/`, never decoded and never a
-  path. The api sends the text as it was uploaded, with no base, in the answer
-  of `GET /chapters/<chapter id>`; it rewrites the images it mirrors to full
-  URLs and serves nothing for a relative one. So the base is the address the
-  text came from, taken as a directory: it is the narrowest place on the server
-  the credentials can go. A reference the open chapter does not show, one with
-  a user name or password, and one over 8 KiB are refused with no request. The
-  bitmap is bounded by Coil, which samples a picture down to 4096 by 4096.
+  online page, for a downloaded chapter too. The reference is resolved as a
+  URL against `<server address>/chapters/<chapter id>/`, never decoded and
+  never a path. The api sends the text as it was uploaded, with no base, in
+  the answer of `GET /chapters/<chapter id>`; it rewrites the images it
+  mirrors to full URLs and serves nothing for a relative one. So the base is
+  the address the text came from, taken as a directory. These requests are
+  bare on every hop, also to the server: no bearer, cookie or device id, and
+  no refresh on a 401. The text is written by an uploader or a scraped site,
+  and the api has `GET` routes that act for the user (`/auth/logout-all`); the
+  mirrored images are in public storage and need no token. At most four
+  download at once (`MAX_BARE_DOWNLOADS`), each within 60 seconds, and a bare
+  file is kept apart from the one of the same URL asked with the session. A
+  reference the open chapter does not show, one with a user name or password,
+  and one over 8 KiB are refused with no request. The bitmap is bounded by
+  Coil, which samples a picture down to 4096 by 4096.
 - The page cache is read only while the server answers: while `http` says
   "unreachable", a page request fails as unreachable, reads no file and sends
   no request. Offline reading means downloads, as in v0.4.1 (d53).

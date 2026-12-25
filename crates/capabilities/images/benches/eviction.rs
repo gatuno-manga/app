@@ -15,7 +15,7 @@ use std::sync::atomic::AtomicU64;
 use bytes::Bytes;
 use divan::Bencher;
 use gatuno_core::{BookId, ServerOrigin};
-use gatuno_http::{Config, Http, Reachability, ReplyFuture, WireResponse};
+use gatuno_http::{Config, Credentials, Http, Reachability, ReplyFuture, WireResponse};
 use gatuno_images::{CoverError, Directories, ImageError, ImageResource, Images, PageResource};
 use gatuno_store::Migrations;
 use gatuno_testkit::bench::{counted, verdict};
@@ -115,6 +115,7 @@ impl Rig {
         let page = PageResource {
             resource_id: format!("page-{number}"),
             source: format!("/pages/{number}.png"),
+            credentials: Credentials::Session,
         };
         self.runtime.block_on(self.images.page(page))
     }

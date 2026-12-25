@@ -12,9 +12,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use gatuno_core::{BookId, ServerAddress, ServerOrigin};
-use gatuno_http::{Config, Http, Reachability, ReplyFuture, SentRequest, WireResponse};
+use gatuno_http::{
+    Config, Credentials, Http, Reachability, ReplyFuture, SentRequest, WireResponse,
+};
 use gatuno_images::bound::{Bound, FreeSpace};
-use gatuno_images::{Directories, ImageError, ImageResource, Images, PAGE_CAP_BYTES, PageResource};
+use gatuno_images::{
+    BARE_DEADLINE, Directories, ImageError, ImageResource, Images, MAX_BARE_DOWNLOADS,
+    PAGE_CAP_BYTES, PageResource,
+};
 use gatuno_store::rusqlite::Connection;
 use gatuno_store::{Database, Migrations};
 use gatuno_testkit::wiremock::matchers::path;
@@ -26,6 +31,7 @@ use tempfile::TempDir;
 
 use common::{PNG, Recovered, downloaded_again, leave};
 use tokio::sync::Notify;
+use tokio::task::JoinHandle;
 
 /// The bytes of one page, and room for two.
 const ONE: u64 = 14;
@@ -64,6 +70,7 @@ fn page(name: &str) -> PageResource {
     PageResource {
         resource_id: name.to_owned(),
         source: format!("/{name}"),
+        credentials: Credentials::Session,
     }
 }
 
@@ -198,6 +205,7 @@ fn a_page_is_kept_by_its_id_whatever_its_source() {
         let moved = PageResource {
             resource_id: "p1".to_owned(),
             source: "/signed/p1?token=2".to_owned(),
+            credentials: Credentials::Session,
         };
         assert_eq!(rig.images.page(moved).await, Ok(first));
     });
@@ -638,6 +646,7 @@ fn two_sources_of_one_page_asked_at_once_share_one_download() {
         let mirror = PageResource {
             resource_id: "p1".to_owned(),
             source: "/mirror/p1".to_owned(),
+            credentials: Credentials::Session,
         };
         let (first, second, started) = tokio::join!(
             rig.images.page(page("p1")),
@@ -716,4 +725,128 @@ fn a_report_for_a_replaced_page_file_keeps_the_good_file_and_the_chance() {
         assert_eq!(std::fs::read(rig.fetch("p1").await).expect("file"), PNG);
         assert_eq!(requests(&api, "/p1").await, 2, "the chance was not spent");
     });
+}
+
+/// The page `name` asked with no credentials.
+fn bare(name: &str) -> PageResource {
+    PageResource {
+        credentials: Credentials::Bare,
+        ..page(name)
+    }
+}
+
+async fn ask_one(images: Arc<Images>, number: usize) -> Result<PathBuf, ImageError> {
+    images.page(bare(&format!("b{number}"))).await
+}
+
+/// Lets every ready task run.
+async fn settle() {
+    for _ in 0..20 {
+        tokio::task::yield_now().await;
+    }
+}
+
+/// What every asked page ended with.
+async fn ends(
+    asked: Vec<JoinHandle<Result<PathBuf, ImageError>>>,
+) -> Vec<Result<PathBuf, ImageError>> {
+    let mut found = Vec::new();
+    for each in asked {
+        found.push(each.await.expect("task"));
+    }
+    found
+}
+
+/// Asks for `count` bare pages at once, each on its own task.
+fn ask_bare(images: &Arc<Images>, count: usize) -> Vec<JoinHandle<Result<PathBuf, ImageError>>> {
+    (0..count)
+        .map(|number| tokio::spawn(ask_one(Arc::clone(images), number)))
+        .collect()
+}
+
+#[test]
+fn at_most_a_few_bare_pages_download_at_once_and_the_rest_follow() {
+    block_on_paused(async {
+        let server = Arc::<Slow>::default();
+        let rig = Rig::over(slow_client(&server));
+        let images = Arc::new(rig.images);
+        let asked = ask_bare(&images, MAX_BARE_DOWNLOADS * 2);
+        assert_eq!(started_then_released(&server).await, MAX_BARE_DOWNLOADS);
+        let after = started_then_released(&server).await;
+        assert_eq!(after, MAX_BARE_DOWNLOADS * 2);
+        assert!(ends(asked).await.iter().all(Result::is_ok));
+    })
+    .expect("runtime");
+}
+
+#[test]
+fn dropped_callers_give_their_places_back() {
+    block_on_paused(async {
+        let server = Arc::<Slow>::default();
+        let rig = Rig::over(slow_client(&server));
+        let images = Arc::new(rig.images);
+        let left = ask_bare(&images, MAX_BARE_DOWNLOADS * 3);
+        settle().await;
+        left.iter().for_each(JoinHandle::abort);
+        let next = images.page(bare("next"));
+        let (answer, started) = tokio::join!(next, started_then_released(&server));
+        answer.expect("page");
+        assert_eq!(started, MAX_BARE_DOWNLOADS + 1, "no waiting one started");
+    })
+    .expect("runtime");
+}
+
+#[test]
+fn a_page_of_the_session_does_not_wait_for_the_bare_ones() {
+    block_on_paused(async {
+        let server = Arc::<Slow>::default();
+        let rig = Rig::over(slow_client(&server));
+        let images = Arc::new(rig.images);
+        let held = ask_bare(&images, MAX_BARE_DOWNLOADS);
+        settle().await;
+        let own = images.page(page("p1"));
+        let (answer, started) = tokio::join!(own, started_then_released(&server));
+        answer.expect("page");
+        assert_eq!(started, MAX_BARE_DOWNLOADS + 1);
+        drop(held);
+    })
+    .expect("runtime");
+}
+
+#[test]
+fn a_host_that_never_ends_its_answer_loses_its_place_at_the_deadline() {
+    block_on_paused(async {
+        let server = Arc::<Slow>::default();
+        let rig = Rig::over(slow_client(&server));
+        let images = Arc::new(rig.images);
+        let started = tokio::time::Instant::now();
+        // Nothing is released: only the deadline ends them.
+        let ends = ends(ask_bare(&images, MAX_BARE_DOWNLOADS + 1)).await;
+        assert_eq!(
+            ends,
+            [const { Err(ImageError::Miss) }; MAX_BARE_DOWNLOADS + 1]
+        );
+        assert_eq!(started.elapsed().as_secs(), 2 * BARE_DEADLINE.as_secs());
+    })
+    .expect("runtime");
+}
+
+#[test]
+fn a_bare_page_carries_nothing_and_is_not_the_file_of_the_session() {
+    block_on_paused(async {
+        let http = scripted(Some(server()), Reachability::Reachable);
+        let rig = Rig::over(Arc::clone(&http));
+        let own = rig.fetch("p1").await;
+        let anonymous = rig.images.page(bare("p1")).await.expect("page");
+        assert_ne!(own, anonymous);
+        let sent = http.recorded();
+        let tokens = sent.iter().filter(|each| each.url.path() == "/p1");
+        let tokens: Vec<bool> = tokens
+            .map(|each| each.headers.contains_key("authorization"))
+            .collect();
+        assert_eq!(tokens, [true, false]);
+        rig.images.page_undecodable(&bare("p1"), &anonymous);
+        assert!(!anonymous.exists() && own.exists());
+    })
+    .expect("runtime");
 }

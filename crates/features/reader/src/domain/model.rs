@@ -1,5 +1,7 @@
 //! The document model: what the renderer of a text chapter draws, and nothing else.
 
+use std::collections::HashSet;
+
 /// The deepest nesting a [`Document`] has, in levels.
 ///
 /// A block in a quote in a list is three levels, and a span inside a link inside a paragraph is
@@ -223,23 +225,27 @@ impl Document {
         blocks_depth(&self.blocks)
     }
 
-    /// Whether the chapter shows an image from `source`.
+    /// The references of the images the chapter shows.
     #[must_use]
-    pub fn shows(&self, source: &ImageSource) -> bool {
-        blocks_show(&self.blocks, source)
+    pub fn images(&self) -> HashSet<ImageSource> {
+        let mut found = HashSet::new();
+        collect_images(&self.blocks, &mut found);
+        found
     }
 }
 
-fn blocks_show(blocks: &[Block], wanted: &ImageSource) -> bool {
-    blocks.iter().any(|block| block_shows(block, wanted))
+fn collect_images(blocks: &[Block], found: &mut HashSet<ImageSource>) {
+    for block in blocks {
+        collect_block(block, found);
+    }
 }
 
-fn block_shows(block: &Block, wanted: &ImageSource) -> bool {
+fn collect_block(block: &Block, found: &mut HashSet<ImageSource>) {
     match block {
-        Block::Image { source, .. } => source == wanted,
-        Block::List { items, .. } => items.iter().any(|item| blocks_show(item, wanted)),
-        Block::Quote { blocks } => blocks_show(blocks, wanted),
-        Block::Heading { .. } | Block::Paragraph { .. } | Block::Code { .. } | Block::Rule => false,
+        Block::Image { source, .. } => found.extend([source.clone()]),
+        Block::List { items, .. } => items.iter().for_each(|item| collect_images(item, found)),
+        Block::Quote { blocks } => collect_images(blocks, found),
+        Block::Heading { .. } | Block::Paragraph { .. } | Block::Code { .. } | Block::Rule => {}
     }
 }
 

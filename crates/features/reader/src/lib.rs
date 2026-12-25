@@ -38,8 +38,9 @@
 //! [`Screen::image`] gives the file of an image the text shows. The reference is resolved as a
 //! URL against `<server>/chapters/<chapter id>/` ([`adapters::image_url`]), never decoded and
 //! never a path, and fetched through the page cache like an online page: 20 MiB at most, an
-//! image content type, credentials only on the server origin, none while the server does not
-//! answer. A reference the open chapter does not show is refused before any request.
+//! image content type, nothing while the server does not answer. It carries no credentials, also
+//! to the server: the text of a chapter is not the server's own, and a `GET` can act for the
+//! user. At most four download at once, each within a minute. A reference the open chapter does not show is refused before any request.
 //!
 //! # Progress (#582)
 //!

@@ -22,7 +22,7 @@ pub use crate::domain::model::{
 };
 pub use crate::domain::offline::{Held, Links, Neighbour, Neighbours, Offline, Reach};
 pub use crate::domain::ports::{
-    ChapterManifests, DocumentFailure, DocumentFiles, DocumentRequest, DownloadedChapter,
+    Access, ChapterManifests, DocumentFailure, DocumentFiles, DocumentRequest, DownloadedChapter,
     DownloadedChapters, ImageAddresses, MAX_DOCUMENT_BYTES, PageFailure, PageFiles, PageRequest,
     PortFuture, ServerReach, TextParsing, Watcher, Watching,
 };
