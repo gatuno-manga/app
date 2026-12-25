@@ -9,17 +9,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import com.gatuno.core.ffi.ImageResource
 import com.gatuno.designsystem.R
+import com.gatuno.designsystem.image.CoreImage
 import com.gatuno.designsystem.image.currentImageLoader
 
 /** Where the request of an image is. */
@@ -36,8 +35,10 @@ private enum class ImagePhase {
  *
  * [style] is the size, the corners and the error tile of the slot; the picture is cropped to
  * fill it. While the image loads, the picture of [blurhash] shows, or a plain placeholder when
- * there is none. An image that cannot be loaded, whatever the reason, shows the error tile and
- * is not asked for again until [resource] changes.
+ * there is none. An image that cannot be loaded, whatever the reason, shows the error tile. One
+ * that got no answer loads again when the core says that the server is back; the tile stays, and
+ * nothing is said to a screen reader, until the picture is there. Any other is not asked for again
+ * until [resource] changes.
  *
  * [contentDescription] says what the picture shows; the loading and the error state are added to
  * it for a screen reader. Pass null for a decorative image, or one that a text beside it already
@@ -62,23 +63,20 @@ fun AppImage(
             ImagePhase.Failed -> ImageErrorPlaceholder(style, Modifier.matchParentSize())
             ImagePhase.Loaded -> Unit
         }
-        AsyncImage(
-            model = resource,
-            // The slot carries the description, so that it is there in every phase.
-            contentDescription = null,
-            imageLoader = loader,
-            modifier = Modifier.matchParentSize(),
-            onState = { phase = phaseOf(it) },
-            contentScale = ContentScale.Crop,
-        )
+        // The slot carries the description, so that it is there in every phase.
+        CoreImage(resource, Modifier.matchParentSize(), onState = { phase = phase.next(it) })
     }
 }
 
-private fun phaseOf(state: AsyncImagePainter.State): ImagePhase =
+/** The phase after [state]. A failed image that is asked for again stays failed until it loads. */
+private fun ImagePhase.next(state: AsyncImagePainter.State): ImagePhase =
     when (state) {
         is AsyncImagePainter.State.Success -> ImagePhase.Loaded
         is AsyncImagePainter.State.Error -> ImagePhase.Failed
-        is AsyncImagePainter.State.Empty, is AsyncImagePainter.State.Loading -> ImagePhase.Loading
+
+        is AsyncImagePainter.State.Empty, is AsyncImagePainter.State.Loading -> {
+            if (this == ImagePhase.Failed) this else ImagePhase.Loading
+        }
     }
 
 /**

@@ -107,6 +107,22 @@ impl Images {
         let command = file_of(Arc::clone(&self.inner), resource.into());
         self.gate.run_cancellable(command).await
     }
+
+    /// Waits until `resource`, whose [`Images::path`] just failed, may be asked for again: `true`
+    /// when the server answers again after a request that got no answer. `false`, at once, for an
+    /// image that was refused or whose file does not decode, and when the user changed or the core
+    /// refuses commands. Cancelling the call ends the wait.
+    pub async fn may_ask_again(&self, resource: ImageResource) -> bool {
+        let waiting = again(Arc::clone(&self.inner), resource.into());
+        self.gate.run_cancellable(waiting).await.unwrap_or(false)
+    }
+}
+
+async fn again(
+    images: Arc<gatuno_images::Images>,
+    resource: gatuno_images::ImageResource,
+) -> Result<bool, ErrorCode> {
+    Ok(images.may_ask_again(resource).await)
 }
 
 async fn file_of(

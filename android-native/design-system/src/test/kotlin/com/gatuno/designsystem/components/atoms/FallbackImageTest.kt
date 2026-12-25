@@ -15,12 +15,14 @@ import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.ImageException
 import com.gatuno.core.ffi.ImageResource
 import com.gatuno.designsystem.image.COVER
+import com.gatuno.designsystem.image.ImagePaths
 import com.gatuno.designsystem.image.ImagePathsProvider
 import com.gatuno.designsystem.image.ScriptedImagePaths
 import com.gatuno.designsystem.image.storedPicture
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
 import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -42,10 +44,10 @@ class FallbackImageTest {
     private val answer = CompletableDeferred<String>()
     private var resource: ImageResource? by mutableStateOf(COVER)
 
-    private fun show() =
+    private fun show(paths: ImagePaths = ScriptedImagePaths({ answer.await() })) =
         rule.setContent {
             GatunoTheme(ThemeChoice.Light, false) {
-                ImagePathsProvider(ScriptedImagePaths({ answer.await() }), EmptyCoroutineContext) {
+                ImagePathsProvider(paths, EmptyCoroutineContext) {
                     FallbackImage(resource, Modifier.size(96.dp)) { Text(FALLBACK) }
                 }
             }
@@ -58,6 +60,22 @@ class FallbackImageTest {
     fun an_image_that_loads_never_shows_the_fallback() {
         show()
         rule.onNodeWithText(FALLBACK).assertDoesNotExist()
+        answer.complete(storedPicture(folder.root))
+        rule.waitForIdle()
+        rule.onNodeWithText(FALLBACK).assertDoesNotExist()
+        assertNoSemanticsOfItsOwn()
+    }
+
+    @Test
+    fun an_image_that_failed_offline_replaces_the_fallback_after_the_reconnection() {
+        val paths = ScriptedImagePaths({ throw ImageException.Unreachable() }, { answer.await() })
+        show(paths)
+        rule.waitForIdle()
+        paths.reconnect()
+        rule.waitForIdle()
+        assertEquals(2, paths.asked.size)
+        rule.onNodeWithText(FALLBACK).assertExists()
+
         answer.complete(storedPicture(folder.root))
         rule.waitForIdle()
         rule.onNodeWithText(FALLBACK).assertDoesNotExist()
