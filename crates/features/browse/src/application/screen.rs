@@ -1,7 +1,8 @@
-//! The object of the books list screen: built from the query of the destination, a state a
-//! subscriber sees at once, and commands.
+//! The object of the books list screen: built from the inputs of the destination, a state a
+//! subscriber sees at once, and commands. The filter commands are in `filters`, the lists they
+//! choose from in `options` and the layout choice in `layouts`.
 //!
-//! The list is paginated by page number. Every restart (a new search or sort, a refresh, a
+//! The list is paginated by page number. Every restart (a new search, sort or filter, a refresh, a
 //! change of the sensitive-content value, a change of the session) bumps a generation; a load
 //! that finds the generation moved on, or the session scope changed, drops its answer, so an
 //! older query never replaces a newer one and an answer fetched for one user is not kept for
@@ -17,26 +18,36 @@
 use std::future::pending;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use gatuno_content::{Book, BookPage, ContentError, Loaded};
+use gatuno_content::{Book, BookPage, ContentError, Loaded, SensitiveContent};
 use gatuno_core::{RequestScope, UserId};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-use crate::domain::{Books, DEBOUNCE, Failure, Load, More, Query, Scope, Sort, State, Watcher};
+use super::layouts::{LayoutEdit, Layouts, begin_reading, change};
+use super::options::Shelves;
+use super::{filters, options};
+use crate::domain::{
+    ActiveFilter, Books, Columns, DEBOUNCE, Failure, Filter, FilterEdit, FocusRequest, Labels,
+    Launch, Layout, LayoutMode, Load, More, Opening, Query, Scope, Sort, State, Watcher,
+};
 
 /// What a screen is built over.
 #[derive(Debug, Clone)]
 pub struct Ports {
     /// The book list.
     pub books: Arc<dyn Books>,
+    /// The tag and author lists.
+    pub labels: Arc<dyn Labels>,
+    /// The layout choice of the device.
+    pub layouts: Arc<Layouts>,
     /// The scope of the session.
     pub scope: Arc<dyn Scope>,
 }
 
 /// Whether a restart keeps the books on screen until the answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Keep {
+pub(super) enum Keep {
     /// The books go at once: the query or the rule behind them changed.
     Nothing,
     /// The books stay until the first page arrives (refresh and Retry).
@@ -59,8 +70,18 @@ struct Job {
 }
 
 #[derive(Debug)]
-struct Current {
-    query: Query,
+pub(super) struct Current {
+    pub(super) query: Query,
+    /// The draft of the filter sheet, while it is open.
+    pub(super) draft: Option<Filter>,
+    /// The sensitive-content value the filter follows.
+    pub(super) rule: SensitiveContent,
+    /// The tags and the authors.
+    pub(super) shelves: Shelves,
+    /// The focus an intent asked for and the screen did not take yet.
+    pub(super) focus: Option<FocusRequest>,
+    /// The nonce of the last intent applied.
+    pub(super) applied: Option<u64>,
     /// The scope the listed books came under; `None` while there are none.
     held: Option<RequestScope>,
     /// Counts the restarts, so an answer to an older one cannot publish.
@@ -89,16 +110,17 @@ impl Current {
     fn close(&mut self) {
         self.phase = Phase::Closed;
         self.cancel_work();
+        self.shelves.cancel();
         let watches = self.watches.take();
         watches.iter().for_each(JoinHandle::abort);
     }
 }
 
 #[derive(Debug)]
-struct Shared {
-    ports: Ports,
-    runtime: Handle,
-    state: watch::Sender<State>,
+pub(super) struct Shared {
+    pub(super) ports: Ports,
+    pub(super) runtime: Handle,
+    pub(super) state: watch::Sender<State>,
     current: Mutex<Current>,
 }
 
@@ -109,30 +131,28 @@ pub struct Screen {
 }
 
 impl Screen {
-    /// A screen on `query`, loading at once on `runtime`. It returns with the state
-    /// [`Load::Loading`], before any I/O.
+    /// A screen on `opening`, loading at once on `runtime`. It returns with the state
+    /// [`Load::Loading`], before any I/O. An intent that was not applied before is part of the
+    /// first load.
     #[must_use]
-    pub fn open(ports: Ports, runtime: &Handle, query: Query) -> Self {
+    pub fn open(ports: Ports, runtime: &Handle, opening: Opening) -> Self {
         // The watchers come before the first load, so a change during it is not missed.
-        let sensitive = ports.books.sensitive_content();
-        let session = ports.scope.watch();
-        let current = Current {
-            query: query.clone(),
-            held: None,
-            generation: 0,
-            next: 1,
-            load: None,
-            debounce: None,
-            watches: None,
-            phase: Phase::Open,
+        let watchers = Watchers {
+            sensitive: ports.books.sensitive_content(),
+            session: ports.scope.watch(),
+            layout: ports.layouts.watch(),
         };
+        let current = opened(opening, ports.books.sensitive_content_now());
+        let mut state = State::opening(current.query.clone());
+        state.layout = ports.layouts.current();
+        filters::show(&mut state, &current);
         let shared = Arc::new(Shared {
             ports,
             runtime: runtime.clone(),
-            state: watch::Sender::new(State::opening(query)),
+            state: watch::Sender::new(state),
             current: Mutex::new(current),
         });
-        begin(&shared, (sensitive, session));
+        begin(&shared, watchers);
         Self { shared }
     }
 
@@ -186,6 +206,78 @@ impl Screen {
         when_open(shared, |current| retry(shared, current));
     }
 
+    /// Opens the filter sheet on a draft of the applied filter (`BOOK-C5`) and loads the tag and
+    /// author lists. While it is open it does nothing, so a rotation that draws the other sheet
+    /// keeps the draft (`BOOK-C7`). After the close of the screen it does nothing.
+    pub fn open_filters(&self) {
+        let shared = &self.shared;
+        when_open(shared, |current| filters::open(shared, current));
+    }
+
+    /// Changes the draft; the list does not follow. It does nothing with no sheet open, for a tag
+    /// or author that is not in the lists, and for a sensitive-content class while the setting
+    /// hides them.
+    pub fn edit_filter(&self, edit: &FilterEdit) {
+        let shared = &self.shared;
+        when_open(shared, |current| filters::edit(shared, current, edit));
+    }
+
+    /// The Clear command: empties the draft. The list follows on Apply.
+    pub fn clear_filters(&self) {
+        let shared = &self.shared;
+        when_open(shared, |current| filters::clear(shared, current));
+    }
+
+    /// Closes the sheet and forgets the draft.
+    pub fn cancel_filters(&self) {
+        let shared = &self.shared;
+        when_open(shared, |current| filters::cancel(shared, current));
+    }
+
+    /// The Apply command: closes the sheet and restarts from page 1 with the draft, together with
+    /// a search still waiting. A draft that asks for the same books loads nothing.
+    pub fn apply_filters(&self) {
+        let shared = &self.shared;
+        when_open(shared, |current| filters::apply(shared, current));
+    }
+
+    /// Takes one applied value out and restarts from page 1 (`BOOK-C6`). A value that is not
+    /// applied any more, such as a second tap on its chip, does nothing.
+    pub fn remove_filter(&self, active: &ActiveFilter) {
+        let shared = &self.shared;
+        when_open(shared, |current| filters::remove(shared, current, active));
+    }
+
+    /// Asks again for the tag or author lists that failed.
+    pub fn retry_options(&self) {
+        let shared = &self.shared;
+        when_open(shared, |current| options::retry_failed(shared, current));
+    }
+
+    /// Sets the layout of the device (`BOOK-C8`). The books stay.
+    pub fn set_layout(&self, mode: LayoutMode) {
+        choose_layout(&self.shared, LayoutEdit::Mode(mode));
+    }
+
+    /// Sets the column count of the device (`BOOK-C8`). The books stay.
+    pub fn set_columns(&self, columns: Columns) {
+        choose_layout(&self.shared, LayoutEdit::Columns(columns));
+    }
+
+    /// Applies a launch intent to the open list (`BOOK-C10`), once: the nonce applied last does
+    /// nothing. The search text and the filter stay.
+    pub fn launch(&self, launch: Launch) {
+        let shared = &self.shared;
+        when_open(shared, |current| relaunch(shared, current, launch));
+    }
+
+    /// The screen took the focus the intent `nonce` asked for, so it is not asked for again. The
+    /// nonce of an older intent leaves a newer request alone.
+    pub fn focus_taken(&self, nonce: u64) {
+        let shared = &self.shared;
+        when_open(shared, |current| focused(shared, current, nonce));
+    }
+
     /// Closes the object: ends its watches and drops the request in flight, and makes every
     /// later command do nothing. The state stays at what it was.
     pub fn close(&self) {
@@ -199,12 +291,36 @@ impl Drop for Screen {
     }
 }
 
+/// What the screen holds before its first load.
+fn opened(opening: Opening, rule: SensitiveContent) -> Current {
+    let launch = opening.fresh();
+    let mut query = opening.query;
+    query.sort = launch.and_then(|launch| launch.sort).unwrap_or(query.sort);
+    let mut current = Current {
+        query,
+        draft: None,
+        rule,
+        shelves: Shelves::new(),
+        focus: launch.and_then(|launch| launch.focus_request()),
+        applied: launch.map(|launch| launch.nonce).or(opening.applied),
+        held: None,
+        generation: 0,
+        next: 1,
+        load: None,
+        debounce: None,
+        watches: None,
+        phase: Phase::Open,
+    };
+    filters::follow_rule(&mut current, rule);
+    current
+}
+
 fn locked(current: &Mutex<Current>) -> MutexGuard<'_, Current> {
     current.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Runs `act` on the current query when the object takes commands.
-fn when_open(shared: &Shared, act: impl FnOnce(&mut Current)) {
+pub(super) fn when_open(shared: &Shared, act: impl FnOnce(&mut Current)) {
     let mut current = locked(&shared.current);
     if current.is_open() {
         act(&mut current);
@@ -215,18 +331,57 @@ fn close(shared: &Shared) {
     locked(&shared.current).close();
 }
 
-fn begin(
-    shared: &Arc<Shared>,
-    watchers: (
-        Watcher<gatuno_content::SensitiveContent>,
-        Watcher<Option<UserId>>,
-    ),
-) {
+/// What the screen follows besides its commands.
+#[derive(Debug)]
+struct Watchers {
+    sensitive: Watcher<SensitiveContent>,
+    session: Watcher<Option<UserId>>,
+    layout: watch::Receiver<Option<Layout>>,
+}
+
+fn begin(shared: &Arc<Shared>, watchers: Watchers) {
+    begin_reading(&shared.ports.layouts);
     when_open(shared, |current| {
-        let keeping = keep_fresh(Arc::clone(shared), watchers);
-        current.watches = Some(shared.runtime.spawn(keeping));
+        let following = follow(Arc::clone(shared), watchers);
+        current.watches = Some(shared.runtime.spawn(following));
         spawn_load(shared, current, 1);
     });
+}
+
+fn choose_layout(shared: &Shared, edit: LayoutEdit) {
+    when_open(shared, |_| {
+        change(&shared.ports.layouts, edit);
+        draw_layout(shared);
+    });
+}
+
+fn draw_layout(shared: &Shared) {
+    let layout = shared.ports.layouts.current();
+    shared.state.send_if_modified(|state| {
+        let before = std::mem::replace(&mut state.layout, layout);
+        before != layout
+    });
+}
+
+fn focused(shared: &Shared, current: &mut Current, nonce: u64) {
+    if current.focus.is_some_and(|focus| focus.nonce == nonce) {
+        current.focus = None;
+        filters::redraw(shared, current);
+    }
+}
+
+fn relaunch(shared: &Arc<Shared>, current: &mut Current, launch: Launch) {
+    if current.applied == Some(launch.nonce) {
+        return;
+    }
+    current.applied = Some(launch.nonce);
+    current.focus = launch.focus_request().or(current.focus);
+    let sort = launch.sort.unwrap_or(current.query.sort);
+    if sort == current.query.sort {
+        filters::redraw(shared, current);
+    } else {
+        resort(shared, current, sort);
+    }
 }
 
 fn search(shared: &Arc<Shared>, current: &mut Current, text: &str) {
@@ -291,14 +446,13 @@ fn prepare(shared: &Shared, current: &mut Current, keep: Keep) {
     if keep == Keep::Nothing {
         current.held = None;
     }
-    let query = current.query.clone();
-    shared
-        .state
-        .send_modify(|state| restarted(state, query, keep));
+    shared.state.send_modify(|state| {
+        filters::show(state, current);
+        restarted(state, keep);
+    });
 }
 
-fn restarted(state: &mut State, query: Query, keep: Keep) {
-    state.query = query;
+fn restarted(state: &mut State, keep: Keep) {
     if keep == Keep::Nothing || state.books.is_empty() {
         state.books.clear();
         state.total = 0;
@@ -309,7 +463,7 @@ fn restarted(state: &mut State, query: Query, keep: Keep) {
 }
 
 /// Loads the first page of the query again.
-fn restart(shared: &Arc<Shared>, current: &mut Current, keep: Keep) {
+pub(super) fn restart(shared: &Arc<Shared>, current: &mut Current, keep: Keep) {
     prepare(shared, current, keep);
     spawn_load(shared, current, 1);
 }
@@ -327,7 +481,7 @@ async fn load(shared: Arc<Shared>, job: Job) {
     let request = job.query.page(job.page);
     let asked = shared.ports.scope.current();
     let answer = Box::pin(shared.ports.books.page(&request)).await;
-    // Read before the lock is taken. A change after this is told by the watcher of `keep_fresh`.
+    // Read before the lock is taken. A change after this is told by the watcher of `follow`.
     let scopes = Scopes {
         asked,
         now: shared.ports.scope.current(),
@@ -353,17 +507,17 @@ fn due(shared: &Arc<Shared>, current: &mut Current, generation: u64) {
 
 type Answer = Result<Loaded<BookPage>, ContentError>;
 
-/// The scope of the session when a page was asked for, and when its answer came.
+/// The scope of the session when something was asked for, and when its answer came.
 #[derive(Debug)]
-struct Scopes {
-    asked: RequestScope,
-    now: RequestScope,
+pub(super) struct Scopes {
+    pub(super) asked: RequestScope,
+    pub(super) now: RequestScope,
 }
 
 impl Scopes {
     /// Whether the answer, and the books `held` it would join or replace, are all of the session
     /// as it is now.
-    fn agree(&self, held: Option<&RequestScope>) -> bool {
+    pub(super) fn agree(&self, held: Option<&RequestScope>) -> bool {
         self.asked.is_current(&self.now) && held.is_none_or(|held| held.is_current(&self.now))
     }
 }
@@ -430,22 +584,48 @@ fn reject(shared: &Shared, page: u32, failure: Failure) {
     shared.state.send_modify(|state| state.load = load);
 }
 
-/// Reloads from page 1 whenever the sensitive-content value or the signed-in user changes
-/// (`BOOK-C9`, and the session scope of the screen). The books go at once: they were fetched under the old
-/// rule or for the old user.
-async fn keep_fresh(
-    shared: Arc<Shared>,
-    (mut sensitive, mut session): (
-        Watcher<gatuno_content::SensitiveContent>,
-        Watcher<Option<UserId>>,
-    ),
-) {
+/// What changed outside the screen.
+#[derive(Debug)]
+enum Change {
+    /// The sensitive-content value.
+    Rule(SensitiveContent),
+    /// The signed-in user.
+    User,
+    /// The layout choice: it was read, or another screen changed it.
+    Layout,
+}
+
+/// Follows the watchers until the screen ends it.
+async fn follow(shared: Arc<Shared>, mut watchers: Watchers) {
     loop {
-        tokio::select! {
-            _ = never_ends(&mut sensitive) => {}
-            _ = never_ends(&mut session) => {}
-        }
-        when_open(&shared, |current| restart(&shared, current, Keep::Nothing));
+        let change = next_change(&mut watchers).await;
+        when_open(&shared, |current| react(&shared, current, &change));
+    }
+}
+
+async fn next_change(watchers: &mut Watchers) -> Change {
+    tokio::select! {
+        rule = never_ends(&mut watchers.sensitive) => Change::Rule(rule),
+        _ = never_ends(&mut watchers.session) => Change::User,
+        () = layout_changed(&mut watchers.layout) => Change::Layout,
+    }
+}
+
+/// Reloads from page 1 when the sensitive-content value or the signed-in user changed
+/// (`BOOK-C9`, and the session scope of the screen). The books go at once: they were fetched
+/// under the old rule or for the old user.
+fn react(shared: &Arc<Shared>, current: &mut Current, change: &Change) {
+    match change {
+        Change::Rule(rule) => filters::follow_rule(current, *rule),
+        Change::User => options::change_user(shared, current),
+        Change::Layout => return draw_layout(shared),
+    }
+    restart(shared, current, Keep::Nothing);
+}
+
+async fn layout_changed(layout: &mut watch::Receiver<Option<Layout>>) {
+    if layout.changed().await.is_err() {
+        pending::<()>().await;
     }
 }
 

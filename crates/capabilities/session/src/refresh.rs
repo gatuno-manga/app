@@ -130,7 +130,8 @@ impl Flights {
 
 impl Session {
     /// Refreshes the tokens. Concurrent callers share one refresh; the new tokens are saved
-    /// before any caller returns.
+    /// before any caller returns. When a sign-in replaces the tokens during the refresh, its
+    /// answer is dropped and the result is `Ok`: the session holds the tokens of the sign-in.
     ///
     /// # Errors
     /// [`RefreshError`]: `Transient` keeps the tokens, `SessionEnded` is reported through

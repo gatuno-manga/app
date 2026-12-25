@@ -49,8 +49,7 @@ pub trait Records: Send + Sync + fmt::Debug {
     fn all(&self) -> Result<Vec<Record>, StoreFailure>;
 
     /// Writes the record whole, under its own owner, its files with it. A chapter keeps its place
-    /// in the queue. A chapter has one record on the device: the one of another owner is
-    /// replaced, since the files on disk are the chapter's and not the owner's.
+    /// in the queue, and the record another owner has of it is left alone (#765).
     ///
     /// # Errors
     /// [`StoreFailure`] when the store could not write it.

@@ -8,7 +8,7 @@ use std::pin::Pin;
 use gatuno_content::{ContentError, DocumentFormat, Loaded, Manifest};
 use gatuno_core::{ChapterId, ErrorCode};
 
-use crate::domain::{Document, ParseError, TextFormat};
+use crate::domain::{Document, ImageSource, ParseError, TextFormat};
 
 use crate::domain::offline::{Held, Reach};
 
@@ -68,6 +68,15 @@ pub trait ChapterManifests: Send + Sync + fmt::Debug {
     ) -> PortFuture<'port, Result<Loaded<Manifest>, ContentError>>;
 }
 
+/// How the download of a page shares the client with the others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Pace {
+    /// It starts at once: a page of the list the api gave.
+    Free,
+    /// A few at once, each with a deadline: an image of a text, which can name any number.
+    Limited,
+}
+
 /// A page asked of the page cache.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageRequest {
@@ -75,6 +84,16 @@ pub struct PageRequest {
     pub resource_id: String,
     /// Where the page is: a path of the server or a full URL.
     pub source: String,
+    /// How its download shares the client with the others.
+    pub pace: Pace,
+}
+
+/// Where an image of a text chapter is, from the reference the chapter wrote (#785).
+pub trait ImageAddresses: Send + Sync + fmt::Debug {
+    /// The request for `source`, written in the text of `chapter`: a full URL, resolved as a URL
+    /// and never decoded, at [`Pace::Limited`]. `None` when there is no server, or the reference
+    /// is not one to fetch.
+    fn address(&self, chapter: &ChapterId, source: &ImageSource) -> Option<PageRequest>;
 }
 
 /// Why the page cache gave no file.

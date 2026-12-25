@@ -25,6 +25,7 @@ use super::{
 use crate::gate::Gate;
 
 const ONE: &str = "c0000000-0000-4000-8000-000000000001";
+const TEXT: &str = "c0000000-0000-4000-8000-000000000002";
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\npixels";
 
 /// A secret store with nothing in it.
@@ -65,6 +66,12 @@ fn server(sent: &SentRequest) -> ReplyFuture {
         let body = serde_json_body();
         return reply(StatusCode::OK, "application/json", Bytes::from(body));
     }
+    if route == format!("/chapters/{TEXT}") {
+        return reply(StatusCode::OK, "application/json", Bytes::from(text_body()));
+    }
+    if route == format!("/chapters/{TEXT}/a%20b.png") {
+        return reply(StatusCode::OK, "image/png", Bytes::from_static(PNG));
+    }
     if route.starts_with("/pages/") {
         return reply(StatusCode::OK, "image/png", Bytes::from_static(PNG));
     }
@@ -75,6 +82,12 @@ fn serde_json_body() -> String {
     let pages = r#"[{"id":0,"index":0,"path":"/pages/a.png","metadata":{"width":800,"height":1200,"blurHash":"LEHV6n"}},{"id":1,"index":1,"path":"/pages/b.png"}]"#;
     format!(
         r#"{{"data":{{"id":"{ONE}","bookId":"123e4567-e89b-12d3-a456-426614174001","title":"One","index":1,"languageCode":"pt-BR","contentType":"image","scrapingStatus":"ready","pages":{pages}}},"meta":null,"links":null}}"#
+    )
+}
+
+fn text_body() -> String {
+    format!(
+        r#"{{"data":{{"id":"{TEXT}","bookId":"123e4567-e89b-12d3-a456-426614174001","title":"Two","index":2,"languageCode":"pt-BR","contentType":"text","scrapingStatus":"ready","content":"![a](a%20b.png)","contentFormat":"markdown"}},"meta":null,"links":null}}"#
     )
 }
 
@@ -366,4 +379,31 @@ fn the_body_of_a_chapter_and_the_document_errors_map_to_their_own_variants() {
     for (inner, mapped) in errors {
         assert_eq!(ReaderDocumentError::from(inner), mapped);
     }
+}
+
+#[test]
+fn an_image_of_the_text_is_a_file_and_another_reference_is_out_of_range() {
+    use gatuno_reader::domain::ImageSource;
+    let (runtime, directory) = (runtime(), TempDir::new().unwrap());
+    let reader = wired(&runtime, &directory, Gate::new(runtime.handle().clone()));
+    let screen = reader.open(ChapterId::new(TEXT).unwrap(), None).unwrap();
+    loaded(&runtime, || screen.state().unwrap());
+    let (shown, other) = (
+        ImageSource::new("a%20b.png").unwrap(),
+        ImageSource::new("b.png").unwrap(),
+    );
+    let file = runtime.block_on(screen.image_file(shown.clone())).unwrap();
+    assert_eq!(std::fs::read(&file).unwrap(), PNG);
+    let refused = runtime.block_on(screen.image_file(other));
+    assert_eq!(refused, Err(ReaderPageError::OutOfRange));
+    std::fs::remove_file(&file).unwrap();
+    runtime
+        .block_on(screen.report_image_missing(shown.clone()))
+        .unwrap();
+    let again = runtime.block_on(screen.image_file(shown.clone())).unwrap();
+    assert!(std::path::Path::new(&again).exists());
+    runtime
+        .block_on(screen.report_image_undecodable(shown))
+        .unwrap();
+    assert!(!std::path::Path::new(&again).exists());
 }

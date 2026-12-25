@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use gatuno_core::{ServerOrigin, UserId};
 use gatuno_session::{
-    AuthState, Clock, Owner, RefreshError, RefreshOutcome, RefreshPort, RefreshedTokens,
-    SecretStoreError, Session, TestAuth, TestWiring, Token,
+    AuthState, Clock, Credentials, Owner, RefreshError, RefreshOutcome, RefreshPort,
+    RefreshedTokens, SecretStoreError, Session, TestAuth, TestWiring, Token,
 };
 use gatuno_testkit::{FakeSecretStore, block_on};
 use tokio::sync::Notify;
@@ -297,4 +297,59 @@ fn a_refused_result_after_a_sign_out_does_not_report_session_ended() {
     .expect("setup");
     assert_eq!(result, Err(RefreshError::SignedOut));
     assert_eq!(session.session_ended().current(), 0);
+}
+
+/// An unsigned token for another user with no roles.
+const OTHER_ACCESS: &str = "eyJhbGciOiJub25lIn0.eyJzdWIiOiIyMjNlNDU2Ny1lODliLTEyZDMtYTQ1Ni00MjY2MTQxNzQwMDAiLCJyb2xlcyI6W119.sig";
+
+/// The result of a refresh, the access token held after it, the refresh token stored after it and
+/// how many times the session ended.
+type Aftermath = (Result<(), RefreshError>, Option<Token>, Option<String>, u64);
+
+/// Starts a refresh for `USER`, signs in with `access` while it is in flight, then lets the port
+/// answer `outcome`.
+async fn sign_in_during_a_refresh(
+    access: &str,
+    outcome: RefreshOutcome,
+) -> Result<Aftermath, Box<dyn Error>> {
+    let world = World::new()?;
+    let port = ScriptedPort::new(vec![outcome], Gate::Held);
+    let session = world.session(&port, (100, 0))?;
+    let signing_in = async {
+        port.entered.notified().await;
+        let (access, refresh) = (Token::new(access), Token::new("of the sign-in"));
+        let stored = session.store_sign_in(Credentials::new(world.origin.clone(), access, refresh));
+        port.release.notify_one();
+        stored
+    };
+    let (result, stored) = tokio::join!(session.refresh(), signing_in);
+    stored?;
+    let held = session.access_token_for(&world.origin);
+    let ended = session.session_ended().current();
+    Ok((result, held, world.stored_refresh()?, ended))
+}
+
+/// The tokens of the sign-in stand, in memory and in the store, and the session goes on.
+fn assert_the_sign_in_stands(access: &str) {
+    let stands = (
+        Ok(()),
+        Some(Token::new(access)),
+        Some("of the sign-in".to_owned()),
+        0,
+    );
+    for outcome in [renewed(), RefreshOutcome::Refused] {
+        let seen = block_on(sign_in_during_a_refresh(access, outcome));
+        assert_eq!(seen.ok().and_then(Result::ok).as_ref(), Some(&stands));
+    }
+}
+
+#[test]
+fn a_refresh_that_answers_after_another_user_signed_in_is_dropped() {
+    assert_the_sign_in_stands(OTHER_ACCESS);
+}
+
+/// `renewed` issues the same access token; the refresh token tells the two apart.
+#[test]
+fn a_refresh_that_answers_after_the_same_user_signed_in_again_is_dropped() {
+    assert_the_sign_in_stands(NEW_ACCESS);
 }
