@@ -449,6 +449,16 @@ fn authentication_wiring(built: &Capabilities) -> gatuno_authentication::Wiring 
     }
 }
 
+/// What browse is built over: `content`, the session whose scope the list is held under, and the
+/// runtime its screens load on. `build` runs inside the runtime, so the handle is the current one.
+fn browse_wiring(built: &Capabilities, domains: &Domains) -> gatuno_browse::Wiring {
+    gatuno_browse::Wiring {
+        content: domains.content.inner(),
+        session: built.session.inner(),
+        runtime: Handle::current(),
+    }
+}
+
 /// What the home is built over: `content`, `progress`, the session and the client, and the
 /// runtime its screens load on. `build` runs inside the runtime, so the handle is the current one.
 fn home_wiring(built: &Capabilities, domains: &Domains) -> gatuno_home::Wiring {
@@ -607,7 +617,10 @@ fn features(
         settings: Arc::new(settings::Settings::build(gate("settings"))),
         app_lock: Arc::new(app_lock::AppLock::build(gate("app_lock"))),
         home: Arc::new(home::Home::build(gate("home"), home_wiring(built, domains))),
-        browse: Arc::new(browse::Browse::build(gate("browse"))),
+        browse: Arc::new(browse::Browse::build(
+            gate("browse"),
+            browse_wiring(built, domains),
+        )),
         book_details: Arc::new(book_details::BookDetails::build(gate("book_details"))),
         reader: Arc::new(reader::Reader::build(
             gate("reader"),
