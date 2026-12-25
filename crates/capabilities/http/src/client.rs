@@ -205,7 +205,7 @@ impl Http {
     /// Runs a request. The generation and user are read when it starts; a result of an older
     /// session is dropped, success or failure.
     pub(crate) async fn execute(&self, spec: Spec) -> Result<Response, HttpError> {
-        let scope = self.session.scope();
+        let scope = self.scope_for(&spec)?;
         let outcome = within(spec.deadline, exchange(self, spec, &scope)).await;
         self.ensure_current(&scope)?;
         outcome
@@ -214,7 +214,7 @@ impl Http {
     /// Runs a request and returns as soon as the head of the answer is in. The session scope is
     /// read when it starts, and the body is checked against it chunk by chunk.
     pub(crate) async fn execute_stream(&self, spec: Spec) -> Result<Download, HttpError> {
-        let scope = self.session.scope();
+        let scope = self.scope_for(&spec)?;
         let outcome = within(spec.deadline, open_exchange(self, spec, &scope)).await;
         self.ensure_current(&scope)?;
         outcome.map(|opened| Download::new(opened, Arc::clone(&self.session), scope))
@@ -238,6 +238,16 @@ impl Http {
         self.server_of(url)
             .into_iter()
             .for_each(|_| self.link.monitor.observe(reply));
+    }
+
+    /// The session a request starts in, if it is one the caller takes.
+    fn scope_for(&self, spec: &Spec) -> Result<RequestScope, HttpError> {
+        let now = self.session.scope();
+        let wanted = spec.scope.as_ref();
+        wanted
+            .is_none_or(|wanted| wanted.is_current(&now))
+            .then_some(now)
+            .ok_or(HttpError::Stale)
     }
 
     fn ensure_current(&self, scope: &RequestScope) -> Result<(), HttpError> {
@@ -562,8 +572,9 @@ struct Opening {
 async fn follow_open(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<Opening, HttpError> {
     let mut hop = first_hop(http, spec)?;
     for _redirect in 0..=MAX_REDIRECTS {
-        http.ensure_current(scope)?;
         let (sent, bearer) = http.sent_by(&hop, spec.credentials)?;
+        // After the token was read, so the token of a later user is never sent for this one.
+        http.ensure_current(scope)?;
         let bearer = bearer.filter(|_| http.retriable(&hop.url));
         let reply = http.link.transport.open(sent, spec.timeouts).await;
         http.observe(
@@ -607,8 +618,9 @@ fn finish_open(opened: Opened) -> Result<Opened, HttpError> {
 async fn follow(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<Landed, HttpError> {
     let mut hop = first_hop(http, spec)?;
     for _redirect in 0..=MAX_REDIRECTS {
-        http.ensure_current(scope)?;
         let (sent, bearer) = http.sent_by(&hop, spec.credentials)?;
+        // After the token was read, so the token of a later user is never sent for this one.
+        http.ensure_current(scope)?;
         // Only a 401 of a retriable URL is worth a refresh.
         let bearer = bearer.filter(|_| http.retriable(&hop.url));
         let reply = http.link.transport.send_within(sent, limits_of(spec)).await;

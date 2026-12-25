@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use crate::common::{
     ADA, Rig, Script, answered, challenge_token, challenged, created, mfa, mount, pending, refusal,
-    refused, run, run_paused, scripted, settle, signing_in, tokens,
+    refused, run, run_paused, scripted, settle, sign_in_as, signing_in, tokens,
 };
 
 const CODE: &str = "123456";
@@ -214,6 +214,8 @@ fn each_other_refusal_of_the_server_has_its_failure() {
         ),
         (refused(500, "x"), other(server)),
         (refused(504, "x"), other(Failure::NoAnswer)),
+        // A 401 that is not about the code or the challenge.
+        (refused(401, "Something new"), other(Failure::Unexpected)),
         // Not the api: a portal in between.
         ((401, portal.clone()), other(Failure::Unexpected)),
         ((201, portal), other(Failure::Unexpected)),
@@ -343,6 +345,22 @@ fn a_screen_opened_after_the_time_is_expired_from_the_start() {
         assert_eq!(screen.state(), ChallengeState::ended(EXPIRED));
         assert!(rig.auth.open_sign_in().take_notice().is_some());
         assert_eq!(rig.auth.challenge(), Challenge::Missing);
+    });
+}
+
+#[test]
+fn a_sign_out_clears_the_notice() {
+    run_paused(async {
+        let (rig, mut script) = scripted();
+        sign_in_as(&rig, ADA);
+        let challenge = (201, mfa(&challenge_token("one")));
+        answered(&rig, &mut script, challenge).await;
+        let screen = rig.auth.open_mfa_challenge();
+        let expired = refused(401, "Invalid MFA challenge token");
+        assert_eq!(verified(&screen, &mut script, expired).await, EXPIRED);
+        rig.session.detach();
+        settle().await;
+        assert_eq!(rig.auth.open_sign_in().take_notice(), None);
     });
 }
 

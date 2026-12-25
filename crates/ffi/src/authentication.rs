@@ -181,9 +181,9 @@ impl SignInScreen {
     ///
     /// The code of the gate, when the core refuses every command.
     pub fn finish(&self) -> Result<(), ErrorCode> {
-        self.gate.enter()?;
+        // First: a refused gate must not keep a secret in memory.
         self.screen.close();
-        Ok(())
+        self.gate.enter()
     }
 }
 
@@ -256,9 +256,9 @@ impl SignUpScreen {
     ///
     /// The code of the gate, when the core refuses every command.
     pub fn finish(&self) -> Result<(), ErrorCode> {
-        self.gate.enter()?;
+        // First: a refused gate must not keep a secret in memory.
         self.screen.close();
-        Ok(())
+        self.gate.enter()
     }
 }
 
@@ -690,9 +690,9 @@ impl MfaChallengeScreen {
     ///
     /// The code of the gate, when the core refuses every command.
     pub fn finish(&self) -> Result<(), ErrorCode> {
-        self.gate.enter()?;
+        // First: a refused gate must not keep a secret in memory.
         self.screen.close();
-        Ok(())
+        self.gate.enter()
     }
 }
 
@@ -833,7 +833,7 @@ impl MfaSettingsScreen {
         Ok(())
     }
 
-    /// Ends the request that runs and wipes the secret and the codes; every later command does
+    /// Ends the request that runs and wipes the secret and the codes, also when it fails; every later command does
     /// nothing. The server may still do what it was asked. Not named `close`: that would collide
     /// with `close()` of the generated `Disposable` in Kotlin.
     ///
@@ -841,9 +841,9 @@ impl MfaSettingsScreen {
     ///
     /// The code of the gate, when the core refuses every command.
     pub fn finish(&self) -> Result<(), ErrorCode> {
-        self.gate.enter()?;
+        // First: a refused gate must not keep a secret in memory.
         self.screen.close();
-        Ok(())
+        self.gate.enter()
     }
 }
 
@@ -1009,6 +1009,9 @@ pub enum MfaSettingsFailure {
     NotSignedIn,
     /// A wrong code, or one that was used before.
     WrongCode,
+    /// The second factor is on and nobody has seen its backup codes, because the answer with them
+    /// was lost: the user reconfigures it.
+    CodesNotSeen,
     /// Any other failure, never `InvalidCredentials`.
     Other {
         /// Why.
@@ -1021,6 +1024,7 @@ impl From<model::MfaFailure> for MfaSettingsFailure {
         match failure {
             model::MfaFailure::NotSignedIn => Self::NotSignedIn,
             model::MfaFailure::WrongCode => Self::WrongCode,
+            model::MfaFailure::CodesNotSeen => Self::CodesNotSeen,
             model::MfaFailure::Other(failure) => Self::Other {
                 failure: failure.into(),
             },

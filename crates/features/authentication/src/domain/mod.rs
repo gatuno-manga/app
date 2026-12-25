@@ -21,8 +21,8 @@ pub use crate::domain::input::{
 pub use crate::domain::ports::{Attempt, Entered, Entrance, Landing, PortFuture};
 pub use crate::domain::secret::Secrets;
 pub use crate::domain::settings::{
-    BackupCodes, Changes, MfaActivity, MfaFailure, MfaPhase, MfaSettingsState, SetupKey,
-    TotpStatus, Visit, Visitors,
+    BackupCodes, Changes, Confirmation, MfaActivity, MfaFailure, MfaPhase, MfaSettingsState,
+    SetupKey, TotpStatus, Visit, Visitors,
 };
 pub use crate::domain::state::{
     Activity, Failure, SignInOutcome, SignInState, SignUpOutcome, SignUpState,

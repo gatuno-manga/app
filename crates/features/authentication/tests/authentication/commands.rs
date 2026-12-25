@@ -57,7 +57,7 @@ fn slow() -> Slow {
     let config = Config::new(Arc::clone(&session), Some(server), "device-1");
     let (http, script) = scripted_client(config);
     Slow {
-        auth: built(&session, http),
+        auth: built(&session, Arc::new(http)),
         session,
         store,
         script,

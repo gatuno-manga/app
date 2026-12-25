@@ -6,11 +6,13 @@ use tokio::runtime::Handle;
 use tokio::sync::watch;
 use zeroize::Zeroize as _;
 
-use crate::application::form::Form;
+use crate::application::form::{Form, Shows};
 use crate::application::sealed::Sealed;
 use crate::domain::{
     Account, Attempt, Entered, Entrance, Failure, Notice, SignInInput, SignInOutcome, SignInState,
 };
+
+impl Shows for SignInState {}
 
 /// One sign-in screen. Dropping it closes it.
 #[derive(Debug)]

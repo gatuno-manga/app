@@ -60,8 +60,21 @@ pub enum MfaFailure {
     NotSignedIn,
     /// The code is wrong, or was used before.
     WrongCode,
+    /// The second factor is on, and the answer with its backup codes never came: nobody has seen
+    /// them. Reconfiguring makes new ones.
+    CodesNotSeen,
     /// Any other failure; never [`Failure::InvalidCredentials`].
     Other(Failure),
+}
+
+/// Whether an earlier confirmation of the set-up may have worked with nobody seeing the backup
+/// codes. It is remembered until the status or new codes settle it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Confirmation {
+    /// No.
+    Settled,
+    /// Its answer was lost or not understood.
+    InDoubt,
 }
 
 impl MfaFailure {
@@ -71,15 +84,18 @@ impl MfaFailure {
     /// with a code never does (`AUTH-C17`).
     #[must_use]
     pub const fn leaves_doubt(self) -> bool {
-        match self {
+        self.may_have_worked() || self.is_access() || matches!(self, Self::Other(Failure::Rejected))
+    }
+
+    /// Whether the server may have done what it was asked.
+    #[must_use]
+    pub const fn may_have_worked(self) -> bool {
+        matches!(
+            self,
             Self::Other(
-                Failure::NoAnswer
-                | Failure::Unexpected
-                | Failure::Rejected
-                | Failure::Failed(ErrorCode::ServerError),
-            ) => true,
-            other => other.is_access(),
-        }
+                Failure::NoAnswer | Failure::Unexpected | Failure::Failed(ErrorCode::ServerError)
+            )
+        )
     }
 
     /// Whether the server refused the access token, so it did nothing.
@@ -100,6 +116,9 @@ pub struct MfaSettingsState {
     pub code_error: Option<CodeError>,
     /// Why the last command failed. It stays until the next one; a retry keeps it while it runs.
     pub failure: Option<MfaFailure>,
+    /// What is remembered of an earlier confirmation. The screen does not need it: when it
+    /// matters the failure is [`MfaFailure::CodesNotSeen`].
+    pub confirmation: Confirmation,
 }
 
 impl MfaSettingsState {
@@ -111,6 +130,7 @@ impl MfaSettingsState {
             activity: MfaActivity::Idle,
             code_error: None,
             failure: None,
+            confirmation: Confirmation::Settled,
         }
     }
 
@@ -137,6 +157,13 @@ impl MfaSettingsState {
     #[must_use]
     pub const fn failed(mut self, failure: MfaFailure) -> Self {
         self.failure = Some(failure);
+        self
+    }
+
+    /// This state remembering `confirmation`.
+    #[must_use]
+    pub const fn recalling(mut self, confirmation: Confirmation) -> Self {
+        self.confirmation = confirmation;
         self
     }
 

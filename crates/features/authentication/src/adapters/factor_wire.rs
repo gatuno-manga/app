@@ -21,6 +21,13 @@ use crate::domain::{
 const BAD_CHALLENGE: &str = "Invalid MFA challenge token";
 /// What a 401 says when the account of the challenge was deleted.
 const NO_USER: &str = "User not found";
+/// What a 401 says of a code that is wrong or was used before. Any other text is not about the
+/// code (`Failed to decrypt MFA secret`), and another code would not help.
+const BAD_CODES: [&str; 3] = [
+    "Invalid MFA code",
+    "Invalid MFA verification code",
+    "TOTP code already used",
+];
 /// What the guard of a signed-in route says of an access token it refuses (`JwtAuthGuard`).
 const BAD_ACCESS: &str = "Unauthorized";
 /// How an authenticator link starts. The shell opens the link, so nothing else is taken.
@@ -73,17 +80,17 @@ fn refusal_of(response: &Response) -> Option<Refusal> {
     let said: Said = serde_json::from_slice(response.body()).ok()?;
     match (status, said.message) {
         (400, Value::Array(_)) => Some(Refusal::Code),
-        (401, Value::String(text)) => Some(refused(&text)),
+        (401, Value::String(text)) => refused(&text),
         _ => None,
     }
 }
 
-fn refused(text: &str) -> Refusal {
+fn refused(text: &str) -> Option<Refusal> {
     match text {
-        BAD_ACCESS => Refusal::Access,
-        NO_USER => Refusal::Challenge,
-        _ if text.starts_with(BAD_CHALLENGE) => Refusal::Challenge,
-        _ => Refusal::Code,
+        BAD_ACCESS => Some(Refusal::Access),
+        NO_USER => Some(Refusal::Challenge),
+        _ if text.starts_with(BAD_CHALLENGE) => Some(Refusal::Challenge),
+        _ => BAD_CODES.contains(&text).then_some(Refusal::Code),
     }
 }
 
@@ -101,19 +108,23 @@ pub(super) fn login_in(
     }
 }
 
-/// A 2xx answer to a request of the settings page that `read` understands. A 401 that is not
-/// about a code is about the access token.
-fn answered<T>(response: Response, read: fn(&[u8]) -> Option<T>) -> Result<T, Failure> {
-    let response = accepted(response, Failure::Failed(ErrorCode::Unauthorized))?;
-    read(response.body()).ok_or(Failure::Unexpected)
+const NO_ACCESS: Failure = Failure::Failed(ErrorCode::Unauthorized);
+
+/// A 2xx answer to a request of the settings page with no code. `read` understands it. Its 401 is
+/// about the access token.
+fn answered<T>(response: Response, read: fn(&[u8]) -> Option<T>) -> Result<T, MfaFailure> {
+    let response = accepted(response, NO_ACCESS).map_err(MfaFailure::Other)?;
+    read(response.body()).ok_or(MfaFailure::Other(Failure::Unexpected))
 }
 
-/// [`answered`] for a request with a code.
+/// [`answered`] for a request with a code, whose 401 is about what it says.
 fn answered_to_code<T>(response: Response, read: fn(&[u8]) -> Option<T>) -> Result<T, MfaFailure> {
-    if refusal_of(&response) == Some(Refusal::Code) {
-        return Err(MfaFailure::WrongCode);
+    match (response.status().as_u16(), refusal_of(&response)) {
+        (_, Some(Refusal::Code)) => Err(MfaFailure::WrongCode),
+        (_, Some(Refusal::Access)) => Err(MfaFailure::Other(NO_ACCESS)),
+        (401, _) => Err(MfaFailure::Other(Failure::Unexpected)),
+        _ => answered(response, read),
     }
-    answered(response, read).map_err(MfaFailure::Other)
 }
 
 #[derive(Deserialize)]
@@ -137,7 +148,7 @@ fn read_status(body: &[u8]) -> Option<TotpStatus> {
 
 /// What the answer to `status` says.
 pub(super) fn status_in(response: Response) -> Result<TotpStatus, MfaFailure> {
-    answered(response, read_status).map_err(MfaFailure::Other)
+    answered(response, read_status)
 }
 
 #[derive(Deserialize)]
@@ -158,7 +169,7 @@ fn read_setup(body: &[u8]) -> Option<SetupKey> {
 
 /// What the answer to `setup` says.
 pub(super) fn setup_in(response: Response) -> Result<SetupKey, MfaFailure> {
-    answered(response, read_setup).map_err(MfaFailure::Other)
+    answered(response, read_setup)
 }
 
 #[derive(Deserialize)]

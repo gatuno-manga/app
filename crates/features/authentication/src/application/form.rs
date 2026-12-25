@@ -51,6 +51,14 @@ impl Work {
     }
 }
 
+/// What a form shows.
+pub(super) trait Shows: Clone + Default + Send + Sync {
+    /// Whether nothing is left to submit, so the state stays.
+    fn is_over(&self) -> bool {
+        false
+    }
+}
+
 /// The state of a form and its running submit.
 #[derive(Debug)]
 pub(super) struct Form<S> {
@@ -58,7 +66,7 @@ pub(super) struct Form<S> {
     work: Mutex<Work>,
 }
 
-impl<S: Clone + Default + Send + Sync> Form<S> {
+impl<S: Shows> Form<S> {
     pub(super) fn new() -> Self {
         Self::starting_at(S::default())
     }
@@ -85,15 +93,21 @@ impl<S: Clone + Default + Send + Sync> Form<S> {
         self.work.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Shows `state` for a form that was not sent, unless a submit runs or the screen is gone.
+    /// Whether a submit may start. The state changes under the lock of `work` only, so it stays
+    /// true while the caller holds it.
+    fn is_ready(&self, work: &Work) -> bool {
+        work.phase == Phase::Idle && !self.state.borrow().is_over()
+    }
+
+    /// Shows `state` for a form that was not sent, unless a submit runs, the form is over or the screen is gone.
     pub(super) fn refuse(&self, state: S) {
         let work = self.work();
-        let idle = work.phase == Phase::Idle;
+        let idle = self.is_ready(&work);
         idle.then(|| self.state.send_replace(state));
         drop(work);
     }
 
-    /// Shows `busy` and runs `submit`, unless a submit runs or the screen is gone. `submit`
+    /// Shows `busy` and runs `submit`, unless a submit runs, the form is over or the screen is gone. `submit`
     /// ends with [`Form::settle`].
     pub(super) fn start(
         &self,
@@ -101,7 +115,7 @@ impl<S: Clone + Default + Send + Sync> Form<S> {
         (busy, submit): (S, impl Future<Output = ()> + Send + 'static),
     ) {
         let mut work = self.work();
-        let idle = work.phase == Phase::Idle;
+        let idle = self.is_ready(&work);
         idle.then(|| self.state.send_replace(busy));
         idle.then(|| runtime.spawn(submit).abort_handle())
             .into_iter()

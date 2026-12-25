@@ -104,7 +104,8 @@ impl MfaSettings {
 
     /// Leaves the set-up: the secret is wiped and the status is read again. While the set-up is
     /// being confirmed it does nothing: the second factor could be on with backup codes nobody
-    /// saw.
+    /// saw. When that did happen, after a lost answer, the status says so
+    /// ([`MfaFailure::CodesNotSeen`](crate::domain::MfaFailure::CodesNotSeen)).
     pub fn cancel_setup(&self) {
         self.page
             .command(|visit, state| leave(visit, state, MfaPhase::Setup));
@@ -141,7 +142,7 @@ impl Drop for MfaSettings {
 fn again(visit: Arc<dyn Visit>, state: MfaSettingsState) -> Plan<impl Job> {
     let busy = state.doing(MfaActivity::Loading);
     match state.phase {
-        MfaPhase::Unavailable => Plan::Run(busy, jobs::load(visit)),
+        MfaPhase::Unavailable => Plan::Run(busy, jobs::load(visit, state.confirmation)),
         _ => Plan::Ignore,
     }
 }
@@ -156,17 +157,19 @@ fn set_up(visit: Arc<dyn Visit>, state: MfaSettingsState) -> Plan<impl Job> {
 
 fn leave(visit: Arc<dyn Visit>, state: MfaSettingsState, phase: MfaPhase) -> Plan<impl Job> {
     if state.phase == phase {
-        Plan::Run(MfaSettingsState::loading(), jobs::load(visit))
+        let busy = MfaSettingsState::loading().recalling(state.confirmation);
+        Plan::Run(busy, jobs::load(visit, state.confirmation))
     } else {
         Plan::Ignore
     }
 }
 
 fn confirm(visit: Arc<dyn Visit>, state: MfaSettingsState, typed: &str) -> Plan<impl Job> {
-    let page = MfaSettingsState::at(state.phase);
+    let before = state.confirmation;
+    let page = MfaSettingsState::at(state.phase).recalling(before);
     let busy = page.doing(MfaActivity::ConfirmingSetup);
     match (state.phase, Code::check(typed).map(Sealed::new)) {
-        (MfaPhase::Setup, Ok(code)) => Plan::Run(busy, jobs::confirm(visit, code)),
+        (MfaPhase::Setup, Ok(code)) => Plan::Run(busy, jobs::confirm(visit, (before, code))),
         (MfaPhase::Setup, Err(error)) => Plan::Refuse(page.refused(error)),
         _ => Plan::Ignore,
     }

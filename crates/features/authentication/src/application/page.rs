@@ -14,7 +14,9 @@ use tokio::task::AbortHandle;
 
 use crate::application::jobs::load;
 use crate::application::sealed::Sealed;
-use crate::domain::{BackupCodes, MfaActivity, MfaPhase, MfaSettingsState, SetupKey, Visit};
+use crate::domain::{
+    BackupCodes, Confirmation, MfaActivity, MfaPhase, MfaSettingsState, SetupKey, Visit,
+};
 
 /// What the page shows that no state holds. It is wiped when it is dropped.
 #[derive(Debug)]
@@ -190,7 +192,13 @@ impl Page {
         board.welcome(visit.as_ref());
         match (board.standing, visit) {
             (Standing::Closed, _) => (),
-            (_, Some(visit)) => self.run(&mut board, (MfaSettingsState::loading(), load(visit))),
+            (_, Some(visit)) => self.run(
+                &mut board,
+                (
+                    MfaSettingsState::loading(),
+                    load(visit, Confirmation::Settled),
+                ),
+            ),
             (_, None) => board.show(MfaSettingsState::signed_out()),
         }
         drop(board);

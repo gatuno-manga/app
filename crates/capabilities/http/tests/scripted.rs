@@ -4,6 +4,7 @@
 use std::error::Error;
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -504,6 +505,33 @@ fn a_result_for_another_user_is_dropped() {
     })
     .expect("setup");
     assert_eq!(error_of!(&http, "/books"), HttpError::Stale);
+}
+
+fn other_user() -> Credentials {
+    let refresh = Token::new("refresh");
+    Credentials::new(origin!(), Token::new(OTHER_TOKEN), refresh)
+}
+
+#[test]
+fn a_request_for_a_session_is_sent_in_that_one_only() {
+    let held = session!(USER);
+    let config = Config::new(Arc::clone(&held), Some(origin!().into()), "device-1");
+    let sent = Arc::new(AtomicUsize::new(0));
+    let count = Arc::clone(&sent);
+    let http = try_over(config, move |_sent| {
+        count.fetch_add(1, Ordering::Relaxed);
+        answer(Ok(response(200)))
+    })
+    .expect("setup");
+    let scope = held.scope();
+    let same = run!(http.get("/books").for_scope(&scope).send());
+    assert!(same.is_ok());
+    held.store_rotated(other_user()).expect("stored");
+    let other = run!(http.post("/books").for_scope(&scope).send());
+    assert_eq!(other.err(), Some(HttpError::Stale));
+    let stream = run!(http.get("/books").for_scope(&scope).send_stream());
+    assert_eq!(stream.err(), Some(HttpError::Stale));
+    assert_eq!(sent.load(Ordering::Relaxed), 1);
 }
 
 #[test]

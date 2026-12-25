@@ -1,17 +1,25 @@
 //! The MFA settings page when things cross: double commands, a close, a change of the session.
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use gatuno_authentication::MfaSettings;
-use gatuno_authentication::domain::{MfaActivity, MfaPhase, MfaSettingsState};
+use gatuno_authentication::adapters::SessionVisitors;
+use gatuno_authentication::domain::{
+    Code, Failure, MfaActivity, MfaFailure, MfaPhase, MfaSettingsState, Visitors as _,
+};
 use gatuno_http::endpoint;
 use gatuno_session::{AuthState, Credentials, Token};
 use serde_json::json;
 
 use crate::common::{
-    ADA, BOB, DISABLED, ENABLED, Rig, Script, codes, jwt, key, page, reply, run_paused,
+    ADA, BOB, DISABLED, ENABLED, Rig, Script, codes, jwt, key, page, reply, run_paused, scripted,
     scripted_server, setting_up, settle, sign_in_as, status,
 };
 
 const CODE: &str = "123456";
+const SUPERSEDED: MfaFailure = MfaFailure::Other(Failure::Superseded);
+const LIMIT: Duration = Duration::from_secs(1);
 
 #[test]
 fn one_thing_runs_at_a_time() {
@@ -172,5 +180,31 @@ fn other_roles_in_the_same_session_change_nothing() {
         script.assert_quiet();
         assert_eq!(page.state().phase, MfaPhase::Setup);
         assert!(page.setup_secret().is_some());
+    });
+}
+
+/// The page follows the session, so a test through it can pass for that reason alone. This asks
+/// what a command that started before the change asks.
+#[test]
+fn a_visit_sends_nothing_in_another_session() {
+    run_paused(async {
+        let (rig, mut script) = scripted();
+        sign_in_as(&rig, ADA);
+        let visitors = SessionVisitors::new(Arc::clone(&rig.session), Arc::clone(&rig.http));
+        let visit = visitors.visit().expect("a user");
+        sign_in_as(&rig, BOB);
+        let code = Code::check(CODE).expect("code");
+        let begun = tokio::time::timeout(LIMIT, visit.begin()).await;
+        assert_eq!(begun, Ok(Err(SUPERSEDED)));
+        let off = tokio::time::timeout(LIMIT, visit.disable(&code)).await;
+        assert_eq!(off, Ok(Err(SUPERSEDED)));
+        script.assert_quiet();
+        // The same user after a sign-out is another session too.
+        let visit = visitors.visit().expect("a user");
+        rig.session.detach();
+        sign_in_as(&rig, BOB);
+        let confirmed = tokio::time::timeout(LIMIT, visit.confirm(&code)).await;
+        assert_eq!(confirmed, Ok(Err(SUPERSEDED)));
+        script.assert_quiet();
     });
 }

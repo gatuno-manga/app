@@ -6,11 +6,17 @@ use tokio::runtime::Handle;
 use tokio::sync::watch;
 use zeroize::Zeroizing;
 
-use crate::application::form::Form;
+use crate::application::form::{Form, Shows};
 use crate::application::sealed::Sealed;
 use crate::domain::{
     ChallengeFailure, ChallengeOutcome, ChallengeState, Challenges, Code, PendingChallenge,
 };
+
+impl Shows for ChallengeState {
+    fn is_over(&self) -> bool {
+        self.is_over()
+    }
+}
 
 /// One challenge screen, for the challenge that was pending when it was opened. Dropping it
 /// closes it.
@@ -51,10 +57,8 @@ impl MfaChallenge {
     /// once the challenge is over, so the state that says so stays.
     pub fn verify(&self, typed: String) {
         let typed = Zeroizing::new(typed);
-        let over = self.state().is_over();
         self.pending
             .iter()
-            .filter(|_| !over)
             .for_each(|pending| self.send(Arc::clone(pending), &typed));
     }
 

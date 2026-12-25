@@ -11,11 +11,8 @@ use crate::adapters::factor_wire::{code_body, codes_in, disabled_in, setup_in, s
 use crate::adapters::limits::bounded;
 use crate::adapters::wire::failure_of;
 use crate::domain::{
-    BackupCodes, Changes, Code, Failure, MfaFailure, PortFuture, SetupKey, TotpStatus, Visit,
-    Visitors,
+    BackupCodes, Changes, Code, MfaFailure, PortFuture, SetupKey, TotpStatus, Visit, Visitors,
 };
-
-const SUPERSEDED: MfaFailure = MfaFailure::Other(Failure::Superseded);
 
 /// Who is signed in to `session`, with their settings on the server of `http`.
 #[derive(Debug, Clone)]
@@ -76,19 +73,13 @@ struct ServerVisit {
 }
 
 impl ServerVisit {
-    fn ensure_current(&self) -> Result<(), MfaFailure> {
-        self.is_current().then_some(()).ok_or(SUPERSEDED)
-    }
-
-    /// Sends `request` for this user only: a set-up started for the next one would turn their
-    /// second factor off. The client reads the session again when the request starts, right after
-    /// the check here, and drops an answer that crosses a change.
+    /// Sends `request` in this session only: a set-up started for the next user would turn their
+    /// second factor off. The client does not send it in another one, and drops an answer that
+    /// crosses a change.
     async fn send(&self, request: RequestBuilder<'_>) -> Result<Response, MfaFailure> {
-        let request = bounded(request);
-        self.ensure_current()?;
-        let sent = request.send().await;
-        self.ensure_current()?;
-        sent.map_err(failure_of).map_err(MfaFailure::Other)
+        let request = bounded(request).for_scope(&self.scope);
+        let sent = request.send().await.map_err(failure_of);
+        sent.map_err(MfaFailure::Other)
     }
 
     async fn post(&self, route: &str, body: Bytes) -> Result<Response, MfaFailure> {

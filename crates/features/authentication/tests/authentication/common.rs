@@ -112,6 +112,8 @@ pub fn sign_up_input() -> SignUpInput {
 pub struct Rig {
     /// The object under test.
     pub auth: Authentication,
+    /// The client under it.
+    pub http: Arc<Http>,
     /// The session it signs in to.
     pub session: Arc<Session>,
     /// The secret store under the session.
@@ -124,10 +126,10 @@ fn signed_out(store: Arc<dyn SecretStore>, server: &ServerOrigin) -> Arc<Session
 }
 
 /// The authentication object over `session` and `http`.
-pub fn built(session: &Arc<Session>, http: Http) -> Authentication {
+pub fn built(session: &Arc<Session>, http: Arc<Http>) -> Authentication {
     Authentication::build(Wiring {
         session: Arc::clone(session),
-        http: Arc::new(http),
+        http,
         runtime: Handle::current(),
     })
 }
@@ -137,8 +139,10 @@ impl Rig {
         let secrets = Arc::new(FakeSecretStore::new());
         let session = signed_out(Arc::<FakeSecretStore>::clone(&secrets), server.origin());
         let config = Config::new(Arc::clone(&session), Some(server.clone()), "device-1");
+        let http = Arc::new(client(config));
         Self {
-            auth: built(&session, client(config)),
+            auth: built(&session, Arc::clone(&http)),
+            http,
             session,
             secrets,
         }

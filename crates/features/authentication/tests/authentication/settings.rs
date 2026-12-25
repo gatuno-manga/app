@@ -4,7 +4,8 @@ use std::time::Duration;
 
 use gatuno_authentication::MfaSettings;
 use gatuno_authentication::domain::{
-    CodeError, Failure, MfaActivity, MfaFailure, MfaPhase, MfaSettingsState, TotpStatus,
+    CodeError, Confirmation, Failure, MfaActivity, MfaFailure, MfaPhase, MfaSettingsState,
+    TotpStatus,
 };
 use gatuno_core::ErrorCode;
 use gatuno_http::{TransportFailure, endpoint};
@@ -14,8 +15,8 @@ use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
 use serde_json::{Value, json};
 
 use crate::common::{
-    ADA, DISABLED, ENABLED, Rig, SECRET, codes, created, key, link, mount, page, refused, reply,
-    run, run_paused, scripted, setting_up, settle, sign_in_as, sign_in_to, status,
+    ADA, DISABLED, ENABLED, Rig, SECRET, Script, codes, created, key, link, mount, page, refused,
+    reply, run, run_paused, scripted, setting_up, settle, sign_in_as, sign_in_to, status,
 };
 
 const CODE: &str = "123456";
@@ -273,10 +274,6 @@ fn a_refused_code_keeps_the_set_up_for_the_next_one() {
         (refused(429, "x"), limited),
         // It may have worked. The api takes a second code and hands out new backup codes.
         (refused(504, "x"), other(Failure::NoAnswer)),
-        (
-            (201, json!({"enabled": true, "backupCodes": []})),
-            other(Failure::Unexpected),
-        ),
     ];
     for (answer, wanted) in cases {
         assert_eq!(run_paused(confirm_refused(answer)), wanted);
@@ -407,4 +404,89 @@ fn a_disable_does_nothing_when_it_is_off() {
         assert_eq!(page.state(), shows(FACTOR_OFF));
         script.assert_quiet();
     });
+}
+
+const RECALLED: Confirmation = Confirmation::InDoubt;
+const VERIFY: &str = endpoint::MFA_TOTP_VERIFY_SETUP;
+
+/// A confirmation answered with `lost`, and the same code again, which the api calls used.
+async fn confirmed_unseen(lost: (u16, Value)) -> (Rig, Script, MfaSettings) {
+    let (rig, mut script, page) = setting_up().await;
+    page.confirm_setup(CODE.to_owned());
+    reply(&mut script, VERIFY, lost).await;
+    page.confirm_setup(CODE.to_owned());
+    let used = refused(401, "TOTP code already used");
+    reply(&mut script, VERIFY, used).await;
+    let wrong = shows(MfaPhase::Setup).failed(MfaFailure::WrongCode);
+    assert_eq!(page.state(), wrong.recalling(RECALLED));
+    page.confirm_setup(String::new());
+    page.cancel_setup();
+    (rig, script, page)
+}
+
+async fn left_unseen(lost: (u16, Value)) {
+    let (_rig, mut script, page) = confirmed_unseen(lost).await;
+    reply(&mut script, endpoint::MFA_STATUS, (200, status(&ENABLED))).await;
+    let unseen = shows(FACTOR_ON).failed(MfaFailure::CodesNotSeen);
+    assert_eq!(page.state(), unseen);
+    // Reconfiguring settles it.
+    page.begin_setup();
+    reply(&mut script, endpoint::MFA_TOTP_SETUP, (201, key())).await;
+    page.cancel_setup();
+    reply(&mut script, endpoint::MFA_STATUS, (200, status(&ENABLED))).await;
+    assert_eq!(page.state(), shows(FACTOR_ON));
+}
+
+#[test]
+fn leaving_a_set_up_that_worked_unseen_says_so() {
+    for lost in [refused(504, "x"), refused(500, "x")] {
+        run_paused(left_unseen(lost));
+    }
+}
+
+#[test]
+fn codes_not_seen_are_remembered_through_a_failed_load() {
+    run_paused(async {
+        let (_rig, mut script, page) = confirmed_unseen(refused(504, "x")).await;
+        script.next().await.fail(TransportFailure::Offline);
+        settle().await;
+        assert_eq!(page.state().failure, Some(other(Failure::Offline)));
+        page.retry();
+        reply(&mut script, endpoint::MFA_STATUS, (200, status(&ENABLED))).await;
+        assert_eq!(page.state().failure, Some(MfaFailure::CodesNotSeen));
+    });
+}
+
+#[test]
+fn a_lost_confirmation_that_did_nothing_says_nothing() {
+    run_paused(async {
+        let (_rig, mut script, page) = confirmed_unseen(refused(504, "x")).await;
+        reply(&mut script, endpoint::MFA_STATUS, (200, status(&DISABLED))).await;
+        assert_eq!(page.state(), shows(FACTOR_OFF));
+    });
+}
+
+/// A confirmation answered with something unknown, and the status read after it.
+async fn unknown_then(answer: (u16, Value), now: TotpStatus) -> Confirmation {
+    let (_rig, mut script, page) = setting_up().await;
+    page.confirm_setup(CODE.to_owned());
+    reply(&mut script, VERIFY, answer).await;
+    reply(&mut script, endpoint::MFA_STATUS, (200, status(&now))).await;
+    let state = page.state();
+    assert_eq!(state.phase, MfaPhase::Setup);
+    assert_eq!(state.failure, Some(other(Failure::Unexpected)));
+    script.assert_quiet();
+    state.confirmation
+}
+
+#[test]
+fn an_unknown_answer_to_a_code_is_not_a_wrong_code_and_reads_the_status() {
+    let secret = || refused(401, "Failed to decrypt MFA secret");
+    let empty = (201, json!({"enabled": true, "backupCodes": []}));
+    let settled = Confirmation::Settled;
+    assert_eq!(run_paused(unknown_then(secret(), DISABLED)), settled);
+    assert_eq!(run_paused(unknown_then(empty, ENABLED)), RECALLED);
+    let failed = shows(FACTOR_ON).failed(other(Failure::Unexpected));
+    let disabled = run_paused(disabled(secret(), Some(&ENABLED)));
+    assert_eq!(disabled, failed);
 }

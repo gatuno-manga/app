@@ -7,7 +7,8 @@ use std::sync::Arc;
 use crate::application::page::{Next, Shown};
 use crate::application::sealed::Sealed;
 use crate::domain::{
-    BackupCodes, Code, Failure, MfaFailure, MfaPhase, MfaSettingsState, SetupKey, TotpStatus, Visit,
+    BackupCodes, Code, Confirmation, Failure, MfaFailure, MfaPhase, MfaSettingsState, SetupKey,
+    TotpStatus, Visit,
 };
 
 const fn plain(state: MfaSettingsState) -> Next {
@@ -22,9 +23,23 @@ const fn unavailable(failure: MfaFailure) -> MfaSettingsState {
     MfaSettingsState::at(MfaPhase::Unavailable).failed(failure)
 }
 
-/// Reads the status.
-pub(super) async fn load(visit: Arc<dyn Visit>) -> Next {
-    plain(visit.status().await.map_or_else(unavailable, status))
+/// Reads the status, for a page that remembers `confirmation`.
+pub(super) async fn load(visit: Arc<dyn Visit>, confirmation: Confirmation) -> Next {
+    plain(match visit.status().await {
+        Ok(now) => settled(now, confirmation),
+        Err(failure) => unavailable(failure).recalling(confirmation),
+    })
+}
+
+/// The status page. A second factor that is on after a confirmation in doubt was turned on by it,
+/// and its backup codes were never shown.
+const fn settled(now: TotpStatus, confirmation: Confirmation) -> MfaSettingsState {
+    match (now, confirmation) {
+        (TotpStatus::Enabled { .. }, Confirmation::InDoubt) => {
+            status(now).failed(MfaFailure::CodesNotSeen)
+        }
+        _ => status(now),
+    }
 }
 
 /// Starts a set-up on a page that shows `known`.
@@ -65,7 +80,13 @@ async fn known_after(
 /// Confirms the set-up on the page. The secret stays there after a failure, so another code can
 /// be tried: also after no answer, for the api takes a second code of a set-up it has confirmed
 /// and hands out new backup codes.
-pub(super) async fn confirm(visit: Arc<dyn Visit>, code: Sealed<Code>) -> Next {
+///
+/// The page remembers a confirmation in doubt, `before` being what it remembers already: a code
+/// used by a lost answer is refused as a wrong one next.
+pub(super) async fn confirm(
+    visit: Arc<dyn Visit>,
+    (before, code): (Confirmation, Sealed<Code>),
+) -> Next {
     let confirmed = visit.confirm(code.get()).await;
     drop(code);
     match confirmed {
@@ -74,16 +95,33 @@ pub(super) async fn confirm(visit: Arc<dyn Visit>, code: Sealed<Code>) -> Next {
         Err(failure @ MfaFailure::Other(Failure::Rejected)) => {
             plain(known_after(visit.as_ref(), TotpStatus::Disabled, failure).await)
         }
-        Err(failure) => still_set_up(visit.as_ref(), failure).await,
+        Err(failure) => still_set_up(visit.as_ref(), (before, failure)).await,
     }
 }
 
-async fn still_set_up(visit: &dyn Visit, failure: MfaFailure) -> Next {
-    if failure.is_access() {
-        // Only to renew the token, for the next try. What it answers is not shown.
-        visit.status().await.ok();
+async fn still_set_up(visit: &dyn Visit, (before, failure): (Confirmation, MfaFailure)) -> Next {
+    let now = doubt_after(visit, failure).await;
+    let doubt = [before, now].contains(&Confirmation::InDoubt);
+    let confirmation = if doubt {
+        Confirmation::InDoubt
+    } else {
+        Confirmation::Settled
+    };
+    let page = MfaSettingsState::at(MfaPhase::Setup).failed(failure);
+    plain(page.recalling(confirmation))
+}
+
+/// Whether the confirmation that ended with `failure` may have worked. After a refused access
+/// token and an answer that was not understood the status is read: it renews the token for the
+/// next try, and a second factor that is off settles the doubt.
+async fn doubt_after(visit: &dyn Visit, failure: MfaFailure) -> Confirmation {
+    let unclear = failure == MfaFailure::Other(Failure::Unexpected);
+    let off = (failure.is_access() || unclear) && visit.status().await == Ok(TotpStatus::Disabled);
+    if failure.may_have_worked() && !off {
+        Confirmation::InDoubt
+    } else {
+        Confirmation::Settled
     }
-    plain(MfaSettingsState::at(MfaPhase::Setup).failed(failure))
 }
 
 /// Turns the second factor off on a page that shows `known`. When the status read after a doubt
