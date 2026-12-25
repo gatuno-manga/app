@@ -10,7 +10,7 @@ use http::{HeaderMap, StatusCode};
 use crate::error::HttpError;
 use crate::transport::{Opened, WireResponse};
 
-/// A 2xx response. The body is never decoded: a `Content-Encoding` the server set is still on
+/// A 2xx response, or one of the status of [`crate::RequestBuilder::answer_on`]. The body is never decoded: a `Content-Encoding` the server set is still on
 /// the headers and the body is the bytes it sent.
 #[derive(Debug, Clone)]
 pub struct Response {

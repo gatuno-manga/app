@@ -731,3 +731,22 @@ fn a_redirect_refusal_maps_to_a_server_error() {
         ErrorCode::ServerError
     );
 }
+
+#[test]
+fn an_answer_on_a_chosen_status_reaches_the_caller_and_the_others_still_fail() {
+    let sent_with = |status: u16| {
+        let http = on_server!(always(status));
+        run!(http.post("/book-requests").answer_on(400).send())
+    };
+    let refused = sent_with(400).expect("the answer");
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(refused.body(), &Bytes::from_static(b"body"));
+    assert_eq!(
+        sent_with(422).map(drop),
+        Err(HttpError::Status {
+            status: 422,
+            code: ErrorCode::Validation,
+        })
+    );
+    assert!(sent_with(201).is_ok());
+}

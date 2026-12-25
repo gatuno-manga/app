@@ -1004,7 +1004,7 @@ with a typed result. The init-error screen and the log export of settings
 | Bootstrap file (app tier) | server address, marker, device id | kept, rewritten | kept |
 | Settings file (`preferences`) | reader, theme, sensitive-content flag, download rules | kept | kept |
 | Protected settings (`preferences`, in the secret store) | app lock: enabled, grace period, device-credential fallback | kept | kept |
-| Store directory | every SQLite file | wiped | kept, except the cached profile row, the cached tag and author lists and the cached books no download pins |
+| Store directory | every SQLite file | wiped | kept, except the cached profile row, the cached tag and author lists, the cached books no download pins and the saved book requests |
 | Cover, page cache and download directories | images and chapters | wiped | kept |
 | Log directory | the log files | wiped | kept |
 | Session secrets (`session`, in the secret store) | tokens, cookies | cleared | cleared |
@@ -1021,6 +1021,12 @@ with a typed result. The init-error screen and the log export of settings
   download pins are the parts of the store that sign-out removes: the sequence
   calls the clear of `account` (`USER-C14`) and of the lists and the unreferenced
   books of `content` (#555).
+- **The saved book requests are deleted by their own crate** (#457), not by the
+  sequence: `book-requests` follows the session, and every read and write of its
+  table first deletes the rows of a session that is over, under the lock of the
+  store. So a read that comes before the task that follows the session has run
+  finds nothing of the user before. A start with no user, or another one, deletes
+  what a sign-out cut short left.
 - **The log directory is a wiped root** (#552). It moves to the trash with the
   others, so a log export after a server change carries no line about the old
   server. `logging` is built after recovery and starts a new file.

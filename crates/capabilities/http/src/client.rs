@@ -497,7 +497,7 @@ fn health_of(wire: &WireResponse) -> Health {
 async fn exchange(http: &Http, spec: Spec, scope: &RequestScope) -> Result<Response, HttpError> {
     let first = follow(http, &spec, scope).await?;
     let Some(refused) = first.expired else {
-        return finish(first.wire);
+        return finish(&spec, first.wire);
     };
     http.ensure_current(scope)?;
     http.renew_after(refused).await?;
@@ -506,7 +506,7 @@ async fn exchange(http: &Http, spec: Spec, scope: &RequestScope) -> Result<Respo
         // The new token was refused too: the same answer as a second 401.
         return Err(HttpError::from_status(StatusCode::UNAUTHORIZED.as_u16()));
     }
-    finish(second.wire)
+    finish(&spec, second.wire)
 }
 
 /// [`exchange`] for a body that is read by the caller: the same refresh and redirect rules.
@@ -695,10 +695,11 @@ fn becomes_get(status: u16, method: &Method) -> bool {
     }
 }
 
-fn finish(wire: WireResponse) -> Result<Response, HttpError> {
-    if wire.status.is_success() {
+fn finish(spec: &Spec, wire: WireResponse) -> Result<Response, HttpError> {
+    let status = wire.status.as_u16();
+    if wire.status.is_success() || spec.answer_on == Some(status) {
         Ok(Response::new(wire))
     } else {
-        Err(HttpError::from_status(wire.status.as_u16()))
+        Err(HttpError::from_status(status))
     }
 }

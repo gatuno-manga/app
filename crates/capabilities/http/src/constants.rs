@@ -73,6 +73,10 @@ pub mod endpoint {
     pub const READING_PROGRESS_SYNC: &str = "/users/me/reading-progress/sync";
     /// The unified sync route.
     pub const SYNC_UNIFIED: &str = "/sync";
+    /// The book requests: creating one.
+    pub const BOOK_REQUESTS: &str = "/book-requests";
+    /// The book requests of the signed-in user.
+    pub const BOOK_REQUESTS_ME: &str = "/book-requests/me";
     /// GraphQL.
     pub const GRAPHQL: &str = "/graphql";
     /// Object storage prefix.
