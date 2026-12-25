@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.platform.LocalFocusManager
@@ -57,6 +58,8 @@ import com.gatuno.testing.fakes.FakeHomeScreen
 import com.gatuno.testing.fakes.FakeScreenObject
 import com.gatuno.testing.fakes.ScriptedImages
 import com.gatuno.testing.stringRes
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
 import kotlin.coroutines.EmptyCoroutineContext
 
 internal val UPDATED = HomeSort(HomeSortField.UPDATED_AT, HomeSortDirection.DESCENDING)
@@ -166,6 +169,10 @@ internal class HomeFixture(
     /** The focus of the window, which a test moves as a keyboard does. */
     lateinit var focus: FocusManager
         private set
+
+    /** Every effect of the composition; ending it from another thread frees a main thread that spins in one. */
+    lateinit var effects: Job
+        private set
     val screen: FakeHomeScreen get() = home.screens.single()
 
     val core =
@@ -184,6 +191,7 @@ internal class HomeFixture(
     ) {
         val screen = checkNotNull(HomeFeature().screen(Destination.Home))
         setContent {
+            effects = rememberCompositionContext().effectCoroutineContext.job
             GatunoTheme(ThemeChoice.Light, false) {
                 focus = LocalFocusManager.current
                 ImagePathsProvider(imagePathsOf(core), EmptyCoroutineContext) {
