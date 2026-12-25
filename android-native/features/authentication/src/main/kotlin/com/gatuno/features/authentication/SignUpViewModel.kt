@@ -1,0 +1,137 @@
+package com.gatuno.features.authentication
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.gatuno.core.ffi.ConfirmationFieldError
+import com.gatuno.core.ffi.Core
+import com.gatuno.core.ffi.EmailFieldError
+import com.gatuno.core.ffi.ErrorCode
+import com.gatuno.core.ffi.FormActivity
+import com.gatuno.core.ffi.NewPasswordFieldError
+import com.gatuno.core.ffi.SignInFailure
+import com.gatuno.core.ffi.SignUpOutcome
+import com.gatuno.core.ffi.SignUpScreen
+import com.gatuno.core.ffi.SignUpState
+import com.gatuno.core.ffi.SignUpStateListener
+import com.gatuno.core.stream.WatchSink
+import com.gatuno.core.stream.watchFlow
+import com.gatuno.featureapi.route.SignUpRoute
+import com.gatuno.featureapi.screen.ScreenInputs
+import com.gatuno.featureapi.screen.ScreenViewModel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
+
+/** Whether the account of a sign-up exists. */
+enum class AccountStage {
+    /** No account is known to have been created. */
+    None,
+
+    /** It exists and its sign-in failed: another sign-up would be refused, so the way on is sign-in. */
+    Created,
+}
+
+/** What the sign-up form shows; see [SignInForm]. */
+data class SignUpForm(
+    val submit: Int = 0,
+    val activity: FormActivity = FormActivity.IDLE,
+    val emailError: EmailFieldError? = null,
+    val passwordError: NewPasswordFieldError? = null,
+    val confirmationError: ConfirmationFieldError? = null,
+    val failure: SignInFailure? = null,
+    val account: AccountStage = AccountStage.None,
+    val accepted: Accepted? = null,
+)
+
+/** The ViewModel of the sign-up screen; see [SignInViewModel]. */
+class SignUpViewModel(
+    core: Core,
+    inputs: ScreenInputs<SignUpRoute>,
+) : ScreenViewModel<SignUpRoute>(core, inputs) {
+    private val submits = SubmitCount()
+    private val shown = MutableStateFlow(SignUpForm())
+
+    // After the two above: the stream starts here, and `show` uses them.
+    private val screen =
+        handle(
+            create = { core.authentication().openSignUp() },
+            current = { it.state() },
+            updates = { it.states().onEach(::show) },
+        )
+
+    val form: StateFlow<SignUpForm> = shown.asStateFlow()
+
+    var password: Password by mutableStateOf(Password())
+    var confirmation: Password by mutableStateOf(Password())
+
+    /** Sends the form. It does nothing while a submit runs and once the account exists. */
+    fun submit(email: String) {
+        val now = shown.value
+        if (now.activity == FormActivity.BUSY || now.account == AccountStage.Created) return
+        submits.sent()
+        screen.command {
+            it.submit(email, password.text, confirmation.text)
+            // Read now, not from the stream: a second tap in the same frame finds the form busy.
+            show(it.state())
+        }
+    }
+
+    /** The screen acted on [SignUpForm.accepted]. */
+    fun acted() {
+        submits.acted()
+        shown.update { it.copy(accepted = null) }
+    }
+
+    override fun refused(error: ErrorCode) =
+        shown.update { SignUpForm(submit = submits.last, failure = SignInFailure.Failed(error)) }
+
+    private fun show(state: SignUpState) {
+        val outcome = state.outcome
+        val acceptance = outcome?.acceptance()
+        shown.value =
+            SignUpForm(
+                submit = submits.last,
+                activity = if (outcome == SignUpOutcome.SignedIn) FormActivity.BUSY else state.activity,
+                emailError = state.emailError,
+                passwordError = state.passwordError,
+                confirmationError = state.confirmationError,
+                failure = outcome?.failure(),
+                account = if (outcome.accountWaits()) AccountStage.Created else AccountStage.None,
+                accepted = submits.news(acceptance),
+            )
+    }
+}
+
+/** Whether the account exists and nobody is signed in to it. The challenge of an MFA outcome is over once shown. */
+private fun SignUpOutcome?.accountWaits(): Boolean =
+    this is SignUpOutcome.AccountCreated || this == SignUpOutcome.MfaRequired
+
+private fun SignUpOutcome.acceptance(): Acceptance? =
+    when (this) {
+        SignUpOutcome.SignedIn -> Acceptance.SignedIn
+        SignUpOutcome.MfaRequired -> Acceptance.MfaRequired
+        is SignUpOutcome.AccountCreated -> Acceptance.AccountCreated
+        is SignUpOutcome.Failed -> null
+    }
+
+private fun SignUpOutcome.failure(): SignInFailure? =
+    when (this) {
+        is SignUpOutcome.Failed -> failure
+        is SignUpOutcome.AccountCreated -> failure
+        SignUpOutcome.SignedIn, SignUpOutcome.MfaRequired -> null
+    }
+
+/** The state of the object, as a flow. See [watchFlow] for what it guarantees. */
+private fun SignUpScreen.states(): Flow<SignUpState> = watchFlow { sink -> subscribeState(SignUpStateRelay(sink)) }
+
+private class SignUpStateRelay(
+    private val sink: WatchSink<SignUpState>,
+) : SignUpStateListener {
+    override fun value(state: SignUpState) = sink.value(state)
+
+    override fun closed() = sink.closed()
+}

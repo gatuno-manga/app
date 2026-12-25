@@ -56,6 +56,15 @@ internal val CloudOffIcon: ImageVector =
         "m2 2 20 20",
     )
 
+/** Lucide `circle-alert` (ISC), for a message that says what failed. */
+internal val AlertCircleIcon: ImageVector =
+    lucide(
+        "AlertCircle",
+        "M22 12a10 10 0 1 1-20 0a10 10 0 0 1 20 0z",
+        "M12 8v4",
+        "M12 16h.01",
+    )
+
 /** Lucide `image` (ISC), for the image that could not be shown. */
 internal val ImageIcon: ImageVector =
     lucide(

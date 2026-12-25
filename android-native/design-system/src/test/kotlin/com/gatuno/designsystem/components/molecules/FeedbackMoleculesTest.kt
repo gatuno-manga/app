@@ -198,4 +198,13 @@ class FeedbackMoleculesTest {
         rule.mainClock.advanceTimeBy(1000)
         rule.onNodeWithText(stringRes(R.string.offline_banner_message)).assertDoesNotExist()
     }
+
+    @Test
+    fun form_message_is_one_node_and_a_polite_live_region() {
+        show { FormMessage(MESSAGE, kind = FormMessageKind.Unreachable) }
+        rule
+            .onNodeWithText(MESSAGE)
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    }
 }

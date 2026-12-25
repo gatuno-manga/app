@@ -587,6 +587,19 @@ Issue #405 drew every state the Compose sign-in and sign-up screens (#407) show.
 | Network (offline or unreachable) | Não foi possível acessar o servidor. Verifique sua conexão. | Could not reach the server. Check your connection. | `1224:13399`, `1224:14412` |
 | Unknown | Algo deu errado. Tente novamente. | Something went wrong. Please try again. | not drawn (the text only) |
 
+The use cases (#406) tell more failures apart than the frames, so #407 adds these texts to the same message, with no frame:
+
+| Failure (error code) | Message (Portuguese) | Message (English) |
+|---|---|---|
+| Rate limited, wait over a minute | Muitas tentativas. Aguarde 5 minutos e tente novamente. | Too many attempts. Wait 5 minutes and try again. |
+| Unexpected answer | O servidor enviou uma resposta que o app não entende. Verifique sua rede e o endereço do servidor e tente novamente. | The server sent an answer the app does not understand. Check your network and the server address, and try again. |
+| Not stored | Não foi possível salvar seu acesso neste dispositivo. Tente novamente. | Your sign-in could not be saved on this device. Please try again. |
+| Superseded | Este acesso foi substituído por outro. Tente novamente. | This sign-in was replaced by another one. Please try again. |
+| Account created, sign-in failed (sign-up) | Sua conta foi criada, mas não foi possível entrar. (the reason follows) | Your account was created, but signing in failed. (the reason follows) |
+| Account created, back from the MFA challenge (sign-up) | Sua conta foi criada. Entre para continuar. | Your account was created. Sign in to continue. |
+
+The wait is in whole minutes and does not count down, so a screen reader hears it once. Once the account exists another sign-up would be refused: the fields are disabled, and "Entrar" takes the place of the submit button and of the link. Any other shared error code shows its shared text. In code the message is `FormMessage` of `:design-system`.
+
 **Keyboard open (#235).** The window is resized by the keyboard (`imePadding`); the top bar stays, the column centres in the space between it and the keyboard and scrolls when it does not fit, bringing the focused field into view with the submit button below it. Sign-in fits without scrolling (a 472 dp column in the 500 dp above the keyboard at compact, in 490 dp at expanded; `1224:12860`). Three frames are drawn scrolled to the end, with the header under the top bar: sign-in with a form error (`1224:13491`, 543 dp in 500 dp), sign-up at compact (`1224:13935`, 639 dp in 500 dp) and sign-up at expanded (`1226:9085`, 581 dp in 490 dp). In each the focused field, the submit button and the link are above the keyboard. The keyboard is the local stand-in of #401, with "@" on the e-mail keyboard. Without the keyboard no frame scrolls at 390×844; the tallest, sign-up with a two-line form error, is 731 dp in 732 dp, so a shorter window scrolls.
 
 Frames, section "Autenticação — /auth/signin e /auth/signup · estados (#405)" on page "04 · Telas Mobile (App)" (`1224:12762`, 390×844). Sign-in: padrão `1224:12763`, teclado aberto `1224:12860`, enviando `1224:13026`, erro de campo `1224:13121`, erro credenciais inválidas `1224:13211`, erro muitas tentativas `1224:13307`, offline `1224:13399`, erro credenciais inválidas com teclado aberto `1224:13491`; Light: padrão `1224:13659`, erro credenciais inválidas `1224:13745`. Sign-up: padrão `1224:13837`, teclado aberto `1224:13935`, enviando `1224:14109`, erro de campo `1224:14210`, erro dados recusados `1224:14308`, offline `1224:14412`; Light: erro de campo `1224:14516`. The button states `1224:14614`.

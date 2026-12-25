@@ -1,0 +1,107 @@
+package com.gatuno.features.authentication
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalAutofillManager
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.SignInFailure
+import com.gatuno.core.ffi.SignInOutcome
+import com.gatuno.core.ffi.SignUpOutcome
+import com.gatuno.designsystem.theme.GatunoTheme
+import com.gatuno.designsystem.theme.ThemeChoice
+import com.gatuno.featureapi.ScreenContext
+import com.gatuno.featureapi.route.HomeRoute
+import com.gatuno.featureapi.route.SignInRoute
+import com.gatuno.featureapi.route.SignUpRoute
+import com.gatuno.testing.fakes.idleSignIn
+import com.gatuno.testing.fakes.idleSignUp
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** The password manager is asked to save what the server accepted, and nothing else (`AUTH-C7`). */
+@RunWith(RobolectricTestRunner::class)
+class AutofillTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val autofill = RecordingAutofill()
+    private val fixture = AuthenticationFixture(Destination.SignIn(null))
+    private lateinit var controller: NavHostController
+
+    /** Shows home, then the screen at [route] above it. */
+    private fun show(route: Any) {
+        rule.setContent {
+            CompositionLocalProvider(LocalAutofillManager provides autofill) {
+                GatunoTheme(ThemeChoice.Light, false) {
+                    controller = rememberNavController()
+                    val context = ScreenContext(fixture.core, navigator = fixture.navigator)
+                    NavHost(controller, startDestination = HomeRoute) {
+                        composable<HomeRoute> {}
+                        composable<SignInRoute> { SignInScreen(context, returnTo = null) }
+                        composable<SignUpRoute> { SignUpScreen(context, returnTo = null) }
+                    }
+                }
+            }
+        }
+        rule.runOnIdle { controller.navigate(route) }
+        rule.waitForIdle()
+    }
+
+    private fun signIn(outcome: SignInOutcome) {
+        show(SignInRoute())
+        val script = fixture.signIn.script
+        script.answer("submit") { script.state = idleSignIn().copy(outcome = outcome) }
+        rule.tap(R.string.authentication_auth_sign_in_button)
+    }
+
+    private fun leave() {
+        rule.runOnIdle { controller.popBackStack() }
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun `a success saves once, and leaving after it cancels nothing`() {
+        signIn(SignInOutcome.SignedIn)
+        leave()
+
+        assertEquals(listOf("commit"), autofill.asked)
+    }
+
+    @Test
+    fun `an account whose sign-in failed is saved too`() {
+        show(SignUpRoute())
+        val script = fixture.signUp.script
+        script.answer("submit") {
+            script.state = idleSignUp().copy(outcome = SignUpOutcome.AccountCreated(SignInFailure.Offline))
+        }
+        rule.tap(R.string.authentication_auth_create_account_button)
+
+        assertEquals(listOf("commit"), autofill.asked)
+    }
+
+    @Test
+    fun `a failure saves nothing, and leaving after it cancels the session`() {
+        signIn(SignInOutcome.Failed(SignInFailure.InvalidCredentials))
+        assertEquals(emptyList<String>(), autofill.asked)
+
+        leave()
+
+        assertEquals(listOf("cancel"), autofill.asked)
+    }
+
+    @Test
+    fun `opening the other screen after a failure cancels the session`() {
+        signIn(SignInOutcome.Failed(SignInFailure.InvalidCredentials))
+        rule.runOnIdle { controller.navigate(SignUpRoute()) }
+        rule.waitForIdle()
+
+        assertEquals(listOf("cancel"), autofill.asked)
+    }
+}

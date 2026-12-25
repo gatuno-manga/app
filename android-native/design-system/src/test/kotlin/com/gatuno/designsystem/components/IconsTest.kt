@@ -16,6 +16,7 @@ class IconsTest {
         listOf(
             WifiOffIcon,
             CloudOffIcon,
+            AlertCircleIcon,
             ImageIcon,
             ShellIcons.Home,
             ShellIcons.Library,

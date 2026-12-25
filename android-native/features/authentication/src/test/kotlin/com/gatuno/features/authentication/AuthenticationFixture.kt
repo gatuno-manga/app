@@ -1,0 +1,106 @@
+package com.gatuno.features.authentication
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.ReturnTarget
+import com.gatuno.designsystem.theme.GatunoTheme
+import com.gatuno.designsystem.theme.ThemeChoice
+import com.gatuno.featureapi.Navigator
+import com.gatuno.featureapi.ScreenContext
+import com.gatuno.featureapi.route.DestinationCodec
+import com.gatuno.featureapi.route.SignInRoute
+import com.gatuno.featureapi.route.SignUpRoute
+import com.gatuno.testing.FakeCore
+import com.gatuno.testing.fakes.FakeAuthenticationObject
+import com.gatuno.testing.fakes.FakeSignInScreen
+import com.gatuno.testing.fakes.FakeSignUpScreen
+import com.gatuno.testing.stringRes
+
+internal const val EMAIL = "reader@example.com"
+internal const val SECRET = "Tr0ub4dor&3"
+
+/** Notes what a screen asks of the shell. */
+internal class RecordingNavigator : Navigator {
+    val opened = mutableListOf<Destination>()
+    val signedIn = mutableListOf<ReturnTarget?>()
+    var backs = 0
+
+    override fun open(destination: Destination) {
+        opened += destination
+    }
+
+    override fun signedIn(returnTo: ReturnTarget?) {
+        signedIn += returnTo
+    }
+
+    override fun back() {
+        backs++
+    }
+}
+
+/** An authentication screen over the fake core, in a back-stack entry of its own. */
+internal class AuthenticationFixture(
+    private val destination: Destination,
+) {
+    val authentication = FakeAuthenticationObject()
+    val navigator = RecordingNavigator()
+    val core = FakeCore().also { it.authentication = authentication }
+    val signIn: FakeSignInScreen get() = authentication.signInScreens.last()
+    val signUp: FakeSignUpScreen get() = authentication.signUpScreens.last()
+
+    /** The screen the entry answers for the destination. */
+    @Composable
+    fun Content() {
+        val screen = checkNotNull(AuthenticationFeature().screen(destination))
+        GatunoTheme(ThemeChoice.Light, false) {
+            NavHost(rememberNavController(), startDestination = DestinationCodec.toRoute(destination)) {
+                composable<SignInRoute> { screen(ScreenContext(core, navigator = navigator)) }
+                composable<SignUpRoute> { screen(ScreenContext(core, navigator = navigator)) }
+            }
+        }
+    }
+
+    fun show(rule: ComposeContentTestRule) {
+        rule.setContent { Content() }
+        rule.waitForIdle()
+    }
+}
+
+/** The field with this label: the node that holds the editable text. */
+internal fun field(label: Int): SemanticsMatcher =
+    hasText(stringRes(label)) and SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)
+
+/** The button with this name, which is its text or its description. */
+internal fun button(label: Int): SemanticsMatcher =
+    SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button) and
+        (hasText(stringRes(label)) or hasContentDescription(stringRes(label)))
+
+internal fun ComposeContentTestRule.type(
+    label: Int,
+    text: String,
+) = onNode(field(label)).performTextInput(text)
+
+internal fun ComposeContentTestRule.tap(label: Int) {
+    val node = onNode(button(label))
+    if (hasAnyAncestor(hasScrollAction()).matches(node.fetchSemanticsNode())) node.performScrollTo()
+    node.performClick()
+    waitForIdle()
+}
+
+/** The text the field with this label draws, which is what an accessibility service reads. */
+internal fun ComposeContentTestRule.drawn(label: Int): String =
+    onNode(field(label)).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
