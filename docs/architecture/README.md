@@ -592,10 +592,20 @@ reported only after it has held for a short stable period. As built (#377):
 
 - The value is reachable until something disproves it, also with no server
   set, where no probe runs.
-- Only the server origin counts. A request that cannot connect, breaks or
-  times out flips the value at once and a probe confirms. A 502, 503 or 504
-  only triggers a probe. A refused certificate and any other status do not
-  flip it.
+- Only the server origin counts. A request that cannot connect flips the value
+  at once and a probe confirms. A request that times out or breaks after that,
+  and a 502, 503 or 504, only trigger a probe, and the probe decides (#814): a
+  server with one slow endpoint stays reachable and nobody who watches the
+  value is told anything, and a server that hangs is unreachable when the
+  probe has timed out, one receive timeout (3 s) after the request. A probe
+  already due or running is not started over. A request has 3 s for the
+  connection and the start of the answer together, so a connection that never
+  opens (packets dropped on the way) ends as a timeout too. A refused
+  certificate and any other status do not flip it.
+- A request that timed out is `Transient`, not `Offline`: the read-through
+  helper goes by the error of the request and not by this value, so it fails
+  and is not answered from the cache. No reload follows it, since there is no
+  reconnect.
 - A refused certificate is the rustls error `InvalidCertificate`, found by
   type in the causes of the failed request, whatever its reason (unknown
   issuer, another name, expired, not valid yet, revoked, bad signature, or a
@@ -618,7 +628,8 @@ reported only after it has held for a short stable period. As built (#377):
   changed" and "resumed" probe at once and restart these steps.
 - The stable period is 2 s. A passed probe, or any answer to a request other
   than 502, 503 or 504, starts it, and a second probe at its end must pass. A
-  failure inside it cancels it.
+  failure to connect inside it cancels it; a timeout or a break leaves the
+  answer to that second probe.
 - `http` spawns the probe task when it is built, so `build()` is called inside
   the tokio runtime; the task stops when the object is dropped.
 
