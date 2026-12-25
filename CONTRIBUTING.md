@@ -347,6 +347,9 @@ The Kotlin modules under `android-native/features/` are `welcome`, `authenticati
   feature-sample-check` adds a throwaway module and proves nothing else needs editing.
   The plugin also gives every feature, the Kotlin-only ones included, `:core` (the UniFFI
   bindings) and `:design-system`, and `:testing` for its tests.
+- **A page the user must not leave yet** (backup codes nobody saved) calls `HoldPage(context.holds,
+  onLeave)` of `:feature-api` while that is so, and says why in `onHeld`, in a live region (#866).
+  The shell then holds every way out of it but another tab; it never holds the end of a session.
 - **Destinations and routes.** A `FeatureEntry` is the screens for the app crate's destinations:
   `screen(destination)` returns the screen (`FeatureScreen`, which takes a `ScreenContext(core,
   tabReselected)`: build the ViewModel with `screenViewModel(context.core, ::MyViewModel)`) or `null` for a destination the module does not own, and `slot(slot)` returns the

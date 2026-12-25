@@ -28,6 +28,9 @@ internal class ShellController(
 ) : Navigator {
     val sweeps = ShellSweeps(stacks, table)
 
+    /** The pages the user must not leave yet. */
+    val holds = ShellHolds()
+
     /** False while the core refuses every command ("changing server"): events are dropped. */
     var accepting: Boolean = true
 
@@ -73,7 +76,7 @@ internal class ShellController(
     }
 
     override fun back() {
-        if (!accepting || covered) return
+        if (!accepting || covered || holds.stops(stacks.shown())) return
         val rootEntries = stacks.of(stacks.root)
         if (rootEntries.size > 1) {
             stacks.root.popBackStack()
@@ -86,13 +89,16 @@ internal class ShellController(
         }
     }
 
-    /** A tap on tab [index]: switches to it, or, on the selected one, pops it or raises the signal. */
+    /**
+     * A tap on tab [index]: switches to it, or, on the selected one, pops it or raises the signal. A
+     * page that holds stays as it is behind another tab, and is not popped.
+     */
     fun selectTab(index: Int) {
         if (!accepting || covered) return
         if (index != stacks.selected.intValue) {
             stacks.selected.intValue = index
         } else if (stacks.of(stacks.tabs[index]).size > 1) {
-            stacks.popToRoot(index)
+            if (!holds.stops(stacks.of(stacks.tabs[index]).last())) stacks.popToRoot(index)
         } else {
             stacks.reselections[index] = stacks.reselections[index] + 1
         }
@@ -124,6 +130,7 @@ internal class ShellController(
     internal fun show(destination: Destination) {
         val route = DestinationCodec.toRoute(destination)
         val mounting = table.mounting(destination)
+        if (staysOnHeldPage(route, mounting)) return
         if (mounting != Mounting.OUTSIDE_TABS && !stacks.tabsReady()) {
             waiting = destination
             stacks.showTabs()
@@ -149,7 +156,8 @@ internal class ShellController(
         stacks.showTabs()
         stacks.selected.intValue = index
         val route = DestinationCodec.toRoute(destination)
-        if (route != stacks.tabRoots[index]) {
+        // The tab may have a page of its own that holds: it shows, and says why it stays.
+        if (route != stacks.tabRoots[index] && !holds.stops(stacks.of(stacks.tabs[index]).lastOrNull())) {
             stacks.popToRoot(index)
             stacks.tabs[index].navigate(route)
         }
