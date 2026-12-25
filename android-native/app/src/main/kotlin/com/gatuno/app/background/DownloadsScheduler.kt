@@ -6,6 +6,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.await
 import com.gatuno.app.startup.CoreStart
@@ -13,19 +14,27 @@ import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.Work
 import com.gatuno.core.start.CoreInit
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 
 internal const val DOWNLOADS_WORK_NAME = "downloads-queue"
 
 /**
  * The one unique work that runs the queue: input-free, since the Worker asks Rust what to do, and
- * expedited so that it may show its foreground notification when it starts from the background.
+ * expedited so that the system starts it soon, also with the app in the background.
+ *
+ * It is appended to a Worker that is still there. One that has read the queue for the last time and
+ * is finishing would not run what became ready since, and a kept work was dropped then (#764,
+ * #762). An appended one that finds the queue already run ends at once.
  */
 internal fun enqueueDownloads(context: Context) {
     val request =
         OneTimeWorkRequestBuilder<DownloadsWorker>()
             .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
             .build()
-    WorkManager.getInstance(context).enqueueUniqueWork(DOWNLOADS_WORK_NAME, ExistingWorkPolicy.KEEP, request)
+    WorkManager
+        .getInstance(
+            context,
+        ).enqueueUniqueWork(DOWNLOADS_WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
 }
 
 internal const val HELD_WORK_NAME = "downloads-held"
@@ -57,9 +66,11 @@ internal fun Work.schedule(): DownloadsSchedule =
  * Carries out a [DownloadsSchedule] with WorkManager. A held queue is a second unique work that the
  * system starts when its network constraint is met: Rust re-reads the network and the rules in
  * that short run, releases what it can and ends by itself when nothing is ready, so no service is
- * kept up for chapters that cannot start (`DOWN-O3`, `DOWN-G3`).
+ * kept up for chapters that cannot start (`DOWN-O3`, `DOWN-G3`). That run may be the one that
+ * empties the queue or holds it again, so a held work that is running is never cancelled: it ends
+ * by itself (#762).
  */
-internal fun applyDownloadsSchedule(
+internal suspend fun applyDownloadsSchedule(
     context: Context,
     schedule: DownloadsSchedule,
 ) {
@@ -68,18 +79,22 @@ internal fun applyDownloadsSchedule(
         DownloadsSchedule.RUN_NOW -> enqueueDownloads(context)
         DownloadsSchedule.WAIT_FOR_CONNECTION -> work.enqueueHeld(NetworkType.CONNECTED)
         DownloadsSchedule.WAIT_FOR_UNMETERED -> work.enqueueHeld(NetworkType.UNMETERED)
-        DownloadsSchedule.NOTHING -> work.cancelUniqueWork(HELD_WORK_NAME)
+        DownloadsSchedule.NOTHING -> if (!work.isHeldRunning()) work.cancelUniqueWork(HELD_WORK_NAME)
     }
 }
 
-private fun WorkManager.enqueueHeld(network: NetworkType) {
+private suspend fun WorkManager.enqueueHeld(network: NetworkType) {
     val request =
         OneTimeWorkRequestBuilder<DownloadsWorker>()
             .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
             .build()
     // REPLACE: the cause may have changed, and the constraint with it.
-    enqueueUniqueWork(HELD_WORK_NAME, ExistingWorkPolicy.REPLACE, request)
+    val policy = if (isHeldRunning()) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
+    enqueueUniqueWork(HELD_WORK_NAME, policy, request)
 }
+
+private suspend fun WorkManager.isHeldRunning(): Boolean =
+    getWorkInfosForUniqueWorkFlow(HELD_WORK_NAME).first().any { it.state == WorkInfo.State.RUNNING }
 
 /**
  * Follows "what the queue asks of a run" and hands each change to [apply]: [applyDownloadsSchedule]
@@ -87,7 +102,7 @@ private fun WorkManager.enqueueHeld(network: NetworkType) {
  */
 internal class DownloadsWorkWatcher(
     private val start: CoreStart,
-    private val apply: (DownloadsSchedule) -> Unit,
+    private val apply: suspend (DownloadsSchedule) -> Unit,
 ) {
     /** Follows the value for as long as the caller lives: it returns only when Rust ends the value. */
     suspend fun watch() {

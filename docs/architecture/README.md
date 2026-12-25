@@ -962,11 +962,18 @@ and it blocks #496.
   Activity is visible, starts the `dataSync` foreground service and asks for
   the notification permission once per process (`DOWN-C11`). The Worker (with
   WorkManager's foreground service, typed `dataSync` in the manifest) and the
-  service both call `run_queue`; one run at a time makes the second `Busy`. A
-  `dataSync` timeout stops the run and enqueues the Worker. The Worker is
-  enqueued as expedited work (falling back to ordinary work when the quota is
-  out), and the service start from the Activity is caught when the system
-  refuses it, in which case the Worker runs. The queue value is `Pending` (a
+  service both call `run_queue`; one run at a time makes the second `Busy`: a
+  `Busy` service leaves the shared notification to the live run. A `dataSync`
+  timeout stops the run. Whoever ends a run hands over what is still `Pending`
+  once the run is over, so nobody finds it busy, except after a stop by a
+  sign-out or a server change. The Worker is appended to one that is finishing.
+  It is enqueued as expedited work (falling back to ordinary work when the
+  quota is out) so that it starts soon. It gets its foreground service only
+  while the app is visible: from the background the system refuses it, expedited
+  or not, and the run is an ordinary Worker with an ordinary notification, which
+  it removes itself (#762). The service start from the Activity is caught when
+  the system refuses it, in which case the Worker runs. The queue value is
+  `Pending` (a
   chapter ready or running: run now), `HeldByConnection` or `HeldByNetwork` (no
   chapter ready, one waits for the server or for the unmetered network its rule
   asks for) or `Idle`. Held chapters do not keep a foreground service up: the
@@ -974,7 +981,8 @@ and it blocks #496.
   (connected, or unmetered), which the system starts when the cause may have
   passed (`DOWN-O3`, `DOWN-G3`); that run lets go of what it can and ends by
   itself when nothing is ready. Every `QueueEnd` is mapped in the
-  Worker: `SessionChanged` retries, the rest succeed.
+  Worker: after `SessionChanged` it runs the queue of whoever is there now, at
+  once, and the rest succeed. `:device-tests` checks this against the system.
 - **Automatic download of new chapters** (#570). The `downloads` object holds
   one more crate object, `AutoDownload`. The per-book value (`DOWN-C14`) is a
   row of `downloads_auto` of the owner (migration 3), with the chapters seen in

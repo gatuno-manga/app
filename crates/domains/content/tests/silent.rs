@@ -117,13 +117,23 @@ fn everything_saved_shows_after_one_timeout_and_then_at_once() {
 async fn everything_saved(silence: Silence) {
     let database = seen().await;
     let port = silent(silence);
-    let (content, _http) = start(&port.uri(), &database);
+    let (content, http) = start(&port.uri(), &database);
+    let took = saved_list(&content).await;
+    assert!((ONE..ONE.saturating_add(SLACK)).contains(&took), "{took:?}");
+    // The probe of the start began with the first read and ends about when it does: either can be
+    // first. Once it has ended nothing waits.
+    known_away(&http).await;
     let began = Instant::now();
     assert_eq!(read_all(&content).await, vec![Ok(Origin::Cache); 6]);
-    // The probe of the start ends with the first read, so the others wait for nothing.
-    let took = began.elapsed();
-    assert!(took >= ONE, "the first read asks the server");
-    assert!(took < ONE.saturating_mul(2), "{took:?}");
+    assert!(began.elapsed() < SLACK, "at once: {:?}", began.elapsed());
+}
+
+/// How long the list takes to come from this device.
+async fn saved_list(content: &Content) -> Duration {
+    let began = Instant::now();
+    let read = content.books(&ListQuery::default()).await;
+    assert_eq!(origin(read), Ok(Origin::Cache));
+    began.elapsed()
 }
 
 #[test]
