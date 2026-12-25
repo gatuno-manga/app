@@ -176,7 +176,8 @@ const fn visible(books: &[HomeBook]) -> Visibility {
 /// view and the error view (the frames of #440).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Status {
-    /// Latest updates or recently added has not ended its first load.
+    /// Latest updates or recently added has not ended its first load, or both are empty and
+    /// continue reading has not ended its own.
     Loading,
     /// There is something to show.
     Ready,
@@ -267,6 +268,10 @@ fn status_of(state: &State) -> Status {
         Status::Loading
     } else if !state.continue_reading.books.is_empty() || !lists.iter().all(nothing) {
         Status::Ready
+    } else if state.continue_reading.visibility == Visibility::Loading {
+        // Continue reading may still give the page something to show, so the page does not say
+        // "empty" or "offline" yet and flip to ready.
+        Status::Loading
     } else {
         quiet(lists.map(|section| section.error))
     }

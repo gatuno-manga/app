@@ -124,3 +124,15 @@ fn restarting_the_lists_keeps_continue_reading() {
     );
     assert_eq!(seen, (Visibility::Loading, 1));
 }
+
+#[test]
+fn the_page_stays_loading_while_continue_reading_may_still_fill_it() {
+    let mut state = State::first(Section::loading(None));
+    state.put_lists(
+        Section::loading(None).failed(SectionError::Offline),
+        Section::loading(None).failed(SectionError::Offline),
+    );
+    let before = state.status;
+    state.put_continue(Section::loading(None).loaded(vec![card(1)]));
+    assert_eq!((before, state.status), (Status::Loading, Status::Ready));
+}

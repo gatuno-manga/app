@@ -16,6 +16,10 @@
 //!   `HOME-O4`), when the user of `session` changes, and, for the three lists, when the
 //!   sensitive-content setting changes. A load in flight is joined, or followed by one fresh
 //!   load when it only read the cache or failed. Nothing in Kotlin tells it to reload.
+//! - A change of user also sends the three lists back to loading: `content` has the server
+//!   filter them by the weight of the user, and the sign-out sequence clears only the tag and
+//!   author lists, not the books.
+//! - The page status stays loading while both lists are empty and continue reading is loading.
 //! - A write of a load is dropped when the user or the rule it read under changed since.
 //!
 //! Other features never depend on this crate; `gatuno-ffi` wires it.

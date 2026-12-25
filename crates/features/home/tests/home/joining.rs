@@ -127,3 +127,26 @@ async fn another_user_case() {
     );
     assert_eq!(read, (vec!["Book 2".to_owned()], vec!["Book 2".to_owned()]));
 }
+
+#[test]
+fn another_user_sends_the_lists_back_to_loading_and_never_shows_the_old_books() {
+    run(lists_for_another_user_case());
+}
+
+async fn lists_for_another_user_case() {
+    let (ports, controls) = scripted(Origin::Server, Some(ADA));
+    let screen = open(&ports);
+    started(&controls.script, 2).await;
+    controls.script.release(2);
+    until(&screen, |state| !state.latest_updates.books.is_empty()).await;
+    controls.who.set(UserKey::User(user(BOB)));
+    let reset = until(&screen, |state| state.latest_updates.books.is_empty()).await;
+    started(&controls.script, 4).await;
+    controls.script.release(2);
+    let after = until(&screen, |state| !state.latest_updates.books.is_empty()).await;
+    assert_eq!(
+        reset.latest_updates.visibility,
+        gatuno_home::domain::Visibility::Loading
+    );
+    assert_eq!(titles(&after.latest_updates), vec!["Book 3".to_owned()]);
+}

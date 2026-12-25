@@ -164,9 +164,10 @@ async fn another_user() {
     let screen = rig.home.open();
     let first = titles(&settled(&screen).await.continue_reading);
     rig.sign_in(BOB);
-    let second = until(&screen, |state| {
-        titles(&state.continue_reading) == named(&[2])
-    })
-    .await;
+    let second = until(&screen, is_bob_and_ready).await;
     assert_eq!((first, second.status), (named(&[1]), Status::Ready));
+}
+
+fn is_bob_and_ready(state: &gatuno_home::domain::State) -> bool {
+    titles(&state.continue_reading) == named(&[2]) && state.status == Status::Ready
 }

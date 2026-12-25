@@ -83,7 +83,9 @@ impl Screen {
         }
     }
 
-    /// The state now.
+    /// The state now. Right after the user changes it can still hold the books of the previous
+    /// user until the watch task has seen the change, a moment later; the stream carries the
+    /// reset.
     #[must_use]
     pub fn state(&self) -> State {
         self.state.borrow().clone()
@@ -220,11 +222,14 @@ impl Hooks {
         refresh_on(reach, &self.feeds);
     }
 
-    /// `HOME-C8`: another user, or none. What continue reading held belongs to the one before.
+    /// `HOME-C8`: another user, or none. What continue reading held belongs to the one before,
+    /// and so do the lists: `content` asks the server for the books the weight of the user
+    /// allows, so they go back to loading too, as for a change of the rule.
     fn signed(&self, user: &UserKey) {
         let first = continue_first(user);
-        self.state.send_modify(|state| state.put_continue(first));
-        self.feeds.continuing.send(Trigger::Restart);
+        self.rules.fetch_add(1, Ordering::AcqRel);
+        self.state.send_modify(|state| restart_for(state, first));
+        self.feeds.send(Trigger::Restart);
     }
 
     /// The sensitive-content setting changed: the three lists were chosen by the old value, so
@@ -240,6 +245,11 @@ fn refresh_on(reach: Reach, feeds: &Feeds) {
     if reach == Reach::Reachable {
         feeds.send(Trigger::Refresh);
     }
+}
+
+fn restart_for(state: &mut State, continue_reading: Section) {
+    state.restart_lists();
+    state.put_continue(continue_reading);
 }
 
 /// Tells the groups what the watches see, until the task is aborted.
