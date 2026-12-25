@@ -10,14 +10,14 @@
 pub mod common;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use gatuno_core::{BookId, ChapterId};
 use gatuno_device::{AppState, ElapsedRealtime};
 use gatuno_downloads::{
-    BATCH, Baseline, Known, Ledger, Listed, Outcome, Readiness, Request, STALE_AFTER, Selection,
-    Setting, Since, State, Tracked, WORKER_BUDGET, Wanted, decide,
+    AutoDownload, BATCH, Baseline, Known, Ledger, Listed, Outcome, Readiness, Request, STALE_AFTER,
+    Selection, Setting, Since, State, Tracked, WORKER_BUDGET, Wanted, decide,
 };
 use gatuno_http::Reachability;
 use gatuno_testkit::block_on_paused;
@@ -486,6 +486,66 @@ fn a_book_with_a_chapter_that_failed_to_resolve_takes_no_baseline() {
         assert_eq!(rig.auto.check_book(&akira).await, Outcome::Done(0));
         assert_eq!(rig.auto.check_book(&akira).await, Outcome::Done(0));
         assert!(queued(&rig).is_empty());
+    });
+}
+
+/// Turns `total` books on in the ledger, with no check of them, so that none has a baseline.
+fn turn_on_many(rig: &Check, total: u32) {
+    for number in 1..=total {
+        rig.ledger.turn_on(&numbered(number)).expect("on");
+    }
+}
+
+async fn turn_on(auto: Arc<AutoDownload>, book: BookId) {
+    auto.set(&book, Setting::Enabled).await.expect("set");
+}
+
+/// Turns the book on from another task, as the user does while a check runs.
+fn toggling(rig: &Check, book: &BookId) -> impl Fn() + Send + Sync + use<> {
+    let (auto, book) = (Arc::clone(&rig.auto), book.clone());
+    move || {
+        let (auto, book) = (Arc::clone(&auto), book.clone());
+        tokio::spawn(turn_on(auto, book));
+    }
+}
+
+#[test]
+fn a_book_turned_on_during_a_long_check_waits_for_one_request_not_for_the_check() {
+    run(async {
+        let rig = check();
+        let akira = numbered(500);
+        rig.publish(&akira, &[(1, READY)]);
+        turn_on_many(&rig, 120);
+        once(&rig, toggling(&rig, &akira));
+        assert_eq!(rig.auto.check_within(WORKER_BUDGET).await, Outcome::Done(0));
+        let asked = rig.server.asked();
+        let sizes: Vec<usize> = asked.iter().map(Vec::len).collect();
+        assert_eq!(sizes, vec![BATCH, 1, BATCH, 20]);
+        assert_eq!(asked.get(1), Some(&vec![akira.as_str().to_owned()]));
+    });
+}
+
+#[test]
+fn a_chapter_published_after_a_baseline_taken_during_the_check_is_queued() {
+    run(async {
+        let rig = check();
+        turn_on_many(&rig, 50);
+        // The check reads the ledger while this one, in its second request, has no baseline.
+        let akira = numbered(500);
+        rig.publish(&akira, &[(1, READY)]);
+        rig.ledger.turn_on(&akira).expect("on");
+        let toggle = toggling(&rig, &akira);
+        let (server, requests) = (Arc::clone(&rig.server), AtomicUsize::new(0));
+        let book = akira.clone();
+        rig.server
+            .during(move || match requests.fetch_add(1, Ordering::SeqCst) {
+                // The turn-on takes the baseline between the two requests of the check.
+                0 => toggle(),
+                2 => server.list(&book, &[(1, READY), (2, READY)]),
+                _ => (),
+            });
+        assert_eq!(rig.auto.check_within(WORKER_BUDGET).await, Outcome::Done(1));
+        assert_eq!(queued(&rig), vec![2]);
     });
 }
 

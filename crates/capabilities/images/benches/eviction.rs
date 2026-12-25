@@ -16,7 +16,9 @@ use bytes::Bytes;
 use divan::Bencher;
 use gatuno_core::{BookId, ServerOrigin};
 use gatuno_http::{Config, Http, Reachability, ReplyFuture, WireResponse};
-use gatuno_images::{CoverError, Directories, ImageError, ImageResource, Images, PageResource};
+use gatuno_images::{
+    CoverError, Directories, ImageError, ImageResource, Images, Pace, PageResource,
+};
 use gatuno_store::Migrations;
 use gatuno_testkit::bench::{counted, verdict};
 use gatuno_testkit::{TestkitError, in_memory_store, runtime, signed_in_session};
@@ -115,6 +117,7 @@ impl Rig {
         let page = PageResource {
             resource_id: format!("page-{number}"),
             source: format!("/pages/{number}.png"),
+            pace: Pace::Free,
         };
         self.runtime.block_on(self.images.page(page))
     }

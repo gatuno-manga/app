@@ -31,7 +31,7 @@ pub use refresh::{Clock, RefreshError, RefreshOutcome, RefreshPort, RefreshedTok
 pub use secret_store::{
     InvalidSecretName, Owner, Secret, SecretId, SecretName, SecretStore, SecretStoreError,
 };
-pub use session::{Detached, Session, SessionError, SessionWiring};
+pub use session::{Detached, Session, SessionError, SessionWiring, SignInError};
 pub use stored::{Cookies, Credentials};
 #[cfg(feature = "test-support")]
 pub use test_support::{TestAuth, TestWiring};

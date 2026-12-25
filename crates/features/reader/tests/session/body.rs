@@ -488,7 +488,7 @@ fn a_content_length_over_the_limit_is_refused_whatever_follows_and_leaves_nothin
 }
 
 #[test]
-fn a_document_on_another_host_gets_no_credentials_but_the_server_gets_them() {
+fn a_document_is_fetched_without_the_session_from_the_server_and_another_host() {
     run(async {
         let (own, other) = (
             raw::serve(pdf_script()).await,
@@ -505,14 +505,11 @@ fn a_document_on_another_host_gets_no_credentials_but_the_server_gets_them() {
             .fetch(&pdf_request(&format!("{}/other.pdf", other.address)))
             .await
             .expect("other");
-        let (own_head, other_head) = (heads_of(&own), heads_of(&other));
-        assert!(
-            own_head.contains("x-device-id"),
-            "the server gets the device id"
-        );
-        assert!(!other_head.contains("x-device-id"));
-        assert!(!other_head.contains("authorization"));
-        assert!(!other_head.contains("cookie"));
+        let heads = [heads_of(&own), heads_of(&other)].concat();
+        assert!(heads.contains("/own.pdf") && heads.contains("/other.pdf"));
+        assert!(!heads.contains("x-device-id"));
+        assert!(!heads.contains("authorization"));
+        assert!(!heads.contains("cookie"));
     });
 }
 

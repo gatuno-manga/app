@@ -26,10 +26,13 @@ sha2 = { version = "=0.11.3", default-features = false }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt", "sync", "time"] }
 tracing = { workspace = true }
+# The parser gatuno-http sends with, at its version: an image reference is checked as it is sent.
+url = "=2.5.9"
 
 [dev-dependencies]
 gatuno-http = { path = "../../capabilities/http", version = "0.1.0", features = ["test-support"] }
 gatuno-images = { path = "../../capabilities/images", version = "0.1.0", features = ["test-support"] }
+gatuno-logging = { path = "../../capabilities/logging", version = "0.1.0", features = ["test-support"] }
 gatuno-preferences = { path = "../../domains/preferences", version = "0.1.0" }
 gatuno-session = { path = "../../capabilities/session", version = "0.1.0", features = ["test-support"] }
 gatuno-store = { path = "../../capabilities/store", version = "0.1.0", features = ["test-support"] }

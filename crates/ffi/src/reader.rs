@@ -157,8 +157,12 @@ pub struct TextDocument {
 pub enum TextListKind {
     /// Items with a bullet.
     Bulleted,
-    /// Items numbered from one.
-    Numbered,
+    /// Items numbered one by one.
+    Numbered {
+        /// The number of the first item: 1 unless the chapter says another, within 999,999,999
+        /// of zero and possibly negative.
+        start: i32,
+    },
 }
 
 /// One item of a list.
@@ -201,6 +205,9 @@ pub enum TextBlock {
     },
     /// A block of code, whitespace kept.
     Code {
+        /// The language the chapter names, such as `rust`, in lower case: at most 32 ASCII
+        /// letters, digits and `+ - . _ #`. A name to look up, not one of a known list.
+        language: Option<String>,
         /// The code.
         text: String,
     },
@@ -276,7 +283,10 @@ fn block(source: &model::Block) -> TextBlock {
         model::Block::Quote { blocks: inner } => TextBlock::Quote {
             blocks: blocks(inner),
         },
-        model::Block::Code { text } => TextBlock::Code { text: text.clone() },
+        model::Block::Code { language, text } => TextBlock::Code {
+            language: language.as_ref().map(|name| name.as_str().to_owned()),
+            text: text.clone(),
+        },
         model::Block::Rule => TextBlock::Rule,
         model::Block::Image { source, alt } => TextBlock::Image {
             reference: source.clone(),
@@ -288,7 +298,7 @@ fn block(source: &model::Block) -> TextBlock {
 fn list(kind: model::ListKind, items: &[Vec<model::Block>]) -> TextBlock {
     let kind = match kind {
         model::ListKind::Bulleted => TextListKind::Bulleted,
-        model::ListKind::Numbered => TextListKind::Numbered,
+        model::ListKind::Numbered(start) => TextListKind::Numbered { start: start.get() },
     };
     let items = items
         .iter()
@@ -330,7 +340,7 @@ mod screen_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::{Reader, TextBlock, TextFormat, TextParseError, TextSpan};
+    use super::{Reader, TextBlock, TextFormat, TextListKind, TextParseError, TextSpan};
     use crate::gate::Gate;
 
     const LIMIT: usize = 2_097_152;
@@ -392,6 +402,27 @@ mod tests {
     }
 
     #[test]
+    fn a_list_start_and_a_code_language_cross() {
+        let input = b"<ol start=-3><li>a</ol><pre><code class=language-C++>x</code></pre>".to_vec();
+        let document = reader()
+            .parse_text(TextFormat::Html, input)
+            .expect("parses");
+        assert!(matches!(
+            document.blocks.first(),
+            Some(TextBlock::ListBlock {
+                kind: TextListKind::Numbered { start: -3 },
+                ..
+            })
+        ));
+        let language = Some("c++".to_owned());
+        let text = "x".to_owned();
+        assert_eq!(
+            document.blocks.get(1),
+            Some(&TextBlock::Code { language, text })
+        );
+    }
+
+    #[test]
     fn an_input_over_the_limit_is_too_large() {
         let over = reader().parse_text(TextFormat::Plain, vec![b'a'; LIMIT + 1]);
         assert_eq!(over, Err(TextParseError::TooLarge));
@@ -446,6 +477,43 @@ impl ReaderScreen {
     pub async fn page_file(&self, position: u32) -> Result<String, ReaderPageError> {
         let command = file_of(Arc::clone(&self.screen), position);
         self.gate.run_cancellable(command).await
+    }
+
+    /// The file of the image that the text of the open chapter shows from `reference`, one of
+    /// the image blocks of its document. Rust resolves the reference and fetches it: Kotlin never
+    /// parses it. The answer is the path the image atom hands to its decoder and never one Kotlin
+    /// opens for any other use. Cancelling the call stops a download no other call waits for.
+    ///
+    /// # Errors
+    ///
+    /// [`ReaderPageError`]; `OutOfRange` when the open chapter shows no such image.
+    pub async fn image_file(&self, reference: ImageSource) -> Result<String, ReaderPageError> {
+        let command = image_of(Arc::clone(&self.screen), reference);
+        self.gate.run_cancellable(command).await
+    }
+
+    /// The file of an image of the text was gone when the decoder opened it: the next request
+    /// for the image downloads it again, once.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub async fn report_image_missing(&self, reference: ImageSource) -> Result<(), ErrorCode> {
+        let screen = Arc::clone(&self.screen);
+        let report = move || screen.report_image_missing(&reference);
+        self.gate.run(off_the_workers(report)).await
+    }
+
+    /// The file of an image of the text was there but did not decode: the next request for the
+    /// image downloads it again, once.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub async fn report_image_undecodable(&self, reference: ImageSource) -> Result<(), ErrorCode> {
+        let screen = Arc::clone(&self.screen);
+        let report = move || screen.report_image_undecodable(&reference);
+        self.gate.run(off_the_workers(report)).await
     }
 
     /// The file of the document of the open chapter (PDF or EPUB), from the download or the
@@ -559,6 +627,17 @@ impl ReaderScreen {
 
 async fn file_of(screen: Arc<Screen>, position: u32) -> Result<String, ReaderPageError> {
     let file = screen.page(position).await?;
+    Ok(file.to_string_lossy().into_owned())
+}
+
+/// Runs a report off the async workers: it deletes a row and a file.
+async fn off_the_workers(report: impl FnOnce() + Send + 'static) -> Result<(), ErrorCode> {
+    let done = tokio::task::spawn_blocking(report).await;
+    done.map_err(|_| ErrorCode::Transient)
+}
+
+async fn image_of(screen: Arc<Screen>, reference: ImageSource) -> Result<String, ReaderPageError> {
+    let file = screen.image(&reference).await?;
     Ok(file.to_string_lossy().into_owned())
 }
 
@@ -846,7 +925,7 @@ pub enum ReaderState {
 /// Why a page has no file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, uniffi::Error)]
 pub enum ReaderPageError {
-    /// The chapter has no page at that position.
+    /// The chapter has no page at that position, or its text shows no such image.
     #[error("no such page")]
     OutOfRange,
     /// No chapter is open.

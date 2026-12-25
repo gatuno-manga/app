@@ -4,7 +4,12 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError, mpsc};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use gatuno_browse::domain::{Load, More, Query, Sort};
+use gatuno_browse::application::Screen;
+use gatuno_browse::domain::{
+    ActiveFilter, Columns, FilterEdit, Launch, LaunchFocus, LayoutMode, Load, More, Opening, Pick,
+    Sort,
+};
+use gatuno_content::BookType;
 use gatuno_core::ServerAddress;
 use gatuno_session::{
     Cookies, Owner, Secret, SecretId, SecretStore, SecretStoreError, SessionError,
@@ -19,7 +24,7 @@ fn a_sign_in_a_switch_of_user_and_a_sign_out_each_load_the_list_of_the_new_scope
     real(async {
         let api = per_user(Duration::ZERO).await;
         let rig = Rig::on(&api.uri());
-        let screen = rig.browse.open(Query::default());
+        let screen = rig.browse.open(Opening::default());
         assert_eq!(ready(&screen).await, ["Of everyone"]);
         rig.sign_in(USER_A, &[]);
         holds(&screen, "Of A").await;
@@ -47,7 +52,7 @@ fn a_sign_out_during_a_request_ends_with_the_list_of_the_guest_only() {
         let api = per_user(Duration::from_millis(300)).await;
         let rig = Rig::on(&api.uri());
         rig.sign_in(USER_A, &[]);
-        let screen = rig.browse.open(Query::default());
+        let screen = rig.browse.open(Opening::default());
         asked(&api, 1).await;
         rig.sign_out();
         // The first books the screen ever shows are the guest's.
@@ -64,7 +69,7 @@ fn the_pages_come_from_the_server_and_offline_from_the_store() {
         let api = two_pages().await;
         let kept = Kept::new();
         let online = Rig::over(&api.uri(), &kept, Arc::new(FakeSecretStore::new()));
-        let screen = online.browse.open(Query::default());
+        let screen = online.browse.open(Opening::default());
         assert_eq!(ready(&screen).await, ["One"]);
         assert_eq!(screen.state().load, Load::Ready(More::Available));
         screen.load_more();
@@ -73,7 +78,7 @@ fn the_pages_come_from_the_server_and_offline_from_the_store() {
         assert_eq!(both.load, Load::Ready(More::Exhausted));
         let port = RefusedPort::bind().expect("port");
         let offline = Rig::over(&port.uri(), &kept, Arc::new(FakeSecretStore::new()));
-        let screen = offline.browse.open(Query::default());
+        let screen = offline.browse.open(Opening::default());
         let mut saved = ready(&screen).await;
         saved.sort();
         assert_eq!(saved, ["One", "Two"]);
@@ -135,9 +140,32 @@ impl SecretStore for SlowStore {
     }
 }
 
+/// The commands of #577.
+fn filter_commands(screen: &Screen) {
+    screen.open_filters();
+    // Lets the loads of the lists reach their read of the scope too.
+    std::thread::sleep(Duration::from_millis(50));
+    screen.edit_filter(&FilterEdit::Year(Some(1988)));
+    screen.clear_filters();
+    screen.cancel_filters();
+    screen.open_filters();
+    screen.edit_filter(&FilterEdit::Type(BookType::Manga, Pick::Chosen));
+    screen.apply_filters();
+    screen.remove_filter(&ActiveFilter::Type(BookType::Manga));
+    screen.retry_options();
+    screen.set_layout(LayoutMode::List);
+    screen.set_columns(Columns::new(3));
+    screen.launch(Launch {
+        nonce: 1,
+        focus: Some(LaunchFocus::Search),
+        sort: Some(Sort::TitleDescending),
+    });
+    screen.focus_taken(1);
+}
+
 /// Opens a screen and sends it every command, as the main thread does.
 fn main_thread(rig: &Rig) {
-    let screen = rig.browse.open(Query::default());
+    let screen = rig.browse.open(Opening::default());
     // Lets the load reach its read of the scope, which does wait.
     std::thread::sleep(Duration::from_millis(50));
     screen.search("a");
@@ -145,6 +173,7 @@ fn main_thread(rig: &Rig) {
     screen.refresh();
     screen.load_more();
     screen.retry();
+    filter_commands(&screen);
     assert_eq!(screen.state().load, Load::Loading);
     screen.close();
 }

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use gatuno_core::{ServerOrigin, UserId};
-use gatuno_http::constants::{PROBE_BACKOFF, STABLE_PERIOD};
+use gatuno_http::constants::{PROBE_BACKOFF, RECEIVE_TIMEOUT, STABLE_PERIOD};
 use gatuno_http::{
     Config, Http, Reachability, ReplyFuture, SentRequest, TransportFailure, Watch, WireResponse,
 };
@@ -30,6 +30,8 @@ const TIMEOUT: u16 = 1;
 const BAD_CERTIFICATE: u16 = 2;
 /// The scripted status that means no answer.
 const SILENT: u16 = 3;
+/// The scripted status that means no answer until the receive timeout.
+const HANGING: u16 = 4;
 /// Past the instant a timer is due.
 const TICK: Duration = Duration::from_millis(10);
 
@@ -88,6 +90,11 @@ impl Server {
     }
 }
 
+async fn hang() -> Result<WireResponse, TransportFailure> {
+    sleep(RECEIVE_TIMEOUT).await;
+    Err(TransportFailure::Transient)
+}
+
 fn reply(status: u16) -> ReplyFuture {
     Box::pin(async move {
         match status {
@@ -95,6 +102,7 @@ fn reply(status: u16) -> ReplyFuture {
             TIMEOUT => Err(TransportFailure::Transient),
             BAD_CERTIFICATE => Err(TransportFailure::Tls),
             SILENT => std::future::pending().await,
+            HANGING => hang().await,
             code => Ok(WireResponse {
                 status: StatusCode::from_u16(code).unwrap_or(StatusCode::OK),
                 headers: HeaderMap::new(),
@@ -209,23 +217,19 @@ fn a_failed_probe_at_start_flips_the_value() {
     });
 }
 
-async fn fails_and_confirms(failure: u16) {
-    let server = Server::new(200);
-    let http = started(&server, config!(Some(SERVER))).await;
-    server.health(OFFLINE);
-    server.routes(failure);
-    get(&http).await;
-    assert_eq!(now_of(&http), Reachability::Unreachable);
-    assert_eq!(server.count(), 1);
-    sleep(TICK).await;
-    assert_eq!(server.count(), 2);
-}
-
 #[test]
-fn a_failed_request_flips_at_once_and_a_probe_confirms() {
-    for failure in [OFFLINE, TIMEOUT] {
-        run!(fails_and_confirms(failure));
-    }
+fn a_failure_to_connect_flips_at_once_and_a_probe_confirms() {
+    run!(async {
+        let server = Server::new(200);
+        let http = started(&server, config!(Some(SERVER))).await;
+        server.health(OFFLINE);
+        server.routes(OFFLINE);
+        get(&http).await;
+        assert_eq!(now_of(&http), Reachability::Unreachable);
+        assert_eq!(server.count(), 1);
+        sleep(TICK).await;
+        assert_eq!(server.count(), 2);
+    });
 }
 
 async fn keeps_the_value(answer: u16) {
@@ -245,7 +249,7 @@ fn a_refused_certificate_and_an_error_status_do_not_flip() {
     }
 }
 
-/// A gateway answer, then a probe that passes: the value stays.
+/// A timeout or a gateway answer, then a probe that passes: the value stays.
 async fn probes_and_stays(server: &Server, http: &Http, status: u16) {
     server.routes(status);
     get(http).await;
@@ -266,8 +270,8 @@ async fn probes_and_decides(status: u16) {
 }
 
 #[test]
-fn a_gateway_error_only_probes_and_the_probe_decides() {
-    for status in [502, 503, 504] {
+fn a_timeout_or_a_gateway_error_only_probes_and_the_probe_decides() {
+    for status in [TIMEOUT, 502, 503, 504] {
         run!(probes_and_decides(status));
     }
 }
@@ -330,18 +334,41 @@ fn a_flap_inside_the_stable_period_is_not_reported() {
 }
 
 #[test]
-fn a_failed_request_inside_the_stable_period_cancels_it() {
+fn a_failure_to_connect_inside_the_stable_period_cancels_it() {
     run!(async {
         let server = Server::new(OFFLINE);
         let http = started(&server, config!(Some(SERVER))).await;
         server.health(200);
         sleep(PROBE_BACKOFF[0]).await;
-        server.routes(TIMEOUT);
+        server.routes(OFFLINE);
         get(&http).await;
         sleep(STABLE_PERIOD).await;
         assert_eq!(now_of(&http), Reachability::Unreachable);
         assert_eq!(server.count(), 2);
     });
+}
+
+/// The end of a stable period with a timeout in it, when the health endpoint answers `health`.
+async fn settles_after_a_timeout(health: u16) -> Reachability {
+    let server = Server::new(OFFLINE);
+    let http = started(&server, config!(Some(SERVER))).await;
+    server.health(200);
+    sleep(PROBE_BACKOFF[0]).await;
+    server.routes(TIMEOUT);
+    get(&http).await;
+    server.health(health);
+    assert_eq!(now_of(&http), Reachability::Unreachable);
+    sleep(STABLE_PERIOD).await;
+    assert_eq!(server.count(), 3);
+    now_of(&http)
+}
+
+#[test]
+fn a_timeout_inside_the_stable_period_leaves_the_answer_to_its_probe() {
+    let healthy = run!(settles_after_a_timeout(200));
+    assert_eq!(healthy, Reachability::Reachable);
+    let hanging = run!(settles_after_a_timeout(TIMEOUT));
+    assert_eq!(hanging, Reachability::Unreachable);
 }
 
 #[test]
@@ -361,16 +388,52 @@ fn a_good_answer_while_unreachable_starts_the_stable_period() {
     });
 }
 
+/// Three requests, one after the other, that each wait for the receive timeout.
+async fn three_slow_requests(http: &Http) {
+    for _request in 0..3 {
+        get(http).await;
+    }
+}
+
 #[test]
-fn after_a_slow_request_watchers_see_reachable_again() {
+fn slow_requests_to_a_healthy_server_tell_the_watchers_nothing() {
     run!(async {
         let server = Server::new(200);
         let http = started(&server, config!(Some(SERVER))).await;
         let mut watch = http.reachability();
-        server.routes(TIMEOUT);
-        get(&http).await;
-        assert_eq!(next(&mut watch).await.0, Some(Reachability::Unreachable));
-        assert_eq!(next(&mut watch).await.0, Some(Reachability::Reachable));
+        server.routes(HANGING);
+        three_slow_requests(&http).await;
+        assert_eq!(next(&mut watch).await.0, None);
+        assert_eq!(now_of(&http), Reachability::Reachable);
+        assert_eq!(server.count(), 4);
+    });
+}
+
+async fn get_after(http: &Http, seconds: u64) {
+    sleep(Duration::from_secs(seconds)).await;
+    get(http).await;
+}
+
+/// The requests end one second apart, so the later ones time out while the probe the first one
+/// started runs. They must not start it over, or a server that hangs would stay reachable.
+#[test]
+fn a_server_that_hangs_everywhere_is_unreachable_after_one_probe() {
+    run!(async {
+        let server = Server::new(200);
+        let http = started(&server, config!(Some(SERVER))).await;
+        let mut watch = http.reachability();
+        server.health(HANGING);
+        server.routes(HANGING);
+        let ((value, waited), (), (), ()) = tokio::join!(
+            next(&mut watch),
+            get_after(&http, 0),
+            get_after(&http, 1),
+            get_after(&http, 2)
+        );
+        assert_eq!(value, Some(Reachability::Unreachable));
+        // The request, then its probe.
+        assert_eq!(waited, RECEIVE_TIMEOUT.saturating_mul(2));
+        assert_eq!(server.count(), 2);
     });
 }
 
@@ -531,15 +594,18 @@ fn over_reqwest_the_probe_asks_the_health_endpoint_without_credentials() {
 }
 
 #[test]
-fn over_reqwest_a_failed_request_flips_the_value() {
+fn over_reqwest_a_slow_endpoint_leaves_a_healthy_server_reachable() {
     block_on(async {
         let api = HttpMock::start().await;
-        serve(&api, HEALTH, ResponseTemplate::new(200)).await;
         let slow = ResponseTemplate::new(200).set_delay(Duration::from_secs(4));
         serve(&api, "/books", slow).await;
         let http = try_network_client(&api).expect("setup");
+        let mut watch = http.reachability();
         get(&http).await;
-        assert_eq!(now_of(&http), Reachability::Unreachable);
+        assert!(timeout(STABLE_PERIOD, watch.changed()).await.is_err());
+        assert_eq!(now_of(&http), Reachability::Reachable);
+        // The probe of the start, and the one the timeout asked for.
+        assert_eq!(api.request_count(HEALTH).await, 2);
     })
     .expect("runtime");
 }
