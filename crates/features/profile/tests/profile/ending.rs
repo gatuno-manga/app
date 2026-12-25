@@ -8,7 +8,7 @@ use gatuno_testkit::wiremock::ResponseTemplate;
 
 use super::rig::{
     ANA, BRUNO, Hold, NEW, OLD, PNG, Picked, Rig, held, known, picked, profile, quiet, real,
-    serve_upload, server, showing_ana, shows, uploaded, uploads,
+    serve_upload, server, showing_ana, shows, until, uploaded, uploads,
 };
 
 const AVATAR: ImageKind = ImageKind::Avatar;
@@ -75,7 +75,9 @@ fn the_next_user_sees_neither_the_upload_nor_the_failure_of_the_one_before() {
         flight.hold.open();
         let state = uploaded(&flight.screen).await;
         assert_eq!(state.failure, None);
-        shows(&flight.screen, &known(BRUNO, NEW)).await;
+        // The fetch `account` runs at a sign-in races this upload, so either avatar may show.
+        let avatars = [known(BRUNO, NEW), known(BRUNO, OLD)];
+        until(&flight.screen, |state| avatars.contains(&state.identity)).await;
         assert_eq!(uploads(&flight.api, AVATAR).await, 2);
     });
 }

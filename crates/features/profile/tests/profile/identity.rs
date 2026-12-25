@@ -219,3 +219,39 @@ fn a_sign_out_shows_the_guest_at_once_and_on_the_stream() {
         assert_eq!(screen.state().identity, Identity::Guest);
     });
 }
+
+#[test]
+fn the_same_user_starts_from_loading_after_a_new_sign_in() {
+    real(async {
+        let api = HttpMock::start().await;
+        serve_me(&api, ANA, ResponseTemplate::new(500)).await;
+        let rig = Rig::on(&api.uri(), Some(ANA));
+        let screen = rig.profile.open();
+        shows(&screen, &Identity::Unnamed).await;
+        rig.sign_out();
+        quiet().await;
+        api.server().reset().await;
+        let (answer, mut hold) = held(profile(ANA, OLD));
+        serve_me(&api, ANA, answer).await;
+        rig.sign_in(ANA);
+        hold.arrived().await;
+        assert_eq!(screen.state().identity, Identity::Loading);
+        hold.open();
+        shows(&screen, &known(ANA, OLD)).await;
+    });
+}
+
+#[test]
+fn a_profile_that_changes_elsewhere_reaches_the_stream() {
+    real(async {
+        let api = server().await;
+        let (rig, screen) = showing_ana(&api).await;
+        let mut states = screen.watch();
+        api.server().reset().await;
+        serve_me(&api, ANA, profile(ANA, NEW)).await;
+        rig.account.refresh().await.expect("refreshed");
+        let told = states.wait_for(|state| state.identity == known(ANA, NEW));
+        let told = tokio::time::timeout(super::rig::LIMIT, told).await;
+        assert!(told.expect("told").is_ok());
+    });
+}
