@@ -27,9 +27,8 @@ import kotlinx.coroutines.flow.firstOrNull
  * a Worker that reached the limit again.
  *
  * The same Worker is the short run of a queue whose chapters are all held ([applyDownloadsSchedule]).
- * Its tag says what for, and when the queue still waits for that after the run the work is tried
- * again with the backoff: nothing tells the system that a server is back (#852). A run that found
- * another live did not look, so it does not count in the backoff ([waitAgain]).
+ * Its tag says what for, and when the queue still waits for that after the run it leaves another work
+ * that waits longer ([waitAgain]): nothing tells the system that a server is back (#852).
  */
 internal class DownloadsWorker(
     context: Context,
@@ -91,10 +90,20 @@ internal class DownloadsWorker(
         return when {
             // Still pending after the reruns, or a flow Rust closed before it emitted: hand it back.
             pending != false -> Result.retry()
-            end == QueueEnd.BUSY -> resultOf(end).also { heldName?.let { waitAgain(applicationContext, it) } }
-            isStillHeld(core) -> Result.retry()
+            // A run that found another live did not look, so the wait starts from its first step.
+            end == QueueEnd.BUSY -> comesBack(end, 1)
+            isStillHeld(core) -> comesBack(end, tags.heldTries() + 1)
             else -> resultOf(end)
         }
+    }
+
+    /** The result after [end]; the work of held chapters leaves another one, after so many [tries]. */
+    private suspend fun comesBack(
+        end: QueueEnd,
+        tries: Int,
+    ): Result {
+        heldName?.let { waitAgain(applicationContext, it, tries) }
+        return resultOf(end)
     }
 
     /** Whether Rust has work after a run that ended with [end]; `null` when it closed the flow without saying. */

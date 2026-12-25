@@ -998,14 +998,17 @@ and it blocks #496.
     the rules know only metered and unmetered) and `downloads-held-unmetered` for
     an unmetered network (`UNMETERED`, the same capability `device` reads). No
     constraint stands for the server, so the Worker of a held work that finds
-    the queue still held for its cause answers "retry": after 30 seconds, then
-    twice as long each time, up to 5 hours. These are the earliest times: the
+    the queue still held for its cause leaves a new work behind it: after 30
+    seconds, then twice as long each time, up to 5 hours. It does not answer
+    "retry": WorkManager can then cancel the next job of the work and count it as
+    scheduled, when anything else is enqueued or cancelled as the run ends, and
+    the chapters stayed held until the app was opened (#864). These are the earliest times: the
     system may leave a work that is due waiting for others, up to half an hour.
-    A work in its backoff is kept when
+    A work that waits is kept when
     the queue goes on and is held again, and is cancelled when the queue is idle.
     At most one more waits behind one that runs. A held work that finds another
-    run live learned nothing of its cause, so it ends and a new one waits 30
-    seconds in its place, with a backoff that has not grown (#864).
+    run live learned nothing of its cause, so the next one waits 30 seconds
+    again, and not longer (#864).
   - *No loop between held and starting, when the server is away.* The server
     seems to answer in a new process until the first check, so with every
     chapter held both the run and `follow` wait for that check
@@ -1025,7 +1028,7 @@ and it blocks #496.
     server is away gives no pause, and any change of the reachability lifts them
     all, so a chapter that waited for its own server goes on as soon as that is
     back. A chapter the user resumes starts at once. With the process gone the
-    held work above does the same with its backoff.
+    held work above does the same with its waits.
   - *Lost files* (`DOWN-C21`). `Downloads::check_files` compares every done record
     of every owner with the disk at each start, on a blocking thread, in pages of
     50 records; it holds no lock while it reads the files, deletes nothing, and

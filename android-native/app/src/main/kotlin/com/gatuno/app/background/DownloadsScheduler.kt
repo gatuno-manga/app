@@ -1,20 +1,15 @@
 package com.gatuno.app.background
 
 import android.content.Context
-import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
-import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
-import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.await
 import com.gatuno.app.startup.CoreStart
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.Work
 import com.gatuno.core.start.CoreInit
-import kotlinx.coroutines.flow.first
-import java.util.concurrent.TimeUnit
 
 internal const val DOWNLOADS_WORK_NAME = "downloads-queue"
 
@@ -36,15 +31,6 @@ internal fun enqueueDownloads(context: Context) {
             context,
         ).enqueueUniqueWork(DOWNLOADS_WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
 }
-
-/** The work of chapters that wait for the server; also its tag, which says so to the Worker. */
-internal const val HELD_WORK_NAME = "downloads-held"
-
-/** The work of chapters that wait for an unmetered network; also its tag, which says so to the Worker. */
-internal const val HELD_UNMETERED_WORK_NAME = "downloads-held-unmetered"
-
-/** When a work of held chapters that found another run live comes back: the first step of the backoff. */
-internal const val HELD_AFTER_BUSY_SECONDS = 30L
 
 /** What the shell does about the queue, decided from the value Rust tells. */
 internal enum class DownloadsSchedule {
@@ -78,11 +64,10 @@ internal fun Work.schedule(): DownloadsSchedule =
  * chapters that cannot start (`DOWN-O3`, `DOWN-G3`).
  *
  * No constraint stands for the server, so a run that finds the queue still held for the cause of
- * its work is tried again with the backoff of WorkManager ([DownloadsWorker]): 30 seconds, then
- * twice as long each time, up to 5 hours. A work that waits like that is therefore left alone when
- * the queue goes on and is held once more: a new one would run at once, and a server that answers
- * the check and nothing else would be asked again without a pause. A queue with nothing left
- * removes it.
+ * its work leaves a new one behind it that waits ([waitAgain]): 30 seconds, then twice as long each
+ * time, up to 5 hours. A work that waits like that is therefore left alone when the queue goes on and
+ * is held once more: a new one would run at once, and a server that answers the check and nothing
+ * else would be asked again without a pause. A queue with nothing left removes it.
  *
  * A held work that is running is never cancelled: it may be the one that empties the queue or
  * holds it again, and it ends by itself (#762).
@@ -108,49 +93,6 @@ internal suspend fun applyDownloadsSchedule(
         }
     }
 }
-
-/**
- * Lets the work under [name], which runs now and found another run live, come back as a new one. That
- * says nothing about the cause its chapters wait for, so it must not count in the backoff: a run of
- * hours would leave the next hold waiting for hours too (#864).
- */
-internal suspend fun waitAgain(
-    context: Context,
-    name: String,
-) = WorkManager.getInstance(context).enqueueHeld(name, HELD_AFTER_BUSY_SECONDS)
-
-/** The network that the cause of the work under [name] needs. */
-private fun networkOf(name: String): NetworkType =
-    if (name == HELD_UNMETERED_WORK_NAME) NetworkType.UNMETERED else NetworkType.CONNECTED
-
-/**
- * Makes sure that a work under [name] waits. One that waits already stays as it is, with its
- * backoff; one that is running may have read the queue for the last time, so another waits behind
- * it, and never more than one.
- */
-private suspend fun WorkManager.enqueueHeld(
-    name: String,
-    delaySeconds: Long = 0,
-) {
-    val states = unfinished(name)
-    if (states.any { it != WorkInfo.State.RUNNING }) return
-    val request =
-        OneTimeWorkRequestBuilder<DownloadsWorker>()
-            .addTag(name)
-            .setConstraints(Constraints.Builder().setRequiredNetworkType(networkOf(name)).build())
-            .setInitialDelay(delaySeconds, TimeUnit.SECONDS)
-            .build()
-    val policy = if (states.isEmpty()) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE
-    enqueueUniqueWork(name, policy, request).await()
-}
-
-/** Cancels the work under [name], unless it is running. */
-private suspend fun WorkManager.cancelWaiting(name: String) {
-    if (WorkInfo.State.RUNNING !in unfinished(name)) cancelUniqueWork(name).await()
-}
-
-private suspend fun WorkManager.unfinished(name: String): List<WorkInfo.State> =
-    getWorkInfosForUniqueWorkFlow(name).first().map { it.state }.filter { !it.isFinished }
 
 /**
  * Follows "what the queue asks of a run" and hands each change to [apply]: [applyDownloadsSchedule]

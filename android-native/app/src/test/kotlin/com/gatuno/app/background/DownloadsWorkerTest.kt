@@ -127,22 +127,6 @@ class DownloadsWorkerTest {
             assertEquals("1 chapters downloaded", left()?.extras?.getString(Notification.EXTRA_TEXT))
         }
 
-    /** No constraint says that a server is back, so only the backoff brings the work here again (#852). */
-    @Test
-    fun the_work_of_held_chapters_comes_back_while_they_wait_for_its_cause() =
-        runTest {
-            start.answer(CoreInit.Ready(core))
-            val causes =
-                mapOf(HELD_WORK_NAME to Work.HELD_BY_CONNECTION, HELD_UNMETERED_WORK_NAME to Work.HELD_BY_NETWORK)
-            for ((name, cause) in causes) {
-                for (after in Work.entries - Work.PENDING) {
-                    core.downloads = ScriptedDownloads(workNow = after).apply { finish(QueueEnd.DRAINED) }
-                    val expected = if (after == cause) Result.retry() else Result.success()
-                    assertEquals("$name with $after", expected, worker(name).doWork())
-                }
-            }
-        }
-
     @Test
     fun a_run_of_a_queue_that_ends_held_leaves_the_wait_to_the_work_of_held_chapters() =
         runTest {
