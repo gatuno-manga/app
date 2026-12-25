@@ -4,6 +4,7 @@ use gatuno_core::{BookId, ChapterId, UserId};
 
 use crate::domain::file::{ByteCount, FileRecord};
 use crate::domain::state::{Completeness, Progress, Queued, State, Waiting};
+use crate::domain::transfer::Source;
 
 /// Whose download a record is: the guest, or a signed-in account. A record is of one owner, and
 /// only that owner, while it is the user of the session, sees it, runs it or counts it (#761).
@@ -79,6 +80,19 @@ impl Record {
         let missing = self.files.iter().find(|file| file.length.is_none());
         missing.map_or(Completeness::Complete, |_| Completeness::Incomplete)
     }
+
+    /// Whether the record finished exactly the files `sources` names, each with the size the
+    /// manifest states. A manifest that leaves a size out proves nothing, so it matches none.
+    #[must_use]
+    pub fn finished_all(&self, sources: &[Source]) -> bool {
+        let mut pairs = self.files.iter().zip(sources);
+        self.files.len() == sources.len() && pairs.all(|(file, source)| is_whole(file, source))
+    }
+}
+
+/// Whether the file is finished under the name of the source, with the size it states.
+fn is_whole(file: &FileRecord, source: &Source) -> bool {
+    file.name == source.name && file.length.is_some() && file.length == source.size
 }
 
 /// What a caller selects: chapters by id, or a whole book.

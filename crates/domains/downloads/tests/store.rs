@@ -5,18 +5,20 @@
 
 pub mod common;
 
+use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::Arc;
 
 use gatuno_content::Content;
 use gatuno_core::ChapterId;
 use gatuno_downloads::{
-    ByteCount, Downloads, Failure, FileRecord, Queued, Record, Records, State, StoredRecords,
-    Waiting,
+    ByteCount, Downloads, Failure, FileRecord, Ledger, Queued, Record, Recorded, Records, State,
+    StoredLedger, StoredRecords, Waiting,
 };
-use gatuno_store::Migrations;
+use gatuno_store::{Database, MigrationSet, Migrations};
 use gatuno_testkit::check_sets_against_table;
 
-use common::{AKIRA, book, chapter, name, store};
+use common::{AKIRA, Users, book, chapter, name, store};
 
 #[test]
 fn the_set_matches_the_crate_table() {
@@ -24,6 +26,10 @@ fn the_set_matches_the_crate_table() {
     let violations =
         check_sets_against_table(&root, &[Content::set(), Downloads::set()]).expect("table");
     assert!(violations.is_empty(), "{violations:?}");
+}
+
+fn sets() -> [MigrationSet; 2] {
+    [Content::set(), Downloads::set()]
 }
 
 fn record(target: ChapterId, state: State) -> Record {
@@ -122,6 +128,39 @@ fn the_tables_are_named_for_the_crate() {
     let names = table_names(&store());
     assert!(names.contains(&"downloads_chapters".to_owned()));
     assert!(names.contains(&"downloads_files".to_owned()));
+}
+
+/// The store directory of a device that downloaded a chapter and has automatic download on.
+fn left_behind(path: &Path) {
+    let database = Arc::new(Database::open(path, &sets()).expect("store"));
+    let records = StoredRecords::new(Arc::clone(&database), Users::guest());
+    records
+        .save(&record(chapter(1), State::Done))
+        .expect("save");
+    let ledger = StoredLedger::new(database, Users::guest());
+    ledger.turn_on(&book(AKIRA)).expect("on");
+    let tracked = ledger.find(&book(AKIRA)).expect("find").expect("tracked");
+    let seen = BTreeSet::from([chapter(1)]);
+    assert_eq!(ledger.record(&tracked, &seen), Ok(Recorded::Written));
+}
+
+#[test]
+fn a_server_change_that_moves_the_store_directory_leaves_no_record_and_no_ledger() {
+    let home = tempfile::tempdir().expect("home");
+    let path = home.path().join("store");
+    left_behind(&path);
+    // What the startup recovery does: the directory goes whole, with no hook of this crate.
+    std::fs::rename(&path, home.path().join("store.trash")).expect("moved");
+    let database = Arc::new(Database::open(&path, &sets()).expect("new store"));
+    let ledger = StoredLedger::new(Arc::clone(&database), Users::guest());
+    assert_eq!(ledger.tracked(), Ok(Vec::new()));
+    let seen: i64 = database
+        .connection()
+        .query_row("SELECT COUNT(*) FROM downloads_seen", [], |row| row.get(0))
+        .expect("count");
+    assert_eq!(seen, 0);
+    let records = StoredRecords::new(database, Users::guest());
+    assert_eq!(records.everyone(), Ok(Vec::new()));
 }
 
 fn table_names(database: &gatuno_store::Database) -> Vec<String> {

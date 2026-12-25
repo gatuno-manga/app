@@ -8,9 +8,14 @@
 
 pub mod common;
 
-use gatuno_downloads::{ByteCount, Failure, MIN_FREE, State};
-use gatuno_testkit::HttpMock;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gatuno_core::ServerAddress;
+use gatuno_downloads::{ByteCount, Failure, HttpNetwork, MIN_FREE, Network, State};
+use gatuno_http::{Config, Http};
 use gatuno_testkit::wiremock::ResponseTemplate;
+use gatuno_testkit::{HttpMock, signed_in_session};
 
 use common::fakes::Mode;
 use common::raw::{self, Gate, Raw, Step};
@@ -79,6 +84,39 @@ async fn done_or_failed(case: &Case) -> State {
 
 fn stored(case: &Case) -> Vec<u8> {
     std::fs::read(case.rig.file(1, PAGE)).expect("the file")
+}
+
+/// Reads the whole file at `url` as a signed-in user of `server`.
+async fn read_as_user(server: &str, url: &str) {
+    let address = ServerAddress::new(server).expect("address");
+    let session = signed_in_session(address.origin()).expect("session");
+    let config = Config::new(session, Some(address), "device-1");
+    let network = HttpNetwork::new(Arc::new(Http::build(config).expect("client")));
+    let opened = network.open(url, Duration::from_secs(3)).await;
+    let mut body = opened.expect("opened").body;
+    assert_eq!(body.next().await, Ok(Some(b"page".to_vec())));
+}
+
+#[test]
+fn a_file_is_fetched_without_the_session_on_every_hop() {
+    on_runtime(async {
+        let (api, other) = (HttpMock::start().await, HttpMock::start().await);
+        let page = ResponseTemplate::new(200).set_body_bytes(b"page".to_vec());
+        let moved = |target: String| ResponseTemplate::new(302).insert_header("location", target);
+        let (second, last) = (format!("{}/b", other.uri()), format!("{}/c", api.uri()));
+        route(&api, "/a", moved(second)).await;
+        route(&other, "/b", moved(last)).await;
+        route(&api, "/c", page).await;
+        read_as_user(&api.uri(), "/a").await;
+        let mut seen = api.requests_without_probe().await;
+        seen.extend(other.requests_without_probe().await);
+        assert_eq!(seen.len(), 3);
+        let named = ["authorization", "cookie", "x-device-id"];
+        let carried = seen
+            .iter()
+            .flat_map(|each| named.map(|name| each.headers.get(name)));
+        assert_eq!(carried.flatten().count(), 0);
+    });
 }
 
 #[test]

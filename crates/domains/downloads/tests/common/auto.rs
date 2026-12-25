@@ -17,7 +17,9 @@ use gatuno_downloads::{
     Ports, Scopes, SessionScopes, SessionStanding, Standing, Standings, StoredLedger,
     StoredRecords,
 };
-use gatuno_http::{Config, Http, Reachability, ReplyFuture, SentRequest, WireResponse};
+use gatuno_http::{
+    Config, Http, Reachability, ReplyFuture, SentRequest, TransportFailure, WireResponse,
+};
 use gatuno_session::{Session, TestAuth};
 use gatuno_testkit::{FakeBiometricPrompt, FakeSecretStore};
 use http::{HeaderMap, StatusCode};
@@ -45,7 +47,8 @@ pub enum Resolver {
     Works,
     /// Its chapters resolver fails: `null`, with an error beside.
     Fails,
-    /// One chapter of the list failed to resolve: a `null` element, with an error beside.
+    /// The first chapter of the list failed to resolve: `null` in its place, with an error
+    /// beside.
     NullElement,
 }
 
@@ -161,7 +164,7 @@ fn row(shelf: &Shelf, ident: &str) -> Option<Value> {
     let data: Vec<Value> = hole
         .then_some(Value::Null)
         .into_iter()
-        .chain(listed.iter().map(|(each, state)| {
+        .chain(listed.iter().skip(usize::from(hole)).map(|(each, state)| {
             let status = match state {
                 Scraping::Ready => "READY",
                 Scraping::Running => "PROCESSING",
@@ -264,6 +267,12 @@ fn device_on() -> Arc<Device> {
     ))
 }
 
+/// The answer after a turn of the runtime, so that a task the hook spawned runs before it.
+async fn replied(answer: WireResponse) -> Result<WireResponse, TransportFailure> {
+    tokio::task::yield_now().await;
+    Ok(answer)
+}
+
 fn http_over(session: &Arc<Session>, address: Address, server: &Arc<Server>) -> Arc<Http> {
     let address = (address == Address::Set).then(|| ServerAddress::new(API).expect("address"));
     let config = Config::new(Arc::clone(session), address, "device-1");
@@ -273,7 +282,7 @@ fn http_over(session: &Arc<Session>, address: Address, server: &Arc<Server>) -> 
         Reachability::Reachable,
         move |request| -> ReplyFuture {
             let body = answers.answer(&request);
-            Box::pin(std::future::ready(Ok(wire(&body))))
+            Box::pin(replied(wire(&body)))
         },
     ))
 }
