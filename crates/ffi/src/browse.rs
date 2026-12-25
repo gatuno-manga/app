@@ -202,6 +202,8 @@ pub struct BrowseBook {
     pub book_id: BookId,
     /// The title.
     pub title: String,
+    /// The description, for the list layout.
+    pub description: Option<String>,
     /// Where the cover is, a path of the server or a URL, for the image resource of the cover.
     pub cover: Option<String>,
     /// The kind of book, when the server gave it.
@@ -217,6 +219,7 @@ impl From<&Book> for BrowseBook {
         Self {
             book_id: book.book_id.clone(),
             title: book.title.clone(),
+            description: book.description.clone(),
             cover: book.cover.clone(),
             book_type: book.book_type.map(BrowseBookType::from),
             publication_year: book.publication,
@@ -1334,11 +1337,11 @@ mod tests {
         ActiveFilter, Failure, Filter, FilterEdit, Label, LaunchFocus, Load, More, Notice, Options,
         Query, SensitiveClass, Sheet, Source, State, TagPick,
     };
-    use gatuno_content::{BookType, Logic, Named, Publication, PublicationOperator};
-    use gatuno_core::ErrorCode;
+    use gatuno_content::{Book, BookType, Logic, Named, Publication, PublicationOperator};
+    use gatuno_core::{BookId, ErrorCode};
 
     use super::{
-        BrowseActiveFilter, BrowseFailure, BrowseFilterEdit, BrowseFilterLists,
+        BrowseActiveFilter, BrowseBook, BrowseFailure, BrowseFilterEdit, BrowseFilterLists,
         BrowseFilterOptions, BrowseFocus, BrowseLaunch, BrowseListSort, BrowseLoad, BrowseLogic,
         BrowseMore, BrowseOfflineNotice, BrowseQuery, BrowseSensitiveClass, BrowseSource,
         BrowseState, BrowseTagPick, BrowseYearOperator, Sort, state_with, without_list,
@@ -1366,6 +1369,25 @@ mod tests {
             .iter()
             .map(|chip| ActiveFilter::from(BrowseActiveFilter::from(chip)));
         assert_eq!(across.collect::<Vec<_>>(), chips);
+    }
+
+    #[test]
+    fn a_book_crosses_with_the_description_its_row_shows() {
+        let book = Book {
+            book_id: BookId::new("123e4567-e89b-12d3-a456-426614174000").expect("id"),
+            title: "Akira".to_owned(),
+            description: Some("Neo-Tokyo".to_owned()),
+            cover: None,
+            cover_metadata: None,
+            book_type: None,
+            publication: None,
+            total_chapters: None,
+            created_at: None,
+            updated_at: None,
+            relations: None,
+        };
+        let across = BrowseBook::from(&book);
+        assert_eq!(across.description.as_deref(), Some("Neo-Tokyo"));
     }
 
     #[test]

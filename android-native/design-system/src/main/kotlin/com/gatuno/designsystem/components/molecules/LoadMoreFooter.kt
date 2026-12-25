@@ -11,6 +11,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import com.gatuno.designsystem.R
 import com.gatuno.designsystem.components.atoms.AppOutlinedButton
@@ -20,7 +23,7 @@ import com.gatuno.designsystem.components.atoms.LoadingSize
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.LocalGatunoColors
 
-/** The row appended to a list while the next page loads, or after it failed. */
+/** The row appended to a list while the next page loads, or after it failed, which it announces. */
 @Composable
 fun LoadMoreFooter(
     state: LoadMoreState,
@@ -40,6 +43,8 @@ fun LoadMoreFooter(
             ) {
                 Text(
                     text = state.message,
+                    // On the text itself: a live region is announced only by the node that holds the text.
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.bodySmall,
                     color = LocalGatunoColors.current.textSecondary,
                     textAlign = TextAlign.Center,

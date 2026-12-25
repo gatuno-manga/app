@@ -722,21 +722,21 @@ const fn step_after(hidden_run: u32, (page, found): (u32, &BookPage)) -> Step {
     }
 }
 
-/// Page 1 replaces the books; a later page appends the books not listed yet, because a book
-/// added to the server in between moves the others down a page.
+/// Page 1 replaces the books; a later page appends to them. A book that is listed already is left
+/// out: one added to the server in between moves the others down a page. So no book is ever listed
+/// twice, also when one page repeats it, and its id is a key of the list.
 fn extend(state: &mut State, page: u32, found: &BookPage) {
     if page <= 1 {
-        state.books.clone_from(&found.books);
-    } else {
-        let fresh: Vec<Book> = found
-            .books
-            .iter()
-            .filter(|book| is_new(&state.books, book))
-            .cloned()
-            .collect();
-        state.books.extend(fresh);
+        state.books.clear();
     }
+    found.books.iter().for_each(|book| append(state, book));
     state.total = found.total;
+}
+
+fn append(state: &mut State, book: &Book) {
+    if is_new(&state.books, book) {
+        state.books.push(book.clone());
+    }
 }
 
 /// With no book listed there is nothing to append to, whatever the page.

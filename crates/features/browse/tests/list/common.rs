@@ -64,6 +64,8 @@ pub struct FakeServer {
     held: Mutex<u32>,
     /// The sensitive books. The server lists them whatever the filter says, as in a search.
     sensitive: Mutex<Vec<RangeInclusive<u32>>>,
+    /// A book the server lists twice in a row.
+    repeated: Mutex<Option<u32>>,
 }
 
 impl FakeServer {
@@ -76,6 +78,7 @@ impl FakeServer {
             origin: Mutex::new(Origin::Server),
             held: Mutex::new(CATALOGUE),
             sensitive: Mutex::new(Vec::new()),
+            repeated: Mutex::new(None),
         }
     }
 
@@ -125,6 +128,11 @@ impl FakeServer {
         locked(&self.sensitive).push(numbers);
     }
 
+    /// From now on the server lists the book `number` twice in a row.
+    pub fn list_twice(&self, number: u32) {
+        *locked(&self.repeated) = Some(number);
+    }
+
     /// The book `number`, with a class when it is a sensitive one.
     fn book(&self, number: u32) -> Book {
         let ranges = locked(&self.sensitive);
@@ -162,9 +170,17 @@ impl FakeServer {
         })
     }
 
+    fn numbers(&self, held: u32) -> impl Iterator<Item = u32> {
+        let twice = *locked(&self.repeated);
+        (1..=held).flat_map(move |number| {
+            std::iter::once(number).chain(twice.filter(|again| *again == number))
+        })
+    }
+
     fn answer(&self, query: &ListQuery, held: u32) -> BookPage {
         let needle = query.search.clone().unwrap_or_default().to_lowercase();
-        let mut found: Vec<Book> = (1..=held)
+        let mut found: Vec<Book> = self
+            .numbers(held)
             .map(|number| self.book(number))
             .filter(|each| each.title.to_lowercase().contains(&needle))
             .collect();

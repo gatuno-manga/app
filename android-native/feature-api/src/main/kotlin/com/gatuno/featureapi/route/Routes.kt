@@ -42,11 +42,15 @@ data object HomeRoute : Route
 @Serializable
 data object LibraryRoute : Route
 
-/** The browse tab, with its launch intent flattened into [focus] and [sort]. */
+/**
+ * The browse tab, with its launch intent flattened into [focus] and [sort]. [search] is not part of
+ * the destination: the screen saves the typed text in it, so that it is there after process death.
+ */
 @Serializable
 data class BrowseRoute(
     val focus: LaunchFocusRoute? = null,
     val sort: BrowseSortRoute? = null,
+    val search: String? = null,
 ) : Route
 
 /** The details of a book. */
