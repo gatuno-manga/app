@@ -4,6 +4,8 @@
 //! features and the app crate ("Startup" in `docs/architecture/README.md`). A failed step stops
 //! the build.
 
+mod feature;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,6 +28,8 @@ use crate::{
     content, core, device, downloads, home, http, images, logging, preferences, profile, progress,
     reader, realtime, session, settings, store,
 };
+
+pub use feature::{Feature, Over};
 
 /// How long a failed start waits for what it spawned.
 const SHUTDOWN_LIMIT: Duration = Duration::from_secs(5);
@@ -73,14 +77,32 @@ impl Steps {
 
 /// The sets of the crates that own tables.
 fn migration_sets() -> Vec<MigrationSet> {
-    vec![
+    [
         gatuno_images::Images::set(),
         gatuno_account::Account::set(),
         gatuno_content::Content::set(),
         gatuno_downloads::Downloads::set(),
         gatuno_progress::Progress::set(),
-        gatuno_book_requests::BookRequests::set(),
-        gatuno_browse::Browse::set(),
+    ]
+    .into_iter()
+    .chain(feature_sets().into_iter().flatten())
+    .collect()
+}
+
+/// What each feature says of its tables, in its own file. The store sorts the sets by tier and
+/// name, so this order does not matter.
+fn feature_sets() -> [Option<MigrationSet>; 10] {
+    [
+        authentication::Authentication::migrations(),
+        profile::Profile::migrations(),
+        settings::Settings::migrations(),
+        app_lock::AppLock::migrations(),
+        home::Home::migrations(),
+        browse::Browse::migrations(),
+        book_details::BookDetails::migrations(),
+        reader::Reader::migrations(),
+        book_requests::BookRequests::migrations(),
+        certificates::Certificates::migrations(),
     ]
 }
 
@@ -221,6 +243,10 @@ impl Order<'_> {
         (self.steps.building)(name);
         self.gate.clone()
     }
+
+    fn feature<F: Feature>(&self, name: &'static str, over: &Over<'_>) -> Arc<F> {
+        Arc::new(F::build(self.gate_for(name), over))
+    }
 }
 
 fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError> {
@@ -238,7 +264,12 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
     let entries = Entries::new(capabilities.session.inner(), capabilities.http.inner());
     let wiring = wiring::start(&Handle::current(), &capabilities.device.inner(), &entries);
     let parts = app_parts(&found, file, (&capabilities, &domains, &settings));
-    let features = features(&each, (&capabilities, &domains, &settings));
+    let over = Over {
+        capabilities: &capabilities,
+        domains: &domains,
+        documents_dir: &settings.documents_dir,
+    };
+    let features = features(&each, &over);
     Ok(Crates {
         capabilities,
         domains,
@@ -422,97 +453,6 @@ fn eviction_failed() {
     tracing::warn!("the eviction of stale books failed");
 }
 
-/// What the reader is built over: `content`, the downloaded copies, the page cache and the
-/// runtime its screens load on. `build` runs inside the runtime, so the handle is the current one.
-fn reader_wiring(
-    built: &Capabilities,
-    domains: &Domains,
-    documents: std::path::PathBuf,
-) -> gatuno_reader::Wiring {
-    let content = domains.content.inner();
-    let reading = gatuno_downloads::Reading::build(domains.downloads.inner(), Arc::clone(&content));
-    gatuno_reader::Wiring {
-        content,
-        reading: Arc::new(reading),
-        images: built.images.inner(),
-        progress: domains.progress.inner(),
-        http: built.http.inner(),
-        documents,
-        runtime: Handle::current(),
-    }
-}
-
-/// What authentication is built over: the session, the client and the runtime its submits run on.
-fn authentication_wiring(built: &Capabilities) -> gatuno_authentication::Wiring {
-    gatuno_authentication::Wiring {
-        session: built.session.inner(),
-        http: built.http.inner(),
-        runtime: Handle::current(),
-    }
-}
-
-/// What the book details are built over: the three domains the screen joins, the session whose
-/// scope a screen is opened in and the client, which says when the server answers again. `build`
-/// runs inside the runtime.
-fn book_details_wiring(built: &Capabilities, domains: &Domains) -> gatuno_book_details::Wiring {
-    gatuno_book_details::Wiring {
-        content: domains.content.inner(),
-        downloads: domains.downloads.inner(),
-        progress: domains.progress.inner(),
-        session: built.session.inner(),
-        http: built.http.inner(),
-        runtime: Handle::current(),
-    }
-}
-
-/// What browse is built over: the store, `content`, the session whose scope the list is held under,
-/// the client whose reachability it follows and the runtime its screens load on. `build` runs inside the runtime, so the handle is the current one.
-fn browse_wiring(built: &Capabilities, domains: &Domains) -> gatuno_browse::Wiring {
-    gatuno_browse::Wiring {
-        database: built.store.database(),
-        content: domains.content.inner(),
-        session: built.session.inner(),
-        http: built.http.inner(),
-        runtime: Handle::current(),
-    }
-}
-
-/// What the home is built over: `content`, `progress`, the session and the client, and the
-/// runtime its screens load on. `build` runs inside the runtime, so the handle is the current one.
-fn home_wiring(built: &Capabilities, domains: &Domains) -> gatuno_home::Wiring {
-    gatuno_home::Wiring {
-        content: domains.content.inner(),
-        progress: domains.progress.inner(),
-        session: built.session.inner(),
-        http: built.http.inner(),
-        runtime: Handle::current(),
-    }
-}
-
-/// The profile page, over `account`, the session and the client, and the runtime its screens
-/// work on. `build` runs inside the runtime, so the handle is the current one.
-fn profile_of(gate: Gate, (built, domains): (&Capabilities, &Domains)) -> Arc<profile::Profile> {
-    let wiring = gatuno_profile::Wiring {
-        account: domains.account.inner(),
-        session: built.session.inner(),
-        http: built.http.inner(),
-        runtime: Handle::current(),
-    };
-    Arc::new(profile::Profile::build(gate, wiring))
-}
-
-/// The book requests, over the store, the session, the client and the runtime their tasks run on.
-/// `build` runs inside the runtime, so the handle is the current one.
-fn book_requests_of(gate: Gate, built: &Capabilities) -> Arc<book_requests::BookRequests> {
-    let wiring = gatuno_book_requests::Wiring {
-        database: built.store.database(),
-        session: built.session.inner(),
-        http: built.http.inner(),
-        runtime: Handle::current(),
-    };
-    Arc::new(book_requests::BookRequests::build(gate, wiring))
-}
-
 /// The two directories of the config record that `images` writes in.
 fn image_directories(covers: &CoverDir, pages: &PageCacheDir) -> gatuno_images::Directories {
     gatuno_images::Directories {
@@ -645,34 +585,19 @@ fn domains(built: &Capabilities, each: &Order<'_>, home: &Home) -> Domains {
     }
 }
 
-fn features(
-    each: &Order<'_>,
-    (built, domains, home): (&Capabilities, &Domains, &Home),
-) -> Features {
-    let gate = |name| each.gate_for(name);
+/// Every feature is built the same way: what it is built over is in its own file.
+fn features(each: &Order<'_>, over: &Over<'_>) -> Features {
     Features {
-        authentication: Arc::new(authentication::Authentication::build(
-            gate("authentication"),
-            authentication_wiring(built),
-        )),
-        profile: profile_of(gate("profile"), (built, domains)),
-        settings: Arc::new(settings::Settings::build(gate("settings"))),
-        app_lock: Arc::new(app_lock::AppLock::build(gate("app_lock"))),
-        home: Arc::new(home::Home::build(gate("home"), home_wiring(built, domains))),
-        browse: Arc::new(browse::Browse::build(
-            gate("browse"),
-            browse_wiring(built, domains),
-        )),
-        book_details: Arc::new(book_details::BookDetails::build(
-            gate("book_details"),
-            book_details_wiring(built, domains),
-        )),
-        reader: Arc::new(reader::Reader::build(
-            gate("reader"),
-            reader_wiring(built, domains, home.documents_dir.clone()),
-        )),
-        book_requests: book_requests_of(gate("book_requests"), built),
-        certificates: Arc::new(certificates::Certificates::build(gate("certificates"))),
+        authentication: each.feature("authentication", over),
+        profile: each.feature("profile", over),
+        settings: each.feature("settings", over),
+        app_lock: each.feature("app_lock", over),
+        home: each.feature("home", over),
+        browse: each.feature("browse", over),
+        book_details: each.feature("book_details", over),
+        reader: each.feature("reader", over),
+        book_requests: each.feature("book_requests", over),
+        certificates: each.feature("certificates", over),
     }
 }
 

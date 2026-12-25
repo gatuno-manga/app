@@ -151,7 +151,10 @@ pub(super) fn wired(runtime: &Runtime, directory: &TempDir, gate: Gate) -> Reade
         documents: directory.path().join("documents"),
         runtime: runtime.handle().clone(),
     };
-    Reader::build(gate, wiring)
+    Reader {
+        inner: gatuno_reader::Reader::build(wiring),
+        gate,
+    }
 }
 
 fn chapter() -> ChapterId {

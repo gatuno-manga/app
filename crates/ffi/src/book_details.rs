@@ -13,9 +13,11 @@ use gatuno_book_details::domain as model;
 use gatuno_content::{BookType, ChapterKind, Named, Order, Unfinished};
 use gatuno_core::{BookId, ChapterId, ErrorCode};
 use gatuno_downloads::{Failure, Queued, State as DownloadState, Waiting};
+use tokio::runtime::Handle;
 use tokio::sync::watch;
 
 use crate::gate::Gate;
+use crate::start::{Feature, Over};
 use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
 
 /// The `book-details` object, held by `Core` and returned by its accessor. It has no `UniFFI`
@@ -26,9 +28,18 @@ pub struct BookDetails {
     gate: Gate,
 }
 
-impl BookDetails {
-    /// Builds the object over the crate's own.
-    pub(crate) fn build(gate: Gate, wiring: gatuno_book_details::Wiring) -> Self {
+impl Feature for BookDetails {
+    /// Over the three domains the screen joins, the session whose scope a screen is opened in, the
+    /// client, which says when the server answers again, and the runtime its screens load on.
+    fn build(gate: Gate, over: &Over<'_>) -> Self {
+        let wiring = gatuno_book_details::Wiring {
+            content: over.domains.content.inner(),
+            downloads: over.domains.downloads.inner(),
+            progress: over.domains.progress.inner(),
+            session: over.capabilities.session.inner(),
+            http: over.capabilities.http.inner(),
+            runtime: Handle::current(),
+        };
         Self {
             inner: gatuno_book_details::BookDetails::build(wiring),
             gate,

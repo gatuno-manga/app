@@ -57,6 +57,16 @@ const TIER_ORDER: [&str; 24] = [
     "app",
 ];
 
+const SETS: [&str; 7] = [
+    "gatuno-account",
+    "gatuno-book-requests",
+    "gatuno-browse",
+    "gatuno-content",
+    "gatuno-downloads",
+    "gatuno-images",
+    "gatuno-progress",
+];
+
 type Journal = Arc<Mutex<Vec<String>>>;
 
 fn note(journal: &Journal, entry: impl Into<String>) {
@@ -162,6 +172,14 @@ fn every_crate_is_built_once_in_tier_order() {
     assert_eq!(entries(&journal), TIER_ORDER);
     assert_eq!(started.crates.app.landing(), Landing::None);
     assert!(directory.path().join("store").join(DATABASE_FILE).is_file());
+}
+
+#[test]
+fn the_migration_sets_are_those_of_the_crates_that_own_tables() {
+    let sets = (Steps::real().migrations)();
+    let mut names: Vec<_> = sets.iter().map(MigrationSet::name).collect();
+    names.sort_unstable();
+    assert_eq!(names, SETS);
 }
 
 #[test]
