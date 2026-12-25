@@ -169,6 +169,12 @@ class NavigationComponentsTest {
     }
 
     @Test
+    fun the_top_bar_without_a_title_has_no_heading() {
+        rule.setContent { GatunoTheme(ThemeChoice.Light, false) { AppTopBar(title = null) } }
+        rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertDoesNotExist()
+    }
+
+    @Test
     fun the_top_bar_has_no_back_action_when_none_is_given() {
         rule.setContent { GatunoTheme(ThemeChoice.Light, false) { AppTopBar(title = "Home") } }
 

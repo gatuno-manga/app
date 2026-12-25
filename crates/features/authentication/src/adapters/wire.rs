@@ -102,7 +102,8 @@ pub(super) fn created_in(body: &[u8], origin: &ServerOrigin) -> Result<(), Failu
     tokens_in(body, origin).map(drop).ok_or(Failure::Unexpected)
 }
 
-/// The response when it is 2xx, else what its status says. `refused` is what a 401 means.
+/// The response when it is 2xx, else what its status says. `refused` is what a 401 means. A
+/// gateway that gave up on the server says nothing about what the server did.
 pub(super) fn accepted(response: Response, refused: Failure) -> Result<Response, Failure> {
     match response.status().as_u16() {
         200..=299 => Ok(response),
@@ -111,6 +112,7 @@ pub(super) fn accepted(response: Response, refused: Failure) -> Result<Response,
         429 => Err(Failure::RateLimited {
             wait: wait_of(&response),
         }),
+        502 | 504 => Err(Failure::NoAnswer),
         500..=599 => Err(Failure::Failed(ErrorCode::ServerError)),
         _ => Err(Failure::Unexpected),
     }
@@ -134,10 +136,8 @@ pub(super) const fn failure_of(error: HttpError) -> Failure {
     match error {
         HttpError::Offline => Failure::Offline,
         HttpError::Stale | HttpError::SessionEnded => Failure::Superseded,
-        HttpError::Transient
-        | HttpError::DeadlineExceeded
-        | HttpError::Tls
-        | HttpError::NoServer => Failure::Failed(error.code()),
+        HttpError::Transient | HttpError::DeadlineExceeded => Failure::NoAnswer,
+        HttpError::Tls | HttpError::NoServer => Failure::Failed(error.code()),
         _ => Failure::Unexpected,
     }
 }

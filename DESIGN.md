@@ -573,7 +573,7 @@ Issue #405 drew every state the Compose sign-in and sign-up screens (#407) show.
 
 **Submit button (`AUTH-C6`, `AUTH-A2`, `AUTH-G2`).** State=Default when idle and after an error, State=Loading while the request runs (not clickable, same width, the 20 dp indicator in the label colour, the accessible name kept). State=Disabled is drawn once for reference (`1224:14614`) and neither screen shows it: the form is validated when it is sent (`AUTH-C2`, `AUTH-C4`) and answers with inline errors, so the button stays enabled and a person is never left with a dimmed button and no reason. The labels are sentence case, "Entrar" and "Criar conta" (v0.4.1: "ENTRAR", "CRIAR CONTA"), like every other button of the app.
 
-**Submitting.** Every field is `App/Atom/Campo/Texto` State=Disabled with its text kept, and the button is Loading. The link and the back arrow stay enabled.
+**Submitting.** Every field is `App/Atom/Campo/Texto` State=Disabled with its text kept, and the button is Loading. The back arrow stays enabled. The link is disabled (#848; the frames draw it enabled), so the screen is still there to act on the answer.
 
 **Field errors (`AUTH-C2`, `AUTH-C4`, `AUTH-G5`).** The message is the Help text of the field in State=Error (`Interface/Legenda`, `color/danger`), under the field it belongs to; the typed text stays. One message per field at a time, the first rule that fails.
 
@@ -586,6 +586,21 @@ Issue #405 drew every state the Compose sign-in and sign-up screens (#407) show.
 | Validation (the server refused the data) | O servidor recusou estes dados. Confira o email e a senha e tente novamente. | The server did not accept these details. Check the email and password and try again. | `1224:14308` |
 | Network (offline or unreachable) | Não foi possível acessar o servidor. Verifique sua conexão. | Could not reach the server. Check your connection. | `1224:13399`, `1224:14412` |
 | Unknown | Algo deu errado. Tente novamente. | Something went wrong. Please try again. | not drawn (the text only) |
+
+The use cases (#406) tell more failures apart than the frames, so #407 adds these texts to the same message, with no frame:
+
+| Failure (error code) | Message (Portuguese) | Message (English) |
+|---|---|---|
+| Rate limited, wait over a minute | Muitas tentativas. Aguarde 5 minutos e tente novamente. | Too many attempts. Wait 5 minutes and try again. |
+| Unexpected answer | O servidor enviou uma resposta que o app não entende. Verifique sua rede e o endereço do servidor e tente novamente. | The server sent an answer the app does not understand. Check your network and the server address, and try again. |
+| No answer to a sign-in (#850) | O servidor não respondeu. Tente novamente. | The server did not answer. Please try again. |
+| No answer to a sign-up (#850) | O servidor não respondeu, então sua conta pode ou não ter sido criada. Tente entrar primeiro. | The server did not answer, so your account may or may not have been created. Try signing in first. |
+| Not stored | Não foi possível salvar seu acesso neste dispositivo. Tente novamente. | Your sign-in could not be saved on this device. Please try again. |
+| Superseded | Este acesso foi substituído por outro. Tente novamente. | This sign-in was replaced by another one. Please try again. |
+| Account created, sign-in failed (sign-up) | Sua conta foi criada, mas não foi possível entrar. (the reason follows) | Your account was created, but signing in failed. (the reason follows) |
+| Account created, back from the MFA challenge (sign-up) | Sua conta foi criada. Entre para continuar. | Your account was created. Sign in to continue. |
+
+The wait is in whole minutes and does not count down, so a screen reader hears it once. Once the account exists another sign-up would be refused: the fields are disabled, and "Entrar" takes the place of the submit button and of the link. When it may exist, "Entrar" is the submit button, "Criar conta" takes the place of the link, and the fields can be edited. Any other shared error code shows its shared text. After a submit with field errors the first of those fields takes the focus. In code the message is `FormMessage` of `:design-system`.
 
 **Keyboard open (#235).** The window is resized by the keyboard (`imePadding`); the top bar stays, the column centres in the space between it and the keyboard and scrolls when it does not fit, bringing the focused field into view with the submit button below it. Sign-in fits without scrolling (a 472 dp column in the 500 dp above the keyboard at compact, in 490 dp at expanded; `1224:12860`). Three frames are drawn scrolled to the end, with the header under the top bar: sign-in with a form error (`1224:13491`, 543 dp in 500 dp), sign-up at compact (`1224:13935`, 639 dp in 500 dp) and sign-up at expanded (`1226:9085`, 581 dp in 490 dp). In each the focused field, the submit button and the link are above the keyboard. The keyboard is the local stand-in of #401, with "@" on the e-mail keyboard. Without the keyboard no frame scrolls at 390×844; the tallest, sign-up with a two-line form error, is 731 dp in 732 dp, so a shorter window scrolls.
 

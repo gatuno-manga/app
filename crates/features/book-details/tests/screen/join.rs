@@ -6,8 +6,8 @@ use gatuno_content::{BookType, ChapterKind, Order, Unfinished};
 use gatuno_downloads::{Event, Progress as Transfer, State as Download};
 
 use super::common::{
-    Setup, akira, alive_tasks, chapter, details_where, downloading, idle, ids, list_requests,
-    loaded, reads, rig, rig_with, run, same, save, watch_ended,
+    Setup, akira, chapter, details_where, downloading, idle, ids, list_requests, loaded,
+    only_client_tasks, reads, rig, rig_with, run, same, save,
 };
 
 #[test]
@@ -113,7 +113,6 @@ async fn a_closed_run() {
     let rig = rig().await;
     let screen = rig.details.open(akira());
     loaded(&screen).await;
-    let running = alive_tasks();
     screen.close();
     let seen = screen.state();
     save(&rig, 1, (2, 10));
@@ -124,7 +123,7 @@ async fn a_closed_run() {
     screen.retry();
     idle().await;
     same(screen.state(), seen);
-    watch_ended(running).await;
+    only_client_tasks().await;
 }
 
 fn header(book: &gatuno_book_details::domain::BookInfo) {
