@@ -1,5 +1,8 @@
 package com.gatuno.features.home
 
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.platform.LocalDensity
@@ -39,6 +42,18 @@ internal fun currentWindowClass(): WindowClass {
     val width = LocalWindowInfo.current.containerSize.width
     return windowClassOf(with(LocalDensity.current) { width.toDp() })
 }
+
+/**
+ * The room the page leaves at its end: beside the rail it reaches the gesture area, and over the
+ * bottom bar the bar has taken it.
+ */
+@Composable
+internal fun bottomInset(window: WindowClass): Dp =
+    if (window == WindowClass.Compact) {
+        0.dp
+    } else {
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    }
 
 /**
  * What the width changes in the home: [window] is the class of the window and [content] the width

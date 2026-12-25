@@ -6,7 +6,7 @@
     reason = "the fixtures of a test: a failure fails the test"
 )]
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -82,8 +82,8 @@ async fn next<T: Clone + Send + Sync>(receiver: &mut watch::Receiver<T>) -> Opti
 /// How the held reads end.
 #[derive(Debug)]
 pub struct Script {
-    /// Where the books come from.
-    pub origin: Mutex<Origin>,
+    /// How a read ends: where the books come from, or why there are none.
+    pub answer: Mutex<Result<Origin, ContentError>>,
     /// The reads started.
     pub calls: AtomicUsize,
     /// A read waits for a permit.
@@ -101,13 +101,18 @@ impl Script {
         self.calls.load(Ordering::Acquire)
     }
 
-    fn origin(&self) -> Origin {
-        *self.origin.lock().unwrap_or_else(PoisonError::into_inner)
+    fn answer(&self) -> Result<Origin, ContentError> {
+        *self.answer.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Sets where the next answers come from.
     pub fn answer_from(&self, origin: Origin) {
-        *self.origin.lock().unwrap_or_else(PoisonError::into_inner) = origin;
+        *self.answer.lock().unwrap_or_else(PoisonError::into_inner) = Ok(origin);
+    }
+
+    /// Makes the next answers fail with `error`.
+    pub fn fail_with(&self, error: ContentError) {
+        *self.answer.lock().unwrap_or_else(PoisonError::into_inner) = Err(error);
     }
 }
 
@@ -135,9 +140,9 @@ async fn held(script: Arc<Script>) -> Result<Loaded<Vec<HomeBook>>, ContentError
         .fetch_add(1, Ordering::AcqRel)
         .saturating_add(1);
     script.hold.acquire().await.expect("open").forget();
-    Ok(Loaded {
+    script.answer().map(|origin| Loaded {
         value: vec![home_book(number)],
-        origin: script.origin(),
+        origin,
     })
 }
 
@@ -165,6 +170,7 @@ impl Library for Books {
 struct Held {
     hold: Arc<Semaphore>,
     asked: Arc<AtomicUsize>,
+    broken: Arc<AtomicBool>,
 }
 
 impl Recents for Held {
@@ -179,6 +185,9 @@ impl Recents for Held {
 async fn recent_held(held: &Held, who: &UserKey) -> Result<Vec<BookId>, ProgressError> {
     held.asked.fetch_add(1, Ordering::AcqRel);
     held.hold.acquire().await.expect("open").forget();
+    if held.broken.load(Ordering::Acquire) {
+        return Err(ProgressError);
+    }
     let number = match who {
         UserKey::Guest => return Ok(Vec::new()),
         UserKey::User(account) if account.as_str() == ADA => 1,
@@ -224,6 +233,8 @@ pub struct Controls {
     pub recents: Arc<Semaphore>,
     /// The recent reads started.
     pub recents_asked: Arc<AtomicUsize>,
+    /// Whether the recent reads fail.
+    pub recents_broken: Arc<AtomicBool>,
 }
 
 /// The ports of a screen and the controls that drive them. The reads of the lists are held until
@@ -236,7 +247,7 @@ pub fn scripted(origin: Origin, signed: Option<&str>) -> (Ports, Controls) {
 impl Controls {
     fn new(origin: Origin, signed: Option<&str>) -> Self {
         let script = Script {
-            origin: Mutex::new(origin),
+            answer: Mutex::new(Ok(origin)),
             calls: AtomicUsize::new(0),
             hold: Semaphore::new(0),
         };
@@ -247,6 +258,7 @@ impl Controls {
             link: Knob::new(Reach::Reachable),
             recents: Arc::new(Semaphore::new(0)),
             recents_asked: Arc::new(AtomicUsize::new(0)),
+            recents_broken: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -254,6 +266,7 @@ impl Controls {
         let held = Held {
             hold: Arc::clone(&self.recents),
             asked: Arc::clone(&self.recents_asked),
+            broken: Arc::clone(&self.recents_broken),
         };
         Ports {
             library: Arc::new(Books {

@@ -104,8 +104,9 @@ impl Screen {
     }
 
     /// The Retry command (`HOME-G3`, `HOME-O2`): loads again the sections whose last load
-    /// failed, or that have nothing because the server did not answer. The first request of the
-    /// load is the probe of the server, so while it does not answer the state stays as it is.
+    /// failed, or that have nothing because the server did not answer. They say
+    /// [`Retry::Running`](crate::domain::Retry::Running) while the load runs. The first request of
+    /// the load is the probe of the server, so while it does not answer nothing else changes.
     /// After the close it does nothing.
     pub fn retry(&self) {
         let (lists, continuing) = failed_groups(&self.state.borrow());
