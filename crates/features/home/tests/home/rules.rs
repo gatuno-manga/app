@@ -55,6 +55,21 @@ async fn hidden_the_three_lists_hold_safe_books_only_case() {
 }
 
 #[test]
+fn hidden_a_sensitive_book_the_server_sends_anyway_is_in_no_list() {
+    run(hidden_a_sensitive_book_the_server_sends_anyway_is_in_no_list_case());
+}
+
+async fn hidden_a_sensitive_book_the_server_sends_anyway_is_in_no_list_case() {
+    let api = server().await;
+    serve_lists(&api, &mixed(), &[book_json(4, &["violence"])]).await;
+    let rig = Rig::over(&api.uri(), &Kept::new(SensitiveContent::Hidden));
+    let state = settled(&rig.home.open()).await;
+    assert_eq!(titles(&state.latest_updates), numbered(1, 3));
+    assert_eq!(titles(&state.featured), numbered(1, 3));
+    assert_eq!(state.recently_added.visibility, Visibility::Hidden);
+}
+
+#[test]
 fn shown_the_lists_hold_every_book() {
     run(shown_the_lists_hold_every_book_case());
 }

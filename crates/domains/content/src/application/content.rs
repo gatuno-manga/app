@@ -54,14 +54,21 @@ impl Content {
     /// seen that match the query, with local totals (`BOOK-O1`).
     ///
     /// With the sensitive-content value at hidden, the query asks for `Safe` books only, whatever
-    /// its own filter says, on the server and in the cache alike (`BOOK-C9`).
+    /// its own filter says, on the server and in the cache alike (`BOOK-C9`). A book that comes
+    /// anyway is taken out of the page, by the value when the answer arrives, and
+    /// [`BookPage::hidden`] counts it. The answer is cached whole, so the book is there when the
+    /// value is shown again.
     ///
     /// # Errors
     /// [`ContentError::Offline`] when offline and no book was ever cached; [`ContentError::Failed`]
     /// for any other failure, which is never replaced by cached data.
     pub async fn books(&self, query: &ListQuery) -> Result<Loaded<BookPage>, ContentError> {
         let ruled = rule::apply(query, self.settings.sensitive_content().get());
-        self.books.list(&ruled).await
+        let loaded = self.books.list(&ruled).await?;
+        Ok(Loaded {
+            value: rule::guard(loaded.value, self.settings.sensitive_content().get()),
+            origin: loaded.origin,
+        })
     }
 
     /// The sensitive-content value the list rule follows: the current one, and the next when it

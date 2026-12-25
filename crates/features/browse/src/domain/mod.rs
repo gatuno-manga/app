@@ -23,4 +23,4 @@ pub use crate::domain::ports::{
 };
 pub use crate::domain::query::{DEBOUNCE, PAGE_SIZE, Query};
 pub use crate::domain::sort::Sort;
-pub use crate::domain::state::{Failure, Load, More, Sheet, State};
+pub use crate::domain::state::{Failure, HIDDEN_RUN, Load, More, Sheet, State};

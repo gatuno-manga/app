@@ -236,6 +236,10 @@ impl From<model::Failure> for BrowseFailure {
 pub enum BrowseMore {
     /// Load more appends the next page.
     Available,
+    /// There is a next page, but the last ones had only books the sensitive-content setting
+    /// hides, so the list stopped asking on its own. The screen offers load more as an action,
+    /// also when no book is listed, and does not call it on a scroll.
+    OnRequest,
     /// The last page is loaded.
     Exhausted,
 }
@@ -244,6 +248,7 @@ impl From<model::More> for BrowseMore {
     fn from(more: model::More) -> Self {
         match more {
             model::More::Available => Self::Available,
+            model::More::OnRequest => Self::OnRequest,
             model::More::Exhausted => Self::Exhausted,
         }
     }
@@ -252,7 +257,7 @@ impl From<model::More> for BrowseMore {
 /// Where the list is in loading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum BrowseLoad {
-    /// The first page loads and no book is shown.
+    /// The first books load and none is shown.
     Loading,
     /// The first page loads again and the books of the last answer stay.
     Refreshing,
@@ -268,7 +273,7 @@ pub enum BrowseLoad {
         /// Why.
         failure: BrowseFailure,
     },
-    /// The first page failed.
+    /// The first page failed, or a later one while no book is listed.
     Failed {
         /// Why.
         failure: BrowseFailure,
@@ -850,7 +855,8 @@ pub struct BrowseState {
     pub query: BrowseQuery,
     /// The books loaded so far, in order.
     pub books: Vec<BrowseBook>,
-    /// How many books match.
+    /// How many books match. In a search it can count books the sensitive-content setting
+    /// hides.
     pub total: u32,
     /// Where the list is in loading.
     pub load: BrowseLoad,

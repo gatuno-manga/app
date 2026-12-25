@@ -139,6 +139,7 @@ pub(super) fn page(body: &[u8], query: &ListQuery) -> Option<BookPage> {
     let last = meta.and_then(|found| found.last_page);
     Some(BookPage {
         books,
+        hidden: 0,
         total,
         page: query.page,
         limit: query.effective_limit(),
@@ -170,9 +171,10 @@ fn relations(wire: &BookWire) -> Option<Relations> {
     Some(Relations {
         authors: authors.iter().map(named).collect(),
         tags: tags.iter().map(named).collect(),
+        // A class with no name is still a class: left out, it would make the book a safe one.
         sensitive_content: sensitive
             .iter()
-            .filter_map(|each| each.name.clone())
+            .map(|each| each.name.clone().unwrap_or_default())
             .collect(),
     })
 }

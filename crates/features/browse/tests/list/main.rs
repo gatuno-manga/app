@@ -12,6 +12,7 @@
 // and an unreachable `pub`.
 pub mod common;
 mod filters;
+mod hidden;
 mod launch;
 mod layout;
 mod options;

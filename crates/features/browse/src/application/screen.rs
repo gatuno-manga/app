@@ -8,6 +8,10 @@
 //! older query never replaces a newer one and an answer fetched for one user is not kept for
 //! another.
 //!
+//! `content` takes the books the sensitive-content setting hides out of a page, so a page can
+//! come with nothing to show and not be the last. The list then asks for the next one itself, one
+//! at a time and at most [`HIDDEN_RUN`] in a row, and after that load more goes on.
+//!
 //! The commands run on the main thread, so they never read the scope: it can wait for a write to
 //! the secret store. Only the spawned load reads it, before it asks and after the answer, and
 //! never while it holds the lock the commands take.
@@ -28,8 +32,8 @@ use super::layouts::{LayoutEdit, Layouts, begin_reading, change};
 use super::options::Shelves;
 use super::{filters, options};
 use crate::domain::{
-    ActiveFilter, Books, Columns, DEBOUNCE, Failure, Filter, FilterEdit, FocusRequest, Labels,
-    Launch, Layout, LayoutMode, Load, More, Opening, Query, Scope, Sort, State, Watcher,
+    ActiveFilter, Books, Columns, DEBOUNCE, Failure, Filter, FilterEdit, FocusRequest, HIDDEN_RUN,
+    Labels, Launch, Layout, LayoutMode, Load, More, Opening, Query, Scope, Sort, State, Watcher,
 };
 
 /// What a screen is built over.
@@ -67,6 +71,8 @@ struct Job {
     generation: u64,
     page: u32,
     query: Query,
+    /// The sensitive-content value the query follows.
+    rule: SensitiveContent,
 }
 
 #[derive(Debug)]
@@ -88,6 +94,8 @@ pub(super) struct Current {
     generation: u64,
     /// The next page to ask for: 1 after a restart.
     next: u32,
+    /// How many of the last pages showed nothing new because of hidden books.
+    hidden_run: u32,
     load: Option<JoinHandle<()>>,
     debounce: Option<JoinHandle<()>>,
     watches: Option<JoinHandle<()>>,
@@ -306,6 +314,7 @@ fn opened(opening: Opening, rule: SensitiveContent) -> Current {
         held: None,
         generation: 0,
         next: 1,
+        hidden_run: 0,
         load: None,
         debounce: None,
         watches: None,
@@ -413,8 +422,8 @@ fn resort(shared: &Arc<Shared>, current: &mut Current, sort: Sort) {
 }
 
 fn more(shared: &Arc<Shared>, current: &mut Current) {
-    let ready = matches!(shared.state.borrow().load, Load::Ready(More::Available));
-    if ready {
+    let load = shared.state.borrow().load;
+    if matches!(load, Load::Ready(More::Available | More::OnRequest)) {
         ask_next(shared, current);
     }
 }
@@ -428,13 +437,23 @@ fn retry(shared: &Arc<Shared>, current: &mut Current) {
     }
 }
 
-/// Asks for the page after the last one loaded.
+/// Asks for the page after the last one loaded, for a command.
 fn ask_next(shared: &Arc<Shared>, current: &mut Current) {
+    current.hidden_run = 0;
     shared
         .state
-        .send_modify(|state| state.load = Load::LoadingMore);
+        .send_modify(|state| state.load = loading_after(state));
     let page = current.next;
     spawn_load(shared, current, page);
+}
+
+/// The load of a next page: with no book listed it is what the first books wait for.
+const fn loading_after(state: &State) -> Load {
+    if state.books.is_empty() {
+        Load::Loading
+    } else {
+        Load::LoadingMore
+    }
 }
 
 /// Ends what is in flight, moves the generation on and shows the new query: the point after
@@ -443,6 +462,7 @@ fn prepare(shared: &Shared, current: &mut Current, keep: Keep) {
     current.cancel_work();
     current.generation = current.generation.saturating_add(1);
     current.next = 1;
+    current.hidden_run = 0;
     if keep == Keep::Nothing {
         current.held = None;
     }
@@ -473,6 +493,7 @@ fn spawn_load(shared: &Arc<Shared>, current: &mut Current, page: u32) {
         generation: current.generation,
         page,
         query: current.query.clone(),
+        rule: current.rule,
     };
     current.load = Some(shared.runtime.spawn(load(Arc::clone(shared), job)));
 }
@@ -532,6 +553,10 @@ fn settle(
         return;
     }
     current.load = None;
+    if shared.ports.books.sensitive_content_now() != job.rule {
+        // Asked under another value: the watcher tells the change and `react` starts again.
+        return;
+    }
     if !scopes.agree(current.held.as_ref()) {
         restart(shared, current, Keep::Nothing);
         return;
@@ -545,17 +570,63 @@ fn settle(
     }
 }
 
-fn accept(shared: &Shared, current: &mut Current, (page, found): (u32, &BookPage)) {
+/// What follows a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// The list rests.
+    Rest(More),
+    /// Hidden books left the page with nothing new: the next one is asked for at once.
+    GoOn,
+}
+
+fn accept(shared: &Arc<Shared>, current: &mut Current, (page, found): (u32, &BookPage)) {
     current.next = page.saturating_add(1);
-    let more = if page < found.total_pages && !found.books.is_empty() {
-        More::Available
+    current.hidden_run = if shows_nothing_new(&shared.state.borrow().books, page, found) {
+        current.hidden_run.saturating_add(1)
     } else {
-        More::Exhausted
+        0
     };
+    let step = step_after(current.hidden_run, (page, found));
     shared.state.send_modify(|state| {
         extend(state, page, found);
-        state.load = Load::Ready(more);
+        state.load = load_after(state, step);
     });
+    if step == Step::GoOn {
+        let next = current.next;
+        spawn_load(shared, current, next);
+    }
+}
+
+const fn load_after(state: &State, step: Step) -> Load {
+    match step {
+        Step::Rest(more) => Load::Ready(more),
+        Step::GoOn => loading_after(state),
+    }
+}
+
+/// Whether books of the page are hidden and none of the others is new to the `listed` ones. Page 1
+/// replaces those, so all its books are new.
+fn shows_nothing_new(listed: &[Book], page: u32, found: &BookPage) -> bool {
+    let listed = if page <= 1 { &[] } else { listed };
+    found.hidden > 0 && !found.books.iter().any(|book| is_new(listed, book))
+}
+
+fn is_new(listed: &[Book], book: &Book) -> bool {
+    !listed.iter().any(|held| held.book_id == book.book_id)
+}
+
+/// The end is decided by the page as it was answered: one with no book at all, or the last one.
+const fn step_after(hidden_run: u32, (page, found): (u32, &BookPage)) -> Step {
+    let none = found.books.is_empty() && found.hidden == 0;
+    if none || page >= found.total_pages {
+        Step::Rest(More::Exhausted)
+    } else if hidden_run == 0 {
+        Step::Rest(More::Available)
+    } else if hidden_run < HIDDEN_RUN {
+        Step::GoOn
+    } else {
+        Step::Rest(More::OnRequest)
+    }
 }
 
 /// Page 1 replaces the books; a later page appends the books not listed yet, because a book
@@ -567,7 +638,7 @@ fn extend(state: &mut State, page: u32, found: &BookPage) {
         let fresh: Vec<Book> = found
             .books
             .iter()
-            .filter(|book| !state.books.iter().any(|held| held.book_id == book.book_id))
+            .filter(|book| is_new(&state.books, book))
             .cloned()
             .collect();
         state.books.extend(fresh);
@@ -575,13 +646,19 @@ fn extend(state: &mut State, page: u32, found: &BookPage) {
     state.total = found.total;
 }
 
-fn reject(shared: &Shared, page: u32, failure: Failure) {
-    let load = if page <= 1 {
+/// With no book listed there is nothing to append to, whatever the page.
+const fn failed_after(state: &State, page: u32, failure: Failure) -> Load {
+    if page <= 1 || state.books.is_empty() {
         Load::Failed(failure)
     } else {
         Load::AppendFailed(failure)
-    };
-    shared.state.send_modify(|state| state.load = load);
+    }
+}
+
+fn reject(shared: &Shared, page: u32, failure: Failure) {
+    shared
+        .state
+        .send_modify(|state| state.load = failed_after(state, page, failure));
 }
 
 /// What changed outside the screen.

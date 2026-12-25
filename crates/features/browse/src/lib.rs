@@ -16,6 +16,9 @@
 //!   (`BOOK-C4`). An answer to an older query never replaces a newer one.
 //! - A change of the sensitive-content value reloads from page 1 (`BOOK-C9`); the rule itself is
 //!   applied by `content`, which this crate sends no filter of its own to.
+//! - `content` also takes hidden books out of an answer, because the server ignores the filter in
+//!   a search (#821). A page left with none is not the end: the list goes on by itself for
+//!   [`domain::HIDDEN_RUN`] pages in a row, then rests at [`domain::More::OnRequest`].
 //! - A sign-out, a sign-in or a change of user empties the list and loads it again for the new
 //!   scope; an answer that comes after the scope changed is dropped. What `content` answers from
 //!   its cache is taken as the current user's: right after an offline sign-out that can still be

@@ -27,11 +27,20 @@ impl From<ContentError> for Failure {
     }
 }
 
+/// How many pages in a row the list asks for on its own when the sensitive-content setting
+/// hides every book of them.
+pub const HIDDEN_RUN: u32 = 5;
+
 /// Whether the list has a page after the last one loaded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum More {
     /// Load more appends the next page.
     Available,
+    /// There is a next page, but the last [`HIDDEN_RUN`] had nothing to show: all their books
+    /// are hidden by the sensitive-content setting. The list stopped asking on its own, so the
+    /// screen offers load more as an action and not on a scroll, also when no book is listed:
+    /// that is not "no book matches".
+    OnRequest,
     /// The last page is loaded.
     Exhausted,
 }
@@ -39,7 +48,7 @@ pub enum More {
 /// Where the list is in loading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Load {
-    /// The first page of the query is loading and no book is shown.
+    /// The first books of the query are loading and none is shown.
     Loading,
     /// The first page loads again and the books of the last answer stay (`BOOK-C2`).
     Refreshing,
@@ -50,7 +59,8 @@ pub enum Load {
     /// The next page failed: the books stay and Retry asks for it again; it is not tried again on
     /// its own (`BOOK-C2`).
     AppendFailed(Failure),
-    /// The first page failed. The books of an earlier answer, if any, stay.
+    /// The first page failed, or a later one while no book is listed. The books of an earlier
+    /// answer, if any, stay.
     Failed(Failure),
 }
 
@@ -80,7 +90,8 @@ pub struct State {
     /// The books loaded so far, in order. Each already went through the sensitive-content rule
     /// of `content`.
     pub books: Vec<Book>,
-    /// How many books match, as the last answer said.
+    /// How many books match, as the last answer said. In a search the server counts the books
+    /// the sensitive-content setting hides too, so it can be more than the list ever shows.
     pub total: u32,
     /// Where the list is in loading.
     pub load: Load,

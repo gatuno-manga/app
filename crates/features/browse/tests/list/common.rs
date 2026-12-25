@@ -1,6 +1,7 @@
 //! What the tests share: the screen over the real content object, on a fake book repository.
 
 use std::future::Future;
+use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -13,7 +14,7 @@ use gatuno_browse::domain::{
 use gatuno_content::domain::PortFuture;
 use gatuno_content::{
     Book, BookPage, BookRepository, CacheError, ChapterRepository, Content, ContentError,
-    LabelRepository, ListQuery, Loaded, Named, Order, OrderBy, Origin, Repositories,
+    LabelRepository, ListQuery, Loaded, Named, Order, OrderBy, Origin, Relations, Repositories,
     SensitiveContent,
 };
 use gatuno_core::{BookId, Generation, RequestScope, UserId};
@@ -31,8 +32,8 @@ fn locked<T>(value: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The book `number` of the catalogue.
-fn book(number: u32) -> Book {
+/// The book `number` of the catalogue, with the sensitive-content `classes`.
+fn book(number: u32, classes: &[&str]) -> Book {
     Book {
         book_id: BookId::new(&format!("123e4567-e89b-12d3-a456-{number:012}")).expect("id"),
         title: format!("Book {number:02}"),
@@ -44,7 +45,10 @@ fn book(number: u32) -> Book {
         total_chapters: Some(number),
         created_at: None,
         updated_at: None,
-        relations: None,
+        relations: Some(Relations {
+            sensitive_content: classes.iter().map(|&class| class.to_owned()).collect(),
+            ..Relations::default()
+        }),
     }
 }
 
@@ -56,6 +60,8 @@ pub struct FakeServer {
     failure: Mutex<Option<(u32, ContentError)>>,
     origin: Mutex<Origin>,
     held: Mutex<u32>,
+    /// The sensitive books. The server lists them whatever the filter says, as in a search.
+    sensitive: Mutex<Vec<RangeInclusive<u32>>>,
 }
 
 impl FakeServer {
@@ -66,6 +72,7 @@ impl FakeServer {
             failure: Mutex::new(None),
             origin: Mutex::new(Origin::Server),
             held: Mutex::new(CATALOGUE),
+            sensitive: Mutex::new(Vec::new()),
         }
     }
 
@@ -100,6 +107,24 @@ impl FakeServer {
         *held = held.saturating_add(1);
     }
 
+    /// From now on the server holds `count` books.
+    pub fn hold(&self, count: u32) {
+        *locked(&self.held) = count;
+    }
+
+    /// The books `numbers` are sensitive ones.
+    pub fn mark_sensitive(&self, numbers: RangeInclusive<u32>) {
+        locked(&self.sensitive).push(numbers);
+    }
+
+    /// The book `number`, with a class when it is a sensitive one.
+    fn book(&self, number: u32) -> Book {
+        let ranges = locked(&self.sensitive);
+        let sensitive = ranges.iter().any(|each| each.contains(&number));
+        drop(ranges);
+        book(number, if sensitive { &["Gore"] } else { &[] })
+    }
+
     fn delay_of(&self, query: &ListQuery) -> Duration {
         let text = query.search.clone().unwrap_or_default();
         let found = locked(&self.slow)
@@ -124,15 +149,15 @@ impl FakeServer {
         }
         let origin = *locked(&self.origin);
         Ok(Loaded {
-            value: Self::answer(query, *locked(&self.held)),
+            value: self.answer(query, *locked(&self.held)),
             origin,
         })
     }
 
-    fn answer(query: &ListQuery, held: u32) -> BookPage {
+    fn answer(&self, query: &ListQuery, held: u32) -> BookPage {
         let needle = query.search.clone().unwrap_or_default().to_lowercase();
         let mut found: Vec<Book> = (1..=held)
-            .map(book)
+            .map(|number| self.book(number))
             .filter(|each| each.title.to_lowercase().contains(&needle))
             .collect();
         let reversed = query.order == Order::Desc
@@ -147,6 +172,7 @@ impl FakeServer {
         let take = usize::try_from(limit).expect("take");
         BookPage {
             books: found.into_iter().skip(skip).take(take).collect(),
+            hidden: 0,
             total,
             page: query.page,
             limit,
