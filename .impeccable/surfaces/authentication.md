@@ -116,12 +116,14 @@ Medium and expanded, page "05 · Telas Tablet (App)", section `1226:6978`:
 | `authentication_auth_do_not_have_account` (exists) | Don't have an account? Sign Up | Não tem uma conta? Cadastre-se |
 | `authentication_auth_already_have_account` (exists) | Already have an account? Sign In | Já tem uma conta? Entrar |
 | field errors: `authentication_auth_email_error`, `_email_invalid`, `_password_error`, `_password_too_short`, `_password_no_uppercase`, `_password_no_number`, `_password_no_symbol`, `_confirm_password_error`, `_passwords_do_not_match` (exist) | unchanged | unchanged |
-| password rule, Help of the sign-up password field (new) | At least 8 characters, with an uppercase letter, a number and a symbol. | Pelo menos 8 caracteres, com letra maiúscula, número e símbolo. |
+| password rule, Help of the sign-up password field (new) | At least 8 characters, with an uppercase letter, a lowercase letter, a number and a symbol. (the frames leave out the lowercase letter, which the api requires: #406) | Pelo menos 8 caracteres, com letra maiúscula, letra minúscula, número e símbolo. |
 | form error: invalid credentials (new) | Incorrect email or password. | Email ou senha incorretos. |
 | form error: rate limited (new; the text of `authentication_mfa_error_too_many_attempts`) | Too many attempts. Wait a minute and try again. | Muitas tentativas. Aguarde um minuto e tente novamente. |
 | form error: validation (new) | The server did not accept these details. Check the email and password and try again. | O servidor recusou estes dados. Confira o email e a senha e tente novamente. |
 | form error: network (new; the text of `authentication_mfa_error_network`) | Could not reach the server. Check your connection. | Não foi possível acessar o servidor. Verifique sua conexão. |
 | form error: unknown (new; the text of `authentication_mfa_error_unknown`) | Something went wrong. Please try again. | Algo deu errado. Tente novamente. |
+| field error: no lowercase letter (new in #407, not drawn) | Password must contain at least one lowercase letter | A senha deve conter pelo menos uma letra minúscula |
+| form errors of #407 with no frame | see the second table of "Sign-in and sign-up states (#405)" in DESIGN.md | |
 | password toggle, accessible name (new, not drawn) | Show password / Hide password | Mostrar senha / Ocultar senha |
 | back arrow, accessible name (new, not drawn) | Back | Voltar |
 
