@@ -27,7 +27,9 @@ rotation. v0.x releases are unaffected.
 
 ### CI checks for the native stack
 
-`ci.yml` also runs `ci / native-check` (`just native-check`) and
+`ci.yml` also runs `ci / native-check` (`just native-check`, split in the parallel jobs
+`native-check-rust-static`, `-rust-test`, `-kotlin-lint` and `-kotlin-test`, which
+`ci / native-check` waits for and fails with) and
 `ci / native-build` (debug build of `android-native`, the merged-manifest
 `android:process` guard, and the `android-native-debug-apk` artifact, kept for
 7 days) in the `ci-native` shell; `native-build` also compiles the androidTest
