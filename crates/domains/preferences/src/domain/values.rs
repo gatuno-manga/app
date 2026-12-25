@@ -39,7 +39,7 @@ macro_rules! wire_enum {
 }
 
 wire_enum! {
-    /// The theme choice (`SET-C2`). Default: follow the system.
+    /// The theme choice (`SET-C1`, `SET-C2`). Default: follow the system.
     Theme {
         /// Follow the system setting.
         System => "system",
@@ -47,6 +47,12 @@ wire_enum! {
         Light => "light",
         /// Always dark.
         Dark => "dark",
+        /// Always dark, on a black background.
+        TrueDark => "true_dark",
+        /// Always the Dracula palette.
+        Dracula => "dracula",
+        /// Always the slate palette.
+        Slate => "slate",
     } default System
 }
 
@@ -160,7 +166,9 @@ mod tests {
 
     #[test]
     fn a_wire_name_round_trips_and_an_unknown_one_is_none() {
-        assert_eq!(Theme::from_wire(Theme::Dark.as_wire()), Some(Theme::Dark));
+        let names = ["system", "light", "dark", "true_dark", "dracula", "slate"];
+        let themes = names.map(|name| Theme::from_wire(name).map(Theme::as_wire));
+        assert_eq!(themes, names.map(Some));
         assert_eq!(Theme::from_wire("sepia"), None);
     }
 

@@ -302,6 +302,9 @@ pub enum AppTheme {
     System,
     Light,
     Dark,
+    TrueDark,
+    Dracula,
+    Slate,
 }
 
 /// The font family of the text reader (`READ-C16`), `FontFamily` in the crate.

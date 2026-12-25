@@ -12,7 +12,7 @@ use gatuno_app::config::{
 };
 use gatuno_app::recovery::RecoveryError;
 use gatuno_app::sign_out::ClearSessionPending;
-use gatuno_core::{DeviceId, ServerAddress, ServerOrigin};
+use gatuno_core::{DeviceId, ErrorCode, ServerAddress, ServerOrigin};
 use gatuno_device::{
     AppState, BiometricPrompt, CanAuthenticate, CredentialFallback, ElapsedRealtime, Lifecycle,
     NetworkKind, PromptOutcome, StartValues,
@@ -23,6 +23,7 @@ use tempfile::TempDir;
 
 use super::{Started, Steps, start};
 use crate::init_error::InitError;
+use crate::settings::SettingsWriteError;
 
 /// A closed port of this machine: the probe `http` starts for a saved server stays local, and
 /// no test waits for its answer.
@@ -213,6 +214,27 @@ fn preferences_is_opened_over_the_settings_file_of_the_config_record() {
 }
 
 /// A bootstrap entry that answers values of its own, and a sign-out step that notes its input.
+/// The commands of the settings hub go through the gate, are stored in the order Kotlin called
+/// them, and nothing is queued once the gate refuses.
+#[test]
+fn the_settings_hub_of_the_built_core_stores_through_the_gate() {
+    use gatuno_preferences::Theme;
+    let directory = TempDir::new().unwrap();
+    let started = start(config_under(&directory), &Steps::real()).unwrap();
+    let hub = started.crates.features.settings.open_hub().unwrap();
+    let stored = started.runtime.block_on(async {
+        tokio::join!(hub.set_theme(Theme::Dracula), hub.set_theme(Theme::Slate))
+    });
+    assert_eq!(stored, (Ok(()), Ok(())));
+    assert_eq!(hub.state().unwrap().theme, Theme::Slate);
+    started.gate.refuse(ErrorCode::ChangingServer);
+    let refused = started.runtime.block_on(hub.set_theme(Theme::Light));
+    let code = ErrorCode::ChangingServer;
+    assert_eq!(refused, Err(SettingsWriteError::Shared { code }));
+    let settings = started.crates.domains.preferences.settings();
+    assert_eq!(settings.theme().get(), Theme::Slate);
+}
+
 fn stand_ins(journal: &Journal, clear: Result<(), InitError>) -> Steps {
     let (at_bootstrap, at_clear) = (Arc::clone(journal), Arc::clone(journal));
     Steps {
