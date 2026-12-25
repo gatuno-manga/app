@@ -1,11 +1,11 @@
 package com.gatuno.features.browse
 
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,9 +61,12 @@ private fun LazyGridState.showsTheEndOf(
 ): Boolean {
     val layout = layoutInfo
     val last = layout.visibleItemsInfo.lastOrNull()?.index ?: return false
-    val laidOut = layout.totalItemsCount == books + ITEMS_BEFORE_BOOKS + ITEMS_AFTER_BOOKS
-    return laidOut && last - ITEMS_BEFORE_BOOKS >= books - 1 - columns * ROWS_AHEAD
+    return laysOut(books) && last - ITEMS_BEFORE_BOOKS >= books - 1 - columns * ROWS_AHEAD
 }
+
+/** Whether the grid was laid out with these [books]. */
+private fun LazyGridState.laysOut(books: Int): Boolean =
+    layoutInfo.totalItemsCount == books + ITEMS_BEFORE_BOOKS + ITEMS_AFTER_BOOKS
 
 /** What the list was asked for, by value: another one starts at the top. */
 private data class Asked(
@@ -109,31 +112,42 @@ private data class Progress(
 
 /**
  * After process death the books are loaded again from page 1, so the place the grid was at is not
- * there yet. This pages to it and goes there, unless the person scrolls or asks for other books
- * first. A rotation keeps the books, and the grid its place, with nothing done here.
+ * there yet. This pages to it and goes there, unless the person moves the list or asks for other
+ * books first. A rotation keeps the books, and the grid its place, with nothing done here.
+ *
+ * The filters do not outlive the process, so a place in a filtered list is one in a list that is
+ * gone: the list then starts at the top.
  */
 @Composable
 internal fun KeepThePlace(
     grid: LazyGridState,
     state: BrowseState,
+    reselected: TabReselected,
     onCommand: (BooksCommand) -> Unit,
 ) {
     // Saved, so that the way back goes on when the process dies again during it.
     val item = rememberSaveable { mutableIntStateOf(0) }
+    val filters = askedOf(state).filters.joinToString()
+    val listed = rememberSaveable { mutableStateOf(filters) }
+    val sameList = remember { listed.value == filters }
     // Read before the first layout, which moves the grid to an item that exists.
     val offset =
         remember {
-            if (item.intValue == 0) item.intValue = grid.placeWithout(state.books.size)
+            if (!sameList) item.intValue = 0
+            if (sameList && item.intValue == 0) item.intValue = grid.placeWithout(state.books.size)
             grid.firstVisibleItemScrollOffset
         }
-    if (item.intValue != 0) WayBack(grid, state, Place(item, offset), onCommand)
+    SideEffect { listed.value = filters }
+    LaunchedEffect(Unit) { if (!sameList) grid.scrollToItem(0) }
+    if (item.intValue != 0) WayBack(grid, state, Place(item, offset, reselected), onCommand)
 }
 
 /** The [item] to go back to, 0 when there is none, and how far it was scrolled past. */
 @Immutable
-private class Place(
+private data class Place(
     val item: MutableIntState,
     val offset: Int,
+    val reselected: TabReselected,
 )
 
 @Composable
@@ -145,12 +159,9 @@ private fun WayBack(
 ) {
     var item by place.item
     val command by rememberUpdatedState(onCommand)
+    GiveUpWhenMoved(grid, place)
     val asked = askedOf(state)
     val opened = remember { asked }
-    LaunchedEffect(Unit) {
-        grid.interactionSource.interactions.first { it is DragInteraction.Start }
-        item = 0
-    }
     val progress = Progress(state.books.size, pagesOnScroll(state), bodyOf(state))
     LaunchedEffect(progress, asked) {
         when {
@@ -158,11 +169,27 @@ private fun WayBack(
             progress.books == 0 -> if (progress.body.isAnAnswer()) item = 0
             progress.books < item && progress.pages -> command(BooksCommand.More)
             progress.books >= item || progress.body.isAnAnswer() -> {
+                // The books are in the state before they are in the grid.
+                snapshotFlow { grid.laysOut(progress.books) }.first { it }
                 grid.scrollToItem(minOf(item, progress.books), place.offset)
                 item = 0
             }
         }
     }
+}
+
+/** A drag, a scroll of a screen reader or a tap on the current tab: the person is somewhere else. */
+@Composable
+private fun GiveUpWhenMoved(
+    grid: LazyGridState,
+    place: Place,
+) {
+    LaunchedEffect(grid) {
+        snapshotFlow { grid.isScrollInProgress }.first { it }
+        place.item.intValue = 0
+    }
+    val opened = remember { place.reselected }
+    LaunchedEffect(place.reselected) { if (place.reselected != opened) place.item.intValue = 0 }
 }
 
 private fun LazyGridState.placeWithout(books: Int): Int =

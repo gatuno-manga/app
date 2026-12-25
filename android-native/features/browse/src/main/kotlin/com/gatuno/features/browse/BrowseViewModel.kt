@@ -42,11 +42,18 @@ class BrowseViewModel(
             .catch { refusal -> if (refusal !is ErrorCode) throw refusal }
             .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    private var fields: FilterFields? = null
+
+    /** The fields of the filter sheet that is open on a draft with [year]; the same until it closes. */
+    internal fun filterFields(year: UInt?): FilterFields = fields ?: FilterFields(year).also { fields = it }
+
     internal fun send(command: BooksCommand) {
         when (command) {
             is BooksCommand.Search -> replaceInputs(route.copy(search = command.text.ifEmpty { null }))
             is BooksCommand.SortBy -> replaceInputs(route.copy(sort = command.sort.toRoute()))
             is BooksCommand.FocusTaken -> replaceInputs(route.copy(focus = null))
+            // A new draft: what was typed for the one before is not part of it.
+            BooksCommand.OpenFilters -> fields = null
             else -> Unit
         }
         books.command(command.run)

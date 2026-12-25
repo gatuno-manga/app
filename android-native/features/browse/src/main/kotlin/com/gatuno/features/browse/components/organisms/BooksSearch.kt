@@ -24,6 +24,8 @@ import com.gatuno.features.browse.components.atoms.CompactField
 import com.gatuno.features.browse.components.atoms.CompactFieldOptions
 import com.gatuno.features.browse.components.atoms.FieldFill
 
+private const val LONGEST_SEARCH = 200
+
 /**
  * The search field under the top bar (`BOOK-C3`). It owns its text, which starts as [opening]: the
  * core follows it and never writes it, so a late state cannot take a typed letter back, and only
@@ -44,13 +46,22 @@ internal fun BooksSearch(
     CompactField(
         value = value,
         onValueChange = {
-            val typed = it.text != value.text
-            value = it
-            if (typed) onCommand(BooksCommand.Search(it.text))
+            val capped = searchText(it)
+            val typed = capped.text != value.text
+            value = capped
+            if (typed) onCommand(BooksCommand.Search(capped.text))
         },
         options = searchOptions(),
         modifier = modifier.fillMaxWidth().focusRequester(requester),
     )
+}
+
+/** What of [typed] is searched. A pasted page is no title, and the text is saved and sent whole. */
+internal fun searchText(typed: TextFieldValue): TextFieldValue {
+    if (typed.text.length <= LONGEST_SEARCH) return typed
+    val cut = typed.text.take(LONGEST_SEARCH)
+    // Not between the two halves of one character.
+    return typed.copy(text = if (cut.last().isHighSurrogate()) cut.dropLast(1) else cut)
 }
 
 @Composable

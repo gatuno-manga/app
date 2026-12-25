@@ -58,22 +58,23 @@ private fun sheetColor(): Color =
     LocalGatunoColors.current.contextMenuBg.compositeOver(MaterialTheme.colorScheme.background)
 
 /**
- * A modal bottom sheet named [name], the window wide and at most 640 dp. [content] gets the action
- * that closes it: it slides away first and [onClose] comes after, as for a swipe, the scrim and back.
+ * A modal bottom sheet named [name], the window wide and at most 640 dp. A swipe, the scrim and
+ * back end in [onClose]. [content] gets an action that slides the sheet away and then calls what it
+ * is given; when the slide is caught by a finger the sheet stays, and nothing is called.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BottomSheet(
     name: String,
     onClose: () -> Unit,
-    content: @Composable (close: () -> Unit) -> Unit,
+    content: @Composable (close: (then: () -> Unit) -> Unit) -> Unit,
 ) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
-    val close: () -> Unit = {
+    val close: (() -> Unit) -> Unit = { then ->
         scope.launch {
             sheet.hide()
-            onClose()
+            then()
         }
     }
     ModalBottomSheet(

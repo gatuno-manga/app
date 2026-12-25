@@ -44,18 +44,22 @@ fun BooksScreen(context: ScreenContext) {
     val state by viewModel.state.collectAsState()
     val profile by viewModel.profile.collectAsState()
     BooksPage(
-        content = BooksContent(state, profile, viewModel.openingSearch),
+        content = BooksContent(state, profile, viewModel.openingSearch, viewModel::filterFields),
         actions = remember(viewModel, context.navigator) { BooksActions(context.navigator::open, viewModel::send) },
         reselected = context.tabReselected,
     )
 }
 
-/** What the page draws. [profile] is null until its first value arrives. */
+/**
+ * What the page draws. [profile] is null until its first value arrives, and [filterFields] answers
+ * the fields of the open filter sheet, given the year of its draft.
+ */
 @Immutable
 internal data class BooksContent(
     val state: BrowseState,
     val profile: ProfileSummary?,
     val openingSearch: String,
+    val filterFields: (UInt?) -> FilterFields,
 )
 
 /** The top bar, the search and the list, with the sheets over them. */
@@ -85,7 +89,7 @@ private fun BooksPage(
             BooksRefresh(state, actions.send, Modifier.weight(1f)) { BooksList(list, actions, reselected) }
         }
     }
-    BooksSheets(state, shown, actions.send, onClose = { chosen = null })
+    BooksSheets(content, shown, actions.send, onClose = { chosen = null })
 }
 
 @Composable

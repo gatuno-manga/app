@@ -4,6 +4,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.BrowseLayoutMode
 import com.gatuno.core.ffi.BrowseListSort
+import com.gatuno.features.browse.components.organisms.searchText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -70,5 +71,12 @@ class BooksLayoutTest {
                 .size,
         )
         assertEquals(BrowseListSort.entries.map { it.name }, BrowseListSort.entries.map { it.toRoute().name })
+    }
+
+    @Test
+    fun `a search is at most 200 long and is not cut inside a character`() {
+        assertEquals("a".repeat(200), searchText(TextFieldValue("a".repeat(500))).text)
+        assertEquals("a".repeat(199), searchText(TextFieldValue("a".repeat(199) + "\uD83D\uDE00")).text)
+        assertEquals("akira", searchText(TextFieldValue("akira")).text)
     }
 }

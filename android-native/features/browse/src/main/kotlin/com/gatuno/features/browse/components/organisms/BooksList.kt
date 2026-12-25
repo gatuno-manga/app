@@ -77,7 +77,7 @@ internal fun BooksList(
     modifier: Modifier = Modifier,
 ) {
     val grid = rememberLazyGridState()
-    KeepThePlace(grid, content.state, actions.send)
+    KeepThePlace(grid, content.state, reselected, actions.send)
     BackToTheTop(grid, content.state, reselected)
     val bottom = remember { PageBottom() }
     BoxWithConstraints(modifier.fillMaxSize().then(bottom.follow)) {

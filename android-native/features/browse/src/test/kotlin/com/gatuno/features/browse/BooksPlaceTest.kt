@@ -1,5 +1,6 @@
 package com.gatuno.features.browse
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasContentDescription
@@ -8,7 +9,10 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import com.gatuno.core.ffi.BrowseActiveFilter
+import com.gatuno.core.ffi.BrowseBookType
 import com.gatuno.core.ffi.BrowseLayoutMode
 import com.gatuno.core.ffi.BrowseListSort
 import com.gatuno.core.ffi.BrowseLoad
@@ -148,5 +152,48 @@ class BooksPlaceTest {
         card(1).assertIsDisplayed()
         card(41).assertDoesNotExist()
         assertEquals(emptyList<String>(), fixture.commands)
+    }
+
+    @Test
+    fun `after process death a filtered list, whose filters are gone, starts at the top`() {
+        val filtered = listed(60).filtered(BrowseActiveFilter.Type(BrowseBookType.MANGA))
+        val fixture = BrowseFixture(filtered)
+        dead(fixture)
+
+        fixture.state = listed(60)
+        rule.waitForIdle()
+
+        card(1).assertIsDisplayed()
+        card(41).assertDoesNotExist()
+    }
+
+    /** Pages of the way back until [move], which ends it: the books of the place come and it stays away. */
+    private fun givenUp(
+        fixture: BrowseFixture,
+        move: () -> Unit,
+    ) {
+        dead(fixture)
+        fixture.state = listed(20, Available)
+        rule.waitForIdle()
+        move()
+        rule.waitForIdle()
+        fixture.state = listed(60)
+        rule.waitForIdle()
+        card(41).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a scroll of a screen reader ends the way back`() {
+        givenUp(BrowseFixture(listed(60))) {
+            list().performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, -300f) }
+        }
+    }
+
+    @Test
+    fun `a tap on the current tab ends the way back`() {
+        val fixture = BrowseFixture(listed(60))
+        givenUp(fixture) { fixture.reselected = TabReselected(1) }
+
+        card(1).assertIsDisplayed()
     }
 }

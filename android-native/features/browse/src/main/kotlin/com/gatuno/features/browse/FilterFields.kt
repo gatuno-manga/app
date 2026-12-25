@@ -1,12 +1,9 @@
 package com.gatuno.features.browse
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.MutableState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.TextFieldValue
 import com.gatuno.core.ffi.BrowseFilterOption
@@ -18,40 +15,29 @@ import java.util.Locale
 private const val YEAR_DIGITS = 4
 
 /**
- * The texts of the filter sheet: the year as it is typed and what narrows each list of options. The
- * draft itself is state of the books list object. It lives as long as the sheet, in either form.
+ * What the filter sheet holds besides the draft of the core: the year as it is typed, what narrows
+ * each list of options and where the sheet is scrolled to. It lives as long as the draft, over both
+ * forms of the sheet, so it is in the ViewModel and is not saved: process death ends the draft, and
+ * a text that came back alone would show a filter that is not there.
  */
 @Stable
-internal data class FilterFields(
-    val year: TypedText,
-    val types: TypedText,
-    val sensitive: TypedText,
-    val tags: TypedText,
-    val authors: TypedText,
-)
+internal class FilterFields(
+    year: UInt?,
+) {
+    val year = TypedText(year?.toString().orEmpty())
+    val types = TypedText()
+    val sensitive = TypedText()
+    val tags = TypedText()
+    val authors = TypedText()
+    val scroll = LazyListState()
+}
 
 /** The text of one field. */
 @Stable
 internal class TypedText(
-    state: MutableState<TextFieldValue>,
+    first: String = "",
 ) {
-    var value: TextFieldValue by state
-}
-
-@Composable
-internal fun rememberFilterFields(year: UInt?): FilterFields {
-    val typed = rememberText(year?.toString().orEmpty())
-    val types = rememberText()
-    val sensitive = rememberText()
-    val tags = rememberText()
-    val authors = rememberText()
-    return remember { FilterFields(typed, types, sensitive, tags, authors) }
-}
-
-@Composable
-private fun rememberText(first: String = ""): TypedText {
-    val state = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue(first)) }
-    return remember(state) { TypedText(state) }
+    var value by mutableStateOf(TextFieldValue(first))
 }
 
 /** What of [typed] is a year: up to four digits, with no zero before them. */
@@ -65,7 +51,10 @@ internal fun yearText(typed: TextFieldValue): TextFieldValue {
     return if (digits == typed.text) typed else typed.copy(text = digits)
 }
 
-/** The options of a list, with their names ready to be matched once per list and not per letter. */
+/**
+ * The options of a list, with their names ready to be matched once per list and not per letter.
+ * Thousands of names take a while, so a long list is made off the main thread.
+ */
 internal class OptionIndex(
     options: BrowseFilterOptions,
     first: Set<String>,

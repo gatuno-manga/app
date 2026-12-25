@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -33,25 +32,23 @@ import com.gatuno.designsystem.components.atoms.ButtonLabel
 import com.gatuno.designsystem.components.atoms.ButtonState
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.features.browse.BooksCommand
+import com.gatuno.features.browse.BooksContent
 import com.gatuno.features.browse.FilterFields
-import com.gatuno.features.browse.OptionIndex
 import com.gatuno.features.browse.R
 import com.gatuno.features.browse.WindowClass
 import com.gatuno.features.browse.components.BrowseIcons
 import com.gatuno.features.browse.components.molecules.BooksNote
 import com.gatuno.features.browse.currentWindowClass
-import com.gatuno.features.browse.rememberFilterFields
 import kotlinx.coroutines.launch
 
 /** Under this height, as with the keyboard over a phone on its side, Apply scrolls with the filters. */
 private val PinnedFrom = 240.dp
 
-/** What the filter sheet draws: the core's [sheet], the texts of its fields and where it is scrolled to. */
+/** What the filter sheet draws: the core's [sheet], the fields that go with it. */
 @Immutable
 internal data class FilterContent(
     val sheet: BrowseFilterSheet,
     val fields: FilterFields,
-    val scroll: LazyListState,
     /** Whether the options and the books are what this device has saved (`BOOK-O6`). */
     val saved: Boolean,
 )
@@ -66,31 +63,25 @@ internal class FilterActions(
 
 /**
  * The filters over the draft of the core (`BOOK-C5`): a bottom sheet, and a side sheet on an expanded
- * window (`BOOK-C7`). The draft is in the core and the fields are here, over both forms, so a
+ * window (`BOOK-C7`). The draft is in the core and the fields are over both forms, so a
  * rotation that swaps one for the other loses neither.
  */
 @Composable
 internal fun FilterSheet(
     sheet: BrowseFilterSheet,
-    state: BrowseState,
+    page: BooksContent,
     onCommand: (BooksCommand) -> Unit,
 ) {
-    val fields = rememberFilterFields(sheet.draft.year)
-    val content = FilterContent(sheet, fields, rememberLazyListState(), answersFromDevice(state, sheet))
+    val fields = page.filterFields(sheet.draft.year)
+    val content = FilterContent(sheet, fields, answersFromDevice(page.state, sheet))
     val name = stringResource(R.string.browse_books_filter_title)
     val cancel = { onCommand(BooksCommand.CancelFilters) }
     val apply = { onCommand(BooksCommand.ApplyFilters) }
     if (currentWindowClass() == WindowClass.Expanded) {
         SideSheet(name, cancel) { FilterPanel(content, FilterActions(onCommand, apply, cancel)) }
     } else {
-        // Apply and Cancel both end the sheet; the one that was asked for is sent once it slid away.
-        val applying = remember { booleanArrayOf(false) }
-        BottomSheet(name, onClose = { if (applying[0]) apply() else cancel() }) { close ->
-            val slideAndApply = {
-                applying[0] = true
-                close()
-            }
-            FilterPanel(content, FilterActions(onCommand, slideAndApply))
+        BottomSheet(name, onClose = cancel) { close ->
+            FilterPanel(content, FilterActions(onCommand, onApply = { close(apply) }))
         }
     }
 }
@@ -176,7 +167,7 @@ private fun FilterList(
     val groups = rememberGroups(content, actions.onCommand)
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
-        state = content.scroll,
+        state = content.fields.scroll,
         contentPadding = PaddingValues(horizontal = GatunoSpacing.lg, vertical = GatunoSpacing.sm),
     ) {
         if (content.saved) {
@@ -198,7 +189,7 @@ private fun rememberGroups(
     val command by rememberUpdatedState(onCommand)
     val scope = rememberCoroutineScope()
     return remember(content) {
-        val events = FilterEvents({ command(it) }, { scope.launch { content.scroll.showAtTheTop(it) } })
+        val events = FilterEvents({ command(it) }, { scope.launch { content.fields.scroll.showAtTheTop(it) } })
         FilterGroups(content.sheet, content.fields, events)
     }
 }
@@ -207,14 +198,4 @@ private fun rememberGroups(
 private suspend fun LazyListState.showAtTheTop(key: String) {
     val item = layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
     if (item != null) animateScrollToItem(item.index)
-}
-
-/** The options of a list, in the order they had when the sheet opened. */
-@Composable
-private fun rememberOptions(
-    options: BrowseFilterOptions,
-    chosen: () -> List<String>,
-): OptionIndex {
-    val first = remember { chosen().toSet() }
-    return remember(options) { OptionIndex(options, first) }
 }

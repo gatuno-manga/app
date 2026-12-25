@@ -26,6 +26,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
@@ -225,6 +226,8 @@ class BooksSheetsTest {
     fun `thousands of tags are drawn a screenful at a time and narrowed by the field`() {
         val names = (1..5000).map { "Tag number $it" } + "Ação"
         filters(sheet(tags = options(*names.toTypedArray())))
+        val hint = text(R.string.browse_books_filter_tags_hint)
+        rule.waitUntil { rule.onAllNodes(hasContentDescription(hint)).fetchSemanticsNodes().isNotEmpty() }
         val search = field(R.string.browse_books_filter_tags_hint)
         val drawn = rule.onAllNodes(hasText("Tag number", substring = true)).fetchSemanticsNodes().size
         assertTrue("$drawn chips", drawn in 1..200)
@@ -347,5 +350,49 @@ class BooksSheetsTest {
         rule.waitForIdle()
 
         assertEquals(listOf("cancelFilters"), fixture.commands)
+    }
+
+    /** The year field after [away] and a new opening of the sheet, with "1999" typed before. */
+    private fun reopened(away: (BrowseFixture, StateRestorationTester) -> Unit) {
+        val tester = StateRestorationTester(rule)
+        val fixture = BrowseFixture(listed(3).copy(filterSheet = sheet()))
+        fixture.show(rule, setContent = { content -> tester.setContent { content() } })
+        field(R.string.browse_books_publication_year).performTextInput("1999")
+        away(fixture, tester)
+        open(text(R.string.browse_books_filter_title))
+        fixture.state = listed(3).copy(filterSheet = sheet().copy(optionsRevision = 9u))
+        rule.waitUntil { rule.onAllNodes(inFilters()).fetchSemanticsNodes().isNotEmpty() }
+        val empty = SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(""))
+        field(R.string.browse_books_publication_year).assert(empty)
+    }
+
+    @Test
+    fun `after process death the next draft does not show the year typed for the one that is gone`() {
+        reopened { fixture, tester ->
+            fixture.browse.first = listed(3)
+            fixture.owner = Owner()
+            tester.emulateSavedInstanceStateRestore()
+        }
+    }
+
+    @Test
+    fun `a cancelled draft leaves no text for the next one`() {
+        reopened { fixture, _ ->
+            dismiss()
+            fixture.state = listed(3)
+            rule.waitForIdle()
+        }
+    }
+
+    @Test
+    fun `a rotation keeps the typed year`() {
+        val tester = StateRestorationTester(rule)
+        val fixture = BrowseFixture(listed(3).copy(filterSheet = sheet()))
+        fixture.show(rule, setContent = { content -> tester.setContent { content() } })
+        field(R.string.browse_books_publication_year).performTextInput("1999")
+
+        tester.emulateSavedInstanceStateRestore()
+
+        field(R.string.browse_books_publication_year).assertTextEquals("1999")
     }
 }

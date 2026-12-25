@@ -23,7 +23,8 @@ import com.gatuno.features.browse.text
 /** The options of a list and what narrows them. */
 internal data class OptionSource(
     val options: BrowseFilterOptions,
-    val index: OptionIndex,
+    /** Null while it is prepared, as while the options load. */
+    val index: OptionIndex?,
     val typed: TypedText,
     val groups: FilterGroups,
 )
@@ -40,40 +41,31 @@ internal class OptionList(
         chip: @Composable (BrowseFilterOption) -> Unit,
     ): List<CardRow> {
         val name = CardRow("$key title") { GroupTitle(title) }
+        val index = source.index
+        val options = source.options
         val rest =
-            when (source.options) {
-                BrowseFilterOptions.Loading -> listOf(CardRow("$key loading") { OptionsLoading() })
-                is BrowseFilterOptions.Failed -> listOf(CardRow("$key failed") { Failure(source) })
-                is BrowseFilterOptions.Ready ->
-                    listOf(
-                        CardRow(
-                            "$key search",
-                        ) { OptionsSearch(hint, source.typed, source.groups.searchOf("$key search")) },
-                    ) +
-                        chips(source, chip) +
-                        logics
+            when {
+                options is BrowseFilterOptions.Failed -> listOf(CardRow("$key failed") { Failure(source) })
+                options is BrowseFilterOptions.Loading || index == null ->
+                    listOf(CardRow("$key loading") { OptionsLoading() })
+                else -> listOf(search(source)) + chips(source, index, chip) + logics
             }
         return listOf(name) + rest
     }
 
+    private fun search(source: OptionSource): CardRow =
+        CardRow("$key search") { OptionsSearch(hint, source.typed, source.groups.searchOf("$key search")) }
+
     private fun chips(
         source: OptionSource,
+        index: OptionIndex,
         chip: @Composable (BrowseFilterOption) -> Unit,
     ): List<CardRow> {
-        val blocks = source.index.blocks(source.typed.value.text)
+        val blocks = index.blocks(source.typed.value.text)
         if (blocks.isEmpty()) return listOf(CardRow("$key none") { NoOptions() })
-        return blocks.mapIndexed { index, block ->
-            CardRow(
-                "$key $index",
-                gap =
-                    if (index ==
-                        blocks.lastIndex
-                    ) {
-                        GatunoSpacing.sm
-                    } else {
-                        0.dp
-                    },
-            ) { Block(block, chip) }
+        return blocks.mapIndexed { number, block ->
+            val gap = if (number == blocks.lastIndex) GatunoSpacing.sm else 0.dp
+            CardRow("$key $number", gap) { Block(block, chip) }
         }
     }
 }

@@ -66,8 +66,8 @@ internal class FilterGroups(
 /** The cards of the filter sheet: year, types and sensitive content, then the tags and the authors. */
 internal fun LazyListScope.filterCards(
     groups: FilterGroups,
-    tags: OptionIndex,
-    authors: OptionIndex,
+    tags: OptionIndex?,
+    authors: OptionIndex?,
 ) {
     filterCard(yearRows(groups) + typeRows(groups) + sensitiveRows(groups))
     filterCard(tagRows(groups, tags))
@@ -120,7 +120,7 @@ private fun sensitiveRows(groups: FilterGroups): List<CardRow> {
 
 private fun tagRows(
     groups: FilterGroups,
-    index: OptionIndex,
+    index: OptionIndex?,
 ): List<CardRow> {
     val list = OptionList("tags", R.string.browse_books_tags, R.string.browse_books_filter_tags_hint)
     val logics =
@@ -142,7 +142,7 @@ private fun tagRows(
 
 private fun authorRows(
     groups: FilterGroups,
-    index: OptionIndex,
+    index: OptionIndex?,
 ): List<CardRow> {
     val list = OptionList("authors", R.string.browse_books_authors, R.string.browse_books_filter_authors_hint)
     val logic =

@@ -25,11 +25,11 @@ import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.BrowseLayout
 import com.gatuno.core.ffi.BrowseLayoutMode
 import com.gatuno.core.ffi.BrowseListSort
-import com.gatuno.core.ffi.BrowseState
 import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.LocalGatunoColors
 import com.gatuno.features.browse.BooksCommand
+import com.gatuno.features.browse.BooksContent
 import com.gatuno.features.browse.BooksSheet
 import com.gatuno.features.browse.R
 import com.gatuno.features.browse.WindowClass
@@ -45,15 +45,16 @@ private const val MOST_COLUMNS = 4
 /** The sheet that is open, if any. The filter sheet closes through the core, the others with [onClose]. */
 @Composable
 internal fun BooksSheets(
-    state: BrowseState,
+    content: BooksContent,
     shown: BooksSheet?,
     onCommand: (BooksCommand) -> Unit,
     onClose: () -> Unit,
 ) {
+    val state = content.state
     when (shown) {
         BooksSheet.Sort -> SortSheet(state.query.sort, onCommand, onClose)
         BooksSheet.View -> state.layout?.let { ViewSheet(it, onCommand, onClose) }
-        BooksSheet.Filters -> state.filterSheet?.let { FilterSheet(it, state, onCommand) }
+        BooksSheet.Filters -> state.filterSheet?.let { FilterSheet(it, content, onCommand) }
         null -> Unit
     }
 }
@@ -87,7 +88,7 @@ private fun SortSheet(
                 BrowseListSort.entries.forEach { sort ->
                     val choose = {
                         onCommand(BooksCommand.SortBy(sort))
-                        close()
+                        close(onClose)
                     }
                     RadioRow(stringResource(sort.text), chosen = sort == current, onChoose = choose)
                 }
