@@ -1,0 +1,47 @@
+//! The book list port over `content`.
+
+use std::sync::Arc;
+
+use gatuno_content::{BookPage, Content, ContentError, ListQuery, Loaded, SensitiveContent, Watch};
+
+use crate::domain::{Books, PortFuture, Watcher, Watching};
+
+/// The book list of [`Content`].
+#[derive(Debug, Clone)]
+pub struct ContentBooks {
+    content: Arc<Content>,
+}
+
+impl ContentBooks {
+    /// The port over `content`.
+    #[must_use]
+    pub const fn new(content: Arc<Content>) -> Self {
+        Self { content }
+    }
+}
+
+impl Books for ContentBooks {
+    fn page<'port>(
+        &'port self,
+        query: &'port ListQuery,
+    ) -> PortFuture<'port, Result<Loaded<BookPage>, ContentError>> {
+        Box::pin(self.content.books(query))
+    }
+
+    fn sensitive_content(&self) -> Watcher<SensitiveContent> {
+        Box::new(SensitiveWatch {
+            inner: self.content.sensitive_content(),
+        })
+    }
+}
+
+#[derive(Debug)]
+struct SensitiveWatch {
+    inner: Watch<SensitiveContent>,
+}
+
+impl Watching<SensitiveContent> for SensitiveWatch {
+    fn changed(&mut self) -> PortFuture<'_, Option<SensitiveContent>> {
+        Box::pin(self.inner.changed())
+    }
+}
