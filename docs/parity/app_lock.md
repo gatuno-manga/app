@@ -5,9 +5,9 @@ An optional lock that covers the app with the OS biometric or device-credential 
 ## Capabilities
 
 - [ ] **LOCK-C1** The user can turn the lock on or off with a switch, after passing the OS prompt; a dismissed prompt leaves the switch unchanged. Source: `lib/features/app_lock/domain/use_cases/app_lock_service.dart:169`
-- [ ] **LOCK-C2** When enabled, the app starts locked and the OS prompt opens automatically. Source: `lib/features/app_lock/domain/use_cases/app_lock_service.dart:131`
+- [x] **LOCK-C2** When enabled, the app starts locked and the OS prompt opens automatically. Source: `lib/features/app_lock/domain/use_cases/app_lock_service.dart:131` Ticked by #780 (lock state machine; the cover screen is #431).
 - [ ] **LOCK-C3** Grace period before re-locking after the app is backgrounded: immediately, 30 s, 1 min (default), 5 min or 15 min; chosen in a radio list shown only while the lock is on. Source: `lib/features/app_lock/domain/value_objects/app_lock_grace.dart:2`
-- [ ] **LOCK-C4** The app re-locks on resume when time away is at least the grace period, and opens the OS prompt; an OS sheet or credential screen that pauses the app does not re-open another prompt. Source: `lib/features/app_lock/domain/use_cases/app_lock_service.dart:240`
+- [x] **LOCK-C4** The app re-locks on resume when time away is at least the grace period, and opens the OS prompt; an OS sheet or credential screen that pauses the app does not re-open another prompt. Source: `lib/features/app_lock/domain/use_cases/app_lock_service.dart:240` Ticked by #780.
 - [ ] **LOCK-C5** The device PIN/pattern/passcode fallback is a switch, on by default; turning it off makes prompts biometric-only and first proves a biometric works so the user cannot lock themselves out. Source: `lib/features/app_lock/domain/use_cases/app_lock_service.dart:197`
 - [ ] **LOCK-C6** The locked cover shows the logo, "locked" title, a description (PIN or biometric-only wording), an error line for the last failed outcome and an Unlock button (Retry after a failure). Source: `lib/features/app_lock/presentation/views/app_lock_screen.dart:39`
 - [ ] **LOCK-C7** Prompt outcomes map to messages: cancelled, locked out, no screen lock, no biometrics enrolled, no sensor, unavailable, failed; a user cancel is shown in a neutral colour, others in the error colour. Source: `lib/features/app_lock/presentation/app_lock_texts.dart:7`
@@ -18,11 +18,11 @@ An optional lock that covers the app with the OS biometric or device-credential 
 - [ ] **LOCK-C12** A failed preference save shows a "could not save" SnackBar and leaves the state unchanged. Source: `lib/features/app_lock/presentation/views/app_lock_settings_screen.dart:100`
 - [ ] **LOCK-C13** The OS prompt is localized (reason, title, hint, cancel). Source: `lib/features/app_lock/data/local_auth_device_authenticator.dart:24`
 - [ ] **LOCK-C14** While locked the route stack is kept (the user returns to the same screen) and the hardware back button is swallowed; focus and the keyboard are dropped. Source: `lib/features/app_lock/presentation/components/organisms/app_lock_gate.dart:87`
-- [ ] **LOCK-C15** Only one OS prompt runs at a time: concurrent unlock requests share it and settings changes are ignored while a prompt is open. Source: `lib/features/app_lock/domain/use_cases/app_lock_service.dart:257`
+- [x] **LOCK-C15** Only one OS prompt runs at a time: concurrent unlock requests share it and settings changes are ignored while a prompt is open. Source: `lib/features/app_lock/domain/use_cases/app_lock_service.dart:257` Ticked by #780.
 
 ## Routes and guards
 
-- [ ] **LOCK-R1** No routes of its own: `AppLockGate` wraps the whole app in `MaterialApp.builder`, above the router, so the cover shows over every route and tab. Source: `lib/main.dart:64`
+- [x] **LOCK-R1** No routes of its own: `AppLockGate` wraps the whole app in `MaterialApp.builder`, above the router, so the cover shows over every route and tab. Source: `lib/main.dart:64` Ticked by #742 (locked is a cover over every destination), #770 (cover slot in the shell).
 - [ ] **LOCK-R2** The settings page is the `appLock` sub-page of settings (`/settings/<app lock segment>`, defined by the settings router, no auth guard, exists under each tab). Source: `lib/features/settings/settings_router.dart:78`
 
 ## Offline behaviour

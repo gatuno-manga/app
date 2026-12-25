@@ -28,8 +28,8 @@ The books feature is the Livros tab (searchable, filterable, sortable catalogue 
 
 ## Routes and guards
 
-- [ ] **BOOK-R1** `/books` is the Livros tab root (shell branch `booksBranch`); it accepts the launch intent query parameters and has no auth guard, so guests can browse. Source: `lib/features/books/books_router.dart:17-25`
-- [ ] **BOOK-R2** The book details route is defined once in `bookDetailsRoute` and mounted under every tab branch through `shellPushedRoutes`: `/books/:bookId` under Livros, `/home/books/:bookId` under Home and `/library/books/:bookId` under Library, so the bar stays and the opener's tab stays selected. Source: `lib/features/books/book_details_route.dart`
+- [x] **BOOK-R1** `/books` is the Livros tab root (shell branch `booksBranch`); it accepts the launch intent query parameters and has no auth guard, so guests can browse. Source: `lib/features/books/books_router.dart:17-25` Ticked by #732.
+- [x] **BOOK-R2** The book details route is defined once in `bookDetailsRoute` and mounted under every tab branch through `shellPushedRoutes`: `/books/:bookId` under Livros, `/home/books/:bookId` under Home and `/library/books/:bookId` under Library, so the bar stays and the opener's tab stays selected. Source: `lib/features/books/book_details_route.dart` Ticked by #732.
 - [ ] **BOOK-R3** The book details route has no guard and takes the `bookId` path parameter; an unknown id ends in the details error view with Retry. Source: `lib/features/books/book_details_route.dart:8`
 - [ ] **BOOK-R4** The chapter readers opened from details (`/chapters/:id` and `/chapters/:id/page/:n`) are owned by the reading feature, not this one. Source: `lib/features/books/presentation/views/book_details_screen.dart`, `lib/features/reading/reading_router.dart`
 

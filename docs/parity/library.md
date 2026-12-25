@@ -9,8 +9,8 @@ The library feature is the Biblioteca tab. In v0.4.1 it is a placeholder screen 
 
 ## Routes and guards
 
-- [ ] **LIB-R1** `/library` is the Biblioteca tab root (shell branch `libraryBranch`), with no guard and no view model. Source: `lib/features/library/library_router.dart:14`
-- [ ] **LIB-R2** The branch mounts the shared pushed routes (settings, requests, book details) under `/library/...` with the book at `books/:bookId`; the routes themselves are owned by their features. Source: `lib/features/library/library_router.dart:16`
+- [x] **LIB-R1** `/library` is the Biblioteca tab root (shell branch `libraryBranch`), with no guard and no view model. Source: `lib/features/library/library_router.dart:14` Ticked by #732.
+- [x] **LIB-R2** The branch mounts the shared pushed routes (settings, requests, book details) under `/library/...` with the book at `books/:bookId`; the routes themselves are owned by their features. Source: `lib/features/library/library_router.dart:16` Ticked by #732.
 
 ## Offline behaviour
 

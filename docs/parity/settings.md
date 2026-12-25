@@ -20,7 +20,7 @@ The merged profile and settings screen: appearance, sensitive content, reading p
 - [ ] **SET-C14** Diagnostics: export the log file through the share sheet, and open the log file in an external viewer. Source: `lib/features/settings/presentation/views/settings_screen.dart:87` Amended by #419: the two actions are rows of the About sub-page (`settings/about`), which also shows the app version, the open-source licences and the source link (#241).
 - [ ] **SET-C15** Settings stored in secure storage by older versions (server URL, sensitive content, last sync times) are moved once to shared preferences so users keep them. Source: `lib/features/settings/data/data_sources/settings_migration.dart` Amended by #552: v1 starts clean and reads no v0.x data, so there is no one-time move of old settings ("Clean slate, no v0.x data" in the design document).
 - [ ] **SET-C16** On expanded width the list and the open sub-page show side by side (list 400 dp, detail up to 720 dp); the detail keeps form input when the width changes. Source: `lib/features/settings/presentation/views/settings_route_frame.dart:51`
-- [ ] **SET-C17** On open, the detail pane shows the profile when signed in and Downloads for guests. Source: `lib/features/settings/domain/entities/settings_destination.dart:16`
+- [x] **SET-C17** On open, the detail pane shows the profile when signed in and Downloads for guests. Source: `lib/features/settings/domain/entities/settings_destination.dart:16` Ticked by #750.
 - [ ] **SET-C18** Limit: the settings screen has no language picker, notification options or sign-out button inside the list (logout lives on the profile page). Source: `lib/features/settings/presentation/components/organisms/me_settings_list.dart`
 
 ## Routes and guards
@@ -30,8 +30,8 @@ All routes are relative to a tab root and mounted in every tab branch (pushed th
 - [ ] **SET-R1** `settings`: the list (no guard, guests allowed). Source: `lib/features/settings/settings_router.dart:67` Amended by #419: the list also opens `settings/appearance`, `settings/reading`, `settings/server` and `settings/about`, none with a guard; on expanded width they open in the detail pane like the other sub-pages (`SET-R7`).
 - [ ] **SET-R2** `settings/download`: download network rules, no guard so guests keep access (downloads outlive a sign-out). Source: `lib/features/settings/settings_router.dart:71`
 - [ ] **SET-R3** `settings/app-lock`: app lock settings, no guard. Source: `lib/features/settings/settings_router.dart:78`
-- [ ] **SET-R4** `settings/mfa`: redirects to `/auth/signin` when unauthenticated. Source: `lib/features/settings/settings_router.dart:83`
-- [ ] **SET-R5** `settings/profile`: edit own profile, redirects to `/auth/signin` when unauthenticated. Source: `lib/features/settings/settings_router.dart:90`
+- [x] **SET-R4** `settings/mfa`: redirects to `/auth/signin` when unauthenticated. Source: `lib/features/settings/settings_router.dart:83` Ticked by #732.
+- [x] **SET-R5** `settings/profile`: edit own profile, redirects to `/auth/signin` when unauthenticated. Source: `lib/features/settings/settings_router.dart:90` Ticked by #732.
 - [ ] **SET-R6** `settings/certificates`: certificates list, no guard. Source: `lib/features/settings/settings_router.dart:99`
 - [ ] **SET-R7** On expanded width a sub-page row replaces the route (back leaves for the originating tab); on phone it pushes. Source: `lib/features/settings/presentation/views/settings_screen.dart:40`
 
