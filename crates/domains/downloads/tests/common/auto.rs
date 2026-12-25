@@ -25,6 +25,7 @@ use gatuno_testkit::{FakeBiometricPrompt, FakeSecretStore};
 use http::{HeaderMap, StatusCode};
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use tokio::sync::oneshot;
 
 use super::{Library, Pins, Users, book, chapter, store, user};
 
@@ -68,6 +69,7 @@ type Hook = Box<dyn Fn() + Send + Sync>;
 pub struct Server {
     shelf: Mutex<Shelf>,
     hook: Mutex<Option<Hook>>,
+    gate: Mutex<Option<oneshot::Receiver<()>>>,
 }
 
 impl std::fmt::Debug for Server {
@@ -102,6 +104,19 @@ impl Server {
     /// Runs `hook` when the server gets a request, after it read it and before it answers.
     pub fn during(&self, hook: impl Fn() + Send + Sync + 'static) {
         *self.hook.lock().unwrap_or_else(PoisonError::into_inner) = Some(Box::new(hook));
+    }
+
+    /// Holds the answer of the request that runs until `gate` is signalled or dropped. For a hook
+    /// that starts a task the request must not overtake.
+    pub fn hold_until(&self, gate: oneshot::Receiver<()>) {
+        *self.gate.lock().unwrap_or_else(PoisonError::into_inner) = Some(gate);
+    }
+
+    fn take_gate(&self) -> Option<oneshot::Receiver<()>> {
+        self.gate
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 
     /// The books each request asked for, in order.
@@ -267,9 +282,15 @@ fn device_on() -> Arc<Device> {
     ))
 }
 
-/// The answer after a turn of the runtime, so that a task the hook spawned runs before it.
-async fn replied(answer: WireResponse) -> Result<WireResponse, TransportFailure> {
-    tokio::task::yield_now().await;
+/// The answer, once the gate the hook set, if any, is open.
+async fn replied(
+    answer: WireResponse,
+    gate: Option<oneshot::Receiver<()>>,
+) -> Result<WireResponse, TransportFailure> {
+    if let Some(gate) = gate {
+        // A dropped sender opens it too: the task ended, and the test tells why.
+        gate.await.ok();
+    }
     Ok(answer)
 }
 
@@ -282,7 +303,7 @@ fn http_over(session: &Arc<Session>, address: Address, server: &Arc<Server>) -> 
         Reachability::Reachable,
         move |request| -> ReplyFuture {
             let body = answers.answer(&request);
-            Box::pin(replied(wire(&body)))
+            Box::pin(replied(wire(&body), answers.take_gate()))
         },
     ))
 }
