@@ -28,14 +28,29 @@ pub(super) fn apply(query: &ListQuery, value: SensitiveContent) -> Cow<'_, ListQ
     }
 }
 
-/// `page` under the rule: with `Hidden`, the books the `Safe` filter lets through
-/// ([`Book::is_safe`]), and how many others there were.
-pub(super) fn guard(mut page: BookPage, value: SensitiveContent) -> BookPage {
+/// `page` under the rule, as the answer to the query `sent`: with `Hidden`, the books that pass and
+/// how many others there were.
+pub(super) fn guard(mut page: BookPage, sent: &ListQuery, value: SensitiveContent) -> BookPage {
     if value == SensitiveContent::Hidden {
         let answered = page.books.len();
-        page.books.retain(Book::is_safe);
+        page.books.retain(|book| passes(book, sent));
         let hidden = answered.saturating_sub(page.books.len());
         page.hidden = u32::try_from(hidden).unwrap_or(u32::MAX);
     }
     page
+}
+
+/// A book with a class never passes. One whose classes the server did not send, as every released
+/// api does up to v1.18.1, passes when the server chose it by the `Safe` filter.
+fn passes(book: &Book, sent: &ListQuery) -> bool {
+    book.relations.as_ref().map_or_else(
+        || filtered(sent),
+        |known| known.sensitive_content.is_empty(),
+    )
+}
+
+/// Whether the server applied the `Safe` filter alone: it was asked to, and not in a search.
+fn filtered(sent: &ListQuery) -> bool {
+    let text = sent.search.as_deref().unwrap_or_default();
+    sent.sensitive_content == [SAFE] && text.trim().is_empty()
 }

@@ -152,10 +152,8 @@ fn a_book_opened_by_id_is_exempt_while_hidden() {
 }
 
 /// Books that show what "safe" means: no class at all. A class called "Safe", one of weight 0 and
-/// one with no name are classes, and the last book came without its relations.
+/// one with no name are classes.
 fn borderline() -> Vec<Value> {
-    let mut bare = without_relations();
-    bare["title"] = json!("Unknown");
     let mixed = json!([{"id": "s", "name": "safe"}, {"id": "g", "name": "GORE"}]);
     vec![
         classed(11, "Classless", json!([])),
@@ -167,7 +165,6 @@ fn borderline() -> Vec<Value> {
         ),
         classed(14, "Nameless", json!([{"id": "n", "name": null}])),
         classed(15, "Both", mixed),
-        bare,
     ]
 }
 
@@ -194,7 +191,7 @@ fn names(page: &gatuno_content::BookPage) -> Vec<String> {
 fn hidden_the_server_and_the_cache_agree_on_what_is_safe() {
     let (online, offline) = block_on(async {
         let api = common::server().await;
-        serve(&api, get("/books"), taken(&page_json(&borderline(), 6))).await;
+        serve(&api, get("/books"), taken(&page_json(&borderline(), 5))).await;
         let (database, hidden) = (store(), settings(SensitiveContent::Hidden));
         let all = ListQuery::default();
         let online = started_with(&api.uri(), &database, &hidden);
@@ -209,8 +206,8 @@ fn hidden_the_server_and_the_cache_agree_on_what_is_safe() {
     );
     assert_eq!(names(&online.value), ["Classless"]);
     assert_eq!(names(&offline.value), ["Classless"]);
-    assert_eq!((online.value.hidden, offline.value.hidden), (5, 0));
-    assert_eq!((online.value.total, offline.value.total), (6, 1));
+    assert_eq!((online.value.hidden, offline.value.hidden), (4, 0));
+    assert_eq!((online.value.total, offline.value.total), (5, 1));
 }
 
 #[test]
@@ -254,21 +251,89 @@ fn a_page_the_rule_empties_says_how_many_it_hid() {
     assert_eq!((page.hidden, page.total_pages), (2, 3));
 }
 
-/// What a request that started under the first value gives, when the value is the second by the
-/// time it is answered.
-async fn changed_during((before, after): (SensitiveContent, SensitiveContent)) -> Vec<String> {
+/// The list of a server that sends no relations, as every released api does up to v1.18.1.
+async fn released() -> gatuno_testkit::HttpMock {
     let api = common::server().await;
-    let answer = taken(&page_json(&common::books(), 3)).set_delay(Duration::from_millis(300));
-    serve(&api, get("/books"), answer).await;
+    let answer = taken(&page_json(&[without_relations()], 1));
+    serve(
+        &api,
+        get("/books"),
+        answer.set_delay(Duration::from_millis(300)),
+    )
+    .await;
+    api
+}
+
+#[test]
+fn hidden_a_book_with_no_word_of_its_classes_stays_when_the_server_filtered() {
+    let (listed, blank, found) = block_on(async {
+        let api = released().await;
+        let hidden = settings(SensitiveContent::Hidden);
+        let content = started_with(&api.uri(), &store(), &hidden);
+        let listed = content.books(&ListQuery::default()).await.expect("page");
+        let blank = content.books(&searching("  ")).await.expect("page");
+        let found = content.books(&searching("a")).await.expect("page");
+        (listed.value, blank.value, found.value)
+    })
+    .expect("runtime");
+    assert_eq!(
+        (names(&listed), listed.hidden),
+        (vec!["Akira".to_owned()], 0)
+    );
+    assert_eq!(names(&blank), ["Akira"], "a blank text is no search");
+    assert_eq!((names(&found), found.hidden), (Vec::new(), 1));
+}
+
+#[test]
+fn a_book_with_no_word_of_its_classes_goes_when_the_value_went_off_during_the_request() {
+    let page = block_on(async {
+        let change = (SensitiveContent::Shown, SensitiveContent::Hidden);
+        changed_on(&released().await, change).await
+    })
+    .expect("runtime");
+    assert_eq!((names(&page), page.hidden), (Vec::new(), 1));
+}
+
+/// The cache keeps no word of which filter chose a row, so it cannot tell such a book from a
+/// sensitive one. It was so before the answers were checked.
+#[test]
+fn hidden_a_saved_book_with_no_word_of_its_classes_is_no_match_offline() {
+    let page = block_on(async {
+        let (api, database) = (released().await, store());
+        let hidden = settings(SensitiveContent::Hidden);
+        let online = started_with(&api.uri(), &database, &hidden);
+        online.books(&ListQuery::default()).await.expect("page");
+        let offline = started_with(&closed_port(), &database, &hidden);
+        offline.books(&ListQuery::default()).await.expect("page")
+    })
+    .expect("runtime");
+    assert_eq!(page.origin, Origin::Cache);
+    assert_eq!((names(&page.value), page.value.total), (Vec::new(), 0));
+}
+
+/// The page of a request that started under the first value, when the value is the second by the
+/// time the slow `api` answers.
+async fn changed_on(
+    api: &gatuno_testkit::HttpMock,
+    (before, after): (SensitiveContent, SensitiveContent),
+) -> gatuno_content::BookPage {
     let value = settings(before);
     let content = started_with(&api.uri(), &store(), &value);
     let query = ListQuery::default();
     let change = async {
-        asked(&api).await;
+        asked(api).await;
         value.set_sensitive_content(after).expect("value");
     };
     let (page, ()) = tokio::join!(content.books(&query), change);
-    names(&page.expect("page").value)
+    page.expect("page").value
+}
+
+/// The titles [`changed_on`] gives over the three books.
+async fn changed_during(change: (SensitiveContent, SensitiveContent)) -> Vec<String> {
+    let api = common::server().await;
+    let answer = taken(&page_json(&common::books(), 3)).set_delay(Duration::from_millis(300));
+    serve(&api, get("/books"), answer).await;
+    names(&changed_on(&api, change).await)
 }
 
 /// Waits until the server got the request for the list.
