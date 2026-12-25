@@ -23,6 +23,7 @@ import com.gatuno.core.ffi.Connection
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.Cover
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.GlobalState
 import com.gatuno.core.ffi.GlobalStateListener
 import com.gatuno.core.ffi.Guard
@@ -114,8 +115,11 @@ internal class WatchedApp(
         return FakeSubscription()
     }
 
+    var failPopFallback = false
+
     override fun popFallback(): Destination {
         popFallbackReads += 1
+        if (failPopFallback) throw ErrorCode.ChangingServer()
         return Destination.Home
     }
 

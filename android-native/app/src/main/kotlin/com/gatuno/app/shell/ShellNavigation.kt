@@ -5,7 +5,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -73,8 +79,13 @@ private fun TabsScreen(
             Row(Modifier.fillMaxSize()) {
                 AppNavigationRail(tabs, shell::selectTab)
                 Column(Modifier.weight(1f)) {
-                    OfflineBanner(banner)
-                    Box(Modifier.weight(1f)) { area() }
+                    // The banner is the first item of the column: it clears the status bar and a
+                    // cutout itself, and the screens below no longer see that inset.
+                    val top = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End)
+                    OfflineBanner(banner, if (offline) Modifier.windowInsetsPadding(top) else Modifier)
+                    Box(Modifier.weight(1f).then(if (offline) Modifier.consumeWindowInsets(top) else Modifier)) {
+                        area()
+                    }
                 }
             }
         } else {

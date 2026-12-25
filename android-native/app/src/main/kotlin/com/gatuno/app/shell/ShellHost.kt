@@ -1,6 +1,8 @@
 package com.gatuno.app.shell
 
+import android.util.Log
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -72,14 +74,9 @@ private fun Shell(
     shell.accepting = !changing
     shell.covered = covered
 
-    // Back is swallowed at the top of the tree while a cover is shown. The hosts below also run
-    // under a capped lifecycle, so a screen composed under the cover later has no active callback.
-    BackHandler(enabled = covered) {}
-    // Back with nothing to pop shows the fallback of the app crate (`READ-R4`): one rule for every
-    // screen, whether the request comes from its arrow or from the system.
-    val rootStack by shell.stacks.root.currentBackStack
-        .collectAsState()
-    BackHandler(enabled = !covered && shell.stacks.needsFallback(rootStack)) { shell.back() }
+    // Only the fatal error screen is shown alone: the user must be able to leave the app.
+    val fatalAlone = fatal != null && !changing && state.cover != Cover.LOCKED
+    ShellBack(shell, covered, fatalAlone)
 
     Box(modifier.fillMaxSize()) {
         if (!changing) {
@@ -153,3 +150,31 @@ private fun CoverLayer(
         fatal != null -> CoverSlot { FatalErrorScreen(fatal) }
     }
 }
+
+/**
+ * Back is swallowed at the top of the tree while a cover is shown, except for the fatal error
+ * screen alone: there Back leaves the app, so the user is never trapped. The hosts below also run
+ * under a capped lifecycle, so a screen composed under the cover later has no active callback.
+ * Otherwise a back with nothing to pop shows the fallback of the app crate (`READ-R4`): one rule
+ * for every screen, whether the request comes from its arrow or from the system. When the app crate
+ * cannot name it, Back leaves the app.
+ */
+@Composable
+private fun ShellBack(
+    shell: ShellController,
+    covered: Boolean,
+    fatalAlone: Boolean,
+) {
+    val activity = LocalActivity.current
+    BackHandler(enabled = covered && !fatalAlone) {}
+    val rootStack by shell.stacks.root.currentBackStack
+        .collectAsState()
+    BackHandler(enabled = !covered && shell.stacks.needsFallback(rootStack)) {
+        if (!shell.showFallback()) {
+            Log.w(LOG_TAG, "the pop fallback is unavailable; leaving the app")
+            activity?.finish()
+        }
+    }
+}
+
+private const val LOG_TAG = "ShellBack"

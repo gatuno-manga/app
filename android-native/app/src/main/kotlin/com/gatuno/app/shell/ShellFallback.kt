@@ -7,14 +7,15 @@ import com.gatuno.featureapi.route.DestinationCodec
 
 /**
  * Replaces the only screen of the root with the pop fallback the app crate names (`READ-R4`). The
- * shell names no destination for it: the value is read at the moment of the request.
+ * shell names no destination for it: the value is read at the moment of the request. Answers
+ * false when the app crate refuses.
  */
-internal fun ShellController.showFallback() {
+internal fun ShellController.showFallback(): Boolean {
     val fallback =
         try {
             core.app().popFallback()
         } catch (_: ErrorCode) {
-            return
+            return false
         }
     val root = stacks.root
     val gone: NavOptionsBuilder.() -> Unit = { popUpTo(root.graph.id) { inclusive = true } }
@@ -24,4 +25,5 @@ internal fun ShellController.showFallback() {
         root.navigate(TABS_ROUTE, gone)
         show(fallback)
     }
+    return true
 }

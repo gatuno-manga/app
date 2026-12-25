@@ -1,5 +1,6 @@
 package com.gatuno.app.shell
 
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -17,6 +18,7 @@ import com.gatuno.core.ffi.StartDestination
 import com.gatuno.featureapi.route.ReaderRoute
 import com.gatuno.featureapi.route.WelcomeRoute
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,9 +55,7 @@ internal class ShellOfflineTest : ShellTest() {
         show()
         tellGlobal(GLOBAL.copy(connection = Connection.OFFLINE))
 
-        banner.assert(
-            SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion),
-        )
+        banner.assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
     }
 
     @Test
@@ -145,8 +145,36 @@ internal class ShellOfflineTest : ShellTest() {
         compose.onNodeWithText("The server's certificate is not trusted.").assertIsDisplayed()
         compose.onNodeWithText("Tls", substring = true, ignoreCase = true).assertDoesNotExist()
         screen("Home").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Back").assertDoesNotExist()
+        compose.onNodeWithText("Go home").assertDoesNotExist()
+    }
+
+    @Test
+    fun back_on_the_fatal_error_screen_leaves_the_app() {
+        show()
+        tellGlobal(GLOBAL.copy(fatal = ErrorCode.Tls()))
+        assertFalse(compose.activity.isFinishing)
+
         back()
-        compose.onNodeWithText("The app cannot continue").assertIsDisplayed()
+
+        assertTrue(compose.activity.isFinishing)
+    }
+
+    @Test
+    fun back_when_the_app_crate_cannot_name_the_fallback_leaves_the_app() {
+        app.failPopFallback = true
+        app.current = NAV.copy(start = StartDestination.WELCOME)
+        show()
+        compose.runOnUiThread {
+            fixture.shell.stacks.root.navigate(ReaderRoute("123e4567-e89b-12d3-a456-426614174000")) {
+                popUpTo<WelcomeRoute> { inclusive = true }
+            }
+        }
+        compose.waitForIdle()
+
+        back()
+
+        assertTrue(compose.activity.isFinishing)
     }
 
     @Test
@@ -197,6 +225,8 @@ internal class ShellOfflineTest : ShellTest() {
     fun back_at_a_tab_root_changes_nothing_and_reads_no_fallback() {
         show()
         back()
+        screen("Home").assertIsDisplayed()
         assertEquals(0, app.popFallbackReads)
+        assertTrue(compose.activity.isFinishing)
     }
 }
