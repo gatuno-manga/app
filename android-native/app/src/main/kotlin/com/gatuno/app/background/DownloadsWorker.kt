@@ -106,7 +106,7 @@ internal class DownloadsWorker(
             } finally {
                 if (end != QueueEnd.BUSY) notices.clearOngoing()
             }
-        result.toTell()?.let(notices::post)
+        result.outcome.text()?.let(notices::post)
         return result.end
     }
 

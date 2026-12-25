@@ -5,6 +5,7 @@
 
 mod auto;
 mod downloads;
+mod ended;
 mod engine;
 mod operations;
 mod reading;
@@ -16,7 +17,8 @@ pub use crate::application::auto::{
     AutoDownload, AutoPorts, Following, Outcome, STALE_AFTER, WORKER_BUDGET,
 };
 pub use crate::application::downloads::{Applied, Downloads, Ports};
-pub use crate::application::engine::{AlreadyRunning, Drained, Engine, Gear};
+pub use crate::application::ended::Ended;
+pub use crate::application::engine::{AlreadyRunning, Drain, Drained, Engine, Gear};
 pub use crate::application::operations::Cancelled;
 pub use crate::application::reading::Reading;
 pub use crate::application::reconcile::Reconciled;
