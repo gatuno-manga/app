@@ -11,8 +11,8 @@ use gatuno_testkit::wiremock::ResponseTemplate;
 use serde_json::json;
 
 use super::common::{
-    AKIRA, alive_tasks, ask, chapter, mount, mount_images, page_requests, request_arrived, rig,
-    run, serve, serve_once, settled, tasks_back_to,
+    AKIRA, ask, chapter, mount, mount_images, only_client_tasks_and, page_requests,
+    request_arrived, rig, run, serve, serve_once, settled,
 };
 
 fn loaded(state: &Shown) -> &gatuno_reader::domain::Loaded {
@@ -211,21 +211,14 @@ fn a_chapter_that_was_replaced_while_loading_does_not_publish() {
         let route = format!("/chapters/{}", chapter(1).as_str());
         serve(&rig.api, &route, slow).await;
         mount_images(&rig, 2, 2).await;
-        // What an open chapter keeps alive: its live task, measured on a screen of its own.
-        let baseline = alive_tasks();
-        let control = rig.reader.open(chapter(2), None);
-        settled(&control).await;
-        let steady = alive_tasks();
-        control.close();
-        tasks_back_to(baseline).await;
         let screen = rig.reader.open(chapter(1), None);
         request_arrived(&rig.api, &route, 1).await;
         screen.change_chapter(chapter(2));
         let state = settled(&screen).await;
         assert_eq!(loaded(&state).chapter_id, chapter(2));
-        // The first load is aborted, not left to answer 30 seconds later: what stays is what an
-        // open chapter keeps.
-        tasks_back_to(steady).await;
+        // The first load is aborted, not left to answer 30 seconds later: what stays is the
+        // live task of an open chapter.
+        only_client_tasks_and(1).await;
         assert_eq!(loaded(&screen.state()).chapter_id, chapter(2));
         assert_eq!(page_requests(&rig.api).await, 0);
     });
@@ -283,12 +276,11 @@ fn closing_while_loading_cancels_the_load() {
             .set_body_json(super::common::image_chapter(1, 1));
         let route = format!("/chapters/{}", chapter(1).as_str());
         serve(&rig.api, &route, slow).await;
-        let baseline = alive_tasks();
         let screen = rig.reader.open(chapter(1), None);
         request_arrived(&rig.api, &route, 1).await;
         screen.close();
         // The load and its connection are gone while the server still holds the answer.
-        tasks_back_to(baseline).await;
+        only_client_tasks_and(0).await;
         assert_eq!(screen.state(), Shown::Loading);
     });
 }
