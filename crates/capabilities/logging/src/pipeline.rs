@@ -10,7 +10,9 @@ use tracing_subscriber::layer::Context;
 use crate::LineSink;
 use crate::redact::{MARKER, is_secret_field, scrub};
 
-/// Collects the fields of an event into `message key=value ...`, with secret fields replaced.
+/// Collects the fields of an event into `message key=value ...`, with secret fields replaced
+/// and every other value scrubbed on its own: the names of the fields and the target are fixed
+/// texts, and a header in the message does not take the fields after it away.
 #[derive(Debug, Default)]
 struct Fields {
     /// The `message` field.
@@ -28,14 +30,15 @@ impl Visit for Fields {
 /// Adds one field: the message apart, a secret field with its value replaced.
 fn push_field(fields: &mut Fields, name: &str, value: &dyn fmt::Debug) {
     if name == "message" {
-        write!(fields.message, "{value:?}").ok();
+        fields.message = scrub(&format!("{value:?}"));
         return;
     }
     if is_secret_field(name) {
         write!(fields.rest, " {name}={MARKER}").ok();
         return;
     }
-    write!(fields.rest, " {name}={value:?}").ok();
+    let text = scrub(&format!("{value:?}"));
+    write!(fields.rest, " {name}={text}").ok();
 }
 
 /// The layer that owns formatting and redaction, and the sinks that receive the result.
@@ -64,13 +67,12 @@ impl Pipeline {
     fn line(event: &Event<'_>) -> String {
         let mut fields = Fields::default();
         event.record(&mut fields);
-        let raw = format!(
+        format!(
             "{}: {}{}",
             event.metadata().target(),
             fields.message,
             fields.rest
-        );
-        scrub(&raw)
+        )
     }
 }
 

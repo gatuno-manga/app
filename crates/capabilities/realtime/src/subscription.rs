@@ -162,8 +162,8 @@ impl Routes {
     }
 
     /// Hands a payload to the stream of its topic. A message on a topic nobody subscribed to,
-    /// and a payload the decode function rejects, are dropped and logged with the topic, never
-    /// the content. The decode function runs outside the lock.
+    /// and a payload the decode function rejects, are dropped and logged with the kind of the
+    /// topic, never its text or the content. The decode function runs outside the lock.
     pub(super) fn deliver(&self, topic: &str, payload: &[u8]) {
         let sink = target_in(&self.lock(), topic);
         let delivery = sink.map(|sink| (sink(payload), sink));
@@ -176,10 +176,60 @@ impl Routes {
     }
 }
 
+/// The kinds of the topics the api publishes, each with what is before and after the id. The api
+/// builds them in `common/domain/constants/mqtt-topics.constant.ts` and
+/// `interactions/application/use-cases/get-mqtt-topics.use-case.ts`.
+const KINDS: [(&str, &str, &str); 5] = [
+    ("reading-progress", "users/", "/reading-progress"),
+    ("notifications", "users/", "/notifications"),
+    ("book", "books/events/book/", ""),
+    ("chapter", "books/events/chapter/", ""),
+    ("admin", "books/events/admin", ""),
+];
+
+/// What a topic is about, for the log. A topic holds the id of a user, so its text is never
+/// logged; one of an unknown form is `other`.
+pub(super) fn kind_of(topic: &str) -> &'static str {
+    KINDS
+        .iter()
+        .find(|(_, start, end)| topic.starts_with(start) && topic.ends_with(end))
+        .map_or("other", |(kind, ..)| *kind)
+}
+
 fn log_foreign(topic: &str) {
-    tracing::warn!(topic, "dropped a message on a topic nobody subscribed to");
+    let kind = kind_of(topic);
+    tracing::warn!(kind, "dropped a message on a topic nobody subscribed to");
 }
 
 fn log_rejected(topic: &str) {
-    tracing::warn!(topic, "dropped a payload the decode function rejected");
+    let kind = kind_of(topic);
+    tracing::warn!(kind, "dropped a payload the decode function rejected");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::kind_of;
+
+    #[test]
+    fn a_kind_never_holds_the_id_of_the_topic() {
+        let topics = [
+            "users/some-id/reading-progress",
+            "users/some-id/notifications",
+            "books/events/book/some-id",
+            "books/events/chapter/some-id",
+            "books/events/admin",
+            "users/some-id/new",
+            "",
+        ];
+        let kinds = [
+            "reading-progress",
+            "notifications",
+            "book",
+            "chapter",
+            "admin",
+            "other",
+            "other",
+        ];
+        assert_eq!(topics.map(kind_of), kinds);
+    }
 }

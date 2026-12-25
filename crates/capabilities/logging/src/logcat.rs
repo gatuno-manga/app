@@ -21,7 +21,14 @@ impl LineSink for Logcat {
             tracing::Level::DEBUG => log::Level::Debug,
             tracing::Level::TRACE => log::Level::Trace,
         };
-        log::log!(priority, "{line}");
+        android_logger::log(
+            &log::Record::builder()
+                .level(priority)
+                .target(TAG)
+                .module_path(Some(module_path!()))
+                .args(format_args!("{line}"))
+                .build(),
+        );
     }
 }
 
@@ -34,6 +41,10 @@ pub fn sink() -> Option<Box<dyn LineSink>> {
             .with_tag(TAG)
             .with_max_level(log::LevelFilter::Trace),
     );
+    // The crates that log through `log` (rumqttc, reqwest, jni) write here without passing the
+    // redaction, and rumqttc names the topics of the user at Debug. The lines of the app do not
+    // go through this limit.
+    log::set_max_level(log::LevelFilter::Info);
     Some(Box::new(Logcat))
 }
 

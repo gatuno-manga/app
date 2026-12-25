@@ -1,8 +1,8 @@
 //! The log of the status changes and of the dropped messages (#597). It is its own test binary,
 //! so the subscriber it installs for the whole process sees nothing but its own test.
 //!
-//! No line holds the token or the content of a payload. This file is its own test binary, so the subscriber it installs for
-//! the whole process sees nothing but its own tests.
+//! No line holds the token, the content of a payload or a topic, which names the user. The
+//! subscriber here redacts nothing, so a new line that logs a topic fails the test.
 
 use std::error::Error;
 use std::fmt::{Debug, Write as _};
@@ -22,6 +22,7 @@ use tracing_subscriber::{Layer, Registry};
 
 type Failure = Box<dyn Error + Send + Sync>;
 
+const USER: &str = "123e4567-e89b-12d3-a456-426614174000";
 const TOPIC: &str = "users/123e4567-e89b-12d3-a456-426614174000/reading-progress";
 
 /// Every event of the process, as one line of `name=value` pairs.
@@ -67,26 +68,32 @@ fn ready(reply: Result<Link, ConnectFailure>) -> ConnectFuture {
     Box::pin(async move { reply })
 }
 
-/// A client whose first connect is rejected and whose second is accepted, and the broker's end
-/// of the accepted connection.
-fn try_client(session: Arc<Session>, server: &str) -> Result<(Realtime, Remote), Failure> {
+/// A client whose first connect is rejected and whose next two are accepted, and the broker's
+/// ends of the accepted connections.
+fn try_client(session: Arc<Session>, server: &str) -> Result<(Realtime, [Remote; 2]), Failure> {
     let (link, remote) = Link::scripted();
-    let replies = Mutex::new(vec![ready(Ok(link)), ready(Err(ConnectFailure::Rejected))]);
+    let (second, again) = Link::scripted();
+    let replies = Mutex::new(vec![
+        ready(Ok(second)),
+        ready(Ok(link)),
+        ready(Err(ConnectFailure::Rejected)),
+    ]);
     let config = Config::new(session, Some(ServerAddress::new(server)?), "device-1");
     let realtime = Realtime::with_connector(config, move |_request| {
         let next = replies.lock().unwrap_or_else(PoisonError::into_inner).pop();
         next.unwrap_or_else(|| ready(Err(ConnectFailure::Network)))
     });
-    Ok((realtime, remote))
+    Ok((realtime, [remote, again]))
 }
 
 /// A first run that the broker rejects and a second that is accepted, a message on a topic
-/// nobody subscribed to and a payload the decode function rejects. Returns the token.
+/// nobody subscribed to and a payload the decode function rejects, then
+/// a reconnect on which the broker refuses the topic. Returns the token.
 async fn work(server: &str, port: u16) -> Result<String, Failure> {
     let origin = ServerOrigin::new(server)?;
     let session = signed_in_session(&origin)?;
     let token = session.access_token_for(&origin).ok_or("no token")?;
-    let (realtime, mut remote) = try_client(session, server)?;
+    let (realtime, [remote, mut again]) = try_client(session, server)?;
     let broker = Broker::Advertised {
         port,
         security: Security::Tls,
@@ -96,6 +103,15 @@ async fn work(server: &str, port: u16) -> Result<String, Failure> {
     status.wait_for(|now| *now == Status::Rejected).await?;
     realtime.connect(broker);
     status.wait_for(|now| *now == Status::Live).await?;
+    drop_messages(&realtime, remote).await?;
+    again.refuse_next().await;
+    status.wait_for(|now| *now == Status::Live).await?;
+    realtime.disconnect();
+    Ok(token.expose().to_owned())
+}
+
+/// Subscribes and has two messages dropped before one arrives, then ends the connection.
+async fn drop_messages(realtime: &Realtime, mut remote: Remote) -> Result<(), Failure> {
     let decode = |payload: &[u8]| String::from_utf8(payload.to_vec()).ok();
     let (stream, _granted) = tokio::join!(realtime.subscribe(TOPIC, decode), remote.grant_next());
     let mut stream = stream?;
@@ -103,8 +119,7 @@ async fn work(server: &str, port: u16) -> Result<String, Failure> {
     remote.deliver(TOPIC, &[0xff, 0xfe]);
     remote.deliver(TOPIC, b"fine");
     stream.next().await;
-    realtime.disconnect();
-    Ok(token.expose().to_owned())
+    Ok(())
 }
 
 fn try_run<T>(future: impl Future<Output = T>) -> Result<T, Failure> {
@@ -129,17 +144,19 @@ fn changes_to(seen: &[String], status: &str) -> usize {
 }
 
 fn check_statuses(seen: &[String]) {
-    assert_eq!(changes_to(seen, "status=Connecting"), 2);
+    assert_eq!(changes_to(seen, "status=Connecting"), 3);
     assert_eq!(changes_to(seen, "status=Rejected"), 1);
-    assert_eq!(changes_to(seen, "status=Live"), 1);
+    assert_eq!(changes_to(seen, "status=Live"), 2);
     assert_eq!(changes_to(seen, "status=Idle"), 1);
 }
 
 fn check_drops(seen: &[String], token: &str) {
-    let foreign = "topic=\"users/other/reading-progress\"";
-    let own = format!("topic=\"{TOPIC}\"");
-    assert_eq!(holding(seen, &["nobody subscribed to", foreign]), 1);
-    assert_eq!(holding(seen, &["decode function rejected", &own]), 1);
+    let kind = "kind=\"reading-progress\"";
+    assert_eq!(holding(seen, &["nobody subscribed to", kind]), 1);
+    assert_eq!(holding(seen, &["decode function rejected", kind]), 1);
+    assert_eq!(holding(seen, &["the broker refused", kind]), 1);
+    assert_eq!(holding(seen, &["users/"]), 0);
+    assert_eq!(holding(seen, &[USER]), 0);
     assert_eq!(holding(seen, &[token]), 0);
     assert_eq!(holding(seen, &["foreign-secret"]), 0);
 }
