@@ -29,15 +29,25 @@ runs:
 
     # The dev shell builds the Rust toolchain, arch-lint and tools from source and downloads the Android
     # SDK, the NDK (and, in the emulator shell, the emulator and system image): 4 to 6 minutes per job
-    # that no other cache covered, and the same on every run. The key is the shell plus the files that
-    # define it; a run with an exact hit saves nothing, so the cache is written once per flake change
-    # (by main, or by the first pull request that changes it) and every other ref restores it through
-    # the prefix. No garbage collection: it would drop the shell's own paths, which nothing roots.
+    # that no other cache covered, and the same on every run. The cache is the Nix store, restored
+    # before and saved after the job when the key is new: the key is the shell plus the files that
+    # define it, so it is written once per flake change (by main, or by the first pull request that
+    # changes it) and every other ref restores it through the prefix. The whole store of a run is
+    # over 10 GB (the downloaded zips, the unpacked SDK, every intermediate derivation) and the
+    # repository cache is 10 GB, so the next step roots the shell and the store is garbage collected
+    # down to what the shell needs before it is saved.
     - name: Restore and save the Nix store
       uses: nix-community/cache-nix-action@v7
       with:
         primary-key: ${{ runner.os }}-nix-${{ inputs.nix-shell }}-${{ hashFiles('flake.nix', 'flake.lock', 'rust-toolchain.toml') }}
         restore-prefixes-first-match: ${{ runner.os }}-nix-${{ inputs.nix-shell }}-
+        gc-max-store-size-linux: 1G
+
+    # Builds the shell now (what the first `nix develop` of the job would do anyway) and keeps a
+    # garbage collection root on it, so the collection before the save spares its closure.
+    - name: Keep the dev shell out of the garbage collection
+      shell: bash
+      run: nix develop ".#${{ inputs.nix-shell }}" --profile "$RUNNER_TEMP/nix-dev-shell" --command true
 
     # Maven Central rate-limits and drops connections from shared runners (#670, #721), and
     # retries alone did not save a run. The app's dependencies (settings.gradle.kts) resolve from
