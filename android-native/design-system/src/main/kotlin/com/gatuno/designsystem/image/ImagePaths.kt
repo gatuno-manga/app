@@ -21,6 +21,13 @@ fun interface ImagePaths {
      * @throws InitException when the core could not be built.
      */
     suspend fun path(resource: ImageResource): String
+
+    /**
+     * Waits until [resource], which [path] just failed for with an [ImageException], may be asked
+     * for again, and answers true then. False when it is not to be asked for again. When that is,
+     * and how often, is the decision of the core. Cancelling the call ends the wait.
+     */
+    suspend fun mayAskAgain(resource: ImageResource): Boolean = false
 }
 
 /**
@@ -39,10 +46,16 @@ internal class CoreImagePaths(
             is CoreInit.Ready -> init.core.images().path(resource)
             is CoreInit.Failed -> throw init.error
         }
+
+    override suspend fun mayAskAgain(resource: ImageResource): Boolean =
+        when (val init = core()) {
+            is CoreInit.Ready -> init.core.images().mayAskAgain(resource)
+            is CoreInit.Failed -> false
+        }
 }
 
 /**
  * [ImagePaths] over the path request of [core]. A test passes its `FakeCore`, whose `images` it
  * scripts, to [ImagePathsProvider] through this.
  */
-fun imagePathsOf(core: Core): ImagePaths = ImagePaths { core.images().path(it) }
+fun imagePathsOf(core: Core): ImagePaths = CoreImagePaths { CoreInit.Ready(core) }

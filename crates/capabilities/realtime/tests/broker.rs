@@ -76,6 +76,15 @@ async fn publish(port: u16, name: &str, payload: &str) -> Result<(), Failure> {
     let mut options = MqttOptions::new(name, "127.0.0.1", port);
     options.set_keep_alive(Duration::from_secs(5));
     let (client, mut eventloop) = AsyncClient::new(options, 10);
+    publish_from(&client, &mut eventloop, payload).await
+}
+
+/// [`publish`] from a client the caller has.
+async fn publish_from(
+    client: &AsyncClient,
+    eventloop: &mut EventLoop,
+    payload: &str,
+) -> Result<(), Failure> {
     client
         .publish(TOPIC, QoS::AtLeastOnce, false, payload)
         .await?;
@@ -329,8 +338,13 @@ fn a_message_after_the_sign_out_is_dropped_and_the_stream_ends() {
             .await
             .expect("in time");
         let mut stream = subscribed(&realtime).await.expect("subscription");
+        // Connected before the sign-out. The router of the broker ends a client that says goodbye
+        // twice, at its disconnect and at the close of its socket, and gives the number of that
+        // connection to the next client in between: the second end would reset a publisher that
+        // connects after the sign-out.
+        let (publisher, mut eventloop) = settled(port).await.expect("publisher");
         session.detach();
-        publish(port, "publisher", "for the previous user")
+        publish_from(&publisher, &mut eventloop, "for the previous user")
             .await
             .expect("published");
         assert_eq!(soon(stream.next()).await.expect("in time"), None);

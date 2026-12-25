@@ -172,6 +172,13 @@ impl Http {
         Ok(())
     }
 
+    /// The session a request sent now would run in, for a caller that waits before it sends one
+    /// ([`RequestBuilder::for_scope`]). It can wait for a write of the secret store.
+    #[must_use]
+    pub fn scope(&self) -> RequestScope {
+        self.session.scope()
+    }
+
     /// A `GET`. `target` is a path under the server address (starts with `/`) or a full URL.
     #[must_use]
     pub fn get(&self, target: &str) -> RequestBuilder<'_> {

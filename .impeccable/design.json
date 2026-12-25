@@ -1823,17 +1823,17 @@
     },
     "App/Organism/Shell/Barra inferior": {
       "figmaNode": "1095:1500",
-      "variants": "Items=3/4; 80 dp tall; the selected tab is the State of each nested item; frames draw Items=3 (Início, Biblioteca, Livros)",
+      "variants": "Items=3/4; 80 dp tall; at a large font scale a label wider than its tab is drawn smaller, not below its size at 1.0 (#840); the selected tab is the State of each nested item; frames draw Items=3 (Início, Biblioteca, Livros)",
       "issue": 169
     },
     "App/Organism/Shell/Barra superior": {
       "figmaNode": "1096:1580",
-      "variants": "Type=Root (64 dp; Show logo=True swaps the title for the logo), Stacked (64), Root with search (120: the Root row plus a 56 dp search row); every bar is one 64 dp row since #266, plus the 56 dp search row on Root with search; properties Title, Show action 2, Show action 3, Show back (Stacked only, #265)",
+      "variants": "Type=Root (64 dp; Show logo=True swaps the title for the logo), Stacked (64), Root with search (120: the Root row plus a 56 dp search row); every bar is one 64 dp row since #266, plus the 56 dp search row on Root with search; 64 dp is the minimum of the row, which grows with the title at a large font scale (#840); properties Title, Show action 2, Show action 3, Show back (Stacked only, #265)",
       "issue": 169
     },
     "App/Organism/Shell/Trilho de navegação": {
       "figmaNode": "1112:9248",
-      "variants": "Single component, 80 dp wide, three items (Início, Biblioteca, Livros), resized to the window height; same destinations as App/Organism/Shell/Barra inferior Items=3",
+      "variants": "Single component, 80 dp wide (wider when a label needs it at a large font scale, #840), three items (Início, Biblioteca, Livros), resized to the window height; same destinations as App/Organism/Shell/Barra inferior Items=3",
       "issue": 171
     },
     "Core/Organism/Home/Destaque": {

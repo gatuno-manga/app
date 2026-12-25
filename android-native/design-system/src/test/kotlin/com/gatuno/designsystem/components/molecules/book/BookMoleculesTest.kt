@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.height
 import com.gatuno.core.ffi.ImageException
 import com.gatuno.core.ffi.ImageResource
 import com.gatuno.designsystem.R
+import com.gatuno.designsystem.components.assertWhole
 import com.gatuno.designsystem.components.atoms.ImageTestTags
 import com.gatuno.designsystem.image.COVER
 import com.gatuno.designsystem.image.ImagePathsProvider
@@ -44,6 +45,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 import kotlin.coroutines.EmptyCoroutineContext
 
 private const val TAG = "subject"
@@ -235,6 +237,34 @@ class BookMoleculesTest {
             .assertWidthIsEqualTo(BookMetrics.RowCover.width)
             .assertHeightIsEqualTo(BookMetrics.RowCover.height)
     }
+
+    private fun assertBadgeWhole(
+        fontScale: Float,
+        card: @Composable (BookSummary) -> Unit,
+    ) {
+        show(fontScale) { card(BookSummary(TITLE, BookKind.Manhwa, null)) }
+        rule.waitForIdle()
+        rule.assertWhole("Manhwa")
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text sizes
+    fun the_badge_of_a_list_row_is_whole_at_font_scale_100() = assertBadgeWhole(1f) { BookListRow(it, {}) }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text sizes
+    fun the_badge_of_a_list_row_is_whole_and_the_cover_keeps_its_size_at_font_scale_200() {
+        assertBadgeWhole(2f) { BookListRow(it, {}) }
+        rule
+            .onNodeWithTag(ImageTestTags.ERROR, useUnmergedTree = true)
+            .assertWidthIsEqualTo(BookMetrics.RowCover.width)
+            .assertHeightIsEqualTo(BookMetrics.RowCover.height)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text sizes
+    fun the_badge_of_a_narrow_grid_card_is_whole_at_font_scale_200() =
+        assertBadgeWhole(2f) { BookGridCard(it, {}, Modifier.widthDp(76)) }
 
     /** A short and a long title side by side, as two cells of one grid row. */
     private fun showTwoCards(fontScale: Float) =

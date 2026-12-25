@@ -30,8 +30,11 @@ import com.gatuno.designsystem.components.atoms.LoadingSize
 import com.gatuno.designsystem.components.molecules.ErrorView
 import com.gatuno.designsystem.components.molecules.OfflineEmptyView
 import com.gatuno.designsystem.error.errorMessage
+import com.gatuno.designsystem.theme.LocalGatunoColors
 import com.gatuno.designsystem.theme.ReaderPalette
 import com.gatuno.designsystem.theme.ReaderPalettes
+import com.gatuno.designsystem.theme.gatunoColors
+import com.gatuno.featureapi.window.SystemBarBackground
 
 /** What the views of the frame send up: Retry is the command of the reader object, Back is the shell's. */
 @Immutable
@@ -66,7 +69,8 @@ internal fun ReaderTheme?.palette(): ReaderPalette =
  * spinner while the chapter loads, the error view for a failure or a chapter the server has not
  * finished, the offline view, and, once loaded, the slot of the chapter's content type and
  * nothing else. It draws with the palette of [theme], so a change of the theme shows at once.
- * The overlay bars are #583's and live in the content.
+ * The icons of the system bars follow the same palette. The overlay bars are #583's and live in
+ * the content.
  */
 @Composable
 internal fun ReaderFrame(
@@ -76,7 +80,9 @@ internal fun ReaderFrame(
     slots: ReaderSlots,
     modifier: Modifier = Modifier,
 ) {
-    ReaderThemed(theme.palette()) {
+    val palette = theme.palette()
+    SystemBarBackground(palette.background)
+    ReaderThemed(palette) {
         Surface(
             modifier = modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background,
@@ -174,7 +180,8 @@ private fun ReaderNotReady.messageRes(): Int =
 
 /**
  * Draws [content] with the colours of [palette], so the shared views and the readers follow the
- * reader theme. The typography and the shapes stay those of the app theme.
+ * reader theme. The typography and the shapes stay those of the app theme. The soft text of the
+ * palette stands for both soft texts of the app theme, whose alphas are made for its own background.
  */
 @Composable
 private fun ReaderThemed(
@@ -192,8 +199,13 @@ private fun ReaderThemed(
             onSurfaceVariant = palette.textSoft,
             outlineVariant = palette.border,
         )
+    val gatuno = gatunoColors().copy(textMuted = palette.textSoft, textSecondary = palette.textSoft)
     MaterialTheme(colorScheme = colors) {
-        // The app theme sets the content colour from its own palette.
-        CompositionLocalProvider(LocalContentColor provides palette.text, content = content)
+        CompositionLocalProvider(
+            LocalGatunoColors provides gatuno,
+            // The app theme sets the content colour from its own palette.
+            LocalContentColor provides palette.text,
+            content = content,
+        )
     }
 }

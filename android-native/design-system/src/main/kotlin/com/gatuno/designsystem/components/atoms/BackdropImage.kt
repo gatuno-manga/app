@@ -5,14 +5,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.size.Scale
 import com.gatuno.core.ffi.ImageResource
-import com.gatuno.designsystem.image.currentImageLoader
+import com.gatuno.designsystem.image.CoreImage
 
 /** The layer blur of `bg-image` in `Core/Organism/Home/Destaque`, as a Compose radius. */
 private val BlurRadius = 32.dp
@@ -27,8 +25,8 @@ private const val CACHE_EXTRA = "backdrop"
 /**
  * The blurred picture of [resource] behind a hero (`bg-image` of `Core/Organism/Home/Destaque`).
  * It is decoration only: while it loads, or when it cannot be loaded, it draws nothing and the
- * colour under it shows. It is not in the semantics tree. It is decoded small, not at the size of
- * the hero.
+ * colour under it shows; it loads again as [AppImage] does. It is not in the semantics tree. It is
+ * decoded small, not at the size of the hero.
  */
 @Composable
 fun BackdropImage(
@@ -46,11 +44,5 @@ fun BackdropImage(
                 .memoryCacheKeyExtra(CACHE_EXTRA, BACKDROP_PX.toString())
                 .build()
         }
-    AsyncImage(
-        model = request,
-        contentDescription = null,
-        imageLoader = currentImageLoader(),
-        modifier = modifier.blur(BlurRadius).alpha(PICTURE_ALPHA),
-        contentScale = ContentScale.Crop,
-    )
+    CoreImage(resource, modifier.blur(BlurRadius).alpha(PICTURE_ALPHA), model = request)
 }
