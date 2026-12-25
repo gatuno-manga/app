@@ -20,8 +20,9 @@ use gatuno_testkit::{HttpMock, in_memory_store, signed_in_session};
 use tokio::task::JoinHandle;
 
 use super::common::{
-    PNG, Rig, chapter, download_files, image_chapter, mount, request_arrived, rig, rig_signed_in,
-    rig_signed_in_under, run, serve, settled, tasks_back_to, text_chapter, unreachable,
+    PNG, Rig, chapter, download_files, image_chapter, mount, only_client_tasks_and,
+    request_arrived, rig, rig_signed_in, rig_signed_in_under, run, serve, settled, text_chapter,
+    unreachable,
 };
 use super::raw;
 
@@ -331,11 +332,11 @@ fn a_dropped_request_stops_its_download() {
         let slow = png().set_delay(Duration::from_secs(60));
         serve(&rig.api, &under_chapter("x.png"), slow).await;
         let screen = Arc::new(open(&rig, &["x.png"]).await);
-        let baseline = super::common::alive_tasks();
         let asked = ask(&screen, "x.png");
         request_arrived(&rig.api, &under_chapter("x.png"), 1).await;
         asked.abort();
-        tasks_back_to(baseline + 1).await;
+        // The open chapter keeps its live task.
+        only_client_tasks_and(1).await;
         assert_eq!(cached_files(&rig), 0);
     });
 }
@@ -382,7 +383,7 @@ fn a_body_that_outgrows_the_limit_with_no_declared_length_is_refused() {
     run(async {
         let rig = rig().await;
         let size = usize::try_from(MAX_FILE_BYTES).expect("size") + 1;
-        let first = b"HTTP/1.1 200 OK\r\ncontent-type: image/png\r\nconnection: close\r\n\r\n";
+        let first = b"HTTP/1.1 200 OK\r\ncontent-type: image/png\r\n\r\n";
         let huge = raw::serve(raw::Script {
             first: first.to_vec(),
             then: Some(vec![b'x'; size]),

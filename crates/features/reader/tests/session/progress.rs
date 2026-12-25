@@ -7,14 +7,19 @@
     reason = "a scenario reads top to bottom: a failure fails the test"
 )]
 
+use std::sync::{Mutex, mpsc};
+use std::time::Duration;
+
 use gatuno_core::UserId;
 use gatuno_progress::{Completion, SyncState, UserKey};
 use gatuno_reader::domain::{ContentType, State as Shown};
+use gatuno_testkit::wiremock::matchers::{method, path};
+use gatuno_testkit::wiremock::{Mock, Request, ResponseTemplate};
 use serde_json::json;
 
 use super::common::{
-    ADA, AKIRA, Rig, alive_tasks, chapter, mount, mount_images, rig, rig_signed_in, run, settled,
-    tasks_back_to,
+    ADA, AKIRA, Rig, chapter, image_chapter, mount, mount_images, only_client_tasks_and, rig,
+    rig_signed_in, run, settled,
 };
 
 fn guest() -> UserKey {
@@ -303,14 +308,13 @@ fn the_last_pages_are_saved_when_the_screen_closes() {
     run(async {
         let rig = rig().await;
         mount_images(&rig, 1, 10).await;
-        let baseline = alive_tasks();
         let screen = rig.reader.open(chapter(1), None);
         settled(&screen).await;
         screen.page_visible(2);
         screen.page_visible(5);
         screen.close();
         screen.page_visible(8);
-        tasks_back_to(baseline).await;
+        only_client_tasks_and(0).await;
         assert_eq!(
             saved(&rig, &guest(), 1),
             Some((5, Completion::Reading)),
@@ -319,13 +323,37 @@ fn the_last_pages_are_saved_when_the_screen_closes() {
     });
 }
 
+/// Mounts chapter 1, whose answer the server holds until the sender is used.
+async fn held_chapter(rig: &Rig) -> mpsc::Sender<()> {
+    let (release, released) = mpsc::channel();
+    let released = Mutex::new(released);
+    let answer = ResponseTemplate::new(200)
+        .insert_header("connection", "close")
+        .set_body_json(image_chapter(1, 10));
+    let held = move |_: &Request| after(&released, answer.clone());
+    Mock::given(method("GET"))
+        .and(path(format!("/chapters/{}", chapter(1).as_str())))
+        .respond_with(held)
+        .mount(rig.api.server())
+        .await;
+    release
+}
+
+fn after(released: &Mutex<mpsc::Receiver<()>>, answer: ResponseTemplate) -> ResponseTemplate {
+    let turn = released.lock().expect("lock");
+    turn.recv_timeout(Duration::from_secs(10))
+        .expect("the test releases the answer");
+    answer
+}
+
 #[test]
 fn a_page_reported_while_loading_is_ignored() {
     run(async {
         let rig = rig().await;
-        mount_images(&rig, 1, 10).await;
+        let answer = held_chapter(&rig).await;
         let screen = rig.reader.open(chapter(1), None);
         screen.page_visible(5);
+        answer.send(()).expect("the server waits");
         settled(&screen).await;
         screen.flush().await;
         assert_eq!(saved(&rig, &guest(), 1), Some((0, Completion::Reading)));
