@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The images of the profile page on their way to the server, and nothing else of the cache. -->
+<paths>
+    <cache-path
+        name="profile-images"
+        path="profile-images/" />
+</paths>
