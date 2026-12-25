@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use gatuno_browse::domain::{
-    ActiveFilter, Failure, FilterEdit, Label, LabelKind, Options, Pick, Query, TagPick,
+    ActiveFilter, Failure, FilterEdit, Label, LabelKind, Options, Pick, Query, Reach, TagPick,
 };
 use gatuno_content::{ContentError, Origin};
 use gatuno_core::ErrorCode;
@@ -253,5 +253,72 @@ fn closing_the_screen_drops_the_lists_in_flight() {
         assert_eq!(harness.labels.asked(), BOTH);
         assert!(harness.labels.answered().is_empty(), "the requests ended");
         assert_eq!(sheet(&harness).tags, Options::Loading);
+    });
+}
+
+/// The server is found to answer again.
+async fn reconnect(harness: &Harness) {
+    harness.reach.turn(Reach::Unreachable);
+    idle().await;
+    harness.reach.turn(Reach::Reachable);
+    idle().await;
+}
+
+#[test]
+fn a_reconnect_asks_again_only_for_the_lists_that_ended_without_the_server() {
+    run(async {
+        let harness = open().await;
+        let timed_out = Err(ContentError::Failed(ErrorCode::Transient));
+        harness.labels.answer(LabelKind::Tags, timed_out.clone());
+        let saved = labels(Origin::Cache, &[(11, "Otomo")]);
+        harness.labels.answer(LabelKind::Authors, saved);
+        harness.screen.open_filters();
+        idle().await;
+        // The authors time out too the second time: a third would go on for ever.
+        harness.labels.answer(LabelKind::Authors, timed_out);
+        for _ in 0..3 {
+            reconnect(&harness).await;
+        }
+        let asked = [LabelKind::Tags, LabelKind::Authors, LabelKind::Authors];
+        assert_eq!(harness.labels.asked(), asked);
+        assert_eq!(names(&sheet(&harness).authors), ["Otomo"]);
+    });
+}
+
+#[test]
+fn a_list_that_ends_without_the_server_after_a_reconnect_is_asked_for_again() {
+    run(async {
+        let harness = open().await;
+        let missing = || Err(ContentError::Offline);
+        harness.labels.answer(LabelKind::Tags, missing());
+        harness.labels.slow(Duration::from_secs(1));
+        harness.screen.open_filters();
+        reconnect(&harness).await;
+        let found = labels(Origin::Server, &[(1, "Action")]);
+        harness.labels.answer(LabelKind::Tags, found);
+        pass(Duration::from_secs(3)).await;
+        pass(Duration::from_secs(3)).await;
+        assert_eq!(names(&sheet(&harness).tags), ["Action"]);
+        let asked = [LabelKind::Tags, LabelKind::Authors, LabelKind::Tags];
+        assert_eq!(harness.labels.asked(), asked);
+    });
+}
+
+#[test]
+fn a_reconnect_with_the_sheet_closed_leaves_the_lists_for_its_next_opening() {
+    run(async {
+        let harness = open().await;
+        harness
+            .labels
+            .answer(LabelKind::Tags, Err(ContentError::Offline));
+        harness.screen.open_filters();
+        idle().await;
+        harness.screen.cancel_filters();
+        reconnect(&harness).await;
+        assert_eq!(harness.labels.asked(), BOTH);
+        harness.screen.open_filters();
+        idle().await;
+        let asked = [LabelKind::Tags, LabelKind::Authors, LabelKind::Tags];
+        assert_eq!(harness.labels.asked(), asked);
     });
 }

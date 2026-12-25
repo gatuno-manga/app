@@ -2,7 +2,9 @@ package com.gatuno.app.shell
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Button
@@ -201,8 +203,9 @@ internal fun nameOf(destination: Destination): String =
 
 /**
  * A feature entry that draws every destination as a stand-in: its name, the "tab reselected"
- * count, a counter that lives in the screen's saved state, and a text field. [contexts] keeps the
- * context each screen was given, so a test can call its navigator the way the screen would.
+ * count, a counter that lives in the screen's saved state, a text field and a list that scrolls.
+ * [contexts] keeps the context each screen was given, so a test can call its navigator the way the
+ * screen would.
  */
 internal class StandIns : FeatureEntry {
     override val id = "stand-ins"
@@ -235,9 +238,15 @@ internal class StandIns : FeatureEntry {
                 onValueChange = { text = it },
                 modifier = Modifier.testTag("field $name").onFocusChanged { focused = it.hasFocus },
             )
+            LazyColumn(Modifier.height(LIST_HEIGHT).testTag("list $name")) {
+                items(LIST_LINES) { Text("line $name $it") }
+            }
         }
     }
 }
+
+private val LIST_HEIGHT = 60.dp
+private const val LIST_LINES = 50
 
 private val SETTINGS_ROWS = listOf(Destination.Profile, Destination.DownloadRules, Destination.AppLock)
 

@@ -49,11 +49,19 @@ pub struct Loaded {
     pub origin: Origin,
 }
 
+/// What became of a profile handed to [`ProfileRepository::store`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stored {
+    /// The cache holds it.
+    Written,
+    /// The session moved on since the request started: nothing was written.
+    Stale,
+}
+
 /// The profile of the signed-in user: on the server and in the cache.
 ///
-/// Every call that stores takes the scope its caller read when it started. A profile is
-/// stored only while that scope is still the session's, and the check and the write are one
-/// step, so nothing of an older session is left in the cache.
+/// A request stores nothing: requests overlap, so its caller decides whether the answer is
+/// still the newest one and then stores it.
 pub trait ProfileRepository: Send + Sync + fmt::Debug {
     /// The cached profile, only when it is the profile of `user`.
     ///
@@ -61,19 +69,27 @@ pub trait ProfileRepository: Send + Sync + fmt::Debug {
     /// [`CacheError`] when the store could not answer.
     fn cached(&self, user: &UserId) -> Result<Option<Profile>, CacheError>;
 
-    /// Fetches the profile of the user of `scope` and caches it; when the server cannot be
-    /// reached, answers the cached profile of that user instead.
+    /// Fetches the profile of the user of `scope`; when the server cannot be reached, answers
+    /// the cached profile of that user instead.
     fn refresh<'port>(
         &'port self,
         scope: &'port RequestScope,
     ) -> PortFuture<'port, Result<Loaded, RefreshError>>;
 
-    /// Sends an image and caches the profile the server answers with.
+    /// Sends an image and answers the profile the server answers with.
     fn upload<'port>(
         &'port self,
         scope: &'port RequestScope,
         upload: Upload,
     ) -> PortFuture<'port, Result<Profile, UploadError>>;
+
+    /// Caches a profile that came for `scope`, the scope its caller read when the request
+    /// started. It is stored only while that scope is still the session's, and the check and the
+    /// write are one step, so nothing of an older session is left in the cache.
+    ///
+    /// # Errors
+    /// [`CacheError`] when the store could not take it.
+    fn store(&self, scope: &RequestScope, profile: &Profile) -> Result<Stored, CacheError>;
 
     /// Removes the cached profile of `user`, and no one else's: the row of a user who signed
     /// out or was replaced by another.
@@ -115,7 +131,8 @@ pub struct FileUnreadable;
 /// The files a screen hands over for an upload.
 pub trait ImageFiles: Send + Sync + fmt::Debug {
     /// Reads the file at `path` when it holds `limit` bytes or fewer, and only its first bytes
-    /// when it holds more.
+    /// when it holds more. Only a regular file, or a link to one, is readable; the read never
+    /// waits for a writer or a device.
     fn read<'port>(
         &'port self,
         path: &'port Path,
