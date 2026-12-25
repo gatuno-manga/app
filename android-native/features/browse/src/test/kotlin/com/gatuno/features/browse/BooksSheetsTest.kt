@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -273,6 +274,9 @@ class BooksSheetsTest {
         rule.onNode(pane(R.string.browse_books_filter_title)).assertExists()
         rule.onNode(title).assertDoesNotExist()
         rule.onNode(hasContentDescription("Book 1", substring = true)).assertDoesNotExist()
+
+        val named = hasText("", substring = true) or hasContentDescription("", substring = true)
+        rule.onAllNodes(hasClickAction() and !named).assertCountEquals(0)
 
         rule.onNode(button(text(R.string.browse_books_filter_close))).performClick()
         rule.waitForIdle()

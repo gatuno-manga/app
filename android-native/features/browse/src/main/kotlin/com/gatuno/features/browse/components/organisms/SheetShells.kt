@@ -141,9 +141,9 @@ private fun Scrim(onClose: () -> Unit) {
         Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background.copy(alpha = SCRIM_ALPHA))
-            // Back and the close action are there for a screen reader.
-            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClose)
-            .clearAndSetSemantics {},
+            // Before the click, to clear it too: a screen reader has back and the close action.
+            .clearAndSetSemantics {}
+            .clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClose),
     )
 }
 
