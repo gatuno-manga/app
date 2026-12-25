@@ -247,11 +247,17 @@ fn book_json() -> Value {
     })
 }
 
+/// `answer` on a connection the client does not keep. A kept connection is a task that lives on,
+/// and how many there are, and when the start probe makes its own, changes from run to run.
+fn closing(answer: ResponseTemplate) -> ResponseTemplate {
+    answer.insert_header("connection", "close")
+}
+
 /// Mounts an answer for the `GET` of `route`.
 pub async fn serve(api: &HttpMock, route: &str, answer: ResponseTemplate) {
     Mock::given(method("GET"))
         .and(path(route))
-        .respond_with(answer)
+        .respond_with(closing(answer))
         .mount(api.server())
         .await;
 }
@@ -297,8 +303,8 @@ async fn spin_until_seen(api: &HttpMock, prefix: &str, count: usize) {
     }
 }
 
-async fn spin_until_idle(baseline: usize) {
-    while alive_tasks() > baseline {
+async fn spin_until_alive(count: usize) {
+    while alive_tasks() != count {
         tokio::task::yield_now().await;
     }
 }
@@ -311,23 +317,37 @@ pub fn ask(
     tokio::spawn(async move { screen.page(position).await })
 }
 
+/// The tasks that live as long as the client: its reachability probe. The answers of the
+/// fixtures keep no connection, so a quiet runtime has exactly these.
+const CLIENT_TASKS: usize = 1;
+
+/// How long cancelled work may take to end. It is under the 3 seconds after which the client gives
+/// up on an answer: a load that was not cancelled ends then too, and would pass for one that was.
+const ENDED_WITHIN: Duration = Duration::from_secs(2);
+
 /// The tasks alive on the runtime of the test.
-pub fn alive_tasks() -> usize {
+fn alive_tasks() -> usize {
     tokio::runtime::Handle::current()
         .metrics()
         .num_alive_tasks()
 }
 
-/// Waits until no more than `baseline` tasks are alive: what was started was cancelled, long
-/// before the slow answer it waited for could come.
+/// Waits until the client and `kept` tasks more are alive.
+///
+/// What else was started has ended then, long before a slow answer it waited for could come. The
+/// count is absolute: one measured before the work would depend on how far the start probe is.
 ///
 /// # Panics
 ///
-/// When more are still alive after 3 seconds.
-pub async fn tasks_back_to(baseline: usize) {
-    tokio::time::timeout(Duration::from_secs(3), spin_until_idle(baseline))
-        .await
-        .expect("the cancelled work is gone");
+/// When another count is alive after [`ENDED_WITHIN`].
+pub async fn only_client_tasks_and(kept: usize) {
+    let count = CLIENT_TASKS.saturating_add(kept);
+    let waiting = tokio::time::timeout(ENDED_WITHIN, spin_until_alive(count)).await;
+    assert!(
+        waiting.is_ok(),
+        "{} tasks alive, not {count}",
+        alive_tasks()
+    );
 }
 
 /// An image chapter of `count` pages named `<number>-<n>.png`, as `GET /chapters/:id` sends it.
@@ -363,7 +383,7 @@ pub async fn serve_once(rig: &Rig, number: u32, body: &Value) {
     let route = format!("/chapters/{}", chapter(number).as_str());
     Mock::given(method("GET"))
         .and(path(route))
-        .respond_with(ResponseTemplate::new(200).set_body_json(body))
+        .respond_with(closing(ResponseTemplate::new(200).set_body_json(body)))
         .up_to_n_times(1)
         .mount(rig.api.server())
         .await;
