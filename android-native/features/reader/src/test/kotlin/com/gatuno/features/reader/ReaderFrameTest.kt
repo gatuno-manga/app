@@ -1,6 +1,6 @@
 package com.gatuno.features.reader
 
-import androidx.activity.compose.LocalActivity
+import android.app.Activity
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -11,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
@@ -251,7 +252,7 @@ class ReaderFrameTest {
     fun the_reader_asks_for_the_system_bars_with_the_background_of_its_theme() {
         var asked: Color? = null
         rule.setContent {
-            asked = SystemBarBackgrounds.of(checkNotNull(LocalActivity.current).window)
+            asked = SystemBarBackgrounds.of((LocalContext.current as Activity).window)
             GatunoTheme(ThemeChoice.Light, false) { ReaderFrame(state, theme, ReaderActions({}, {}), slots) }
         }
         rule.waitForIdle()

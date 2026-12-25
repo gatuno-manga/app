@@ -45,12 +45,12 @@ impl DiskSink {
             .map_err(|cause| failure(&cause))?;
         let number = self.sequence.fetch_add(1, Ordering::Relaxed);
         let path = directory.join(format!("{chapter}-{number}.part"));
-        let file = File::create(&path).await.map_err(|cause| failure(&cause))?;
-        Ok(Box::new(Temporary {
-            path,
-            home: self.root.join(chapter.as_str()),
-            file: BufWriter::with_capacity(BUFFER, file),
-        }))
+        let home = self.root.join(chapter.as_str());
+        // The file and the value that deletes it are made in one step. A transfer that is stopped
+        // here drops the answer, and the file goes with it, also when it is made after the stop.
+        let made = tokio::task::spawn_blocking(move || Temporary::create(path, home)).await;
+        let temporary = made.map_err(|_| WriteFailure::Other)?;
+        Ok(Box::new(temporary.map_err(|cause| failure(&cause))?))
     }
 }
 
@@ -97,6 +97,15 @@ struct Temporary {
 }
 
 impl Temporary {
+    fn create(path: PathBuf, home: PathBuf) -> std::io::Result<Self> {
+        let file = File::from_std(std::fs::File::create(&path)?);
+        Ok(Self {
+            path,
+            home,
+            file: BufWriter::with_capacity(BUFFER, file),
+        })
+    }
+
     async fn append(&mut self, bytes: &[u8]) -> Result<(), WriteFailure> {
         self.file
             .write_all(bytes)

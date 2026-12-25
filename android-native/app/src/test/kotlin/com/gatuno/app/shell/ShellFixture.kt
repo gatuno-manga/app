@@ -1,5 +1,6 @@
 package com.gatuno.app.shell
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
@@ -12,6 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +55,7 @@ import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.featureapi.FeatureEntry
 import com.gatuno.featureapi.FeatureRegistry
 import com.gatuno.featureapi.FeatureScreen
+import com.gatuno.featureapi.HoldPage
 import com.gatuno.featureapi.PanePlacement
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.window.SystemBarBackground
@@ -225,8 +228,19 @@ internal class StandIns : FeatureEntry {
     val created = mutableListOf<String>()
     val cleared = mutableListOf<String>()
 
+    /** The screens that hold the ways out, and those that were asked to say why, in order (#866). */
+    val holding = mutableStateListOf<String>()
+    val told = mutableListOf<String>()
+
+    /** The screens with something of their own to do on back, and those that did it. */
+    val takingBack = mutableStateListOf<String>()
+    val tookBack = mutableListOf<String>()
+
     override fun screen(destination: Destination): FeatureScreen =
-        { context -> StandIn(destination, nameOf(destination), context) }
+        { context ->
+            barBackgrounds[nameOf(destination)]?.let { SystemBarBackground(it) }
+            StandIn(destination, nameOf(destination), context)
+        }
 
     @Composable
     private fun StandIn(
@@ -237,7 +251,8 @@ internal class StandIns : FeatureEntry {
         contexts[name] = context
         viewModel(key = name) { Probe { cleared += name }.also { created += name } }
         composed += name
-        barBackgrounds[name]?.let { SystemBarBackground(it) }
+        BackHandler(enabled = name in takingBack) { tookBack += name }
+        HoldPage(context.holds, if (name in holding) ({ told += name }) else null)
         var count by rememberSaveable { mutableIntStateOf(0) }
         var text by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
         Column {

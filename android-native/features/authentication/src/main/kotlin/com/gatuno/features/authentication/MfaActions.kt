@@ -117,15 +117,21 @@ internal fun MfaSettingsViewModel.actions(around: MfaSurroundings) =
     )
 
 /**
- * What back does in place of leaving the page, or null when it leaves. During a confirmation and
- * with the backup codes on screen leaving would lose the codes. From a set-up it goes to the status,
- * which the core reads again: the page then tells that the second factor is off, or that it is on
- * with codes nobody saw.
+ * Why the user must not leave the page now, or null when they may: during a confirmation and with
+ * the backup codes on screen, leaving would lose the codes.
+ */
+internal fun MfaSettingsState.heldBecause(): MfaNotice? =
+    when {
+        phase == MfaSettingsPhase.BackupCodes -> MfaNotice.CodesNotSaved
+        phase != MfaSettingsPhase.Setup -> null
+        activity == MfaSettingsActivity.CONFIRMING_SETUP -> MfaNotice.Confirming
+        else -> null
+    }
+
+/**
+ * What back does from a set-up in place of leaving the page, else null. It goes to the status, which
+ * the core reads again: the page then tells that the second factor is off, or that it is on with
+ * codes nobody saw.
  */
 internal fun MfaActions.insteadOfBack(state: MfaSettingsState): (() -> Unit)? =
-    when {
-        state.phase == MfaSettingsPhase.BackupCodes -> ({ sayWhyHeld(MfaNotice.CodesNotSaved) })
-        state.phase != MfaSettingsPhase.Setup -> null
-        state.activity == MfaSettingsActivity.CONFIRMING_SETUP -> ({ sayWhyHeld(MfaNotice.Confirming) })
-        else -> cancel
-    }
+    cancel.takeIf { state.phase == MfaSettingsPhase.Setup }

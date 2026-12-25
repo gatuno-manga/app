@@ -11,8 +11,8 @@ use gatuno_testkit::wiremock::ResponseTemplate;
 use serde_json::json;
 
 use super::common::{
-    AKIRA, ask, chapter, mount, mount_images, only_client_tasks_and, page_requests,
-    request_arrived, rig, run, serve, serve_once, settled,
+    AKIRA, ask, chapter, mount, mount_images, mount_images_held, only_client_tasks_and,
+    page_requests, request_arrived, rig, run, serve, serve_once, settled,
 };
 
 fn loaded(state: &Shown) -> &gatuno_reader::domain::Loaded {
@@ -26,9 +26,10 @@ fn loaded(state: &Shown) -> &gatuno_reader::domain::Loaded {
 fn a_guest_opens_an_image_chapter_with_its_pages_and_their_metadata() {
     run(async {
         let rig = rig().await;
-        mount_images(&rig, 1, 3).await;
+        let hold = mount_images_held(&rig, 1, 3).await;
         let screen = rig.reader.open(chapter(1), None);
         assert_eq!(screen.state(), Shown::Loading, "at once, before any I/O");
+        drop(hold);
         let state = settled(&screen).await;
         let opened = loaded(&state);
         assert_eq!(opened.content_type, ContentType::Image);
@@ -119,9 +120,10 @@ fn a_chapter_the_server_has_not_finished_is_a_typed_state_and_retry_loads_it_aga
         let failed = rig.reader.open(chapter(5), None);
         assert_eq!(settled(&failed).await, Shown::NotReady(NotReady::Failed));
         // The server finishes the chapter; Retry loads it again.
-        mount_images(&rig, 4, 2).await;
+        let hold = mount_images_held(&rig, 4, 2).await;
         processing.retry();
         assert_eq!(processing.state(), Shown::Loading);
+        drop(hold);
         assert_eq!(loaded(&settled(&processing).await).pages.len(), 2);
     });
 }
@@ -186,11 +188,12 @@ fn the_change_chapter_command_loads_another_chapter_in_the_same_object_from_page
     run(async {
         let rig = rig().await;
         mount_images(&rig, 1, 3).await;
-        mount_images(&rig, 2, 5).await;
+        let hold = mount_images_held(&rig, 2, 5).await;
         let screen = rig.reader.open(chapter(1), Some(2));
         assert_eq!(loaded(&settled(&screen).await).start_page, 2);
         screen.change_chapter(chapter(2));
         assert_eq!(screen.state(), Shown::Loading, "fresh state");
+        drop(hold);
         let state = settled(&screen).await;
         assert_eq!(loaded(&state).chapter_id, chapter(2));
         assert_eq!(loaded(&state).start_page, 0);

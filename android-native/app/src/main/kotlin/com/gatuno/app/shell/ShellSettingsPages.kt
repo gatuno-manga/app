@@ -19,6 +19,14 @@ internal fun chosenPage(entry: NavBackStackEntry): Route? =
 internal fun chosenPages(entry: NavBackStackEntry): Flow<Route?> =
     entry.savedStateHandle.getStateFlow<String?>(CHOSEN_PAGE, null).map { it?.let(::routeFrom) }
 
+/** Saves [route] as the sub-page chosen in the settings list [entry] holds. */
+internal fun choosePage(
+    entry: NavBackStackEntry,
+    route: Route,
+) {
+    entry.savedStateHandle[CHOSEN_PAGE] = textOf(route)
+}
+
 /**
  * `SET-R7`, from 840 dp: a sub-page opened from the settings list takes the place of the settings
  * pages on top of the tab, so back leaves settings for the tab it was opened from, also when those
@@ -37,7 +45,7 @@ internal fun ShellController.chooseSettingsPage(route: Route) {
     repeat(if (list == null) pages.size else pages.size - 1) { tab.popBackStack() }
     if (list == null) tab.navigate(SettingsHubRoute)
     val entry = stacks.of(tab).last()
-    entry.savedStateHandle[CHOSEN_PAGE] = textOf(route)
+    choosePage(entry, route)
     focusDetailOf = entry.id
 }
 
