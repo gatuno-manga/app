@@ -117,7 +117,7 @@ fn a_manifest_that_times_out_every_time_fails_the_chapter_as_timed_out() {
         let slow = ResponseTemplate::new(200).set_delay(Duration::from_secs(2));
         route(&api, &manifest_path(), slow).await;
         let mut setup = Setup::on(&api.uri());
-        setup.limits.manifest_receive = Duration::from_millis(100);
+        setup.limits.manifest_receive = Duration::from_millis(500);
         let rig = rig(setup);
         assert_eq!(ends(&rig).await, State::Failed(Failure::TimedOut));
         assert_eq!(manifest_requests(&api).await, 4);
@@ -171,7 +171,7 @@ fn a_document_chapter_is_saved_as_one_file() {
 fn manifests_are_planned_four_at_a_time() {
     on_runtime(async {
         let api = HttpMock::start().await;
-        let counting = Arc::new(Counting::default());
+        let counting = Arc::new(Counting::together(4));
         let mut setup = Setup::on(&api.uri());
         setup.limits.running = 10;
         setup.manifests = Some(counting.clone());
@@ -369,12 +369,39 @@ fn a_delete_in_the_middle_of_a_file_leaves_nothing_behind() {
             .apply(Request::Delete, &this_chapter())
             .await
             .expect("delete");
+        until("the temporary file is gone", || rig.is_quiet()).await;
         gate.open();
         tokio::time::sleep(AWHILE).await;
         assert_eq!(rig.state(1), None);
         assert!(rig.is_quiet());
         assert!(!rig.has_directory(1));
         assert_eq!(rig.pins.held(), Vec::new());
+    });
+}
+
+/// Whether a reconcile leaves nothing of chapter 1.
+fn is_swept(rig: &Rig) -> bool {
+    rig.downloads.reconcile().expect("reconcile");
+    rig.is_quiet() && !rig.has_directory(1)
+}
+
+/// The rest of the file may be on the disk before the delete stops the transfer: what is left
+/// then goes with the reconcile the next run starts with.
+#[test]
+fn a_file_that_ends_while_its_chapter_is_deleted_is_not_kept() {
+    on_runtime(async {
+        let (_api, _raw, rig, gate) = mid_file().await;
+        let running = rig.start();
+        until("mid-file", || gate.reached() && rig.is_writing()).await;
+        gate.open();
+        rig.downloads
+            .apply(Request::Delete, &this_chapter())
+            .await
+            .expect("delete");
+        rig.engine.cancel(&rig.engine.scope());
+        running.await.expect("joined").expect("the run ends");
+        until("nothing is left", || is_swept(&rig)).await;
+        assert_eq!(rig.state(1), None);
     });
 }
 
@@ -401,10 +428,31 @@ fn a_sign_out_ends_the_run_and_what_arrives_after_it_is_dropped() {
         let running = rig.start();
         until("mid-file", || gate.reached() && rig.is_writing()).await;
         rig.session.detach();
+        running.await.expect("joined").expect("the run ends");
+        assert!(rig.is_quiet());
+        gate.open();
+        tokio::time::sleep(AWHILE).await;
+        assert!(!rig.file(1, SECOND).exists());
+        assert!(matches!(rig.state(1), Some(State::Running(_))));
+    });
+}
+
+/// The rest of the file races the end of the run: the bytes may reach the disk, the record of
+/// the session that is over may not say so.
+#[test]
+fn a_file_that_ends_while_a_sign_out_ends_the_run_is_not_recorded() {
+    on_runtime(async {
+        let (_api, _raw, rig, gate) = mid_file().await;
+        let running = rig.start();
+        until("mid-file", || gate.reached() && rig.is_writing()).await;
+        rig.session.detach();
         gate.open();
         running.await.expect("joined").expect("the run ends");
         assert!(rig.is_quiet());
-        assert!(!rig.file(1, SECOND).exists());
+        let record = rig.downloads.record(&chapter(1)).expect("read");
+        let files = record.expect("a record").files;
+        let stored: Vec<_> = files.iter().map(|file| file.length.is_some()).collect();
+        assert_eq!(stored, [true, false]);
         assert!(matches!(rig.state(1), Some(State::Running(_))));
     });
 }
@@ -496,7 +544,7 @@ fn a_second_run_while_one_is_live_is_refused_and_touches_nothing() {
 fn at_most_four_chapters_run_at_once_by_default() {
     on_runtime(async {
         let api = HttpMock::start().await;
-        let counting = Arc::new(Counting::default());
+        let counting = Arc::new(Counting::together(4));
         let mut setup = Setup::on(&api.uri());
         setup.limits.running = Limits::default().running;
         setup.limits.planning = 10;

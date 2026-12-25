@@ -36,16 +36,8 @@ fun OfflineEmptyView(
     onBack: (() -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
 ) {
-    val spec =
-        EmptySpec(
-            icon = WifiOffIcon,
-            iconSize = OfflineIconSize,
-            title = stringResource(R.string.offline_empty_title),
-            message = stringResource(R.string.offline_empty_message),
-            action = EmptyAction(ButtonLabel(stringResource(R.string.error_retry)), onRetry, retry),
-            footer = footer,
-            texts = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        )
+    val action = EmptyAction(ButtonLabel(stringResource(R.string.error_retry)), onRetry, retry)
+    val spec = offlineSpec(stringResource(R.string.offline_empty_message), action).copy(footer = footer)
     if (onBack == null) {
         EmptyMessage(spec, modifier)
     } else {
@@ -60,3 +52,32 @@ fun OfflineEmptyView(
         }
     }
 }
+
+/**
+ * The same for a page that has nothing it could save, so [message] does not speak of saved data. The
+ * page has its own back bar.
+ */
+@Composable
+fun OfflineEmptyView(
+    message: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    retry: ButtonState = ButtonState.Enabled,
+) {
+    val action = EmptyAction(ButtonLabel(stringResource(R.string.error_retry)), onRetry, retry)
+    EmptyMessage(offlineSpec(message, action), modifier)
+}
+
+@Composable
+private fun offlineSpec(
+    message: String,
+    action: EmptyAction,
+): EmptySpec =
+    EmptySpec(
+        icon = WifiOffIcon,
+        iconSize = OfflineIconSize,
+        title = stringResource(R.string.offline_empty_title),
+        message = message,
+        action = action,
+        texts = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )

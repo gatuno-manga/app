@@ -61,9 +61,11 @@ fn a_request_of_the_api_is_read_whole() {
 fn a_list_opens_loading_and_asks_for_the_first_20_as_the_user() {
     run(async {
         let api = HttpMock::start().await;
-        serve_list(&api, listed(&entries(0..2))).await;
+        let (answer, hold) = held(listed(&entries(0..2)));
+        serve_list(&api, answer).await;
         let list = App::on(&api).requests.open_list();
         assert_eq!(list.state(), ListState::loading());
+        hold.release();
         let state = settled(&list).await;
         assert_eq!(state.source, Some(Source::Server));
         assert_eq!(state.load, Load::Ready(More::Exhausted));

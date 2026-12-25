@@ -1,6 +1,10 @@
 package com.gatuno.features.authentication
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -20,12 +24,17 @@ import com.gatuno.core.ffi.ReturnTarget
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.featureapi.Navigator
+import com.gatuno.featureapi.PanePlacement
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.DestinationCodec
+import com.gatuno.featureapi.route.MfaChallengeRoute
+import com.gatuno.featureapi.route.MfaSettingsRoute
 import com.gatuno.featureapi.route.SignInRoute
 import com.gatuno.featureapi.route.SignUpRoute
 import com.gatuno.testing.FakeCore
 import com.gatuno.testing.fakes.FakeAuthenticationObject
+import com.gatuno.testing.fakes.FakeMfaChallengeScreen
+import com.gatuno.testing.fakes.FakeMfaSettingsScreen
 import com.gatuno.testing.fakes.FakeSignInScreen
 import com.gatuno.testing.fakes.FakeSignUpScreen
 import com.gatuno.testing.stringRes
@@ -42,6 +51,7 @@ internal class RecordingNavigator : Navigator {
     /** What the shell does on a success. */
     var onSignedIn: () -> Unit = {}
     var onOpen: () -> Unit = {}
+    var onBack: () -> Unit = {}
 
     override fun open(destination: Destination) {
         opened += destination
@@ -55,27 +65,56 @@ internal class RecordingNavigator : Navigator {
 
     override fun back() {
         backs++
+        onBack()
+    }
+}
+
+/** The other apps of the device: notes what the page opens and shares. */
+internal class FakeOtherApps : OtherApps {
+    val opened = mutableListOf<String>()
+    val shared = mutableListOf<String>()
+    var hasAuthenticator = true
+
+    override fun open(link: String): Boolean {
+        opened += link
+        return hasAuthenticator
+    }
+
+    override fun share(text: String) {
+        shared += text
     }
 }
 
 /** An authentication screen over the fake core, in a back-stack entry of its own. */
 internal class AuthenticationFixture(
     private val destination: Destination,
+    private val theme: ThemeChoice = ThemeChoice.Light,
 ) {
     val authentication = FakeAuthenticationObject()
     val navigator = RecordingNavigator()
     val core = FakeCore().also { it.authentication = authentication }
     val signIn: FakeSignInScreen get() = authentication.signInScreens.last()
     val signUp: FakeSignUpScreen get() = authentication.signUpScreens.last()
+    val challenge: FakeMfaChallengeScreen get() = authentication.challengeScreens.last()
+    val settings: FakeMfaSettingsScreen get() = authentication.settingsScreens.last()
+    val apps = FakeOtherApps()
+
+    /** Where the shell draws the screen. */
+    var pane: PanePlacement by mutableStateOf(PanePlacement.Page)
 
     /** The screen the entry answers for the destination. */
     @Composable
     fun Content() {
         val screen = checkNotNull(AuthenticationFeature().screen(destination))
-        GatunoTheme(ThemeChoice.Light, false) {
+        GatunoTheme(theme, false) {
             NavHost(rememberNavController(), startDestination = DestinationCodec.toRoute(destination)) {
                 composable<SignInRoute> { screen(ScreenContext(core, navigator = navigator)) }
                 composable<SignUpRoute> { screen(ScreenContext(core, navigator = navigator)) }
+                composable<MfaChallengeRoute> { screen(ScreenContext(core, navigator = navigator)) }
+                composable<MfaSettingsRoute> {
+                    // Not through the entry: the test reads what the page gives to other apps.
+                    MfaSettingsScreen(ScreenContext(core, navigator = navigator, pane = pane), apps)
+                }
             }
         }
     }
@@ -110,3 +149,9 @@ internal fun ComposeContentTestRule.tap(label: Int) {
 /** The text the field with this label draws, which is what an accessibility service reads. */
 internal fun ComposeContentTestRule.drawn(label: Int): String =
     onNode(field(label)).fetchSemanticsNode().config[SemanticsProperties.EditableText].text
+
+/** A node that is announced when it appears or changes. */
+internal val polite: SemanticsMatcher =
+    SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+
+internal val heading: SemanticsMatcher = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)

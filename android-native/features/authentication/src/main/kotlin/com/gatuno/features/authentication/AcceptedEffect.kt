@@ -51,7 +51,7 @@ internal fun AcceptedEffect(
 
 /** Calls [onLeave] before the fields leave the window, unless only another app comes in front. */
 @Composable
-private fun CancelOnLeave(onLeave: () -> Unit) {
+internal fun CancelOnLeave(onLeave: () -> Unit) {
     val activity = LocalContext.current.activity()
     val owner = LocalLifecycleOwner.current
     val leave by rememberUpdatedState(onLeave)

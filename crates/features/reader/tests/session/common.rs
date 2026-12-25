@@ -9,7 +9,8 @@
 
 use std::future::Future;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use gatuno_content::{Content, StoredCovers, Wiring as ContentWiring};
@@ -29,7 +30,7 @@ use gatuno_reader::{Reader, Wiring};
 use gatuno_session::{Session, TestAuth};
 use gatuno_store::Migrations;
 use gatuno_testkit::wiremock::matchers::{method, path};
-use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
+use gatuno_testkit::wiremock::{Mock, Request, Respond, ResponseTemplate};
 use gatuno_testkit::{FakeSecretStore, HttpMock, RefusedPort, block_on, in_memory_store};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -389,9 +390,45 @@ pub async fn serve_once(rig: &Rig, number: u32, body: &Value) {
         .await;
 }
 
+/// Nothing is ever sent: this returns when the sender is dropped, also by a failed test.
+fn wait_for_release(released: &Mutex<Receiver<()>>) {
+    let released = released.lock().unwrap_or_else(PoisonError::into_inner);
+    released.recv().unwrap_or(());
+}
+
+/// An answer the server holds back until the test drops the sender. The mock server answers
+/// nothing else meanwhile.
+fn held(answer: ResponseTemplate) -> (impl Respond, Sender<()>) {
+    let (hold, released) = channel::<()>();
+    let released = Mutex::new(released);
+    let respond = move |_: &Request| {
+        wait_for_release(&released);
+        answer.clone()
+    };
+    (respond, hold)
+}
+
+/// [`mount_images`] with the chapter body held back until the sender is dropped, so the state
+/// before the answer can be read however slow the test is.
+pub async fn mount_images_held(rig: &Rig, number: u32, count: u32) -> Sender<()> {
+    let body = ResponseTemplate::new(200).set_body_json(image_chapter(number, count));
+    let (answer, hold) = held(closing(body));
+    Mock::given(method("GET"))
+        .and(path(format!("/chapters/{}", chapter(number).as_str())))
+        .respond_with(answer)
+        .mount(rig.api.server())
+        .await;
+    mount_pages(rig, number, count).await;
+    hold
+}
+
 /// Mounts an image chapter and the routes of its pages.
 pub async fn mount_images(rig: &Rig, number: u32, count: u32) {
     mount(rig, number, &image_chapter(number, count)).await;
+    mount_pages(rig, number, count).await;
+}
+
+async fn mount_pages(rig: &Rig, number: u32, count: u32) {
     for position in 0..count {
         serve_page(&rig.api, &format!("{number}-{position}.png")).await;
     }

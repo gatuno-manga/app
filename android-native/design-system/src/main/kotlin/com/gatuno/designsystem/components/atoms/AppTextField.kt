@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import com.gatuno.designsystem.R
 import com.gatuno.designsystem.theme.GatunoRadius
@@ -89,6 +90,36 @@ fun AppTextField(
         isError = options.errorText != null,
         singleLine = true,
         visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = options.keyboardOptions(),
+        keyboardActions = KeyboardActions(onAny = { options.onImeAction?.invoke() }),
+        shape = RoundedCornerShape(GatunoRadius.md),
+        colors = fieldColors(),
+    )
+}
+
+/**
+ * The field for a caller that also owns the selection, such as a code that is selected for retyping.
+ * It masks nothing: a mode of a password here only stops the input.
+ */
+@Composable
+fun AppTextField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    options: TextFieldOptions = TextFieldOptions(),
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.fieldSemantics(options),
+        enabled = options.mode.isEnabled,
+        label = { Text(label) },
+        placeholder = options.hint?.let { { Text(it) } },
+        leadingIcon = options.leadingIcon?.let { { Icon(it, contentDescription = null) } },
+        supportingText = options.supportingText(),
+        isError = options.errorText != null,
+        singleLine = true,
         keyboardOptions = options.keyboardOptions(),
         keyboardActions = KeyboardActions(onAny = { options.onImeAction?.invoke() }),
         shape = RoundedCornerShape(GatunoRadius.md),

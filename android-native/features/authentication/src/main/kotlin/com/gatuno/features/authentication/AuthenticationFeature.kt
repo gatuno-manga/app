@@ -6,8 +6,8 @@ import com.gatuno.featureapi.FeatureScreen
 
 /**
  * The authentication feature's entry, discovered by `ServiceLoader` (see `META-INF/services`). It
- * owns the sign-in and sign-up destinations (`AUTH-R1`, `AUTH-R2`); each has its return target as
- * its input. The MFA challenge and the MFA settings page are #412.
+ * owns the sign-in, sign-up and MFA challenge destinations (`AUTH-R1` to `AUTH-R3`), each with its
+ * return target as its one input, and the MFA page of the settings (`SET-C11`).
  */
 class AuthenticationFeature : FeatureEntry {
     override val id: String = "authentication"
@@ -16,6 +16,8 @@ class AuthenticationFeature : FeatureEntry {
         when (destination) {
             is Destination.SignIn -> ({ context -> SignInScreen(context, destination.returnTo) })
             is Destination.SignUp -> ({ context -> SignUpScreen(context, destination.returnTo) })
+            is Destination.MfaChallenge -> ({ context -> MfaChallengeScreen(context, destination.returnTo) })
+            Destination.MfaSettings -> ({ context -> MfaSettingsScreen(context) })
             else -> null
         }
 }

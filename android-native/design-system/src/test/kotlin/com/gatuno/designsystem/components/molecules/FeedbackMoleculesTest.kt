@@ -131,6 +131,18 @@ class FeedbackMoleculesTest {
     }
 
     @Test
+    fun offline_empty_view_announces_the_message_of_a_page_that_saves_nothing() {
+        var retries = 0
+        show { OfflineEmptyView(MESSAGE, { retries++ }) }
+        rule
+            .onNodeWithText(MESSAGE)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        rule.onNodeWithText(stringRes(R.string.offline_empty_message)).assertDoesNotExist()
+        rule.onNodeWithText(stringRes(R.string.error_retry)).performClick()
+        assertEquals(1, retries)
+    }
+
+    @Test
     fun offline_empty_view_has_no_back_arrow_unless_given_one_and_draws_its_footer() {
         show { OfflineEmptyView({}, footer = { Text("footer") }) }
         rule.onNodeWithContentDescription(stringRes(R.string.error_back)).assertDoesNotExist()

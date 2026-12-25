@@ -40,13 +40,27 @@ import com.gatuno.designsystem.R as DesignR
 private val FormMaxWidth = 480.dp
 private val LogoSize = 56.dp
 
+/** The layout of sign-in and sign-up: the [AuthFrame] with the logo and the [title] above the form. */
+@Composable
+internal fun AuthPage(
+    title: String,
+    onBack: () -> Unit,
+    parts: FormParts,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    AuthFrame(onBack, parts, modifier) {
+        Header(title)
+        content()
+    }
+}
+
 /**
  * The layout of the authentication screens (#405): the back arrow, which stays, over one centred
  * column that scrolls when it does not fit above the keyboard. [parts] is told the height left.
  */
 @Composable
-internal fun AuthPage(
-    title: String,
+internal fun AuthFrame(
     onBack: () -> Unit,
     parts: FormParts,
     modifier: Modifier = Modifier,
@@ -65,10 +79,7 @@ internal fun AuthPage(
                     .onSizeChanged { parts.viewportHeight = it.height },
                 contentAlignment = Alignment.Center,
             ) {
-                FormColumn {
-                    Header(title)
-                    content()
-                }
+                FormColumn(content)
             }
         }
     }
