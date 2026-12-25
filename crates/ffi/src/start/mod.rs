@@ -488,6 +488,18 @@ fn home_wiring(built: &Capabilities, domains: &Domains) -> gatuno_home::Wiring {
     }
 }
 
+/// The profile page, over `account`, the session and the client, and the runtime its screens
+/// work on. `build` runs inside the runtime, so the handle is the current one.
+fn profile_of(gate: Gate, (built, domains): (&Capabilities, &Domains)) -> Arc<profile::Profile> {
+    let wiring = gatuno_profile::Wiring {
+        account: domains.account.inner(),
+        session: built.session.inner(),
+        http: built.http.inner(),
+        runtime: Handle::current(),
+    };
+    Arc::new(profile::Profile::build(gate, wiring))
+}
+
 /// The book requests, over the store, the session, the client and the runtime their tasks run on.
 /// `build` runs inside the runtime, so the handle is the current one.
 fn book_requests_of(gate: Gate, built: &Capabilities) -> Arc<book_requests::BookRequests> {
@@ -642,7 +654,7 @@ fn features(
             gate("authentication"),
             authentication_wiring(built),
         )),
-        profile: Arc::new(profile::Profile::build(gate("profile"))),
+        profile: profile_of(gate("profile"), (built, domains)),
         settings: Arc::new(settings::Settings::build(gate("settings"))),
         app_lock: Arc::new(app_lock::AppLock::build(gate("app_lock"))),
         home: Arc::new(home::Home::build(gate("home"), home_wiring(built, domains))),

@@ -1463,7 +1463,16 @@ dependencies = [
 name = "gatuno-profile"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "gatuno-account",
  "gatuno-core",
+ "gatuno-http",
+ "gatuno-session",
+ "gatuno-store",
+ "gatuno-testkit",
+ "serde_json",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
