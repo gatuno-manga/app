@@ -4,8 +4,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -50,6 +52,7 @@ import com.gatuno.testing.fakes.idleProfile
 import com.gatuno.testing.stringRes
 import java.io.File
 import kotlin.coroutines.EmptyCoroutineContext
+import androidx.compose.ui.graphics.Color as ComposeColor
 
 internal const val AVATAR_URL = "https://gatuno.example/avatar.jpg"
 internal const val BANNER_URL = "https://cdn.example/banner.jpg"
@@ -162,6 +165,10 @@ internal class ProfileFixture(
             it.app = app
             it.images = images
         }
+
+    /** The accent of the theme the page is drawn in. */
+    var primary = ComposeColor.Unspecified
+        private set
     var backs = 0
     private val navigator =
         object : Navigator by Navigator.None {
@@ -219,6 +226,8 @@ internal class ProfileFixture(
             }
         CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
             GatunoTheme(ThemeChoice.Light, false) {
+                val accent = MaterialTheme.colorScheme.primary
+                SideEffect { primary = accent }
                 ImagePathsProvider(imagePathsOf(core), EmptyCoroutineContext) {
                     NavHost(rememberNavController(), startDestination = ProfileRoute) {
                         composable<ProfileRoute> { Page() }

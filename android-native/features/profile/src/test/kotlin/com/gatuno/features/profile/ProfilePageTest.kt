@@ -2,6 +2,8 @@ package com.gatuno.features.profile
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
@@ -9,6 +11,11 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -20,11 +27,14 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.ViewModelStore
 import com.gatuno.core.ffi.ErrorCode
@@ -179,6 +189,51 @@ class ProfilePageTest {
         rule.onNode(busy(EDIT_AVATAR)).assertExists()
         rule.onNode(busy(EDIT_BANNER)).assertExists()
         rule.button(EDIT_BANNER).assertDoesNotExist()
+    }
+
+    /** The page as pixels. `captureToImage` waits for a frame that Robolectric never draws. */
+    private fun drawn(): PixelMap {
+        val view = (rule.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
+        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+        rule.runOnUiThread { view.draw(Canvas(bitmap)) }
+        return bitmap.asImageBitmap().toPixelMap()
+    }
+
+    /** The overlay and the indicator are not in semantics of their own, so this reads the pixels. */
+    @Test
+    fun `an image that uploads is dimmed under a spinner`() {
+        show()
+        val before = drawn()
+        rule.mainClock.autoAdvance = false
+        fixture.change {
+            copy(avatarUpload = ProfileUploadStatus.UPLOADING, bannerUpload = ProfileUploadStatus.UPLOADING)
+        }
+        rule.mainClock.advanceTimeBy(SPINNING)
+        val during = drawn()
+
+        for (label in listOf(EDIT_AVATAR, EDIT_BANNER)) {
+            val image = rule.onNode(busy(label)).fetchSemanticsNode().boundsInRoot
+            // Inside the image, beside the indicator and the icon that stands for a photo.
+            val x = (image.left + image.width / 8).toInt()
+            val y = image.center.y.toInt()
+            assertTrue(during[x, y].luminance() < before[x, y].luminance())
+            // The indicator is the one thing in the full primary colour: the overlay dims the rest.
+            val middle = image.center.x.toInt()
+            val across = middle - INDICATOR..middle + INDICATOR
+            val down = image.top.toInt() + INDICATOR..y
+            assertTrue(across.any { column -> down.any { row -> during[column, row] == fixture.primary } })
+        }
+    }
+
+    @Test
+    fun `the edit button of the banner has a tooltip with its name`() {
+        show()
+        rule.onNodeWithText(stringRes(EDIT_BANNER)).assertDoesNotExist()
+
+        rule.button(EDIT_BANNER).performTouchInput { longClick() }
+
+        rule.onNode(hasText(stringRes(EDIT_BANNER)) and heading.not()).assertExists()
+        rule.onNodeWithText(stringRes(GALLERY)).assertDoesNotExist()
     }
 
     @Test
@@ -379,6 +434,12 @@ class ProfilePageTest {
 }
 
 private const val WAIT = 10_000L
+
+/** Long enough for the indicator to have drawn a part of its circle. */
+private const val SPINNING = 700L
+
+/** Half the width of the larger indicator, in pixels of the 1x test screen. */
+private const val INDICATOR = 20
 
 @Composable
 private fun Launching(
