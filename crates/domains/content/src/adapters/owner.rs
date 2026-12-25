@@ -22,7 +22,7 @@ impl Owner {
     /// hyphenated UUID, so it never equals it.
     const GUEST: &'static str = "guest";
 
-    fn of(user: Option<&UserId>) -> Self {
+    pub(super) fn of(user: Option<&UserId>) -> Self {
         Self(user.map_or(Self::GUEST, UserId::as_str).to_owned())
     }
 
@@ -120,13 +120,14 @@ impl OwnedRows {
         written.unwrap_or(Ok(()))
     }
 
-    /// Runs `body` on the rows of every owner, for a wipe.
+    /// Runs a wipe of the rows the user of the session cannot read. The body gets the shelf of
+    /// that user, the one it must spare.
     pub(super) fn wipe(
         &self,
-        body: impl FnOnce(&Connection) -> rusqlite::Result<()>,
+        body: impl FnOnce(Shelf<'_>) -> rusqlite::Result<()>,
     ) -> rusqlite::Result<()> {
         let connection = self.database.connection();
-        let wiped = body(&connection);
+        let wiped = commit(&connection, &Owner::now(&self.session), body);
         drop(connection);
         wiped
     }

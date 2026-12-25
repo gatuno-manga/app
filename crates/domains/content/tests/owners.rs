@@ -320,3 +320,199 @@ fn the_same_user_reads_offline_after_a_token_refresh_and_after_a_restart() {
     })
     .expect("runtime");
 }
+
+/// What one user's server answers for the shared book and for the list.
+struct Copy {
+    tag: &'static str,
+    author: &'static str,
+    classes: &'static [&'static str],
+    pages: &'static [&'static str],
+    books: &'static [&'static str],
+}
+
+const OF_ANA: Copy = Copy {
+    tag: "tag-ana",
+    author: "author-ana",
+    classes: &["violence"],
+    pages: &["https://cdn.example/a1.webp", "https://cdn.example/a2.webp"],
+    books: &[AKIRA, common::BERSERK, common::CLAYMORE],
+};
+
+const OF_BRUNO: Copy = Copy {
+    tag: "tag-bruno",
+    author: "author-bruno",
+    classes: &[],
+    pages: &["https://cdn.example/b1.webp"],
+    books: &[AKIRA],
+};
+
+/// The shared book as `copy` has it; the other books of a list have no tag of the tests.
+fn book_of(copy: &Copy, book: &str) -> Value {
+    let mut found = common::fixture(book, "T", ("manga", 1988, copy.classes));
+    if book == AKIRA {
+        found["tags"] = json!([{"id": copy.tag, "name": copy.tag}]);
+        found["authors"] = json!([{"id": copy.author, "name": copy.author}]);
+    }
+    found
+}
+
+/// Stores the copy of the user of the session: the list, then the manifest of the chapter.
+async fn load_copy(run: &Run, copy: &Copy) {
+    let api = server().await;
+    let books: Vec<Value> = copy.books.iter().map(|book| book_of(copy, book)).collect();
+    let total = u32::try_from(books.len()).expect("total");
+    let pages = copy.pages.iter().zip(1_u32..);
+    let pages: Vec<Value> = pages
+        .map(|(url, number)| json!({"id": number, "index": number, "path": url}))
+        .collect();
+    let chapter = json!({"id": CHAPTER, "bookId": AKIRA, "title": "T", "index": 1,
+                         "languageCode": "pt-BR", "contentType": "image",
+                         "scrapingStatus": "ready", "pages": pages});
+    serve(&api, get("/books"), taken(&page_json(&books, total))).await;
+    let route = format!("/chapters/{CHAPTER}");
+    serve(&api, get(&route), taken(&enveloped(&chapter))).await;
+    let content = run.content(&api.uri());
+    let listed = content.books(&ListQuery::default()).await;
+    listed.expect("books");
+    let chapter = ChapterId::new(CHAPTER).expect("id");
+    content.chapter_manifest(&chapter).await.expect("manifest");
+}
+
+/// How many cached books a query finds, by its total and by its rows.
+async fn found(content: &Content, query: ListQuery) -> (u32, usize) {
+    let page = value_of(content.books(&query).await, Origin::Cache).expect("page");
+    (page.total, page.books.len())
+}
+
+fn ids(text: &str) -> gatuno_content::IdFilter {
+    gatuno_content::IdFilter {
+        ids: vec![text.to_owned()],
+        logic: gatuno_content::Logic::Any,
+    }
+}
+
+/// The user of the session reads `own` and nothing of `other`.
+async fn assert_reads(run: &Run, own: &Copy, other: &Copy) {
+    let content = run.content(&closed_port());
+    let all = own.books.len();
+    assert_eq!(found(&content, ListQuery::default()).await, count(all));
+    // Only the shared book has the tag and the author of its copy.
+    let rest = all.saturating_sub(1);
+    assert_eq!(by_relations(&content, own).await, [1, rest, 1].map(count));
+    assert_eq!(by_relations(&content, other).await, [0, all, 0].map(count));
+    assert_classes(&content, own).await;
+    assert_copy(&content, own);
+}
+
+/// A total and as many rows.
+fn count(total: usize) -> (u32, usize) {
+    (u32::try_from(total).expect("total"), total)
+}
+
+/// What the filters on the tag, on the lack of the tag and on the author of `copy` find.
+async fn by_relations(content: &Content, copy: &Copy) -> [(u32, usize); 3] {
+    let tagged = ListQuery {
+        tags: ids(copy.tag),
+        ..ListQuery::default()
+    };
+    let untagged = ListQuery {
+        exclude_tags: ids(copy.tag),
+        ..ListQuery::default()
+    };
+    let authored = ListQuery {
+        authors: ids(copy.author),
+        ..ListQuery::default()
+    };
+    [
+        found(content, tagged).await,
+        found(content, untagged).await,
+        found(content, authored).await,
+    ]
+}
+
+/// The two sides of the sensitive-content filter, whose clauses are apart.
+async fn assert_classes(content: &Content, own: &Copy) {
+    let classed = |name: &str| ListQuery {
+        sensitive_content: vec![name.to_owned()],
+        ..ListQuery::default()
+    };
+    let (all, violent) = (own.books.len(), !own.classes.is_empty());
+    let (safe, unsafe_ones) = if violent { (0, all) } else { (all, 0) };
+    assert_eq!(found(content, classed("Safe")).await.1, safe);
+    assert_eq!(found(content, classed("violence")).await.1, unsafe_ones);
+}
+
+/// The relations of the shared book and the pages of its chapter.
+fn assert_copy(content: &Content, own: &Copy) {
+    let book = content.book(&book_id(AKIRA)).expect("read").expect("book");
+    let relations = book.relations.expect("relations");
+    let names = |found: &[gatuno_content::Named]| -> Vec<String> {
+        found.iter().map(|each| each.name.clone()).collect()
+    };
+    assert_eq!(names(&relations.tags), [own.tag]);
+    assert_eq!(names(&relations.authors), [own.author]);
+    assert_eq!(relations.sensitive_content, own.classes);
+    let chapter = ChapterId::new(CHAPTER).expect("id");
+    let manifest = content.stored_manifest(&chapter).expect("read");
+    let gatuno_content::ChapterContent::Images { pages } = manifest.expect("stored").content else {
+        panic!("not images");
+    };
+    let urls: Vec<&str> = pages.iter().map(|page| page.url.as_str()).collect();
+    assert_eq!(urls, own.pages);
+}
+
+#[test]
+fn two_users_with_different_copies_of_a_book_each_read_their_own() {
+    block_on(async {
+        let (root, secrets) = device();
+        let run = Run::start(root.path(), &secrets);
+        run.sign_in(ANA);
+        load_copy(&run, &OF_ANA).await;
+        run.sign_in(BRUNO);
+        load_copy(&run, &OF_BRUNO).await;
+        assert_reads(&run, &OF_BRUNO, &OF_ANA).await;
+        // The writes of the second user took nothing from the copy of the first.
+        run.sign_in(ANA);
+        assert_reads(&run, &OF_ANA, &OF_BRUNO).await;
+    })
+    .expect("runtime");
+}
+
+impl Run {
+    /// How many rows of the table were read since they were aged, for each owner.
+    fn read_since(&self, table: &str) -> Vec<i64> {
+        let sql =
+            format!("SELECT SUM(last_accessed_at > 0) FROM {table} GROUP BY owner ORDER BY owner");
+        let connection = self.database.connection();
+        let mut statement = connection.prepare(&sql).expect("statement");
+        let rows = statement.query_map([], |row| row.get(0)).expect("rows");
+        let counts = rows.map(|row| row.expect("count")).collect();
+        drop(statement);
+        drop(connection);
+        counts
+    }
+}
+
+#[test]
+fn a_read_does_not_mark_the_copy_of_another_user_as_read() {
+    block_on(async {
+        let (root, secrets) = device();
+        let run = Run::start(root.path(), &secrets);
+        run.sign_in(ANA);
+        load_copy(&run, &OF_ANA).await;
+        run.sign_in(BRUNO);
+        load_copy(&run, &OF_BRUNO).await;
+        let aged = run.database.connection().execute_batch(
+            "UPDATE content_books SET last_accessed_at = 0; \
+             UPDATE content_chapters SET last_accessed_at = 0;",
+        );
+        aged.expect("aged");
+
+        assert_copy(&run.content(&closed_port()), &OF_BRUNO);
+
+        // Ana's id sorts before Bruno's.
+        assert_eq!(run.read_since("content_books"), [0, 1]);
+        assert_eq!(run.read_since("content_chapters"), [0, 1]);
+    })
+    .expect("runtime");
+}

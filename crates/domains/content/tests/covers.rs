@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gatuno_content::{Content, Covers};
-use gatuno_core::BookId;
+use gatuno_core::{BookId, UserId};
 use gatuno_images::{Directories, ImageResource, Images};
 use gatuno_store::{Database, Migrations};
 use gatuno_testkit::wiremock::ResponseTemplate;
@@ -310,6 +310,11 @@ fn chapter_rows(start: &Start) -> i64 {
     count.expect("count")
 }
 
+/// A user who signed in after the guest whose books the tests cache.
+fn someone() -> UserId {
+    UserId::new("223e4567-e89b-12d3-a456-426614174000").expect("id")
+}
+
 #[test]
 fn clearing_the_unreferenced_removes_the_books_nothing_pins_with_their_chapters() {
     block_on(async {
@@ -321,7 +326,13 @@ fn clearing_the_unreferenced_removes_the_books_nothing_pins_with_their_chapters(
         add_chapter(&start, BERSERK, "c2");
         start.pin(AKIRA, "download");
 
-        assert_eq!(start.covers.clear_unreferenced().expect("clear"), 1);
+        assert_eq!(
+            start
+                .covers
+                .clear_unreferenced(Some(&someone()))
+                .expect("clear"),
+            1
+        );
 
         assert!(start.has_row(AKIRA) && saved.exists());
         assert!(!start.has_row(BERSERK) && !private.exists());
@@ -344,7 +355,7 @@ fn a_book_that_cannot_be_removed_makes_the_clearing_fail_and_the_others_leave() 
         let guarded = start.database.connection().execute_batch(&guard);
         guarded.expect("trigger");
 
-        assert!(start.covers.clear_unreferenced().is_err());
+        assert!(start.covers.clear_unreferenced(Some(&someone())).is_err());
 
         assert!(start.has_row(AKIRA) && !start.has_row(BERSERK));
         // The eviction of the start goes on: the book is tried again at the next one.
@@ -373,6 +384,36 @@ fn a_book_one_user_left_and_another_reads_stays_with_its_cover() {
         start.age(AKIRA, ago(now, 90));
         assert_eq!(start.covers.evict_stale(now).expect("evict"), 1);
         assert!(!start.has_row(AKIRA) && !cover.exists());
+    })
+    .expect("runtime");
+}
+
+#[test]
+fn clearing_the_unreferenced_spares_the_books_of_the_user_of_the_session() {
+    block_on(async {
+        let (api, root) = (api().await, tempfile::tempdir().expect("dir"));
+        let start = start(root.path(), &api.uri());
+        let shared = start.fetch(&api, AKIRA).await;
+        let own = start.fetch(&api, BERSERK).await;
+        let left = start.database.connection().execute(
+            "INSERT INTO content_books (owner, id, title, title_folded, cached_at, \
+             last_accessed_at) VALUES ('left', ?1, 'Akira', 'akira', 0, 0)",
+            [AKIRA],
+        );
+        assert_eq!(left.expect("row"), 1);
+
+        assert_eq!(start.covers.clear_unreferenced(None).expect("clear"), 1);
+
+        let connection = start.database.connection();
+        let count = "SELECT COUNT(*) FROM content_books WHERE owner = 'left'";
+        let of_left: i64 = connection
+            .query_row(count, [], |row| row.get(0))
+            .expect("count");
+        drop(connection);
+        assert_eq!(of_left, 0);
+        assert!(start.has_row(AKIRA) && start.has_row(BERSERK) && own.exists());
+        // The cover was of both; the one who stays downloads it again.
+        assert!(!shared.exists());
     })
     .expect("runtime");
 }

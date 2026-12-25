@@ -43,6 +43,7 @@ pub(super) const MIGRATION: Migration = Migration {
               last_accessed_at INTEGER NOT NULL, \
               PRIMARY KEY (owner, id)); \
           CREATE INDEX content_books_created_at ON content_books (owner, created_at); \
+          CREATE INDEX content_books_id ON content_books (id); \
           CREATE TABLE content_book_authors (\
               owner TEXT NOT NULL, \
               book_id TEXT NOT NULL, \

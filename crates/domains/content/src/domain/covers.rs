@@ -3,7 +3,7 @@
 use std::fmt;
 use std::time::{Duration, SystemTime};
 
-use gatuno_core::BookId;
+use gatuno_core::{BookId, UserId};
 
 use crate::domain::error::CacheError;
 
@@ -32,12 +32,14 @@ pub trait CoverKeeper: Send + Sync + fmt::Debug {
     /// [`CacheError`] when the store could not list the books.
     fn evict_stale(&self, now: SystemTime) -> Result<usize, CacheError>;
 
-    /// Removes every cached book whose cover is not pinned, with its cover, chapters and
-    /// manifests, whatever its age: the cache of a user who signed out. A pinned cover (a
-    /// download) keeps its book. Answers how many books left.
+    /// Removes the cached books of everyone but `reader`, the user of the session (`None` is the
+    /// guest), with their chapters and manifests, whatever their age: the cache of a user who
+    /// left. Their covers go too; `reader` downloads one again when they need it. A cover that
+    /// anybody pinned (a download) keeps the book for every user who has it. Answers how many
+    /// books left.
     ///
     /// # Errors
     /// [`CacheError`] when the store could not list the books, or one that is not pinned may
     /// remain. The others are removed all the same.
-    fn clear_unreferenced(&self) -> Result<usize, CacheError>;
+    fn clear_unreferenced(&self, reader: Option<&UserId>) -> Result<usize, CacheError>;
 }

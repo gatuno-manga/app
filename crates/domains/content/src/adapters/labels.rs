@@ -13,7 +13,7 @@ use std::sync::Arc;
 use gatuno_core::{ErrorCode, RequestScope};
 use gatuno_http::{Http, HttpError, endpoint};
 use gatuno_session::Session;
-use gatuno_store::rusqlite::{self, Connection};
+use gatuno_store::rusqlite;
 use gatuno_store::{Database, HasErrorCode, ReadError, Source, read_through};
 use serde::Deserialize;
 
@@ -203,14 +203,17 @@ fn write_list(shelf: Shelf<'_>, whole: (List, &[Named])) -> rusqlite::Result<()>
         .map(drop)
 }
 
-/// Deletes both lists of every owner and their load records in one transaction.
-fn clear_lists(connection: &Connection) -> rusqlite::Result<()> {
-    let transaction = connection.unchecked_transaction()?;
-    for list in [List::Tags, List::Authors] {
-        transaction.execute(&format!("DELETE FROM {}", list.table()), [])?;
+/// Deletes both lists and their load records of every owner but the one of `spared`.
+fn clear_lists(spared: Shelf<'_>) -> rusqlite::Result<()> {
+    for table in [
+        List::Tags.table(),
+        List::Authors.table(),
+        "content_list_loads",
+    ] {
+        let delete = format!("DELETE FROM {table} WHERE owner <> ?1");
+        spared.connection.execute(&delete, [spared.owner])?;
     }
-    transaction.execute("DELETE FROM content_list_loads", [])?;
-    transaction.commit()
+    Ok(())
 }
 
 fn failed(cause: &rusqlite::Error) -> CacheError {
