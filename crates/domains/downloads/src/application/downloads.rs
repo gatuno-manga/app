@@ -8,6 +8,7 @@ use gatuno_core::{BookId, ChapterId};
 use tokio::sync::watch;
 
 use crate::application::ended::{Counting, Ended};
+use crate::application::seen::Seen;
 use crate::application::watch::{Reader, Watch};
 use crate::domain::{
     Catalog, CatalogPage, Change, DownloadError, Event, FileName, FileRecord, Files, Finished,
@@ -65,6 +66,8 @@ pub struct Applied {
 #[derive(Debug)]
 pub struct Downloads {
     pub(super) ports: Ports,
+    /// The records as a reader sees them, with the files checked (#852).
+    pub(super) seen: Seen,
     writing: Mutex<()>,
     revision: watch::Sender<u64>,
     /// What the runs of the engine ended (#826).
@@ -76,8 +79,10 @@ impl Downloads {
     #[must_use]
     pub fn new(ports: Ports) -> Self {
         let (revision, _) = watch::channel(0);
+        let seen = Seen::new(Arc::clone(&ports.records), Arc::clone(&ports.files));
         Self {
             ports,
+            seen,
             writing: Mutex::new(()),
             revision,
             counting: Counting::default(),
@@ -188,7 +193,9 @@ impl Downloads {
 
     fn apply_one(&self, asked: Request, chapter: &ChapterId) -> Result<Change, DownloadError> {
         let _writing = self.writing();
-        let current = self.ports.records.get(chapter)?;
+        // What the user acts on is what was shown: a chapter that lost a file resumes, also before
+        // the check of the start got to it (#852).
+        let current = self.seen.get(chapter)?;
         let change = request(current.as_ref().map(|record| record.state), asked);
         match change {
             Change::Set(state) => self.set(
@@ -402,7 +409,7 @@ impl Downloads {
         Ok(())
     }
 
-    /// The record of a chapter, `None` when it is not downloaded.
+    /// The record of a chapter as it is stored, `None` when it is not downloaded.
     ///
     /// # Errors
     /// [`DownloadError::Store`].
@@ -422,7 +429,7 @@ impl Downloads {
     /// # Errors
     /// [`DownloadError::Store`].
     pub fn state(&self, chapter: &ChapterId) -> Result<Option<State>, DownloadError> {
-        Ok(self.record(chapter)?.map(|record| record.state))
+        Ok(self.seen.get(chapter)?.map(|record| record.state))
     }
 
     /// Every record, in the order the chapters were first queued: the queue the engine runs.
@@ -438,7 +445,7 @@ impl Downloads {
     /// # Errors
     /// [`DownloadError::Store`].
     pub fn summary(&self, book: &BookId) -> Result<Summary, DownloadError> {
-        let records = self.ports.records.of_book(book)?;
+        let records = self.seen.of_book(book)?;
         Ok(Summary::of(records.into_iter().map(|record| record.state)))
     }
 
@@ -448,7 +455,7 @@ impl Downloads {
     /// # Errors
     /// [`DownloadError::Store`].
     pub fn totals(&self) -> Result<Totals, DownloadError> {
-        Ok(Totals::of(self.ports.records.all()?))
+        Ok(Totals::of(self.seen.all()?))
     }
 
     /// What is downloaded of one book (`DOWN-C20`).
@@ -456,13 +463,13 @@ impl Downloads {
     /// # Errors
     /// [`DownloadError::Store`].
     pub fn totals_of(&self, book: &BookId) -> Result<Totals, DownloadError> {
-        Ok(Totals::of(self.ports.records.of_book(book)?))
+        Ok(Totals::of(self.seen.of_book(book)?))
     }
 
     /// What is downloaded on this device, as a watchable value.
     #[must_use]
     pub fn watch_totals(&self) -> Watch<Totals> {
-        let records = Arc::clone(&self.ports.records);
+        let records = self.seen.clone();
         let read: Reader<Totals> = Arc::new(move || Some(Totals::of(records.all().ok()?)));
         Watch::new(self.revision.subscribe(), read)
     }
@@ -470,7 +477,7 @@ impl Downloads {
     /// What is downloaded of one book, as a watchable value.
     #[must_use]
     pub fn watch_book_totals(&self, book: &BookId) -> Watch<Totals> {
-        let (records, book) = (Arc::clone(&self.ports.records), book.clone());
+        let (records, book) = (self.seen.clone(), book.clone());
         let read: Reader<Totals> = Arc::new(move || Some(Totals::of(records.of_book(&book).ok()?)));
         Watch::new(self.revision.subscribe(), read)
     }
@@ -478,12 +485,13 @@ impl Downloads {
     /// The state of a chapter as a watchable value, with its progress.
     #[must_use]
     pub fn watch_chapter(&self, chapter: &ChapterId) -> Watch<Option<State>> {
-        let read = chapter_reader(Arc::clone(&self.ports.records), chapter.clone());
+        let read = chapter_reader(self.seen.clone(), chapter.clone());
         Watch::new(self.revision.subscribe(), read)
     }
 
     /// The summary of the whole queue as a watchable value: the counts of every chapter by state
-    /// and the progress of the active ones.
+    /// and the progress of the active ones. It is for the notification of a run, and counts the done
+    /// ones as they are stored.
     #[must_use]
     pub fn watch_queue(&self) -> Watch<Summary> {
         let records = Arc::clone(&self.ports.records);
@@ -503,14 +511,14 @@ impl Downloads {
     /// # Errors
     /// [`DownloadError::Store`].
     pub fn chapter_states(&self, book: &BookId) -> Result<Vec<(ChapterId, State)>, DownloadError> {
-        Ok(states_of(self.ports.records.of_book(book)?))
+        Ok(states_of(self.seen.of_book(book)?))
     }
 
     /// [`Downloads::chapter_states`] as a watchable value: a screen of the chapters of a book
     /// updates one chapter from it without asking for the list again.
     #[must_use]
     pub fn watch_chapter_states(&self, book: &BookId) -> Watch<Vec<(ChapterId, State)>> {
-        let (records, book) = (Arc::clone(&self.ports.records), book.clone());
+        let (records, book) = (self.seen.clone(), book.clone());
         let read: Reader<Vec<(ChapterId, State)>> =
             Arc::new(move || Some(states_of(records.of_book(&book).ok()?)));
         Watch::new(self.revision.subscribe(), read)
@@ -519,7 +527,7 @@ impl Downloads {
     /// The summary of a book as a watchable value.
     #[must_use]
     pub fn watch_book(&self, book: &BookId) -> Watch<Summary> {
-        let read = book_reader(Arc::clone(&self.ports.records), book.clone());
+        let read = book_reader(self.seen.clone(), book.clone());
         Watch::new(self.revision.subscribe(), read)
     }
 }
@@ -645,7 +653,7 @@ fn replanned(before: &[FileRecord], names: Vec<FileName>) -> Vec<FileRecord> {
         .collect()
 }
 
-fn chapter_reader(records: Arc<dyn Records>, chapter: ChapterId) -> Reader<Option<State>> {
+fn chapter_reader(records: Seen, chapter: ChapterId) -> Reader<Option<State>> {
     Arc::new(move || {
         let found = records.get(&chapter).ok()?;
         Some(found.map(|record| record.state))
@@ -680,7 +688,7 @@ fn work_reader(records: Arc<dyn Records>) -> Reader<Work> {
     })
 }
 
-fn book_reader(records: Arc<dyn Records>, book: BookId) -> Reader<Summary> {
+fn book_reader(records: Seen, book: BookId) -> Reader<Summary> {
     Arc::new(move || {
         let found = records.of_book(&book).ok()?;
         Some(Summary::of(found.into_iter().map(|record| record.state)))

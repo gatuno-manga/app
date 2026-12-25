@@ -5,13 +5,19 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.rules.ExternalResource
 
-/** An app set up with a server of its own for each test, and the waits the tests share. */
+/**
+ * An app set up with a server of its own for each test, and the waits the tests share. Every test
+ * starts on Wi-Fi, which the default rule of the downloads asks for: a device without it fails here,
+ * and not later as a queue that never runs (#852).
+ */
 internal class DownloadsDevice : ExternalResource() {
     val app by lazy { InstalledApp(InstrumentationRegistry.getInstrumentation()) }
+    val network by lazy { DeviceNetwork(app) }
     lateinit var api: FakeApi
 
     override fun before() {
         api = FakeApi()
+        network.use(Bearer.WIFI)
         app.clear()
         app.probe("server" to api.url)
     }
@@ -20,6 +26,7 @@ internal class DownloadsDevice : ExternalResource() {
         app.shell("cmd statusbar collapse")
         app.clear()
         api.close()
+        network.use(Bearer.WIFI)
     }
 
     /** Queues every chapter of [book], with no Activity unless one is open. */
@@ -28,15 +35,16 @@ internal class DownloadsDevice : ExternalResource() {
     /** Waits until [read] gives [expected]; the failure shows the last value. */
     fun <T> await(
         expected: T,
+        seconds: Long = WAIT_SECONDS,
         read: () -> T,
     ) {
-        val end = System.nanoTime() + WAIT_NANOS
+        val end = System.nanoTime() + seconds * NANOS
         var last = read()
         while (last != expected && System.nanoTime() < end) {
             Thread.sleep(POLL_MILLIS)
             last = read()
         }
-        assertEquals("after waiting $WAIT_SECONDS s", expected, last)
+        assertEquals("after waiting $seconds s", expected, last)
     }
 
     fun awaitRunning(
@@ -53,10 +61,13 @@ internal class DownloadsDevice : ExternalResource() {
     )
 
     /** Waits for the one notification left to say that [chapters] chapters are downloaded. */
-    fun awaitFinished(chapters: Int) {
+    fun awaitFinished(
+        chapters: Int,
+        seconds: Long = WAIT_SECONDS,
+    ) {
         val title = app.string("app_downloads_notification_complete_title")
         val text = app.string("app_downloads_notification_complete_body", chapters)
-        await(listOf(Shown(title, text))) { app.notifications() }
+        await(listOf(Shown(title, text)), seconds) { app.notifications() }
     }
 
     /** Waits until [service] alone is in the foreground, typed `dataSync`. */
@@ -95,7 +106,10 @@ internal class DownloadsDevice : ExternalResource() {
     companion object {
         /** Under the 30 s backoff of WorkManager: work that waits for a retry fails the test. */
         const val WAIT_SECONDS = 25L
-        private const val WAIT_NANOS = WAIT_SECONDS * 1_000_000_000L
+
+        /** For work that waits for the first retry of WorkManager, which the system may run some seconds late. */
+        const val RETRY_SECONDS = 90L
+        private const val NANOS = 1_000_000_000L
         private const val POLL_MILLIS = 250L
 
         /** For what must not happen: long enough for it to have happened. */

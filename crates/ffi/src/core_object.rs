@@ -178,6 +178,17 @@ impl Core {
         self.gate.run(download(content, downloads, book)).await
     }
 
+    /// Lets the chapters of every book type download on mobile data (#852): no exported command
+    /// changes a download rule yet.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, or `Transient` when the settings could not be written.
+    pub async fn probe_allow_mobile_data(&self) -> Result<(), ErrorCode> {
+        let settings = self.crates.domains.preferences.shared_settings();
+        self.gate.run(allow_mobile_data(settings)).await
+    }
+
     /// Stores a sign-in with `access`, the token of a user, on the configured server (#762): the
     /// session is what decides whose queue runs, and no exported command signs in yet.
     ///
@@ -226,6 +237,23 @@ impl Core {
         let live = self.probe_screens.clone();
         self.gate.run_cancellable(none_left(live)).await
     }
+}
+
+/// The rule of the probe. The write is of the settings file, so it is off the thread of the runtime.
+#[cfg(feature = "test-probes")]
+async fn allow_mobile_data(settings: Arc<gatuno_preferences::Settings>) -> Result<(), ErrorCode> {
+    let written = tokio::task::spawn_blocking(move || allow_every_type(&settings)).await;
+    let written = written.map_err(|_| ErrorCode::Transient)?;
+    written.map_err(|_| ErrorCode::Transient)
+}
+
+#[cfg(feature = "test-probes")]
+fn allow_every_type(
+    settings: &gatuno_preferences::Settings,
+) -> Result<(), gatuno_preferences::PreferencesError> {
+    let anywhere = gatuno_preferences::DownloadNetwork::WifiAndMobile;
+    let mut types = gatuno_preferences::BookType::ALL.into_iter();
+    types.try_for_each(|kind| settings.set_download_rule(kind, anywhere))
 }
 
 /// The wait of the probe.

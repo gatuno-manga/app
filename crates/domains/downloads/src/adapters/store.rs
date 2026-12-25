@@ -10,7 +10,7 @@ use gatuno_store::{Database, Migration};
 
 use super::encoding::{Columns, decode, encode};
 use crate::domain::{
-    ByteCount, FileName, FileRecord, Owner, Record, Records, Scopes, State, StoreFailure,
+    ByteCount, FileName, FileRecord, Owner, Place, Record, Records, Scopes, State, StoreFailure,
 };
 
 /// The migrations of the crate's set.
@@ -141,7 +141,7 @@ impl StoredRecords {
 }
 
 const SELECT: &str = "SELECT chapter_id, book_id, state, waiting, failure, files_finished, \
-                      files_planned, owner FROM downloads_chapters";
+                      files_planned, owner, seq FROM downloads_chapters";
 
 fn read(connection: &Connection, sql: &str, keys: &[&str]) -> rusqlite::Result<Vec<Record>> {
     let mut statement = connection.prepare_cached(sql)?;
@@ -152,6 +152,26 @@ fn read(connection: &Connection, sql: &str, keys: &[&str]) -> rusqlite::Result<V
         .flatten()
         .map(|found| with_files(connection, found))
         .collect()
+}
+
+/// The done records of every owner from a place on, each with its place.
+fn read_done(
+    connection: &Connection,
+    (place, most): (Place, u32),
+) -> rusqlite::Result<Vec<(Place, Record)>> {
+    let sql = format!("{SELECT} WHERE state = 'done' AND seq >= ?1 ORDER BY seq LIMIT ?2");
+    let mut statement = connection.prepare_cached(&sql)?;
+    let rows = statement.query_map((place.get(), most), placed)?;
+    let heads = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    heads
+        .into_iter()
+        .filter_map(|(found, record)| Some((found, record?)))
+        .map(|(found, record)| Ok((found, with_files(connection, record)?)))
+        .collect()
+}
+
+fn placed(each: &Row<'_>) -> rusqlite::Result<(Place, Option<Record>)> {
+    Ok((Place::new(each.get(8)?), head(each)?))
 }
 
 /// A record without its files, `Ok(None)` for a row this version cannot read.
@@ -271,6 +291,13 @@ impl Records for StoredRecords {
         self.query(&format!("{SELECT} ORDER BY seq"), &[])
     }
 
+    fn done_from(&self, place: Place, most: u32) -> Result<Vec<(Place, Record)>, StoreFailure> {
+        let connection = self.database.connection();
+        let found = read_done(&connection, (place, most));
+        drop(connection);
+        found.map_err(|cause| failed(&cause))
+    }
+
     fn get(&self, chapter: &ChapterId) -> Result<Option<Record>, StoreFailure> {
         let sql = format!("{SELECT} WHERE chapter_id = ?1 AND owner = ?2");
         let owner = self.owner();
@@ -286,6 +313,12 @@ impl Records for StoredRecords {
 
     fn all(&self) -> Result<Vec<Record>, StoreFailure> {
         let sql = format!("{SELECT} WHERE owner = ?1 ORDER BY seq");
+        let owner = self.owner();
+        self.query(&sql, &[owner.as_text()])
+    }
+
+    fn held(&self) -> Result<Vec<Record>, StoreFailure> {
+        let sql = format!("{SELECT} WHERE owner = ?1 AND waiting IS NOT NULL ORDER BY seq");
         let owner = self.owner();
         self.query(&sql, &[owner.as_text()])
     }

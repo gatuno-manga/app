@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use gatuno_core::RequestScope;
+use gatuno_core::{RequestScope, ServerPresence};
 use gatuno_http::{Http, Reachability, Watch};
 use gatuno_session::{AuthState, Session};
 
@@ -78,11 +78,23 @@ impl HttpReach {
     }
 }
 
+async fn confirmed(http: &Http) -> Link {
+    if http.confirm_away().await {
+        Link::Unreachable
+    } else {
+        Link::Reachable
+    }
+}
+
 impl Reach for HttpReach {
     fn watch(&self) -> Box<dyn ReachWatch> {
         Box::new(Watching {
             inner: self.http.reachability(),
         })
+    }
+
+    fn settled(&self) -> PortFuture<'_, Link> {
+        Box::pin(confirmed(&self.http))
     }
 }
 

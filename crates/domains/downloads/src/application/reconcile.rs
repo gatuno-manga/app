@@ -1,9 +1,11 @@
 //! The reconcile of the start (`DOWN-O4`, `DOWN-C21`).
 
 use crate::application::downloads::{Downloads, LEGACY_PIN, pin_key};
-use crate::domain::{
-    DownloadError, FileName, FileRecord, Integrity, Record, Records, State, StoreFailure, reconcile,
-};
+use crate::application::seen::{broken, repaired};
+use crate::domain::{DownloadError, FileName, Place, Record, Records, State, StoreFailure};
+
+/// How many done records the check of the files reads at a time.
+const PAGE: u32 = 50;
 
 /// What the reconcile changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -50,9 +52,9 @@ impl Downloads {
     /// Reconciles every record with the files on disk, at start, before the queue runs.
     ///
     /// A done record with a file that is missing, or whose length on disk differs from the
-    /// length in the record, becomes paused; a queued or running record, whose work died with
-    /// the process, is queued to be planned again. Paused and failed records stay. Only the
-    /// metadata of the files is read.
+    /// length in the record, becomes paused; a running record, whose work died with the process, is
+    /// queued to be planned again. Paused, failed and held records stay. Only the metadata of the
+    /// files is read.
     ///
     /// Before it compares anything it deletes every temporary file of the download directory,
     /// which a stopped transfer left, and the directory of every chapter no record names. It
@@ -73,8 +75,39 @@ impl Downloads {
         self.repin(&records)?;
         let fold = |sum: Reconciled, record| self.settled(record).map(|done| sum.with(done));
         let summary = records.into_iter().try_fold(Reconciled::default(), fold)?;
+        self.seen.trust();
         self.touched();
         Ok(summary)
+    }
+
+    /// Checks the files of every done record of every owner at each start, whether or not the queue
+    /// has work to run (`DOWN-C21`, #852), and answers how many lost a file: they are paused.
+    ///
+    /// It is for a thread that may block, and may run beside a run of the queue and any command: it
+    /// reads the records in pages and the metadata of the files with no lock held, deletes nothing,
+    /// and takes the lock of the writers only to look again at a record that seemed broken. Until it
+    /// is over every read of a done record checks its own files (`seen.rs`), so that no reader has
+    /// to wait for it.
+    ///
+    /// # Errors
+    /// [`DownloadError::Store`] when the records could not be read or written; the reads go on
+    /// checking their own files then.
+    pub fn check_files(&self) -> Result<u32, DownloadError> {
+        let lost = check_all(self)?;
+        self.seen.trust();
+        let changed = (lost > 0).then(|| self.touched());
+        changed.into_iter().for_each(drop);
+        Ok(lost)
+    }
+
+    /// Whether the files of a record that was read with no lock are lost, and pauses it when so. It
+    /// is read again under the lock: it may have been deleted, or downloaded again, since.
+    fn lose(&self, place: Place) -> Result<bool, StoreFailure> {
+        let _writing = self.writing();
+        let found = self.ports.records.done_from(place, 1)?;
+        let same = found.into_iter().find(|(found_at, _)| *found_at == place);
+        let paused = same.map(|(_, record)| self.settled(record)).transpose()?;
+        Ok(paused == Some(Effect::Paused))
     }
 
     /// Pins the cover of every book that has a record, with the key of the owner of the record; a
@@ -112,46 +145,42 @@ impl Downloads {
         settle(&*self.ports.records, record, &broken)
     }
 
-    /// The files of a done record that are not on disk with their stored length. Only a done
-    /// record is checked: the others have no complete file to lose.
+    /// [`broken`] over the files of the disk.
     pub(super) fn broken(&self, record: &Record) -> Vec<FileName> {
-        let length = |file: &FileRecord| self.ports.files.length(&record.chapter, &file.name);
-        let files = record.files.iter().filter(|_| record.state == State::Done);
-        files
-            .filter(|file| file.length.is_none() || length(file) != file.length)
-            .map(|file| file.name.clone())
-            .collect()
+        broken(&*self.ports.files, record)
     }
 }
 
-/// Stores the state the rule gives a record, when it is not the one it has. The files that are
-/// broken lose their stored length, so that planning again cannot take them for complete.
+/// Every done record, page by page: how many were paused.
+fn check_all(downloads: &Downloads) -> Result<u32, StoreFailure> {
+    let (mut lost, mut next) = (0_u32, Some(Place::default()));
+    while let Some(place) = next {
+        let page = downloads.ports.records.done_from(place, PAGE)?;
+        next = page.last().map(|(last, _)| last.next());
+        lost = lost.saturating_add(check_page(downloads, &page)?);
+    }
+    Ok(lost)
+}
+
+fn check_page(downloads: &Downloads, page: &[(Place, Record)]) -> Result<u32, StoreFailure> {
+    let suspect = |each: &&(Place, Record)| !downloads.broken(&each.1).is_empty();
+    page.iter().filter(suspect).try_fold(0_u32, |sum, each| {
+        let lost = downloads.lose(each.0)?;
+        Ok(sum.saturating_add(u32::from(lost)))
+    })
+}
+
+/// Stores the record as the rule leaves it, when that is not how it is.
 fn settle(
     records: &dyn Records,
     record: Record,
     broken: &[FileName],
 ) -> Result<Effect, StoreFailure> {
-    let files = if broken.is_empty() {
-        Integrity::Intact
-    } else {
-        Integrity::Broken
-    };
-    let (before, after) = (record.state, reconcile(record.state, files));
-    if before == after {
+    let before = record.state;
+    let after = repaired(record, broken);
+    if before == after.state {
         return Ok(Effect::Untouched);
     }
-    records.save(&Record {
-        state: after,
-        files: forgotten(record.files, broken),
-        ..record
-    })?;
-    Ok(effect(before, after))
-}
-
-fn forgotten(files: Vec<FileRecord>, broken: &[FileName]) -> Vec<FileRecord> {
-    let forget = |file: FileRecord| FileRecord {
-        length: file.length.filter(|_| !broken.contains(&file.name)),
-        ..file
-    };
-    files.into_iter().map(forget).collect()
+    records.save(&after)?;
+    Ok(effect(before, after.state))
 }

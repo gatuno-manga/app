@@ -7,9 +7,12 @@ mod auto;
 mod downloads;
 mod ended;
 mod engine;
+mod follow;
+mod gate;
 mod operations;
 mod reading;
 mod reconcile;
+mod seen;
 mod task;
 mod watch;
 

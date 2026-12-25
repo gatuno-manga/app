@@ -103,7 +103,7 @@ fn a_temporary_file_beside_the_pages_is_not_a_page() {
 }
 
 #[test]
-fn active_records_are_planned_again() {
+fn a_running_record_is_planned_again_and_a_held_one_stays_held() {
     let fixture = shelved();
     fixture.queue(&[1, 2]);
     fixture.report(1, Event::Started);
@@ -114,13 +114,13 @@ fn active_records_are_planned_again() {
         outcome,
         Reconciled {
             paused: 0,
-            planned_again: 2
+            planned_again: 1
         }
     );
     assert_eq!(state_of(&fixture, &chapter(1)), Some(State::QUEUED));
     assert_eq!(
         state_of(&fixture, &chapter(2)),
-        Some(State::Queued(Queued::Ready))
+        Some(State::Queued(Queued::Waiting(Waiting::UnmeteredNetwork)))
     );
 }
 

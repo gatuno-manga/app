@@ -14,10 +14,34 @@ use crate::domain::record::{Owner, Record};
 /// The future an async port call returns.
 pub type PortFuture<'port, T> = Pin<Box<dyn Future<Output = T> + Send + 'port>>;
 
+/// The place of a record in the queue of every owner, for a read in pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub struct Place(i64);
+
+impl Place {
+    /// The place `seq` names.
+    #[must_use]
+    pub const fn new(seq: i64) -> Self {
+        Self(seq)
+    }
+
+    /// The number of the place.
+    #[must_use]
+    pub const fn get(self) -> i64 {
+        self.0
+    }
+
+    /// The place after this one.
+    #[must_use]
+    pub const fn next(self) -> Self {
+        Self(self.0.saturating_add(1))
+    }
+}
+
 /// The records of the downloads.
 ///
-/// Every record is of one owner, and every read and write below, except [`Records::everyone`],
-/// sees only the records of the owner of the session now ([`Records::owner`]): another user's
+/// Every record is of one owner, and every read and write below, except [`Records::everyone`] and
+/// [`Records::done_from`], sees only the records of the owner of the session now ([`Records::owner`]): another user's
 /// queue is neither run nor counted nor read, and it is there again when that user is back.
 pub trait Records: Send + Sync + fmt::Debug {
     /// Who the session is now: the owner of the records the other calls see.
@@ -29,6 +53,13 @@ pub trait Records: Send + Sync + fmt::Debug {
     /// # Errors
     /// [`StoreFailure`] when the store could not answer.
     fn everyone(&self) -> Result<Vec<Record>, StoreFailure>;
+
+    /// At most `most` done records of every owner, from `place` on, in queue order: the check of the
+    /// files at start reads them in pages, so that it never holds the store for long.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn done_from(&self, place: Place, most: u32) -> Result<Vec<(Place, Record)>, StoreFailure>;
 
     /// The record of a chapter.
     ///
@@ -47,6 +78,13 @@ pub trait Records: Send + Sync + fmt::Debug {
     /// # Errors
     /// [`StoreFailure`] when the store could not answer.
     fn all(&self) -> Result<Vec<Record>, StoreFailure>;
+
+    /// The queued records that wait for a cause, in queue order. It is read at each change of the
+    /// network with no run live, so it does not go through the done ones.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn held(&self) -> Result<Vec<Record>, StoreFailure>;
 
     /// Writes the record whole, under its own owner, its files with it. A chapter keeps its place
     /// in the queue, and the record another owner has of it is left alone (#765).

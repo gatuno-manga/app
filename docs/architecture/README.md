@@ -977,13 +977,42 @@ and it blocks #496.
   `Pending` (a
   chapter ready or running: run now), `HeldByConnection` or `HeldByNetwork` (no
   chapter ready, one waits for the server or for the unmetered network its rule
-  asks for) or `Idle`. Held chapters do not keep a foreground service up: the
-  shell enqueues a second unique work with a WorkManager network constraint
-  (connected, or unmetered), which the system starts when the cause may have
-  passed (`DOWN-O3`, `DOWN-G3`); that run lets go of what it can and ends by
-  itself when nothing is ready. Every `QueueEnd` is mapped in the
+  asks for) or `Idle`. Held chapters do not keep a foreground service up; who
+  lets them go is the next item. Every `QueueEnd` is mapped in the
   Worker: after `SessionChanged` it runs the queue of whoever is there now, at
   once, and the rest succeed. `:device-tests` checks this against the system.
+- **What the downloads notice with no run live** (#852). A run gates the queue
+  while it lives; `Engine::follow`, which `ffi` starts with the object, does what
+  is left, under the same rules (`application/gate.rs`). It never runs the queue:
+  it only changes records, and the queue value then asks the shell for a run.
+  - *Held chapters, process alive* (`DOWN-C13`, `DOWN-O3`). It wakes on a change
+    of the server, the rules, the network or the user, and lets go of what may
+    go; it has no timer of its own, and the only probe is the one of `http`. A
+    chapter whose rule is relaxed while the server is away changes its cause and
+    is not ready in between. With no network at all the rule lets nothing go
+    (`Verdict::Undecided`), or a chapter would start each time mobile data drops.
+  - *Held chapters, process gone.* The shell keeps one unique work per cause:
+    `downloads-held` waits for a connection (`CONNECTED`, roaming included, since
+    the rules know only metered and unmetered) and `downloads-held-unmetered` for
+    an unmetered network (`UNMETERED`, the same capability `device` reads). No
+    constraint stands for the server, so the Worker of a held work that finds
+    the queue still held for its cause answers "retry": after 30 seconds, then
+    twice as long each time, up to 5 hours. A work in its backoff is kept when
+    the queue goes on and is held again, and is cancelled when the queue is idle.
+    At most one more waits behind one that runs.
+  - *No loop between held and starting.* The server seems to answer in a new
+    process until the first check, so with every chapter held both the run and
+    `follow` wait for that check (`Reach::settled`, one timeout at most), and the
+    reconcile of a run leaves a held chapter held. A short run that lets nothing
+    go changes no value, enqueues nothing and shows no notification: the summary
+    says how many chapters are held, and those do not count as active.
+  - *Lost files* (`DOWN-C21`). `Downloads::check_files` compares every done record
+    of every owner with the disk at each start, on a blocking thread, in pages of
+    50 records; it holds no lock while it reads the files, deletes nothing, and
+    looks at a record again under the lock of the writers before it pauses it, so
+    it can run beside a run, a delete or a download. Nothing waits for it: until
+    it is over each read of a done record checks the files of that record
+    (`application/seen.rs`), and a request acts on what the read showed.
 - **What the result notification counts** (`DOWN-C10`, #826). Rust counts the
   chapters that ended, done or failed, each once with its last end, and
   `run_queue` answers the text to show: nothing, N downloaded, or N of M

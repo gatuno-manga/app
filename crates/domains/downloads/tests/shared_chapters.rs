@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use gatuno_content::Content;
 use gatuno_downloads::adapters::MIGRATIONS;
 use gatuno_downloads::{
-    ByteCount, DiskFiles, Downloads, Event, Finished, Ledger, Owner, Ports, Record, Records,
+    ByteCount, DiskFiles, Downloads, Event, Finished, Ledger, Owner, Place, Ports, Record, Records,
     Request, Selection, State, StoreFailure, StoredLedger, StoredRecords,
 };
 use gatuno_store::{Database, Migration, MigrationSet, Migrations, Tier};
@@ -280,6 +280,10 @@ impl Records for Unreadable {
         broken.then_some(StoreFailure).map_or(Ok(all), Err)
     }
 
+    fn done_from(&self, place: Place, most: u32) -> Result<Vec<(Place, Record)>, StoreFailure> {
+        self.inner.done_from(place, most)
+    }
+
     fn get(&self, chapter: &gatuno_core::ChapterId) -> Result<Option<Record>, StoreFailure> {
         self.inner.get(chapter)
     }
@@ -290,6 +294,10 @@ impl Records for Unreadable {
 
     fn all(&self) -> Result<Vec<Record>, StoreFailure> {
         self.inner.all()
+    }
+
+    fn held(&self) -> Result<Vec<Record>, StoreFailure> {
+        self.inner.held()
     }
 
     fn save(&self, record: &Record) -> Result<(), StoreFailure> {

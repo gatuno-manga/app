@@ -1,0 +1,79 @@
+//! What holds a queued chapter back and what lets it go: the server and the rule of its book type.
+//! The run of the engine asks for its whole queue; with no run live, `follow.rs` asks for the
+//! chapters that are held.
+
+use crate::application::engine::Shared;
+use crate::domain::{Event, Link, Queued, Record, State, Terms, Verdict, Waiting};
+
+const BLOCK: Event = Event::Blocked(Waiting::Connection);
+const HOLD: Event = Event::Blocked(Waiting::UnmeteredNetwork);
+
+/// What the connection does to a chapter (`DOWN-O3`): with the server out of reach a chapter
+/// that is ready waits for it instead of starting to plan, and when it answers again the waiting
+/// ones go on. A chapter already running is left to its own tries: a request that finds the
+/// server gone ends it as waiting, and one that only timed out is tried again up to its limit,
+/// so that a flapping probe cannot restart its count for ever.
+///
+/// The rule of the book type (`DOWN-C13`) holds a chapter that is ready, or waits for the
+/// connection, while the network is not the unmetered one it asks for, and releases it when the
+/// rule or the network changes. The connection comes first: with the server out of reach the
+/// cause is the connection, whatever the rule says, and a chapter the rule lets go waits for the
+/// server without being ready in between. With no network at all the rule lets nothing go.
+const fn gated(state: State, server: Link, verdict: Verdict) -> Option<Event> {
+    match (state, server, verdict) {
+        (State::Queued(Queued::Ready), Link::Unreachable, _)
+        | (
+            State::Queued(Queued::Waiting(Waiting::UnmeteredNetwork)),
+            Link::Unreachable,
+            Verdict::Allow,
+        ) => Some(BLOCK),
+        (
+            State::Queued(Queued::Ready | Queued::Waiting(Waiting::Connection)),
+            Link::Reachable,
+            Verdict::Hold,
+        ) => Some(HOLD),
+        (
+            State::Queued(Queued::Waiting(Waiting::Connection)),
+            Link::Reachable,
+            Verdict::Allow | Verdict::Undecided,
+        )
+        | (
+            State::Queued(Queued::Waiting(Waiting::UnmeteredNetwork)),
+            Link::Reachable,
+            Verdict::Allow,
+        ) => Some(Event::Unblocked),
+        _ => None,
+    }
+}
+
+impl Shared {
+    /// Holds or lets go each chapter of `queue`.
+    pub(super) fn gate(&self, queue: &[Record], server: Link) {
+        let terms = self.gear.policy.current();
+        let due = queue
+            .iter()
+            .filter_map(|record| Some((&record.chapter, self.event_for(record, (server, terms))?)));
+        // An event the state refuses is of a chapter that was paused, deleted or let go meanwhile.
+        due.for_each(|(chapter, event)| self.downloads.report(chapter, event).map_or((), drop));
+    }
+
+    /// [`Shared::gate`] for the held chapters of the user of the session alone: a chapter that is
+    /// ready or running is of a run.
+    pub(super) fn gate_held(&self, server: Link) {
+        let held = self.downloads.ports.records.held();
+        self.gate(&held.unwrap_or_default(), server);
+    }
+
+    fn event_for(&self, record: &Record, (server, terms): (Link, Terms)) -> Option<Event> {
+        gated(record.state, server, self.verdict(terms, record))
+    }
+
+    /// What the rule of the book type says about a queued chapter; only a queued chapter is
+    /// asked, so a long queue of finished ones costs no lookup.
+    fn verdict(&self, terms: Terms, record: &Record) -> Verdict {
+        match record.state {
+            State::Queued(_) => terms.verdict(self.gear.kinds.book_type_of(&record.chapter)),
+            _ => Verdict::Allow,
+        }
+    }
+}

@@ -25,6 +25,10 @@ import kotlinx.coroutines.flow.firstOrNull
  * Activity is visible: from the background the system refuses it, expedited or not, and the run
  * is then an ordinary Worker, with its notification and the time limit of a job. WorkManager runs
  * a Worker that reached the limit again.
+ *
+ * The same Worker is the short run of a queue whose chapters are all held ([applyDownloadsSchedule]).
+ * Its tag says what for, and when the queue still waits for that after the run the work is tried
+ * again with the backoff: nothing tells the system that a server is back (#852).
  */
 internal class DownloadsWorker(
     context: Context,
@@ -37,13 +41,22 @@ internal class DownloadsWorker(
 
     private val notices = DownloadsNotices(context)
 
+    /** What the chapters wait for whose work this is, or null when it is not the work of held ones. */
+    private val waitsFor: Work? =
+        when {
+            HELD_WORK_NAME in tags -> Work.HELD_BY_CONNECTION
+            HELD_UNMETERED_WORK_NAME in tags -> Work.HELD_BY_NETWORK
+            else -> null
+        }
+
     override suspend fun getForegroundInfo(): ForegroundInfo = foregroundInfoOf(DownloadsText.Starting)
 
     override suspend fun doWork(core: Core): Result {
         // The system refuses a foreground start from the background; the work then runs as an
         // ordinary Worker, within its own time limit, and the next one resumes the queue.
-        // A Worker appended to one that ran the whole queue finds it idle and shows nothing.
-        if (core.downloads().queueWork().firstOrNull() != Work.IDLE) {
+        // A Worker appended to one that ran the whole queue finds it idle and shows nothing, and
+        // so does one whose chapters are all held: it may start none (#852).
+        if (core.downloads().queueWork().firstOrNull() == Work.PENDING) {
             try {
                 setForeground(foregroundInfoOf(DownloadsText.Starting))
             } catch (_: IllegalStateException) {
@@ -72,7 +85,7 @@ internal class DownloadsWorker(
             pending = pendingAfter(core, end)
         }
         // Still pending after the reruns, or a flow Rust closed before it emitted: hand it back.
-        return if (pending != false) Result.retry() else resultOf(end)
+        return if (pending != false || isStillHeld(core, end)) Result.retry() else resultOf(end)
     }
 
     /** Whether Rust has work after a run that ended with [end]; `null` when it closed the flow without saying. */
@@ -89,6 +102,18 @@ internal class DownloadsWorker(
                 .firstOrNull()
                 ?.let { it == Work.PENDING }
         }
+
+    /**
+     * Whether the work of held chapters has to come back: they still wait for the same cause, or
+     * another run is live, which may hold them again. When the cause is another one the shell has
+     * enqueued the work for that, and when nothing is left it cancels this one.
+     */
+    private suspend fun isStillHeld(
+        core: Core,
+        end: QueueEnd,
+    ): Boolean =
+        waitsFor != null &&
+            (end == QueueEnd.BUSY || core.downloads().queueWork().firstOrNull() == waitsFor)
 
     /**
      * One run. The system refuses the foreground start of a Worker that begins with the app in the
