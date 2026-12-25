@@ -69,6 +69,7 @@ struct Shelf {
     books: HashMap<ChapterId, BookId>,
     lists: HashMap<BookId, Vec<ChapterId>>,
     pending: HashSet<ChapterId>,
+    stated: Option<u32>,
     server: Server,
 }
 
@@ -105,6 +106,11 @@ impl Library {
     /// The server has not `chapter` ready.
     pub fn unready(&self, chapter: ChapterId) {
         locked(&self.shelf).pending.insert(chapter);
+    }
+
+    /// The server says every book has `total` chapters.
+    pub fn state(&self, total: u32) {
+        locked(&self.shelf).stated = Some(total);
     }
 
     /// Makes the server reachable or not.
@@ -159,6 +165,10 @@ impl Catalog for Library {
         cursor: Option<&'port str>,
     ) -> PortFuture<'port, Result<CatalogPage, CatalogError>> {
         Box::pin(std::future::ready(self.read(book, cursor)))
+    }
+
+    fn stated<'port>(&'port self, _: &'port BookId) -> PortFuture<'port, Option<u32>> {
+        Box::pin(std::future::ready(locked(&self.shelf).stated))
     }
 }
 

@@ -48,6 +48,27 @@ pub struct Listed {
     pub readiness: Readiness,
 }
 
+/// A chapter list of a whole book that is shorter than the book.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CutShort {
+    /// The chapters listed.
+    pub listed: u32,
+    /// The chapters the server says there are.
+    pub total: u32,
+}
+
+/// Whether the server gave fewer chapters than the `total` it states.
+///
+/// It gives at most 200 and says they are all (`gatuno-manga/api#111`). The count it states is of the language that has the most,
+/// so a whole list is never shorter. A count from the cache can be old: pass `None` for it.
+#[must_use]
+pub fn cut_short(listed: &[Listed], total: Option<u32>) -> Option<CutShort> {
+    let distinct: HashSet<_> = listed.iter().map(|each| &each.chapter).collect();
+    let listed = u32::try_from(distinct.len()).unwrap_or(u32::MAX);
+    let total = total.filter(|total| listed < *total)?;
+    Some(CutShort { listed, total })
+}
+
 /// Whether the chapters that existed when automatic download was turned on are recorded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Baseline {

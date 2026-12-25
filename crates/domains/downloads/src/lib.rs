@@ -77,6 +77,9 @@
 //! on foreground and when the server is reachable again; the periodic Worker asks through
 //! [`AutoDownload::check_within`].
 //!
+//! [`BookQueue`] downloads a whole book for a caller that shows no chapters, as the quick actions
+//! of a book card do (#611).
+//!
 //! The crate exports nothing over `UniFFI`.
 
 pub mod adapters;
@@ -89,15 +92,15 @@ pub use adapters::{
     StoredLedger, StoredRecords, sources_of,
 };
 pub use application::{
-    AlreadyRunning, Applied, Asking, AutoDownload, AutoPorts, Bulk, Cancelled, Changes, Downloads,
-    Drain, Drained, Ended, Engine, Following, Gear, Intent, Intents, Outcome, Ports, Reading,
-    Reconciled, STALE_AFTER, WORKER_BUDGET, Watch,
+    AlreadyRunning, Applied, Asking, AutoDownload, AutoPorts, BookOrder, BookQueue, BookQueued,
+    Bulk, Cancelled, Changes, Downloads, Drain, Drained, Ended, Engine, Following, Gear, Intent,
+    Intents, Outcome, Ports, Reading, Reconciled, STALE_AFTER, WORKER_BUDGET, Watch, WholeBook,
 };
 pub use domain::{Availability, Damage, Downloaded, DownloadedFile, Opened, StoredManifests};
 pub use domain::{
-    BATCH, Baseline, Decision, Known, Ledger, Listed, Listing, ListingError, Listings, Readiness,
-    Recorded, Setting, Signal, SignalWatch, Signals, Since, Standing, Standings, Tracked, Wanted,
-    decide,
+    BATCH, Baseline, CutShort, Decision, Known, Ledger, Listed, Listing, ListingError, Listings,
+    Readiness, Recorded, Setting, Signal, SignalWatch, Signals, Since, Standing, Standings,
+    Tracked, Wanted, cut_short, decide,
 };
 pub use domain::{Bearer, Kinds, Policy, PolicyWatch, Terms, Verdict};
 pub use domain::{
@@ -152,6 +155,14 @@ impl Downloads {
             files: Arc::new(DiskFiles::new(wiring.directory)),
             covers: wiring.covers,
         })
+    }
+}
+
+impl BookQueue {
+    /// Builds the queue of whole books over the downloads object and the session.
+    #[must_use]
+    pub fn build(downloads: Arc<Downloads>, session: Arc<Session>) -> Self {
+        Self::new(downloads, Arc::new(SessionScopes::new(session)))
     }
 }
 

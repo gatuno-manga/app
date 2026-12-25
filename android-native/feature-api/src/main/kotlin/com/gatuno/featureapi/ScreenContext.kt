@@ -12,10 +12,12 @@ import com.gatuno.core.ffi.Core
  * [Navigator.None] where there is no host.
  * @property pane where the host draws the screen (#594); [PanePlacement.Page] where there is no
  * list-detail layout.
+ * @property holds where the page says that it holds the ways out of it, with [HoldPage] (#866).
  */
 data class ScreenContext(
     val core: Core,
     val tabReselected: TabReselected = TabReselected.None,
     val navigator: Navigator = Navigator.None,
     val pane: PanePlacement = PanePlacement.Page,
+    val holds: PageHolds = PageHolds.None,
 )

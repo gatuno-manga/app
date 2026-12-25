@@ -9,7 +9,9 @@ use gatuno_core::{BookId, ChapterId};
 use crate::application::downloads::{Asking, Downloads, listed};
 use crate::application::intent::Intent;
 use crate::application::watch::Changes;
-use crate::domain::{Change, DownloadError, Listed, Owner, Record, Request, Selection};
+use crate::domain::{
+    Change, CutShort, DownloadError, Listed, Owner, Record, Request, Selection, cut_short,
+};
 
 /// What [`Downloads::apply_each`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -102,6 +104,11 @@ impl Downloads {
     /// [`DownloadError::Catalog`] otherwise.
     pub async fn listed(&self, book: &BookId) -> Result<Vec<Listed>, DownloadError> {
         listed(&*self.ports.catalog, book).await
+    }
+
+    /// Whether `listed` is shorter than the server says `book` is, asked for now.
+    pub(super) async fn shortage(&self, book: &BookId, listed: &[Listed]) -> Option<CutShort> {
+        cut_short(listed, self.ports.catalog.stated(book).await)
     }
 
     /// Every write to a record of any book and any user, from now on.

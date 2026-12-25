@@ -317,6 +317,10 @@ impl Catalog for Failing {
     ) -> PortFuture<'port, Result<CatalogPage, CatalogError>> {
         Box::pin(std::future::ready(Err(CatalogError::NeedsConnection)))
     }
+
+    fn stated<'port>(&'port self, _: &'port BookId) -> PortFuture<'port, Option<u32>> {
+        Box::pin(std::future::ready(None))
+    }
 }
 
 #[test]

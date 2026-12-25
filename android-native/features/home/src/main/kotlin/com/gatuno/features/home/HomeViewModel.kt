@@ -12,6 +12,7 @@ import com.gatuno.core.stream.WatchSink
 import com.gatuno.core.stream.globalState
 import com.gatuno.core.stream.profileSummary
 import com.gatuno.core.stream.watchFlow
+import com.gatuno.designsystem.book.BookActions
 import com.gatuno.featureapi.route.HomeRoute
 import com.gatuno.featureapi.screen.ScreenInputs
 import com.gatuno.featureapi.screen.ScreenViewModel
@@ -47,6 +48,9 @@ class HomeViewModel(
             .globalState()
             .map { it.connection }
             .held()
+
+    /** The quick actions of the book cards (#611). */
+    val bookActions: BookActions = BookActions(core, viewModelScope)
 
     /** Asks for what failed again; the object decides what that is. */
     fun retry() = home.command { it.retry() }

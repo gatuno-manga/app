@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="book_actions">Ações rápidas</string>
+    <string name="book_actions_open">Abrir</string>
+    <string name="book_actions_download">Baixar</string>
+    <string name="book_actions_needs_server">Precisa de conexão com o servidor</string>
+    <string name="book_actions_download_offline">Não foi possível baixar: é preciso conexão com o servidor.</string>
+    <string name="book_actions_download_incomplete">Nem todos os capítulos entraram na fila. Tente novamente.</string>
+    <string name="book_actions_download_cut_short">O servidor listou %1$d de %2$d capítulos, e esses estão na fila.</string>
+</resources>
