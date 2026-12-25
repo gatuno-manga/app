@@ -212,7 +212,7 @@ Foldables and multi-window fall into the same classes. The tablet frames live on
 - **Top bar.** The #169 variants of `App/Organism/Shell/Barra superior` work at tablet widths unchanged: the instance fills the content area beside the rail (the inner row and the search field are set to fill) and the actions stay at the right. No tablet variant was needed.
 - **Adaptive grids.** Book grids take their column count from a minimum card width of 160 dp with 16 dp gaps and 24 dp side padding: 4 columns at medium and 6 at expanded (cards of about 160 dp, cover 2:3). List cards (`Core/Molecule/Livro/Card` List) use a minimum width of 320 dp: 2 columns at medium and 3 at expanded. Phones keep 2 columns.
 - **Home.** The carousel (`Core/Organism/Home/Destaque`, variant Platform=Tablet) is capped at 360 dp tall instead of the 620 dp of the phone; its glass panel puts the cover and the text side by side. Book rows show 4 (medium) or 6 (expanded) cards.
-- **Book detail** (`/books/:id`). Medium: one column with a wide header (cover on the left, title, authors, action buttons and the continue button on the right), then tags, synopsis, tabs and the chapter list. Expanded: two panes, the cover and metadata panel (384 dp) on the left and the tabs with the chapter list on the right (chapter rows use the wide `Core/Molecule/Capítulo/Item` layout).
+- **Book detail** (`/books/:id`). Medium: one column with a wide header (cover on the left, title, authors, action buttons and the continue button on the right), then tags, synopsis, tabs and the chapter list. Expanded: two panes, the cover and metadata panel (384 dp) on the left and the tabs with the chapter list on the right (since #448 the chapter rows are the two-line `Core/Molecule/Capítulo/Item` Layout=Mobile at every size).
 - **Book detail options and tabs** (#230). One pattern for ⋮ on the book detail: the "Opções do livro" bottom sheet (`1025:5929`). The floating dropdown frame `903:928` is archived on page "Arquivo · Exploração redesign"; do not draw ⋮ as a popup menu. Only actions the app has go in the sheet (no Adicionar à Coleção until collections, #35, no Compartilhar). **Scrolling tabs:** a tab row that does not fit scrolls horizontally instead of clipping: tabs are start-aligned from the 16 dp page margin, the row bleeds to the right screen edge so the last visible tab is cut (a partial tab says it scrolls), and a 40 dp fade in `color/app-background` covers the right edge (frames `903:637` and `906:1075`, layer `fade (borda direita)`). Code rule: `TabBar(isScrollable: true, tabAlignment: TabAlignment.start)` whenever the labels may not fit, in Portuguese and English. The book detail has no tab row in code yet, so this is a rule for when it ships.
 - **Profile and settings** (`/settings`, the pushed screen "Perfil e configurações" opened from the avatar action in the top bar of every tab root; the tab it was opened from stays selected, Início in the frames). Medium: as on the phone, one column with `App/Organism/Shell/Barra superior` Stacked, and sub-pages are pushed. Expanded: list-detail, the settings list (400 dp) on the left and the sub-page on the right (profile, downloads, certificates, app lock, MFA). The first entry is selected on open (profile for signed-in users, Downloads for guests), so the detail pane is never empty. The "Solicitar livro" row pushes `/requests` instead of opening in the detail pane. The selected row has a `color/primary-15` fill. Code (#254): the routes do not change with the width, only the layout. `/settings` stays at its path and shows the default sub-page in the detail pane without redirecting (a redirect would trap back); a sub-page is a real route (`/settings/mfa`) that, on expanded, builds the list beside it instead of replacing it. Crossing 840 dp keeps the location. On expanded the rows swap the pane with `replace`, so back still returns to the tab the screen was opened from. The Figma list draws only the profile card, Geral (one switch and one row), Downloads, Solicitações, Certificados and Diagnósticos; the code list also keeps the theme picker, reading controls and server address inline, as on the phone (gap #315, no frame yet).
 - **Content widths.** Forms (sign in, sign up, welcome) are 480 dp wide at most, side padding included, and centered; text-heavy pages (settings sub-pages, certificates, synopsis) are 720 dp wide at most; grids and lists use the full width. A column narrower than its maximum fills the available width.
@@ -225,7 +225,7 @@ Spacing scale (same in every theme): `space/xs` 4, `space/sm` 8, `space/md` 12, 
 
 Part of #386. The shell and the screens it draws, at every window size class, in Dark and Light (Dracula, Slate and True-dark follow from the variable bindings; every fill, stroke and text style is bound to a variable or style, and every bar, rail, row, button, banner and dialog is an instance of the #387 components). Frames are in two sections: "Shell de navegação — barras, trilho, banner, erro, splash e inicialização (#388)" on page "04 · Telas Mobile (App)" (`1164:14533`, compact 390×844) and "Shell de navegação — trilho, banner, lista e detalhe, erro, splash e inicialização (#388)" on page "05 · Telas Tablet (App)" (`1165:17157`, medium 834×1194 and expanded 1194×834). Every frame is the whole window, drawn under the system bars (`App/Atom/Barra de status`, `App/Atom/Barra de gestos` overlays, 24 dp stand-in insets, see "System bars, edge to edge and immersive reading").
 
-**Window size classes and sizes.** Compose confirms the Material 3 cut-offs of "Window size classes and tablets": compact below 600 dp, medium 600 to 839 dp, expanded from 840 dp. The sizes are now Figma number variables in the collection `Gatuno / Tamanhos` (one mode, `Fixo`): `size/breakpoint-medium` 600, `size/breakpoint-expanded` 840, `size/rail` 80, `size/pane-list` 400 and `size/pane-detail-max` 720. `.impeccable/design.json` records them in `sizes` (with the `flutter.*` mapping until #390) and `windowSizeClasses` names the matching variables; `just design-tokens` (the Rust generator and `tools design check`) checks the sizes. The list pane of list-detail binds its width to `size/pane-list` and the detail pane its maximum width to `size/pane-detail-max`.
+**Window size classes and sizes.** Compose confirms the Material 3 cut-offs of "Window size classes and tablets": compact below 600 dp, medium 600 to 839 dp, expanded from 840 dp. The sizes are now Figma number variables in the collection `Gatuno / Tamanhos` (the same value in every mode; the modes Compacto, Médio and Expandido are described in "Book detail (#448)"): `size/breakpoint-medium` 600, `size/breakpoint-expanded` 840, `size/rail` 80, `size/pane-list` 400 and `size/pane-detail-max` 720. `.impeccable/design.json` records them in `sizes` (with the `flutter.*` mapping until #390) and `windowSizeClasses` names the matching variables; `just design-tokens` (the Rust generator and `tools design check`) checks the sizes. The list pane of list-detail binds its width to `size/pane-list` and the detail pane its maximum width to `size/pane-detail-max`.
 
 **Status bar icon brightness.** Dark and the other dark themes: Light icons (`sistema/icone-claro`); Light theme: Dark icons (`sistema/icone-escuro`); no hero, so no scrim. In the wide frames the icons sit at the right edge and the gesture indicator is centred: `App/Atom/Barra de status` and `App/Atom/Barra de gestos` got resize constraints (icons right, indicator centre) so the same instance serves every width.
 
@@ -262,10 +262,10 @@ Figma component library (page "02 · Componentes", node `857:6123`), mapped to c
 Every component in the Figma file is named `<Platform>/<Tier>/<Group>/<Name>` (decided in #264, part of #263). The code mapping below uses the full name.
 
 - **Platform**: `Core` (used by both the web and the app frames), `Web` (only web frames) or `App` (only app frames). Decided by frame usage; a generic primitive that only app frames use today (`Campo/Texto`, `Esqueleto`, `Diálogo/Confirmação`) is `App` until a web frame uses it, then it is renamed to `Core` (the node ID stays).
-- **Tier**: `Atom`, `Molecule`, `Organism` or `Template` (English, the same words as the code folders). Decided with the rules in `AGENTS.md` ("Deciding the tier"). There are no `Template` components yet.
+- **Tier**: `Atom`, `Molecule`, `Organism` or `Template` (English, the same words as the code folders). Decided with the rules in `AGENTS.md` ("Deciding the tier"). The first `Template` is `App/Template/Livro/Detalhe` (#448).
 - **Group/Name**: the name the component had before #264 (`Shell/Barra inferior`), unchanged, so it stays searchable. Icons and the logo follow the same scheme (`Core/Atom/Ícone/home`, `Core/Atom/Marca/Logo`) and stay where they were (page "01 · Padronizações" and the logo cell).
 - **Variant properties, values and component properties** are English, and the same concept has the same name in every set (`State`, `Type`, `Variant`, `Platform`, `Selected`, `Label`, `Title`, `Show ...`, `Yes`/`No`). Text in frames (labels users read) stays Portuguese.
-- **Page "02 · Componentes"** has the sections `Core`, `Web` and `App`, each with `Atoms`, `Molecules` and `Organisms` subsections (`Templates` appears with the first template). No node ID changed in the move.
+- **Page "02 · Componentes"** has the sections `Core`, `Web` and `App`, each with `Atoms`, `Molecules` and `Organisms` subsections (`App` also has `Templates`, since #448). No node ID changed in the move.
 
 The Components table below carries the platform and tier of each name. Wildcards (`*/*/Leitor/*`) mean "any platform and tier".
 
@@ -406,7 +406,10 @@ Variant values (old to new): `Aguardando conexão` → `Waiting for connection`,
 | `App/Molecule/Ordenação/Seletor` | App | Molecule | "Ordenar por:" label with the sort select; no phone frame uses it since #228 (the sort opens a sheet), the component stays for the web and tablet frames | `features/books/presentation/components/molecules/books_sort_action.dart` (a `PopupMenuButton` until #229 replaces it with the sort sheet) |
 | `App/Molecule/Configurações/Linha de tipo` | App | Molecule | Book type label above an `App/Molecule/Seletor segmentado` (download network per type) | `shared/components/molecules/app_labeled_segmented_button.dart` rows in `features/settings/presentation/views/download_settings_screen.dart` |
 | `App/Molecule/Página/Cabeçalho` | App | Molecule | Page header: one-line title or subtitle with an optional icon button | `features/library/presentation/views/library_screen.dart` (the latest reads screen has no code yet; no shared widget) |
-| `App/Organism/Livro/Cabeçalho` | App | Organism | Book detail header panel: cover, title, authors, chapter count and release, continue button, small actions | header of `features/books/presentation/views/book_details_screen.dart` (no shared widget yet) |
+| `App/Organism/Livro/Cabeçalho` | App | Organism | Book detail header: cover, title, authors, type, chapter count and release, continue button, small actions (Layout=Stacked/Wide, State=Default/Loading, #448) | header of `features/books/presentation/views/book_details_screen.dart` (no shared widget yet) |
+| `App/Template/Livro/Detalhe` | App | Template | The book detail screen: State as a variant, size and theme as modes (#448) | not built yet (#450) |
+| `App/Organism/Capítulos/Lista` | App | Organism | Tab, list controls and chapter rows of the book detail (#448) | not built yet (#450) |
+| `App/Molecule/Livro/Sobre` | App | Molecule | Tags and synopsis of a book (#448) | not built yet (#450) |
 | `App/Atom/Botão de ação flutuante` | App | Atom | Floating action button | raw `FloatingActionButton` in `features/certificates/presentation/components/templates/certificates_template.dart` (no shared widget yet) |
 | `App/Molecule/Certificado/Item` | App | Molecule | Certificate list row | `features/certificates/presentation/components/molecules/certificate_item_tile.dart` |
 | `Web/*/Avaliação/*`, `Core/*/Histórico/*` | Web, Core | any | Ratings, reading history | no code counterpart found |
@@ -900,6 +903,66 @@ Frames, section "Livros — /books · estados (#444)" on page "04 · Telas Mobil
 Frames, the same section on page "05 · Telas Tablet (App)" (`2411:18066`). Médio (834×1194): padrão `2411:18067`, rodapé carregando `2411:18272` and com falha `2411:18453`, lista `2411:18637`, filtros ativos `2411:18874`, folha de ordenação `2411:19124`, de opções de visualização `2411:19399`, de filtros `2411:19662`, carregando `2411:20048`, vazio `2411:20269`, erro `2411:20376`, offline com livros salvos `2411:20485`, offline nada salvo `2411:20703`. Expandido (1194×834): padrão `2411:20810`, rodapé carregando `2411:21029` and com falha `2411:21209`, lista `2411:21391`, filtros ativos `2411:21619`, folha de ordenação `2411:21871`, de opções de visualização `2411:22160`, folha lateral de filtros `2411:22437`, carregando `2411:22840`, vazio `2411:23077`, erro `2411:23182`, offline com livros salvos `2411:23287`, offline nada salvo `2411:23519`. The tablets leave out the covers layout, the search text, the states of the filter sheet, the other offline notes and Light, which follow the compact frames.
 
 Known gaps reported on #386 (no component was changed here, the frames work around them). New: `Core/Organism/Livros/Filtros avançados` has no authors group (a local card), no state for options that are not saved or failed to load (the tags group and the logic selects are hidden on the instance and local cards stand in), and its header and footer are not the ones the sheet uses; `App/Organism/Shell/Barra superior` Type=Root with search has no filled state of the search field and no clear action (the text is an override and the action a local frame over the field), and its hint is "Buscar livros"; there is no control-row component and no badge atom (local frames, as since #228); `App/Molecule/Rodapé de carregar mais` has no message or action label property and no variant for a note without an action (the paused note overrides its texts, the end-of-list note is a local text); `Core/Molecule/Livro/Card` Type=Cover has raw values (the scrim gradient of `info (sobre a capa)`, the title fill and the effect of the cover container); `Core/Atom/Filtro/Ativo` is 30 dp tall with a 12 dp close glyph and no 48 dp target. Already reported and worked around the same way: the sheet shell without a component (#414), the fixed cover height, the Skeleton and Image error states of `Core/Molecule/Livro/Card` (#440), the height of `App/Molecule/Rodapé de carregar mais` State=Failed (#440), the hidden button and swapped icon of `App/Molecule/Vista vazia` (#440), the first action of `App/Organism/Shell/Barra superior` (#410), the unbound label of `Core/Atom/Botão` Variant=Text (#405) and the clock of `App/Atom/Barra de status` (#401).
+
+### Book detail (#448)
+
+Issue #448, first pass. The screen is one component, `App/Template/Livro/Detalhe` (`2988:3126`), built from the components of the file. The frames on pages 04 and 05 hold an instance of it.
+
+**Modes and variants instead of duplicated screens.** This is the rule for every screen from here on:
+
+- **Size** is a mode of `Gatuno / Tamanhos`, set on the frame: Compacto (390×844), Médio (834×1194) or Expandido (1194×834).
+- **Theme** is a mode of `Gatuno / Tokens (código)`, set on the same frame.
+- **State** is a variant of the template (State=Default, Loading, Empty, Error, Offline).
+- A second drawing of a screen is right only for something none of the three can say, such as another scroll position.
+
+**Size modes.** `Gatuno / Tamanhos` had one mode, `Fixo`. It now has `Compacto`, `Médio` and `Expandido` too. The five older variables have the same value in every mode. The new ones describe the drawing, so they are not in `.impeccable/design.json` and the code gets no constant from them:
+
+| Variable | Fixo, Compacto | Médio | Expandido |
+|---|---|---|---|
+| `size/window-width` | 390 | 834 | 1194 |
+| `size/window-height` | 844 | 1194 | 834 |
+| `size/page-padding` | 16 | 24 | 24 |
+| `size/book-info` (header, tags and synopsis) | 358 | 706 | 384 |
+| `size/book-chapters` (chapter list) | 358 | 706 | 658 |
+| `layout/bottom-bar` (also the blurred hero and its scrim) | on | off | off |
+| `layout/rail` | off | on | on |
+| `layout/book-header-stacked` | on | off | on |
+| `layout/book-header-wide` | off | on | off |
+
+The two panes sit in a wrapping row: at Compacto and Médio they do not fit side by side, so the chapter list goes under the header; at Expandido they are the two panes. The header is two nested instances, one shown per mode, because Figma drops the text overrides of a nested instance when a variable changes its variant.
+
+**Components refined in place.** Node ids, names, variants and properties are kept; only the property ids of the header changed.
+
+| Component | Before | Now | Why |
+|---|---|---|---|
+| `Core/Molecule/Capítulo/Item` Layout=Mobile (`895:381`) | 84 dp; the download beside the reading icon on the second line; the title cut on one line; a read title in `color/text-secondary`; states Unread, Read, Selected | a list item of 72 dp or more; the download at the end in a 48 dp target; the title on up to two lines; the reading state as icon and text; a read title in `color/text` at 72%; new states Reading, Completed, Unavailable | 48 dp targets, the Material 3 list item, and a state that does not rest on an icon alone |
+| `App/Organism/Livro/Cabeçalho` (set `2987:31104`, the older component is Layout=Stacked, State=Default, `1125:9063`) | glass panel with 20 dp padding, 160×240 cover, no type | no panel, 200×300 cover, the type as a `Core/Atom/Tag`, authors and year in `color/text` at 72%; Layout=Wide and State=Loading; booleans Show actions, Show release, Show type | the header sits on the page as in a Material 3 detail screen, and `BOOK-C12` asks for the type |
+| `Core/Atom/Tag` Type=Sensitive (`895:207`) | label `color/lilac` | label `color/badge-sensitive-text` | 2.4:1 in Light, now 5.3:1 (6.2:1 or more in the other themes) |
+| `App/Molecule/Rodapé de carregar mais` State=Failed (`1161:1679`) | fixed 60 dp, the button overflowed | hugs its content, 109 dp | the gap reported in #440 and #444 |
+
+Layout=Default of the chapter row is the row of the web frames and did not change.
+
+**New components.** Frames repeated by hand on the book screens became `App/Molecule/Livro/Sobre` (`2987:31288`; tags and synopsis; State=Default/Loading) and `App/Organism/Capítulos/Lista` (`2987:31626`; tab, list controls and rows; State=Default/Loading/Empty/Error).
+
+**Categories.** Page "02 · Componentes" has the subsection `App · Templates` (`2987:31259`) with the first template. `App/Molecule/Lista/Indicador de atualização` moved from the page into `App · Molecules`. The tier of every other component the screen uses was checked and is right.
+
+**Tabs.** The screen uses `Core/Atom/Livro/Aba`. `App/Molecule/Abas` is another version of the same thing with exactly two tabs, used by the certificates frames only. The tab stays 40 dp tall, because a taller one is clipped in the tab rows of other frames; the row that holds it here is 48 dp, which is the touch target. The app has one tab, "Capítulos"; the scrolling rule of #230 applies when there are more (`2694:28358`).
+
+**States.**
+
+| State | What the screen shows |
+|---|---|
+| Default | the header, tags, synopsis, and the chapter list with one row of each reading state |
+| Loading | skeletons of the header, the tags and synopsis, and the chapter list |
+| Empty | a book with no chapter: no reading button (there is nothing to open) and "Este livro ainda não tem capítulos." under the tab |
+| Error (`BOOK-G5`, `BOOK-R3`, `BOOK-O7`) | `App/Molecule/Vista de erro` without Voltar, "Não foi possível carregar o livro." and "Tentar novamente"; the other failures differ only in the text |
+| Offline (`BOOK-G1`) | the saved book with `App/Molecule/Aviso/Banner offline` above the bottom bar, or at the foot of the content beside the rail |
+
+There is no sync control (`BOOK-G6`). The top bar shows its title only once the header has scrolled away. "Selecionar" and the download indicators are the slots of #461.
+
+**Frames.** Page 04, section "Livro — /books/:id · estados (#448)" (`2691:24832`): padrão `2691:24833`, carregando `2694:28436`, vazio `2988:54748`, erro `2988:54831` and offline `2988:54879` hold the template. The other twelve keep their own composition, with the shared header and rows: rolado até os capítulos `2693:25108`, carregando mais `2693:25448`, falha ao carregar mais `2693:25788`, título longo `2694:25907`, ordem crescente `2694:26403`, Light `2694:26727` and `2694:27047`, capa carregando `2694:27367`, capa com erro `2694:27426`, troca de ordem `2694:27751`, falha nos capítulos `2694:28068`, mais de uma aba `2694:28358`. Page 05, section "Livro — /books/:id" (`1104:9364`): médio `1104:9365` and expandido `1104:9629` hold the same instance in another mode; the other states were checked in both modes by switching the variant.
+
+**Known gaps.** The status bar icons do not follow a mode: in Light at Médio and Expandido, set Icons=Dark on the instance. Below 4.5:1 because of their tokens, and not changed here: the label of the primary button (2.4 to 2.5:1 in the four dark themes) and the selected tab in Light (4.3:1).
 
 States: only states drawn in Figma are specified. Figma defines the tokens `color/hover` and the `-10`/`-15`/`-40` tints for interaction states, but per-component state mapping has not been audited here, except for the base components of "Base components (#387)", which define the pressed, focused, disabled and loading treatments; do not invent pressed, disabled or focus treatments for any other component, flag them as missing instead.
 
