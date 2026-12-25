@@ -332,6 +332,28 @@ class MfaSettingsScreenTest {
         assertGone(R.string.authentication_mfa_confirming)
     }
 
+    private fun stopped(): Boolean = rule.runOnUiThread { fixture.holds.stop() }.also { rule.waitForIdle() }
+
+    private fun assertAnnounced(text: Int) =
+        rule.onNode(hasText(stringRes(text)) and (polite or hasAnyAncestor(polite))).assertExists()
+
+    @Test
+    fun `every way out is held while the set-up is confirmed and until the codes are saved, and says why`() {
+        show(MfaSettingsPhase.Setup)
+        assertFalse(stopped())
+
+        become(mfaSettings(MfaSettingsPhase.Setup, MfaSettingsActivity.CONFIRMING_SETUP))
+        assertTrue(stopped())
+        assertAnnounced(R.string.authentication_mfa_confirming)
+
+        become(mfaSettings(MfaSettingsPhase.BackupCodes))
+        assertTrue(stopped())
+        assertAnnounced(R.string.authentication_mfa_save_codes_first)
+
+        become(mfaSettings(enabled))
+        assertFalse(stopped())
+    }
+
     @Test
     fun `back from a set-up goes to the status, also after the app was left for the authenticator`() {
         show(MfaSettingsPhase.Setup)

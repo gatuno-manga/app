@@ -25,6 +25,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
 import com.gatuno.core.ffi.Destination
+import com.gatuno.featureapi.PageHolds
 import com.gatuno.featureapi.PanePlacement
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.TabReselected
@@ -46,10 +47,16 @@ internal fun SettingsListEntry(
     val route by remember(entry) { chosenPages(entry) }.collectAsState(chosenPage(entry))
     val chosen = route?.let(DestinationCodec::toDestination)
     val pages = rememberNavController()
-    val screens = rememberSettingsScreens(deps, shell, pages)
+    val holds = shell.holds.of(entry.id)
+    val screens = rememberSettingsScreens(deps, shell, SettingsPages(pages, holds))
     ClearClosedPage(chosen, pages)
+    val held = shell.holds.holds(entry.id)
+    // Before the pages at every width: what a page does on back comes first, also after a change of width.
+    val gesture = backToList(chosen, enabled = chosen != null && !shell.expanded && !held, onBack = shell::back)
     if (shell.expanded) {
         val page = chosen ?: shell.settingsDetail
+        // The default page that holds is as good as chosen: it stays when the default or the width changes.
+        LaunchedEffect(held, page) { if (held && page != null) choosePage(entry, DestinationCodec.toRoute(page)) }
         ListDetailPanes(
             shell = shell,
             shown = ShownDetail(entry.id, page),
@@ -57,7 +64,7 @@ internal fun SettingsListEntry(
             detail = { if (page != null) screens.detail(page, PanePlacement.DetailPane) },
         )
     } else {
-        OnePane(chosen, screens, shell::back)
+        OnePane(chosen, screens, gesture)
     }
 }
 
@@ -74,17 +81,13 @@ private fun ClearClosedPage(
     }
 }
 
-/** Below 840 dp: [chosen], else the list. During a back gesture [chosen] fades and the list shows through. */
+/** Below 840 dp: [chosen], else the list. During a back [gesture] [chosen] fades and the list shows through. */
 @Composable
 private fun OnePane(
     chosen: Destination?,
     screens: SettingsScreens,
-    onBack: () -> Unit,
+    gesture: Float?,
 ) {
-    var gesture by remember { mutableStateOf<Float?>(null) }
-    // Kept until the page is gone, so the page does not flash between the end of the gesture and that.
-    LaunchedEffect(chosen) { if (chosen == null) gesture = null }
-    if (chosen != null) BackToList(onProgress = { gesture = it }, onBack = onBack)
     Box(Modifier.fillMaxSize()) {
         if (chosen == null || gesture != null) {
             Box(Modifier.graphicsLayer { alpha = gesture ?: 1f }) { screens.list(PanePlacement.Page) }
@@ -97,27 +100,42 @@ private fun OnePane(
     }
 }
 
-/** Takes the system back before the `NavHost` around it, whose gesture would leave for the tab. */
+/**
+ * Takes the system back while [enabled], before the `NavHost` around it, whose gesture would leave
+ * for the tab. Answers how far the gesture is, or null while there is none.
+ */
 @Composable
-private fun BackToList(
-    onProgress: (Float?) -> Unit,
+private fun backToList(
+    chosen: Destination?,
+    enabled: Boolean,
     onBack: () -> Unit,
-) {
-    PredictiveBackHandler { events ->
+): Float? {
+    var gesture by remember { mutableStateOf<Float?>(null) }
+    // Kept until the page is gone, so the page does not flash between the end of the gesture and that.
+    LaunchedEffect(chosen) { if (chosen == null) gesture = null }
+    PredictiveBackHandler(enabled) { events ->
         try {
-            events.collect { onProgress(it.progress) }
+            events.collect { gesture = it.progress }
             onBack()
         } catch (cancelled: CancellationException) {
-            onProgress(null)
+            gesture = null
             throw cancelled
         }
     }
+    return gesture
 }
 
 /** The settings list and the page beside it, each drawn where the layout wants it. */
 private class SettingsScreens(
     val list: @Composable (PanePlacement) -> Unit,
     val detail: @Composable (Destination, PanePlacement) -> Unit,
+)
+
+/** The controller of the page beside the list, and what both hold with. */
+@Immutable
+private data class SettingsPages(
+    val controller: NavHostController,
+    val holds: PageHolds,
 )
 
 /**
@@ -128,7 +146,7 @@ private class SettingsScreens(
 private fun rememberSettingsScreens(
     deps: ShellDeps,
     shell: ShellController,
-    pages: NavHostController,
+    pages: SettingsPages,
 ): SettingsScreens {
     val saved = rememberSaveableStateHolder()
     return remember(deps, shell, pages) {
@@ -137,24 +155,25 @@ private fun rememberSettingsScreens(
             list =
                 movableContentOf { pane ->
                     saved.SaveableStateProvider(LIST_PANE_TAG) {
-                        hub?.invoke(ScreenContext(deps.core, TabReselected.None, shell, pane))
+                        hub?.invoke(ScreenContext(deps.core, TabReselected.None, shell, pane, pages.holds))
                     }
                 },
             detail =
                 movableContentOf { page, pane ->
                     saved.SaveableStateProvider(
                         DETAIL_PANE_TAG,
-                    ) { PaneScreen(deps, shell, PaneSpot(page, pane), pages) }
+                    ) { PaneScreen(deps, shell, PaneSpot(page, pane, pages.holds), pages.controller) }
                 },
         )
     }
 }
 
-/** What a [PaneScreen] shows, and in which pane. */
+/** What a [PaneScreen] shows, in which pane, and what it holds with. */
 @Immutable
 internal class PaneSpot(
     val destination: Destination,
     val placement: PanePlacement,
+    val holds: PageHolds,
 )
 
 /**
@@ -170,10 +189,11 @@ internal fun PaneScreen(
     spot: PaneSpot,
     controller: NavHostController = rememberNavController(),
 ) {
-    val placement by rememberUpdatedState(spot.placement)
+    val shown by rememberUpdatedState(spot)
     val route = DestinationCodec.toRoute(spot.destination)
     val first = remember { route }
-    val context = remember(deps, shell) { { ScreenContext(deps.core, TabReselected.None, shell, placement) } }
+    val context =
+        remember(deps, shell) { { ScreenContext(deps.core, TabReselected.None, shell, shown.placement, shown.holds) } }
     val graph: NavGraphBuilder.() -> Unit = remember(context) { { paneScreens(deps, context) } }
     NavHost(
         navController = controller,
