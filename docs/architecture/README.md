@@ -1089,7 +1089,9 @@ and it blocks #496.
   queued yet, and those chapters stay new for the next check (#864). The shell
   follows the value `subscribe_periodic_check` and schedules one unique periodic work every 6
   hours on a connected network while it is `Needed`, and cancels it when it is
-  `NotNeeded`. The rule of a book type is read from the cache of `content`, or
+  `NotNeeded`. WorkManager can lose the job of that work, so each time the app is
+  opened the shell updates the work, which makes the job anew and keeps its time
+  (#888). The rule of a book type is read from the cache of `content`, or
   from the record of the chapter when `content` does not have it.
 - **Download actions of the book details** (#464). They are commands of the
   screen object of `book-details`, which stores nothing of them. A command names
