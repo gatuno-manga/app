@@ -193,14 +193,18 @@ class FeaturedCarouselTest {
         assertSlide(2)
     }
 
+    private val services =
+        shadowOf(
+            ApplicationProvider
+                .getApplicationContext<Context>()
+                .getSystemService(AccessibilityManager::class.java),
+        )
+
+    private val switch =
+        AccessibilityServiceInfo().apply { flags = AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS }
+
     @Test
     fun `it stays while a switch is on and goes on when the person comes back without it`() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val services = shadowOf(context.getSystemService(AccessibilityManager::class.java))
-        val switch =
-            AccessibilityServiceInfo().apply {
-                flags = AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
-            }
         services.setEnabledAccessibilityServiceList(listOf(switch))
         show()
         assertStays()
@@ -212,6 +216,43 @@ class FeaturedCarouselTest {
         pass(SLACK)
         passOneStep()
         assertSlide(2)
+    }
+
+    @Test
+    fun `it stops when a switch is turned on over the home and goes on when it is turned off`() {
+        show()
+        pass(ADVANCE_INTERVAL_MS - 1_000)
+
+        services.setEnabledAccessibilityServiceList(listOf(AccessibilityServiceInfo(), switch))
+        pass(SLACK)
+        assertStays()
+
+        services.setEnabledAccessibilityServiceList(listOf(AccessibilityServiceInfo()))
+        pass(SLACK)
+        passOneStep()
+        assertSlide(2)
+    }
+
+    @Test
+    fun `it goes on when a service that needs no stop is turned on over the home`() {
+        show()
+
+        services.setEnabledAccessibilityServiceList(listOf(AccessibilityServiceInfo()))
+        pass(SLACK)
+        passOneStep()
+
+        assertSlide(2)
+    }
+
+    @Test
+    fun `it stops when a screen reader is turned on over the home`() {
+        show()
+        pass(ADVANCE_INTERVAL_MS - 1_000)
+
+        services.setTouchExplorationEnabled(true)
+        pass(SLACK)
+
+        assertStays()
     }
 
     @Test

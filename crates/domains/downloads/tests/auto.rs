@@ -59,6 +59,25 @@ fn turning_it_on_downloads_nothing_and_records_what_exists_as_seen() {
 }
 
 #[test]
+fn turned_on_with_the_server_away_the_next_check_records_what_exists_and_queues_nothing() {
+    run(async {
+        let rig = check();
+        let akira = numbered(1);
+        rig.publish(&akira, &[(1, READY), (2, READY)]);
+        rig.http.set_reachability(Reachability::Unreachable);
+        rig.auto.set(&akira, Setting::Enabled).await.expect("set");
+        assert_eq!(rig.auto.setting(&akira), Ok(Setting::Enabled));
+        assert!(rig.server.asked().is_empty());
+        rig.http.set_reachability(Reachability::Reachable);
+        assert_eq!(rig.auto.check_within(WORKER_BUDGET).await, Outcome::Done(0));
+        assert!(queued(&rig).is_empty());
+        rig.publish(&akira, &[(1, READY), (2, READY), (3, READY)]);
+        assert_eq!(rig.auto.check_within(WORKER_BUDGET).await, Outcome::Done(1));
+        assert_eq!(queued(&rig), vec![3]);
+    });
+}
+
+#[test]
 fn a_new_ready_chapter_is_queued_and_one_still_scraping_waits_for_the_next_check() {
     run(async {
         let rig = check();
@@ -362,6 +381,39 @@ fn a_stop_or_an_empty_budget_ends_the_check_before_it_reads() {
         );
         assert!(rig.server.asked().is_empty());
     });
+}
+
+async fn released(late: oneshot::Sender<()>, time: Duration) {
+    tokio::time::sleep(time).await;
+    drop(late);
+}
+
+/// The server takes `time` for the request that runs.
+fn slow(rig: &Check, time: Duration) -> impl Fn() + Send + Sync + use<> {
+    let server = Arc::clone(&rig.server);
+    move || {
+        let (late, gate) = oneshot::channel::<()>();
+        server.hold_until(gate);
+        tokio::spawn(released(late, time));
+    }
+}
+
+#[test]
+fn a_check_that_runs_out_of_its_budget_asks_for_no_more_books() {
+    assert_eq!(WORKER_BUDGET, Duration::from_mins(8));
+    block_on_paused(async {
+        let rig = check();
+        turn_on_many(&rig, 60);
+        once(&rig, slow(&rig, Duration::from_secs(2)));
+        let budget = Duration::from_secs(1);
+        assert_eq!(rig.auto.check_within(budget).await, Outcome::Stopped);
+        assert_eq!(rig.server.asked().len(), 1);
+        // The same check with the time it needs reads both batches.
+        once(&rig, slow(&rig, Duration::from_secs(2)));
+        assert_eq!(rig.auto.check_within(WORKER_BUDGET).await, Outcome::Done(0));
+        assert_eq!(rig.server.asked().len(), 3);
+    })
+    .expect("runtime");
 }
 
 #[test]

@@ -5,6 +5,8 @@
 
 pub mod common;
 
+use std::time::Duration;
+
 use gatuno_content::{
     Chapter, ChapterContent, ChapterKind, DocumentFormat, ImageMetadata, Manifest, PageImage,
     TextFormat, Unfinished,
@@ -123,6 +125,16 @@ fn a_file_fits_when_the_free_space_after_it_reaches_the_limit() {
     ));
     assert!(has_room(None, Some(ByteCount::new(u64::MAX)), &limits));
     assert_eq!(MIN_FREE, ByteCount::new(209_715_200));
+}
+
+/// The other tests shorten the waits; these are the ones of the app (`DOWN-C12`).
+#[test]
+fn the_limits_of_the_app_are_those_of_the_parity_row() {
+    let limits = Limits::default();
+    assert_eq!((limits.running, limits.planning), (4, 4));
+    assert_eq!((limits.manifest_retries, limits.file_tries), (3, 3));
+    assert_eq!(limits.manifest_receive, Duration::from_secs(30));
+    assert_eq!(limits.min_free, MIN_FREE);
 }
 
 fn chapter_of(content: ChapterContent) -> Manifest {

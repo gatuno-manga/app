@@ -149,6 +149,16 @@ class FeedbackMoleculesTest {
         rule.onNodeWithText("footer").assertIsDisplayed()
     }
 
+    /** Without the arrow the page has its own bar: both texts are live regions and there is no pane. */
+    @Test
+    fun offline_empty_view_without_an_arrow_announces_both_texts_and_is_no_pane() {
+        show { OfflineEmptyView({}) }
+        val live = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        rule.onNodeWithText(stringRes(R.string.offline_empty_title)).assert(live)
+        rule.onNodeWithText(stringRes(R.string.offline_empty_message)).assert(live)
+        rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle)).assertDoesNotExist()
+    }
+
     @Test
     fun offline_empty_view_back_arrow_calls_back() {
         var backs = 0

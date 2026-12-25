@@ -1,6 +1,7 @@
 package com.gatuno.features.browse.components.molecules
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.BrowseState
+import com.gatuno.designsystem.components.autoSizeDownToUnscaled
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.LocalGatunoColors
 import com.gatuno.features.browse.BooksCommand
@@ -90,6 +92,9 @@ private fun labelOf(
  * The sort as text. The sort button says it to a screen reader, so there this node says how many
  * books were [found] instead: it is empty while a new search loads, so each settled search is
  * announced once, and a next page, which changes no count, is not.
+ *
+ * It wraps to a second line, which the row has room for at font scale 1.0 and grows for at a larger
+ * one. A sort that does not fit even so (a long word in a narrow window) is drawn smaller.
  */
 @Composable
 private fun SortLabel(
@@ -98,18 +103,22 @@ private fun SortLabel(
     modifier: Modifier = Modifier,
 ) {
     val count = found?.let { pluralStringResource(R.plurals.browse_books_found, it, it) }
-    Text(
-        text = sort,
-        modifier =
-            modifier.clearAndSetSemantics {
-                liveRegion = LiveRegionMode.Polite
-                if (count != null) contentDescription = count
-            },
-        style = MaterialTheme.typography.labelMedium,
-        color = LocalGatunoColors.current.textSecondary,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-    )
+    val style = MaterialTheme.typography.labelMedium
+    Box(
+        modifier.clearAndSetSemantics {
+            liveRegion = LiveRegionMode.Polite
+            if (count != null) contentDescription = count
+        },
+    ) {
+        Text(
+            text = sort,
+            style = style,
+            color = LocalGatunoColors.current.textSecondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            autoSize = autoSizeDownToUnscaled(style),
+        )
+    }
 }
 
 /** The applied values as chips; a tap on one takes it out (`BOOK-C6`). */
