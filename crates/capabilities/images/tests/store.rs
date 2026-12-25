@@ -11,7 +11,9 @@ use std::sync::Arc;
 
 use gatuno_core::{BookId, ServerAddress};
 use gatuno_http::{Config, Http};
-use gatuno_images::{CoverError, Directories, ImageError, ImageResource, Images};
+use gatuno_images::{
+    CoverError, Directories, ImageError, ImageResource, Images, Pace, PageResource,
+};
 use gatuno_store::{Database, Migrations};
 use gatuno_testkit::wiremock::matchers::path;
 use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
@@ -56,7 +58,7 @@ fn url(source: &str) -> ImageResource {
     }
 }
 
-/// A client signed in on `server`, so a leak of credentials would show.
+/// A client signed in on `server`, so a request that carries the session would show.
 fn client(server: &str) -> Arc<Http> {
     let address = ServerAddress::new(server).expect("address");
     let session = signed_in_session(address.origin()).expect("session");
@@ -370,23 +372,78 @@ fn a_failed_status_is_a_miss_and_a_closed_port_is_unreachable() {
     });
 }
 
+/// Asks for a cover, another image and a page at `source`, and gives the store.
+async fn all_kinds(api: &HttpMock, source: &str) -> Rig {
+    let rig = Rig::new(api);
+    rig.images.path(cover(BOOK, source)).await.expect("cover");
+    rig.images.path(url(source)).await.expect("image");
+    for (pace, name) in [(Pace::Free, "free"), (Pace::Limited, "limited")] {
+        let page = PageResource {
+            resource_id: name.to_owned(),
+            source: source.to_owned(),
+            pace,
+        };
+        rig.images.page(page).await.expect("page");
+    }
+    rig
+}
+
+/// `api` got `count` requests for `route`, and none names the user or the device.
+async fn plain_requests(api: &HttpMock, (route, count): (&str, usize)) {
+    let seen = api.requests_to(route).await;
+    assert_eq!(seen.len(), count, "{route}");
+    let names = seen.iter().flat_map(|request| request.headers.keys());
+    let names: Vec<String> = names.map(ToString::to_string).collect();
+    assert!(names.iter().any(|name| name == "referer"));
+    for secret in ["authorization", "cookie", "x-device-id"] {
+        assert!(!names.iter().any(|name| name == secret), "{secret} sent");
+    }
+}
+
 #[test]
-fn another_host_gets_no_credentials() {
+fn an_image_of_the_server_is_fetched_without_the_session() {
+    scenario!(|api| {
+        serve(&api, "/a.png", image()).await;
+        all_kinds(&api, "/a.png").await;
+        plain_requests(&api, ("/a.png", 4)).await;
+        all_kinds(&api, &format!("{}/a.png", api.uri())).await;
+        plain_requests(&api, ("/a.png", 8)).await;
+    });
+}
+
+#[test]
+fn an_image_of_another_host_is_fetched_without_the_session() {
     scenario!(|api| {
         let other = HttpMock::start().await;
         serve(&other, "/a.png", image()).await;
+        all_kinds(&api, &format!("{}/a.png", other.uri())).await;
+        plain_requests(&other, ("/a.png", 4)).await;
+    });
+}
+
+#[test]
+fn every_hop_of_a_redirect_is_without_the_session() {
+    scenario!(|api| {
+        let other = HttpMock::start().await;
+        let moved = |target: String| ResponseTemplate::new(302).insert_header("location", target);
+        serve(&api, "/first", moved(format!("{}/second", other.uri()))).await;
+        serve(&other, "/second", moved(format!("{}/a.png", api.uri()))).await;
+        serve(&api, "/a.png", image()).await;
+        all_kinds(&api, "/first").await;
+        plain_requests(&api, ("/first", 4)).await;
+        plain_requests(&other, ("/second", 4)).await;
+        plain_requests(&api, ("/a.png", 4)).await;
+    });
+}
+
+#[test]
+fn a_401_for_an_image_is_a_miss_after_one_request() {
+    scenario!(|api| {
+        serve(&api, "/a.png", ResponseTemplate::new(401)).await;
         let rig = Rig::new(&api);
-        let source = format!("{}/a.png", other.uri());
-        rig.images.path(url(&source)).await.expect("stored");
-        let seen = other.server().received_requests().await.unwrap_or_default();
-        let names: Vec<String> = seen
-            .iter()
-            .flat_map(|request| request.headers.keys().map(ToString::to_string))
-            .collect();
-        assert!(names.iter().any(|name| name == "referer"));
-        for secret in ["authorization", "cookie", "x-device-id"] {
-            assert!(!names.iter().any(|name| name == secret), "{secret} sent");
-        }
+        let answer = rig.images.path(cover(BOOK, "/a.png")).await;
+        assert_eq!(answer, Err(ImageError::Miss));
+        assert_eq!(api.requests_without_probe().await.len(), 1);
     });
 }
 

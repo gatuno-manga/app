@@ -84,7 +84,7 @@ impl std::fmt::Debug for Rig {
 
 /// A reader over a server that has the book `AKIRA`.
 pub async fn rig() -> Rig {
-    rig_as(TestAuth::SignedOut).await
+    rig_as(TestAuth::SignedOut, "").await
 }
 
 /// The id of the signed-in user of [`rig_signed_in`].
@@ -92,21 +92,28 @@ pub const ADA: &str = "aaaaaaaa-0000-4000-8000-000000000001";
 
 /// As [`rig`], with a user signed in.
 pub async fn rig_signed_in() -> Rig {
+    rig_signed_in_under("").await
+}
+
+/// As [`rig_signed_in`], with the server under the base path `prefix`, such as `/api`.
+pub async fn rig_signed_in_under(prefix: &str) -> Rig {
     let user_id = UserId::new(ADA).expect("id");
-    rig_as(TestAuth::SignedIn {
+    let auth = TestAuth::SignedIn {
         user_id,
         roles: Vec::new(),
         expires_at: u64::MAX,
-    })
-    .await
+    };
+    rig_as(auth, prefix).await
 }
 
-async fn rig_as(auth: TestAuth) -> Rig {
+async fn rig_as(auth: TestAuth, prefix: &str) -> Rig {
     let api = HttpMock::start().await;
+    let health = format!("{prefix}/health/liveness");
+    serve(&api, &health, ResponseTemplate::new(200)).await;
     let book = json!({"data": book_json(), "meta": null, "links": null});
     serve(
         &api,
-        &format!("/books/{AKIRA}"),
+        &format!("{prefix}/books/{AKIRA}"),
         ResponseTemplate::new(200).set_body_json(&book),
     )
     .await;
@@ -118,7 +125,7 @@ async fn rig_as(auth: TestAuth) -> Rig {
     ];
     let database = Arc::new(in_memory_store(&sets).expect("store"));
     let (root, downloaded) = (TempDir::new().expect("dir"), TempDir::new().expect("dir"));
-    let uri = api.uri();
+    let uri = format!("{}{prefix}", api.uri());
     let rig = assemble(api, &uri, (database, root, downloaded, auth));
     rig.content
         .book_details(&gatuno_core::BookId::new(AKIRA).expect("id"))

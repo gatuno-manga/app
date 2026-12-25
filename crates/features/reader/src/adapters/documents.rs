@@ -2,7 +2,7 @@
 //!
 //! A document is one file the size of a book, so it does not go through the page cache of
 //! `images`, which refuses what is not an image and stops at 20 MiB. The file is fetched with
-//! the one HTTP client, streamed to a part file, checked against the first bytes of its format,
+//! the one HTTP client, without credentials (documents are in public storage), streamed to a part file, checked against the first bytes of its format,
 //! and renamed to `<key>.<format>`, where the key is the SHA-256 of the server origin and the
 //! source. Nothing of a refused, aborted or failed download stays. At most [`KEPT_FILES`] files
 //! stay, the least recently used leaving first. Like the page cache, it is read only while the
@@ -141,7 +141,13 @@ impl DiskDocuments {
         file: &Path,
     ) -> Result<(), DocumentFailure> {
         let url = target_of(&request.source);
-        let mut stream = self.http.get(&url).send_stream().await.map_err(refused)?;
+        let mut stream = self
+            .http
+            .get(&url)
+            .bare()
+            .send_stream()
+            .await
+            .map_err(refused)?;
         declared_within_limit(&stream, self.limit)?;
         // The guard removes the part file whenever this future ends before the rename: an
         // error, a deadline, or a drop by a cancelled caller.

@@ -7,7 +7,7 @@
 //! method.
 
 use crate::domain::link::{image_source, link_target};
-use crate::domain::model::{Block, Document, LinkTarget, ListKind, MAX_DEPTH, Span};
+use crate::domain::model::{Block, CodeLanguage, Document, LinkTarget, ListKind, MAX_DEPTH, Span};
 
 /// The kind of a node, to say which one an [`Event::End`] closes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,8 +66,8 @@ pub enum Opening<'src> {
     Heading(u8),
     /// A paragraph.
     Paragraph,
-    /// A block of code.
-    CodeBlock,
+    /// A block of code, with the name of its language as written.
+    CodeBlock(Option<&'src str>),
     /// Emphasis.
     Emphasis,
     /// Strong emphasis.
@@ -85,6 +85,8 @@ pub enum Event<'src> {
     Begin(Opening<'src>),
     /// Closes the innermost open node of this kind, and what is open inside it.
     End(Kind),
+    /// The language of the innermost open block of code, when it has neither one nor text yet.
+    Language(&'src str),
     /// Text, in the whitespace of its source.
     Text(&'src str),
     /// A forced line break.
@@ -110,6 +112,12 @@ struct ListFrame {
 }
 
 #[derive(Debug)]
+struct CodeFrame {
+    language: Option<CodeLanguage>,
+    text: String,
+}
+
+#[derive(Debug)]
 struct LeafFrame {
     kind: Kind,
     level: u8,
@@ -131,7 +139,7 @@ enum Frame {
     Quote(Vec<Block>),
     List(ListFrame),
     Leaf(LeafFrame),
-    Code(String),
+    Code(CodeFrame),
     Inline(InlineFrame),
 }
 
@@ -206,6 +214,7 @@ impl Builder {
         match event {
             Event::Begin(opening) => begin(self, opening),
             Event::End(kind) => end(self, kind),
+            Event::Language(name) => name_language(self, name),
             Event::Text(text) => add_text(self, text),
             Event::LineBreak => line_break(self),
             Event::Rule => rule(self),
@@ -237,7 +246,7 @@ fn begin(builder: &mut Builder, opening: Opening<'_>) {
         Opening::Item => begin_item(builder),
         Opening::Heading(level) => begin_leaf(builder, Kind::Heading, level.clamp(1, 6)),
         Opening::Paragraph => begin_leaf(builder, Kind::Paragraph, 0),
-        Opening::CodeBlock => begin_code(builder),
+        Opening::CodeBlock(language) => begin_code(builder, language),
         Opening::Emphasis => begin_inline(builder, Kind::Emphasis, None),
         Opening::Strong => begin_inline(builder, Kind::Strong, None),
         Opening::CodeSpan => begin_inline(builder, Kind::CodeSpan, None),
@@ -313,9 +322,27 @@ fn begin_leaf(builder: &mut Builder, kind: Kind, level: u8) {
     open(builder, Frame::Leaf(leaf), kind);
 }
 
-fn begin_code(builder: &mut Builder) {
+fn begin_code(builder: &mut Builder, language: Option<&str>) {
     close_leaf(builder);
-    open(builder, Frame::Code(String::new()), Kind::CodeBlock);
+    let code = CodeFrame {
+        language: language.and_then(CodeLanguage::new),
+        text: String::new(),
+    };
+    open(builder, Frame::Code(code), Kind::CodeBlock);
+}
+
+fn name_language(builder: &mut Builder, name: &str) {
+    if let Some(code) = open_code(builder).filter(|code| code.text.trim().is_empty()) {
+        code.language = code.language.take().or_else(|| CodeLanguage::new(name));
+    }
+}
+
+/// The block of code that text goes to, when the innermost level is one.
+fn open_code(builder: &mut Builder) -> Option<&mut CodeFrame> {
+    match real_top(builder) {
+        Some(Frame::Code(code)) => Some(code),
+        _ => None,
+    }
 }
 
 fn begin_inline(builder: &mut Builder, kind: Kind, target: Option<LinkTarget>) {
@@ -453,7 +480,7 @@ fn fold_frame(builder: &mut Builder, frame: Frame) {
         Frame::Quote(blocks) => fold_quote(builder, blocks),
         Frame::List(list) => fold_list(builder, list),
         Frame::Leaf(leaf) => fold_leaf(builder, leaf),
-        Frame::Code(text) => fold_code(builder, &text),
+        Frame::Code(code) => fold_code(builder, code),
         Frame::Inline(inline) => fold_inline(builder, inline),
     }
 }
@@ -495,12 +522,14 @@ fn fold_leaf(builder: &mut Builder, mut leaf: LeafFrame) {
     fold_block(builder, block);
 }
 
-fn fold_code(builder: &mut Builder, text: &str) {
-    let text = text.strip_suffix('\n').unwrap_or(text);
+fn fold_code(builder: &mut Builder, code: CodeFrame) {
+    let CodeFrame { language, text } = code;
+    let text = text.strip_suffix('\n').unwrap_or(&text);
     if !text.is_empty() {
         fold_block(
             builder,
             Block::Code {
+                language,
                 text: text.to_owned(),
             },
         );
@@ -556,8 +585,8 @@ fn place_image(builder: &mut Builder, source: crate::domain::ImageSource, alt: &
 }
 
 fn line_break(builder: &mut Builder) {
-    if let Some(Frame::Code(text)) = real_top(builder) {
-        text.push('\n');
+    if let Some(code) = open_code(builder) {
+        code.text.push('\n');
         return;
     }
     ensure_leaf(builder);
@@ -581,8 +610,8 @@ fn add_text(builder: &mut Builder, text: &str) {
 }
 
 fn write_text(builder: &mut Builder, text: &str) {
-    if let Some(Frame::Code(code)) = real_top(builder) {
-        code.push_str(text);
+    if let Some(code) = open_code(builder) {
+        code.text.push_str(text);
         return;
     }
     let mode = if is_open(builder, Kind::CodeSpan) {
