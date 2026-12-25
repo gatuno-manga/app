@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.gatuno.designsystem.components.molecules.AppNavItem
 import com.gatuno.designsystem.components.molecules.AppNavState
@@ -32,6 +34,7 @@ private val RailLabelInset = 4.dp
 /**
  * The bottom bar for windows below 600 dp (`HOME-C13`): [NavItemExtent] high, plus the gesture
  * inset below it. The tabs share the width equally.
+ * A screen reader reads the bar as one group, as it does the rail.
  */
 @Composable
 fun AppBottomNavigationBar(
@@ -42,6 +45,7 @@ fun AppBottomNavigationBar(
     Column(
         modifier =
             modifier
+                .semantics { isTraversalGroup = true }
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.background)
                 .windowInsetsPadding(WindowInsets.navigationBars),
@@ -74,6 +78,7 @@ fun AppNavigationRail(
     Column(
         modifier =
             modifier
+                .semantics { isTraversalGroup = true }
                 .fillMaxHeight()
                 .background(MaterialTheme.colorScheme.background)
                 .windowInsetsPadding(windowInsets)
