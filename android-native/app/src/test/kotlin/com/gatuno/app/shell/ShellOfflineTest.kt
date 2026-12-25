@@ -51,6 +51,21 @@ internal class ShellOfflineTest : ShellTest() {
     }
 
     @Test
+    fun the_banner_follows_a_change_told_while_a_screen_outside_the_tabs_covers_them() {
+        show()
+        open("Home", Destination.SignIn(null))
+        tellGlobal(GLOBAL.copy(connection = Connection.OFFLINE))
+        back()
+        banner.assertIsDisplayed()
+
+        open("Home", Destination.SignIn(null))
+        tellGlobal(GLOBAL)
+        back()
+        compose.mainClock.advanceTimeBy(1_000)
+        banner.assertDoesNotExist()
+    }
+
+    @Test
     fun the_banner_is_a_polite_live_region() {
         show()
         tellGlobal(GLOBAL.copy(connection = Connection.OFFLINE))

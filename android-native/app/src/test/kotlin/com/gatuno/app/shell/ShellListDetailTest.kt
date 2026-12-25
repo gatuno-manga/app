@@ -1,9 +1,16 @@
 package com.gatuno.app.shell
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
@@ -12,10 +19,18 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.gatuno.core.ffi.Cover
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.ErrorCode
+import com.gatuno.core.ffi.ServerChange
+import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -201,5 +216,199 @@ internal class ShellListDetailTest : ShellTest() {
         show(900.dp)
         screen("Home").assertIsDisplayed()
         compose.onNodeWithTag(LIST_PANE_TAG).assertDoesNotExist()
+    }
+
+    private fun tapRow(name: String) {
+        compose.onNodeWithText("row $name").performClick()
+        compose.waitForIdle()
+    }
+
+    private fun scroll(name: String) {
+        compose.onNodeWithTag("list $name").performScrollToIndex(LINE)
+        compose.waitForIdle()
+    }
+
+    private fun assertScrolled(name: String) = compose.onNodeWithText("line $name $LINE").assertIsDisplayed()
+
+    @Test
+    fun a_row_tap_after_the_window_widened_mid_stack_leaves_only_the_tab_under_the_panes() {
+        show(800.dp)
+        openSettings()
+        open("SettingsHub", Destination.Profile)
+        resize(900.dp)
+
+        tapRow("AppLock")
+
+        screen("AppLock").assertIsDisplayed()
+        screen("Profile").assertDoesNotExist()
+        compose.onNodeWithText("row AppLock").assertIsSelected()
+        back()
+        screen("Home").assertIsDisplayed()
+        screen("SettingsHub").assertDoesNotExist()
+    }
+
+    @Test
+    fun a_row_tap_keeps_the_scroll_and_the_view_model_of_the_list_and_clears_those_of_the_old_page() {
+        show(900.dp)
+        openSettings()
+        scroll("SettingsHub")
+        compose.onNodeWithText("inc SettingsHub").performClick()
+
+        tapRow("Profile")
+        tapRow("AppLock")
+
+        assertScrolled("SettingsHub")
+        compose.onNodeWithText("count SettingsHub 1").assertIsDisplayed()
+        val screens = fixture.screens
+        assertEquals(1, screens.created.count { it == "SettingsHub" })
+        assertEquals(listOf("DownloadRules", "Profile"), screens.cleared)
+        back()
+        assertEquals(setOf("SettingsHub", "AppLock"), screens.cleared.drop(2).toSet())
+    }
+
+    @Test
+    fun a_page_opened_from_another_screen_shows_beside_the_list_and_back_returns_to_that_screen() {
+        show(900.dp)
+        open("Home", Destination.BookDetails(BOOK))
+        open("BookDetails 0", Destination.Profile)
+        screen("Profile").assertIsDisplayed()
+        screen("SettingsHub").assertIsDisplayed()
+
+        back()
+        screen("BookDetails 0").assertIsDisplayed()
+    }
+
+    @Test
+    fun a_chosen_page_and_the_list_keep_what_the_user_left_when_the_width_crosses_840dp() {
+        show(900.dp)
+        openSettings()
+        tapRow("Profile")
+        scroll("SettingsHub")
+        compose.onNodeWithTag("field Profile").performTextInput("typed")
+
+        resize(800.dp)
+        compose.onNodeWithText("typed").assertIsDisplayed()
+        compose.onNodeWithText("pane Profile Page").assertIsDisplayed()
+        resize(900.dp)
+
+        compose.onNodeWithText("typed").assertIsDisplayed()
+        assertScrolled("SettingsHub")
+        assertEquals(1, fixture.screens.created.count { it == "SettingsHub" })
+    }
+
+    @Test
+    fun a_signed_in_only_page_chosen_in_the_list_leaves_with_the_session() {
+        show(900.dp)
+        openSettings()
+        tapRow("Profile")
+
+        tell(NAV.copy(standing = SIGNED_OUT))
+
+        screen("Profile").assertDoesNotExist()
+        screen("SettingsHub").assertIsDisplayed()
+        compose.onNodeWithText("row DownloadRules").assertIsSelected()
+        back()
+        screen("Home").assertIsDisplayed()
+    }
+
+    @Test
+    fun a_page_chosen_in_a_tab_that_is_not_shown_leaves_with_the_session_and_gets_no_landing() {
+        show(900.dp)
+        openSettings()
+        tapRow("Profile")
+        tapTab("Library")
+
+        tell(NAV.copy(standing = SIGNED_OUT))
+        tapTab("Home")
+
+        screen("Home").assertIsDisplayed()
+        screen("SettingsHub").assertDoesNotExist()
+    }
+
+    @Test
+    fun focus_moves_into_the_detail_when_a_row_is_tapped_and_only_then() {
+        show(900.dp)
+        openSettings()
+        val pane = compose.onNodeWithTag(DETAIL_PANE_TAG)
+        pane.assertIsNotFocused()
+
+        tapRow("AppLock")
+        pane.assertIsFocused().assertContentDescriptionEquals("App lock")
+
+        // Leaving and coming back is a first composition again.
+        back()
+        openSettings()
+        pane.assertIsNotFocused()
+    }
+
+    @Test
+    fun the_title_of_the_detail_pane_is_the_name_of_its_page_and_the_bar_keeps_the_name_of_the_list() {
+        show(900.dp)
+        openSettings()
+        compose.onNode(hasPaneTitle("Download network")).assertExists()
+
+        tapRow("Profile")
+
+        compose.onNode(hasPaneTitle("My Profile")).assertExists()
+        compose.onNodeWithText("Profile and settings").assertIsDisplayed()
+    }
+
+    private fun hasPaneTitle(title: String) = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, title)
+
+    @Test
+    fun a_cover_hides_both_panes_and_the_chosen_page_is_there_when_it_goes() {
+        show(840.dp)
+        openSettings()
+        tapRow("AppLock")
+        val covers: List<Pair<() -> Unit, () -> Unit>> =
+            listOf(
+                { tell(NAV.copy(cover = Cover.LOCKED)) } to { tell(NAV) },
+                { tellGlobal(GLOBAL.copy(fatal = ErrorCode.Tls())) } to { tellGlobal(GLOBAL) },
+                { tell(NAV.copy(serverChange = ServerChange.CHANGING)) } to { tell(NAV) },
+            )
+
+        for ((cover, uncover) in covers) {
+            cover()
+            screen("SettingsHub").assertDoesNotExist()
+            screen("AppLock").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Back").assertDoesNotExist()
+
+            uncover()
+            screen("AppLock").assertIsDisplayed()
+            compose.onNodeWithText("row AppLock").assertIsSelected()
+        }
+    }
+
+    @Test
+    fun the_chosen_page_and_both_scroll_positions_survive_process_death() {
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            // A new process has no ViewModel of the old one: only the saved state comes back.
+            val owner = remember { FreshViewModels() }
+            CompositionLocalProvider(LocalViewModelStoreOwner provides owner) { fixture.Shell(900.dp) }
+        }
+        compose.waitForIdle()
+        openSettings()
+        tapRow("AppLock")
+        scroll("SettingsHub")
+        scroll("AppLock")
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.waitForIdle()
+
+        assertScrolled("SettingsHub")
+        assertScrolled("AppLock")
+        compose.onNodeWithText("row AppLock").assertIsSelected()
+        assertEquals(2, fixture.screens.created.count { it == "AppLock" })
+        back()
+        screen("Home").assertIsDisplayed()
+    }
+
+    private class FreshViewModels : ViewModelStoreOwner {
+        override val viewModelStore = ViewModelStore()
+    }
+
+    private companion object {
+        const val LINE = 30
     }
 }

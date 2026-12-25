@@ -33,7 +33,7 @@ All routes are relative to a tab root and mounted in every tab branch (pushed th
 - [x] **SET-R4** `settings/mfa`: redirects to `/auth/signin` when unauthenticated. Source: `lib/features/settings/settings_router.dart:83` Ticked by #732.
 - [x] **SET-R5** `settings/profile`: edit own profile, redirects to `/auth/signin` when unauthenticated. Source: `lib/features/settings/settings_router.dart:90` Ticked by #732.
 - [ ] **SET-R6** `settings/certificates`: certificates list, no guard. Source: `lib/features/settings/settings_router.dart:99`
-- [x] **SET-R7** On expanded width a sub-page row replaces the route (back leaves for the originating tab); on phone it pushes. Source: `lib/features/settings/presentation/views/settings_screen.dart:40` Ticked by #594.
+- [x] **SET-R7** On expanded width a sub-page row replaces the route (back leaves for the originating tab); on phone it pushes. Amended by #788: a row tap on expanded width also drops the settings pages pushed before the window widened, so back leaves for the originating tab there too; v0.4.1 replaces the top page only and goes back to the list. Source: `lib/features/settings/presentation/views/settings_screen.dart:40` Ticked by #594.
 
 ## Offline behaviour
 
