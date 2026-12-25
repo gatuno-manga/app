@@ -138,6 +138,20 @@ impl StoredRecords {
         drop(connection);
         found.map_err(|cause| failed(&cause))
     }
+
+    /// Whether a record matches `condition`, without reading any.
+    fn any(&self, condition: &str, keys: &[&str]) -> Result<bool, StoreFailure> {
+        let sql = format!("SELECT EXISTS (SELECT 1 FROM downloads_chapters WHERE {condition})");
+        let connection = self.database.connection();
+        let found = exists(&connection, &sql, keys);
+        drop(connection);
+        found.map_err(|cause| failed(&cause))
+    }
+}
+
+fn exists(connection: &Connection, sql: &str, keys: &[&str]) -> rusqlite::Result<bool> {
+    let mut statement = connection.prepare_cached(sql)?;
+    statement.query_row(rusqlite::params_from_iter(keys), |row| row.get(0))
 }
 
 const SELECT: &str = "SELECT chapter_id, book_id, state, waiting, failure, files_finished, \
@@ -304,5 +318,23 @@ impl Records for StoredRecords {
         let removed = connection.execute(sql, [chapter.as_str(), owner.as_text()]);
         drop(connection);
         removed.map(drop).map_err(|cause| failed(&cause))
+    }
+
+    fn is_held(&self, chapter: &ChapterId) -> Result<bool, StoreFailure> {
+        self.any("chapter_id = ?1", &[chapter.as_str()])
+    }
+
+    fn has_book(&self, book: &BookId) -> Result<bool, StoreFailure> {
+        let owner = self.owner();
+        let keys = [book.as_str(), owner.as_text()];
+        self.any("book_id = ?1 AND owner = ?2", &keys)
+    }
+
+    fn is_active(&self) -> Result<bool, StoreFailure> {
+        let owner = self.owner();
+        self.any(
+            "owner = ?1 AND state IN ('queued', 'running')",
+            &[owner.as_text()],
+        )
     }
 }

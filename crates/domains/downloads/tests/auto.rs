@@ -59,6 +59,25 @@ fn turning_it_on_downloads_nothing_and_records_what_exists_as_seen() {
 }
 
 #[test]
+fn the_value_of_a_book_is_watched_and_a_change_of_another_book_is_not_told() {
+    run(async {
+        let rig = check();
+        let (akira, berserk) = (numbered(1), numbered(2));
+        let mut watch = rig.auto.watch_setting(&akira);
+        assert_eq!(watch.current(), Setting::Disabled);
+        rig.auto.set(&berserk, Setting::Enabled).await.expect("set");
+        rig.auto.set(&akira, Setting::Enabled).await.expect("set");
+        assert_eq!(watch.changed().await, Some(Setting::Enabled));
+        rig.auto
+            .set(&berserk, Setting::Disabled)
+            .await
+            .expect("set");
+        rig.auto.set(&akira, Setting::Disabled).await.expect("set");
+        assert_eq!(watch.changed().await, Some(Setting::Disabled));
+    });
+}
+
+#[test]
 fn a_new_ready_chapter_is_queued_and_one_still_scraping_waits_for_the_next_check() {
     run(async {
         let rig = check();

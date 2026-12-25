@@ -160,7 +160,7 @@ impl Downloads {
     /// # Errors
     /// As [`Downloads::apply`].
     pub async fn pause_active(&self) -> Result<Applied, DownloadError> {
-        let active = self.queue()?.into_iter().filter(is_active);
+        let active = self.queue()?.into_iter().filter(Record::is_active);
         let chapters = active.map(|record| record.chapter).collect();
         self.apply(Request::Pause, &Selection::Chapters(chapters))
             .await
@@ -187,6 +187,20 @@ impl Downloads {
     }
 
     fn apply_one(&self, asked: Request, chapter: &ChapterId) -> Result<Change, DownloadError> {
+        let change = self.change_one(asked, chapter)?;
+        match change {
+            Change::Keep => (),
+            _ => self.touched(),
+        }
+        Ok(change)
+    }
+
+    /// Applies the request to one chapter and tells no watcher.
+    pub(super) fn change_one(
+        &self,
+        asked: Request,
+        chapter: &ChapterId,
+    ) -> Result<Change, DownloadError> {
         let _writing = self.writing();
         let current = self.ports.records.get(chapter)?;
         let change = request(current.as_ref().map(|record| record.state), asked);
@@ -200,9 +214,8 @@ impl Downloads {
                 state,
             )?,
             Change::Remove => self.remove(chapter, current)?,
-            Change::Keep => return Ok(change),
+            Change::Keep => (),
         }
-        self.touched();
         Ok(change)
     }
 
@@ -236,8 +249,7 @@ impl Downloads {
     /// Whether a chapter is queued, held or running; a store that cannot answer says yes, so that
     /// nothing is told or dropped on a guess.
     fn is_active(&self) -> bool {
-        let all = self.ports.records.all();
-        all.map_or(true, |records| records.iter().any(is_active))
+        self.ports.records.is_active().unwrap_or(true)
     }
 
     /// What the run ended, for the engine as it returns: none while the queue still has a chapter
@@ -413,8 +425,7 @@ impl Downloads {
     /// Whether any owner has a record of the chapter; a store that cannot answer says yes, so
     /// that no file is deleted on a guess.
     pub(super) fn held_by_anyone(&self, chapter: &ChapterId) -> bool {
-        let everyone = self.ports.records.everyone();
-        everyone.map_or(true, |all| has(&all, chapter))
+        self.ports.records.is_held(chapter).unwrap_or(true)
     }
 
     /// The state of a chapter, `None` when it is not downloaded.
@@ -606,7 +617,10 @@ impl Paging {
 }
 
 /// Every chapter of the book the server lists, page by page.
-async fn listed(catalog: &dyn Catalog, book: &BookId) -> Result<Vec<ChapterId>, DownloadError> {
+pub(super) async fn listed(
+    catalog: &dyn Catalog,
+    book: &BookId,
+) -> Result<Vec<ChapterId>, DownloadError> {
     let mut paging = Paging::default();
     while !paging.read() {
         let page = catalog.page(book, paging.cursor()).await?;
@@ -623,7 +637,7 @@ fn recorded(records: &dyn Records, book: &BookId) -> Result<Vec<ChapterId>, Down
 
 /// Unpins the cover of a book when its last download is gone.
 fn release(ports: &Ports, book: &BookId) -> Result<(), DownloadError> {
-    if ports.records.of_book(book)?.is_empty() {
+    if !ports.records.has_book(book)? {
         let key = pin_key(&ports.records.owner());
         ports.covers.unpin(book, &key).map_err(|_| StoreFailure)?;
     }
@@ -650,15 +664,6 @@ fn chapter_reader(records: Arc<dyn Records>, chapter: ChapterId) -> Reader<Optio
         let found = records.get(&chapter).ok()?;
         Some(found.map(|record| record.state))
     })
-}
-
-/// Whether a record of the chapter is among `records`.
-fn has(records: &[Record], chapter: &ChapterId) -> bool {
-    records.iter().any(|record| record.chapter == *chapter)
-}
-
-const fn is_active(record: &Record) -> bool {
-    matches!(record.state, State::Queued(_) | State::Running(_))
 }
 
 fn states_of(records: Vec<Record>) -> Vec<(ChapterId, State)> {

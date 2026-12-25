@@ -60,6 +60,33 @@ pub trait Records: Send + Sync + fmt::Debug {
     /// # Errors
     /// [`StoreFailure`] when the store could not remove it.
     fn remove(&self, chapter: &ChapterId) -> Result<(), StoreFailure>;
+
+    /// Whether any owner has a record of `chapter`. Asked for every chapter that is deleted, so
+    /// the store answers it without reading the records.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn is_held(&self, chapter: &ChapterId) -> Result<bool, StoreFailure> {
+        let everyone = self.everyone()?;
+        Ok(everyone.iter().any(|record| record.chapter == *chapter))
+    }
+
+    /// Whether `book` has a record. Asked as [`Records::is_held`] is.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn has_book(&self, book: &BookId) -> Result<bool, StoreFailure> {
+        Ok(!self.of_book(book)?.is_empty())
+    }
+
+    /// Whether a chapter is queued, held or running. Asked as [`Records::is_held`] is, for a
+    /// chapter that is queued.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn is_active(&self) -> Result<bool, StoreFailure> {
+        Ok(self.all()?.iter().any(Record::is_active))
+    }
 }
 
 /// One page of the chapter ids of a book.

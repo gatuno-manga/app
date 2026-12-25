@@ -137,8 +137,7 @@ impl AutoDownload {
     /// # Errors
     /// [`DownloadError::Store`].
     pub fn setting(&self, book: &BookId) -> Result<Setting, DownloadError> {
-        let found = self.ports.ledger.find(book)?;
-        Ok(found.map_or(Setting::Disabled, |_| Setting::Enabled))
+        Ok(setting_of(self.ports.ledger.find(book)?.as_ref()))
     }
 
     /// Sets the value of a book. Turning it on downloads nothing: the chapters that exist then
@@ -158,6 +157,15 @@ impl AutoDownload {
     pub fn watch_wanted(&self) -> Watch<Wanted> {
         let ledger = Arc::clone(&self.ports.ledger);
         let read: Reader<Wanted> = Arc::new(move || wanted_of(&*ledger));
+        Watch::new(self.revision.subscribe(), read)
+    }
+
+    /// The value of a book as a watchable value, for the screen that shows it (#464).
+    #[must_use]
+    pub fn watch_setting(&self, book: &BookId) -> Watch<Setting> {
+        let (ledger, book) = (Arc::clone(&self.ports.ledger), book.clone());
+        let read: Reader<Setting> =
+            Arc::new(move || Some(setting_of(ledger.find(&book).ok()?.as_ref())));
         Watch::new(self.revision.subscribe(), read)
     }
 
@@ -417,6 +425,13 @@ fn known(auto: &AutoDownload, tracked: &Tracked) -> Result<Known, DownloadError>
 fn take_back(auto: &AutoDownload, chapters: &[ChapterId]) -> Result<u32, DownloadError> {
     auto.downloads.discard(chapters)?;
     Ok(0)
+}
+
+const fn setting_of(found: Option<&Tracked>) -> Setting {
+    match found {
+        Some(_) => Setting::Enabled,
+        None => Setting::Disabled,
+    }
 }
 
 fn wanted_of(ledger: &dyn Ledger) -> Option<Wanted> {

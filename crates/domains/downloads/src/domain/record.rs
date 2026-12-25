@@ -74,6 +74,20 @@ impl Record {
         }
     }
 
+    /// Whether the chapter is queued, held or running.
+    #[must_use]
+    pub const fn is_active(&self) -> bool {
+        matches!(self.state, State::Queued(_) | State::Running(_))
+    }
+
+    /// The bytes of the files that are finished, whatever the state: what a delete frees, unless
+    /// another owner holds the chapter too.
+    #[must_use]
+    pub fn size(&self) -> ByteCount {
+        let lengths = self.files.iter().filter_map(|file| file.length);
+        lengths.fold(ByteCount::default(), ByteCount::plus)
+    }
+
     /// Whether every file has its length stored.
     #[must_use]
     pub fn completeness(&self) -> Completeness {

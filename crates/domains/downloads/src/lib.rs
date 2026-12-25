@@ -86,9 +86,9 @@ pub use adapters::{
     StoredLedger, StoredRecords, sources_of,
 };
 pub use application::{
-    AlreadyRunning, Applied, AutoDownload, AutoPorts, Cancelled, Downloads, Drain, Drained, Ended,
-    Engine, Following, Gear, Outcome, Ports, Reading, Reconciled, STALE_AFTER, WORKER_BUDGET,
-    Watch,
+    AlreadyRunning, Applied, AutoDownload, AutoPorts, Bulk, Cancelled, Downloads, Drain, Drained,
+    Ended, Engine, Following, Gear, Outcome, Ports, Reading, Reconciled, STALE_AFTER,
+    WORKER_BUDGET, Watch,
 };
 pub use domain::{Availability, Damage, Downloaded, DownloadedFile, Opened, StoredManifests};
 pub use domain::{

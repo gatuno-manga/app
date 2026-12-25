@@ -4,6 +4,7 @@
 //! `content`, the server and the disk only through the ports of `domain`.
 
 mod auto;
+mod bulk;
 mod downloads;
 mod ended;
 mod engine;
@@ -16,6 +17,7 @@ mod watch;
 pub use crate::application::auto::{
     AutoDownload, AutoPorts, Following, Outcome, STALE_AFTER, WORKER_BUDGET,
 };
+pub use crate::application::bulk::Bulk;
 pub use crate::application::downloads::{Applied, Downloads, Ports};
 pub use crate::application::ended::Ended;
 pub use crate::application::engine::{AlreadyRunning, Drain, Drained, Engine, Gear};
