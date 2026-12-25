@@ -12,7 +12,7 @@ use std::sync::Arc;
 pub use crate::application::form::FormScreen;
 pub use crate::application::hub::Hub;
 pub use crate::application::list::ListScreen;
-use crate::domain::{Accounts, Requests, UserChanges};
+use crate::domain::{Accounts, Requests, Server, UserChanges};
 
 /// What the screens work through.
 #[derive(Debug, Clone)]
@@ -21,6 +21,8 @@ pub struct Ports {
     pub requests: Arc<dyn Requests>,
     /// Who is signed in.
     pub accounts: Arc<dyn Accounts>,
+    /// Whether the server answers.
+    pub server: Arc<dyn Server>,
     /// What the open screens share.
     pub hub: Arc<Hub>,
 }

@@ -59,9 +59,9 @@ pub(super) struct Data {
 /// Why a lookup gave nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Miss {
-    /// The server could not be reached; the cache may have answered.
-    Offline,
-    /// It was reached and gave no answer: an error, or a timeout.
+    /// The server did not answer; the cache may have.
+    Silent,
+    /// It answered with an error.
     Failed,
 }
 
@@ -72,12 +72,12 @@ impl Data {
         self.missed.clear();
     }
 
-    /// The server answers again: what failed for being offline can be asked again, and nothing
-    /// else. A lookup that times out itself makes the server count as gone and then as back, so
-    /// asking for it again here would never end.
+    /// The server answers again: what got no answer can be asked again, once, and nothing else.
+    /// A lookup that times out on a server that is there causes no reconnection (#814), so asking
+    /// again here ends.
     pub(super) fn reconnected(&mut self) {
         self.round = self.round.saturating_add(1);
-        self.missed.retain(|_, miss| *miss != Miss::Offline);
+        self.missed.retain(|_, miss| *miss != Miss::Silent);
     }
 }
 

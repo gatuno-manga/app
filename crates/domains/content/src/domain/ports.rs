@@ -4,7 +4,7 @@ use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 
-use gatuno_core::BookId;
+use gatuno_core::{Ask, BookId};
 
 use crate::domain::book::Book;
 use crate::domain::error::{CacheError, ContentError};
@@ -16,18 +16,19 @@ pub type PortFuture<'port, T> = Pin<Box<dyn Future<Output = T> + Send + 'port>>;
 
 /// The books on the server and in the cache.
 pub trait BookRepository: Send + Sync + fmt::Debug {
-    /// Fetches a page and caches its books; when the server cannot be reached, answers from the
-    /// books this device has seen, with local totals.
+    /// Fetches a page and caches its books; when the server does not answer, or is known not to
+    /// (see [`Ask`]), answers from the books this device has seen, with local totals.
     fn list<'port>(
         &'port self,
         query: &'port ListQuery,
+        ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<BookPage>, ContentError>>;
 
-    /// Fetches a book and caches it; when the server cannot be reached, answers the cached
-    /// copy.
+    /// Fetches a book and caches it; when the server does not answer, answers the cached copy.
     fn details<'port>(
         &'port self,
         book: &'port BookId,
+        ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<Book>, ContentError>>;
 
     /// The cached book, with no call to the server.

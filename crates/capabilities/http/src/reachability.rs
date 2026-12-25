@@ -87,6 +87,10 @@ struct Plan {
 type Next = Option<(Phase, Option<Duration>)>;
 
 impl Plan {
+    const fn is_settled(&self) -> bool {
+        !matches!((self.phase, self.probe_after), (Phase::Online, Some(_)))
+    }
+
     const fn followed_by(self, phase: Phase, probe_after: Option<Duration>) -> Self {
         Self {
             ticket: self.ticket.wrapping_add(1),
@@ -223,6 +227,14 @@ impl Monitor {
     #[must_use]
     pub fn watch(&self) -> Watch<Reachability> {
         Watch::new(self.value.subscribe())
+    }
+
+    /// The value once no probe that could change it from reachable is due or running.
+    pub async fn settled(&self) -> Reachability {
+        let mut plans = self.plan.subscribe();
+        // The sender lives as long as `self`, so the wait ends with a plan.
+        let settled = plans.wait_for(Plan::is_settled).await;
+        settled.map_or(Reachability::Unreachable, |plan| plan.phase.value())
     }
 
     /// Takes note of how a request to the server ended.

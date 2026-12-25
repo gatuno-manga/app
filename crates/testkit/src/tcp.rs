@@ -81,6 +81,74 @@ impl RefusedPort {
     }
 }
 
+/// A loopback port whose server is gone without a word: a request to it is neither refused nor
+/// answered, and only a timeout ends it (#829).
+#[derive(Debug)]
+pub struct SilentPort {
+    /// The port, listening.
+    port: RefusedPort,
+    /// The connections that fill the queue of [`SilentPort::deaf`].
+    _waiting: Vec<std::net::TcpStream>,
+}
+
+/// How long a connection of [`SilentPort::deaf`] may take before it counts as dropped. A loopback
+/// connection opens in far less.
+const DROPPED_AFTER: Duration = Duration::from_millis(200);
+
+impl SilentPort {
+    /// A port that drops connections, as a server on a network the device left does: the queue of
+    /// the listener is full, so the system ignores every new handshake.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TestkitError::IoFailure`] when the port cannot listen.
+    pub fn deaf(port: RefusedPort) -> Result<Self, TestkitError> {
+        let silent = Self::listening(port, 0)?;
+        let addr = silent.port.addr;
+        let open = || std::net::TcpStream::connect_timeout(&addr, DROPPED_AFTER).ok();
+        let waiting = std::iter::from_fn(open).collect();
+        Ok(Self {
+            _waiting: waiting,
+            ..silent
+        })
+    }
+
+    /// A port that opens connections and then says nothing, as a server that hangs does.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TestkitError::IoFailure`] when the port cannot listen.
+    pub fn mute(port: RefusedPort) -> Result<Self, TestkitError> {
+        Self::listening(port, 128)
+    }
+
+    fn listening(port: RefusedPort, queue: i32) -> Result<Self, TestkitError> {
+        port.socket.set_reuse_address(true)?;
+        port.socket.listen(queue)?;
+        Ok(Self {
+            port,
+            _waiting: Vec::new(),
+        })
+    }
+
+    /// The port back, refusing connections: [`crate::HttpMock::start_on`] puts a server on it.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TestkitError::IoFailure`] when the port cannot be taken again.
+    pub fn release(self) -> Result<RefusedPort, TestkitError> {
+        let addr = self.port.addr;
+        drop(self);
+        RefusedPort::bind_to(addr)
+    }
+
+    /// The address as a base URI such as `http://127.0.0.1:41234`.
+    #[must_use]
+    pub fn uri(&self) -> String {
+        self.port.uri()
+    }
+}
+
 /// A TCP server on a random loopback port that speaks no protocol: it waits for the first
 /// bytes of each connection, answers with the same fixed bytes and closes.
 ///

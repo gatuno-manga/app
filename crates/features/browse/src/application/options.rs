@@ -32,7 +32,7 @@ enum Held {
 enum Ended {
     /// Without the server: a reconnect asks again.
     Offline,
-    /// Any other way, or not at all. A request that timed out is one of these.
+    /// Any other way, or not at all.
     Otherwise,
 }
 

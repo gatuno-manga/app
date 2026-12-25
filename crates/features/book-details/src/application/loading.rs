@@ -3,18 +3,22 @@
 use std::sync::{Arc, MutexGuard};
 
 use gatuno_content::{Book, ChapterPage, ChapterQuery, ContentError, Loaded, Order};
+use gatuno_core::{Ask, ErrorCode};
 
 use crate::application::list::List;
 use crate::application::shared::{Data, Inner, Shared, Shown, locked};
-use crate::domain::{BookInfo, Source, failure_of, source_of};
+use crate::domain::{BookInfo, Failure, Paging, Source, failure_of, source_of};
 
 /// What a load fetches.
 #[derive(Debug, Clone)]
 pub(super) enum Job {
     /// The book, then the first page of its chapters.
-    Book,
+    Book(Ask),
     /// A page of the chapters, from the start when there is no cursor.
-    Page(Option<String>),
+    Page(Option<String>, Ask),
+    /// What came without the server, from it: a saved book, and a saved list from its first page or
+    /// the one page that failed. What is on screen stays until each is here.
+    Renew,
 }
 
 /// Starts `job`, replacing the load in flight; a closed screen starts none. The lock is held, so
@@ -23,33 +27,152 @@ pub(super) fn launch(shared: &Arc<Shared>, inner: &mut Inner, job: Job) {
     if !inner.is_open() {
         return;
     }
-    let generation = inner.restart();
-    let task = shared
-        .runtime
-        .spawn(run(Arc::clone(shared), generation, job));
+    let started = Started {
+        generation: inner.restart(),
+        round: inner.data.round,
+    };
+    let task = shared.runtime.spawn(run(Arc::clone(shared), started, job));
     inner.loader = Some(task);
 }
 
-async fn run(shared: Arc<Shared>, generation: u64, job: Job) {
+/// What a load started under.
+#[derive(Debug, Clone, Copy)]
+struct Started {
+    generation: u64,
+    /// The round of the data, which a reconnection moves.
+    round: u64,
+}
+
+async fn run(shared: Arc<Shared>, started: Started, job: Job) {
+    let generation = started.generation;
     match job {
-        Job::Book => book(&shared, generation).await,
-        Job::Page(cursor) => page(&shared, generation, cursor).await,
+        Job::Book(ask) => book(&shared, generation, ask).await,
+        Job::Page(cursor, ask) => page(&shared, generation, (cursor, ask)).await,
+        Job::Renew => renew(&shared, generation).await,
+    }
+    finish(&shared, started);
+}
+
+/// The server came back while the load ran: what it brought may still be the saved copy.
+fn finish(shared: &Arc<Shared>, started: Started) {
+    let Some(mut inner) = current(shared, started.generation) else {
+        return;
+    };
+    // The handle is this task's own: dropping it detaches, it does not abort.
+    inner.loader = None;
+    if inner.data.round != started.round {
+        repeat(shared, &mut inner);
     }
 }
 
-async fn book(shared: &Shared, generation: u64) {
-    let loaded = shared.ports.library.book(&shared.book).await;
+/// The server answers again: asks once for what came without it. A load in flight is judged when
+/// it ends.
+pub(super) fn reconnected(shared: &Arc<Shared>) {
+    let mut inner = locked(&shared.inner);
+    if inner.loader.is_none() {
+        repeat(shared, &mut inner);
+    }
+}
+
+fn repeat(shared: &Arc<Shared>, inner: &mut Inner) {
+    let Some(job) = missing(&mut inner.data) else {
+        return;
+    };
+    launch(shared, inner, job);
+    shared.changed.notify_one();
+}
+
+/// What the screen lacks because the server did not answer. An error of the server is not that:
+/// it is left to Retry.
+fn missing(data: &mut Data) -> Option<Job> {
+    if data.failure.is_some_and(is_silence) {
+        data.failure = None;
+        return Some(Job::Book(Ask::Saved));
+    }
+    let page = matches!(data.list.paging, Paging::Failed(failure) if is_silence(failure));
+    let saved = data.list.source == Some(Source::Cache) || is_book_saved(data);
+    (page || saved).then_some(Job::Renew)
+}
+
+pub(super) fn is_book_saved(data: &Data) -> bool {
+    let book = data.book.as_ref();
+    book.is_some_and(|book| book.source == Source::Cache)
+}
+
+/// The page that got no answer, to ask for it alone: the chapters before it stay.
+pub(super) fn unanswered_page(data: &mut Data, ask: Ask) -> Option<Job> {
+    match data.list.paging {
+        Paging::Failed(failure) if is_silence(failure) => {
+            data.list.paging = Paging::LoadingMore;
+            Some(Job::Page(data.list.cursor.clone(), ask))
+        }
+        _ => None,
+    }
+}
+
+const fn is_silence(failure: Failure) -> bool {
+    matches!(
+        failure,
+        Failure::Offline | Failure::Code(ErrorCode::Offline | ErrorCode::Transient)
+    )
+}
+
+async fn renew(shared: &Shared, generation: u64) {
+    if is_book_saved(&locked(&shared.inner).data) {
+        renew_book(shared, generation).await;
+    }
+    let (source, page) = {
+        let data = &mut locked(&shared.inner).data;
+        (data.list.source, unanswered_page(data, Ask::ServerOnly))
+    };
+    match (source, page) {
+        (Some(Source::Cache), _) => renew_list(shared, generation).await,
+        (_, Some(Job::Page(cursor, ask))) => self::page(shared, generation, (cursor, ask)).await,
+        _ => {}
+    }
+}
+
+async fn renew_book(shared: &Shared, generation: u64) {
+    let asked = shared.ports.library.book(&shared.book, Ask::ServerOnly);
+    let (Ok(book), Some(mut inner)) = (asked.await, current(shared, generation)) else {
+        return;
+    };
+    inner.data.book = Some(shown(&book));
+    drop(inner);
+    shared.changed.notify_one();
+}
+
+async fn renew_list(shared: &Shared, generation: u64) {
+    let query = shared.query(None);
+    let asked = shared.ports.library.chapters(&query, Ask::ServerOnly);
+    let (Ok(page), Some(mut inner)) = (asked.await, current(shared, generation)) else {
+        return;
+    };
+    let data = &mut inner.data;
+    data.list = List::empty();
+    let _learned = learn_page(data, &query, &page);
+    data.list.append(Ok(page));
+    drop(inner);
+    shared.changed.notify_one();
+}
+
+fn shown(book: &Loaded<Book>) -> Shown {
+    Shown {
+        info: BookInfo::of(&book.value),
+        source: source_of(book.origin),
+    }
+}
+
+async fn book(shared: &Shared, generation: u64, ask: Ask) {
+    let loaded = shared.ports.library.book(&shared.book, ask).await;
     if took_book(shared, generation, loaded) {
-        page(shared, generation, None).await;
+        page(shared, generation, (None, ask)).await;
     }
 }
 
 /// Keeps the book that was read, or its failure. Whether the first page follows.
 fn took_book(shared: &Shared, generation: u64, loaded: Result<Loaded<Book>, ContentError>) -> bool {
-    let found = loaded.map(|book| Shown {
-        info: BookInfo::of(&book.value),
-        source: source_of(book.origin),
-    });
+    let found = loaded.map(|book| shown(&book));
     let Some(mut inner) = current(shared, generation) else {
         return false;
     };
@@ -66,9 +189,17 @@ fn keep(data: &mut Data, found: Result<Shown, ContentError>) -> bool {
     data.book.is_some()
 }
 
-async fn page(shared: &Shared, generation: u64, cursor: Option<String>) {
+/// Saved chapters do not continue a list of the server: they would make all of it a saved one,
+/// which the next reconnect takes back to its first page.
+fn is_of_server(shared: &Shared) -> bool {
+    locked(&shared.inner).data.list.source == Some(Source::Server)
+}
+
+async fn page(shared: &Shared, generation: u64, (cursor, ask): (Option<String>, Ask)) {
+    let continues = cursor.is_some() && is_of_server(shared);
     let query = shared.query(cursor);
-    let loaded = shared.ports.library.chapters(&query).await;
+    let ask = if continues { Ask::ServerOnly } else { ask };
+    let loaded = shared.ports.library.chapters(&query, ask).await;
     let Some(mut inner) = current(shared, generation) else {
         return;
     };

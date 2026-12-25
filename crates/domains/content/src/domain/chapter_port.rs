@@ -3,7 +3,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use gatuno_core::{BookId, ChapterId};
+use gatuno_core::{Ask, BookId, ChapterId};
 
 use crate::domain::chapter::{Chapter, ChapterPage, ChapterQuery, Manifest};
 use crate::domain::error::{CacheError, ContentError, ManifestFailure};
@@ -12,7 +12,7 @@ use crate::domain::ports::PortFuture;
 
 /// The chapters on the server and in the cache.
 pub trait ChapterRepository: Send + Sync + fmt::Debug {
-    /// Fetches a page of a book's chapter list and caches it; when the server cannot be reached,
+    /// Fetches a page of a book's chapter list and caches it; when the server does not answer,
     /// answers from the cached list of the book, or [`ContentError::Offline`] when the book's
     /// list was never opened. The cached list is what the device saw, possibly one page or one
     /// language of it, so its absent `next_cursor` is not the end of the book. Nothing is
@@ -20,13 +20,15 @@ pub trait ChapterRepository: Send + Sync + fmt::Debug {
     fn list<'port>(
         &'port self,
         query: &'port ChapterQuery,
+        ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<ChapterPage>, ContentError>>;
 
-    /// Fetches the manifest of a chapter and caches it; when the server cannot be reached,
+    /// Fetches the manifest of a chapter and caches it; when the server does not answer,
     /// answers the cached one. Nothing is cached when the chapter's book is not.
     fn manifest<'port>(
         &'port self,
         chapter: &'port ChapterId,
+        ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<Manifest>, ContentError>>;
 
     /// One attempt to fetch the manifest of a chapter from the server, for a download: no
