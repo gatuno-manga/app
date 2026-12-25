@@ -91,7 +91,7 @@ internal object FakeTable : DestinationTable {
     override fun isSettingsDetail(destination: Destination): Boolean =
         when (destination) {
             Destination.DownloadRules, Destination.AppLock, Destination.MfaSettings, Destination.Profile,
-            Destination.Certificates,
+            Destination.Certificates, Destination.About,
             -> true
             else -> false
         }

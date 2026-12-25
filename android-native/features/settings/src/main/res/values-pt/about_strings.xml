@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_about_title">Sobre</string>
+    <string name="settings_logs_empty">Ainda não há logs.</string>
+    <string name="settings_logs_failed">Não foi possível ler os logs. Tente novamente.</string>
+    <string name="settings_logs_no_receiver">Nenhum aplicativo neste aparelho pode receber os logs.</string>
+    <string name="settings_logs_no_viewer">Nenhum aplicativo neste aparelho pode abrir o arquivo de log.</string>
+</resources>

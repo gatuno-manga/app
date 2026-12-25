@@ -15,3 +15,8 @@ workspace = true
 
 [dependencies]
 gatuno-core = { path = "../../core", version = "0.1.0" }
+gatuno-logging = { path = "../../capabilities/logging", version = "0.1.0" }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tracing = { workspace = true }

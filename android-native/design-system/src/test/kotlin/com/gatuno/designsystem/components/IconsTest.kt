@@ -32,6 +32,9 @@ class IconsTest {
             ActionIcons.OpenApp,
             ActionIcons.Copy,
             ActionIcons.Share,
+            ActionIcons.Export,
+            ActionIcons.File,
+            ArrowRightIcon,
             EyeIcon,
             EyeOffIcon,
         )

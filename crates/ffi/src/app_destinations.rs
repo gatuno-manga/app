@@ -117,6 +117,8 @@ pub enum Destination {
     Profile,
     /// The certificates page.
     Certificates,
+    /// The about page, with the log export.
+    About,
     /// The requests list.
     RequestsList,
     /// The request form.
@@ -281,6 +283,7 @@ mod tests {
             Destination::MfaSettings,
             Destination::Profile,
             Destination::Certificates,
+            Destination::About,
             Destination::RequestsList,
             Destination::RequestForm,
             Destination::Welcome,

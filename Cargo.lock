@@ -1563,6 +1563,9 @@ name = "gatuno-settings"
 version = "0.1.0"
 dependencies = [
  "gatuno-core",
+ "gatuno-logging",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]

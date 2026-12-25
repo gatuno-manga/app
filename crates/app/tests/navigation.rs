@@ -287,6 +287,7 @@ fn open_rows() -> Vec<Row> {
         same(Destination::SettingsHub),
         same(Destination::DownloadRules),
         same(Destination::AppLock),
+        same(Destination::About),
         same(Destination::Failure),
     ]
 }

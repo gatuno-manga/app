@@ -107,6 +107,7 @@ fn settings_and_requests() -> Vec<Marks> {
             can_be_shown: Mark::Absent,
             ..detail(Destination::Certificates, Guard::Open)
         },
+        detail(Destination::About, Guard::Open),
         row(
             Destination::RequestsList,
             Mounting::PushedInTab,
@@ -172,6 +173,7 @@ fn the_settings_pages_are_marked_as_details_of_the_hub() {
             Destination::MfaSettings,
             Destination::Profile,
             Destination::Certificates,
+            Destination::About,
         ]
     );
 }
