@@ -79,6 +79,7 @@ fn migration_sets() -> Vec<MigrationSet> {
         gatuno_content::Content::set(),
         gatuno_downloads::Downloads::set(),
         gatuno_progress::Progress::set(),
+        gatuno_book_requests::BookRequests::set(),
         gatuno_browse::Browse::set(),
     ]
 }
@@ -487,6 +488,18 @@ fn home_wiring(built: &Capabilities, domains: &Domains) -> gatuno_home::Wiring {
     }
 }
 
+/// The book requests, over the store, the session, the client and the runtime their tasks run on.
+/// `build` runs inside the runtime, so the handle is the current one.
+fn book_requests_of(gate: Gate, built: &Capabilities) -> Arc<book_requests::BookRequests> {
+    let wiring = gatuno_book_requests::Wiring {
+        database: built.store.database(),
+        session: built.session.inner(),
+        http: built.http.inner(),
+        runtime: Handle::current(),
+    };
+    Arc::new(book_requests::BookRequests::build(gate, wiring))
+}
+
 /// The two directories of the config record that `images` writes in.
 fn image_directories(covers: &CoverDir, pages: &PageCacheDir) -> gatuno_images::Directories {
     gatuno_images::Directories {
@@ -645,7 +658,7 @@ fn features(
             gate("reader"),
             reader_wiring(built, domains, home.documents_dir.clone()),
         )),
-        book_requests: Arc::new(book_requests::BookRequests::build(gate("book_requests"))),
+        book_requests: book_requests_of(gate("book_requests"), built),
         certificates: Arc::new(certificates::Certificates::build(gate("certificates"))),
     }
 }

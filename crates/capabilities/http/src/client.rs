@@ -502,13 +502,30 @@ async fn exchange(http: &Http, spec: Spec, scope: &RequestScope) -> Result<Respo
         return finish(first.wire, spec.accepts);
     };
     http.ensure_current(scope)?;
-    http.renew_after(refused).await?;
+    if let Err(error) = http.renew_after(refused).await {
+        return not_renewed(first.wire, spec.accepts, error);
+    }
     let second = follow(http, &spec, scope).await?;
     if body_refused(&spec, &second.wire) {
         // The new token was refused too: the same answer as a second 401.
         return Err(HttpError::from_status(StatusCode::UNAUTHORIZED.as_u16()));
     }
     finish(second.wire, spec.accepts)
+}
+
+/// A 401 whose token was not renewed. A caller that takes any status gets the 401 itself when the
+/// renewal may work later: the server refused the request, which a transient failure of the
+/// request would not say.
+fn not_renewed(
+    wire: WireResponse,
+    accepts: Accepts,
+    error: HttpError,
+) -> Result<Response, HttpError> {
+    if accepts == Accepts::Any && error == HttpError::Transient {
+        Ok(Response::new(wire))
+    } else {
+        Err(error)
+    }
 }
 
 /// [`exchange`] for a body that is read by the caller: the same refresh and redirect rules.

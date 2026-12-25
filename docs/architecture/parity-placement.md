@@ -140,7 +140,7 @@ How to read the tables:
 | REQ-R2 | app | book-requests | Mounting under every tab |
 | REQ-R3 | app | | Legacy paths; may not exist in v1 |
 | REQ-R4 | app | session | A missing guard is still a guard decision |
-| REQ-O1 | feature: book-requests | http | |
+| REQ-O1 | feature: book-requests | store, http | |
 | REQ-O2 | feature: book-requests | http | |
 | REQ-O3 | feature: home | http | The disabled button is on home |
 | REQ-A1 | feature: book-requests | | |
