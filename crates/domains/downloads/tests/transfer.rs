@@ -8,18 +8,19 @@
 
 pub mod common;
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use gatuno_core::ServerAddress;
-use gatuno_downloads::{ByteCount, Failure, HttpNetwork, MIN_FREE, Network, State};
+use gatuno_downloads::{ByteCount, DiskSink, Failure, HttpNetwork, MIN_FREE, Network, Sink, State};
 use gatuno_http::{Config, Http};
 use gatuno_testkit::wiremock::ResponseTemplate;
 use gatuno_testkit::{HttpMock, signed_in_session};
 
 use common::fakes::Mode;
 use common::raw::{self, Gate, Raw, Step};
-use common::rig::{Rig, Setup, images, mount, on_runtime, rig, route, until};
+use common::rig::{Rig, Setup, images, mount, on_runtime, rig, route, temporaries_in, until};
 use common::{AKIRA, book, chapter};
 
 const GZIP: &[u8] = &[0x1f, 0x8b, 0x08, 0x00, 0x01, 0x02];
@@ -268,6 +269,37 @@ fn a_file_has_its_temporary_name_until_it_is_whole() {
         assert_eq!(stored(&case), b"01234567");
         assert!(case.rig.temporaries().is_empty());
     });
+}
+
+async fn appears_in(root: &Path) {
+    while temporaries_in(root).is_empty() {
+        tokio::task::yield_now().await;
+    }
+}
+
+/// Opens a file and drops the opening as soon as the file is in the directory.
+async fn stopped_while_opening(sink: &DiskSink, root: &Path) {
+    let ident = chapter(1);
+    tokio::select! {
+        biased;
+        () = appears_in(root) => {}
+        opened = sink.create(&ident) => drop(opened.expect("a file")),
+    }
+    until("the file is gone", || temporaries_in(root).is_empty()).await;
+}
+
+async fn stopped_many_times() {
+    let directory = tempfile::tempdir().expect("directory");
+    let sink = DiskSink::new(directory.path().to_path_buf());
+    for _ in 0..200 {
+        stopped_while_opening(&sink, directory.path()).await;
+    }
+}
+
+/// Many times, since the stop must fall between the making of the file and its hand-over.
+#[test]
+fn a_transfer_stopped_while_its_file_is_opened_leaves_no_file() {
+    on_runtime(stopped_many_times());
 }
 
 #[test]
