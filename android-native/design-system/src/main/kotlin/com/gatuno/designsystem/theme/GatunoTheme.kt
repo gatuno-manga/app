@@ -2,6 +2,7 @@ package com.gatuno.designsystem.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -49,7 +50,8 @@ internal fun resolveTheme(
 
 /**
  * The Gatuno theme: Material colours and typography from the generated tokens, plus
- * [LocalGatunoColors] for the colours Material has no role for.
+ * [LocalGatunoColors] for the colours Material has no role for. Icons and texts with no colour of
+ * their own are drawn in `onBackground` until a `Surface` or a component sets another.
  */
 @Composable
 fun GatunoTheme(
@@ -62,8 +64,14 @@ fun GatunoTheme(
         MaterialTheme(
             colorScheme = resolved.colorScheme,
             typography = GatunoTypography,
-            content = content,
-        )
+        ) {
+            // Material answers black outside a Surface, and the shell paints its bars and panes with
+            // the background colour alone: without this their icons cannot be seen on a dark theme.
+            CompositionLocalProvider(
+                LocalContentColor provides MaterialTheme.colorScheme.onBackground,
+                content = content,
+            )
+        }
     }
 }
 

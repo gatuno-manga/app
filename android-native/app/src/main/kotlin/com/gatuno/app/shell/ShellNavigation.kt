@@ -20,7 +20,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
@@ -87,7 +90,7 @@ private fun TabsScreen(
         if (maxWidth >= GatunoSizes.breakpointMedium) {
             Row(Modifier.fillMaxSize()) {
                 AppNavigationRail(tabs, shell::selectTab)
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).tabContent()) {
                     // The banner is the first item of the column: it clears the status bar and a
                     // cutout itself, and the screens below no longer see that inset.
                     val top = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End)
@@ -99,7 +102,7 @@ private fun TabsScreen(
             }
         } else {
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f)) { area() }
+                Box(Modifier.weight(1f).tabContent()) { area() }
                 OfflineBanner(banner)
                 AppBottomNavigationBar(tabs, shell::selectTab)
             }
@@ -132,6 +135,15 @@ private fun TabArea(
         }
     }
 }
+
+/**
+ * What the bar or the rail stands beside, read as one group: without it a screen reader goes by
+ * position alone and reads the rail between two rows of the screen.
+ */
+private fun Modifier.tabContent(): Modifier = semantics { isTraversalGroup = true }.testTag(TAB_CONTENT_TAG)
+
+/** Test tag of what the bar or the rail stands beside. */
+internal const val TAB_CONTENT_TAG = "shell-tab-content"
 
 /** The stack an entry sits on: the root, or tab [tabIndex]. */
 @Immutable
