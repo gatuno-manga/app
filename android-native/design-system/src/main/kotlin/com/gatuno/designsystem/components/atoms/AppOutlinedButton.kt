@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
+import com.gatuno.designsystem.theme.LocalGatunoColors
 
 /**
  * An outlined button, 48 dp high, for an action that sits next to a primary one. In
@@ -34,7 +35,7 @@ fun AppOutlinedButton(
         enabled = state == ButtonState.Enabled,
         shape = RoundedCornerShape(GatunoRadius.md),
         colors = outlinedColors(color, state),
-        border = outlineBorder(state),
+        border = outlineBorder(tone, state),
         contentPadding = PaddingValues(horizontal = GatunoSpacing.x2l),
     ) {
         ButtonContent(label, state)
@@ -52,9 +53,17 @@ private fun outlinedColors(
     )
 
 @Composable
-private fun outlineBorder(state: ButtonState): BorderStroke {
-    val outline = MaterialTheme.colorScheme.outline
-    return BorderStroke(1.dp, if (state == ButtonState.Disabled) outline.copy(alpha = DISABLED_ALPHA) else outline)
+private fun outlineBorder(
+    tone: AppOutlinedButtonTone,
+    state: ButtonState,
+): BorderStroke {
+    val outline =
+        when (tone) {
+            AppOutlinedButtonTone.Neutral -> MaterialTheme.colorScheme.outline
+            AppOutlinedButtonTone.Danger -> LocalGatunoColors.current.danger40
+        }
+    val alpha = if (state == ButtonState.Disabled) DISABLED_ALPHA else 1f
+    return BorderStroke(1.dp, outline.copy(alpha = outline.alpha * alpha))
 }
 
 @Composable

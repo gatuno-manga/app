@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="profile_user_me_title">My Profile</string>
+    <string name="profile_user_me_back">Back</string>
     <string name="profile_user_me_sensitive_content">Sensitive Content</string>
     <string name="profile_user_me_sensitive_content_desc">Show books with sensitive content</string>
     <string name="profile_user_image_edit_avatar">Change profile photo</string>
@@ -8,7 +9,7 @@
     <string name="profile_user_image_source_gallery">Choose from gallery</string>
     <string name="profile_user_image_source_camera">Take a photo</string>
     <string name="profile_user_image_error_type">Use a PNG, JPEG or WebP image.</string>
-    <string name="profile_user_image_error_too_large">This image is too large. The limit is %1$d MB.</string>
+    <string name="profile_user_image_error_too_large">This image is too large. The limit is %1$d\u00A0MB.</string>
     <string name="profile_user_image_error_forbidden">You don\'t have permission to change this image.</string>
     <string name="profile_user_image_error_network">Could not upload the image. Check your connection and try again.</string>
     <string name="profile_user_image_error_unknown">Something went wrong with this image. Please try again.</string>

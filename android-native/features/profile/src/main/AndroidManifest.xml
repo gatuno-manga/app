@@ -1,4 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Manifest fragment for this feature. Components and permissions it needs go
      here, never in :app. Never set android:process (single process, #331). -->
-<manifest />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- No permission: the photo picker needs none, and neither does a capture by the camera app
+         while no module declares CAMERA. -->
+    <application>
+        <!-- Hands the camera app the one file it writes to (#574). Its own class and authority, so it
+             merges with the provider of another module. -->
+        <provider
+            android:name=".ProfileImageProvider"
+            android:authorities="${applicationId}.profile-images"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/profile_image_paths" />
+        </provider>
+    </application>
+</manifest>
