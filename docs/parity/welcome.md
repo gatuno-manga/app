@@ -12,13 +12,13 @@ First-run screen where the user enters the server (API) URL before anything else
 - [ ] **WELC-C6** A failed check shows the inline error "Could not connect to the server. Please check the URL and certificate." (English); an unexpected error shows "An unexpected error occurred while saving the URL." Source: `lib/features/welcome/presentation/view_models/welcome_view_model.dart:50`
 - [ ] **WELC-C7** While connecting, the field is disabled and the button shows a spinner and is disabled. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:73`
 - [ ] **WELC-C8** The URL field uses the URL keyboard; the URL is not trimmed or scheme-checked client-side. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:72`
-- [ ] **WELC-C9** The app opens on this screen only when no server URL is saved; otherwise it opens on `/home`. Source: `lib/main.dart:24`
+- [x] **WELC-C9** The app opens on this screen only when no server URL is saved; otherwise it opens on `/home`. Source: `lib/main.dart:24` Ticked by #742.
 - [ ] **WELC-C10** Content is capped to a max width, centred and scrollable. Source: `lib/features/welcome/presentation/views/welcome_screen.dart:41`
 
 ## Routes and guards
 
-- [ ] **WELC-R1** `/welcome`, top-level (outside the tab shell, defined once), no redirect or guard; the initial location is chosen in `main.dart` by whether a server URL exists. Source: `lib/features/welcome/welcome_router.dart:10`
-- [ ] **WELC-R2** Nothing forces the user back to `/welcome` later; the server URL is changed afterwards in settings. Source: `lib/router.dart:31`
+- [x] **WELC-R1** `/welcome`, top-level (outside the tab shell, defined once), no redirect or guard; the initial location is chosen in `main.dart` by whether a server URL exists. Source: `lib/features/welcome/welcome_router.dart:10` Ticked by #732, #742.
+- [x] **WELC-R2** Nothing forces the user back to `/welcome` later; the server URL is changed afterwards in settings. Source: `lib/router.dart:31` Ticked by #742.
 
 ## Offline behaviour
 

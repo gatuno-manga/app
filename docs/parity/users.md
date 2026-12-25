@@ -24,7 +24,7 @@ The signed-in user's profile: the profile page with avatar and banner upload, th
 ## Routes and guards
 
 - [ ] **USER-R1** No routes of its own: the profile page is the `profile` sub-page of settings (`/settings/<profile segment>`, defined by the settings router, pushed from a tab root, so it exists under each tab). Source: `lib/features/settings/settings_router.dart:90`
-- [ ] **USER-R2** The profile route redirects unauthenticated users to `/auth/signin`; the settings profile card sends guests to `/auth/signin` and signed-in users to the profile. Source: `lib/features/settings/settings_router.dart:93`
+- [x] **USER-R2** The profile route redirects unauthenticated users to `/auth/signin`; the settings profile card sends guests to `/auth/signin` and signed-in users to the profile. Source: `lib/features/settings/settings_router.dart:93` Ticked by #732.
 - [ ] **USER-R3** On expanded widths the profile shows beside the settings list; below, it is its own screen. Source: `lib/features/settings/settings_router.dart:58`
 
 ## Offline behaviour

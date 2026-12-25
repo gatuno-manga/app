@@ -32,7 +32,7 @@ Email and password sign-in, sign-up with automatic sign-in, the TOTP/backup-code
 - [ ] **AUTH-R1** `/auth/signin` with optional `redirect` query; root navigator (full screen, outside the tab shell), no guard, defined once and not per tab. Source: `lib/features/authentication/auth_router.dart:8`
 - [ ] **AUTH-R2** `/auth/signup` with optional `redirect` query; root navigator, no guard. Source: `lib/features/authentication/auth_router.dart:16`
 - [ ] **AUTH-R3** `/auth/mfa` takes the challenge token and redirect via `extra` (not the URL); redirects to `/auth/signin` when `extra` is missing, e.g. after process death or a deep link. Source: `lib/features/authentication/auth_router.dart:24`
-- [ ] **AUTH-R4** There is no global redirect: guests browse freely; other routes (settings MFA and profile) bounce unauthenticated users to `/auth/signin` and callers push sign-in with `redirect` (e.g. `/requests`). Source: `lib/features/settings/settings_router.dart:85`
+- [x] **AUTH-R4** There is no global redirect: guests browse freely; other routes (settings MFA and profile) bounce unauthenticated users to `/auth/signin` and callers push sign-in with `redirect` (e.g. `/requests`). Source: `lib/features/settings/settings_router.dart:85` Ticked by #732.
 
 ## Offline behaviour
 

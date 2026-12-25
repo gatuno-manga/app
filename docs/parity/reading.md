@@ -4,7 +4,7 @@ The reading feature opens a chapter and renders it in an image reader (manga, ma
 
 ## Capabilities
 
-- [ ] **READ-C1** Open a chapter by id and render it by content type: image, text or document. Source: `lib/features/reading/presentation/views/reading_screen.dart:105`
+- [ ] **READ-C1** Open a chapter by id and render it by content type: image, text or document. Source: `lib/features/reading/presentation/views/reading_screen.dart:105` Document branch: the placeholder is built and verified by #778 (#480); the row stays unticked until the image and text branches land.
 - [ ] **READ-C2** Show a full-screen spinner while the chapter loads. Source: `lib/features/reading/presentation/components/templates/reading_template.dart`
 - [ ] **READ-C3** Show an error view with Retry and Back when loading fails for any non-offline reason. Source: `lib/features/reading/presentation/components/templates/reading_template.dart`
 - [ ] **READ-C4** Show an error view with Retry and Back when the chapter's scraping status is not ready (separate "processing" and "error" messages). Source: `lib/features/reading/presentation/components/templates/reading_template.dart`
@@ -38,7 +38,7 @@ The reading feature opens a chapter and renders it in an image reader (manga, ma
 - [ ] **READ-R1** The reader is a destination built from a chapter id and a page, not a URL path (amended by #473: the native app has no URL to open at, so there is no `/chapters/:id` route). With no page it opens at page 0. No guard: a guest can open a chapter. Source: `lib/features/reading/reading_router.dart:5`
 - [ ] **READ-R2** The destination carries the page as an unsigned integer, so there is no non-numeric index to turn into 0 (amended by #473, with `READ-R1`): a page past the end of the chapter opens at its last page. No guard. Source: `lib/features/reading/reading_router.dart:13`
 - [ ] **READ-R3** The reader view model is created per route and disposed with it; changing the chapter id on the same route reloads the chapter. Source: `lib/features/reading/presentation/views/reading_screen.dart:22`
-- [ ] **READ-R4** Back pops, or goes to `/home` when nothing can pop. Source: `lib/features/reading/presentation/components/molecules/reading_top_bar.dart:51`
+- [x] **READ-R4** Back pops, or goes to `/home` when nothing can pop. Source: `lib/features/reading/presentation/components/molecules/reading_top_bar.dart:51` Ticked by #750 (fallback value), #779 (shell applies it).
 
 ## Offline behaviour
 
