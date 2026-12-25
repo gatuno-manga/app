@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use bytes::Bytes;
+use gatuno_core::RequestScope;
 use http::{HeaderMap, HeaderName, HeaderValue, Method};
 
 use crate::client::Http;
@@ -62,6 +63,8 @@ pub struct Spec {
     pub(crate) deadline: Option<Duration>,
     /// Which answers are a response.
     pub(crate) accepts: Accepts,
+    /// The only session the request may be sent in, when the caller names one.
+    pub(crate) scope: Option<RequestScope>,
 }
 
 /// Which statuses [`RequestBuilder::send`] answers with a response.
@@ -150,6 +153,7 @@ impl<'client> RequestBuilder<'client> {
                 downgrade: Downgrade::Refused,
                 deadline: None,
                 accepts: Accepts::Success,
+                scope: None,
             },
         }
     }
@@ -204,6 +208,15 @@ impl<'client> RequestBuilder<'client> {
     #[must_use]
     pub const fn any_status(mut self) -> Self {
         self.spec.accepts = Accepts::Any;
+        self
+    }
+
+    /// Sends the request only in the session `scope`, for a caller that decided on it under that
+    /// session. Under another one nothing is sent and it fails with [`HttpError::Stale`]. The
+    /// client checks it on the scope the request runs in, so there is no gap between the two.
+    #[must_use]
+    pub fn for_scope(mut self, scope: &RequestScope) -> Self {
+        self.spec.scope = Some(scope.clone());
         self
     }
 

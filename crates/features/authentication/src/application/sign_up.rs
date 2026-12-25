@@ -6,9 +6,13 @@ use tokio::runtime::Handle;
 use tokio::sync::watch;
 use zeroize::Zeroize as _;
 
-use crate::application::form::Form;
+use crate::application::form::{Form, Shows};
 use crate::application::sealed::Sealed;
-use crate::domain::{Attempt, Entered, Entrance, Failure, SignUpInput, SignUpOutcome, SignUpState};
+use crate::domain::{
+    Account, Attempt, Entered, Entrance, Failure, SignUpInput, SignUpOutcome, SignUpState,
+};
+
+impl Shows for SignUpState {}
 
 /// One sign-up screen. Dropping it closes it.
 #[derive(Debug)]
@@ -54,7 +58,7 @@ impl SignUp {
         }
     }
 
-    fn send(&self, account: Sealed) {
+    fn send(&self, account: Sealed<Account>) {
         let submit = run(Arc::clone(&self.form), self.entrance.begin(), account);
         self.form
             .start(&self.runtime, (SignUpState::busy(), submit));
@@ -73,13 +77,13 @@ impl Drop for SignUp {
     }
 }
 
-async fn run(form: Arc<Form<SignUpState>>, attempt: Arc<dyn Attempt>, sealed: Sealed) {
-    if let Err(failure) = attempt.create(sealed.account()).await {
+async fn run(form: Arc<Form<SignUpState>>, attempt: Arc<dyn Attempt>, sealed: Sealed<Account>) {
+    if let Err(failure) = attempt.create(sealed.get()).await {
         form.settle(SignUpState::ended(not_created(failure)));
         return;
     }
-    let answer = attempt.enter(sealed.account()).await;
-    if let Some(result) = form.land(answer).await {
+    let answer = attempt.enter(sealed.get()).await;
+    if let Some(result) = form.land(|| answer.land()).await {
         form.settle(SignUpState::ended(outcome_of(result)));
     }
 }

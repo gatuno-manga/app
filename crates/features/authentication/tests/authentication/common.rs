@@ -13,11 +13,13 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use bytes::Bytes;
-use gatuno_authentication::domain::{SignInInput, SignInOutcome, SignUpInput, SignUpOutcome};
-use gatuno_authentication::{Authentication, Challenge, SignIn, SignUp, Wiring};
+use gatuno_authentication::domain::{
+    MfaPhase, MfaSettingsState, SignInInput, SignInOutcome, SignUpInput, SignUpOutcome, TotpStatus,
+};
+use gatuno_authentication::{Authentication, Challenge, MfaSettings, SignIn, SignUp, Wiring};
 use gatuno_core::{ServerAddress, ServerOrigin};
 use gatuno_http::{Config, Http, Reachability, Reply, SentRequest, WireResponse, endpoint};
-use gatuno_session::{AuthState, Owner, SecretStore, Session, TestAuth, Token};
+use gatuno_session::{AuthState, Credentials, Owner, SecretStore, Session, TestAuth, Token};
 use gatuno_testkit::wiremock::matchers::{method, path};
 use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
 use gatuno_testkit::{FakeSecretStore, HttpMock, block_on, block_on_paused};
@@ -110,6 +112,8 @@ pub fn sign_up_input() -> SignUpInput {
 pub struct Rig {
     /// The object under test.
     pub auth: Authentication,
+    /// The client under it.
+    pub http: Arc<Http>,
     /// The session it signs in to.
     pub session: Arc<Session>,
     /// The secret store under the session.
@@ -122,10 +126,10 @@ fn signed_out(store: Arc<dyn SecretStore>, server: &ServerOrigin) -> Arc<Session
 }
 
 /// The authentication object over `session` and `http`.
-pub fn built(session: &Arc<Session>, http: Http) -> Authentication {
+pub fn built(session: &Arc<Session>, http: Arc<Http>) -> Authentication {
     Authentication::build(Wiring {
         session: Arc::clone(session),
-        http: Arc::new(http),
+        http,
         runtime: Handle::current(),
     })
 }
@@ -135,8 +139,10 @@ impl Rig {
         let secrets = Arc::new(FakeSecretStore::new());
         let session = signed_out(Arc::<FakeSecretStore>::clone(&secrets), server.origin());
         let config = Config::new(Arc::clone(&session), Some(server.clone()), "device-1");
+        let http = Arc::new(client(config));
         Self {
-            auth: built(&session, client(config)),
+            auth: built(&session, Arc::clone(&http)),
+            http,
             session,
             secrets,
         }
@@ -244,7 +250,7 @@ pub struct Script {
     asked: mpsc::UnboundedReceiver<Asked>,
 }
 
-async fn answered(answer: oneshot::Receiver<Reply>) -> Reply {
+async fn reply_of(answer: oneshot::Receiver<Reply>) -> Reply {
     answer
         .await
         .unwrap_or(Err(gatuno_http::TransportFailure::Transient))
@@ -275,7 +281,7 @@ fn ask(test: &mpsc::UnboundedSender<Asked>, request: SentRequest) -> oneshot::Re
 pub fn scripted_client(config: Config) -> (Http, Script) {
     let (sender, asked) = mpsc::unbounded_channel();
     let http = Http::with_reachability(config, Reachability::Reachable, move |request| {
-        Box::pin(answered(ask(&sender, request)))
+        Box::pin(reply_of(ask(&sender, request)))
     });
     (http, Script { asked })
 }
@@ -312,4 +318,110 @@ pub fn scripted() -> (Rig, Script) {
 /// Lets the tasks run until all of them wait.
 pub async fn settle() {
     tokio::time::sleep(Duration::from_secs(1)).await;
+}
+
+/// Signs in on a new screen with the server answering `status` and `body`.
+pub async fn answered(
+    rig: &Rig,
+    script: &mut Script,
+    (status, body): (u16, Value),
+) -> SignInOutcome {
+    let (outcome, ()) = tokio::join!(rig.sign_in(), async {
+        script.next().await.reply(status, &body);
+    });
+    outcome
+}
+
+/// A rig that holds the challenge `token`.
+pub async fn challenged(token: &str) -> (Rig, Script) {
+    let (rig, mut script) = scripted();
+    let outcome = answered(&rig, &mut script, (201, mfa(token))).await;
+    assert_eq!(outcome, SignInOutcome::MfaRequired);
+    assert_eq!(rig.auth.challenge(), pending(token));
+    (rig, script)
+}
+
+/// Signs `user` in to the scripted server behind the crate's back.
+pub fn sign_in_as(rig: &Rig, user: &str) {
+    sign_in_to(rig, user, SERVER);
+}
+
+/// Signs `user` in to `server` behind the crate's back.
+pub fn sign_in_to(rig: &Rig, user: &str, server: &str) {
+    let answer = tokens(user);
+    let token = |field: &str| Token::new(answer[field].as_str().expect("token"));
+    let server = ServerAddress::new(server).expect("address");
+    let origin = server.origin().clone();
+    let held = Credentials::new(origin, token("accessToken"), token("refreshToken"));
+    rig.session.store_sign_in(held).expect("stored");
+}
+
+/// The error body of the api with a text, as Nest sends one.
+pub fn refused(status: u16, message: &str) -> (u16, Value) {
+    (
+        status,
+        json!({"message": message, "error": "x", "statusCode": status}),
+    )
+}
+
+/// The TOTP secret the api makes.
+pub const SECRET: &str = "KVKFKRCPNZQUYMLXOVYDSQKJKZDTSRLD";
+/// The second factor is on.
+pub const ENABLED: TotpStatus = TotpStatus::Enabled { backup_codes: 7 };
+/// It is off.
+pub const DISABLED: TotpStatus = TotpStatus::Disabled;
+
+/// What `status` answers.
+pub fn status(now: &TotpStatus) -> Value {
+    match now {
+        TotpStatus::Disabled => json!({"totpEnabled": false, "backupCodesRemaining": 0}),
+        TotpStatus::Enabled { backup_codes } => {
+            json!({"totpEnabled": true, "backupCodesRemaining": backup_codes})
+        }
+    }
+}
+
+/// The link of `setup`.
+pub fn link() -> String {
+    format!(
+        "otpauth://totp/Gatuno:ada%40example.com?secret={SECRET}&period=30&digits=6&issuer=Gatuno"
+    )
+}
+
+/// What `setup` answers.
+pub fn key() -> Value {
+    json!({"secret": SECRET, "otpauthUri": link()})
+}
+
+/// What `verify-setup` answers.
+pub fn codes() -> Value {
+    json!({"enabled": true, "backupCodes": ["0A1B2-C3D4E", "5F607-18293"]})
+}
+
+/// The next request is for `route` and is answered with `status` and `body`.
+pub async fn reply(script: &mut Script, route: &str, (status, body): (u16, Value)) {
+    let asked = script.next().await;
+    assert_eq!(asked.request.url.path(), route);
+    asked.reply(status, &body);
+    settle().await;
+}
+
+/// A page of [`ADA`] that shows whether the second factor is on.
+pub async fn page(now: TotpStatus) -> (Rig, Script, MfaSettings) {
+    let (rig, mut script) = scripted();
+    sign_in_as(&rig, ADA);
+    let page = rig.auth.open_mfa_settings();
+    assert_eq!(page.state(), MfaSettingsState::loading());
+    reply(&mut script, endpoint::MFA_STATUS, (200, status(&now))).await;
+    assert_eq!(page.state(), MfaSettingsState::at(MfaPhase::Status(now)));
+    (rig, script, page)
+}
+
+/// A page that waits for the code of a set-up.
+pub async fn setting_up() -> (Rig, Script, MfaSettings) {
+    let (rig, mut script, page) = page(DISABLED).await;
+    page.begin_setup();
+    reply(&mut script, endpoint::MFA_TOTP_SETUP, (201, key())).await;
+    assert_eq!(page.state(), MfaSettingsState::at(MfaPhase::Setup));
+    (rig, script, page)
 }

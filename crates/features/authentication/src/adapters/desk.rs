@@ -9,8 +9,8 @@ use gatuno_session::{
     AuthState, Credentials, SecretStoreError, Session, SessionError, SignInError, Token, Watch,
 };
 
-use crate::adapters::challenge::{Challenge, Pending};
-use crate::domain::{Entered, Failure};
+use crate::adapters::challenge::{Challenge, Claim, Pending};
+use crate::domain::{ChallengeFailure, Entered, Failure, Notice};
 
 /// What the server answered to a sign-in. The tokens never print their text.
 #[derive(Debug)]
@@ -72,6 +72,29 @@ impl Desk {
         self.pending.clear();
     }
 
+    /// The number of the pending challenge. It touches memory only.
+    pub(super) fn challenge_number(&self) -> Result<u64, ChallengeFailure> {
+        self.pending.number().map_err(|gone| lost(&gone))
+    }
+
+    /// The pending challenge `number` got, unless the session changed since. It can wait for the
+    /// secret store.
+    pub(super) fn claim(&self, number: u64) -> Result<Claim, ChallengeFailure> {
+        let claimed = self.pending.claim(number, &self.scope());
+        claimed.map_err(|gone| lost(&gone))
+    }
+
+    /// Clears the challenge `number` got, and not a later one. It touches memory only.
+    pub(super) fn forget(&self, number: u64) {
+        self.pending.clear_own(number);
+    }
+
+    /// Takes the notice that a challenge expired. It touches memory only.
+    pub(super) fn take_notice(&self) -> Option<Notice> {
+        let expired = self.pending.take_notice();
+        expired.then_some(Notice::ChallengeExpired)
+    }
+
     /// Clears the pending challenge each time the user is signed out, until the session is gone.
     ///
     /// The watch is made by the call, so a sign-out before the first poll is seen too.
@@ -83,6 +106,7 @@ impl Desk {
     /// The comparison keeps a challenge that a later sign-in got before this ran.
     fn signed(&self, state: &AuthState) {
         let signed_out = *state == AuthState::SignedOut;
+        signed_out.then(|| self.pending.forget_notice());
         signed_out
             .then(|| self.scope())
             .iter()
@@ -110,8 +134,47 @@ impl Desk {
     fn after(&self, result: Result<Entered, Failure>) {
         match result {
             Ok(Entered::MfaRequired) | Err(Failure::Superseded) => (),
-            Ok(Entered::SignedIn) | Err(_) => self.clear_challenge(),
+            Ok(Entered::SignedIn) => self.entered(),
+            Err(_) => self.clear_challenge(),
         }
+    }
+
+    /// Somebody signed in: neither the challenge nor the notice of one is for them.
+    fn entered(&self) {
+        self.clear_challenge();
+        self.pending.forget_notice();
+    }
+
+    /// Applies the answer to a verify of the challenge `number` got, by the rules of
+    /// [`Desk::land`]. A sign-in clears the challenge and an expired one is cleared with the
+    /// notice; any other failure leaves it for another code. It can wait for the secret store.
+    pub(super) fn land_verified(
+        &self,
+        stamp: &Stamp,
+        (number, answer): (u64, Result<Credentials, ChallengeFailure>),
+    ) -> Result<(), ChallengeFailure> {
+        let mut won = self.won.lock().unwrap_or_else(PoisonError::into_inner);
+        let result = ensure_newest(stamp, *won)
+            .map_err(ChallengeFailure::Other)
+            .and(answer)
+            .and_then(|credentials| self.store_verified(stamp, credentials));
+        *won = result.map_or(*won, |()| stamp.number);
+        match result {
+            Ok(()) => self.entered(),
+            Err(ChallengeFailure::Expired) => self.pending.expire(number),
+            Err(_) => (),
+        }
+        drop(won);
+        result
+    }
+
+    fn store_verified(
+        &self,
+        stamp: &Stamp,
+        credentials: Credentials,
+    ) -> Result<(), ChallengeFailure> {
+        let stored = self.store(stamp, credentials);
+        stored.map(drop).map_err(ChallengeFailure::Other)
     }
 
     fn apply(&self, stamp: &Stamp, answer: Answer) -> Result<Entered, Failure> {
@@ -130,10 +193,21 @@ impl Desk {
     fn hold(&self, stamp: &Stamp, token: Token) -> Result<Entered, Failure> {
         let before = self.scope();
         ensure_same(stamp, &before)?;
-        self.pending.replace(token, before);
+        let claim = Claim {
+            token,
+            scope: before,
+        };
+        self.pending.replace(stamp.number, claim);
         let after = self.scope();
         self.pending.clear_outdated(&after);
         ensure_same(stamp, &after).map(|()| Entered::MfaRequired)
+    }
+}
+
+const fn lost(gone: &Challenge) -> ChallengeFailure {
+    match gone {
+        Challenge::Expired => ChallengeFailure::Expired,
+        Challenge::Missing | Challenge::Pending(_) => ChallengeFailure::NoChallenge,
     }
 }
 
