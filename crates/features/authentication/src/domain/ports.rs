@@ -29,7 +29,7 @@ pub trait Entrance: Send + Sync + fmt::Debug {
 
 /// One submit of a form.
 pub trait Attempt: Send + Sync + fmt::Debug {
-    /// Creates the account.
+    /// Creates the account. After [`Failure::NoAnswer`] it may exist or not.
     fn create<'port>(
         &'port self,
         account: &'port Account,

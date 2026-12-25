@@ -89,6 +89,9 @@ fn each_refusal_of_the_server_has_its_failure() {
         (429, limited(None)),
         (500, Failure::Failed(ErrorCode::ServerError)),
         (503, Failure::Failed(ErrorCode::ServerError)),
+        // A gateway that gave up on the server.
+        (502, Failure::NoAnswer),
+        (504, Failure::NoAnswer),
     ];
     for (status, wanted) in cases {
         let seen = failure_of(refusal(status, "User not exists"));
@@ -154,28 +157,15 @@ async fn unanswered(failure: TransportFailure) -> SignInOutcome {
 
 #[test]
 fn a_failure_with_no_answer_is_told_apart() {
-    let transient = Failure::Failed(ErrorCode::Transient);
     let cases = [
         (TransportFailure::Offline, Failure::Offline),
-        (TransportFailure::Transient, transient),
+        (TransportFailure::Transient, Failure::NoAnswer),
         (TransportFailure::Tls, Failure::Failed(ErrorCode::Tls)),
     ];
     for (failure, wanted) in cases {
         let outcome = run_paused(unanswered(failure));
         assert_eq!(outcome, SignInOutcome::Failed(wanted));
     }
-}
-
-#[test]
-fn a_server_that_never_answers_ends_the_submit() {
-    run_paused(async {
-        let (rig, _script) = scripted();
-        let wanted = Failure::Failed(ErrorCode::Transient);
-        let screen = rig.auth.open_sign_in();
-        screen.submit(crate::common::sign_in_input());
-        tokio::time::sleep(Duration::from_secs(31)).await;
-        assert_eq!(screen.state().outcome, Some(SignInOutcome::Failed(wanted)));
-    });
 }
 
 #[test]

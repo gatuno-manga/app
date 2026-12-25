@@ -75,12 +75,20 @@ impl Drop for SignUp {
 
 async fn run(form: Arc<Form<SignUpState>>, attempt: Arc<dyn Attempt>, sealed: Sealed) {
     if let Err(failure) = attempt.create(sealed.account()).await {
-        form.settle(SignUpState::ended(SignUpOutcome::Failed(failure)));
+        form.settle(SignUpState::ended(not_created(failure)));
         return;
     }
     let answer = attempt.enter(sealed.account()).await;
     if let Some(result) = form.land(answer).await {
         form.settle(SignUpState::ended(outcome_of(result)));
+    }
+}
+
+/// How a sign-up ends whose creation is not known to have worked.
+const fn not_created(failure: Failure) -> SignUpOutcome {
+    match failure {
+        Failure::NoAnswer => SignUpOutcome::Unconfirmed,
+        refused => SignUpOutcome::Failed(refused),
     }
 }
 

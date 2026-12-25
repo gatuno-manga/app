@@ -31,7 +31,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** The password manager is asked to save what the server accepted, and nothing else (`AUTH-C7`). */
+/** The password manager is asked to save what the server accepted or may have, and nothing else (`AUTH-C7`). */
 @RunWith(RobolectricTestRunner::class)
 class AutofillTest {
     @get:Rule
@@ -85,6 +85,23 @@ class AutofillTest {
     }
 
     @Test
+    fun `a sign-in that needs a second factor is saved too`() {
+        signIn(SignInOutcome.MfaRequired)
+
+        assertEquals(listOf("commit"), autofill.asked)
+    }
+
+    @Test
+    fun `a sign-up that needs a second factor is saved too`() {
+        show(SignUpRoute())
+        val script = fixture.signUp.script
+        script.answer("submit") { script.state = idleSignUp().copy(outcome = SignUpOutcome.MfaRequired) }
+        rule.tap(R.string.authentication_auth_create_account_button)
+
+        assertEquals(listOf("commit"), autofill.asked)
+    }
+
+    @Test
     fun `an account whose sign-in failed is saved too`() {
         show(SignUpRoute())
         val script = fixture.signUp.script
@@ -94,6 +111,61 @@ class AutofillTest {
         rule.tap(R.string.authentication_auth_create_account_button)
 
         assertEquals(listOf("commit"), autofill.asked)
+    }
+
+    private fun unconfirmedSignUp() {
+        show(SignUpRoute())
+        val script = fixture.signUp.script
+        script.answer("submit") { script.state = idleSignUp().copy(outcome = SignUpOutcome.Unconfirmed) }
+        rule.type(R.string.authentication_auth_password_label, SECRET)
+        rule.type(R.string.authentication_auth_confirm_password_label, SECRET)
+        rule.tap(R.string.authentication_auth_create_account_button)
+        assertEquals(emptyList<String>(), autofill.asked)
+    }
+
+    @Test
+    fun `an account that may exist is saved on the way to sign-in, once, and its passwords go`() {
+        fixture.navigator.onOpen = {
+            // The save comes before the fields go.
+            assertEquals("commit", autofill.asked.last())
+            controller.navigate(SignInRoute())
+        }
+        unconfirmedSignUp()
+
+        rule.tap(R.string.authentication_auth_sign_in_button)
+        assertEquals(listOf("commit"), autofill.asked)
+        assertEquals(listOf<Destination>(Destination.SignIn(null)), fixture.navigator.opened)
+
+        leave()
+        assertEquals("", rule.drawn(R.string.authentication_auth_password_label))
+        assertEquals("", rule.drawn(R.string.authentication_auth_confirm_password_label))
+        // Nothing was sent since, so there is nothing more to save.
+        fixture.navigator.onOpen = {}
+        rule.tap(R.string.authentication_auth_sign_in_button)
+        assertEquals(1, autofill.asked.count { it == "commit" })
+        assertEquals(2, fixture.navigator.opened.size)
+    }
+
+    @Test
+    fun `Back from an account that may exist saves nothing`() {
+        unconfirmedSignUp()
+
+        leave()
+
+        assertEquals(listOf("cancel"), autofill.asked.distinct())
+    }
+
+    @Test
+    fun `sending an account that may exist again saves nothing and keeps the passwords`() {
+        unconfirmedSignUp()
+
+        rule.tap(R.string.authentication_auth_create_account_button)
+
+        assertEquals(emptyList<String>(), autofill.asked)
+        val sent =
+            fixture.signUp.script.commands
+                .map { it.arguments }
+        assertEquals(List(2) { listOf("", SECRET, SECRET) }, sent)
     }
 
     @Test

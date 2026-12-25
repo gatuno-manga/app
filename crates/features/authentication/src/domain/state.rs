@@ -30,8 +30,11 @@ pub enum Failure {
     /// The server refused the values (400). For a sign-up that passed the checks of the form
     /// this is an email that already has an account.
     Rejected,
-    /// The server cannot be reached (`AUTH-O1`).
+    /// The server cannot be reached (`AUTH-O1`): nothing was sent.
     Offline,
+    /// The request went out and no answer came: the wait ran out, the connection broke, or a
+    /// gateway gave up on the server. What the server did is not known.
+    NoAnswer,
     /// The server answered something that is not an answer of the api.
     Unexpected,
     /// The device's secure storage lost its key while the tokens were stored: nobody is signed
@@ -40,8 +43,8 @@ pub enum Failure {
     /// A sign-out, a sign-in as another user or a newer attempt came first, so the answer was
     /// dropped.
     Superseded,
-    /// Any other failure, with its shared code: a broken connection, an untrusted certificate, a
-    /// failing server, no server set.
+    /// Any other failure, with its shared code: an untrusted certificate, a failing server, no server
+    /// set.
     Failed(ErrorCode),
 }
 
@@ -64,8 +67,10 @@ pub enum SignUpOutcome {
     SignedIn,
     /// The account exists and its sign-in asks for a second factor.
     MfaRequired,
-    /// No account is known to have been created.
+    /// No account is known to have been created. It is never [`Failure::NoAnswer`].
     Failed(Failure),
+    /// No answer came to the creation, so the account may exist or not. No sign-in was sent.
+    Unconfirmed,
     /// The account was created and the sign-in after it failed: the user signs in with it, for
     /// another sign-up would be refused.
     AccountCreated(Failure),

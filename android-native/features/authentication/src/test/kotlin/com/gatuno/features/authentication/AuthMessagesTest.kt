@@ -26,6 +26,7 @@ class AuthMessagesTest {
             SignInFailure.RateLimited(3600uL),
             SignInFailure.Rejected,
             SignInFailure.Offline,
+            SignInFailure.NoAnswer,
             SignInFailure.Unexpected,
             SignInFailure.NotStored,
             SignInFailure.Superseded,
@@ -84,5 +85,7 @@ class AuthMessagesTest {
         assertEquals(FormMessageKind.Unreachable, SignInFailure.Offline.messageKind())
         assertEquals(FormMessageKind.Unreachable, shared.messageKind())
         assertEquals(FormMessageKind.Error, SignInFailure.InvalidCredentials.messageKind())
+        // The server was reached: a timeout does not tell the user to check the connection.
+        assertEquals(FormMessageKind.Error, SignInFailure.NoAnswer.messageKind())
     }
 }

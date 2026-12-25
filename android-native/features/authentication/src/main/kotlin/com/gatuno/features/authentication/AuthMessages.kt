@@ -56,6 +56,7 @@ internal fun failureMessage(failure: SignInFailure): String =
         is SignInFailure.RateLimited -> rateLimitMessage(failure.waitSeconds)
         SignInFailure.Rejected -> stringResource(R.string.authentication_form_error_rejected)
         SignInFailure.Offline -> stringResource(R.string.authentication_form_error_offline)
+        SignInFailure.NoAnswer -> stringResource(R.string.authentication_form_error_no_answer)
         SignInFailure.Unexpected -> stringResource(R.string.authentication_form_error_unexpected)
         SignInFailure.NotStored -> stringResource(R.string.authentication_form_error_not_stored)
         SignInFailure.Superseded -> stringResource(R.string.authentication_form_error_superseded)
