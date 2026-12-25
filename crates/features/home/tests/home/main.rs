@@ -14,6 +14,7 @@ pub mod continuing;
 pub mod joining;
 pub mod model;
 pub mod offline;
+pub mod retrying;
 pub mod rules;
 pub mod scripted;
 pub mod sections;

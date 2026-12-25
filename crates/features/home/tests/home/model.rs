@@ -1,7 +1,7 @@
 //! The state model: what each section and the page say for each outcome of a load.
 
 use gatuno_core::ErrorCode;
-use gatuno_home::domain::{HomeBook, Section, SectionError, State, Status, Visibility};
+use gatuno_home::domain::{HomeBook, Retry, Section, SectionError, State, Status, Visibility};
 
 use super::common::book;
 
@@ -135,4 +135,50 @@ fn the_page_stays_loading_while_continue_reading_may_still_fill_it() {
     let before = state.status;
     state.put_continue(Section::loading(None).loaded(vec![card(1)]));
     assert_eq!((before, state.status), (Status::Loading, Status::Ready));
+}
+
+#[test]
+fn a_section_is_retried_only_while_it_says_an_error() {
+    let kept = || Section::loading(None).loaded(vec![card(1)]);
+    let mut fine = kept();
+    let mut broken = kept().failed(SectionError::Offline);
+    let changed = (fine.retried(), broken.retried(), broken.retried());
+    assert_eq!(changed, (false, true, false));
+    assert_eq!((fine.retry, broken.retry), (Retry::Idle, Retry::Running));
+    assert_eq!(broken.error, Some(SectionError::Offline), "until it ends");
+    let ended = (
+        broken.clone().failed(SectionError::Offline).retry,
+        broken.loaded(vec![card(1)]).retry,
+    );
+    assert_eq!(ended, (Retry::Idle, Retry::Idle));
+}
+
+#[test]
+fn retrying_the_lists_marks_the_one_that_failed_and_not_featured() {
+    let mut state = first();
+    state.put_lists(
+        Section::loading(None)
+            .loaded(vec![card(1)])
+            .failed(SectionError::Offline),
+        Section::loading(None).loaded(vec![card(2)]),
+    );
+    assert!(state.retry_lists(), "the state changed");
+    let seen = [
+        &state.latest_updates,
+        &state.recently_added,
+        &state.featured,
+    ]
+    .map(|section| section.retry);
+    assert_eq!(seen, [Retry::Running, Retry::Idle, Retry::Idle]);
+}
+
+#[test]
+fn a_book_the_server_sends_twice_is_kept_once_in_its_first_place() {
+    let section = Section::loading(None).loaded(vec![card(2), card(1), card(2)]);
+    let titles: Vec<&str> = section
+        .books
+        .iter()
+        .map(|each| each.title.as_str())
+        .collect();
+    assert_eq!(titles, ["Book 2", "Book 1"]);
 }

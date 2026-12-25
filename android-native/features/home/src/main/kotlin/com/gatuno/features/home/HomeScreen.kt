@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
@@ -14,11 +15,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import com.gatuno.core.ffi.Connection
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.HomeState
@@ -28,6 +27,7 @@ import com.gatuno.designsystem.components.atoms.ProfileAction
 import com.gatuno.designsystem.components.molecules.ErrorView
 import com.gatuno.designsystem.components.molecules.OfflineEmptyView
 import com.gatuno.designsystem.components.organisms.AppLogoBar
+import com.gatuno.featureapi.Navigator
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.TabReselected
 import com.gatuno.featureapi.route.HomeRoute
@@ -44,7 +44,7 @@ fun HomeScreen(context: ScreenContext) {
     val connection by viewModel.connection.collectAsState()
     HomePage(
         content = HomeContent(state, profile, connection),
-        actions = HomeActions(context.navigator::open, viewModel::retry),
+        actions = rememberHomeActions(context.navigator, viewModel),
         reselected = context.tabReselected,
     )
 }
@@ -63,6 +63,13 @@ internal class HomeActions(
     val open: (Destination) -> Unit,
     val retry: () -> Unit,
 )
+
+/** The actions of the screen, the same object until the host or the ViewModel changes. */
+@Composable
+private fun rememberHomeActions(
+    navigator: Navigator,
+    viewModel: HomeViewModel,
+): HomeActions = remember(navigator, viewModel) { HomeActions(navigator::open, viewModel::retry) }
 
 /** The top bar (`HOME-C1`) over the page, over plain data. */
 @Composable
@@ -89,15 +96,21 @@ private fun HomeBody(
     reselected: TabReselected,
     modifier: Modifier = Modifier,
 ) {
-    val announced = modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    val window = currentWindowClass()
+    val message = modifier.padding(bottom = bottomInset(window))
     when (content.state.status) {
         HomeStatus.Loading, HomeStatus.Ready ->
             BoxWithConstraints(modifier) {
-                HomeFeed(content, HomeLayout(currentWindowClass(), maxWidth), actions, reselected)
+                HomeFeed(content, HomeLayout(window, maxWidth), actions, reselected)
             }
-        HomeStatus.Empty -> HomeEmpty(content, currentWindowClass(), actions, modifier)
-        HomeStatus.OfflineNothingSaved -> OfflineEmptyView(onRetry = actions.retry, modifier = announced)
+        HomeStatus.Empty -> HomeEmpty(content, window, actions, message)
+        HomeStatus.OfflineNothingSaved -> OfflineEmptyView(actions.retry, message, content.state.pageRetry())
         is HomeStatus.Failed ->
-            ErrorView(stringResource(R.string.home_home_load_failed), actions.retry, announced)
+            ErrorView(
+                message = stringResource(R.string.home_home_load_failed),
+                onRetry = actions.retry,
+                modifier = message,
+                retry = content.state.pageRetry(),
+            )
     }
 }

@@ -53,7 +53,7 @@ internal fun HomeEmpty(
 @Composable
 private fun EmptyMessage(modifier: Modifier = Modifier) {
     Column(
-        modifier = modifier.padding(GatunoSpacing.x2l).semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = modifier.padding(GatunoSpacing.x2l),
         verticalArrangement = Arrangement.spacedBy(GatunoSpacing.lg),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -61,6 +61,8 @@ private fun EmptyMessage(modifier: Modifier = Modifier) {
         Icon(ShellIcons.Browse, null, Modifier.size(IconSize), LocalGatunoColors.current.textMuted)
         Text(
             text = stringResource(R.string.home_home_empty),
+            // On the text itself: a live region is announced only by the node that holds the text.
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodyLarge,
             color = LocalGatunoColors.current.textSecondary,
             textAlign = TextAlign.Center,
