@@ -4,7 +4,8 @@
 //! The check is orchestration, so it is Rust's (`#331` decision 3): [`AutoDownload::follow`]
 //! runs it at start, when the app comes to the foreground and when the server is reachable again,
 //! skipped when one ran in the last hour (`DOWN-C16`); the shell's periodic Worker asks for one
-//! through [`AutoDownload::check_within`] (`DOWN-C17`). One check runs at a time.
+//! through [`AutoDownload::check_within`] (`DOWN-C17`). One check of every book runs at a time,
+//! and it gives way between two requests to the check of a book that is turned on.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -30,8 +31,8 @@ pub const STALE_AFTER: Duration = Duration::from_hours(1);
 /// What a check of the periodic Worker may take (`DOWN-C17`).
 pub const WORKER_BUDGET: Duration = Duration::from_mins(8);
 
-/// What a check started by a signal may take: a turn-on of a book waits for the check that runs,
-/// so it must not run for long.
+/// What a check started by a signal may take: nobody asked for it, and the books it does not reach
+/// go first next time.
 const FOREGROUND_BUDGET: Duration = Duration::from_mins(2);
 
 /// What the check works through.
@@ -106,9 +107,12 @@ enum Step {
 pub struct AutoDownload {
     downloads: Arc<Downloads>,
     ports: AutoPorts,
-    /// When the last full check started; held for the whole of a check, which makes them one
-    /// at a time.
+    /// When the last full check started; held for the whole of a full check, which makes them
+    /// one at a time.
     last: Mutex<Option<Stamp>>,
+    /// Held for one request and the writes that follow it. The lock is fair, so a book that is
+    /// turned on waits for the request that runs and not for the rest of a full check (#772).
+    turn: Mutex<()>,
     stops: AtomicU64,
     revision: watch::Sender<u64>,
 }
@@ -122,6 +126,7 @@ impl AutoDownload {
             downloads,
             ports,
             last: Mutex::new(None),
+            turn: Mutex::new(()),
             stops: AtomicU64::new(0),
             revision,
         }
@@ -187,7 +192,7 @@ impl AutoDownload {
         run(self, plan).await
     }
 
-    /// A check of one book; it counts for no full check.
+    /// A check of one book; it counts for no full check, and waits for none to end.
     pub async fn check_book(&self, book: &BookId) -> Outcome {
         let plan = Plan {
             only: Some(book.clone()),
@@ -242,10 +247,24 @@ async fn turned(auto: &AutoDownload, book: &BookId, setting: Setting) -> Result<
 }
 
 async fn run(auto: &AutoDownload, plan: Plan) -> Outcome {
-    let mut last = auto.last.lock().await;
-    match skipped(auto, &plan, last.as_ref()) {
+    match plan.only {
+        Some(_) => one(auto, &plan).await,
+        None => full(auto, &plan).await,
+    }
+}
+
+async fn one(auto: &AutoDownload, plan: &Plan) -> Outcome {
+    match auto.refused() {
         Some(outcome) => outcome,
-        None => counted(auto, &plan, &mut last).await,
+        None => pass(auto, plan).await,
+    }
+}
+
+async fn full(auto: &AutoDownload, plan: &Plan) -> Outcome {
+    let mut last = auto.last.lock().await;
+    match skipped(auto, plan, last.as_ref()) {
+        Some(outcome) => outcome,
+        None => counted(auto, plan, &mut last).await,
     }
 }
 
@@ -255,17 +274,14 @@ fn skipped(auto: &AutoDownload, plan: &Plan, last: Option<&Stamp>) -> Option<Out
         .or_else(|| auto.refused())
 }
 
-/// Runs the check; a full one counts as tried from its start, unless the server did not answer.
+/// Runs a full check; it counts as tried from its start, unless the server did not answer.
 async fn counted(auto: &AutoDownload, plan: &Plan, last: &mut Option<Stamp>) -> Outcome {
-    let full = plan.only.is_none();
-    if full {
-        *last = Some(Stamp {
-            scope: auto.ports.scopes.current(),
-            started: Instant::now(),
-        });
-    }
+    *last = Some(Stamp {
+        scope: auto.ports.scopes.current(),
+        started: Instant::now(),
+    });
     let outcome = pass(auto, plan).await;
-    if full && outcome == Outcome::Offline {
+    if outcome == Outcome::Offline {
         *last = None;
     }
     outcome
@@ -297,6 +313,7 @@ async fn batches(auto: &AutoDownload, pass: &Pass, tracked: Vec<Tracked>) -> Out
 }
 
 async fn listed_batch(auto: &AutoDownload, pass: &Pass, batch: &[Tracked]) -> Step {
+    let _turn = auto.turn.lock().await;
     match auto.interrupted(pass) {
         Some(outcome) => Step::End(outcome),
         None => listing(auto, pass, batch).await,
@@ -353,6 +370,7 @@ fn settle(
     pass: &Pass,
     (tracked, listed): (&Tracked, &[Listed]),
 ) -> Result<u32, DownloadError> {
+    let tracked = &refreshed(auto, tracked)?;
     let decision = decide(tracked, listed, &known(auto, tracked)?);
     if !still_wanted(auto, pass, tracked)? {
         return Ok(0);
@@ -363,6 +381,15 @@ fn settle(
         // Turned off or on again while queueing: take the chapters back.
         Recorded::Stale => take_back(auto, &decision.queue),
     }
+}
+
+/// The book as the ledger has it now. A full check reads the ledger once, and a check of this book
+/// may have taken its baseline since: the old value would replace that baseline and lose what was
+/// published after it.
+fn refreshed(auto: &AutoDownload, read: &Tracked) -> Result<Tracked, DownloadError> {
+    let found = auto.ports.ledger.find(&read.book)?;
+    let same = found.filter(|now| now.since == read.since);
+    Ok(same.unwrap_or_else(|| read.clone()))
 }
 
 /// Whether the book is still on from the turn-on the check read, and the session is still the one

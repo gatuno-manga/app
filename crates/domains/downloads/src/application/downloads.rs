@@ -10,8 +10,8 @@ use tokio::sync::watch;
 use crate::application::watch::{Reader, Watch};
 use crate::domain::{
     Catalog, CatalogPage, Change, DownloadError, Event, FileName, FileRecord, Files, Finished,
-    Owner, Record, Records, Request, Selection, State, StoreFailure, Summary, Totals, Work, event,
-    request,
+    Owner, Record, Records, Request, Selection, Source, State, StoreFailure, Summary, Totals, Work,
+    event, request,
 };
 
 /// The one pin key every download carried before the pins were per owner (#766): a release of it
@@ -331,6 +331,26 @@ impl Downloads {
         self.ports.records.save(&Record { files, ..record })?;
         self.touched();
         Ok(())
+    }
+
+    /// Takes over the lengths another owner stored for a chapter just planned, when that record
+    /// finished every file the plan names with the size it states (#776): the files on disk are
+    /// the chapter's, and fetching them again would write the same names. `sources` come from the
+    /// manifest the server gave the owner of this record, so one it refuses never gets here. The
+    /// transfer still compares each length with the disk before it keeps a file.
+    pub(super) fn adopt(
+        &self,
+        chapter: &ChapterId,
+        sources: &[Source],
+    ) -> Result<(), DownloadError> {
+        let _writing = self.writing();
+        let record = self.record(chapter)?.ok_or(DownloadError::NoDownload)?;
+        let everyone = self.ports.records.everyone()?;
+        let same = |other: &Record| other.chapter == *chapter && other.finished_all(sources);
+        let found = everyone.into_iter().find(same);
+        let taken = found.map(|Record { files, .. }| Record { files, ..record });
+        let saved = taken.map(|own| self.ports.records.save(&own));
+        Ok(saved.unwrap_or(Ok(()))?)
     }
 
     /// Stores the length of a file that has its final name.
