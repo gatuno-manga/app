@@ -321,3 +321,28 @@ fn a_reconnect_with_the_sheet_closed_leaves_the_lists_for_its_next_opening() {
         assert_eq!(harness.labels.asked(), asked);
     });
 }
+
+#[test]
+fn the_revision_moves_with_the_lists_and_not_with_the_draft() {
+    run(async {
+        let harness = open().await;
+        let revision = || sheet(&harness).options_revision;
+        harness.labels.slow(Duration::from_secs(1));
+        harness.screen.open_filters();
+        let loading = revision();
+        pass(Duration::from_secs(2)).await;
+        let ready = revision();
+        assert!(ready > loading, "the lists came");
+        harness.screen.edit_filter(&include(1));
+        harness.screen.search("book 4");
+        harness.screen.cancel_filters();
+        harness.screen.open_filters();
+        assert_eq!(revision(), ready, "the same lists");
+        harness.scope.move_to(2, Some(USER_B));
+        idle().await;
+        let dropped = revision();
+        assert!(dropped > ready, "the lists of the old user are gone");
+        pass(Duration::from_secs(2)).await;
+        assert!(revision() > dropped);
+    });
+}

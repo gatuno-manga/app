@@ -28,12 +28,12 @@ use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-use super::layouts::{LayoutEdit, Layouts, begin_reading, change};
+use super::layouts::{self, LayoutEdit, Layouts, change};
 use super::offline::{Found, Since, Verdict, found_after, found_with, judge, mark, turned};
 use super::options::Shelves;
 use super::{filters, options};
 use crate::domain::{
-    ActiveFilter, Books, Columns, DEBOUNCE, Failure, Filter, FilterEdit, FocusRequest, HIDDEN_RUN,
+    ActiveFilter, Books, Columns, DEBOUNCE, Draft, Failure, FilterEdit, FocusRequest, HIDDEN_RUN,
     Labels, Launch, Layout, LayoutMode, Load, More, Notice, Opening, Query, Reach, Scope,
     ServerReach, Sort, Source, State, Watcher,
 };
@@ -87,7 +87,7 @@ struct Job {
 pub(super) struct Current {
     pub(super) query: Query,
     /// The draft of the filter sheet, while it is open.
-    pub(super) draft: Option<Filter>,
+    pub(super) draft: Option<Draft>,
     /// The sensitive-content value the filter follows.
     pub(super) rule: SensitiveContent,
     /// The tags and the authors.
@@ -292,8 +292,9 @@ impl Screen {
         choose_layout(&self.shared, LayoutEdit::Columns(columns));
     }
 
-    /// Applies a launch intent to the open list (`BOOK-C10`), once: the nonce applied last does
-    /// nothing. The search text and the filter stay.
+    /// Applies a launch intent to the open list (`BOOK-C10`): one with the nonce applied last is
+    /// the same opening sent again and does nothing. Only that nonce is compared, and the nonces
+    /// need not grow, so an older one is a new opening. The search text and the filter stay.
     pub fn launch(&self, launch: Launch) {
         let shared = &self.shared;
         when_open(shared, |current| relaunch(shared, current, launch));
@@ -374,7 +375,7 @@ struct Watchers {
 }
 
 fn begin(shared: &Arc<Shared>, watchers: Watchers) {
-    begin_reading(&shared.ports.layouts);
+    layouts::begin(&shared.ports.layouts);
     when_open(shared, |current| {
         let following = follow(Arc::clone(shared), watchers);
         current.watches = Some(shared.runtime.spawn(following));

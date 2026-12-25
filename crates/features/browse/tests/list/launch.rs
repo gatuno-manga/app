@@ -163,3 +163,35 @@ fn taking_an_older_focus_leaves_a_newer_request() {
         assert_eq!(harness.screen.state().focus, Some(request(2)));
     });
 }
+
+#[test]
+fn an_older_nonce_is_a_new_opening_because_only_the_last_one_is_compared() {
+    run(async {
+        let harness = open().await;
+        for nonce in [7, 8, 7] {
+            harness
+                .screen
+                .launch(intent(nonce, Some(Sort::TitleAscending)));
+            let state = harness.screen.state();
+            assert_eq!(state.query.sort, Sort::TitleAscending, "{nonce} applied");
+            assert_eq!(state.focus, Some(request(nonce)));
+            assert_eq!(state.applied_launch, Some(nonce));
+            harness.screen.focus_taken(nonce);
+            harness.screen.sort(Sort::TitleDescending);
+            idle().await;
+        }
+        harness.screen.launch(intent(7, Some(Sort::TitleAscending)));
+        assert_eq!(harness.screen.state().query.sort, Sort::TitleDescending);
+    });
+}
+
+#[test]
+fn an_opening_with_an_older_nonce_than_the_saved_one_applies() {
+    run(async {
+        // The counter of the caller can start again in a new process.
+        let harness = opened(intent(1, Some(Sort::UpdatedNewest)), Some(8)).await;
+        let state = harness.screen.state();
+        assert_eq!(state.query.sort, Sort::UpdatedNewest);
+        assert_eq!(state.applied_launch, Some(1));
+    });
+}

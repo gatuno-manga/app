@@ -14,7 +14,8 @@ pub enum LaunchFocus {
 ///
 /// Two intents that ask the same are still two: [`Launch::nonce`] tells them apart, never the
 /// value. The caller mints one nonce per opening of the destination and sends the same nonce
-/// when it sends the same opening again, such as after a rotation.
+/// when it sends the same opening again, such as after a rotation. The list knows only the nonce
+/// it applied last, so the caller sends no opening again once it sent a newer one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Launch {
     /// The number of the opening.
