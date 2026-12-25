@@ -42,8 +42,12 @@ pub fn play<F: Future>(scenario: F) -> F::Output {
 pub enum Reply {
     /// It answers.
     Says(Chapter),
+    /// It cannot be reached, and nothing is cached.
+    Offline,
     /// It fails.
     Fails,
+    /// It does not answer in time.
+    TimesOut,
     /// It never answers.
     Hangs,
 }
@@ -86,7 +90,8 @@ pub struct Stage {
 }
 
 impl Stage {
-    /// A book whose list of one page is `list`, answered by `origin`; every chapter fails.
+    /// A book whose list of one page is `list`, answered by `origin`; every chapter is
+    /// offline.
     pub fn new(origin: Origin, list: &[Chapter]) -> Self {
         let (wake, causes) = unbounded_channel();
         let script = Script {
@@ -250,7 +255,7 @@ impl World {
     fn reply_to(&self, asked: &ChapterId) -> Reply {
         let mut script = held(&self.script);
         script.calls.push(Call::Chapter(asked.clone()));
-        script.replies.get(asked).cloned().unwrap_or(Reply::Fails)
+        script.replies.get(asked).cloned().unwrap_or(Reply::Offline)
     }
 
     async fn answer(&self, asked: &ChapterId) -> Result<Loaded<Chapter>, ContentError> {
@@ -259,6 +264,8 @@ impl World {
                 value,
                 origin: Origin::Server,
             }),
+            Reply::Offline => Err(ContentError::Offline),
+            Reply::TimesOut => Err(ContentError::Failed(ErrorCode::Transient)),
             Reply::Fails => Err(ContentError::Failed(ErrorCode::NotFound)),
             Reply::Hangs => std::future::pending().await,
         }

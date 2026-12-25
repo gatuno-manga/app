@@ -1,13 +1,16 @@
 //! The primary action (`BOOK-C13`): start at the real first chapter, continue at the saved page,
 //! or at the chapter after a completed one. It never offers a chapter that is not the right one.
 
-use gatuno_book_details::domain::{Paging, Primary};
+use std::sync::Arc;
+
+use gatuno_book_details::adapters::JoinChanges;
+use gatuno_book_details::domain::{Cause, Changes as _, Paging, Primary};
 use gatuno_content::Order;
 use gatuno_http::Reachability;
 
 use super::common::{
-    Rig, Setup, acting, akira, chapter, details_where, idle, ids, loaded, paged, requests_to, rig,
-    rig_with, run, same, save, serve_manifest,
+    Setup, acting, akira, chapter, details_where, idle, ids, loaded, paged, rig, rig_with, run,
+    same, save, serve_manifest,
 };
 
 #[test]
@@ -194,29 +197,21 @@ async fn moves_run() {
 }
 
 #[test]
-fn a_reconnection_of_the_client_asks_again_for_the_next_chapter() {
+fn the_client_answering_again_is_a_reconnection() {
     run(reconnected_run());
-}
-
-async fn a_chapter_was_asked_for(rig: &Rig) {
-    while requests_to(&rig.api, "/chapters/").await == 0 {
-        idle().await;
-    }
 }
 
 async fn reconnected_run() {
     let rig = rig().await;
-    save(&rig, 2, (9, 10));
-    let screen = rig.details.open(akira());
-    same(loaded(&screen).await.primary, Primary::Unavailable);
-    a_chapter_was_asked_for(&rig).await;
-    serve_manifest(&rig.api, 2, Some(3)).await;
-    serve_manifest(&rig.api, 3, None).await;
-    rig.http.set_reachability(Reachability::Unreachable);
-    rig.http.set_reachability(Reachability::Reachable);
-    let moves = Primary::Continue {
-        chapter: chapter(3),
-        page: 0,
+    let changes = JoinChanges {
+        progress: Arc::clone(&rig.progress),
+        downloads: Arc::clone(&rig.downloads),
+        session: Arc::clone(&rig.session),
+        http: Arc::clone(&rig.http),
     };
-    details_where(&screen, acting(moves)).await;
+    let mut wake = changes.watch(&akira());
+    rig.http.set_reachability(Reachability::Unreachable);
+    same(wake.changed().await, Some(Cause::Changed));
+    rig.http.set_reachability(Reachability::Reachable);
+    same(wake.changed().await, Some(Cause::Reconnected));
 }

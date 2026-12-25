@@ -31,9 +31,11 @@ async fn languages_run() {
     let screen = stage.open();
     stage.complete(1);
     same(stage.action(&screen).await, go_on(2));
+    same(stage.calls(), vec![Call::List(Order::Asc)]);
+    stage.reply(12, Reply::Says(followed(12, None)));
     stage.complete(12);
     same(stage.action(&screen).await, Primary::Finished);
-    same(stage.calls(), vec![Call::List(Order::Asc)]);
+    same(stage.calls(), vec![Call::Chapter(chapter(12))]);
 }
 
 #[test]
@@ -111,6 +113,7 @@ fn a_failed_lookup_is_asked_again_on_retry_and_not_at_every_change() {
 
 async fn retry_run() {
     let stage = Stage::new(Origin::Server, &[plain(1)]);
+    stage.reply(7, Reply::Fails);
     let screen = stage.open();
     stage.complete(7);
     same(stage.action(&screen).await, Primary::Unavailable);
@@ -138,6 +141,63 @@ async fn reconnect_run() {
     stage.reply(7, Reply::Says(followed(7, None)));
     stage.wake(Cause::Reconnected);
     same(stage.action(&screen).await, Primary::Finished);
+}
+
+#[test]
+fn a_lookup_that_times_out_is_not_asked_again_by_the_reconnections_it_causes() {
+    play(times_out_run());
+}
+
+async fn times_out_run() {
+    let stage = Stage::new(Origin::Server, &[plain(1)]);
+    stage.reply(1, Reply::TimesOut);
+    let screen = stage.open();
+    stage.complete(1);
+    stage.settle(&screen).await;
+    let asked = vec![Call::List(Order::Asc), Call::Chapter(chapter(1))];
+    same(stage.calls(), asked);
+    for _ in 0..5 {
+        stage.wake(Cause::Changed);
+        stage.wake(Cause::Reconnected);
+        stage.settle(&screen).await;
+    }
+    same(stage.calls(), vec![]);
+    screen.retry();
+    stage.settle(&screen).await;
+    same(stage.calls(), vec![Call::Chapter(chapter(1))]);
+}
+
+#[test]
+fn a_list_the_server_calls_whole_too_early_is_not_finished() {
+    play(early_end_run());
+}
+
+async fn early_end_run() {
+    let stage = Stage::new(Origin::Server, &[plain(1), plain(2)]);
+    stage.reply(2, Reply::Says(followed(2, Some(3))));
+    stage.reply(3, Reply::Says(followed(3, None)));
+    let screen = stage.open();
+    stage.complete(2);
+    let details = stage.settle(&screen).await;
+    same(details.paging, Paging::End);
+    same(details.primary, go_on(3));
+}
+
+#[test]
+fn retry_finds_a_chapter_released_after_the_list_was_loaded() {
+    play(released_run());
+}
+
+async fn released_run() {
+    let stage = Stage::new(Origin::Server, &[plain(1)]);
+    stage.reply(1, Reply::Says(followed(1, None)));
+    let screen = stage.open();
+    stage.complete(1);
+    same(stage.action(&screen).await, Primary::Finished);
+    stage.reply(1, Reply::Says(followed(1, Some(2))));
+    stage.reply(2, Reply::Says(followed(2, None)));
+    screen.retry();
+    same(stage.action(&screen).await, go_on(2));
 }
 
 #[test]

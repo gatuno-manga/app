@@ -4,13 +4,13 @@
 
 use std::sync::Arc;
 
-use gatuno_content::{Chapter, ChapterQuery, Loaded};
+use gatuno_content::{Chapter, ChapterQuery, ContentError, Loaded};
 use gatuno_core::ChapterId;
 use tokio::sync::watch;
 
 use crate::application::list::correct;
 use crate::application::loading::{learn_page, served};
-use crate::application::shared::{Data, Shared, Wanted};
+use crate::application::shared::{Data, Miss, Shared, Wanted};
 use crate::domain::Ask;
 
 /// Looks up what the join wants, one thing at a time. A wish that changes drops the lookup of the
@@ -49,17 +49,17 @@ async fn look(shared: &Shared, wanted: &Wanted) {
 
 async fn look_for_first(shared: &Shared, wanted: &Wanted) {
     let query = ChapterQuery::new(shared.book.clone());
-    let loaded = shared.ports.library.chapters(&query).await.ok();
+    let loaded = shared.ports.library.chapters(&query).await;
     shared.update(|data| {
-        let learned = loaded.and_then(|found| learn_page(data, &query, &found));
+        let learned = loaded.map(|found| learn_page(data, &query, &found));
         settle(data, wanted, learned);
     });
 }
 
 async fn look_at(shared: &Shared, wanted: &Wanted, chapter: &ChapterId) {
-    let loaded = shared.ports.library.chapter(chapter).await.ok();
+    let loaded = shared.ports.library.chapter(chapter).await;
     shared.update(|data| {
-        let learned = loaded.and_then(|found| learn_chapter(data, &found));
+        let learned = loaded.map(|found| learn_chapter(data, &found));
         settle(data, wanted, learned);
     });
 }
@@ -73,8 +73,14 @@ fn learn_chapter(data: &mut Data, found: &Loaded<Chapter>) -> Option<()> {
 }
 
 /// Notes a lookup that learned nothing, in the round it was asked in.
-fn settle(data: &mut Data, wanted: &Wanted, learned: Option<()>) {
-    if learned.is_none() && data.round == wanted.round {
-        data.missed.insert(wanted.ask.clone());
+fn settle(data: &mut Data, wanted: &Wanted, learned: Result<Option<()>, ContentError>) {
+    let miss = match learned {
+        Ok(Some(())) => return,
+        // The cache answers only when the server cannot be reached.
+        Ok(None) | Err(ContentError::Offline) => Miss::Offline,
+        Err(ContentError::Failed(_)) => Miss::Failed,
+    };
+    if data.round == wanted.round {
+        data.missed.insert(wanted.ask.clone(), miss);
     }
 }

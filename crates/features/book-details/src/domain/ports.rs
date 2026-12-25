@@ -66,7 +66,7 @@ pub trait States: Send + Sync + fmt::Debug {
 pub enum Cause {
     /// A read of the join may have changed.
     Changed,
-    /// The server answers again after it did not: a lookup that failed can succeed now.
+    /// The server answers again after it did not: a lookup that failed for that can succeed now.
     Reconnected,
 }
 

@@ -1,6 +1,6 @@
 //! What the tasks and the commands of one screen share.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gatuno_content::{ChapterQuery, Order};
@@ -49,18 +49,35 @@ pub(super) struct Data {
     pub(super) failure: Option<Failure>,
     pub(super) list: List,
     pub(super) learned: Arc<Learned>,
-    /// The lookups that failed in this round: not asked again until the next one, so that a
-    /// server that fails is not asked at every change of the state.
-    pub(super) missed: HashSet<Ask>,
-    /// Counts what makes a failed lookup worth another try: a Retry, a reconnection.
+    /// The lookups that failed, and why: not asked again until a Retry or a reconnection lets
+    /// them, so that a server that fails is not asked at every change of the state.
+    pub(super) missed: HashMap<Ask, Miss>,
+    /// Counts the times failed lookups were let go again, so that one in flight then starts over.
     pub(super) round: u64,
 }
 
+/// Why a lookup gave nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Miss {
+    /// The server could not be reached; the cache may have answered.
+    Offline,
+    /// It was reached and gave no answer: an error, or a timeout.
+    Failed,
+}
+
 impl Data {
-    /// Lets the lookups that failed be asked again.
+    /// Retry: every lookup that failed can be asked again.
     pub(super) fn rearm(&mut self) {
         self.round = self.round.saturating_add(1);
         self.missed.clear();
+    }
+
+    /// The server answers again: what failed for being offline can be asked again, and nothing
+    /// else. A lookup that times out itself makes the server count as gone and then as back, so
+    /// asking for it again here would never end.
+    pub(super) fn reconnected(&mut self) {
+        self.round = self.round.saturating_add(1);
+        self.missed.retain(|_, miss| *miss != Miss::Offline);
     }
 }
 
@@ -93,7 +110,7 @@ impl Inner {
                 failure: None,
                 list: List::empty(),
                 learned: Arc::default(),
-                missed: HashSet::new(),
+                missed: HashMap::new(),
                 round: 0,
             },
             loader: None,

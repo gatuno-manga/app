@@ -27,10 +27,10 @@ pub(super) async fn keep(shared: Arc<Shared>) {
     }
 }
 
-/// A lookup that failed with the server gone can succeed when it answers again.
+/// A lookup that failed because the server was gone can succeed when it answers again.
 fn take(shared: &Shared, cause: Cause) {
     if cause == Cause::Reconnected {
-        shared.update(Data::rearm);
+        shared.update(Data::reconnected);
     }
 }
 
@@ -125,7 +125,7 @@ fn decision(shared: &Shared, data: &Data, last: Option<&ChapterProgress>) -> Dec
         run: data.list.run(),
         cached: &cached,
     });
-    if data.list.paging == Paging::Loading || data.missed.contains(&decision.ask) {
+    if data.list.paging == Paging::Loading || data.missed.contains_key(&decision.ask) {
         decision.ask = Ask::Nothing;
     }
     decision

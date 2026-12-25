@@ -76,10 +76,8 @@ impl List {
     /// page.
     pub(super) const fn run(&self) -> Run {
         let split = self.languages > 1 && self.pages > 1;
-        match (self.source, self.paging) {
-            (Some(Source::Server), _) if split => Run::Gapped,
-            (Some(Source::Server), Paging::End) => Run::Whole,
-            (Some(Source::Server), _) => Run::Part,
+        match self.source {
+            Some(Source::Server) if !split => Run::Unbroken,
             _ => Run::Gapped,
         }
     }
@@ -132,18 +130,18 @@ mod tests {
     fn server_pages_only_end_the_list() {
         let mut list = List::empty();
         list.take(page(Some("next"), Origin::Server, &["en"]));
-        assert_eq!(list.run(), Run::Part);
+        assert_eq!(list.run(), Run::Unbroken);
         list.take(page(None, Origin::Server, &["en"]));
         assert_eq!(list.paging, Paging::End);
         assert_eq!(list.source, Some(Source::Server));
-        assert_eq!(list.run(), Run::Whole);
+        assert_eq!(list.run(), Run::Unbroken);
     }
 
     #[test]
     fn a_page_boundary_in_a_list_of_two_languages_can_hide_a_chapter() {
         let mut list = List::empty();
         list.take(page(Some("next"), Origin::Server, &["en", "pt-BR"]));
-        assert_eq!(list.run(), Run::Part);
+        assert_eq!(list.run(), Run::Unbroken);
         list.take(page(None, Origin::Server, &["en", "pt-BR"]));
         assert_eq!(list.run(), Run::Gapped);
     }

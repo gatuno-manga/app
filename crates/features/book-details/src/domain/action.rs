@@ -110,10 +110,10 @@ fn place(left: &Chapter, right: &Chapter) -> Ordering {
 /// How far the listed chapters say which one follows another.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Run {
-    /// The whole list, from the server: with none after a chapter, it is the last.
-    Whole,
-    /// An unbroken part of the list, from the server.
-    Part,
+    /// No chapter is missing between two others. Where it ends says nothing: the server can call
+    /// a list whole that goes on (gatuno-manga/api#111), and a chapter can be released after it
+    /// was read.
+    Unbroken,
     /// Chapters can be missing between two others: nothing follows from their places.
     Gapped,
 }
@@ -239,7 +239,8 @@ fn follow(evidence: &Evidence<'_>, done: &ChapterId) -> Option<Follow> {
     }
 }
 
-/// The next chapter of the list in the language of `done`.
+/// The next chapter of the list in the language of `done`; none when the list holds none, which
+/// is never the word that `done` is the last.
 fn listed_follow(evidence: &Evidence<'_>, done: &ChapterId) -> Option<Follow> {
     if evidence.run == Run::Gapped {
         return None;
@@ -252,9 +253,7 @@ fn listed_follow(evidence: &Evidence<'_>, done: &ChapterId) -> Option<Follow> {
         .iter()
         .filter(later)
         .min_by(|left, right| place(left, right));
-    let last = (evidence.run == Run::Whole).then_some(Follow::Last);
     next.map(|each| Follow::Next(each.chapter_id.clone()))
-        .or(last)
 }
 
 /// The next chapter the cache keeps. That it keeps none says nothing: a chapter may have been

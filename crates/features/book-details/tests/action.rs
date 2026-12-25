@@ -146,7 +146,7 @@ fn two_languages() -> [Chapter; 5] {
 #[test]
 fn the_next_chapter_is_the_one_of_the_same_language() {
     let list = two_languages();
-    let after = |number| Case::completed(number).served(Run::Whole, &list);
+    let after = |number| Case::completed(number).served(Run::Unbroken, &list);
     after(1).gives(go_on(2), Ask::Nothing);
     after(11).gives(go_on(12), Ask::Nothing);
     after(2).gives(go_on(3), Ask::Nothing);
@@ -155,12 +155,20 @@ fn the_next_chapter_is_the_one_of_the_same_language() {
 #[test]
 fn a_language_that_ends_earlier_is_finished_and_does_not_switch() {
     let list = two_languages();
-    Case::completed(12)
-        .served(Run::Whole, &list)
+    let case = Case::completed(12).served(Run::Unbroken, &list);
+    case.gives(Primary::Unavailable, Ask::Chapter(named(12)));
+    case.told(&before(chapter(12, 2.0, "en"), None))
         .gives(Primary::Finished, Ask::Nothing);
-    Case::completed(12)
-        .served(Run::Part, &list)
-        .gives(Primary::Unavailable, Ask::Chapter(named(12)));
+}
+
+#[test]
+fn the_end_of_a_list_is_never_the_last_chapter() {
+    let list = [chapter(1, 1.0, "en"), chapter(2, 2.0, "en")];
+    let case = Case::completed(2).served(Run::Unbroken, &list);
+    case.gives(Primary::Unavailable, Ask::Chapter(named(2)));
+    case.told(&before(chapter(2, 2.0, "en"), Some(3)))
+        .told(&chapter(3, 3.0, "en"))
+        .gives(go_on(3), Ask::Nothing);
 }
 
 #[test]
@@ -203,7 +211,7 @@ fn the_word_of_the_server_wins_over_a_cached_neighbour_and_over_the_places_in_th
     let said = before(chapter(1, 1.0, "en"), Some(2));
     Case::completed(1)
         .cached(&cached)
-        .served(Run::Part, &list)
+        .served(Run::Unbroken, &list)
         .told(&said)
         .told(&chapter(2, 2.0, "en"))
         .gives(go_on(2), Ask::Nothing);
@@ -214,7 +222,7 @@ fn a_list_that_goes_on_wins_over_the_word_that_nothing_follows() {
     let list = [chapter(1, 1.0, "en"), chapter(2, 2.0, "en")];
     Case::completed(1)
         .told(&before(chapter(1, 1.0, "en"), None))
-        .served(Run::Whole, &list)
+        .served(Run::Unbroken, &list)
         .gives(go_on(2), Ask::Nothing);
 }
 
