@@ -111,7 +111,7 @@ class DownloadsHeldTest {
         val mark = app.mark()
 
         device.network.use(Bearer.WIFI)
-        device.awaitWork(true) { "Worker result RETRY for Work" in app.systemLogSince(mark) }
+        device.awaitWork(true) { "Worker result SUCCESS for Work" in app.systemLogSince(mark) }
 
         app.runInData("rm $STORE")
         app.runInData("mv $STORE.away $STORE")

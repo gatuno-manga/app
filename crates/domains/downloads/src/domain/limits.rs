@@ -29,8 +29,23 @@ pub struct Limits {
     pub file_receive: Duration,
     /// The wait before a try that follows a failed one.
     pub retry_delay: Duration,
+    /// The pause of a chapter whose files are on a host that cannot be reached while the server
+    /// answers (#864); it doubles each time in a row, up to [`Limits::host_pause_most`].
+    pub host_pause_first: Duration,
+    /// The longest of those pauses.
+    pub host_pause_most: Duration,
     /// The free space that must remain after a file (`DOWN-C12`: 200 MB).
     pub min_free: ByteCount,
+}
+
+impl Limits {
+    /// The pause after a host could not be reached, when that had happened `before` times in a row.
+    #[must_use]
+    pub fn host_pause(&self, before: u32) -> Duration {
+        let times = 2_u32.saturating_pow(before);
+        let pause = self.host_pause_first.saturating_mul(times);
+        pause.min(self.host_pause_most)
+    }
 }
 
 impl Default for Limits {
@@ -43,6 +58,8 @@ impl Default for Limits {
             file_tries: 3,
             file_receive: Duration::from_secs(30),
             retry_delay: Duration::from_secs(2),
+            host_pause_first: Duration::from_secs(30),
+            host_pause_most: Duration::from_hours(1),
             min_free: MIN_FREE,
         }
     }

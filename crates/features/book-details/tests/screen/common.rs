@@ -20,7 +20,8 @@ use gatuno_device::{
     AppState, CanAuthenticate, Device, ElapsedRealtime, Lifecycle, NetworkKind, StartValues,
 };
 use gatuno_downloads::{
-    AutoDownload, AutoWiring, Downloads, State as DownloadState, Wiring as DownloadsWiring,
+    AutoDownload, AutoWiring, Downloads, Request, Selection, State as DownloadState,
+    Wiring as DownloadsWiring,
 };
 use gatuno_http::{Config, Http, Reachability};
 use gatuno_images::{Directories, Images};
@@ -610,4 +611,12 @@ pub fn in_phase(phase: Phase) -> impl Fn(&Details) -> bool + Send + Sync {
 )]
 pub fn same<T: PartialEq + std::fmt::Debug>(found: T, expected: T) {
     assert_eq!(found, expected);
+}
+
+/// Queues the chapters as the user of the session.
+pub async fn queue(rig: &Rig, numbers: &[u32]) {
+    let chapters = numbers.iter().map(|number| chapter(*number)).collect();
+    let selection = Selection::Chapters(chapters);
+    let asked = rig.downloads.apply(Request::Download, &selection);
+    asked.await.expect("queued");
 }

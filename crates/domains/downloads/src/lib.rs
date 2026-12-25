@@ -94,7 +94,8 @@ pub use adapters::{
 pub use application::{
     AlreadyRunning, Applied, Asking, AutoDownload, AutoPorts, BookOrder, BookQueue, BookQueued,
     Bulk, Cancelled, Changes, Downloads, Drain, Drained, Ended, Engine, Following, Gear, Intent,
-    Intents, Outcome, Ports, Reading, Reconciled, STALE_AFTER, WORKER_BUDGET, Watch, WholeBook,
+    Intents, Outcome, Ports, QueuedFor, Reading, Reconciled, STALE_AFTER, WORKER_BUDGET, Watch,
+    WholeBook,
 };
 pub use domain::{Availability, Damage, Downloaded, DownloadedFile, Opened, StoredManifests};
 pub use domain::{

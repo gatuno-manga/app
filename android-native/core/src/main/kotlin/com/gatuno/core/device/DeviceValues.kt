@@ -47,8 +47,8 @@ object DeviceValues {
 
     /**
      * The values at start: the lifecycle the started Activities give now (background in a
-     * process a Worker started), no network known yet, and what the device can do now. It
-     * only reads.
+     * process a Worker started), the default network, and what the device can do now. It only
+     * reads.
      */
     fun startValues(context: Context): StartValues = process.startValues(context)
 
@@ -95,7 +95,7 @@ internal class DeviceSupply(
     fun startValues(context: Context): StartValues =
         StartValues(
             lifecycle = foreground.current(),
-            network = NetworkKind.NONE,
+            network = NetworkKinds.now(context),
             canAuthenticate = DeviceAuthentication.read(context),
         )
 
