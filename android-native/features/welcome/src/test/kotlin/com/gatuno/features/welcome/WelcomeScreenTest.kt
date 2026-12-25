@@ -1,0 +1,265 @@
+package com.gatuno.features.welcome
+
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.width
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.gatuno.core.ffi.ErrorCode
+import com.gatuno.core.ffi.FirstSetupException
+import com.gatuno.designsystem.theme.GatunoTheme
+import com.gatuno.designsystem.theme.ThemeChoice
+import com.gatuno.featureapi.ScreenContext
+import com.gatuno.featureapi.route.WelcomeRoute
+import com.gatuno.testing.FakeCore
+import com.gatuno.testing.fakes.FakeApp
+import com.gatuno.testing.stringRes
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import com.gatuno.designsystem.R as DesignR
+
+/** The text field: the node that holds the editable text, enabled or not. */
+private val field = SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)
+
+/** The Connect button: the node with the role button that carries the label. */
+private fun connectButton(label: String) =
+    hasText(label) and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+
+/** An app whose first set-up answers what the test scripts and records the text it was given. */
+private class ScriptedApp(
+    private val answer: suspend () -> Unit = {},
+) : FakeApp() {
+    val urls = mutableListOf<String>()
+
+    override suspend fun firstSetUp(url: String) {
+        urls += url
+        answer()
+    }
+}
+
+/** The welcome screen over the fake core: one test per state, asserted on semantics. */
+@RunWith(RobolectricTestRunner::class)
+class WelcomeScreenTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    private fun show(app: ScriptedApp) {
+        val core = FakeCore().apply { this.app = app }
+        rule.setContent {
+            GatunoTheme(ThemeChoice.Light, false) {
+                val controller = rememberNavController()
+                NavHost(navController = controller, startDestination = WelcomeRoute) {
+                    composable<WelcomeRoute> { WelcomeScreen(ScreenContext(core)) }
+                }
+            }
+        }
+    }
+
+    private fun connect(
+        app: ScriptedApp,
+        typed: String = "https://example.com/api",
+    ) {
+        show(app)
+        if (typed.isNotEmpty()) rule.onNode(field).performTextInput(typed)
+        rule.onNode(connectButton(stringRes(R.string.welcome_connect_button))).performClick()
+        rule.waitForIdle()
+    }
+
+    private fun fails(
+        failure: FirstSetupException,
+        message: Int,
+    ) {
+        val app = ScriptedApp { throw failure }
+        connect(app)
+        rule.onNodeWithText(stringRes(message)).assertExists()
+        assertEquals(listOf("https://example.com/api"), app.urls)
+    }
+
+    @Test
+    fun `the default state shows the title as a heading, the instructions, an empty field and Connect`() {
+        show(ScriptedApp())
+
+        rule
+            .onNodeWithText(stringRes(R.string.welcome_welcome_title))
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        rule.onNodeWithText(stringRes(R.string.welcome_welcome_instructions)).assertExists()
+        rule.onNode(field).assertTextContains("", substring = false)
+        rule.onNodeWithText(stringRes(R.string.welcome_url_label)).assertExists()
+        rule.onNode(connectButton(stringRes(R.string.welcome_connect_button))).assertIsEnabled()
+    }
+
+    @Test
+    fun `the focused field shows its hint`() {
+        show(ScriptedApp())
+
+        rule.onNode(field).performClick()
+        rule.onNodeWithText(stringRes(R.string.welcome_url_hint)).assertExists()
+    }
+
+    @Test
+    fun `an empty address is sent to the command as typed and shows the invalid URL message`() {
+        val app = ScriptedApp { throw FirstSetupException.InvalidUrl() }
+        connect(app, typed = "")
+
+        rule.onNodeWithText(stringRes(R.string.welcome_error_invalid_url)).assertExists()
+        assertEquals(listOf(""), app.urls)
+    }
+
+    @Test
+    fun `the address is sent untrimmed`() {
+        val app = ScriptedApp { throw FirstSetupException.InvalidUrl() }
+        connect(app, typed = " example.com/ ")
+
+        assertEquals(listOf(" example.com/ "), app.urls)
+    }
+
+    @Test
+    fun `an unreachable server shows its message`() =
+        fails(FirstSetupException.Unreachable(), R.string.welcome_error_unreachable)
+
+    @Test
+    fun `a server that is not Gatuno shows its message`() =
+        fails(FirstSetupException.NotGatunoServer(), R.string.welcome_error_not_gatuno)
+
+    @Test
+    fun `an untrusted certificate shows its message`() = fails(FirstSetupException.Tls(), R.string.welcome_error_tls)
+
+    @Test
+    fun `a server that is too old shows its message`() =
+        fails(FirstSetupException.ServerTooOld(), R.string.welcome_error_server_too_old)
+
+    @Test
+    fun `a redirect shows its message`() = fails(FirstSetupException.Redirected(), R.string.welcome_error_redirected)
+
+    @Test
+    fun `a redirect to https shows its message`() =
+        fails(FirstSetupException.RedirectedToHttps(null), R.string.welcome_error_redirected_https)
+
+    @Test
+    fun `an address that could not be saved shows its message`() =
+        fails(FirstSetupException.CouldNotSave(), R.string.welcome_error_could_not_save)
+
+    @Test
+    fun `a server already set shows its message`() =
+        fails(FirstSetupException.AlreadySet(), R.string.welcome_error_already_set)
+
+    @Test
+    fun `a shared code of the core shows the shared message and not the code`() =
+        fails(FirstSetupException.Shared(ErrorCode.Offline()), DesignR.string.error_code_offline)
+
+    @Test
+    fun `the error is the field's error and a live region`() {
+        connect(ScriptedApp { throw FirstSetupException.Unreachable() })
+
+        val message = stringRes(R.string.welcome_error_unreachable)
+        rule.onNode(field).assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, message))
+        rule
+            .onNode(
+                hasText(
+                    message,
+                ) and SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
+                useUnmergedTree = true,
+            ).assertExists()
+    }
+
+    @Test
+    fun `the typed address stays after a failure and typing clears the message`() {
+        connect(ScriptedApp { throw FirstSetupException.Unreachable() })
+
+        rule.onNode(field).assertTextContains("https://example.com/api")
+        rule.onNode(field).performTextInput("x")
+        rule.onNodeWithText(stringRes(R.string.welcome_error_unreachable)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `while connecting the field is disabled, the button is busy and keeps its name`() {
+        val pending = CompletableDeferred<Unit>()
+        val app = ScriptedApp { pending.await() }
+        connect(app)
+        rule.waitUntil { app.urls.isNotEmpty() }
+
+        rule.onNode(field).assertIsNotEnabled()
+        rule
+            .onNode(connectButton(stringRes(R.string.welcome_connect_button)))
+            .assertIsNotEnabled()
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.StateDescription,
+                    stringRes(DesignR.string.common_loading),
+                ),
+            )
+        pending.complete(Unit)
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun `a success calls the command once and the screen sends nothing more`() {
+        val app = ScriptedApp()
+        connect(app)
+        rule.onNode(connectButton(stringRes(R.string.welcome_connect_button))).performClick()
+        rule.waitForIdle()
+
+        assertEquals(listOf("https://example.com/api"), app.urls)
+        rule.onNode(field).assertIsNotEnabled()
+        rule.onNode(connectButton(stringRes(R.string.welcome_connect_button))).assertIsNotEnabled()
+    }
+
+    @Test
+    fun `the form is enabled again after a failure`() {
+        connect(ScriptedApp { throw FirstSetupException.Unreachable() })
+
+        rule.onNode(field).assertIsEnabled()
+        rule.onNode(connectButton(stringRes(R.string.welcome_connect_button))).assertIsEnabled()
+    }
+
+    @Test
+    fun `another shared code shows its own shared message`() =
+        fails(
+            FirstSetupException.Shared(ErrorCode.Unauthorized()),
+            DesignR.string.error_code_unauthorized,
+        )
+
+    @Test
+    fun `the field asks for the Go action`() {
+        show(ScriptedApp())
+
+        rule.onNode(field).assert(SemanticsMatcher.expectValue(SemanticsProperties.ImeAction, ImeAction.Go))
+    }
+
+    @Test
+    fun `the content scrolls`() {
+        show(ScriptedApp())
+
+        rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).assertExists()
+    }
+
+    @Test
+    @Config(qualifiers = "w1000dp-h800dp")
+    fun `on a wide window the field is at most 480 dp wide minus its padding`() {
+        show(ScriptedApp())
+
+        val width = rule.onNode(field).getBoundsInRoot().width
+        assertTrue("field is $width wide", width <= 480.dp)
+    }
+}
