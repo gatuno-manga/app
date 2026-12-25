@@ -55,7 +55,9 @@ fun SignUpScreen(
         actions =
             SignUpActions(
                 submit = { viewModel.submit(email) },
-                signIn = { context.navigator.open(Destination.SignIn(returnTo)) },
+                signIn = {
+                    if (!viewModel.savesBeforeSignIn()) context.navigator.open(Destination.SignIn(returnTo))
+                },
                 back = context.navigator::back,
             ),
     )
