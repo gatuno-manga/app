@@ -14,6 +14,7 @@ use gatuno_app::config::{
 };
 use gatuno_core::{BookId, ChapterId, DeviceId, ErrorCode, Generation, ServerOrigin, UserId};
 use gatuno_device::ElapsedRealtime;
+use gatuno_profile::domain::UploadId;
 use gatuno_reader::domain::{ImageSource, LinkTarget};
 
 use crate::gate::Gate;
@@ -70,6 +71,7 @@ crossing_newtypes! {
     LogDir: String, try_lift: |text| Ok(LogDir::new(text)), lower: |value| value.as_path().to_string_lossy().into_owned();
     TrashDir: String, try_lift: |text| Ok(TrashDir::new(text)), lower: |value| value.as_path().to_string_lossy().into_owned();
     LinkTarget: String, try_lift: |text| Ok(LinkTarget::new(&text)?), lower: |value| value.as_str().to_owned();
+    UploadId: u64, try_lift: |number| Ok(UploadId::new(number)), lower: |value| value.value();
     ImageSource: String, try_lift: |text| Ok(ImageSource::new(&text)?), lower: |value| value.as_str().to_owned();
 }
 

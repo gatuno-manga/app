@@ -962,43 +962,52 @@ and it blocks #496.
   one more crate object, `AutoDownload`. The per-book value (`DOWN-C14`) is a
   row of `downloads_auto` of the owner (migration 3), with the chapters seen in
   `downloads_seen`; both are in the store directory, so a sign-out keeps them
-  and a server change wipes them. A turn-on has a number that is never reused,
-  so a check that read a book before it was turned off, or off and on again,
-  finds the book stale and writes nothing. A check lists up to 50 books per
-  GraphQL request, the least recently checked first, through
-  `Http::graphql_partial`, which returns the `data` beside `errors`: a book whose
-  `chapters` did not resolve is left out like a book the server did not return,
-  and the others are used. A new ready chapter is queued with its book given (its
-  rows may not be in `content` yet) and then recorded, so a failure in between
-  leaves it new; a chapter with a record is only recorded. The crate follows
-  the lifecycle of `device` and the reachability of `http` itself: it checks at
-  start, on foreground and when the server is reachable again, unless a check
-  started in the last hour; an unreachable server does nothing and does not count
-  as tried. The periodic Worker calls `check_new_chapters` (8 minute budget, no
-  hour rule, nothing when signed out or with no server); `stop` and
-  `stop_check` end a check before its next book. The shell follows the value
+  and a server change wipes them with it: the new process starts with no book
+  on, and the shell, which applies the periodic value at every start, cancels
+  the work. A turn-on has a number that is never reused, so a check that read a
+  book before it was turned off, or off and on again, finds the book stale and
+  writes nothing. A check lists up to 50 books per GraphQL request, the least
+  recently checked first, through `Http::graphql_partial`, which returns the
+  `data` beside `errors`: a book whose `chapters` did not resolve is left out
+  like a book the server did not return, and the others are used. A new ready
+  chapter is queued with its book given (its rows may not be in `content` yet)
+  and then recorded, so a failure in between leaves it new; a chapter with a
+  record is only recorded. The crate follows the lifecycle of `device` and the
+  reachability of `http` itself: it checks at start, on foreground and when the
+  server is reachable again, unless a check started in the last hour; an
+  unreachable server does nothing and does not count as tried. The periodic
+  Worker calls `check_new_chapters` (8 minute budget, no hour rule, nothing when
+  signed out or with no server); `stop` and `stop_check` end a check before its
+  next book. One full check runs at a time, but it holds the others off for one
+  request only, so a book turned on meanwhile takes its baseline after the
+  request that runs, not after the check (#772). The shell follows the value
   `subscribe_periodic_check` and schedules one unique periodic work every 6
   hours on a connected network while it is `Needed`, and cancels it when it is
   `NotNeeded`. The rule of a book type is read from the cache of `content`, or
   from the record of the chapter when `content` does not have it.
-- **A queue is of a user** (#761). A record of `gatuno-downloads` has an
-  `owner` column (the word `guest` or the user id, as the progress crate keys
-  its rows; migration 2, rows from before it are the guest's). New records take
-  the user of the session; `get`, `of_book`, `all`, `remove`, the summaries, the
-  totals, the reading side and the engine see the records of the current user
-  only, so another user's queue is neither run nor counted nor read, and is there
-  again when that user is back. The reconcile of the start reads every owner's
+- **A queue is of a user** (#761). A record of `gatuno-downloads` has an `owner`
+  column (the word `guest` or the user id, as the progress crate keys its rows;
+  migration 2, rows from before it are the guest's). New records take the user
+  of the session; `get`, `of_book`, `all`, `remove`, the summaries, the totals,
+  the reading side and the engine see the records of the current user only, so
+  another user's queue is neither run nor counted nor read, and is there again
+  when that user is back. The reconcile of the start reads every owner's
   records, so it does not sweep their files as left over. A chapter has one
   record per owner (#765, migration 4: `UNIQUE (owner, chapter_id)`, the files
-  of a record hang off its `seq`); the files on disk are the chapter's, shared by
-  those records, and a delete removes them only when no owner has a record left.
-  The cover of a book is pinned with the key `download:<owner>` (#766), and the
-  reconcile lets the one `download` key of the releases before go, for the books
-  that have a record (a book with none keeps its old pin: the pin port has no way
-  to list the books of a key). The engine wakes on a change of the
-  authentication state (`Scopes::watch`) and ends a run whose user left
-  (`SessionChanged` for the shell); the watchable values of the ffi follow the
-  same change.
+  of a record hang off its `seq`); the files on disk are the chapter's, shared
+  by those records, and a delete removes them only when no owner has a record
+  left. An owner who queues a chapter another one finished takes those files
+  when the manifest the server gives them now names the same files and states
+  the same size for each, and the disk still has them (#776); with a size
+  missing or different every file is fetched. The manifest is always asked for
+  under the session of the owner of the record, so a chapter the server refuses
+  to one user is not given to them from the files of another. The cover of a
+  book is pinned with the key `download:<owner>` (#766), and the reconcile lets
+  the one `download` key of the releases before go, for the books that have a
+  record (a book with none keeps its old pin: the pin port has no way to list
+  the books of a key). The engine wakes on a change of the authentication state
+  (`Scopes::watch`) and ends a run whose user left (`SessionChanged` for the
+  shell); the watchable values of the ffi follow the same change.
 - Callbacks passed in the config record never call the accessor. A test in
   `:core` finds every Kotlin implementation of an interface of the record and
   fails when a file of its package names the accessor.
@@ -1019,7 +1028,7 @@ with a typed result. The init-error screen and the log export of settings
 | Bootstrap file (app tier) | server address, marker, device id | kept, rewritten | kept |
 | Settings file (`preferences`) | reader, theme, sensitive-content flag, download rules | kept | kept |
 | Protected settings (`preferences`, in the secret store) | app lock: enabled, grace period, device-credential fallback | kept | kept |
-| Store directory | every SQLite file | wiped | kept, except the cached profile row, the cached tag and author lists and the cached books no download pins |
+| Store directory | every SQLite file | wiped | kept, except the cached profile row, the cached tag and author lists, the cached books no download pins and the saved book requests |
 | Cover, page cache and download directories | images and chapters | wiped | kept |
 | Log directory | the log files | wiped | kept |
 | Session secrets (`session`, in the secret store) | tokens, cookies | cleared | cleared |
@@ -1036,6 +1045,12 @@ with a typed result. The init-error screen and the log export of settings
   download pins are the parts of the store that sign-out removes: the sequence
   calls the clear of `account` (`USER-C14`) and of the lists and the unreferenced
   books of `content` (#555).
+- **The saved book requests are deleted by their own crate** (#457), not by the
+  sequence: `book-requests` follows the session, and every read and write of its
+  table first deletes the rows of a session that is over, under the lock of the
+  store. So a read that comes before the task that follows the session has run
+  finds nothing of the user before. A start with no user, or another one, deletes
+  what a sign-out cut short left.
 - **The log directory is a wiped root** (#552). It moves to the trash with the
   others, so a log export after a server change carries no line about the old
   server. `logging` is built after recovery and starts a new file.
@@ -1280,7 +1295,10 @@ state, never from `Session::scope()`, whose lock can wait on a Keystore write.
 Migration 5 of the crate dropped the rows from before, which did not say whose
 they were.
 
-When `Core` builds the download engine its cancel joins step 3 with the scope held from before the bump; `Engine::run` returns only after its transfer tasks are gone, so once a cancelled run has returned no transfer writes, and the books wipe cannot race one.
+When `Core` builds the download engine its cancel joins step 3 with the scope
+held from before the bump; `Engine::run` returns only after its transfer tasks
+are gone, so once a cancelled run has returned no transfer writes, and the books
+wipe cannot race one.
 
 A refresh token rotated by a refresh that answers after the sign-out is dropped
 with that answer, so logout sends the old refresh cookie and the server session
@@ -1606,6 +1624,10 @@ above (#378).
   reaches, more than the maximum size per file is aborted with a typed error.
   Nothing of a refused, aborted or failed download is stored. Covers, pages,
   avatars and banners go through this path (#545).
+- Images, downloaded files and documents are in public storage, so they need no
+  credentials and none is sent: their requests are bare on every hop, on the
+  server too, and a 401 refreshes nothing. The session is for the routes the
+  app builds itself.
 - The maximum size per file is 20 MiB (`MAX_FILE_BYTES`), and `http` stops
   reading a body at it. A response with no `Content-Type`, or with
   `application/octet-stream` (a raw upload the server has not processed), is
@@ -1697,6 +1719,18 @@ above (#378).
   is fetched once more and then fails (d47). A text chapter needs no file: the
   session parses its text (limits of #477) and the loaded state carries the
   document, or the typed `TooLarge` refusal.
+- An image of a text chapter is asked for by the reference its text shows
+  (`ReaderScreen.image_file`, #785), and goes through the page cache like an
+  online page, for a downloaded chapter too. The reference is resolved as a
+  URL against `<server address>/chapters/<chapter id>/`, never decoded and
+  never a path. The api sends the text as it was uploaded, with no base, in
+  the answer of `GET /chapters/<chapter id>`; it rewrites the images it
+  mirrors to full URLs and serves nothing for a relative one. So the base is
+  the address the text came from, taken as a directory. At most four download
+  at once (`MAX_LIMITED_DOWNLOADS`), each within 60 seconds. A reference the
+  open chapter does not show, one with a user name or password, and one over 8
+  KiB are refused with no request. The bitmap is bounded by Coil, which
+  samples a picture down to 4096 by 4096.
 - The page cache is read only while the server answers: while `http` says
   "unreachable", a page request fails as unreachable, reads no file and sends
   no request. Offline reading means downloads, as in v0.4.1 (d53).

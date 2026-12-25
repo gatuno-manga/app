@@ -1,8 +1,9 @@
-//! The images capability crate: authenticated image loading and caching.
+//! The images capability crate: image loading and caching.
 //!
 //! [`Images::path`] answers with the file of an image, downloading it through `gatuno-http` on a
 //! miss. Files live in the cover directory and are indexed in the store. A download is stored
-//! only when it is an image of at most [`MAX_FILE_BYTES`]. Unpinned files share
+//! only when it is an image of at most [`MAX_FILE_BYTES`]. No request carries credentials: images
+//! are in public storage. Unpinned files share
 //! [`COVER_CAP_BYTES`] and leave least recently used first.
 //!
 //! A stored file is a hit only while it has the bytes it was stored with: a file that is gone,
@@ -34,11 +35,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 #[cfg(feature = "test-support")]
 use std::sync::atomic::AtomicU64;
+use std::time::Duration;
 
 use gatuno_core::{BookId, ServerOrigin};
 use gatuno_http::{Http, HttpError, Reachability};
 use gatuno_store::{Database, Migration, MigrationSet, Migrations, Tier};
 use sha2::{Digest, Sha256};
+use tokio::sync::Semaphore;
 
 use bound::{Bound, FreeSpace};
 use flight::{Flights, Route};
@@ -52,6 +55,14 @@ pub const COVER_CAP_BYTES: u64 = 200 * 1024 * 1024;
 
 /// The most bytes the page cache may have, however much space is free: 512 MB.
 pub const PAGE_CAP_BYTES: u64 = 512 * 1024 * 1024;
+
+/// The most [`Pace::Limited`] pages downloaded at once. Each holds up to [`MAX_FILE_BYTES`] in
+/// memory.
+pub const MAX_LIMITED_DOWNLOADS: usize = 4;
+
+/// The time one [`Pace::Limited`] page may take, redirects and body included, so that a host
+/// that drips its answer cannot hold a place for ever. The wait for a place does not count.
+pub const LIMITED_DEADLINE: Duration = Duration::from_secs(60);
 
 /// The table of the cover store.
 const COVER_TABLE: &str = "image_files";
@@ -157,6 +168,16 @@ fn cover_key(book_id: &BookId) -> String {
     format!("cover:{}", book_id.as_str())
 }
 
+/// How the download of a page shares the client with the others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pace {
+    /// It starts at once: a page of a list the api gave.
+    Free,
+    /// At most [`MAX_LIMITED_DOWNLOADS`] at once, each for [`LIMITED_DEADLINE`]: an image of a
+    /// text, which can name any number of them.
+    Limited,
+}
+
 /// A page of a chapter read online.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PageResource {
@@ -165,6 +186,8 @@ pub struct PageResource {
     pub resource_id: String,
     /// Where the page is: a path of the server or a full URL.
     pub source: String,
+    /// How its download shares the client with the others.
+    pub pace: Pace,
 }
 
 /// The key of a page: the SHA-256 of the server origin and the resource id, in hexadecimal.
@@ -245,6 +268,8 @@ struct Inner {
     covers: Index,
     pages: Index,
     http: Arc<Http>,
+    /// The places for the [`Pace::Limited`] downloads.
+    limited: Semaphore,
 }
 
 /// The images capability object, built once by `gatuno-ffi` in tier order.
@@ -272,6 +297,7 @@ impl Images {
                 covers,
                 pages,
                 http,
+                limited: Semaphore::new(MAX_LIMITED_DOWNLOADS),
             }),
             flights: Arc::default(),
         }
@@ -333,10 +359,10 @@ impl Images {
     /// Otherwise the [`ImageError`] of the download.
     pub async fn page(&self, page: PageResource) -> Result<PathBuf, ImageError> {
         self.answering()?;
-        let key = self.page_key(&page.resource_id)?;
+        let key = self.page_key(&page)?;
         let flight = Route::Page { key: key.clone() };
         let inner = Arc::clone(&self.inner);
-        let download = load_page(inner, key, page.source);
+        let download = load_page(inner, key, page);
         self.flights.join(flight, download).await
     }
 
@@ -346,7 +372,7 @@ impl Images {
     /// kept, unless it starts with zeros; one that was cut short, as a power loss can leave it,
     /// or that starts with zeros, is dropped as a missing one.
     pub fn page_missing(&self, page: &PageResource) {
-        let key = self.page_key(&page.resource_id).ok();
+        let key = self.page_key(page).ok();
         forget_missing(&self.inner.pages, key.as_deref());
     }
 
@@ -357,7 +383,7 @@ impl Images {
     /// counts once per page for the life of the process: when the server serves it broken, a
     /// second report keeps the file and nothing is fetched in a loop.
     pub fn page_undecodable(&self, page: &PageResource, file: &Path) {
-        let key = self.page_key(&page.resource_id).ok();
+        let key = self.page_key(page).ok();
         forget_undecodable(&self.inner.pages, key.as_deref(), file);
     }
 
@@ -377,9 +403,9 @@ impl Images {
     }
 
     /// The key of a page on the server of the client. With no server there is no page.
-    fn page_key(&self, resource_id: &str) -> Result<String, ImageError> {
+    fn page_key(&self, page: &PageResource) -> Result<String, ImageError> {
         let address = self.inner.http.base_url().ok_or(HttpError::NoServer)?;
-        Ok(page_key(address.origin(), resource_id))
+        Ok(page_key(address.origin(), &page.resource_id))
     }
 
     /// Keeps the cover of a book until every owner has unpinned it. The cover need not be
@@ -460,29 +486,53 @@ async fn load(inner: Arc<Inner>, resource: ImageResource) -> Result<PathBuf, Ima
         return Ok(path.clone());
     }
     let wanted = (key.as_str(), resource.source());
-    let fetched = fetch(&inner.http, &inner.covers, wanted).await;
+    let fetched = fetch(&inner.http, &inner.covers, (wanted, None)).await;
     fetched.or_else(|error| stored.map(|old| old.path).ok_or(error))
 }
 
 /// The cached page, or the download that fills the cache.
-async fn load_page(inner: Arc<Inner>, key: String, source: String) -> Result<PathBuf, ImageError> {
+async fn load_page(
+    inner: Arc<Inner>,
+    key: String,
+    page: PageResource,
+) -> Result<PathBuf, ImageError> {
     if let Some(cached) = inner.pages.find(&key) {
         return Ok(cached.path);
     }
-    fetch(&inner.http, &inner.pages, (&key, &source)).await
+    let wanted = (key.as_str(), page.source.as_str());
+    match page.pace {
+        Pace::Free => fetch(&inner.http, &inner.pages, (wanted, None)).await,
+        Pace::Limited => fetch_limited(&inner, wanted).await,
+    }
+}
+
+/// A download that waits for its place, held until the file is written. The place, or the wait
+/// for one, is given back when the future is dropped.
+async fn fetch_limited(inner: &Inner, wanted: (&str, &str)) -> Result<PathBuf, ImageError> {
+    // The semaphore is never closed.
+    let place = inner.limited.acquire().await;
+    let place = place.map_err(|_| ImageError::Miss)?;
+    let deadline = Some(LIMITED_DEADLINE);
+    let kept = fetch(&inner.http, &inner.pages, (wanted, deadline)).await;
+    drop(place);
+    kept
 }
 
 /// The one download path: the size limit, the content-type check, then the file in `index`.
+///
+/// Images are in public storage, so they need no credentials: no hop carries any, and a 401
+/// refreshes nothing.
 async fn fetch(
     http: &Http,
     index: &Index,
-    (key, source): (&str, &str),
+    ((key, source), deadline): ((&str, &str), Option<Duration>),
 ) -> Result<PathBuf, ImageError> {
-    let response = http
-        .get(&target_of(source))
-        .max_body(MAX_FILE_BYTES)
-        .send()
-        .await?;
+    let request = http.get(&target_of(source)).bare().max_body(MAX_FILE_BYTES);
+    let request = match deadline {
+        Some(total) => request.deadline(total),
+        None => request,
+    };
+    let response = request.send().await?;
     let content_type = response.headers().get("content-type");
     let content_type = content_type.and_then(|value| value.to_str().ok());
     if !content::is_image(content_type, response.body()) {

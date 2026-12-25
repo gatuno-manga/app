@@ -52,7 +52,7 @@ pub use constants::endpoint;
 pub use error::{BaseUrlAlreadySet, BuildError, HttpError};
 pub use graphql::{Answer, Resolved};
 pub use reachability::Reachability;
-pub use request::{Credentials, Downgrade, Reach, RequestBuilder, Target, Timeouts};
+pub use request::{Accepts, Credentials, Downgrade, Reach, RequestBuilder, Target, Timeouts};
 pub use response::{Download, Response};
 pub use transport::{Reply, ReplyFuture, SentRequest, TransportFailure, WireResponse};
 pub use watch::Watch;
