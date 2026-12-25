@@ -6,7 +6,7 @@ use std::sync::Arc;
 use gatuno_core::{ServerOrigin, UserId};
 use gatuno_session::{
     AuthState, Cookies, Credentials, Owner, Secret, SecretStoreError, Session, SessionError,
-    TestAuth, Token,
+    SignInError, TestAuth, Token,
 };
 use gatuno_testkit::FakeSecretStore;
 
@@ -317,4 +317,33 @@ fn another_user_changes_the_scope_user() {
 fn tokens_do_not_print() {
     let text = format!("{:?}", Token::new("secret-value"));
     assert!(!text.contains("secret-value"));
+}
+
+#[test]
+fn a_sign_in_is_stored_only_for_the_session_it_was_asked_under() {
+    let world = world().expect("world");
+    let session = world.session(&TestAuth::SignedOut).expect("session");
+    let asked_under = session.scope();
+    session.detach();
+    let late = session.store_sign_in_for(&asked_under, world.credentials(SIGNED_IN_TOKEN));
+    assert_eq!(late, Err(SignInError::Superseded));
+    assert_eq!(user_of(&session), None);
+    let now = session.scope();
+    let stored = session.store_sign_in_for(&now, world.credentials(SIGNED_IN_TOKEN));
+    assert_eq!(stored, Ok(()));
+    // The first of two sign-ins that were asked under the same session won.
+    let second = session.store_sign_in_for(&now, world.credentials(SIGNED_IN_TOKEN));
+    assert_eq!(second, Err(SignInError::Superseded));
+    assert_eq!(user_of(&session).as_deref(), Some(USER));
+    assert_eq!(session.saved_sign_ins().current(), 1);
+}
+
+#[test]
+fn a_sign_in_whose_token_names_no_user_changes_nothing() {
+    let world = world().expect("world");
+    let auth = signed_in(USER, 100).expect("auth");
+    let session = world.session(&auth).expect("session");
+    let result = session.store_sign_in_for(&session.scope(), world.credentials("a.b.c"));
+    assert_eq!(result, Err(SignInError::NoIdentity));
+    assert_eq!(user_of(&session).as_deref(), Some(USER));
 }

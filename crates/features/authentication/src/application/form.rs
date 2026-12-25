@@ -1,0 +1,132 @@
+//! What the two screens share: one submit at a time, and nothing applied after the close.
+//!
+//! The commands run on the main thread, so the one lock here is held for memory only.
+
+use std::future::Future;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use tokio::runtime::Handle;
+use tokio::sync::watch;
+use tokio::task::AbortHandle;
+
+use crate::domain::{Entered, Failure, Landing};
+
+/// Where the form is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    /// No submit runs.
+    Idle,
+    /// A submit waits for the server. A close drops its answer.
+    Asking,
+    /// The answer is being applied. A close that comes now is too late to stop it.
+    Landing,
+    /// The screen is gone.
+    Closed,
+}
+
+#[derive(Debug)]
+struct Work {
+    phase: Phase,
+    task: Option<AbortHandle>,
+}
+
+impl Work {
+    fn ask(&mut self, task: AbortHandle) {
+        self.phase = Phase::Asking;
+        self.task = Some(task);
+    }
+
+    /// Whether the answer may be applied: from here a close is too late.
+    fn land(&mut self) -> bool {
+        let asking = self.phase == Phase::Asking;
+        asking.then(|| self.phase = Phase::Landing).is_some()
+    }
+
+    /// The submit is over; a closed form stays closed.
+    const fn end(&mut self) {
+        self.phase = match self.phase {
+            Phase::Closed => Phase::Closed,
+            _ => Phase::Idle,
+        };
+    }
+}
+
+/// The state of a form and its running submit.
+#[derive(Debug)]
+pub(super) struct Form<S> {
+    state: watch::Sender<S>,
+    work: Mutex<Work>,
+}
+
+impl<S: Clone + Default + Send + Sync> Form<S> {
+    pub(super) fn new() -> Self {
+        Self {
+            state: watch::Sender::new(S::default()),
+            work: Mutex::new(Work {
+                phase: Phase::Idle,
+                task: None,
+            }),
+        }
+    }
+
+    pub(super) fn state(&self) -> S {
+        self.state.borrow().clone()
+    }
+
+    pub(super) fn watch(&self) -> watch::Receiver<S> {
+        self.state.subscribe()
+    }
+
+    fn work(&self) -> MutexGuard<'_, Work> {
+        self.work.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Shows `state` for a form that was not sent, unless a submit runs or the screen is gone.
+    pub(super) fn refuse(&self, state: S) {
+        let work = self.work();
+        let idle = work.phase == Phase::Idle;
+        idle.then(|| self.state.send_replace(state));
+        drop(work);
+    }
+
+    /// Shows `busy` and runs `submit`, unless a submit runs or the screen is gone. `submit`
+    /// ends with [`Form::settle`].
+    pub(super) fn start(
+        &self,
+        runtime: &Handle,
+        (busy, submit): (S, impl Future<Output = ()> + Send + 'static),
+    ) {
+        let mut work = self.work();
+        let idle = work.phase == Phase::Idle;
+        idle.then(|| self.state.send_replace(busy));
+        idle.then(|| runtime.spawn(submit).abort_handle())
+            .into_iter()
+            .for_each(|task| work.ask(task));
+        drop(work);
+    }
+
+    /// Applies an answer. `None` when the screen was closed first: the answer is dropped.
+    pub(super) async fn land(&self, answer: Box<dyn Landing>) -> Option<Result<Entered, Failure>> {
+        let lands = self.work().land();
+        let landing = lands.then(|| answer.land())?;
+        Some(landing.await)
+    }
+
+    /// Ends the submit with `state`, unless the screen is gone.
+    pub(super) fn settle(&self, state: S) {
+        let mut work = self.work();
+        let open = work.phase != Phase::Closed;
+        work.end();
+        open.then(|| self.state.send_replace(state));
+        drop(work);
+    }
+
+    /// Ends the submit and ignores every later one. The state stays at what it was.
+    pub(super) fn close(&self) {
+        let mut work = self.work();
+        work.phase = Phase::Closed;
+        let task = work.task.take();
+        drop(work);
+        task.iter().for_each(AbortHandle::abort);
+    }
+}
