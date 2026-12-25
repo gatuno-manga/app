@@ -7,9 +7,9 @@ use gatuno_home::domain::{
     SectionError, Sort, SortDirection, SortField, State, Status, Visibility,
 };
 use gatuno_preferences::SensitiveContent;
-use gatuno_testkit::HttpMock;
 use gatuno_testkit::wiremock::matchers::{method, path, query_param};
 use gatuno_testkit::wiremock::{Mock, Request, ResponseTemplate};
+use gatuno_testkit::{HttpMock, RefusedPort, SilentPort};
 
 use super::common::{
     Kept, Rig, list_requests, numbered, run, safe, serve_lists, server, settled, titles, until,
@@ -21,13 +21,13 @@ fn rig_for(uri: &str) -> Rig {
 
 #[test]
 fn a_new_screen_is_loading_before_any_io() {
-    run(a_new_screen_is_loading_before_any_io_case());
+    run(async { a_new_screen_is_loading_before_any_io_case() });
 }
 
-async fn a_new_screen_is_loading_before_any_io_case() {
-    let api = server().await;
-    serve_lists(&api, &safe(1, 7), &safe(8, 10)).await;
-    let rig = rig_for(&api.uri());
+fn a_new_screen_is_loading_before_any_io_case() {
+    // Takes the requests and never answers, so no answer comes before the state is read.
+    let silent = SilentPort::mute(RefusedPort::bind().expect("port")).expect("silent");
+    let rig = rig_for(&silent.uri());
     let screen = rig.home.open();
     let state = screen.state();
     assert_eq!(state.status, Status::Loading);
