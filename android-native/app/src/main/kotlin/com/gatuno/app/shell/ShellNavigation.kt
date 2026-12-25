@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -160,13 +161,6 @@ private class ShownScreen(
     val destination: Destination,
 )
 
-/** A destination and the "tab reselected" signal its screen reads. */
-@Immutable
-private class Spot(
-    val destination: Destination,
-    val signal: TabReselected,
-)
-
 /** An entry and the route it was opened with. */
 @Immutable
 internal class OpenedEntry(
@@ -186,6 +180,7 @@ private fun EntryScreen(
         Destination.Failure -> ErrorDestination(shell)
         // Case (e): a saved entry that no longer decodes is dropped; the tab shows what is under it.
         null -> LaunchedEffect(opened.entry.id) { shell.sweeps.dropUnconvertible(site.controller, opened.entry) }
+        Destination.SettingsHub -> SettingsListEntry(deps, shell, opened.entry)
         else -> DestinationScreen(deps, shell, ShownScreen(site, opened.entry.id, destination))
     }
 }
@@ -197,67 +192,50 @@ private fun DestinationScreen(
     shown: ShownScreen,
 ) {
     val destination = shown.destination
-    val site = shown.site
-    val index = site.tabIndex
-    val isTabRoot =
-        index != null &&
-            shell.stacks
-                .of(site.controller)
-                .firstOrNull()
-                ?.id == shown.entryId
-    val signal = if (index != null && isTabRoot) shell.tabSignal(index) else TabReselected.None
-    // One composition of the screen, whichever layout draws it: crossing 840 dp moves it, so its
-    // saved state, scroll position and focus stay (`SET-C16`).
-    val content =
-        remember(destination, deps.registry) {
-            movableContentOf { context: ScreenContext ->
-                val screen = deps.registry.screen(destination)
-                if (screen != null) screen(context)
-            }
-        }
-    val settings = destination == Destination.SettingsHub || deps.table.isSettingsDetail(destination)
-    if (index != null && shell.expanded && settings) {
-        SettingsPanes(deps, shell, Spot(destination, signal), content)
+    val signal = signalOf(shell, shown)
+    val saved = rememberSaveableStateHolder() // the list, while the window is too narrow for it
+    val content = rememberMovableScreen(deps, destination)
+    if (shown.site.tabIndex != null && shell.expanded && deps.table.isSettingsDetail(destination)) {
+        // A sub-page with an entry of its own: it was pushed below 840 dp.
+        ListDetailPanes(
+            shell = shell,
+            shown = ShownDetail(shown.entryId, destination),
+            list = {
+                saved.SaveableStateProvider(LIST_PANE_TAG) {
+                    PaneScreen(deps, shell, PaneSpot(Destination.SettingsHub, PanePlacement.ListPane(destination)))
+                }
+            },
+            detail = { content(ScreenContext(deps.core, signal, shell, PanePlacement.DetailPane)) },
+        )
     } else {
         content(ScreenContext(deps.core, signal, shell))
     }
 }
 
 /**
- * The settings list beside a sub-page (`SET-C16`, #594). The entry holds the page it is for: the
- * list when it is the hub (the detail is the app crate's default, `SET-C17`), else the sub-page
- * (the list is the hub in a pane of its own). The row of the page shown is the selected one.
+ * One composition of the screen, whichever layout draws it: crossing 840 dp moves it, so its saved
+ * state, scroll position and focus stay (`SET-C16`).
  */
 @Composable
-@Suppress("ContentSlotReused") // `content` is a movable content: one composition, whichever pane holds it
-private fun SettingsPanes(
+private fun rememberMovableScreen(
     deps: ShellDeps,
+    destination: Destination,
+): @Composable (ScreenContext) -> Unit =
+    remember(destination, deps.registry) {
+        movableContentOf { context: ScreenContext ->
+            val screen = deps.registry.screen(destination)
+            if (screen != null) screen(context)
+        }
+    }
+
+/** The "tab reselected" signal of [shown] when it is the root of its tab, else none. */
+private fun signalOf(
     shell: ShellController,
-    spot: Spot,
-    content: @Composable (ScreenContext) -> Unit,
-) {
-    val destination = spot.destination
-    val signal = spot.signal
-    val isHub = destination == Destination.SettingsHub
-    val selected = if (isHub) shell.settingsDetail else destination
-    ListDetailPanes(
-        shell = shell,
-        detailKey = selected,
-        list = {
-            if (isHub) {
-                content(ScreenContext(deps.core, signal, shell, PanePlacement.ListPane(selected)))
-            } else {
-                PaneScreen(deps, shell, Destination.SettingsHub, PanePlacement.ListPane(selected))
-            }
-        },
-        detail = {
-            if (isHub) {
-                selected?.let { PaneScreen(deps, shell, it, PanePlacement.DetailPane) }
-            } else {
-                content(ScreenContext(deps.core, signal, shell, PanePlacement.DetailPane))
-            }
-        },
-    )
+    shown: ShownScreen,
+): TabReselected {
+    val index = shown.site.tabIndex ?: return TabReselected.None
+    val root = shell.stacks.of(shown.site.controller).firstOrNull()
+    return if (root?.id == shown.entryId) shell.tabSignal(index) else TabReselected.None
 }
 
 /** `HOME-C18`: the arrow asks for back, the button opens home; the shell's rules apply to both. */

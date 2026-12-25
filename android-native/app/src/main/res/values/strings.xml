@@ -20,4 +20,9 @@
     <string name="app_shell_settings_title">Profile and settings</string>
     <string name="app_shell_back">Back</string>
     <string name="app_shell_detail_pane">Details</string>
+    <string name="app_shell_page_profile">My Profile</string>
+    <string name="app_shell_page_downloads">Download network</string>
+    <string name="app_shell_page_app_lock">App lock</string>
+    <string name="app_shell_page_mfa">Two-factor authentication</string>
+    <string name="app_shell_page_certificates">Certificates</string>
 </resources>
