@@ -13,6 +13,7 @@ mod follow;
 mod gate;
 mod intent;
 mod operations;
+mod pauses;
 mod reading;
 mod reconcile;
 mod seen;
@@ -24,7 +25,7 @@ pub use crate::application::auto::{
 };
 pub use crate::application::book::{BookOrder, BookQueue, BookQueued, WholeBook};
 pub use crate::application::bulk::Bulk;
-pub use crate::application::downloads::{Applied, Asking, Downloads, Ports};
+pub use crate::application::downloads::{Applied, Asking, Downloads, Ports, QueuedFor};
 pub use crate::application::ended::Ended;
 pub use crate::application::engine::{AlreadyRunning, Drain, Drained, Engine, Gear};
 pub use crate::application::intent::{Intent, Intents};
