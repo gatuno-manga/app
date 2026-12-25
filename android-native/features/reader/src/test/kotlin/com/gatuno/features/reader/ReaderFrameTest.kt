@@ -14,6 +14,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -116,7 +117,8 @@ class ReaderFrameTest {
         val live = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
         rule.onNodeWithText(stillOffline).assertDoesNotExist()
-        rule.onNode(live).assertHeightIsAtLeast(1.dp)
+        // The title and the message of the view are live regions too; the footer is the last.
+        rule.onAllNodes(live).onLast().assertHeightIsAtLeast(1.dp)
 
         state = ReaderState.Offline(stillOffline = 1u)
         rule.waitForIdle()

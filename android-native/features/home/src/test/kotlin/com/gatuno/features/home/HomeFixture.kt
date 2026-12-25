@@ -5,6 +5,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -24,6 +26,7 @@ import com.gatuno.core.ffi.GlobalState
 import com.gatuno.core.ffi.GlobalStateListener
 import com.gatuno.core.ffi.HomeBook
 import com.gatuno.core.ffi.HomeBookType
+import com.gatuno.core.ffi.HomeRetry
 import com.gatuno.core.ffi.HomeSection
 import com.gatuno.core.ffi.HomeSectionError
 import com.gatuno.core.ffi.HomeSort
@@ -76,11 +79,12 @@ internal fun shown(
     vararg books: HomeBook,
     sort: HomeSort? = null,
     error: HomeSectionError? = null,
-) = HomeSection(HomeVisibility.SHOWN, books.toList(), error, sort)
+) = HomeSection(HomeVisibility.SHOWN, books.toList(), error, HomeRetry.IDLE, sort)
 
-internal fun hidden() = HomeSection(HomeVisibility.HIDDEN, emptyList(), null, null)
+internal fun hidden() = HomeSection(HomeVisibility.HIDDEN, emptyList(), null, HomeRetry.IDLE, null)
 
-internal fun loading(sort: HomeSort? = null) = HomeSection(HomeVisibility.LOADING, emptyList(), null, sort)
+internal fun loading(sort: HomeSort? = null) =
+    HomeSection(HomeVisibility.LOADING, emptyList(), null, HomeRetry.IDLE, sort)
 
 /** A home with books in every section: 1 to 3 featured, 11 and 12 continued, 21 updated, 31 added. */
 internal fun ready() =
@@ -156,6 +160,10 @@ internal class HomeFixture(
     val navigator = RecordingNavigator()
     val lifecycle = DrivenLifecycle()
     var reselected by mutableStateOf(TabReselected.None)
+
+    /** The focus of the window, which a test moves as a keyboard does. */
+    lateinit var focus: FocusManager
+        private set
     val screen: FakeHomeScreen get() = home.screens.single()
 
     val core =
@@ -174,6 +182,7 @@ internal class HomeFixture(
         val screen = checkNotNull(HomeFeature().screen(Destination.Home))
         setContent {
             GatunoTheme(ThemeChoice.Light, false) {
+                focus = LocalFocusManager.current
                 ImagePathsProvider(imagePathsOf(core), EmptyCoroutineContext) {
                     NavHost(rememberNavController(), startDestination = HomeRoute) {
                         composable<HomeRoute> {

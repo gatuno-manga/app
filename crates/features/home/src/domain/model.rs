@@ -2,6 +2,8 @@
 //!
 //! No message string and no Boolean field: each answer is a variant.
 
+use std::collections::HashSet;
+
 use gatuno_content::{Book, BookType};
 use gatuno_core::{BookId, ErrorCode};
 
@@ -105,15 +107,27 @@ pub enum SectionError {
     Failed(ErrorCode),
 }
 
+/// Whether the load that can clear the error of a section runs: the Loading look of its Retry
+/// (`HOME-G3`, `HOME-O2`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Retry {
+    /// No load runs, or the section has no error.
+    Idle,
+    /// The section says an error and is being loaded again, by Retry, a reload or a reconnect.
+    Running,
+}
+
 /// One section of the home.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Section {
     /// Whether it is loading, shown or hidden.
     pub visibility: Visibility,
-    /// The books, in order.
+    /// The books, in order, each once: the screen draws them under their ids.
     pub books: Vec<HomeBook>,
     /// Why the last load failed, until a load ends well.
     pub error: Option<SectionError>,
+    /// Whether what failed is being loaded again.
+    pub retry: Retry,
     /// How the section is ordered, when the order is a sort of the book list.
     pub sort: Option<Sort>,
 }
@@ -126,6 +140,7 @@ impl Section {
             visibility: Visibility::Loading,
             books: Vec::new(),
             error: None,
+            retry: Retry::Idle,
             sort,
         }
     }
@@ -137,6 +152,7 @@ impl Section {
             visibility: Visibility::Hidden,
             books: Vec::new(),
             error: None,
+            retry: Retry::Idle,
             sort,
         }
     }
@@ -144,10 +160,12 @@ impl Section {
     /// The section after a load that ended well: its books are `books`.
     #[must_use]
     pub fn loaded(self, books: Vec<HomeBook>) -> Self {
+        let books = each_once(books);
         Self {
             visibility: visible(&books),
             books,
             error: None,
+            retry: Retry::Idle,
             sort: self.sort,
         }
     }
@@ -159,9 +177,25 @@ impl Section {
         Self {
             visibility: visible(&self.books),
             error: Some(error),
+            retry: Retry::Idle,
             ..self
         }
     }
+
+    /// A load starts: a section with an error is being retried, and the error stays until the
+    /// load ends. Answers whether that changed the section.
+    pub fn retried(&mut self) -> bool {
+        let before = self.retry;
+        self.retry = self.error.map_or(Retry::Idle, |_| Retry::Running);
+        self.retry != before
+    }
+}
+
+/// `books` without the later ones of an id that came before.
+fn each_once(mut books: Vec<HomeBook>) -> Vec<HomeBook> {
+    let mut seen = HashSet::new();
+    books.retain(|book| seen.insert(book.book_id.clone()));
+    books
 }
 
 const fn visible(books: &[HomeBook]) -> Visibility {
@@ -193,8 +227,8 @@ pub enum Status {
 /// The state of the home screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct State {
-    /// The first books of latest updates, for the carousel (`HOME-C2`). Its error is always
-    /// none: the one of latest updates says it, for they are one request.
+    /// The first books of latest updates, for the carousel (`HOME-C2`). It has never an error nor
+    /// a retry: latest updates says them, for they are one request.
     pub featured: Section,
     /// The 12 most recently updated books.
     pub latest_updates: Section,
@@ -221,6 +255,13 @@ impl State {
         };
         state.settle();
         state
+    }
+
+    /// A load of the two lists starts. Answers whether that changed the state.
+    pub fn retry_lists(&mut self) -> bool {
+        let latest = self.latest_updates.retried();
+        let recent = self.recently_added.retried();
+        latest || recent
     }
 
     /// Puts the result of the two list loads in the state, featured with it.
@@ -254,6 +295,7 @@ fn featured_of(latest: &Section) -> Section {
         visibility: latest.visibility,
         books: latest.books.iter().take(FEATURED_BOOKS).cloned().collect(),
         error: None,
+        retry: Retry::Idle,
         sort: latest.sort,
     }
 }

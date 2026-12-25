@@ -37,6 +37,8 @@ gatuno:
     active: true
   InlineTextStyle:
     active: true
+  InvisibleVectorInk:
+    active: true
   RawMaterialWidgetOutsideAtoms:
     active: true
   MissingClickSemantics:

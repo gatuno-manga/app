@@ -4,7 +4,7 @@ use gatuno_content::BookType;
 use gatuno_core::{BookId, ErrorCode};
 use gatuno_home::domain as model;
 
-use super::{HomeBookType, HomeSectionError, HomeState, HomeStatus, HomeVisibility};
+use super::{HomeBookType, HomeRetry, HomeSectionError, HomeState, HomeStatus, HomeVisibility};
 
 fn book() -> model::HomeBook {
     model::HomeBook {
@@ -76,4 +76,14 @@ fn every_status_maps() {
         },
     ];
     assert_eq!(mapped, wanted);
+}
+
+#[test]
+fn a_retry_that_runs_maps_on_its_section() {
+    let mut section =
+        model::Section::loading(None).failed(model::SectionError::Failed(ErrorCode::ServerError));
+    let idle = super::HomeSection::from(&section).retry;
+    section.retried();
+    let running = super::HomeSection::from(&section).retry;
+    assert_eq!((idle, running), (HomeRetry::Idle, HomeRetry::Running));
 }

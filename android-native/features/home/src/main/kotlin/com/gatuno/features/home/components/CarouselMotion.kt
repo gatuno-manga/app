@@ -1,5 +1,6 @@
 package com.gatuno.features.home.components
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.core.EaseInOut
@@ -16,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -43,42 +45,46 @@ internal enum class CarouselMotion {
     /** A finger is on it. */
     Held,
 
-    /** Nothing: it is hidden, animations are off or a screen reader is on. */
+    /** Nothing: it is hidden, animations are off, focus is in it, or a screen reader or a switch is on. */
     Still,
 }
 
-/** Whether a finger is on the carousel, in a drag or not. */
-internal class CarouselTouch {
-    var held by mutableStateOf(false)
+/** What a person has on the carousel: a finger, in a drag or not, or the focus of a keyboard. */
+internal class CarouselHold {
+    var touched by mutableStateOf(false)
         private set
 
-    /** Watches the fingers without taking them from the pager, the page or a button. */
+    var focused by mutableStateOf(false)
+        private set
+
+    /** Watches the focus, and the fingers without taking them from the pager, the page or a button. */
     fun watching(modifier: Modifier): Modifier =
-        modifier.pointerInput(this) {
+        modifier.onFocusChanged { focused = it.hasFocus }.pointerInput(this) {
             awaitPointerEventScope {
                 try {
                     follow()
                 } finally {
-                    held = false
+                    touched = false
                 }
             }
         }
 
     private suspend fun AwaitPointerEventScope.follow() {
         while (true) {
-            held = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
+            touched = awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }
         }
     }
 }
 
-/** What moves the carousel, from [touch], the lifecycle of the screen and the system settings. */
+/** What moves the carousel, from [hold], the lifecycle of the screen and the system settings. */
 @Composable
-internal fun carouselMotion(touch: CarouselTouch): CarouselMotion {
+internal fun carouselMotion(hold: CarouselHold): CarouselMotion {
     // A hidden tab is CREATED, and so is a home under another screen or a cover.
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val still = lifecycle != Lifecycle.State.RESUMED || animationsAreOff() || screenReaderIsOn()
+    val shown = lifecycle == Lifecycle.State.RESUMED
+    val still = !shown || hold.focused || animationsAreOff() || screenReaderIsOn() || switchIsOn(lifecycle)
     return when {
-        touch.held -> CarouselMotion.Held
+        hold.touched -> CarouselMotion.Held
         still -> CarouselMotion.Still
         else -> CarouselMotion.Advancing
     }
@@ -143,8 +149,7 @@ private fun animationsAreOff(): Boolean {
 /** Whether a screen reader that explores by touch, such as TalkBack, is on. */
 @Composable
 private fun screenReaderIsOn(): Boolean {
-    val context = LocalContext.current
-    val manager = remember(context) { context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager }
+    val manager = accessibilityManager()
     var on by remember(manager) { mutableStateOf(manager.isTouchExplorationEnabled) }
     DisposableEffect(manager) {
         val listener = AccessibilityManager.TouchExplorationStateChangeListener { on = it }
@@ -153,4 +158,27 @@ private fun screenReaderIsOn(): Boolean {
         onDispose { manager.removeTouchExplorationStateChangeListener(listener) }
     }
     return on
+}
+
+/**
+ * Whether a service that is driven by keys, such as Switch Access, is on. It moves a highlight of
+ * its own, which the app is not told about, so the carousel cannot wait for it to come in. The
+ * services are asked for again when [lifecycle] changes, as it does on the way back from the
+ * settings.
+ */
+@Composable
+private fun switchIsOn(lifecycle: Lifecycle.State): Boolean {
+    val manager = accessibilityManager()
+    return remember(manager, lifecycle) {
+        manager
+            .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+            .orEmpty()
+            .any { it.flags and AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS != 0 }
+    }
+}
+
+@Composable
+private fun accessibilityManager(): AccessibilityManager {
+    val context = LocalContext.current
+    return remember(context) { context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager }
 }
