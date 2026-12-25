@@ -21,9 +21,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.gatuno.designsystem.components.molecules.AppNavItem
 import com.gatuno.designsystem.components.molecules.AppNavState
 import com.gatuno.designsystem.components.molecules.NavItemExtent
+
+/** What keeps a label that widens the rail off the edge of the screen. */
+private val RailLabelInset = 4.dp
 
 /**
  * The bottom bar for windows below 600 dp (`HOME-C13`): [NavItemExtent] high, plus the gesture
@@ -83,6 +87,7 @@ fun AppNavigationRail(
                 selected = index == state.selectedIndex,
                 onClick = { onSelect(index) },
                 modifier = Modifier.fillMaxWidth().height(NavItemExtent),
+                labelInset = RailLabelInset,
             )
         }
     }
