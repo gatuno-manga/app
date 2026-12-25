@@ -9,10 +9,11 @@ use std::sync::Arc;
 use gatuno_core::ChapterId;
 
 use crate::application::downloads::Downloads;
+use crate::application::seen::Seen;
 use crate::application::watch::{Reader, Watch};
 use crate::domain::{
     Availability, Damage, DownloadError, Downloaded, DownloadedFile, FileName, FileRecord,
-    Integrity, Opened, Record, Records, State, StoredManifests, reconcile,
+    Integrity, Opened, Record, State, StoredManifests, reconcile,
 };
 use gatuno_content::{ChapterContent, Manifest};
 
@@ -123,8 +124,8 @@ impl Reading {
     /// Whether a chapter is downloaded, as a watchable value.
     #[must_use]
     pub fn watch(&self, chapter: &ChapterId) -> Watch<Availability> {
-        let (records, chapter) = (self.downloads.ports.records.clone(), chapter.clone());
-        let read: Reader<Availability> = Arc::new(move || availability_in(&*records, &chapter));
+        let (records, chapter) = (self.downloads.seen.clone(), chapter.clone());
+        let read: Reader<Availability> = Arc::new(move || availability_in(&records, &chapter));
         Watch::new(self.downloads.subscribe(), read)
     }
 
@@ -157,7 +158,7 @@ const fn availability_of(state: Option<State>) -> Availability {
     }
 }
 
-fn availability_in(records: &dyn Records, chapter: &ChapterId) -> Option<Availability> {
+fn availability_in(records: &Seen, chapter: &ChapterId) -> Option<Availability> {
     let found = records.get(chapter).ok()?;
     Some(availability_of(found.map(|record| record.state)))
 }

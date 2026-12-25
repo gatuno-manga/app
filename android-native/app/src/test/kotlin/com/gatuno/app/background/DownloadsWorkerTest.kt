@@ -35,7 +35,7 @@ class DownloadsWorkerTest {
     private val downloads = ScriptedDownloads()
     private val core = FakeCore().also { it.downloads = downloads }
 
-    private fun worker(): DownloadsWorker {
+    private fun worker(vararg tags: String): DownloadsWorker {
         val factory =
             object : WorkerFactory() {
                 override fun createWorker(
@@ -45,7 +45,9 @@ class DownloadsWorkerTest {
                 ): ListenableWorker = DownloadsWorker(appContext, workerParameters, start)
             }
         val context = ApplicationProvider.getApplicationContext<Context>()
-        return TestListenableWorkerBuilder<DownloadsWorker>(context).setWorkerFactory(factory).build()
+        return TestListenableWorkerBuilder<DownloadsWorker>(
+            context,
+        ).setWorkerFactory(factory).setTags(tags.toList()).build()
     }
 
     @Test
@@ -123,6 +125,62 @@ class DownloadsWorkerTest {
             core.downloads = ScriptedDownloads(summary(done = 9u)).apply { finish(QueueEnd.DRAINED, outcome) }
             worker().doWork()
             assertEquals("1 chapters downloaded", left()?.extras?.getString(Notification.EXTRA_TEXT))
+        }
+
+    /** No constraint says that a server is back, so only the backoff brings the work here again (#852). */
+    @Test
+    fun the_work_of_held_chapters_comes_back_while_they_wait_for_its_cause() =
+        runTest {
+            start.answer(CoreInit.Ready(core))
+            val causes =
+                mapOf(HELD_WORK_NAME to Work.HELD_BY_CONNECTION, HELD_UNMETERED_WORK_NAME to Work.HELD_BY_NETWORK)
+            for ((name, cause) in causes) {
+                for (after in Work.entries - Work.PENDING) {
+                    core.downloads = ScriptedDownloads(workNow = after).apply { finish(QueueEnd.DRAINED) }
+                    val expected = if (after == cause) Result.retry() else Result.success()
+                    assertEquals("$name with $after", expected, worker(name).doWork())
+                }
+            }
+        }
+
+    @Test
+    fun the_work_of_held_chapters_comes_back_after_it_found_another_run_live() =
+        runTest {
+            start.answer(CoreInit.Ready(core))
+            downloads.workNow = Work.PENDING
+            downloads.finish(QueueEnd.BUSY)
+
+            assertEquals(Result.retry(), worker(HELD_WORK_NAME).doWork())
+        }
+
+    @Test
+    fun a_run_of_a_queue_that_ends_held_leaves_the_wait_to_the_work_of_held_chapters() =
+        runTest {
+            start.answer(CoreInit.Ready(core))
+            downloads.workNow = Work.HELD_BY_CONNECTION
+            downloads.finish(QueueEnd.DRAINED)
+
+            assertEquals(Result.success(), worker().doWork())
+        }
+
+    @Test
+    fun a_run_that_starts_no_held_chapter_shows_no_notification() =
+        runTest {
+            start.answer(CoreInit.Ready(core))
+            val shown = {
+                val context = ApplicationProvider.getApplicationContext<Context>()
+                shadowOf(context.getSystemService(NotificationManager::class.java)).size()
+            }
+            for ((summary, expected) in listOf(summary().withHeld(2u) to 0, summary(active = 1u).withHeld(2u) to 1)) {
+                val scripted = ScriptedDownloads(summary, Work.HELD_BY_CONNECTION)
+                core.downloads = scripted
+                val work = async(start = CoroutineStart.UNDISPATCHED) { worker(HELD_WORK_NAME).doWork() }
+                runCurrent()
+
+                assertEquals(expected, shown())
+                scripted.finish(QueueEnd.DRAINED)
+                work.await()
+            }
         }
 
     @Test

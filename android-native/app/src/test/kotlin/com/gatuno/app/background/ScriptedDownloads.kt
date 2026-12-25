@@ -20,7 +20,19 @@ internal fun summary(
     active: UInt = 0u,
     failed: UInt = 0u,
     done: UInt = 0u,
-) = QueueSummary(0u, active, 0u, failed, done, 0u, 0u)
+) = QueueSummary(
+    queued = 0u,
+    held = 0u,
+    running = active,
+    paused = 0u,
+    failed = failed,
+    done = done,
+    filesFinished = 0u,
+    filesPlanned = 0u,
+)
+
+/** [this] with [count] chapters more, all held. */
+internal fun QueueSummary.withHeld(count: UInt) = copy(queued = queued + count, held = held + count)
 
 /** A [com.gatuno.core.ffi.Downloads] that a test drives: the run waits for [finish], and the watches are scripted. */
 internal class ScriptedDownloads(

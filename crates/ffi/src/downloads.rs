@@ -13,6 +13,10 @@
 //! ([`PeriodicCheck`]). The checks at start, on foreground and when the server is reachable again
 //! are Rust's own: the crate follows `device` and `http` itself, so nothing calls it for them.
 //!
+//! Held chapters are let go while no run is live too, and the files of the done ones are checked at
+//! every start (#852): the engine follows the server, the rules and the network by itself, and the
+//! work value turns [`Work::Pending`], which the shell already follows.
+//!
 //! The values are typed: no flag and no message crosses. No variant or field is named like a
 //! Kotlin standard type (`List`, `Map`, `Set`, `Result`, `Error`), and no exported object has a
 //! `close()` method: the generated code would clash with `Disposable.close()`, so the stop is
@@ -43,8 +47,12 @@ pub struct Downloads {
     auto: Arc<AutoDownload>,
     session: Arc<gatuno_session::Session>,
     gate: Gate,
-    /// The task that runs the check at start and at each signal; dropped with the object.
+    /// The task that runs the check of new chapters at start and at each signal; dropped with the
+    /// object.
     _following: Following,
+    /// The task that checks the files at start and lets held chapters go while no run is live
+    /// (#852); dropped with the object.
+    _queue: Following,
 }
 
 impl Downloads {
@@ -63,6 +71,7 @@ impl Downloads {
         let auto = Arc::new(AutoDownload::build(Arc::clone(&inner), auto));
         // Spawned on the runtime of `Core`, which is entered while the crates are built.
         let following = auto.follow();
+        let queue = engine.follow();
         Self {
             inner,
             engine,
@@ -70,6 +79,7 @@ impl Downloads {
             session,
             gate,
             _following: following,
+            _queue: queue,
         }
     }
 
@@ -259,6 +269,9 @@ pub enum Work {
 pub struct QueueSummary {
     /// Chapters queued, held or not.
     pub queued: u32,
+    /// The queued chapters that wait for the server or for the network of their rule: with no
+    /// other active, nothing runs and no notification is shown (#852).
+    pub held: u32,
     /// Chapters being transferred.
     pub running: u32,
     /// Chapters paused.
@@ -275,9 +288,10 @@ pub struct QueueSummary {
 
 impl From<Summary> for QueueSummary {
     fn from(summary: Summary) -> Self {
-        let chapters = summary.chapters;
+        let (chapters, held) = (summary.chapters, summary.held);
         Self {
             queued: chapters.queued,
+            held: held.unmetered_network.saturating_add(held.connection),
             running: chapters.running,
             paused: chapters.paused,
             failed: chapters.failed,
@@ -675,7 +689,7 @@ impl<T: Clone + PartialEq + Send + Sync + Default + 'static> Watched for Followe
     async fn changed(&mut self) -> Option<T> {
         tokio::select! {
             value = self.inner.changed() => value,
-            state = self.auth.changed() => state.map(|_| self.inner.refresh()),
+            state = self.auth.changed() => state.map(|_| self.inner.current()),
         }
     }
 }

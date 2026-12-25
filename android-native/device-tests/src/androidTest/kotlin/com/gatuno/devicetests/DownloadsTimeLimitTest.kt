@@ -23,6 +23,12 @@ class DownloadsTimeLimitTest {
     fun shortenTheLimit() {
         app.shell("device_config put $LIMIT $LIMIT_MILLIS")
         app.shell("device_config put $GRACE $GRACE_MILLIS")
+        // The system takes the values over on a thread of its own, and a service that starts before
+        // that keeps the limit of six hours (#852).
+        device.await(true) {
+            val used = app.shell("dumpsys activity settings")
+            LIMITS.all { (name, millis) -> "$name=$millis\n" in used }
+        }
         app.allowNotifications()
         device.api.hold()
     }
@@ -51,8 +57,13 @@ class DownloadsTimeLimitTest {
 
     private companion object {
         const val LIMIT = "activity_manager data_sync_fgs_timeout_duration"
-        const val GRACE = "activity_manager data_sync_fgs_crash_extra_wait_duration"
+        const val GRACE = "activity_manager fgs_crash_extra_wait_duration"
         const val LIMIT_MILLIS = 6_000L
         const val GRACE_MILLIS = 3_000L
+        val LIMITS =
+            listOf(LIMIT to LIMIT_MILLIS, GRACE to GRACE_MILLIS).map { (key, millis) ->
+                key.substringAfter(' ') to
+                    millis
+            }
     }
 }

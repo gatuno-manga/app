@@ -201,6 +201,10 @@ pub enum Link {
 pub trait Reach: Send + Sync + fmt::Debug {
     /// A handle on the value.
     fn watch(&self) -> Box<dyn ReachWatch>;
+
+    /// Whether the server answers, once no check that is due could still say otherwise: the value
+    /// of a new process is "reachable" until something disproves it. It waits one timeout at most.
+    fn settled(&self) -> PortFuture<'_, Link>;
 }
 
 /// A handle on whether the server answers.

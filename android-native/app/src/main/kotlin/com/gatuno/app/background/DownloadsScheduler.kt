@@ -37,7 +37,11 @@ internal fun enqueueDownloads(context: Context) {
         ).enqueueUniqueWork(DOWNLOADS_WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
 }
 
+/** The work of chapters that wait for the server; also its tag, which says so to the Worker. */
 internal const val HELD_WORK_NAME = "downloads-held"
+
+/** The work of chapters that wait for an unmetered network; also its tag, which says so to the Worker. */
+internal const val HELD_UNMETERED_WORK_NAME = "downloads-held-unmetered"
 
 /** What the shell does about the queue, decided from the value Rust tells. */
 internal enum class DownloadsSchedule {
@@ -63,12 +67,22 @@ internal fun Work.schedule(): DownloadsSchedule =
     }
 
 /**
- * Carries out a [DownloadsSchedule] with WorkManager. A held queue is a second unique work that the
- * system starts when its network constraint is met: Rust re-reads the network and the rules in
- * that short run, releases what it can and ends by itself when nothing is ready, so no service is
- * kept up for chapters that cannot start (`DOWN-O3`, `DOWN-G3`). That run may be the one that
- * empties the queue or holds it again, so a held work that is running is never cancelled: it ends
- * by itself (#762).
+ * Carries out a [DownloadsSchedule] with WorkManager. While the process lives, Rust lets held
+ * chapters go by itself when their cause passes (#852) and the queue asks for a run. For when it
+ * does not live, a held queue is a unique work, one for each cause, that the system starts when its
+ * network constraint is met: Rust re-reads the network, the server and the rules in that short run,
+ * releases what it can and ends by itself when nothing is ready, so no service is kept up for
+ * chapters that cannot start (`DOWN-O3`, `DOWN-G3`).
+ *
+ * No constraint stands for the server, so a run that finds the queue still held for the cause of
+ * its work is tried again with the backoff of WorkManager ([DownloadsWorker]): 30 seconds, then
+ * twice as long each time, up to 5 hours. A work that waits like that is therefore left alone when
+ * the queue goes on and is held once more: a new one would run at once, and a server that answers
+ * the check and nothing else would be asked again without a pause. A queue with nothing left
+ * removes it.
+ *
+ * A held work that is running is never cancelled: it may be the one that empties the queue or
+ * holds it again, and it ends by itself (#762).
  */
 internal suspend fun applyDownloadsSchedule(
     context: Context,
@@ -77,24 +91,48 @@ internal suspend fun applyDownloadsSchedule(
     val work = WorkManager.getInstance(context)
     when (schedule) {
         DownloadsSchedule.RUN_NOW -> enqueueDownloads(context)
-        DownloadsSchedule.WAIT_FOR_CONNECTION -> work.enqueueHeld(NetworkType.CONNECTED)
-        DownloadsSchedule.WAIT_FOR_UNMETERED -> work.enqueueHeld(NetworkType.UNMETERED)
-        DownloadsSchedule.NOTHING -> if (!work.isHeldRunning()) work.cancelUniqueWork(HELD_WORK_NAME)
+        DownloadsSchedule.WAIT_FOR_CONNECTION -> {
+            work.enqueueHeld(HELD_WORK_NAME, NetworkType.CONNECTED)
+            work.cancelWaiting(HELD_UNMETERED_WORK_NAME)
+        }
+        DownloadsSchedule.WAIT_FOR_UNMETERED -> {
+            work.enqueueHeld(HELD_UNMETERED_WORK_NAME, NetworkType.UNMETERED)
+            work.cancelWaiting(HELD_WORK_NAME)
+        }
+        DownloadsSchedule.NOTHING -> {
+            work.cancelWaiting(HELD_WORK_NAME)
+            work.cancelWaiting(HELD_UNMETERED_WORK_NAME)
+        }
     }
 }
 
-private suspend fun WorkManager.enqueueHeld(network: NetworkType) {
+/**
+ * Makes sure that a work under [name] waits. One that waits already stays as it is, with its
+ * backoff; one that is running may have read the queue for the last time, so another waits behind
+ * it, and never more than one.
+ */
+private suspend fun WorkManager.enqueueHeld(
+    name: String,
+    network: NetworkType,
+) {
+    val states = unfinished(name)
+    if (states.any { it != WorkInfo.State.RUNNING }) return
     val request =
         OneTimeWorkRequestBuilder<DownloadsWorker>()
+            .addTag(name)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(network).build())
             .build()
-    // REPLACE: the cause may have changed, and the constraint with it.
-    val policy = if (isHeldRunning()) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE
-    enqueueUniqueWork(HELD_WORK_NAME, policy, request)
+    val policy = if (states.isEmpty()) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.APPEND_OR_REPLACE
+    enqueueUniqueWork(name, policy, request).await()
 }
 
-private suspend fun WorkManager.isHeldRunning(): Boolean =
-    getWorkInfosForUniqueWorkFlow(HELD_WORK_NAME).first().any { it.state == WorkInfo.State.RUNNING }
+/** Cancels the work under [name], unless it is running. */
+private suspend fun WorkManager.cancelWaiting(name: String) {
+    if (WorkInfo.State.RUNNING !in unfinished(name)) cancelUniqueWork(name).await()
+}
+
+private suspend fun WorkManager.unfinished(name: String): List<WorkInfo.State> =
+    getWorkInfosForUniqueWorkFlow(name).first().map { it.state }.filter { !it.isFinished }
 
 /**
  * Follows "what the queue asks of a run" and hands each change to [apply]: [applyDownloadsSchedule]
@@ -125,6 +163,7 @@ internal suspend fun cancelDownloads(
 ) {
     WorkManager.getInstance(context).cancelUniqueWork(DOWNLOADS_WORK_NAME).await()
     WorkManager.getInstance(context).cancelUniqueWork(HELD_WORK_NAME).await()
+    WorkManager.getInstance(context).cancelUniqueWork(HELD_UNMETERED_WORK_NAME).await()
     WorkManager.getInstance(context).cancelUniqueWork(PERIODIC_CHECK_WORK_NAME).await()
     context.stopService(android.content.Intent(context, DownloadsForegroundService::class.java))
     core.downloads().stopAndWait()

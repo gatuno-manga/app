@@ -20,20 +20,32 @@ private data class ServedChapter(
  * A server on the loopback of the device with the few answers a download needs, shaped like those
  * of `gatuno-manga/api` at `f130d7f8`: `GET /health/liveness`, `/books/:id`, `/books/:id/chapters`
  * and `/chapters/:id`, and the page images. The images can be held, so a run stays live for as
- * long as a test needs it to.
+ * long as a test needs it to, and the server can go away and come back at its address while the
+ * network stays ([stop], [start]).
  */
 internal class FakeApi : AutoCloseable {
-    private val socket = ServerSocket(0, BACKLOG, InetAddress.getByName(LOOPBACK))
+    @Volatile
+    private var socket = listen(0)
+    private val port = socket.localPort
     private val chapters = LinkedHashMap<String, ServedChapter>()
     private val requests = CopyOnWriteArrayList<String>()
 
     @Volatile
     private var gate = CountDownLatch(0)
 
+    @Volatile
+    private var away = false
+
     /** The address the app is set up with. */
-    val url = "http://$LOOPBACK:${socket.localPort}"
+    val url = "http://$LOOPBACK:$port"
 
     init {
+        serve(socket)
+    }
+
+    private fun listen(port: Int) = ServerSocket(port, BACKLOG, InetAddress.getByName(LOOPBACK))
+
+    private fun serve(socket: ServerSocket) {
         thread(isDaemon = true, name = "fake-api") {
             // The accept throws once the socket is closed, which is what ends the thread.
             runCatching { while (true) socket.accept().let { thread(isDaemon = true) { answer(it) } } }
@@ -65,6 +77,19 @@ internal class FakeApi : AutoCloseable {
         return requests.filter { path -> path.startsWith("/images/") && path.split('/')[2] in own }.toSet()
     }
 
+    /** The server goes away: it refuses every connection, and the requests it holds get no answer. */
+    fun stop() {
+        away = true
+        socket.close()
+        release()
+    }
+
+    /** The server is back at the same address. */
+    fun start() {
+        away = false
+        socket = listen(port).also(::serve)
+    }
+
     override fun close() {
         release()
         socket.close()
@@ -77,6 +102,7 @@ internal class FakeApi : AutoCloseable {
                 val path = readPath(it.getInputStream().bufferedReader())
                 requests += path
                 if (path.startsWith("/images/")) gate.await()
+                if (away) return
                 val body = bodyOf(path)
                 val status = if (body == null) "404 Not Found" else "200 OK"
                 val bytes = (body ?: "{}").toByteArray()

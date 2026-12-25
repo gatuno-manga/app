@@ -462,7 +462,7 @@ async fn follow(auto: Arc<AutoDownload>, mut signals: Box<dyn SignalWatch>) {
 
 /// The task that follows the signals; dropping it ends the task.
 #[derive(Debug)]
-pub struct Following(AbortHandle);
+pub struct Following(pub(super) AbortHandle);
 
 impl Drop for Following {
     fn drop(&mut self) {
