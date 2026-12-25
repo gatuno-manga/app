@@ -14,7 +14,7 @@ use gatuno_content::Content;
 use gatuno_store::{Database, Migrations};
 use gatuno_testkit::{FakeSecretStore, RefusedPort, check_sets_against_table};
 
-use crate::common::{Told, open_stored};
+use crate::common::{Harness, Told, open_stored};
 use crate::rig::{Kept, Rig, real, until};
 
 const fn has_layout(state: &State) -> bool {
@@ -121,6 +121,23 @@ struct SlowLayouts {
     written: Mutex<Vec<Layout>>,
     shut: Mutex<bool>,
     moved: Condvar,
+    /// How many of the next reads and writes fail.
+    refusals: Mutex<Refusals>,
+    /// How many reads were asked for.
+    reads: Mutex<u32>,
+}
+
+#[derive(Debug, Default)]
+struct Refusals {
+    reads: u32,
+    writes: u32,
+}
+
+/// Fails when a refusal is left, and takes it.
+fn refuse(left: &mut u32) -> Result<(), LayoutError> {
+    let refused = *left > 0;
+    *left = left.saturating_sub(1);
+    if refused { Err(LayoutError) } else { Ok(()) }
 }
 
 impl SlowLayouts {
@@ -133,6 +150,18 @@ impl SlowLayouts {
         self.moved.notify_all();
     }
 
+    /// A store that holds `held` and fails the next `reads`.
+    fn holding(held: Layout, reads: u32) -> Arc<Self> {
+        let store = Self::default();
+        *locked(&store.held) = Some(held);
+        locked(&store.refusals).reads = reads;
+        Arc::new(store)
+    }
+
+    fn written(&self) -> Vec<Layout> {
+        locked(&self.written).clone()
+    }
+
     fn pass(&self) {
         let shut = locked(&self.shut);
         drop(self.moved.wait_while(shut, |shut| *shut));
@@ -142,11 +171,16 @@ impl SlowLayouts {
 impl LayoutStore for SlowLayouts {
     fn read(&self) -> Result<Option<Layout>, LayoutError> {
         self.pass();
+        let mut reads = locked(&self.reads);
+        *reads = reads.saturating_add(1);
+        drop(reads);
+        refuse(&mut locked(&self.refusals).reads)?;
         Ok(*locked(&self.held))
     }
 
     fn write(&self, layout: Layout) -> Result<(), LayoutError> {
         self.pass();
+        refuse(&mut locked(&self.refusals).writes)?;
         locked(&self.written).push(layout);
         Ok(())
     }
@@ -189,5 +223,134 @@ fn quick_choices_show_at_once_and_the_last_one_is_stored_last() {
         tokio::time::sleep(Duration::from_millis(200)).await;
         let stored = locked(&store.written).clone();
         assert_eq!(stored.last(), Some(&last));
+    });
+}
+
+fn over(store: &Arc<SlowLayouts>) -> Harness {
+    open_stored(Opening::default(), Told::Changes, store.clone())
+}
+
+/// Waits until `done` holds.
+async fn eventually(done: impl Fn() -> bool + Send + Sync) {
+    let waiting = async {
+        while !done() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let waited = tokio::time::timeout(Duration::from_secs(10), waiting).await;
+    waited.expect("it comes to hold");
+}
+
+/// Long enough for a store call that must not come.
+async fn settled() {
+    tokio::time::sleep(Duration::from_millis(100)).await;
+}
+
+#[test]
+fn a_change_after_a_failed_read_keeps_the_stored_part_it_does_not_change() {
+    real(async {
+        let store = SlowLayouts::holding(shape(LayoutMode::List, Columns::new(4)), 1);
+        let harness = over(&store);
+        let shown = layout(&harness.screen).await;
+        assert_eq!(shown, Layout::default(), "the store could not say");
+        harness.screen.set_columns(Columns::new(3));
+        let wanted = shape(LayoutMode::List, Columns::new(3));
+        until(&harness.screen, |state| state.layout == Some(wanted)).await;
+        eventually(|| !store.written().is_empty()).await;
+        settled().await;
+        assert_eq!(store.written(), [wanted], "never with the default mode");
+    });
+}
+
+#[test]
+fn nothing_is_written_while_the_store_cannot_be_read_and_every_choice_is_kept() {
+    real(async {
+        let store = SlowLayouts::holding(shape(LayoutMode::List, Columns::new(4)), u32::MAX);
+        let harness = over(&store);
+        layout(&harness.screen).await;
+        harness.screen.set_columns(Columns::new(3));
+        let shown = Some(shape(LayoutMode::Grid, Columns::new(3)));
+        assert_eq!(harness.screen.state().layout, shown, "shown at once");
+        settled().await;
+        assert!(store.written().is_empty());
+        assert_eq!(*locked(&store.reads), 2, "tried again once, not for ever");
+        locked(&store.refusals).reads = 0;
+        harness.screen.set_layout(LayoutMode::CoverOnly);
+        let both = shape(LayoutMode::CoverOnly, Columns::new(3));
+        eventually(|| store.written() == [both]).await;
+        assert_eq!(harness.screen.state().layout, Some(both));
+    });
+}
+
+#[test]
+fn the_next_screen_reads_again_what_could_not_be_read() {
+    real(async {
+        let held = shape(LayoutMode::List, Columns::new(4));
+        let store = SlowLayouts::holding(held, 1);
+        let harness = over(&store);
+        layout(&harness.screen).await;
+        let next = harness.another();
+        for screen in [&harness.screen, &next] {
+            until(screen, |state| state.layout == Some(held)).await;
+        }
+        settled().await;
+        assert!(store.written().is_empty(), "nothing was chosen");
+    });
+}
+
+/// A screen whose choice of `wanted` was shown and not stored.
+async fn unstored(wanted: LayoutMode) -> (Arc<SlowLayouts>, Harness) {
+    let store = Arc::new(SlowLayouts::default());
+    let harness = over(&store);
+    layout(&harness.screen).await;
+    locked(&store.refusals).writes = 1;
+    harness.screen.set_layout(wanted);
+    eventually(|| locked(&store.refusals).writes == 0).await;
+    settled().await;
+    assert!(store.written().is_empty(), "not tried again on its own");
+    let shown = harness.screen.state().layout.map(|each| each.mode);
+    assert_eq!(shown, Some(wanted), "it holds until the process ends");
+    (store, harness)
+}
+
+#[test]
+fn choosing_the_same_layout_again_stores_what_a_failed_write_did_not() {
+    real(async {
+        let (store, harness) = unstored(LayoutMode::List).await;
+        harness.screen.set_layout(LayoutMode::List);
+        let wanted = shape(LayoutMode::List, Columns::default());
+        eventually(|| store.written() == [wanted]).await;
+        harness.screen.set_layout(LayoutMode::List);
+        settled().await;
+        assert_eq!(store.written(), [wanted], "stored once");
+    });
+}
+
+#[test]
+fn the_next_screen_stores_what_a_failed_write_did_not() {
+    real(async {
+        let (store, harness) = unstored(LayoutMode::List).await;
+        let next = harness.another();
+        let wanted = shape(LayoutMode::List, Columns::default());
+        assert_eq!(next.state().layout, Some(wanted));
+        eventually(|| store.written() == [wanted]).await;
+    });
+}
+
+#[test]
+fn a_choice_made_during_a_write_that_fails_is_stored() {
+    real(async {
+        let store = Arc::new(SlowLayouts::default());
+        let harness = over(&store);
+        layout(&harness.screen).await;
+        store.shut();
+        locked(&store.refusals).writes = 1;
+        harness.screen.set_layout(LayoutMode::List);
+        // The write of the list is at the shut store by now, or is overtaken: both must end well.
+        settled().await;
+        harness.screen.set_layout(LayoutMode::CoverOnly);
+        store.release();
+        let last = shape(LayoutMode::CoverOnly, Columns::default());
+        eventually(|| store.written() == [last]).await;
     });
 }
