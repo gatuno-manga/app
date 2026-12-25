@@ -2,7 +2,11 @@ package com.gatuno.app.shell
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import com.gatuno.core.ffi.BrowseSort
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.LaunchIntent
 import com.gatuno.core.ffi.ReturnTarget
 import com.gatuno.core.ffi.Standing
 import com.gatuno.core.ffi.StartDestination
@@ -57,6 +61,29 @@ internal class ShellNavigationTest : ShellTest() {
 
         tab("Library").assertIsSelected()
         screen("Library").assertIsDisplayed()
+    }
+
+    /** `BOOK-C10`: each opening is a new screen with its own inputs, also for equal intents on an open list. */
+    @Test
+    fun a_launch_intent_opens_a_new_books_list_each_time_also_over_an_open_one() {
+        show()
+        tapTab("Books")
+        compose.onNodeWithText("inc Browse").performClick()
+        val byTitle = Destination.Browse(LaunchIntent(null, BrowseSort.TITLE_ASCENDING))
+
+        repeat(2) {
+            open("Browse", byTitle)
+            tab("Books").assertIsSelected()
+            compose.onNodeWithText("count Browse 0").assertIsDisplayed()
+            compose.onNodeWithText("inc Browse").performClick()
+        }
+
+        // The second opening took the place of the first, over the root of the tab.
+        assertEquals(List(3) { "Browse" }, fixture.screens.created.filter { it == "Browse" })
+        assertEquals(listOf("Browse"), fixture.screens.cleared)
+        back()
+        compose.onNodeWithText("count Browse 1").assertIsDisplayed()
+        assertEquals(listOf("Browse", "Browse"), fixture.screens.cleared)
     }
 
     @Test
