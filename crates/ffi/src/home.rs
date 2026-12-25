@@ -26,9 +26,11 @@ use gatuno_content::BookType;
 use gatuno_core::{BookId, ErrorCode};
 use gatuno_home::Screen;
 use gatuno_home::domain::{self as model};
+use tokio::runtime::Handle;
 use tokio::sync::watch;
 
 use crate::gate::Gate;
+use crate::start::{Feature, Over};
 use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
 
 /// The `home` object, held by `Core` and returned by its accessor. It has no `UniFFI`
@@ -39,9 +41,16 @@ pub struct Home {
     gate: Gate,
 }
 
-impl Home {
-    /// Builds the object over the crate's own.
-    pub(crate) fn build(gate: Gate, wiring: gatuno_home::Wiring) -> Self {
+impl Feature for Home {
+    /// Over `content`, `progress`, the session, the client and the runtime its screens load on.
+    fn build(gate: Gate, over: &Over<'_>) -> Self {
+        let wiring = gatuno_home::Wiring {
+            content: over.domains.content.inner(),
+            progress: over.domains.progress.inner(),
+            session: over.capabilities.session.inner(),
+            http: over.capabilities.http.inner(),
+            runtime: Handle::current(),
+        };
         Self {
             inner: gatuno_home::Home::build(wiring),
             gate,

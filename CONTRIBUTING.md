@@ -445,6 +445,13 @@ The Kotlin modules under `android-native/features/` are `welcome`, `authenticati
 - **Rust** has no feature registry: a feature crate is plain `domain`, `application` and
   `adapters` modules. A brand-new feature crate adds itself to the workspace `members` and to
   the `crates/ffi` dependencies.
+- **Wiring.** What a feature is built over goes in its own file,
+  `crates/ffi/src/<feature>.rs`, as `impl Feature for <Object>` (the trait is in
+  `crates/ffi/src/start/feature.rs`): `build(gate, over)` takes what it needs from the
+  capabilities and domains in `over`, and a feature that owns tables returns its set from
+  `migrations()`. `crates/ffi/src/start/mod.rs` already calls both for every feature and
+  does not change when a feature gains a wiring; only a brand-new feature crate adds its
+  lines there and in `accessors!` of `core_object.rs`.
 - **Errors** are of two kinds and do not mix. The *shared* set is one closed enum,
   `ErrorCode` in `gatuno-core`, for codes more than one crate returns (offline, unauthorized,
   and so on); its strings live in `:design-system` (#392). An error only one crate can

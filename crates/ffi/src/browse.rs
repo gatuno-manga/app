@@ -17,9 +17,12 @@ use std::sync::Arc;
 use gatuno_browse::domain::{self as model, Sort};
 use gatuno_content::{Book, BookType, Logic, Named, Publication, PublicationOperator};
 use gatuno_core::{BookId, ErrorCode};
+use gatuno_store::{MigrationSet, Migrations};
+use tokio::runtime::Handle;
 use tokio::sync::watch;
 
 use crate::gate::Gate;
+use crate::start::{Feature, Over};
 use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
 
 /// The `browse` object, held by `Core` and returned by its accessor. It has no `UniFFI`
@@ -30,9 +33,21 @@ pub struct Browse {
     gate: Gate,
 }
 
-impl Browse {
-    /// Builds the object over the crate's own.
-    pub(crate) fn build(gate: Gate, wiring: gatuno_browse::Wiring) -> Self {
+impl Feature for Browse {
+    fn migrations() -> Option<MigrationSet> {
+        Some(gatuno_browse::Browse::set())
+    }
+
+    /// Over the store, `content`, the session whose scope the list is held under, the client
+    /// whose reachability it follows and the runtime its screens load on.
+    fn build(gate: Gate, over: &Over<'_>) -> Self {
+        let wiring = gatuno_browse::Wiring {
+            database: over.capabilities.store.database(),
+            content: over.domains.content.inner(),
+            session: over.capabilities.session.inner(),
+            http: over.capabilities.http.inner(),
+            runtime: Handle::current(),
+        };
         Self {
             inner: gatuno_browse::Browse::build(wiring),
             gate,
