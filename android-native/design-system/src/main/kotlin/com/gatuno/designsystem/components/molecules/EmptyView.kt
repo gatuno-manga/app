@@ -26,7 +26,7 @@ private val DefaultIconSize = 48.dp
 
 /**
  * What an empty-style message draws; the empty view and the offline empty view differ only here.
- * [texts] is added to the title and to the message.
+ * [titleModifier] and [messageModifier] are added to the two texts.
  */
 @Immutable
 internal data class EmptySpec(
@@ -36,7 +36,8 @@ internal data class EmptySpec(
     val message: String,
     val action: EmptyAction?,
     val footer: (@Composable () -> Unit)? = null,
-    val texts: Modifier = Modifier,
+    val titleModifier: Modifier = Modifier,
+    val messageModifier: Modifier = Modifier,
 )
 
 /** A centred icon, title and message for a screen with nothing to show yet. */
@@ -79,14 +80,14 @@ private fun EmptyTexts(spec: EmptySpec) {
         Spacer(Modifier.height(GatunoSpacing.lg))
         Text(
             text = spec.title,
-            modifier = spec.texts.fillMaxWidth().semantics { heading() },
+            modifier = spec.titleModifier.fillMaxWidth().semantics { heading() },
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
         )
         Spacer(Modifier.height(GatunoSpacing.sm))
         Text(
             text = spec.message,
-            modifier = spec.texts.fillMaxWidth(),
+            modifier = spec.messageModifier.fillMaxWidth(),
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
         )

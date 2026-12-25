@@ -14,12 +14,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.TextFieldValue
@@ -56,6 +58,7 @@ import com.gatuno.featureapi.FeatureScreen
 import com.gatuno.featureapi.HoldPage
 import com.gatuno.featureapi.PanePlacement
 import com.gatuno.featureapi.ScreenContext
+import com.gatuno.featureapi.window.SystemBarBackground
 import com.gatuno.testing.FakeCore
 import com.gatuno.testing.fakes.FakeApp
 import com.gatuno.testing.fakes.FakeSubscription
@@ -216,6 +219,9 @@ internal class StandIns : FeatureEntry {
     override val id = "stand-ins"
     val contexts = mutableMapOf<String, ScreenContext>()
     val composed = mutableListOf<String>()
+
+    /** The screens that ask for the system bars, as a reader does, and the background they ask with. */
+    val barBackgrounds = mutableStateMapOf<String, Color>()
     var focused by mutableStateOf(false)
 
     /** The screens whose ViewModel was created, and those whose ViewModel was cleared, in order. */
@@ -231,7 +237,10 @@ internal class StandIns : FeatureEntry {
     val tookBack = mutableListOf<String>()
 
     override fun screen(destination: Destination): FeatureScreen =
-        { context -> StandIn(destination, nameOf(destination), context) }
+        { context ->
+            barBackgrounds[nameOf(destination)]?.let { SystemBarBackground(it) }
+            StandIn(destination, nameOf(destination), context)
+        }
 
     @Composable
     private fun StandIn(
