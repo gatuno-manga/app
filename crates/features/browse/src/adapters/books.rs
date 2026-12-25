@@ -33,6 +33,10 @@ impl Books for ContentBooks {
             inner: self.content.sensitive_content(),
         })
     }
+
+    fn sensitive_content_now(&self) -> SensitiveContent {
+        self.content.sensitive_content().current()
+    }
 }
 
 #[derive(Debug)]

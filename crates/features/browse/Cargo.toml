@@ -17,6 +17,8 @@ workspace = true
 gatuno-core = { path = "../../core", version = "0.1.0" }
 gatuno-content = { path = "../../domains/content", version = "0.1.0" }
 gatuno-session = { path = "../../capabilities/session", version = "0.1.0" }
+gatuno-store = { path = "../../capabilities/store", version = "0.1.0" }
+tracing = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 
 [dev-dependencies]

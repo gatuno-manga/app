@@ -3,6 +3,10 @@
 use gatuno_content::{Book, ContentError};
 use gatuno_core::ErrorCode;
 
+use crate::domain::filter::{ActiveFilter, Filter, SensitiveClass};
+use crate::domain::labels::Options;
+use crate::domain::launch::FocusRequest;
+use crate::domain::layout::Layout;
 use crate::domain::query::Query;
 
 /// Why a page was not loaded. A typed code, never text.
@@ -50,6 +54,23 @@ pub enum Load {
     Failed(Failure),
 }
 
+/// The filter sheet while it is open: the draft and what it chooses from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sheet {
+    /// The draft. The list does not follow it until Apply.
+    pub draft: Filter,
+    /// The values of the draft, with the names of the tags and authors. None is an empty draft,
+    /// with nothing to clear.
+    pub chosen: Vec<ActiveFilter>,
+    /// The tags.
+    pub tags: Options,
+    /// The authors.
+    pub authors: Options,
+    /// The sensitive-content classes on offer: none while the setting hides sensitive content,
+    /// because `content` then asks for safe books only, whatever is chosen (`BOOK-C9`).
+    pub classes: Vec<SensitiveClass>,
+}
+
 /// The state of the books list screen.
 #[derive(Debug, Clone, PartialEq)]
 pub struct State {
@@ -63,6 +84,16 @@ pub struct State {
     pub total: u32,
     /// Where the list is in loading.
     pub load: Load,
+    /// The applied filter values, one per chip (`BOOK-C6`).
+    pub active: Vec<ActiveFilter>,
+    /// The filter sheet, while it is open.
+    pub sheet: Option<Sheet>,
+    /// The layout choice of the device, `None` until it is read from the store (`BOOK-C8`).
+    pub layout: Option<Layout>,
+    /// The focus a launch intent asked for, until the screen says it took it (`BOOK-C10`).
+    pub focus: Option<FocusRequest>,
+    /// The nonce of the last launch intent applied, for the caller to save.
+    pub applied_launch: Option<u64>,
 }
 
 impl State {
@@ -74,6 +105,11 @@ impl State {
             books: Vec::new(),
             total: 0,
             load: Load::Loading,
+            active: Vec::new(),
+            sheet: None,
+            layout: None,
+            focus: None,
+            applied_launch: None,
         }
     }
 }
