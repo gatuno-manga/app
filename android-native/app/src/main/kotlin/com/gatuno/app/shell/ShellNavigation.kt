@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -192,27 +193,40 @@ private fun DestinationScreen(
 ) {
     val destination = shown.destination
     val signal = signalOf(shell, shown)
-    // One composition of the screen, whichever layout draws it: crossing 840 dp moves it, so its
-    // saved state, scroll position and focus stay (`SET-C16`).
-    val content =
-        remember(destination, deps.registry) {
-            movableContentOf { context: ScreenContext ->
-                val screen = deps.registry.screen(destination)
-                if (screen != null) screen(context)
-            }
-        }
+    val saved = rememberSaveableStateHolder() // the list, while the window is too narrow for it
+    val content = rememberMovableScreen(deps, destination)
     if (shown.site.tabIndex != null && shell.expanded && deps.table.isSettingsDetail(destination)) {
         // A sub-page with an entry of its own: it was pushed below 840 dp.
         ListDetailPanes(
             shell = shell,
-            detailKey = destination,
-            list = { PaneScreen(deps, shell, Destination.SettingsHub, PanePlacement.ListPane(destination)) },
+            shown = ShownDetail(shown.entryId, destination),
+            list = {
+                saved.SaveableStateProvider(LIST_PANE_TAG) {
+                    PaneScreen(deps, shell, PaneSpot(Destination.SettingsHub, PanePlacement.ListPane(destination)))
+                }
+            },
             detail = { content(ScreenContext(deps.core, signal, shell, PanePlacement.DetailPane)) },
         )
     } else {
         content(ScreenContext(deps.core, signal, shell))
     }
 }
+
+/**
+ * One composition of the screen, whichever layout draws it: crossing 840 dp moves it, so its saved
+ * state, scroll position and focus stay (`SET-C16`).
+ */
+@Composable
+private fun rememberMovableScreen(
+    deps: ShellDeps,
+    destination: Destination,
+): @Composable (ScreenContext) -> Unit =
+    remember(destination, deps.registry) {
+        movableContentOf { context: ScreenContext ->
+            val screen = deps.registry.screen(destination)
+            if (screen != null) screen(context)
+        }
+    }
 
 /** The "tab reselected" signal of [shown] when it is the root of its tab, else none. */
 private fun signalOf(

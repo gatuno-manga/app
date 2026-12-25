@@ -40,8 +40,8 @@ internal class ShellController(
     /** What the settings list shows beside it when no sub-page is chosen (`SET-C17`); the app crate's value. */
     var settingsDetail: Destination? by mutableStateOf(null)
 
-    /** The detail the panes showed last, so a change of it moves focus into the pane (#594). */
-    var paneDetail: Destination? = null
+    /** The entry whose detail pane takes the focus next: a row of its list was tapped (#594). */
+    var focusDetailOf: String? by mutableStateOf(null)
 
     /** The signal the root screen of tab [index] reads (`HOME-C15`). */
     fun tabSignal(index: Int): TabReselected = TabReselected(stacks.reselections[index])
@@ -74,6 +74,8 @@ internal class ShellController(
         val rootEntries = stacks.of(stacks.root)
         if (rootEntries.size > 1) {
             stacks.root.popBackStack()
+        } else if (closeSettingsPage()) {
+            return
         } else if (stacks.of(stacks.current()).size > 1) {
             stacks.current().popBackStack()
         } else if (stacks.needsFallback(rootEntries)) {

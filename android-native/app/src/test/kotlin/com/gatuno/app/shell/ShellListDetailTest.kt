@@ -1,5 +1,7 @@
 package com.gatuno.app.shell
 
+import androidx.activity.BackEventCompat
+import androidx.activity.OnBackPressedDispatcher
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -8,12 +10,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -23,6 +28,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
@@ -31,6 +37,7 @@ import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.ServerChange
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -175,6 +182,9 @@ internal class ShellListDetailTest : ShellTest() {
         resize(800.dp)
         screen("Profile").assertIsDisplayed()
         screen("SettingsHub").assertDoesNotExist()
+        back()
+        screen("SettingsHub").assertIsDisplayed()
+        screen("Profile").assertDoesNotExist()
         back()
         screen("Home").assertIsDisplayed()
     }
@@ -402,6 +412,136 @@ internal class ShellListDetailTest : ShellTest() {
         assertEquals(2, fixture.screens.created.count { it == "AppLock" })
         back()
         screen("Home").assertIsDisplayed()
+    }
+
+    /** Narrow, a page pushed; wide, another chosen; narrow again. */
+    private fun foldWithAChosenPage() {
+        show(800.dp)
+        openSettings()
+        open("SettingsHub", Destination.Profile)
+        resize(900.dp)
+        tapRow("AppLock")
+        resize(800.dp)
+        screen("AppLock").assertIsDisplayed()
+        screen("SettingsHub").assertDoesNotExist()
+    }
+
+    private fun assertListThenHome() {
+        screen("SettingsHub").assertIsDisplayed()
+        screen("AppLock").assertDoesNotExist()
+        compose.onNodeWithText("pane SettingsHub Page").assertIsDisplayed()
+        back()
+        screen("Home").assertIsDisplayed()
+        screen("SettingsHub").assertDoesNotExist()
+    }
+
+    @Test
+    fun back_below_840dp_from_a_page_chosen_above_it_shows_the_list_and_ends_the_page() {
+        foldWithAChosenPage()
+
+        back()
+
+        assertTrue("AppLock" in fixture.screens.cleared)
+        assertListThenHome()
+    }
+
+    @Test
+    fun the_back_arrow_of_a_page_does_the_same_as_the_system_back() {
+        foldWithAChosenPage()
+
+        compose.runOnUiThread {
+            fixture.screens.contexts
+                .getValue("AppLock")
+                .navigator
+                .back()
+        }
+        compose.waitForIdle()
+
+        assertListThenHome()
+    }
+
+    @Test
+    fun back_shows_the_list_also_after_the_app_was_in_the_background() {
+        foldWithAChosenPage()
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.waitForIdle()
+
+        back()
+
+        assertListThenHome()
+    }
+
+    @Test
+    fun a_page_closed_below_840dp_is_not_the_one_beside_the_list_when_the_window_widens() {
+        foldWithAChosenPage()
+        back()
+
+        resize(900.dp)
+
+        screen("DownloadRules").assertIsDisplayed()
+        compose.onNodeWithText("row AppLock").assertIsNotSelected()
+        tapRow("AppLock")
+        screen("AppLock").assertIsDisplayed()
+    }
+
+    private fun gesture(step: OnBackPressedDispatcher.() -> Unit) {
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.step() }
+        compose.waitForIdle()
+    }
+
+    private fun backEvent(progress: Float) = BackEventCompat(0f, 0f, progress, BackEventCompat.EDGE_LEFT)
+
+    @Test
+    fun the_back_gesture_below_840dp_previews_the_list_and_a_cancelled_one_keeps_the_page() {
+        foldWithAChosenPage()
+
+        gesture { dispatchOnBackStarted(backEvent(0f)) }
+        gesture { dispatchOnBackProgressed(backEvent(0.5f)) }
+        screen("SettingsHub").assertIsDisplayed()
+        screen("Home").assertDoesNotExist()
+
+        gesture { dispatchOnBackCancelled() }
+        screen("AppLock").assertIsDisplayed()
+        screen("SettingsHub").assertDoesNotExist()
+
+        gesture { dispatchOnBackStarted(backEvent(0f)) }
+        gesture { dispatchOnBackProgressed(backEvent(0.5f)) }
+        gesture { onBackPressed() }
+        assertListThenHome()
+    }
+
+    @Test
+    fun a_cancelled_back_gesture_and_a_switch_of_tabs_do_not_move_the_focus() {
+        show(800.dp)
+        openSettings()
+        open("SettingsHub", Destination.Profile)
+        resize(900.dp)
+
+        gesture { dispatchOnBackStarted(backEvent(0f)) }
+        gesture { dispatchOnBackProgressed(backEvent(0.5f)) }
+        gesture { dispatchOnBackCancelled() }
+        compose.onNodeWithTag(DETAIL_PANE_TAG).assertIsNotFocused()
+
+        tapTab("Library")
+        open("Library", Destination.SettingsHub)
+        compose.onAllNodes(isFocused() and hasTestTag(DETAIL_PANE_TAG)).assertCountEquals(0)
+        tapRow("AppLock")
+        compose.onNodeWithTag(DETAIL_PANE_TAG).assertIsFocused()
+    }
+
+    @Test
+    fun the_list_beside_a_pushed_page_is_the_same_each_time_the_window_widens() {
+        show(800.dp)
+        open("Home", Destination.Profile)
+        resize(900.dp)
+        scroll("SettingsHub")
+
+        resize(800.dp)
+        resize(900.dp)
+
+        assertScrolled("SettingsHub")
+        assertEquals(1, fixture.screens.created.count { it == "SettingsHub" })
     }
 
     private class FreshViewModels : ViewModelStoreOwner {

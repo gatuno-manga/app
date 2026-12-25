@@ -10,11 +10,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -35,18 +33,17 @@ import com.gatuno.designsystem.theme.GatunoSizes
  * most [GatunoSizes.paneDetailMax], each scrolls on its own, and one top bar spans both. The
  * layout is a rendering mode: the caller passes what the stack already holds.
  *
- * Whenever [detailKey] changes while the panes stay, focus moves into the detail pane, so a
- * screen reader and the keyboard follow the page that opened; a first composition does not take
- * focus, so crossing 840 dp never moves it.
+ * When a row of the list is tapped, focus moves into the detail pane, so a screen reader and the
+ * keyboard follow the page that opened.
  */
 @Composable
 internal fun ListDetailPanes(
     shell: ShellController,
-    detailKey: Destination?,
+    shown: ShownDetail,
     list: @Composable () -> Unit,
     detail: @Composable () -> Unit,
 ) {
-    val requester = rememberDetailFocus(shell, detailKey)
+    val requester = rememberDetailFocus(shell, shown.entryId)
     Column(Modifier.fillMaxSize()) {
         AppTopBar(
             title = stringResource(R.string.app_shell_settings_title),
@@ -60,7 +57,7 @@ internal fun ListDetailPanes(
                     .semantics { isTraversalGroup = true }
                     .testTag(LIST_PANE_TAG),
             ) { list() }
-            DetailPane(requester, pageTitle(detailKey), detail)
+            DetailPane(requester, pageTitle(shown.page), detail)
         }
     }
 }
@@ -97,8 +94,16 @@ private fun RowScope.DetailPane(
     }
 }
 
+/** What the detail pane shows: [page], or nothing yet, for the settings entry [entryId]. */
+@Immutable
+internal class ShownDetail(
+    val entryId: String,
+    val page: Destination?,
+)
+
 /** What a screen reader calls the detail pane while it shows [page]. */
 @Composable
+@Suppress("CyclomaticComplexMethod") // one case per variant: the table is the point
 private fun pageTitle(page: Destination?): String =
     stringResource(
         when (page) {
@@ -107,24 +112,33 @@ private fun pageTitle(page: Destination?): String =
             Destination.AppLock -> R.string.app_shell_page_app_lock
             Destination.MfaSettings -> R.string.app_shell_page_mfa
             Destination.Certificates -> R.string.app_shell_page_certificates
-            else -> R.string.app_shell_detail_pane
+            // No `else`: a new page of the settings does not build until it has its title here.
+            Destination.Home, Destination.Library, is Destination.Browse, is Destination.BookDetails,
+            is Destination.Reader, is Destination.SignIn, is Destination.SignUp, is Destination.MfaChallenge,
+            Destination.SettingsHub, Destination.RequestsList, Destination.RequestForm, Destination.Welcome,
+            Destination.Failure, null,
+            -> R.string.app_shell_detail_pane
         },
     )
 
-/** The requester of the detail pane, which takes focus when [detailKey] changes under the same panes. */
+/**
+ * The requester of the detail pane of [entryId]. It takes the focus once for each row tapped in that
+ * list, and for nothing else: not for a first composition, a change of width or the preview of a
+ * back gesture.
+ */
 @Composable
 private fun rememberDetailFocus(
     shell: ShellController,
-    detailKey: Destination?,
+    entryId: String,
 ): FocusRequester {
     val requester = remember { FocusRequester() }
-    LaunchedEffect(detailKey) {
-        val before = shell.paneDetail
-        shell.paneDetail = detailKey
-        if (before != null && before != detailKey) requester.requestFocus()
+    val asked = shell.focusDetailOf == entryId
+    LaunchedEffect(asked) {
+        if (asked) {
+            shell.focusDetailOf = null
+            requester.requestFocus()
+        }
     }
-    val last by rememberUpdatedState(detailKey)
-    DisposableEffect(shell) { onDispose { if (shell.paneDetail == last) shell.paneDetail = null } }
     return requester
 }
 

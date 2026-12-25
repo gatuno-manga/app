@@ -22,7 +22,8 @@ internal fun chosenPages(entry: NavBackStackEntry): Flow<Route?> =
 /**
  * `SET-R7`, from 840 dp: a sub-page opened from the settings list takes the place of the settings
  * pages on top of the tab, so back leaves settings for the tab it was opened from, also when those
- * pages were pushed below 840 dp. Below 840 dp it is pushed, and this is not called.
+ * pages were pushed below 840 dp. Below 840 dp it is pushed, and this is not called; a page chosen
+ * before the window narrowed goes back to the list there ([closeSettingsPage]).
  *
  * The sub-page is no entry of its own but the choice saved in the entry of the list, so the list
  * keeps its scroll position and its ViewModel from one row to the next. The page already shown is
@@ -35,10 +36,22 @@ internal fun ShellController.chooseSettingsPage(route: Route) {
     val list = pages.firstOrNull()?.takeIf(::isSettingsList)
     repeat(if (list == null) pages.size else pages.size - 1) { tab.popBackStack() }
     if (list == null) tab.navigate(SettingsHubRoute)
-    stacks
-        .of(tab)
-        .last()
-        .savedStateHandle[CHOSEN_PAGE] = textOf(route)
+    val entry = stacks.of(tab).last()
+    entry.savedStateHandle[CHOSEN_PAGE] = textOf(route)
+    focusDetailOf = entry.id
+}
+
+/**
+ * Back below 840 dp from a page chosen in the settings list: the list shows, whatever order of taps
+ * and widths led there. Answers false when the screen shown is no such page, and from 840 dp, where
+ * the list is already on screen and back leaves it.
+ */
+internal fun ShellController.closeSettingsPage(): Boolean {
+    val entry = stacks.of(stacks.current()).lastOrNull()
+    if (expanded || entry == null || chosenPage(entry) == null) return false
+    // Not `remove`: that does not tell the flow of `chosenPages`.
+    entry.savedStateHandle[CHOSEN_PAGE] = null as String?
+    return true
 }
 
 private fun isSettingsList(entry: NavBackStackEntry): Boolean = entry.destination.hasRoute<SettingsHubRoute>()
