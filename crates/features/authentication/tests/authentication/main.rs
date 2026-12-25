@@ -9,3 +9,4 @@ pub mod outcomes;
 pub mod races;
 pub mod rules;
 pub mod sign_up;
+pub mod slow;

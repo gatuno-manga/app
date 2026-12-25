@@ -31,6 +31,9 @@ enum class AccountStage {
     /** No account is known to have been created. */
     None,
 
+    /** No answer came to the creation, so it may exist or not: the way on is to try to sign in first. */
+    Unconfirmed,
+
     /** It exists and its second factor is asked for: the challenge is opening above the screen. */
     Challenged,
 
@@ -84,10 +87,21 @@ class SignUpViewModel(
         }
     }
 
+    /**
+     * The user goes to sign in. True when the values of an unconfirmed sign-up are to be saved first:
+     * they are then the news in [SignUpForm.accepted], whose effect opens sign-in. Once per submit.
+     */
+    fun savesBeforeSignIn(): Boolean {
+        val mayExist = shown.value.account == AccountStage.Unconfirmed
+        val news = submits.news(Acceptance.AccountMayExist.takeIf { mayExist }) ?: return false
+        shown.update { it.copy(accepted = news) }
+        return true
+    }
+
     /** The screen acted on [SignUpForm.accepted]. */
     fun acted() {
         submits.acted()
-        // The server has them, and nothing on the screen needs them again.
+        // The server has them, or the user went to sign in with them, and nothing on the screen needs them again.
         password = Password()
         confirmation = Password()
         shown.update { it.copy(accepted = null) }
@@ -126,7 +140,8 @@ class SignUpViewModel(
         when (this) {
             is SignUpOutcome.AccountCreated -> AccountStage.Created
             SignUpOutcome.MfaRequired -> if (backFromChallenge) AccountStage.Created else AccountStage.Challenged
-            else -> AccountStage.None
+            SignUpOutcome.Unconfirmed -> AccountStage.Unconfirmed
+            is SignUpOutcome.Failed, SignUpOutcome.SignedIn, null -> AccountStage.None
         }
 }
 
@@ -135,14 +150,14 @@ private fun SignUpOutcome.acceptance(): Acceptance? =
         SignUpOutcome.SignedIn -> Acceptance.SignedIn
         SignUpOutcome.MfaRequired -> Acceptance.MfaRequired
         is SignUpOutcome.AccountCreated -> Acceptance.AccountCreated
-        is SignUpOutcome.Failed -> null
+        is SignUpOutcome.Failed, SignUpOutcome.Unconfirmed -> null
     }
 
 private fun SignUpOutcome.failure(): SignInFailure? =
     when (this) {
         is SignUpOutcome.Failed -> failure
         is SignUpOutcome.AccountCreated -> failure
-        SignUpOutcome.SignedIn, SignUpOutcome.MfaRequired -> null
+        SignUpOutcome.SignedIn, SignUpOutcome.MfaRequired, SignUpOutcome.Unconfirmed -> null
     }
 
 /** The state of the object, as a flow. See [watchFlow] for what it guarantees. */

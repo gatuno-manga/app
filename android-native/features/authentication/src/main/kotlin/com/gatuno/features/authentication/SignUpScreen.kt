@@ -55,7 +55,9 @@ fun SignUpScreen(
         actions =
             SignUpActions(
                 submit = { viewModel.submit(email) },
-                signIn = { context.navigator.open(Destination.SignIn(returnTo)) },
+                signIn = {
+                    if (!viewModel.savesBeforeSignIn()) context.navigator.open(Destination.SignIn(returnTo))
+                },
                 back = context.navigator::back,
             ),
     )
@@ -91,42 +93,48 @@ private fun SignUpPage(
     }
 }
 
-/** The submit button; once the account exists another sign-up would be refused, so it is sign-in. */
+/**
+ * The submit button and the link. Once the account exists another sign-up would be refused, so
+ * sign-in takes their place; when it may exist, sign-in comes first and another sign-up second.
+ */
 @Composable
 private fun SignUpSubmit(
     form: SignUpForm,
     actions: SignUpActions,
     modifier: Modifier = Modifier,
 ) {
-    if (form.account == AccountStage.Created) {
-        val signIn = FormAction(stringResource(R.string.authentication_auth_sign_in_button), actions.signIn)
-        SubmitSection(signIn, link = null, FormActivity.IDLE, modifier)
-    } else {
-        SubmitSection(
-            submit = FormAction(stringResource(R.string.authentication_auth_create_account_button), actions.submit),
-            link = FormAction(stringResource(R.string.authentication_auth_already_have_account), actions.signIn),
-            activity = form.activity,
-            modifier = modifier,
-        )
+    val signIn = FormAction(stringResource(R.string.authentication_auth_sign_in_button), actions.signIn)
+    val create = FormAction(stringResource(R.string.authentication_auth_create_account_button), actions.submit)
+    val toSignIn = FormAction(stringResource(R.string.authentication_auth_already_have_account), actions.signIn)
+    when (form.account) {
+        AccountStage.None, AccountStage.Challenged -> SubmitSection(create, toSignIn, form.activity, modifier)
+        AccountStage.Unconfirmed -> SubmitSection(signIn, create, form.activity, modifier)
+        AccountStage.Created -> SubmitSection(signIn, link = null, FormActivity.IDLE, modifier)
     }
 }
 
-/** What failed; with an account that exists, that comes first, so nobody signs up again. */
+/** What failed; what is known of the account comes first, so nobody signs up again for nothing. */
 @Composable
 private fun signUpMessage(form: SignUpForm): String? {
     val reason = form.failure?.let { failureMessage(it) }
-    return when {
-        form.account != AccountStage.Created -> reason
-        reason == null -> stringResource(R.string.authentication_form_account_created)
-        else -> stringResource(R.string.authentication_form_account_created_failed, reason)
+    return when (form.account) {
+        AccountStage.None, AccountStage.Challenged -> reason
+        AccountStage.Unconfirmed -> stringResource(R.string.authentication_form_account_unconfirmed)
+        AccountStage.Created ->
+            reason?.let { stringResource(R.string.authentication_form_account_created_failed, it) }
+                ?: stringResource(R.string.authentication_form_account_created)
     }
 }
+
+/** Whether [signUpMessage] has something to say. */
+private fun SignUpForm.signUpSays(): Boolean =
+    failure != null || account == AccountStage.Created || account == AccountStage.Unconfirmed
 
 private fun SignUpForm.problem(): FormPart? =
     when {
         emailError != null -> FormPart.Email
         passwordError != null -> FormPart.Password
         confirmationError != null -> FormPart.Confirmation
-        failure != null || account == AccountStage.Created -> FormPart.Message
+        signUpSays() -> FormPart.Message
         else -> null
     }

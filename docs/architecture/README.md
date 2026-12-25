@@ -239,8 +239,9 @@ Notes on the table:
   `SYNC-O6`. reqwest does not say when the body of a request has gone out, so
   the answer must start within the sum of the two, and each later part of the
   body within the receive timeout. A wait that runs out is the transient
-  failure. The uploads of `account` use 60 s and 30 s (`USER-C10`); no other
-  request sets them.
+  failure. The uploads of `account` use 60 s and 30 s (`USER-C10`), creating a
+  book request 10 s and 20 s (#457), and sign-in and sign-up 5 s and 20 s
+  (#850).
 - **`http`** has one GraphQL call (#371): a `POST` of the operation and its
   typed variables to `/graphql` through the request path of every other
   request, so the origin rule, the refresh after a 401, the generation rule,

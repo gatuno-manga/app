@@ -1,12 +1,15 @@
 package com.gatuno.features.authentication
 
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performImeAction
@@ -156,6 +159,43 @@ class SignUpScreenTest {
         rule.tap(SIGN_IN)
         assertEquals(listOf<Destination>(Destination.SignIn(ReturnTarget.RequestsList)), fixture.navigator.opened)
         assertEquals(1, script.commands.size)
+    }
+
+    @Test
+    fun `a creation with no answer says the account may exist and offers sign-in first`() {
+        submit(ended(SignUpOutcome.Unconfirmed))
+
+        val message = stringRes(R.string.authentication_form_account_unconfirmed)
+        rule
+            .onNode(
+                hasText(message) and
+                    SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
+            ).assertExists()
+        assertTrue(fixture.navigator.signedIn.isEmpty() && fixture.navigator.opened.isEmpty())
+
+        rule.tap(SIGN_IN)
+        assertEquals(listOf<Destination>(Destination.SignIn(ReturnTarget.RequestsList)), fixture.navigator.opened)
+        assertEquals(1, script.commands.size)
+    }
+
+    @Test
+    fun `a creation with no answer can be sent again with what was typed`() {
+        submit(ended(SignUpOutcome.Unconfirmed))
+        rule.onNode(field(EMAIL_LABEL)).assertIsEnabled().assertTextContains(EMAIL)
+        script.answer("submit") { script.state = ended(SignUpOutcome.Failed(SignInFailure.Rejected)) }
+        rule.tap(SUBMIT)
+
+        assertEquals(List(2) { listOf(EMAIL, SECRET, SECRET) }, script.commands.map { it.arguments })
+        rule.onNodeWithText(stringRes(R.string.authentication_form_account_unconfirmed)).assertDoesNotExist()
+        rule.onNodeWithText(stringRes(R.string.authentication_form_error_rejected)).assertExists()
+    }
+
+    @Test
+    fun `back leaves a creation that waits`() {
+        submit(idleSignUp().copy(activity = FormActivity.BUSY))
+        rule.tap(R.string.authentication_auth_back)
+
+        assertEquals(1, fixture.navigator.backs)
     }
 
     @Test

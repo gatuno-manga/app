@@ -4,7 +4,7 @@ import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ReturnTarget
 import com.gatuno.featureapi.Navigator
 
-/** What the server said yes to. In each case the typed email and password are the right ones. */
+/** Why the typed email and password are worth saving: the server said yes to them, or may have. */
 enum class Acceptance {
     /** The user is signed in: the authentication screens close. */
     SignedIn,
@@ -14,6 +14,12 @@ enum class Acceptance {
 
     /** The account exists, and the sign-in after it failed: the screen stays and says so. */
     AccountCreated,
+
+    /**
+     * No answer came to the creation, and the user goes to sign in. A saved password of an account
+     * that does not exist does no harm; a generated one that is lost locks the user out.
+     */
+    AccountMayExist,
 }
 
 /**
@@ -27,6 +33,7 @@ internal fun Acceptance.leave(
     Acceptance.SignedIn -> navigator.signedIn(returnTo)
     Acceptance.MfaRequired -> navigator.open(Destination.MfaChallenge(returnTo))
     Acceptance.AccountCreated -> Unit
+    Acceptance.AccountMayExist -> navigator.open(Destination.SignIn(returnTo))
 }
 
 /** The acceptance the submit number [submit] got, for the screen to act on once. */
