@@ -112,6 +112,13 @@ internal class DownloadsNotices(
         context.getSystemService(NotificationManager::class.java).notify(notice.id, notice.notification)
     }
 
+    /**
+     * Removes the ongoing notification of a run that ended with no foreground service behind it.
+     * The system removes the one of a foreground service with the service, and ignores this call
+     * for it.
+     */
+    fun clearOngoing() = context.getSystemService(NotificationManager::class.java).cancel(DOWNLOADS_NOTIFICATION_ID)
+
     /** Shows the result of a run; the ongoing one is gone by then. */
     fun post(text: DownloadsText) {
         ensureChannel()

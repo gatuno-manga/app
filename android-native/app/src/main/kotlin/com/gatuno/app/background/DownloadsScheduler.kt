@@ -18,7 +18,7 @@ internal const val DOWNLOADS_WORK_NAME = "downloads-queue"
 
 /**
  * The one unique work that runs the queue: input-free, since the Worker asks Rust what to do, and
- * expedited so that it may show its foreground notification when it starts from the background.
+ * expedited so that the system starts it soon, also with the app in the background.
  */
 internal fun enqueueDownloads(context: Context) {
     val request =

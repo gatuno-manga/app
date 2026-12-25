@@ -17,6 +17,10 @@ import com.gatuno.core.ffi.QueueEnd
  * Rust allows one run at a time, so a service and a Worker that start together do not collide:
  * the second answers [QueueEnd.BUSY] and ends.
  *
+ * The Activity starts it again every time it becomes visible with work in the queue. A command
+ * that finds the run of this service live leaves it alone: stopping for that command would stop
+ * the service, and the run with it (#762).
+ *
  * The system gives a `dataSync` service a time limit. [onTimeout] stops the run, which persists
  * as the records Rust keeps, and hands what is left to WorkManager.
  */
@@ -25,26 +29,36 @@ internal open class DownloadsForegroundService(
 ) : CoreForegroundService(startOf) {
     @Volatile private var running: Downloads? = null
 
+    /** The id of the last command: the service stops only for that one. */
+    private var latest = 0
+
     private val notices by lazy { DownloadsNotices(this) }
 
-    override fun foregroundNotice(): ForegroundNotice = notices.ongoing(DownloadsText.Starting)
+    /** What the notification says now: a command that joins a live run shows it again as it is. */
+    private var shown: DownloadsText = DownloadsText.Starting
+
+    override fun foregroundNotice(): ForegroundNotice = notices.ongoing(shown)
 
     override suspend fun onCommand(
         core: Core,
         startId: Int,
     ) {
+        latest = startId
+        if (running != null) return
         val downloads = core.downloads()
         running = downloads
         try {
             val result =
                 downloads.runWithSummaries { summary ->
-                    if (summary.isActive()) notices.update(summary.text())
+                    if (summary.isActive()) notices.update(summary.text().also { shown = it })
                 }
             val last = result.last
             if (result.end == QueueEnd.DRAINED && last?.hasResult() == true) notices.post(last.text())
+            // The queue of whoever is there now has not been run; the Worker ends at once when it is empty.
+            if (result.end == QueueEnd.SESSION_CHANGED) enqueueDownloads(applicationContext)
         } finally {
             running = null
-            stopSelf(startId)
+            stopSelf(latest)
         }
     }
 
