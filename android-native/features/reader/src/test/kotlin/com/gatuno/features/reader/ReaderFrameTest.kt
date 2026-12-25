@@ -1,5 +1,6 @@
 package com.gatuno.features.reader
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -22,6 +23,8 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onLast
@@ -45,6 +48,7 @@ import com.gatuno.core.ffi.ReaderTheme
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ReaderPalettes
 import com.gatuno.designsystem.theme.ThemeChoice
+import com.gatuno.featureapi.window.SystemBarBackgrounds
 import com.gatuno.testing.stringRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -131,6 +135,29 @@ class ReaderFrameTest {
         assertEquals(1, backs)
     }
 
+    /**
+     * The arrow takes the focus of a screen reader as the view appears, and a live region is lost to
+     * that. A pane is announced when it appears, so the error view must not be one with the same name.
+     */
+    @Test
+    fun the_offline_view_that_replaces_the_error_view_appears_as_a_pane_named_by_its_title() {
+        val title = stringRes(DesignR.string.offline_empty_title)
+        val pane = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, title)
+        show(ReaderState.Failed(ErrorCode.NotFound()))
+        rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle)).assertDoesNotExist()
+
+        state = ReaderState.Offline(stillOffline = 0u)
+        rule.waitForIdle()
+
+        rule.onNode(pane).assertIsDisplayed()
+        rule.onNode(pane and hasAnyDescendant(hasContentDescription(back))).assertExists()
+        // Once: the title is not announced a second time, and the message still is.
+        rule.onNodeWithText(title).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
+        rule
+            .onNodeWithText(stringRes(DesignR.string.offline_empty_message))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+    }
+
     @Test
     fun still_offline_is_a_polite_live_region_that_keeps_its_space_when_empty() {
         show(ReaderState.Offline(stillOffline = 0u))
@@ -138,7 +165,7 @@ class ReaderFrameTest {
         val live = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
         rule.onNodeWithText(stillOffline).assertDoesNotExist()
-        // The title and the message of the view are live regions too; the footer is the last.
+        // The message of the view is a live region too; the footer is the last.
         rule.onAllNodes(live).onLast().assertHeightIsAtLeast(1.dp)
 
         state = ReaderState.Offline(stillOffline = 1u)
@@ -218,6 +245,23 @@ class ReaderFrameTest {
         show(ReaderState.Offline(stillOffline = 0u))
 
         assertFollowsEveryTheme(stringRes(DesignR.string.offline_empty_title))
+    }
+
+    @Test
+    fun the_reader_asks_for_the_system_bars_with_the_background_of_its_theme() {
+        var asked: Color? = null
+        rule.setContent {
+            asked = SystemBarBackgrounds.of(checkNotNull(LocalActivity.current).window)
+            GatunoTheme(ThemeChoice.Light, false) { ReaderFrame(state, theme, ReaderActions({}, {}), slots) }
+        }
+        rule.waitForIdle()
+        assertEquals(ReaderPalettes.Padrao.background, asked)
+
+        for (next in ReaderTheme.entries) {
+            theme = next
+            rule.waitForIdle()
+            assertEquals(next.name, next.palette().background, asked)
+        }
     }
 
     @Test

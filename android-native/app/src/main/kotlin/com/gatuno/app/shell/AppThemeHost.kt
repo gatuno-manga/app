@@ -9,6 +9,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.gatuno.core.ffi.AppTheme
@@ -16,6 +18,7 @@ import com.gatuno.core.ffi.Core
 import com.gatuno.core.stream.appTheme
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
+import com.gatuno.featureapi.window.SystemBarBackgrounds
 
 /** The Compose theme choice of the saved one (`SET-C2`). */
 internal fun themeChoiceOf(theme: AppTheme): ThemeChoice =
@@ -39,6 +42,11 @@ internal fun isLightTheme(
         ThemeChoice.Dark, ThemeChoice.TrueDark, ThemeChoice.Dracula, ThemeChoice.Slate -> false
     }
 
+/** Whether the bars take dark icons over [background], a colour a screen asked for. */
+private fun isLight(background: Color): Boolean = background.luminance() > LIGHT_FROM
+
+private const val LIGHT_FROM = 0.5f
+
 /**
  * Applies the saved theme choice to the Compose theme: a changed choice re-themes the running app
  * without recreating the Activity. Nothing is drawn until the choice is known.
@@ -53,24 +61,32 @@ internal fun AppThemeHost(
     theme?.let { AppThemeHost(themeChoiceOf(it), content) }
 }
 
-/** [GatunoTheme] for [choice], plus the status and navigation bar icons that suit it. */
+/**
+ * [GatunoTheme] for [choice], plus the status and navigation bar icons that suit it, or that suit
+ * the background a shown screen asks for with `SystemBarBackground` (the readers).
+ */
 @Composable
 internal fun AppThemeHost(
     choice: ThemeChoice,
     content: @Composable () -> Unit,
 ) {
     val systemDark = isSystemInDarkTheme()
-    SystemBarIcons(isLightTheme(choice, if (systemDark) SystemMode.Dark else SystemMode.Light))
+    val lightTheme = isLightTheme(choice, if (systemDark) SystemMode.Dark else SystemMode.Light)
+    SystemBarIcons(lightTheme)
     GatunoTheme(choice, systemDark, content)
 }
 
-/** Dark icons on a light theme, light icons on the others (`DESIGN.md`, "Status bar icon brightness"). */
+/**
+ * Dark icons on a light background, light icons on the others (`DESIGN.md`, "Status bar icon
+ * brightness"). The background is the one a shown screen asks for, else that of the app theme.
+ */
 @Composable
-private fun SystemBarIcons(light: Boolean) {
+private fun SystemBarIcons(lightTheme: Boolean) {
     val view = LocalView.current
     if (view.isInEditMode) return
+    val window = view.context.findActivity()?.window ?: return
+    val light = SystemBarBackgrounds.of(window)?.let(::isLight) ?: lightTheme
     SideEffect {
-        val window = view.context.findActivity()?.window ?: return@SideEffect
         WindowCompat.getInsetsController(window, view).apply {
             isAppearanceLightStatusBars = light
             isAppearanceLightNavigationBars = light
