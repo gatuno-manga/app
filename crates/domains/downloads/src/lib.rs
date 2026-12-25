@@ -14,8 +14,8 @@
 //! again (`DOWN-O4`, `DOWN-C21`). The files, their temporary names and the transfer are another
 //! task's.
 //!
-//! The cover of a book with a download is pinned for the owner `download`, and unpinned with its
-//! last download. Who may start a download is decided here (`DOWN-G6`): a guest may, as the
+//! The cover of a book with a download is pinned with a key of the owner of the record (#766), and
+//! unpinned with that owner's last download. Who may start a download is decided here (`DOWN-G6`): a guest may, as the
 //! triage #543 fixed; v0.4.1 refused. The tables are the crate's own migration set
 //! ([`Downloads::set`]) in the store directory, so a sign-out keeps them and a server change
 //! removes them; the crate has no wipe hook, and no feature and no screen (`DOWN-R1`).
@@ -61,8 +61,10 @@
 //! chapter was queued, and the guest for a record from before the column. The records the object
 //! and the engine read, run, count and watch are those of the user of the session now; another
 //! user's queue is there, untouched, and runs again when that user is back. [`Downloads::reconcile`]
-//! sweeps the files of every owner. A chapter has one record on the device, so one a user queues
-//! that another user holds moves to the user who asked: the files are the chapter's.
+//! sweeps the files of every owner. A chapter has one record per owner (#765), and the files on
+//! disk are the chapter's: a delete removes them only when no owner has a record left, and an owner
+//! whose manifest names the files another one finished, with the same sizes, does not fetch them
+//! again (#776).
 //!
 //! [`AutoDownload`] is the automatic download of new chapters (#570, `DOWN-C14` to `DOWN-C17`):
 //! the value of a book, the ledger of the chapters already seen (both in the store directory,
