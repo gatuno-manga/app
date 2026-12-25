@@ -172,3 +172,23 @@ fn a_full_url_to_another_host_is_sent_as_it_is_without_credentials() {
         assert!(!carried(name), "{name} was sent");
     }
 }
+
+fn on_server(targets: [&str; 5]) -> Result<[bool; 5], Box<dyn Error>> {
+    block_on_paused(async {
+        let http = try_client(API, |sent| answer(&sent))?;
+        Ok(targets.map(|target| http.is_on_server(target)))
+    })?
+}
+
+#[test]
+fn a_path_and_a_url_on_the_origin_are_on_the_server_and_nothing_else_is() {
+    let targets = [
+        "/a.png",
+        "http://HOST:80/a.png",
+        IMAGE_HOST,
+        "http://",
+        "ftp://host/a",
+    ];
+    let found = on_server(targets).expect("client");
+    assert_eq!(found, [true, true, false, false, false]);
+}
