@@ -1,5 +1,7 @@
 package com.gatuno.features.browse
 
+import android.content.Context
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.semantics.Role
@@ -33,6 +35,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
 import com.gatuno.core.ffi.BrowseBookType
 import com.gatuno.core.ffi.BrowseFailure
 import com.gatuno.core.ffi.BrowseFilterDraft
@@ -52,6 +55,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import com.gatuno.designsystem.R as DesignR
 
@@ -310,6 +314,21 @@ class BooksSheetsTest {
         rule.waitForIdle()
 
         rule.onNode(button(sort)).assertIsFocused()
+    }
+
+    @Test
+    fun `with a screen reader the focus leaves the search field and goes back to the control`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val service = context.getSystemService(AccessibilityManager::class.java)
+        shadowOf(service).setTouchExplorationEnabled(true)
+        BrowseFixture().show(rule)
+        rule.onNode(hasSetTextAction()).performTextInput("a")
+
+        open(text(R.string.browse_books_view_options))
+        dismiss()
+        rule.waitForIdle()
+
+        rule.onNode(button(text(R.string.browse_books_view_options))).assertIsFocused()
     }
 
     @Test
