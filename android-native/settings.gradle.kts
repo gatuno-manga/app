@@ -38,7 +38,7 @@ includeBuild("detekt-rules")
 
 rootProject.name = "gatuno-native"
 
-include(":app", ":core", ":design-system", ":feature-api", ":testing")
+include(":app", ":core", ":device-tests", ":design-system", ":feature-api", ":testing")
 
 // Every directory under features/ with a build file is a feature module, so a new
 // feature adds its own directory and edits no shared file (#331 decision 2).

@@ -9,6 +9,9 @@ import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.register
 import java.io.File
 
+/** Probes the release bindings must not have. */
+private val PROBES = listOf("probePanic", "probeScreen", "probeDownloadBook", "probeSignIn")
+
 private const val VERIFIER_GROUP_MODULE = "org.rustls:rustls-platform-verifier"
 
 /**
@@ -99,7 +102,7 @@ class RustCoreConventionPlugin : Plugin<Project> {
                 workspaceDir.set(workspace)
                 library.set(build.flatMap { it.jniLibsDir.file("arm64-v8a/libgatuno_ffi.so") })
                 config.set(workspace.resolve("crates/ffi/uniffi.toml"))
-                forbidden.set(if (probes) emptyList() else listOf("probePanic", "probeScreen"))
+                forbidden.set(if (probes) emptyList() else PROBES)
                 outputDir.set(layout.buildDirectory.dir("rust/$variant/kotlin"))
             }
         build to generate

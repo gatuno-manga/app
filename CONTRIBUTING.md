@@ -266,6 +266,13 @@ object of `Core.probeScreen()`, used by the instrumented tests).
   `just emulator`, inside `nix develop .#ci-native-emulator` or `.#emulator`; see
   "Running on an emulator"), `just native-instrumented` runs those of every module.
   CI runs it in the `ci / native-instrumented` job.
+- An instrumented test of `:app` runs inside the app, so it cannot kill it, and the system lets
+  an instrumented app start a foreground service from the background, which it refuses the app
+  itself. A test of such behaviour goes in `:device-tests`: its tests run in a process of their
+  own, drive the installed debug app with shell commands and with `DownloadsProbe` (a receiver
+  of the debug build that only the shell can reach), and read what the system reports. They run
+  after those of the other modules: `./gradlew :device-tests:connectedDebugAndroidTest` runs
+  them alone.
 - `just rust-check` also runs `rust-clippy-android`, which lints the JNI code the host
   build skips, and `rust-check-unwind`, which rejects `panic = "abort"`.
 - The release library is built with the `[profile.release]` of the root `Cargo.toml`

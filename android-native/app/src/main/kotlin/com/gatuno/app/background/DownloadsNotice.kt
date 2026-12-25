@@ -80,11 +80,13 @@ internal fun QueueSummary.text(): DownloadsText =
 internal class DownloadsNotices(
     private val context: Context,
 ) {
+    private val manager get() = context.getSystemService(NotificationManager::class.java)
+
     /** Creates the channel; calling it again changes nothing. */
     fun ensureChannel() {
         val name = context.getString(R.string.app_downloads_channel_name)
         val channel = NotificationChannel(DOWNLOADS_CHANNEL_ID, name, NotificationManager.IMPORTANCE_LOW)
-        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        manager.createNotificationChannel(channel)
     }
 
     /** The ongoing notification, with the "Cancel" action that pauses every active chapter. */
@@ -106,16 +108,39 @@ internal class DownloadsNotices(
     /** The notification that stays after the run: finished or failed. */
     fun result(text: DownloadsText): Notification = builder(text).setAutoCancel(true).build()
 
-    /** Shows [text] as the ongoing notification, when the permission is granted; otherwise nothing is shown. */
+    /** The text [update] posted last. */
+    private var posted: DownloadsText? = null
+
+    /**
+     * Shows [text] as the ongoing notification, when the permission is granted; otherwise nothing
+     * is shown. The same [text] again is posted only when the notification on screen says
+     * something else; one the user swiped away stays away.
+     */
     fun update(text: DownloadsText) {
+        if (text == posted && !isOverwritten(text)) return
+        posted = text
         val notice = ongoing(text)
-        context.getSystemService(NotificationManager::class.java).notify(notice.id, notice.notification)
+        manager.notify(notice.id, notice.notification)
     }
+
+    private fun isOverwritten(text: DownloadsText): Boolean {
+        val shown = manager.activeNotifications.firstOrNull { it.id == DOWNLOADS_NOTIFICATION_ID } ?: return false
+        return shown.notification.extras
+            .getCharSequence(Notification.EXTRA_TEXT)
+            ?.toString() != text.body(context)
+    }
+
+    /**
+     * Removes the ongoing notification of a run that ended with no foreground service behind it.
+     * The system removes the one of a foreground service with the service, and ignores this call
+     * for it.
+     */
+    fun clearOngoing() = manager.cancel(DOWNLOADS_NOTIFICATION_ID)
 
     /** Shows the result of a run; the ongoing one is gone by then. */
     fun post(text: DownloadsText) {
         ensureChannel()
-        context.getSystemService(NotificationManager::class.java).notify(DOWNLOADS_RESULT_NOTIFICATION_ID, result(text))
+        manager.notify(DOWNLOADS_RESULT_NOTIFICATION_ID, result(text))
     }
 
     private fun builder(text: DownloadsText): Notification.Builder {

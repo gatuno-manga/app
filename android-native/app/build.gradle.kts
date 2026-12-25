@@ -52,3 +52,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
 }
+
+// `:device-tests` runs against the installed app, and the instrumented tests of this module
+// uninstall it when they end.
+tasks.matching { it.name == "installDebug" }.configureEach { mustRunAfter("connectedDebugAndroidTest") }

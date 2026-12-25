@@ -583,7 +583,7 @@ impl<T: Clone + PartialEq + Send + Sync + Default + 'static> Watched for Followe
     async fn changed(&mut self) -> Option<T> {
         tokio::select! {
             value = self.inner.changed() => value,
-            state = self.auth.changed() => state.map(|_| self.inner.current()),
+            state = self.auth.changed() => state.map(|_| self.inner.refresh()),
         }
     }
 }
