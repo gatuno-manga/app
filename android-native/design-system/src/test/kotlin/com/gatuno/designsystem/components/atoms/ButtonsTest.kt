@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.width
@@ -143,4 +144,24 @@ class AppOutlinedButtonDangerTest : ButtonContract() {
         state: ButtonState,
         onClick: () -> Unit,
     ) = AppOutlinedButton(ButtonLabel(LABEL), onClick, tone = AppOutlinedButtonTone.Danger, state = state)
+}
+
+@RunWith(RobolectricTestRunner::class)
+class ButtonSpokenNameTest {
+    @get:Rule
+    val rule = createComposeRule()
+
+    @Test
+    fun a_spoken_name_replaces_the_label_and_keeps_the_click() {
+        var clicks = 0
+        rule.setContent {
+            GatunoTheme(ThemeChoice.Light, false) {
+                AppTextButton(ButtonLabel(LABEL, spokenName = "$LABEL, all"), { clicks++ })
+            }
+        }
+
+        rule.onNodeWithText(LABEL, useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithContentDescription("$LABEL, all").performClick()
+        assertEquals(1, clicks)
+    }
 }

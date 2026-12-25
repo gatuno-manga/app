@@ -1,15 +1,20 @@
 //! The logging capability crate: the `tracing` sink of every crate.
 //!
 //! [`Logging::build`] installs one subscriber. Every event is formatted once, redacted once
-//! (`AUTH-G1`: credentials, emails and URL query strings never reach a sink) and then handed
-//! as the same line to logcat (Android only) and to a rotating file: the current file and one
-//! rotated file, each capped at [`MAX_FILE_BYTES`].
+//! (`AUTH-G1`: credentials, URL query strings and what names an account, such as an id, a name
+//! or an email, never reach a sink) and then handed as the same line to logcat (Android only)
+//! and to a rotating file: the current file and one rotated file, each capped at
+//! [`MAX_FILE_BYTES`].
 
 // The modules are public because the crate lints forbid both `pub(crate)` and an unreachable
 // `pub` in a private module; they are hidden from the documentation, and only the items
 // re-exported below are the API.
 #[doc(hidden)]
+pub mod address;
+#[doc(hidden)]
 pub mod file_sink;
+#[doc(hidden)]
+pub mod keyed;
 #[doc(hidden)]
 pub mod logcat;
 #[doc(hidden)]

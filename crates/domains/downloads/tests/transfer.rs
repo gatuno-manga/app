@@ -43,6 +43,8 @@ enum Tweak {
     Fault(Mode),
     Roomy(ByteCount),
     Reserve,
+    /// How long the server may stay silent in the middle of a file.
+    Silence(Duration),
 }
 
 fn tweaked(mut setup: Setup, tweak: Tweak) -> Setup {
@@ -54,6 +56,7 @@ fn tweaked(mut setup: Setup, tweak: Tweak) -> Setup {
             setup.limits.min_free = MIN_FREE;
         }
         Tweak::Reserve => setup.limits.min_free = MIN_FREE,
+        Tweak::Silence(longest) => setup.limits.file_receive = longest,
     }
     setup
 }
@@ -239,6 +242,58 @@ fn a_file_that_fails_every_try_fails_the_chapter_with_the_server_error() {
         let case = case(vec![raw::status(500)], None).await;
         assert_eq!(done_or_failed(&case).await, State::Failed(Failure::Server));
         assert_eq!(case.raw.hits("/p1.webp"), 3);
+    });
+}
+
+/// A body of one byte after each gate, with the gates.
+fn dripped(count: usize) -> (Vec<Step>, Vec<Arc<Gate>>) {
+    let gates: Vec<_> = (0..count).map(|_| Gate::new()).collect();
+    let drips = gates
+        .iter()
+        .flat_map(|gate| [Step::Wait(Arc::clone(gate)), Step::Send(b"x".to_vec())]);
+    let head = Step::Send(raw::head(count, ""));
+    (std::iter::once(head).chain(drips).collect(), gates)
+}
+
+/// Opens each gate a moment after the server reached it.
+async fn opened_slowly(gates: &[Arc<Gate>]) {
+    for gate in gates {
+        until("the server paused", || gate.reached()).await;
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        gate.open();
+    }
+}
+
+/// v0.4.1 gave a file nine minutes; here only a silence of the server ends a try (`DOWN-G2`).
+#[test]
+fn a_file_that_takes_longer_than_the_silence_allowed_is_not_failed_while_it_goes_on() {
+    on_runtime(async {
+        let silence = Duration::from_secs(2);
+        let (answer, gates) = dripped(4);
+        let case = case_with(vec![answer], None, Tweak::Silence(silence)).await;
+        case.rig.queue(&[1]).await;
+        let _engine = case.rig.start();
+        let from = std::time::Instant::now();
+        opened_slowly(&gates).await;
+        until("the chapter ends", || case.rig.ended(1)).await;
+        assert!(from.elapsed() > silence);
+        assert_eq!(case.rig.state(1), Some(State::Done));
+        assert_eq!(case.raw.hits("/p1.webp"), 1);
+    });
+}
+
+#[test]
+fn a_file_on_which_the_server_goes_silent_fails_as_timed_out_after_its_tries() {
+    on_runtime(async {
+        let gate = Gate::new();
+        let answer = raw::paused(b"0123", b"4567", &gate);
+        let silence = Tweak::Silence(Duration::from_millis(300));
+        let case = case_with(vec![answer], None, silence).await;
+        let ended = done_or_failed(&case).await;
+        gate.open();
+        assert_eq!(ended, State::Failed(Failure::TimedOut));
+        assert_eq!(case.raw.hits("/p1.webp"), 3);
+        assert!(case.rig.temporaries().is_empty());
     });
 }
 
