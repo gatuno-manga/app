@@ -190,30 +190,29 @@ nix develop .#ci-native-emulator -c bash -c '
   done'   # then set hw.ramSize=3072 in each config.ini
 ```
 
-Start, use, stop (NAME is one of the four AVDs, PORT an even port that is yours,
-for example 5560 phone-1, 5562 phone-2, 5564 tablet-1, 5566 tablet-2):
+Start, use, stop: one recipe takes the lock of the AVD, boots it, runs a command, stops
+the emulator by pid and frees the lock, also when the command fails or is interrupted:
 
 ```sh
-NAME=gatuno-phone-1; PORT=5560; SERIAL=emulator-$PORT
-exec 9>/tmp/gatuno-emulator-$NAME.lock
-flock -n 9 || { echo "$NAME is in use, pick another AVD or wait"; exit 1; }   # held until this shell exits
-export ANDROID_AVD_HOME=$HOME/.android/avd ANDROID_SDK_ROOT=$EMULATOR_SDK_ROOT ANDROID_HOME=$EMULATOR_SDK_ROOT
-setsid "$EMULATOR_SDK_ROOT/emulator/emulator" -avd $NAME -port $PORT -no-window -no-audio \
-  -gpu swiftshader_indirect -no-snapshot-save > /tmp/$NAME.log 2>&1 9>&- < /dev/null &
-echo $! > /tmp/$NAME.pid
-until [ "$(adb -s $SERIAL shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do sleep 3; done
-ANDROID_SERIAL=$SERIAL just native-instrumented     # or adb -s $SERIAL ..., never plain adb
-# stop, by pid, only what you started
-adb -s $SERIAL emu kill; sleep 5
-p=$(cat /tmp/$NAME.pid); kill -0 $p 2>/dev/null && grep -qa qemu /proc/$p/cmdline && kill $p
+nix develop .#ci-native-emulator -c just with-emulator gatuno-phone-1 just native-instrumented
+# or a shell to work in; the emulator lives until it exits
+nix develop .#ci-native-emulator -c just with-emulator gatuno-phone-2 bash
 ```
 
-Rules: take the lock before booting and keep it until the emulator is stopped
-(the `9>&-` keeps the emulator from inheriting it, so a crashed agent frees it);
-always pass `-s <serial>`; never `pkill`; never `./gradlew --stop`; run Gradle with
-`--no-daemon` when another agent builds in the same checkout. Check
-`ls /tmp/gatuno-emulator-*.lock` and `adb devices` before picking an AVD, and
-count running emulators: if two already run, wait.
+The command finds the serial in `ANDROID_SERIAL`, which `adb` and Gradle both read; each AVD
+has its own (5560 phone-1, 5562 phone-2, 5564 tablet-1, 5566 tablet-2). The recipe fails at
+once when the AVD is in use or two emulators already run; it does not wait.
+
+Rules: use `$ANDROID_SERIAL` (`adb -s <serial>` outside the command), never plain `adb` with
+another device attached; never `pkill`; never `./gradlew --stop`; run Gradle with
+`--no-daemon` when another agent builds in the same checkout. If you boot an emulator by
+hand instead, keep two things the recipe (`tool/with-emulator.sh`) does:
+
+- Take `flock` on `/tmp/gatuno-emulator-<avd>.lock` and close its descriptor for every
+  child, `adb` included (`9>&-`), not only the emulator: an `adb` server started with it
+  open keeps the lock after your shell exits.
+- Set `ANDROID_HOME` and `ANDROID_SDK_ROOT` to `$EMULATOR_SDK_ROOT` for the emulator alone:
+  that SDK has no NDK and no `android-36`, so Gradle cannot build with it.
 
 ### Against a local server
 
