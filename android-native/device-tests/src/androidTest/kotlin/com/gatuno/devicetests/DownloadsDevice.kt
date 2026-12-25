@@ -66,29 +66,19 @@ internal class DownloadsDevice : ExternalResource() {
         ) { app.servicesInForeground() }
 
     /**
-     * Opens the app and queues a new book until the service of the Activity is the one that got the
-     * run, and returns that book. The queue starts the Worker and the service together, whichever
-     * is first runs it, and either may be first.
+     * Opens the app and queues a new book that the service of the Activity runs, and returns it.
+     * The queue starts the Worker and the service together and either may get the run, so the
+     * Worker is held back until the service has it.
      */
     fun runInTheService(): String {
-        repeat(ATTEMPTS) {
-            val book = api.addBook(chapterCount = 2, pages = 3)
-            app.open()
-            queue(book)
-            awaitImages(book, 2)
-            // The one that found the other running shows up for a moment, also after the run began.
-            Thread.sleep(LOSER_MILLIS)
-            if (app.servicesInForeground().singleOrNull()?.service == DOWNLOADS_SERVICE) return book
-            restart()
-        }
-        throw AssertionError("the service never got the run in $ATTEMPTS attempts")
-    }
-
-    /** The app as [before] leaves it; the permission to notify stays granted. */
-    private fun restart() {
-        app.clear()
-        app.allowNotifications()
-        app.probe("server" to api.url)
+        app.probe("worker" to "hold")
+        val book = api.addBook(chapterCount = 2, pages = 3)
+        app.open()
+        queue(book)
+        awaitForeground(DOWNLOADS_SERVICE)
+        awaitImages(book, 2)
+        app.probe("worker" to "free")
+        return book
     }
 
     /** Waits until one service of the app is in the foreground, typed `dataSync`: the Worker's or the Activity's. */
@@ -106,8 +96,6 @@ internal class DownloadsDevice : ExternalResource() {
         /** Under the 30 s backoff of WorkManager: work that waits for a retry fails the test. */
         const val WAIT_SECONDS = 25L
         private const val WAIT_NANOS = WAIT_SECONDS * 1_000_000_000L
-        private const val ATTEMPTS = 20
-        private const val LOSER_MILLIS = 1_500L
         private const val POLL_MILLIS = 250L
 
         /** For what must not happen: long enough for it to have happened. */

@@ -102,6 +102,37 @@ class DownloadsRunTest {
     }
 
     @Test
+    fun openingTheAppLeavesTheNotificationOfTheWorkerThatRunsTheQueue() {
+        val book = api.addBook(chapterCount = 2, pages = 3)
+        device.queue(book)
+        device.awaitRunning(finished = 0, planned = 6)
+        // The run asks for its images, so the service of the Activity will find it live.
+        device.awaitImages(book, 2)
+
+        app.open()
+        Thread.sleep(DownloadsDevice.SETTLE_MILLIS)
+
+        assertEquals(listOf(device.running(finished = 0, planned = 6)), app.notifications())
+        api.release()
+        device.awaitFinished(chapters = 2)
+    }
+
+    @Test
+    fun theServiceHandsTheQueueOfTheNextUserToTheWorker() {
+        app.probe("signIn" to accessTokenOf('1'))
+        val first = device.runInTheService()
+        val second = api.addBook(chapterCount = 1, pages = 3)
+
+        app.probe("signOut" to "now", "signIn" to accessTokenOf('2'), "download" to second)
+
+        device.awaitImages(second, 1)
+        api.release()
+        device.awaitFinished(chapters = 1)
+        device.awaitImages(second, 3)
+        assertEquals("the queue of the user who left ran on", 2, api.imagesAskedOf(first).size)
+    }
+
+    @Test
     fun aServiceStartTheSystemRefusesEnqueuesTheWorker() {
         // Nothing is queued, so only the refused start can enqueue the Worker.
         val mark = app.mark()
@@ -130,11 +161,15 @@ class DownloadsRunTest {
     @Test
     fun manySmallFilesStayUnderTheNotificationRateOfTheSystem() {
         val book = api.addBook(chapterCount = 3, pages = 100)
-        val mark = app.mark()
         app.open()
-        api.release()
-
         device.queue(book)
+        device.awaitRunning(finished = 0, planned = 300)
+        // The Worker and the service both show the notification as they start; the rate asked
+        // about is the one of the files.
+        Thread.sleep(DownloadsDevice.SETTLE_MILLIS)
+        val mark = app.mark()
+
+        api.release()
 
         device.awaitImages(book, 300)
         device.awaitFinished(chapters = 3)
