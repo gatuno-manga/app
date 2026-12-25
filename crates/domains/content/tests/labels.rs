@@ -209,28 +209,33 @@ fn list_rows(database: &Database) -> i64 {
     .sum()
 }
 
+/// Gives every stored list to a user who is not the one of the session.
+fn hand_over(database: &Database) {
+    let handed = database.connection().execute_batch(
+        "UPDATE content_tag_list SET owner = 'left'; \
+         UPDATE content_author_list SET owner = 'left'; \
+         UPDATE content_list_loads SET owner = 'left';",
+    );
+    handed.expect("owners");
+}
+
 #[test]
-fn clearing_the_lists_removes_both_and_their_load_records_so_offline_is_a_miss() {
-    let (answers, rows) = block_on(async {
+fn clearing_the_lists_removes_those_of_a_user_who_left_and_spares_the_others() {
+    let (kept, rows) = block_on(async {
         let api = server_with_lists(&tags_json()).await;
         let database = store();
-        tags(&api.uri(), &database).await.expect("online tags");
-        authors(&api.uri(), &database)
-            .await
-            .expect("online authors");
         let content: Content = started(&api.uri(), &database);
+        content.tags().await.expect("online tags");
+        content.authors().await.expect("online authors");
         content.clear_lists().expect("cleared");
-        let offline = closed_port();
-        let answers = (
-            tags(&offline, &database).await,
-            authors(&offline, &database).await,
-        );
-        (answers, list_rows(&database))
+        let kept = tags(&closed_port(), &database).await;
+        hand_over(&database);
+        content.clear_lists().expect("cleared");
+        (kept, list_rows(&database))
     })
     .expect("runtime");
+    assert_eq!(names(&kept), ["Action", "Drama"]);
     assert_eq!(rows, 0);
-    assert_eq!(answers.0.err(), Some(ContentError::Offline));
-    assert_eq!(answers.1.err(), Some(ContentError::Offline));
 }
 
 #[test]

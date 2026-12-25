@@ -19,7 +19,9 @@ use gatuno_app::config::{
     TrashDir,
 };
 use gatuno_app::sign_out::{Backing, ClearSessionPending, Ports, SignOut, Signals, start};
-use gatuno_content::{ChapterKind, Content, ContentError, Covers, Wiring as ContentWiring};
+use gatuno_content::{
+    ChapterKind, Content, ContentError, Covers, ListQuery, Wiring as ContentWiring,
+};
 use gatuno_core::{BookId, ChapterId, DeviceId, ServerAddress, ServerOrigin, UserId};
 use gatuno_device::{
     AppState, CanAuthenticate, Device, ElapsedRealtime, Lifecycle, NetworkKind, StartValues,
@@ -976,13 +978,23 @@ enum Leaves {
 fn insert_chapter(world: &World, book: &str, chapter: &str) -> Outcome {
     let connection = world.database.connection();
     let added = connection.execute(
-        "INSERT INTO content_chapters (id, book_id, chapter_index, language_code, content_type, \
-         cached_at, last_accessed_at) VALUES (?1, ?2, 1, 'en', 'image', 0, 0)",
-        (chapter, book),
+        "INSERT INTO content_chapters (owner, id, book_id, chapter_index, language_code, \
+         content_type, cached_at, last_accessed_at) VALUES (?1, ?2, ?3, 1, 'en', 'image', 0, 0)",
+        (ANA, chapter, book),
     );
     drop(connection);
     added?;
     Ok(())
+}
+
+/// Which of the two books the cache gives the user of the session.
+fn cached_ids(content: &Content) -> Result<Vec<&'static str>, Box<dyn Error>> {
+    let mut found = Vec::new();
+    for (book, name) in [(BOOK_A, "downloaded"), (BOOK_B, "other")] {
+        let read = content.book(&BookId::new(book)?)?;
+        found.extend(read.map(|_| name));
+    }
+    Ok(found)
 }
 
 async fn seed_books(world: &World) -> Outcome {
@@ -990,7 +1002,8 @@ async fn seed_books(world: &World) -> Outcome {
         world.content.book_details(&BookId::new(book)?).await?;
         insert_chapter(world, book, chapter)?;
     }
-    world.covers.pin(&BookId::new(BOOK_A)?, "download:guest")?;
+    let owner = format!("download:{ANA}");
+    world.covers.pin(&BookId::new(BOOK_A)?, &owner)?;
     Ok(())
 }
 
@@ -1018,13 +1031,17 @@ async fn cached_books(leaves: Leaves) -> Result<Facts, Box<dyn Error>> {
         world.rows("content_books")?,
         world.rows("content_chapters")?,
     );
-    let kept = world.content.book(&BookId::new(BOOK_A)?)?.is_some();
-    let gone = world.content.book(&BookId::new(BOOK_B)?)?.is_none();
+    // The downloaded book is of the user who left: nobody else reads it, and it is there again
+    // when they are back.
+    let shown = cached_ids(&world.content)?;
+    world
+        .session
+        .store_sign_in(credentials(ANA_TOKEN, "refresh-ana"))?;
     Ok(facts([
         format!("before {before:?}"),
         format!("after {after:?}"),
-        format!("downloaded kept {kept}"),
-        format!("other gone {gone}"),
+        format!("shown to the next {shown:?}"),
+        format!("shown to the user back {:?}", cached_ids(&world.content)?),
     ]))
 }
 
@@ -1036,8 +1053,8 @@ fn sign_out_removes_the_cached_books_no_download_pins_and_keeps_the_downloaded_o
         [
             "before (2, 2)",
             "after (1, 1)",
-            "downloaded kept true",
-            "other gone true"
+            "shown to the next []",
+            "shown to the user back [\"downloaded\"]"
         ]
     );
 }
@@ -1050,8 +1067,8 @@ fn another_user_signing_in_removes_the_cached_books_no_download_pins() {
         [
             "before (2, 2)",
             "after (1, 1)",
-            "downloaded kept true",
-            "other gone true"
+            "shown to the next []",
+            "shown to the user back [\"downloaded\"]"
         ]
     );
 }
@@ -1096,6 +1113,87 @@ fn a_wipe_that_fails_sets_the_marker_and_the_next_start_runs_it() {
             "result Cleared",
             "marker and rows (true, 1)",
             "after the start (false, 0)",
+        ]
+    );
+}
+
+/// What an offline book list answers: how many books, or the typed error.
+async fn listed(content: &Content) -> String {
+    let answer = content.books(&ListQuery::default()).await;
+    answer.map_or_else(
+        |error| format!("{error:?}"),
+        |loaded| format!("{} books", loaded.value.books.len()),
+    )
+}
+
+/// An open list: it loads again as soon as the auth state changes, as `home` and `browse` do.
+fn open_list(world: &World) -> tokio::task::JoinHandle<String> {
+    let (content, mut auth) = (Arc::clone(&world.content), world.session.auth_state());
+    tokio::spawn(async move {
+        auth.changed().await;
+        listed(&content).await
+    })
+}
+
+/// The content object the next start builds over the same store and secret store.
+fn next_start(world: &World) -> Result<Arc<Content>, Box<dyn Error>> {
+    let session = Arc::new(world.cold_start()?);
+    let http = client(&session, &world.net, address());
+    let (_account, content, _progress) = domains(&session, &world.config, (&http, &world.database));
+    Ok(content)
+}
+
+/// Whether a wipe is owed, and how many books are stored.
+fn owed(world: &World) -> Result<(bool, i64), Box<dyn Error>> {
+    let marker = world.dir.path().join("wipe_pending");
+    Ok((marker.exists(), world.rows("content_books")?))
+}
+
+/// The user's books cached, the server out of reach, and a store that deletes no book.
+async fn stuck_books() -> Result<World, Box<dyn Error>> {
+    let world = World::new()?;
+    seed_books(&world).await?;
+    world.net.offline.store(true, Ordering::SeqCst);
+    let keep = "CREATE TRIGGER keep BEFORE DELETE ON content_books \
+                BEGIN SELECT RAISE(ABORT, 'no'); END;";
+    guard_loads(&world, keep)?;
+    Ok(world)
+}
+
+async fn failing_books_wipe() -> Result<Facts, Box<dyn Error>> {
+    let world = stuck_books().await?;
+    let before = listed(&world.content).await;
+    let reload = open_list(&world);
+    world.sign_out.run().await;
+    let reloaded = reload.await?;
+    let held = owed(&world)?;
+    let next = next_start(&world)?;
+    let after_start = (listed(&next).await, cached_ids(&next)?);
+    guard_loads(&world, "DROP TRIGGER keep;")?;
+    world.sign_out.finish_wipes().await;
+    let wiped = owed(&world)?;
+    Ok(facts([
+        format!("the user offline {before}"),
+        format!("the open list {reloaded}"),
+        format!("marker and rows {held:?}"),
+        format!("the next start {after_start:?}"),
+        format!("after the owed wipe {wiped:?}"),
+        format!("the list then {}", listed(&world.content).await),
+    ]))
+}
+
+#[test]
+fn a_guest_sees_no_book_of_the_last_user_while_the_wipe_is_owed_nor_after_it() {
+    let seen = run(failing_books_wipe()).expect("scenario");
+    assert_eq!(
+        seen,
+        [
+            "the user offline 2 books",
+            "the open list Offline",
+            "marker and rows (true, 2)",
+            "the next start (\"Offline\", [])",
+            "after the owed wipe (false, 1)",
+            "the list then Offline",
         ]
     );
 }
@@ -1223,8 +1321,10 @@ fn after_may_remain_a_stop_leaves_the_old_tokens_for_the_next_start() {
 fn seed_lists(world: &World) -> Outcome {
     let connection = world.database.connection();
     let seeded = connection.execute_batch(
-        "INSERT INTO content_tag_list (id, name, position) VALUES ('t1', 'Action', 0); \
-         INSERT INTO content_list_loads (list, cached_at) VALUES ('tags', 0);",
+        "INSERT INTO content_tag_list (owner, id, name, position) \
+             VALUES ('123e4567-e89b-12d3-a456-426614174000', 't1', 'Action', 0); \
+         INSERT INTO content_list_loads (owner, list, cached_at) \
+             VALUES ('123e4567-e89b-12d3-a456-426614174000', 'tags', 0);",
     );
     drop(connection);
     Ok(seeded?)
