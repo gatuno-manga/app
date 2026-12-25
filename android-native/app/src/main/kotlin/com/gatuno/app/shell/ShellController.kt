@@ -1,5 +1,8 @@
 package com.gatuno.app.shell
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ErrorCode
@@ -30,6 +33,15 @@ internal class ShellController(
 
     /** True while a cover is shown: back and tab taps do nothing. */
     var covered: Boolean = false
+
+    /** True from 840 dp: the settings pages are drawn as list-detail, and a sub-page replaces (`SET-R7`). */
+    var expanded: Boolean by mutableStateOf(false)
+
+    /** What the settings list shows beside it when no sub-page is chosen (`SET-C17`); the app crate's value. */
+    var settingsDetail: Destination? by mutableStateOf(null)
+
+    /** The detail the panes showed last, so a change of it moves focus into the pane (#594). */
+    var paneDetail: Destination? = null
 
     /** The signal the root screen of tab [index] reads (`HOME-C15`). */
     fun tabSignal(index: Int): TabReselected = TabReselected(stacks.reselections[index])
@@ -110,7 +122,11 @@ internal class ShellController(
             Mounting.TAB -> showTab(destination)
             Mounting.PUSHED_IN_TAB -> {
                 stacks.showTabs()
-                stacks.current().navigate(route)
+                if (expanded && table.isSettingsDetail(destination)) {
+                    replaceSettingsPage(route)
+                } else {
+                    stacks.current().navigate(route)
+                }
             }
             Mounting.OUTSIDE_TABS -> stacks.root.navigate(route) { launchSingleTop = true }
         }

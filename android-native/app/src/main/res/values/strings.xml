@@ -17,4 +17,7 @@
     <string name="app_shell_error_home">Go home</string>
     <string name="app_shell_error_back">Back</string>
     <string name="app_shell_fatal_title">The app cannot continue</string>
+    <string name="app_shell_settings_title">Profile and settings</string>
+    <string name="app_shell_back">Back</string>
+    <string name="app_shell_detail_pane">Details</string>
 </resources>

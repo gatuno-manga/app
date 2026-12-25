@@ -36,6 +36,7 @@ import com.gatuno.designsystem.components.molecules.OfflineBanner
 import com.gatuno.designsystem.components.organisms.AppBottomNavigationBar
 import com.gatuno.designsystem.components.organisms.AppNavigationRail
 import com.gatuno.designsystem.theme.GatunoSizes
+import com.gatuno.featureapi.PanePlacement
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.TabReselected
 import com.gatuno.featureapi.route.DestinationCodec
@@ -131,6 +132,21 @@ internal class EntrySite(
     val tabIndex: Int?,
 )
 
+/** The screen of an entry: where its stack is, its id and the destination it shows. */
+@Immutable
+private class ShownScreen(
+    val site: EntrySite,
+    val entryId: String,
+    val destination: Destination,
+)
+
+/** A destination and the "tab reselected" signal its screen reads. */
+@Immutable
+private class Spot(
+    val destination: Destination,
+    val signal: TabReselected,
+)
+
 /** An entry and the route it was opened with. */
 @Immutable
 internal class OpenedEntry(
@@ -145,26 +161,83 @@ private fun EntryScreen(
     site: EntrySite,
     opened: OpenedEntry,
 ) {
-    val destination = opened.route?.let(DestinationCodec::toDestination)
-    if (destination == Destination.Failure) {
+    when (val destination = opened.route?.let(DestinationCodec::toDestination)) {
         // The shell draws it itself: no feature owns the error destination.
-        ErrorDestination(shell)
-        return
-    }
-    if (destination == null) {
+        Destination.Failure -> ErrorDestination(shell)
         // Case (e): a saved entry that no longer decodes is dropped; the tab shows what is under it.
-        LaunchedEffect(opened.entry.id) { shell.sweeps.dropUnconvertible(site.controller, opened.entry) }
-        return
+        null -> LaunchedEffect(opened.entry.id) { shell.sweeps.dropUnconvertible(site.controller, opened.entry) }
+        else -> DestinationScreen(deps, shell, ShownScreen(site, opened.entry.id, destination))
     }
+}
+
+@Composable
+private fun DestinationScreen(
+    deps: ShellDeps,
+    shell: ShellController,
+    shown: ShownScreen,
+) {
+    val destination = shown.destination
+    val site = shown.site
     val index = site.tabIndex
     val isTabRoot =
         index != null &&
             shell.stacks
                 .of(site.controller)
                 .firstOrNull()
-                ?.id == opened.entry.id
+                ?.id == shown.entryId
     val signal = if (index != null && isTabRoot) shell.tabSignal(index) else TabReselected.None
-    deps.registry.screen(destination)?.invoke(ScreenContext(deps.core, signal, shell))
+    // One composition of the screen, whichever layout draws it: crossing 840 dp moves it, so its
+    // saved state, scroll position and focus stay (`SET-C16`).
+    val content =
+        remember(destination, deps.registry) {
+            movableContentOf { context: ScreenContext ->
+                val screen = deps.registry.screen(destination)
+                if (screen != null) screen(context)
+            }
+        }
+    val settings = destination == Destination.SettingsHub || deps.table.isSettingsDetail(destination)
+    if (index != null && shell.expanded && settings) {
+        SettingsPanes(deps, shell, Spot(destination, signal), content)
+    } else {
+        content(ScreenContext(deps.core, signal, shell))
+    }
+}
+
+/**
+ * The settings list beside a sub-page (`SET-C16`, #594). The entry holds the page it is for: the
+ * list when it is the hub (the detail is the app crate's default, `SET-C17`), else the sub-page
+ * (the list is the hub in a pane of its own). The row of the page shown is the selected one.
+ */
+@Composable
+@Suppress("ContentSlotReused") // `content` is a movable content: one composition, whichever pane holds it
+private fun SettingsPanes(
+    deps: ShellDeps,
+    shell: ShellController,
+    spot: Spot,
+    content: @Composable (ScreenContext) -> Unit,
+) {
+    val destination = spot.destination
+    val signal = spot.signal
+    val isHub = destination == Destination.SettingsHub
+    val selected = if (isHub) shell.settingsDetail else destination
+    ListDetailPanes(
+        shell = shell,
+        detailKey = selected,
+        list = {
+            if (isHub) {
+                content(ScreenContext(deps.core, signal, shell, PanePlacement.ListPane(selected)))
+            } else {
+                PaneScreen(deps, shell, Destination.SettingsHub, PanePlacement.ListPane(selected))
+            }
+        },
+        detail = {
+            if (isHub) {
+                selected?.let { PaneScreen(deps, shell, it, PanePlacement.DetailPane) }
+            } else {
+                content(ScreenContext(deps.core, signal, shell, PanePlacement.DetailPane))
+            }
+        },
+    )
 }
 
 /** `HOME-C18`: the arrow asks for back, the button opens home; the shell's rules apply to both. */

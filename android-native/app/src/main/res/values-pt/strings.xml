@@ -17,4 +17,7 @@
     <string name="app_shell_error_home">Ir para o início</string>
     <string name="app_shell_error_back">Voltar</string>
     <string name="app_shell_fatal_title">O app não pode continuar</string>
+    <string name="app_shell_settings_title">Perfil e configurações</string>
+    <string name="app_shell_back">Voltar</string>
+    <string name="app_shell_detail_pane">Detalhes</string>
 </resources>

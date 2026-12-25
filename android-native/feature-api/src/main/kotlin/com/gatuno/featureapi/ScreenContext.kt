@@ -10,9 +10,12 @@ import com.gatuno.core.ffi.Core
  * @property tabReselected the signal of the tab root; [TabReselected.None] elsewhere.
  * @property navigator how the screen opens another destination, reports a sign-in and goes back;
  * [Navigator.None] where there is no host.
+ * @property pane where the host draws the screen (#594); [PanePlacement.Page] where there is no
+ * list-detail layout.
  */
 data class ScreenContext(
     val core: Core,
     val tabReselected: TabReselected = TabReselected.None,
     val navigator: Navigator = Navigator.None,
+    val pane: PanePlacement = PanePlacement.Page,
 )
