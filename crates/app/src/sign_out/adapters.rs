@@ -59,7 +59,7 @@ impl Ports {
         cancels.extend(backing.engine.map(engine_cancels));
         Self {
             session: Arc::new(SessionHandle {
-                session: backing.session,
+                session: Arc::clone(&backing.session),
                 secrets: backing.secrets,
             }),
             pending: Arc::new(FilePending(backing.file)),
@@ -67,7 +67,10 @@ impl Ports {
             realtime: Arc::new(RealtimeHandle(backing.realtime)),
             profile: Arc::new(ProfileWipe(backing.account)),
             lists: Arc::new(ListsWipe(backing.content)),
-            books: Arc::new(BooksWipe(backing.covers)),
+            books: Arc::new(BooksWipe {
+                covers: backing.covers,
+                session: Arc::clone(&backing.session),
+            }),
             wipe_marker: Arc::new(FileMarker(backing.bootstrap_dir.as_path().join(MARKER))),
             logout: Arc::new(HttpLogout(backing.http)),
         }
@@ -190,7 +193,10 @@ impl Wipes for ListsWipe {
 }
 
 #[derive(Debug)]
-struct BooksWipe(Arc<Covers>);
+struct BooksWipe {
+    covers: Arc<Covers>,
+    session: Arc<Session>,
+}
 
 impl Wipes for BooksWipe {
     fn name(&self) -> &'static str {
@@ -198,14 +204,16 @@ impl Wipes for BooksWipe {
     }
 
     fn wipe(&self) -> Boxed<'_, Result<(), StepFailed>> {
-        let covers = Arc::clone(&self.0);
-        Box::pin(blocking(move || clear_books(&covers)))
+        let (covers, session) = (Arc::clone(&self.covers), Arc::clone(&self.session));
+        Box::pin(blocking(move || clear_books(&covers, &session)))
     }
 }
 
-fn clear_books(covers: &Covers) -> Result<(), StepFailed> {
+/// Spares the user of the session now: the guest after a sign-out, or whoever signed in since.
+fn clear_books(covers: &Covers, session: &Session) -> Result<(), StepFailed> {
+    let now = session.auth_state().current();
     covers
-        .clear_unreferenced()
+        .clear_unreferenced(now.user_id())
         .map(drop)
         .map_err(|_| StepFailed)
 }

@@ -592,10 +592,20 @@ reported only after it has held for a short stable period. As built (#377):
 
 - The value is reachable until something disproves it, also with no server
   set, where no probe runs.
-- Only the server origin counts. A request that cannot connect, breaks or
-  times out flips the value at once and a probe confirms. A 502, 503 or 504
-  only triggers a probe. A refused certificate and any other status do not
-  flip it.
+- Only the server origin counts. A request that cannot connect flips the value
+  at once and a probe confirms. A request that times out or breaks after that,
+  and a 502, 503 or 504, only trigger a probe, and the probe decides (#814): a
+  server with one slow endpoint stays reachable and nobody who watches the
+  value is told anything, and a server that hangs is unreachable when the
+  probe has timed out, one receive timeout (3 s) after the request. A probe
+  already due or running is not started over. A request has 3 s for the
+  connection and the start of the answer together, so a connection that never
+  opens (packets dropped on the way) ends as a timeout too. A refused
+  certificate and any other status do not flip it.
+- A request that timed out is `Transient`, not `Offline`: the read-through
+  helper goes by the error of the request and not by this value, so it fails
+  and is not answered from the cache. No reload follows it, since there is no
+  reconnect.
 - A refused certificate is the rustls error `InvalidCertificate`, found by
   type in the causes of the failed request, whatever its reason (unknown
   issuer, another name, expired, not valid yet, revoked, bad signature, or a
@@ -618,7 +628,8 @@ reported only after it has held for a short stable period. As built (#377):
   changed" and "resumed" probe at once and restart these steps.
 - The stable period is 2 s. A passed probe, or any answer to a request other
   than 502, 503 or 504, starts it, and a second probe at its end must pass. A
-  failure inside it cancels it.
+  failure to connect inside it cancels it; a timeout or a break leaves the
+  answer to that second probe.
 - `http` spawns the probe task when it is built, so `build()` is called inside
   the tokio runtime; the task stops when the object is dropped.
 
@@ -1249,9 +1260,27 @@ sign-out and a change of user (another user's tokens saved with no sign-out
 between) delete the `content_tag_list`, `content_author_list` and
 `content_list_loads` rows, and the cached books with their chapters and
 manifests, except the books whose cover a download pins (the user saved those on
-purpose). The books go as the eviction of stale books does: the cover first
+purpose). Pins are per book: a book pinned by one user stays for every user who
+has it, and only each of them reads their own copy. The books go as the eviction of stale books does: the cover first
 through `images`, which refuses a pinned one, then the row, with the chapters
-following through their foreign keys (`BOOK-G4`, `BOOK-O6`).
+following through their foreign keys (`BOOK-G4`, `BOOK-O6`). A book that is not
+pinned and cannot be removed fails the wipe, so the marker is set. The wipes of
+the lists and of the books spare the user of the session at that moment (the guest
+after a sign-out), so a wipe that is owed start after start does not empty the
+cache of whoever signed in since. The cover file is shared, so one of a book both
+had is downloaded again.
+
+**The wipe is not what keeps a cache private** (#804). It runs after the auth
+state changed, it may be slow or fail, and it leaves the books a download pins.
+So every cached row of `content` has an `owner` (the word `guest` or the user id,
+as in `progress` and `downloads`), and every read, by list or by id, answers with
+the rows of the user of the session only. A request answered from the cache after
+its user left is the typed offline miss. The owner is stored, so a restart changes
+nothing; it is the user and not the generation, so the same user reads offline
+after a restart and after a token refresh. The reads take the user from the auth
+state, never from `Session::scope()`, whose lock can wait on a Keystore write.
+Migration 5 of the crate dropped the rows from before, which did not say whose
+they were.
 
 When `Core` builds the download engine its cancel joins step 3 with the scope held from before the bump; `Engine::run` returns only after its transfer tasks are gone, so once a cancelled run has returned no transfer writes, and the books wipe cannot race one.
 

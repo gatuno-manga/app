@@ -476,8 +476,9 @@ fn holds_book(directory: &TempDir, book: &str) -> bool {
 fn cache_book(directory: &TempDir, book: &str, days: u32) {
     let database = open_store(directory);
     let connection = database.connection();
-    let sql = "INSERT INTO content_books (id, title, cached_at, last_accessed_at) \
-               VALUES (?1, 'T', 0, unixepoch('now', ?2))";
+    let sql = "INSERT INTO content_books \
+               (owner, id, title, title_folded, cached_at, last_accessed_at) \
+               VALUES ('guest', ?1, 'T', 't', 0, unixepoch('now', ?2))";
     let inserted = connection.execute(sql, (book, format!("-{days} days")));
     drop(connection);
     inserted.unwrap();
