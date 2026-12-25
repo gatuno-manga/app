@@ -9,11 +9,14 @@
 //!   that same user (`USER-C3`, `USER-O1`): a profile, an upload or a failure of another user
 //!   is never in it, whichever crate has seen a change of user first.
 //! - Opening the page shows what is cached and refreshes; a failed refresh keeps what is shown,
-//!   and is tried again when the server answers again. With nothing cached the state is
+//!   and is tried again when the server answers again only if it could not be reached: a timeout
+//!   or an error of the server waits for the page to be opened again. With nothing cached the state is
 //!   [`domain::Identity::Loading`] until that refresh ends, then
 //!   [`domain::Identity::Unnamed`]: the session names the user by id only, so there is no name
 //!   to derive.
-//! - One upload per kind runs at a time (`USER-C12`). It ends with the profile the server
+//! - One upload per kind runs at a time (`USER-C12`), and the uploads of the two kinds are sent
+//!   one after the other, both shown as uploading, because the api writes the whole user back.
+//!   It ends with the profile the server
 //!   answered, with a typed reason, or silently when the user signed out. A failure stays until
 //!   the next upload of either image starts (`USER-C11`).
 //! - An upload is stopped when its user leaves the session and when the screen closes; its file

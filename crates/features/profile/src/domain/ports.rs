@@ -25,13 +25,15 @@ pub trait Watching<T>: Send + fmt::Debug {
 /// A boxed [`Watching`].
 pub type Watcher<T> = Box<dyn Watching<T>>;
 
-/// Where a refresh got its answer.
+/// Whether a refresh is tried again when the server answers again.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Refreshed {
-    /// The server answered: the profile shown is the current one.
-    Current,
-    /// It did not: what is shown is the last one known, or nothing.
-    Kept,
+    /// It is not: the server answered, or the request failed on a server that could be reached.
+    /// A timeout makes the server look unreachable for a moment, so trying again on every
+    /// reconnection would repeat a slow request for ever.
+    Settled,
+    /// It is: the server could not be reached, and what is shown is saved or nothing.
+    Offline,
 }
 
 /// The profile of `account`.

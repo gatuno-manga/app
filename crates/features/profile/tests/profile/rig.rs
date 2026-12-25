@@ -17,7 +17,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use gatuno_account::{Account, ImageKind, Wiring as AccountWiring};
 use gatuno_core::ServerAddress;
 use gatuno_http::{Config, Http};
-use gatuno_profile::domain::{Admission, Identity, Known, State, UploadStatus};
+use gatuno_profile::domain::{Admission, Identity, Known, State, UploadId, UploadStatus};
 use gatuno_profile::{Profile, Screen, Wiring};
 use gatuno_session::{Credentials, SecretStore, Session, TestAuth, Token};
 use gatuno_store::{Database, Migrations};
@@ -302,7 +302,16 @@ impl Picked {
         screen.upload(kind, self.path.clone())
     }
 
-    /// How many handles this process holds on the file.
+    /// Uploads the file as `kind`, which must be taken.
+    pub fn start(&self, screen: &Screen, kind: ImageKind) -> UploadId {
+        match self.upload(screen, kind) {
+            Admission::Started(upload) => upload,
+            Admission::Ignored => panic!("the upload was ignored"),
+        }
+    }
+
+    /// How many handles this process holds on the file. It says nothing of the bytes read from
+    /// it: `scripted` follows those.
     pub fn handles(&self) -> usize {
         let held = std::fs::read_dir("/proc/self/fd").expect("handles");
         held.filter_map(|entry| std::fs::read_link(entry.ok()?.path()).ok())

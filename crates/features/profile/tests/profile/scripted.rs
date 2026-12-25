@@ -91,7 +91,7 @@ impl Profiles for Uploads {
     }
 
     fn refresh(&self) -> PortFuture<'_, Refreshed> {
-        Box::pin(std::future::ready(Refreshed::Current))
+        Box::pin(std::future::ready(Refreshed::Settled))
     }
 
     fn upload<'port>(
@@ -125,7 +125,7 @@ async fn reading() -> (Arc<Uploads>, Arc<Knob<Option<UserId>>>, Screen) {
     };
     let screen = Screen::open(&ports, &Handle::current());
     let started = screen.upload(ImageKind::Avatar, "picked.jpg".into());
-    assert_eq!(started, Admission::Started);
+    assert!(matches!(started, Admission::Started(_)));
     holders(&uploads, 1).await;
     (uploads, users, screen)
 }

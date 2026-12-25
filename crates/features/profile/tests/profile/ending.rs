@@ -2,7 +2,7 @@
 
 use gatuno_account::ImageKind;
 use gatuno_profile::Screen;
-use gatuno_profile::domain::{Admission, Identity, UploadStatus};
+use gatuno_profile::domain::{Admission, Identity, State, UploadId, UploadStatus};
 use gatuno_testkit::HttpMock;
 use gatuno_testkit::wiremock::ResponseTemplate;
 
@@ -20,6 +20,7 @@ struct Flying {
     screen: Screen,
     file: Picked,
     hold: Hold,
+    upload: UploadId,
 }
 
 async fn flying(answer: ResponseTemplate) -> Flying {
@@ -29,7 +30,7 @@ async fn flying(answer: ResponseTemplate) -> Flying {
     serve_upload(&api, (BRUNO, AVATAR), profile(BRUNO, NEW)).await;
     let (rig, screen) = showing_ana(&api).await;
     let file = picked(PNG);
-    assert_eq!(file.upload(&screen, AVATAR), Admission::Started);
+    let upload = file.start(&screen, AVATAR);
     hold.arrived().await;
     Flying {
         api,
@@ -37,6 +38,7 @@ async fn flying(answer: ResponseTemplate) -> Flying {
         screen,
         file,
         hold,
+        upload,
     }
 }
 
@@ -46,6 +48,8 @@ fn a_sign_out_during_an_upload_is_silent() {
         // An answer that would be a failure, were it not for the sign-out.
         let flight = flying(ResponseTemplate::new(403)).await;
         flight.rig.sign_out();
+        let ended = |state: &State| state.avatar_ended == Some(flight.upload);
+        until(&flight.screen, ended).await;
         let state = flight.screen.state();
         assert_eq!(state.identity, Identity::Guest);
         assert_eq!(state.avatar_upload, UploadStatus::Idle);
@@ -68,10 +72,7 @@ fn the_next_user_sees_neither_the_upload_nor_the_failure_of_the_one_before() {
         flight.rig.sign_in(BRUNO);
         assert_eq!(flight.screen.state().avatar_upload, UploadStatus::Idle);
         // Bruno's own upload is not blocked by Ana's, and her late answer does not end it.
-        assert_eq!(
-            flight.file.upload(&flight.screen, AVATAR),
-            Admission::Started
-        );
+        flight.file.start(&flight.screen, AVATAR);
         flight.hold.open();
         let state = uploaded(&flight.screen).await;
         assert_eq!(state.failure, None);
@@ -89,7 +90,7 @@ fn a_failure_is_not_shown_to_the_next_user_nor_after_a_new_sign_in() {
         serve_upload(&api, (ANA, AVATAR), ResponseTemplate::new(403)).await;
         let (rig, screen) = showing_ana(&api).await;
         let file = picked(PNG);
-        assert_eq!(file.upload(&screen, AVATAR), Admission::Started);
+        file.start(&screen, AVATAR);
         assert!(uploaded(&screen).await.failure.is_some());
         rig.sign_in(BRUNO);
         assert_eq!(screen.state().failure, None);
@@ -105,6 +106,7 @@ fn closing_during_an_upload_ends_it_and_nothing_starts_any_more() {
         let flight = flying(ResponseTemplate::new(403)).await;
         flight.screen.close();
         let state = flight.screen.state();
+        assert_eq!(state.avatar_ended, Some(flight.upload));
         assert_eq!(state.avatar_upload, UploadStatus::Idle);
         assert_eq!(flight.file.handles(), 0);
         flight.hold.open();

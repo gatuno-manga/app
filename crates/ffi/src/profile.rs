@@ -13,8 +13,13 @@
 //! - `avatar_limits` and `banner_limits` are what a picked image is reduced to before the upload
 //!   (`USER-C8`).
 //!
-//! The picked file is the screen's. It may delete it when [`ProfileScreen::upload`] answers
-//! `Ignored`, when the state no longer says its kind is uploading, and after `finish()`.
+//! The rule for the picked file, which is the screen's (#574): delete it when
+//! [`ProfileScreen::upload`] answers `Ignored` or fails, and otherwise once `avatar_ended` or
+//! `banner_ended`, by its kind, is at least the id that `Started` gave, or after `finish()`; never
+//! by the upload status, which a conflated stream can show too early or not at all.
+//!
+//! The state holds the name and the email. `Debug` here leaves them out; the `toString()` of the
+//! generated Kotlin data class does not, so Kotlin never logs a state.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -22,7 +27,7 @@ use std::sync::Arc;
 use gatuno_account::ImageKind;
 use gatuno_core::ErrorCode;
 use gatuno_profile::Screen;
-use gatuno_profile::domain::{self as model};
+use gatuno_profile::domain::{self as model, UploadId};
 use tokio::sync::watch;
 
 use crate::gate::Gate;
@@ -158,8 +163,11 @@ impl From<ImageKind> for ProfileImageKind {
 /// Whether an upload took its file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum ProfileUploadStart {
-    /// The upload started. The file is in use while the state says its kind is uploading.
-    Started,
+    /// The upload started, or waits for the one of the other image.
+    Started {
+        /// Its id, to compare with the last ended one of its kind in the state.
+        upload_id: UploadId,
+    },
     /// Nothing started and the file is not used: an upload of the kind runs, nobody is signed
     /// in, or the screen is closed.
     Ignored,
@@ -168,14 +176,14 @@ pub enum ProfileUploadStart {
 impl From<model::Admission> for ProfileUploadStart {
     fn from(admission: model::Admission) -> Self {
         match admission {
-            model::Admission::Started => Self::Started,
+            model::Admission::Started(upload_id) => Self::Started { upload_id },
             model::Admission::Ignored => Self::Ignored,
         }
     }
 }
 
 /// Who the page shows.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+#[derive(Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum ProfileIdentity {
     /// Nobody is signed in.
     Guest,
@@ -195,6 +203,17 @@ pub enum ProfileIdentity {
         /// The absolute URL of the banner.
         banner_url: Option<String>,
     },
+}
+
+impl std::fmt::Debug for ProfileIdentity {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Guest => "Guest",
+            Self::Loading => "Loading",
+            Self::Unnamed => "Unnamed",
+            Self::Known { .. } => "Known { .. }",
+        })
+    }
 }
 
 impl From<&model::Identity> for ProfileIdentity {
@@ -236,7 +255,7 @@ impl From<model::Editing> for ProfileEditing {
 pub enum ProfileUploadStatus {
     /// No upload runs.
     Idle,
-    /// A new image is on its way; the old one still shows.
+    /// A new image is on its way, or waits for the other one; the old one still shows.
     Uploading,
 }
 
@@ -327,6 +346,10 @@ pub struct ProfileState {
     pub avatar_upload: ProfileUploadStatus,
     /// What the banner is doing.
     pub banner_upload: ProfileUploadStatus,
+    /// The last upload of the avatar that ended: well, with a failure, or stopped.
+    pub avatar_ended: Option<UploadId>,
+    /// The last upload of the banner that ended.
+    pub banner_ended: Option<UploadId>,
     /// The last upload that failed, until the next one of either image starts.
     pub failure: Option<ProfileUploadFailure>,
     /// What a picked avatar is reduced to.
@@ -342,6 +365,8 @@ impl From<&model::State> for ProfileState {
             editing: state.editing.into(),
             avatar_upload: state.avatar_upload.into(),
             banner_upload: state.banner_upload.into(),
+            avatar_ended: state.avatar_ended,
+            banner_ended: state.banner_ended,
             failure: state.failure.map(ProfileUploadFailure::from),
             avatar_limits: state.avatar_limits.into(),
             banner_limits: state.banner_limits.into(),

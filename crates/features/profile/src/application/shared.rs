@@ -8,9 +8,9 @@ use gatuno_core::UserId;
 use tokio::runtime::Handle;
 use tokio::sync::{Notify, watch};
 
-use crate::application::work::{Flight, Ticket, Work};
+use crate::application::work::{Flight, Work};
 use crate::domain::{
-    Admission, Failure, FailureReason, Profiles, ServerReach, State, Users, Watcher,
+    Admission, Failure, FailureReason, Profiles, ServerReach, State, UploadId, Users, Watcher,
 };
 
 /// What the screen works through.
@@ -90,7 +90,7 @@ fn replace(current: &mut State, next: State) -> bool {
 
 /// An upload to run.
 struct Job {
-    ticket: Ticket,
+    upload: UploadId,
     kind: ImageKind,
     path: PathBuf,
     user: UserId,
@@ -109,11 +109,11 @@ pub(super) fn upload(
         return Admission::Ignored;
     };
     let mut work = shared.work();
-    let Some(ticket) = work.admit(kind, &user) else {
+    let Some(upload) = work.admit(kind, &user) else {
         return Admission::Ignored;
     };
     let job = Job {
-        ticket,
+        upload,
         kind,
         path,
         user: user.clone(),
@@ -122,14 +122,14 @@ pub(super) fn upload(
     // Its end waits for the lock held here, so the flight is in the record by then.
     let task = runtime.spawn(run(Arc::clone(shared), job)).abort_handle();
     work.start(Flight {
-        ticket,
+        upload,
         kind,
         user,
         task,
     });
     drop(work);
     shared.publish();
-    Admission::Started
+    Admission::Started(upload)
 }
 
 async fn run(shared: Arc<Shared>, mut job: Job) {
@@ -140,7 +140,7 @@ async fn run(shared: Arc<Shared>, mut job: Job) {
     let reason = ended.err().and_then(FailureReason::of);
     let kind = job.kind;
     let failure = reason.map(|reason| Failure { kind, reason });
-    shared.update(|work| work.end(job.ticket, failure));
+    shared.update(|work| work.end(job.upload, failure));
 }
 
 /// The user of the session is checked first at every step, so an image picked by one user is

@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use gatuno_account::ImageKind;
 use gatuno_core::ServerAddress;
-use gatuno_profile::domain::Admission;
 use gatuno_session::{Cookies, Owner, Secret, SecretId, SecretStore, SecretStoreError};
 use gatuno_testkit::{FakeSecretStore, RefusedPort};
 
@@ -73,7 +72,7 @@ fn main_thread(rig: &Rig) {
     let screen = rig.profile.open();
     // Lets the refresh reach its read of the scope, which does wait.
     std::thread::sleep(Duration::from_millis(50));
-    assert_eq!(file.upload(&screen, ImageKind::Avatar), Admission::Started);
+    file.start(&screen, ImageKind::Avatar);
     drop(screen.watch());
     drop(screen.state());
     screen.close();

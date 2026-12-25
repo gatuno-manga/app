@@ -3,38 +3,55 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use gatuno_account::{Account, ImageKind, Loaded, Origin, ProfileState, UploadError, Watch};
+use gatuno_account::{
+    Account, ImageKind, Loaded, Origin, ProfileState, RefreshError, UploadError, Watch,
+};
+use gatuno_core::ErrorCode;
+use tokio::sync::Mutex;
 
 use crate::domain::{PortFuture, Profiles, Refreshed, Watcher, Watching};
 
 /// The port over [`Account`].
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct AccountProfiles {
     account: Arc<Account>,
+    /// Held by the upload that is sent; the others wait. The api loads the whole user, stores
+    /// the file and saves the user back, so of two uploads at once the later save can undo the
+    /// other, and its answer can name an image that is deleted already.
+    turn: Mutex<()>,
 }
 
 impl AccountProfiles {
     /// The port over `account`.
     #[must_use]
-    pub const fn new(account: Arc<Account>) -> Self {
-        Self { account }
+    pub fn new(account: Arc<Account>) -> Self {
+        Self {
+            account,
+            turn: Mutex::new(()),
+        }
     }
 
-    /// A failure is not told apart: `account` keeps what is shown in every case (`USER-O1`).
+    /// `account` keeps what is shown in every case (`USER-O1`).
     async fn fetch(&self) -> Refreshed {
-        let loaded = self.account.refresh().await;
-        loaded.map_or(Refreshed::Kept, |loaded| refreshed_of(&loaded))
+        refreshed_of(&self.account.refresh().await)
     }
 
     async fn send(&self, kind: ImageKind, path: &Path) -> Result<(), UploadError> {
-        self.account.upload(kind, path).await.map(drop)
+        let turn = self.turn.lock().await;
+        let sent = self.account.upload(kind, path).await;
+        drop(turn);
+        sent.map(drop)
     }
 }
 
-const fn refreshed_of(loaded: &Loaded) -> Refreshed {
-    match loaded.origin {
-        Origin::Server => Refreshed::Current,
-        Origin::Cache => Refreshed::Kept,
+const fn refreshed_of(loaded: &Result<Loaded, RefreshError>) -> Refreshed {
+    match loaded {
+        Ok(Loaded {
+            origin: Origin::Cache,
+            ..
+        })
+        | Err(RefreshError::Failed(ErrorCode::Offline)) => Refreshed::Offline,
+        Ok(_) | Err(_) => Refreshed::Settled,
     }
 }
 

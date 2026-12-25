@@ -5,7 +5,7 @@ use gatuno_profile::domain as model;
 
 use super::{
     ProfileEditing, ProfileIdentity, ProfileImageKind, ProfileImageLimits, ProfileState,
-    ProfileUploadFailure, ProfileUploadReason, ProfileUploadStatus,
+    ProfileUploadFailure, ProfileUploadReason, ProfileUploadStart, ProfileUploadStatus,
 };
 
 fn state(identity: model::Identity) -> model::State {
@@ -14,6 +14,8 @@ fn state(identity: model::Identity) -> model::State {
         editing: model::Editing::Available,
         avatar_upload: model::UploadStatus::Uploading,
         banner_upload: model::UploadStatus::Idle,
+        avatar_ended: Some(model::UploadId::new(1)),
+        banner_ended: Some(model::UploadId::new(2)),
         failure: Some(model::Failure {
             kind: ImageKind::Banner,
             reason: model::FailureReason::TooLarge {
@@ -41,10 +43,8 @@ fn known() -> model::Identity {
     })
 }
 
-#[test]
-fn every_field_of_the_state_crosses() {
-    let mapped = ProfileState::from(&state(known()));
-    let wanted = ProfileState {
+fn crossed() -> ProfileState {
+    ProfileState {
         identity: ProfileIdentity::Known {
             display_name: "Ana".to_owned(),
             email: "ana@example.com".to_owned(),
@@ -54,6 +54,8 @@ fn every_field_of_the_state_crosses() {
         editing: ProfileEditing::Available,
         avatar_upload: ProfileUploadStatus::Uploading,
         banner_upload: ProfileUploadStatus::Idle,
+        avatar_ended: Some(model::UploadId::new(1)),
+        banner_ended: Some(model::UploadId::new(2)),
         failure: Some(ProfileUploadFailure {
             kind: ProfileImageKind::Banner,
             reason: ProfileUploadReason::TooLarge {
@@ -62,8 +64,13 @@ fn every_field_of_the_state_crosses() {
         }),
         avatar_limits: limits(1024),
         banner_limits: limits(2048),
-    };
-    assert_eq!(mapped, wanted);
+    }
+}
+
+#[test]
+fn every_field_of_the_state_crosses() {
+    let mapped = ProfileState::from(&state(known()));
+    assert_eq!(mapped, crossed());
 }
 
 #[test]
@@ -100,4 +107,23 @@ fn every_reason_and_kind_maps() {
     let kinds = [ProfileImageKind::Avatar, ProfileImageKind::Banner];
     let crossed = kinds.map(|kind| ProfileImageKind::from(ImageKind::from(kind)));
     assert_eq!(crossed, kinds);
+}
+
+#[test]
+fn a_started_upload_crosses_with_its_id() {
+    let upload_id = model::UploadId::new(7);
+    let started = ProfileUploadStart::from(model::Admission::Started(upload_id));
+    assert_eq!(started, ProfileUploadStart::Started { upload_id });
+    let ignored = ProfileUploadStart::from(model::Admission::Ignored);
+    assert_eq!(ignored, ProfileUploadStart::Ignored);
+}
+
+#[test]
+fn the_debug_text_of_a_state_has_neither_the_name_nor_the_email() {
+    let inside = state(known());
+    let text = format!("{inside:?} {:?}", ProfileState::from(&inside));
+    assert!(
+        !text.contains("Ana") && !text.contains("example.com"),
+        "{text}"
+    );
 }

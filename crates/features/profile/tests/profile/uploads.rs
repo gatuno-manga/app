@@ -4,13 +4,15 @@ use std::time::Duration;
 
 use gatuno_account::ImageKind;
 use gatuno_profile::Screen;
-use gatuno_profile::domain::{Admission, Failure, FailureReason, Identity, State, UploadStatus};
+use gatuno_profile::domain::{
+    Admission, Failure, FailureReason, Identity, State, UploadId, UploadStatus,
+};
 use gatuno_testkit::wiremock::ResponseTemplate;
 use gatuno_testkit::{HttpMock, RefusedPort};
 
 use super::rig::{
     ANA, NEW, OLD, PNG, Rig, fetched, known, picked, profile, quiet, real, serve_me, serve_upload,
-    server, showing_ana, shows, uploaded, uploads,
+    server, showing_ana, shows, until, uploaded, uploads,
 };
 
 const AVATAR: ImageKind = ImageKind::Avatar;
@@ -21,22 +23,29 @@ const fn failed(kind: ImageKind, reason: FailureReason) -> Failure {
     Failure { kind, reason }
 }
 
-/// A server that takes an avatar after a while and refuses a banner at once.
-async fn slow_avatar() -> HttpMock {
+/// A server that answers an avatar with `avatar` after a while, and takes a banner at once.
+async fn slow_avatar(avatar: ResponseTemplate) -> HttpMock {
     let api = server().await;
-    let later = profile(ANA, NEW).set_delay(Duration::from_secs(1));
+    let later = avatar.set_delay(Duration::from_secs(1));
     serve_upload(&api, (ANA, AVATAR), later).await;
-    serve_upload(&api, (ANA, BANNER), ResponseTemplate::new(500)).await;
+    serve_upload(&api, (ANA, BANNER), profile(ANA, NEW)).await;
     api
+}
+
+/// Waits until the server got the avatar.
+async fn avatar_arrived(api: &HttpMock) {
+    while uploads(api, AVATAR).await == 0 {
+        quiet().await;
+    }
 }
 
 #[test]
 fn an_upload_marks_its_kind_and_a_second_pick_of_it_is_ignored() {
     real(async {
-        let api = slow_avatar().await;
+        let api = slow_avatar(profile(ANA, NEW)).await;
         let (_rig, screen) = showing_ana(&api).await;
         let file = picked(PNG);
-        assert_eq!(file.upload(&screen, AVATAR), Admission::Started);
+        file.start(&screen, AVATAR);
         // Before anything ran: a double tap is seen by the second one.
         assert_eq!(file.upload(&screen, AVATAR), Admission::Ignored);
         let state = screen.state();
@@ -49,26 +58,96 @@ fn an_upload_marks_its_kind_and_a_second_pick_of_it_is_ignored() {
 }
 
 #[test]
-fn the_two_images_upload_at_the_same_time_and_end_on_their_own() {
+fn two_images_are_sent_one_after_the_other_and_both_are_uploading() {
     real(async {
-        let api = slow_avatar().await;
-        let (_rig, screen) = showing_ana(&api).await;
+        let api = slow_avatar(ResponseTemplate::new(403)).await;
+        let (rig, screen) = showing_ana(&api).await;
         let file = picked(PNG);
-        assert_eq!(file.upload(&screen, AVATAR), Admission::Started);
-        assert_eq!(file.upload(&screen, BANNER), Admission::Started);
-        let state = until_banner_ends(&screen).await;
-        assert_eq!(state.avatar_upload, UploadStatus::Uploading);
-        let refused = Some(failed(BANNER, FailureReason::Unknown));
-        assert_eq!(state.failure, refused);
+        file.start(&screen, AVATAR);
+        avatar_arrived(&api).await;
+        // The other page of the same user, under another tab, waits for its turn too.
+        let other = rig.profile.open();
+        file.start(&other, BANNER);
+        file.start(&screen, BANNER);
+        quiet().await;
+        let state = screen.state();
+        let both = (state.avatar_upload, state.banner_upload);
+        assert_eq!(both, (UploadStatus::Uploading, UploadStatus::Uploading));
+        assert_eq!(uploads(&api, BANNER).await, 0);
         let state = uploaded(&screen).await;
+        assert_eq!(uploads(&api, BANNER).await, 2);
         assert_eq!(state.identity, known(ANA, NEW));
         // The one that ended well does not take the message of the other away.
-        assert_eq!(state.failure, refused);
+        let refused = failed(AVATAR, FailureReason::Forbidden);
+        assert_eq!(state.failure, Some(refused));
     });
 }
 
-async fn until_banner_ends(screen: &Screen) -> State {
-    super::rig::until(screen, |state| state.banner_upload == UploadStatus::Idle).await
+#[test]
+fn an_upload_that_waits_for_its_turn_is_not_sent_after_a_sign_out() {
+    real(leaving(Leave::SignOut));
+}
+
+#[test]
+fn an_upload_that_waits_for_its_turn_is_not_sent_after_a_close() {
+    real(leaving(Leave::Close));
+}
+
+async fn leaving(leave: Leave) {
+    let api = slow_avatar(profile(ANA, NEW)).await;
+    let (rig, screen) = showing_ana(&api).await;
+    let file = picked(PNG);
+    file.start(&screen, AVATAR);
+    avatar_arrived(&api).await;
+    let waiting = file.start(&screen, BANNER);
+    leave.run(&rig, &screen);
+    ended_silently(&screen, waiting).await;
+    tokio::time::sleep(Duration::from_millis(1300)).await;
+    assert_eq!(uploads(&api, BANNER).await, 0);
+}
+
+async fn ended_silently(screen: &Screen, banner: UploadId) {
+    let state = until(screen, |state| state.banner_ended == Some(banner)).await;
+    assert_eq!(state.failure, None);
+}
+
+/// How a person leaves the page.
+#[derive(Debug, Clone, Copy)]
+enum Leave {
+    SignOut,
+    Close,
+}
+
+impl Leave {
+    fn run(self, rig: &Rig, screen: &Screen) {
+        match self {
+            Self::SignOut => rig.sign_out(),
+            Self::Close => screen.close(),
+        }
+    }
+}
+
+#[test]
+fn each_upload_has_its_own_id_and_the_state_says_which_ended() {
+    real(async {
+        let api = server().await;
+        let (_rig, screen) = showing_ana(&api).await;
+        let file = picked(b"not an image");
+        let first = file.start(&screen, AVATAR);
+        // Nothing has ended yet, whatever the status of an older state says.
+        assert_eq!(screen.state().avatar_ended, None);
+        let one = until(&screen, |state| state.avatar_ended == Some(first)).await;
+        let second = file.start(&screen, AVATAR);
+        assert!(second > first);
+        let two = until(&screen, |state| state.avatar_ended == Some(second)).await;
+        // The same failure twice: only the id makes the second state another one.
+        assert_eq!(
+            (one.failure, one.avatar_upload),
+            (two.failure, two.avatar_upload)
+        );
+        assert_ne!(one, two);
+        assert_eq!(two.banner_ended, None);
+    });
 }
 
 #[test]
@@ -78,9 +157,9 @@ fn an_image_can_be_changed_again_after_an_upload_ended() {
         serve_upload(&api, (ANA, AVATAR), profile(ANA, NEW)).await;
         let (_rig, screen) = showing_ana(&api).await;
         let file = picked(PNG);
-        assert_eq!(file.upload(&screen, AVATAR), Admission::Started);
+        file.start(&screen, AVATAR);
         assert_eq!(uploaded(&screen).await.identity, known(ANA, NEW));
-        assert_eq!(file.upload(&screen, AVATAR), Admission::Started);
+        file.start(&screen, AVATAR);
         assert_eq!(uploaded(&screen).await.identity, known(ANA, NEW));
         assert_eq!(uploads(&api, AVATAR).await, 2);
     });
@@ -93,9 +172,9 @@ async fn after(kind: ImageKind, bytes: &[u8], status: u16) -> (State, usize) {
     serve_upload(&api, (ANA, kind), ResponseTemplate::new(status)).await;
     let (_rig, screen) = showing_ana(&api).await;
     let file = picked(bytes);
-    assert_eq!(file.upload(&screen, kind), Admission::Started);
+    file.start(&screen, kind);
     let state = uploaded(&screen).await;
-    assert_eq!(file.handles(), 0, "the file is released");
+    assert_eq!(file.handles(), 0, "no handle on the file is left open");
     (state, uploads(&api, kind).await)
 }
 
@@ -140,7 +219,7 @@ fn a_file_that_is_gone_is_an_unknown_failure() {
         let (_rig, screen) = showing_ana(&api).await;
         let file = picked(PNG);
         std::fs::remove_file(&file.path).expect("removed");
-        assert_eq!(file.upload(&screen, AVATAR), Admission::Started);
+        file.start(&screen, AVATAR);
         let state = uploaded(&screen).await;
         assert_eq!(state.failure, Some(failed(AVATAR, FailureReason::Unknown)));
         assert_eq!(uploads(&api, AVATAR).await, 0);
@@ -154,7 +233,7 @@ fn an_upload_offline_is_a_network_failure() {
         let screen = Rig::on(&port.uri(), Some(ANA)).profile.open();
         shows(&screen, &Identity::Unnamed).await;
         let file = picked(PNG);
-        assert_eq!(file.upload(&screen, AVATAR), Admission::Started);
+        file.start(&screen, AVATAR);
         let state = uploaded(&screen).await;
         assert_eq!(state.failure, Some(failed(AVATAR, FailureReason::Network)));
         assert_eq!(state.identity, Identity::Unnamed);
@@ -169,13 +248,13 @@ fn a_failure_stays_until_the_next_upload_of_either_image_starts() {
         serve_upload(&api, (ANA, BANNER), profile(ANA, NEW)).await;
         let (_rig, screen) = showing_ana(&api).await;
         let file = picked(PNG);
-        assert_eq!(file.upload(&screen, AVATAR), Admission::Started);
+        file.start(&screen, AVATAR);
         let state = uploaded(&screen).await;
         assert_eq!(
             state.failure,
             Some(failed(AVATAR, FailureReason::Forbidden))
         );
-        assert_eq!(file.upload(&screen, BANNER), Admission::Started);
+        file.start(&screen, BANNER);
         assert_eq!(screen.state().failure, None);
         assert_eq!(uploaded(&screen).await.failure, None);
     });
@@ -209,7 +288,7 @@ fn a_refresh_that_ends_after_an_upload_does_not_bring_the_old_image_back() {
         let screen = rig.profile.open();
         fetched(&api, 1).await;
         let file = picked(PNG);
-        assert_eq!(file.upload(&screen, AVATAR), Admission::Started);
+        file.start(&screen, AVATAR);
         assert_eq!(uploaded(&screen).await.identity, known(ANA, NEW));
         tokio::time::sleep(Duration::from_millis(1300)).await;
         assert_eq!(screen.state().identity, known(ANA, NEW));

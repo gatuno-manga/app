@@ -52,19 +52,19 @@ async fn follow_users(shared: &Shared, mut users: Watcher<Option<UserId>>) {
     }
 }
 
-/// Refreshes until the server has answered once, trying again when it is found again, and then
-/// waits for the caller to stop it.
+/// Refreshes, again when a server that could not be reached answers, and then waits for the
+/// caller to stop it.
 async fn refresh_for(shared: &Shared, user: Option<UserId>) -> Infallible {
     if let Some(user) = user {
-        refresh_until_current(shared, &user).await;
+        refresh_until_settled(shared, &user).await;
     }
     std::future::pending().await
 }
 
-async fn refresh_until_current(shared: &Shared, user: &UserId) {
+async fn refresh_until_settled(shared: &Shared, user: &UserId) {
     // Made before the first request, whose own failure is what marks the server unreachable.
     let mut reach = shared.ports.server.watch();
-    while refresh_once(shared, user).await == Refreshed::Kept {
+    while refresh_once(shared, user).await == Refreshed::Offline {
         reachable_again(&mut reach).await;
     }
 }
@@ -80,7 +80,7 @@ async fn refresh_once(shared: &Shared, user: &UserId) -> Refreshed {
 async fn refresh(shared: &Shared) -> Refreshed {
     tokio::select! {
         biased;
-        () = shared.uploaded.notified() => Refreshed::Current,
+        () = shared.uploaded.notified() => Refreshed::Settled,
         refreshed = shared.ports.profiles.refresh() => refreshed,
     }
 }

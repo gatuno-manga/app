@@ -1,6 +1,7 @@
 //! `USER-C3`, `USER-O1`, `USER-C13`: who the page shows, from the cache, the server or neither.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use gatuno_http::Reachability;
 use gatuno_profile::domain::{Editing, Failure, Identity, ImageLimits, UploadStatus};
@@ -253,4 +254,42 @@ fn a_profile_that_changes_elsewhere_reaches_the_stream() {
         let told = tokio::time::timeout(super::rig::LIMIT, told).await;
         assert!(told.expect("told").is_ok());
     });
+}
+
+async fn reconnect(rig: &Rig, times: usize) {
+    for _ in 0..times {
+        rig.http.set_reachability(Reachability::Unreachable);
+        quiet().await;
+        rig.http.set_reachability(Reachability::Reachable);
+        quiet().await;
+    }
+}
+
+/// How many profile requests a page sends that shows nothing for `answer`, and how many it has
+/// sent after the server went away and came back several times.
+async fn over_reconnections(answer: ResponseTemplate) -> (usize, usize) {
+    let api = HttpMock::start().await;
+    serve_me(&api, ANA, answer).await;
+    let rig = Rig::on(&api.uri(), Some(ANA));
+    let screen = rig.profile.open();
+    shows(&screen, &Identity::Unnamed).await;
+    fetched(&api, 2).await;
+    let before = fetches(&api).await;
+    reconnect(&rig, 4).await;
+    (before, fetches(&api).await)
+}
+
+#[test]
+fn a_refresh_that_times_out_is_not_sent_again_by_the_reconnections_it_causes() {
+    // Longer than the receive timeout of the client.
+    let slow = profile(ANA, OLD).set_delay(Duration::from_secs(10));
+    assert_eq!(real(over_reconnections(slow)), (2, 2));
+}
+
+#[test]
+fn a_refresh_the_server_fails_is_not_sent_again_on_a_reconnection() {
+    let broken = ResponseTemplate::new(500);
+    assert_eq!(real(over_reconnections(broken)), (2, 2));
+    let malformed = ResponseTemplate::new(200).set_body_string("not json");
+    assert_eq!(real(over_reconnections(malformed)), (2, 2));
 }

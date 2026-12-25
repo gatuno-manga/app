@@ -5,7 +5,7 @@ mod ports;
 
 pub use crate::domain::model::{
     Activity, Admission, Editing, Failure, FailureReason, Identity, ImageLimits, Known, Refresh,
-    State, UploadStatus,
+    State, UploadId, UploadStatus,
 };
 pub use crate::domain::ports::{
     PortFuture, Profiles, Reach, Refreshed, ServerReach, Users, Watcher, Watching,
