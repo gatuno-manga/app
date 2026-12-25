@@ -1,26 +1,14 @@
 //! The port over `http`: the two requests, and their answers handed to the [`Desk`].
 
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
 
-use gatuno_core::{ErrorCode, RequestScope, ServerAddress, ServerOrigin};
+use gatuno_core::{ErrorCode, RequestScope};
 use gatuno_http::{Http, Response, endpoint};
 
 use crate::adapters::desk::{Answer, Desk, Stamp};
+use crate::adapters::limits::{bounded, origin_of};
 use crate::adapters::wire::{accepted, answer_in, body_of, created_in, failure_of};
-use crate::domain::{Account, Attempt, Entered, Entrance, Failure, Landing, PortFuture};
-
-/// How long sending a request may take, the connection included; the client gives a connection
-/// that does not open the same time.
-const SEND_TIMEOUT: Duration = Duration::from_secs(5);
-/// How long a request waits for its answer. A small server can take many seconds to hash a
-/// password, and giving up on a sign-up leaves the user not knowing whether the account exists.
-const RECEIVE_TIMEOUT: Duration = Duration::from_secs(20);
-/// The most one request may take, so a server that sends its answer in drops cannot keep the
-/// form busy. A sign-up sends two requests, one after the other, so it takes twice this at most.
-const DEADLINE: Duration = Duration::from_secs(30);
-/// More than any answer of the two routes.
-const MAX_ANSWER: u64 = 65_536;
+use crate::domain::{Account, Attempt, Entered, Entrance, Failure, Landing, Notice, PortFuture};
 
 /// The entrance over the server of `http`.
 #[derive(Debug, Clone)]
@@ -46,6 +34,10 @@ impl Entrance for ServerEntrance {
             scope: OnceLock::new(),
         })
     }
+
+    fn take_notice(&self) -> Option<Notice> {
+        self.desk.take_notice()
+    }
 }
 
 /// One submit. The session is read when its first request starts, not when it is made: that
@@ -66,40 +58,23 @@ impl ServerAttempt {
         }
     }
 
-    /// Posts the account. It stays on the origin of the server: a redirect must not carry a
-    /// password to another host.
+    /// Posts the account.
     async fn post(&self, route: &str, account: &Account) -> Result<Response, Failure> {
-        let request = self
-            .http
-            .post(route)
-            .header("content-type", "application/json")
-            .body(body_of(account)?)
-            .same_origin_only()
-            .max_body(MAX_ANSWER)
-            .timeouts(SEND_TIMEOUT, RECEIVE_TIMEOUT)
-            .deadline(DEADLINE)
-            .any_status();
-        request.send().await.map_err(failure_of)
+        let request = self.http.post(route).body(body_of(account)?);
+        bounded(request).send().await.map_err(failure_of)
     }
 
     async fn register(&self, account: &Account) -> Result<(), Failure> {
         self.stamp();
         let response = self.post(endpoint::SIGN_UP, account).await?;
         let response = accepted(response, Failure::Unexpected)?;
-        created_in(response.body(), self.origin()?)
+        created_in(response.body(), origin_of(&self.http)?)
     }
 
     async fn ask(&self, account: &Account) -> Result<Answer, Failure> {
         let response = self.post(endpoint::SIGN_IN, account).await?;
         let response = accepted(response, Failure::InvalidCredentials)?;
-        answer_in(response.body(), self.origin()?)
-    }
-
-    fn origin(&self) -> Result<&ServerOrigin, Failure> {
-        self.http
-            .base_url()
-            .map(ServerAddress::origin)
-            .ok_or(Failure::Failed(ErrorCode::NoServer))
+        answer_in(response.body(), origin_of(&self.http)?)
     }
 
     async fn arrive(&self, account: &Account) -> Box<dyn Landing> {

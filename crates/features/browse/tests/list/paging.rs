@@ -154,3 +154,22 @@ fn a_book_that_moved_down_a_page_is_not_listed_twice() {
         assert_eq!(state.load, Load::Ready(More::Available));
     });
 }
+
+#[test]
+fn a_book_the_server_lists_twice_is_listed_once_in_a_page_and_across_two() {
+    run(async {
+        let harness = open().await;
+        // In page 1, then as the last of page 1 and the first of page 2.
+        for number in [40, 26] {
+            harness.server.list_twice(number);
+            harness.screen.refresh();
+            idle().await;
+            harness.screen.load_more();
+            idle().await;
+            let listed = titles(&harness.screen.state());
+            let name = format!("Book {number}");
+            assert_eq!(listed.iter().filter(|title| **title == name).count(), 1);
+            assert_eq!(listed.len(), 39);
+        }
+    });
+}

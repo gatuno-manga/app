@@ -4,30 +4,12 @@ use std::time::Duration;
 
 use gatuno_authentication::Challenge;
 use gatuno_authentication::domain::{Failure, SignInOutcome};
-use gatuno_session::{Credentials, Token};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::common::{
-    ADA, BOB, Rig, Script, challenge_token, mfa, pending, run_paused, scripted, scripted_server,
-    settle, sign_up_input, tokens,
+    ADA, BOB, answered, challenge_token, challenged, mfa, pending, run_paused, scripted, settle,
+    sign_in_as, sign_up_input, tokens,
 };
-
-/// Signs in on a new screen with the server answering `status` and `body`.
-async fn answered(rig: &Rig, script: &mut Script, (status, body): (u16, Value)) -> SignInOutcome {
-    let (outcome, ()) = tokio::join!(rig.sign_in(), async {
-        script.next().await.reply(status, &body);
-    });
-    outcome
-}
-
-/// A rig that holds the challenge `token`.
-async fn challenged(token: &str) -> (Rig, Script) {
-    let (rig, mut script) = scripted();
-    let outcome = answered(&rig, &mut script, (201, mfa(token))).await;
-    assert_eq!(outcome, SignInOutcome::MfaRequired);
-    assert_eq!(rig.auth.challenge(), pending(token));
-    (rig, script)
-}
 
 #[test]
 fn a_later_challenge_replaces_it() {
@@ -80,15 +62,6 @@ fn a_form_with_an_error_and_a_refused_creation_leave_it() {
         settle().await;
         assert_eq!(rig.auth.challenge(), pending(&token));
     });
-}
-
-/// Signs `user` in behind the crate's back.
-fn sign_in_as(rig: &Rig, user: &str) {
-    let answer = tokens(user);
-    let token = |field: &str| Token::new(answer[field].as_str().expect("token"));
-    let server = scripted_server().origin().clone();
-    let held = Credentials::new(server, token("accessToken"), token("refreshToken"));
-    rig.session.store_sign_in(held).expect("stored");
 }
 
 #[test]

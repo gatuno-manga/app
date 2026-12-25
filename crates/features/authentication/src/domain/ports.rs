@@ -6,7 +6,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use crate::domain::{Account, Failure};
+use crate::domain::{Account, Failure, Notice};
 
 /// The future an async port call returns.
 pub type PortFuture<'port, T> = Pin<Box<dyn Future<Output = T> + Send + 'port>>;
@@ -25,6 +25,9 @@ pub trait Entrance: Send + Sync + fmt::Debug {
     /// Starts an attempt. A later one wins over an earlier one. It reads memory only and waits
     /// for no lock held during I/O, so the main thread may call it.
     fn begin(&self) -> Arc<dyn Attempt>;
+
+    /// Takes the notice: the next call answers `None`. It touches memory only.
+    fn take_notice(&self) -> Option<Notice>;
 }
 
 /// One submit of a form.
