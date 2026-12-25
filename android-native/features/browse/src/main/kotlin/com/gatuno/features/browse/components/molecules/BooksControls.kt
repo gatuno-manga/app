@@ -11,7 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -57,7 +56,7 @@ internal fun BooksControls(
                     icon = sheet.icon,
                     label = labelOf(sheet, sort, count),
                     onClick = { onOpen(sheet) },
-                    modifier = Modifier.focusRequester(openers.of(sheet)),
+                    modifier = openers.control(sheet),
                     count = if (sheet == BooksSheet.Filters) count else 0,
                 )
             }

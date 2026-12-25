@@ -61,6 +61,7 @@ import com.gatuno.designsystem.R as DesignR
 
 private const val PHONE = "w390dp-h844dp"
 private const val TABLET = "w1194dp-h834dp"
+private const val READER_TIME = 1_000L
 
 /** The sort, the view options and the filter sheets (`BOOK-C4` to `BOOK-C8`). */
 @RunWith(RobolectricTestRunner::class)
@@ -326,6 +327,9 @@ class BooksSheetsTest {
 
         open(text(R.string.browse_books_view_options))
         dismiss()
+        rule.waitForIdle()
+        // The screen reader first puts its own focus on the page.
+        rule.mainClock.advanceTimeBy(READER_TIME)
         rule.waitForIdle()
 
         rule.onNode(button(text(R.string.browse_books_view_options))).assertIsFocused()
