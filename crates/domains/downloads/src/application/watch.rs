@@ -43,6 +43,15 @@ impl<T: Clone + PartialEq + Send + Sync + Default> Watch<T> {
         (self.read)().unwrap_or_else(|| self.seen.clone())
     }
 
+    /// Reads the value again for a reason that is no write to a record, such as another user of the
+    /// session, and returns it. The next [`Watch::changed`] is a change from this value: a caller
+    /// that hands out [`Watch::current`] instead loses the change back to the value it gave
+    /// before (#762).
+    pub fn refresh(&mut self) -> T {
+        self.seen = self.current();
+        self.seen.clone()
+    }
+
     /// Waits for the next change and returns the value then. `None` when the object is gone.
     pub async fn changed(&mut self) -> Option<T> {
         let value = next(&mut self.revision, &self.read, &self.seen).await?;
@@ -63,4 +72,30 @@ async fn next<T: PartialEq + Send + Sync>(
         found = read().filter(|value| value != seen);
     }
     found
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use gatuno_testkit::block_on;
+
+    use super::{Arc, Reader, Watch, watch};
+
+    #[test]
+    fn a_change_back_to_the_value_given_before_a_refresh_is_told() {
+        let value = Arc::new(AtomicU32::new(1));
+        let source = Arc::clone(&value);
+        let read: Reader<u32> = Arc::new(move || Some(source.load(Ordering::SeqCst)));
+        let revision = watch::Sender::new(0);
+        let mut watched = Watch::new(revision.subscribe(), read);
+
+        value.store(0, Ordering::SeqCst);
+        assert_eq!(watched.refresh(), 0);
+        value.store(1, Ordering::SeqCst);
+        revision.send_modify(|count| *count += 1);
+        drop(revision);
+
+        assert_eq!(block_on(watched.changed()).ok(), Some(Some(1)));
+    }
 }
