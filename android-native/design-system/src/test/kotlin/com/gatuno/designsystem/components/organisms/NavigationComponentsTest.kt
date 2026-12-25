@@ -40,12 +40,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.toSize
 import com.gatuno.designsystem.components.ShellIcons
-import com.gatuno.designsystem.components.assertWhole
-import com.gatuno.designsystem.components.layoutOf
 import com.gatuno.designsystem.components.molecules.AppNavState
 import com.gatuno.designsystem.components.molecules.AppNavTab
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
+import com.gatuno.testing.assertWhole
+import com.gatuno.testing.layoutOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule

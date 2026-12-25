@@ -148,6 +148,9 @@ Mobile frames are 390×844 with a bottom navigation bar, a top app bar per scree
   - **Top bar.** 64 dp is a minimum: the row grows with its title (about 88 dp at 2.0), and the actions stay centred in it. A bar with the logo instead of a title stays 64 dp.
   - **Bottom bar and rail.** 80 dp holds a label at 2.0, so their heights do not change; the rail gets wider when a label needs it. In the bottom bar the tabs share the width, so a label wider than its tab ("Biblioteca" below about 350 dp at 2.0) is drawn smaller, never below its size at 1.0 (12 dp); the other labels keep theirs. Only a label that does not fit even then ends in an ellipsis. A screen reader always gets the whole label.
   - **Type badge of a book.** The cover keeps its size (70×100 dp in a list row), so the badge does not outgrow it: a kind that does not fit is drawn smaller, down to 6 dp, and never cut. In a list row that leaves the badge near its size at 1.0; the grid card has room for the larger text.
+  - **Snackbar with an action (#880).** The action stays beside the message while the message keeps its words whole there, in three lines at most; otherwise it goes on a line of its own under the message, at the end. At 1.0 the action is always beside the messages of today, from a 320 dp window up.
+  - **Filter chips (#880).** 30 dp is a minimum: the chip grows with its text and keeps 4 dp over and under it, inside its 48 dp target.
+  - **Sort label of the books list (#880).** It is not cut: it wraps to a second line, and the control row grows with it (its height at 1.0 is a minimum). A sort with a word wider than the label's room ("Adicionados recentemente" at 2.0 in a 320 dp window) is drawn smaller, never below its size at 1.0. In a window too narrow for one line at 1.0 it takes two lines inside the same row. The sort button says the whole sort to a screen reader.
 
 ### Browsing controls and sheets (issue #228)
 
