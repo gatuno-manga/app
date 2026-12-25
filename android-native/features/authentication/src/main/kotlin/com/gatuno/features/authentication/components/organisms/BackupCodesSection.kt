@@ -24,12 +24,12 @@ import com.gatuno.designsystem.components.atoms.ButtonLabel
 import com.gatuno.designsystem.components.atoms.ButtonState
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.GatunoTextStyles
+import com.gatuno.featureapi.window.SecureWindow
 import com.gatuno.features.authentication.BackupCodeList
 import com.gatuno.features.authentication.CodesKept
 import com.gatuno.features.authentication.MfaActions
 import com.gatuno.features.authentication.MfaPage
 import com.gatuno.features.authentication.R
-import com.gatuno.features.authentication.SecureWindow
 import com.gatuno.features.authentication.components.atoms.AppCheckboxRow
 import com.gatuno.features.authentication.components.molecules.SecretBox
 import com.gatuno.features.authentication.components.templates.FormParts

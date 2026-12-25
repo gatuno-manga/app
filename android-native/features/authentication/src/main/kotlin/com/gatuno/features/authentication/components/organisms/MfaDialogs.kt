@@ -3,6 +3,8 @@ package com.gatuno.features.authentication.components.organisms
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,9 +15,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -34,6 +37,11 @@ import com.gatuno.features.authentication.R
 import com.gatuno.features.authentication.components.molecules.CodeField
 import com.gatuno.features.authentication.components.molecules.CodeInput
 import com.gatuno.features.authentication.components.molecules.CodeKind
+import com.gatuno.features.authentication.components.templates.FormPart
+import com.gatuno.features.authentication.components.templates.FormParts
+import com.gatuno.features.authentication.components.templates.KeepSubmitInView
+import com.gatuno.features.authentication.components.templates.ShowProblem
+import com.gatuno.features.authentication.components.templates.formField
 import com.gatuno.features.authentication.messageRes
 import com.gatuno.designsystem.R as DesignR
 
@@ -45,7 +53,8 @@ internal fun ReconfigureDialog(
     modifier: Modifier = Modifier,
 ) {
     val confirm = FormAction(stringResource(R.string.authentication_mfa_reconfigure_button), onConfirm)
-    QuestionDialog(Question(confirm, AppTextButtonTone.Primary, onCancel), modifier) {
+    val parts = remember { FormParts() }
+    QuestionDialog(Question(confirm, AppTextButtonTone.Primary, onCancel, parts), modifier) {
         DialogTitle(stringResource(R.string.authentication_mfa_reconfigure_title))
         Text(stringResource(R.string.authentication_mfa_reconfigure_warning))
     }
@@ -63,67 +72,103 @@ internal fun DisableDialog(
     modifier: Modifier = Modifier,
 ) {
     val confirm = FormAction(stringResource(R.string.authentication_mfa_disable_button), input.onSubmit)
-    val focus = remember { FocusRequester() }
-    QuestionDialog(Question(confirm, AppTextButtonTone.Danger, onCancel), modifier) {
-        DialogTitle(stringResource(R.string.authentication_mfa_disable_title))
-        Text(stringResource(R.string.authentication_mfa_disable_description))
-        CodeField(
-            input = input,
-            error = page.state.codeError?.let { stringResource(it.messageRes()) },
-            kind = CodeKind.TotpOrBackup,
-            mode = FieldMode.Enabled,
-            modifier = Modifier.focusRequester(focus),
-        )
-        LaunchedEffect(focus, page.submit) { focus.requestFocus() }
+    val parts = remember { FormParts() }
+    QuestionDialog(Question(confirm, AppTextButtonTone.Danger, onCancel, parts), modifier) {
+        DisableQuestion(page, input, parts)
     }
 }
 
-/** Below this height there is no room for the dialog above the keyboard. */
+/** What the disable dialog asks. The field takes the focus, and again with an error, and is kept in view. */
+@Composable
+internal fun ColumnScope.DisableQuestion(
+    page: MfaPage,
+    input: CodeInput,
+    parts: FormParts,
+) {
+    KeepSubmitInView(parts, FormPart.Code)
+    ShowProblem(parts, page.submit, FormPart.Code.takeIf { page.state.codeError != null })
+    LaunchedEffect(parts) { parts.focus(FormPart.Code) }
+    DialogTitle(stringResource(R.string.authentication_mfa_disable_title))
+    Text(stringResource(R.string.authentication_mfa_disable_description))
+    CodeField(
+        input = input,
+        error = page.state.codeError?.let { stringResource(it.messageRes()) },
+        kind = CodeKind.TotpOrBackup,
+        mode = FieldMode.Enabled,
+        modifier = Modifier.formField(parts, FormPart.Code).onFocusChanged { parts.lastFieldFocused = it.isFocused },
+    )
+}
+
+/** Below this height the buttons of a dialog do not fit above the keyboard with its field. */
 private val ShortWindow = 480.dp
 
-/** What a dialog asks: the action that says yes, in its tone, and the way out. */
-private class Question(
+/** What a dialog asks: the action that says yes, in its tone, and the way out. [parts] is told the height left. */
+internal data class Question(
     val confirm: FormAction,
     val tone: AppTextButtonTone,
     val onCancel: () -> Unit,
+    val parts: FormParts,
 )
 
 /**
- * `App/Organism/Diálogo/Confirmação`. The title scrolls with the rest: in a short window with the
- * keyboard open there is room for the field and the buttons only.
+ * `App/Organism/Diálogo/Confirmação`, above the keyboard. The title scrolls with the content. In a
+ * short window, such as a phone in landscape, the keyboard leaves room for one field, so the buttons
+ * scroll too: they would take the room of the field otherwise.
  */
 @Composable
 private fun QuestionDialog(
     question: Question,
     modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(GatunoRadius.xl)
-    // Above the keyboard with its buttons where both fit. In a short window, such as a phone in
-    // landscape, the system moves the dialog so that the field shows, and the keyboard sends.
-    val tall = LocalWindowInfo.current.containerDpSize.height >= ShortWindow
+    val short = LocalWindowInfo.current.containerDpSize.height < ShortWindow
     AlertDialog(
         onDismissRequest = question.onCancel,
-        confirmButton = {
-            AppTextButton(ButtonLabel(question.confirm.label), question.confirm.onClick, tone = question.tone)
-        },
-        modifier =
-            (if (tall) modifier.imePadding() else modifier).border(
-                1.dp,
-                LocalGatunoColors.current.text10,
-                shape,
-            ),
-        dismissButton = {
-            AppTextButton(ButtonLabel(stringResource(DesignR.string.common_cancel)), question.onCancel)
-        },
+        confirmButton = { if (!short) ConfirmButton(question) },
+        modifier = modifier.imePadding().border(1.dp, LocalGatunoColors.current.text10, shape),
+        dismissButton = { if (!short) CancelButton(question) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), Arrangement.spacedBy(GatunoSpacing.lg)) { content() }
+            QuestionBody(question.parts) {
+                content()
+                if (short) ScrolledButtons(question)
+            }
         },
         shape = shape,
         containerColor = MaterialTheme.colorScheme.surface,
-        properties = DialogProperties(decorFitsSystemWindows = !tall),
+        // The dialog makes room for the keyboard itself.
+        properties = DialogProperties(decorFitsSystemWindows = false),
     )
 }
+
+@Composable
+internal fun QuestionBody(
+    parts: FormParts,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier.onSizeChanged { parts.viewportHeight = it.height }.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(GatunoSpacing.lg),
+        content = content,
+    )
+}
+
+@Composable
+internal fun ColumnScope.ScrolledButtons(question: Question) {
+    Row(Modifier.align(Alignment.End)) {
+        CancelButton(question)
+        ConfirmButton(question)
+    }
+}
+
+@Composable
+private fun ConfirmButton(question: Question) =
+    AppTextButton(ButtonLabel(question.confirm.label), question.confirm.onClick, tone = question.tone)
+
+@Composable
+private fun CancelButton(question: Question) =
+    AppTextButton(ButtonLabel(stringResource(DesignR.string.common_cancel)), question.onCancel)
 
 @Composable
 private fun DialogTitle(text: String) {

@@ -24,10 +24,10 @@ import com.gatuno.designsystem.components.atoms.FieldMode
 import com.gatuno.designsystem.components.molecules.FormMessage
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.GatunoTextStyles
+import com.gatuno.featureapi.window.SecureWindow
 import com.gatuno.features.authentication.MfaActions
 import com.gatuno.features.authentication.MfaPage
 import com.gatuno.features.authentication.R
-import com.gatuno.features.authentication.SecureWindow
 import com.gatuno.features.authentication.SetupSecret
 import com.gatuno.features.authentication.components.molecules.CodeField
 import com.gatuno.features.authentication.components.molecules.CodeInput
@@ -44,6 +44,7 @@ import com.gatuno.features.authentication.fieldErrorRes
 import com.gatuno.features.authentication.messageKind
 import com.gatuno.features.authentication.needsAnotherCode
 import com.gatuno.features.authentication.settingsFailureMessage
+import com.gatuno.features.authentication.spelled
 import com.gatuno.designsystem.R as DesignR
 
 /** The set-up: [secret] goes to an authenticator app, and the first code of the app confirms it. */
@@ -106,13 +107,13 @@ private fun SecretPart(
     }
 }
 
-/** The secret in groups of four; a screen reader and a copy of the selection get it without the spaces. */
+/** The secret in groups of four. A screen reader spells it, and a copy of the selection has no spaces. */
 @Composable
 private fun SecretText(secret: SetupSecret) {
     SecretBox(clean = { copied -> copied.filterNot(Char::isWhitespace) }) {
         Text(
             text = secret.grouped,
-            modifier = Modifier.semantics { contentDescription = secret.text },
+            modifier = Modifier.semantics { contentDescription = spelled(secret.text) },
             style = GatunoTextStyles.mono,
         )
     }

@@ -119,11 +119,12 @@ class MfaSettingsViewModel(
     /** Hands the authenticator link to [open]. It is read for this and kept nowhere. */
     fun openAuthenticator(open: (String) -> Unit) = screen.command { it.authenticatorLink()?.let(open) }
 
-    override fun refused(error: ErrorCode) =
-        shown.update {
-            val failure = MfaSettingsFailure.Other(SignInFailure.Failed(error))
-            it.copy(state = it.state.copy(failure = failure), submit = submits, question = null)
-        }
+    override fun refused(error: ErrorCode) {
+        // The code of a set-up stays in its field; the one of a question goes with the question.
+        if (shown.value.question != null) dismiss()
+        val failure = MfaSettingsFailure.Other(SignInFailure.Failed(error))
+        shown.update { it.copy(state = it.state.copy(failure = failure), submit = submits) }
+    }
 
     private fun ask(question: MfaQuestion) {
         if (shown.value.state.activity != MfaSettingsActivity.IDLE) return

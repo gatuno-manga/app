@@ -2,6 +2,7 @@ package com.gatuno.features.authentication
 
 import androidx.compose.ui.text.input.TextFieldValue
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.FormActivity
 import com.gatuno.core.ffi.MfaChallengeState
 import com.gatuno.core.ffi.MfaSettingsActivity
@@ -166,6 +167,27 @@ class AuthenticationViewModelTest {
         ShadowLooper.idleMainLooper()
         assertNull(model.backupCodes)
         assertEquals("", model.code.text)
+    }
+
+    @Test
+    fun `a refused disable drops the typed code, and a refused set-up keeps it`() {
+        val model = settings()
+        val script = fixture.settings.script
+        script.state = mfaSettings(MfaSettingsPhase.Enabled(8u))
+        script.answer("disable") { throw ErrorCode.ChangingServer() }
+        script.answer("confirmSetup") { throw ErrorCode.ChangingServer() }
+        ShadowLooper.idleMainLooper()
+        model.askToDisable()
+        model.code = TypedCode(TextFieldValue("4F7A0-92CD1"))
+        model.disable()
+        assertEquals("", model.code.text)
+        assertNull(model.page.value.question)
+
+        script.state = mfaSettings(MfaSettingsPhase.Setup)
+        ShadowLooper.idleMainLooper()
+        model.code = TypedCode(TextFieldValue("123456"))
+        model.confirmSetup()
+        assertEquals("123456", model.code.text)
     }
 
     @Test

@@ -72,7 +72,7 @@ private fun Activity?.keepsFields(): Boolean {
     return !resumed && this?.isChangingConfigurations == false
 }
 
-internal tailrec fun Context.activity(): Activity? =
+private tailrec fun Context.activity(): Activity? =
     when (this) {
         is Activity -> this
         is ContextWrapper -> baseContext.activity()

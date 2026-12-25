@@ -231,12 +231,12 @@ class MfaSettingsScreenTest {
     }
 
     @Test
-    fun `the set-up reads the secret without spaces and shows it in groups`() {
+    fun `the set-up spells the secret for a screen reader and shows it in groups`() {
         show(MfaSettingsPhase.Setup)
 
         rule
             .onNodeWithText("JBSW Y3DP EHPK 3PXP")
-            .assert(hasContentDescription(fixture.settings.secret))
+            .assert(hasContentDescription("J B S W, Y 3 D P, E H P K, 3 P X P"))
         assertLive(R.string.authentication_mfa_setup_instructions)
         assertTrue(fixture.settings.secret !in script.state.toString())
     }

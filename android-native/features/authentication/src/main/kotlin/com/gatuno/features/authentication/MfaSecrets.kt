@@ -3,13 +3,9 @@ package com.gatuno.features.authentication
 import android.content.ClipData
 import android.content.ClipDescription
 import android.os.PersistableBundle
-import android.view.WindowManager.LayoutParams.FLAG_SECURE
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
-import androidx.compose.ui.platform.LocalContext
 
 private const val GROUP = 4
 
@@ -38,6 +34,12 @@ class BackupCodeList(
     override fun toString(): String = "BackupCodeList"
 }
 
+/**
+ * [text] for a screen reader: letter by letter, with a pause after each group. As it is written it
+ * would be read as one word that cannot be typed.
+ */
+internal fun spelled(text: String): String = text.chunked(GROUP).joinToString(", ") { it.toList().joinToString(" ") }
+
 /** [text] for the clipboard, marked as sensitive: the system does not show it in its preview. */
 internal fun secretClip(text: String): ClipEntry {
     val clip = ClipData.newPlainText("", text)
@@ -57,20 +59,5 @@ internal class SecretClipboard(
     override suspend fun setClipEntry(clipEntry: ClipEntry?) {
         val text = clipEntry?.clipData?.getItemAt(0)?.text
         clipboard.setClipEntry(text?.let { secretClip(clean(it.toString())) })
-    }
-}
-
-/**
- * Keeps what the window shows out of screenshots, recordings and the thumbnail of the recent apps
- * while it is composed. The app lock sets the same flag for the whole app while it is on
- * (`LOCK-C8`), so a flag that was there before stays when this leaves.
- */
-@Composable
-internal fun SecureWindow() {
-    val window = LocalContext.current.activity()?.window
-    DisposableEffect(window) {
-        val mine = window != null && window.attributes.flags and FLAG_SECURE == 0
-        if (mine) window?.addFlags(FLAG_SECURE)
-        onDispose { if (mine) window?.clearFlags(FLAG_SECURE) }
     }
 }
