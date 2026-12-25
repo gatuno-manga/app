@@ -1,15 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="home_home_title">Home</string>
     <string name="home_home_featured_read_now">Read now</string>
     <string name="home_home_continue_reading_title">Continue reading</string>
     <string name="home_home_latest_updates_title">Latest Updates</string>
     <string name="home_home_recently_added_title">New on Gatuno</string>
     <string name="home_home_view_all">View all</string>
-    <string name="home_home_profile">Profile</string>
-    <string name="home_home_sign_in">Sign in</string>
     <string name="home_home_cta_title">Can\'t find what you\'re looking for?</string>
     <string name="home_home_cta_description">Request a new book to be added to our collection. We\'ll review it as soon as possible.</string>
     <string name="home_home_cta_sign_in_button">Sign In to Request</string>
     <string name="home_home_cta_offline_note">Available when you\'re back online.</string>
+    <string name="home_home_cta_button">Book Requests</string>
+    <string name="home_home_view_all_of">View all, %1$s</string>
+    <string name="home_home_featured_slide">Featured, %1$d of %2$d, %3$s</string>
+    <string name="home_home_indicator">Slide %1$d of %2$d</string>
+    <string name="home_home_refresh_failed">Could not refresh this list.</string>
+    <string name="home_home_empty">There are no books on this server yet.</string>
+    <string name="home_home_load_failed">Could not load the books.</string>
 </resources>

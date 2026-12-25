@@ -1,13 +1,16 @@
 package com.gatuno.designsystem.components.organisms
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
@@ -15,15 +18,19 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.gatuno.designsystem.R
 import com.gatuno.designsystem.components.ShellIcons
 import com.gatuno.designsystem.components.atoms.AppIconButton
 import com.gatuno.designsystem.theme.GatunoSpacing
 
 private val BarHeight = 64.dp
+private val LogoSize = 32.dp
 
 /** The back action of a top bar: what a screen reader says, and what a tap does. */
 data class BackAction(
@@ -56,6 +63,28 @@ fun AppTopBar(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        actions()
+    }
+}
+
+/**
+ * The top bar of the home, the one tab root that shows the logo instead of a title (`HOME-C1`):
+ * the logo at the start and a slot for [actions] on the right. The logo is the heading of the
+ * screen, named "Gatuno".
+ */
+@Composable
+fun AppLogoBar(
+    modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
+    val name = stringResource(R.string.common_logo_label)
+    Row(modifier = modifier.barSurface(), verticalAlignment = Alignment.CenterVertically) {
+        Image(
+            painter = painterResource(R.drawable.gatuno_logo),
+            contentDescription = name,
+            modifier = Modifier.padding(start = GatunoSpacing.sm).size(LogoSize).semantics { heading() },
+        )
+        Spacer(Modifier.weight(1f))
         actions()
     }
 }
