@@ -37,7 +37,8 @@ pub enum Failure {
     /// The device's secure storage lost its key while the tokens were stored: nobody is signed
     /// in. Another try can succeed.
     NotStored,
-    /// A sign-out or another sign-in came while the request ran, so its answer was dropped.
+    /// A sign-out, a sign-in as another user or a newer attempt came first, so the answer was
+    /// dropped.
     Superseded,
     /// Any other failure, with its shared code: a broken connection, an untrusted certificate, a
     /// failing server, no server set.

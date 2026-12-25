@@ -176,9 +176,22 @@ impl SignUpScreen {
     /// # Errors
     ///
     /// The code of the gate, when the core refuses every command.
-    pub fn submit(&self, form: SignUpForm) -> Result<(), ErrorCode> {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "a record would print the passwords in its Kotlin toString()"
+    )]
+    pub fn submit(
+        &self,
+        email: String,
+        password: String,
+        confirmation: String,
+    ) -> Result<(), ErrorCode> {
         self.gate.enter()?;
-        self.screen.submit(form.into());
+        self.screen.submit(model::SignUpInput {
+            email,
+            password,
+            confirmation,
+        });
         Ok(())
     }
 
@@ -193,34 +206,6 @@ impl SignUpScreen {
         self.gate.enter()?;
         self.screen.close();
         Ok(())
-    }
-}
-
-/// The sign-up form as typed. It never prints its values here; the Kotlin class prints them in
-/// its `toString()`, so it is built in the call and never logged or kept.
-#[derive(Clone, uniffi::Record)]
-pub struct SignUpForm {
-    /// The email field.
-    pub email: String,
-    /// The password field.
-    pub password: String,
-    /// The repeated password.
-    pub confirmation: String,
-}
-
-impl std::fmt::Debug for SignUpForm {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("SignUpForm(<redacted>)")
-    }
-}
-
-impl From<SignUpForm> for model::SignUpInput {
-    fn from(form: SignUpForm) -> Self {
-        Self {
-            email: form.email,
-            password: form.password,
-            confirmation: form.confirmation,
-        }
     }
 }
 
@@ -265,7 +250,7 @@ impl From<model::EmailError> for EmailFieldError {
 pub enum PasswordFieldError {
     /// Nothing was typed.
     Missing,
-    /// Fewer than 8 characters: no account has such a password.
+    /// Fewer than 8 characters: the api refuses it before it looks for the account.
     TooShort,
 }
 
@@ -345,7 +330,8 @@ pub enum SignInFailure {
     Unexpected,
     /// The device's secure storage lost its key: nobody is signed in. Another try can succeed.
     NotStored,
-    /// A sign-out or another sign-in came while the request ran, so its answer was dropped.
+    /// A sign-out, a sign-in as another user or a newer attempt came first, so the answer was
+    /// dropped.
     Superseded,
     /// Any other failure, with its shared code.
     Failed {

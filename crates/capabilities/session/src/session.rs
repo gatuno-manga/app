@@ -29,7 +29,7 @@ pub enum SessionError {
 /// Why [`Session::store_sign_in_for`] did not store the tokens of a sign-in for good.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum SignInError {
-    /// A sign-out or another sign-in came since the scope was read. Nothing changed.
+    /// A sign-out or a sign-in as another user came since the scope was read. Nothing changed.
     #[error("the sign-in belongs to an older session")]
     Superseded,
     /// The access token names no user. Nothing changed.
@@ -338,14 +338,25 @@ impl Session {
     /// [`SessionError`] when the write was refused. The tokens stay in memory and the next
     /// store call writes them again. An invalidation ends the session instead.
     pub fn store_sign_in(&self, credentials: Credentials) -> Result<(), SessionError> {
-        self.store_rotated(credentials)?;
+        let mut inner = self.lock();
+        self.sign_in(&mut inner, credentials)
+            .map_err(SessionError::from)
+    }
+
+    /// Stores and counts under the caller's lock, so the count never lags the tokens.
+    fn sign_in(&self, inner: &mut Inner, credentials: Credentials) -> Result<(), SecretStoreError> {
+        self.rotate(inner, credentials)?;
         self.count_saved();
         Ok(())
     }
 
     /// [`Session::store_sign_in`] for tokens that were asked for under `scope`: they are stored
-    /// only when no sign-out and no other sign-in came since. The check and the write happen
-    /// under one lock. It can wait for the secret store, so it is not for the main thread.
+    /// only when no sign-out came since and the user, or the lack of one, is still the same. The
+    /// check and the write happen under one lock. It can wait for the secret store, so it is not
+    /// for the main thread.
+    ///
+    /// Another sign-in of the same user does not change the scope: the later call replaces its
+    /// tokens. A caller that must order two of those does it itself.
     ///
     /// # Errors
     /// [`SignInError`]. With `Superseded` and `NoIdentity` nothing changed; `Session` is as in
@@ -361,11 +372,9 @@ impl Session {
             .ok_or(SignInError::NoIdentity)?;
         let mut inner = self.lock();
         let current = self.ensure_current(&inner, scope);
-        let stored = current.map(|()| self.rotate(&mut inner, credentials));
+        let stored = current.map(|()| self.sign_in(&mut inner, credentials));
         drop(inner);
-        stored?.map_err(SessionError::from)?;
-        self.count_saved();
-        Ok(())
+        Ok(stored?.map_err(SessionError::from)?)
     }
 
     fn ensure_current(&self, inner: &Inner, scope: &RequestScope) -> Result<(), SignInError> {
@@ -410,8 +419,12 @@ impl Session {
         held.map(|held| RefreshStart { generation, held })
     }
 
-    /// Applies the answer of the port, unless a sign-out bumped the generation meanwhile. The
-    /// check and the write happen under one lock.
+    /// Applies the answer of the port to the tokens it was asked for. The check and the write
+    /// happen under one lock.
+    ///
+    /// After a sign-out the answer is dropped with `SignedOut`. When a sign-in replaced the
+    /// tokens meanwhile it is dropped too, a refusal included, and the result is `Ok`: the
+    /// tokens the refresh was for are gone and the session holds newer ones.
     pub(super) fn refresh_finish(
         &self,
         start: &RefreshStart,
@@ -422,6 +435,8 @@ impl Session {
         let current = (inner.generation == start.generation)
             .then_some(())
             .ok_or(RefreshError::SignedOut);
+        let replaced = inner.tokens.value.as_ref() != Some(&start.held);
+        let verdict = (!replaced).then_some(verdict);
         let result = current.and_then(|()| self.apply(&mut inner, verdict));
         drop(inner);
         result
@@ -430,12 +445,13 @@ impl Session {
     fn apply(
         &self,
         inner: &mut Inner,
-        verdict: Result<Credentials, RefreshError>,
+        verdict: Option<Result<Credentials, RefreshError>>,
     ) -> Result<(), RefreshError> {
         match verdict {
-            Ok(renewed) => Ok(self.rotate(inner, renewed)?),
-            Err(RefreshError::SessionEnded) => self.report_ended(inner),
-            Err(error) => Err(error),
+            None => Ok(()),
+            Some(Ok(renewed)) => Ok(self.rotate(inner, renewed)?),
+            Some(Err(RefreshError::SessionEnded)) => self.report_ended(inner),
+            Some(Err(error)) => Err(error),
         }
     }
 

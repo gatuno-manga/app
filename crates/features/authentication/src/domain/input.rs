@@ -18,7 +18,7 @@ const VARIATION_SELECTORS: [char; 2] = ['\u{fe0e}', '\u{fe0f}'];
 pub enum PasswordError {
     /// Nothing was typed.
     Missing,
-    /// Fewer than 8 characters: the api refuses it unread, and no account has one.
+    /// Fewer than 8 characters: the api refuses it before it looks for the account.
     TooShort,
 }
 
@@ -68,8 +68,9 @@ pub struct SignUpErrors {
     pub confirmation: Option<ConfirmationError>,
 }
 
-/// An email and a password that passed the rules. It never prints either.
-#[derive(Clone, PartialEq, Eq)]
+/// An email and a password that passed the rules. It never prints either, and it is not `Clone`,
+/// so the one password it holds can be wiped ([`Account::password_mut`]).
+#[derive(PartialEq, Eq)]
 pub struct Account {
     email: String,
     password: String,
@@ -86,6 +87,11 @@ impl Account {
     #[must_use]
     pub fn expose_password(&self) -> &str {
         &self.password
+    }
+
+    /// The password, for whoever holds the account to wipe it.
+    pub const fn password_mut(&mut self) -> &mut String {
+        &mut self.password
     }
 }
 
@@ -115,14 +121,14 @@ impl SignInInput {
     ///
     /// # Errors
     /// The error of each field that breaks a rule.
-    pub fn check(self) -> Result<Account, SignInErrors> {
+    pub fn check(&self) -> Result<Account, SignInErrors> {
         let errors = SignInErrors {
             email: email::check(&self.email),
             password: password_error(&self.password),
         };
         let account = Account {
-            email: self.email,
-            password: self.password,
+            email: self.email.clone(),
+            password: self.password.clone(),
         };
         (errors == SignInErrors::default())
             .then_some(account)
@@ -152,15 +158,15 @@ impl SignUpInput {
     ///
     /// # Errors
     /// The error of each field that breaks a rule.
-    pub fn check(self) -> Result<Account, SignUpErrors> {
+    pub fn check(&self) -> Result<Account, SignUpErrors> {
         let errors = SignUpErrors {
             email: email::check(&self.email),
             password: new_password_error(&self.password),
             confirmation: confirmation_error(&self.confirmation, &self.password),
         };
         let account = Account {
-            email: self.email,
-            password: self.password,
+            email: self.email.clone(),
+            password: self.password.clone(),
         };
         (errors == SignUpErrors::default())
             .then_some(account)

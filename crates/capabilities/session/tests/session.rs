@@ -347,3 +347,16 @@ fn a_sign_in_whose_token_names_no_user_changes_nothing() {
     assert_eq!(result, Err(SignInError::NoIdentity));
     assert_eq!(user_of(&session).as_deref(), Some(USER));
 }
+
+#[test]
+fn the_same_user_can_sign_in_twice_under_one_scope() {
+    let world = world().expect("world");
+    let auth = signed_in(USER, 100).expect("auth");
+    let session = world.session(&auth).expect("session");
+    let scope = session.scope();
+    for count in 1..=2 {
+        let again = world.credentials(SIGNED_IN_TOKEN);
+        assert_eq!(session.store_sign_in_for(&scope, again), Ok(()));
+        assert_eq!(session.saved_sign_ins().current(), count);
+    }
+}

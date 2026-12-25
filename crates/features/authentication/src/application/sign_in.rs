@@ -4,11 +4,11 @@ use std::sync::Arc;
 
 use tokio::runtime::Handle;
 use tokio::sync::watch;
+use zeroize::Zeroize as _;
 
 use crate::application::form::Form;
-use crate::domain::{
-    Account, Attempt, Entered, Entrance, Failure, SignInInput, SignInOutcome, SignInState,
-};
+use crate::application::sealed::Sealed;
+use crate::domain::{Attempt, Entered, Entrance, Failure, SignInInput, SignInOutcome, SignInState};
 
 /// One sign-in screen. Dropping it closes it.
 #[derive(Debug)]
@@ -43,14 +43,16 @@ impl SignIn {
 
     /// Checks the form and signs in (`AUTH-C1`, `AUTH-C2`). A form that breaks a rule shows its
     /// field errors and sends nothing. While a submit runs, and after the close, it does nothing.
-    pub fn submit(&self, input: SignInInput) {
-        match input.check() {
+    pub fn submit(&self, mut input: SignInInput) {
+        let checked = input.check().map(Sealed::new);
+        input.password.zeroize();
+        match checked {
             Ok(account) => self.send(account),
             Err(errors) => self.form.refuse(SignInState::invalid(errors)),
         }
     }
 
-    fn send(&self, account: Account) {
+    fn send(&self, account: Sealed) {
         let submit = run(Arc::clone(&self.form), self.entrance.begin(), account);
         self.form
             .start(&self.runtime, (SignInState::busy(), submit));
@@ -69,8 +71,8 @@ impl Drop for SignIn {
     }
 }
 
-async fn run(form: Arc<Form<SignInState>>, attempt: Arc<dyn Attempt>, account: Account) {
-    let answer = attempt.enter(&account).await;
+async fn run(form: Arc<Form<SignInState>>, attempt: Arc<dyn Attempt>, sealed: Sealed) {
+    let answer = attempt.enter(sealed.account()).await;
     if let Some(result) = form.land(answer).await {
         form.settle(SignInState::ended(outcome_of(result)));
     }
