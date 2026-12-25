@@ -17,8 +17,10 @@ private const val EYE_PATH =
         "M12,17c-2.76,0 -5,-2.24 -5,-5s2.24,-5 5,-5 5,2.24 5,5 -2.24,5 -5,5z" +
         "M12,9c-1.66,0 -3,1.34 -3,3s1.34,3 3,3 3,-1.34 3,-3 -1.34,-3 -3,-3z"
 
-// The icon is tinted by its host, so the paint colour is unspecified.
-private val Ink = SolidColor(Color.Unspecified)
+// The tint of the host replaces this colour but keeps its alpha, so it must be opaque: a path painted
+// with an unspecified colour is transparent, and the icon does not show on a device.
+@Suppress("HardcodedColor")
+private val Ink = SolidColor(Color.Black)
 
 private fun eyeBuilder(name: String): ImageVector.Builder =
     ImageVector.Builder(name, 24.dp, 24.dp, VIEWPORT, VIEWPORT).addPath(pathData = addPathNodes(EYE_PATH), fill = Ink)
