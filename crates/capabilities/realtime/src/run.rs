@@ -20,6 +20,7 @@ use crate::client::{
 use crate::link::Command;
 use crate::outcome::{Broker, ConnectOutcome, SubscribeError};
 use crate::status::{CONNECT_TIMEOUT, STABLE_AFTER, Status, backoff, status_of};
+use crate::subscription::kind_of;
 
 /// Why a connection that was up ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -303,7 +304,8 @@ fn forgive_refusal(
 }
 
 fn refused_on_reconnect(shared: &Shared, topic: &str) {
-    tracing::warn!(topic, "the broker refused a subscription on reconnect");
+    let kind = kind_of(topic);
+    tracing::warn!(kind, "the broker refused a subscription on reconnect");
     shared.routes.drop_topic(topic);
 }
 
