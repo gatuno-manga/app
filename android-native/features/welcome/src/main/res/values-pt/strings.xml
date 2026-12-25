@@ -2,4 +2,16 @@
 <resources>
     <string name="welcome_welcome_title">Bem-vindo ao Gatuno</string>
     <string name="welcome_welcome_instructions">Por favor, insira a URL da API do seu servidor para continuar.</string>
+    <string name="welcome_url_label">URL do servidor</string>
+    <string name="welcome_url_hint">https://example.com/api</string>
+    <string name="welcome_connect_button">Conectar</string>
+    <string name="welcome_error_invalid_url">Digite uma URL de servidor válida, por exemplo https://example.com/api.</string>
+    <string name="welcome_error_unreachable">Não foi possível acessar o servidor. Verifique a URL e a sua conexão.</string>
+    <string name="welcome_error_not_gatuno">O servidor respondeu, mas não é um servidor Gatuno. Verifique a URL.</string>
+    <string name="welcome_error_tls">O certificado do servidor não é confiável. Se o servidor usa um certificado próprio, instale-o como certificado de CA nas configurações de segurança deste aparelho e conecte de novo.</string>
+    <string name="welcome_error_redirected">O servidor redirecionou para outro lugar. Peça ao responsável pelo servidor o endereço correto (use https).</string>
+    <string name="welcome_error_redirected_https">O servidor só aceita conexões seguras. Digite o endereço começando com https://.</string>
+    <string name="welcome_error_server_too_old">Este servidor é antigo demais para este app. Atualize o servidor Gatuno e conecte de novo.</string>
+    <string name="welcome_error_already_set">Já existe um servidor configurado neste aparelho.</string>
+    <string name="welcome_error_could_not_save">Não foi possível salvar a URL do servidor neste aparelho. Tente de novo.</string>
 </resources>
