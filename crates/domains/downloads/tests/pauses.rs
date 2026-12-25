@@ -253,6 +253,22 @@ fn a_chapter_the_user_resumes_starts_in_the_middle_of_its_pause() {
 }
 
 #[test]
+fn a_chapter_deleted_in_its_pause_and_downloaded_again_starts_with_the_first_pause() {
+    on_paused_time(async {
+        let Parts { rig, .. } = parts();
+        let _following = rig.engine.follow();
+        rig.queue(&[1]).await;
+        paused_for(&rig, &[30, 60]).await;
+        run_and_hold(&rig).await;
+        let one = Selection::Chapters(vec![chapter(1)]);
+        let deleted = rig.downloads.apply(Request::Delete, &one).await;
+        deleted.expect("deleted");
+        rig.queue(&[1]).await;
+        paused_for(&rig, &[30]).await;
+    });
+}
+
+#[test]
 fn a_pause_that_passes_while_its_user_is_away_lets_go_when_the_user_is_back() {
     on_paused_time(async {
         let users = Users::guest();

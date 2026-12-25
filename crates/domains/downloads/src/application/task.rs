@@ -331,7 +331,7 @@ async fn transfer(task: &Task, source: &Source) -> Result<(), Stop> {
     };
     let stored = task.downloads().complete(&task.chapter, &done);
     stored.map_err(|error| refused(&error))?;
-    task.shared.pauses.forget(&task.paused());
+    task.downloads().pauses.forget(&task.paused());
     Ok(())
 }
 
@@ -374,7 +374,10 @@ fn settle(task: &Task, ended: Result<(), Stop>) {
     // Before the state is stored: the gate must not see the chapter wait with no pause.
     rest(task, ended);
     if let Some(event) = event.filter(|_| task.guard().is_ok()) {
-        task.downloads().report(&task.chapter, event).ok();
+        let reported = task.downloads().report(&task.chapter, event);
+        // Deleted meanwhile: the pause it was just given is of no chapter.
+        let gone = reported == Err(DownloadError::NoDownload);
+        gone.then(|| task.downloads().pauses.forget(&task.paused()));
     }
     sweep(task);
 }
@@ -382,7 +385,7 @@ fn settle(task: &Task, ended: Result<(), Stop>) {
 /// Pauses the chapter when a host that is not the server could not be reached (#864), and ends the
 /// pauses of one that ended.
 fn rest(task: &Task, ended: Result<(), Stop>) {
-    let pauses = &task.shared.pauses;
+    let pauses = &task.downloads().pauses;
     match ended {
         Err(Stop::Offline) if task.has_server() => pauses.grow(task.paused(), task.limits()),
         Ok(()) | Err(Stop::Failed(_)) => pauses.forget(&task.paused()),

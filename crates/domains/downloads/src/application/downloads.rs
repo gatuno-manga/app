@@ -9,6 +9,7 @@ use tokio::sync::watch;
 
 use crate::application::ended::{Counting, Ended};
 use crate::application::intent::{Intent, Intents, Wish};
+use crate::application::pauses::Pauses;
 use crate::application::seen::Seen;
 use crate::application::watch::{Reader, Watch};
 use crate::domain::{
@@ -98,6 +99,8 @@ pub struct Downloads {
     pub(super) counting: Counting,
     /// What was asked to be queued and is not yet (#464).
     pub(super) intents: Intents,
+    /// The chapters whose host could not be reached (#864); a delete ends the pause of its chapter.
+    pub(super) pauses: Pauses,
 }
 
 impl Downloads {
@@ -113,6 +116,7 @@ impl Downloads {
             revision,
             counting: Counting::default(),
             intents: Intents::default(),
+            pauses: Pauses::default(),
         }
     }
 
@@ -385,6 +389,7 @@ impl Downloads {
         current: Option<Record>,
     ) -> Result<(), DownloadError> {
         self.ports.records.remove_of(owner, chapter)?;
+        self.pauses.forget(&(owner.clone(), chapter.clone()));
         self.sweep_files(chapter);
         current.map_or(Ok(()), |record| release(&self.ports, owner, &record.book))
     }

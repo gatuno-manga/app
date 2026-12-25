@@ -52,7 +52,7 @@ impl Causes {
             reach: gear.reach.watch(),
             policy: gear.policy.watch(),
             session: gear.scopes.watch(),
-            paused: shared.pauses.subscribe(),
+            paused: shared.downloads.pauses.subscribe(),
         }
     }
 
@@ -63,7 +63,7 @@ impl Causes {
             link = self.reach.changed() => link.map(|_| Woke::Server),
             _ = self.policy.changed() => Some(Woke::Other),
             () = self.session.changed() => Some(Woke::Other),
-            () = passed(&shared.pauses, gated, &mut self.paused) => Some(Woke::Other),
+            () = passed(&shared.downloads.pauses, gated, &mut self.paused) => Some(Woke::Other),
         }
     }
 }
@@ -104,7 +104,7 @@ async fn let_go(shared: &Arc<Shared>, mut causes: Causes) {
 /// been paused for it.
 fn lift(shared: &Shared, cause: &Woke) {
     match cause {
-        Woke::Server => shared.pauses.lift(),
+        Woke::Server => shared.downloads.pauses.lift(),
         Woke::Other => (),
     }
 }

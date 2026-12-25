@@ -14,13 +14,17 @@ import androidx.work.WorkerParameters
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.gatuno.app.startup.FakeCoreStart
+import com.gatuno.core.ffi.InitException
 import com.gatuno.core.ffi.QueueEnd
+import com.gatuno.core.ffi.QueueRunner
 import com.gatuno.core.ffi.Work
 import com.gatuno.core.start.CoreInit
 import com.gatuno.testing.FakeCore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -39,6 +43,11 @@ class HeldDownloadsWorkTest {
 
     /** What each run of a work ends with, in order; a run with none left waits. */
     private val ends = ArrayDeque<ListenableWorker.Result>()
+
+    /** What ends the run that waits. */
+    @Volatile private var waitingRun: CompletableDeferred<ListenableWorker.Result>? = null
+
+    private fun running() = requireNotNull(waitingRun)
 
     /** The accessor of the real Worker, once a test wants that one instead. */
     private var start: FakeCoreStart? = null
@@ -61,7 +70,7 @@ class HeldDownloadsWorkTest {
                 ): ListenableWorker =
                     object : CoroutineWorker(appContext, workerParameters) {
                         override suspend fun doWork(): Result =
-                            ends.removeFirstOrNull() ?: CompletableDeferred<Result>().await()
+                            ends.removeFirstOrNull() ?: CompletableDeferred<Result>().also { waitingRun = it }.await()
                     }
             }
         val configuration =
@@ -198,20 +207,87 @@ class HeldDownloadsWorkTest {
             assertEquals(waiting.id, live(HELD_WORK_NAME).single().id)
         }
 
-    /** A run of hours must not leave the hold that follows it waiting for hours too (#864). */
+    /** A run of two hours is looked at a few times, and the hold that follows it does not wait for hours (#864). */
     @Test
-    fun a_work_that_only_finds_another_run_live_waits_again_and_not_longer() =
+    fun a_work_that_finds_another_run_live_waits_longer_each_time_and_starts_again_when_the_queue_is_held() =
         runTest {
-            for (left in listOf(Work.PENDING, Work.HELD_BY_CONNECTION)) {
-                val downloads = useWorker(QueueEnd.BUSY, left)
-                applyDownloadsSchedule(context, DownloadsSchedule.WAIT_FOR_CONNECTION)
+            useWorker(QueueEnd.BUSY, Work.PENDING).runnerNow = QueueRunner.LIVE
+            applyDownloadsSchedule(context, DownloadsSchedule.WAIT_FOR_CONNECTION)
+            val next = List(4) { requireNotNull(runWaiting(HELD_WORK_NAME)) }
+            assertEquals(listOf(30L, 60L, 120L, 240L), next.map { it.waitSeconds() })
+            // The queue goes on: nothing changes for the one that waits.
+            applyDownloadsSchedule(context, DownloadsSchedule.RUN_NOW)
+            assertEquals(next.last().id, live(HELD_WORK_NAME).single().id)
 
-                val next = List(3) { requireNotNull(runWaiting(HELD_WORK_NAME)) }
+            applyDownloadsSchedule(context, DownloadsSchedule.WAIT_FOR_CONNECTION)
 
-                assertEquals(listOf(30L, 30L, 30L), next.map { it.waitSeconds() })
-                assertEquals(3, downloads.calls.count { it == "runQueue" })
+            assertEquals(30L, live(HELD_WORK_NAME).single().waitSeconds())
+            useWorker(QueueEnd.DRAINED, Work.HELD_BY_CONNECTION)
+            assertEquals(60L, runWaiting(HELD_WORK_NAME)?.waitSeconds())
+        }
+
+    @Test
+    fun a_hold_told_as_a_work_that_found_another_run_ends_does_not_cancel_it_and_waits_the_first_time() =
+        runTest {
+            applyDownloadsSchedule(context, DownloadsSchedule.WAIT_FOR_CONNECTION)
+            runHeld()
+            val running = live(HELD_WORK_NAME).single()
+            WorkManager.getInstance(context).waitAgain(HELD_WORK_NAME, listOf(ComesBack.BUSY.tagOf(7)), ComesBack.BUSY)
+
+            val held = launch { applyDownloadsSchedule(context, DownloadsSchedule.WAIT_FOR_CONNECTION) }
+            runCurrent()
+            assertEquals(WorkInfo.State.RUNNING, live(HELD_WORK_NAME).first { it.id == running.id }.state)
+            running().complete(ListenableWorker.Result.success())
+            held.join()
+
+            assertEquals(30L, live(HELD_WORK_NAME).single().waitSeconds())
+        }
+
+    /** What cannot end the queue leaves a work with an id of its own, under a name nothing else waits behind (#864). */
+    @Test
+    fun a_failed_init_and_a_queue_that_keeps_filling_up_leave_a_later_work_that_blocks_no_other() =
+        runTest {
+            val refilling = useWorker(QueueEnd.DRAINED, Work.PENDING)
+            val failing = FakeCoreStart().also { it.answer(CoreInit.Failed(InitException.StorageUnavailable())) }
+            for (accessor in listOf(requireNotNull(start), failing)) {
+                start = accessor
+                enqueueDownloads(context)
+                awaitFinished(DOWNLOADS_WORK_NAME)
+
+                val waits =
+                    listOf(live(QUEUE_AGAIN_WORK_NAME).single()) +
+                        List(2) { requireNotNull(runWaiting(QUEUE_AGAIN_WORK_NAME)) }
+                assertEquals(listOf(30L, 60L, 120L), waits.map { it.waitSeconds() })
+                assertEquals(setOf(0), waits.map { it.runAttemptCount }.toSet())
                 applyDownloadsSchedule(context, DownloadsSchedule.NOTHING)
+                assertEquals(emptyList<WorkInfo>(), live(QUEUE_AGAIN_WORK_NAME))
             }
+            assertEquals(12, refilling.calls.count { it == "runQueue" })
+        }
+
+    @Test
+    fun a_work_of_held_chapters_whose_init_fails_comes_back_under_its_own_name() =
+        runTest {
+            start = FakeCoreStart().also { it.answer(CoreInit.Failed(InitException.StorageUnavailable())) }
+            applyDownloadsSchedule(context, DownloadsSchedule.WAIT_FOR_CONNECTION)
+
+            assertEquals(30L, runWaiting(HELD_WORK_NAME)?.waitSeconds())
+            assertEquals(emptyList<WorkInfo>(), live(QUEUE_AGAIN_WORK_NAME))
+        }
+
+    @Test
+    fun a_work_watch_that_closes_before_it_emits_leaves_a_later_work() =
+        runTest {
+            useWorker(QueueEnd.DRAINED, Work.IDLE).closesWorkBeforeEmitting = true
+            enqueueDownloads(context)
+            awaitFinished(DOWNLOADS_WORK_NAME)
+
+            assertEquals(30L, live(QUEUE_AGAIN_WORK_NAME).single().waitSeconds())
+        }
+
+    private suspend fun awaitFinished(name: String) =
+        WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(name).first { works ->
+            works.all { it.state.isFinished }
         }
 
     @Test

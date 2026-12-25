@@ -72,7 +72,7 @@ impl Shared {
     /// (`pauses.rs`): it stays as it is, whatever the server and the rule say.
     fn is_paused(&self, record: &Record, now: Instant) -> bool {
         record.state == State::Queued(Queued::Waiting(Waiting::Connection))
-            && self.pauses.holds(record, now)
+            && self.downloads.pauses.holds(record, now)
     }
 
     fn event_for(&self, record: &Record, (server, terms): (Link, Terms)) -> Option<Event> {

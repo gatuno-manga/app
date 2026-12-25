@@ -26,8 +26,11 @@ internal abstract class CoreWorker(
     final override suspend fun doWork(): Result =
         when (val answer = start.awaitCore()) {
             is CoreInit.Ready -> doWork(answer.core)
-            is CoreInit.Failed -> Result.retry()
+            is CoreInit.Failed -> onInitFailed()
         }
+
+    /** What a failed init ends the work with: it runs again later, with backoff. */
+    protected open suspend fun onInitFailed(): Result = Result.retry()
 
     /** The work, over the `Core` of the process. */
     protected abstract suspend fun doWork(core: Core): Result

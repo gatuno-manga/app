@@ -67,7 +67,8 @@ internal fun Work.schedule(): DownloadsSchedule =
  * its work leaves a new one behind it that waits ([waitAgain]): 30 seconds, then twice as long each
  * time, up to 5 hours. A work that waits like that is therefore left alone when the queue goes on and
  * is held once more: a new one would run at once, and a server that answers the check and nothing
- * else would be asked again without a pause. A queue with nothing left removes it.
+ * else would be asked again without a pause. Only one that waits because another run was live starts
+ * its waits again ([enqueueHeld]). A queue with nothing left removes it.
  *
  * A held work that is running is never cancelled: it may be the one that empties the queue or
  * holds it again, and it ends by itself (#762).
@@ -90,6 +91,7 @@ internal suspend fun applyDownloadsSchedule(
         DownloadsSchedule.NOTHING -> {
             work.cancelWaiting(HELD_WORK_NAME)
             work.cancelWaiting(HELD_UNMETERED_WORK_NAME)
+            work.cancelWaiting(QUEUE_AGAIN_WORK_NAME)
         }
     }
 }
@@ -127,6 +129,7 @@ internal suspend fun cancelDownloads(
     core: Core,
 ) {
     WorkManager.getInstance(context).cancelUniqueWork(DOWNLOADS_WORK_NAME).await()
+    WorkManager.getInstance(context).cancelUniqueWork(QUEUE_AGAIN_WORK_NAME).await()
     WorkManager.getInstance(context).cancelUniqueWork(HELD_WORK_NAME).await()
     WorkManager.getInstance(context).cancelUniqueWork(HELD_UNMETERED_WORK_NAME).await()
     WorkManager.getInstance(context).cancelUniqueWork(PERIODIC_CHECK_WORK_NAME).await()

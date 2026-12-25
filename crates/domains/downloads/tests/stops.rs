@@ -14,7 +14,7 @@ use std::time::Duration;
 use gatuno_core::{BookId, ChapterId};
 use gatuno_downloads::{
     Applied, Asking, BookQueue, Catalog, CatalogError, CatalogPage, DiskFiles, DownloadError,
-    Downloads, Outcome, PortFuture, Ports, QueuedFor, Request, Selection, Setting, State,
+    Downloads, Intent, Outcome, PortFuture, Ports, QueuedFor, Request, Selection, Setting, State,
     StoreFailure, StoredRecords, WORKER_BUDGET, WholeBook,
 };
 use tempfile::TempDir;
@@ -136,6 +136,12 @@ impl Catalog for Interrupted {
     }
 }
 
+fn until_stopped(intent: &Intent) {
+    while !intent.is_stopped() {
+        std::thread::yield_now();
+    }
+}
+
 type Cancelling = Arc<Mutex<Option<JoinHandle<Result<Applied, DownloadError>>>>>;
 
 /// Downloads whose notification is cancelled as the second chapter is written, and that cancel.
@@ -151,11 +157,14 @@ fn cancelled_at_the_second() -> (Arc<Downloads>, Cancelling, TempDir) {
     let cancelling = Cancelling::default();
     let (from, kept) = (Arc::clone(&downloads), Arc::clone(&cancelling));
     let hook = move || {
+        // Marked with the others: once this one is stopped, so is the intent of the test.
+        let none = Selection::Chapters(Vec::new());
+        let marked = from.begin((Request::Download, &none), Some(&book(AKIRA)));
         let downloads = Arc::clone(&from);
         // It marks at once, and then waits for the chapter that is being written.
         let work = std::thread::spawn(move || cancel(&downloads));
         *kept.lock().expect("lock") = Some(work);
-        std::thread::sleep(Duration::from_millis(200));
+        until_stopped(&marked);
     };
     *catalog.hook.lock().expect("hook") = Some(Box::new(hook));
     (downloads, cancelling, directory)

@@ -21,7 +21,6 @@ use tokio::time::Instant;
 use crate::application::downloads::Downloads;
 use crate::application::ended::Ended;
 use crate::application::operations::{Cancelled, Operations};
-use crate::application::pauses::Pauses;
 use crate::application::task::Task;
 use crate::application::watch::Watch;
 use crate::domain::{
@@ -58,8 +57,6 @@ pub(super) struct Shared {
     /// The bytes the files in transfer declared, so that the free-space floor holds across the
     /// chapters running and not for each file alone.
     pub(super) reserved: AtomicU64,
-    /// The chapters whose host could not be reached (#864).
-    pub(super) pauses: Pauses,
     /// Read by each file that is getting its final name, which goes on when its transfer is
     /// stopped; a run ends once it can write it.
     pub(super) finishing: Arc<RwLock<()>>,
@@ -164,7 +161,6 @@ impl Engine {
                 limits,
                 planning,
                 reserved: AtomicU64::new(0),
-                pauses: Pauses::default(),
                 finishing: Arc::default(),
             }),
             operations: Arc::new(Operations::default()),
@@ -176,6 +172,12 @@ impl Engine {
     #[must_use]
     pub fn scope(&self) -> RequestScope {
         self.shared.gear.scopes.current()
+    }
+
+    /// Whether a run is live now.
+    #[must_use]
+    pub fn is_live(&self) -> bool {
+        self.live.flag.load(Ordering::SeqCst)
     }
 
     /// Stops every run under `scope` and returns at once, without waiting for a transfer to

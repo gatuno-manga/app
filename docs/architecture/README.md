@@ -992,7 +992,8 @@ and it blocks #496.
     go; the only probe is the one of `http`, and the only timer is that of the
     pauses below. A chapter whose rule is relaxed while the server is away
     changes its cause and is not ready in between. With no network at all the
-    rule lets nothing go (`Verdict::Undecided`), or a chapter would start each time mobile data drops.
+    rule lets nothing go (`Verdict::Undecided`), or a chapter would start each
+    time mobile data drops.
   - *Held chapters, process gone.* The shell keeps one unique work per cause:
     `downloads-held` waits for a connection (`CONNECTED`, roaming included, since
     the rules know only metered and unmetered) and `downloads-held-unmetered` for
@@ -1002,13 +1003,16 @@ and it blocks #496.
     seconds, then twice as long each time, up to 5 hours. It does not answer
     "retry": WorkManager can then cancel the next job of the work and count it as
     scheduled, when anything else is enqueued or cancelled as the run ends, and
-    the chapters stayed held until the app was opened (#864). These are the earliest times: the
-    system may leave a work that is due waiting for others, up to half an hour.
-    A work that waits is kept when
-    the queue goes on and is held again, and is cancelled when the queue is idle.
-    At most one more waits behind one that runs. A held work that finds another
-    run live learned nothing of its cause, so the next one waits 30 seconds
-    again, and not longer (#864).
+    the chapters stayed held until the app was opened (#864). A failed init and
+    a queue that keeps filling up leave a later work too, under the name
+    `downloads-queue-again`, so that nothing enqueued to run now waits behind it.
+    These are the earliest times: the system may leave a work that is due waiting
+    for others, up to half an hour. A work that waits is kept when the queue goes
+    on and is held again, and is cancelled when the queue is idle. At most one
+    more waits behind one that runs. A held work that finds another run live
+    learned nothing of its cause and leaves the notification alone. It comes back
+    with waits that grow too, and gives way to one with the first wait when the
+    queue is next held (#864).
   - *No loop between held and starting, when the server is away.* The server
     seems to answer in a new process until the first check, so with every
     chapter held both the run and `follow` wait for that check
