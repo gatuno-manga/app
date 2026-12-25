@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
@@ -35,18 +36,25 @@ private val TitleArea = 34.dp
 private const val TITLE_SHARE = 0.7f
 private const val TEXT_LINES = 3
 
-/** A book in the layout the person chose. A tap opens it (`BOOK-C11`). */
+/** What a tap and a long press on a book do. */
+@Immutable
+internal class BookItemActions(
+    val open: () -> Unit,
+    val showActions: () -> Unit,
+)
+
+/** A book in the layout the person chose. A tap opens it (`BOOK-C11`), a long press its quick actions. */
 @Composable
 internal fun BookItem(
     book: BookSummary,
     mode: BrowseLayoutMode,
-    onClick: () -> Unit,
+    actions: BookItemActions,
     modifier: Modifier = Modifier,
 ) {
     when (mode) {
-        BrowseLayoutMode.GRID -> BookGridCard(book, onClick, modifier)
-        BrowseLayoutMode.COVER_ONLY -> BookCoverCard(book, onClick, modifier)
-        BrowseLayoutMode.ROWS -> BookListRow(book, onClick, modifier.rowCard())
+        BrowseLayoutMode.GRID -> BookGridCard(book, actions.open, modifier, actions.showActions)
+        BrowseLayoutMode.COVER_ONLY -> BookCoverCard(book, actions.open, modifier, actions.showActions)
+        BrowseLayoutMode.ROWS -> BookListRow(book, actions.open, modifier.rowCard(), actions.showActions)
     }
 }
 

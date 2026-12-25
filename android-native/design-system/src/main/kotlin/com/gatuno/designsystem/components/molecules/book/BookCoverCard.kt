@@ -34,12 +34,15 @@ private val CoverShape = RoundedCornerShape(GatunoRadius.lg)
  * scrim on the art. The scrim fades into `color/context-menu-bg`, so the title keeps its contrast
  * in every theme. The card is as wide as the cell it is given, 2:3; [BookMetrics.CoverOnly] is
  * its design size for a skeleton.
+ *
+ * [onLongPress] opens the quick actions of the book (#611); null for a card that has none.
  */
 @Composable
 fun BookCoverCard(
     book: BookSummary,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongPress: (() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     Box(
@@ -47,7 +50,7 @@ fun BookCoverCard(
             modifier
                 .fillMaxWidth()
                 .aspectRatio(BookMetrics.COVER_ASPECT_RATIO)
-                .bookButton(bookLabel(book), interaction, onClick),
+                .bookButton(bookButtonNames(book), interaction, BookPresses(onClick, onLongPress)),
     ) {
         BookCover(book.cover, CellCover, Modifier.fillMaxSize(), book.blurhash)
         BadgeCorner(book.kind)

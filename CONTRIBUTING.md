@@ -362,7 +362,9 @@ The Kotlin modules under `android-native/features/` are `welcome`, `authenticati
 - **`:design-system`** (`android-native/design-system`, namespace `com.gatuno.designsystem`)
   is the one shared UI module: the theme (`...designsystem.theme`), atoms
   (`...designsystem.components.atoms`), molecules (`...designsystem.components.molecules`),
-  the book molecules two features share (`...designsystem.components.molecules.book`), the
+  the book molecules two features share (`...designsystem.components.molecules.book`) with the
+  quick actions of a book card (`BookActions` in the ViewModel of the screen, `BookActionsHost`
+  around its page, #611), the
   image atom, and the `common`, `error` and `offline` strings. It depends on `:core` and on no
   feature. An image of the server is drawn with `AppImage` (`...designsystem.components.atoms`)
   and never with Coil directly: its loader (`...designsystem.image`) has the one fetcher that

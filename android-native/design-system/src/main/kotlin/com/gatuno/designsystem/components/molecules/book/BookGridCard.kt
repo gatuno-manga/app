@@ -32,16 +32,24 @@ private val CoverShape = RoundedCornerShape(GatunoRadius.lg)
  * The title area always holds two lines, so covers in one grid row stay level at any font scale.
  * It is one button for a screen reader, named by the title and the kind; the card is as wide as
  * the cell it is given, and [BookMetrics.Grid] is its design size for a skeleton.
+ *
+ * [onLongPress] opens the quick actions of the book (#611); null for a card that has none.
  */
 @Composable
 fun BookGridCard(
     book: BookSummary,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongPress: (() -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     Column(
-        modifier = modifier.fillMaxWidth().bookButton(bookLabel(book), interaction, onClick),
+        modifier =
+            modifier.fillMaxWidth().bookButton(
+                bookButtonNames(book),
+                interaction,
+                BookPresses(onClick, onLongPress),
+            ),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(BookMetrics.COVER_ASPECT_RATIO)) {
             BookCover(book.cover, CellCover, Modifier.fillMaxSize(), book.blurhash)
@@ -49,13 +57,22 @@ fun BookGridCard(
             InteractionOverlay(interaction, CoverShape, Modifier.fillMaxSize())
         }
         Spacer(Modifier.height(GatunoSpacing.sm))
-        Text(
-            text = book.title,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            minLines = TITLE_LINES,
-            maxLines = TITLE_LINES,
-            overflow = TextOverflow.Ellipsis,
-        )
+        GridTitle(book.title)
     }
+}
+
+@Composable
+private fun GridTitle(
+    title: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = title,
+        modifier = modifier,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+        minLines = TITLE_LINES,
+        maxLines = TITLE_LINES,
+        overflow = TextOverflow.Ellipsis,
+    )
 }

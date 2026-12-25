@@ -28,6 +28,7 @@ class IconsTest {
             ActionIcons.Edit,
             ActionIcons.Gallery,
             ActionIcons.Camera,
+            DownloadIcon,
             ActionIcons.OpenApp,
             ActionIcons.Copy,
             ActionIcons.Share,

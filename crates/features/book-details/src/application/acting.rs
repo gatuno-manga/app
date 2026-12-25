@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use gatuno_content::Chapter;
 use gatuno_core::{ChapterId, ErrorCode, RequestScope};
-use gatuno_downloads::{DownloadError, Listed, Readiness, Request, Selection, Setting};
+use gatuno_downloads::{CutShort, DownloadError, Listed, Readiness, Request, Selection, Setting};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinHandle;
 
@@ -195,16 +195,13 @@ fn queued(
     notice
 }
 
-/// The server gives at most 200 chapters and says they are all (`gatuno-manga/api#111`). The count
-/// it states is of the language that has the most, so a whole list is never shorter. A count from
-/// the cache can be old and says nothing.
+/// The rule is the one of every download of a whole book; a count from the cache says nothing.
 fn cut_short(data: &Data, listed: &[Listed]) -> Option<Notice> {
     let book = data.book.as_ref()?;
-    let total = book.info.chapter_count?;
-    let distinct: HashSet<_> = listed.iter().map(|each| &each.chapter).collect();
-    let listed = u32::try_from(distinct.len()).unwrap_or(u32::MAX);
-    (book.source == Source::Server && listed < total)
-        .then_some(Notice::ListCutShort { listed, total })
+    let total = book.info.chapter_count;
+    let stated = total.filter(|_| book.source == Source::Server);
+    let CutShort { listed, total } = gatuno_downloads::cut_short(listed, stated)?;
+    Some(Notice::ListCutShort { listed, total })
 }
 
 const fn notice_of(error: DownloadError) -> Notice {

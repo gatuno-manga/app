@@ -12,6 +12,7 @@ import com.gatuno.core.ffi.HomeSortField
 import com.gatuno.core.ffi.HomeState
 import com.gatuno.core.ffi.ImageResource
 import com.gatuno.core.ffi.LaunchIntent
+import com.gatuno.designsystem.book.PressedBook
 import com.gatuno.designsystem.components.atoms.ButtonState
 import com.gatuno.designsystem.components.molecules.book.BookKind
 import com.gatuno.designsystem.components.molecules.book.BookSummary
@@ -21,6 +22,9 @@ internal fun HomeBook.coverImage(): ImageResource? = cover?.let { ImageResource.
 
 /** What the card of this book draws. */
 internal fun HomeBook.summary(): BookSummary = BookSummary(title = title, kind = bookType?.kind(), cover = coverImage())
+
+/** The book as its quick actions need it. */
+internal fun HomeBook.pressed(): PressedBook = PressedBook(bookId, summary())
 
 private fun HomeBookType.kind(): BookKind =
     when (this) {

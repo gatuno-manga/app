@@ -3,7 +3,7 @@ package com.gatuno.designsystem.components.molecules.book
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -13,13 +13,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.unit.dp
 import com.gatuno.designsystem.R
 import com.gatuno.designsystem.theme.GatunoSpacing
@@ -27,23 +30,59 @@ import com.gatuno.designsystem.theme.LocalGatunoColors
 
 private val FocusRingWidth = 2.dp
 
-/** The label a screen reader says for a book: the [title], then the kind when there is one. */
+/** What a screen reader says of a book molecule: the [label], and the [actions] a long press opens. */
+@Immutable
+internal data class BookButtonNames(
+    val label: String,
+    val actions: String,
+)
+
+/** What a tap and a long press of a book molecule do. */
+internal class BookPresses(
+    val onClick: () -> Unit,
+    val onLongPress: (() -> Unit)?,
+)
+
+/** The label is the title, then the kind when there is one. */
 @Composable
-internal fun bookLabel(book: BookSummary): String =
-    book.kind?.let { stringResource(R.string.book_card_label, book.title, stringResource(it.label)) } ?: book.title
+internal fun bookButtonNames(book: BookSummary): BookButtonNames =
+    BookButtonNames(
+        label =
+            book.kind?.let { stringResource(R.string.book_card_label, book.title, stringResource(it.label)) }
+                ?: book.title,
+        actions = stringResource(R.string.book_actions),
+    )
 
 /**
- * Makes a book molecule one button: it is [label], it has the button role and a click action, and
- * what it holds (the cover, the badge, the texts) is not an item of its own. [interaction] feeds
- * the pressed and the focused look of [InteractionOverlay].
+ * Makes a book molecule one button: it is named by [names], it has the button role and a click action,
+ * and what it holds (the cover, the badge, the texts) is not an item of its own. A long press is also
+ * a custom action, for who cannot press long. [interaction] feeds the pressed and the focused look of
+ * [InteractionOverlay].
  */
 internal fun Modifier.bookButton(
-    label: String,
+    names: BookButtonNames,
     interaction: MutableInteractionSource,
-    onClick: () -> Unit,
+    presses: BookPresses,
 ): Modifier =
-    clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-        .clearAndSetSemantics { contentDescription = label }
+    combinedClickable(
+        interactionSource = interaction,
+        indication = null,
+        role = Role.Button,
+        onLongClickLabel = presses.onLongPress?.let { names.actions },
+        onLongClick = presses.onLongPress,
+        onClick = presses.onClick,
+    ).clearAndSetSemantics {
+        contentDescription = names.label
+        presses.onLongPress?.let { open -> customActions = listOf(openActions(names.actions, open)) }
+    }
+
+private fun openActions(
+    label: String,
+    open: () -> Unit,
+) = CustomAccessibilityAction(label) {
+    open()
+    true
+}
 
 /**
  * What the pressed and the focused state of a book molecule look like, drawn over the area it
