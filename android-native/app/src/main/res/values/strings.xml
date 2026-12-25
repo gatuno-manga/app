@@ -12,4 +12,9 @@
     <string name="app_shell_tab_home">Home</string>
     <string name="app_shell_tab_library">Library</string>
     <string name="app_shell_tab_browse">Books</string>
+    <string name="app_shell_error_title">Something went wrong</string>
+    <string name="app_shell_error_message">An unexpected error occurred.</string>
+    <string name="app_shell_error_home">Go home</string>
+    <string name="app_shell_error_back">Back</string>
+    <string name="app_shell_fatal_title">The app cannot continue</string>
 </resources>

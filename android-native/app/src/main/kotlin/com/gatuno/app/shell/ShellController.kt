@@ -19,8 +19,8 @@ import com.gatuno.featureapi.route.WelcomeRoute
  * user. Back and tab switches stay here and call no navigation command.
  */
 internal class ShellController(
-    private val core: Core,
-    private val table: DestinationTable,
+    internal val core: Core,
+    internal val table: DestinationTable,
     val stacks: ShellStacks,
 ) : Navigator {
     val sweeps = ShellSweeps(stacks, table)
@@ -59,10 +59,13 @@ internal class ShellController(
 
     override fun back() {
         if (!accepting || covered) return
-        if (stacks.of(stacks.root).size > 1) {
+        val rootEntries = stacks.of(stacks.root)
+        if (rootEntries.size > 1) {
             stacks.root.popBackStack()
         } else if (stacks.of(stacks.current()).size > 1) {
             stacks.current().popBackStack()
+        } else if (stacks.needsFallback(rootEntries)) {
+            showFallback()
         }
     }
 
@@ -101,7 +104,7 @@ internal class ShellController(
         }
     }
 
-    private fun show(destination: Destination) {
+    internal fun show(destination: Destination) {
         val route = DestinationCodec.toRoute(destination)
         when (table.mounting(destination)) {
             Mounting.TAB -> showTab(destination)

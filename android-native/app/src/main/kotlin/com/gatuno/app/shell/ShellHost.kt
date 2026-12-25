@@ -15,11 +15,17 @@ import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.compose.rememberNavController
+import com.gatuno.app.R
+import com.gatuno.core.ffi.Connection
 import com.gatuno.core.ffi.Cover
+import com.gatuno.core.ffi.ErrorCode
+import com.gatuno.core.ffi.GlobalState
 import com.gatuno.core.ffi.NavigationState
 import com.gatuno.core.ffi.ServerChange
+import com.gatuno.designsystem.error.errorMessage
 import com.gatuno.featureapi.route.DestinationCodec
 
 /**
@@ -31,6 +37,8 @@ import com.gatuno.featureapi.route.DestinationCodec
  * - While the core refuses ("changing server"), no `NavHost` is in composition, because a screen's
  *   ViewModel would throw the refusal in its constructor; events are dropped, and the cover
  *   is all that shows.
+ * - The offline banner follows the global state of the app crate (#571) and nothing else; while it
+ *   reports a fatal error, the error screen covers the stack as a cover does.
  * - While [Cover.LOCKED], the stacks stay composed underneath, back is swallowed, focus and the
  *   keyboard are dropped and the content is out of focus and out of semantics.
  */
@@ -41,8 +49,10 @@ internal fun ShellHost(
     options: ShellOptions = ShellOptions(),
 ) {
     val state by deps.navigation.collectAsState(initial = null)
+    // Until the first value nothing is offline and nothing is fatal.
+    val global by deps.globalState.collectAsState(initial = null)
     DiscardingSavedState(options.dropSavedNavigation) {
-        state?.let { Shell(deps, options, it, modifier) }
+        state?.let { Shell(deps, options, it, global, modifier) }
     }
 }
 
@@ -51,11 +61,13 @@ private fun Shell(
     deps: ShellDeps,
     options: ShellOptions,
     state: NavigationState,
+    global: GlobalState?,
     modifier: Modifier = Modifier,
 ) {
     val shell = rememberShellController(deps)
     val changing = state.serverChange == ServerChange.CHANGING
-    val covered = changing || state.cover == Cover.LOCKED
+    val fatal = global?.fatal
+    val covered = changing || state.cover == Cover.LOCKED || fatal != null
     options.onReady(shell)
     shell.accepting = !changing
     shell.covered = covered
@@ -63,6 +75,11 @@ private fun Shell(
     // Back is swallowed at the top of the tree while a cover is shown. The hosts below also run
     // under a capped lifecycle, so a screen composed under the cover later has no active callback.
     BackHandler(enabled = covered) {}
+    // Back with nothing to pop shows the fallback of the app crate (`READ-R4`): one rule for every
+    // screen, whether the request comes from its arrow or from the system.
+    val rootStack by shell.stacks.root.currentBackStack
+        .collectAsState()
+    BackHandler(enabled = !covered && shell.stacks.needsFallback(rootStack)) { shell.back() }
 
     Box(modifier.fillMaxSize()) {
         if (!changing) {
@@ -70,13 +87,11 @@ private fun Shell(
             ShellEffects(shell, state)
             LifecycleCap(if (covered) Lifecycle.State.CREATED else Lifecycle.State.RESUMED) {
                 Box(Modifier.fillMaxSize().then(if (covered) Modifier.hiddenFromUser() else Modifier)) {
-                    ShellNavigation(deps, shell, state.start)
+                    ShellNavigation(deps, shell, state.start, global?.connection == Connection.OFFLINE)
                 }
             }
         }
-        if (covered) {
-            CoverSlot(if (changing) options.covers.changingServer else options.covers.locked)
-        }
+        if (covered) CoverLayer(options, state, changing, fatal)
     }
 }
 
@@ -113,4 +128,28 @@ private fun DiscardingSavedState(
             }
         }
     CompositionLocalProvider(LocalSaveableStateRegistry provides forgetting, content = content)
+}
+
+/** The screen of the fatal error state: the string of its code, never the code. */
+@Composable
+private fun FatalErrorScreen(code: ErrorCode) {
+    ShellErrorScreen(
+        title = stringResource(R.string.app_shell_fatal_title),
+        message = errorMessage(code),
+    )
+}
+
+/** The lock and the server change come before the fatal error: they hide the app first. */
+@Composable
+private fun CoverLayer(
+    options: ShellOptions,
+    state: NavigationState,
+    changing: Boolean,
+    fatal: ErrorCode?,
+) {
+    when {
+        changing -> CoverSlot(options.covers.changingServer)
+        state.cover == Cover.LOCKED -> CoverSlot(options.covers.locked)
+        fatal != null -> CoverSlot { FatalErrorScreen(fatal) }
+    }
 }

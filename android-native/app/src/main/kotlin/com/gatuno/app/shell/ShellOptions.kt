@@ -3,7 +3,9 @@ package com.gatuno.app.shell
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import com.gatuno.core.ffi.Core
+import com.gatuno.core.ffi.GlobalState
 import com.gatuno.core.ffi.NavigationState
+import com.gatuno.core.stream.globalState
 import com.gatuno.core.stream.navigationState
 import com.gatuno.featureapi.FeatureRegistry
 import kotlinx.coroutines.flow.Flow
@@ -21,7 +23,7 @@ internal class ShellCovers(
 
 /**
  * What the shell reads: the `Core`, the screens of the features, the destination table of the app
- * crate and the navigation state it watches (#551).
+ * crate and the navigation state (#551) and the global state (#571) it watches.
  */
 @Immutable
 internal data class ShellDeps(
@@ -29,6 +31,7 @@ internal data class ShellDeps(
     val registry: FeatureRegistry,
     val table: DestinationTable = RustDestinationTable,
     val navigation: Flow<NavigationState> = core.app().navigationState(),
+    val globalState: Flow<GlobalState> = core.app().globalState(),
 )
 
 /**

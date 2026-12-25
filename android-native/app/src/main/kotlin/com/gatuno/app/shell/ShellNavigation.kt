@@ -14,14 +14,19 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import com.gatuno.app.R
+import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.StartDestination
 import com.gatuno.designsystem.components.molecules.AppNavState
+import com.gatuno.designsystem.components.molecules.BannerVisibility
+import com.gatuno.designsystem.components.molecules.OfflineBanner
 import com.gatuno.designsystem.components.organisms.AppBottomNavigationBar
 import com.gatuno.designsystem.components.organisms.AppNavigationRail
 import com.gatuno.designsystem.theme.GatunoSizes
@@ -37,12 +42,13 @@ internal fun ShellNavigation(
     deps: ShellDeps,
     shell: ShellController,
     start: StartDestination,
+    offline: Boolean,
 ) {
     // Read once: a later change of the start value is applied by `finishFirstSetUp`, not by a new graph.
     val welcomeFirst = remember { start == StartDestination.WELCOME }
     val root = EntrySite(shell.stacks.root, tabIndex = null)
     val graph: NavGraphBuilder.() -> Unit = {
-        composable(TABS_ROUTE) { TabsScreen(deps, shell) }
+        composable(TABS_ROUTE) { TabsScreen(deps, shell, offline) }
         screens { entry, route -> EntryScreen(deps, shell, root, OpenedEntry(entry, route)) }
     }
     if (welcomeFirst) {
@@ -57,18 +63,24 @@ internal fun ShellNavigation(
 private fun TabsScreen(
     deps: ShellDeps,
     shell: ShellController,
+    offline: Boolean,
 ) {
+    val banner = if (offline) BannerVisibility.Visible else BannerVisibility.Hidden
     val tabs = AppNavState(deps.table.tabs().map { tabOf(it) }, shell.stacks.selected.intValue)
     val area = remember(shell) { movableContentOf { TabArea(deps, shell) } }
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (maxWidth >= GatunoSizes.breakpointMedium) {
             Row(Modifier.fillMaxSize()) {
                 AppNavigationRail(tabs, shell::selectTab)
-                Box(Modifier.weight(1f)) { area() }
+                Column(Modifier.weight(1f)) {
+                    OfflineBanner(banner)
+                    Box(Modifier.weight(1f)) { area() }
+                }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) { area() }
+                OfflineBanner(banner)
                 AppBottomNavigationBar(tabs, shell::selectTab)
             }
         }
@@ -123,6 +135,11 @@ private fun EntryScreen(
     opened: OpenedEntry,
 ) {
     val destination = opened.route?.let(DestinationCodec::toDestination)
+    if (destination == Destination.Failure) {
+        // The shell draws it itself: no feature owns the error destination.
+        ErrorDestination(shell)
+        return
+    }
     if (destination == null) {
         // Case (e): a saved entry that no longer decodes is dropped; the tab shows what is under it.
         LaunchedEffect(opened.entry.id) { shell.sweeps.dropUnconvertible(site.controller, opened.entry) }
@@ -137,4 +154,15 @@ private fun EntryScreen(
                 ?.id == opened.entry.id
     val signal = if (index != null && isTabRoot) shell.tabSignal(index) else TabReselected.None
     deps.registry.screen(destination)?.invoke(ScreenContext(deps.core, signal, shell))
+}
+
+/** `HOME-C18`: the arrow asks for back, the button opens home; the shell's rules apply to both. */
+@Composable
+private fun ErrorDestination(shell: ShellController) {
+    ShellErrorScreen(
+        title = stringResource(R.string.app_shell_error_title),
+        message = stringResource(R.string.app_shell_error_message),
+        onBack = shell::back,
+        onHome = { shell.open(Destination.Home) },
+    )
 }
