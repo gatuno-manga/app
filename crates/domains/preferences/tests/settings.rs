@@ -3,12 +3,14 @@
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::pin;
-use std::sync::Arc;
+use std::sync::{Arc, Barrier};
 use std::task::{Context, Poll, Waker};
+use std::thread::ScopedJoinHandle;
 
+use gatuno_preferences::domain::{SettingsText, SettingsTextError};
 use gatuno_preferences::{
-    BookType, DownloadNetwork, PreferencesError, SensitiveContent, Settings, SettingsFile, Theme,
-    Watch, open,
+    BookType, DownloadNetwork, FileState, PreferencesError, SecretProtected, SensitiveContent,
+    Settings, SettingsFile, Theme, Watch, open,
 };
 use gatuno_testkit::FakeSecretStore;
 use serde_json::Value;
@@ -247,4 +249,83 @@ fn a_corrupt_file_is_copied_aside_before_the_first_write_replaces_it() {
     settings.set_theme(Theme::Dark).expect("ok");
     assert_eq!(std::fs::read_to_string(&aside).expect("ok"), "{ not json");
     assert_eq!(json(&path).expect("ok")["appearance"]["theme"], "dark");
+}
+
+#[test]
+fn a_file_that_becomes_readable_is_read_again_on_demand() {
+    let dir = TempDir::new().expect("ok");
+    let path = dir.path().join("settings.json");
+    std::fs::create_dir(&path).expect("ok");
+    let settings = open(path.clone(), Arc::new(FakeSecretStore::new()));
+    let mut state = settings.file_state().subscribe();
+    assert_eq!(state.current(), FileState::Unread);
+    assert_eq!(settings.read_again(), Err(PreferencesError::FileUnreadable));
+    assert_eq!(ready(&mut state), None);
+    std::fs::remove_dir(&path).expect("ok");
+    std::fs::write(&path, r#"{"downloads":{"book":"wifi_and_mobile"}}"#).expect("ok");
+    settings.read_again().expect("ok");
+    assert_eq!(ready(&mut state), Some(FileState::Read));
+    let rule = settings.downloads().get().get(BookType::Book);
+    assert_eq!(rule, DownloadNetwork::WifiAndMobile);
+}
+
+#[test]
+fn a_missing_and_a_corrupt_file_count_as_read() {
+    let (_dir, path, settings) = fresh().expect("ok");
+    assert_eq!(settings.file_state().get(), FileState::Read);
+    std::fs::write(&path, "{ not json").expect("ok");
+    let corrupt = open(path, Arc::new(FakeSecretStore::new()));
+    assert_eq!(corrupt.file_state().get(), FileState::Read);
+}
+
+/// A settings text that keeps nothing.
+#[derive(Debug)]
+struct InMemory;
+
+impl SettingsText for InMemory {
+    fn read(&self) -> Result<Option<String>, SettingsTextError> {
+        Ok(None)
+    }
+
+    fn write(&self, _: &str) -> Result<(), SettingsTextError> {
+        Ok(())
+    }
+
+    fn set_aside(&self, _: &str) -> Result<(), SettingsTextError> {
+        Ok(())
+    }
+}
+
+/// Stores the rule of one type once every thread is at `line`.
+fn store_at(
+    line: &Barrier,
+    settings: &Settings,
+    rule: (BookType, DownloadNetwork),
+) -> Result<(), PreferencesError> {
+    line.wait();
+    settings.set_download_rule(rule.0, rule.1)
+}
+
+/// One thread for each book type, released together; answers the rules published then.
+fn all_at_once(settings: &Settings, network: DownloadNetwork) -> [DownloadNetwork; 5] {
+    let line = &Barrier::new(BookType::ALL.len());
+    std::thread::scope(|scope| {
+        let start = |each| scope.spawn(move || store_at(line, settings, (each, network)));
+        let stored = BookType::ALL.map(start).map(ScopedJoinHandle::join);
+        assert!(stored.iter().all(|end| matches!(end, Ok(Ok(())))));
+    });
+    let rules = settings.downloads().get();
+    BookType::ALL.map(|each| rules.get(each))
+}
+
+#[test]
+fn rules_of_several_types_written_at_once_are_all_published() {
+    // Many rounds: the threads must meet between a write and its publishing. In memory: with the
+    // disk between two writes they hardly ever do.
+    let secrets = SecretProtected::new(Arc::new(FakeSecretStore::new()));
+    let settings = Settings::new(Arc::new(InMemory), Arc::new(secrets));
+    let networks = [DownloadNetwork::WifiAndMobile, DownloadNetwork::WifiOnly];
+    for network in networks.into_iter().cycle().take(10_000) {
+        assert_eq!(all_at_once(&settings, network), [network; 5]);
+    }
 }

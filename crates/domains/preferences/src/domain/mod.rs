@@ -23,5 +23,6 @@ pub use crate::domain::reader::{
     TextAlignment, WordSpacing,
 };
 pub use crate::domain::values::{
-    BookType, DeviceCredential, DownloadNetwork, DownloadRules, LockMode, SensitiveContent, Theme,
+    BookType, DeviceCredential, DownloadNetwork, DownloadRules, FileState, LockMode,
+    SensitiveContent, Theme,
 };
