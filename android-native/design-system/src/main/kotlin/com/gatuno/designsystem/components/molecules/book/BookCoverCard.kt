@@ -1,0 +1,80 @@
+package com.gatuno.designsystem.components.molecules.book
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
+import com.gatuno.designsystem.components.atoms.ImageCorners
+import com.gatuno.designsystem.components.atoms.ImageStyle
+import com.gatuno.designsystem.theme.GatunoRadius
+import com.gatuno.designsystem.theme.GatunoSpacing
+import com.gatuno.designsystem.theme.LocalGatunoColors
+
+private const val TITLE_LINES = 2
+private val CellCover = ImageStyle.sized(DpSize.Unspecified, ImageCorners.Large)
+private val CoverShape = RoundedCornerShape(GatunoRadius.lg)
+
+/**
+ * `Core/Molecule/Livro/Card` Type=Cover: the cover with the type badge, and the title over a
+ * scrim on the art. The scrim fades into `color/context-menu-bg`, so the title keeps its contrast
+ * in every theme. The card is as wide as the cell it is given, 2:3; [BookMetrics.CoverOnly] is
+ * its design size for a skeleton.
+ */
+@Composable
+fun BookCoverCard(
+    book: BookSummary,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .aspectRatio(BookMetrics.COVER_ASPECT_RATIO)
+                .bookButton(bookLabel(book), interaction, onClick),
+    ) {
+        BookCover(book.cover, CellCover, Modifier.fillMaxSize(), book.blurhash)
+        BadgeCorner(book.kind)
+        ScrimTitle(book.title)
+        InteractionOverlay(interaction, CoverShape, Modifier.fillMaxSize())
+    }
+}
+
+@Composable
+private fun BoxScope.ScrimTitle(title: String) {
+    val scrim = LocalGatunoColors.current.contextMenuBg
+    Text(
+        text = title,
+        modifier =
+            Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, scrim)), CoverShape)
+                .padding(
+                    start = GatunoSpacing.sm,
+                    end = GatunoSpacing.sm,
+                    top = GatunoSpacing.x2l,
+                    bottom = GatunoSpacing.sm,
+                ),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+        maxLines = TITLE_LINES,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
