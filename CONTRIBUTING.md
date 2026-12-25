@@ -155,10 +155,65 @@ Each profile defaults to 4 GB of RAM and 4 cores. Set `AVD_RAM` (in MB) or
 applies to the profile you pass. The AVDs are created under `$ANDROID_AVD_HOME`
 (default `~/.android/avd`), because the Nix store is read-only.
 
-Only one emulator runs at a time, whatever the profile: `just emulator` refuses
+`just emulator` runs one emulator at a time, whatever the profile (see "Shared emulators for agents" below for several): it refuses
 to start while another one holds its lock or is attached to `adb`, so stop it
 with `just emulator-stop` first. Several worktrees share the machine's one
 emulator, so a tablet task and a phone task take turns.
+
+### Shared emulators for agents (lock per AVD)
+
+Four AVDs exist per machine, never more: `gatuno-phone-1`, `gatuno-phone-2`
+(Pixel 6 profile, 1170x2532 at 480 dpi) and `gatuno-tablet-1`, `gatuno-tablet-2`
+(Pixel Tablet profile, 1668x2388 at 320 dpi). They share one system image
+(Android 15, google_apis, x86_64, about 3.5 GB in the Nix store) and live in
+`~/.android/avd`; each takes about 1 GB after its first boot. Create them once
+from `nix develop .#ci-native-emulator` with the loop in the "Create" step below.
+`just avd` and `just emulator` keep working for the single `gatuno` /
+`gatuno-tablet` pair on `emulator-5554`; use the commands here when several agents
+share the machine.
+
+Budget: each emulator needs about 3 GB of RAM (`hw.ramSize=3072`) plus about 4 GB
+resident and 2 to 4 cores, so run at most TWO at once, and only with hardware
+acceleration (`ls -l /dev/kvm` must exist). Without `/dev/kvm` (a VM with no nested
+virtualization) the emulator falls back to software emulation and Android 15 does
+not finish booting in 20 minutes, so do not plan on instrumented tests there.
+
+Create (once):
+
+```sh
+nix develop .#ci-native-emulator -c bash -c '
+  export ANDROID_HOME=$EMULATOR_SDK_ROOT ANDROID_SDK_ROOT=$EMULATOR_SDK_ROOT ANDROID_AVD_HOME=$HOME/.android/avd
+  am=($EMULATOR_SDK_ROOT/cmdline-tools/*/bin/avdmanager)
+  for n in 1 2; do
+    echo no | ${am[0]} create avd --name gatuno-phone-$n  --package "$EMULATOR_SYSTEM_IMAGE" --device pixel_6
+    echo no | ${am[0]} create avd --name gatuno-tablet-$n --package "$EMULATOR_SYSTEM_IMAGE" --device pixel_tablet
+  done'   # then set hw.ramSize=3072 in each config.ini
+```
+
+Start, use, stop (NAME is one of the four AVDs, PORT an even port that is yours,
+for example 5560 phone-1, 5562 phone-2, 5564 tablet-1, 5566 tablet-2):
+
+```sh
+NAME=gatuno-phone-1; PORT=5560; SERIAL=emulator-$PORT
+exec 9>/tmp/gatuno-emulator-$NAME.lock
+flock -n 9 || { echo "$NAME is in use, pick another AVD or wait"; exit 1; }   # held until this shell exits
+export ANDROID_AVD_HOME=$HOME/.android/avd ANDROID_SDK_ROOT=$EMULATOR_SDK_ROOT ANDROID_HOME=$EMULATOR_SDK_ROOT
+setsid "$EMULATOR_SDK_ROOT/emulator/emulator" -avd $NAME -port $PORT -no-window -no-audio \
+  -gpu swiftshader_indirect -no-snapshot-save > /tmp/$NAME.log 2>&1 9>&- < /dev/null &
+echo $! > /tmp/$NAME.pid
+until [ "$(adb -s $SERIAL shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; do sleep 3; done
+ANDROID_SERIAL=$SERIAL just native-instrumented     # or adb -s $SERIAL ..., never plain adb
+# stop, by pid, only what you started
+adb -s $SERIAL emu kill; sleep 5
+p=$(cat /tmp/$NAME.pid); kill -0 $p 2>/dev/null && grep -qa qemu /proc/$p/cmdline && kill $p
+```
+
+Rules: take the lock before booting and keep it until the emulator is stopped
+(the `9>&-` keeps the emulator from inheriting it, so a crashed agent frees it);
+always pass `-s <serial>`; never `pkill`; never `./gradlew --stop`; run Gradle with
+`--no-daemon` when another agent builds in the same checkout. Check
+`ls /tmp/gatuno-emulator-*.lock` and `adb devices` before picking an AVD, and
+count running emulators: if two already run, wait.
 
 ### Against a local server
 

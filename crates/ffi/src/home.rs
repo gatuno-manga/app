@@ -1,24 +1,408 @@
 //! `UniFFI` bindings of the `gatuno-home` crate.
 //!
-//! Empty until the crate's own task fills it: records, objects and error mapping go here and
-//! in no other file.
+//! The home screen (#441): [`Home::open`] builds a [`HomeScreen`], which takes no input, loads
+//! at once and holds the four sections in one state with a stream and two commands. No record
+//! has a Boolean field and no message string crosses: a section is hidden, shown or loading, an
+//! error is a variant, and the books are the plain values a card needs. The ids are newtypes
+//! (value classes in Kotlin, ADR 0002).
+//!
+//! What the screen reads from the state (the frames of #440):
+//!
+//! - a section is drawn only when `visibility` is `Shown`; `Loading` is the skeleton of the first
+//!   load and `Hidden` draws nothing, header included (`HOME-C10`);
+//! - a failed refresh of a section that has books is `Shown` with `error` set: the retry line
+//!   (`HOME-G3`); one that failed with no book to keep is `Hidden` with `error` set;
+//! - `status` says what the page as a whole is: `Empty` is the empty view, `OfflineNothingSaved`
+//!   the offline view and `Failed` the error view, each with Retry (`HOME-C10`, `HOME-O2`);
+//! - `featured` is the first 5 books of `latest_updates` and carries no error of its own: the
+//!   one of `latest_updates` says it, for they are one request;
+//! - `latest_updates` and `recently_added` say their `sort`, for "View all".
+
+use std::sync::Arc;
+
+use gatuno_content::BookType;
+use gatuno_core::{BookId, ErrorCode};
+use gatuno_home::Screen;
+use gatuno_home::domain::{self as model};
+use tokio::sync::watch;
 
 use crate::gate::Gate;
+use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
 
 /// The `home` object, held by `Core` and returned by its accessor. It has no `UniFFI`
 /// constructor: Kotlin gets it from `Core`.
 #[derive(Debug, uniffi::Object)]
 pub struct Home {
-    _inner: gatuno_home::Home,
-    _gate: Gate,
+    inner: gatuno_home::Home,
+    gate: Gate,
 }
 
 impl Home {
     /// Builds the object over the crate's own.
-    pub(crate) const fn build(gate: Gate) -> Self {
+    pub(crate) fn build(gate: Gate, wiring: gatuno_home::Wiring) -> Self {
         Self {
-            _inner: gatuno_home::Home::build(),
-            _gate: gate,
+            inner: gatuno_home::Home::build(wiring),
+            gate,
         }
     }
 }
+
+#[uniffi::export]
+impl Home {
+    /// The screen of the home destination. It takes no input and loads on its own, so it returns
+    /// at once with the loading state; the caller closes it when the screen leaves the back
+    /// stack. A guest can open it.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn open(&self) -> Result<Arc<HomeScreen>, ErrorCode> {
+        self.gate.enter()?;
+        Ok(Arc::new(HomeScreen {
+            screen: Arc::new(self.inner.open()),
+            gate: self.gate.clone(),
+        }))
+    }
+}
+
+/// The screen object of the home. Kotlin gets it from [`Home::open`] and closes it when the
+/// screen leaves the back stack.
+#[derive(Debug, uniffi::Object)]
+pub struct HomeScreen {
+    screen: Arc<Screen>,
+    gate: Gate,
+}
+
+#[uniffi::export]
+impl HomeScreen {
+    /// The state now, so the screen has one before the first value of the stream arrives.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn state(&self) -> Result<HomeState, ErrorCode> {
+        self.gate.enter()?;
+        Ok(HomeState::from(&self.screen.state()))
+    }
+
+    /// Tells `listener` the state now and then each change, until the subscription is
+    /// cancelled (`stream.rs`).
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn subscribe_state(
+        &self,
+        listener: Arc<dyn HomeStateListener>,
+    ) -> Result<Arc<Subscription>, ErrorCode> {
+        let watched = WatchingState {
+            state: self.screen.watch(),
+        };
+        self.gate.subscribe(watched, StateSink(listener))
+    }
+
+    /// Loads every section again, silently: the books shown stay until the new ones arrive. A
+    /// load in flight that reads the server is joined.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn reload(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.reload();
+        Ok(())
+    }
+
+    /// Loads again what failed: a section with an error, or the page that is offline or failed.
+    /// The first request of the load is the probe of the server, so while it does not answer the
+    /// state stays as it is. The home also reloads on its own when the server answers again.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn retry(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.retry();
+        Ok(())
+    }
+
+    /// Ends the loads and the watches of the screen; every later command does nothing. Not named
+    /// `close`: that would collide with `close()` of the generated `Disposable` in Kotlin.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn finish(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.close();
+        Ok(())
+    }
+}
+
+/// What a card of the home needs of a book.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct HomeBook {
+    /// The id.
+    pub book_id: BookId,
+    /// The title.
+    pub title: String,
+    /// The description, which the featured slide shows.
+    pub description: Option<String>,
+    /// The URL of the cover.
+    pub cover: Option<String>,
+    /// The kind of book.
+    pub book_type: Option<HomeBookType>,
+    /// How many chapters the book has.
+    pub total_chapters: Option<u32>,
+}
+
+/// The kind of a book.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum HomeBookType {
+    /// A Japanese comic.
+    Manga,
+    /// A Korean comic.
+    Manhwa,
+    /// A Chinese comic.
+    Manhua,
+    /// A text book.
+    Book,
+    /// Anything else.
+    Other,
+}
+
+impl From<BookType> for HomeBookType {
+    fn from(book_type: BookType) -> Self {
+        match book_type {
+            BookType::Manga => Self::Manga,
+            BookType::Manhwa => Self::Manhwa,
+            BookType::Manhua => Self::Manhua,
+            BookType::Book => Self::Book,
+            BookType::Other => Self::Other,
+        }
+    }
+}
+
+impl From<&model::HomeBook> for HomeBook {
+    fn from(book: &model::HomeBook) -> Self {
+        Self {
+            book_id: book.book_id.clone(),
+            title: book.title.clone(),
+            description: book.description.clone(),
+            cover: book.cover.clone(),
+            book_type: book.book_type.map(HomeBookType::from),
+            total_chapters: book.total_chapters,
+        }
+    }
+}
+
+/// The field a section is ordered by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum HomeSortField {
+    /// When the server last changed the book.
+    UpdatedAt,
+    /// When the server first saw the book.
+    CreatedAt,
+}
+
+/// The direction of a sort.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum HomeSortDirection {
+    /// Smallest first.
+    Ascending,
+    /// Largest first: the newest.
+    Descending,
+}
+
+/// How a section is ordered: "View all" opens the books list sorted the same way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct HomeSort {
+    /// The field.
+    pub field: HomeSortField,
+    /// The direction.
+    pub direction: HomeSortDirection,
+}
+
+impl From<model::Sort> for HomeSort {
+    fn from(sort: model::Sort) -> Self {
+        let field = match sort.field {
+            model::SortField::UpdatedAt => HomeSortField::UpdatedAt,
+            model::SortField::CreatedAt => HomeSortField::CreatedAt,
+        };
+        let direction = match sort.direction {
+            model::SortDirection::Ascending => HomeSortDirection::Ascending,
+            model::SortDirection::Descending => HomeSortDirection::Descending,
+        };
+        Self { field, direction }
+    }
+}
+
+/// What a section shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum HomeVisibility {
+    /// The first load has not ended: skeletons.
+    Loading,
+    /// It has books.
+    Shown,
+    /// It has no book and is not loading: nothing is drawn, header included.
+    Hidden,
+}
+
+impl From<model::Visibility> for HomeVisibility {
+    fn from(visibility: model::Visibility) -> Self {
+        match visibility {
+            model::Visibility::Loading => Self::Loading,
+            model::Visibility::Shown => Self::Shown,
+            model::Visibility::Hidden => Self::Hidden,
+        }
+    }
+}
+
+/// Why the last load of a section failed. The books it had are kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum HomeSectionError {
+    /// The server does not answer and nothing is saved to answer from.
+    Offline,
+    /// Any other failure, with its shared code.
+    Failed {
+        /// The code.
+        code: ErrorCode,
+    },
+}
+
+impl From<model::SectionError> for HomeSectionError {
+    fn from(error: model::SectionError) -> Self {
+        match error {
+            model::SectionError::Offline => Self::Offline,
+            model::SectionError::Failed(code) => Self::Failed { code },
+        }
+    }
+}
+
+/// One section of the home.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct HomeSection {
+    /// Whether it is loading, shown or hidden.
+    pub visibility: HomeVisibility,
+    /// The books, in order.
+    pub books: Vec<HomeBook>,
+    /// Why the last load failed, until a load ends well.
+    pub error: Option<HomeSectionError>,
+    /// How the section is ordered, when it is a sort of the book list.
+    pub sort: Option<HomeSort>,
+}
+
+impl From<&model::Section> for HomeSection {
+    fn from(section: &model::Section) -> Self {
+        Self {
+            visibility: section.visibility.into(),
+            books: section.books.iter().map(HomeBook::from).collect(),
+            error: section.error.map(HomeSectionError::from),
+            sort: section.sort.map(HomeSort::from),
+        }
+    }
+}
+
+/// What the page as a whole says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum HomeStatus {
+    /// Latest updates or recently added has not ended its first load.
+    Loading,
+    /// There is something to show.
+    Ready,
+    /// The server answered and has no book, and the person has none to continue.
+    Empty,
+    /// The server does not answer and neither list has anything saved.
+    OfflineNothingSaved,
+    /// A list failed with nothing to keep, for a reason other than the server not answering.
+    Failed {
+        /// The code.
+        code: ErrorCode,
+    },
+}
+
+impl From<model::Status> for HomeStatus {
+    fn from(status: model::Status) -> Self {
+        match status {
+            model::Status::Loading => Self::Loading,
+            model::Status::Ready => Self::Ready,
+            model::Status::Empty => Self::Empty,
+            model::Status::OfflineNothingSaved => Self::OfflineNothingSaved,
+            model::Status::Failed(code) => Self::Failed { code },
+        }
+    }
+}
+
+/// The state of the home screen.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct HomeState {
+    /// The first 5 books of latest updates, for the carousel.
+    pub featured: HomeSection,
+    /// The 12 most recently updated books.
+    pub latest_updates: HomeSection,
+    /// The 12 most recently added books.
+    pub recently_added: HomeSection,
+    /// The books the signed-in user is reading; hidden for a guest.
+    pub continue_reading: HomeSection,
+    /// What the page says.
+    pub status: HomeStatus,
+}
+
+impl From<&model::State> for HomeState {
+    fn from(state: &model::State) -> Self {
+        Self {
+            featured: HomeSection::from(&state.featured),
+            latest_updates: HomeSection::from(&state.latest_updates),
+            recently_added: HomeSection::from(&state.recently_added),
+            continue_reading: HomeSection::from(&state.continue_reading),
+            status: state.status.into(),
+        }
+    }
+}
+
+/// Who is told the state of the screen. A call returns at once and never calls the accessor of
+/// `Core`.
+#[uniffi::export(with_foreign)]
+pub trait HomeStateListener: Send + Sync + std::fmt::Debug {
+    /// The state: the current one first, then each change.
+    fn value(&self, state: HomeState) -> Result<(), ListenerFailure>;
+    /// The screen is gone: no state follows.
+    fn closed(&self) -> Result<(), ListenerFailure>;
+}
+
+/// The bridge's listener over the interface Kotlin implements.
+struct StateSink(Arc<dyn HomeStateListener>);
+
+impl Listener for StateSink {
+    type Value = HomeState;
+
+    fn value(&self, value: Self::Value) -> Result<(), ListenerFailure> {
+        self.0.value(value)
+    }
+
+    fn closed(&self) -> Result<(), ListenerFailure> {
+        self.0.closed()
+    }
+}
+
+/// The state as one subscription watches it.
+struct WatchingState {
+    state: watch::Receiver<model::State>,
+}
+
+impl Watched for WatchingState {
+    type Value = HomeState;
+
+    fn current(&self) -> HomeState {
+        HomeState::from(&*self.state.borrow())
+    }
+
+    async fn changed(&mut self) -> Option<HomeState> {
+        self.state.changed().await.ok()?;
+        Some(HomeState::from(&*self.state.borrow_and_update()))
+    }
+}
+
+#[cfg(test)]
+#[path = "home_tests.rs"]
+mod screen_tests;

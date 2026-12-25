@@ -1,0 +1,75 @@
+//! The ports of the screen. `adapters` implements them over `content`, `progress`, `session`
+//! and `http`; the crate keeps no copy of what they read.
+
+use std::fmt;
+use std::future::Future;
+use std::pin::Pin;
+
+use gatuno_content::{ContentError, Loaded, SensitiveContent};
+use gatuno_core::BookId;
+use gatuno_progress::{ProgressError, UserKey};
+
+use crate::domain::{HomeBook, Sort};
+
+/// The future an async port call returns.
+pub type PortFuture<'port, T> = Pin<Box<dyn Future<Output = T> + Send + 'port>>;
+
+/// A value that tells when it changes.
+pub trait Watching<T>: Send + fmt::Debug {
+    /// The value now.
+    fn current(&self) -> T;
+
+    /// Waits for the next change and gives the value then; `None` when the source is gone.
+    fn changed(&mut self) -> PortFuture<'_, Option<T>>;
+}
+
+/// A boxed [`Watching`].
+pub type Watcher<T> = Box<dyn Watching<T>>;
+
+/// Whether the server answers: the reachability of `http`, which the crate watches itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Reach {
+    /// The server answers, or nothing has disproved it yet.
+    Reachable,
+    /// The server does not answer.
+    Unreachable,
+}
+
+/// The books of `content`, with its read-through and its sensitive-content rule.
+pub trait Library: Send + Sync + fmt::Debug {
+    /// The first [`crate::domain::SECTION_BOOKS`] books in `sort` order, read network first.
+    /// They arrive filtered by the sensitive-content rule of `content`.
+    fn books(&self, sort: Sort) -> PortFuture<'_, Result<Loaded<Vec<HomeBook>>, ContentError>>;
+
+    /// A book of continue reading, exempt from the sensitive-content rule: the copy on this
+    /// device, else the server. `None` when it is not saved and cannot be had.
+    fn book<'port>(&'port self, book: &'port BookId) -> PortFuture<'port, Option<HomeBook>>;
+
+    /// The sensitive-content setting, which the three lists follow.
+    fn watch_sensitive(&self) -> Watcher<SensitiveContent>;
+}
+
+/// The recent progress of `progress`.
+pub trait Recents: Send + Sync + fmt::Debug {
+    /// Up to [`crate::domain::CONTINUE_BOOKS`] books of `user`, the most recent first; none for
+    /// a guest.
+    fn recent<'port>(
+        &'port self,
+        user: &'port UserKey,
+    ) -> PortFuture<'port, Result<Vec<BookId>, ProgressError>>;
+}
+
+/// Who is signed in, as `session` knows it.
+pub trait Accounts: Send + Sync + fmt::Debug {
+    /// The user now.
+    fn current(&self) -> UserKey;
+
+    /// A watcher of the user. A change that happens after it is made is seen by it.
+    fn watch(&self) -> Watcher<UserKey>;
+}
+
+/// The reachability of the server.
+pub trait ServerReach: Send + Sync + fmt::Debug {
+    /// A watcher of the value. A change that happens after it is made is seen by it.
+    fn watch(&self) -> Watcher<Reach>;
+}
