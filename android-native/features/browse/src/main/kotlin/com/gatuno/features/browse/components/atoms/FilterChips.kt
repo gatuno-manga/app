@@ -37,6 +37,9 @@ import com.gatuno.features.browse.components.BrowseIcons
 
 private val Target = 48.dp
 private val ChipHeight = 30.dp
+
+/** Inside [ChipHeight] at font scale 1.0; it keeps a larger text off the border. */
+private val ChipPaddingVertical = GatunoSpacing.xs
 private val GlyphSize = 12.dp
 
 /**
@@ -149,7 +152,7 @@ private fun ChipBody(
     // An applied value is a pill, and an option is not.
     val shape = RoundedCornerShape(if (trailing != null) GatunoRadius.pill else GatunoRadius.md)
     Row(
-        modifier = Modifier.chipSurface(colors, shape).padding(horizontal = GatunoSpacing.md),
+        modifier = Modifier.chipSurface(colors, shape).padding(GatunoSpacing.md, ChipPaddingVertical),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.sm),
     ) {

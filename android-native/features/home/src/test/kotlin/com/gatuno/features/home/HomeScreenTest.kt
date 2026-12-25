@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.down
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -172,6 +173,30 @@ class HomeScreenTest {
             ).map { Destination.Browse(LaunchIntent(null, it)) }
         assertEquals(expected, fixture.navigator.opened)
     }
+
+    /** A screen reader reads every node inside the button, so the label must not be one beside the name. */
+    private fun assertViewAllIsSpokenOnce(
+        label: String,
+        name: String,
+    ) {
+        assertEquals(label, text(R.string.home_home_view_all))
+        HomeFixture().show(rule)
+
+        scrollTo(button(name)).assertExists()
+
+        val inside = hasAnyAncestor(hasClickAction() and hasAnyDescendant(hasContentDescription(name)))
+        rule.onAllNodes(inside and hasContentDescription(name), useUnmergedTree = true).assertCountEquals(1)
+        rule.onAllNodes(inside and hasText(label, substring = true), useUnmergedTree = true).assertCountEquals(0)
+        rule.onNode(button(name)).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
+    }
+
+    @Test
+    fun `View all is spoken once with its section`() = assertViewAllIsSpokenOnce("View all", "View all, Latest Updates")
+
+    @Test
+    @Config(qualifiers = "+pt")
+    fun `View all is spoken once with its section in Portuguese`() =
+        assertViewAllIsSpokenOnce("Ver tudo", "Ver tudo, " + text(R.string.home_home_latest_updates_title))
 
     @Test
     fun `continue reading has no View all`() {
