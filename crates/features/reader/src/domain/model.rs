@@ -72,8 +72,8 @@ impl LinkTarget {
 /// `\`, no `..` segment (also as `%2e%2e` or `..;x`), and no percent escape of `.`, `/`, `\`,
 /// `:`, `%` or a control character. Other escapes, such as `%20`, stay legal.
 ///
-/// The value is an opaque URL relative to the chapter base. A resolver resolves it as a URL
-/// against that base through the Rust HTTP client only, and never decodes it into a path, never
+/// The value is an opaque URL relative to the chapter base, `<server>/chapters/<chapter id>/`
+/// (#785). A resolver resolves it as a URL against that base through the Rust HTTP client only, and never decodes it into a path, never
 /// opens it as a file and never hands it to a platform URL parser or a default image loader.
 /// The renderer never fetches it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -158,6 +158,25 @@ impl Document {
     #[must_use]
     pub fn depth(&self) -> usize {
         blocks_depth(&self.blocks)
+    }
+
+    /// Whether the chapter shows an image from `source`.
+    #[must_use]
+    pub fn shows(&self, source: &ImageSource) -> bool {
+        blocks_show(&self.blocks, source)
+    }
+}
+
+fn blocks_show(blocks: &[Block], wanted: &ImageSource) -> bool {
+    blocks.iter().any(|block| block_shows(block, wanted))
+}
+
+fn block_shows(block: &Block, wanted: &ImageSource) -> bool {
+    match block {
+        Block::Image { source, .. } => source == wanted,
+        Block::List { items, .. } => items.iter().any(|item| blocks_show(item, wanted)),
+        Block::Quote { blocks } => blocks_show(blocks, wanted),
+        Block::Heading { .. } | Block::Paragraph { .. } | Block::Code { .. } | Block::Rule => false,
     }
 }
 

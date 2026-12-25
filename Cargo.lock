@@ -1459,6 +1459,7 @@ dependencies = [
  "gatuno-downloads",
  "gatuno-http",
  "gatuno-images",
+ "gatuno-logging",
  "gatuno-preferences",
  "gatuno-progress",
  "gatuno-session",
@@ -1473,6 +1474,7 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]

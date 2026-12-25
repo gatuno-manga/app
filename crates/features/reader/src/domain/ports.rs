@@ -8,7 +8,7 @@ use std::pin::Pin;
 use gatuno_content::{ContentError, DocumentFormat, Loaded, Manifest};
 use gatuno_core::{ChapterId, ErrorCode};
 
-use crate::domain::{Document, ParseError, TextFormat};
+use crate::domain::{Document, ImageSource, ParseError, TextFormat};
 
 use crate::domain::offline::{Held, Reach};
 
@@ -75,6 +75,13 @@ pub struct PageRequest {
     pub resource_id: String,
     /// Where the page is: a path of the server or a full URL.
     pub source: String,
+}
+
+/// Where an image of a text chapter is, from the reference the chapter wrote (#785).
+pub trait ImageAddresses: Send + Sync + fmt::Debug {
+    /// The request for `source`, written in the text of `chapter`: a full URL, resolved as a URL
+    /// and never decoded. `None` when there is no server, or the reference is not one to fetch.
+    fn address(&self, chapter: &ChapterId, source: &ImageSource) -> Option<PageRequest>;
 }
 
 /// Why the page cache gave no file.

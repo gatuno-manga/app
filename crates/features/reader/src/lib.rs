@@ -33,6 +33,14 @@
 //! checked against the first bytes of the format, read only while the server answers). A file
 //! gone when it is answered is fetched once more, then fails (decision 47).
 //!
+//! # Images of a text chapter (#785)
+//!
+//! [`Screen::image`] gives the file of an image the text shows. The reference is resolved as a
+//! URL against `<server>/chapters/<chapter id>/` ([`adapters::image_url`]), never decoded and
+//! never a path, and fetched through the page cache like an online page: 20 MiB at most, an
+//! image content type, credentials only on the server origin, none while the server does not
+//! answer. A reference the open chapter does not show is refused before any request.
+//!
 //! # Progress (#582)
 //!
 //! The session reports what is read to `progress` under the scope that `progress` hands out
@@ -62,7 +70,7 @@ use tokio::runtime::Handle;
 
 use crate::adapters::{
     ContentManifests, DiskDocuments, DiskPages, HttpReach, ParsedText, ReadingDownloads,
-    StoredReports,
+    ServerAddresses, StoredReports,
 };
 use crate::application::{Ports, Screen, Start};
 
@@ -101,6 +109,7 @@ impl Reader {
             downloads: Arc::new(ReadingDownloads::new(wiring.reading)),
             manifests: Arc::new(ContentManifests::new(wiring.content)),
             pages: Arc::new(DiskPages::new(wiring.images)),
+            images: Arc::new(ServerAddresses::new(Arc::clone(&wiring.http))),
             documents: Arc::new(DiskDocuments::new(
                 Arc::clone(&wiring.http),
                 wiring.documents,

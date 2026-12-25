@@ -448,6 +448,43 @@ impl ReaderScreen {
         self.gate.run_cancellable(command).await
     }
 
+    /// The file of the image that the text of the open chapter shows from `reference`, one of
+    /// the image blocks of its document. Rust resolves the reference and fetches it: Kotlin never
+    /// parses it. The answer is the path the image atom hands to its decoder and never one Kotlin
+    /// opens for any other use. Cancelling the call stops a download no other call waits for.
+    ///
+    /// # Errors
+    ///
+    /// [`ReaderPageError`]; `OutOfRange` when the open chapter shows no such image.
+    pub async fn image_file(&self, reference: ImageSource) -> Result<String, ReaderPageError> {
+        let command = image_of(Arc::clone(&self.screen), reference);
+        self.gate.run_cancellable(command).await
+    }
+
+    /// The file of an image of the text was gone when the decoder opened it: the next request
+    /// for the image downloads it again, once.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub async fn report_image_missing(&self, reference: ImageSource) -> Result<(), ErrorCode> {
+        let screen = Arc::clone(&self.screen);
+        let report = move || screen.report_image_missing(&reference);
+        self.gate.run(off_the_workers(report)).await
+    }
+
+    /// The file of an image of the text was there but did not decode: the next request for the
+    /// image downloads it again, once.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub async fn report_image_undecodable(&self, reference: ImageSource) -> Result<(), ErrorCode> {
+        let screen = Arc::clone(&self.screen);
+        let report = move || screen.report_image_undecodable(&reference);
+        self.gate.run(off_the_workers(report)).await
+    }
+
     /// The file of the document of the open chapter (PDF or EPUB), from the download or the
     /// document cache. It is the path the document renderer opens and never one Kotlin opens
     /// for any other use. Cancelling the call stops a download no other call waits for.
@@ -559,6 +596,17 @@ impl ReaderScreen {
 
 async fn file_of(screen: Arc<Screen>, position: u32) -> Result<String, ReaderPageError> {
     let file = screen.page(position).await?;
+    Ok(file.to_string_lossy().into_owned())
+}
+
+/// Runs a report off the async workers: it deletes a row and a file.
+async fn off_the_workers(report: impl FnOnce() + Send + 'static) -> Result<(), ErrorCode> {
+    let done = tokio::task::spawn_blocking(report).await;
+    done.map_err(|_| ErrorCode::Transient)
+}
+
+async fn image_of(screen: Arc<Screen>, reference: ImageSource) -> Result<String, ReaderPageError> {
+    let file = screen.image(&reference).await?;
     Ok(file.to_string_lossy().into_owned())
 }
 
@@ -846,7 +894,7 @@ pub enum ReaderState {
 /// Why a page has no file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, uniffi::Error)]
 pub enum ReaderPageError {
-    /// The chapter has no page at that position.
+    /// The chapter has no page at that position, or its text shows no such image.
     #[error("no such page")]
     OutOfRange,
     /// No chapter is open.
