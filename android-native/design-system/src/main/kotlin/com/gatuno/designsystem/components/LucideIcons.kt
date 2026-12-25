@@ -157,12 +157,31 @@ internal val PencilIcon: ImageVector =
         "m15 5 4 4",
     )
 
-/** Lucide `smartphone` (ISC), for the camera of the device: the Figma set has no camera. */
+/** Lucide `smartphone` (ISC), for another app of the device, and for its camera: the Figma set has no camera. */
 internal val SmartphoneIcon: ImageVector =
     lucide(
         "Smartphone",
         "M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z",
         "M12 18h.01",
+    )
+
+/** Lucide `copy` (ISC). */
+internal val CopyIcon: ImageVector =
+    lucide(
+        "Copy",
+        "M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z",
+        "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2",
+    )
+
+/** Lucide `share-2` (ISC). */
+internal val ShareIcon: ImageVector =
+    lucide(
+        "Share",
+        "M21 5a3 3 0 1 1-6 0a3 3 0 0 1 6 0z",
+        "M9 12a3 3 0 1 1-6 0a3 3 0 0 1 6 0z",
+        "M21 19a3 3 0 1 1-6 0a3 3 0 0 1 6 0z",
+        "M8.59 13.51l6.83 3.98",
+        "M15.41 6.51l-6.82 3.98",
     )
 
 /** The Lucide glyphs a feature gives to a button of the design system. */
@@ -171,6 +190,9 @@ object ActionIcons {
     val Edit: ImageVector get() = PencilIcon
     val Gallery: ImageVector get() = ImageIcon
     val Camera: ImageVector get() = SmartphoneIcon
+    val OpenApp: ImageVector get() = SmartphoneIcon
+    val Copy: ImageVector get() = CopyIcon
+    val Share: ImageVector get() = ShareIcon
 }
 
 /** The Lucide glyph that stands for a person: a guest, or a user with no photo. */

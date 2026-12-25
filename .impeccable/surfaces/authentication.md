@@ -257,7 +257,7 @@ The challenge strings exist in the module (`authentication_mfa_*`). The settings
 | `mfaBackupCodesTitle`, `mfaBackupCodesWarning` | Save your backup codes; Each code works once if you lose access to your authenticator. They will not be shown again. | Guarde seus códigos de backup; Cada código funciona uma vez caso você perca o acesso ao autenticador. Eles não serão exibidos novamente. |
 | `mfaShareCodes`, `mfaCopyCodes`, `mfaSavedConfirm`, `mfaDoneButton` | Save or share, Copy all, I saved these codes, Done | Salvar ou compartilhar, Copiar todos, Eu guardei estes códigos, Concluir |
 | `mfaCopied`, `mfaNoAuthenticatorApp`, `mfaSaveCodesFirst` (SnackBars) | Copied; Could not open an authenticator app. Copy the secret and add it manually.; Save your backup codes before leaving this screen. | Copiado; Não foi possível abrir um aplicativo autenticador. Copie o segredo e adicione manualmente.; Guarde seus códigos de backup antes de sair desta tela. |
-| `mfaReconfigureTitle`, `mfaReconfigureWarning`, `mfaDisableTitle`, `mfaDisableDescription` (dialogs) | unchanged | unchanged |
+| `mfaReconfigureTitle`, `mfaReconfigureWarning`, `mfaDisableTitle`, `mfaDisableDescription` (dialogs) | unchanged, and the reconfigure warning adds (#412): Two-factor authentication stays off until you confirm a code from the new set-up. | unchanged, e o aviso acrescenta (#412): A autenticação em dois fatores fica desativada até você confirmar um código da nova configuração. |
 | load failed, `App/Molecule/Vista de erro` and `Vista offline` | Something went wrong. Please try again. / You are offline; Could not reach the server. Check your connection.; Try again | Algo deu errado. Tente novamente. / Você está offline; Não foi possível acessar o servidor. Verifique sua conexão.; Tentar novamente |
 
 At 342 dp the description of the challenge takes two lines, the off status line two, the backup-codes title two and the two longer SnackBars two; at 432 dp the status line and the title take one.
@@ -279,6 +279,7 @@ At 342 dp the description of the challenge takes two lines, the off status line 
 #### Open
 - The expanded frames keep the list's back arrow and the list beside the backup codes. Keeping the person on the codes until they confirm (blocking the list rows and back) is behaviour for #412 and the list-detail layout of #594; the frames do not decide it.
 - No QR code: #411 returns the secret and the link only. On a tablet a QR code would help someone whose authenticator is on a phone; not drawn.
-- "Copiado" is shown by the app only below Android 13, where the system shows no confirmation of its own; the copied secret and codes should be marked sensitive on the clipboard.
+- Texts added by #412 for states not drawn: no answer to a code, a set-up whose confirmation is in doubt, backup codes nobody saw, and back held while a code is confirmed.
+- "Copiado" is not shown (#412): the app runs on Android 14 and later, where the system shows a confirmation of its own; the copied secret and codes are marked sensitive on the clipboard.
 - The page and the set-up button use `smartphone` until the library has `shield` and `external-link` (#386).
 - Component gaps found while drawing are on #386 (see "MFA states (#410)" in DESIGN.md).

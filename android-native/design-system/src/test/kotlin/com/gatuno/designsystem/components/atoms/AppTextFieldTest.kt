@@ -12,6 +12,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import com.gatuno.designsystem.R
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
@@ -111,5 +113,18 @@ class AppTextFieldTest {
         val drawn = SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("\u2022".repeat(6)))
         rule.onNode(drawn).assertIsNotEnabled()
         rule.onNodeWithContentDescription(stringRes(R.string.common_show_password)).assertIsNotEnabled()
+    }
+
+    @Test
+    fun a_caller_that_owns_the_selection_gets_the_text_replaced() {
+        var value by mutableStateOf(TextFieldValue("123456", TextRange(0, 6)))
+        rule.setContent {
+            GatunoTheme(ThemeChoice.Light, false) {
+                AppTextField(value, { value = it }, "Code", options = TextFieldOptions(errorText = "Wrong"))
+            }
+        }
+        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Error, "Wrong")).performTextInput("9")
+        assertEquals("9", value.text)
+        assertEquals(TextRange(1), value.selection)
     }
 }
