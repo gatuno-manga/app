@@ -6,8 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use gatuno_core::{Generation, RequestScope, UserId};
-use gatuno_testkit::block_on;
-use tokio::runtime::Handle;
+use tokio::runtime::{Builder, Handle};
 use tokio::sync::Notify;
 
 use crate::application::{Hub, ListScreen, Ports};
@@ -106,11 +105,12 @@ fn a_list_emptied_for_a_user_who_is_gone_again_loads_again() {
         accounts: Arc::new(flicker.clone()),
         hub: Arc::new(Hub::new(Arc::default())),
     };
-    let seen = block_on(async {
+    let runtime = Builder::new_current_thread().enable_time().build().unwrap();
+    let seen = runtime.block_on(async {
         let list = ListScreen::open(&ports, &Handle::current());
         let first = shown(&list, (&requests, 1)).await;
         flicker.0.notify_one();
         (first, shown(&list, (&requests, 2)).await)
     });
-    assert_eq!(seen.unwrap(), (true, true));
+    assert_eq!(seen, (true, true));
 }
