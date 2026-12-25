@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gatuno.designsystem.components.organisms.AppTopBar
 import com.gatuno.designsystem.components.organisms.BackAction
@@ -95,13 +96,17 @@ internal fun SubPage(
     }
 }
 
-/** Below this height the keyboard leaves room for one field, and the heading of the pane gives way to it. */
+/**
+ * Below this height the heading of the pane is one line, because with a large font it would take the
+ * room of the content, and it gives way to the keyboard, which leaves room for one field.
+ */
 private val ShortWindow = 480.dp
 
 @Composable
-private fun typingInShortWindow(): Boolean =
-    LocalWindowInfo.current.containerDpSize.height < ShortWindow &&
-        WindowInsets.ime.getBottom(LocalDensity.current) > 0
+private fun inShortWindow(): Boolean = LocalWindowInfo.current.containerDpSize.height < ShortWindow
+
+@Composable
+private fun typingInShortWindow(): Boolean = inShortWindow() && WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
 /**
  * Room for the keyboard and the gesture bar. The shell can have its own bar under the page, so the
@@ -134,6 +139,8 @@ private fun PaneHeading(text: String) {
             Modifier
                 .padding(start = GatunoSpacing.x2l, end = GatunoSpacing.x2l, top = GatunoSpacing.x2l)
                 .semantics { heading() },
+        overflow = TextOverflow.Ellipsis,
+        maxLines = if (inShortWindow()) 1 else Int.MAX_VALUE,
         style = MaterialTheme.typography.titleLarge,
     )
 }

@@ -8,13 +8,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -29,21 +28,17 @@ import com.gatuno.features.authentication.components.molecules.CodeInput
 import com.gatuno.features.authentication.components.organisms.DisableQuestion
 import com.gatuno.features.authentication.components.organisms.FormAction
 import com.gatuno.features.authentication.components.organisms.Question
-import com.gatuno.features.authentication.components.organisms.QuestionBody
-import com.gatuno.features.authentication.components.organisms.ScrolledButtons
+import com.gatuno.features.authentication.components.organisms.ShortQuestionBody
 import com.gatuno.features.authentication.components.templates.FormParts
 import com.gatuno.testing.fakes.mfaSettings
 import com.gatuno.testing.stringRes
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import com.gatuno.designsystem.R as DesignR
-
-private const val BODY = "body"
 
 /**
  * The disable dialog in the height a keyboard leaves it in landscape. Its body is shown without the
@@ -64,18 +59,17 @@ class ShortDialogTest {
     private fun Dialog() {
         val parts = remember { FormParts() }
         val confirm = FormAction(stringRes(R.string.authentication_mfa_disable_button)) { sent++ }
-        QuestionBody(parts) {
+        ShortQuestionBody(Question(confirm, AppTextButtonTone.Danger, { cancelled++ }, parts)) {
             DisableQuestion(page, CodeInput(TypedCode(), { sent++ }, {}), parts)
-            ScrolledButtons(Question(confirm, AppTextButtonTone.Danger, { cancelled++ }, parts))
         }
     }
 
     @Test
     fun `the field shows when the keyboard opens, and its error and the buttons are scrolled to`() {
         rule.setContent {
-            GatunoTheme(ThemeChoice.Light, false) { Box(Modifier.size(300.dp, height).testTag(BODY)) { Dialog() } }
+            GatunoTheme(ThemeChoice.Light, false) { Box(Modifier.size(560.dp, height)) { Dialog() } }
         }
-        rule.runOnIdle { height = 100.dp }
+        rule.runOnIdle { height = 116.dp }
         rule.waitForIdle()
         rule.onNode(field(CODE_LABEL)).assertIsFocused()
         assertFieldInView()
@@ -94,10 +88,9 @@ class ShortDialogTest {
         assertEquals(1 to 1, sent to cancelled)
     }
 
-    /** The middle of the field, where the code is, is in the body. */
+    /** The whole field shows, with the line the code is typed on: nothing of it is cut. */
     private fun assertFieldInView() {
-        val body = rule.onNodeWithTag(BODY).getBoundsInRoot()
-        val field = rule.onNode(field(CODE_LABEL)).assertIsDisplayed().getBoundsInRoot()
-        assertTrue("$field in $body", field.bottom > body.top + 40.dp && field.top < body.bottom - 40.dp)
+        val field = rule.onNode(field(CODE_LABEL)).assertIsDisplayed()
+        assertEquals(field.getUnclippedBoundsInRoot(), field.getBoundsInRoot())
     }
 }

@@ -33,6 +33,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.lifecycle.Lifecycle
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ErrorCode
@@ -53,6 +54,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import com.gatuno.designsystem.R as DesignR
 
 private val TITLE = R.string.authentication_mfa_title
@@ -471,6 +473,19 @@ class MfaSettingsScreenTest {
         rule.onAllNodes(heading).assertCountEquals(1)
         systemBack()
         rule.onNodeWithText(stringRes(R.string.authentication_mfa_save_codes_first)).assertExists()
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // the other mode has no width of a letter
+    @Config(qualifiers = "pt-w320dp-h390dp", fontScale = 2f)
+    fun `in a pane of a short window the heading is one line, so a large font leaves room for the content`() {
+        fixture.pane = PanePlacement.DetailPane
+        show(enabled)
+
+        rule.onNodeWithText(stringRes(TITLE)).assert(heading)
+        val title = rule.onNodeWithText(stringRes(TITLE)).getBoundsInRoot()
+        assertTrue("$title", title.height < 100.dp)
+        rule.onNode(button(DISABLE)).performScrollTo().assertIsDisplayed()
     }
 
     @Test
