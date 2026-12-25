@@ -27,6 +27,7 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.createGraph
 import com.gatuno.app.R
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.StartDestination
@@ -54,15 +55,22 @@ internal fun ShellNavigation(
     // Read once: a later change of the start value is applied by `finishFirstSetUp`, not by a new graph.
     val welcomeFirst = remember { start == StartDestination.WELCOME }
     val root = EntrySite(shell.stacks.root, tabIndex = null)
-    val graph: NavGraphBuilder.() -> Unit = {
+    val builder: NavGraphBuilder.() -> Unit = {
         composable(TABS_ROUTE) { TabsScreen(deps, shell, offline) }
         screens { entry, route -> EntryScreen(deps, shell, root, OpenedEntry(entry, route)) }
     }
-    if (welcomeFirst) {
-        NavHost(shell.stacks.root, WelcomeRoute, Modifier.fillMaxSize(), builder = graph)
-    } else {
-        NavHost(shell.stacks.root, TABS_ROUTE, Modifier.fillMaxSize(), builder = graph)
-    }
+    val controller = shell.stacks.root
+    val graph =
+        remember(controller, builder) {
+            if (welcomeFirst) {
+                controller.createGraph(WelcomeRoute, builder = builder)
+            } else {
+                controller.createGraph(TABS_ROUTE, builder = builder)
+            }
+        }
+    // One call for both starts: the saved state of every screen is stored under a key made from the
+    // place of this call, and a recreation after the first set-up starts on the other value (#817).
+    NavHost(controller, graph, Modifier.fillMaxSize())
 }
 
 /** The bottom bar below 600 dp, the rail from there; the tab area is the same composition in both. */
