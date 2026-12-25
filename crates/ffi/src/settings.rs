@@ -1,5 +1,8 @@
 //! `UniFFI` bindings of the `gatuno-settings` crate.
 //!
+//! Records, objects and error mapping go here and in no other file: the settings hub, the page of
+//! the download rules and, at the end, the diagnostics of the about page (#425).
+//!
 //! The settings hub (#421): [`Settings::open_hub`] builds a [`SettingsHubScreen`], which takes no
 //! input. The hub (#575) and its Appearance and Reading pages (#576) each open one; they show
 //! the same values and share one queue of writes. The state has a stream, is whole at the first
@@ -22,13 +25,13 @@
 //! The state holds the name and the email. `Debug` here leaves them out; the `toString()` of the
 //! generated Kotlin data class does not, so Kotlin never logs a state.
 //!
-//! The page of the download rules
-//! (#467): [`Settings::open_download_rules`] builds a [`DownloadRulesScreen`], which takes no input
-//! and is ready at once unless the settings file could not be read. A choice shows at once; one
+//! The page of the download rules (#467): [`Settings::open_download_rules`] builds a
+//! [`DownloadRulesScreen`], which takes no input and is ready at once unless the settings file could not be read. A choice shows at once; one
 //! that is not saved is taken back, and [`DownloadRulesState::failed_saves`] grows, which is when
 //! the page says so (`SET-C8`). Nothing of it asks who is signed in or whether the server answers.
 
 use std::future::Future;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gatuno_core::ErrorCode;
@@ -38,7 +41,8 @@ use gatuno_preferences::{
     TextAlignment as ReaderTextAlignment, Theme as AppTheme,
 };
 use gatuno_settings::Screen;
-use gatuno_settings::application::{DownloadRulesScreen as RulesPage, RulesWatch};
+use gatuno_settings::adapters::LoggerFiles;
+use gatuno_settings::application::{Diagnostics, DownloadRulesScreen as RulesPage, RulesWatch};
 use gatuno_settings::domain::{self as model, Change, WriteError};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -53,12 +57,13 @@ use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
 #[derive(Debug, uniffi::Object)]
 pub struct Settings {
     inner: gatuno_settings::Settings,
+    diagnostics: Diagnostics,
     gate: Gate,
 }
 
 impl Feature for Settings {
-    /// Over `preferences`, `account`, the session, the device, the client and the runtime its
-    /// screens work on.
+    /// Over `preferences`, `account`, the session, the device, the client, the logger and
+    /// the runtime its screens work on.
     fn build(gate: Gate, over: &Over<'_>) -> Self {
         let wiring = gatuno_settings::Wiring {
             preferences: over.domains.preferences.shared_settings(),
@@ -68,8 +73,10 @@ impl Feature for Settings {
             http: over.capabilities.http.inner(),
             runtime: Handle::current(),
         };
+        let logs = LoggerFiles::new(over.capabilities.logging.installed());
         Self {
             inner: gatuno_settings::Settings::build(wiring),
+            diagnostics: Diagnostics::new(Arc::new(logs)),
             gate,
         }
     }
@@ -101,6 +108,20 @@ impl Settings {
         self.gate.enter()?;
         Ok(Arc::new(DownloadRulesScreen {
             page: self.inner.open_download_rules(),
+            gate: self.gate.clone(),
+        }))
+    }
+
+    /// The diagnostics of the about page. It takes no input and reads nothing yet; the caller
+    /// closes it when the page leaves the back stack. A guest can open it.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn open_diagnostics(&self) -> Result<Arc<DiagnosticsScreen>, ErrorCode> {
+        self.gate.enter()?;
+        Ok(Arc::new(DiagnosticsScreen {
+            diagnostics: self.diagnostics.clone(),
             gate: self.gate.clone(),
         }))
     }
@@ -632,6 +653,52 @@ impl Watched for RulesWatch {
 
     async fn changed(&mut self) -> Option<DownloadRulesState> {
         Self::changed(self).await.map(Into::into)
+    }
+}
+
+// The diagnostics of the about page (#425).
+
+/// The diagnostics object of the about page (`SET-C14`). It has one command and no state.
+#[derive(Debug, uniffi::Object)]
+pub struct DiagnosticsScreen {
+    diagnostics: Diagnostics,
+    gate: Gate,
+}
+
+#[uniffi::export]
+impl DiagnosticsScreen {
+    /// Flushes the log and answers the paths of its files, newest first: the current one, then
+    /// the rotated ones. Empty when nothing was logged. It needs no server.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command, or `Transient` when it stops
+    /// meanwhile.
+    pub async fn log_files(&self) -> Result<LogFileList, ErrorCode> {
+        let diagnostics = self.diagnostics.clone();
+        self.gate.run_cancellable(listed(diagnostics)).await
+    }
+}
+
+/// The log files of the app.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LogFileList {
+    /// The absolute path of each file, newest first.
+    pub paths: Vec<String>,
+}
+
+/// Lists the files on a blocking thread, since the flush and the listing wait for the disk.
+async fn listed(diagnostics: Diagnostics) -> Result<LogFileList, ErrorCode> {
+    let files = tokio::task::spawn_blocking(move || diagnostics.log_files()).await;
+    files
+        .map(|paths| list_of(&paths))
+        .map_err(|_| ErrorCode::Transient)
+}
+
+fn list_of(files: &[PathBuf]) -> LogFileList {
+    let paths = files.iter().map(|path| path.to_string_lossy().into_owned());
+    LogFileList {
+        paths: paths.collect(),
     }
 }
 

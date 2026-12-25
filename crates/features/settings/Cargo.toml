@@ -18,6 +18,7 @@ gatuno-account = { path = "../../domains/account", version = "0.1.0" }
 gatuno-core = { path = "../../core", version = "0.1.0" }
 gatuno-device = { path = "../../capabilities/device", version = "0.1.0" }
 gatuno-http = { path = "../../capabilities/http", version = "0.1.0" }
+gatuno-logging = { path = "../../capabilities/logging", version = "0.1.0" }
 gatuno-preferences = { path = "../../domains/preferences", version = "0.1.0" }
 gatuno-session = { path = "../../capabilities/session", version = "0.1.0" }
 thiserror = { workspace = true }
@@ -36,3 +37,4 @@ gatuno-testkit = { path = "../../testkit", version = "0.1.0" }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tracing = { workspace = true }

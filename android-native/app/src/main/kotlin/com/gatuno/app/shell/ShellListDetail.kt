@@ -123,6 +123,7 @@ private fun pageTitle(page: Destination?): String =
             Destination.AppLock -> R.string.app_shell_page_app_lock
             Destination.MfaSettings -> R.string.app_shell_page_mfa
             Destination.Certificates -> R.string.app_shell_page_certificates
+            Destination.About -> R.string.app_shell_page_about
             // No `else`: a new page of the settings does not build until it has its title here.
             Destination.Home, Destination.Library, is Destination.Browse, is Destination.BookDetails,
             is Destination.Reader, is Destination.SignIn, is Destination.SignUp, is Destination.MfaChallenge,

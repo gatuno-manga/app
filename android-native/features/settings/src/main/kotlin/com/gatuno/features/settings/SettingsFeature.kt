@@ -6,15 +6,15 @@ import com.gatuno.featureapi.FeatureScreen
 
 /**
  * The settings feature's entry, discovered by `ServiceLoader` (see `META-INF/services`). It owns the
- * download rules page, which has no guard (`SET-R2`); the settings list is #575.
+ * about page and the download rules page, which has no guard (`SET-R2`); the settings list is #575.
  */
 class SettingsFeature : FeatureEntry {
     override val id: String = "settings"
 
     override fun screen(destination: Destination): FeatureScreen? =
-        if (destination == Destination.DownloadRules) {
-            { context -> DownloadRulesPage(context) }
-        } else {
-            null
+        when (destination) {
+            Destination.About -> ({ context -> AboutPage(context) })
+            Destination.DownloadRules -> ({ context -> DownloadRulesPage(context) })
+            else -> null
         }
 }
