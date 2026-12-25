@@ -79,6 +79,9 @@ class AppThemeHostTest {
         assertEquals(ThemeChoice.System, themeChoiceOf(AppTheme.SYSTEM))
         assertEquals(ThemeChoice.Light, themeChoiceOf(AppTheme.LIGHT))
         assertEquals(ThemeChoice.Dark, themeChoiceOf(AppTheme.DARK))
+        assertEquals(ThemeChoice.TrueDark, themeChoiceOf(AppTheme.TRUE_DARK))
+        assertEquals(ThemeChoice.Dracula, themeChoiceOf(AppTheme.DRACULA))
+        assertEquals(ThemeChoice.Slate, themeChoiceOf(AppTheme.SLATE))
     }
 
     @Test

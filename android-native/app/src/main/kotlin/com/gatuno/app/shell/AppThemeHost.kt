@@ -26,6 +26,9 @@ internal fun themeChoiceOf(theme: AppTheme): ThemeChoice =
         AppTheme.SYSTEM -> ThemeChoice.System
         AppTheme.LIGHT -> ThemeChoice.Light
         AppTheme.DARK -> ThemeChoice.Dark
+        AppTheme.TRUE_DARK -> ThemeChoice.TrueDark
+        AppTheme.DRACULA -> ThemeChoice.Dracula
+        AppTheme.SLATE -> ThemeChoice.Slate
     }
 
 /** The light or dark setting of the OS. */

@@ -609,3 +609,16 @@ fn over_reqwest_a_slow_endpoint_leaves_a_healthy_server_reachable() {
     })
     .expect("runtime");
 }
+
+#[test]
+fn a_change_is_taken_once_and_without_a_wait() {
+    run!(async {
+        let server = Server::new(200);
+        let http = started(&server, config!(Some(SERVER))).await;
+        let mut watch = http.reachability();
+        assert_eq!(watch.take_change(), None);
+        http.set_reachability(Reachability::Unreachable);
+        assert_eq!(watch.take_change(), Some(Reachability::Unreachable));
+        assert_eq!(watch.take_change(), None);
+    });
+}

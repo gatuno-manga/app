@@ -161,6 +161,14 @@ impl Http {
         self.link.base.get()
     }
 
+    /// Whether a request for `target` goes to the server: a path, or a URL on its origin. A URL
+    /// that is not valid goes nowhere.
+    #[must_use]
+    pub fn is_on_server(&self, target: &str) -> bool {
+        target.starts_with('/')
+            || parse_http(target).is_ok_and(|url| self.server_of(&url).is_some())
+    }
+
     /// Sets the server for first set-up. It is not for a server change, which restarts the
     /// process.
     ///

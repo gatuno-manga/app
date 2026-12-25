@@ -577,17 +577,19 @@ the listener interface of its value and passes its `Watch<T>` to
   everything, the collector fails with the gate's `ErrorCode`. One that
   started goes on when the gate closes later.
 
-**Who calls the entries.** `session`, `http` and `device` cannot depend on
-each other, so the lifecycle entries of `session` and `http` need a caller.
+**Who calls the entries.** `session`, `http` and `images` cannot depend on
+`device`, so their lifecycle and network entries need a caller.
 The app crate is that caller, in its `wiring` module (#588). It watches the
 lifecycle and network values of `device` and the reachability of `http`, and
-calls five entries:
+calls six entries:
 
 - A change to background calls the pause entry of `session`.
 - A change to foreground calls the "resumed" entry of `http` first and the
   resume entry of `session` second.
 - A change of the network value calls the "network changed" entry of `http`.
   Changes less than 1 s apart give one call, made 1 s after the last of them.
+  The "network changed" entry of `images` comes second, unless the device is left
+  with no network (#878).
 - Each change of reachability to reachable, the first value included, calls
   the "server is reachable again" entry of `session`, because `session` cannot
   depend on `http`. A change to unreachable calls nothing.
@@ -1838,23 +1840,41 @@ above (#378).
   book, or any other image by its source. A cover whose new source fails to
   load answers with the old file. A request fails only when nothing is stored:
   too large, not an image, unreachable, or a miss for every other cause.
-- Requests for one image share one download. A cancelled call stops it only
+- Requests for one image in one session share one download; a user who signs in
+  starts their own. A cancelled call stops it only
   when no other call waits for it: the request runs through
   `Gate::run_cancellable`, while every other command finishes whatever happens
   to its caller.
-- An image that got no answer loads again after a reconnection, on the screen
-  that stayed open (#865). `images` notes each such download with the
-  reachability and the session it had, and the `mayAskAgain` command waits on
-  them: it answers true once per reconnection, so a server that comes and goes
-  gives one request per image on screen each time and no loop, and a timeout on
-  a server that answers gives none. It answers false at once for an image that
-  was answered (refused, too large, not an image, not decodable), and after a
-  change of user. A 502, 503 or 504 counts as no answer. At most
-  `MAX_LIMITED_DOWNLOADS` such images download at once, and one whose slot left
-  the screen gives up its wait. An image of another host has no reachability
-  of its own and waits for the server's. The image atoms make the new request
-  when told, keep their error tile or fallback until the picture is there, and
-  hold no timer, count or reachability.
+- An image that got no answer loads again after a reconnection or a change of
+  network, on the screen that stayed open (#865, #878). `images` notes each such
+  download, at most `MAX_UNANSWERED`, with the reachability and the session it
+  had, and the `mayAskAgain` command waits on them: it answers true once per
+  reconnection, and once per change of network when the server answers on the
+  new one. It answers true at once when another slot of the image stored the
+  file meanwhile, and false at once for an image that was answered (refused, too
+  large, not an image), and after a change of user. A 502, 503 or 504 counts as
+  no answer. One whose slot left the screen gives up its wait. The image atoms
+  make the new request when told, keep their error tile or fallback until the
+  picture is there, and hold no timer, count or reachability.
+- What one reconnection or change of network lets through is a round. A timeout
+  on a server that still passes the health check brings no reconnection, and so
+  no round. When the requests of a round overload the server or the link until
+  the health check misses too, the round brings the next reconnection itself:
+  that is a loop, and only the pause between rounds slows it. A round fails when
+  an image of it got no answer and the check that this starts misses, whatever
+  the others got. The next round starts 10 s after the last such failure, then
+  20 s and so on to 5 min (`ROUND_PAUSES`). A round that succeeds, 10 min with
+  no failure or another user ends the pauses, and the first round never waits.
+- An image that gets no answer while the check passes is its own problem: it
+  waits by the same steps by itself and puts no other image off. From then on
+  its failures count for it alone, until it is answered. This also slows the
+  images of a phone that hops between networks. The clock of all pauses stops
+  while the device is in deep sleep.
+- At most `MAX_LIMITED_DOWNLOADS` images asked for again download at once. Those
+  of other hosts, together, have as many places and one pause between rounds of
+  their own, so a host that is down holds up no cover, but can hold up the
+  images of another such host. Such a host has no reachability of its own: its
+  images wait for the server's.
 - `images` keeps the pin owners of each cover. Only unpinned files count toward
   the 200 MB.
 - The page request takes a page (resource id and source) and answers with a

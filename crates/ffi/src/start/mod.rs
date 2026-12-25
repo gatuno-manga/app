@@ -261,8 +261,7 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
     let settings = home_of(&config);
     let capabilities = capabilities(config, &found, &each)?;
     let domains = domains(&capabilities, &each, &settings);
-    let entries = Entries::new(capabilities.session.inner(), capabilities.http.inner());
-    let wiring = wiring::start(&Handle::current(), &capabilities.device.inner(), &entries);
+    let wiring = wiring_of(&capabilities);
     let parts = app_parts(&found, file, (&capabilities, &domains, &settings));
     let over = Over {
         capabilities: &capabilities,
@@ -277,6 +276,13 @@ fn build(config: Config, steps: &Steps, gate: &Gate) -> Result<Crates, InitError
         app: Arc::new(app::App::build(each.gate_for("app"), parts)),
         wiring,
     })
+}
+
+/// The lifecycle and network wiring over the capabilities, started.
+fn wiring_of(built: &Capabilities) -> Wiring {
+    let (session, http) = (built.session.inner(), built.http.inner());
+    let entries = Entries::new(session, http, built.images.inner());
+    wiring::start(&Handle::current(), &built.device.inner(), &entries)
 }
 
 /// What the domains and features are built beside the capabilities: files and directories.
