@@ -40,6 +40,8 @@ class DestinationCodecTest {
             Destination.Reader(ChapterId(ID), 0u) to ReaderRoute(ID, 0),
             Destination.Reader(ChapterId(ID), UInt.MAX_VALUE) to ReaderRoute(ID, UInt.MAX_VALUE.toLong()),
             Destination.SettingsHub to SettingsHubRoute,
+            Destination.Appearance to AppearanceRoute,
+            Destination.Reading to ReadingRoute,
             Destination.DownloadRules to DownloadRulesRoute,
             Destination.AppLock to AppLockRoute,
             Destination.MfaSettings to MfaSettingsRoute,

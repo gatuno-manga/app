@@ -119,6 +119,8 @@ private fun pageTitle(page: Destination?): String =
     stringResource(
         when (page) {
             Destination.Profile -> R.string.app_shell_page_profile
+            Destination.Appearance -> R.string.app_shell_page_appearance
+            Destination.Reading -> R.string.app_shell_page_reading
             Destination.DownloadRules -> R.string.app_shell_page_downloads
             Destination.AppLock -> R.string.app_shell_page_app_lock
             Destination.MfaSettings -> R.string.app_shell_page_mfa

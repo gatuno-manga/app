@@ -105,6 +105,8 @@ impl ReturnTarget {
             | Destination::SignUp { .. }
             | Destination::MfaChallenge { .. }
             | Destination::SettingsHub
+            | Destination::Appearance
+            | Destination::Reading
             | Destination::DownloadRules
             | Destination::AppLock
             | Destination::Certificates
@@ -155,6 +157,10 @@ pub enum Destination {
     },
     /// The settings hub.
     SettingsHub,
+    /// The appearance page with the theme (`SET-C1`), a detail of the settings hub.
+    Appearance,
+    /// The page of the reader values (`SET-C4`), a detail of the settings hub.
+    Reading,
     /// The download rules, a detail of the settings hub.
     DownloadRules,
     /// The app lock settings, a detail of the settings hub.
@@ -224,6 +230,8 @@ impl Destination {
             Self::Home | Self::Library | Self::Browse { .. } => Mounting::Tab,
             Self::BookDetails { .. }
             | Self::SettingsHub
+            | Self::Appearance
+            | Self::Reading
             | Self::DownloadRules
             | Self::AppLock
             | Self::MfaSettings
@@ -260,6 +268,8 @@ impl Destination {
             | Self::SignUp { .. }
             | Self::MfaChallenge { .. }
             | Self::SettingsHub
+            | Self::Appearance
+            | Self::Reading
             | Self::DownloadRules
             | Self::AppLock
             | Self::Certificates
@@ -272,7 +282,9 @@ impl Destination {
     #[must_use]
     pub const fn is_settings_detail(&self) -> bool {
         match self {
-            Self::DownloadRules
+            Self::Appearance
+            | Self::Reading
+            | Self::DownloadRules
             | Self::AppLock
             | Self::MfaSettings
             | Self::Profile
@@ -309,6 +321,8 @@ impl Destination {
             | Self::SignUp { .. }
             | Self::MfaChallenge { .. }
             | Self::SettingsHub
+            | Self::Appearance
+            | Self::Reading
             | Self::DownloadRules
             | Self::AppLock
             | Self::MfaSettings

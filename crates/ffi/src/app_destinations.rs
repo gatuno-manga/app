@@ -107,6 +107,10 @@ pub enum Destination {
     },
     /// The settings hub.
     SettingsHub,
+    /// The appearance page, with the theme.
+    Appearance,
+    /// The page of the reader values.
+    Reading,
     /// The download rules.
     DownloadRules,
     /// The app lock settings.
@@ -276,6 +280,8 @@ mod tests {
             Destination::Home,
             Destination::Library,
             Destination::SettingsHub,
+            Destination::Appearance,
+            Destination::Reading,
             Destination::DownloadRules,
             Destination::AppLock,
             Destination::MfaSettings,

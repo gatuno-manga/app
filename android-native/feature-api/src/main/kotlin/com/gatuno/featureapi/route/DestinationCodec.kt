@@ -32,6 +32,8 @@ object DestinationCodec {
             is Destination.SignUp -> signUpRoute(destination.returnTo)
             is Destination.MfaChallenge -> mfaChallengeRoute(destination.returnTo)
             Destination.SettingsHub -> SettingsHubRoute
+            Destination.Appearance -> AppearanceRoute
+            Destination.Reading -> ReadingRoute
             Destination.DownloadRules -> DownloadRulesRoute
             Destination.AppLock -> AppLockRoute
             Destination.MfaSettings -> MfaSettingsRoute
@@ -70,6 +72,8 @@ object DestinationCodec {
                         route.returnBookId,
                     )?.let { Destination.MfaChallenge(it.value) }
             SettingsHubRoute -> Destination.SettingsHub
+            AppearanceRoute -> Destination.Appearance
+            ReadingRoute -> Destination.Reading
             DownloadRulesRoute -> Destination.DownloadRules
             AppLockRoute -> Destination.AppLock
             MfaSettingsRoute -> Destination.MfaSettings
