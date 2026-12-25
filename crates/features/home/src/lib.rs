@@ -1,29 +1,83 @@
 //! The home feature crate.
 //!
+//! [`Home::open`] builds the [`Screen`] of the home: featured, latest updates, recently added
+//! and continue reading (#441). It reads the book lists through `content`, which owns the books,
+//! their cache and the sensitive-content rule (`HOME-C19`), and the recent progress through
+//! `progress`; this crate keeps a copy of neither.
+//!
+//! - Featured is the first 5 books of latest updates (`HOME-C2`); latest updates and recently
+//!   added hold 12 books, newest first, and say their sort as plain values (`HOME-C6`,
+//!   `HOME-C7`). Continue reading exists for a signed-in user only and holds up to 10 books,
+//!   exempt from the sensitive-content rule (`HOME-C8`, `HOME-C20`).
+//! - A section is loading only before its first load ends; later loads are silent, and one that
+//!   fails keeps the books and says why in [`domain::Section::error`] (`HOME-C10`, `HOME-G3`).
+//!   A section that is empty and not loading is [`domain::Visibility::Hidden`].
+//! - The screen loads when it is built, and again when `http` says the server answers (`HOME-C12`,
+//!   `HOME-O4`), when the user of `session` changes, and, for the three lists, when the
+//!   sensitive-content setting changes. A load in flight is joined, or followed by one fresh
+//!   load when it only read the cache or failed. Nothing in Kotlin tells it to reload.
+//! - A write of a load is dropped when the user or the rule it read under changed since.
+//!
 //! Other features never depend on this crate; `gatuno-ffi` wires it.
 
 pub mod adapters;
 pub mod application;
 pub mod domain;
 
-/// The home feature object, built once by `gatuno-ffi` in tier order.
-#[derive(Debug)]
-pub struct Home {}
+use std::sync::Arc;
 
-impl Home {
-    /// Builds the object. It takes no input until the crate's own task gives it some.
-    #[must_use]
-    pub const fn build() -> Self {
-        Self {}
-    }
+use gatuno_content::Content;
+use gatuno_http::Http;
+use gatuno_progress::Progress;
+use gatuno_session::Session;
+use tokio::runtime::Handle;
+
+use crate::adapters::{ContentLibrary, HttpReach, SessionAccounts, StoredRecents};
+pub use crate::application::{Ports, Screen};
+
+/// What the home object is built over.
+#[derive(Debug, Clone)]
+pub struct Wiring {
+    /// The books.
+    pub content: Arc<Content>,
+    /// The reading progress.
+    pub progress: Arc<Progress>,
+    /// The session, whose auth state the screen watches.
+    pub session: Arc<Session>,
+    /// The client, for whether the server answers.
+    pub http: Arc<Http>,
+    /// The runtime the loads of the screens run on.
+    pub runtime: Handle,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::Home;
+/// The home feature object, built once by `gatuno-ffi` in tier order. It builds one [`Screen`]
+/// per home destination.
+#[derive(Debug)]
+pub struct Home {
+    ports: Ports,
+    runtime: Handle,
+}
 
-    #[test]
-    fn build_returns_the_stub() {
-        assert_eq!(format!("{:?}", Home::build()), "Home");
+impl Home {
+    /// Builds the object over `content`, `progress`, `session` and `http`.
+    #[must_use]
+    pub fn build(wiring: Wiring) -> Self {
+        let ports = Ports {
+            library: Arc::new(ContentLibrary::new(wiring.content)),
+            recents: Arc::new(StoredRecents::new(wiring.progress)),
+            accounts: Arc::new(SessionAccounts::new(wiring.session)),
+            server: Arc::new(HttpReach::new(wiring.http)),
+        };
+        Self {
+            ports,
+            runtime: wiring.runtime,
+        }
+    }
+
+    /// The screen of the home destination. It takes no input and starts loading at once; it
+    /// returns before any I/O.
+    #[must_use]
+    pub fn open(&self) -> Screen {
+        Screen::open(&self.ports, &self.runtime)
     }
 }

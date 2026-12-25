@@ -1,0 +1,137 @@
+//! `HOME-O1`, `HOME-O2`, `HOME-C12`, `HOME-O4`: offline, Retry and the reload on reconnect.
+
+use gatuno_home::domain::{SectionError, Status, Visibility};
+use gatuno_http::Reachability;
+use gatuno_preferences::SensitiveContent;
+use gatuno_testkit::{HttpMock, RefusedPort};
+
+use super::common::{
+    ADA, Kept, Rig, book_json, list_requests, numbered, run, safe, serve_details, serve_lists,
+    server, settled, titles, until,
+};
+
+/// A device that has seen the lists, restarted with a server that does not answer.
+async fn restarted_offline() -> (Rig, Kept, RefusedPort) {
+    let api = server().await;
+    serve_lists(&api, &safe(1, 3), &safe(1, 3)).await;
+    let kept = Kept::new(SensitiveContent::Shown);
+    let first = Rig::over(&api.uri(), &kept);
+    settled(&first.home.open()).await;
+    let port = RefusedPort::bind().expect("port");
+    let rig = Rig::over(&port.uri(), &kept);
+    (rig, kept, port)
+}
+
+#[test]
+fn offline_the_lists_hold_the_saved_books_and_say_nothing_is_wrong() {
+    run(offline_the_lists_hold_the_saved_books_and_say_nothing_is_wrong_case());
+}
+
+async fn offline_the_lists_hold_the_saved_books_and_say_nothing_is_wrong_case() {
+    let (rig, _, _port) = restarted_offline().await;
+    let state = settled(&rig.home.open()).await;
+    let mut latest = titles(&state.latest_updates);
+    latest.sort();
+    assert_eq!(latest, numbered(1, 3));
+    assert_eq!(state.latest_updates.error, None);
+    assert_eq!(state.status, Status::Ready);
+}
+
+#[test]
+fn a_continue_reading_book_that_is_not_saved_is_left_out_offline() {
+    run(a_continue_reading_book_that_is_not_saved_is_left_out_offline_case());
+}
+
+async fn a_continue_reading_book_that_is_not_saved_is_left_out_offline_case() {
+    let api = server().await;
+    serve_lists(&api, &safe(1, 3), &safe(1, 3)).await;
+    let kept = Kept::new(SensitiveContent::Shown);
+    let online = Rig::over(&api.uri(), &kept);
+    online.sign_in(ADA);
+    serve_details(&api, &book_json(1, &[])).await;
+    online.see(1).await;
+    online.read(1, 1);
+    online.read(8, 8);
+    let port = RefusedPort::bind().expect("port");
+    let rig = Rig::over(&port.uri(), &kept);
+    rig.sign_in(ADA);
+    let state = settled(&rig.home.open()).await;
+    assert_eq!(titles(&state.continue_reading), ["Book 1"]);
+    assert_eq!(state.continue_reading.visibility, Visibility::Shown);
+}
+
+/// A fresh device whose server does not answer, and the port it will answer on.
+fn nothing_saved() -> (Rig, RefusedPort) {
+    let port = RefusedPort::bind().expect("port");
+    let rig = Rig::over(&port.uri(), &Kept::new(SensitiveContent::Shown));
+    (rig, port)
+}
+
+#[test]
+fn nothing_saved_and_no_server_is_the_offline_status() {
+    run(nothing_saved_and_no_server_is_the_offline_status_case());
+}
+
+async fn nothing_saved_and_no_server_is_the_offline_status_case() {
+    let (rig, _port) = nothing_saved();
+    let state = settled(&rig.home.open()).await;
+    assert_eq!(state.status, Status::OfflineNothingSaved);
+    assert_eq!(state.latest_updates.error, Some(SectionError::Offline));
+    assert_eq!(state.recently_added.error, Some(SectionError::Offline));
+    assert_eq!(state.latest_updates.visibility, Visibility::Hidden);
+}
+
+#[test]
+fn retry_while_the_server_does_not_answer_keeps_the_offline_status() {
+    run(retry_while_the_server_does_not_answer_keeps_the_offline_status_case());
+}
+
+async fn retry_while_the_server_does_not_answer_keeps_the_offline_status_case() {
+    let (rig, _port) = nothing_saved();
+    let screen = rig.home.open();
+    settled(&screen).await;
+    screen.retry();
+    let state = settled(&screen).await;
+    assert_eq!(state.status, Status::OfflineNothingSaved);
+}
+
+/// The server at the address the client holds, started after the client was built.
+async fn server_back(port: RefusedPort) -> HttpMock {
+    let back = HttpMock::start_on(port).await.expect("the port listens");
+    serve_lists(&back, &safe(1, 3), &safe(4, 6)).await;
+    back
+}
+
+#[test]
+fn retry_loads_the_home_once_the_server_answers() {
+    run(retry_loads_the_home_once_the_server_answers_case());
+}
+
+async fn retry_loads_the_home_once_the_server_answers_case() {
+    let (rig, port) = nothing_saved();
+    let screen = rig.home.open();
+    settled(&screen).await;
+    let back = server_back(port).await;
+    screen.retry();
+    let state = until(&screen, |state| state.status == Status::Ready).await;
+    assert_eq!(titles(&state.latest_updates), numbered(1, 3));
+    assert_eq!(titles(&state.recently_added), numbered(4, 6));
+    assert!(list_requests(&back).await >= 2);
+}
+
+#[test]
+fn the_home_reloads_once_on_its_own_when_the_server_is_reachable_again() {
+    run(the_home_reloads_once_on_its_own_when_the_server_is_reachable_again_case());
+}
+
+async fn the_home_reloads_once_on_its_own_when_the_server_is_reachable_again_case() {
+    let (rig, port) = nothing_saved();
+    let screen = rig.home.open();
+    settled(&screen).await;
+    rig.http.set_reachability(Reachability::Unreachable);
+    let back = server_back(port).await;
+    assert_eq!(list_requests(&back).await, 0, "nothing asked it yet");
+    rig.http.set_reachability(Reachability::Reachable);
+    until(&screen, |state| state.status == Status::Ready).await;
+    assert_eq!(list_requests(&back).await, 2, "one read per list, no more");
+}
