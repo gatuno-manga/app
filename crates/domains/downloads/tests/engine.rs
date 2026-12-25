@@ -272,9 +272,10 @@ fn the_counts_leave_out_a_file_that_is_still_being_written() {
         let (_api, rig) = three_books(&gate).await;
         rig.queue(&[1, 2]).await;
         let _engine = rig.start();
-        until("the second chapter is mid-file", || gate.reached()).await;
+        // The gate is reached once the server has sent its bytes; the temporary file appears when
+        // the client has read them, so wait for both.
+        until("mid-file", || gate.reached() && rig.is_writing()).await;
         assert_eq!(totals_of(&rig, AKIRA), done_totals(1, 2, 150));
-        assert!(rig.is_writing());
         gate.open();
         let third = Selection::Chapters(vec![chapter(3)]);
         rig.downloads
