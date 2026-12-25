@@ -17,7 +17,9 @@
 //! - A change of the sensitive-content value reloads from page 1 (`BOOK-C9`); the rule itself is
 //!   applied by `content`, which this crate sends no filter of its own to.
 //! - A sign-out, a sign-in or a change of user empties the list and loads it again for the new
-//!   scope; an answer fetched under another scope is dropped, never shown.
+//!   scope; an answer that comes after the scope changed is dropped. What `content` answers from
+//!   its cache is taken as the current user's: right after an offline sign-out that can still be
+//!   the previous user's rows, until #804 is fixed there.
 //! - A failure is a typed [`domain::Failure`], never text.
 //!
 //! The filter, the layout and the launch intent are #577; the offline and reconnect states are

@@ -7,7 +7,7 @@ use gatuno_content::SensitiveContent;
 
 use gatuno_browse::domain::Query;
 
-use crate::common::{USER_B, idle, load, open, pass, run};
+use crate::common::{Told, USER_B, idle, load, open, pass, run};
 
 #[test]
 fn refresh_reloads_from_page_one_and_keeps_the_books_until_the_answer() {
@@ -105,6 +105,37 @@ fn an_answer_fetched_under_another_user_is_never_shown() {
         let state = harness.screen.state();
         assert_eq!(state.books.len(), 20, "loaded again for the new scope");
         assert_eq!(state.load, Load::Ready(More::Available));
+    });
+}
+
+#[test]
+fn an_answer_is_dropped_by_its_own_check_when_no_watcher_told_the_change() {
+    run(async {
+        let harness = crate::common::open_told(Query::default(), Told::Nothing);
+        harness.server.slow_for("", Duration::from_secs(5));
+        idle().await;
+        harness.scope.move_to(2, Some(USER_B));
+        pass(Duration::from_secs(6)).await;
+        let state = harness.screen.state();
+        assert!(state.books.is_empty(), "the answer was for the other user");
+        assert_eq!(state.load, Load::Loading);
+        assert_eq!(harness.server.pages(), [1, 1]);
+        pass(Duration::from_secs(6)).await;
+        assert_eq!(harness.screen.state().books.len(), 20);
+        assert_eq!(harness.server.pages(), [1, 1]);
+    });
+}
+
+#[test]
+fn a_page_of_the_new_user_is_not_appended_to_the_books_of_the_old_one() {
+    run(async {
+        let harness = crate::common::open_told(Query::default(), Told::Nothing);
+        idle().await;
+        harness.scope.move_to(2, None);
+        harness.screen.load_more();
+        idle().await;
+        assert_eq!(harness.server.pages(), [1, 2, 1], "started again");
+        assert_eq!(harness.screen.state().books.len(), 20);
     });
 }
 

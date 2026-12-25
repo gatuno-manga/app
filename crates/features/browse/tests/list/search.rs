@@ -2,9 +2,10 @@
 
 use std::time::Duration;
 
-use gatuno_browse::domain::{DEBOUNCE, Load, More};
+use gatuno_browse::domain::{DEBOUNCE, Load, More, Sort};
+use gatuno_content::SensitiveContent;
 
-use crate::common::{debounced, idle, load, open, pass, run, titles};
+use crate::common::{Harness, debounced, idle, load, open, pass, run, titles};
 
 const TICK: Duration = Duration::from_millis(100);
 
@@ -116,4 +117,61 @@ fn the_same_text_does_nothing_and_spaces_are_not_searched() {
         assert_eq!(asked.last().and_then(|query| query.search.as_deref()), None);
         idle().await;
     });
+}
+
+#[test]
+fn an_outer_space_shows_in_the_query_and_loads_nothing_again() {
+    run(async {
+        let harness = open().await;
+        harness.screen.search("book 4");
+        debounced().await;
+        harness.screen.search("book 4 ");
+        let state = harness.screen.state();
+        assert_eq!(state.query.search, "book 4 ");
+        assert_eq!(state.books.len(), 6, "the books stay");
+        assert_eq!(state.load, Load::Ready(More::Exhausted));
+        debounced().await;
+        assert_eq!(harness.server.pages(), [1, 1]);
+    });
+}
+
+/// Runs `act` while the debounce of a search waits: it asks at once for the new text, and the
+/// end of the debounce does not ask again.
+async fn takes_over_the_debounce(act: impl Fn(&Harness)) {
+    let harness = open().await;
+    harness.screen.search("book 4");
+    pass(TICK).await;
+    act(&harness);
+    idle().await;
+    let searched = |harness: &Harness| -> Vec<Option<String>> {
+        let asked = harness.server.requests();
+        asked.into_iter().map(|query| query.search).collect()
+    };
+    let wanted = [None, Some("book 4".to_owned())];
+    assert_eq!(searched(&harness), wanted, "asked at once");
+    debounced().await;
+    assert_eq!(searched(&harness), wanted, "asked once");
+    assert_eq!(harness.screen.state().books.len(), 6);
+}
+
+#[test]
+fn a_refresh_during_the_debounce_takes_it_over() {
+    run(takes_over_the_debounce(|harness| harness.screen.refresh()));
+}
+
+#[test]
+fn a_sort_during_the_debounce_takes_it_over() {
+    run(takes_over_the_debounce(|harness| {
+        harness.screen.sort(Sort::TitleAscending);
+    }));
+}
+
+#[test]
+fn a_sensitive_content_change_during_the_debounce_takes_it_over() {
+    run(takes_over_the_debounce(|harness| {
+        let set = harness
+            .settings
+            .set_sensitive_content(SensitiveContent::Hidden);
+        set.expect("value");
+    }));
 }

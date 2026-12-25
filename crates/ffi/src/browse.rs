@@ -349,7 +349,8 @@ impl BrowseScreen {
     /// The code of the gate, when the core refuses every command.
     pub fn state(&self) -> Result<BrowseState, ErrorCode> {
         self.gate.enter()?;
-        Ok(BrowseState::from(&self.screen.state()))
+        // Mapped from the borrow: a copy of every whole book first would be for nothing.
+        Ok(BrowseState::from(&*self.screen.watch().borrow()))
     }
 
     /// Tells `listener` the state now and then each change, until the subscription is

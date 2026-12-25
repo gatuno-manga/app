@@ -50,6 +50,7 @@ pub struct FakeServer {
     slow: Mutex<Vec<(String, Duration)>>,
     failure: Mutex<Option<(u32, ContentError)>>,
     origin: Mutex<Origin>,
+    held: Mutex<u32>,
 }
 
 impl FakeServer {
@@ -59,6 +60,7 @@ impl FakeServer {
             slow: Mutex::new(Vec::new()),
             failure: Mutex::new(None),
             origin: Mutex::new(Origin::Server),
+            held: Mutex::new(CATALOGUE),
         }
     }
 
@@ -87,6 +89,12 @@ impl FakeServer {
         *locked(&self.origin) = origin;
     }
 
+    /// A new book is added to the server: the newest, so the others move down one place.
+    pub fn add_book(&self) {
+        let mut held = locked(&self.held);
+        *held = held.saturating_add(1);
+    }
+
     fn delay_of(&self, query: &ListQuery) -> Duration {
         let text = query.search.clone().unwrap_or_default();
         let found = locked(&self.slow)
@@ -111,14 +119,14 @@ impl FakeServer {
         }
         let origin = *locked(&self.origin);
         Ok(Loaded {
-            value: Self::answer(query),
+            value: Self::answer(query, *locked(&self.held)),
             origin,
         })
     }
 
-    fn answer(query: &ListQuery) -> BookPage {
+    fn answer(query: &ListQuery, held: u32) -> BookPage {
         let needle = query.search.clone().unwrap_or_default().to_lowercase();
-        let mut found: Vec<Book> = (1..=CATALOGUE)
+        let mut found: Vec<Book> = (1..=held)
             .map(book)
             .filter(|each| each.title.to_lowercase().contains(&needle))
             .collect();
@@ -229,12 +237,23 @@ impl LabelRepository for Unused {
 #[derive(Debug)]
 pub struct FakeScope {
     value: watch::Sender<RequestScope>,
+    told: Told,
+}
+
+/// Whether the watchers of a [`FakeScope`] tell its changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Told {
+    /// As the real one does.
+    Changes,
+    /// Never, so what the screen does is what the check of the answer does.
+    Nothing,
 }
 
 impl FakeScope {
-    fn new() -> Self {
+    fn new(told: Told) -> Self {
         Self {
             value: watch::Sender::new(scope(1, Some(USER_A))),
+            told,
         }
     }
 
@@ -257,12 +276,21 @@ fn scope(generation: u64, user: Option<&str>) -> RequestScope {
 #[derive(Debug)]
 struct ScopeChanges(watch::Receiver<RequestScope>);
 
-impl Watching<RequestScope> for ScopeChanges {
-    fn changed(&mut self) -> PortFuture<'_, Option<RequestScope>> {
+impl Watching<Option<UserId>> for ScopeChanges {
+    fn changed(&mut self) -> PortFuture<'_, Option<Option<UserId>>> {
         Box::pin(async {
             self.0.changed().await.ok()?;
-            Some(self.0.borrow_and_update().clone())
+            Some(self.0.borrow_and_update().user_id().cloned())
         })
+    }
+}
+
+#[derive(Debug)]
+struct Silence;
+
+impl Watching<Option<UserId>> for Silence {
+    fn changed(&mut self) -> PortFuture<'_, Option<Option<UserId>>> {
+        Box::pin(std::future::pending())
     }
 }
 
@@ -271,8 +299,11 @@ impl Scope for FakeScope {
         self.value.borrow().clone()
     }
 
-    fn watch(&self) -> Watcher<RequestScope> {
-        Box::new(ScopeChanges(self.value.subscribe()))
+    fn watch(&self) -> Watcher<Option<UserId>> {
+        match self.told {
+            Told::Changes => Box::new(ScopeChanges(self.value.subscribe())),
+            Told::Nothing => Box::new(Silence),
+        }
     }
 }
 
@@ -289,7 +320,12 @@ pub struct Harness {
     pub settings: Arc<Settings>,
 }
 
-fn settings() -> Arc<Settings> {
+/// Settings that show sensitive content.
+///
+/// # Panics
+/// When they cannot be built, which fails the test.
+#[must_use]
+pub fn settings() -> Arc<Settings> {
     let dir = tempfile::tempdir().expect("dir");
     let file = dir.path().join("settings.json");
     // Kept so the path stays valid for the whole test.
@@ -317,10 +353,16 @@ fn content_over(server: &Arc<FakeServer>, settings: &Arc<Settings>) -> Content {
 /// Opens a screen on `query`, over the real content object, and lets its first load run.
 #[must_use]
 pub fn open_on(query: Query) -> Harness {
+    open_told(query, Told::Changes)
+}
+
+/// As [`open_on`], with a scope whose watchers tell what `told` says.
+#[must_use]
+pub fn open_told(query: Query, told: Told) -> Harness {
     let server = Arc::new(FakeServer::new());
     let settings = settings();
     let content = content_over(&server, &settings);
-    let scope = Arc::new(FakeScope::new());
+    let scope = Arc::new(FakeScope::new(told));
     let fake_scope: Arc<dyn Scope> = scope.clone();
     let ports = Ports {
         books: Arc::new(ContentBooks::new(Arc::new(content))),

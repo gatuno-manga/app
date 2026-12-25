@@ -4,7 +4,12 @@
 //! The list is paginated by page number. Every restart (a new search or sort, a refresh, a
 //! change of the sensitive-content value, a change of the session) bumps a generation; a load
 //! that finds the generation moved on, or the session scope changed, drops its answer, so an
-//! older query never replaces a newer one and a book of one user is never shown to another.
+//! older query never replaces a newer one and an answer fetched for one user is not kept for
+//! another.
+//!
+//! The commands run on the main thread, so they never read the scope: it can wait for a write to
+//! the secret store. Only the spawned load reads it, before it asks and after the answer, and
+//! never while it holds the lock the commands take.
 //!
 //! The functions that branch are free functions: the lints of the workspace allow two levels of
 //! nesting, and a method of an `impl` already is one.
@@ -13,7 +18,7 @@ use std::future::pending;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gatuno_content::{Book, BookPage, ContentError, Loaded};
-use gatuno_core::RequestScope;
+use gatuno_core::{RequestScope, UserId};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -45,12 +50,10 @@ enum Phase {
     Closed,
 }
 
-/// One page request in flight: what it was asked under, to check against what is true when the
-/// answer comes.
+/// One page request in flight.
 #[derive(Debug, Clone)]
 struct Job {
     generation: u64,
-    scope: RequestScope,
     page: u32,
     query: Query,
 }
@@ -58,7 +61,8 @@ struct Job {
 #[derive(Debug)]
 struct Current {
     query: Query,
-    scope: RequestScope,
+    /// The scope the listed books came under; `None` while there are none.
+    held: Option<RequestScope>,
     /// Counts the restarts, so an answer to an older one cannot publish.
     generation: u64,
     /// The next page to ask for: 1 after a restart.
@@ -109,12 +113,12 @@ impl Screen {
     /// [`Load::Loading`], before any I/O.
     #[must_use]
     pub fn open(ports: Ports, runtime: &Handle, query: Query) -> Self {
-        // The watchers come before the scope is read, so a change in between is not missed.
+        // The watchers come before the first load, so a change during it is not missed.
         let sensitive = ports.books.sensitive_content();
         let session = ports.scope.watch();
         let current = Current {
             query: query.clone(),
-            scope: ports.scope.current(),
+            held: None,
             generation: 0,
             next: 1,
             load: None,
@@ -147,7 +151,8 @@ impl Screen {
     /// The search command (`BOOK-C3`, `BOOK-G3`): the query shows `text` at once, the list is
     /// emptied, and the first page of it is asked for when `text` stays unchanged for
     /// [`DEBOUNCE`]. A request in flight for the old text is dropped now. The same text does
-    /// nothing. After the close it does nothing.
+    /// nothing, and a text that differs only in its outer spaces is shown without a reload.
+    /// After the close it does nothing.
     pub fn search(&self, text: &str) {
         let shared = &self.shared;
         when_open(shared, |current| search(shared, current, text));
@@ -214,7 +219,7 @@ fn begin(
     shared: &Arc<Shared>,
     watchers: (
         Watcher<gatuno_content::SensitiveContent>,
-        Watcher<RequestScope>,
+        Watcher<Option<UserId>>,
     ),
 ) {
     when_open(shared, |current| {
@@ -228,7 +233,14 @@ fn search(shared: &Arc<Shared>, current: &mut Current, text: &str) {
     if current.query.search == text {
         return;
     }
+    let asked = current.query.term().to_owned();
     text.clone_into(&mut current.query.search);
+    if current.query.term() == asked {
+        shared
+            .state
+            .send_modify(|state| text.clone_into(&mut state.query.search));
+        return;
+    }
     prepare(shared, current, Keep::Nothing);
     let generation = current.generation;
     current.debounce = Some(
@@ -276,7 +288,9 @@ fn prepare(shared: &Shared, current: &mut Current, keep: Keep) {
     current.cancel_work();
     current.generation = current.generation.saturating_add(1);
     current.next = 1;
-    current.scope = shared.ports.scope.current();
+    if keep == Keep::Nothing {
+        current.held = None;
+    }
     let query = current.query.clone();
     shared
         .state
@@ -303,7 +317,6 @@ fn restart(shared: &Arc<Shared>, current: &mut Current, keep: Keep) {
 fn spawn_load(shared: &Arc<Shared>, current: &mut Current, page: u32) {
     let job = Job {
         generation: current.generation,
-        scope: current.scope.clone(),
         page,
         query: current.query.clone(),
     };
@@ -312,8 +325,16 @@ fn spawn_load(shared: &Arc<Shared>, current: &mut Current, page: u32) {
 
 async fn load(shared: Arc<Shared>, job: Job) {
     let request = job.query.page(job.page);
+    let asked = shared.ports.scope.current();
     let answer = Box::pin(shared.ports.books.page(&request)).await;
-    when_open(&shared, |current| settle(&shared, current, (&job, answer)));
+    // Read before the lock is taken. A change after this is told by the watcher of `keep_fresh`.
+    let scopes = Scopes {
+        asked,
+        now: shared.ports.scope.current(),
+    };
+    when_open(&shared, |current| {
+        settle(&shared, current, (&job, scopes, answer));
+    });
 }
 
 /// Waits out the debounce and loads the first page, unless something moved the generation on.
@@ -332,18 +353,40 @@ fn due(shared: &Arc<Shared>, current: &mut Current, generation: u64) {
 
 type Answer = Result<Loaded<BookPage>, ContentError>;
 
+/// The scope of the session when a page was asked for, and when its answer came.
+#[derive(Debug)]
+struct Scopes {
+    asked: RequestScope,
+    now: RequestScope,
+}
+
+impl Scopes {
+    /// Whether the answer, and the books `held` it would join or replace, are all of the session
+    /// as it is now.
+    fn agree(&self, held: Option<&RequestScope>) -> bool {
+        self.asked.is_current(&self.now) && held.is_none_or(|held| held.is_current(&self.now))
+    }
+}
+
 /// Publishes what a page request found, when it is still the one the list waits for.
-fn settle(shared: &Arc<Shared>, current: &mut Current, (job, answer): (&Job, Answer)) {
+fn settle(
+    shared: &Arc<Shared>,
+    current: &mut Current,
+    (job, scopes, answer): (&Job, Scopes, Answer),
+) {
     if current.generation != job.generation {
         return;
     }
     current.load = None;
-    if !job.scope.is_current(&shared.ports.scope.current()) {
+    if !scopes.agree(current.held.as_ref()) {
         restart(shared, current, Keep::Nothing);
         return;
     }
     match answer {
-        Ok(loaded) => accept(shared, current, (job.page, &loaded.value)),
+        Ok(loaded) => {
+            current.held = Some(scopes.now);
+            accept(shared, current, (job.page, &loaded.value));
+        }
         Err(error) => reject(shared, job.page, Failure::from(error)),
     }
 }
@@ -387,14 +430,14 @@ fn reject(shared: &Shared, page: u32, failure: Failure) {
     shared.state.send_modify(|state| state.load = load);
 }
 
-/// Reloads from page 1 whenever the sensitive-content value or the session changes (`BOOK-C9`,
-/// and the session scope of the screen). The books go at once: they were fetched under the old
+/// Reloads from page 1 whenever the sensitive-content value or the signed-in user changes
+/// (`BOOK-C9`, and the session scope of the screen). The books go at once: they were fetched under the old
 /// rule or for the old user.
 async fn keep_fresh(
     shared: Arc<Shared>,
     (mut sensitive, mut session): (
         Watcher<gatuno_content::SensitiveContent>,
-        Watcher<RequestScope>,
+        Watcher<Option<UserId>>,
     ),
 ) {
     loop {

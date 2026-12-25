@@ -23,13 +23,19 @@ pub struct Query {
 }
 
 impl Query {
+    /// What is searched for: the text without its outer spaces.
+    #[must_use]
+    pub fn term(&self) -> &str {
+        self.search.trim()
+    }
+
     /// The request for `page` (from 1): the sort, the search without its outer spaces (none
     /// when nothing is left) and the page size. Everything else is the default of the content
     /// crate, which applies the sensitive-content rule itself (`BOOK-C9`).
     #[must_use]
     pub fn page(&self, page: u32) -> ListQuery {
         let (order_by, order) = self.sort.order();
-        let search = self.search.trim();
+        let search = self.term();
         ListQuery {
             page,
             limit: PAGE_SIZE,

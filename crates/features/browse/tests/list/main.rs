@@ -1,5 +1,6 @@
-//! The books list screen over the real `content` and `preferences` crates, with a fake server
-//! behind `content` and the paused-time runner of `testkit` (#445).
+//! The books list screen over the real `content` and `preferences` crates (#445): with a fake
+//! server behind `content` and the paused-time runner of `testkit`, and in `session` over the
+//! real session, client and in-memory store.
 
 #![cfg(test)]
 #![expect(
@@ -12,5 +13,8 @@
 pub mod common;
 mod paging;
 mod reload;
+pub mod rig;
+mod scope;
 mod search;
+mod session;
 mod sort;

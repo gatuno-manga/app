@@ -136,3 +136,21 @@ fn a_late_subscriber_gets_the_current_state() {
         assert_eq!(*late.borrow(), harness.screen.state());
     });
 }
+
+#[test]
+fn a_book_that_moved_down_a_page_is_not_listed_twice() {
+    run(async {
+        let harness = open().await;
+        harness.server.add_book();
+        harness.screen.load_more();
+        idle().await;
+        let state = harness.screen.state();
+        let wanted: Vec<String> = (7..=45)
+            .rev()
+            .map(|each| format!("Book {each:02}"))
+            .collect();
+        assert_eq!(titles(&state), wanted, "book 26 came with both pages");
+        assert_eq!(state.total, CATALOGUE.saturating_add(1));
+        assert_eq!(state.load, Load::Ready(More::Available));
+    });
+}

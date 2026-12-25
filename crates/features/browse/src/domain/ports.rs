@@ -5,7 +5,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use gatuno_content::{BookPage, ContentError, ListQuery, Loaded, SensitiveContent};
-use gatuno_core::RequestScope;
+use gatuno_core::{RequestScope, UserId};
 
 /// The future an async port call returns.
 pub type PortFuture<'port, T> = Pin<Box<dyn Future<Output = T> + Send + 'port>>;
@@ -35,10 +35,12 @@ pub trait Books: Send + Sync + fmt::Debug {
 
 /// The scope of the session: whose books the list holds.
 pub trait Scope: Send + Sync + fmt::Debug {
-    /// The (generation, user) of the session now.
+    /// The (generation, user) of the session now. It can wait for a write to the secret store, so
+    /// only a spawned task calls it, never a command or a constructor.
     fn current(&self) -> RequestScope;
 
-    /// A watcher of the scope, told after a sign-in, a sign-out or a change of user. A change
-    /// made after the call is seen by it.
-    fn watch(&self) -> Watcher<RequestScope>;
+    /// A watcher of the signed-in user (`None` for a guest), told after a sign-in, a sign-out or
+    /// a change of user, and not after a refresh of the same user's tokens. A change made after
+    /// the call is seen by it. The call touches memory only.
+    fn watch(&self) -> Watcher<Option<UserId>>;
 }
