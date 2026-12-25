@@ -1,17 +1,27 @@
 package com.gatuno.features.reader
 
+import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Text
+import androidx.compose.material3.Typography
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.WindowInsets
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onLast
@@ -19,20 +29,31 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.graphics.Insets
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsCompat.Type
 import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.ReaderContentType
 import com.gatuno.core.ffi.ReaderNotReady
 import com.gatuno.core.ffi.ReaderState
 import com.gatuno.core.ffi.ReaderTheme
 import com.gatuno.designsystem.theme.GatunoTheme
+import com.gatuno.designsystem.theme.ReaderPalettes
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.testing.stringRes
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import com.gatuno.designsystem.R as DesignR
 
 @RunWith(RobolectricTestRunner::class)
@@ -126,16 +147,24 @@ class ReaderFrameTest {
         rule.onNodeWithText(stillOffline).assert(live)
     }
 
+    /** The text does not change on a second failed try, so only a new node is announced again. */
     @Test
-    fun each_failed_try_updates_the_live_region() {
+    fun each_failed_try_is_a_new_live_region_node() {
         show(ReaderState.Offline(stillOffline = 1u))
         val stillOffline = stringRes(R.string.reader_reading_still_offline)
-        rule.onNodeWithText(stillOffline).assertIsDisplayed()
+        val first = rule.onNodeWithText(stillOffline).fetchSemanticsNode().id
 
         state = ReaderState.Offline(stillOffline = 2u)
         rule.waitForIdle()
 
-        rule.onNodeWithText(stillOffline).assertIsDisplayed()
+        val live = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        val second =
+            rule
+                .onNodeWithText(stillOffline)
+                .assert(live)
+                .fetchSemanticsNode()
+                .id
+        assertNotEquals(first, second)
     }
 
     @Test
@@ -157,17 +186,65 @@ class ReaderFrameTest {
         rule.onNode(hasTestTag("slot-text")).assertDoesNotExist()
     }
 
-    @Test
-    fun a_change_of_the_reader_theme_shows_without_reopening_the_chapter() {
-        show(ReaderState.Failed(ErrorCode.NotFound()))
-        assertEquals(ReaderTheme.STANDARD.palette(), theme.palette())
-        rule.onNodeWithText(stringRes(DesignR.string.error_code_not_found)).assertIsDisplayed()
+    /** The colour the text of [node] is laid out and drawn with. */
+    private fun drawnColor(node: SemanticsNodeInteraction): Color {
+        val results = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+        return results
+            .single()
+            .layoutInput.style.color
+    }
 
-        theme = ReaderTheme.SEPIA
+    private fun assertFollowsEveryTheme(text: String) {
+        for (next in ReaderTheme.entries) {
+            theme = next
+            rule.waitForIdle()
+            assertEquals(next.name, next.palette().text, drawnColor(rule.onNodeWithText(text)))
+        }
+    }
+
+    @Test
+    fun a_change_of_the_reader_theme_changes_the_colour_of_the_error_on_screen() {
+        show(ReaderState.Failed(ErrorCode.NotFound()))
+        val message = stringRes(DesignR.string.error_code_not_found)
+        assertEquals(ReaderPalettes.Padrao.text, drawnColor(rule.onNodeWithText(message)))
+
+        assertFollowsEveryTheme(message)
+    }
+
+    /** The title takes the content colour, which is also the one the back arrow beside it takes. */
+    @Test
+    fun a_change_of_the_reader_theme_changes_the_colour_of_the_offline_view_on_screen() {
+        show(ReaderState.Offline(stillOffline = 0u))
+
+        assertFollowsEveryTheme(stringRes(DesignR.string.offline_empty_title))
+    }
+
+    @Test
+    fun the_reader_theme_keeps_the_shapes_and_the_typography_of_the_app_theme() {
+        val appShapes = Shapes(small = CutCornerShape(3.dp))
+        val appTypography = Typography(bodyMedium = TextStyle(fontSize = 31.sp))
+        var shapes: Shapes? = null
+        var typography: Typography? = null
+        val probe =
+            ReaderSlots(image = {
+                shapes = MaterialTheme.shapes
+                typography = MaterialTheme.typography
+            })
+        rule.setContent {
+            MaterialTheme(shapes = appShapes, typography = appTypography) {
+                ReaderFrame(
+                    ReaderState.Loaded(chapter(ReaderContentType.IMAGE)),
+                    ReaderTheme.SEPIA,
+                    ReaderActions({}, {}),
+                    probe,
+                )
+            }
+        }
         rule.waitForIdle()
 
-        assertEquals(ReaderTheme.SEPIA.palette(), theme.palette())
-        rule.onNodeWithText(stringRes(DesignR.string.error_code_not_found)).assertIsDisplayed()
+        assertEquals(appShapes, shapes)
+        assertEquals(appTypography, typography)
     }
 
     @Test
@@ -175,5 +252,72 @@ class ReaderFrameTest {
         val palettes = ReaderTheme.entries.map { it.palette() }
 
         assertEquals(palettes.size, palettes.toSet().size)
+    }
+
+    // The system bars and a cutout, in landscape
+
+    /** Shows [first] with the cutout at the left and the bar of 3-button navigation at the right. */
+    private fun showInLandscape(first: ReaderState) {
+        val insets =
+            WindowInsetsCompat
+                .Builder()
+                .setInsets(Type.statusBars(), Insets.of(0, STATUS_PX, 0, 0))
+                .setInsets(Type.displayCutout(), Insets.of(CUTOUT_PX, 0, 0, 0))
+                .setInsets(Type.navigationBars(), Insets.of(0, 0, BUTTONS_PX, 0))
+                .build()
+        state = first
+        rule.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(insets)) {
+                GatunoTheme(ThemeChoice.Light, false) {
+                    val real = ReaderSlots(document = { DocumentPlaceholder(it, { backs++ }) })
+                    ReaderFrame(state, theme, ReaderActions({ retries++ }, { backs++ }), real)
+                }
+            }
+        }
+    }
+
+    /** At this density a pixel is a dp. The message scrolls, so its viewport is what must be clear. */
+    private fun assertMessageIsClear() {
+        val scrolls = SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)
+        val area = rule.onNode(scrolls).getBoundsInRoot()
+        assertTrue("under the cutout: $area", area.left >= CUTOUT_PX.dp)
+        assertTrue("under the status bar: $area", area.top >= STATUS_PX.dp)
+        assertTrue("under the buttons: $area", area.right <= (WIDTH_PX - BUTTONS_PX).dp)
+    }
+
+    @Test
+    @Config(qualifiers = NARROW_LANDSCAPE)
+    fun the_offline_view_and_its_back_arrow_are_clear_of_the_bars_and_the_cutout() {
+        showInLandscape(ReaderState.Offline(stillOffline = 0u))
+
+        val arrow = rule.onNodeWithContentDescription(back).getBoundsInRoot()
+        assertTrue("under the cutout: $arrow", arrow.left >= CUTOUT_PX.dp)
+        assertTrue("under the status bar: $arrow", arrow.top >= STATUS_PX.dp)
+        assertMessageIsClear()
+    }
+
+    @Test
+    @Config(qualifiers = NARROW_LANDSCAPE)
+    fun the_error_view_is_clear_of_the_bars_and_the_cutout() {
+        showInLandscape(ReaderState.Failed(ErrorCode.NotFound()))
+
+        assertMessageIsClear()
+    }
+
+    @Test
+    @Config(qualifiers = NARROW_LANDSCAPE)
+    fun the_document_placeholder_is_clear_of_the_bars_and_the_cutout() {
+        showInLandscape(ReaderState.Loaded(chapter(ReaderContentType.DOCUMENT)))
+
+        assertMessageIsClear()
+    }
+
+    private companion object {
+        /** Narrow enough for the message to fill the width, short enough for it to scroll. */
+        const val NARROW_LANDSCAPE = "w480dp-h200dp-land-mdpi"
+        const val WIDTH_PX = 480
+        const val STATUS_PX = 24
+        const val CUTOUT_PX = 40
+        const val BUTTONS_PX = 48
     }
 }
