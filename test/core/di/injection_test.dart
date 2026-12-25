@@ -44,7 +44,17 @@ void main() {
     tearDown(() async {
       await tearDownInjectionTest();
       clearPathProviderMock();
-      tempDir.deleteSync(recursive: true);
+      // The database and the cache store opened by initDI can still create a
+      // file while the directory is being deleted: try again when one appears.
+      for (var attempt = 1; ; attempt++) {
+        try {
+          tempDir.deleteSync(recursive: true);
+          break;
+        } on FileSystemException {
+          if (attempt == 10) rethrow;
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+      }
     });
 
     test('initDI registers all dependencies', () async {
