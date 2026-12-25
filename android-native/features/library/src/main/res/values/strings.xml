@@ -3,4 +3,7 @@
     <string name="library_library_title">Library</string>
     <string name="library_library_coming_soon_title">Coming soon</string>
     <string name="library_library_coming_soon_body">Your library is coming soon.</string>
+    <string name="library_library_sign_in">Sign in</string>
+    <string name="library_library_profile">Profile</string>
+    <string name="library_library_profile_named">Profile: %1$s</string>
 </resources>
