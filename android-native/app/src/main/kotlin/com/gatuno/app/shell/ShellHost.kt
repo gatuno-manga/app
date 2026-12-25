@@ -4,9 +4,11 @@ import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -27,7 +29,9 @@ import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.GlobalState
 import com.gatuno.core.ffi.NavigationState
 import com.gatuno.core.ffi.ServerChange
+import com.gatuno.core.ffi.StartDestination
 import com.gatuno.designsystem.error.errorMessage
+import com.gatuno.designsystem.theme.GatunoSizes
 import com.gatuno.featureapi.route.DestinationCodec
 
 /**
@@ -78,19 +82,39 @@ private fun Shell(
     val fatalAlone = fatal != null && !changing && state.cover != Cover.LOCKED
     ShellBack(shell, covered, fatalAlone)
 
-    Box(modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        shell.expanded = maxWidth >= GatunoSizes.breakpointExpanded
+        shell.settingsDetail = global?.settingsDetail
         if (!changing) {
             // Only while the hosts are composed: the NavControllers have no graph otherwise.
             ShellEffects(shell, state)
-            LifecycleCap(if (covered) Lifecycle.State.CREATED else Lifecycle.State.RESUMED) {
-                Box(Modifier.fillMaxSize().then(if (covered) Modifier.hiddenFromUser() else Modifier)) {
-                    ShellNavigation(deps, shell, state.start, global?.connection == Connection.OFFLINE)
-                }
-            }
+            StacksLayer(deps, shell, StacksView(state.start, covered, global?.connection == Connection.OFFLINE))
         }
         if (covered) CoverLayer(options, state, changing, fatal)
     }
 }
+
+/** The stacks, under a lifecycle that stops at CREATED while a cover is shown. */
+@Composable
+private fun StacksLayer(
+    deps: ShellDeps,
+    shell: ShellController,
+    view: StacksView,
+) {
+    LifecycleCap(if (view.covered) Lifecycle.State.CREATED else Lifecycle.State.RESUMED) {
+        Box(Modifier.fillMaxSize().then(if (view.covered) Modifier.hiddenFromUser() else Modifier)) {
+            ShellNavigation(deps, shell, view.start, view.offline)
+        }
+    }
+}
+
+/** What the stacks layer reads from the state of the app crate. */
+@Immutable
+private class StacksView(
+    val start: StartDestination,
+    val covered: Boolean,
+    val offline: Boolean,
+)
 
 @Composable
 private fun rememberShellController(deps: ShellDeps): ShellController {

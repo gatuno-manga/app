@@ -3,6 +3,7 @@ package com.gatuno.app.shell
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
@@ -16,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -45,6 +47,7 @@ import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.featureapi.FeatureEntry
 import com.gatuno.featureapi.FeatureRegistry
 import com.gatuno.featureapi.FeatureScreen
+import com.gatuno.featureapi.PanePlacement
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.testing.FakeCore
 import com.gatuno.testing.fakes.FakeApp
@@ -73,6 +76,14 @@ internal object FakeTable : DestinationTable {
             Destination.MfaSettings, Destination.Profile, Destination.RequestsList, Destination.RequestForm ->
                 Guard.SIGNED_IN_ONLY
             else -> Guard.OPEN
+        }
+
+    override fun isSettingsDetail(destination: Destination): Boolean =
+        when (destination) {
+            Destination.DownloadRules, Destination.AppLock, Destination.MfaSettings, Destination.Profile,
+            Destination.Certificates,
+            -> true
+            else -> false
         }
 }
 
@@ -199,10 +210,12 @@ internal class StandIns : FeatureEntry {
     val composed = mutableListOf<String>()
     var focused by mutableStateOf(false)
 
-    override fun screen(destination: Destination): FeatureScreen = { context -> StandIn(nameOf(destination), context) }
+    override fun screen(destination: Destination): FeatureScreen =
+        { context -> StandIn(destination, nameOf(destination), context) }
 
     @Composable
     private fun StandIn(
+        destination: Destination,
         name: String,
         context: ScreenContext,
     ) {
@@ -212,6 +225,8 @@ internal class StandIns : FeatureEntry {
         var text by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
         Column {
             Text("screen $name")
+            Text("pane $name ${context.pane::class.simpleName}")
+            if (destination == Destination.SettingsHub) SettingsRows(context)
             Text("reselect $name ${context.tabReselected.count}")
             Text("count $name $count")
             Button(onClick = { count += 1 }) { Text("inc $name") }
@@ -221,6 +236,20 @@ internal class StandIns : FeatureEntry {
                 modifier = Modifier.testTag("field $name").onFocusChanged { focused = it.hasFocus },
             )
         }
+    }
+}
+
+private val SETTINGS_ROWS = listOf(Destination.Profile, Destination.DownloadRules, Destination.AppLock)
+
+/** The rows of the settings list: a tap opens the sub-page, and the open one is selected. */
+@Composable
+private fun SettingsRows(context: ScreenContext) {
+    val selected = (context.pane as? PanePlacement.ListPane)?.selected
+    SETTINGS_ROWS.forEach { row ->
+        Text(
+            "row ${nameOf(row)}",
+            Modifier.selectable(selected = row == selected, role = Role.Tab) { context.navigator.open(row) },
+        )
     }
 }
 
