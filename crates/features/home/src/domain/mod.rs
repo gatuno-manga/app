@@ -1,1 +1,12 @@
-//! Domain layer of the home feature: entities, value objects and ports.
+//! Domain layer of the home feature: the state of the screen and the ports it reads through.
+
+mod model;
+mod ports;
+
+pub use crate::domain::model::{
+    CONTINUE_BOOKS, FEATURED_BOOKS, HomeBook, SECTION_BOOKS, Section, SectionError, Sort,
+    SortDirection, SortField, State, Status, Visibility,
+};
+pub use crate::domain::ports::{
+    Accounts, Library, PortFuture, Reach, Recents, ServerReach, Watcher, Watching,
+};

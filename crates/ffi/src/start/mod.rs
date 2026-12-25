@@ -450,6 +450,18 @@ fn browse_wiring(built: &Capabilities, domains: &Domains) -> gatuno_browse::Wiri
     }
 }
 
+/// What the home is built over: `content`, `progress`, the session and the client, and the
+/// runtime its screens load on. `build` runs inside the runtime, so the handle is the current one.
+fn home_wiring(built: &Capabilities, domains: &Domains) -> gatuno_home::Wiring {
+    gatuno_home::Wiring {
+        content: domains.content.inner(),
+        progress: domains.progress.inner(),
+        session: built.session.inner(),
+        http: built.http.inner(),
+        runtime: Handle::current(),
+    }
+}
+
 /// The two directories of the config record that `images` writes in.
 fn image_directories(covers: &CoverDir, pages: &PageCacheDir) -> gatuno_images::Directories {
     gatuno_images::Directories {
@@ -594,7 +606,7 @@ fn features(
         profile: Arc::new(profile::Profile::build(gate("profile"))),
         settings: Arc::new(settings::Settings::build(gate("settings"))),
         app_lock: Arc::new(app_lock::AppLock::build(gate("app_lock"))),
-        home: Arc::new(home::Home::build(gate("home"))),
+        home: Arc::new(home::Home::build(gate("home"), home_wiring(built, domains))),
         browse: Arc::new(browse::Browse::build(
             gate("browse"),
             browse_wiring(built, domains),

@@ -1,0 +1,334 @@
+//! Scripted ports: a load that can be held, and values the test changes. Scripted ports live
+//! in `tests/`, never in `src/` (`crates/testkit/README.md`).
+
+#![expect(
+    clippy::must_use_candidate,
+    reason = "the fixtures of a test: a failure fails the test"
+)]
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use gatuno_content::{ContentError, Loaded, Origin, SensitiveContent};
+use gatuno_core::BookId;
+use gatuno_home::domain::{
+    Accounts, HomeBook, Library, PortFuture, Reach, Recents, ServerReach, Sort, Watcher, Watching,
+};
+use gatuno_home::{Ports, Screen};
+use gatuno_progress::{ProgressError, UserKey};
+use tokio::runtime::Handle;
+use tokio::sync::{Semaphore, watch};
+
+use super::common::{ADA, book, user};
+
+/// A value the test sets and a port watches.
+#[derive(Debug, Clone)]
+pub struct Knob<T> {
+    sender: Arc<watch::Sender<T>>,
+}
+
+impl<T: Clone + Send + Sync + std::fmt::Debug + 'static> Knob<T> {
+    /// A knob at `value`.
+    pub fn new(value: T) -> Self {
+        Self {
+            sender: Arc::new(watch::Sender::new(value)),
+        }
+    }
+
+    /// Sets the value.
+    pub fn set(&self, value: T) {
+        self.sender.send_replace(value);
+    }
+
+    /// The value.
+    pub fn get(&self) -> T {
+        self.sender.borrow().clone()
+    }
+
+    /// A watcher of the value.
+    pub fn watcher(&self) -> Watcher<T> {
+        Box::new(Watched {
+            receiver: self.sender.subscribe(),
+        })
+    }
+
+    /// How many watchers are alive.
+    pub fn watchers(&self) -> usize {
+        self.sender.receiver_count()
+    }
+}
+
+#[derive(Debug)]
+struct Watched<T> {
+    receiver: watch::Receiver<T>,
+}
+
+impl<T: Clone + Send + Sync + std::fmt::Debug> Watching<T> for Watched<T> {
+    fn current(&self) -> T {
+        self.receiver.borrow().clone()
+    }
+
+    fn changed(&mut self) -> PortFuture<'_, Option<T>> {
+        Box::pin(next(&mut self.receiver))
+    }
+}
+
+async fn next<T: Clone + Send + Sync>(receiver: &mut watch::Receiver<T>) -> Option<T> {
+    receiver.changed().await.ok()?;
+    Some(receiver.borrow_and_update().clone())
+}
+
+/// How the held reads end.
+#[derive(Debug)]
+pub struct Script {
+    /// Where the books come from.
+    pub origin: Mutex<Origin>,
+    /// The reads started.
+    pub calls: AtomicUsize,
+    /// A read waits for a permit.
+    pub hold: Semaphore,
+}
+
+impl Script {
+    /// Lets `count` held reads end.
+    pub fn release(&self, count: usize) {
+        self.hold.add_permits(count);
+    }
+
+    /// The reads started so far.
+    pub fn started(&self) -> usize {
+        self.calls.load(Ordering::Acquire)
+    }
+
+    fn origin(&self) -> Origin {
+        *self.origin.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Sets where the next answers come from.
+    pub fn answer_from(&self, origin: Origin) {
+        *self.origin.lock().unwrap_or_else(PoisonError::into_inner) = origin;
+    }
+}
+
+/// The scripted books: read number `n` answers the book `n`.
+#[derive(Debug)]
+struct Books {
+    script: Arc<Script>,
+    rule: Knob<SensitiveContent>,
+}
+
+fn home_book(number: usize) -> HomeBook {
+    HomeBook {
+        book_id: book(u32::try_from(number).expect("number")),
+        title: format!("Book {number}"),
+        description: None,
+        cover: None,
+        book_type: None,
+        total_chapters: None,
+    }
+}
+
+async fn held(script: Arc<Script>) -> Result<Loaded<Vec<HomeBook>>, ContentError> {
+    let number = script
+        .calls
+        .fetch_add(1, Ordering::AcqRel)
+        .saturating_add(1);
+    script.hold.acquire().await.expect("open").forget();
+    Ok(Loaded {
+        value: vec![home_book(number)],
+        origin: script.origin(),
+    })
+}
+
+impl Library for Books {
+    fn books(&self, _sort: Sort) -> PortFuture<'_, Result<Loaded<Vec<HomeBook>>, ContentError>> {
+        Box::pin(held(Arc::clone(&self.script)))
+    }
+
+    fn book<'port>(&'port self, wanted: &'port BookId) -> PortFuture<'port, Option<HomeBook>> {
+        let number = wanted
+            .as_str()
+            .rsplit('-')
+            .next()
+            .and_then(|tail| tail.parse().ok());
+        Box::pin(std::future::ready(number.map(home_book)))
+    }
+
+    fn watch_sensitive(&self) -> Watcher<SensitiveContent> {
+        self.rule.watcher()
+    }
+}
+
+/// The recent books of each user: the book numbered as the user, after a hold.
+#[derive(Debug)]
+struct Held {
+    hold: Arc<Semaphore>,
+    asked: Arc<AtomicUsize>,
+}
+
+impl Recents for Held {
+    fn recent<'port>(
+        &'port self,
+        who: &'port UserKey,
+    ) -> PortFuture<'port, Result<Vec<BookId>, ProgressError>> {
+        Box::pin(recent_held(self, who))
+    }
+}
+
+async fn recent_held(held: &Held, who: &UserKey) -> Result<Vec<BookId>, ProgressError> {
+    held.asked.fetch_add(1, Ordering::AcqRel);
+    held.hold.acquire().await.expect("open").forget();
+    let number = match who {
+        UserKey::Guest => return Ok(Vec::new()),
+        UserKey::User(account) if account.as_str() == ADA => 1,
+        UserKey::User(_) => 2,
+    };
+    Ok(vec![book(number)])
+}
+
+#[derive(Debug)]
+struct Who(Knob<UserKey>);
+
+impl Accounts for Who {
+    fn current(&self) -> UserKey {
+        self.0.get()
+    }
+
+    fn watch(&self) -> Watcher<UserKey> {
+        self.0.watcher()
+    }
+}
+
+#[derive(Debug)]
+struct Link(Knob<Reach>);
+
+impl ServerReach for Link {
+    fn watch(&self) -> Watcher<Reach> {
+        self.0.watcher()
+    }
+}
+
+/// What a test turns.
+#[derive(Debug)]
+pub struct Controls {
+    /// The books.
+    pub script: Arc<Script>,
+    /// The sensitive-content value.
+    pub rule: Knob<SensitiveContent>,
+    /// Who is signed in.
+    pub who: Knob<UserKey>,
+    /// The server.
+    pub link: Knob<Reach>,
+    /// Lets the held recent reads end.
+    pub recents: Arc<Semaphore>,
+    /// The recent reads started.
+    pub recents_asked: Arc<AtomicUsize>,
+}
+
+/// The ports of a screen and the controls that drive them. The reads of the lists are held until
+/// released; so are the reads of the recent books.
+pub fn scripted(origin: Origin, signed: Option<&str>) -> (Ports, Controls) {
+    let controls = Controls::new(origin, signed);
+    (controls.ports(), controls)
+}
+
+impl Controls {
+    fn new(origin: Origin, signed: Option<&str>) -> Self {
+        let script = Script {
+            origin: Mutex::new(origin),
+            calls: AtomicUsize::new(0),
+            hold: Semaphore::new(0),
+        };
+        Self {
+            script: Arc::new(script),
+            rule: Knob::new(SensitiveContent::Shown),
+            who: Knob::new(signed.map_or(UserKey::Guest, |text| UserKey::User(user(text)))),
+            link: Knob::new(Reach::Reachable),
+            recents: Arc::new(Semaphore::new(0)),
+            recents_asked: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    fn ports(&self) -> Ports {
+        let held = Held {
+            hold: Arc::clone(&self.recents),
+            asked: Arc::clone(&self.recents_asked),
+        };
+        Ports {
+            library: Arc::new(Books {
+                script: Arc::clone(&self.script),
+                rule: self.rule.clone(),
+            }),
+            recents: Arc::new(held),
+            accounts: Arc::new(Who(self.who.clone())),
+            server: Arc::new(Link(self.link.clone())),
+        }
+    }
+}
+
+/// A screen over scripted ports.
+pub fn open(ports: &Ports) -> Screen {
+    Screen::open(ports, &Handle::current())
+}
+
+/// Waits until `count` reads of the lists have started.
+///
+/// # Panics
+///
+/// When they do not in 10 seconds.
+pub async fn started(script: &Script, count: usize) {
+    let counted = || script.started() >= count;
+    until_true(counted).await;
+}
+
+/// Waits until `count` reads of the recent books have started.
+///
+/// # Panics
+///
+/// When they do not in 10 seconds.
+pub async fn asked(controls: &Controls, count: usize) {
+    let counted = || controls.recents_asked.load(Ordering::Acquire) >= count;
+    until_true(counted).await;
+}
+
+/// Waits until every watch of the ports is gone.
+///
+/// # Panics
+///
+/// When one is still alive after 10 seconds.
+pub async fn unwatched(controls: &Controls) {
+    let gone = || controls.watchers() == 0;
+    until_true(gone).await;
+}
+
+async fn until_true(condition: impl Fn() -> bool + Send + Sync) {
+    let wait = spin(&condition);
+    tokio::time::timeout(Duration::from_secs(10), wait)
+        .await
+        .expect("it happens");
+}
+
+async fn spin(condition: &(impl Fn() -> bool + Send + Sync)) {
+    while !condition() {
+        tokio::task::yield_now().await;
+    }
+}
+
+/// Waits a little, so that what should not happen has had its chance.
+pub async fn quiet() {
+    tokio::time::sleep(Duration::from_millis(200)).await;
+}
+
+impl Controls {
+    /// How many watchers of the ports are alive.
+    pub fn watchers(&self) -> usize {
+        [
+            self.link.watchers(),
+            self.rule.watchers(),
+            self.who.watchers(),
+        ]
+        .into_iter()
+        .sum()
+    }
+}
