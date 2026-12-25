@@ -1,0 +1,45 @@
+//! The offline read (`BOOK-O7`): the cache answers, says so, and never passes for the whole
+//! list; a book never opened is the typed offline failure.
+
+use gatuno_book_details::domain::{Failure, Paging, Reading, Source, State};
+
+use super::common::{akira, chapter, loaded, rig, run, same, save, until};
+
+#[test]
+fn a_book_opened_before_reads_from_the_cache_and_says_so() {
+    run(cached_run());
+}
+
+async fn cached_run() {
+    let rig = rig().await;
+    let screen = rig.details.open(akira());
+    loaded(&screen).await;
+    screen.close();
+    let rig = rig.offline();
+    save(&rig, 1, (2, 10));
+    let screen = rig.details.open(akira());
+    let details = loaded(&screen).await;
+    same(details.book_source, Source::Cache);
+    same(details.chapters_source, Some(Source::Cache));
+    assert_ne!(
+        details.paging,
+        Paging::End,
+        "a cached list is never the whole list"
+    );
+    same(details.book.title.as_str(), "Akira");
+    let first = details.chapters.first().expect("row");
+    same(first.chapter_id.clone(), chapter(1));
+    same(first.reading, Reading::Started { page: 2 });
+}
+
+#[test]
+fn a_book_never_opened_and_unreachable_is_the_offline_failure() {
+    run(never_opened_run());
+}
+
+async fn never_opened_run() {
+    let rig = rig().await.offline();
+    let screen = rig.details.open(akira());
+    let failed = until(&screen, |state| matches!(state, State::Failed(_))).await;
+    same(failed, State::Failed(Failure::Offline));
+}
