@@ -9,10 +9,11 @@ use tokio::sync::watch;
 use tokio::task::AbortHandle;
 
 use super::follow::follow;
+use super::order::{Answer, Clock, Moment, Source};
 use super::watch::Watch;
 use crate::domain::{
-    CacheError, Identity, ImageFiles, ImageKind, Loaded, Profile, ProfileRepository, ProfileState,
-    ProfileSummary, RefreshError, Upload, UploadError, checked,
+    CacheError, Identity, ImageFiles, ImageKind, Loaded, Origin, Profile, ProfileRepository,
+    ProfileState, ProfileSummary, RefreshError, Stored, Upload, UploadError, checked,
 };
 
 /// The ports the account object works through.
@@ -32,10 +33,21 @@ pub(super) struct Shared {
     ports: Ports,
     state: watch::Sender<ProfileState>,
     summary: watch::Sender<ProfileSummary>,
-    /// The scope the watched value was last set for. Its lock is held from the moment the
-    /// session's scope is read until the value is set, so a result of an older session can
-    /// never be set after the value of a newer one.
-    settled: Mutex<Option<RequestScope>>,
+    /// What the watched value was last set for. Its lock is held from the moment the session's
+    /// scope is read until the row and the value are set, so a result of an older session or
+    /// request can never be set after a newer one, and the row and the value agree.
+    settled: Mutex<Settled>,
+    clock: Clock,
+}
+
+/// What the watched value was last set for.
+#[derive(Debug, Default)]
+struct Settled {
+    /// The scope of the session.
+    scope: Option<RequestScope>,
+    /// The last answer of the server that was taken. It outlives its scope: every request of a
+    /// later scope starts after it.
+    newest: Option<Moment>,
 }
 
 /// The account domain object, built once by `gatuno-ffi` in tier order.
@@ -79,7 +91,8 @@ impl Account {
     }
 
     /// Fetches the profile of the signed-in user, caches it and shows it. When the server
-    /// cannot be reached, the cached profile of that user is the answer.
+    /// cannot be reached, the cached profile of that user is the answer. When a newer answer came
+    /// while the request ran, such as the one of an upload, that is kept and is the answer.
     ///
     /// # Errors
     /// [`RefreshError`]. The watched profile and the cache stay as they were.
@@ -99,8 +112,9 @@ impl Account {
         let scope = self.shared.signed_in().ok_or(UploadError::SignedOut)?;
         let image = self.shared.image(kind, path).await?;
         let profile = self.shared.ports.profiles.upload(&scope, image).await?;
+        let source = Source::Upload;
         self.shared
-            .commit(&scope, profile)
+            .commit(&scope, Answer { source, profile })
             .ok_or(UploadError::SignedOut)
     }
 
@@ -128,11 +142,12 @@ impl Shared {
             ports,
             state: watch::Sender::new(ProfileState::Guest),
             summary: watch::Sender::new(ProfileSummary::Guest),
-            settled: Mutex::new(None),
+            settled: Mutex::default(),
+            clock: Clock::default(),
         }
     }
 
-    fn hold(&self) -> MutexGuard<'_, Option<RequestScope>> {
+    fn hold(&self) -> MutexGuard<'_, Settled> {
         self.settled.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -162,9 +177,14 @@ impl Shared {
     }
 
     async fn refresh(&self, scope: &RequestScope) -> Result<Loaded, RefreshError> {
-        let loaded = self.ports.profiles.refresh(scope).await?;
-        let origin = loaded.origin;
-        self.commit(scope, loaded.profile)
+        // Before the request is sent: the server can only read the profile later than this.
+        let started = self.clock.now();
+        let Loaded { profile, origin } = self.ports.profiles.refresh(scope).await?;
+        let source = match origin {
+            Origin::Server => Source::Fetch(started),
+            Origin::Cache => Source::Cache,
+        };
+        self.commit(scope, Answer { source, profile })
             .map(|profile| Loaded { profile, origin })
             .ok_or(RefreshError::SignedOut)
     }
@@ -175,10 +195,19 @@ impl Shared {
         checked(kind, read.map_err(|_| UploadError::Unknown)?)
     }
 
-    /// Shows a profile that came for `scope`, unless the session has moved on since: a result
-    /// that arrives after a sign-out, or for another generation or user, is dropped.
-    fn commit(&self, scope: &RequestScope, profile: Profile) -> Option<Profile> {
-        commit(self, scope, profile)
+    /// Caches and shows a profile that came for `scope`, unless the session has moved on since:
+    /// a result that arrives after a sign-out, or for another generation or user, is dropped.
+    /// Answers the profile that shows: this one, or the newer one that overtook it.
+    fn commit(&self, scope: &RequestScope, answer: Answer) -> Option<Profile> {
+        commit(self, scope, answer)
+    }
+
+    /// The profile that shows, when it was set for `scope`.
+    fn shown(&self, settled: &Settled, scope: &RequestScope) -> Option<Profile> {
+        let state = self.state.borrow();
+        let shown = state.profile().cloned();
+        drop(state);
+        shown.filter(|_| settled.scope.as_ref() == Some(scope))
     }
 
     fn clear(&self) -> Result<(), CacheError> {
@@ -202,10 +231,10 @@ impl Shared {
 fn settle(shared: &Shared) -> Option<RequestScope> {
     let mut settled = shared.hold();
     let scope = shared.ports.identity.scope();
-    if settled.as_ref() != Some(&scope) {
-        forget_departed(shared, settled.as_ref(), &scope);
+    if settled.scope.as_ref() != Some(&scope) {
+        forget_departed(shared, settled.scope.as_ref(), &scope);
         shared.publish(shared.cached_state(&scope));
-        *settled = Some(scope.clone());
+        settled.scope = Some(scope.clone());
     }
     drop(settled);
     Some(scope).filter(|scope| scope.user_id().is_some())
@@ -227,14 +256,34 @@ fn forget_departed(shared: &Shared, before: Option<&RequestScope>, now: &Request
     }
 }
 
-fn commit(shared: &Shared, scope: &RequestScope, profile: Profile) -> Option<Profile> {
+/// Caches an answer of the server; one from the cache is there already. A row that cannot be
+/// written loses nothing but the row: the next fetch fills it.
+fn store(shared: &Shared, scope: &RequestScope, answer: &Answer) -> Stored {
+    if answer.source == Source::Cache {
+        return Stored::Written;
+    }
+    let stored = shared.ports.profiles.store(scope, &answer.profile);
+    stored.unwrap_or(Stored::Written)
+}
+
+fn commit(shared: &Shared, scope: &RequestScope, answer: Answer) -> Option<Profile> {
     let mut settled = shared.hold();
     let current = scope.is_current(&shared.ports.identity.scope())
-        && scope.user_id() == Some(&profile.user_id);
+        && scope.user_id() == Some(&answer.profile.user_id);
     if !current {
         return None;
     }
-    *settled = Some(scope.clone());
+    let shown = shared.shown(&settled, scope);
+    let source = answer.source;
+    if source.is_overtaken(settled.newest, shown.as_ref()) {
+        return shown;
+    }
+    if store(shared, scope, &answer) == Stored::Stale {
+        return None;
+    }
+    settled.scope = Some(scope.clone());
+    settled.newest = source.moment(&shared.clock, settled.newest);
+    let profile = answer.profile;
     shared.publish(ProfileState::of(
         Some(profile.user_id.clone()),
         Some(profile.clone()),

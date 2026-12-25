@@ -4,6 +4,9 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use rustix::fs::{Mode, OFlags};
+use rustix::io::retry_on_intr;
+
 use crate::domain::{FileRead, FileUnreadable, HEAD_BYTES, ImageFiles, PortFuture};
 
 /// The files of the device, read by path.
@@ -27,8 +30,7 @@ async fn read_on_pool(path: PathBuf, limit: u64) -> Result<FileRead, FileUnreada
 
 /// The whole file when it is within `limit`, its first bytes when it is over.
 fn read_within(path: &Path, limit: u64) -> Result<FileRead, FileUnreadable> {
-    let mut file = File::open(path).map_err(|_| FileUnreadable)?;
-    let size = file.metadata().map_err(|_| FileUnreadable)?.len();
+    let (mut file, size) = open_regular(path)?;
     if size > limit {
         return read_up_to(&mut file, head_len()).map(FileRead::Over);
     }
@@ -39,6 +41,20 @@ fn read_within(path: &Path, limit: u64) -> Result<FileRead, FileUnreadable> {
     } else {
         FileRead::Whole(bytes)
     })
+}
+
+/// Opens a regular file, and answers it with its size. The type is the one of the file that was
+/// opened, not of whatever the path names by then. `NONBLOCK` is for the open itself, which would
+/// wait for the writer of a FIFO; it changes nothing for a regular file.
+fn open_regular(path: &Path) -> Result<(File, u64), FileUnreadable> {
+    let flags = OFlags::RDONLY | OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC;
+    let opened = retry_on_intr(|| rustix::fs::open(path, flags, Mode::empty()));
+    let file = File::from(opened.map_err(|_| FileUnreadable)?);
+    let found = file.metadata().map_err(|_| FileUnreadable)?;
+    found
+        .is_file()
+        .then_some((file, found.len()))
+        .ok_or(FileUnreadable)
 }
 
 fn read_up_to(file: &mut File, most: u64) -> Result<Vec<u8>, FileUnreadable> {

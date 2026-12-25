@@ -1,3 +1,6 @@
+use std::net::SocketAddr;
+use std::time::Duration;
+
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
@@ -8,6 +11,10 @@ const HEALTH_LIVENESS: &str = "/health/liveness";
 /// The lowest priority of wiremock (a higher number loses), so a test that mounts its own health
 /// stub is answered by that one.
 const DEFAULT_PRIORITY: u8 = u8::MAX;
+
+/// How often [`HttpMock::stop`] tries to take the port, and how long it waits in between.
+const STOP_TRIES: u32 = 500;
+const STOP_PAUSE: Duration = Duration::from_millis(10);
 
 /// A plain-HTTP mock server on a random loopback port.
 ///
@@ -41,6 +48,21 @@ impl HttpMock {
             .start()
             .await;
         Ok(Self { server }.with_health().await)
+    }
+
+    /// Stops the server and keeps its port refusing connections, for a server that "goes away"
+    /// under a client. It ends the open connections too. [`HttpMock::start_on`] brings it back.
+    ///
+    /// Only for a server of [`HttpMock::start_on`]: the others come from a pool of wiremock and
+    /// go on listening.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::TestkitError::IoFailure`] when the port is not free after a few seconds.
+    pub async fn stop(self) -> Result<crate::RefusedPort, crate::TestkitError> {
+        let address = *self.server.address();
+        drop(self);
+        released(address).await
     }
 
     async fn with_health(self) -> Self {
@@ -101,4 +123,16 @@ impl HttpMock {
     pub async fn request_count(&self, route: &str) -> usize {
         self.requests_to(route).await.len()
     }
+}
+
+/// Takes the port of a dropped server, which ends on its own thread: it is free a moment later.
+async fn released(address: SocketAddr) -> Result<crate::RefusedPort, crate::TestkitError> {
+    let mut port = crate::RefusedPort::bind_to(address);
+    let mut tries = STOP_TRIES;
+    while port.is_err() && tries > 0 {
+        tokio::time::sleep(STOP_PAUSE).await;
+        port = crate::RefusedPort::bind_to(address);
+        tries = tries.saturating_sub(1);
+    }
+    port
 }

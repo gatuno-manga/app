@@ -19,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.gatuno.designsystem.components.atoms.AppTextButton
 import com.gatuno.designsystem.components.atoms.AppTextButtonTone
 import com.gatuno.designsystem.components.atoms.ButtonLabel
+import com.gatuno.designsystem.components.atoms.ButtonState
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.LocalGatunoColors
 import com.gatuno.features.home.HomeLayout
@@ -66,21 +67,23 @@ internal fun SectionHeader(
 
 /**
  * The quiet line of a section whose refresh failed and whose books are kept (`HOME-G3`). It is
- * announced when it appears.
+ * announced when it appears. [retry] is the look of its Retry.
  */
 @Composable
 internal fun RefreshFailedLine(
     layout: HomeLayout,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    retry: ButtonState = ButtonState.Enabled,
 ) {
     Row(
-        modifier = modifier.line(layout).semantics { liveRegion = LiveRegionMode.Polite },
+        modifier = modifier.line(layout),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = stringResource(R.string.home_home_refresh_failed),
-            modifier = Modifier.weight(1f),
+            // On the text itself: a live region is announced only by the node that holds the text.
+            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodySmall,
             color = LocalGatunoColors.current.textSecondary,
         )
@@ -88,6 +91,7 @@ internal fun RefreshFailedLine(
             label = ButtonLabel(stringResource(DesignR.string.error_retry)),
             onClick = onRetry,
             tone = AppTextButtonTone.Primary,
+            state = retry,
         )
     }
 }
