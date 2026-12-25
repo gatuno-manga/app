@@ -1,7 +1,7 @@
 //! The repository port over the HTTP client and the cached row: `GET /users/me` through the
 //! read-through helper of the store, and the two uploads.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::Duration;
 
 use gatuno_core::{ErrorCode, RequestScope, UserId};
@@ -9,12 +9,12 @@ use gatuno_http::{Http, HttpError, Response, endpoint};
 use gatuno_session::Session;
 use gatuno_store::{Database, HasErrorCode, Read, ReadError, Source, read_through};
 
-use super::cache::{Cache, Stored};
+use super::cache::Cache;
 use super::multipart::form;
 use super::wire::parse;
 use crate::domain::{
     CacheError, ImageKind, Loaded, Origin, PortFuture, Profile, ProfileRepository, RefreshError,
-    Upload, UploadError,
+    Stored, Upload, UploadError,
 };
 
 /// How long sending an upload may take (`USER-C10`).
@@ -57,22 +57,16 @@ impl ServerProfiles {
             .map_err(Failure)
     }
 
-    /// The fetched profile is written through [`Cache::store`], which refuses it once the
-    /// session has moved on; what became of the write is kept beside the answer.
     async fn load(&self, scope: &RequestScope) -> Result<Loaded, RefreshError> {
         let user = scope.user_id().ok_or(RefreshError::SignedOut)?;
-        let stored = OnceLock::new();
         let read = read_through(
             || self.fetch(user),
             // A cache that cannot be read counts as nothing cached.
             || Ok(self.cache.read(user).unwrap_or(None)),
-            // The helper is told the write is done either way: `loaded` reads what became
-            // of it.
-            |profile| stored.set(self.cache.store(scope, profile)).or(Ok(())),
-        )
-        .await;
-        // Nothing is written when the answer came from the cache.
-        loaded(read, stored.into_inner().unwrap_or(Ok(Stored::Written)))
+            // The caller stores it, once it knows that no newer answer came meanwhile.
+            |_profile| Ok(()),
+        );
+        loaded(read.await)
     }
 
     async fn send(&self, scope: &RequestScope, upload: Upload) -> Result<Profile, UploadError> {
@@ -86,12 +80,7 @@ impl ServerProfiles {
             .body(body.body)
             .timeouts(UPLOAD_SEND_TIMEOUT, UPLOAD_RECEIVE_TIMEOUT);
         let reply = request.send().await.map_err(|error| refusal(error, kind))?;
-        let profile = profile_of(&reply, user).map_err(|error| refusal(error, kind))?;
-        match self.cache.store(scope, &profile) {
-            Ok(Stored::Stale) => Err(UploadError::SignedOut),
-            // The image is on the server; a cache that failed is filled by the next fetch.
-            Ok(Stored::Written) | Err(CacheError) => Ok(profile),
-        }
+        profile_of(&reply, user).map_err(|error| refusal(error, kind))
     }
 }
 
@@ -113,6 +102,10 @@ impl ProfileRepository for ServerProfiles {
         upload: Upload,
     ) -> PortFuture<'port, Result<Profile, UploadError>> {
         Box::pin(self.send(scope, upload))
+    }
+
+    fn store(&self, scope: &RequestScope, profile: &Profile) -> Result<Stored, CacheError> {
+        self.cache.store(scope, profile)
     }
 
     fn forget(&self, user: &UserId) -> Result<(), CacheError> {
@@ -139,20 +132,14 @@ fn profile_of(reply: &Response, user: &UserId) -> Result<Profile, HttpError> {
 }
 
 /// What the helper answered, as the port says it.
-fn loaded(
-    read: Result<Read<Profile>, ReadError<Failure>>,
-    stored: Result<Stored, CacheError>,
-) -> Result<Loaded, RefreshError> {
-    match (read, stored) {
-        // The session moved on while the request ran: the answer is dropped.
-        (Ok(_), Ok(Stored::Stale)) => Err(RefreshError::SignedOut),
-        // A fetched profile is good also when the cache could not take it.
-        (Ok(read), Ok(Stored::Written) | Err(CacheError)) => Ok(Loaded {
+fn loaded(read: Result<Read<Profile>, ReadError<Failure>>) -> Result<Loaded, RefreshError> {
+    match read {
+        Ok(read) => Ok(Loaded {
             origin: origin_of(read.source),
             profile: read.value,
         }),
-        (Err(ReadError::Offline), _) => Err(RefreshError::Failed(ErrorCode::Offline)),
-        (Err(ReadError::Failed(failure)), _) => Err(refresh_failure(failure.0)),
+        Err(ReadError::Offline) => Err(RefreshError::Failed(ErrorCode::Offline)),
+        Err(ReadError::Failed(failure)) => Err(refresh_failure(failure.0)),
     }
 }
 
@@ -183,7 +170,7 @@ const fn refusal(error: HttpError, kind: ImageKind) -> UploadError {
 
 const fn refused_status(status: u16, kind: ImageKind) -> UploadError {
     match status {
-        400 => UploadError::UnsupportedType,
+        400 | 415 => UploadError::UnsupportedType,
         413 => UploadError::TooLarge {
             limit_megabytes: kind.max_megabytes(),
         },
@@ -209,18 +196,27 @@ mod tests {
 
     #[test]
     fn each_status_of_a_refused_upload_has_its_reason() {
-        let reason = |code| refusal(status(code), ImageKind::Avatar);
-        assert_eq!(reason(400), UploadError::UnsupportedType);
-        assert_eq!(reason(413), UploadError::TooLarge { limit_megabytes: 5 });
-        assert_eq!(reason(401), UploadError::Forbidden);
-        assert_eq!(reason(403), UploadError::Forbidden);
-        assert_eq!(reason(422), UploadError::Unknown);
-        assert_eq!(reason(500), UploadError::Unknown);
+        let reasons = [
+            (400, UploadError::UnsupportedType),
+            (415, UploadError::UnsupportedType),
+            (413, UploadError::TooLarge { limit_megabytes: 5 }),
+            (401, UploadError::Forbidden),
+            (403, UploadError::Forbidden),
+            (422, UploadError::Unknown),
+            // No variant says "try again later" yet.
+            (429, UploadError::Unknown),
+            (500, UploadError::Unknown),
+        ];
+        let seen = reasons.map(|(code, _)| (code, refusal(status(code), ImageKind::Avatar)));
+        assert_eq!(seen, reasons);
+    }
+
+    #[test]
+    fn a_banner_the_server_finds_too_large_names_its_own_limit() {
+        let limit_megabytes = 10;
         assert_eq!(
             refusal(status(413), ImageKind::Banner),
-            UploadError::TooLarge {
-                limit_megabytes: 10
-            }
+            UploadError::TooLarge { limit_megabytes }
         );
     }
 

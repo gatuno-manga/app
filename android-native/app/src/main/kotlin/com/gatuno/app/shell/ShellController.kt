@@ -43,6 +43,9 @@ internal class ShellController(
     /** The detail the panes showed last, so a change of it moves focus into the pane (#594). */
     var paneDetail: Destination? = null
 
+    /** A destination of the tabs that was asked for before they were composed. */
+    var waiting: Destination? = null
+
     /** The signal the root screen of tab [index] reads (`HOME-C15`). */
     fun tabSignal(index: Int): TabReselected = TabReselected(stacks.reselections[index])
 
@@ -118,7 +121,13 @@ internal class ShellController(
 
     internal fun show(destination: Destination) {
         val route = DestinationCodec.toRoute(destination)
-        when (table.mounting(destination)) {
+        val mounting = table.mounting(destination)
+        if (mounting != Mounting.OUTSIDE_TABS && !stacks.tabsReady()) {
+            waiting = destination
+            stacks.showTabs()
+            return
+        }
+        when (mounting) {
             Mounting.TAB -> showTab(destination)
             Mounting.PUSHED_IN_TAB -> {
                 stacks.showTabs()

@@ -1,19 +1,21 @@
-//! `UniFFI` bindings of the `gatuno-browse` crate (#445).
+//! `UniFFI` bindings of the `gatuno-browse` crate (#445, #577, #578).
 //!
 //! The books list screen: [`Browse::open`] builds a [`BrowseScreen`] from the destination. It has
 //! a state stream, which a late subscriber starts with the current state of, and the commands
-//! search, sort, load more, refresh and Retry. Rust owns the search debounce, the pages and the
+//! search, sort, load more, refresh and Retry, those of the filter sheet and its chips, the layout
+//! and the launch intent. Rust owns the search debounce, the pages and the
 //! reloads; no logic is here, only records, enums and the mapping of the typed failures. No
 //! message string and no Boolean field crosses, and every name is prefixed so that none is
 //! generated as `List`, `Map`, `Set`, `Result` or `Error`.
 //!
 //! The sort is [`BrowseListSort`], not `BrowseSort`: the app tier already exports the sorts of a
-//! launch intent under that name, and the app tier maps one to the other variant by variant.
+//! launch intent under that name, and the app tier maps one to the other variant by variant. The
+//! same holds for [`BrowseLaunch`] and the `LaunchIntent` of a destination.
 
 use std::sync::Arc;
 
 use gatuno_browse::domain::{self as model, Sort};
-use gatuno_content::{Book, BookType};
+use gatuno_content::{Book, BookType, Logic, Named, Publication, PublicationOperator};
 use gatuno_core::{BookId, ErrorCode};
 use tokio::sync::watch;
 
@@ -44,12 +46,25 @@ impl Browse {
     /// with the loading state, before any I/O; the caller finishes it when the screen leaves the
     /// back stack.
     ///
+    /// `launch` is the intent of the destination. `applied_launch` is the
+    /// [`BrowseState::applied_launch`] the caller saved from the object before this one, `None`
+    /// when there was none: after process death the destination comes back with the same intent,
+    /// and an intent whose nonce was applied is not applied again.
+    ///
     /// # Errors
     ///
     /// The code of the gate, when the core refuses every command.
-    pub fn open(&self) -> Result<Arc<BrowseScreen>, ErrorCode> {
+    pub fn open(
+        &self,
+        launch: Option<BrowseLaunch>,
+        applied_launch: Option<u64>,
+    ) -> Result<Arc<BrowseScreen>, ErrorCode> {
         self.gate.enter()?;
-        let screen = self.inner.open(model::Query::default());
+        let screen = self.inner.open(model::Opening {
+            query: model::Query::default(),
+            launch: launch.map(model::Launch::from),
+            applied: applied_launch,
+        });
         Ok(Arc::new(BrowseScreen {
             screen,
             gate: self.gate.clone(),
@@ -153,6 +168,18 @@ impl From<BookType> for BrowseBookType {
     }
 }
 
+impl From<BrowseBookType> for BookType {
+    fn from(kind: BrowseBookType) -> Self {
+        match kind {
+            BrowseBookType::Manga => Self::Manga,
+            BrowseBookType::Manhwa => Self::Manhwa,
+            BrowseBookType::Manhua => Self::Manhua,
+            BrowseBookType::Book => Self::Book,
+            BrowseBookType::Other => Self::Other,
+        }
+    }
+}
+
 /// A book of the list, with what a card shows.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct BrowseBook {
@@ -209,6 +236,10 @@ impl From<model::Failure> for BrowseFailure {
 pub enum BrowseMore {
     /// Load more appends the next page.
     Available,
+    /// There is a next page, but the last ones had only books the sensitive-content setting
+    /// hides, so the list stopped asking on its own. The screen offers load more as an action,
+    /// also when no book is listed, and does not call it on a scroll.
+    OnRequest,
     /// The last page is loaded.
     Exhausted,
 }
@@ -217,6 +248,7 @@ impl From<model::More> for BrowseMore {
     fn from(more: model::More) -> Self {
         match more {
             model::More::Available => Self::Available,
+            model::More::OnRequest => Self::OnRequest,
             model::More::Exhausted => Self::Exhausted,
         }
     }
@@ -225,7 +257,7 @@ impl From<model::More> for BrowseMore {
 /// Where the list is in loading.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum BrowseLoad {
-    /// The first page loads and no book is shown.
+    /// The first books load and none is shown.
     Loading,
     /// The first page loads again and the books of the last answer stay.
     Refreshing,
@@ -241,7 +273,7 @@ pub enum BrowseLoad {
         /// Why.
         failure: BrowseFailure,
     },
-    /// The first page failed.
+    /// The first page failed, or a later one while no book is listed.
     Failed {
         /// Why.
         failure: BrowseFailure,
@@ -265,6 +297,605 @@ impl From<model::Load> for BrowseLoad {
     }
 }
 
+/// Where the listed books come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BrowseSource {
+    /// The server.
+    Server,
+    /// This device: only the books it has seen, with a local total. With filters applied, a book
+    /// that was never opened can be missing.
+    Device,
+}
+
+impl From<model::Source> for BrowseSource {
+    fn from(source: model::Source) -> Self {
+        match source {
+            model::Source::Server => Self::Server,
+            model::Source::Cache => Self::Device,
+        }
+    }
+}
+
+/// What the list says of being offline. It stays during a refresh or a Retry, until the answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BrowseOfflineNotice {
+    /// The books are those saved on this device.
+    SavedBooks,
+    /// They are, and the last of them is listed.
+    EndOfSavedBooks,
+    /// No saved book matches the query.
+    NoMatch,
+    /// No book was ever saved on this device: the offline view, whose Retry is busy while the
+    /// load is [`BrowseLoad::Loading`].
+    NothingSaved,
+    /// The books are of the server, which stopped answering: load more does nothing. The action
+    /// of the note is [`BrowseScreen::refresh`].
+    PagingPaused,
+}
+
+impl From<model::Notice> for BrowseOfflineNotice {
+    fn from(notice: model::Notice) -> Self {
+        match notice {
+            model::Notice::Saved => Self::SavedBooks,
+            model::Notice::EndOfSaved => Self::EndOfSavedBooks,
+            model::Notice::NoMatch => Self::NoMatch,
+            model::Notice::NothingSaved => Self::NothingSaved,
+            model::Notice::PagingPaused => Self::PagingPaused,
+        }
+    }
+}
+
+/// How the year of a book compares to the year of the filter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BrowseYearOperator {
+    /// Before the year.
+    Before,
+    /// After the year.
+    After,
+    /// Equal to the year.
+    Equal,
+    /// The year or before.
+    BeforeOrEqual,
+    /// The year or after.
+    AfterOrEqual,
+}
+
+impl From<BrowseYearOperator> for PublicationOperator {
+    fn from(value: BrowseYearOperator) -> Self {
+        match value {
+            BrowseYearOperator::Before => Self::Before,
+            BrowseYearOperator::After => Self::After,
+            BrowseYearOperator::Equal => Self::Equal,
+            BrowseYearOperator::BeforeOrEqual => Self::AtMost,
+            BrowseYearOperator::AfterOrEqual => Self::AtLeast,
+        }
+    }
+}
+
+impl From<PublicationOperator> for BrowseYearOperator {
+    fn from(value: PublicationOperator) -> Self {
+        match value {
+            PublicationOperator::Before => Self::Before,
+            PublicationOperator::After => Self::After,
+            PublicationOperator::Equal => Self::Equal,
+            PublicationOperator::AtMost => Self::BeforeOrEqual,
+            PublicationOperator::AtLeast => Self::AfterOrEqual,
+        }
+    }
+}
+
+/// How the chosen tags or authors combine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BrowseLogic {
+    /// Every one.
+    All,
+    /// Any one.
+    Any,
+}
+
+impl From<BrowseLogic> for Logic {
+    fn from(value: BrowseLogic) -> Self {
+        match value {
+            BrowseLogic::All => Self::All,
+            BrowseLogic::Any => Self::Any,
+        }
+    }
+}
+
+impl From<Logic> for BrowseLogic {
+    fn from(value: Logic) -> Self {
+        match value {
+            Logic::All => Self::All,
+            Logic::Any => Self::Any,
+        }
+    }
+}
+
+/// A sensitive-content class of the filter. The names are those of the server, not text to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BrowseSensitiveClass {
+    /// A book with no class.
+    Safe,
+    /// The class "Ecchi".
+    Ecchi,
+    /// The class "Gore".
+    Gore,
+}
+
+impl From<BrowseSensitiveClass> for model::SensitiveClass {
+    fn from(value: BrowseSensitiveClass) -> Self {
+        match value {
+            BrowseSensitiveClass::Safe => Self::Safe,
+            BrowseSensitiveClass::Ecchi => Self::Ecchi,
+            BrowseSensitiveClass::Gore => Self::Gore,
+        }
+    }
+}
+
+impl From<model::SensitiveClass> for BrowseSensitiveClass {
+    fn from(value: model::SensitiveClass) -> Self {
+        match value {
+            model::SensitiveClass::Safe => Self::Safe,
+            model::SensitiveClass::Ecchi => Self::Ecchi,
+            model::SensitiveClass::Gore => Self::Gore,
+        }
+    }
+}
+
+/// Whether an option of the filter is chosen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BrowsePick {
+    /// The list is filtered by it.
+    Chosen,
+    /// It is not part of the filter.
+    Off,
+}
+
+impl From<BrowsePick> for model::Pick {
+    fn from(value: BrowsePick) -> Self {
+        match value {
+            BrowsePick::Chosen => Self::Chosen,
+            BrowsePick::Off => Self::Off,
+        }
+    }
+}
+
+/// Whether a tag is chosen: it is never included and excluded at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BrowseTagPick {
+    /// The books must have it.
+    Included,
+    /// The books must not have it.
+    Excluded,
+    /// It is not part of the filter.
+    Off,
+}
+
+impl From<BrowseTagPick> for model::TagPick {
+    fn from(value: BrowseTagPick) -> Self {
+        match value {
+            BrowseTagPick::Included => Self::Included,
+            BrowseTagPick::Excluded => Self::Excluded,
+            BrowseTagPick::Off => Self::Off,
+        }
+    }
+}
+
+/// One change of the filter draft.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum BrowseFilterEdit {
+    /// The year of publication.
+    Year {
+        /// The year, `None` for no year filter; 0 and more than 9999 are none too.
+        year: Option<u32>,
+    },
+    /// How the year compares.
+    YearOperator {
+        /// The operator.
+        operator: BrowseYearOperator,
+    },
+    /// A book type.
+    Type {
+        /// The type.
+        book_type: BrowseBookType,
+        /// Whether it is chosen.
+        pick: BrowsePick,
+    },
+    /// A tag.
+    Tag {
+        /// The id of the option.
+        label_id: String,
+        /// Whether it is chosen, and how.
+        pick: BrowseTagPick,
+    },
+    /// How the included tags combine.
+    IncludedTagLogic {
+        /// All or any.
+        logic: BrowseLogic,
+    },
+    /// How the excluded tags combine: with `Any`, a book with one of them is left out.
+    ExcludedTagLogic {
+        /// All or any.
+        logic: BrowseLogic,
+    },
+    /// An author.
+    Author {
+        /// The id of the option.
+        label_id: String,
+        /// Whether the author is chosen.
+        pick: BrowsePick,
+    },
+    /// How the authors combine.
+    AuthorLogic {
+        /// All or any.
+        logic: BrowseLogic,
+    },
+    /// A sensitive-content class.
+    Sensitive {
+        /// The class.
+        sensitive: BrowseSensitiveClass,
+        /// Whether it is chosen.
+        pick: BrowsePick,
+    },
+}
+
+impl From<BrowseFilterEdit> for model::FilterEdit {
+    fn from(edit: BrowseFilterEdit) -> Self {
+        use BrowseFilterEdit as Edit;
+        match edit {
+            Edit::Year { year } => Self::Year(year),
+            Edit::YearOperator { operator } => Self::Operator(operator.into()),
+            Edit::Type { book_type, pick } => Self::Type(book_type.into(), pick.into()),
+            Edit::Tag { label_id, pick } => Self::Tag(label_id, pick.into()),
+            Edit::IncludedTagLogic { logic } => Self::TagLogic(logic.into()),
+            Edit::ExcludedTagLogic { logic } => Self::ExcludedTagLogic(logic.into()),
+            Edit::Author { label_id, pick } => Self::Author(label_id, pick.into()),
+            Edit::AuthorLogic { logic } => Self::AuthorLogic(logic.into()),
+            Edit::Sensitive { sensitive, pick } => Self::Sensitive(sensitive.into(), pick.into()),
+        }
+    }
+}
+
+/// A tag or an author of the filter.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BrowseLabel {
+    /// The id.
+    pub label_id: String,
+    /// The name, `None` while the list that has it is not known or when it is not in it.
+    pub name: Option<String>,
+}
+
+impl From<&model::Label> for BrowseLabel {
+    fn from(label: &model::Label) -> Self {
+        Self {
+            label_id: label.label_id.clone(),
+            name: label.name.clone(),
+        }
+    }
+}
+
+impl From<BrowseLabel> for model::Label {
+    fn from(label: BrowseLabel) -> Self {
+        Self {
+            label_id: label.label_id,
+            name: label.name,
+        }
+    }
+}
+
+/// One value the list is filtered by: a chip.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum BrowseActiveFilter {
+    /// A book type.
+    Type {
+        /// The type.
+        book_type: BrowseBookType,
+    },
+    /// The year of publication.
+    Year {
+        /// The year.
+        year: u32,
+        /// How the year of a book compares to it.
+        operator: BrowseYearOperator,
+    },
+    /// An included tag.
+    IncludedTag {
+        /// The tag.
+        tag: BrowseLabel,
+    },
+    /// An excluded tag.
+    ExcludedTag {
+        /// The tag.
+        tag: BrowseLabel,
+    },
+    /// An author.
+    Author {
+        /// The author.
+        author: BrowseLabel,
+    },
+    /// A sensitive-content class.
+    Sensitive {
+        /// The class.
+        sensitive: BrowseSensitiveClass,
+    },
+}
+
+impl From<&model::ActiveFilter> for BrowseActiveFilter {
+    fn from(active: &model::ActiveFilter) -> Self {
+        use model::ActiveFilter as Active;
+        match active {
+            Active::Type(kind) => Self::Type {
+                book_type: (*kind).into(),
+            },
+            Active::Year(found) => Self::Year {
+                year: found.year,
+                operator: found.operator.into(),
+            },
+            Active::IncludedTag(tag) => Self::IncludedTag { tag: tag.into() },
+            Active::ExcludedTag(tag) => Self::ExcludedTag { tag: tag.into() },
+            Active::Author(author) => Self::Author {
+                author: author.into(),
+            },
+            Active::Sensitive(class) => Self::Sensitive {
+                sensitive: (*class).into(),
+            },
+        }
+    }
+}
+
+impl From<BrowseActiveFilter> for model::ActiveFilter {
+    fn from(active: BrowseActiveFilter) -> Self {
+        use BrowseActiveFilter as Active;
+        match active {
+            Active::Type { book_type } => Self::Type(book_type.into()),
+            Active::Year { year, operator } => Self::Year(Publication {
+                year,
+                operator: operator.into(),
+            }),
+            Active::IncludedTag { tag } => Self::IncludedTag(tag.into()),
+            Active::ExcludedTag { tag } => Self::ExcludedTag(tag.into()),
+            Active::Author { author } => Self::Author(author.into()),
+            Active::Sensitive { sensitive } => Self::Sensitive(sensitive.into()),
+        }
+    }
+}
+
+/// An option of a tag or author filter.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BrowseFilterOption {
+    /// The id, which the edits of the draft take.
+    pub label_id: String,
+    /// The name.
+    pub name: String,
+}
+
+impl From<&Named> for BrowseFilterOption {
+    fn from(named: &Named) -> Self {
+        Self {
+            label_id: named.identifier.clone(),
+            name: named.name.clone(),
+        }
+    }
+}
+
+/// The options of a tag or author filter.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum BrowseFilterOptions {
+    /// They are loading.
+    Loading,
+    /// The options.
+    Ready {
+        /// In the order of the server.
+        options: Vec<BrowseFilterOption>,
+    },
+    /// They were not loaded. `Offline` is "not saved on this device".
+    Failed {
+        /// Why.
+        failure: BrowseFailure,
+    },
+}
+
+impl From<&model::Options> for BrowseFilterOptions {
+    fn from(options: &model::Options) -> Self {
+        match options {
+            model::Options::Loading => Self::Loading,
+            model::Options::Ready(found) => Self::Ready {
+                options: found.iter().map(BrowseFilterOption::from).collect(),
+            },
+            model::Options::Failed(failure) => Self::Failed {
+                failure: (*failure).into(),
+            },
+        }
+    }
+}
+
+/// The draft of the filter.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BrowseFilterDraft {
+    /// The year of publication.
+    pub year: Option<u32>,
+    /// How the year compares, also while there is no year.
+    pub year_operator: BrowseYearOperator,
+    /// The chosen book types.
+    pub book_types: Vec<BrowseBookType>,
+    /// The ids of the included tags.
+    pub included_tags: Vec<String>,
+    /// How the included tags combine.
+    pub included_tag_logic: BrowseLogic,
+    /// The ids of the excluded tags.
+    pub excluded_tags: Vec<String>,
+    /// How the excluded tags combine.
+    pub excluded_tag_logic: BrowseLogic,
+    /// The ids of the authors.
+    pub authors: Vec<String>,
+    /// How the authors combine.
+    pub author_logic: BrowseLogic,
+    /// The chosen sensitive-content classes.
+    pub sensitive: Vec<BrowseSensitiveClass>,
+}
+
+impl From<&model::Filter> for BrowseFilterDraft {
+    fn from(filter: &model::Filter) -> Self {
+        let types = filter.types.iter().copied();
+        let classes = filter.sensitive.iter().copied();
+        Self {
+            year: filter.year,
+            year_operator: filter.operator.into(),
+            book_types: types.map(BrowseBookType::from).collect(),
+            included_tags: filter.tags.ids.clone(),
+            included_tag_logic: filter.tags.logic.into(),
+            excluded_tags: filter.excluded_tags.ids.clone(),
+            excluded_tag_logic: filter.excluded_tags.logic.into(),
+            authors: filter.authors.ids.clone(),
+            author_logic: filter.authors.logic.into(),
+            sensitive: classes.map(BrowseSensitiveClass::from).collect(),
+        }
+    }
+}
+
+/// The filter sheet while it is open.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BrowseFilterSheet {
+    /// The draft, which the list does not follow until Apply.
+    pub draft: BrowseFilterDraft,
+    /// The values of the draft with their names; empty is an empty draft, with nothing to clear.
+    pub chosen: Vec<BrowseActiveFilter>,
+    /// The tags to choose from.
+    pub tags: BrowseFilterOptions,
+    /// The authors to choose from.
+    pub authors: BrowseFilterOptions,
+    /// The sensitive-content classes to choose from; empty while the setting hides sensitive
+    /// content.
+    pub sensitive: Vec<BrowseSensitiveClass>,
+}
+
+impl From<&model::Sheet> for BrowseFilterSheet {
+    fn from(sheet: &model::Sheet) -> Self {
+        let classes = sheet.classes.iter().copied();
+        Self {
+            draft: BrowseFilterDraft::from(&sheet.draft),
+            chosen: sheet.chosen.iter().map(BrowseActiveFilter::from).collect(),
+            tags: BrowseFilterOptions::from(&sheet.tags),
+            authors: BrowseFilterOptions::from(&sheet.authors),
+            sensitive: classes.map(BrowseSensitiveClass::from).collect(),
+        }
+    }
+}
+
+/// The layout of the books.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BrowseLayoutMode {
+    /// Cards in columns.
+    Grid,
+    /// One row per book.
+    Rows,
+    /// Covers in columns.
+    CoverOnly,
+}
+
+impl From<BrowseLayoutMode> for model::LayoutMode {
+    fn from(value: BrowseLayoutMode) -> Self {
+        match value {
+            BrowseLayoutMode::Grid => Self::Grid,
+            BrowseLayoutMode::Rows => Self::List,
+            BrowseLayoutMode::CoverOnly => Self::CoverOnly,
+        }
+    }
+}
+
+impl From<model::LayoutMode> for BrowseLayoutMode {
+    fn from(value: model::LayoutMode) -> Self {
+        match value {
+            model::LayoutMode::Grid => Self::Grid,
+            model::LayoutMode::List => Self::Rows,
+            model::LayoutMode::CoverOnly => Self::CoverOnly,
+        }
+    }
+}
+
+/// The layout choice of the device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct BrowseLayout {
+    /// The layout.
+    pub mode: BrowseLayoutMode,
+    /// The columns of the grid and the covers on a window below medium width, 1 to 4.
+    pub columns: u32,
+}
+
+impl From<model::Layout> for BrowseLayout {
+    fn from(layout: model::Layout) -> Self {
+        Self {
+            mode: layout.mode.into(),
+            columns: layout.columns.count(),
+        }
+    }
+}
+
+/// What a launch intent puts the focus on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BrowseFocus {
+    /// The search field.
+    Search,
+}
+
+impl From<BrowseFocus> for model::LaunchFocus {
+    fn from(value: BrowseFocus) -> Self {
+        match value {
+            BrowseFocus::Search => Self::Search,
+        }
+    }
+}
+
+impl From<model::LaunchFocus> for BrowseFocus {
+    fn from(value: model::LaunchFocus) -> Self {
+        match value {
+            model::LaunchFocus::Search => Self::Search,
+        }
+    }
+}
+
+/// A launch intent: what another screen asks the books list to do. A part that is `None` leaves
+/// the list as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct BrowseLaunch {
+    /// The number of the opening it belongs to. The caller mints one per opening of the
+    /// destination, also when the intent is equal to the one before, and sends the same one when
+    /// it sends the same opening again.
+    pub nonce: u64,
+    /// What to focus.
+    pub focus: Option<BrowseFocus>,
+    /// The sort to preset.
+    pub sort: Option<BrowseListSort>,
+}
+
+impl From<BrowseLaunch> for model::Launch {
+    fn from(launch: BrowseLaunch) -> Self {
+        Self {
+            nonce: launch.nonce,
+            focus: launch.focus.map(model::LaunchFocus::from),
+            sort: launch.sort.map(Sort::from),
+        }
+    }
+}
+
+/// A focus the screen has to give, until it says [`BrowseScreen::focus_taken`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct BrowseFocusRequest {
+    /// The nonce of the intent that asked for it.
+    pub nonce: u64,
+    /// What to focus.
+    pub target: BrowseFocus,
+}
+
+impl From<model::FocusRequest> for BrowseFocusRequest {
+    fn from(request: model::FocusRequest) -> Self {
+        Self {
+            nonce: request.nonce,
+            target: request.target.into(),
+        }
+    }
+}
+
 /// What the books list screen shows.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct BrowseState {
@@ -272,10 +903,28 @@ pub struct BrowseState {
     pub query: BrowseQuery,
     /// The books loaded so far, in order.
     pub books: Vec<BrowseBook>,
-    /// How many books match.
+    /// How many books match. In a search it can count books the sensitive-content setting
+    /// hides.
     pub total: u32,
     /// Where the list is in loading.
     pub load: BrowseLoad,
+    /// Where the books come from, `None` until an answer came.
+    pub source: Option<BrowseSource>,
+    /// What the list says of being offline, `None` when it has nothing to say.
+    pub offline_notice: Option<BrowseOfflineNotice>,
+    /// The values the list is filtered by, one per chip.
+    pub active_filters: Vec<BrowseActiveFilter>,
+    /// How many there are, for the filter action.
+    pub active_filter_count: u32,
+    /// The filter sheet, while it is open.
+    pub filter_sheet: Option<BrowseFilterSheet>,
+    /// The layout choice of the device, `None` for the moment until it is read.
+    pub layout: Option<BrowseLayout>,
+    /// The focus a launch intent asked for, until the screen took it.
+    pub focus: Option<BrowseFocusRequest>,
+    /// The nonce of the last launch intent applied. The screen saves it and gives it to
+    /// [`Browse::open`] after process death.
+    pub applied_launch: Option<u64>,
 }
 
 impl From<&model::State> for BrowseState {
@@ -285,6 +934,14 @@ impl From<&model::State> for BrowseState {
             books: state.books.iter().map(BrowseBook::from).collect(),
             total: state.total,
             load: state.load.into(),
+            source: state.source.map(BrowseSource::from),
+            offline_notice: state.notice.map(BrowseOfflineNotice::from),
+            active_filters: state.active.iter().map(BrowseActiveFilter::from).collect(),
+            active_filter_count: u32::try_from(state.active.len()).unwrap_or(u32::MAX),
+            filter_sheet: state.sheet.as_ref().map(BrowseFilterSheet::from),
+            layout: state.layout.map(BrowseLayout::from),
+            focus: state.focus.map(BrowseFocusRequest::from),
+            applied_launch: state.applied_launch,
         }
     }
 }
@@ -429,6 +1086,128 @@ impl BrowseScreen {
         Ok(())
     }
 
+    /// Opens the filter sheet on a draft of the applied filter, and loads the tags and authors. With
+    /// the sheet open it does nothing, so the draft survives a change of the sheet's form.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn open_filters(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.open_filters();
+        Ok(())
+    }
+
+    /// Changes the draft. A tag, an author or a class that is not on offer cannot be chosen.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn edit_filter(&self, edit: BrowseFilterEdit) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.edit_filter(&edit.into());
+        Ok(())
+    }
+
+    /// Empties the draft. The list follows on Apply.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn clear_filters(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.clear_filters();
+        Ok(())
+    }
+
+    /// Closes the filter sheet and forgets the draft.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn cancel_filters(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.cancel_filters();
+        Ok(())
+    }
+
+    /// Closes the filter sheet and loads page 1 with the draft, when it asks for other books.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn apply_filters(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.apply_filters();
+        Ok(())
+    }
+
+    /// Takes an applied value out and loads page 1 again: the remove action of a chip.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn remove_filter(&self, active: BrowseActiveFilter) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.remove_filter(&active.into());
+        Ok(())
+    }
+
+    /// Asks again for the tags or the authors that failed.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn retry_filter_options(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.retry_options();
+        Ok(())
+    }
+
+    /// Sets the layout of the device.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn set_layout(&self, mode: BrowseLayoutMode) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.set_layout(mode.into());
+        Ok(())
+    }
+
+    /// Sets the column count of the device; a count outside 1 to 4 is the nearest one allowed.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn set_columns(&self, columns: u32) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.set_columns(model::Columns::new(columns));
+        Ok(())
+    }
+
+    /// Applies a launch intent to the open list, once per nonce. The search and the filter stay.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn launch(&self, launch: BrowseLaunch) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.launch(launch.into());
+        Ok(())
+    }
+
+    /// The screen gave the focus the intent `nonce` asked for, so the state asks for it no more.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn focus_taken(&self, nonce: u64) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.focus_taken(nonce);
+        Ok(())
+    }
+
     /// Ends the watches and drops the request in flight; every later command does nothing. Not
     /// named `close`: that would collide with `close()` of the generated `Disposable` in Kotlin.
     ///
@@ -444,12 +1223,102 @@ impl BrowseScreen {
 
 #[cfg(test)]
 mod tests {
-    use gatuno_browse::domain::{Failure, Load, More, Query};
+    use gatuno_browse::domain::{
+        ActiveFilter, Failure, Filter, FilterEdit, Label, LaunchFocus, Load, More, Notice, Options,
+        Query, SensitiveClass, Sheet, Source, State, TagPick,
+    };
+    use gatuno_content::{BookType, Logic, Publication, PublicationOperator};
     use gatuno_core::ErrorCode;
 
     use super::{
-        BrowseFailure, BrowseListSort, BrowseLoad, BrowseMore, BrowseQuery, BrowseState, Sort,
+        BrowseActiveFilter, BrowseFailure, BrowseFilterEdit, BrowseFilterOptions, BrowseFocus,
+        BrowseLaunch, BrowseListSort, BrowseLoad, BrowseLogic, BrowseMore, BrowseOfflineNotice,
+        BrowseQuery, BrowseSensitiveClass, BrowseSource, BrowseState, BrowseTagPick,
+        BrowseYearOperator, Sort,
     };
+
+    #[test]
+    fn a_chip_goes_out_and_comes_back_as_the_same_value() {
+        let label = |name: &str| Label {
+            label_id: name.to_lowercase(),
+            name: Some(name.to_owned()),
+        };
+        let year = Publication {
+            year: 1997,
+            operator: PublicationOperator::AtMost,
+        };
+        let chips = [
+            ActiveFilter::Type(BookType::Manhwa),
+            ActiveFilter::Year(year),
+            ActiveFilter::IncludedTag(label("Drama")),
+            ActiveFilter::ExcludedTag(label("Gore")),
+            ActiveFilter::Author(label("Otomo")),
+            ActiveFilter::Sensitive(SensitiveClass::Ecchi),
+        ];
+        let across = chips
+            .iter()
+            .map(|chip| ActiveFilter::from(BrowseActiveFilter::from(chip)));
+        assert_eq!(across.collect::<Vec<_>>(), chips);
+    }
+
+    #[test]
+    fn the_year_operators_that_include_the_year_do_not_cross() {
+        let at_most = BrowseYearOperator::from(PublicationOperator::AtMost);
+        assert_eq!(at_most, BrowseYearOperator::BeforeOrEqual);
+        let at_least = BrowseYearOperator::from(PublicationOperator::AtLeast);
+        assert_eq!(at_least, BrowseYearOperator::AfterOrEqual);
+    }
+
+    #[test]
+    fn the_two_tag_logics_and_the_tag_states_do_not_cross() {
+        let logic = BrowseLogic::Any;
+        let included = FilterEdit::from(BrowseFilterEdit::IncludedTagLogic { logic });
+        assert_eq!(included, FilterEdit::TagLogic(Logic::Any));
+        let excluded = FilterEdit::from(BrowseFilterEdit::ExcludedTagLogic { logic });
+        assert_eq!(excluded, FilterEdit::ExcludedTagLogic(Logic::Any));
+        let tag = FilterEdit::from(BrowseFilterEdit::Tag {
+            label_id: "t1".to_owned(),
+            pick: BrowseTagPick::Excluded,
+        });
+        assert_eq!(tag, FilterEdit::Tag("t1".to_owned(), TagPick::Excluded));
+    }
+
+    #[test]
+    fn the_sheet_and_the_count_of_the_chips_cross_with_the_state() {
+        let mut draft = Filter::default();
+        draft.edit(&FilterEdit::Tag("t1".to_owned(), TagPick::Included));
+        draft.edit(&FilterEdit::Tag("t2".to_owned(), TagPick::Excluded));
+        let mut state = State::opening(Query::default());
+        state.active = vec![ActiveFilter::Type(BookType::Book); 2];
+        state.sheet = Some(Sheet {
+            draft,
+            chosen: Vec::new(),
+            tags: Options::Failed(Failure::Offline),
+            authors: Options::Loading,
+            classes: vec![SensitiveClass::Safe],
+        });
+        let state = BrowseState::from(&state);
+        assert_eq!(state.active_filter_count, 2);
+        let sheet = state.filter_sheet.expect("open");
+        assert_eq!(sheet.draft.included_tags, ["t1"]);
+        assert_eq!(sheet.draft.excluded_tags, ["t2"]);
+        let failure = BrowseFailure::Offline;
+        assert_eq!(sheet.tags, BrowseFilterOptions::Failed { failure });
+        assert_eq!(sheet.authors, BrowseFilterOptions::Loading);
+        assert_eq!(sheet.sensitive, [BrowseSensitiveClass::Safe]);
+    }
+
+    #[test]
+    fn a_launch_keeps_its_nonce_and_its_parts() {
+        let launch = gatuno_browse::domain::Launch::from(BrowseLaunch {
+            nonce: 9,
+            focus: Some(BrowseFocus::Search),
+            sort: Some(BrowseListSort::UpdatedNewest),
+        });
+        let parts = (launch.nonce, launch.focus, launch.sort);
+        let wanted = (9, Some(LaunchFocus::Search), Some(Sort::UpdatedNewest));
+        assert_eq!(parts, wanted);
+    }
 
     #[test]
     fn every_sort_maps_both_ways() {
@@ -491,5 +1360,26 @@ mod tests {
                 sort: BrowseListSort::AddedNewest
             }
         );
+    }
+
+    #[test]
+    fn the_source_and_each_offline_notice_cross_as_themselves() {
+        let mut state = State::opening(Query::default());
+        assert_eq!(BrowseState::from(&state).offline_notice, None);
+        assert_eq!(BrowseState::from(&state).source, None);
+        state.source = Some(Source::Cache);
+        assert_eq!(BrowseState::from(&state).source, Some(BrowseSource::Device));
+        let notices = [
+            (Notice::Saved, BrowseOfflineNotice::SavedBooks),
+            (Notice::EndOfSaved, BrowseOfflineNotice::EndOfSavedBooks),
+            (Notice::NoMatch, BrowseOfflineNotice::NoMatch),
+            (Notice::NothingSaved, BrowseOfflineNotice::NothingSaved),
+            (Notice::PagingPaused, BrowseOfflineNotice::PagingPaused),
+        ];
+        let across = notices.map(|(notice, _)| BrowseOfflineNotice::from(notice));
+        assert_eq!(across, notices.map(|(_, crossed)| crossed));
+        state.notice = Some(Notice::NoMatch);
+        let crossed = BrowseState::from(&state).offline_notice;
+        assert_eq!(crossed, Some(BrowseOfflineNotice::NoMatch));
     }
 }

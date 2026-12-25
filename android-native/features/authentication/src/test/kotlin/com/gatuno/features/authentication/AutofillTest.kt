@@ -104,4 +104,21 @@ class AutofillTest {
 
         assertEquals(listOf("cancel"), autofill.asked)
     }
+
+    @Test
+    fun `a success above other authentication screens closes them all`() {
+        show(SignInRoute())
+        rule.runOnIdle { controller.navigate(SignUpRoute()) }
+        rule.waitForIdle()
+        rule.runOnIdle { controller.navigate(SignInRoute()) }
+        rule.waitForIdle()
+        val script = fixture.signIn.script
+        script.answer("submit") { script.state = idleSignIn().copy(outcome = SignInOutcome.SignedIn) }
+        fixture.navigator.onSignedIn = { repeat(3) { controller.popBackStack() } }
+        rule.tap(R.string.authentication_auth_sign_in_button)
+
+        assertEquals(1, fixture.navigator.signedIn.size)
+        val screens = fixture.authentication.signInScreens.map { it.script } + fixture.signUp.script
+        assertEquals(listOf(1, 1, 1), screens.map { it.closeCount })
+    }
 }

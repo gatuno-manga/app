@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.gatuno.designsystem.R
 import com.gatuno.designsystem.theme.GatunoSpacing
@@ -54,7 +55,8 @@ internal fun ButtonContent(
             if (label.icon != null) {
                 Icon(imageVector = label.icon, contentDescription = null, modifier = Modifier.size(IconSize))
             }
-            Text(text = label.text)
+            // Centred when a large font wraps it.
+            Text(text = label.text, textAlign = TextAlign.Center)
         }
         if (loading) {
             CircularProgressIndicator(

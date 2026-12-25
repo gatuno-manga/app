@@ -12,6 +12,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+
+/** A field and the submit button under it, with a large font. */
+private val FieldAndSubmitHeight = 200.dp
 
 /** A part of a form that is scrolled to or takes the focus. */
 internal enum class FormPart {
@@ -58,15 +63,17 @@ internal fun Modifier.formField(
 
 /**
  * Keeps the submit button in view with the last field when the keyboard takes its room (#235).
- * The field comes second, so it wins where both do not fit.
+ * The field comes second, so it wins where both do not fit. In a window too short for the two, such
+ * as a phone in landscape, nothing is moved: the field already keeps its cursor in view.
  */
 @Composable
 internal fun KeepSubmitInView(
     parts: FormParts,
     lastField: FormPart,
 ) {
+    val tallEnough = parts.viewportHeight >= with(LocalDensity.current) { FieldAndSubmitHeight.roundToPx() }
     LaunchedEffect(parts, lastField, parts.viewportHeight, parts.lastFieldFocused) {
-        if (!parts.lastFieldFocused) return@LaunchedEffect
+        if (!parts.lastFieldFocused || !tallEnough) return@LaunchedEffect
         parts.show(FormPart.Submit)
         parts.show(lastField)
     }

@@ -106,3 +106,9 @@ type_name = "ImageSource"
 imports = ["com.gatuno.core.ids.ImageSource"]
 into_custom = "ImageSource({})"
 from_custom = "{}.value"
+
+[crates.gatuno_ffi.bindings.kotlin.custom_types.UploadId]
+type_name = "UploadId"
+imports = ["com.gatuno.core.ids.UploadId"]
+into_custom = "UploadId({})"
+from_custom = "{}.value"

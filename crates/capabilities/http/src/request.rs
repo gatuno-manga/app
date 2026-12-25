@@ -199,7 +199,8 @@ impl<'client> RequestBuilder<'client> {
 
     /// Makes [`RequestBuilder::send`] answer with the [`Response`] of a status outside 2xx too,
     /// in place of [`HttpError::Status`], for a caller that reads its headers (the wait of a
-    /// 429). It does not change [`RequestBuilder::send_stream`].
+    /// 429). That includes a 401 whose token could not be refreshed for a transient reason; a
+    /// refused refresh is still [`HttpError::SessionEnded`]. It does not change [`RequestBuilder::send_stream`].
     #[must_use]
     pub const fn any_status(mut self) -> Self {
         self.spec.accepts = Accepts::Any;

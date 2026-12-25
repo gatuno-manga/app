@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use gatuno_account::application::Ports;
 use gatuno_account::domain::{
     FileRead, FileUnreadable, Identity, IdentityChanges, ImageFiles, PortFuture, ProfileRepository,
-    Upload,
+    Stored, Upload,
 };
 use gatuno_account::{
     Account, CacheError, Loaded, Origin, Profile, ProfileState, RefreshError, UploadError,
@@ -162,6 +162,10 @@ impl ProfileRepository for Server {
         _upload: Upload,
     ) -> PortFuture<'port, Result<Profile, UploadError>> {
         Box::pin(std::future::ready(Err(UploadError::Unknown)))
+    }
+
+    fn store(&self, _scope: &RequestScope, _profile: &Profile) -> Result<Stored, CacheError> {
+        Ok(Stored::Written)
     }
 
     fn forget(&self, _user: &UserId) -> Result<(), CacheError> {

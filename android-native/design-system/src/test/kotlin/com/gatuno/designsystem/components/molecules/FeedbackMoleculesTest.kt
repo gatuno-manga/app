@@ -100,6 +100,21 @@ class FeedbackMoleculesTest {
     }
 
     @Test
+    fun error_view_announces_its_message_and_shows_a_busy_retry() {
+        var retries = 0
+        show { ErrorView(MESSAGE, { retries++ }, retry = ButtonState.Loading) }
+        rule
+            .onNodeWithText(MESSAGE)
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        rule
+            .onNodeWithText(stringRes(R.string.error_retry))
+            .assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, stringRes(R.string.common_loading)),
+            ).performClick()
+        assertEquals(0, retries)
+    }
+
+    @Test
     fun error_view_without_back_draws_no_back_button() {
         show { ErrorView(MESSAGE, {}) }
         rule.onNodeWithText(stringRes(R.string.error_back)).assertDoesNotExist()

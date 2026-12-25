@@ -12,10 +12,12 @@
 //!   load and `Hidden` draws nothing, header included (`HOME-C10`);
 //! - a failed refresh of a section that has books is `Shown` with `error` set: the retry line
 //!   (`HOME-G3`); one that failed with no book to keep is `Hidden` with `error` set;
+//! - `retry` is `Running` on a section with an error while it is loaded again: the Loading state
+//!   of the Retry of the section, and of the page when the section is one of the two lists;
 //! - `status` says what the page as a whole is: `Empty` is the empty view, `OfflineNothingSaved`
 //!   the offline view and `Failed` the error view, each with Retry (`HOME-C10`, `HOME-O2`);
-//! - `featured` is the first 5 books of `latest_updates` and carries no error of its own: the
-//!   one of `latest_updates` says it, for they are one request;
+//! - `featured` is the first 5 books of `latest_updates` and carries no error and no retry of its
+//!   own: `latest_updates` says them, for they are one request;
 //! - `latest_updates` and `recently_added` say their `sort`, for "View all".
 
 use std::sync::Arc;
@@ -114,8 +116,8 @@ impl HomeScreen {
     }
 
     /// Loads again what failed: a section with an error, or the page that is offline or failed.
-    /// The first request of the load is the probe of the server, so while it does not answer the
-    /// state stays as it is. The home also reloads on its own when the server answers again.
+    /// What is loaded again says `Running` in `retry` until the load ends. The first request of the
+    /// load is the probe of the server, so while it does not answer nothing else changes. The home also reloads on its own when the server answers again.
     ///
     /// # Errors
     ///
@@ -279,15 +281,35 @@ impl From<model::SectionError> for HomeSectionError {
     }
 }
 
+/// Whether the load that can clear the error of a section runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum HomeRetry {
+    /// No load runs, or the section has no error.
+    Idle,
+    /// The section says an error and is being loaded again: its Retry shows its Loading state.
+    Running,
+}
+
+impl From<model::Retry> for HomeRetry {
+    fn from(retry: model::Retry) -> Self {
+        match retry {
+            model::Retry::Idle => Self::Idle,
+            model::Retry::Running => Self::Running,
+        }
+    }
+}
+
 /// One section of the home.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct HomeSection {
     /// Whether it is loading, shown or hidden.
     pub visibility: HomeVisibility,
-    /// The books, in order.
+    /// The books, in order, each once: an id is the key of a book in the lists of the screen.
     pub books: Vec<HomeBook>,
     /// Why the last load failed, until a load ends well.
     pub error: Option<HomeSectionError>,
+    /// Whether what failed is being loaded again.
+    pub retry: HomeRetry,
     /// How the section is ordered, when it is a sort of the book list.
     pub sort: Option<HomeSort>,
 }
@@ -298,6 +320,7 @@ impl From<&model::Section> for HomeSection {
             visibility: section.visibility.into(),
             books: section.books.iter().map(HomeBook::from).collect(),
             error: section.error.map(HomeSectionError::from),
+            retry: section.retry.into(),
             sort: section.sort.map(HomeSort::from),
         }
     }

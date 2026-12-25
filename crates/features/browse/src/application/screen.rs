@@ -1,11 +1,16 @@
-//! The object of the books list screen: built from the query of the destination, a state a
-//! subscriber sees at once, and commands.
+//! The object of the books list screen: built from the inputs of the destination, a state a
+//! subscriber sees at once, and commands. The filter commands are in `filters`, the lists they
+//! choose from in `options` and the layout choice in `layouts`.
 //!
-//! The list is paginated by page number. Every restart (a new search or sort, a refresh, a
+//! The list is paginated by page number. Every restart (a new search, sort or filter, a refresh, a
 //! change of the sensitive-content value, a change of the session) bumps a generation; a load
 //! that finds the generation moved on, or the session scope changed, drops its answer, so an
 //! older query never replaces a newer one and an answer fetched for one user is not kept for
 //! another.
+//!
+//! `content` takes the books the sensitive-content setting hides out of a page, so a page can
+//! come with nothing to show and not be the last. The list then asks for the next one itself, one
+//! at a time and at most [`HIDDEN_RUN`] in a row, and after that load more goes on.
 //!
 //! The commands run on the main thread, so they never read the scope: it can wait for a write to
 //! the secret store. Only the spawned load reads it, before it asks and after the answer, and
@@ -17,26 +22,40 @@
 use std::future::pending;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use gatuno_content::{Book, BookPage, ContentError, Loaded};
+use gatuno_content::{Book, BookPage, ContentError, Loaded, SensitiveContent};
 use gatuno_core::{RequestScope, UserId};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-use crate::domain::{Books, DEBOUNCE, Failure, Load, More, Query, Scope, Sort, State, Watcher};
+use super::layouts::{LayoutEdit, Layouts, begin_reading, change};
+use super::offline::{Found, Since, Verdict, found_after, found_with, judge, mark, turned};
+use super::options::Shelves;
+use super::{filters, options};
+use crate::domain::{
+    ActiveFilter, Books, Columns, DEBOUNCE, Failure, Filter, FilterEdit, FocusRequest, HIDDEN_RUN,
+    Labels, Launch, Layout, LayoutMode, Load, More, Notice, Opening, Query, Reach, Scope,
+    ServerReach, Sort, State, Watcher,
+};
 
 /// What a screen is built over.
 #[derive(Debug, Clone)]
 pub struct Ports {
     /// The book list.
     pub books: Arc<dyn Books>,
+    /// The tag and author lists.
+    pub labels: Arc<dyn Labels>,
+    /// The layout choice of the device.
+    pub layouts: Arc<Layouts>,
     /// The scope of the session.
     pub scope: Arc<dyn Scope>,
+    /// Whether the server answers.
+    pub server: Arc<dyn ServerReach>,
 }
 
 /// Whether a restart keeps the books on screen until the answer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Keep {
+pub(super) enum Keep {
     /// The books go at once: the query or the rule behind them changed.
     Nothing,
     /// The books stay until the first page arrives (refresh and Retry).
@@ -56,17 +75,39 @@ struct Job {
     generation: u64,
     page: u32,
     query: Query,
+    /// The sensitive-content value the query follows.
+    rule: SensitiveContent,
+    /// [`Current::reconnects`] when the request started.
+    reconnects: u64,
 }
 
 #[derive(Debug)]
-struct Current {
-    query: Query,
+pub(super) struct Current {
+    pub(super) query: Query,
+    /// The draft of the filter sheet, while it is open.
+    pub(super) draft: Option<Filter>,
+    /// The sensitive-content value the filter follows.
+    pub(super) rule: SensitiveContent,
+    /// The tags and the authors.
+    pub(super) shelves: Shelves,
+    /// The focus an intent asked for and the screen did not take yet.
+    pub(super) focus: Option<FocusRequest>,
+    /// The nonce of the last intent applied.
+    pub(super) applied: Option<u64>,
+    /// Whether the server answers, as last told or found.
+    pub(super) reach: Reach,
+    /// What the last answer to page 1 was.
+    pub(super) found: Found,
+    /// Counts how often the server was found to answer again.
+    pub(super) reconnects: u64,
     /// The scope the listed books came under; `None` while there are none.
     held: Option<RequestScope>,
     /// Counts the restarts, so an answer to an older one cannot publish.
     generation: u64,
     /// The next page to ask for: 1 after a restart.
     next: u32,
+    /// How many of the last pages showed nothing new because of hidden books.
+    hidden_run: u32,
     load: Option<JoinHandle<()>>,
     debounce: Option<JoinHandle<()>>,
     watches: Option<JoinHandle<()>>,
@@ -89,16 +130,17 @@ impl Current {
     fn close(&mut self) {
         self.phase = Phase::Closed;
         self.cancel_work();
+        self.shelves.cancel();
         let watches = self.watches.take();
         watches.iter().for_each(JoinHandle::abort);
     }
 }
 
 #[derive(Debug)]
-struct Shared {
-    ports: Ports,
-    runtime: Handle,
-    state: watch::Sender<State>,
+pub(super) struct Shared {
+    pub(super) ports: Ports,
+    pub(super) runtime: Handle,
+    pub(super) state: watch::Sender<State>,
     current: Mutex<Current>,
 }
 
@@ -109,30 +151,30 @@ pub struct Screen {
 }
 
 impl Screen {
-    /// A screen on `query`, loading at once on `runtime`. It returns with the state
-    /// [`Load::Loading`], before any I/O.
+    /// A screen on `opening`, loading at once on `runtime`. It returns with the state
+    /// [`Load::Loading`], before any I/O. An intent that was not applied before is part of the
+    /// first load.
     #[must_use]
-    pub fn open(ports: Ports, runtime: &Handle, query: Query) -> Self {
+    pub fn open(ports: Ports, runtime: &Handle, opening: Opening) -> Self {
         // The watchers come before the first load, so a change during it is not missed.
-        let sensitive = ports.books.sensitive_content();
-        let session = ports.scope.watch();
-        let current = Current {
-            query: query.clone(),
-            held: None,
-            generation: 0,
-            next: 1,
-            load: None,
-            debounce: None,
-            watches: None,
-            phase: Phase::Open,
+        let watchers = Watchers {
+            sensitive: ports.books.sensitive_content(),
+            session: ports.scope.watch(),
+            layout: ports.layouts.watch(),
+            reach: ports.server.watch(),
         };
+        let now = (ports.books.sensitive_content_now(), ports.server.current());
+        let current = opened(opening, now);
+        let mut state = State::opening(current.query.clone());
+        state.layout = ports.layouts.current();
+        filters::show(&mut state, &current);
         let shared = Arc::new(Shared {
             ports,
             runtime: runtime.clone(),
-            state: watch::Sender::new(State::opening(query)),
+            state: watch::Sender::new(state),
             current: Mutex::new(current),
         });
-        begin(&shared, (sensitive, session));
+        begin(&shared, watchers);
         Self { shared }
     }
 
@@ -166,14 +208,16 @@ impl Screen {
     }
 
     /// The load more command: asks for the next page when the list is ready and has one. It does
-    /// nothing while a page loads, after a failure (Retry is the way out) and after the close.
+    /// nothing while a page loads, after a failure (Retry is the way out), while paging is paused
+    /// ([`Notice::PagingPaused`], `BOOK-O3`) and after the close.
     pub fn load_more(&self) {
         let shared = &self.shared;
         when_open(shared, |current| more(shared, current));
     }
 
     /// The refresh command (`BOOK-C2`): reloads from page 1, keeping the books on screen until
-    /// the answer. After the close it does nothing.
+    /// the answer. Its request asks the server also while that does not answer; when it cannot
+    /// be reached, the list switches to the saved books (`BOOK-O2`). After the close it does nothing.
     pub fn refresh(&self) {
         let shared = &self.shared;
         when_open(shared, |current| restart(shared, current, Keep::Books));
@@ -184,6 +228,78 @@ impl Screen {
     pub fn retry(&self) {
         let shared = &self.shared;
         when_open(shared, |current| retry(shared, current));
+    }
+
+    /// Opens the filter sheet on a draft of the applied filter (`BOOK-C5`) and loads the tag and
+    /// author lists. While it is open it does nothing, so a rotation that draws the other sheet
+    /// keeps the draft (`BOOK-C7`). After the close of the screen it does nothing.
+    pub fn open_filters(&self) {
+        let shared = &self.shared;
+        when_open(shared, |current| filters::open(shared, current));
+    }
+
+    /// Changes the draft; the list does not follow. It does nothing with no sheet open, for a tag
+    /// or author that is not in the lists, and for a sensitive-content class while the setting
+    /// hides them.
+    pub fn edit_filter(&self, edit: &FilterEdit) {
+        let shared = &self.shared;
+        when_open(shared, |current| filters::edit(shared, current, edit));
+    }
+
+    /// The Clear command: empties the draft. The list follows on Apply.
+    pub fn clear_filters(&self) {
+        let shared = &self.shared;
+        when_open(shared, |current| filters::clear(shared, current));
+    }
+
+    /// Closes the sheet and forgets the draft.
+    pub fn cancel_filters(&self) {
+        let shared = &self.shared;
+        when_open(shared, |current| filters::cancel(shared, current));
+    }
+
+    /// The Apply command: closes the sheet and restarts from page 1 with the draft, together with
+    /// a search still waiting. A draft that asks for the same books loads nothing.
+    pub fn apply_filters(&self) {
+        let shared = &self.shared;
+        when_open(shared, |current| filters::apply(shared, current));
+    }
+
+    /// Takes one applied value out and restarts from page 1 (`BOOK-C6`). A value that is not
+    /// applied any more, such as a second tap on its chip, does nothing.
+    pub fn remove_filter(&self, active: &ActiveFilter) {
+        let shared = &self.shared;
+        when_open(shared, |current| filters::remove(shared, current, active));
+    }
+
+    /// Asks again for the tag or author lists that failed.
+    pub fn retry_options(&self) {
+        let shared = &self.shared;
+        when_open(shared, |current| options::retry_failed(shared, current));
+    }
+
+    /// Sets the layout of the device (`BOOK-C8`). The books stay.
+    pub fn set_layout(&self, mode: LayoutMode) {
+        choose_layout(&self.shared, LayoutEdit::Mode(mode));
+    }
+
+    /// Sets the column count of the device (`BOOK-C8`). The books stay.
+    pub fn set_columns(&self, columns: Columns) {
+        choose_layout(&self.shared, LayoutEdit::Columns(columns));
+    }
+
+    /// Applies a launch intent to the open list (`BOOK-C10`), once: the nonce applied last does
+    /// nothing. The search text and the filter stay.
+    pub fn launch(&self, launch: Launch) {
+        let shared = &self.shared;
+        when_open(shared, |current| relaunch(shared, current, launch));
+    }
+
+    /// The screen took the focus the intent `nonce` asked for, so it is not asked for again. The
+    /// nonce of an older intent leaves a newer request alone.
+    pub fn focus_taken(&self, nonce: u64) {
+        let shared = &self.shared;
+        when_open(shared, |current| focused(shared, current, nonce));
     }
 
     /// Closes the object: ends its watches and drops the request in flight, and makes every
@@ -199,12 +315,40 @@ impl Drop for Screen {
     }
 }
 
+/// What the screen holds before its first load.
+fn opened(opening: Opening, (rule, reach): (SensitiveContent, Reach)) -> Current {
+    let launch = opening.fresh();
+    let mut query = opening.query;
+    query.sort = launch.and_then(|launch| launch.sort).unwrap_or(query.sort);
+    let mut current = Current {
+        query,
+        draft: None,
+        rule,
+        shelves: Shelves::new(),
+        focus: launch.and_then(|launch| launch.focus_request()),
+        applied: launch.map(|launch| launch.nonce).or(opening.applied),
+        reach,
+        found: Found::Nothing,
+        reconnects: 0,
+        held: None,
+        generation: 0,
+        next: 1,
+        hidden_run: 0,
+        load: None,
+        debounce: None,
+        watches: None,
+        phase: Phase::Open,
+    };
+    filters::follow_rule(&mut current, rule);
+    current
+}
+
 fn locked(current: &Mutex<Current>) -> MutexGuard<'_, Current> {
     current.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Runs `act` on the current query when the object takes commands.
-fn when_open(shared: &Shared, act: impl FnOnce(&mut Current)) {
+pub(super) fn when_open(shared: &Shared, act: impl FnOnce(&mut Current)) {
     let mut current = locked(&shared.current);
     if current.is_open() {
         act(&mut current);
@@ -215,18 +359,58 @@ fn close(shared: &Shared) {
     locked(&shared.current).close();
 }
 
-fn begin(
-    shared: &Arc<Shared>,
-    watchers: (
-        Watcher<gatuno_content::SensitiveContent>,
-        Watcher<Option<UserId>>,
-    ),
-) {
+/// What the screen follows besides its commands.
+#[derive(Debug)]
+struct Watchers {
+    sensitive: Watcher<SensitiveContent>,
+    session: Watcher<Option<UserId>>,
+    layout: watch::Receiver<Option<Layout>>,
+    reach: Watcher<Reach>,
+}
+
+fn begin(shared: &Arc<Shared>, watchers: Watchers) {
+    begin_reading(&shared.ports.layouts);
     when_open(shared, |current| {
-        let keeping = keep_fresh(Arc::clone(shared), watchers);
-        current.watches = Some(shared.runtime.spawn(keeping));
+        let following = follow(Arc::clone(shared), watchers);
+        current.watches = Some(shared.runtime.spawn(following));
         spawn_load(shared, current, 1);
     });
+}
+
+fn choose_layout(shared: &Shared, edit: LayoutEdit) {
+    when_open(shared, |_| {
+        change(&shared.ports.layouts, edit);
+        draw_layout(shared);
+    });
+}
+
+fn draw_layout(shared: &Shared) {
+    let layout = shared.ports.layouts.current();
+    shared.state.send_if_modified(|state| {
+        let before = std::mem::replace(&mut state.layout, layout);
+        before != layout
+    });
+}
+
+fn focused(shared: &Shared, current: &mut Current, nonce: u64) {
+    if current.focus.is_some_and(|focus| focus.nonce == nonce) {
+        current.focus = None;
+        filters::redraw(shared, current);
+    }
+}
+
+fn relaunch(shared: &Arc<Shared>, current: &mut Current, launch: Launch) {
+    if current.applied == Some(launch.nonce) {
+        return;
+    }
+    current.applied = Some(launch.nonce);
+    current.focus = launch.focus_request().or(current.focus);
+    let sort = launch.sort.unwrap_or(current.query.sort);
+    if sort == current.query.sort {
+        filters::redraw(shared, current);
+    } else {
+        resort(shared, current, sort);
+    }
 }
 
 fn search(shared: &Arc<Shared>, current: &mut Current, text: &str) {
@@ -258,8 +442,12 @@ fn resort(shared: &Arc<Shared>, current: &mut Current, sort: Sort) {
 }
 
 fn more(shared: &Arc<Shared>, current: &mut Current) {
-    let ready = matches!(shared.state.borrow().load, Load::Ready(More::Available));
-    if ready {
+    let (load, notice) = {
+        let state = shared.state.borrow();
+        (state.load, state.notice)
+    };
+    let ready = matches!(load, Load::Ready(More::Available | More::OnRequest));
+    if ready && notice != Some(Notice::PagingPaused) {
         ask_next(shared, current);
     }
 }
@@ -273,13 +461,29 @@ fn retry(shared: &Arc<Shared>, current: &mut Current) {
     }
 }
 
-/// Asks for the page after the last one loaded.
+/// Asks for the page after the last one loaded, for a command.
 fn ask_next(shared: &Arc<Shared>, current: &mut Current) {
-    shared
-        .state
-        .send_modify(|state| state.load = Load::LoadingMore);
+    current.hidden_run = 0;
+    put_load(shared, current, loading_after);
     let page = current.next;
     spawn_load(shared, current, page);
+}
+
+/// Changes where the list is in loading, and with it what it says of being offline.
+fn put_load(shared: &Shared, current: &Current, load: impl FnOnce(&State) -> Load) {
+    shared.state.send_modify(|state| {
+        state.load = load(state);
+        mark(state, current);
+    });
+}
+
+/// The load of a next page: with no book listed it is what the first books wait for.
+const fn loading_after(state: &State) -> Load {
+    if state.books.is_empty() {
+        Load::Loading
+    } else {
+        Load::LoadingMore
+    }
 }
 
 /// Ends what is in flight, moves the generation on and shows the new query: the point after
@@ -288,17 +492,19 @@ fn prepare(shared: &Shared, current: &mut Current, keep: Keep) {
     current.cancel_work();
     current.generation = current.generation.saturating_add(1);
     current.next = 1;
+    current.hidden_run = 0;
     if keep == Keep::Nothing {
         current.held = None;
+        current.found = Found::Nothing;
     }
-    let query = current.query.clone();
-    shared
-        .state
-        .send_modify(|state| restarted(state, query, keep));
+    shared.state.send_modify(|state| {
+        filters::show(state, current);
+        restarted(state, keep);
+        mark(state, current);
+    });
 }
 
-fn restarted(state: &mut State, query: Query, keep: Keep) {
-    state.query = query;
+fn restarted(state: &mut State, keep: Keep) {
     if keep == Keep::Nothing || state.books.is_empty() {
         state.books.clear();
         state.total = 0;
@@ -309,7 +515,7 @@ fn restarted(state: &mut State, query: Query, keep: Keep) {
 }
 
 /// Loads the first page of the query again.
-fn restart(shared: &Arc<Shared>, current: &mut Current, keep: Keep) {
+pub(super) fn restart(shared: &Arc<Shared>, current: &mut Current, keep: Keep) {
     prepare(shared, current, keep);
     spawn_load(shared, current, 1);
 }
@@ -319,6 +525,8 @@ fn spawn_load(shared: &Arc<Shared>, current: &mut Current, page: u32) {
         generation: current.generation,
         page,
         query: current.query.clone(),
+        rule: current.rule,
+        reconnects: current.reconnects,
     };
     current.load = Some(shared.runtime.spawn(load(Arc::clone(shared), job)));
 }
@@ -327,7 +535,7 @@ async fn load(shared: Arc<Shared>, job: Job) {
     let request = job.query.page(job.page);
     let asked = shared.ports.scope.current();
     let answer = Box::pin(shared.ports.books.page(&request)).await;
-    // Read before the lock is taken. A change after this is told by the watcher of `keep_fresh`.
+    // Read before the lock is taken. A change after this is told by the watcher of `follow`.
     let scopes = Scopes {
         asked,
         now: shared.ports.scope.current(),
@@ -353,17 +561,17 @@ fn due(shared: &Arc<Shared>, current: &mut Current, generation: u64) {
 
 type Answer = Result<Loaded<BookPage>, ContentError>;
 
-/// The scope of the session when a page was asked for, and when its answer came.
+/// The scope of the session when something was asked for, and when its answer came.
 #[derive(Debug)]
-struct Scopes {
-    asked: RequestScope,
-    now: RequestScope,
+pub(super) struct Scopes {
+    pub(super) asked: RequestScope,
+    pub(super) now: RequestScope,
 }
 
 impl Scopes {
     /// Whether the answer, and the books `held` it would join or replace, are all of the session
     /// as it is now.
-    fn agree(&self, held: Option<&RequestScope>) -> bool {
+    pub(super) fn agree(&self, held: Option<&RequestScope>) -> bool {
         self.asked.is_current(&self.now) && held.is_none_or(|held| held.is_current(&self.now))
     }
 }
@@ -378,30 +586,108 @@ fn settle(
         return;
     }
     current.load = None;
+    if shared.ports.books.sensitive_content_now() != job.rule {
+        // Asked under another value: the watcher tells the change and `react` starts again.
+        return;
+    }
     if !scopes.agree(current.held.as_ref()) {
         restart(shared, current, Keep::Nothing);
         return;
     }
-    match answer {
-        Ok(loaded) => {
-            current.held = Some(scopes.now);
-            accept(shared, current, (job.page, &loaded.value));
-        }
-        Err(error) => reject(shared, job.page, Failure::from(error)),
+    let listed = shared.state.borrow().books.len();
+    match judge(
+        current,
+        (job.page, since(current, job.reconnects), listed),
+        &answer,
+    ) {
+        Verdict::Restart => restart(shared, current, Keep::Books),
+        Verdict::Cut => put_load(shared, current, |_| Load::Ready(More::Available)),
+        Verdict::Take => take(shared, current, (job.page, scopes.now, answer)),
     }
 }
 
-fn accept(shared: &Shared, current: &mut Current, (page, found): (u32, &BookPage)) {
-    current.next = page.saturating_add(1);
-    let more = if page < found.total_pages && !found.books.is_empty() {
-        More::Available
+/// What happened to the server since `reconnects` was counted.
+pub(super) const fn since(current: &Current, reconnects: u64) -> Since {
+    if current.reconnects == reconnects {
+        Since::Same
     } else {
-        More::Exhausted
+        Since::Reconnected
+    }
+}
+
+fn take(
+    shared: &Arc<Shared>,
+    current: &mut Current,
+    (page, now, answer): (u32, RequestScope, Answer),
+) {
+    match answer {
+        Ok(loaded) => {
+            current.held = Some(now);
+            current.found = found_with(current.found, page, loaded.origin);
+            accept(shared, current, (page, &loaded.value));
+        }
+        Err(error) => reject(shared, current, (page, Failure::from(error))),
+    }
+}
+
+/// What follows a page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    /// The list rests.
+    Rest(More),
+    /// Hidden books left the page with nothing new: the next one is asked for at once.
+    GoOn,
+}
+
+fn accept(shared: &Arc<Shared>, current: &mut Current, (page, found): (u32, &BookPage)) {
+    current.next = page.saturating_add(1);
+    current.hidden_run = if shows_nothing_new(&shared.state.borrow().books, page, found) {
+        current.hidden_run.saturating_add(1)
+    } else {
+        0
     };
+    let step = step_after(current.hidden_run, (page, found));
     shared.state.send_modify(|state| {
         extend(state, page, found);
-        state.load = Load::Ready(more);
+        state.load = load_after(state, step);
+        mark(state, current);
     });
+    if step == Step::GoOn {
+        let next = current.next;
+        spawn_load(shared, current, next);
+    }
+}
+
+const fn load_after(state: &State, step: Step) -> Load {
+    match step {
+        Step::Rest(more) => Load::Ready(more),
+        Step::GoOn => loading_after(state),
+    }
+}
+
+/// Whether books of the page are hidden and none of the others is new to the `listed` ones. Page 1
+/// replaces those, so all its books are new.
+fn shows_nothing_new(listed: &[Book], page: u32, found: &BookPage) -> bool {
+    let listed = if page <= 1 { &[] } else { listed };
+    found.hidden > 0 && !found.books.iter().any(|book| is_new(listed, book))
+}
+
+fn is_new(listed: &[Book], book: &Book) -> bool {
+    !listed.iter().any(|held| held.book_id == book.book_id)
+}
+
+/// The end is decided by the page as it was answered: one with no book at all, or the last one.
+const fn step_after(hidden_run: u32, (page, found): (u32, &BookPage)) -> Step {
+    let none = found.books.is_empty() && found.hidden == 0;
+    if none || page >= found.total_pages {
+        Step::Rest(More::Exhausted)
+    } else if hidden_run == 0 {
+        Step::Rest(More::Available)
+    } else if hidden_run < HIDDEN_RUN {
+        Step::GoOn
+    } else {
+        Step::Rest(More::OnRequest)
+    }
 }
 
 /// Page 1 replaces the books; a later page appends the books not listed yet, because a book
@@ -413,7 +699,7 @@ fn extend(state: &mut State, page: u32, found: &BookPage) {
         let fresh: Vec<Book> = found
             .books
             .iter()
-            .filter(|book| !state.books.iter().any(|held| held.book_id == book.book_id))
+            .filter(|book| is_new(&state.books, book))
             .cloned()
             .collect();
         state.books.extend(fresh);
@@ -421,31 +707,67 @@ fn extend(state: &mut State, page: u32, found: &BookPage) {
     state.total = found.total;
 }
 
-fn reject(shared: &Shared, page: u32, failure: Failure) {
-    let load = if page <= 1 {
+/// With no book listed there is nothing to append to, whatever the page.
+const fn failed_after(state: &State, page: u32, failure: Failure) -> Load {
+    if page <= 1 || state.books.is_empty() {
         Load::Failed(failure)
     } else {
         Load::AppendFailed(failure)
-    };
-    shared.state.send_modify(|state| state.load = load);
+    }
 }
 
-/// Reloads from page 1 whenever the sensitive-content value or the signed-in user changes
-/// (`BOOK-C9`, and the session scope of the screen). The books go at once: they were fetched under the old
-/// rule or for the old user.
-async fn keep_fresh(
-    shared: Arc<Shared>,
-    (mut sensitive, mut session): (
-        Watcher<gatuno_content::SensitiveContent>,
-        Watcher<Option<UserId>>,
-    ),
-) {
+fn reject(shared: &Shared, current: &mut Current, (page, failure): (u32, Failure)) {
+    let listed = shared.state.borrow().books.len();
+    current.found = found_after(current.found, listed, failure);
+    put_load(shared, current, |state| failed_after(state, page, failure));
+}
+
+/// What changed outside the screen.
+#[derive(Debug)]
+enum Change {
+    /// The sensitive-content value.
+    Rule(SensitiveContent),
+    /// The signed-in user.
+    User,
+    /// The layout choice: it was read, or another screen changed it.
+    Layout,
+    /// The reachability of the server.
+    Reach(Reach),
+}
+
+/// Follows the watchers until the screen ends it.
+async fn follow(shared: Arc<Shared>, mut watchers: Watchers) {
     loop {
-        tokio::select! {
-            _ = never_ends(&mut sensitive) => {}
-            _ = never_ends(&mut session) => {}
-        }
-        when_open(&shared, |current| restart(&shared, current, Keep::Nothing));
+        let change = next_change(&mut watchers).await;
+        when_open(&shared, |current| react(&shared, current, &change));
+    }
+}
+
+async fn next_change(watchers: &mut Watchers) -> Change {
+    tokio::select! {
+        rule = never_ends(&mut watchers.sensitive) => Change::Rule(rule),
+        _ = never_ends(&mut watchers.session) => Change::User,
+        () = layout_changed(&mut watchers.layout) => Change::Layout,
+        reach = never_ends(&mut watchers.reach) => Change::Reach(reach),
+    }
+}
+
+/// Reloads from page 1 when the sensitive-content value or the signed-in user changed
+/// (`BOOK-C9`, and the session scope of the screen). The books go at once: they were fetched
+/// under the old rule or for the old user. The reachability has its own rules, in `offline`.
+fn react(shared: &Arc<Shared>, current: &mut Current, change: &Change) {
+    match change {
+        Change::Rule(rule) => filters::follow_rule(current, *rule),
+        Change::User => options::change_user(shared, current),
+        Change::Layout => return draw_layout(shared),
+        Change::Reach(reach) => return turned(shared, current, *reach),
+    }
+    restart(shared, current, Keep::Nothing);
+}
+
+async fn layout_changed(layout: &mut watch::Receiver<Option<Layout>>) {
+    if layout.changed().await.is_err() {
+        pending::<()>().await;
     }
 }
 

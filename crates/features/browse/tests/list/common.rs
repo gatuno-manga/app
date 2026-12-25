@@ -1,21 +1,28 @@
 //! What the tests share: the screen over the real content object, on a fake book repository.
 
 use std::future::Future;
+use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use gatuno_browse::adapters::ContentBooks;
-use gatuno_browse::application::{Ports, Screen};
-use gatuno_browse::domain::{Load, Query, Scope, State, Watcher, Watching};
+use gatuno_browse::Browse;
+use gatuno_browse::adapters::{ContentBooks, ContentLabels, StoredLayout};
+use gatuno_browse::application::{Layouts, Ports, Screen};
+use gatuno_browse::domain::{
+    LabelKind, LayoutStore, Load, Opening, Query, Reach, Scope, ServerReach, Sheet, State, Watcher,
+    Watching,
+};
 use gatuno_content::domain::PortFuture;
 use gatuno_content::{
     Book, BookPage, BookRepository, CacheError, ChapterRepository, Content, ContentError,
-    LabelRepository, ListQuery, Loaded, Order, OrderBy, Origin, Repositories, SensitiveContent,
+    LabelRepository, ListQuery, Loaded, Named, Order, OrderBy, Origin, Relations, Repositories,
+    SensitiveContent,
 };
 use gatuno_core::{BookId, Generation, RequestScope, UserId};
 use gatuno_preferences::Settings;
+use gatuno_store::Migrations;
 use gatuno_testkit::time::advance;
-use gatuno_testkit::{FakeSecretStore, block_on_paused};
+use gatuno_testkit::{FakeSecretStore, block_on_paused, in_memory_store};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 
@@ -26,8 +33,8 @@ fn locked<T>(value: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The book `number` of the catalogue.
-fn book(number: u32) -> Book {
+/// The book `number` of the catalogue, with the sensitive-content `classes`.
+fn book(number: u32, classes: &[&str]) -> Book {
     Book {
         book_id: BookId::new(&format!("123e4567-e89b-12d3-a456-{number:012}")).expect("id"),
         title: format!("Book {number:02}"),
@@ -39,7 +46,10 @@ fn book(number: u32) -> Book {
         total_chapters: Some(number),
         created_at: None,
         updated_at: None,
-        relations: None,
+        relations: Some(Relations {
+            sensitive_content: classes.iter().map(|&class| class.to_owned()).collect(),
+            ..Relations::default()
+        }),
     }
 }
 
@@ -51,6 +61,8 @@ pub struct FakeServer {
     failure: Mutex<Option<(u32, ContentError)>>,
     origin: Mutex<Origin>,
     held: Mutex<u32>,
+    /// The sensitive books. The server lists them whatever the filter says, as in a search.
+    sensitive: Mutex<Vec<RangeInclusive<u32>>>,
 }
 
 impl FakeServer {
@@ -61,6 +73,7 @@ impl FakeServer {
             failure: Mutex::new(None),
             origin: Mutex::new(Origin::Server),
             held: Mutex::new(CATALOGUE),
+            sensitive: Mutex::new(Vec::new()),
         }
     }
 
@@ -95,6 +108,24 @@ impl FakeServer {
         *held = held.saturating_add(1);
     }
 
+    /// From now on the server holds `count` books.
+    pub fn hold(&self, count: u32) {
+        *locked(&self.held) = count;
+    }
+
+    /// The books `numbers` are sensitive ones.
+    pub fn mark_sensitive(&self, numbers: RangeInclusive<u32>) {
+        locked(&self.sensitive).push(numbers);
+    }
+
+    /// The book `number`, with a class when it is a sensitive one.
+    fn book(&self, number: u32) -> Book {
+        let ranges = locked(&self.sensitive);
+        let sensitive = ranges.iter().any(|each| each.contains(&number));
+        drop(ranges);
+        book(number, if sensitive { &["Gore"] } else { &[] })
+    }
+
     fn delay_of(&self, query: &ListQuery) -> Duration {
         let text = query.search.clone().unwrap_or_default();
         let found = locked(&self.slow)
@@ -119,15 +150,15 @@ impl FakeServer {
         }
         let origin = *locked(&self.origin);
         Ok(Loaded {
-            value: Self::answer(query, *locked(&self.held)),
+            value: self.answer(query, *locked(&self.held)),
             origin,
         })
     }
 
-    fn answer(query: &ListQuery, held: u32) -> BookPage {
+    fn answer(&self, query: &ListQuery, held: u32) -> BookPage {
         let needle = query.search.clone().unwrap_or_default().to_lowercase();
         let mut found: Vec<Book> = (1..=held)
-            .map(book)
+            .map(|number| self.book(number))
             .filter(|each| each.title.to_lowercase().contains(&needle))
             .collect();
         let reversed = query.order == Order::Desc
@@ -142,6 +173,7 @@ impl FakeServer {
         let take = usize::try_from(limit).expect("take");
         BookPage {
             books: found.into_iter().skip(skip).take(take).collect(),
+            hidden: 0,
             total,
             page: query.page,
             limit,
@@ -171,7 +203,7 @@ impl BookRepository for FakeServer {
     }
 }
 
-/// The chapters and the labels are not read by the list.
+/// The chapters are not read by the list.
 #[derive(Debug)]
 struct Unused;
 
@@ -219,13 +251,99 @@ impl ChapterRepository for Unused {
     }
 }
 
-impl LabelRepository for Unused {
-    fn tags(&self) -> PortFuture<'_, Result<Loaded<Vec<gatuno_content::Named>>, ContentError>> {
-        Box::pin(std::future::ready(Err(ContentError::Offline)))
+type LabelAnswer = Result<Loaded<Vec<Named>>, ContentError>;
+
+/// Fake tag and author lists: what each answers and after how long.
+#[derive(Debug)]
+pub struct FakeLabels {
+    tags: Mutex<LabelAnswer>,
+    authors: Mutex<LabelAnswer>,
+    delay: Mutex<Duration>,
+    asked: Mutex<Vec<LabelKind>>,
+    answered: Mutex<Vec<LabelKind>>,
+}
+
+/// The id of the label `number`.
+#[must_use]
+pub fn label_id(number: u32) -> String {
+    format!("0190a2b4-7c1d-7000-8000-{number:012}")
+}
+
+/// Labels as `content` answers them: the numbers of the ids and the names.
+///
+/// # Errors
+/// Never; it is the answer of a load that worked.
+pub fn labels(origin: Origin, names: &[(u32, &str)]) -> LabelAnswer {
+    let list = names.iter().map(|(number, name)| Named {
+        identifier: label_id(*number),
+        name: (*name).to_owned(),
+    });
+    Ok(Loaded {
+        value: list.collect(),
+        origin,
+    })
+}
+
+impl FakeLabels {
+    /// Tags 1 "Action", 2 "Drama" and 3 "Horror"; authors 11 "Otomo" and 12 "Toriyama".
+    fn new() -> Self {
+        let tags = [(1, "Action"), (2, "Drama"), (3, "Horror")];
+        let authors = [(11, "Otomo"), (12, "Toriyama")];
+        Self {
+            tags: Mutex::new(labels(Origin::Server, &tags)),
+            authors: Mutex::new(labels(Origin::Server, &authors)),
+            delay: Mutex::new(Duration::ZERO),
+            asked: Mutex::new(Vec::new()),
+            answered: Mutex::new(Vec::new()),
+        }
     }
 
-    fn authors(&self) -> PortFuture<'_, Result<Loaded<Vec<gatuno_content::Named>>, ContentError>> {
-        Box::pin(std::future::ready(Err(ContentError::Offline)))
+    /// From now on the list of `kind` answers `answer`.
+    pub fn answer(&self, kind: LabelKind, answer: LabelAnswer) {
+        let list = match kind {
+            LabelKind::Tags => &self.tags,
+            LabelKind::Authors => &self.authors,
+        };
+        *locked(list) = answer;
+    }
+
+    /// From now on an answer takes `by` to come. What it says is settled when it is asked for.
+    pub fn slow(&self, delay: Duration) {
+        *locked(&self.delay) = delay;
+    }
+
+    /// The lists asked for so far, in order.
+    pub fn asked(&self) -> Vec<LabelKind> {
+        locked(&self.asked).clone()
+    }
+
+    /// The lists whose request ran to its end.
+    pub fn answered(&self) -> Vec<LabelKind> {
+        locked(&self.answered).clone()
+    }
+
+    fn serve(&self, kind: LabelKind) -> PortFuture<'_, LabelAnswer> {
+        locked(&self.asked).push(kind);
+        let answer = match kind {
+            LabelKind::Tags => locked(&self.tags).clone(),
+            LabelKind::Authors => locked(&self.authors).clone(),
+        };
+        let delay = *locked(&self.delay);
+        Box::pin(async move {
+            gatuno_testkit::time::sleep(delay).await;
+            locked(&self.answered).push(kind);
+            answer
+        })
+    }
+}
+
+impl LabelRepository for FakeLabels {
+    fn tags(&self) -> PortFuture<'_, LabelAnswer> {
+        self.serve(LabelKind::Tags)
+    }
+
+    fn authors(&self) -> PortFuture<'_, LabelAnswer> {
+        self.serve(LabelKind::Authors)
     }
 
     fn clear(&self) -> Result<(), CacheError> {
@@ -307,6 +425,39 @@ impl Scope for FakeScope {
     }
 }
 
+/// The reachability of the server, which the test turns. It has no say in what the server answers.
+#[derive(Debug)]
+pub struct FakeReach(watch::Sender<Reach>);
+
+impl FakeReach {
+    /// The value changes.
+    pub fn turn(&self, reach: Reach) {
+        self.0.send_replace(reach);
+    }
+}
+
+#[derive(Debug)]
+struct ReachChanges(watch::Receiver<Reach>);
+
+impl Watching<Reach> for ReachChanges {
+    fn changed(&mut self) -> PortFuture<'_, Option<Reach>> {
+        Box::pin(async {
+            self.0.changed().await.ok()?;
+            Some(*self.0.borrow_and_update())
+        })
+    }
+}
+
+impl ServerReach for FakeReach {
+    fn current(&self) -> Reach {
+        *self.0.borrow()
+    }
+
+    fn watch(&self) -> Watcher<Reach> {
+        Box::new(ReachChanges(self.0.subscribe()))
+    }
+}
+
 /// One screen and what it runs over.
 #[derive(Debug)]
 pub struct Harness {
@@ -314,8 +465,12 @@ pub struct Harness {
     pub screen: Screen,
     /// What answers behind `content`.
     pub server: Arc<FakeServer>,
+    /// The tag and author lists behind `content`.
+    pub labels: Arc<FakeLabels>,
     /// The scope of the session.
     pub scope: Arc<FakeScope>,
+    /// Whether the server answers, as `http` says.
+    pub reach: Arc<FakeReach>,
     /// The settings `content` follows.
     pub settings: Arc<Settings>,
 }
@@ -338,14 +493,17 @@ pub fn settings() -> Arc<Settings> {
 }
 
 /// The real content object over the fake server and the settings.
-fn content_over(server: &Arc<FakeServer>, settings: &Arc<Settings>) -> Content {
-    let unused = Arc::new(Unused);
+fn content_over(
+    server: &Arc<FakeServer>,
+    lists: &Arc<FakeLabels>,
+    settings: &Arc<Settings>,
+) -> Content {
     let books: Arc<dyn BookRepository> = server.clone();
-    let chapters: Arc<dyn ChapterRepository> = unused.clone();
+    let labels: Arc<dyn LabelRepository> = lists.clone();
     let repositories = Repositories {
         books,
-        chapters,
-        labels: unused,
+        chapters: Arc::new(Unused),
+        labels,
     };
     Content::new(repositories, Arc::clone(settings))
 }
@@ -359,20 +517,48 @@ pub fn open_on(query: Query) -> Harness {
 /// As [`open_on`], with a scope whose watchers tell what `told` says.
 #[must_use]
 pub fn open_told(query: Query, told: Told) -> Harness {
+    let opening = Opening {
+        query,
+        ..Opening::default()
+    };
+    open_with(opening, told)
+}
+
+/// Opens a screen on `opening`.
+///
+/// # Panics
+/// When the store cannot be built, which fails the test.
+#[must_use]
+pub fn open_with(opening: Opening, told: Told) -> Harness {
+    let store = Arc::new(in_memory_store(&[Browse::set()]).expect("store"));
+    open_stored(opening, told, Arc::new(StoredLayout::new(store)))
+}
+
+/// As [`open_with`], with the layout choice in `layout`.
+#[must_use]
+pub fn open_stored(opening: Opening, told: Told, layout: Arc<dyn LayoutStore>) -> Harness {
     let server = Arc::new(FakeServer::new());
     let settings = settings();
-    let content = content_over(&server, &settings);
+    let labels = Arc::new(FakeLabels::new());
+    let content = Arc::new(content_over(&server, &labels, &settings));
     let scope = Arc::new(FakeScope::new(told));
     let fake_scope: Arc<dyn Scope> = scope.clone();
+    let reach = Arc::new(FakeReach(watch::Sender::new(Reach::Reachable)));
+    let fake_reach: Arc<dyn ServerReach> = reach.clone();
     let ports = Ports {
-        books: Arc::new(ContentBooks::new(Arc::new(content))),
+        books: Arc::new(ContentBooks::new(Arc::clone(&content))),
+        labels: Arc::new(ContentLabels::new(content)),
+        layouts: Arc::new(Layouts::new(layout, Handle::current())),
         scope: fake_scope,
+        server: fake_reach,
     };
-    let screen = Screen::open(ports, &Handle::current(), query);
+    let screen = Screen::open(ports, &Handle::current(), opening);
     Harness {
         screen,
         server,
+        labels,
         scope,
+        reach,
         settings,
     }
 }
@@ -423,4 +609,13 @@ pub fn titles(state: &State) -> Vec<String> {
 #[must_use]
 pub fn load(harness: &Harness) -> Load {
     harness.screen.state().load
+}
+
+/// The filter sheet of the state now.
+///
+/// # Panics
+/// When it is closed, which fails the test.
+#[must_use]
+pub fn sheet(harness: &Harness) -> Sheet {
+    harness.screen.state().sheet.expect("the sheet is open")
 }

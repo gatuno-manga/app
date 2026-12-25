@@ -111,15 +111,17 @@ fn token_of(user: &str, roles: &[&str]) -> Token {
 /// What outlives a restart of the app: the store and the settings.
 #[derive(Debug, Clone)]
 pub struct Kept {
-    database: Arc<Database>,
-    settings: Arc<Settings>,
+    /// The store.
+    pub database: Arc<Database>,
+    /// The settings.
+    pub settings: Arc<Settings>,
 }
 
 impl Kept {
     /// A fresh device.
     pub fn new() -> Self {
         Self {
-            database: Arc::new(in_memory_store(&[Content::set()]).expect("store")),
+            database: Arc::new(in_memory_store(&[Content::set(), Browse::set()]).expect("store")),
             settings: crate::common::settings(),
         }
     }
@@ -132,6 +134,8 @@ pub struct Rig {
     pub session: Arc<Session>,
     /// The object under test.
     pub browse: Browse,
+    /// The client.
+    pub http: Arc<Http>,
     server: ServerAddress,
 }
 
@@ -148,20 +152,24 @@ impl Rig {
         let session = Session::with_auth_state(secrets, origin, &TestAuth::SignedOut);
         let session = Arc::new(session.expect("session"));
         let config = Config::new(Arc::clone(&session), Some(server.clone()), "device-1");
+        let http = Arc::new(Http::build(config).expect("client"));
         let content = Content::build(ContentWiring {
             database: Arc::clone(&kept.database),
             session: Arc::clone(&session),
-            http: Arc::new(Http::build(config).expect("client")),
+            http: Arc::clone(&http),
             settings: Arc::clone(&kept.settings),
         });
         let browse = Browse::build(Wiring {
+            database: Arc::clone(&kept.database),
             content: Arc::new(content),
             session: Arc::clone(&session),
+            http: Arc::clone(&http),
             runtime: Handle::current(),
         });
         Self {
             session,
             browse,
+            http,
             server,
         }
     }

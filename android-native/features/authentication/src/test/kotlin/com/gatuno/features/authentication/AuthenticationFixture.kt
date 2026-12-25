@@ -39,12 +39,16 @@ internal class RecordingNavigator : Navigator {
     val signedIn = mutableListOf<ReturnTarget?>()
     var backs = 0
 
+    /** What the shell does on a success. */
+    var onSignedIn: () -> Unit = {}
+
     override fun open(destination: Destination) {
         opened += destination
     }
 
     override fun signedIn(returnTo: ReturnTarget?) {
         signedIn += returnTo
+        onSignedIn()
     }
 
     override fun back() {

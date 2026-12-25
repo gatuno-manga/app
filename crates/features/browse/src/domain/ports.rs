@@ -1,11 +1,15 @@
-//! The ports of the list. `adapters` implements them over `content` and `session`.
+//! The ports of the list. `adapters` implements them over `content`, `http`, `session` and
+//! `store`.
 
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 
-use gatuno_content::{BookPage, ContentError, ListQuery, Loaded, SensitiveContent};
+use gatuno_content::{BookPage, ContentError, ListQuery, Loaded, Named, SensitiveContent};
 use gatuno_core::{RequestScope, UserId};
+
+use crate::domain::labels::LabelKind;
+use crate::domain::layout::Layout;
 
 /// The future an async port call returns.
 pub type PortFuture<'port, T> = Pin<Box<dyn Future<Output = T> + Send + 'port>>;
@@ -31,6 +35,54 @@ pub trait Books: Send + Sync + fmt::Debug {
     /// A watcher of the sensitive-content value the rule follows. A change made after the call
     /// is seen by it.
     fn sensitive_content(&self) -> Watcher<SensitiveContent>;
+
+    /// The sensitive-content value now. The call touches memory only.
+    fn sensitive_content_now(&self) -> SensitiveContent;
+}
+
+/// The tag list and the author list of `content`, network first with the stored copy as the
+/// offline source.
+pub trait Labels: Send + Sync + fmt::Debug {
+    /// The whole list.
+    fn list(&self, kind: LabelKind) -> PortFuture<'_, Result<Loaded<Vec<Named>>, ContentError>>;
+}
+
+/// The stored layout could not be read or written. The adapter logs why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LayoutError;
+
+/// The layout choice in the store. Both calls block, so only a blocking thread makes them.
+pub trait LayoutStore: Send + Sync + fmt::Debug {
+    /// The stored choice, `None` when none was made on this device.
+    ///
+    /// # Errors
+    /// [`LayoutError`] when the store could not answer.
+    fn read(&self) -> Result<Option<Layout>, LayoutError>;
+
+    /// Replaces the stored choice.
+    ///
+    /// # Errors
+    /// [`LayoutError`] when the choice was not stored.
+    fn write(&self, layout: Layout) -> Result<(), LayoutError>;
+}
+
+/// Whether the server answers: the reachability of `http`, which the crate watches itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Reach {
+    /// The server answers, or nothing has disproved it yet.
+    Reachable,
+    /// The server does not answer.
+    Unreachable,
+}
+
+/// The reachability of the server.
+pub trait ServerReach: Send + Sync + fmt::Debug {
+    /// The value now. The call touches memory only.
+    fn current(&self) -> Reach;
+
+    /// A watcher of the value. A change made after the call is seen by it; changes that follow
+    /// each other at once can come as the last one alone.
+    fn watch(&self) -> Watcher<Reach>;
 }
 
 /// The scope of the session: whose books the list holds.

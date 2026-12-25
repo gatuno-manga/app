@@ -4,11 +4,15 @@ import com.gatuno.core.ffi.BrowseSort
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.HomeBook
 import com.gatuno.core.ffi.HomeBookType
+import com.gatuno.core.ffi.HomeRetry
+import com.gatuno.core.ffi.HomeSection
 import com.gatuno.core.ffi.HomeSort
 import com.gatuno.core.ffi.HomeSortDirection
 import com.gatuno.core.ffi.HomeSortField
+import com.gatuno.core.ffi.HomeState
 import com.gatuno.core.ffi.ImageResource
 import com.gatuno.core.ffi.LaunchIntent
+import com.gatuno.designsystem.components.atoms.ButtonState
 import com.gatuno.designsystem.components.molecules.book.BookKind
 import com.gatuno.designsystem.components.molecules.book.BookSummary
 
@@ -26,6 +30,17 @@ private fun HomeBookType.kind(): BookKind =
         HomeBookType.BOOK -> BookKind.Book
         HomeBookType.OTHER -> BookKind.Other
     }
+
+/** The look of the Retry of a section, which is busy while what failed is loaded again. */
+internal fun HomeSection.retryState(): ButtonState =
+    when (retry) {
+        HomeRetry.IDLE -> ButtonState.Enabled
+        HomeRetry.RUNNING -> ButtonState.Loading
+    }
+
+/** The look of the Retry of the page, whose load is the one of the two lists (`HOME-O2`). */
+internal fun HomeState.pageRetry(): ButtonState =
+    if (latestUpdates.retry == HomeRetry.RUNNING) latestUpdates.retryState() else recentlyAdded.retryState()
 
 /** The books list in the order of a section, for its "View all" (`HOME-C6`, `HOME-C7`). */
 internal fun HomeSort.booksList(): Destination = Destination.Browse(LaunchIntent(focus = null, sort = browseSort()))
