@@ -130,15 +130,17 @@ class SignUpScreenTest {
     }
 
     @Test
-    fun `an MFA answer opens the challenge, and back here the way on is sign-in`() {
+    fun `an MFA answer opens the challenge and says nothing while it opens`() {
         submit(ended(SignUpOutcome.MfaRequired))
 
         assertEquals(
             listOf<Destination>(Destination.MfaChallenge(ReturnTarget.RequestsList)),
             fixture.navigator.opened,
         )
-        rule.onNodeWithText(stringRes(R.string.authentication_form_account_created)).assertExists()
-        rule.onNode(button(SUBMIT)).assertDoesNotExist()
+        rule.onNodeWithText(stringRes(R.string.authentication_form_account_created)).assertDoesNotExist()
+        rule.onNode(button(SUBMIT)).assertIsNotEnabled()
+        assertEquals("", rule.drawn(PASSWORD_LABEL))
+        assertEquals("", rule.drawn(CONFIRM_LABEL))
     }
 
     @Test
@@ -189,12 +191,10 @@ class SignUpScreenTest {
     }
 
     @Test
-    fun `back and the link leave a creation that waits`() {
+    fun `back leaves a creation that waits`() {
         submit(idleSignUp().copy(activity = FormActivity.BUSY))
-        rule.tap(R.string.authentication_auth_already_have_account)
         rule.tap(R.string.authentication_auth_back)
 
-        assertEquals(1, fixture.navigator.opened.size)
         assertEquals(1, fixture.navigator.backs)
     }
 

@@ -70,7 +70,8 @@ pub enum TagPick {
 /// One change of the draft.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FilterEdit {
-    /// The year of publication; `None`, 0 or more than [`LAST_YEAR`] is no year filter.
+    /// The year of publication; `None` is no year filter. Neither is 0 or more than [`LAST_YEAR`],
+    /// which the draft refuses ([`Draft::refused_year`]).
     Year(Option<u32>),
     /// How the year compares.
     Operator(PublicationOperator),
@@ -243,6 +244,36 @@ impl Filter {
             authors: self.authors.clone(),
             ..query
         }
+    }
+}
+
+/// The draft of the filter sheet.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Draft {
+    /// The filter as edited.
+    pub filter: Filter,
+    /// The year the last edit of the year asked for, when it is not one the filter takes: the
+    /// filter then has no year.
+    pub refused_year: Option<u32>,
+}
+
+impl Draft {
+    /// A draft that starts from `filter`.
+    #[must_use]
+    pub const fn of(filter: Filter) -> Self {
+        Self {
+            filter,
+            refused_year: None,
+        }
+    }
+
+    /// Makes one change.
+    pub fn edit(&mut self, edit: &FilterEdit) {
+        self.refused_year = match edit {
+            FilterEdit::Year(year) => year.filter(|year| !YEARS.contains(year)),
+            _ => self.refused_year,
+        };
+        self.filter.edit(edit);
     }
 }
 

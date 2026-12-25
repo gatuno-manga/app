@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,8 +14,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalAutofillManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 
 /**
  * Acts once on what the server accepted: the password manager is asked to save the typed values
@@ -23,7 +25,8 @@ import androidx.lifecycle.compose.LifecycleEventEffect
  * Compose also asks for a save when the last autofill field leaves the window, whatever the reason,
  * so a screen that goes away with nothing accepted cancels the autofill session first. It is told
  * by the pause of its back-stack entry, which comes before its fields go. Another app in front only
- * pauses the Activity: the fields stay, and so does the session.
+ * pauses the Activity: the fields stay, and so does the session. An Activity recreated after that
+ * has no pause left to tell, so its destruction cancels too.
  */
 @Composable
 internal fun AcceptedEffect(
@@ -32,7 +35,6 @@ internal fun AcceptedEffect(
     onAccept: (Acceptance) -> Unit,
 ) {
     val autofill = LocalAutofillManager.current
-    val activity = LocalContext.current.activity()
     val act by rememberUpdatedState(onAccept)
     val mark by rememberUpdatedState(onUse)
     var saved by remember { mutableStateOf(false) }
@@ -44,8 +46,23 @@ internal fun AcceptedEffect(
         mark()
         act(accepted.what)
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) {
-        if (!saved && !activity.keepsFields()) autofill?.cancel()
+    CancelOnLeave { if (!saved) autofill?.cancel() }
+}
+
+/** Calls [onLeave] before the fields leave the window, unless only another app comes in front. */
+@Composable
+private fun CancelOnLeave(onLeave: () -> Unit) {
+    val activity = LocalContext.current.activity()
+    val owner = LocalLifecycleOwner.current
+    val leave by rememberUpdatedState(onLeave)
+    DisposableEffect(owner) {
+        val observer =
+            LifecycleEventObserver { _, event ->
+                val replaced = event == Lifecycle.Event.ON_PAUSE && !activity.keepsFields()
+                if (replaced || event == Lifecycle.Event.ON_DESTROY) leave()
+            }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
     }
 }
 

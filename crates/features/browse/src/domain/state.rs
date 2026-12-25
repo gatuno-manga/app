@@ -104,9 +104,15 @@ pub struct Sheet {
     pub tags: Options,
     /// The authors.
     pub authors: Options,
+    /// Grows whenever `tags` or `authors` changes, also while the sheet is closed, so a reader can
+    /// tell without a comparison of thousands of options that it has them already.
+    pub options_revision: u64,
     /// The sensitive-content classes on offer: none while the setting hides sensitive content,
     /// because `content` then asks for safe books only, whatever is chosen (`BOOK-C9`).
     pub classes: Vec<SensitiveClass>,
+    /// The year the user entered, while it is not one the filter takes (1 to
+    /// [`LAST_YEAR`](crate::domain::LAST_YEAR)). The draft then has no year.
+    pub refused_year: Option<u32>,
 }
 
 /// The state of the books list screen.

@@ -75,6 +75,8 @@ class SignInViewModel(
     /** The screen acted on [SignInForm.accepted]. */
     fun acted() {
         submits.acted()
+        // The server has it, and nothing on the screen needs it again.
+        password = Password()
         shown.update { it.copy(accepted = null) }
     }
 

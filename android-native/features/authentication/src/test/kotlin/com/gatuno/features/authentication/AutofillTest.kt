@@ -1,13 +1,17 @@
 package com.gatuno.features.authentication
 
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalAutofillManager
-import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.FormActivity
 import com.gatuno.core.ffi.SignInFailure
 import com.gatuno.core.ffi.SignInOutcome
 import com.gatuno.core.ffi.SignUpOutcome
@@ -19,7 +23,9 @@ import com.gatuno.featureapi.route.SignInRoute
 import com.gatuno.featureapi.route.SignUpRoute
 import com.gatuno.testing.fakes.idleSignIn
 import com.gatuno.testing.fakes.idleSignUp
+import com.gatuno.testing.stringRes
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,7 +35,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class AutofillTest {
     @get:Rule
-    val rule = createComposeRule()
+    val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val autofill = RecordingAutofill()
     private val fixture = AuthenticationFixture(Destination.SignIn(null))
@@ -54,10 +60,14 @@ class AutofillTest {
         rule.waitForIdle()
     }
 
-    private fun signIn(outcome: SignInOutcome) {
+    private fun signIn(
+        outcome: SignInOutcome,
+        activity: FormActivity = FormActivity.IDLE,
+    ) {
         show(SignInRoute())
         val script = fixture.signIn.script
-        script.answer("submit") { script.state = idleSignIn().copy(outcome = outcome) }
+        val answer = idleSignIn().copy(outcome = outcome.takeIf { activity == FormActivity.IDLE }, activity = activity)
+        script.answer("submit") { script.state = answer }
         rule.tap(R.string.authentication_auth_sign_in_button)
     }
 
@@ -103,7 +113,7 @@ class AutofillTest {
 
         leave()
 
-        assertEquals(listOf("cancel"), autofill.asked)
+        assertEquals(listOf("cancel"), autofill.asked.distinct())
     }
 
     @Test
@@ -112,7 +122,7 @@ class AutofillTest {
         rule.runOnIdle { controller.navigate(SignUpRoute()) }
         rule.waitForIdle()
 
-        assertEquals(listOf("cancel"), autofill.asked)
+        assertEquals(listOf("cancel"), autofill.asked.distinct())
     }
 
     @Test
@@ -130,5 +140,45 @@ class AutofillTest {
         assertEquals(1, fixture.navigator.signedIn.size)
         val screens = fixture.authentication.signInScreens.map { it.script } + fixture.signUp.script
         assertEquals(listOf(1, 1, 1), screens.map { it.closeCount })
+    }
+
+    @Test
+    fun `another app in front keeps the session, and the end of the Activity behind it cancels it`() {
+        signIn(SignInOutcome.Failed(SignInFailure.InvalidCredentials))
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        assertEquals(emptyList<String>(), autofill.asked)
+
+        rule.activityRule.scenario.moveToState(Lifecycle.State.DESTROYED)
+
+        assertEquals(listOf("cancel"), autofill.asked.distinct())
+    }
+
+    @Test
+    fun `Back during a request closes the object, and a late answer does nothing`() {
+        signIn(SignInOutcome.SignedIn, FormActivity.BUSY)
+        val script = fixture.signIn.script
+
+        leave()
+        script.state = idleSignIn().copy(outcome = SignInOutcome.SignedIn)
+        rule.waitForIdle()
+
+        assertEquals(1, script.closeCount)
+        assertEquals(0, script.subscriptionCount)
+        assertTrue(fixture.navigator.signedIn.isEmpty())
+        assertEquals(listOf("cancel"), autofill.asked.distinct())
+    }
+
+    @Test
+    fun `back from the challenge the sign-up says the account exists`() {
+        show(SignUpRoute())
+        val script = fixture.signUp.script
+        script.answer("submit") { script.state = idleSignUp().copy(outcome = SignUpOutcome.MfaRequired) }
+        fixture.navigator.onOpen = { controller.navigate(HomeRoute) }
+        rule.tap(R.string.authentication_auth_create_account_button)
+
+        leave()
+
+        rule.onNodeWithText(stringRes(R.string.authentication_form_account_created)).assertExists()
+        assertEquals(1, script.commands.size)
     }
 }

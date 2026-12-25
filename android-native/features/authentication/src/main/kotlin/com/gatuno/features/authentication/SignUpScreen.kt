@@ -10,6 +10,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.FormActivity
 import com.gatuno.core.ffi.ReturnTarget
@@ -41,6 +43,7 @@ fun SignUpScreen(
     // The email is saved with the entry; the passwords are only in the memory of the ViewModel.
     var email by rememberSaveable { mutableStateOf("") }
     AcceptedEffect(form.accepted, viewModel::acted) { it.leave(context.navigator, returnTo) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.inFront() }
     SignUpPage(
         form = form,
         typed =
@@ -102,7 +105,7 @@ private fun SignUpSubmit(
     val create = FormAction(stringResource(R.string.authentication_auth_create_account_button), actions.submit)
     val toSignIn = FormAction(stringResource(R.string.authentication_auth_already_have_account), actions.signIn)
     when (form.account) {
-        AccountStage.None -> SubmitSection(create, toSignIn, form.activity, modifier)
+        AccountStage.None, AccountStage.Challenged -> SubmitSection(create, toSignIn, form.activity, modifier)
         AccountStage.Unconfirmed -> SubmitSection(signIn, create, form.activity, modifier)
         AccountStage.Created -> SubmitSection(signIn, link = null, FormActivity.IDLE, modifier)
     }
@@ -113,7 +116,7 @@ private fun SignUpSubmit(
 private fun signUpMessage(form: SignUpForm): String? {
     val reason = form.failure?.let { failureMessage(it) }
     return when (form.account) {
-        AccountStage.None -> reason
+        AccountStage.None, AccountStage.Challenged -> reason
         AccountStage.Unconfirmed -> stringResource(R.string.authentication_form_account_unconfirmed)
         AccountStage.Created ->
             reason?.let { stringResource(R.string.authentication_form_account_created_failed, it) }
@@ -121,11 +124,15 @@ private fun signUpMessage(form: SignUpForm): String? {
     }
 }
 
+/** Whether [signUpMessage] has something to say. */
+private fun SignUpForm.signUpSays(): Boolean =
+    failure != null || account == AccountStage.Created || account == AccountStage.Unconfirmed
+
 private fun SignUpForm.problem(): FormPart? =
     when {
         emailError != null -> FormPart.Email
         passwordError != null -> FormPart.Password
         confirmationError != null -> FormPart.Confirmation
-        failure != null || account != AccountStage.None -> FormPart.Message
+        signUpSays() -> FormPart.Message
         else -> null
     }

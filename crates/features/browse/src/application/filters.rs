@@ -11,7 +11,7 @@ use gatuno_content::SensitiveContent;
 use super::options::load_for_sheet;
 use super::screen::{Current, Keep, Shared, restart};
 use crate::domain::{
-    ActiveFilter, Filter, FilterEdit, Options, Pick, SensitiveClass, Sheet, State, TagPick,
+    ActiveFilter, Draft, Filter, FilterEdit, Options, Pick, SensitiveClass, Sheet, State, TagPick,
 };
 
 /// Writes what the state says of the query, the filter and the intent. Everything that changes
@@ -21,11 +21,13 @@ pub(super) fn show(state: &mut State, current: &Current) {
     state.query.clone_from(&current.query);
     state.active = current.query.filter.active(&names);
     state.sheet = current.draft.as_ref().map(|draft| Sheet {
-        chosen: draft.active(&names),
-        draft: draft.clone(),
+        chosen: draft.filter.active(&names),
+        draft: draft.filter.clone(),
         tags: names.tags.clone(),
         authors: names.authors.clone(),
+        options_revision: current.shelves.revision(),
         classes: offered(current.rule),
+        refused_year: draft.refused_year,
     });
     state.focus = current.focus;
     state.applied_launch = current.applied;
@@ -46,7 +48,7 @@ pub(super) fn redraw(shared: &Shared, current: &Current) {
 /// Opens the sheet on a copy of the applied filter. An open sheet keeps its draft.
 pub(super) fn open(shared: &Arc<Shared>, current: &mut Current) {
     if current.draft.is_none() {
-        current.draft = Some(current.query.filter.clone());
+        current.draft = Some(Draft::of(current.query.filter.clone()));
         load_for_sheet(shared, current);
         redraw(shared, current);
     }
@@ -57,7 +59,7 @@ pub(super) fn edit(shared: &Shared, current: &mut Current, edit: &FilterEdit) {
     let Some(mut draft) = current.draft.clone() else {
         return;
     };
-    if is_offered(current, &draft, edit) {
+    if is_offered(current, &draft.filter, edit) {
         draft.edit(edit);
         replace_draft(shared, current, Some(draft));
     }
@@ -93,7 +95,7 @@ fn knows(options: &Options, label: &str) -> bool {
 /// Empties the draft; the list stays as it is until Apply.
 pub(super) fn clear(shared: &Shared, current: &mut Current) {
     if current.draft.is_some() {
-        replace_draft(shared, current, Some(Filter::default()));
+        replace_draft(shared, current, Some(Draft::default()));
     }
 }
 
@@ -102,7 +104,7 @@ pub(super) fn cancel(shared: &Shared, current: &mut Current) {
     replace_draft(shared, current, None);
 }
 
-fn replace_draft(shared: &Shared, current: &mut Current, draft: Option<Filter>) {
+fn replace_draft(shared: &Shared, current: &mut Current, draft: Option<Draft>) {
     if current.draft != draft {
         current.draft = draft;
         redraw(shared, current);
@@ -112,7 +114,7 @@ fn replace_draft(shared: &Shared, current: &mut Current, draft: Option<Filter>) 
 /// Applies the draft and closes the sheet.
 pub(super) fn apply(shared: &Arc<Shared>, current: &mut Current) {
     if let Some(draft) = current.draft.take() {
-        commit(shared, current, draft);
+        commit(shared, current, draft.filter);
     }
 }
 
@@ -144,6 +146,6 @@ pub(super) fn follow_rule(current: &mut Current, rule: SensitiveContent) {
     if rule == SensitiveContent::Hidden {
         current.query.filter.sensitive.clear();
         let draft = current.draft.iter_mut();
-        draft.for_each(|draft| draft.sensitive.clear());
+        draft.for_each(|draft| draft.filter.sensitive.clear());
     }
 }

@@ -15,7 +15,8 @@ import com.gatuno.designsystem.theme.GatunoSpacing
 
 /**
  * The action of the form and the link to the other screen (`AUTH-C21`). The button is never
- * disabled for what was typed: a submit answers it. The link stays enabled while a submit runs.
+ * disabled for what was typed: a submit answers it. The link waits while a submit runs: the screen
+ * that sent it has to be there to act on the answer. Back is the way to give up.
  */
 @Composable
 internal fun SubmitSection(
@@ -37,6 +38,7 @@ internal fun SubmitSection(
                 onClick = link.onClick,
                 modifier = Modifier.fillMaxWidth(),
                 tone = AppTextButtonTone.Primary,
+                state = if (activity == FormActivity.BUSY) ButtonState.Disabled else ButtonState.Enabled,
             )
         }
     }

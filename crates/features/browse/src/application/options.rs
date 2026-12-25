@@ -40,6 +40,8 @@ enum Ended {
 #[derive(Debug)]
 pub(super) struct Shelf {
     options: Options,
+    /// Counts the changes of the options.
+    revision: u64,
     held: Held,
     ended: Ended,
     /// Counts the requests, so an answer to an older one cannot publish.
@@ -51,6 +53,7 @@ impl Shelf {
     pub(super) const fn new() -> Self {
         Self {
             options: Options::Loading,
+            revision: 0,
             held: Held::Nothing,
             ended: Ended::Otherwise,
             generation: 0,
@@ -65,10 +68,16 @@ impl Shelf {
         self.generation = self.generation.saturating_add(1);
     }
 
+    /// Replaces the options: the one place that does.
+    fn put(&mut self, options: Options) {
+        self.options = options;
+        self.revision = self.revision.saturating_add(1);
+    }
+
     /// Drops the options: they are of a user who is gone.
     fn forget(&mut self) {
         self.cancel();
-        self.options = Options::Loading;
+        self.put(Options::Loading);
         self.held = Held::Nothing;
         self.ended = Ended::Otherwise;
     }
@@ -100,6 +109,11 @@ impl Shelves {
     pub(super) fn cancel(&mut self) {
         self.tags.cancel();
         self.authors.cancel();
+    }
+
+    /// Grows with each change of either list.
+    pub(super) const fn revision(&self) -> u64 {
+        self.tags.revision.saturating_add(self.authors.revision)
     }
 
     /// The names of the ids.
@@ -182,7 +196,7 @@ fn ask(shared: &Arc<Shared>, current: &mut Current, kind: LabelKind) {
         return;
     }
     if shelf.held == Held::Nothing {
-        shelf.options = Options::Loading;
+        shelf.put(Options::Loading);
     }
     shelf.generation = shelf.generation.saturating_add(1);
     let job = Job {
@@ -253,10 +267,10 @@ fn accept(shelf: &mut Shelf, answer: Answer) {
                 Origin::Server => Held::Fresh,
                 Origin::Cache => Held::Copy,
             };
-            shelf.options = Options::Ready(loaded.value.into());
+            shelf.put(Options::Ready(loaded.value.into()));
         }
         Err(error) if shelf.held == Held::Nothing => {
-            shelf.options = Options::Failed(Failure::from(error));
+            shelf.put(Options::Failed(Failure::from(error)));
         }
         Err(_) => {}
     }

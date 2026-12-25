@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
@@ -148,12 +149,12 @@ class SignInScreenTest {
                     stringRes(DesignR.string.common_loading),
                 ),
             )
-        rule.onNode(button(LINK)).assertIsEnabled()
+        rule.onNode(button(LINK)).assertIsNotEnabled()
         rule.onNode(button(R.string.authentication_auth_back)).assertIsEnabled()
     }
 
     @Test
-    fun `the password is never in the semantics while it is masked, also while a submit runs`() {
+    fun `a masked password is not in the text the fields draw, also while a submit runs`() {
         submit(busy)
 
         val texts =
@@ -272,6 +273,45 @@ class SignInScreenTest {
 
         assertEquals(listOf<Destination>(Destination.SignUp(ReturnTarget.RequestForm)), fixture.navigator.opened)
         assertEquals(1, fixture.navigator.backs)
+    }
+
+    @Test
+    fun `a tap on the link during a request does nothing, so the answer finds the screen`() {
+        submit(busy)
+        rule.tap(LINK)
+        assertTrue(fixture.navigator.opened.isEmpty())
+
+        answer(ended(SignInOutcome.MfaRequired))
+
+        assertEquals(listOf<Destination>(Destination.MfaChallenge(null)), fixture.navigator.opened)
+        rule.onNode(button(LINK)).assertIsEnabled()
+    }
+
+    @Test
+    fun `the password is dropped once the server accepted it`() {
+        submit(ended(SignInOutcome.MfaRequired))
+
+        assertEquals("", rule.drawn(PASSWORD_LABEL))
+        rule.onNode(field(EMAIL_LABEL)).assertTextContains(EMAIL)
+    }
+
+    @Test
+    fun `the first field with an error takes the focus, once per submit`() {
+        val tester = StateRestorationTester(rule)
+        tester.setContent { fixture.Content() }
+        val missing =
+            idleSignIn().copy(
+                emailError = EmailFieldError.MISSING,
+                passwordError = PasswordFieldError.MISSING,
+            )
+        script.answer("submit") { script.state = missing }
+        rule.tap(SUBMIT)
+        rule.onNode(field(EMAIL_LABEL)).assertIsFocused()
+
+        tester.emulateSavedInstanceStateRestore()
+        rule.onNode(field(EMAIL_LABEL)).assertIsNotFocused()
+        rule.tap(SUBMIT)
+        rule.onNode(field(EMAIL_LABEL)).assertIsFocused()
     }
 
     @Test

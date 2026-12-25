@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.requestFocus
 import com.gatuno.core.ffi.Cover
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.ReturnTarget
 import com.gatuno.core.ffi.ServerChange
 import com.gatuno.core.ffi.StartDestination
 import org.junit.Assert.assertEquals
@@ -113,6 +114,20 @@ internal class ShellCoverTest : ShellTest() {
         compose.runOnUiThread { fixture.screens.contexts.getValue("Home") }
         // Nothing builds a ViewModel while the core refuses: no screen is composed again.
         assertEquals(emptyList<String>(), fixture.screens.composed)
+    }
+
+    @Test
+    fun a_sign_in_that_succeeds_under_the_lock_cover_shows_its_target_after_it() {
+        show()
+        open("Home", Destination.SignIn(ReturnTarget.BookDetails(BOOK)))
+        tell(NAV.copy(cover = Cover.LOCKED))
+
+        signedIn("SignIn", ReturnTarget.BookDetails(BOOK))
+        tell(NAV)
+
+        assertEquals(1, app.signedIns.size)
+        screen("BookDetails 0").assertIsDisplayed()
+        screen("SignIn").assertDoesNotExist()
     }
 
     @Test

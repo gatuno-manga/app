@@ -41,9 +41,11 @@ internal class RecordingNavigator : Navigator {
 
     /** What the shell does on a success. */
     var onSignedIn: () -> Unit = {}
+    var onOpen: () -> Unit = {}
 
     override fun open(destination: Destination) {
         opened += destination
+        onOpen()
     }
 
     override fun signedIn(returnTo: ReturnTarget?) {
