@@ -56,7 +56,7 @@ class HomeQuickActionsTest {
     fun `a long press on a card opens the sheet and downloads its book`() {
         val fixture = pressed()
         choose(DesignR.string.book_actions_download)
-        assertEquals(listOf(BookToDownload(bookId(21), ANA.userId, 3u)), fixture.bookActions.asked)
+        assertEquals(listOf(BookToDownload(bookId(21), ANA.userId)), fixture.bookActions.asked)
     }
 
     @Test

@@ -10,7 +10,6 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -34,6 +33,7 @@ import com.gatuno.designsystem.components.molecules.book.BookGridCard
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.testing.FakeCore
+import com.gatuno.testing.fakes.BRUNO
 import com.gatuno.testing.fakes.FakeBookActions
 import com.gatuno.testing.stringRes
 import kotlinx.coroutines.CoroutineScope
@@ -41,11 +41,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+
+private const val LONGER_THAN_A_MESSAGE = 12_000L
 
 private class Driven : LifecycleOwner {
     private val registry = LifecycleRegistry.createUnsafe(this)
@@ -140,12 +143,15 @@ class BookActionsHostTest {
         showSheet()
         action(R.string.book_actions_download)
             .assertIsNotEnabled()
-            .assert(hasStateDescription(stringRes(R.string.book_actions_needs_server)))
+            // Seen under the label and heard once: it is a text of the row and not a state too.
+            .assert(hasText(stringRes(R.string.book_actions_needs_server)))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
         action(R.string.book_actions_open).assertIsEnabled()
 
         fake.connection = Connection.ONLINE
         rule.waitForIdle()
         action(R.string.book_actions_download).assertIsEnabled()
+        rule.onNodeWithText(stringRes(R.string.book_actions_needs_server)).assertDoesNotExist()
     }
 
     @Test
@@ -167,13 +173,62 @@ class BookActionsHostTest {
         rule.onNode(isSheet).assertExists()
     }
 
-    @Test
-    fun `a download the server could not list is told`() {
-        fake.answer { throw ErrorCode.Offline() }
+    private fun message() = rule.onNodeWithText(stringRes(R.string.book_actions_download_offline))
+
+    /** Asks for a download the server cannot list, and leaves the screen in [state] before it is told. */
+    private fun failWhile(state: Lifecycle.State) {
+        fake.answer {
+            lifecycle.move(state)
+            throw ErrorCode.Offline()
+        }
         showSheet()
         rule.mainClock.autoAdvance = false
         action(R.string.book_actions_download).performClick()
         rule.mainClock.advanceTimeBy(2_000)
-        rule.onNodeWithText(stringRes(R.string.book_actions_download_offline)).assertExists()
+    }
+
+    @Test
+    fun `a download the server could not list is told once`() {
+        failWhile(Lifecycle.State.RESUMED)
+        message().assertExists()
+        rule.mainClock.advanceTimeBy(LONGER_THAN_A_MESSAGE)
+        message().assertDoesNotExist()
+        assertNull(actions.notice.value)
+    }
+
+    /** As the shell holds a tab that is not shown, and a screen under the lock cover. */
+    @Test
+    fun `a failure of a screen that is held back waits for the return to it`() {
+        failWhile(Lifecycle.State.CREATED)
+        rule.mainClock.advanceTimeBy(LONGER_THAN_A_MESSAGE)
+        message().assertDoesNotExist()
+
+        rule.runOnUiThread { lifecycle.move(Lifecycle.State.RESUMED) }
+        rule.mainClock.advanceTimeBy(1_000)
+        message().assertExists()
+    }
+
+    @Test
+    fun `a message the lock cover cuts short is there again after it`() {
+        failWhile(Lifecycle.State.RESUMED)
+        message().assertExists()
+        rule.runOnUiThread { lifecycle.move(Lifecycle.State.CREATED) }
+        rule.mainClock.advanceTimeBy(LONGER_THAN_A_MESSAGE)
+        message().assertDoesNotExist()
+
+        rule.runOnUiThread { lifecycle.move(Lifecycle.State.RESUMED) }
+        rule.mainClock.advanceTimeBy(1_000)
+        message().assertExists()
+    }
+
+    @Test
+    fun `a message that waits is not shown to the next user`() {
+        failWhile(Lifecycle.State.CREATED)
+        rule.runOnUiThread {
+            fake.user = BRUNO
+            lifecycle.move(Lifecycle.State.RESUMED)
+        }
+        rule.mainClock.advanceTimeBy(1_000)
+        message().assertDoesNotExist()
     }
 }

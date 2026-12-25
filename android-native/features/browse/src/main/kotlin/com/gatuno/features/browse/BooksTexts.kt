@@ -26,7 +26,7 @@ internal fun BrowseBook.summary(): BookSummary =
     )
 
 /** The book as its quick actions need it. */
-internal fun BrowseBook.pressed(): PressedBook = PressedBook(bookId, summary(), totalChapters)
+internal fun BrowseBook.pressed(): PressedBook = PressedBook(bookId, summary())
 
 private fun BrowseBookType.kind(): BookKind =
     when (this) {

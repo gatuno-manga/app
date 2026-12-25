@@ -55,7 +55,7 @@ class BooksQuickActionsTest {
     private fun assertDownloads(mode: BrowseLayoutMode) {
         val fixture = pressedIn(mode)
         choose(DesignR.string.book_actions_download)
-        assertEquals(listOf(BookToDownload(bookId(2), ANA.userId, 3u)), fixture.bookActions.asked)
+        assertEquals(listOf(BookToDownload(bookId(2), ANA.userId)), fixture.bookActions.asked)
         assertEquals(0, fixture.navigator.opened.size)
     }
 

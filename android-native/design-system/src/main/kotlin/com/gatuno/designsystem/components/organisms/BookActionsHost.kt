@@ -26,6 +26,7 @@ import com.gatuno.designsystem.components.molecules.AppSnackbarHost
  *
  * The sheet has a window of its own, over everything of the app, so it is drawn only while the screen
  * is started: the shell holds a screen under the lock cover back, and the sheet is there again after it.
+ * It holds a tab that is not shown back too, so what there is to say waits for the return to it.
  */
 @Composable
 fun BookActionsHost(
@@ -36,11 +37,12 @@ fun BookActionsHost(
 ) {
     val open by actions.open.collectAsState()
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val started = lifecycle.isAtLeast(Lifecycle.State.STARTED)
     Box(modifier) {
         content()
-        Notices(actions, Modifier.align(Alignment.BottomCenter))
+        if (started) Notices(actions, Modifier.align(Alignment.BottomCenter))
     }
-    open?.takeIf { lifecycle.isAtLeast(Lifecycle.State.STARTED) }?.let { sheet ->
+    open?.takeIf { started }?.let { sheet ->
         val choices =
             BookActionsChoices(
                 open = { actions.take()?.let { onOpen(it.id) } },
@@ -51,6 +53,7 @@ fun BookActionsHost(
     }
 }
 
+/** Says a notice once. One that is cut short, as this leaves the page, is not told yet. */
 @Composable
 private fun Notices(
     actions: BookActions,

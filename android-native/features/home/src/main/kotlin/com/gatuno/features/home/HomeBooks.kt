@@ -24,7 +24,7 @@ internal fun HomeBook.coverImage(): ImageResource? = cover?.let { ImageResource.
 internal fun HomeBook.summary(): BookSummary = BookSummary(title = title, kind = bookType?.kind(), cover = coverImage())
 
 /** The book as its quick actions need it. */
-internal fun HomeBook.pressed(): PressedBook = PressedBook(bookId, summary(), totalChapters)
+internal fun HomeBook.pressed(): PressedBook = PressedBook(bookId, summary())
 
 private fun HomeBookType.kind(): BookKind =
     when (this) {

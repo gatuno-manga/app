@@ -98,9 +98,9 @@ pub use application::{
 };
 pub use domain::{Availability, Damage, Downloaded, DownloadedFile, Opened, StoredManifests};
 pub use domain::{
-    BATCH, Baseline, Decision, Known, Ledger, Listed, Listing, ListingError, Listings, Readiness,
-    Recorded, Setting, Signal, SignalWatch, Signals, Since, Standing, Standings, Tracked, Wanted,
-    decide,
+    BATCH, Baseline, CutShort, Decision, Known, Ledger, Listed, Listing, ListingError, Listings,
+    Readiness, Recorded, Setting, Signal, SignalWatch, Signals, Since, Standing, Standings,
+    Tracked, Wanted, cut_short, decide,
 };
 pub use domain::{Bearer, Kinds, Policy, PolicyWatch, Terms, Verdict};
 pub use domain::{

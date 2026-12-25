@@ -9,8 +9,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use gatuno_core::{BookId, ChapterId, ErrorCode};
 use gatuno_downloads::{
-    BookQueue, BookQueued, Catalog, CatalogError, CatalogPage, DiskFiles, DownloadError, Downloads,
-    Owner, PortFuture, Ports, Request, Selection, State, StoreFailure, StoredRecords, WholeBook,
+    BookQueue, BookQueued, Catalog, CatalogError, CatalogPage, CutShort, DiskFiles, DownloadError,
+    Downloads, Owner, PortFuture, Ports, Request, Selection, State, StoreFailure, StoredRecords,
+    WholeBook,
 };
 use tempfile::TempDir;
 
@@ -70,6 +71,10 @@ impl Catalog for Slow {
     ) -> PortFuture<'port, Result<CatalogPage, CatalogError>> {
         Box::pin(answered(self, book, cursor))
     }
+
+    fn stated<'port>(&'port self, book: &'port BookId) -> PortFuture<'port, Option<u32>> {
+        self.library.stated(book)
+    }
 }
 
 struct Rig {
@@ -106,11 +111,10 @@ fn rig() -> Rig {
 }
 
 impl Rig {
-    fn ask(&self, asked_by: Owner, stated: Option<u32>) -> Result<BookQueued, DownloadError> {
+    fn ask(&self, asked_by: Owner) -> Result<BookQueued, DownloadError> {
         let order = self.queue.begin(WholeBook {
             book: book(AKIRA),
             asked_by,
-            stated,
         });
         run(order.carry_out())
     }
@@ -129,7 +133,7 @@ impl Rig {
 fn it_queues_every_page_of_the_list_but_what_is_not_ready() {
     let rig = rig();
     rig.catalog.library.unready(chapter(2));
-    assert_eq!(rig.ask(Owner::Guest, Some(3)), Ok(BookQueued::Whole));
+    assert_eq!(rig.ask(Owner::Guest), Ok(BookQueued::Whole));
     assert_eq!(rig.queued(), [chapter(1), chapter(3)]);
 }
 
@@ -139,7 +143,7 @@ fn a_download_that_is_paused_stays_paused() {
     let one = Selection::Chapters(vec![chapter(1)]);
     run(rig.downloads.apply(Request::Download, &one)).expect("queued");
     run(rig.downloads.apply(Request::Pause, &one)).expect("paused");
-    assert_eq!(rig.ask(Owner::Guest, None), Ok(BookQueued::Whole));
+    assert_eq!(rig.ask(Owner::Guest), Ok(BookQueued::Whole));
     assert_eq!(rig.downloads.state(&chapter(1)), Ok(Some(State::Paused)));
     assert_eq!(rig.queued().len(), 3);
 }
@@ -147,11 +151,12 @@ fn a_download_that_is_paused_stays_paused() {
 #[test]
 fn a_list_shorter_than_the_book_is_queued_and_told() {
     let rig = rig();
-    let short = BookQueued::CutShort {
+    rig.catalog.library.state(250);
+    let short = BookQueued::CutShort(CutShort {
         listed: 3,
-        stated: 250,
-    };
-    assert_eq!(rig.ask(Owner::Guest, Some(250)), Ok(short));
+        total: 250,
+    });
+    assert_eq!(rig.ask(Owner::Guest), Ok(short));
     assert_eq!(rig.queued().len(), 3);
 }
 
@@ -160,7 +165,7 @@ fn without_the_server_nothing_is_queued() {
     let rig = rig();
     rig.catalog.library.set_server(Server::Unreachable);
     let refused = Err(DownloadError::NeedsConnection);
-    assert_eq!(rig.ask(Owner::Guest, None), refused);
+    assert_eq!(rig.ask(Owner::Guest), refused);
     assert_eq!(rig.queued(), []);
 }
 
@@ -172,14 +177,14 @@ fn a_list_that_fails_says_its_code() {
         CatalogError::Failed(ErrorCode::ServerError),
     );
     let failed = Err(DownloadError::Catalog(ErrorCode::ServerError));
-    assert_eq!(rig.ask(Owner::Guest, None), failed);
+    assert_eq!(rig.ask(Owner::Guest), failed);
 }
 
 #[test]
 fn what_another_user_asked_for_is_not_queued_for_the_one_who_is_there() {
     let rig = rig();
     rig.users.sign_in(&user('2'));
-    let asked = rig.ask(Owner::User(user('1')), None);
+    let asked = rig.ask(Owner::User(user('1')));
     assert_eq!(asked, Ok(BookQueued::SessionChanged));
     assert_eq!(rig.queued(), []);
 }
@@ -191,7 +196,7 @@ fn a_sign_out_while_the_list_is_read_queues_nothing() {
     rig.users.sign_in(&user('1'));
     let users = Arc::clone(&rig.users);
     rig.during_the_list(move || users.sign_out());
-    let asked = rig.ask(Owner::User(user('1')), None);
+    let asked = rig.ask(Owner::User(user('1')));
     assert_eq!(asked, Ok(BookQueued::SessionChanged));
     assert_eq!(rig.queued(), []);
     rig.users.sign_in(&user('1'));
@@ -206,8 +211,45 @@ fn a_list_that_fails_after_a_sign_out_is_not_told() {
     let users = Arc::clone(&rig.users);
     rig.during_the_list(move || users.sign_out());
     put(&rig.catalog.failure, CatalogError::NeedsConnection);
-    let asked = rig.ask(Owner::User(user('1')), None);
+    let asked = rig.ask(Owner::User(user('1')));
     assert_eq!(asked, Ok(BookQueued::SessionChanged));
+}
+
+/// The server gave chapter 1 twice: two chapters of a book of three.
+#[test]
+fn a_chapter_listed_twice_counts_once() {
+    let rig = rig();
+    let twice = [chapter(1), chapter(1), chapter(2)];
+    rig.catalog.library.shelve(&book(AKIRA), &twice);
+    rig.catalog.library.state(3);
+    let short = CutShort {
+        listed: 2,
+        total: 3,
+    };
+    assert_eq!(rig.ask(Owner::Guest), Ok(BookQueued::CutShort(short)));
+}
+
+#[test]
+fn a_list_as_long_as_the_server_says_is_whole() {
+    let rig = rig();
+    rig.catalog.library.state(3);
+    assert_eq!(rig.ask(Owner::Guest), Ok(BookQueued::Whole));
+}
+
+/// The pause holds and the failure of what was stopped is not told.
+#[test]
+fn a_list_that_fails_or_is_short_after_a_pause_is_not_told() {
+    let rig = rig();
+    rig.catalog.library.state(250);
+    let pause = |downloads: Arc<Downloads>| {
+        move || drop(downloads.begin((Request::Pause, &Selection::Book(book(AKIRA))), None))
+    };
+    rig.during_the_list(pause(Arc::clone(&rig.downloads)));
+    assert_eq!(rig.ask(Owner::Guest), Ok(BookQueued::Stopped));
+    rig.during_the_list(pause(Arc::clone(&rig.downloads)));
+    put(&rig.catalog.failure, CatalogError::NeedsConnection);
+    assert_eq!(rig.ask(Owner::Guest), Ok(BookQueued::Stopped));
+    assert_eq!(rig.queued(), []);
 }
 
 #[test]
@@ -217,7 +259,7 @@ fn a_delete_asked_for_while_the_list_is_read_holds() {
     rig.during_the_list(move || {
         drop(downloads.begin((Request::Delete, &Selection::Book(book(AKIRA))), None));
     });
-    assert_eq!(rig.ask(Owner::Guest, None), Ok(BookQueued::Whole));
+    assert_eq!(rig.ask(Owner::Guest), Ok(BookQueued::Stopped));
     assert_eq!(rig.queued(), []);
 }
 
@@ -227,9 +269,8 @@ fn a_pause_right_after_the_tap_holds_though_the_order_did_not_start() {
     let order = rig.queue.begin(WholeBook {
         book: book(AKIRA),
         asked_by: Owner::Guest,
-        stated: None,
     });
     run(rig.downloads.pause_active()).expect("paused");
-    assert_eq!(run(order.carry_out()), Ok(BookQueued::Whole));
+    assert_eq!(run(order.carry_out()), Ok(BookQueued::Stopped));
     assert_eq!(rig.queued(), []);
 }

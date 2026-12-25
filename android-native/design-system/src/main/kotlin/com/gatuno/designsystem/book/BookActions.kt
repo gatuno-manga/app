@@ -24,12 +24,11 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
-/** The book of a card that was pressed: what the card draws, and how many chapters it is said to have. */
+/** The book of a card that was pressed, and what the card draws of it. */
 @Immutable
 data class PressedBook(
     val id: BookId,
     val card: BookSummary,
-    val totalChapters: UInt?,
 )
 
 /** The quick-actions sheet that is open: its [book], the [user] it was opened for and the [connection]. */
@@ -61,7 +60,8 @@ sealed interface BookActionsNotice {
  * `BookActionsHost`.
  *
  * A sheet is of the user it was opened for: it closes when the session changes, and the core is told
- * who asks, so a tap that comes in between downloads nothing for the next user.
+ * who asks, so a tap that comes in between downloads nothing for the next user. What there is to say
+ * of a download is of that user too, and goes away with them.
  */
 @Stable
 class BookActions(
@@ -71,6 +71,7 @@ class BookActions(
     private val opened = MutableStateFlow<OpenBookActions?>(null)
     private val told = MutableStateFlow<BookActionsNotice?>(null)
     private var watch: Job? = null
+    private var telling: Job? = null
 
     /** The open sheet, or null. */
     val open: StateFlow<OpenBookActions?> = opened.asStateFlow()
@@ -109,35 +110,54 @@ class BookActions(
      */
     fun download() {
         val sheet = chosen() ?: return
-        val wanted = BookToDownload(sheet.book.id, sheet.user, sheet.book.totalChapters)
-        told.value = null
+        val wanted = BookToDownload(sheet.book.id, sheet.user)
+        noticeTold()
         scope.launch {
-            told.value =
+            val answer =
                 try {
                     core.downloads().downloadBook(wanted).notice()
                 } catch (refusal: ErrorCode) {
                     refusal.notice()
                 }
+            if (answer != null) tell(answer, sheet.user)
         }
     }
 
     /** The notice was shown. */
     fun noticeTold() {
         told.value = null
+        telling?.cancel()
+        telling = null
+    }
+
+    /** Holds [answer] until it was shown, while [user] is the one who is there. */
+    private fun tell(
+        answer: BookActionsNotice,
+        user: UserId?,
+    ) {
+        noticeTold()
+        telling =
+            scope.launch {
+                users().catch { refusal -> if (refusal !is ErrorCode) throw refusal }.collect { who ->
+                    if (who == user) told.value = answer else noticeTold()
+                }
+            }
     }
 
     private fun chosen(): OpenBookActions? = opened.value.also { close() }
 
     private fun now(book: PressedBook): Flow<OpenBookActions> {
-        val user = core.session().authState().map { (it as? AuthState.SignedIn)?.userId }
         val connection = core.app().globalState().map { it.connection }
-        return combine(user, connection) { who, link -> OpenBookActions(book, who, link) }
+        return combine(users(), connection) { who, link -> OpenBookActions(book, who, link) }
     }
+
+    /** Who is signed in, null for a guest: now, then each change. */
+    private fun users(): Flow<UserId?> = core.session().authState().map { (it as? AuthState.SignedIn)?.userId }
 }
 
 private fun BookDownload.notice(): BookActionsNotice? =
     when (this) {
-        BookDownload.Queued, BookDownload.SessionChanged -> null
+        BookDownload.Queued, BookDownload.SessionChanged, BookDownload.Stopped -> null
         is BookDownload.CutShort -> BookActionsNotice.CutShort(listed, total)
         is BookDownload.Incomplete -> BookActionsNotice.Incomplete
     }

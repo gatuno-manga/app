@@ -13,17 +13,15 @@ use tokio::task::spawn_blocking;
 use crate::application::bulk::Bulk;
 use crate::application::downloads::{Asking, Downloads, ready};
 use crate::application::intent::Intent;
-use crate::domain::{DownloadError, Owner, Request, Scopes, Selection};
+use crate::domain::{CutShort, DownloadError, Listed, Owner, Request, Scopes, Selection};
 
-/// A book to download: who asks, and how many chapters the list the user looks at says it has.
+/// A book to download, and who asks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WholeBook {
     /// The book.
     pub book: BookId,
     /// Who asks: the user the card was shown to.
     pub asked_by: Owner,
-    /// The chapters the book is said to have, when that is known.
-    pub stated: Option<u32>,
 }
 
 /// What came of the download of a whole book.
@@ -31,14 +29,8 @@ pub struct WholeBook {
 pub enum BookQueued {
     /// Every chapter that is ready has a download now, or had one.
     Whole,
-    /// The server listed fewer chapters than the book has: it gives at most 200 and says they are
-    /// all (`gatuno-manga/api#111`). Those are queued.
-    CutShort {
-        /// The chapters listed.
-        listed: u32,
-        /// The chapters the book is said to have.
-        stated: u32,
-    },
+    /// The server listed fewer chapters than it says the book has; those are queued.
+    CutShort(CutShort),
     /// Some chapters could not be queued; the others are.
     Incomplete {
         /// How many could not.
@@ -46,6 +38,9 @@ pub enum BookQueued {
     },
     /// The session is not, or is no more, the one of the user who asked: nothing more is queued.
     SessionChanged,
+    /// The book was paused or deleted meanwhile, from another screen or the notification: what was
+    /// asked for last holds, and there is nothing left to say of this.
+    Stopped,
 }
 
 /// Queues whole books, for the callers that show no chapters.
@@ -63,9 +58,10 @@ pub struct BookOrder {
     intent: Intent,
 }
 
-/// Why an order ended before it queued anything.
+/// Why an order ended early.
 enum Stop {
-    SessionChanged,
+    /// With nothing to say of the list or of the chapters.
+    Quiet(BookQueued),
     Failed(DownloadError),
 }
 
@@ -108,7 +104,7 @@ impl BookOrder {
     pub async fn carry_out(self) -> Result<BookQueued, DownloadError> {
         match self.list_and_queue().await {
             Ok(queued) => Ok(queued),
-            Err(Stop::SessionChanged) => Ok(BookQueued::SessionChanged),
+            Err(Stop::Quiet(why)) => Ok(why),
             Err(Stop::Failed(error)) => Err(error),
         }
     }
@@ -116,21 +112,60 @@ impl BookOrder {
     async fn list_and_queue(self) -> Result<BookQueued, Stop> {
         let scope = self.queue.scopes.current();
         let is_theirs = Owner::of(scope.user_id()) == self.asked.asked_by;
-        is_theirs.then_some(()).ok_or(Stop::SessionChanged)?;
+        is_theirs
+            .then_some(())
+            .ok_or(Stop::Quiet(BookQueued::SessionChanged))?;
         let found = self.queue.downloads.listed(&self.asked.book).await;
-        // Before the answer is looked at: what failed is not of the user who is there now.
-        let goes_on = self.queue.is_current(&scope);
-        goes_on.then_some(()).ok_or(Stop::SessionChanged)?;
+        // Before the answer is looked at: what failed is not of the user who is there now, nor of
+        // an order that was stopped.
+        self.still_holds(&scope)?;
         let listed = found?;
-        let short = cut_short(listed.len(), self.asked.stated);
-        // One write of the store for each chapter: it would hold a worker of the runtime for long.
-        let work = spawn_blocking(move || self.queue_each(&scope, &ready(listed)));
+        let (order, scope, listed, queued) = self.queue_listed(scope, listed).await?;
+        order.still_holds(&scope)?;
+        let short = order.shortage(queued, &listed).await;
+        order.still_holds(&scope)?;
+        Ok(short.map_or(queued, BookQueued::CutShort))
+    }
+
+    /// Queues what is ready of the list. One write of the store for each chapter would hold a worker
+    /// of the runtime for long, so it is done on a thread that may block.
+    async fn queue_listed(
+        self,
+        scope: RequestScope,
+        listed: Vec<Listed>,
+    ) -> Result<(Self, RequestScope, Vec<Listed>, BookQueued), Stop> {
+        let work = spawn_blocking(move || self.queued_with(scope, listed));
         // A thread that died queued nothing it can tell of.
-        let queued = work.await.unwrap_or(BookQueued::Incomplete { chapters: 1 });
-        Ok(match (queued, short) {
-            (BookQueued::Whole, Some(cut)) => cut,
-            _ => queued,
-        })
+        let died = |_| Stop::Quiet(BookQueued::Incomplete { chapters: 1 });
+        work.await.map_err(died)
+    }
+
+    /// Queues, and gives back what it was given for the count that follows.
+    fn queued_with(
+        self,
+        scope: RequestScope,
+        listed: Vec<Listed>,
+    ) -> (Self, RequestScope, Vec<Listed>, BookQueued) {
+        let queued = self.queue_each(&scope, &ready(listed.clone()));
+        (self, scope, listed, queued)
+    }
+
+    /// The count is asked for after the chapters are queued, so that they do not wait for it.
+    async fn shortage(&self, queued: BookQueued, listed: &[Listed]) -> Option<CutShort> {
+        let (downloads, book) = (&self.queue.downloads, &self.asked.book);
+        match queued {
+            BookQueued::Whole => downloads.shortage(book, listed).await,
+            _ => None,
+        }
+    }
+
+    fn still_holds(&self, scope: &RequestScope) -> Result<(), Stop> {
+        let ended = match (self.queue.is_current(scope), self.intent.is_stopped()) {
+            (false, _) => BookQueued::SessionChanged,
+            (true, true) => BookQueued::Stopped,
+            (true, false) => return Ok(()),
+        };
+        Err(Stop::Quiet(ended))
     }
 
     fn queue_each(&self, scope: &RequestScope, chapters: &[ChapterId]) -> BookQueued {
@@ -145,15 +180,8 @@ impl BookOrder {
             .downloads
             .apply_each((&asking, chapters), goes_on);
         match failed {
-            _ if !goes_on() => BookQueued::SessionChanged,
             0 => BookQueued::Whole,
             chapters => BookQueued::Incomplete { chapters },
         }
     }
-}
-
-fn cut_short(listed: usize, stated: Option<u32>) -> Option<BookQueued> {
-    let listed = u32::try_from(listed).unwrap_or(u32::MAX);
-    let stated = stated.filter(|stated| listed < *stated)?;
-    Some(BookQueued::CutShort { listed, stated })
 }

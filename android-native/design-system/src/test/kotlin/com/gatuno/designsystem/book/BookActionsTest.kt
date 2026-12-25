@@ -32,7 +32,6 @@ internal val Pressed =
     PressedBook(
         BookId("00000000-0000-4000-8000-000000000001"),
         BookSummary("Blue Period", BookKind.Manga, null),
-        totalChapters = 40u,
     )
 
 /** The quick actions of the cards of a screen, over the session, the app and the downloads of a fake core. */
@@ -116,7 +115,7 @@ class BookActionsTest {
         pressed()
         actions.download()
         // Before the looper runs again: the core has it when the call returns.
-        assertEquals(listOf(BookToDownload(Pressed.id, ANA.userId, 40u)), fake.asked)
+        assertEquals(listOf(BookToDownload(Pressed.id, ANA.userId)), fake.asked)
         actions.download()
         settle()
         assertEquals(1, fake.asked.size)
@@ -161,8 +160,43 @@ class BookActionsTest {
     }
 
     @Test
+    fun `a notice that waits goes away with the user who asked, and is not back with them`() {
+        assertEquals(BookActionsNotice.NeedsServer, downloadThat { throw ErrorCode.Offline() })
+        fake.user = BRUNO
+        settle()
+        assertNull(actions.notice.value)
+        assertEquals(0, fake.subscriptions)
+        fake.user = ANA
+        settle()
+        assertNull(actions.notice.value)
+    }
+
+    @Test
+    fun `the notice of a user who left before the answer is never told`() {
+        fake.answer {
+            fake.user = BRUNO
+            throw ErrorCode.Offline()
+        }
+        pressed()
+        actions.download()
+        settle()
+        assertNull(actions.notice.value)
+        assertEquals(0, fake.subscriptions)
+    }
+
+    @Test
+    fun `nothing is watched once a notice was shown`() {
+        downloadThat { throw ErrorCode.Offline() }
+        assertEquals(1, fake.subscriptions)
+        actions.noticeTold()
+        settle()
+        assertEquals(0, fake.subscriptions)
+    }
+
+    @Test
     fun `the end of a session is not told to whoever is there now`() {
         assertNull(downloadThat { BookDownload.SessionChanged })
+        assertNull(downloadThat { BookDownload.Stopped })
         assertNull(downloadThat { throw ErrorCode.SessionEnded() })
         assertNull(downloadThat { throw ErrorCode.ChangingServer() })
     }

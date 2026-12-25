@@ -29,6 +29,11 @@ impl ContentCatalog {
         let asked = self.content.chapters_asking(&query, Ask::ServerOnly);
         Ok(page_of(asked.await.map_err(refused)?.value))
     }
+
+    async fn count(&self, book: &BookId) -> Option<u32> {
+        let asked = self.content.book_details_asking(book, Ask::ServerOnly);
+        asked.await.ok()?.value.total_chapters
+    }
 }
 
 fn page_of(page: gatuno_content::ChapterPage) -> CatalogPage {
@@ -73,5 +78,9 @@ impl Catalog for ContentCatalog {
         cursor: Option<&'port str>,
     ) -> PortFuture<'port, Result<CatalogPage, CatalogError>> {
         Box::pin(self.read(book, cursor))
+    }
+
+    fn stated<'port>(&'port self, book: &'port BookId) -> PortFuture<'port, Option<u32>> {
+        Box::pin(self.count(book))
     }
 }

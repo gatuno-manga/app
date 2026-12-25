@@ -12,9 +12,9 @@ pub mod state;
 pub mod transfer;
 
 pub use crate::domain::auto::{
-    BATCH, Baseline, Decision, Known, Ledger, Listed, Listing, ListingError, Listings, Readiness,
-    Recorded, Setting, Signal, SignalWatch, Signals, Since, Standing, Standings, Tracked, Wanted,
-    decide,
+    BATCH, Baseline, CutShort, Decision, Known, Ledger, Listed, Listing, ListingError, Listings,
+    Readiness, Recorded, Setting, Signal, SignalWatch, Signals, Since, Standing, Standings,
+    Tracked, Wanted, cut_short, decide,
 };
 pub use crate::domain::error::{CatalogError, DownloadError, StoreFailure};
 pub use crate::domain::file::{ByteCount, FileName, FileRecord, Finished, InvalidFileName};

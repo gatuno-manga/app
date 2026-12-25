@@ -49,7 +49,7 @@ internal class BookActionsChoices(
  * the title and the kind of [book], then its actions. A choice slides the sheet away first. While
  * [connection] is offline a whole book cannot be downloaded (`DOWN-O2`).
  *
- * The frames also draw "Save to library", which waits for the library use cases (#453), and "Mark as
+ * The frames also draw "Save to library", which is #872, and "Mark as
  * read", which the api has for chapters only.
  */
 @Composable

@@ -31,8 +31,9 @@ use std::sync::Arc;
 
 use gatuno_core::{BookId, ErrorCode, UserId};
 use gatuno_downloads::{
-    AlreadyRunning, AutoDownload, BookOrder, BookQueue, BookQueued, DownloadError, Drain, Drained,
-    Ended, Engine, Following, Outcome, Owner, Setting, Summary, Wanted, Watch, WholeBook, Work,
+    AlreadyRunning, AutoDownload, BookOrder, BookQueue, BookQueued, CutShort, DownloadError, Drain,
+    Drained, Ended, Engine, Following, Outcome, Owner, Setting, Summary, Wanted, Watch, WholeBook,
+    Work,
 };
 
 use crate::gate::Gate;
@@ -172,8 +173,6 @@ pub struct BookToDownload {
     pub book_id: BookId,
     /// The user the card was shown to, none for a guest. The download is theirs or it is not made.
     pub asked_by: Option<UserId>,
-    /// The chapters the card says the book has, when it does.
-    pub total_chapters: Option<u32>,
 }
 
 /// What came of [`Downloads::download_book`].
@@ -195,18 +194,18 @@ pub enum BookDownload {
     },
     /// The session is not the one of the user who asked: there is nothing to tell whoever is there.
     SessionChanged,
+    /// The book was paused or deleted meanwhile: there is nothing to tell.
+    Stopped,
 }
 
 impl From<BookQueued> for BookDownload {
     fn from(queued: BookQueued) -> Self {
         match queued {
             BookQueued::Whole => Self::Queued,
-            BookQueued::CutShort { listed, stated } => Self::CutShort {
-                listed,
-                total: stated,
-            },
+            BookQueued::CutShort(CutShort { listed, total }) => Self::CutShort { listed, total },
             BookQueued::Incomplete { chapters } => Self::Incomplete { chapters },
             BookQueued::SessionChanged => Self::SessionChanged,
+            BookQueued::Stopped => Self::Stopped,
         }
     }
 }
@@ -431,7 +430,6 @@ impl Downloads {
         let order = self.books.begin(WholeBook {
             book: wanted.book_id,
             asked_by: Owner::of(wanted.asked_by.as_ref()),
-            stated: wanted.total_chapters,
         });
         gate.run(queue_whole(order)).await
     }
@@ -621,16 +619,16 @@ mod tests {
     use gatuno_core::ErrorCode;
 
     use super::{
-        AlreadyRunning, BookDownload, BookQueued, DownloadError, Drain, Drained, Ended, QueueEnd,
-        QueueOutcome, QueueRun, Session, code_of, end_of, run_of,
+        AlreadyRunning, BookDownload, BookQueued, CutShort, DownloadError, Drain, Drained, Ended,
+        QueueEnd, QueueOutcome, QueueRun, Session, code_of, end_of, run_of,
     };
 
     #[test]
     fn a_whole_book_answers_what_came_of_it_and_the_code_it_failed_with() {
-        let cut = BookQueued::CutShort {
+        let cut = BookQueued::CutShort(CutShort {
             listed: 200,
-            stated: 250,
-        };
+            total: 250,
+        });
         let told = BookDownload::CutShort {
             listed: 200,
             total: 250,
