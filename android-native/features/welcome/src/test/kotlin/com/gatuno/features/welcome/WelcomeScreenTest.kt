@@ -1,5 +1,9 @@
 package com.gatuno.features.welcome
 
+import android.text.InputType
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -64,9 +68,12 @@ class WelcomeScreenTest {
     @get:Rule
     val rule = createComposeRule()
 
+    private lateinit var view: View
+
     private fun show(app: ScriptedApp) {
         val core = FakeCore().apply { this.app = app }
         rule.setContent {
+            view = LocalView.current
             GatunoTheme(ThemeChoice.Light, false) {
                 val controller = rememberNavController()
                 NavHost(navController = controller, startDestination = WelcomeRoute) {
@@ -248,6 +255,19 @@ class WelcomeScreenTest {
     }
 
     @Test
+    fun `the field asks for the URL keyboard`() {
+        show(ScriptedApp())
+        rule.onNode(field).performClick()
+
+        // What the system asks of the focused view to choose the keyboard.
+        val asked = EditorInfo()
+        rule.runOnIdle { view.onCreateInputConnection(asked) }
+
+        val variation = asked.inputType and (InputType.TYPE_MASK_CLASS or InputType.TYPE_MASK_VARIATION)
+        assertEquals(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI, variation)
+    }
+
+    @Test
     fun `the content scrolls`() {
         show(ScriptedApp())
 
@@ -256,10 +276,11 @@ class WelcomeScreenTest {
 
     @Test
     @Config(qualifiers = "w1000dp-h800dp")
-    fun `on a wide window the field is at most 480 dp wide minus its padding`() {
+    fun `on a wide window the field is at most 480 dp wide minus its padding, and centred`() {
         show(ScriptedApp())
 
-        val width = rule.onNode(field).getBoundsInRoot().width
-        assertTrue("field is $width wide", width <= 480.dp)
+        val bounds = rule.onNode(field).getBoundsInRoot()
+        assertTrue("field is ${bounds.width} wide", bounds.width <= 480.dp)
+        assertEquals(500f, (bounds.left + bounds.right).value / 2, 1f)
     }
 }
