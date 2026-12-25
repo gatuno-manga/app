@@ -1201,7 +1201,13 @@ dependencies = [
 name = "gatuno-browse"
 version = "0.1.0"
 dependencies = [
+ "gatuno-content",
  "gatuno-core",
+ "gatuno-preferences",
+ "gatuno-session",
+ "gatuno-testkit",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
