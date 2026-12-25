@@ -118,6 +118,12 @@ async fn failed_run() {
     let rig = rig().await;
     let screen = rig.details.open(akira());
     loaded(&screen).await;
+    screen.act_on_chapter(chapter(1), Request::Download);
+    details_where(&screen, downloading(0, Some(DownloadState::QUEUED))).await;
+    fail(&rig, 1, Failure::Unknown);
+    let failed = Some(DownloadState::Failed(Failure::Unknown));
+    details_where(&screen, downloading(0, failed)).await;
+    // One request a round: a second one could be carried out after the chapter failed again.
     for reason in [
         Failure::SignInAgain,
         Failure::StorageFull,
@@ -126,7 +132,6 @@ async fn failed_run() {
         Failure::Server,
         Failure::Unknown,
     ] {
-        screen.act_on_chapter(chapter(1), Request::Download);
         screen.act_on_chapter(chapter(1), Request::Retry);
         details_where(&screen, downloading(0, Some(DownloadState::QUEUED))).await;
         fail(&rig, 1, reason);
