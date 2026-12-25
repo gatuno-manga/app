@@ -14,8 +14,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use gatuno_core::{ChapterId, RequestScope};
-use tokio::sync::{Notify, Semaphore, watch};
+use tokio::sync::{Notify, RwLock, Semaphore, watch};
 use tokio::task::{self, AbortHandle, JoinError, JoinSet};
+use tokio::time::Instant;
 
 use crate::application::downloads::Downloads;
 use crate::application::ended::Ended;
@@ -56,11 +57,21 @@ pub(super) struct Shared {
     /// The bytes the files in transfer declared, so that the free-space floor holds across the
     /// chapters running and not for each file alone.
     pub(super) reserved: AtomicU64,
+    /// Read by each file that is getting its final name, which goes on when its transfer is
+    /// stopped; a run ends once it can write it.
+    pub(super) finishing: Arc<RwLock<()>>,
 }
 
 impl Shared {
     pub(super) fn files(&self) -> &dyn Files {
         &*self.downloads.ports.files
+    }
+
+    /// Whether the queue has chapters and every one of them is held.
+    fn is_all_held(&self) -> bool {
+        let queue = self.downloads.queue().unwrap_or_default();
+        let work = Work::of(queue.into_iter().map(|record| record.state));
+        matches!(work, Work::HeldByConnection | Work::HeldByNetwork)
     }
 }
 
@@ -150,6 +161,7 @@ impl Engine {
                 limits,
                 planning,
                 reserved: AtomicU64::new(0),
+                finishing: Arc::default(),
             }),
             operations: Arc::new(Operations::default()),
             live: Arc::new(Live::default()),
@@ -160,6 +172,12 @@ impl Engine {
     #[must_use]
     pub fn scope(&self) -> RequestScope {
         self.shared.gear.scopes.current()
+    }
+
+    /// Whether a run is live now.
+    #[must_use]
+    pub fn is_live(&self) -> bool {
+        self.live.flag.load(Ordering::SeqCst)
     }
 
     /// Stops every run under `scope` and returns at once, without waiting for a transfer to
@@ -204,6 +222,7 @@ impl Engine {
         // Dropping a task set only asks its tasks to abort; they end, and their temporary files
         // go, later. Waiting here makes a returned run mean that no transfer is left.
         run.tasks.shutdown().await;
+        drop(self.shared.finishing.write().await);
         ended.unwrap_or_else(|cancelled| cancelled)
     }
 
@@ -282,15 +301,15 @@ async fn idle(mut work: Watch<Work>, begun: Arc<Notify>) {
 /// Waits until it is certain whether the server answers, when every chapter is held: in a new
 /// process it seems to until a request fails, so each short run of a held queue would start
 /// chapters only to hold them again (#852). A chapter that is ready waits for nothing.
-async fn settle(run: &mut Run) {
-    if run.is_all_held() {
-        run.server = run.shared.gear.reach.settled().await;
+async fn settle(shared: &Shared) {
+    if shared.is_all_held() {
+        shared.gear.reach.settled().await;
     }
 }
 
 async fn drive(run: &mut Run) -> Cancelled {
     run.reconcile();
-    settle(run).await;
+    settle(&run.shared).await;
     while run.is_current() {
         run.tick();
         run.begun.notify_one();
@@ -379,18 +398,11 @@ impl Run {
         );
     }
 
-    /// Whether the queue has chapters and every one of them is held.
-    fn is_all_held(&self) -> bool {
-        let queue = self.shared.downloads.queue().unwrap_or_default();
-        let work = Work::of(queue.into_iter().map(|record| record.state));
-        matches!(work, Work::HeldByConnection | Work::HeldByNetwork)
-    }
-
     /// Waits for something to change: a record, the server, or the end of a task.
     async fn wait(&mut self) {
         tokio::select! {
             _ = self.revision.changed() => {}
-            seen = self.reach.changed() => self.server = seen.unwrap_or(self.server),
+            _ = self.reach.changed() => {}
             _ = self.policy.changed() => {}
             () = self.session.changed() => {}
             joined = self.tasks.join_next_with_id(), if !self.tasks.is_empty() => self.joined(joined),
@@ -430,10 +442,13 @@ impl Run {
     /// One pass over the queue: let go of the chapters nobody wants, hold or release the ones
     /// that need the server, and start the ones that are ready.
     fn tick(&mut self) {
+        // Read now, whatever woke the run: a chapter that failed as the server went is seen to wait
+        // before the change of the server is, and would start once more.
+        self.server = self.reach.current();
         let queue = self.shared.downloads.queue().unwrap_or_default();
         self.handles
             .retain(|chapter, handle| is_wanted(&queue, chapter, handle));
-        self.shared.gate(&queue, self.server);
+        self.shared.gate(&queue, (self.server, Instant::now()));
         self.start(&queue);
     }
 

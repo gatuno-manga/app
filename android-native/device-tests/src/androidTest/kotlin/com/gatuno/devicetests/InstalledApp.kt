@@ -73,6 +73,18 @@ internal class InstalledApp(
         for (job in jobs) shell("cmd jobscheduler run -s -n $WORK_NAMESPACE $APP ${job.groupValues[1]}")
     }
 
+    /**
+     * The jobs of the app as the system holds them, then its works as WorkManager does, each with its
+     * job: for a failure, since the second starts the process of the app and changes what it asks about.
+     */
+    fun worksNow(): String {
+        val jobs = shell("dumpsys jobscheduler $APP")
+        val mark = mark()
+        shell("am broadcast -a androidx.work.diagnostics.REQUEST_DIAGNOSTICS -p $APP")
+        Thread.sleep(DIAGNOSTICS_MILLIS)
+        return "$jobs\n${shell("logcat -d -T $mark -s WM-DiagnosticsWrkr")}"
+    }
+
     /** The process, or null while there is none. */
     fun pid(): String? = shell("pidof $APP").trim().ifEmpty { null }
 
@@ -162,5 +174,8 @@ internal class InstalledApp(
 
         /** Where WorkManager keeps its jobs. */
         const val WORK_NAMESPACE = "androidx.work.systemjobscheduler"
+
+        /** For the process to start and WorkManager to log its works. */
+        const val DIAGNOSTICS_MILLIS = 5_000L
     }
 }

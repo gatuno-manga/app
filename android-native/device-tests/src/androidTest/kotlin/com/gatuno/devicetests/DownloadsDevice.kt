@@ -32,7 +32,7 @@ internal class DownloadsDevice : ExternalResource() {
     /** Queues every chapter of [book], with no Activity unless one is open. */
     fun queue(book: String) = app.probe("download" to book)
 
-    /** Waits until [read] gives [expected]; the failure shows the last value. */
+    /** Waits until [read] gives [expected]; the failure shows the last value, and the jobs and the works of the app. */
     fun <T> await(
         expected: T,
         seconds: Long = WAIT_SECONDS,
@@ -44,7 +44,7 @@ internal class DownloadsDevice : ExternalResource() {
             Thread.sleep(POLL_MILLIS)
             last = read()
         }
-        assertEquals("after waiting $seconds s", expected, last)
+        if (last != expected) assertEquals("after waiting $seconds s\n${app.worksNow()}\n", expected, last)
     }
 
     /**

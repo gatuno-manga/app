@@ -115,6 +115,7 @@ impl BookOrder {
         is_theirs
             .then_some(())
             .ok_or(Stop::Quiet(BookQueued::SessionChanged))?;
+        self.intent.after_stops().await;
         let found = self.queue.downloads.listed(&self.asked.book).await;
         // Before the answer is looked at: what failed is not of the user who is there now, nor of
         // an order that was stopped.

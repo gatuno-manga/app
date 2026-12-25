@@ -52,6 +52,14 @@ fn carry_out(desk: &DownloadDesk, order: &Order) -> u32 {
     done.map_or(1, |bulk| bulk.failed)
 }
 
+/// Waits for the pauses and the deletes asked for before `order`, by any screen (#864), and carries
+/// it out. One write of the store for each chapter: thousands of them would hold a worker of the
+/// runtime for as long.
+async fn in_turn(desk: DownloadDesk, order: Order) -> u32 {
+    order.intent.after_stops().await;
+    finished(spawn_blocking(move || carry_out(&desk, &order))).await
+}
+
 /// The answer of the thread that did the work; one that died changed nothing it can tell of.
 async fn finished(work: JoinHandle<u32>) -> u32 {
     work.await.unwrap_or(1)
@@ -98,11 +106,7 @@ impl Desk for DownloadDesk {
     }
 
     fn apply(&self, order: Order) -> PortFuture<'_, u32> {
-        // One write of the store for each chapter: thousands of them would hold a worker of the
-        // runtime for as long.
-        let desk = self.clone();
-        let work = spawn_blocking(move || carry_out(&desk, &order));
-        Box::pin(finished(work))
+        Box::pin(in_turn(self.clone(), order))
     }
 
     fn set_automatic(&self, change: Turn) -> PortFuture<'_, Result<(), DownloadError>> {

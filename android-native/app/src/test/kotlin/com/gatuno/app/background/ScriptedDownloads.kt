@@ -6,6 +6,7 @@ import com.gatuno.core.ffi.PeriodicCheckListener
 import com.gatuno.core.ffi.QueueEnd
 import com.gatuno.core.ffi.QueueOutcome
 import com.gatuno.core.ffi.QueueRun
+import com.gatuno.core.ffi.QueueRunner
 import com.gatuno.core.ffi.QueueSummary
 import com.gatuno.core.ffi.QueueSummaryListener
 import com.gatuno.core.ffi.QueueWorkListener
@@ -78,6 +79,11 @@ internal class ScriptedDownloads(
         listener.value(PeriodicCheck.NOT_NEEDED)
         return FakeSubscription()
     }
+
+    /** Whether a run that is not of this Worker is live. */
+    var runnerNow = QueueRunner.FREE
+
+    override fun queueRunner(): QueueRunner = runnerNow
 
     override suspend fun runQueue(): QueueRun {
         calls += "runQueue"
