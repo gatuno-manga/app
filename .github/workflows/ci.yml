@@ -187,9 +187,10 @@ jobs:
       - name: Run detekt, ktlint and the detekt rule tests
         run: nix develop .#ci-native --command just kotlin-lint
 
-      # Even after a failure: a run that died on a download keeps what it fetched (#670, #721).
+      # A push, or a failure: a run that died on a download keeps what it fetched (#670, #721).
+      # A pull request that passed saves nothing and reads main's (setup-native says why).
       - name: Save Gradle cache
-        if: always() && steps.native.outputs.gradle-cache-key != ''
+        if: always() && (github.event_name == 'push' || failure()) && steps.native.outputs.gradle-cache-key != ''
         uses: ./.github/actions/save-native-cache
         with:
           key: ${{ steps.native.outputs.gradle-cache-key }}
@@ -220,9 +221,10 @@ jobs:
           nix develop .#ci-native --command just check-android-process
           nix develop .#ci-native --command just feature-sample-check
 
-      # Even after a failure: a run that died on a download keeps what it fetched (#670, #721).
+      # A push, or a failure: a run that died on a download keeps what it fetched (#670, #721).
+      # A pull request that passed saves nothing and reads main's (setup-native says why).
       - name: Save Gradle cache
-        if: always() && steps.native.outputs.gradle-cache-key != ''
+        if: always() && (github.event_name == 'push' || failure()) && steps.native.outputs.gradle-cache-key != ''
         uses: ./.github/actions/save-native-cache
         with:
           key: ${{ steps.native.outputs.gradle-cache-key }}
@@ -306,9 +308,10 @@ jobs:
         if: needs.changes.outputs.native == 'true'
         run: nix develop .#ci-native --command just check-android-process --require-merged
 
-      # Even after a failure: a run that died on a download keeps what it fetched (#670, #721).
+      # A push, or a failure: a run that died on a download keeps what it fetched (#670, #721).
+      # A pull request that passed saves nothing and reads main's (setup-native says why).
       - name: Save Gradle cache
-        if: always() && needs.changes.outputs.native == 'true' && steps.native.outputs.gradle-cache-key != ''
+        if: always() && (github.event_name == 'push' || failure()) && needs.changes.outputs.native == 'true' && steps.native.outputs.gradle-cache-key != ''
         uses: ./.github/actions/save-native-cache
         with:
           key: ${{ steps.native.outputs.gradle-cache-key }}
@@ -386,9 +389,10 @@ jobs:
         if: steps.changes.outputs.run == 'true'
         run: nix develop .#ci-native-emulator --command just native-instrumented
 
-      # Even after a failure: a run that died on a download keeps what it fetched (#670, #721).
+      # A push, or a failure: a run that died on a download keeps what it fetched (#670, #721).
+      # A pull request that passed saves nothing and reads main's (setup-native says why).
       - name: Save Gradle cache
-        if: always() && steps.changes.outputs.run == 'true' && steps.native.outputs.gradle-cache-key != ''
+        if: always() && (github.event_name == 'push' || failure()) && steps.changes.outputs.run == 'true' && steps.native.outputs.gradle-cache-key != ''
         uses: ./.github/actions/save-native-cache
         with:
           key: ${{ steps.native.outputs.gradle-cache-key }}
