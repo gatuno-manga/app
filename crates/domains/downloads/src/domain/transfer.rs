@@ -9,6 +9,7 @@ use gatuno_core::{ChapterId, RequestScope};
 use crate::domain::file::{ByteCount, FileName};
 use crate::domain::limits::Limits;
 use crate::domain::ports::PortFuture;
+use crate::domain::resume::{Head, Saved, Version};
 use crate::domain::state::Failure;
 
 /// One file of a chapter as its manifest names it: where it is, what it is called on disk, and
@@ -87,6 +88,8 @@ pub enum FetchFailure {
     NotFound,
     /// The session ended.
     SessionEnded,
+    /// The file has no such part (416): the bytes saved are not of the file it has now.
+    NoSuchPart,
     /// Anything else.
     Unknown,
 }
@@ -95,7 +98,10 @@ impl FetchFailure {
     /// Whether another try may succeed.
     #[must_use]
     pub const fn is_transient(self) -> bool {
-        matches!(self, Self::TimedOut | Self::Server | Self::Unknown)
+        matches!(
+            self,
+            Self::TimedOut | Self::Server | Self::NoSuchPart | Self::Unknown
+        )
     }
 
     /// The failure of the chapter when the tries are spent or the failure is not transient.
@@ -106,7 +112,7 @@ impl FetchFailure {
             Self::Server => Failure::Server,
             Self::NotFound => Failure::NotFound,
             Self::SessionEnded => Failure::SignInAgain,
-            Self::Offline | Self::Unknown => Failure::Unknown,
+            Self::Offline | Self::NoSuchPart | Self::Unknown => Failure::Unknown,
         }
     }
 }
@@ -120,25 +126,36 @@ pub trait Body: Send + fmt::Debug {
     fn next(&mut self) -> PortFuture<'_, Result<Option<Vec<u8>>, FetchFailure>>;
 }
 
-/// An answer to a request for a file: the length it declares and its body.
+/// An answer to a request for a file: its head and its body.
 #[derive(Debug)]
 pub struct Incoming {
-    /// The `Content-Length` of the response, when it has one.
-    pub declared: Option<ByteCount>,
+    /// What it says of itself.
+    pub head: Head,
     /// The body.
     pub body: Box<dyn Body>,
+}
+
+/// A file to ask for: its address, and the bytes there are of it.
+#[derive(Debug, Clone, Copy)]
+pub struct Asked<'file> {
+    /// Where it is.
+    pub url: &'file str,
+    /// What is saved, to ask for the rest only.
+    pub saved: Option<&'file Saved>,
 }
 
 /// The server, as the file transfer asks it for files. Every request goes through the one HTTP
 /// client of the app.
 pub trait Network: Send + Sync + fmt::Debug {
-    /// Opens a file: the answer is here when its head is, with the body still to read.
+    /// Opens a file: the answer is here when its head is, with the body still to read. With saved
+    /// bytes it asks for the bytes after those, if the file is still the version they are of; the answer
+    /// may be the whole file or another part all the same ([`Saved::judge`]).
     ///
     /// # Errors
     /// [`FetchFailure`] for a failure before the body, or an error status.
     fn open<'port>(
         &'port self,
-        url: &'port str,
+        asked: Asked<'port>,
         receive: Duration,
     ) -> PortFuture<'port, Result<Incoming, FetchFailure>>;
 }
@@ -152,10 +169,12 @@ pub enum WriteFailure {
     Other,
 }
 
-/// A file being written under a temporary name. It becomes a file under its final name only
-/// when [`Partial::finish`] is awaited; a value dropped before that deletes the temporary file.
+/// A file being written under a temporary name.
+///
+/// It becomes a file under its final name only when [`Partial::finish`] is awaited. A value dropped before that deletes the temporary file,
+/// unless it was made with a [`Version`]: then the bytes stay for [`Sink::saved`].
 pub trait Partial: Send + fmt::Debug {
-    /// Appends bytes.
+    /// Appends bytes. After a failure the file is not kept.
     ///
     /// # Errors
     /// [`WriteFailure::Full`] when the disk is full.
@@ -170,17 +189,42 @@ pub trait Partial: Send + fmt::Debug {
     /// # Errors
     /// [`WriteFailure`] when the file could not be flushed or renamed; no file is left.
     fn finish(self: Box<Self>, name: &FileName) -> PortFuture<'_, Result<ByteCount, WriteFailure>>;
+
+    /// Deletes the temporary file, also one that would be kept: its bytes are no use.
+    fn discard(self: Box<Self>);
+}
+
+/// The saved bytes of a file, and the file to go on writing.
+#[derive(Debug)]
+pub struct Resumed {
+    /// What is on disk.
+    pub saved: Saved,
+    /// The file, which appends after it.
+    pub partial: Box<dyn Partial>,
 }
 
 /// Where the files are written.
+///
+/// A chapter has one temporary file at a time. A call waits until the transfer that had the last one
+/// is done with it, also with a write it was stopped in the middle of, so that no two write to one.
 pub trait Sink: Send + Sync + fmt::Debug {
-    /// Opens a temporary file for a file of `chapter`.
+    /// The bytes an earlier transfer left of `source`. What is there of another file or version is
+    /// deleted.
+    fn saved<'port>(
+        &'port self,
+        chapter: &'port ChapterId,
+        source: &'port Source,
+    ) -> PortFuture<'port, Option<Resumed>>;
+
+    /// Opens an empty temporary file for a file of `chapter`, in place of one that is there. With
+    /// `version` its bytes are kept when the transfer is cut off.
     ///
     /// # Errors
     /// [`WriteFailure`] when it cannot be made.
     fn create<'port>(
         &'port self,
         chapter: &'port ChapterId,
+        version: Option<&'port Version>,
     ) -> PortFuture<'port, Result<Box<dyn Partial>, WriteFailure>>;
 
     /// The bytes still free on the disk of the download directory; `None` when that is not

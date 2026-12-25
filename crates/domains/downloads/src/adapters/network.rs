@@ -3,17 +3,25 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gatuno_http::{Download, Http, HttpError};
+use gatuno_http::{Download, Http, HttpError, RequestBuilder};
 
-use crate::domain::{Body, ByteCount, FetchFailure, Incoming, Network, PortFuture};
+use crate::domain::{
+    Asked, Body, ByteCount, Coding, FetchFailure, Head, Incoming, Network, PortFuture, Portion,
+    Saved, Span, Validator,
+};
 
 /// How long sending the request for a file may take: a `GET` with no body.
 const SEND: Duration = Duration::from_secs(1);
 
+/// The coding that is none.
+const IDENTITY: &str = "identity";
+
 /// The server's files over `gatuno-http`.
 ///
 /// A file is read chunk by chunk, never held whole, and its bytes are the ones the server sent
-/// (nothing is decoded). The files are in public storage, so a request carries no credentials.
+/// (nothing is decoded). It asks for them uncompressed, since the validator and the ranges of a
+/// compressed form are of that form. The files are in public storage, so a request carries no
+/// credentials.
 #[derive(Debug, Clone)]
 pub struct HttpNetwork {
     http: Arc<Http>,
@@ -26,27 +34,66 @@ impl HttpNetwork {
         Self { http }
     }
 
-    async fn request(&self, url: &str, receive: Duration) -> Result<Incoming, FetchFailure> {
-        let download = self
+    async fn request(
+        &self,
+        Asked { url, saved }: Asked<'_>,
+        receive: Duration,
+    ) -> Result<Incoming, FetchFailure> {
+        let request = self
             .http
             .get(url)
             .bare()
-            .timeouts(SEND, receive)
-            .send_stream()
-            .await
-            .map_err(refusal)?;
+            .header("accept-encoding", IDENTITY)
+            .timeouts(SEND, receive);
+        let sent = after(request, saved).send_stream().await;
+        let download = sent.map_err(refusal)?;
         Ok(Incoming {
-            declared: declared(&download),
+            head: head_of(&download),
             body: Box::new(Streamed { download }),
         })
     }
 }
 
-/// The `Content-Length` of the response, when it has a valid one.
-fn declared(download: &Download) -> Option<ByteCount> {
-    let value = download.headers().get("content-length")?;
-    let length = value.to_str().ok()?.trim().parse::<u64>().ok()?;
-    Some(ByteCount::new(length))
+/// The request for the bytes after the saved ones, of the version they are of.
+fn after<'client>(
+    request: RequestBuilder<'client>,
+    saved: Option<&Saved>,
+) -> RequestBuilder<'client> {
+    match saved {
+        Some(saved) => request
+            .header("range", &format!("bytes={}-", saved.length.get()))
+            .header("if-range", saved.version.validator.as_text()),
+        None => request,
+    }
+}
+
+fn head_of(download: &Download) -> Head {
+    let text = |name: &str| download.headers().get(name)?.to_str().ok();
+    let length = text("content-length").and_then(|value| value.trim().parse().ok());
+    let coded = download.headers().get("content-encoding");
+    let plain = coded.is_none_or(|value| value == IDENTITY);
+    // A tag that is no text is there all the same, and says nothing this side can repeat.
+    let tag = download.headers().get("etag");
+    let tag = tag.map(|value| value.to_str().unwrap_or_default());
+    Head {
+        declared: length.map(ByteCount::new),
+        portion: portion(download.status().as_u16(), text("content-range")),
+        validator: Validator::of(tag, text("last-modified"), text("date")),
+        coding: if plain {
+            Coding::Identity
+        } else {
+            Coding::Encoded
+        },
+    }
+}
+
+fn portion(status: u16, range: Option<&str>) -> Portion {
+    match status {
+        206 => range
+            .and_then(Span::parse)
+            .map_or(Portion::Unknown, Portion::Span),
+        _ => Portion::Whole,
+    }
 }
 
 const fn refusal(error: HttpError) -> FetchFailure {
@@ -54,6 +101,7 @@ const fn refusal(error: HttpError) -> FetchFailure {
         HttpError::Offline => FetchFailure::Offline,
         HttpError::Transient => FetchFailure::TimedOut,
         HttpError::Status { status: 404, .. } => FetchFailure::NotFound,
+        HttpError::Status { status: 416, .. } => FetchFailure::NoSuchPart,
         HttpError::Status {
             status: 429 | 500..=599,
             ..
@@ -66,10 +114,10 @@ const fn refusal(error: HttpError) -> FetchFailure {
 impl Network for HttpNetwork {
     fn open<'port>(
         &'port self,
-        url: &'port str,
+        asked: Asked<'port>,
         receive: Duration,
     ) -> PortFuture<'port, Result<Incoming, FetchFailure>> {
-        Box::pin(self.request(url, receive))
+        Box::pin(self.request(asked, receive))
     }
 }
 

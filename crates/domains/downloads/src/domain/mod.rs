@@ -7,6 +7,7 @@ pub mod limits;
 pub mod ports;
 pub mod reading;
 pub mod record;
+pub mod resume;
 pub mod rules;
 pub mod state;
 pub mod transfer;
@@ -24,12 +25,16 @@ pub use crate::domain::reading::{
     Availability, Damage, Downloaded, DownloadedFile, Opened, StoredManifests,
 };
 pub use crate::domain::record::{Held, Owner, Record, Selection, Summary, Tally, Totals, Work};
+pub use crate::domain::resume::{
+    Coding, Head, Portion, RESUMABLE, Reply, Saved, Span, Validator, Version,
+};
 pub use crate::domain::rules::{Bearer, Kinds, Policy, PolicyWatch, Terms, Verdict};
 pub use crate::domain::state::{
     Change, Completeness, Event, Failure, Integrity, Progress, Queued, Refused, Request, State,
     Waiting, event, reconcile, request,
 };
 pub use crate::domain::transfer::{
-    Body, FetchFailure, Incoming, Link, Manifests, Network, Partial, PlanFailure, Reach,
-    ReachWatch, ScopeWatch, Scopes, Sink, Source, WriteFailure, has_room, is_complete, needed,
+    Asked, Body, FetchFailure, Incoming, Link, Manifests, Network, Partial, PlanFailure, Reach,
+    ReachWatch, Resumed, ScopeWatch, Scopes, Sink, Source, WriteFailure, has_room, is_complete,
+    needed,
 };

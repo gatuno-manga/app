@@ -10,7 +10,8 @@ use gatuno_content::{
     TextFormat, Unfinished,
 };
 use gatuno_downloads::{
-    ByteCount, DiskSink, Event, Limits, MIN_FREE, PlanFailure, Sink, has_room, is_complete, needed,
+    ByteCount, Coding, DiskSink, Event, Head, Limits, MIN_FREE, Partial, PlanFailure, Portion,
+    RESUMABLE, Reply, Saved, Sink, Source, Span, Validator, Version, has_room, is_complete, needed,
     sources_of,
 };
 
@@ -22,7 +23,7 @@ fn a_file_has_its_final_name_only_after_finish_and_a_dropped_one_leaves_nothing(
     on_runtime(async {
         let directory = tempfile::tempdir().expect("directory");
         let sink = DiskSink::new(directory.path().to_path_buf());
-        let mut partial = sink.create(&chapter(1)).await.expect("create");
+        let mut partial = sink.create(&chapter(1), None).await.expect("create");
         partial.write(b"abc").await.expect("write");
         assert_eq!(temporaries_in(directory.path()).len(), 1);
         assert!(!directory.path().join(chapter(1).as_str()).exists());
@@ -37,7 +38,7 @@ fn a_file_has_its_final_name_only_after_finish_and_a_dropped_one_leaves_nothing(
             .join(chapter(1).as_str())
             .join("pages/0001.webp");
         assert_eq!(std::fs::read(target).expect("file"), b"abc");
-        let stopped = sink.create(&chapter(1)).await.expect("create");
+        let stopped = sink.create(&chapter(1), None).await.expect("create");
         assert_eq!(temporaries_in(directory.path()).len(), 1);
         drop(stopped);
         assert!(temporaries_in(directory.path()).is_empty());
@@ -221,4 +222,178 @@ fn a_file_of_unknown_length_still_counts_the_transfers_running() {
     assert_eq!(needed(Some(ByteCount::new(5)), others), ByteCount::new(105));
     let free = Some(ByteCount::new(limits.min_free.get().saturating_add(99)));
     assert!(!has_room(free, Some(needed(None, others)), &limits));
+}
+
+const DOCUMENT: &str = "document.pdf";
+const BLOCK: u64 = 64 * 1024;
+
+fn document() -> Source {
+    Source {
+        name: name(DOCUMENT),
+        url: "https://files.example/a.pdf".to_owned(),
+        size: None,
+    }
+}
+
+fn version() -> Version {
+    Version {
+        name: name(DOCUMENT),
+        url: document().url,
+        validator: Validator::Tag("\"one\"".to_owned()),
+        total: RESUMABLE.plus(RESUMABLE),
+    }
+}
+
+async fn half_written(sink: &DiskSink, number: u32) -> Box<dyn Partial> {
+    let made = sink.create(&chapter(number), Some(&version())).await;
+    let mut partial = made.expect("create");
+    partial.write(&vec![7; 700_000]).await.expect("write");
+    partial
+}
+
+/// The length a next transfer of `chapter(1)` goes on from.
+async fn left(sink: &DiskSink) -> Option<u64> {
+    let found = sink.saved(&chapter(1), &document()).await?;
+    Some(found.saved.length.get())
+}
+
+#[test]
+fn what_a_power_cut_did_not_write_is_not_taken_for_bytes() {
+    on_runtime(async {
+        let directory = tempfile::tempdir().expect("directory");
+        let sink = DiskSink::new(directory.path().to_path_buf());
+        drop(half_written(&sink, 1).await);
+        let whole = 700_000 / BLOCK * BLOCK;
+        assert_eq!(left(&sink).await, Some(whole));
+        let path = directory.path().join(".partial");
+        let path = path.join(format!("{}.part", chapter(1).as_str()));
+        let file = std::fs::File::options().write(true).open(path);
+        // The length of the file ran ahead of its blocks.
+        file.expect("file")
+            .set_len(whole + 3 * BLOCK)
+            .expect("length");
+        assert_eq!(left(&sink).await, Some(whole));
+    });
+}
+
+#[test]
+fn a_note_that_was_cut_off_makes_the_bytes_useless() {
+    on_runtime(async {
+        let directory = tempfile::tempdir().expect("directory");
+        let sink = DiskSink::new(directory.path().to_path_buf());
+        drop(half_written(&sink, 1).await);
+        let path = directory.path().join(".partial");
+        let path = path.join(format!("{}.json", chapter(1).as_str()));
+        std::fs::write(path, b"{\"name\":").expect("note");
+        assert_eq!(left(&sink).await, None);
+        assert!(temporaries_in(directory.path()).is_empty());
+    });
+}
+
+#[test]
+fn a_transfer_waits_for_the_one_that_has_the_file() {
+    on_runtime(async {
+        let directory = tempfile::tempdir().expect("directory");
+        let sink = DiskSink::new(directory.path().to_path_buf());
+        let first = half_written(&sink, 1).await;
+        let other = half_written(&sink, 2).await;
+        let mut next = std::pin::pin!(left(&sink));
+        let early = tokio::select! {
+            biased;
+            found = &mut next => Some(found),
+            () = tokio::task::yield_now() => None,
+        };
+        assert_eq!(early, None);
+        drop(first);
+        assert_eq!(next.await, Some(700_000 / BLOCK * BLOCK));
+        other.discard();
+    });
+}
+
+/// Chapter 1 is paused, 2 is done, 3 has no record; each has bytes saved.
+#[test]
+fn the_reconcile_keeps_the_saved_bytes_of_the_chapters_that_want_them() {
+    let fixture = shelved();
+    let root = fixture.directory.path().to_path_buf();
+    fixture.queue(&[1, 2]);
+    fixture.report(2, Event::Started);
+    fixture.store_files(2, &[("pages/0001.webp", 10)]);
+    fixture.report(2, Event::Finished);
+    on_runtime(async {
+        let sink = DiskSink::new(root.clone());
+        drop(half_written(&sink, 1).await);
+        drop(half_written(&sink, 2).await);
+        drop(half_written(&sink, 3).await);
+    });
+    let old = format!("{}-1.part", chapter(1).as_str());
+    write_file(&root.join(".partial").join(old), 5);
+    assert_eq!(temporaries_in(&root).len(), 7);
+    fixture.downloads.reconcile().expect("reconcile");
+    let left = temporaries_in(&root);
+    let own = |path: &std::path::PathBuf| path.to_string_lossy().contains(chapter(1).as_str());
+    assert!(left.len() == 2 && left.iter().all(own), "{left:?}");
+}
+
+fn head(portion: Portion) -> Head {
+    Head {
+        declared: None,
+        portion,
+        validator: Some(version().validator),
+        coding: Coding::Identity,
+    }
+}
+
+const fn span(first: u64, last: u64, total: u64) -> Portion {
+    Portion::Span(Span { first, last, total })
+}
+
+fn judged(head: &Head) -> Reply {
+    let saved = Saved {
+        version: version(),
+        length: ByteCount::new(BLOCK),
+    };
+    saved.judge(head)
+}
+
+#[test]
+fn only_the_exact_rest_of_the_same_version_goes_on() {
+    let total = version().total.get();
+    let rest = head(span(BLOCK, total - 1, total));
+    assert_eq!(judged(&rest), Reply::Rest);
+    assert_eq!(judged(&head(Portion::Whole)), Reply::Whole);
+    let shorter = Head {
+        declared: Some(ByteCount::new(5)),
+        ..rest.clone()
+    };
+    let unnamed = Head {
+        validator: None,
+        ..rest
+    };
+    let others = [
+        head(Portion::Unknown),
+        head(span(0, total - 1, total)),
+        head(span(BLOCK, total - 2, total)),
+        head(span(BLOCK, total - 1, total + 1)),
+        shorter,
+        unnamed,
+    ];
+    assert!(others.iter().all(|each| judged(each) == Reply::Other));
+}
+
+#[test]
+fn a_content_range_is_read_only_when_it_names_the_part_and_the_total() {
+    let expected = Span {
+        first: 5,
+        last: 9,
+        total: 10,
+    };
+    assert_eq!(Span::parse("bytes 5-9/10"), Some(expected));
+    let unclear = [
+        "bytes 5-9/*",
+        "bytes */10",
+        "items 5-9/10",
+        "bytes 5-/10",
+        "",
+    ];
+    assert!(unclear.iter().all(|text| Span::parse(text).is_none()));
 }

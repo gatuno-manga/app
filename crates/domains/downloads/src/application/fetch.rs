@@ -1,0 +1,368 @@
+//! One file of a chapter: its tries, each of which goes on from the bytes the last one saved
+//! (`DOWN-G2`, #897) when the server says that the file is still the same.
+//!
+//! The lints of the workspace allow one block in a function and none in a method, so the loops
+//! and the branches are free functions over a [`Task`].
+
+use std::cmp::Ordering::Less;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use crate::application::task::{Stop, Task, pause};
+use crate::domain::{
+    Asked, Body, ByteCount, Failure, FetchFailure, FileName, Incoming, Partial, Portion, RESUMABLE,
+    Reply, Resumed, Source, Version, WriteFailure, has_room, is_complete, needed,
+};
+
+/// How one try of a file ended, when it did not give the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Try {
+    /// Another try may succeed; the failure is what the chapter gets if none does.
+    Again(FetchFailure),
+    /// No other try is made.
+    Final(Stop),
+}
+
+const FULL: Try = Try::Final(Stop::Failed(Failure::StorageFull));
+
+const fn fatal(failure: FetchFailure) -> Try {
+    Try::Final(Stop::Failed(failure.failure()))
+}
+
+impl Try {
+    const fn of(failure: FetchFailure) -> Self {
+        match failure {
+            FetchFailure::Offline => Self::Final(Stop::Offline),
+            FetchFailure::NotFound | FetchFailure::SessionEnded => fatal(failure),
+            other => Self::Again(other),
+        }
+    }
+
+    const fn written(failure: WriteFailure) -> Self {
+        match failure {
+            WriteFailure::Full => FULL,
+            WriteFailure::Other => Self::Again(FetchFailure::Unknown),
+        }
+    }
+}
+
+/// The tries of a file (`DOWN-C12`): three in all, counted anew after one that brought
+/// [`RESUMABLE`] bytes more than any before it. A large file over a connection that keeps
+/// breaking so ends, and a server that cuts every answer after a few bytes gets its three
+/// tries: each time the count starts again the file has grown, up to its length.
+#[derive(Debug)]
+struct Tries {
+    most: u32,
+    left: u32,
+    made: u32,
+    /// The most bytes of the file there were after a try.
+    reached: ByteCount,
+    refusal: Refusal,
+    last: FetchFailure,
+}
+
+/// Whether the server answered a request for the rest of the file with an error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Refusal {
+    #[default]
+    None,
+    Rest,
+}
+
+/// What a try asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ask {
+    /// What is missing.
+    Rest,
+    /// The whole file, whatever is saved.
+    Whole,
+}
+
+/// What a try leaves for the count of the next ones.
+#[derive(Debug, Default)]
+struct Trace {
+    /// The bytes it went on from.
+    from: ByteCount,
+    /// The bytes there were at its end, when they are kept.
+    reached: ByteCount,
+    refusal: Refusal,
+}
+
+impl Tries {
+    const fn new(most: u32) -> Self {
+        Self {
+            most,
+            left: most,
+            made: 0,
+            reached: ByteCount::new(0),
+            refusal: Refusal::None,
+            last: FetchFailure::Unknown,
+        }
+    }
+
+    /// What the next try asks for, `None` when there is none. The last one asks for the whole file
+    /// when the server failed a request for the rest: one that cannot serve ranges must not keep
+    /// the chapter from ever ending.
+    const fn next(&self) -> Option<Ask> {
+        match (self.left, self.refusal) {
+            (0, _) => None,
+            (1, Refusal::Rest) => Some(Ask::Whole),
+            _ => Some(Ask::Rest),
+        }
+    }
+
+    fn missed(&mut self, failure: FetchFailure, trace: &Trace) {
+        let goal = self.reached.max(trace.from).plus(RESUMABLE);
+        self.left = match trace.reached.cmp(&goal) {
+            Less => self.left.saturating_sub(1),
+            _ => self.most,
+        };
+        self.made = self.made.saturating_add(1);
+        self.reached = self.reached.max(trace.from).max(trace.reached);
+        self.refusal = trace.refusal;
+        self.last = failure;
+    }
+}
+
+/// The file with the tries it has.
+pub(super) async fn fetch(task: &Task, source: &Source) -> Result<ByteCount, Stop> {
+    let mut tries = Tries::new(task.limits().file_tries);
+    while let Some(ask) = tries.next() {
+        pause(task, tries.made).await;
+        // A hold before a retry ends the work as held, so it spends no try and fails nothing.
+        task.admit()?;
+        let mut trace = Trace::default();
+        match attempt(task, source, (ask, &mut trace)).await {
+            Ok(length) => return Ok(length),
+            Err(Try::Final(stop)) => return Err(stop),
+            Err(Try::Again(failure)) => tries.missed(failure, &trace),
+        }
+    }
+    Err(Stop::Failed(tries.last.failure()))
+}
+
+/// An answer that gives the file, or what is missing of it.
+struct Transfer {
+    /// The bytes that are saved: none for the whole file.
+    from: ByteCount,
+    /// The length of the whole file, when the answer says it.
+    total: Option<ByteCount>,
+    /// The version of the bytes, when a cut may go on from them.
+    version: Option<Version>,
+    /// The file to go on writing; none for one that starts.
+    partial: Option<Box<dyn Partial>>,
+    body: Box<dyn Body>,
+}
+
+impl Transfer {
+    fn whole(source: &Source, incoming: Incoming) -> Self {
+        Self {
+            from: ByteCount::default(),
+            total: incoming.head.declared,
+            version: Version::of(source, &incoming.head),
+            partial: None,
+            body: incoming.body,
+        }
+    }
+
+    fn rest(Resumed { saved, partial }: Resumed, incoming: Incoming) -> Self {
+        Self {
+            from: saved.length,
+            total: Some(saved.version.total),
+            version: Some(saved.version),
+            partial: Some(partial),
+            body: incoming.body,
+        }
+    }
+
+    /// The bytes it still brings, as far as anything says: what is saved is on the disk already and
+    /// the free space counts it as used.
+    fn missing(&self, source: &Source) -> Option<ByteCount> {
+        let total = self.total.or(source.size)?;
+        Some(ByteCount::new(total.get().saturating_sub(self.from.get())))
+    }
+}
+
+/// Opens the file: from the saved bytes when there are any and the server has the same version, else
+/// from the start.
+async fn open(
+    task: &Task,
+    source: &Source,
+    (ask, trace): (Ask, &mut Trace),
+) -> Result<Transfer, Try> {
+    let resumed = match ask {
+        Ask::Rest => task.shared.gear.sink.saved(&task.chapter, source).await,
+        Ask::Whole => None,
+    };
+    let opened = match resumed {
+        Some(resumed) => open_rest(task, source, (resumed, trace)).await?,
+        None => None,
+    };
+    match opened {
+        Some(transfer) => Ok(transfer),
+        None => open_whole(task, source).await,
+    }
+}
+
+async fn open_whole(task: &Task, source: &Source) -> Result<Transfer, Try> {
+    let network = &task.shared.gear.network;
+    let receive = task.limits().file_receive;
+    let asked = Asked {
+        url: &source.url,
+        saved: None,
+    };
+    let incoming = network.open(asked, receive).await;
+    let incoming = incoming.map_err(Try::of)?;
+    // A part nobody asked for is not the file.
+    (incoming.head.portion == Portion::Whole)
+        .then(|| Transfer::whole(source, incoming))
+        .ok_or(Try::Again(FetchFailure::Unknown))
+}
+
+/// Asks for the bytes after the saved ones; `None` when the answer is of no use, so that the whole
+/// file has to be asked for. The saved bytes go unless they are gone on from, or the server gave no
+/// answer about them: a failure may pass.
+async fn open_rest(
+    task: &Task,
+    source: &Source,
+    (resumed, trace): (Resumed, &mut Trace),
+) -> Result<Option<Transfer>, Try> {
+    trace.from = resumed.saved.length;
+    trace.reached = trace.from;
+    let network = &task.shared.gear.network;
+    let receive = task.limits().file_receive;
+    let asked = Asked {
+        url: &source.url,
+        saved: Some(&resumed.saved),
+    };
+    match network.open(asked, receive).await {
+        Ok(incoming) => Ok(continued(source, resumed, incoming)),
+        Err(FetchFailure::NoSuchPart) => {
+            resumed.partial.discard();
+            Ok(None)
+        }
+        Err(failure) => {
+            trace.refusal = refusal(failure);
+            Err(Try::of(failure))
+        }
+    }
+}
+
+const fn refusal(failure: FetchFailure) -> Refusal {
+    match failure {
+        FetchFailure::Server | FetchFailure::Unknown => Refusal::Rest,
+        _ => Refusal::None,
+    }
+}
+
+fn continued(source: &Source, resumed: Resumed, incoming: Incoming) -> Option<Transfer> {
+    let reply = resumed.saved.judge(&incoming.head);
+    if reply == Reply::Rest {
+        return Some(Transfer::rest(resumed, incoming));
+    }
+    resumed.partial.discard();
+    (reply == Reply::Whole).then(|| Transfer::whole(source, incoming))
+}
+
+/// One try: open the file, check the room, write a temporary file, check its length, and
+/// only then give it its final name. A try that fails after the file was opened leaves no
+/// file, or the bytes the next one goes on from: that is up to the value that holds it.
+async fn attempt(
+    task: &Task,
+    source: &Source,
+    (ask, trace): (Ask, &mut Trace),
+) -> Result<ByteCount, Try> {
+    let mut transfer = open(task, source, (ask, trace)).await?;
+    let _reservation = reserve(task, transfer.missing(source))?;
+    let mut partial = file_of(task, &mut transfer).await?;
+    let written = copy(&mut transfer, &mut *partial, trace).await?;
+    if !is_complete(written, transfer.total, source.size) {
+        partial.discard();
+        return Err(Try::Again(FetchFailure::Unknown));
+    }
+    finish(task, partial, source.name.clone()).await
+}
+
+/// Holds room back for the bytes that are missing, when the disk has it.
+fn reserve(task: &Task, missing: Option<ByteCount>) -> Result<Reservation<'_>, Try> {
+    let reservation = Reservation::take(&task.shared.reserved, missing);
+    // The file is judged with what the transfers already running declared, so that four
+    // chapters cannot each take the last of the room. A transfer's declared length stays
+    // reserved while it writes, and the disk already shows its written bytes as used, so
+    // the check is on the cautious side.
+    let incoming = needed(missing, reservation.others());
+    let room = has_room(task.shared.gear.sink.free(), Some(incoming), task.limits());
+    room.then_some(reservation).ok_or(FULL)
+}
+
+/// The file to write: the one with the saved bytes, or a new one.
+async fn file_of(task: &Task, transfer: &mut Transfer) -> Result<Box<dyn Partial>, Try> {
+    if let Some(partial) = transfer.partial.take() {
+        return Ok(partial);
+    }
+    let sink = &task.shared.gear.sink;
+    let made = sink.create(&task.chapter, transfer.version.as_ref()).await;
+    made.map_err(Try::written)
+}
+
+/// Writes the body into the file, and counts what the file has then.
+async fn copy(
+    transfer: &mut Transfer,
+    partial: &mut dyn Partial,
+    trace: &mut Trace,
+) -> Result<ByteCount, Try> {
+    let mut written = transfer.from;
+    while let Some(chunk) = transfer.body.next().await.map_err(Try::of)? {
+        partial.write(&chunk).await.map_err(Try::written)?;
+        let bytes = u64::try_from(chunk.len()).unwrap_or(u64::MAX);
+        written = written.plus(ByteCount::new(bytes));
+        trace.reached = transfer.version.as_ref().map_or(trace.reached, |_| written);
+    }
+    Ok(written)
+}
+
+/// Gives the file its final name in a task of its own, which goes on when the transfer is stopped:
+/// what was handed to the disk cannot be taken back, and it can bring the directory of a chapter back
+/// after a delete removed it (#864). So the end of it sweeps, and the run waits for it.
+async fn finish(task: &Task, partial: Box<dyn Partial>, name: FileName) -> Result<ByteCount, Try> {
+    let held = Arc::clone(&task.shared.finishing).read_owned().await;
+    let (shared, chapter) = (Arc::clone(&task.shared), task.chapter.clone());
+    let named = tokio::spawn(async move {
+        let _held = held;
+        let done = partial.finish(&name).await;
+        shared.downloads.sweep_deleted(&chapter);
+        done
+    });
+    let done = named.await.unwrap_or(Err(WriteFailure::Other));
+    done.map_err(Try::written)
+}
+
+/// Bytes held back for a file in transfer; dropping it gives them back.
+struct Reservation<'held> {
+    held: &'held AtomicU64,
+    bytes: u64,
+    others: u64,
+}
+
+impl<'held> Reservation<'held> {
+    fn take(held: &'held AtomicU64, incoming: Option<ByteCount>) -> Self {
+        let bytes = incoming.map_or(0, ByteCount::get);
+        let others = held.fetch_add(bytes, Ordering::SeqCst);
+        Self {
+            held,
+            bytes,
+            others,
+        }
+    }
+
+    /// What the transfers that reserved before this one hold.
+    const fn others(&self) -> ByteCount {
+        ByteCount::new(self.others)
+    }
+}
+
+impl Drop for Reservation<'_> {
+    fn drop(&mut self) {
+        self.held.fetch_sub(self.bytes, Ordering::SeqCst);
+    }
+}

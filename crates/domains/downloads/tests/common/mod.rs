@@ -10,6 +10,7 @@ pub mod auto;
 pub mod fakes;
 pub mod raw;
 pub mod rig;
+pub mod storage;
 
 use gatuno_content::{CacheError, Content, CoverKeeper};
 use gatuno_core::{BookId, ChapterId, Generation, RequestScope, UserId};

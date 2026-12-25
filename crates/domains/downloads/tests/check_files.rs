@@ -61,8 +61,8 @@ impl Files for Meddling {
         self.inner.path(chapter, name)
     }
 
-    fn remove_temporaries(&self) {
-        self.inner.remove_temporaries();
+    fn remove_temporaries(&self, unfinished: &[ChapterId]) {
+        self.inner.remove_temporaries(unfinished);
     }
 
     fn remove_unlisted(&self, listed: &[ChapterId]) {

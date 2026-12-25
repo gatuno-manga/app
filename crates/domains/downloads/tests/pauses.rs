@@ -13,8 +13,9 @@ use std::time::Duration;
 use gatuno_core::ChapterId;
 use gatuno_device::NetworkKind;
 use gatuno_downloads::{
-    Body, Drained, FetchFailure, Incoming, Limits, Link, Manifests, Network, PlanFailure,
-    PortFuture, Queued, Request, Selection, Source, State, Waiting, Watch, Work,
+    Asked, Body, Coding, Drained, FetchFailure, Head, Incoming, Limits, Link, Manifests, Network,
+    PlanFailure, PortFuture, Portion, Queued, Request, Selection, Source, State, Waiting, Watch,
+    Work,
 };
 use gatuno_preferences::{BookType, DownloadNetwork};
 use gatuno_testkit::HttpMock;
@@ -48,7 +49,12 @@ impl Host {
             .map(|link| link.set(Link::Unreachable))
             .unwrap_or_default();
         let file = Incoming {
-            declared: None,
+            head: Head {
+                declared: None,
+                portion: Portion::Whole,
+                validator: None,
+                coding: Coding::Identity,
+            },
             body: Box::new(Bytes(Some(vec![7]))),
         };
         let answers = self.answers.load(Ordering::SeqCst);
@@ -59,7 +65,7 @@ impl Host {
 impl Network for Host {
     fn open<'port>(
         &'port self,
-        _url: &'port str,
+        _asked: Asked<'port>,
         _receive: Duration,
     ) -> PortFuture<'port, Result<Incoming, FetchFailure>> {
         Box::pin(std::future::ready(self.answer()))

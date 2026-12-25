@@ -1042,6 +1042,32 @@ and it blocks #496.
     it can run beside a run, a delete or a download. Nothing waits for it: until
     it is over each read of a done record checks the files of that record
     (`application/seen.rs`), and a request acts on what the read showed.
+- **A file that was cut off** (`DOWN-G2`, #897). A run that starts with the app
+  closed has the time of an ordinary Worker, so a large file ends only when each
+  run goes on from the bytes the last one saved.
+  - *What is saved.* A file of 1 MiB or more keeps its bytes in
+    `.partial/<chapter>.part` of the download directory, with a note beside it
+    (`<chapter>.json`) of the version they are of: the name and address of the
+    file, its length, and a strong `ETag`, or a `Last-Modified` older than the
+    answer when there is no `ETag`. With none of them, with a compressed answer or
+    with no `Content-Length` nothing is saved. A smaller file starts again: a
+    page takes about as long as the request for its rest. The store has no part
+    in it; the length on the disk is what says how much there is, up to the first
+    hole of the file, since a power cut can leave a length ahead of its blocks.
+  - *Never a mix.* The rest is asked for with `Range` and `If-Range`, and the
+    answer is used only when it repeats the validator, starts where the bytes end
+    and names the same total. The check is ours and not only the storage's:
+    RustFS before 1.1.0 answers with the range of whatever version it has now. A
+    whole answer is written from the start, and after any other the whole file is
+    asked for, in the same try. The last try asks for the whole file when the
+    server failed the request for the rest.
+  - *Tries.* A file has three. One that brings 1 MiB more than any before it
+    gives it three more, so a file ends over a connection that keeps breaking and
+    a server that cuts every answer after a few bytes is given up on.
+  - *Whose it is.* The bytes are the chapter's, as its files are: every user who has
+    the chapter goes on from them, a delete by the last one takes them, and the
+    start of a run deletes those of a chapter nobody has or that is done. The
+    free space must hold only what is missing.
 - **What the result notification counts** (`DOWN-C10`, #826). Rust counts the
   chapters that ended, done or failed, each once with its last end, and
   `run_queue` answers the text to show: nothing, N downloaded, or N of M

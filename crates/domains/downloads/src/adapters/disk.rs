@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 
 use gatuno_core::ChapterId;
 
+use crate::adapters::partial::{Spot, prune};
 use crate::domain::{ByteCount, FileName, Files};
 
 /// The directory of the temporary files, inside the download directory. A chapter directory is
@@ -34,7 +35,7 @@ impl DiskFiles {
 }
 
 /// Removes a directory with what it holds; one that is not there is not a failure.
-pub(super) fn remove_tree(path: &Path) {
+fn remove_tree(path: &Path) {
     let removed = std::fs::remove_dir_all(path);
     let failed = removed
         .err()
@@ -65,8 +66,8 @@ impl Files for DiskFiles {
         metadata.is_file().then(|| ByteCount::new(metadata.len()))
     }
 
-    fn remove_temporaries(&self) {
-        remove_tree(&self.root.join(PARTIAL));
+    fn remove_temporaries(&self, unfinished: &[ChapterId]) {
+        prune(&self.root, unfinished);
     }
 
     fn remove_unlisted(&self, listed: &[ChapterId]) {
@@ -77,5 +78,6 @@ impl Files for DiskFiles {
 
     fn remove_chapter(&self, chapter: &ChapterId) {
         remove_tree(&self.root.join(chapter.as_str()));
+        Spot::of(&self.root, chapter).clear();
     }
 }
