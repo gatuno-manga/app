@@ -85,6 +85,23 @@ class AutofillTest {
     }
 
     @Test
+    fun `a sign-in that needs a second factor is saved too`() {
+        signIn(SignInOutcome.MfaRequired)
+
+        assertEquals(listOf("commit"), autofill.asked)
+    }
+
+    @Test
+    fun `a sign-up that needs a second factor is saved too`() {
+        show(SignUpRoute())
+        val script = fixture.signUp.script
+        script.answer("submit") { script.state = idleSignUp().copy(outcome = SignUpOutcome.MfaRequired) }
+        rule.tap(R.string.authentication_auth_create_account_button)
+
+        assertEquals(listOf("commit"), autofill.asked)
+    }
+
+    @Test
     fun `an account whose sign-in failed is saved too`() {
         show(SignUpRoute())
         val script = fixture.signUp.script
