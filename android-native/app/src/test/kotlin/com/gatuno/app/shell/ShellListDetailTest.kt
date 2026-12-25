@@ -2,6 +2,7 @@ package com.gatuno.app.shell
 
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedDispatcher
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -550,5 +551,26 @@ internal class ShellListDetailTest : ShellTest() {
 
     private companion object {
         const val LINE = 30
+    }
+
+    @Test
+    fun the_arrow_above_the_panes_asks_a_page_that_holds_back() {
+        var held = 0
+        var holding by mutableStateOf(false)
+        width = 900.dp
+        compose.setContent {
+            fixture.Shell(width)
+            // Composed after what the shell shows, as the page in the pane is.
+            if (holding) BackHandler { held++ }
+        }
+        compose.waitForIdle()
+        openSettings()
+        compose.runOnUiThread { holding = true }
+        compose.waitForIdle()
+
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitForIdle()
+        assertEquals(1, held)
+        screen("SettingsHub").assertIsDisplayed()
     }
 }
