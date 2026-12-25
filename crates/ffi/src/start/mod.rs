@@ -440,14 +440,16 @@ fn reader_wiring(
     }
 }
 
-/// What the book details are built over: the three domains the screen joins and the session
-/// whose scope a screen is opened in. `build` runs inside the runtime.
+/// What the book details are built over: the three domains the screen joins, the session whose
+/// scope a screen is opened in and the client, which says when the server answers again. `build`
+/// runs inside the runtime.
 fn book_details_wiring(built: &Capabilities, domains: &Domains) -> gatuno_book_details::Wiring {
     gatuno_book_details::Wiring {
         content: domains.content.inner(),
         downloads: domains.downloads.inner(),
         progress: domains.progress.inner(),
         session: built.session.inner(),
+        http: built.http.inner(),
         runtime: Handle::current(),
     }
 }

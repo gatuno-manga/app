@@ -15,7 +15,7 @@
 //!   read from the cache is never reported as whole ([`domain::Paging::Cached`], `BOOK-O7`).
 //! - Each chapter row carries its read state and the page to open it at, whether it can be
 //!   opened (`BOOK-C15`) and its download state; the primary action is start or continue
-//!   (`BOOK-C13`, [`domain::primary`]).
+//!   (`BOOK-C13`, [`domain::decide`]).
 //! - A failure is typed ([`domain::Failure`]): an unknown book is `NotFound` (`BOOK-R3`), a book
 //!   never opened and unreachable is `Offline` (`BOOK-O7`), never raw text (`BOOK-G5`).
 //!
@@ -35,6 +35,7 @@ use std::sync::Arc;
 use gatuno_content::Content;
 use gatuno_core::BookId;
 use gatuno_downloads::Downloads;
+use gatuno_http::Http;
 use gatuno_progress::Progress;
 use gatuno_session::Session;
 use tokio::runtime::Handle;
@@ -53,6 +54,8 @@ pub struct Wiring {
     pub progress: Arc<Progress>,
     /// The session whose scope a screen is opened in.
     pub session: Arc<Session>,
+    /// The client, whose reachability says when to ask again.
+    pub http: Arc<Http>,
     /// The runtime the loads of the screens run on.
     pub runtime: Handle,
 }
@@ -73,11 +76,12 @@ impl BookDetails {
             library: Arc::new(ContentLibrary::new(wiring.content)),
             readings: Arc::new(StoredReadings::new(Arc::clone(&wiring.progress))),
             states: Arc::new(DownloadStates::new(Arc::clone(&wiring.downloads))),
-            changes: Arc::new(JoinChanges::new(
-                wiring.progress,
-                wiring.downloads,
-                wiring.session,
-            )),
+            changes: Arc::new(JoinChanges {
+                progress: wiring.progress,
+                downloads: wiring.downloads,
+                session: wiring.session,
+                http: wiring.http,
+            }),
         };
         Self {
             ports,

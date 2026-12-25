@@ -181,29 +181,6 @@ pub enum Primary {
     },
 }
 
-/// What is known of the first chapter of the book, independent of the order shown.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub enum First {
-    /// Not known yet: the server has not said (or cannot be reached).
-    #[default]
-    Unknown,
-    /// The first chapter, which can be opened.
-    Ready(ChapterId),
-    /// The first chapter, or the book, has nothing that can be opened yet.
-    NotOpenable,
-}
-
-/// What is known of the chapter after another.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Follow {
-    /// Not known yet.
-    Unknown,
-    /// The chapter that comes next.
-    Next(ChapterId),
-    /// There is none: the chapter is the last.
-    Last,
-}
-
 /// Where the paging of the chapter list stands (`BOOK-C14`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Paging {

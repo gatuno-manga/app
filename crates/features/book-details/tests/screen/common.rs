@@ -204,6 +204,7 @@ fn assemble(
         downloads: Arc::clone(&downloads),
         progress: Arc::clone(&progress),
         session: Arc::clone(&session),
+        http: Arc::clone(&http),
         runtime: Handle::current(),
     });
     Rig {

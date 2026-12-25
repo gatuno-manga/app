@@ -5,7 +5,10 @@
 //! and Retry. It loads the book and the first chapters on its own, and rebuilds the join when
 //! `progress` or `downloads` change, without fetching the chapter list again.
 
+mod joining;
+mod list;
 mod loading;
+mod resolving;
 mod screen;
 mod shared;
 

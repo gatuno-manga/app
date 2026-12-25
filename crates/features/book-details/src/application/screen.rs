@@ -5,10 +5,12 @@ use std::sync::{Arc, Mutex};
 use gatuno_content::Order;
 use gatuno_core::BookId;
 use tokio::runtime::Handle;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
+use crate::application::list::List;
 use crate::application::loading::{self, Job};
-use crate::application::shared::{Inner, List, Ports, Shared, Wanted, locked, publish};
+use crate::application::shared::{Inner, Ports, Shared, Wanted, locked};
+use crate::application::{joining, resolving};
 use crate::domain::{Paging, State};
 
 /// One book details screen. Dropping it closes it.
@@ -23,23 +25,21 @@ impl Screen {
     /// a task. A guest can open it.
     #[must_use]
     pub fn open(ports: Ports, runtime: &Handle, book: BookId) -> Self {
-        let scope = ports.readings.scope();
-        let inner = Inner::new();
+        let (wanted, wishes) = watch::channel(Wanted::default());
         let shared = Arc::new(Shared {
             ports,
             runtime: runtime.clone(),
             book,
-            scope,
             state: watch::Sender::new(State::Loading),
-            inner: Mutex::new(inner),
-            wanted: Mutex::new(Wanted::default()),
+            inner: Mutex::new(Inner::new()),
+            changed: Notify::new(),
+            wanted,
         });
-        let task = runtime.spawn(loading::watch(Arc::clone(&shared)));
-        let resolver = runtime.spawn(loading::resolve(Arc::clone(&shared)));
-        let mut kept = locked(&shared.inner);
-        kept.watcher = Some(task);
-        kept.resolver = Some(resolver);
-        drop(kept);
+        // Held while the tasks start, so none ends the screen before its handle is kept.
+        let mut inner = locked(&shared.inner);
+        inner.joiner = Some(runtime.spawn(joining::keep(Arc::clone(&shared))));
+        inner.resolver = Some(runtime.spawn(resolving::resolve(Arc::clone(&shared), wishes)));
+        drop(inner);
         Self { shared }
     }
 
@@ -68,7 +68,8 @@ impl Screen {
     }
 
     /// The Retry command (`BOOK-R3`, `BOOK-G5`): loads the book again after a failure, or the
-    /// chapters from the start after a failed page or an offline list.
+    /// chapters from the start after a failed page or an offline list. Whatever the list says, it
+    /// asks again for what the primary action misses.
     pub fn retry(&self) {
         again(&self.shared);
     }
@@ -86,49 +87,53 @@ impl Drop for Screen {
     }
 }
 
+// The commands run on the main thread: they change memory and start tasks, and the joiner
+// publishes what they changed.
+
 /// Fetches the list again from the start.
 fn restart_list(shared: &Arc<Shared>, inner: &mut Inner) {
-    inner.list = List::empty();
+    inner.data.list = List::empty();
     loading::launch(shared, inner, Job::Page(None));
-    publish(shared, inner);
 }
 
 fn more(shared: &Arc<Shared>) {
     let mut inner = locked(&shared.inner);
-    let cursor = inner.list.cursor.clone();
-    if !inner.is_open() || inner.list.paging != Paging::More || cursor.is_none() {
+    let cursor = inner.data.list.cursor.clone();
+    if !inner.is_open() || inner.data.list.paging != Paging::More || cursor.is_none() {
         return;
     }
-    inner.list.paging = Paging::LoadingMore;
+    inner.data.list.paging = Paging::LoadingMore;
     loading::launch(shared, &mut inner, Job::Page(cursor));
-    publish(shared, &mut inner);
     drop(inner);
+    shared.changed.notify_one();
 }
 
 fn reorder(shared: &Arc<Shared>, order: Order) {
     let mut inner = locked(&shared.inner);
-    if !inner.is_open() || inner.order == order {
+    if !inner.is_open() || inner.data.order == order {
         return;
     }
-    inner.order = order;
+    inner.data.order = order;
     // Before the book is read the first page has not been asked for: it will use the order.
-    if inner.book.is_some() {
+    if inner.data.book.is_some() {
         restart_list(shared, &mut inner);
     }
+    drop(inner);
+    shared.changed.notify_one();
 }
 
 fn again(shared: &Arc<Shared>) {
     let mut inner = locked(&shared.inner);
-    let paging = inner.list.paging;
     if !inner.is_open() {
         return;
     }
-    if inner.book.is_none() {
-        inner.failure = None;
+    inner.data.rearm();
+    Arc::make_mut(&mut inner.data.learned).refresh();
+    if inner.data.failure.take().is_some() {
         loading::launch(shared, &mut inner, Job::Book);
-        publish(shared, &mut inner);
-    } else if matches!(paging, Paging::Failed(_) | Paging::Cached) {
+    } else if matches!(inner.data.list.paging, Paging::Failed(_) | Paging::Cached) {
         restart_list(shared, &mut inner);
     }
     drop(inner);
+    shared.changed.notify_one();
 }

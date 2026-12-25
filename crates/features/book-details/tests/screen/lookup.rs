@@ -1,0 +1,227 @@
+//! What the screen looks up for the primary action, and when it asks again: over scripted ports,
+//! so that failures, the cache and the order of events are the test's.
+
+use std::sync::Arc;
+use std::sync::mpsc::channel;
+use std::time::Duration;
+
+use gatuno_book_details::application::Screen;
+use gatuno_book_details::domain::{Cause, Openable, Paging, Primary, State};
+use gatuno_content::{Order, Origin, Unfinished};
+
+use super::common::{chapter, idle, loaded, run, same};
+use super::fakes::{
+    Call, Reply, Stage, followed, go_on, plain, play, processing, text, with_store_held,
+};
+
+#[test]
+fn a_book_in_two_languages_goes_on_in_the_language_of_the_completed_chapter() {
+    play(languages_run());
+}
+
+async fn languages_run() {
+    let list = [
+        text(11, 1.0, "en"),
+        text(1, 1.0, "pt-BR"),
+        text(12, 2.0, "en"),
+        text(2, 2.0, "pt-BR"),
+        text(3, 3.0, "pt-BR"),
+    ];
+    let stage = Stage::new(Origin::Server, &list);
+    let screen = stage.open();
+    stage.complete(1);
+    same(stage.action(&screen).await, go_on(2));
+    stage.complete(12);
+    same(stage.action(&screen).await, Primary::Finished);
+    same(stage.calls(), vec![Call::List(Order::Asc)]);
+}
+
+#[test]
+fn a_cached_list_with_a_gap_does_not_offer_the_next_row() {
+    play(gap_run());
+}
+
+async fn gap_run() {
+    let stage = Stage::new(Origin::Cache, &[plain(1), plain(5)]);
+    let screen = stage.open();
+    stage.complete(1);
+    same(stage.action(&screen).await, Primary::Unavailable);
+    stage.cache(followed(1, Some(2)));
+    stage.cache(plain(2));
+    stage.wake(Cause::Changed);
+    same(stage.action(&screen).await, go_on(2));
+}
+
+#[test]
+fn a_cached_last_chapter_goes_on_when_the_server_has_a_new_one() {
+    play(new_release_run());
+}
+
+async fn new_release_run() {
+    let stage = Stage::new(Origin::Cache, &[plain(3)]);
+    stage.cache(followed(3, None));
+    let screen = stage.open();
+    stage.complete(3);
+    same(stage.action(&screen).await, Primary::Unavailable);
+    stage.reply(3, Reply::Says(followed(3, Some(4))));
+    stage.reply(4, Reply::Says(followed(4, None)));
+    stage.wake(Cause::Reconnected);
+    same(stage.action(&screen).await, go_on(4));
+}
+
+#[test]
+fn a_stale_cached_neighbour_is_corrected_by_the_server() {
+    play(stale_neighbour_run());
+}
+
+async fn stale_neighbour_run() {
+    let stage = Stage::new(Origin::Cache, &[plain(1), plain(3)]);
+    stage.cache(followed(1, Some(3)));
+    stage.cache(plain(3));
+    let screen = stage.open();
+    stage.complete(1);
+    same(stage.action(&screen).await, go_on(3));
+    stage.reply(1, Reply::Says(followed(1, Some(2))));
+    stage.reply(2, Reply::Says(followed(2, Some(3))));
+    stage.wake(Cause::Reconnected);
+    same(stage.action(&screen).await, go_on(2));
+}
+
+#[test]
+fn a_next_chapter_found_by_a_lookup_that_cannot_be_opened_is_not_offered() {
+    play(unopenable_run());
+}
+
+async fn unopenable_run() {
+    let stage = Stage::new(Origin::Cache, &[plain(1), plain(2)]);
+    stage.reply(1, Reply::Says(followed(1, Some(2))));
+    stage.reply(2, Reply::Says(processing(followed(2, None))));
+    let screen = stage.open();
+    stage.complete(1);
+    let details = stage.settle(&screen).await;
+    same(details.primary, Primary::Unavailable);
+    let row = details.chapters.get(1).expect("row");
+    same(row.openable, Openable::NotReady(Unfinished::Processing));
+}
+
+#[test]
+fn a_failed_lookup_is_asked_again_on_retry_and_not_at_every_change() {
+    play(retry_run());
+}
+
+async fn retry_run() {
+    let stage = Stage::new(Origin::Server, &[plain(1)]);
+    let screen = stage.open();
+    stage.complete(7);
+    same(stage.action(&screen).await, Primary::Unavailable);
+    let asked = vec![Call::List(Order::Asc), Call::Chapter(chapter(7))];
+    same(stage.calls(), asked);
+    stage.reply(7, Reply::Says(followed(7, None)));
+    stage.wake(Cause::Changed);
+    same(stage.action(&screen).await, Primary::Unavailable);
+    same(stage.calls(), vec![]);
+    screen.retry();
+    same(stage.action(&screen).await, Primary::Finished);
+    same(stage.calls(), vec![Call::Chapter(chapter(7))]);
+}
+
+#[test]
+fn a_failed_lookup_is_asked_again_when_the_server_answers_again() {
+    play(reconnect_run());
+}
+
+async fn reconnect_run() {
+    let stage = Stage::new(Origin::Server, &[plain(1)]);
+    let screen = stage.open();
+    stage.complete(7);
+    same(stage.action(&screen).await, Primary::Unavailable);
+    stage.reply(7, Reply::Says(followed(7, None)));
+    stage.wake(Cause::Reconnected);
+    same(stage.action(&screen).await, Primary::Finished);
+}
+
+#[test]
+fn a_save_during_a_lookup_looks_up_the_new_chapter_though_the_state_stays_equal() {
+    play(save_during_run());
+}
+
+async fn save_during_run() {
+    let stage = Stage::new(Origin::Server, &[plain(1)]);
+    stage.reply(7, Reply::Hangs);
+    stage.reply(8, Reply::Says(followed(8, None)));
+    let screen = stage.open();
+    stage.complete(7);
+    let before = stage.settle(&screen).await;
+    same(before.primary, Primary::Unavailable);
+    // Neither chapter is listed: only what is wanted changes.
+    stage.complete(8);
+    same(stage.action(&screen).await, Primary::Finished);
+}
+
+#[test]
+fn an_offline_descending_list_does_not_guess_the_first_chapter_until_the_server_answers() {
+    play(offline_descending_run());
+}
+
+async fn offline_descending_run() {
+    let stage = Stage::new(Origin::Cache, &[plain(4), plain(5)]);
+    let screen = stage.open();
+    screen.set_order(Order::Desc);
+    let details = stage.settle(&screen).await;
+    same(details.paging, Paging::Cached);
+    same(details.primary, Primary::Unavailable);
+    same(
+        stage.calls(),
+        vec![Call::List(Order::Desc), Call::List(Order::Asc)],
+    );
+    stage.list(Origin::Server, &[plain(1), plain(4), plain(5)]);
+    stage.wake(Cause::Reconnected);
+    let first = Primary::Start {
+        chapter: chapter(1),
+    };
+    same(stage.action(&screen).await, first);
+}
+
+#[test]
+fn a_screen_closed_at_once_loads_nothing() {
+    play(closed_run());
+}
+
+async fn closed_run() {
+    let stage = Stage::new(Origin::Server, &[plain(1)]);
+    let screen = stage.open();
+    screen.close();
+    screen.retry();
+    screen.set_order(Order::Desc);
+    idle().await;
+    same(stage.calls(), vec![]);
+}
+
+#[test]
+fn a_command_and_the_close_never_wait_for_a_store() {
+    run(held_store_run());
+}
+
+async fn held_store_run() {
+    let stage = Stage::new(Origin::Server, &[plain(1)]);
+    let screen = Arc::new(stage.open());
+    loaded(&screen).await;
+    let commands = Arc::clone(&screen);
+    let (done, finished) = channel();
+    // The join is woken with the store held, so it waits for it while the commands run.
+    let returned = with_store_held(&stage, || {
+        stage.wake(Cause::Changed);
+        std::thread::sleep(Duration::from_millis(50));
+        std::thread::spawn(move || done.send(command_all(&commands)));
+        finished.recv_timeout(Duration::from_secs(5))
+    });
+    assert!(returned.is_ok(), "a command waited for the store");
+}
+
+fn command_all(screen: &Screen) -> State {
+    screen.load_more();
+    screen.set_order(Order::Desc);
+    screen.retry();
+    screen.close();
+    screen.state()
+}

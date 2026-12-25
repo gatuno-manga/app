@@ -1,0 +1,80 @@
+//! The lookups of what the pages do not say: the first chapter of the book (the pages shown may
+//! be descending, or a part), the chapter after a completed one, and whether a chapter that is
+//! not listed can be opened.
+
+use std::sync::Arc;
+
+use gatuno_content::{Chapter, ChapterQuery, Loaded};
+use gatuno_core::ChapterId;
+use tokio::sync::watch;
+
+use crate::application::list::correct;
+use crate::application::loading::{learn_page, served};
+use crate::application::shared::{Data, Shared, Wanted};
+use crate::domain::Ask;
+
+/// Looks up what the join wants, one thing at a time. A wish that changes drops the lookup of the
+/// one before.
+pub(super) async fn resolve(shared: Arc<Shared>, mut wishes: watch::Receiver<Wanted>) {
+    let mut wanted = wishes.borrow_and_update().clone();
+    while let Some(next) = serve(&shared, &wanted, &mut wishes).await {
+        wanted = next;
+    }
+}
+
+/// Looks `wanted` up and waits for the next wish; `None` when there will be none.
+async fn serve(
+    shared: &Shared,
+    wanted: &Wanted,
+    wishes: &mut watch::Receiver<Wanted>,
+) -> Option<Wanted> {
+    let looking = async {
+        look(shared, wanted).await;
+        std::future::pending::<()>().await;
+    };
+    tokio::select! {
+        changed = wishes.changed() => changed.ok()?,
+        () = looking => (),
+    }
+    Some(wishes.borrow_and_update().clone())
+}
+
+async fn look(shared: &Shared, wanted: &Wanted) {
+    match &wanted.ask {
+        Ask::Nothing => (),
+        Ask::First => look_for_first(shared, wanted).await,
+        Ask::Chapter(chapter) => look_at(shared, wanted, chapter).await,
+    }
+}
+
+async fn look_for_first(shared: &Shared, wanted: &Wanted) {
+    let query = ChapterQuery::new(shared.book.clone());
+    let loaded = shared.ports.library.chapters(&query).await.ok();
+    shared.update(|data| {
+        let learned = loaded.and_then(|found| learn_page(data, &query, &found));
+        settle(data, wanted, learned);
+    });
+}
+
+async fn look_at(shared: &Shared, wanted: &Wanted, chapter: &ChapterId) {
+    let loaded = shared.ports.library.chapter(chapter).await.ok();
+    shared.update(|data| {
+        let learned = loaded.and_then(|found| learn_chapter(data, &found));
+        settle(data, wanted, learned);
+    });
+}
+
+/// Learns a chapter the server answered; none when the cache did, which is no answer.
+fn learn_chapter(data: &mut Data, found: &Loaded<Chapter>) -> Option<()> {
+    let chapter = served(found)?;
+    Arc::make_mut(&mut data.learned).take_chapter(chapter);
+    correct(&mut data.list, chapter);
+    Some(())
+}
+
+/// Notes a lookup that learned nothing, in the round it was asked in.
+fn settle(data: &mut Data, wanted: &Wanted, learned: Option<()>) {
+    if learned.is_none() && data.round == wanted.round {
+        data.missed.insert(wanted.ask.clone());
+    }
+}

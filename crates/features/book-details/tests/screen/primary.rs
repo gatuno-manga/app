@@ -3,10 +3,11 @@
 
 use gatuno_book_details::domain::{Paging, Primary};
 use gatuno_content::Order;
+use gatuno_http::Reachability;
 
 use super::common::{
-    Setup, acting, akira, chapter, details_where, idle, ids, loaded, paged, rig, rig_with, run,
-    same, save, serve_manifest,
+    Rig, Setup, acting, akira, chapter, details_where, idle, ids, loaded, paged, requests_to, rig,
+    rig_with, run, same, save, serve_manifest,
 };
 
 #[test]
@@ -130,6 +131,7 @@ fn the_next_chapter_is_looked_up_on_the_server_when_the_list_does_not_hold_it() 
 async fn looked_up_run() {
     let rig = rig().await;
     serve_manifest(&rig.api, 2, Some(3)).await;
+    serve_manifest(&rig.api, 3, None).await;
     save(&rig, 2, (9, 10));
     let screen = rig.details.open(akira());
     let first = loaded(&screen).await;
@@ -189,4 +191,32 @@ async fn moves_run() {
         page: 4,
     };
     details_where(&screen, acting(expected)).await;
+}
+
+#[test]
+fn a_reconnection_of_the_client_asks_again_for_the_next_chapter() {
+    run(reconnected_run());
+}
+
+async fn a_chapter_was_asked_for(rig: &Rig) {
+    while requests_to(&rig.api, "/chapters/").await == 0 {
+        idle().await;
+    }
+}
+
+async fn reconnected_run() {
+    let rig = rig().await;
+    save(&rig, 2, (9, 10));
+    let screen = rig.details.open(akira());
+    same(loaded(&screen).await.primary, Primary::Unavailable);
+    a_chapter_was_asked_for(&rig).await;
+    serve_manifest(&rig.api, 2, Some(3)).await;
+    serve_manifest(&rig.api, 3, None).await;
+    rig.http.set_reachability(Reachability::Unreachable);
+    rig.http.set_reachability(Reachability::Reachable);
+    let moves = Primary::Continue {
+        chapter: chapter(3),
+        page: 0,
+    };
+    details_where(&screen, acting(moves)).await;
 }
