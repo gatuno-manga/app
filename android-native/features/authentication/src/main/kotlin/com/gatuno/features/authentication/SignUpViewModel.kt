@@ -31,7 +31,10 @@ enum class AccountStage {
     /** No account is known to have been created. */
     None,
 
-    /** It exists and its sign-in failed: another sign-up would be refused, so the way on is sign-in. */
+    /** It exists and its second factor is asked for: the challenge is opening above the screen. */
+    Challenged,
+
+    /** It exists and nobody is signed in to it: another sign-up would be refused, so the way on is sign-in. */
     Created,
 }
 
@@ -54,6 +57,7 @@ class SignUpViewModel(
 ) : ScreenViewModel<SignUpRoute>(core, inputs) {
     private val submits = SubmitCount()
     private val shown = MutableStateFlow(SignUpForm())
+    private var backFromChallenge = false
 
     // After the two above: the stream starts here, and `show` uses them.
     private val screen =
@@ -83,7 +87,18 @@ class SignUpViewModel(
     /** The screen acted on [SignUpForm.accepted]. */
     fun acted() {
         submits.acted()
+        // The server has them, and nothing on the screen needs them again.
+        password = Password()
+        confirmation = Password()
         shown.update { it.copy(accepted = null) }
+    }
+
+    /** The screen is in front again: a challenge it opened was left, so it says where the account is. */
+    fun inFront() {
+        val now = shown.value
+        if (now.account != AccountStage.Challenged || now.accepted != null) return
+        backFromChallenge = true
+        shown.value = now.copy(activity = FormActivity.IDLE, account = AccountStage.Created)
     }
 
     override fun refused(error: ErrorCode) =
@@ -91,24 +106,29 @@ class SignUpViewModel(
 
     private fun show(state: SignUpState) {
         val outcome = state.outcome
-        val acceptance = outcome?.acceptance()
+        val account = outcome.accountStage()
+        // Busy until the screen is left, so nothing is said or tapped while it goes.
+        val leaving = outcome == SignUpOutcome.SignedIn || account == AccountStage.Challenged
         shown.value =
             SignUpForm(
                 submit = submits.last,
-                activity = if (outcome == SignUpOutcome.SignedIn) FormActivity.BUSY else state.activity,
+                activity = if (leaving) FormActivity.BUSY else state.activity,
                 emailError = state.emailError,
                 passwordError = state.passwordError,
                 confirmationError = state.confirmationError,
                 failure = outcome?.failure(),
-                account = if (outcome.accountWaits()) AccountStage.Created else AccountStage.None,
-                accepted = submits.news(acceptance),
+                account = account,
+                accepted = submits.news(outcome?.acceptance()),
             )
     }
-}
 
-/** Whether the account exists and nobody is signed in to it. The challenge of an MFA outcome is over once shown. */
-private fun SignUpOutcome?.accountWaits(): Boolean =
-    this is SignUpOutcome.AccountCreated || this == SignUpOutcome.MfaRequired
+    private fun SignUpOutcome?.accountStage(): AccountStage =
+        when (this) {
+            is SignUpOutcome.AccountCreated -> AccountStage.Created
+            SignUpOutcome.MfaRequired -> if (backFromChallenge) AccountStage.Created else AccountStage.Challenged
+            else -> AccountStage.None
+        }
+}
 
 private fun SignUpOutcome.acceptance(): Acceptance? =
     when (this) {

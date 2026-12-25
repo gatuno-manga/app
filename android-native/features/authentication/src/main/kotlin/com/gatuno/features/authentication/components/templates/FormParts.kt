@@ -8,6 +8,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -80,8 +81,9 @@ internal fun KeepSubmitInView(
 }
 
 /**
- * Scrolls to what is wrong after each [submit] that got an answer: it may be out of view. The submit
- * button is brought in first, so it stays in view where both fit.
+ * Shows what is wrong once per [submit] that got an answer: it may be out of view, so it is scrolled
+ * to, and a field takes the focus. The submit button is brought in first, so it stays in view where
+ * both fit. A rotation does not move the focus again.
  */
 @Composable
 internal fun ShowProblem(
@@ -89,8 +91,13 @@ internal fun ShowProblem(
     submit: Int,
     problem: FormPart?,
 ) {
+    var answered by rememberSaveable { mutableIntStateOf(0) }
     LaunchedEffect(parts, submit, problem) {
-        if (submit == 0 || problem == null) return@LaunchedEffect
+        // Process death keeps the saved number and starts the submits again at 0.
+        if (submit == 0) answered = 0
+        if (submit == answered || problem == null) return@LaunchedEffect
+        answered = submit
+        if (problem != FormPart.Message) parts.focus(problem)
         parts.show(FormPart.Submit)
         parts.show(problem)
     }

@@ -127,15 +127,17 @@ class SignUpScreenTest {
     }
 
     @Test
-    fun `an MFA answer opens the challenge, and back here the way on is sign-in`() {
+    fun `an MFA answer opens the challenge and says nothing while it opens`() {
         submit(ended(SignUpOutcome.MfaRequired))
 
         assertEquals(
             listOf<Destination>(Destination.MfaChallenge(ReturnTarget.RequestsList)),
             fixture.navigator.opened,
         )
-        rule.onNodeWithText(stringRes(R.string.authentication_form_account_created)).assertExists()
-        rule.onNode(button(SUBMIT)).assertDoesNotExist()
+        rule.onNodeWithText(stringRes(R.string.authentication_form_account_created)).assertDoesNotExist()
+        rule.onNode(button(SUBMIT)).assertIsNotEnabled()
+        assertEquals("", rule.drawn(PASSWORD_LABEL))
+        assertEquals("", rule.drawn(CONFIRM_LABEL))
     }
 
     @Test
