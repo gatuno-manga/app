@@ -160,7 +160,12 @@ jobs:
 
       # Unit tests (builds the Rust core), android:process guard on source manifests, feature discovery.
       - name: Run the Gradle unit tests and the source guards
-        run: nix develop .#ci-native --command just kotlin-test check-android-process feature-sample-check
+        # Three invocations: `check-android-process` takes variadic arguments, so a recipe
+        # named after it on the same command line would be passed to it, not run.
+        run: |
+          nix develop .#ci-native --command just kotlin-test
+          nix develop .#ci-native --command just check-android-process
+          nix develop .#ci-native --command just feature-sample-check
 
       # Even after a failure: a run that died on a download keeps what it fetched (#670, #721).
       - name: Save Gradle cache
