@@ -7,6 +7,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.rules.ActivityScenarioRule
 import com.gatuno.app.ComposeHostRule
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.GlobalState
@@ -27,7 +28,8 @@ internal abstract class ShellTest {
     protected val app get() = fixture.app
 
     private val host = ComposeHostRule()
-    protected val compose: AndroidComposeTestRule<*, ComponentActivity> = createAndroidComposeRule<ComponentActivity>()
+    protected val compose: AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity> =
+        createAndroidComposeRule<ComponentActivity>()
 
     @get:Rule
     val chain: TestRule = RuleChain.outerRule(host).around(compose)
