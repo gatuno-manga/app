@@ -50,8 +50,6 @@ pub struct Spec {
     pub(crate) timeouts: Option<Timeouts>,
     /// The first thing wrong with the request, reported by `send`.
     pub(crate) failure: Option<HttpError>,
-    /// The status outside 2xx whose answer the caller reads, if there is one.
-    pub(crate) answer_on: Option<u16>,
     /// Where a refused access token shows.
     pub(crate) refusal: Refusal,
     /// Where a redirect may lead.
@@ -135,7 +133,6 @@ impl<'client> RequestBuilder<'client> {
                 max_body: None,
                 timeouts: None,
                 failure: None,
-                answer_on: None,
                 refusal: Refusal::Status,
                 reach: Reach::Anywhere,
                 credentials: Credentials::Session,
@@ -208,15 +205,6 @@ impl<'client> RequestBuilder<'client> {
     #[must_use]
     pub const fn max_body(mut self, bytes: u64) -> Self {
         self.spec.max_body = Some(bytes);
-        self
-    }
-
-    /// Makes an answer with this status outside 2xx a [`Response`] in place of an
-    /// [`HttpError::Status`], for a caller that reads in its body what the server refused.
-    /// [`RequestBuilder::send_stream`] ignores it.
-    #[must_use]
-    pub const fn answer_on(mut self, status: u16) -> Self {
-        self.spec.answer_on = Some(status);
         self
     }
 

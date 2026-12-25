@@ -72,7 +72,7 @@ impl ServerRequests {
             .header("content-type", "application/json")
             .body(body_of(&draft))
             .timeouts(SEND_TIMEOUT, RECEIVE_TIMEOUT)
-            .answer_on(BAD_REQUEST)
+            .any_status()
             .send()
             .await;
         let reply = sent.map_err(refusal_of)?;
