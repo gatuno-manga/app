@@ -17,6 +17,7 @@ pub mod wiring;
 
 use bootstrap::Landing;
 use global_state::GlobalStates;
+use lock_state::LockMachine;
 use navigation::Navigation;
 
 /// The app object, built once by `gatuno-ffi` after the domain tier.
@@ -25,21 +26,23 @@ pub struct App {
     landing: Landing,
     navigation: Navigation,
     global_states: GlobalStates,
+    lock: LockMachine,
 }
 
 impl App {
     /// Builds the object. It holds the landing input of the bootstrap entry in memory for the
     /// process (case (d) of #551).
     #[must_use]
-    pub const fn build(
+    pub fn build(
         landing: Landing,
         navigation: Navigation,
-        global_states: GlobalStates,
+        (global_states, lock): (GlobalStates, LockMachine),
     ) -> Self {
         Self {
             landing,
             navigation,
             global_states,
+            lock,
         }
     }
 
@@ -53,6 +56,12 @@ impl App {
     #[must_use]
     pub const fn global_states(&self) -> &GlobalStates {
         &self.global_states
+    }
+
+    /// The lock state machine: status, switch, unlock and reset (#429).
+    #[must_use]
+    pub const fn lock(&self) -> &LockMachine {
+        &self.lock
     }
 
     /// The landing input this process started with.

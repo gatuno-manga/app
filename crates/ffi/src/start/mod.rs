@@ -10,6 +10,7 @@ use std::time::Duration;
 use gatuno_app::bootstrap::{self, Bootstrap, BootstrapFile, FirstSetup};
 use gatuno_app::config::{BootstrapDir, Config, CoverDir, PageCacheDir, SettingsFile};
 use gatuno_app::global_state::GlobalStates;
+use gatuno_app::lock_state::{LockMachine, Parts as LockParts, SignOutRun};
 use gatuno_app::navigation::{Navigation, StartInputs};
 use gatuno_app::recovery::{self, Cleanup};
 use gatuno_app::sign_out::{self, Backing, ClearSessionPending, Ports, SignOut, Signals};
@@ -266,12 +267,15 @@ fn app_parts(
     let sign_out = Arc::new(sign_out_of(built, domains, (home, file.clone())));
     // A sign-out whose wipe did not finish is finished before anything reads the data.
     Handle::current().block_on(sign_out.finish_wipes());
+    let navigation = navigation(built, domains, found);
+    let lock = lock_of((built, domains), &sign_out, navigation.clone());
     app::Parts {
         landing: found.landing,
         cleanup: Cleanup::read(file.clone()),
         setup: FirstSetup::new(file, built.http.inner()),
-        navigation: navigation(built, domains, found),
+        navigation,
         sign_out,
+        lock,
         global_states: GlobalStates::start(
             &Handle::current(),
             built.http.inner(),
@@ -294,6 +298,21 @@ fn navigation(built: &Capabilities, domains: &Domains, found: &Bootstrap) -> Nav
         built.session.inner().auth_state(),
         &inputs,
     )
+}
+
+/// The lock state machine over the lock values, the prompt gate and the sign-out sequence (#429).
+fn lock_of(
+    (built, domains): (&Capabilities, &Domains),
+    sign_out: &Arc<SignOut>,
+    navigation: Navigation,
+) -> LockMachine {
+    let sign_out: Arc<dyn SignOutRun> = sign_out.clone();
+    let parts = LockParts {
+        settings: domains.preferences.shared_settings(),
+        device: built.device.inner(),
+        sign_out,
+    };
+    LockMachine::start(&Handle::current(), parts, navigation)
 }
 
 /// The sign-out sequence over the objects it calls, following the session on this runtime.

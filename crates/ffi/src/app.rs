@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use gatuno_app::bootstrap::{FirstSetup, Landing};
 use gatuno_app::global_state::GlobalStates;
+use gatuno_app::lock_state::LockMachine;
 use gatuno_app::navigation::Navigation;
 use gatuno_app::recovery::Cleanup;
 use gatuno_app::sign_out::SignOut;
@@ -42,13 +43,19 @@ pub(crate) struct Parts {
     pub(crate) sign_out: Arc<SignOut>,
     /// The global states.
     pub(crate) global_states: GlobalStates,
+    /// The lock state machine (#429).
+    pub(crate) lock: LockMachine,
 }
 
 impl App {
     /// Builds the object over the crate's own.
     pub(crate) fn build(gate: Gate, parts: Parts) -> Self {
         Self {
-            inner: gatuno_app::App::build(parts.landing, parts.navigation, parts.global_states),
+            inner: gatuno_app::App::build(
+                parts.landing,
+                parts.navigation,
+                (parts.global_states, parts.lock),
+            ),
             gate,
             setup: parts.setup,
             cleanup: parts.cleanup,
@@ -85,6 +92,11 @@ impl App {
     /// The global states the commands of `app_global_state.rs` call.
     pub(crate) const fn global_states(&self) -> &GlobalStates {
         self.inner.global_states()
+    }
+
+    /// The lock state machine the commands of `app_lock_state.rs` call.
+    pub(crate) const fn lock(&self) -> &LockMachine {
+        self.inner.lock()
     }
 
     /// The landing input the crate holds.
