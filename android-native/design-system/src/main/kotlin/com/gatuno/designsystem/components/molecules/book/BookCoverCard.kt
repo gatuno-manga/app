@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -21,13 +20,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import com.gatuno.designsystem.components.atoms.ImageCorners
 import com.gatuno.designsystem.components.atoms.ImageStyle
-import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.LocalGatunoColors
 
 private const val TITLE_LINES = 2
 private val CellCover = ImageStyle.sized(DpSize.Unspecified, ImageCorners.Large)
-private val CoverShape = RoundedCornerShape(GatunoRadius.lg)
 
 /**
  * `Core/Molecule/Livro/Card` Type=Cover: the cover with the type badge, and the title over a
@@ -55,7 +52,7 @@ fun BookCoverCard(
         BookCover(book.cover, CellCover, Modifier.fillMaxSize(), book.blurhash)
         BadgeCorner(book.kind)
         ScrimTitle(book.title)
-        InteractionOverlay(interaction, CoverShape, Modifier.fillMaxSize())
+        InteractionOverlay(interaction, Modifier.fillMaxSize())
     }
 }
 
@@ -68,7 +65,7 @@ private fun BoxScope.ScrimTitle(title: String) {
             Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, scrim)), CoverShape)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, scrim)), BookCardShape)
                 .padding(
                     start = GatunoSpacing.sm,
                     end = GatunoSpacing.sm,
