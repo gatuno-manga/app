@@ -53,7 +53,8 @@ impl Covers {
     /// have given them. Answers how many books were removed.
     ///
     /// # Errors
-    /// [`CacheError`] when the store could not list the books.
+    /// [`CacheError`] when the store could not list the books, or one that is not pinned may
+    /// remain, so the wipe is owed. The others are removed all the same.
     pub fn clear_unreferenced(&self) -> Result<usize, CacheError> {
         self.keeper.clear_unreferenced()
     }

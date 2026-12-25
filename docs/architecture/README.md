@@ -1245,7 +1245,20 @@ between) delete the `content_tag_list`, `content_author_list` and
 manifests, except the books whose cover a download pins (the user saved those on
 purpose). The books go as the eviction of stale books does: the cover first
 through `images`, which refuses a pinned one, then the row, with the chapters
-following through their foreign keys (`BOOK-G4`, `BOOK-O6`).
+following through their foreign keys (`BOOK-G4`, `BOOK-O6`). A book that is not
+pinned and cannot be removed fails the wipe, so the marker is set.
+
+**The wipe is not what keeps a cache private** (#804). It runs after the auth
+state changed, it may be slow or fail, and it leaves the books a download pins.
+So every cached row of `content` has an `owner` (the word `guest` or the user id,
+as in `progress` and `downloads`), and every read, by list or by id, answers with
+the rows of the user of the session only. A request answered from the cache after
+its user left is the typed offline miss. The owner is stored, so a restart changes
+nothing; it is the user and not the generation, so the same user reads offline
+after a restart and after a token refresh. The reads take the user from the auth
+state, never from `Session::scope()`, whose lock can wait on a Keystore write.
+Migration 5 of the crate dropped the rows from before, which did not say whose
+they were.
 
 When `Core` builds the download engine its cancel joins step 3 with the scope held from before the bump; `Engine::run` returns only after its transfer tasks are gone, so once a cancelled run has returned no transfer writes, and the books wipe cannot race one.
 

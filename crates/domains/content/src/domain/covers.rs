@@ -37,6 +37,7 @@ pub trait CoverKeeper: Send + Sync + fmt::Debug {
     /// download) keeps its book. Answers how many books left.
     ///
     /// # Errors
-    /// [`CacheError`] when the store could not list the books.
+    /// [`CacheError`] when the store could not list the books, or one that is not pinned may
+    /// remain. The others are removed all the same.
     fn clear_unreferenced(&self) -> Result<usize, CacheError>;
 }
