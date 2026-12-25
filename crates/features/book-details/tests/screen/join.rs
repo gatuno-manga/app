@@ -7,7 +7,7 @@ use gatuno_downloads::{Event, Progress as Transfer, State as Download};
 
 use super::common::{
     Setup, akira, chapter, details_where, downloading, idle, ids, list_requests, loaded,
-    only_client_tasks, reads, rig, rig_with, run, same, save,
+    only_client_tasks, queue, reads, rig, rig_with, run, same, save,
 };
 use super::fakes::{Stage, plain, play};
 
@@ -96,9 +96,7 @@ async fn a_download_run() {
     let screen = rig.details.open(akira());
     loaded(&screen).await;
     let before = list_requests(&rig.api).await;
-    rig.downloads
-        .queue_for(&akira(), &[chapter(2)])
-        .expect("queued");
+    queue(&rig, &[2]).await;
     details_where(&screen, downloading(1, Some(Download::QUEUED))).await;
     let half = Transfer::new(1, 4);
     rig.downloads
@@ -125,9 +123,7 @@ async fn a_closed_run() {
     screen.close();
     let seen = screen.state();
     save(&rig, 1, (2, 10));
-    rig.downloads
-        .queue_for(&akira(), &[chapter(1)])
-        .expect("queued");
+    queue(&rig, &[1]).await;
     screen.load_more();
     screen.retry();
     idle().await;

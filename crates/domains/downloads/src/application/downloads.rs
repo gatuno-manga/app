@@ -8,7 +8,7 @@ use gatuno_core::{BookId, ChapterId};
 use tokio::sync::watch;
 
 use crate::application::ended::{Counting, Ended};
-use crate::application::intent::{Intent, Intents};
+use crate::application::intent::{Intent, Intents, Wish};
 use crate::application::seen::Seen;
 use crate::application::watch::{Reader, Watch};
 use crate::domain::{
@@ -69,6 +69,16 @@ pub struct Applied {
     /// How many chapters changed state or were created or removed; the chapters the request
     /// did not apply to are not counted.
     pub changed: u32,
+}
+
+/// What [`Downloads::queue_for`] did.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct QueuedFor {
+    /// The chapters it queued.
+    pub queued: Vec<ChapterId>,
+    /// The chapters it did not get to: the book was paused or deleted, or the notification was
+    /// cancelled, since the intent.
+    pub left: Vec<ChapterId>,
 }
 
 /// The downloads of this device: records, the state machine and the rules around them.
@@ -151,6 +161,7 @@ impl Downloads {
     ) -> Result<Applied, DownloadError> {
         let owner = self.ports.records.owner();
         let intent = self.begin((asked, selection), None);
+        intent.after_stops().await;
         let chapters = self.chapters_of(asked, selection).await?;
         let asking = Asking {
             asked,
@@ -164,17 +175,18 @@ impl Downloads {
 
     /// Queues the chapters of a book the caller names, for the check of new chapters (`DOWN-C15`):
     /// their own rows may not be in the cache of `content` yet, so the book is given and must be
-    /// there. A chapter that has a record is left as it is.
+    /// there. A chapter that has a record is left as it is, and so is one that `intent`, noted when the
+    /// check began, does not want any more (#864).
     ///
     /// # Errors
     /// [`DownloadError::UnknownChapter`] when the book is not in the cache;
     /// [`DownloadError::Store`] otherwise. The chapters before the one that failed are queued.
     pub fn queue_for(
         &self,
-        book: &BookId,
-        chapters: &[ChapterId],
-    ) -> Result<Applied, DownloadError> {
-        queue_all(self, book, chapters)
+        (book, chapters): (&BookId, &[ChapterId]),
+        intent: &Intent,
+    ) -> Result<QueuedFor, DownloadError> {
+        queue_all(self, (book, chapters), intent)
     }
 
     /// Removes the records of chapters the check queued, with their files, when its ledger write
@@ -585,37 +597,68 @@ impl Downloads {
 
 fn queue_all(
     downloads: &Downloads,
-    book: &BookId,
-    chapters: &[ChapterId],
-) -> Result<Applied, DownloadError> {
+    (book, chapters): (&BookId, &[ChapterId]),
+    intent: &Intent,
+) -> Result<QueuedFor, DownloadError> {
     let owner = downloads.ports.records.owner();
+    let asking = Asking {
+        asked: Request::Download,
+        owner: &owner,
+        intent,
+    };
     chapters
         .iter()
-        .try_fold(Applied::default(), |done, chapter| {
-            queue_one(downloads, &owner, (book, chapter)).map(|made| done.with(made))
+        .try_fold(QueuedFor::default(), |done, chapter| {
+            let made = queue_one(downloads, &asking, (book, chapter))?;
+            Ok(done.with(chapter, made))
         })
 }
 
 fn queue_one(
     downloads: &Downloads,
-    owner: &Owner,
+    asking: &Asking<'_>,
     (book, chapter): (&BookId, &ChapterId),
-) -> Result<Change, DownloadError> {
+) -> Result<Made, DownloadError> {
     let _writing = downloads.writing();
-    let current = downloads.ports.records.get_of(owner, chapter)?;
+    let current = downloads.ports.records.get_of(asking.owner, chapter)?;
     let state = current.as_ref().map(|record| record.state);
-    let change = request(state, Request::Download);
-    if let Change::Set(next) = change {
-        let slot = Slot {
-            chapter,
-            book: Some(book),
-            owner,
-            current,
-        };
-        downloads.set(slot, next)?;
-        downloads.touched();
+    // Under the lock of the writers, as in `change_one`.
+    match (asking.intent.wish(chapter), request(state, asking.asked)) {
+        (Wish::Stopped, _) => Ok(Made::Left),
+        (Wish::Wanted, Change::Set(next)) => {
+            let slot = Slot {
+                chapter,
+                book: Some(book),
+                owner: asking.owner,
+                current,
+            };
+            downloads.set(slot, next)?;
+            downloads.touched();
+            Ok(Made::Queued)
+        }
+        _ => Ok(Made::Nothing),
     }
-    Ok(change)
+}
+
+/// What the check did with a chapter.
+#[derive(Debug, Clone, Copy)]
+enum Made {
+    Queued,
+    /// The check was stopped before it.
+    Left,
+    /// It has a download, or was deleted meanwhile.
+    Nothing,
+}
+
+impl QueuedFor {
+    fn with(mut self, chapter: &ChapterId, made: Made) -> Self {
+        match made {
+            Made::Queued => self.queued.push(chapter.clone()),
+            Made::Left => self.left.push(chapter.clone()),
+            Made::Nothing => (),
+        }
+        self
+    }
 }
 
 impl Applied {

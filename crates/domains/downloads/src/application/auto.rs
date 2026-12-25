@@ -7,7 +7,7 @@
 //! through [`AutoDownload::check_within`] (`DOWN-C17`). One check of every book runs at a time,
 //! and it gives way between two requests to the check of a book that is turned on.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -17,12 +17,13 @@ use tokio::sync::{Mutex, watch};
 use tokio::task::AbortHandle;
 use tokio::time::Instant;
 
-use crate::application::downloads::Downloads;
+use crate::application::downloads::{Downloads, QueuedFor};
+use crate::application::intent::Intent;
 use crate::application::watch::{Changes, Reader, Watch};
 use crate::domain::{
-    BATCH, Baseline, DownloadError, Known, Ledger, Link, Listed, Listing, ListingError, Listings,
-    Reach, Recorded, Scopes, Setting, SignalWatch, Signals, Standing, Standings, Tracked, Wanted,
-    decide,
+    BATCH, Baseline, Decision, DownloadError, Known, Ledger, Link, Listed, Listing, ListingError,
+    Listings, Reach, Recorded, Request, Scopes, Selection, Setting, SignalWatch, Signals, Standing,
+    Standings, Tracked, Wanted, decide,
 };
 
 /// A check is skipped when one ran this recently (`DOWN-C16`).
@@ -74,12 +75,14 @@ pub enum Outcome {
     Failed(ErrorCode),
 }
 
-/// What a check captured when it started: the session it runs for, the stops it has seen and
-/// when its budget ends.
+/// What a check captured when it started: the session it runs for, the stops it has seen, when its
+/// budget ends, and an intent for each book, which a pause or a delete of the book and the cancel of
+/// the notification stop at once, also while the server lists the chapters (#864).
 struct Pass {
     scope: RequestScope,
     stops: u64,
     deadline: Option<Instant>,
+    intents: HashMap<BookId, Intent>,
 }
 
 /// What one check is asked to do.
@@ -294,17 +297,42 @@ async fn counted(auto: &AutoDownload, plan: &Plan, last: &mut Option<Stamp>) -> 
 }
 
 async fn pass(auto: &AutoDownload, plan: &Plan) -> Outcome {
-    let started = Pass {
+    let mut started = Pass {
         scope: auto.ports.scopes.current(),
         stops: auto.stops.load(Ordering::SeqCst),
         deadline: plan
             .budget
             .and_then(|budget| Instant::now().checked_add(budget)),
+        intents: HashMap::new(),
     };
     match auto.ports.ledger.tracked() {
-        Ok(all) => batches(auto, &started, only(all, plan.only.as_ref())).await,
+        Ok(all) => {
+            let tracked = only(all, plan.only.as_ref());
+            started.intents = intents_of(auto, &tracked);
+            after_stops(&started).await;
+            batches(auto, &started, tracked).await
+        }
         Err(_) => Outcome::Failed(ErrorCode::Transient),
     }
+}
+
+/// A delete that is on its way reads what the book holds as it is carried out: a chapter the check
+/// queued before that would go with the others.
+async fn after_stops(pass: &Pass) {
+    for intent in pass.intents.values() {
+        intent.after_stops().await;
+    }
+}
+
+/// Notes that the new chapters of each book are to be queued, whichever they turn out to be.
+fn intents_of(auto: &AutoDownload, tracked: &[Tracked]) -> HashMap<BookId, Intent> {
+    let none = Selection::Chapters(Vec::new());
+    let noted = |each: &Tracked| {
+        let asked = (Request::Download, &none);
+        let intent = auto.downloads.begin(asked, Some(&each.book));
+        (each.book.clone(), intent)
+    };
+    tracked.iter().map(noted).collect()
 }
 
 async fn batches(auto: &AutoDownload, pass: &Pass, tracked: Vec<Tracked>) -> Outcome {
@@ -381,12 +409,28 @@ fn settle(
     if !still_wanted(auto, pass, tracked)? {
         return Ok(0);
     }
-    let queued = auto.downloads.queue_for(&tracked.book, &decision.queue)?;
-    match auto.ports.ledger.record(tracked, &decision.record)? {
-        Recorded::Written => Ok(queued.changed),
+    let Decision { queue, mut record } = decision;
+    let done = queue_new(auto, pass, (&tracked.book, &queue))?;
+    // A chapter the check was stopped before stays new: the next check, which is asked for later,
+    // queues it.
+    record.retain(|chapter| !done.left.contains(chapter));
+    match auto.ports.ledger.record(tracked, &record)? {
+        Recorded::Written => Ok(u32::try_from(done.queued.len()).unwrap_or(u32::MAX)),
         // Turned off or on again while queueing: take the chapters back.
-        Recorded::Stale => take_back(auto, &decision.queue),
+        Recorded::Stale => take_back(auto, &done.queued),
     }
+}
+
+fn queue_new(
+    auto: &AutoDownload,
+    pass: &Pass,
+    new: (&BookId, &[ChapterId]),
+) -> Result<QueuedFor, DownloadError> {
+    let noted = pass.intents.get(new.0);
+    noted.map_or_else(
+        || Ok(QueuedFor::default()),
+        |intent| auto.downloads.queue_for(new, intent),
+    )
 }
 
 /// The book as the ledger has it now. A full check reads the ledger once, and a check of this book

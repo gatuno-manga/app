@@ -17,7 +17,7 @@ use gatuno_downloads::{
 
 use super::common::{
     Rig, Setup, akira, chapter, details_where, downloading, idle, in_phase, list_requests, loaded,
-    rig, rig_signed_in, rig_with, row, run, same, until,
+    queue, rig, rig_signed_in, rig_with, row, run, same, until,
 };
 
 const PAUSED: DownloadState = DownloadState::Paused;
@@ -64,14 +64,6 @@ fn fail(rig: &Rig, number: u32, reason: Failure) {
     rig.downloads
         .report(&chapter(number), Event::Stopped(reason))
         .expect("failed");
-}
-
-/// Queues the chapters as the user of the session.
-async fn queue(rig: &Rig, numbers: &[u32]) {
-    let chapters = numbers.iter().map(|number| chapter(*number)).collect();
-    let selection = Selection::Chapters(chapters);
-    let asked = rig.downloads.apply(Request::Download, &selection);
-    asked.await.expect("queued");
 }
 
 /// Loads the three chapters of the book.
@@ -688,4 +680,35 @@ fn a_list_nobody_stopped_is_queued_after_the_screen_closed() {
         tokio::time::sleep(SLOW.saturating_mul(3)).await;
         same(rig.downloads.queue().map(|all| all.len()), Ok(3));
     });
+}
+
+#[test]
+fn a_download_of_the_book_waits_for_the_delete_another_screen_is_carrying_out() {
+    run(after_the_delete_run());
+}
+
+async fn after_the_delete_run() {
+    let rig = rig_signed_in().await;
+    loaded(&rig.details.open(akira())).await;
+    queue(&rig, &[1, 2]).await;
+    let desk = desk_of(&rig);
+    let whole = Selection::Book(akira());
+    // The other screen has read what it is to delete, and deletes nothing yet.
+    let deleting = desk.begin((Request::Delete, &whole), &akira());
+    let there = Selection::Chapters(vec![chapter(1), chapter(2)]);
+    let given = |asked, intent| Given {
+        intent,
+        scope: desk.scope(),
+        asked,
+        target: there.clone(),
+    };
+    let again = desk.begin((Request::Download, &whole), &akira());
+    let (later, desk_of_later) = (given(Request::Download, again), desk.clone());
+    let mut queueing = tokio::spawn(async move { desk_of_later.apply(later).await });
+    let early = tokio::time::timeout(Duration::from_millis(200), &mut queueing).await;
+    assert!(early.is_err(), "queued before the delete was carried out");
+    same(desk.apply(given(Request::Delete, deleting)).await, 0);
+    same(queueing.await.expect("joined"), 0);
+    let left = rig.downloads.recorded(&akira());
+    same(left, Ok(vec![chapter(1), chapter(2)]));
 }

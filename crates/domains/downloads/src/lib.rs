@@ -90,8 +90,8 @@ pub use adapters::{
 };
 pub use application::{
     AlreadyRunning, Applied, Asking, AutoDownload, AutoPorts, Bulk, Cancelled, Changes, Downloads,
-    Drain, Drained, Ended, Engine, Following, Gear, Intent, Intents, Outcome, Ports, Reading,
-    Reconciled, STALE_AFTER, WORKER_BUDGET, Watch,
+    Drain, Drained, Ended, Engine, Following, Gear, Intent, Intents, Outcome, Ports, QueuedFor,
+    Reading, Reconciled, STALE_AFTER, WORKER_BUDGET, Watch,
 };
 pub use domain::{Availability, Damage, Downloaded, DownloadedFile, Opened, StoredManifests};
 pub use domain::{

@@ -6,14 +6,18 @@
 //! does the same work under the same rules, so it does not matter which of the two is first.
 //!
 //! It waits for the causes and never asks: the server is probed by `gatuno-http`, and with the
-//! process gone the shell has a work that the system starts.
+//! process gone the shell has a work that the system starts. Nothing probes another host, so a
+//! chapter whose files are on one that is away is let go when its pause has passed (`pauses.rs`).
 
 use std::sync::Arc;
 
+use tokio::sync::watch;
 use tokio::task::spawn_blocking;
+use tokio::time::Instant;
 
 use crate::application::auto::Following;
 use crate::application::engine::{Engine, Gear, Shared};
+use crate::application::pauses::passed;
 use crate::domain::{PolicyWatch, ReachWatch, ScopeWatch};
 
 impl Engine {
@@ -22,33 +26,44 @@ impl Engine {
     pub fn follow(&self) -> Following {
         let shared = Arc::clone(&self.shared);
         // Made here, so that a change right after this call is seen.
-        let causes = Causes::of(&shared.gear);
+        let causes = Causes::of(&shared);
         Following(tokio::spawn(follow(shared, causes)).abort_handle())
     }
 }
 
-/// What a held chapter waits for: the server, the rules and the network, and its user.
+/// What a held chapter waits for: the server, the rules and the network, its user, and its pause.
 struct Causes {
     reach: Box<dyn ReachWatch>,
     policy: Box<dyn PolicyWatch>,
     session: Box<dyn ScopeWatch>,
+    paused: watch::Receiver<()>,
+}
+
+/// What woke the follower.
+enum Woke {
+    Server,
+    Other,
 }
 
 impl Causes {
-    fn of(gear: &Gear) -> Self {
+    fn of(shared: &Shared) -> Self {
+        let gear: &Gear = &shared.gear;
         Self {
             reach: gear.reach.watch(),
             policy: gear.policy.watch(),
             session: gear.scopes.watch(),
+            paused: shared.pauses.subscribe(),
         }
     }
 
-    /// Waits for the next change; `None` when the source of the server is gone.
-    async fn changed(&mut self) -> Option<()> {
+    /// Waits for the next change since the chapters were `gated`; `None` when the source of the
+    /// server is gone.
+    async fn changed(&mut self, (shared, gated): (&Shared, Instant)) -> Option<Woke> {
         tokio::select! {
-            link = self.reach.changed() => link.map(drop),
-            _ = self.policy.changed() => Some(()),
-            () = self.session.changed() => Some(()),
+            link = self.reach.changed() => link.map(|_| Woke::Server),
+            _ = self.policy.changed() => Some(Woke::Other),
+            () = self.session.changed() => Some(Woke::Other),
+            () = passed(&shared.pauses, gated, &mut self.paused) => Some(Woke::Other),
         }
     }
 }
@@ -73,12 +88,23 @@ fn not_checked() {
 /// Lets go what may, now and at each change. The server is asked about only once that is certain, so
 /// that the start of the process or a change of network does not start a chapter that cannot go on.
 async fn let_go(shared: &Arc<Shared>, mut causes: Causes) {
-    let mut open = Some(());
-    while open.is_some() {
+    let mut woke = Some(Woke::Other);
+    while let Some(cause) = woke {
+        lift(shared, &cause);
         let server = shared.gear.reach.settled().await;
+        let gated_at = Instant::now();
         let held = Arc::clone(shared);
-        let gated = spawn_blocking(move || held.gate_held(server)).await;
+        let gated = spawn_blocking(move || held.gate_held((server, gated_at))).await;
         gated.unwrap_or_else(|cause| tracing::error!(%cause, "the held chapters were not gated"));
-        open = causes.changed().await;
+        woke = causes.changed((shared, gated_at)).await;
+    }
+}
+
+/// A server that went away or came back lifts the pauses: a chapter that failed as it went may have
+/// been paused for it.
+fn lift(shared: &Shared, cause: &Woke) {
+    match cause {
+        Woke::Server => shared.pauses.lift(),
+        Woke::Other => (),
     }
 }
