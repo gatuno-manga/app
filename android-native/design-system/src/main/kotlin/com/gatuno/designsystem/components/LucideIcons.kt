@@ -11,8 +11,10 @@ import androidx.compose.ui.unit.dp
 private const val VIEWPORT = 24f
 private const val STROKE = 2f
 
-// The icon is tinted by its host, so the paint colour is unspecified.
-private val Ink = SolidColor(Color.Unspecified)
+// The tint of the host replaces this colour but keeps its alpha, so it must be opaque: a path painted
+// with an unspecified colour is transparent, and the icon does not show on a device.
+@Suppress("HardcodedColor")
+private val Ink = SolidColor(Color.Black)
 
 private fun lucide(
     name: String,
@@ -116,3 +118,19 @@ internal val FileTextIcon: ImageVector =
         "M16 13H8",
         "M16 17H8",
     )
+
+/** Lucide `user` (ISC), for a guest and for a user with no photo. */
+internal val UserIcon: ImageVector =
+    lucide(
+        "User",
+        "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2",
+        "M16 7a4 4 0 1 1-8 0a4 4 0 0 1 8 0z",
+    )
+
+/** Lucide `plus` (ISC), for an action that adds or asks for something. */
+internal val PlusIcon: ImageVector = lucide("Plus", "M5 12h14", "M12 5v14")
+
+/** The Lucide glyphs a feature gives to a button of the design system. */
+object ActionIcons {
+    val Add: ImageVector get() = PlusIcon
+}

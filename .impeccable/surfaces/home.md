@@ -132,7 +132,7 @@ Medium and expanded, page "05 · Telas Tablet (App)", section `2084:15226`:
 
 ### Copy (string resources)
 
-Existing keys are in `android-native/features/home/src/main/res/values*/strings.xml`, `.../design-system/src/main/res/values*/` (`offline_*`, `error_retry`, `common_image_unavailable`) and `.../features/book-requests/` (the v0.4.1 texts). **New** rows have no key yet; #442 adds them.
+Existing keys are in `android-native/features/home/src/main/res/values*/strings.xml`, `.../design-system/src/main/res/values*/` (`offline_*`, `error_retry`, `common_image_unavailable`) and `.../features/book-requests/` (the v0.4.1 texts). The rows from `home_home_refresh_failed` on, `home_home_view_all_of` and `home_home_cta_button` were added by #442.
 
 | Key | English | Portuguese |
 |---|---|---|
@@ -141,19 +141,20 @@ Existing keys are in `android-native/features/home/src/main/res/values*/strings.
 | `home_home_latest_updates_title` | Latest Updates | Atualizações Recentes |
 | `home_home_recently_added_title` | New on Gatuno | Novidades no Gatuno |
 | `home_home_view_all` | View all | Ver tudo |
+| `home_home_view_all_of` (not drawn, TalkBack, `HOME-A3`) | View all, %1$s | Ver tudo, %1$s |
 | `home_home_cta_title` | Can't find what you're looking for? | Não encontrou o que procura? |
 | `home_home_cta_description` | Request a new book to be added to our collection. We'll review it as soon as possible. | Solicite a adição de um novo livro ao nosso acervo. Avaliaremos o mais breve possível. |
-| `book_requests_book_requests_title` (signed in), `home_home_cta_sign_in_button` (guest) | Book Requests, Sign In to Request | Pedidos de Livros, Faça Login para Solicitar |
+| `home_home_cta_button` (signed in), `home_home_cta_sign_in_button` (guest) | Book Requests, Sign In to Request | Pedidos de Livros, Faça Login para Solicitar |
 | `home_home_cta_offline_note` | Available when you're back online. | Disponível quando você estiver online de novo. |
 | `offline_banner_message` | Offline: showing saved data | Offline: mostrando dados salvos |
 | `offline_empty_title`, `offline_empty_message` | You're offline; This isn't saved on this device yet. It loads once the server is reachable again. | Você está offline; Isto ainda não está salvo neste aparelho. Vai carregar quando o servidor voltar a responder. |
 | `error_retry` | Retry | Tentar novamente |
 | `common_image_unavailable` | Image unavailable | Imagem indisponível |
-| **New**: a row whose refresh failed | Could not refresh this list. | Não foi possível atualizar esta lista. |
-| **New**: empty, the server has no book | There are no books on this server yet. | Ainda não há livros neste servidor. |
-| **New**: error, nothing to show | Could not load the books. | Não foi possível carregar os livros. |
-| **New** (not drawn, TalkBack, `HOME-G5`): a slide, before its title | Featured, %1$d of %2$d | Destaque, %1$d de %2$d |
-| **New** (not drawn, TalkBack, `HOME-G5`): the indicator | Slide %1$d of %2$d | Slide %1$d de %2$d |
+| `home_home_refresh_failed` | Could not refresh this list. | Não foi possível atualizar esta lista. |
+| `home_home_empty` | There are no books on this server yet. | Ainda não há livros neste servidor. |
+| `home_home_load_failed` | Could not load the books. | Não foi possível carregar os livros. |
+| `home_home_featured_slide` (not drawn, TalkBack, `HOME-G5`: position, count, title) | Featured, %1$d of %2$d, %3$s | Destaque, %1$d de %2$d, %3$s |
+| `home_home_indicator` (not drawn, TalkBack, `HOME-G5`) | Slide %1$d of %2$d | Slide %1$d de %2$d |
 
 At 358 dp the failed refresh message takes two lines beside its action and one line from medium up; "Atualizações Recentes" takes one line in `Título/3` and two in `Título/2`, which is why compact uses `Título/3`.
 

@@ -1,4 +1,4 @@
-package com.gatuno.features.library.components.atoms
+package com.gatuno.designsystem.components.atoms
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -23,12 +23,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.ImageResource
 import com.gatuno.core.ffi.ProfileSummary
-import com.gatuno.designsystem.components.atoms.AppImage
-import com.gatuno.designsystem.components.atoms.AvatarSize
-import com.gatuno.designsystem.components.atoms.ImageStyle
+import com.gatuno.designsystem.R
+import com.gatuno.designsystem.components.UserIcon
 import com.gatuno.designsystem.theme.LocalGatunoColors
-import com.gatuno.features.library.R
-import com.gatuno.features.library.components.UserIcon
 
 private val TargetSize = 48.dp
 private val AvatarSide = 24.dp
@@ -38,10 +35,11 @@ private val FallbackIconSize = 12.dp
  * The profile slot at the end of the top bar (`Core/Atom/Avatar/Perfil`, 24 dp): the photo of the
  * user, the user icon on a tinted circle when there is none, the bare icon for a guest, or a
  * neutral circle while [profile] is null. The button carries the name, so the picture has none.
+ * It draws what it is given: the tab root that holds it watches the summary and opens the settings.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun ProfileAction(
+fun ProfileAction(
     profile: ProfileSummary?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -62,11 +60,11 @@ internal fun ProfileAction(
 @Composable
 private fun labelOf(profile: ProfileSummary?): String =
     when (profile) {
-        ProfileSummary.Guest -> stringResource(R.string.library_library_sign_in)
+        ProfileSummary.Guest -> stringResource(R.string.common_sign_in)
         is ProfileSummary.SignedIn ->
-            profile.displayName?.let { stringResource(R.string.library_library_profile_named, it) }
-                ?: stringResource(R.string.library_library_profile)
-        null -> stringResource(R.string.library_library_profile)
+            profile.displayName?.let { stringResource(R.string.common_profile_named, it) }
+                ?: stringResource(R.string.common_profile)
+        null -> stringResource(R.string.common_profile)
     }
 
 @Composable
