@@ -45,12 +45,6 @@ internal data class ShellStacks(
     /** The stack of the tab that is selected. */
     fun current(): NavHostController = tabs[selected.intValue]
 
-    /**
-     * Whether the tabs have their stacks. An Activity recreated under a screen outside the tabs has
-     * not composed them yet, and a controller with no graph cannot navigate.
-     */
-    fun tabsReady(): Boolean = of(current()).isNotEmpty()
-
     /** The entry the user is looking at: the top of the root outside the tabs, else of the selected tab. */
     fun shown(): NavBackStackEntry? {
         val top = of(root).lastOrNull()
