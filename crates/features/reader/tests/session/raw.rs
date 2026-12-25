@@ -38,8 +38,21 @@ pub struct Raw {
     pub sent: Arc<Notify>,
 }
 
+/// `first` with the header that says what the server does: one answer per connection. Without it
+/// the client keeps the connection of its start probe, and a request sent on it as the server
+/// closes it fails.
+fn one_answer(first: &[u8]) -> Vec<u8> {
+    let status = first
+        .iter()
+        .position(|byte| *byte == b'\n')
+        .expect("status");
+    let (line, rest) = first.split_at(status.saturating_add(1));
+    [line, b"connection: close\r\n", rest].concat()
+}
+
 /// Starts a server that answers every connection with `script`.
-pub async fn serve(script: Script) -> Raw {
+pub async fn serve(mut script: Script) -> Raw {
+    script.first = one_answer(&script.first);
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("port");
     let address = format!("http://{}", listener.local_addr().expect("address"));
     let heads: Arc<Mutex<Vec<String>>> = Arc::default();

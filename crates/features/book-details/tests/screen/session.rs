@@ -5,7 +5,7 @@ use gatuno_book_details::domain::{Failure, Reading, State};
 use gatuno_core::ErrorCode;
 
 use super::common::{
-    akira, alive_tasks, chapter, idle, loaded, rig_signed_in, run, same, save, until, watch_ended,
+    akira, chapter, idle, loaded, only_client_tasks, rig_signed_in, run, same, save, until,
 };
 
 #[test]
@@ -17,7 +17,6 @@ async fn sign_out_run() {
     let rig = rig_signed_in().await;
     let screen = rig.details.open(akira());
     loaded(&screen).await;
-    let running = alive_tasks();
     let _detached = rig.session.detach();
     let ended = until(&screen, |state| matches!(state, State::Failed(_))).await;
     same(
@@ -29,7 +28,7 @@ async fn sign_out_run() {
     screen.retry();
     idle().await;
     same(screen.state(), ended);
-    watch_ended(running).await;
+    only_client_tasks().await;
 }
 
 #[test]
