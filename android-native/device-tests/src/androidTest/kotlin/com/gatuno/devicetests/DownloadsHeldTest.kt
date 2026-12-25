@@ -68,7 +68,7 @@ class DownloadsHeldTest {
 
         api.start()
 
-        device.awaitFinished(chapters = 1, seconds = DownloadsDevice.RETRY_SECONDS)
+        device.awaitFinishedByWork(chapters = 1, seconds = DownloadsDevice.RETRY_SECONDS)
         device.awaitImages(book, 3)
     }
 
@@ -81,7 +81,7 @@ class DownloadsHeldTest {
 
         device.network.use(Bearer.WIFI)
 
-        device.awaitFinished(chapters = 1)
+        device.awaitFinishedByWork(chapters = 1)
         device.awaitImages(book, 3)
     }
 
@@ -111,12 +111,12 @@ class DownloadsHeldTest {
         val mark = app.mark()
 
         device.network.use(Bearer.WIFI)
-        device.await(true) { "Worker result RETRY for Work" in app.systemLogSince(mark) }
+        device.awaitWork(true) { "Worker result RETRY for Work" in app.systemLogSince(mark) }
 
         app.runInData("rm $STORE")
         app.runInData("mv $STORE.away $STORE")
         killProcess()
-        device.awaitFinished(chapters = 1, seconds = DownloadsDevice.RETRY_SECONDS)
+        device.awaitFinishedByWork(chapters = 1, seconds = DownloadsDevice.RETRY_SECONDS)
         device.awaitImages(book, 3)
     }
 
@@ -152,7 +152,7 @@ class DownloadsHeldTest {
 
         device.network.use(Bearer.WIFI)
 
-        device.awaitFinished(chapters = 1)
+        device.awaitFinishedByWork(chapters = 1)
         device.awaitImages(book, 3)
     }
 

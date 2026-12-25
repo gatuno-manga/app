@@ -67,6 +67,12 @@ internal class InstalledApp(
         shell("am stack remove ${requireNotNull(task) { "the app has no task" }}")
     }
 
+    /** Asks the system to run the works of the app whose constraints and delay are all met now. */
+    fun runDueWorks() {
+        val jobs = Regex("JOB $WORK_NAMESPACE:u0a\\d+/(\\d+): ").findAll(shell("dumpsys jobscheduler $APP"))
+        for (job in jobs) shell("cmd jobscheduler run -s -n $WORK_NAMESPACE $APP ${job.groupValues[1]}")
+    }
+
     /** The process, or null while there is none. */
     fun pid(): String? = shell("pidof $APP").trim().ifEmpty { null }
 
@@ -153,5 +159,8 @@ internal class InstalledApp(
     private companion object {
         const val POST_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
         const val HEX = 16
+
+        /** Where WorkManager keeps its jobs. */
+        const val WORK_NAMESPACE = "androidx.work.systemjobscheduler"
     }
 }

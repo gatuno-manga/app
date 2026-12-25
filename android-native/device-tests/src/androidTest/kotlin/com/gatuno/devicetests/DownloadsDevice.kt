@@ -47,6 +47,20 @@ internal class DownloadsDevice : ExternalResource() {
         assertEquals("after waiting $seconds s", expected, last)
     }
 
+    /**
+     * [await] for what a work of the closed app does. The system may leave a work that is due waiting
+     * for others for up to half an hour, so while the app has no process each look asks it to run the
+     * works whose constraints and delay are all met, and no other.
+     */
+    fun <T> awaitWork(
+        expected: T,
+        seconds: Long = WAIT_SECONDS,
+        read: () -> T,
+    ) = await(expected, seconds) {
+        if (app.pid() == null) app.runDueWorks()
+        read()
+    }
+
     fun awaitRunning(
         finished: Int,
         planned: Int,
@@ -64,10 +78,18 @@ internal class DownloadsDevice : ExternalResource() {
     fun awaitFinished(
         chapters: Int,
         seconds: Long = WAIT_SECONDS,
-    ) {
+    ) = await(finished(chapters), seconds) { app.notifications() }
+
+    /** [awaitFinished] for a run that a work of the closed app starts; see [awaitWork]. */
+    fun awaitFinishedByWork(
+        chapters: Int,
+        seconds: Long = WAIT_SECONDS,
+    ) = awaitWork(finished(chapters), seconds) { app.notifications() }
+
+    private fun finished(chapters: Int): List<Shown> {
         val title = app.string("app_downloads_notification_complete_title")
         val text = app.string("app_downloads_notification_complete_body", chapters)
-        await(listOf(Shown(title, text)), seconds) { app.notifications() }
+        return listOf(Shown(title, text))
     }
 
     /** Waits until [service] alone is in the foreground, typed `dataSync`. */
@@ -107,7 +129,7 @@ internal class DownloadsDevice : ExternalResource() {
         /** Under the 30 s backoff of WorkManager: work that waits for a retry fails the test. */
         const val WAIT_SECONDS = 25L
 
-        /** For work that waits for the first retry of WorkManager, which the system may run some seconds late. */
+        /** For work that waits for the first retry of WorkManager, whose alarm may be 22 s late. */
         const val RETRY_SECONDS = 90L
         private const val NANOS = 1_000_000_000L
         private const val POLL_MILLIS = 250L
