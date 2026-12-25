@@ -9,10 +9,11 @@ use gatuno_browse::domain::{
     Failure, FilterEdit, Load, More, Notice, Opening, Options, Pick, SensitiveClass, Source, State,
 };
 use gatuno_content::{BookType, PublicationOperator};
+use gatuno_core::ErrorCode;
 use gatuno_http::Reachability;
 use gatuno_testkit::wiremock::matchers::{method, path, query_param};
 use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
-use gatuno_testkit::{FakeSecretStore, HttpMock, RefusedPort};
+use gatuno_testkit::{FakeSecretStore, HttpMock, RefusedPort, SilentPort};
 use serde_json::{Value, json};
 
 use crate::common::{label_id, titles};
@@ -181,6 +182,58 @@ fn nothing_saved_loads_by_itself_when_the_server_comes() {
         let state = until(&screen, |state| !state.books.is_empty()).await;
         assert_eq!((state.source, state.notice), (Some(Source::Server), None));
         assert_eq!(api.request_count("/books").await, 1);
+    });
+}
+
+/// A server whose page 2 takes longer than a request waits, while its health endpoint answers.
+#[test]
+fn a_slow_page_of_a_server_that_is_there_fails_alone_and_does_not_pause_the_list() {
+    real(async {
+        let api = HttpMock::start().await;
+        let slow = ResponseTemplate::new(200).set_delay(Duration::from_secs(5));
+        let second = Mock::given(method("GET"))
+            .and(path("/books"))
+            .and(query_param("page", "2"));
+        let late = second.respond_with(slow).up_to_n_times(1);
+        late.mount(api.server()).await;
+        serve_books(&api).await;
+        let rig = Rig::on(&api.uri());
+        let screen = rig.browse.open(Opening::default());
+        until(&screen, is_ready).await;
+        screen.load_more();
+        // The books of page 1 are saved, so `content` has an answer from this device.
+        let failed = Load::AppendFailed(Failure::Code(ErrorCode::Transient));
+        let state = until(&screen, |state| state.load == failed).await;
+        let kept = (state.books.len(), state.total, state.source, state.notice);
+        assert_eq!(kept, (3, 23, Some(Source::Server), None));
+        // Longer than the probe the timeout started and the stable period together.
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        assert_eq!(screen.state(), state);
+        assert_eq!(rig.http.reachability().current(), Reachability::Reachable);
+        assert_eq!(api.request_count("/books").await, 2, "nothing repeats it");
+        screen.retry();
+        until(&screen, |state| state.books.len() == 4).await;
+    });
+}
+
+/// A list saved on this device, on a server that drops connections until it is back.
+#[test]
+fn a_silent_server_shows_the_saved_books_and_the_list_reloads_once_when_it_is_back() {
+    real(async {
+        let api = serve_on(RefusedPort::bind().expect("port")).await;
+        let kept = Kept::new();
+        let start = |uri: &str| Rig::over(uri, &kept, Arc::new(FakeSecretStore::new()));
+        let first = start(&api.uri());
+        until(&first.browse.open(Opening::default()), is_ready).await;
+        let port = SilentPort::deaf(RefusedPort::bind().expect("port")).expect("silent");
+        let rig = start(&port.uri());
+        let screen = rig.browse.open(Opening::default());
+        let saved = notice(&screen, Notice::EndOfSaved).await;
+        assert_eq!((saved.books.len(), saved.total), (3, 3));
+        let back = serve_on(port.release().expect("port")).await;
+        let fresh = until(&screen, |state| state.source == Some(Source::Server)).await;
+        assert_eq!((fresh.total, fresh.notice), (23, None));
+        assert_eq!(back.request_count("/books").await, 1);
     });
 }
 

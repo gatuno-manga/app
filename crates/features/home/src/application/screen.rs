@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gatuno_content::SensitiveContent;
+use gatuno_core::Ask;
 use gatuno_progress::UserKey;
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, watch};
@@ -75,7 +76,7 @@ impl Screen {
         let state: Shared = Arc::new(watch::Sender::new(State::first(first)));
         let (feeds, inboxes) = Feeds::channels();
         let tasks = Parts::of(ports, &state, &feeds).spawn(runtime, inboxes);
-        feeds.send(Trigger::Refresh);
+        feeds.send(Trigger::Refresh(Ask::Saved));
         Self {
             state,
             feeds,
@@ -98,15 +99,16 @@ impl Screen {
     }
 
     /// The reload command: loads every section again, silently, unless a load in flight already
-    /// read the server. After the close it does nothing.
+    /// read the server. It asks the server also while that is known to be away. After the close it
+    /// does nothing.
     pub fn reload(&self) {
-        self.feeds.send(Trigger::Refresh);
+        self.feeds.send(Trigger::Refresh(Ask::Server));
     }
 
     /// The Retry command (`HOME-G3`, `HOME-O2`): loads again the sections whose last load
     /// failed, or that have nothing because the server did not answer. They say
-    /// [`Retry::Running`](crate::domain::Retry::Running) while the load runs. The first request of
-    /// the load is the probe of the server, so while it does not answer nothing else changes.
+    /// [`Retry::Running`](crate::domain::Retry::Running) while the load runs. It asks the server
+    /// also while that is known to be away; while it does not answer nothing else changes.
     /// After the close it does nothing.
     pub fn retry(&self) {
         let (lists, continuing) = failed_groups(&self.state.borrow());
@@ -117,7 +119,7 @@ impl Screen {
         wanted
             .into_iter()
             .flatten()
-            .for_each(|feed| feed.send(Trigger::Refresh));
+            .for_each(|feed| feed.send(Trigger::Refresh(Ask::Server)));
     }
 
     /// Closes the object: ends the loads and the watches of `session`, `http`, `content` and
@@ -218,9 +220,10 @@ struct Hooks {
 }
 
 impl Hooks {
-    /// `HOME-C12`, `HOME-O4`: the server answers again.
+    /// `HOME-C12`, `HOME-O4`: the server answers again. When it is found away, the books that
+    /// stayed for want of an answer are the offline ones, which the banner tells.
     fn reached(&self, reach: Reach) {
-        refresh_on(reach, &self.feeds);
+        turned(reach, self);
     }
 
     /// `HOME-C8`: another user, or none. What continue reading held belongs to the one before,
@@ -242,9 +245,11 @@ impl Hooks {
     }
 }
 
-fn refresh_on(reach: Reach, feeds: &Feeds) {
+fn turned(reach: Reach, hooks: &Hooks) {
     if reach == Reach::Reachable {
-        feeds.send(Trigger::Refresh);
+        hooks.feeds.send(Trigger::Refresh(Ask::Saved));
+    } else {
+        hooks.state.send_if_modified(State::go_offline);
     }
 }
 

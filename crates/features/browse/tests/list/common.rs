@@ -18,7 +18,7 @@ use gatuno_content::{
     LabelRepository, ListQuery, Loaded, Named, Order, OrderBy, Origin, Relations, Repositories,
     SensitiveContent,
 };
-use gatuno_core::{BookId, Generation, RequestScope, UserId};
+use gatuno_core::{Ask, BookId, Generation, RequestScope, UserId};
 use gatuno_preferences::Settings;
 use gatuno_store::Migrations;
 use gatuno_testkit::time::advance;
@@ -57,6 +57,7 @@ fn book(number: u32, classes: &[&str]) -> Book {
 #[derive(Debug)]
 pub struct FakeServer {
     seen: Mutex<Vec<ListQuery>>,
+    asks: Mutex<Vec<Ask>>,
     slow: Mutex<Vec<(String, Duration)>>,
     failure: Mutex<Option<(u32, ContentError)>>,
     origin: Mutex<Origin>,
@@ -69,6 +70,7 @@ impl FakeServer {
     const fn new() -> Self {
         Self {
             seen: Mutex::new(Vec::new()),
+            asks: Mutex::new(Vec::new()),
             slow: Mutex::new(Vec::new()),
             failure: Mutex::new(None),
             origin: Mutex::new(Origin::Server),
@@ -85,6 +87,11 @@ impl FakeServer {
     /// The pages asked for so far.
     pub fn pages(&self) -> Vec<u32> {
         self.requests().iter().map(|query| query.page).collect()
+    }
+
+    /// How far each request went for an answer of the server.
+    pub fn asks(&self) -> Vec<Ask> {
+        locked(&self.asks).clone()
     }
 
     /// An answer to a search for `text` takes `by` to come.
@@ -186,14 +193,17 @@ impl BookRepository for FakeServer {
     fn list<'port>(
         &'port self,
         query: &'port ListQuery,
+        ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<BookPage>, ContentError>> {
         locked(&self.seen).push(query.clone());
+        locked(&self.asks).push(ask);
         Box::pin(self.serve(query))
     }
 
     fn details<'port>(
         &'port self,
         _book: &'port BookId,
+        _: Ask,
     ) -> PortFuture<'port, Result<Loaded<Book>, ContentError>> {
         Box::pin(std::future::ready(Err(ContentError::Offline)))
     }
@@ -211,6 +221,7 @@ impl ChapterRepository for Unused {
     fn list<'port>(
         &'port self,
         _query: &'port gatuno_content::ChapterQuery,
+        _: Ask,
     ) -> PortFuture<'port, Result<Loaded<gatuno_content::ChapterPage>, ContentError>> {
         Box::pin(std::future::ready(Err(ContentError::Offline)))
     }
@@ -218,6 +229,7 @@ impl ChapterRepository for Unused {
     fn manifest<'port>(
         &'port self,
         _chapter: &'port gatuno_core::ChapterId,
+        _: Ask,
     ) -> PortFuture<'port, Result<Loaded<gatuno_content::Manifest>, ContentError>> {
         Box::pin(std::future::ready(Err(ContentError::Offline)))
     }

@@ -8,7 +8,7 @@
 use std::future::pending;
 use std::sync::Arc;
 
-use gatuno_core::{ErrorCode, RequestScope, UserId};
+use gatuno_core::{Ask, ErrorCode, RequestScope, UserId};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
@@ -16,7 +16,8 @@ use tokio::task::JoinHandle;
 use crate::application::Ports;
 use crate::application::hub::{Order, Orders};
 use crate::domain::{
-    Failure, ListState, Load, Mark, More, Page, PortFuture, UserChanges, is_whole_list,
+    Failure, ListState, Load, Mark, More, Page, PortFuture, Returns, Source, UserChanges,
+    is_whole_list,
 };
 
 /// One requests list screen. Dropping it closes it.
@@ -35,7 +36,8 @@ impl ListScreen {
         ports.hub.join(orders.clone());
         // Subscribed before the task reads the scope, so no change between the two is missed.
         let changes = ports.accounts.watch();
-        let task = runtime.spawn(keep(ports.clone(), sender, (inbox, changes)));
+        let sources = (inbox, changes, ports.server.returns());
+        let task = runtime.spawn(keep(ports.clone(), sender, sources));
         Self {
             state,
             orders,
@@ -65,7 +67,8 @@ impl ListScreen {
     }
 
     /// The refresh command (`REQ-C2`): loads again from page 1 and keeps what is shown until the
-    /// answer. A first page in flight is joined. After the close it does nothing.
+    /// answer. It asks the server also while that is known to be away. A first page in flight is
+    /// joined. After the close it does nothing.
     pub fn refresh(&self) {
         self.order(Order::Refresh);
     }
@@ -99,6 +102,8 @@ struct Asked {
     scope: RequestScope,
     number: u32,
     since: Mark,
+    /// [`List::returns`] when it was asked for.
+    returns: u32,
     answer: PortFuture<'static, Result<Page, Failure>>,
 }
 
@@ -110,6 +115,8 @@ struct List {
     scope: RequestScope,
     /// The next page to ask for.
     next: u32,
+    /// Counts how often the server came back.
+    returns: u32,
     asked: Option<Asked>,
 }
 
@@ -118,9 +125,15 @@ enum Event {
     Session(Option<UserId>),
     Order(Option<Order>),
     Answer(Result<Page, Failure>),
+    /// The server answers again.
+    Returned,
 }
 
-type Sources = (mpsc::UnboundedReceiver<Order>, Box<dyn UserChanges>);
+type Sources = (
+    mpsc::UnboundedReceiver<Order>,
+    Box<dyn UserChanges>,
+    Box<dyn Returns>,
+);
 
 async fn keep(ports: Ports, state: watch::Sender<ListState>, mut sources: Sources) {
     let mut list = List {
@@ -128,6 +141,7 @@ async fn keep(ports: Ports, state: watch::Sender<ListState>, mut sources: Source
         ports,
         state,
         next: 1,
+        returns: 0,
         asked: None,
     };
     start_over(&mut list);
@@ -137,11 +151,12 @@ async fn keep(ports: Ports, state: watch::Sender<ListState>, mut sources: Source
 }
 
 /// The next event; `None` when no command can come any more.
-async fn next_event(list: &mut List, (inbox, changes): &mut Sources) -> Option<Event> {
+async fn next_event(list: &mut List, (inbox, changes, returns): &mut Sources) -> Option<Event> {
     let event = tokio::select! {
         biased;
         user = changes.next() => Event::Session(user),
         order = inbox.recv() => Event::Order(order),
+        () = returns.next() => Event::Returned,
         answer = answer_of(&mut list.asked) => Event::Answer(answer),
     };
     (!matches!(event, Event::Order(None))).then_some(event)
@@ -160,6 +175,7 @@ fn handle(list: &mut List, event: Event) {
         Event::Order(Some(order)) => obey(list, order),
         Event::Order(None) => {}
         Event::Answer(answer) => settle(list, answer),
+        Event::Returned => returned(list),
     }
 }
 
@@ -174,10 +190,10 @@ fn obey(list: &mut List, order: Order) {
             ask_next(list);
         }
         (Order::Retry, Load::Failed(_) | Load::Ready(More::Unknown)) | (Order::Reload, _) => {
-            refresh(list);
+            refresh(list, Ask::Server);
         }
         (Order::Refresh, load) if !matches!(load, Load::Loading | Load::Refreshing) => {
-            refresh(list);
+            refresh(list, Ask::Server);
         }
         _ => {}
     }
@@ -186,8 +202,38 @@ fn obey(list: &mut List, order: Order) {
 /// A creation worked, so the server answers again: a list that failed loads with it.
 fn reload_failed(list: &mut List, load: Load) {
     if matches!(load, Load::Failed(_)) {
-        refresh(list);
+        refresh(list, Ask::Server);
     }
+}
+
+/// The server answers again: what came without it is asked for once more. A request in flight is
+/// judged when it ends.
+fn returned(list: &mut List) {
+    list.returns = list.returns.saturating_add(1);
+    if list.asked.is_none() {
+        repeat(list);
+    }
+}
+
+fn repeat(list: &mut List) {
+    let (load, source) = {
+        let state = list.state.borrow();
+        (state.load, state.source)
+    };
+    match load {
+        Load::MoreFailed(failure) if is_silence(failure) => ask_next(list),
+        Load::Failed(failure) if is_silence(failure) => refresh(list, Ask::Saved),
+        Load::Ready(_) if source == Some(Source::Saved) => refresh(list, Ask::Saved),
+        _ => {}
+    }
+}
+
+/// Whether the server gave no answer. An error of it is left to Retry.
+const fn is_silence(failure: Failure) -> bool {
+    matches!(
+        failure,
+        Failure::Offline | Failure::Code(ErrorCode::Transient)
+    )
 }
 
 /// Publishes the answer of the page in flight, unless the session it was asked under is over.
@@ -205,6 +251,9 @@ fn settle(list: &mut List, answer: Result<Page, Failure>) {
         Ok(page) => accept(list, &asked, page),
         Err(failure) => reject(list, asked.number, failure),
     }
+    if asked.returns != list.returns {
+        repeat(list);
+    }
 }
 
 /// Shows nothing and loads page 1 for the user of the scope. A guest has no requests to ask for:
@@ -213,7 +262,7 @@ fn start_over(list: &mut List) {
     list.asked = None;
     list.state.send_replace(ListState::loading());
     if list.scope.user_id().is_some() {
-        ask(list, 1);
+        ask(list, (1, Ask::Saved));
     } else {
         reject(list, 1, Failure::Code(ErrorCode::Unauthorized));
     }
@@ -236,28 +285,29 @@ fn follow_session(list: &mut List, user: Option<&UserId>) {
 }
 
 /// Loads page 1 again and keeps what is shown until the answer.
-fn refresh(list: &mut List) {
+fn refresh(list: &mut List, wanted: Ask) {
     if list.scope.user_id().is_some() {
         list.state.send_modify(ListState::refreshing);
-        ask(list, 1);
+        ask(list, (1, wanted));
     }
 }
 
 fn ask_next(list: &mut List) {
     list.state
         .send_modify(|state| state.load = Load::LoadingMore);
-    ask(list, list.next);
+    ask(list, (list.next, Ask::Saved));
 }
 
 /// Asks for a page, dropping the request in flight.
-fn ask(list: &mut List, number: u32) {
+fn ask(list: &mut List, (number, wanted): (u32, Ask)) {
     let since = list.ports.hub.journal.mark();
     let (requests, scope) = (Arc::clone(&list.ports.requests), list.scope.clone());
     list.asked = Some(Asked {
         scope: scope.clone(),
         number,
         since,
-        answer: Box::pin(async move { requests.page(&scope, (number, since)).await }),
+        returns: list.returns,
+        answer: Box::pin(async move { requests.page(&scope, (number, since, wanted)).await }),
     });
 }
 

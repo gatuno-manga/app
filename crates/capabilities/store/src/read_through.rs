@@ -1,11 +1,15 @@
-//! The read-through helper: network first, the cache when offline (#374).
+//! The read-through helper: network first, the cache when the server does not answer (#374).
 //!
 //! The caller supplies the fetch, the cache read and the cache write, so the helper holds no
-//! table and needs no edge to `gatuno-http`.
+//! table and needs no edge to `gatuno-http`: it knows the server as a [`ServerPresence`].
+//!
+//! "Does not answer" is decided here and nowhere else (#829). A request that timed out keeps its
+//! own code, [`ErrorCode::Transient`], because a write that timed out may have reached the server;
+//! only a read can fall back.
 
 use std::future::Future;
 
-use gatuno_core::ErrorCode;
+use gatuno_core::{Ask, ErrorCode, ServerPresence};
 use thiserror::Error;
 
 use crate::StoreError;
@@ -28,7 +32,7 @@ impl HasErrorCode for ErrorCode {
 pub enum Source {
     /// Fetched from the server just now.
     Network,
-    /// Read from the cache because the server could not be reached.
+    /// Read from the cache because the server did not answer, or is known to be away.
     Cache,
 }
 
@@ -55,42 +59,86 @@ pub enum CacheWrite {
 /// Why [`read_through`] returned no value.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ReadError<E> {
-    /// Offline, and nothing is cached to answer from (the typed offline error,
+    /// The server is away, and nothing is cached to answer from (the typed offline error,
     /// [`ErrorCode::Offline`]).
     #[error("offline and nothing is cached")]
     Offline,
-    /// The fetch failed for another reason. It is returned as it came, never replaced by
-    /// cached data.
+    /// The fetch failed for another reason, returned as it came: the server answered with an
+    /// error, or it is there and this one request timed out with nothing cached.
     #[error("the fetch failed")]
     Failed(E),
 }
 
-/// Fetches, and falls back to the cache only when the fetch fails as offline.
+/// Fetches, and falls back to the cache when the server does not answer.
 ///
-/// A successful fetch is written with `write_cache`; a failed write does not lose the value
-/// (see [`Read::cache`]). No failure path writes. A failing `read_cache` while
-/// offline counts as nothing cached.
+/// - While `server` is known to be away and `ask` is [`Ask::Saved`], a cached value is the answer
+///   at once, with no fetch. With nothing cached the fetch runs all the same: the server may be
+///   back.
+/// - A fetch that could not connect or timed out ([`ErrorCode::Offline`],
+///   [`ErrorCode::Transient`]) is answered from the cache.
+/// - With nothing cached a timeout says little: one slow route times out too. So the helper waits
+///   for the server to be checked ([`ServerPresence::confirm_away`]) and answers
+///   [`ReadError::Offline`] only when it is away.
+/// - Any other failure is returned as it came: the server answered, and old data would hide it.
+///
+/// A successful fetch is written with the second function of `cache`; a failed write does not lose
+/// the value (see [`Read::cache`]). No failure path writes. A cache that cannot be read counts as
+/// nothing cached.
 ///
 /// # Errors
 ///
-/// [`ReadError::Offline`] when offline with nothing cached; [`ReadError::Failed`] with the
-/// fetch error for any other failure.
-pub async fn read_through<T, E, F, Fut, R, W>(
+/// [`ReadError::Offline`] when the server is away with nothing cached; [`ReadError::Failed`] with
+/// the fetch error for any other failure.
+pub async fn read_through<S, T, E, F, Fut, R, W>(
+    (server, ask): (&S, Ask),
     fetch: F,
-    read_cache: R,
-    write_cache: W,
+    (read_cache, write_cache): (R, W),
 ) -> Result<Read<T>, ReadError<E>>
 where
+    S: ServerPresence,
     E: HasErrorCode,
     F: FnOnce() -> Fut,
     Fut: Future<Output = Result<T, E>>,
-    R: FnOnce() -> Result<Option<T>, StoreError>,
+    R: Fn() -> Result<Option<T>, StoreError>,
     W: FnOnce(&T) -> Result<(), StoreError>,
 {
-    match fetch().await {
-        Ok(value) => Ok(fresh(value, write_cache)),
-        Err(error) if error.error_code() == ErrorCode::Offline => from_cache(read_cache),
-        Err(error) => Err(ReadError::Failed(error)),
+    if ask == Ask::Saved
+        && server.is_away()
+        && let Some(saved) = cached(&read_cache)
+    {
+        return Ok(saved);
+    }
+    let error = match fetch().await {
+        Ok(value) => return Ok(fresh(value, write_cache)),
+        Err(error) => error,
+    };
+    if !is_silence(error.error_code()) {
+        return Err(ReadError::Failed(error));
+    }
+    let saved = (ask != Ask::ServerOnly)
+        .then(|| cached(&read_cache))
+        .flatten();
+    match saved {
+        Some(saved) => Ok(saved),
+        None => Err(missed(server, error).await),
+    }
+}
+
+/// Whether a failed fetch got no answer from the server.
+const fn is_silence(code: ErrorCode) -> bool {
+    matches!(code, ErrorCode::Offline | ErrorCode::Transient)
+}
+
+/// Why there is no value when the server gave no answer and nothing is cached.
+async fn missed<S, E>(server: &S, error: E) -> ReadError<E>
+where
+    S: ServerPresence,
+    E: HasErrorCode,
+{
+    if error.error_code() == ErrorCode::Offline || server.confirm_away().await {
+        ReadError::Offline
+    } else {
+        ReadError::Failed(error)
     }
 }
 
@@ -106,16 +154,14 @@ where
     }
 }
 
-fn from_cache<T, E, R>(read_cache: R) -> Result<Read<T>, ReadError<E>>
+fn cached<T, R>(read_cache: &R) -> Option<Read<T>>
 where
-    R: FnOnce() -> Result<Option<T>, StoreError>,
+    R: Fn() -> Result<Option<T>, StoreError>,
 {
-    match read_cache() {
-        Ok(Some(value)) => Ok(Read {
-            value,
-            source: Source::Cache,
-            cache: CacheWrite::Done,
-        }),
-        Ok(None) | Err(_) => Err(ReadError::Offline),
-    }
+    let value = read_cache().ok().flatten()?;
+    Some(Read {
+        value,
+        source: Source::Cache,
+        cache: CacheWrite::Done,
+    })
 }

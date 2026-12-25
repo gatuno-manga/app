@@ -46,7 +46,7 @@ pub use session::signed_in_session;
 pub use sqlite::TempSqlite;
 pub use store::in_memory_store;
 pub use table_check::{check_sets_against_table, declared};
-pub use tcp::{FixedReplyListener, RefusedPort};
+pub use tcp::{FixedReplyListener, RefusedPort, SilentPort};
 pub use tls::{IssuedCertificate, TestCa, Validity};
 /// Re-exported so tests mount stubs with the same wiremock version as the fixture.
 pub use wiremock;

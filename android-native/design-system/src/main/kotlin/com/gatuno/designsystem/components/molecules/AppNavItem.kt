@@ -23,6 +23,8 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** The height of a bar and of a rail item (`HOME-A5`), well above the 48 dp touch target. */
@@ -50,7 +52,9 @@ data class AppNavState(
 /**
  * One tab of the bottom bar or the rail. It is a semantic button with the label, a selected state
  * and a tap action, and its visual children are excluded from semantics (`HOME-A4`). The selected
- * icon sits in a `primary` pill at 15%; one glyph serves both states.
+ * icon sits in a `primary` pill at 15%; one glyph serves both states. The design has 16 dp free
+ * under the label: that room is not a padding, so the label can take it at a large font scale.
+ * [labelInset] is kept free on both sides of the label.
  */
 @Composable
 fun AppNavItem(
@@ -58,6 +62,7 @@ fun AppNavItem(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    labelInset: Dp = 0.dp,
 ) {
     Box(
         modifier = modifier.buttonSemantics(tab, if (selected) Selection.Selected else Selection.Unselected, onClick),
@@ -68,11 +73,11 @@ fun AppNavItem(
                 Modifier
                     .fillMaxSize()
                     .clickable(role = Role.Button, onClick = onClick)
-                    .padding(top = 12.dp, bottom = 16.dp),
+                    .padding(top = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             NavGlyph(tab.icon, selected)
-            NavLabel(tab.label, selected)
+            NavLabel(tab.label, selected, Modifier.padding(start = labelInset, top = 4.dp, end = labelInset))
         }
     }
 }
@@ -119,14 +124,16 @@ private fun NavGlyph(
 private fun NavLabel(
     label: String,
     selected: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     Text(
         text = label,
-        modifier = Modifier.padding(top = 4.dp),
+        modifier = modifier,
         style = MaterialTheme.typography.labelSmall,
         color = if (selected) colors.onBackground else colors.onSurfaceVariant,
         textAlign = TextAlign.Center,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
 }

@@ -13,10 +13,15 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.hasAnyChild
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Dp
@@ -71,6 +76,20 @@ internal class ShellTabsTest : ShellTest() {
         assertEquals(1, bounds.map { it.left }.distinct().size)
         assertEquals(bounds.sortedBy { it.top }, bounds)
         compose.onNodeWithContentDescription("Home").assertWidthIsEqualTo(80.dp)
+    }
+
+    @Test
+    fun a_screen_reader_reads_the_tabs_and_the_screen_as_two_groups_in_the_bar_and_in_the_rail() {
+        val group = SemanticsMatcher.expectValue(SemanticsProperties.IsTraversalGroup, true)
+        var width by mutableStateOf(ShellFixture.COMPACT)
+        compose.setContent { fixture.Shell(width) }
+
+        for (next in listOf(ShellFixture.COMPACT, ShellFixture.WIDE)) {
+            width = next
+            compose.waitForIdle()
+            compose.onNodeWithTag(TAB_CONTENT_TAG).assert(group).assert(hasAnyDescendant(hasText("screen Home")))
+            compose.onNode(group and hasAnyChild(hasContentDescription("Library"))).assertExists()
+        }
     }
 
     @Test

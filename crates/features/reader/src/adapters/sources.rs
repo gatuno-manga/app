@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gatuno_content::{Content, ContentError, Loaded, Manifest};
-use gatuno_core::ChapterId;
+use gatuno_core::{Ask, ChapterId};
 use gatuno_downloads::{Availability, Damage, Downloaded, Opened, Reading};
 use gatuno_http::{Http, Reachability};
 use gatuno_images::{ImageError, Images, PageResource};
@@ -177,8 +177,9 @@ impl ChapterManifests for ContentManifests {
     fn manifest<'port>(
         &'port self,
         chapter: &'port ChapterId,
+        ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<Manifest>, ContentError>> {
-        Box::pin(self.content.chapter_manifest(chapter))
+        Box::pin(self.content.chapter_manifest_asking(chapter, ask))
     }
 }
 

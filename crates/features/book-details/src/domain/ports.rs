@@ -6,7 +6,7 @@ use std::future::Future;
 use std::pin::Pin;
 
 use gatuno_content::{Book, Chapter, ChapterPage, ChapterQuery, ContentError, Loaded};
-use gatuno_core::{BookId, ChapterId};
+use gatuno_core::{Ask, BookId, ChapterId};
 use gatuno_downloads::State;
 use gatuno_progress::{ChapterProgress, ReadMark, Scope};
 
@@ -19,12 +19,14 @@ pub trait Library: Send + Sync + fmt::Debug {
     fn book<'port>(
         &'port self,
         book: &'port BookId,
+        ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<Book>, ContentError>>;
 
     /// One page of the chapter list of a book.
     fn chapters<'port>(
         &'port self,
         query: &'port ChapterQuery,
+        ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<ChapterPage>, ContentError>>;
 
     /// One chapter with its status and its neighbours, and where they came from.

@@ -33,7 +33,7 @@ All routes are relative to a tab root and mounted in every tab branch (pushed th
 - [x] **SET-R4** `settings/mfa`: redirects to `/auth/signin` when unauthenticated. Source: `lib/features/settings/settings_router.dart:83` Ticked by #732.
 - [x] **SET-R5** `settings/profile`: edit own profile, redirects to `/auth/signin` when unauthenticated. Source: `lib/features/settings/settings_router.dart:90` Ticked by #732.
 - [ ] **SET-R6** `settings/certificates`: certificates list, no guard. Source: `lib/features/settings/settings_router.dart:99`
-- [x] **SET-R7** On expanded width a sub-page row replaces the route (back leaves for the originating tab); on phone it pushes. Source: `lib/features/settings/presentation/views/settings_screen.dart:40` Ticked by #594.
+- [x] **SET-R7** On expanded width a sub-page row replaces the route (back leaves for the originating tab); on phone it pushes. Amended by #788, in two cases where the window changed width in between: a tap on another row on expanded width also drops the settings pages pushed before the window widened, so back leaves for the originating tab (v0.4.1 replaces the top page only and goes back to the list), and a tap on the row already shown changes nothing; below 840 dp, back from a page chosen in the list on expanded width shows the list (v0.4.1 leaves for the tab). Reason: the usual list-detail behaviour of Android, where back leaves the list only while the list is on screen. Source: `lib/features/settings/presentation/views/settings_screen.dart:40` Ticked by #594.
 
 ## Offline behaviour
 

@@ -23,7 +23,7 @@ use gatuno_content::{
     Book, Chapter, ChapterKind, ChapterPage, ChapterQuery, ContentError, Loaded, Neighbours, Order,
     Origin, ScrapingStatus,
 };
-use gatuno_core::{BookId, ChapterId, ErrorCode, Generation, RequestScope};
+use gatuno_core::{Ask, BookId, ChapterId, ErrorCode, Generation, RequestScope};
 use gatuno_downloads::State as DownloadState;
 use gatuno_progress::{ChapterProgress, Save, Scope, Target};
 use gatuno_testkit::block_on_paused;
@@ -64,6 +64,13 @@ pub enum Call {
 #[derive(Debug)]
 struct Script {
     list: Vec<Chapter>,
+    /// The pages after the first.
+    later: Vec<Vec<Chapter>>,
+    /// Why the server gives no later page, when it does not. They are saved on the device.
+    silence: Option<ContentError>,
+    /// Where the details of the book come from.
+    book: Origin,
+    asks: Vec<Ask>,
     origin: Origin,
     replies: HashMap<ChapterId, Reply>,
     cached: HashMap<ChapterId, Chapter>,
@@ -96,6 +103,10 @@ impl Stage {
         let (wake, causes) = unbounded_channel();
         let script = Script {
             list: list.to_vec(),
+            later: Vec::new(),
+            silence: None,
+            book: Origin::Server,
+            asks: Vec::new(),
             origin,
             replies: HashMap::new(),
             cached: HashMap::new(),
@@ -107,6 +118,26 @@ impl Stage {
             causes: Mutex::new(Some(causes)),
         });
         Self { world, wake }
+    }
+
+    /// The pages of the list after the first.
+    pub fn later(&self, pages: &[Vec<Chapter>]) {
+        held(&self.world.script).later = pages.to_vec();
+    }
+
+    /// The server gives the later pages, or fails them with `silence`.
+    pub fn later_pages_fail(&self, silence: Option<ContentError>) {
+        held(&self.world.script).silence = silence;
+    }
+
+    /// Where the details of the book come from.
+    pub fn book_from(&self, origin: Origin) {
+        held(&self.world.script).book = origin;
+    }
+
+    /// How far the reads of the book and of the pages went for the server, since the last call.
+    pub fn asks(&self) -> Vec<Ask> {
+        std::mem::take(&mut held(&self.world.script).asks)
     }
 
     /// Opens the screen.
@@ -237,19 +268,24 @@ fn languages(list: &[Chapter]) -> Vec<String> {
 }
 
 impl World {
-    fn page(&self, query: &ChapterQuery) -> Loaded<ChapterPage> {
+    /// The page of the cursor, which is its number; the first has none.
+    fn page(&self, query: &ChapterQuery, ask: Ask) -> Result<Loaded<ChapterPage>, ContentError> {
         let mut script = held(&self.script);
         script.calls.push(Call::List(query.order));
-        let chapters = ordered(&script.list, query.order);
-        let origin = script.origin;
+        script.asks.push(ask);
+        let asked = query.cursor.as_ref().and_then(|cursor| cursor.parse().ok());
+        let number: usize = asked.unwrap_or(0);
+        let (list, origin, error) = page_of(&script, number);
+        let more = number < script.later.len();
         drop(script);
-        let available_languages = languages(&chapters);
+        let useful = ask != Ask::ServerOnly || origin == Origin::Server;
+        let chapters = ordered(&list, query.order);
         let value = ChapterPage {
+            available_languages: languages(&chapters),
             chapters,
-            next_cursor: None,
-            available_languages,
+            next_cursor: more.then(|| number.saturating_add(1).to_string()),
         };
-        Loaded { value, origin }
+        useful.then_some(Loaded { value, origin }).ok_or(error)
     }
 
     fn reply_to(&self, asked: &ChapterId) -> Reply {
@@ -272,7 +308,18 @@ impl World {
     }
 }
 
-fn details_of(book: &BookId) -> Loaded<Book> {
+/// The chapters of page `number` from 0, where they come from, and why not from the server.
+fn page_of(script: &Script, number: usize) -> (Vec<Chapter>, Origin, ContentError) {
+    if number == 0 {
+        return (script.list.clone(), script.origin, ContentError::Offline);
+    }
+    let page = script.later.get(number.saturating_sub(1));
+    let origin = script.silence.map_or(Origin::Server, |_| Origin::Cache);
+    let error = script.silence.unwrap_or(ContentError::Offline);
+    (page.cloned().unwrap_or_default(), origin, error)
+}
+
+fn details_of(book: &BookId, origin: Origin) -> Loaded<Book> {
     let value = Book {
         book_id: book.clone(),
         title: "Akira".to_owned(),
@@ -286,25 +333,30 @@ fn details_of(book: &BookId) -> Loaded<Book> {
         updated_at: None,
         relations: None,
     };
-    Loaded {
-        value,
-        origin: Origin::Server,
-    }
+    Loaded { value, origin }
 }
 
 impl Library for World {
     fn book<'port>(
         &'port self,
         book: &'port BookId,
+        ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<Book>, ContentError>> {
-        Box::pin(ready(Ok(details_of(book))))
+        let mut script = held(&self.script);
+        script.asks.push(ask);
+        let origin = script.book;
+        drop(script);
+        let useful = ask != Ask::ServerOnly || origin == Origin::Server;
+        let found = useful.then(|| details_of(book, origin));
+        Box::pin(ready(found.ok_or(ContentError::Offline)))
     }
 
     fn chapters<'port>(
         &'port self,
         query: &'port ChapterQuery,
+        ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<ChapterPage>, ContentError>> {
-        Box::pin(ready(Ok(self.page(query))))
+        Box::pin(ready(self.page(query, ask)))
     }
 
     fn chapter<'port>(

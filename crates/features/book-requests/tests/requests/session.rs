@@ -7,7 +7,7 @@ use gatuno_book_requests::adapters::ServerRequests;
 use gatuno_book_requests::domain::{
     BookRequest, Draft, Failure, FormState, Journal, Load, RequestId, Requests, Stage,
 };
-use gatuno_core::{ErrorCode, RequestScope};
+use gatuno_core::{Ask, ErrorCode, RequestScope};
 use gatuno_store::{Database, Migrations};
 use gatuno_testkit::wiremock::{Request, ResponseTemplate};
 use gatuno_testkit::{FakeSecretStore, HttpMock};
@@ -188,7 +188,7 @@ fn request(number: usize) -> BookRequest {
 
 async fn saved(port: &ServerRequests, scope: &RequestScope) -> Result<usize, Failure> {
     let since = Journal::default().mark();
-    let page = port.page(scope, (1, since)).await;
+    let page = port.page(scope, (1, since, Ask::Saved)).await;
     page.map(|page| page.requests.len())
 }
 
