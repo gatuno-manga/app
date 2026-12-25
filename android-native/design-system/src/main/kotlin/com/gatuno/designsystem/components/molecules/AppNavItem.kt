@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /** The height of a bar and of a rail item (`HOME-A5`), well above the 48 dp touch target. */
@@ -31,6 +32,7 @@ val NavItemExtent = 80.dp
 private val PillWidth = 64.dp
 private val PillHeight = 32.dp
 private val IconSize = 24.dp
+private val LabelInset = 4.dp
 private const val SELECTED_PILL_ALPHA = 0.15f
 
 /** A tab the bar or the rail shows: its [label] and its [icon]. */
@@ -50,7 +52,8 @@ data class AppNavState(
 /**
  * One tab of the bottom bar or the rail. It is a semantic button with the label, a selected state
  * and a tap action, and its visual children are excluded from semantics (`HOME-A4`). The selected
- * icon sits in a `primary` pill at 15%; one glyph serves both states.
+ * icon sits in a `primary` pill at 15%; one glyph serves both states. The design has 16 dp free
+ * under the label: that room is not a padding, so the label can take it at a large font scale.
  */
 @Composable
 fun AppNavItem(
@@ -68,7 +71,7 @@ fun AppNavItem(
                 Modifier
                     .fillMaxSize()
                     .clickable(role = Role.Button, onClick = onClick)
-                    .padding(top = 12.dp, bottom = 16.dp),
+                    .padding(top = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             NavGlyph(tab.icon, selected)
@@ -123,10 +126,11 @@ private fun NavLabel(
     val colors = MaterialTheme.colorScheme
     Text(
         text = label,
-        modifier = Modifier.padding(top = 4.dp),
+        modifier = Modifier.padding(start = LabelInset, top = 4.dp, end = LabelInset),
         style = MaterialTheme.typography.labelSmall,
         color = if (selected) colors.onBackground else colors.onSurfaceVariant,
         textAlign = TextAlign.Center,
         maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
     )
 }

@@ -3,6 +3,7 @@ package com.gatuno.designsystem.components.organisms
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -53,24 +55,26 @@ fun AppBottomNavigationBar(
     }
 }
 
-/** The rail for windows from 600 dp up (`HOME-C13`): 80 dp wide, items 80 dp high (`HOME-A5`). */
+/**
+ * The rail for windows from 600 dp up (`HOME-C13`): 80 dp wide, items 80 dp high (`HOME-A5`). The
+ * [windowInsets] are added to that width, so a cutout never takes room from the labels, and the
+ * rail grows when a large font scale makes a label wider than that.
+ */
 @Composable
 fun AppNavigationRail(
     state: AppNavState,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    windowInsets: WindowInsets = railInsets(),
 ) {
     Column(
         modifier =
             modifier
-                .width(NavItemExtent)
                 .fillMaxHeight()
                 .background(MaterialTheme.colorScheme.background)
-                .windowInsetsPadding(
-                    WindowInsets.systemBars
-                        .union(WindowInsets.displayCutout)
-                        .only(WindowInsetsSides.Start + WindowInsetsSides.Vertical),
-                ),
+                .windowInsetsPadding(windowInsets)
+                .width(IntrinsicSize.Max)
+                .widthIn(min = NavItemExtent),
         verticalArrangement = Arrangement.Top,
     ) {
         state.tabs.forEachIndexed { index, tab ->
@@ -78,8 +82,14 @@ fun AppNavigationRail(
                 tab = tab,
                 selected = index == state.selectedIndex,
                 onClick = { onSelect(index) },
-                modifier = Modifier.width(NavItemExtent).height(NavItemExtent),
+                modifier = Modifier.fillMaxWidth().height(NavItemExtent),
             )
         }
     }
 }
+
+@Composable
+private fun railInsets(): WindowInsets =
+    WindowInsets.systemBars
+        .union(WindowInsets.displayCutout)
+        .only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)
