@@ -48,7 +48,7 @@ fn rig_of(api: &HttpMock, users: &Arc<Users>) -> Rig {
 
 /// Runs the queue of the rig to the end, which is the end of an idle queue too.
 async fn drained(rig: &Rig) {
-    assert_eq!(rig.engine.drain().await, Ok(Drained::Idle));
+    assert_eq!(rig.drain().await, Ok(Drained::Idle));
 }
 
 /// A rig whose session has `tail`'s account signed in.
@@ -224,7 +224,7 @@ async fn a_sign_out_while_a_run_is_in_flight_ends_the_run_run() {
     let rig = rig_of(&api, &users);
     rig.queue(&[1]).await;
     let engine = Arc::clone(&rig.engine);
-    let draining = tokio::spawn(async move { engine.drain().await });
+    let draining = tokio::spawn(async move { engine.drain().await.map(|run| run.how) });
     until("the chapter runs", || {
         matches!(rig.state(1), Some(State::Running(_)))
     })

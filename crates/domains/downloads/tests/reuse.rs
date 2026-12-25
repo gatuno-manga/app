@@ -37,7 +37,7 @@ impl Case {
 
     async fn drain(&self) {
         self.rig.queue(&[1]).await;
-        assert_eq!(self.rig.engine.drain().await, Ok(Drained::Idle));
+        assert_eq!(self.rig.drain().await, Ok(Drained::Idle));
     }
 
     /// The server now answers the manifest with these sizes.

@@ -1,6 +1,8 @@
 package com.gatuno.app.background
 
 import com.gatuno.core.ffi.QueueEnd
+import com.gatuno.core.ffi.QueueOutcome
+import com.gatuno.core.ffi.QueueRun
 import com.gatuno.core.ffi.QueueSummary
 import com.gatuno.core.ffi.QueueSummaryListener
 import com.gatuno.core.ffi.Subscription
@@ -12,14 +14,13 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 /** When the summaries of a run reach the notification (#762). */
 class DownloadsRunResultTest {
     /** Tells each summary the test gives to whoever subscribed. */
     private class Telling : FakeDownloads() {
-        val ending = CompletableDeferred<QueueEnd>()
+        val ending = CompletableDeferred<QueueRun>()
         val listeners = mutableListOf<QueueSummaryListener>()
         private var now = summary(active = 1u)
 
@@ -68,25 +69,13 @@ class DownloadsRunResultTest {
         }
 
     @Test
-    fun the_answer_has_the_summary_of_the_end_although_the_watch_was_not_told_it_yet() =
+    fun the_answer_is_the_one_of_rust() =
         runTest {
             val run = async { downloads.runWithSummaries { shown += it.running } }
             runCurrent()
-            downloads.tell(summary(done = 2u))
-            downloads.ending.complete(QueueEnd.DRAINED)
+            val answer = QueueRun(QueueEnd.DRAINED, QueueOutcome.Downloaded(2u))
+            downloads.ending.complete(answer)
 
-            assertEquals(summary(done = 2u), run.await().last)
+            assertEquals(answer, run.await())
         }
-
-    @Test
-    fun a_run_that_finished_or_failed_no_chapter_has_nothing_to_tell() {
-        val before = summary(active = 1u, done = 2u)
-
-        assertNull(DownloadsRunResult(QueueEnd.DRAINED, before, summary(done = 2u)).toTell())
-        assertNull(DownloadsRunResult(QueueEnd.STOPPED, before, summary(done = 3u)).toTell())
-        assertEquals(
-            DownloadsText.Finished(3),
-            DownloadsRunResult(QueueEnd.DRAINED, before, summary(done = 3u)).toTell(),
-        )
-    }
 }

@@ -4,8 +4,10 @@ import android.content.Context
 import android.content.res.Configuration
 import androidx.test.core.app.ApplicationProvider
 import com.gatuno.app.R
+import com.gatuno.core.ffi.QueueOutcome
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -71,8 +73,9 @@ class DownloadsTextTest {
     }
 
     @Test
-    fun an_idle_queue_with_a_failure_is_failed_and_one_without_is_finished() {
-        assertEquals(DownloadsText.Failed(1, 3), summary(failed = 1u, done = 2u).text())
-        assertEquals(DownloadsText.Finished(2), summary(done = 2u).text())
+    fun the_outcome_of_a_run_is_the_text_it_leaves_and_an_empty_one_leaves_none() {
+        assertEquals(DownloadsText.Failed(1, 3), QueueOutcome.SomeFailed(failed = 1u, total = 3u).text())
+        assertEquals(DownloadsText.Finished(2), QueueOutcome.Downloaded(chapters = 2u).text())
+        assertNull(QueueOutcome.Empty.text())
     }
 }

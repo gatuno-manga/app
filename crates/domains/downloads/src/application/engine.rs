@@ -18,6 +18,7 @@ use tokio::sync::{Notify, Semaphore, watch};
 use tokio::task::{self, AbortHandle, JoinError, JoinSet};
 
 use crate::application::downloads::Downloads;
+use crate::application::ended::Ended;
 use crate::application::operations::{Cancelled, Operations};
 use crate::application::task::Task;
 use crate::application::watch::Watch;
@@ -112,21 +113,28 @@ async fn until_free(live: &Live) {
 }
 
 /// The claim on being the one run; dropping it frees the engine for the next.
-struct Exclusive(Arc<Live>);
+struct Exclusive {
+    live: Arc<Live>,
+    downloads: Arc<Downloads>,
+}
 
 impl Exclusive {
-    fn take(live: &Arc<Live>) -> Option<Self> {
+    fn take(live: &Arc<Live>, downloads: &Arc<Downloads>) -> Option<Self> {
         let free = live
             .flag
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst);
-        free.ok().map(|_| Self(Arc::clone(live)))
+        free.ok().map(|_| Self {
+            live: Arc::clone(live),
+            downloads: Arc::clone(downloads),
+        })
     }
 }
 
 impl Drop for Exclusive {
     fn drop(&mut self) {
-        self.0.flag.store(false, Ordering::SeqCst);
-        self.0.freed.notify_waiters();
+        self.downloads.counting.rest();
+        self.live.flag.store(false, Ordering::SeqCst);
+        self.live.freed.notify_waiters();
     }
 }
 
@@ -174,51 +182,91 @@ impl Engine {
     /// # Errors
     /// [`AlreadyRunning`] when another run is live; nothing is touched.
     pub async fn run(&self) -> Result<Cancelled, AlreadyRunning> {
-        let _exclusive = Exclusive::take(&self.live).ok_or(AlreadyRunning)?;
+        let (_exclusive, scope) = self.claim()?;
+        Ok(self.work(scope).await)
+    }
+
+    /// Takes the one run, under the scope of the session now.
+    fn claim(&self) -> Result<(Exclusive, RequestScope), AlreadyRunning> {
+        let downloads = &self.shared.downloads;
+        let exclusive = Exclusive::take(&self.live, downloads).ok_or(AlreadyRunning)?;
         let scope = self.scope();
+        downloads.counting.begin(&scope);
+        Ok((exclusive, scope))
+    }
+
+    /// The run itself, for who holds the claim.
+    async fn work(&self, scope: RequestScope) -> Cancelled {
         let registration = self.operations.register(&scope);
         let mut run = Run::new(Arc::clone(&self.shared), scope);
         let ended = registration.run(drive(&mut run)).await;
         // Dropping a task set only asks its tasks to abort; they end, and their temporary files
         // go, later. Waiting here makes a returned run mean that no transfer is left.
         run.tasks.shutdown().await;
-        Ok(ended.unwrap_or_else(|cancelled| cancelled))
+        ended.unwrap_or_else(|cancelled| cancelled)
     }
 
     /// Runs the queue until no chapter is queued or running, then stops it and returns after
     /// its transfers are gone: what the Worker and the foreground service call. A cancel or a
     /// change of session ends it earlier, as [`Drained::Cancelled`].
     ///
+    /// The answer has the chapters that ended since the queue last ended, once it ended again
+    /// ([`Ended`], #826): a run stopped with chapters left counts for the one that goes on with
+    /// them, and the counts of a session that is over are told to nobody.
+    ///
     /// # Errors
     /// [`AlreadyRunning`] when another run is live; nothing is touched.
-    pub async fn drain(&self) -> Result<Drained, AlreadyRunning> {
-        let scope = self.scope();
+    pub async fn drain(&self) -> Result<Drain, AlreadyRunning> {
+        let (_exclusive, scope) = self.claim()?;
+        let how = self.until_idle(&scope).await;
+        let ended = self.shared.downloads.take_ended();
+        Ok(told(Drain { how, ended }, (&scope, &self.scope())))
+    }
+
+    async fn until_idle(&self, scope: &RequestScope) -> Drained {
         let work = self.shared.downloads.watch_work();
-        let mut run = std::pin::pin!(self.run());
+        let mut run = std::pin::pin!(self.work(scope.clone()));
         let mut quiet = std::pin::pin!(idle(work));
         tokio::select! {
             biased;
-            ended = &mut run => return ended.map(|_| Drained::Cancelled),
+            _ = &mut run => return Drained::Cancelled,
             () = &mut quiet => {}
         }
         // The queue read is the one of the user of the session, so a sign-out makes it idle at
         // once, and that may win over the run noticing it. Cancelled is what it was (#781), and
         // the run is stopped under the scope it holds, not the one of whoever is there now.
-        self.cancel(&scope);
-        let ended = run.await;
-        let how = (scope.is_current(&self.scope())).then_some(Drained::Idle);
-        // A session that changed meanwhile is a cancel.
-        let how = how.unwrap_or(Drained::Cancelled);
-        ended.map(|_| how)
+        self.cancel(scope);
+        run.await;
+        Drained::Idle
     }
 }
 
+/// The answer of a drain that started in one session and ended in another or the same: a session
+/// that changed meanwhile is a cancel, with nothing to tell.
+fn told(drain: Drain, (started, now): (&RequestScope, &RequestScope)) -> Drain {
+    if started.is_current(now) {
+        drain
+    } else {
+        Drain::default()
+    }
+}
+
+/// What [`Engine::drain`] answers: how it ended, and the chapters the run ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Drain {
+    /// How it ended.
+    pub how: Drained,
+    /// The chapters that ended; none while the queue still has a chapter queued, held or running.
+    pub ended: Ended,
+}
+
 /// How [`Engine::drain`] ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Drained {
     /// No chapter is queued or running any more.
     Idle,
     /// A cancel or a change of session stopped the run first.
+    #[default]
     Cancelled,
 }
 

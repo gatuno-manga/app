@@ -1,5 +1,7 @@
 package com.gatuno.app.background
 
+import android.app.Notification
+import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.ListenableWorker
@@ -10,6 +12,7 @@ import androidx.work.testing.TestListenableWorkerBuilder
 import com.gatuno.app.startup.FakeCoreStart
 import com.gatuno.core.ffi.InitException
 import com.gatuno.core.ffi.QueueEnd
+import com.gatuno.core.ffi.QueueOutcome
 import com.gatuno.core.ffi.Work
 import com.gatuno.core.start.CoreInit
 import com.gatuno.testing.FakeCore
@@ -19,9 +22,11 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 
 /** The Worker of the downloads over a fake accessor and a scripted `Downloads`: it holds no logic. */
 @RunWith(RobolectricTestRunner::class)
@@ -97,6 +102,27 @@ class DownloadsWorkerTest {
 
             assertEquals(Result.success(), worker().doWork())
             assertEquals(listOf("runQueue", "runQueue"), downloads.calls)
+        }
+
+    /** The queue has downloaded chapters in both, and only the outcome of the run is told (#826). */
+    @Test
+    fun the_notification_left_is_the_outcome_of_the_run_and_none_after_an_empty_one() =
+        runTest {
+            start.answer(CoreInit.Ready(core))
+            val manager =
+                ApplicationProvider.getApplicationContext<Context>().getSystemService(
+                    NotificationManager::class.java,
+                )
+            val left = { shadowOf(manager).getNotification(DOWNLOADS_RESULT_NOTIFICATION_ID) }
+
+            core.downloads = ScriptedDownloads(summary(done = 9u)).apply { finish(QueueEnd.DRAINED) }
+            worker().doWork()
+            assertNull(left())
+
+            val outcome = QueueOutcome.Downloaded(chapters = 1u)
+            core.downloads = ScriptedDownloads(summary(done = 9u)).apply { finish(QueueEnd.DRAINED, outcome) }
+            worker().doWork()
+            assertEquals("1 chapters downloaded", left()?.extras?.getString(Notification.EXTRA_TEXT))
         }
 
     @Test

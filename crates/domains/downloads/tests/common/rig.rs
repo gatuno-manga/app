@@ -15,8 +15,8 @@ use gatuno_device::{
     AppState, CanAuthenticate, Device, ElapsedRealtime, Lifecycle, NetworkKind, StartValues,
 };
 use gatuno_downloads::{
-    ByteCount, ContentManifests, DevicePolicy, DiskFiles, DiskSink, Downloads, Engine, Gear,
-    HttpNetwork, HttpReach, Kinds, Limits, Manifests, Network, Ports, Reach, Request, Scopes,
+    ByteCount, ContentManifests, DevicePolicy, DiskFiles, DiskSink, Downloads, Drained, Engine,
+    Gear, HttpNetwork, HttpReach, Kinds, Limits, Manifests, Network, Ports, Reach, Request, Scopes,
     Selection, SessionScopes, Sink, State, StoredRecords,
 };
 use gatuno_http::{Config, Http};
@@ -305,6 +305,14 @@ impl Rig {
         let selection = Selection::Chapters(chapters);
         let queued = self.downloads.apply(Request::Download, &selection).await;
         queued.expect("queue");
+    }
+
+    /// Runs the queue until nothing is left to run and says how that ended.
+    ///
+    /// # Errors
+    /// [`gatuno_downloads::AlreadyRunning`] when a run is live.
+    pub async fn drain(&self) -> Result<Drained, gatuno_downloads::AlreadyRunning> {
+        self.engine.drain().await.map(|run| run.how)
     }
 
     /// The state of chapter `number`.
