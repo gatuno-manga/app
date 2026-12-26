@@ -58,7 +58,7 @@ fn a_page_opened_later_refreshes_again() {
         drop(first);
         serve_me_now(&api, ANA, profile(ANA, NEW)).await;
         shows(&rig.profile.open(), &known(ANA, NEW)).await;
-        assert_eq!(fetches(&api).await, 3);
+        assert_eq!(fetches(&api).await, 1);
     });
 }
 

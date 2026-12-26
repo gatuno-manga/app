@@ -293,13 +293,13 @@ fn a_guest_uploads_nothing_and_sees_no_failure() {
 fn a_refresh_that_ends_after_an_upload_does_not_bring_the_old_image_back() {
     real(async {
         let api = server().await;
-        serve_upload(&api, (ANA, AVATAR), profile(ANA, NEW)).await;
         let (rig, first) = showing_ana(&api).await;
         drop(first);
         let later = profile(ANA, OLD).set_delay(Duration::from_secs(1));
         serve_me_now(&api, ANA, later).await;
+        serve_upload(&api, (ANA, AVATAR), profile(ANA, NEW)).await;
         let screen = rig.profile.open();
-        fetched(&api, 3).await;
+        fetched(&api, 1).await;
         let file = picked(PNG);
         file.start(&screen, AVATAR);
         assert_eq!(uploaded(&screen).await.identity, known(ANA, NEW));

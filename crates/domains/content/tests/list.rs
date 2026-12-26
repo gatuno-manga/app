@@ -407,7 +407,7 @@ async fn after_a_bare_page() -> Answer {
         .books(&all)
         .await
         .expect("first");
-    api.server().reset().await;
+    api.reset().await.expect("reset");
     let bare = page_json(&[common::without_relations()], 1);
     serve(&api, get("/books"), taken(&bare)).await;
     started(&api.uri(), &database)
@@ -439,7 +439,7 @@ fn a_failure_other_than_offline_is_returned_and_never_replaced_by_the_cache() {
             .books(&ListQuery::default())
             .await
             .expect("first");
-        api.server().reset().await;
+        api.reset().await.expect("reset");
         serve(&api, get("/books"), ResponseTemplate::new(500)).await;
         started(&api.uri(), &database)
             .books(&ListQuery::default())
