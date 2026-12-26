@@ -61,6 +61,10 @@ pub enum UnlockError {
     /// No Activity is resumed.
     #[error("no UI")]
     NoUi,
+    /// A prompt that accepts the screen lock is showing and this request needs a biometric. The
+    /// cover shows nothing for it: the open prompt answers.
+    #[error("another prompt is showing")]
+    Busy,
     /// The prompt passed and the lost lock values could not be written again.
     #[error("the lock values could not be rewritten")]
     ValuesNotRewritten,
@@ -90,6 +94,7 @@ impl From<lock_state::UnlockError> for UnlockError {
             Source::Unavailable => Self::Unavailable,
             Source::Failed => Self::Failed,
             Source::NoUi => Self::NoUi,
+            Source::Busy => Self::Busy,
             Source::ValuesNotRewritten => Self::ValuesNotRewritten,
         }
     }

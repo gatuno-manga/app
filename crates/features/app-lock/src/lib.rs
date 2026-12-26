@@ -36,9 +36,10 @@ impl AppLock {
     /// Asks the user to prove who they are. `credential` says whether the screen lock is
     /// accepted in place of a biometric.
     ///
-    /// While a prompt is open the gate opens no second one and answers with the outcome of the
-    /// open one, whatever `credential` says. So a caller that needs a biometric proof does not
-    /// ask while the "prompt showing" value of `device` says one shows (`LOCK-C15`).
+    /// While a prompt is open the gate opens no second one. It answers with the outcome of the
+    /// open one, or with [`ProofOutcome::Busy`] when that prompt accepts the screen lock and
+    /// `credential` does not. The settings page ignores a change while a prompt shows
+    /// (`LOCK-C15`), so it treats `Busy` as such: it writes nothing and shows nothing.
     pub async fn prove_user(&self, credential: DeviceCredential) -> ProofOutcome {
         self.prove_user.run(credential).await
     }

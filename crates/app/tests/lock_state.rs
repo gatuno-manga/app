@@ -902,6 +902,22 @@ fn an_unreadable_credential_value_asks_for_a_biometric_only_while_it_cannot_be_r
 }
 
 #[test]
+fn a_biometric_only_unlock_while_a_prompt_accepts_the_screen_lock_is_busy_and_changes_nothing() {
+    run(async {
+        let rig = rig(armed(60), AppState::Background);
+        rig.cannot_prompt().await;
+        let page = rig.settings_page_prompt().await;
+        let asked = rig.prompt.calls().len();
+        // Unreadable for now, so the request is for a biometric only.
+        rig.secrets.fail_next_calls_transient(Owner::Preferences, 3);
+        assert_eq!(rig.unlock().await, Err(UnlockError::Busy));
+        page.finish().await;
+        assert_eq!(rig.status(), LockStatus::LockedCannotPrompt);
+        assert_eq!(rig.prompt.calls().len(), asked);
+    });
+}
+
+#[test]
 fn an_unlock_that_passes_during_the_sign_out_of_a_reset_is_not_written_off() {
     run(async {
         let sign_out =

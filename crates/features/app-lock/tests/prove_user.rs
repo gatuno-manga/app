@@ -60,6 +60,14 @@ async fn answer_once_joined(rig: &Rig, open: PendingPrompt, outcome: PromptOutco
     open.release(outcome);
 }
 
+/// The page asks for a biometric while the cover's prompt shows, which then passes.
+async fn prove_a_biometric(rig: &Rig, open: PendingPrompt) -> ProofOutcome {
+    until(&rig.device, PromptShowing::Showing).await;
+    let proof = rig.lock.prove_user(DeviceCredential::Denied).await;
+    open.release(PromptOutcome::Success);
+    proof
+}
+
 /// The caller goes away while its prompt shows.
 async fn ask_and_leave(rig: &Rig) {
     tokio::select! {
@@ -124,6 +132,22 @@ fn a_call_while_the_prompt_of_the_cover_shows_joins_it_and_opens_no_second_one()
     assert_eq!(cover, PromptOutcome::Cancelled);
     assert_eq!(proof, ProofOutcome::Cancelled);
     assert_eq!(rig.port.calls().len(), 1);
+}
+
+#[test]
+fn a_biometric_proof_is_busy_while_the_prompt_of_the_cover_accepts_the_screen_lock() {
+    let rig = rig();
+    let open = rig.port.pending();
+    let (cover, proof) = block_on(async {
+        tokio::join!(
+            rig.device.request_prompt(CredentialFallback::Allowed),
+            prove_a_biometric(&rig, open),
+        )
+    })
+    .unwrap();
+    assert_eq!(cover, PromptOutcome::Success);
+    assert_eq!(proof, ProofOutcome::Busy);
+    assert_eq!(rig.port.calls(), [CredentialFallback::Allowed]);
 }
 
 #[test]

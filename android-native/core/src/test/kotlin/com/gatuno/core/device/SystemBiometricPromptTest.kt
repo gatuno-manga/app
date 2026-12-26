@@ -1,6 +1,9 @@
 package com.gatuno.core.device
 
 import android.app.Activity
+import android.app.Dialog
+import android.os.Looper
+import android.view.View
 import com.gatuno.core.ffi.CredentialFallback
 import com.gatuno.core.ffi.PromptOutcome
 import kotlinx.coroutines.CompletableDeferred
@@ -21,7 +24,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
+import org.robolectric.util.ReflectionHelpers
 import kotlin.coroutines.CoroutineContext
 
 /** One opened sheet: the test ends it as the system would. */
@@ -182,6 +187,31 @@ class SystemBiometricPromptTest {
             sheets.opened.first().end(PromptOutcome.SUCCESS)
             sheets.opened.last().end(PromptOutcome.CANCELLED)
             assertEquals(PromptOutcome.CANCELLED, next.await())
+        }
+
+    /** What `ActivityController.windowFocusChanged` does, for the window of a dialog. */
+    private fun focus(decor: View) {
+        val root = ReflectionHelpers.callInstanceMethod<Any>(decor, "getViewRootImpl")
+        ReflectionHelpers.callInstanceMethod<Unit>(
+            root,
+            "windowFocusChanged",
+            ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType, true),
+        )
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    @Test
+    fun aLostSheetEndsAlsoWhileADialogOfTheAppHasTheFocus() =
+        runTest {
+            val activity = activity()
+            val dialog = Dialog(activity.get()).apply { show() }
+            activity.windowFocusChanged(false)
+            focus(requireNotNull(dialog.window).decorView)
+            assertFalse("the Activity has the focus", activity.get().hasWindowFocus())
+            assertTrue("the dialog has no focus", requireNotNull(dialog.window).decorView.hasWindowFocus())
+            val call = async { port().prompt(CredentialFallback.ALLOWED) }
+            advanceTimeBy(SystemBiometricPrompt.LOST_AFTER_MS * 2)
+            assertEquals(PromptOutcome.FAILED, call.await())
         }
 
     @Test

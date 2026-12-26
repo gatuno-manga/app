@@ -48,5 +48,6 @@ const fn proof_of(outcome: PromptOutcome) -> ProofOutcome {
         PromptOutcome::Unavailable => ProofOutcome::Unavailable,
         PromptOutcome::Failed => ProofOutcome::Failed,
         PromptOutcome::NoUi => ProofOutcome::NoUi,
+        PromptOutcome::Busy => ProofOutcome::Busy,
     }
 }

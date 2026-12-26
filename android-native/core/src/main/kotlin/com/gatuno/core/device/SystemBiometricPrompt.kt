@@ -2,6 +2,8 @@ package com.gatuno.core.device
 
 import android.app.Activity
 import android.content.Context
+import android.view.View
+import android.view.inspector.WindowInspector
 import com.gatuno.core.ffi.BiometricPrompt
 import com.gatuno.core.ffi.CredentialFallback
 import com.gatuno.core.ffi.PromptOutcome
@@ -67,14 +69,20 @@ internal class SystemBiometricPrompt(
             }
         }
 
-    /** Returns once the app had the focus, which a sheet takes from it, for [LOST_AFTER_MS] in a row. */
+    /**
+     * Returns once the app had the focus, which a sheet takes from it, for [LOST_AFTER_MS] in a
+     * row. Any window of the app counts: a dialog over the Activity holds the focus in its place.
+     */
     private suspend fun awaitLostSheet() {
         var focused = 0L
         while (focused < LOST_AFTER_MS) {
             delay(LOOK_EVERY_MS)
-            focused = if (resumedActivity()?.hasWindowFocus() == true) focused + LOOK_EVERY_MS else 0L
+            focused = if (appHasFocus()) focused + LOOK_EVERY_MS else 0L
         }
     }
+
+    private fun appHasFocus(): Boolean =
+        resumedActivity() != null && WindowInspector.getGlobalWindowViews().any(View::hasWindowFocus)
 
     internal companion object {
         const val LOST_AFTER_MS = 30_000L
