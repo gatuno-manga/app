@@ -3,6 +3,7 @@
 //! [`ListScreen`] and [`FormScreen`] are the objects of the two screens; [`Hub`] is what they
 //! share, so that a creation reaches the open lists.
 
+mod board;
 mod form;
 mod hub;
 mod list;

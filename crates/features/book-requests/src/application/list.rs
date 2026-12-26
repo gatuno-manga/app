@@ -14,6 +14,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::application::Ports;
+use crate::application::board::Board;
 use crate::application::hub::{Order, Orders};
 use crate::domain::{
     Failure, ListState, Load, Mark, More, Page, PortFuture, Returns, Source, UserChanges,
@@ -23,7 +24,7 @@ use crate::domain::{
 /// One requests list screen. Dropping it closes it.
 #[derive(Debug)]
 pub struct ListScreen {
-    state: watch::Receiver<ListState>,
+    board: Arc<Board>,
     orders: Orders,
     task: JoinHandle<()>,
 }
@@ -31,15 +32,15 @@ pub struct ListScreen {
 impl ListScreen {
     /// A list that loads at once on `runtime`. It returns with [`Load::Loading`], before any I/O.
     pub(crate) fn open(ports: &Ports, runtime: &Handle) -> Self {
-        let (sender, state) = watch::channel(ListState::loading());
+        let board = Arc::new(Board::new(ListState::loading()));
         let (orders, inbox) = mpsc::unbounded_channel();
         ports.hub.join(orders.clone());
         // Subscribed before the task reads the scope, so no change between the two is missed.
         let changes = ports.accounts.watch();
         let sources = (inbox, changes, ports.server.returns());
-        let task = runtime.spawn(keep(ports.clone(), sender, sources));
+        let task = runtime.spawn(keep(ports.clone(), Arc::clone(&board), sources));
         Self {
-            state,
+            board,
             orders,
             task,
         }
@@ -48,16 +49,13 @@ impl ListScreen {
     /// The state now.
     #[must_use]
     pub fn state(&self) -> ListState {
-        self.state.borrow().clone()
+        self.board.state().clone()
     }
 
     /// A receiver of the state: the current value, then each change.
     #[must_use]
     pub fn watch(&self) -> watch::Receiver<ListState> {
-        let mut state = self.state.clone();
-        // A clone of a receiver nobody waits on has the first values still to see.
-        state.mark_unchanged();
-        state
+        self.board.watch()
     }
 
     /// The load more command (`REQ-C1`): asks for the next page when there is one and nothing
@@ -87,6 +85,7 @@ impl ListScreen {
     /// Closes the object: drops the request in flight and the watch of the session, and makes
     /// every later command do nothing. The state stays at what it was.
     pub fn close(&self) {
+        self.board.close();
         self.task.abort();
     }
 }
@@ -110,7 +109,7 @@ struct Asked {
 /// What the task owns.
 struct List {
     ports: Ports,
-    state: watch::Sender<ListState>,
+    board: Arc<Board>,
     /// The scope the list shown belongs to.
     scope: RequestScope,
     /// The next page to ask for.
@@ -135,11 +134,11 @@ type Sources = (
     Box<dyn Returns>,
 );
 
-async fn keep(ports: Ports, state: watch::Sender<ListState>, mut sources: Sources) {
+async fn keep(ports: Ports, board: Arc<Board>, mut sources: Sources) {
     let mut list = List {
         scope: ports.accounts.scope(),
         ports,
-        state,
+        board,
         next: 1,
         returns: 0,
         asked: None,
@@ -180,10 +179,10 @@ fn handle(list: &mut List, event: Event) {
 }
 
 fn obey(list: &mut List, order: Order) {
-    let load = list.state.borrow().load;
+    let load = list.board.state().load;
     match (order, load) {
         (Order::Created(scope, request), _) if scope == list.scope => {
-            list.state.send_modify(|state| state.insert(request));
+            list.board.put(|state| state.insert(request));
             reload_failed(list, load);
         }
         (Order::LoadMore, Load::Ready(More::Available)) | (Order::Retry, Load::MoreFailed(_)) => {
@@ -217,7 +216,7 @@ fn returned(list: &mut List) {
 
 fn repeat(list: &mut List) {
     let (load, source) = {
-        let state = list.state.borrow();
+        let state = list.board.state();
         (state.load, state.source)
     };
     match load {
@@ -260,7 +259,9 @@ fn settle(list: &mut List, answer: Result<Page, Failure>) {
 /// the destination is for signed-in users (`REQ-G3`).
 fn start_over(list: &mut List) {
     list.asked = None;
-    list.state.send_replace(ListState::loading());
+    if !list.board.put(|state| *state = ListState::loading()) {
+        return;
+    }
     if list.scope.user_id().is_some() {
         ask(list, (1, Ask::Saved));
     } else {
@@ -274,7 +275,7 @@ fn follow_session(list: &mut List, user: Option<&UserId>) {
     let blanked = user != list.scope.user_id();
     if blanked {
         list.asked = None;
-        list.state.send_replace(ListState::loading());
+        list.board.put(|state| *state = ListState::loading());
     }
     let now = list.ports.accounts.scope();
     // The user may be back already: the list was emptied all the same.
@@ -286,19 +287,19 @@ fn follow_session(list: &mut List, user: Option<&UserId>) {
 
 /// Loads page 1 again and keeps what is shown until the answer.
 fn refresh(list: &mut List, wanted: Ask) {
-    if list.scope.user_id().is_some() {
-        list.state.send_modify(ListState::refreshing);
+    if list.scope.user_id().is_some() && list.board.put(ListState::refreshing) {
         ask(list, (1, wanted));
     }
 }
 
 fn ask_next(list: &mut List) {
-    list.state
-        .send_modify(|state| state.load = Load::LoadingMore);
-    ask(list, (list.next, Ask::Saved));
+    if list.board.put(|state| state.load = Load::LoadingMore) {
+        ask(list, (list.next, Ask::Saved));
+    }
 }
 
-/// Asks for a page, dropping the request in flight.
+/// Asks for a page, dropping the request in flight. Only after a change of the state that a closed
+/// list would have refused.
 fn ask(list: &mut List, (number, wanted): (u32, Ask)) {
     let since = list.ports.hub.journal.mark();
     let (requests, scope) = (Arc::clone(&list.ports.requests), list.scope.clone());
@@ -314,13 +315,13 @@ fn ask(list: &mut List, (number, wanted): (u32, Ask)) {
 fn accept(list: &mut List, asked: &Asked, mut page: Page) {
     list.next = asked.number.saturating_add(1);
     if asked.number > 1 && !is_whole_list(page.listed) {
-        list.state.send_modify(|state| state.append(&page));
+        list.board.put(|state| state.append(&page));
         return;
     }
     let found = std::mem::take(&mut page.requests);
     let journal = &list.ports.hub.journal;
     let all = journal.complete((&asked.scope, asked.since), found);
-    list.state.send_modify(|state| state.replace(&page, all));
+    list.board.put(|state| state.replace(&page, all));
 }
 
 fn reject(list: &List, number: u32, failure: Failure) {
@@ -329,7 +330,7 @@ fn reject(list: &List, number: u32, failure: Failure) {
     } else {
         Load::Failed(failure)
     };
-    list.state.send_modify(|state| state.load = load);
+    list.board.put(|state| state.load = load);
 }
 
 #[cfg(test)]
