@@ -348,11 +348,26 @@
 
           # `nix develop .#ci-native-emulator`: the `ci-native-android` packages and variables
           # plus the emulator variables, for `just avd`, `just emulator` and
-          # `just native-instrumented` in CI. No Flutter, so it avoids the
+          # `just native-instrumented`. No Flutter, so it avoids the
           # import-from-derivation the `emulator` shell inherits from the default
           # shell. #527 renames it with the other CI names.
           devShells.ci-native-emulator = pkgs.mkShell {
             inputsFrom = [ self.devShells.${system}.ci-native-android ];
+            EMULATOR_SDK_ROOT = emulatorSdkRoot;
+            EMULATOR_SYSTEM_IMAGE = "system-images;android-${emulatorApi};google_apis;${emulatorAbi}";
+          };
+
+          # `just avd`, `just emulator` and `just native-instrumented-apks`: the emulator and
+          # its adb, with no build SDK, NDK or Rust. The tests come as APKs.
+          devShells.ci-native-emulator-run = pkgs.mkShellNoCC {
+            packages = [
+              pkgs.just
+              pkgs.python3
+              jdk
+              emulatorComposition.androidsdk
+            ];
+
+            JAVA_HOME = jdk.home;
             EMULATOR_SDK_ROOT = emulatorSdkRoot;
             EMULATOR_SYSTEM_IMAGE = "system-images;android-${emulatorApi};google_apis;${emulatorAbi}";
           };
