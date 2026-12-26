@@ -22,11 +22,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gatuno.designsystem.R
 import com.gatuno.designsystem.components.ShellIcons
 import com.gatuno.designsystem.components.atoms.AppIconButton
+import com.gatuno.designsystem.components.autoSizeDownToUnscaled
 import com.gatuno.designsystem.theme.GatunoSpacing
 
 /** The height of the frames; the bar grows over it when a large font scale makes the title taller. */
@@ -62,17 +64,24 @@ fun AppTopBar(
     }
 }
 
+/**
+ * One line when the title fits, else two of about the same length. A title that is longer still, or
+ * has a word wider than its room, as at a large font scale, is drawn smaller, never below its size at
+ * font scale 1.0 (#908).
+ */
 @Composable
 private fun BarTitle(
     title: String,
     modifier: Modifier = Modifier,
 ) {
+    val style = MaterialTheme.typography.titleLarge.copy(lineBreak = LineBreak.Heading)
     Text(
         text = title,
         modifier = modifier.padding(horizontal = GatunoSpacing.sm).semantics { heading() },
-        style = MaterialTheme.typography.titleLarge,
+        style = style,
         color = MaterialTheme.colorScheme.onBackground,
-        maxLines = 1,
+        autoSize = autoSizeDownToUnscaled(style),
+        maxLines = 2,
         overflow = TextOverflow.Ellipsis,
     )
 }

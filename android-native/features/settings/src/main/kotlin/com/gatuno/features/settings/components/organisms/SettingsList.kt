@@ -17,13 +17,20 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.dropUnlessResumed
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.SensitiveContent
 import com.gatuno.core.ffi.SettingsEntry
 import com.gatuno.core.ffi.SettingsHubState
+import com.gatuno.designsystem.components.ListIcons
 import com.gatuno.designsystem.components.molecules.AppListItem
+import com.gatuno.designsystem.components.molecules.AppSwitchRow
+import com.gatuno.designsystem.components.molecules.ListItemText
 import com.gatuno.designsystem.components.molecules.RowSelection
+import com.gatuno.designsystem.components.molecules.SettingTile
 import com.gatuno.designsystem.theme.GatunoSizes
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.featureapi.PanePlacement
+import com.gatuno.features.settings.HubGroup
+import com.gatuno.features.settings.R
 import com.gatuno.features.settings.components.atoms.SectionCaption
 import com.gatuno.features.settings.components.molecules.ProfileCard
 import com.gatuno.features.settings.components.molecules.iconOf
@@ -52,10 +59,30 @@ internal fun SettingsList(
         val card = destinationOf(state.card)
         ProfileCard(state.card, selectionOf(card, pane), openOnce(actions, card))
         entries.forEachIndexed { index, entry ->
-            // The switch of the sensitive content (#576) is a row of the general group, after its entries.
             if (entry.group != entries.getOrNull(index - 1)?.group) SectionCaption(stringResource(entry.group.caption))
             HubRow(state, entry, pane, actions)
+            val last = entry.group != entries.getOrNull(index + 1)?.group
+            if (last && entry.group == HubGroup.General) SensitiveRow(state.sensitiveContent, actions.showSensitive)
         }
+    }
+}
+
+/** The switch of the sensitive content (`SET-C3`), the one row of the list that opens nothing. */
+@Composable
+private fun SensitiveRow(
+    current: SensitiveContent,
+    onChange: (SensitiveContent) -> Unit,
+) {
+    AppSwitchRow(
+        text =
+            ListItemText(
+                stringResource(R.string.settings_hub_sensitive),
+                stringResource(R.string.settings_hub_sensitive_desc),
+            ),
+        checked = current == SensitiveContent.SHOWN,
+        onChange = { shown -> onChange(if (shown) SensitiveContent.SHOWN else SensitiveContent.HIDDEN) },
+    ) {
+        SettingTile(ListIcons.Hidden)
     }
 }
 
@@ -94,9 +121,9 @@ private fun selectionOf(
         else -> RowSelection.NotSelected
     }
 
-/** From medium up no bar of the shell is under the list, so its last row clears the gesture bar itself. */
+/** From medium up no bar of the shell is under the list, so what is at its end clears the gesture bar itself. */
 @Composable
-private fun Modifier.aboveGestures(): Modifier {
+internal fun Modifier.aboveGestures(): Modifier {
     val wide = LocalWindowInfo.current.containerDpSize.width >= GatunoSizes.breakpointMedium
     return if (wide) windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)) else this
 }

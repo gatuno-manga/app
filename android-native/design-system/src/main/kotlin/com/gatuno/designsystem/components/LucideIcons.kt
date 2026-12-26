@@ -250,6 +250,7 @@ object ListIcons {
     val Lock: ImageVector get() = LockIcon
     val Download: ImageVector get() = DownloadIcon
     val Server: ImageVector get() = GlobeIcon
+    val Hidden: ImageVector get() = LucideEyeOffIcon
     val Source: ImageVector get() = LinkIcon
 }
 
@@ -287,3 +288,56 @@ internal val InfoIcon: ImageVector =
 object NoteIcons {
     val Info: ImageVector get() = InfoIcon
 }
+
+/** Lucide `minus` (ISC), one step down. */
+internal val MinusIcon: ImageVector = lucide("Minus", "M5 12h14")
+
+/** Lucide `chevron-down` (ISC), a control that opens a menu. */
+internal val ChevronDownIcon: ImageVector = lucide("ChevronDown", "m6 9 6 6 6-6")
+
+/** Lucide `type` (ISC), the font and its size. */
+internal val TypeIcon: ImageVector =
+    lucide("Type", "M12 4v16", "M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2", "M9 20h6")
+
+/** Lucide `align-justify` (ISC), the line height. */
+internal val AlignJustifyIcon: ImageVector = lucide("AlignJustify", "M3 6h18", "M3 12h18", "M3 18h18")
+
+/** Lucide `align-left` (ISC), the alignment. */
+internal val AlignLeftIcon: ImageVector = lucide("AlignLeft", "M21 6H3", "M15 12H3", "M17 18H3")
+
+/** Lucide `move-horizontal` (ISC), the letter spacing. */
+internal val MoveHorizontalIcon: ImageVector =
+    lucide("MoveHorizontal", "m18 8 4 4-4 4", "M2 12h20", "m6 8-4 4 4 4")
+
+/** Lucide `hash` (ISC), the word spacing. */
+internal val HashIcon: ImageVector = lucide("Hash", "M4 9h16", "M4 15h16", "M10 3 8 21", "M16 3l-2 18")
+
+/** Lucide `wrap-text` (ISC), the line width. */
+internal val WrapTextIcon: ImageVector =
+    lucide("WrapText", "M3 6h18", "M3 12h15a3 3 0 1 1 0 6h-4", "m16 16-2 2 2 2", "M3 18h7")
+
+/** Lucide `italic` (ISC), the suppressed italics. */
+internal val ItalicIcon: ImageVector = lucide("Italic", "M19 4h-9", "M14 20H5", "M15 4 9 20")
+
+/** Lucide `layers` (ISC), the reading ruler. */
+internal val LayersIcon: ImageVector =
+    lucide(
+        "Layers",
+        "m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z",
+        "m22 12.5-9.17 4.16a2 2 0 0 1-1.66 0L2 12.5",
+        "m22 17.5-9.17 4.16a2 2 0 0 1-1.66 0L2 17.5",
+    )
+
+/** Lucide `eye` (ISC), the reading accessibility. */
+internal val LucideEyeIcon: ImageVector =
+    lucide("LucideEye", "M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z", "M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6")
+
+/** Lucide `eye-off` (ISC), the sensitive content. */
+internal val LucideEyeOffIcon: ImageVector =
+    lucide(
+        "LucideEyeOff",
+        "M9.88 9.88a3 3 0 1 0 4.24 4.24",
+        "M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68",
+        "M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61",
+        "M2 2l20 20",
+    )
