@@ -35,6 +35,7 @@ class IconsTest {
             ListIcons.Theme,
             ListIcons.Lock,
             ListIcons.Server,
+            ListIcons.Source,
             ActionIcons.Export,
             ActionIcons.File,
             ArrowRightIcon,

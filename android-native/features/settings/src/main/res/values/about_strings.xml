@@ -5,4 +5,15 @@
     <string name="settings_logs_failed">Could not read the logs. Try again.</string>
     <string name="settings_logs_no_receiver">No app on this device can receive the logs.</string>
     <string name="settings_logs_no_viewer">No app on this device can open the log file.</string>
+    <string name="settings_about_version">Version %1$s (%2$d)</string>
+    <string name="settings_licences_title">Open-source licences</string>
+    <string name="settings_licences_desc">Libraries the app uses</string>
+    <string name="settings_licences_group_assets">Fonts and icons</string>
+    <string name="settings_licences_group_android">Android libraries</string>
+    <string name="settings_licences_group_rust">Rust libraries</string>
+    <string name="settings_licences_bar">Licences</string>
+    <string name="settings_licence_title">Licence</string>
+    <string name="settings_source_title">Source code</string>
+    <string name="settings_source_no_browser">No app on this device can open the link.</string>
+    <string name="settings_logs_contents">The log holds the address of the server and the ids of books and chapters. It names no account.</string>
 </resources>

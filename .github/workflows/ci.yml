@@ -187,6 +187,11 @@ jobs:
       - name: Run detekt, ktlint and the detekt rule tests
         run: nix develop .#ci-native --command just kotlin-lint
 
+      # The list the About page shows is that of the release build (#894). Here because the job
+      # has Gradle up and compiles the least.
+      - name: Check the open-source licences
+        run: nix develop .#ci-native --command just licences-check
+
       # A push, or a failure: a run that died on a download keeps what it fetched (#670, #721).
       # A pull request that passed saves nothing and reads main's (setup-native says why).
       - name: Save Gradle cache

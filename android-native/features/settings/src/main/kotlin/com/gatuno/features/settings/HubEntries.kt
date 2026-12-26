@@ -19,7 +19,7 @@ internal fun destinationOf(entry: SettingsEntry): Destination? =
         SettingsEntry.APP_LOCK -> null // Destination.AppLock, with #595
         SettingsEntry.DOWNLOAD_RULES -> Destination.DownloadRules
         SettingsEntry.SERVER -> null // the page of the server form, with #423
-        SettingsEntry.ABOUT -> null // Destination.About, after #893: the log it exports names no account first
+        SettingsEntry.ABOUT -> Destination.About
     }
 
 /** The groups of the list, each under its [caption]. */
