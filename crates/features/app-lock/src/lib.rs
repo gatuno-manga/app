@@ -1,8 +1,26 @@
 //! The app-lock feature crate.
 //!
-//! [`AppLock::prove_user`] is the one way this crate asks for a prompt: through the prompt gate
-//! of `device`, which the lock state machine of the app crate uses too. The crate holds no prompt
-//! and no "prompt open" value of its own.
+//! [`AppLock::open_page`] builds the [`Page`] of the app lock settings (#595): the three lock
+//! values of `preferences`, whether the device can authenticate and whether a prompt shows. The
+//! cover and the lock state machine are the app crate's (#429); they follow the same values.
+//!
+//! - Everything the state holds is in memory, so it is whole at the first read, for a guest and
+//!   with no server (`LOCK-O1`). The state changes when a value is stored, never before.
+//! - Turning the lock on or off asks first for what unlocks the app now. A lock that turns on is
+//!   one the user has just opened, and it does not cover the open app: it locks at the next
+//!   return after the grace period.
+//! - Turning the fallback off asks for a biometric alone, so a device where none works keeps it.
+//!   Turning it on asks for nothing, as in v0.4.1: it is the way out for a person whose biometric
+//!   stopped working while the app is open. It gives away nothing, because whoever knows the
+//!   screen lock can enrol a biometric in the system settings.
+//! - The grace period is stored with no prompt, only while the lock is on. The lock state machine
+//!   reads it when the app returns, so a new one holds from the next return on.
+//! - One change that needs a proof is under way at a time, whichever page asked. Its prompt is its
+//!   own, never one somebody opened for the cover, and the proof counts only while the same page
+//!   shows, for the same user, with no time in the background since the tap.
+//! - A change writes one value, so a failed write leaves the lock as it was. The one that turns
+//!   the lock off also starts over when the key of the values is gone.
+//! - What is logged of a change is the type of a failure, never a value.
 //!
 //! Other features never depend on this crate; `gatuno-ffi` wires it.
 
@@ -13,34 +31,53 @@ pub mod domain;
 use std::sync::Arc;
 
 use gatuno_device::Device;
+use gatuno_preferences::Settings;
+use gatuno_session::Session;
+use tokio::runtime::Handle;
 
-use crate::adapters::GateProver;
-use crate::application::ProveUser;
-use crate::domain::{DeviceCredential, ProofOutcome};
+use crate::adapters::{AppPresence, DeviceValues, GateProver};
+pub use crate::application::Page;
+use crate::application::{Desk, Parts};
+
+/// What the app-lock object is built over.
+#[derive(Debug, Clone)]
+pub struct Wiring {
+    /// The lock values.
+    pub preferences: Arc<Settings>,
+    /// The prompt gate, the lifecycle and "device can authenticate".
+    pub device: Arc<Device>,
+    /// The session, whose user a proof belongs to.
+    pub session: Arc<Session>,
+    /// The runtime the pages and the writes work on.
+    pub runtime: Handle,
+}
 
 /// The app-lock feature object, built once by `gatuno-ffi` in tier order.
 #[derive(Debug)]
 pub struct AppLock {
-    prove_user: ProveUser,
+    desk: Arc<Desk>,
+    runtime: Handle,
 }
 
 impl AppLock {
-    /// Builds the object over `device`, whose gate opens every prompt of the app.
+    /// Builds the object and starts the task that runs the reads and writes.
     #[must_use]
-    pub fn build(device: Arc<Device>) -> Self {
+    pub fn build(wiring: Wiring) -> Self {
+        let parts = Parts {
+            settings: wiring.preferences,
+            device: Arc::new(DeviceValues::new(Arc::clone(&wiring.device))),
+            prover: Arc::new(GateProver::new(Arc::clone(&wiring.device))),
+            presence: Arc::new(AppPresence::new(wiring.device, wiring.session)),
+        };
         Self {
-            prove_user: ProveUser::new(Arc::new(GateProver::new(device))),
+            desk: Arc::new(Desk::open(parts, &wiring.runtime)),
+            runtime: wiring.runtime,
         }
     }
 
-    /// Asks the user to prove who they are. `credential` says whether the screen lock is
-    /// accepted in place of a biometric.
-    ///
-    /// While a prompt is open the gate opens no second one. It answers with the outcome of the
-    /// open one, or with [`ProofOutcome::Busy`] when that prompt accepts the screen lock and
-    /// `credential` does not. The settings page ignores a change while a prompt shows
-    /// (`LOCK-C15`), so it treats `Busy` as such: it writes nothing and shows nothing.
-    pub async fn prove_user(&self, credential: DeviceCredential) -> ProofOutcome {
-        self.prove_user.run(credential).await
+    /// A page of the app lock settings. It takes no input and returns before any I/O.
+    #[must_use]
+    pub fn open_page(&self) -> Page {
+        Page::open(Arc::clone(&self.desk), &self.runtime)
     }
 }

@@ -121,6 +121,15 @@ impl Shared {
         )
     }
 
+    /// Where the outcome of a prompt nobody opened before will be; `None` while one is open.
+    fn open_alone(self: &Arc<Self>, fallback: CredentialFallback) -> Option<Outcome> {
+        let mut slot = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        let free = slot.is_none();
+        let opened = free.then(|| self.open_new(&mut slot, fallback));
+        drop(slot);
+        opened
+    }
+
     /// The outcome of the open prompt, when it answers a request for `fallback`.
     fn join(&self, open: Open, fallback: CredentialFallback) -> Option<Outcome> {
         let answers = open.answers(fallback);
@@ -146,6 +155,14 @@ impl Gate {
     /// finishes whatever happens to the callers waiting on it.
     async fn request(&self, fallback: CredentialFallback) -> PromptOutcome {
         match self.shared.join_or_open(fallback) {
+            Some(outcome) => outcome_of(outcome).await,
+            None => PromptOutcome::Busy,
+        }
+    }
+
+    /// Opens a prompt or answers busy; it joins none.
+    async fn request_new(&self, fallback: CredentialFallback) -> PromptOutcome {
+        match self.shared.open_alone(fallback) {
             Some(outcome) => outcome_of(outcome).await,
             None => PromptOutcome::Busy,
         }
@@ -188,6 +205,13 @@ impl Device {
     /// screen lock and `fallback` does not. So a success always means what the caller asked for.
     pub async fn request_prompt(&self, fallback: CredentialFallback) -> PromptOutcome {
         self.gate.request(fallback).await
+    }
+
+    /// Asks for a prompt of the caller's own: while any other is open it answers
+    /// [`PromptOutcome::Busy`] at once and opens nothing. So a success is a proof given for this
+    /// request, and not one somebody gave for another.
+    pub async fn request_new_prompt(&self, fallback: CredentialFallback) -> PromptOutcome {
+        self.gate.request_new(fallback).await
     }
 
     /// The shell reports a lifecycle change with the elapsed realtime it read.

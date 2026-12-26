@@ -1,0 +1,230 @@
+//! What a change writes, and what is left when a write fails or a value cannot be read.
+
+use std::sync::Arc;
+
+use gatuno_app_lock::domain::{Change, ChangeError, DeviceCredential, Grace};
+use gatuno_device::{CredentialFallback, PromptOutcome};
+use gatuno_preferences::{LockState, LockValues, ProtectedRead, open};
+use gatuno_session::{Owner, Secret, SecretId, SecretName, SecretStore as _};
+
+use super::rig::{BIOMETRIC_ONLY, LOCK_OFF, LOCK_ON, LOCKED, OPEN, Rig, run};
+
+const NO_FALLBACK: Change = Change::Credential(DeviceCredential::Denied);
+
+#[test]
+fn each_change_stores_its_own_value_alone() {
+    run(async {
+        let rig = Rig::with(OPEN);
+        let page = rig.lock.open_page();
+        rig.port.answer(PromptOutcome::Success);
+        page.change(Change::Lock(LOCK_ON)).await.expect("on");
+        page.change(Change::Grace(Grace::FiveMinutes))
+            .await
+            .expect("grace");
+        rig.port.answer(PromptOutcome::Success);
+        page.change(NO_FALLBACK).await.expect("biometric only");
+        let stored = rig.stored();
+        assert_eq!(stored.mode, ProtectedRead::Value(LOCK_ON));
+        assert_eq!(stored.grace_seconds, ProtectedRead::Value(300));
+        let denied = ProtectedRead::Value(DeviceCredential::Denied);
+        assert_eq!(stored.credential, denied);
+        assert_eq!(rig.values(), stored);
+    });
+}
+
+/// `LOCK-C3`: quick choices are stored in the order of the taps, whichever answer is asked for
+/// first.
+#[test]
+fn the_last_of_quick_grace_choices_stays() {
+    run(async {
+        let rig = Rig::with(LOCKED);
+        let page = rig.lock.open_page();
+        let first = page.change(Change::Grace(Grace::Immediately));
+        let second = page.change(Change::Grace(Grace::FiveMinutes));
+        let last = page.change(Change::Grace(Grace::FifteenMinutes));
+        assert_eq!(last.await, Ok(()));
+        assert_eq!((second.await, first.await), (Ok(()), Ok(())));
+        assert_eq!(rig.stored().grace_seconds, ProtectedRead::Value(900));
+        assert_eq!(rig.port.calls(), []);
+    });
+}
+
+#[test]
+fn a_lock_that_is_off_takes_no_grace_period() {
+    run(async {
+        let rig = Rig::with(OPEN);
+        let page = rig.lock.open_page();
+        let grace = page.change(Change::Grace(Grace::FifteenMinutes)).await;
+        assert_eq!(grace, Err(ChangeError::Ignored));
+        assert_eq!(rig.stored().grace_seconds, ProtectedRead::Value(60));
+    });
+}
+
+async fn not_saved(values: LockValues, change: Change) {
+    let rig = Rig::with(values);
+    let before = rig.values();
+    rig.port.answer(PromptOutcome::Success);
+    rig.secrets.fail_next_writes(Owner::Preferences, 1);
+    let page = rig.lock.open_page();
+    assert_eq!(page.change(change).await, Err(ChangeError::NotSaved));
+    assert_eq!((rig.values(), rig.stored()), (before, before));
+}
+
+/// `LOCK-C12`.
+#[test]
+fn a_failed_write_leaves_every_value() {
+    for (values, change) in [
+        (OPEN, Change::Lock(LOCK_ON)),
+        (LOCKED, Change::Lock(LOCK_OFF)),
+        (LOCKED, NO_FALLBACK),
+        (LOCKED, Change::Grace(Grace::Immediately)),
+    ] {
+        run(not_saved(values, change));
+    }
+}
+
+/// A store that fails right after the write cannot say what it holds: the app locks.
+#[test]
+fn a_write_that_cannot_be_read_back_still_locks() {
+    run(async {
+        let rig = Rig::with(OPEN);
+        rig.port.answer(PromptOutcome::Success);
+        let page = rig.lock.open_page();
+        page.change(Change::Lock(LOCK_ON)).await.expect("stored");
+        rig.secrets.fail_next_calls_transient(Owner::Preferences, 3);
+        rig.settings.refresh_lock();
+        assert!(matches!(rig.values().state(), LockState::StillLocked(_)));
+        assert_eq!(page.state().lock, LOCK_ON);
+    });
+}
+
+/// A store that fails for a moment must not make an open app with the lock off look locked.
+#[test]
+fn a_store_that_fails_does_not_turn_a_refused_change_into_a_lock() {
+    run(async {
+        let rig = Rig::with(OPEN);
+        rig.secrets.fail_next_calls_transient(Owner::Preferences, 9);
+        rig.port.answer(PromptOutcome::Cancelled);
+        let page = rig.lock.open_page();
+        let ended = page.change(Change::Lock(LOCK_ON)).await;
+        assert_eq!(ended, Err(ChangeError::Dismissed));
+        assert_eq!(rig.values().state(), LockState::Disabled);
+    });
+}
+
+/// Opens `rig`'s values again, as a new process does, while the store fails.
+fn unreadable_for_now(rig: &Rig) {
+    rig.secrets.fail_next_calls_transient(Owner::Preferences, 3);
+    rig.settings.refresh_lock();
+}
+
+#[test]
+fn a_value_unreadable_for_a_moment_is_read_again_before_the_prompt() {
+    run(async {
+        let rig = Rig::with(LOCKED);
+        unreadable_for_now(&rig);
+        let page = rig.lock.open_page();
+        assert_eq!(page.state().credential, DeviceCredential::Denied);
+        rig.port.answer(PromptOutcome::Success);
+        page.change(Change::Lock(LOCK_OFF)).await.expect("off");
+        assert_eq!(rig.port.calls(), [CredentialFallback::Allowed]);
+        assert_eq!(rig.stored().state(), LockState::Disabled);
+    });
+}
+
+#[test]
+fn a_fallback_that_stays_unreadable_asks_for_a_biometric() {
+    run(async {
+        let rig = Rig::with(LOCKED);
+        unreadable_for_now(&rig);
+        rig.secrets.fail_next_calls_transient(Owner::Preferences, 3);
+        rig.port.answer(PromptOutcome::Cancelled);
+        let page = rig.lock.open_page();
+        page.change(Change::Lock(LOCK_OFF))
+            .await
+            .expect_err("dismissed");
+        assert_eq!(rig.port.calls(), [CredentialFallback::Denied]);
+    });
+}
+
+#[test]
+fn a_lock_whose_key_is_gone_can_be_turned_off_with_a_proof() {
+    run(async {
+        let rig = Rig::with(BIOMETRIC_ONLY);
+        rig.secrets.invalidate(Owner::Preferences);
+        rig.settings.refresh_lock();
+        let page = rig.lock.open_page();
+        assert_eq!(page.state().lock, LOCK_ON);
+        rig.port.answer(PromptOutcome::Cancelled);
+        page.change(Change::Lock(LOCK_OFF))
+            .await
+            .expect_err("dismissed");
+        assert!(matches!(rig.stored().state(), LockState::StillLocked(_)));
+        rig.port.answer(PromptOutcome::Success);
+        page.change(Change::Lock(LOCK_OFF)).await.expect("off");
+        assert_eq!(rig.stored().mode, ProtectedRead::Value(LOCK_OFF));
+        assert_eq!(rig.stored().grace_seconds, ProtectedRead::Value(60));
+    });
+}
+
+async fn still_locked_after(change: Change) {
+    let rig = Rig::with(LOCKED);
+    rig.secrets.invalidate(Owner::Preferences);
+    rig.settings.refresh_lock();
+    let page = rig.lock.open_page();
+    rig.port.answer(PromptOutcome::Success);
+    let ended = page.change(change).await;
+    assert_eq!(ended, Err(ChangeError::NotSaved), "{change:?}");
+    assert!(matches!(rig.stored().state(), LockState::StillLocked(_)));
+}
+
+/// Writing them would first delete all three, and a missing switch reads as off.
+#[test]
+fn no_other_change_starts_over_when_the_key_is_gone() {
+    run(still_locked_after(NO_FALLBACK));
+    run(still_locked_after(Change::Credential(
+        DeviceCredential::Allowed,
+    )));
+    run(still_locked_after(Change::Grace(Grace::FiveMinutes)));
+}
+
+fn put(rig: &Rig, name: &str, text: &str) {
+    let name = SecretName::new(name).expect("name");
+    let entry = SecretId::new(Owner::Preferences, name);
+    let stored = rig.secrets.write(&entry, &Secret::new(text.into()));
+    stored.expect("stored");
+    rig.settings.refresh_lock();
+}
+
+#[test]
+fn a_value_of_another_version_shows_as_what_the_lock_does() {
+    run(async {
+        let rig = Rig::with(LOCKED);
+        let page = rig.lock.open_page();
+        put(&rig, "lock_grace_seconds", "90");
+        assert_eq!(page.state().grace, None);
+        put(&rig, "lock_grace_seconds", "soon");
+        assert_eq!(page.state().grace, Some(Grace::OneMinute));
+        put(&rig, "lock_mode", "maybe");
+        assert_eq!(page.state().lock, LOCK_ON);
+        put(&rig, "lock_device_credential", "maybe");
+        assert_eq!(page.state().credential, DeviceCredential::Allowed);
+        rig.port.answer(PromptOutcome::Success);
+        page.change(Change::Lock(LOCK_OFF)).await.expect("off");
+        assert_eq!(rig.stored().state(), LockState::Disabled);
+    });
+}
+
+#[test]
+fn a_new_process_reads_the_same_values() {
+    run(async {
+        let values = LockValues {
+            grace_seconds: 900,
+            ..BIOMETRIC_ONLY
+        };
+        let rig = Rig::with(values);
+        let path = rig.directory.path().join("settings.json");
+        let again = Arc::new(open(path, rig.secrets.clone()));
+        assert_eq!(again.lock().get(), rig.values());
+    });
+}
