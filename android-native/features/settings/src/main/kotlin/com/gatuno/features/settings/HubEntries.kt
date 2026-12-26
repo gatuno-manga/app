@@ -14,8 +14,8 @@ internal fun destinationOf(entry: SettingsEntry): Destination? =
     when (entry) {
         SettingsEntry.SECURITY -> Destination.MfaSettings
         SettingsEntry.BOOK_REQUESTS -> null // Destination.RequestsList, with its screen
-        SettingsEntry.APPEARANCE -> null // Destination.Appearance, with #576
-        SettingsEntry.READING -> null // Destination.Reading, with #576
+        SettingsEntry.APPEARANCE -> Destination.Appearance
+        SettingsEntry.READING -> Destination.Reading
         SettingsEntry.APP_LOCK -> null // Destination.AppLock, with #595
         SettingsEntry.DOWNLOAD_RULES -> Destination.DownloadRules
         SettingsEntry.SERVER -> null // the page of the server form, with #423

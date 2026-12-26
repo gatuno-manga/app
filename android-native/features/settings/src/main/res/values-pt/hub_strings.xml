@@ -12,4 +12,9 @@
     <string name="settings_hub_app_lock">Bloqueio do app</string>
     <string name="settings_hub_server">Servidor</string>
     <string name="settings_hub_about_desc">Versão, licenças e logs do app</string>
+    <string name="settings_hub_sensitive">Conteúdo sensível</string>
+    <string name="settings_hub_sensitive_desc">Mostrar livros com conteúdo sensível</string>
+    <string name="settings_save_error">Não foi possível salvar. A escolha anterior foi mantida.</string>
+    <string name="settings_theme_note">Sistema segue o tema claro ou escuro do aparelho.</string>
+    <string name="settings_theme_save_error">Não foi possível salvar o tema. O tema anterior foi mantido.</string>
 </resources>

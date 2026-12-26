@@ -1,6 +1,7 @@
 package com.gatuno.features.settings
 
 import com.gatuno.core.ffi.Core
+import com.gatuno.core.ffi.SensitiveContent
 import com.gatuno.core.ffi.SettingsHubScreen
 import com.gatuno.core.ffi.SettingsHubState
 import com.gatuno.core.ffi.SettingsHubStateListener
@@ -28,10 +29,15 @@ internal class SettingsHubViewModel(
         )
 
     val state: StateFlow<SettingsHubState> = screen.state
+    val writes = SettingWrites()
+
+    /** Stores [choice]; the switch moves when it is stored (`SET-C3`). */
+    fun showSensitive(choice: SensitiveContent) =
+        screen.command { hub -> writes.run(SensitiveContent::class) { hub.setSensitiveContent(choice) } }
 }
 
-/** The state of the object, as a flow. See [watchFlow] for what it guarantees. */
-private fun SettingsHubScreen.states(): Flow<SettingsHubState> =
+/** The state of the hub object, as a flow, for each page over one. See [watchFlow] for what it guarantees. */
+internal fun SettingsHubScreen.states(): Flow<SettingsHubState> =
     watchFlow { sink -> subscribeState(SettingsHubStateRelay(sink)) }
 
 private class SettingsHubStateRelay(
