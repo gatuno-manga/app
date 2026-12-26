@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use gatuno_content::{ContentError, Loaded, Origin};
 use gatuno_core::{Ask, ErrorCode};
 use gatuno_progress::UserKey;
-use tokio::sync::watch;
 
+use crate::application::board::Board;
 use crate::application::feed::{Freshness, Group};
 use crate::application::screen::Ports;
 use crate::domain::{HomeBook, Reach, Section, SectionError, Sort, State};
@@ -17,7 +17,7 @@ use crate::domain::{HomeBook, Reach, Section, SectionError, Sort, State};
 type Books = Result<Loaded<Vec<HomeBook>>, ContentError>;
 
 /// The state, shared by the groups, the watches and the screen.
-pub(super) type Shared = Arc<watch::Sender<State>>;
+pub(super) type Shared = Arc<Board>;
 
 /// Featured, latest updates and recently added: two reads of the book lists of `content`.
 #[derive(Debug)]
@@ -33,8 +33,8 @@ impl Group for Lists {
     /// The value of the rule the reads started under, and the two reads.
     type Read = (u64, Books, Books);
 
-    fn begin(&self) {
-        self.state.send_if_modified(State::retry_lists);
+    fn begin(&self) -> bool {
+        self.state.change(State::retry_lists)
     }
 
     async fn read(&self, ask: Ask) -> Self::Read {
@@ -52,7 +52,7 @@ impl Group for Lists {
         // The value is read with the state locked: a change after this finds the state as it is
         // put here.
         self.state
-            .send_modify(|state| put_lists(state, (self, rules), (latest, recent)));
+            .put(|state| put_lists(state, (self, rules), (latest, recent)));
         freshness
     }
 }
@@ -118,9 +118,8 @@ impl Group for Continuing {
     /// The user the read was for, and what it found.
     type Read = (UserKey, Result<Found, SectionError>);
 
-    fn begin(&self) {
-        self.state
-            .send_if_modified(|state| state.continue_reading.retried());
+    fn begin(&self) -> bool {
+        self.state.change(|state| state.continue_reading.retried())
     }
 
     async fn read(&self, _: Ask) -> Self::Read {
@@ -134,7 +133,7 @@ impl Group for Continuing {
             .as_ref()
             .map_or(Freshness::Stale, |each| each.freshness);
         let put = |state: &mut State| put_continue(state, (&self.ports, &user), found);
-        self.state.send_modify(put);
+        self.state.put(put);
         freshness
     }
 }

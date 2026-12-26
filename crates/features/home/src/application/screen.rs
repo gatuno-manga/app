@@ -11,6 +11,7 @@ use tokio::runtime::Handle;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
+use crate::application::board::Board;
 use crate::application::feed::{Feed, Trigger, keep};
 use crate::application::groups::{Continuing, Lists, Shared};
 use crate::domain::{Accounts, Library, Reach, Recents, Section, ServerReach, State, Watcher};
@@ -73,7 +74,7 @@ impl Screen {
     #[must_use]
     pub fn open(ports: &Ports, runtime: &Handle) -> Self {
         let first = continue_first(&ports.accounts.current());
-        let state: Shared = Arc::new(watch::Sender::new(State::first(first)));
+        let state: Shared = Arc::new(Board::new(State::first(first)));
         let (feeds, inboxes) = Feeds::channels();
         let tasks = Parts::of(ports, &state, &feeds).spawn(runtime, inboxes);
         feeds.send(Trigger::Refresh(Ask::Saved));
@@ -89,13 +90,13 @@ impl Screen {
     /// reset.
     #[must_use]
     pub fn state(&self) -> State {
-        self.state.borrow().clone()
+        self.state.state()
     }
 
     /// A receiver of the state: the current value, then each change.
     #[must_use]
     pub fn watch(&self) -> watch::Receiver<State> {
-        self.state.subscribe()
+        self.state.watch()
     }
 
     /// The reload command: loads every section again, silently, unless a load in flight already
@@ -111,7 +112,7 @@ impl Screen {
     /// also while that is known to be away; while it does not answer nothing else changes.
     /// After the close it does nothing.
     pub fn retry(&self) {
-        let (lists, continuing) = failed_groups(&self.state.borrow());
+        let (lists, continuing) = failed_groups(&self.state.state());
         let wanted = [
             lists.then_some(&self.feeds.lists),
             continuing.then_some(&self.feeds.continuing),
@@ -125,6 +126,7 @@ impl Screen {
     /// Closes the object: ends the loads and the watches of `session`, `http`, `content` and
     /// `progress`, and makes every later command do nothing. The state stays at what it was.
     pub fn close(&self) {
+        self.state.close();
         let tasks = std::mem::take(&mut *locked(&self.tasks));
         tasks.iter().for_each(JoinHandle::abort);
     }
@@ -232,7 +234,7 @@ impl Hooks {
     fn signed(&self, user: &UserKey) {
         let first = continue_first(user);
         self.rules.fetch_add(1, Ordering::AcqRel);
-        self.state.send_modify(|state| restart_for(state, first));
+        self.state.put(|state| restart_for(state, first));
         self.feeds.send(Trigger::Restart);
     }
 
@@ -240,7 +242,7 @@ impl Hooks {
     /// they go back to loading and are read again.
     fn rules_changed(&self) {
         self.rules.fetch_add(1, Ordering::AcqRel);
-        self.state.send_modify(State::restart_lists);
+        self.state.put(State::restart_lists);
         self.feeds.lists.send(Trigger::Restart);
     }
 }
@@ -249,7 +251,7 @@ fn turned(reach: Reach, hooks: &Hooks) {
     if reach == Reach::Reachable {
         hooks.feeds.send(Trigger::Refresh(Ask::Saved));
     } else {
-        hooks.state.send_if_modified(State::go_offline);
+        hooks.state.change(State::go_offline);
     }
 }
 
