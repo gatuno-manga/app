@@ -1,0 +1,111 @@
+package com.gatuno.features.bookdetails
+
+import androidx.lifecycle.viewModelScope
+import com.gatuno.core.ffi.BookDetailsFailure
+import com.gatuno.core.ffi.BookDetailsOrder
+import com.gatuno.core.ffi.BookDetailsScreen
+import com.gatuno.core.ffi.BookDetailsState
+import com.gatuno.core.ffi.BookDetailsStateListener
+import com.gatuno.core.ffi.Connection
+import com.gatuno.core.ffi.Core
+import com.gatuno.core.ffi.ErrorCode
+import com.gatuno.core.ids.BookId
+import com.gatuno.core.stream.WatchSink
+import com.gatuno.core.stream.globalState
+import com.gatuno.core.stream.watchFlow
+import com.gatuno.featureapi.route.BookDetailsRoute
+import com.gatuno.featureapi.screen.ScreenHandle
+import com.gatuno.featureapi.screen.ScreenInputs
+import com.gatuno.featureapi.screen.ScreenViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+
+/**
+ * The ViewModel of the details of a book. The object of #449 owns the book, the pages of chapters, the
+ * reading marks and the reloads; this only bridges it and closes it with the back-stack entry. The
+ * chapter sheets and the selection of #579 and #580 are commands of the same object.
+ */
+class BookDetailsViewModel(
+    core: Core,
+    inputs: ScreenInputs<BookDetailsRoute>,
+) : ScreenViewModel<BookDetailsRoute>(core, inputs) {
+    /** The object shown: another one after the session of the one before ended. */
+    private val opened = MutableStateFlow(hold(open()))
+
+    /** The book, its chapters and what a tap on them opens. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val state: StateFlow<BookDetailsState> =
+        opened
+            .flatMapLatest { it.state }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, opened.value.state.value)
+
+    /** Whether the server answers (#571); null until the first value arrives. */
+    val connection: StateFlow<Connection?> =
+        core
+            .app()
+            .globalState()
+            .map { it.connection }
+            .catch { refusal -> if (refusal !is ErrorCode) throw refusal }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * Opens the book again for who is there now: an object is of the session it was opened in, and shows
+     * nothing after a sign-in, a sign-out or a change of user. While the core refuses, nothing changes.
+     */
+    fun reopen() =
+        command {
+            if (state.value.endedWithItsSession()) {
+                // Refused here, not in `hold`, which would end this ViewModel.
+                val screen = open()
+                opened.value = hold(screen)
+            }
+        }
+
+    internal fun send(command: BookDetailsCommand) = opened.value.command(command.run)
+
+    private fun open(): BookDetailsScreen = core.bookDetails().open(BookId(route.bookId))
+
+    private fun hold(screen: BookDetailsScreen): ScreenHandle<BookDetailsScreen, BookDetailsState> =
+        handle(create = { screen }, current = { it.state() }, updates = { it.states() })
+}
+
+/** One thing the page asks of the book details object. [run] is the call it stands for. */
+internal sealed class BookDetailsCommand(
+    val run: BookDetailsScreen.() -> Unit,
+) {
+    /** The next page of chapters. */
+    data object More : BookDetailsCommand({ loadMore() })
+
+    /** The book, or the page of chapters that failed, again. */
+    data object Retry : BookDetailsCommand({ retry() })
+
+    /** The chapters in the other order, from the start. */
+    class OrderBy(
+        val order: BookDetailsOrder,
+    ) : BookDetailsCommand({ setOrder(order) })
+}
+
+/** Whether the object that told this has no more to tell, because the user is another one. */
+internal fun BookDetailsState.endedWithItsSession(): Boolean {
+    val failure = (this as? BookDetailsState.Failed)?.failure as? BookDetailsFailure.Shared
+    return failure?.code is ErrorCode.SessionEnded
+}
+
+/** The state of the object, as a flow. See [watchFlow] for what it guarantees. */
+private fun BookDetailsScreen.states(): Flow<BookDetailsState> =
+    watchFlow { sink -> subscribeState(BookDetailsStateRelay(sink)) }
+
+private class BookDetailsStateRelay(
+    private val sink: WatchSink<BookDetailsState>,
+) : BookDetailsStateListener {
+    override fun value(state: BookDetailsState) = sink.value(state)
+
+    override fun closed() = sink.closed()
+}
