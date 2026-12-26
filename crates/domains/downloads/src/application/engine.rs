@@ -330,7 +330,6 @@ struct Run {
     reach: Box<dyn ReachWatch>,
     policy: Box<dyn PolicyWatch>,
     session: Box<dyn ScopeWatch>,
-    server: Link,
     tasks: JoinSet<ChapterId>,
     handles: HashMap<ChapterId, AbortHandle>,
     /// The chapters whose task was stopped and did not end yet.
@@ -385,7 +384,6 @@ impl Run {
         let reach = shared.gear.reach.watch();
         Self {
             revision: shared.downloads.subscribe(),
-            server: reach.current(),
             reach,
             policy: shared.gear.policy.watch(),
             session: shared.gear.scopes.watch(),
@@ -458,13 +456,10 @@ impl Run {
     /// One pass over the queue: let go of the chapters nobody wants, hold or release the ones
     /// that need the server, and start the ones that are ready.
     fn tick(&mut self) {
-        // Read now, whatever woke the run: a chapter that failed as the server went is seen to wait
-        // before the change of the server is, and would start once more.
-        self.server = self.reach.current();
         let queue = self.shared.downloads.queue().unwrap_or_default();
         self.let_go(&queue);
-        self.shared.gate(&queue, (self.server, Instant::now()));
-        self.start(&queue);
+        let server = self.shared.gate(&queue, Instant::now());
+        self.start(&queue, server);
     }
 
     /// Stops the tasks nobody wants. Each leaves the bytes it saved, for the transfer that goes on
@@ -484,13 +479,13 @@ impl Run {
 
     /// Takes the ready chapters, in queue order, up to the free slots; none while the server is
     /// out of reach.
-    fn start(&mut self, queue: &[Record]) {
+    fn start(&mut self, queue: &[Record], server: Link) {
         let free = self
             .shared
             .limits
             .running
             .saturating_sub(self.handles.len());
-        let room = match self.server {
+        let room = match server {
             Link::Reachable => free,
             Link::Unreachable => 0,
         };

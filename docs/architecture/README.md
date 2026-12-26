@@ -215,7 +215,10 @@ Notes on the table:
   outcome of a closed type: success, cancelled, locked out, no screen lock, no
   biometrics enrolled, no sensor, unavailable, failed, no UI. The gate opens
   at most one prompt: a request made while a prompt is open opens no second
-  one and returns the outcome of the open prompt. The app crate (the cover)
+  one and returns the outcome of the open prompt. A request for a biometric
+  only never gets the outcome of a prompt that accepts the device credential:
+  the gate answers it at once with an outcome of its own, busy, which is no
+  success. The gate decides both under one lock (#430). The app crate (the cover)
   and `app-lock` (the settings page) both prompt through the gate. The four
   values:
   - "prompt showing" has two states. It is "showing" from the moment the gate
@@ -483,7 +486,8 @@ run: no screen lock, no biometrics enrolled, no sensor, unavailable. The port
 returns "no biometrics enrolled" only when no prompt was shown, so it is
 always a "cannot run" outcome, with the fallback on or off. The stored lock
 values do not matter, readable or not. The outcomes cancelled, failed, locked
-out and "no UI" keep the state locked. The state leaves "locked, cannot
+out and "no UI" keep the state locked. Busy asked the user nothing and leaves
+the state as it is. The state leaves "locked, cannot
 prompt" only by a later unlock request with another outcome, or by Reset.
 
 **Reset** is a command for that state only; in any other state it fails with
@@ -764,9 +768,19 @@ keeps an Activity: it asks the shell's one holder of the resumed Activity at
 call time and returns the outcome "no UI" when there is none (`ResumedActivityHolder`
 in `:core`, registered by the application class).
 
+The biometric prompt of the shell (#430, `SystemBiometricPrompt` in `:core`) is
+the framework's `BiometricPrompt`, with strong biometrics and, when the call
+allows it, the screen lock. The system draws the sheet in a window of its own,
+so the shell gives it the application context: no Activity is kept, and a
+rotation neither ends the sheet nor loses its answer. Each call ends with the
+first outcome that comes, and only an authentication the system reports is a
+success. The system ends the sheet when the user leaves the app. If it loses
+one without an answer, the call fails after the app had the focus for 30
+seconds, so the gate is never held for good.
+
 How the implementations reach Rust: the shell builds the implementation (the
-Keystore secret store; later the `BiometricPrompt` shell of #430) and puts it
-in the config record, and `ffi` wraps it in an adapter and hands the Rust trait
+Keystore secret store and the biometric prompt of the shell) and puts them
+in the config record, and `ffi` wraps each in an adapter and hands the Rust trait
 to the crate. An implementation never calls the `Core` accessor, because it can
 run while `Core` is still being built. The values `device` watches go the other
 way: the shell's `DeviceValues` (lifecycle from the started Activities with the

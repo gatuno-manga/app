@@ -6,6 +6,7 @@
 //! lists, and continue reading), which load them, and one that watches `session`, `http` and
 //! the sensitive-content setting and tells the other two.
 
+mod board;
 mod feed;
 mod groups;
 mod screen;

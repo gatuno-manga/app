@@ -108,6 +108,6 @@ class CoreInstrumentedTest {
 }
 
 /** The port of a test with no Activity. */
-private object NoUiPrompt : BiometricPrompt {
+internal object NoUiPrompt : BiometricPrompt {
     override suspend fun prompt(fallback: CredentialFallback): PromptOutcome = PromptOutcome.NO_UI
 }

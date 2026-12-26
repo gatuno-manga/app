@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="device_prompt_title">Bloqueio do app</string>
+    <string name="device_prompt_reason">Confirme que é você para continuar</string>
+    <string name="device_prompt_hint">Use sua digital ou rosto</string>
+    <string name="device_prompt_hint_with_credential">Use sua digital, rosto ou PIN do aparelho</string>
+    <string name="device_prompt_cancel">Cancelar</string>
+</resources>
