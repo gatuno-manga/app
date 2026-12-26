@@ -26,6 +26,15 @@ pub enum ProtectedRead<T> {
 }
 
 impl<T: Copy> ProtectedRead<T> {
+    /// The read of an entry whose replacement is not complete: with nothing stored its value was
+    /// lost, and it is not at its default.
+    const fn while_replacing(self) -> Self {
+        match self {
+            Self::Missing(_) => Self::KeyGone,
+            Self::Value(_) | Self::UnreadableForNow | Self::KeyGone => self,
+        }
+    }
+
     /// The value when there is one or the default when it is missing; `None` when unreadable.
     #[must_use]
     pub const fn readable(self) -> Option<T> {
@@ -90,6 +99,17 @@ impl LockMode {
 }
 
 impl LockSnapshot {
+    /// The same reads while a replacement of the three values is not complete. The switch counts
+    /// as lost whatever is stored: until the last value is there the app stays locked.
+    #[must_use]
+    pub const fn while_replacing(self) -> Self {
+        Self {
+            mode: ProtectedRead::KeyGone,
+            grace_seconds: self.grace_seconds.while_replacing(),
+            credential: self.credential.while_replacing(),
+        }
+    }
+
     /// The lock state: the switch, or "still locked" when it cannot be read.
     #[must_use]
     pub const fn state(&self) -> LockState {

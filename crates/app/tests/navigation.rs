@@ -16,8 +16,8 @@ use gatuno_app::config::{
 };
 use gatuno_app::destinations::{BrowseSort, Destination, LaunchFocus, LaunchIntent, ReturnTarget};
 use gatuno_app::navigation::{
-    Cover, Navigation, NavigationState, ServerChange, SignedInAnswer, Standing, StartDestination,
-    StartInputs,
+    Cover, CoverBasis, Navigation, NavigationState, ServerChange, SignedInAnswer, Standing,
+    StartDestination, StartInputs,
 };
 use gatuno_core::{BookId, ChapterId, DeviceId, ServerAddress, ServerOrigin, UserId};
 use gatuno_device::{
@@ -457,6 +457,13 @@ fn expected_cover(lock: Lock) -> Cover {
     }
 }
 
+fn expected_basis(lock: Lock) -> CoverBasis {
+    match lock {
+        Lock::Off => CoverBasis::LockOff,
+        Lock::Enabled | Lock::Unreadable => CoverBasis::Unsettled,
+    }
+}
+
 fn expected_standing(who: Who) -> Standing {
     match who {
         Who::User => Standing::SignedIn,
@@ -479,6 +486,7 @@ fn state_over_server_lock_auth_and_landing() {
         let expected = NavigationState {
             start: expected_start(disk, landing, who),
             cover: expected_cover(lock),
+            cover_basis: expected_basis(lock),
             standing: expected_standing(who),
             server_change: ServerChange::Idle,
         };
@@ -499,7 +507,7 @@ fn open_under_the_cover() {
     assert_eq!(navigation.state().current().cover, Cover::Locked);
     let answer = navigation.open(&Destination::RequestForm);
     assert_eq!(answer, sign_in(Some(ReturnTarget::RequestForm)));
-    navigation.set_cover(Cover::Clear);
+    navigation.set_cover(Cover::Clear, CoverBasis::Unsettled);
     assert_eq!(navigation.state().current().cover, Cover::Clear);
 }
 

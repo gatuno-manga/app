@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_lock_cover_reset">Sair e desativar o bloqueio</string>
+    <string name="app_lock_cover_reset_title">Sair e desativar o bloqueio?</string>
+    <string name="app_lock_cover_reset_text">Sua sessão neste aparelho será encerrada e o bloqueio do app será desativado. Seus downloads, seu progresso de leitura e suas configurações serão mantidos.</string>
+    <string name="app_lock_cover_reset_confirm">Sair e desativar</string>
+    <string name="app_lock_cover_error_not_opened">Não foi possível desbloquear o Gatuno. Tente novamente.</string>
+    <string name="app_lock_cover_error_session_may_remain">Não foi possível encerrar a sessão. O Gatuno continua bloqueado. Tente novamente.</string>
+    <string name="app_lock_cover_error_lock_stays_on">A sessão foi encerrada, mas não foi possível desativar o bloqueio. Tente novamente.</string>
+</resources>

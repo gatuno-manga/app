@@ -1,6 +1,6 @@
 //! The typed error of a write.
 
-use crate::domain::ports::ProtectedFailure;
+use crate::domain::ports::{MarkError, ProtectedFailure};
 
 /// Why a write did not happen. The previous value stays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -26,5 +26,12 @@ impl From<ProtectedFailure> for PreferencesError {
             ProtectedFailure::Transient => Self::ProtectedTransient,
             ProtectedFailure::KeyGone => Self::ProtectedKeyGone,
         }
+    }
+}
+
+/// The mark is a file beside the settings file.
+impl From<MarkError> for PreferencesError {
+    fn from(_: MarkError) -> Self {
+        Self::FileWrite
     }
 }

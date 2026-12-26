@@ -371,7 +371,7 @@ The Kotlin modules under `android-native/features/` are `welcome`, `authenticati
 - **Destinations and routes.** A `FeatureEntry` is the screens for the app crate's destinations:
   `screen(destination)` returns the screen (`FeatureScreen`, which takes a `ScreenContext(core,
   tabReselected)`: build the ViewModel with `screenViewModel(context.core, ::MyViewModel)`) or `null` for a destination the module does not own, and `slot(slot)` returns the
-  composable of a `FeatureSlot` (today the lock cover) or `null`; `FeatureRegistry` fails when
+  composable of a `FeatureSlot` (today the lock cover; it is given the `Core`) or `null`; `FeatureRegistry` fails when
   two entries answer for the same destination or slot. A back-stack entry is a navigation-compose
   `NavBackStackEntry` whose route is one of the `@Serializable` types in
   `com.gatuno.featureapi.route`; it is the `ViewModelStoreOwner` and saved-state owner of a

@@ -4,11 +4,11 @@ import android.Manifest.permission.POST_NOTIFICATIONS
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -19,6 +19,8 @@ import com.gatuno.app.background.queueWork
 import com.gatuno.app.background.renewPeriodicCheck
 import com.gatuno.app.logs.ShareSheetLogExport
 import com.gatuno.app.shell.AppThemeHost
+import com.gatuno.app.shell.LockedWindow
+import com.gatuno.app.shell.ReturnGate
 import com.gatuno.app.shell.ShellCovers
 import com.gatuno.app.shell.ShellDeps
 import com.gatuno.app.shell.ShellHost
@@ -29,11 +31,17 @@ import com.gatuno.app.startup.StartupHost
 import com.gatuno.app.startup.StartupState
 import com.gatuno.app.startup.SystemAppDataCleaner
 import com.gatuno.app.startup.keepSplashWhile
+import com.gatuno.core.device.DeviceValues
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.Work
+import com.gatuno.core.stream.lockEnabled
+import com.gatuno.core.stream.lockStatus
+import com.gatuno.core.stream.navigationState
 import com.gatuno.featureapi.FeatureRegistry
 import com.gatuno.featureapi.slot.FeatureSlot
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -48,15 +56,22 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val registry = FeatureRegistry.load()
-        val covers = ShellCovers(locked = registry.slot(FeatureSlot.LockCover))
+        // Before anything is drawn, and until the core says that the lock is off.
+        val lockedWindow = LockedWindow(window)
+        val lockCover = registry.slot(FeatureSlot.LockCover)
         val startup =
             Startup(ProcessCoreStart(applicationContext), ShareSheetLogExport(this), SystemAppDataCleaner(this))
         val ask = notificationAsk()
-        setContent {
+        val gate = ReturnGate(this, DeviceValues::lifecycle)
+        gate.setContent {
             StartupHost(startup) { core ->
-                LaunchedEffect(core) { whileVisible(core, ask) }
+                LaunchedEffect(core) { gate.follow(core.app().navigationState()) }
+                LaunchedEffect(core) { lockedWindow.follow(core.app().lockEnabled(), core.app().lockStatus()) }
+                LaunchedEffect(core) { whileVisible { runDownloads(core) } }
+                LaunchedEffect(core) { whileVisible { askForNotifications(core, gate, ask) } }
                 AppThemeHost(core) {
-                    val deps = remember(core) { ShellDeps(core, registry) }
+                    val deps = remember(core) { ShellDeps(core, registry, gate = gate) }
+                    val covers = remember(core) { ShellCovers(locked = lockCover?.let { cover -> { cover(core) } }) }
                     ShellHost(deps, options = ShellOptions(covers))
                 }
             }
@@ -82,22 +97,30 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    /** Runs [work] each time this Activity becomes visible, until it no longer is. */
+    private suspend fun whileVisible(work: suspend () -> Unit) =
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { work() }
+
     /**
-     * While this Activity is visible and the queue has work: ask for the notification permission
-     * once per process (`DOWN-C11`) and start the downloads service, which the system allows only
-     * from the foreground. With the app closed the Worker runs the queue.
+     * Starts the downloads service while the queue has work, which the system allows only from the
+     * foreground. With the app closed the Worker runs the queue.
      */
-    private suspend fun whileVisible(
+    private suspend fun runDownloads(core: Core) =
+        core.downloads().queueWork().collect { work ->
+            if (work == Work.PENDING) DownloadsForegroundService.start(this)
+        }
+
+    /**
+     * Asks for the notification permission once per process, when the queue has work (`DOWN-C11`). The
+     * question of the system lies above everything of the app, so it waits until no cover is shown.
+     */
+    private suspend fun askForNotifications(
         core: Core,
+        gate: ReturnGate,
         ask: NotificationPermissionAsk,
     ) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            core.downloads().queueWork().collect { work ->
-                if (work == Work.PENDING) {
-                    ask.onQueueHasWork()
-                    DownloadsForegroundService.start(this@MainActivity)
-                }
-            }
-        }
+        val clear = snapshotFlow { gate.clear }
+        combine(core.downloads().queueWork(), clear) { work, open -> open && work == Work.PENDING }.first { it }
+        ask.onQueueHasWork()
     }
 }

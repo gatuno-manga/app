@@ -2,7 +2,10 @@ package com.gatuno.app
 
 import android.accessibilityservice.AccessibilityService
 import android.app.Instrumentation
+import android.content.ComponentName
 import android.os.ParcelFileDescriptor
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK
 import com.gatuno.core.R as CoreR
 
 /**
@@ -40,13 +43,47 @@ internal class SystemPromptDriver(
         shell("input keyevent KEYCODE_ENTER")
     }
 
+    /**
+     * Taps the button that reads [label], in any window, once it is there; it gives up after a while.
+     * It walks the tree a screen reader has, because Compose answers no search by text.
+     */
+    fun tap(label: String) {
+        val looks = generateSequence { Thread.sleep(LOOK_MS) }.take(LOOKS)
+        check(looks.any { buttonThatReads(label)?.performAction(ACTION_CLICK) == true }) { "no button reads '$label'" }
+    }
+
+    private fun buttonThatReads(label: String): AccessibilityNodeInfo? =
+        automation.windows
+            .asSequence()
+            .mapNotNull { it.root }
+            .flatMap(::nodesUnder)
+            .filter { it.text?.toString() == label }
+            .firstNotNullOfOrNull { node -> generateSequence(node) { it.parent }.find { it.isClickable } }
+
+    private fun nodesUnder(node: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> =
+        sequenceOf(node) +
+            (0 until node.childCount).asSequence().mapNotNull(node::getChild).flatMap(::nodesUnder)
+
+    fun goHome() {
+        automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+    }
+
+    /** What a tap on the icon of the app does: its task comes back as it was. */
+    fun bringToFront(launcher: ComponentName) {
+        val intent = "-a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
+        shell("am start -W $intent -n ${launcher.flattenToString()}")
+    }
+
+    /** The user removes the screen lock in the settings of the device. */
+    fun removeScreenLock() = shell("locksettings clear --old $PIN")
+
     /** Runs [block] on a device with a screen lock, which is removed again whatever happens. */
     fun <T> withScreenLock(block: () -> T): T {
         shell("locksettings set-pin $PIN")
         try {
             return block()
         } finally {
-            shell("locksettings clear --old $PIN")
+            removeScreenLock()
         }
     }
 
@@ -57,6 +94,8 @@ internal class SystemPromptDriver(
 
     private companion object {
         const val PIN = "1234"
+        const val LOOK_MS = 200L
+        const val LOOKS = 100
 
         /** The system takes about 0.4 s; a busy machine takes longer. */
         const val SLIDE_IN_MS = 2_000L

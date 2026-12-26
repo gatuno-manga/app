@@ -322,7 +322,9 @@ fn all_at_once(settings: &Settings, network: DownloadNetwork) -> [DownloadNetwor
 fn rules_of_several_types_written_at_once_are_all_published() {
     // Many rounds: the threads must meet between a write and its publishing. In memory: with the
     // disk between two writes they hardly ever do.
-    let secrets = SecretProtected::new(Arc::new(FakeSecretStore::new()));
+    let dir = TempDir::new().expect("directory");
+    let mark = dir.path().join("mark");
+    let secrets = SecretProtected::new(Arc::new(FakeSecretStore::new()), mark);
     let settings = Settings::new(Arc::new(InMemory), Arc::new(secrets));
     let networks = [DownloadNetwork::WifiAndMobile, DownloadNetwork::WifiOnly];
     for network in networks.into_iter().cycle().take(10_000) {

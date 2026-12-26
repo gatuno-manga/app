@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_lock_cover_reset">Sign out and turn off the lock</string>
+    <string name="app_lock_cover_reset_title">Sign out and turn off the lock?</string>
+    <string name="app_lock_cover_reset_text">You will be signed out on this device and the app lock will be turned off. Your downloads, reading progress and settings are kept.</string>
+    <string name="app_lock_cover_reset_confirm">Sign out and turn off</string>
+    <string name="app_lock_cover_error_not_opened">Gatuno could not be unlocked. Try again.</string>
+    <string name="app_lock_cover_error_session_may_remain">Could not sign out. Gatuno is still locked. Try again.</string>
+    <string name="app_lock_cover_error_lock_stays_on">You were signed out, but the lock could not be turned off. Try again.</string>
+</resources>

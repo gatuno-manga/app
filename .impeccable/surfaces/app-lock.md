@@ -31,8 +31,7 @@ Anchors the app-lock screens for `/impeccable critique` and related commands. Fa
 - `Interface/Legenda`
 
 ## Gaps
-- The module has no Compose screen yet: #431 builds the cover and #595 the settings page from the frames below.
-- The Reset action, its confirmation and its two error texts have no string resource yet (see "Copy").
+- The settings page has no Compose screen yet: #595 builds it from the frames below. The cover is `LockCover` of the module (#431).
 
 ## Compose frames (issue #428)
 
@@ -79,7 +78,7 @@ Medium and expanded, page "05 · Telas Tablet (App)", section `1716:13537`:
 
 ### Copy (string resources of the module)
 
-Existing keys are in `android-native/features/app-lock/src/main/res/values*/strings.xml` (the v0.4.1 texts). **New** rows have no key yet; #431 adds them.
+Existing keys are in `android-native/features/app-lock/src/main/res/values*/strings.xml` (the v0.4.1 texts). The texts of the reset are in `lock_cover_strings.xml` beside it (#431).
 
 | Key | English | Portuguese |
 |---|---|---|
@@ -94,12 +93,13 @@ Existing keys are in `android-native/features/app-lock/src/main/res/values*/stri
 | `app_lock_app_lock_error_no_biometrics` | No fingerprint or face is enrolled on this device. Enroll one in the system settings to unlock Gatuno. | Nenhuma digital ou rosto está cadastrado neste aparelho. Cadastre um nos ajustes do sistema para desbloquear o Gatuno. |
 | `app_lock_app_lock_error_no_biometric_hardware` | No fingerprint or face sensor is available on this device. | Nenhum sensor de digital ou rosto está disponível neste aparelho. |
 | `app_lock_app_lock_error_unavailable` | Device authentication is not available right now. Try again in a moment. | A autenticação do aparelho não está disponível agora. Tente novamente em instantes. |
-| **New**: the Reset action | Sign out and turn off the lock | Sair e desativar o bloqueio |
-| **New**: confirmation title | Sign out and turn off the lock? | Sair e desativar o bloqueio? |
-| **New**: confirmation body | You will be signed out on this device and the app lock will be turned off. Your downloads, reading progress and settings are kept. | Sua sessão neste aparelho será encerrada e o bloqueio do app será desativado. Seus downloads, seu progresso de leitura e suas configurações serão mantidos. |
-| **New**: confirmation actions | Cancel, Sign out and turn off | Cancelar, Sair e desativar |
-| **New**: reset failed, the session may remain | Could not sign out. Gatuno is still locked. Try again. | Não foi possível encerrar a sessão. O Gatuno continua bloqueado. Tente novamente. |
-| **New**: reset failed, the lock values were not written | You were signed out, but the lock could not be turned off. Try again. | A sessão foi encerrada, mas não foi possível desativar o bloqueio. Tente novamente. |
+| `app_lock_cover_reset` | Sign out and turn off the lock | Sair e desativar o bloqueio |
+| `app_lock_cover_reset_title` | Sign out and turn off the lock? | Sair e desativar o bloqueio? |
+| `app_lock_cover_reset_text` | You will be signed out on this device and the app lock will be turned off. Your downloads, reading progress and settings are kept. | Sua sessão neste aparelho será encerrada e o bloqueio do app será desativado. Seus downloads, seu progresso de leitura e suas configurações serão mantidos. |
+| `common_cancel` (`:design-system`), `app_lock_cover_reset_confirm` | Cancel, Sign out and turn off | Cancelar, Sair e desativar |
+| `app_lock_cover_error_session_may_remain` | Could not sign out. Gatuno is still locked. Try again. | Não foi possível encerrar a sessão. O Gatuno continua bloqueado. Tente novamente. |
+| `app_lock_cover_error_lock_stays_on` | You were signed out, but the lock could not be turned off. Try again. | A sessão foi encerrada, mas não foi possível desativar o bloqueio. Tente novamente. |
+| `app_lock_cover_error_not_opened` (the prompt passed and the lost lock values could not be written again; no frame) | Gatuno could not be unlocked. Try again. | Não foi possível desbloquear o Gatuno. Tente novamente. |
 | `app_lock_app_lock_title` (top bar, pane heading) | App lock | Bloqueio do app |
 | `app_lock_app_lock_switch_title` | Lock Gatuno | Bloquear o Gatuno |
 | `app_lock_app_lock_switch_desc`, `..._biometric_only` | Ask for your fingerprint, face or device PIN when you open the app; Ask for your fingerprint or face when you open the app | Pedir sua digital, rosto ou PIN do aparelho ao abrir o app; Pedir sua digital ou rosto ao abrir o app |
@@ -129,8 +129,7 @@ At 342 dp the cancel message takes one line, the "no biometrics enrolled" messag
 - The radio rows are one single-choice group named "Bloquear depois de sair do app"; each row is one node with its label and its selected state.
 
 ### Open
-- The "no UI" outcome of #544 has no message and no frame: with no resumed Activity nothing is drawn. #431 says whether it needs a text.
-- The reset texts and the label of the Reset action are new copy of this issue; #431 owns the keys.
+- The "no UI" outcome of #544 has no message and no frame: with no resumed Activity nothing is drawn. The cover asks again on the next resume (#431).
 - At expanded, the frame "aparelho sem bloqueio de tela · bloqueio desligado" keeps the "Bloqueio do app" row selected in the list, though `LOCK-C11` hides the row in that state: the page can be open when the screen lock is removed (`LOCK-C10`). What the list and the pane show then is #575's and #594's.
 - A refused change (an outcome other than success or a cancel) is drawn as a SnackBar with the v0.4.1 text; #595 names only the dismissed prompt and the failed save.
 - No frame draws the OS prompt: it is system UI (`LOCK-C13`).

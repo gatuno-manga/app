@@ -13,9 +13,9 @@ use std::time::Duration;
 
 use gatuno_app::bootstrap::Landing;
 use gatuno_app::lock_state::{
-    LockEnabled, LockMachine, LockStatus, Parts, ResetError, SignOutRun, UnlockError,
+    LockEnabled, LockMachine, LockStatus, Parts, ResetError, SignOutRun, UnlockAccepts, UnlockError,
 };
-use gatuno_app::navigation::{Cover, Navigation, StartInputs, Watch};
+use gatuno_app::navigation::{Cover, CoverBasis, Navigation, StartInputs, Watch};
 use gatuno_app::sign_out::{Boxed, SignOutResult};
 use gatuno_core::ServerOrigin;
 use gatuno_device::{
@@ -765,7 +765,100 @@ fn a_failed_write_of_the_lock_values_keeps_the_state() {
         rig.cannot_prompt().await;
         rig.secrets.fail_next_writes(Owner::Preferences, 1);
         assert_eq!(rig.reset().await, Err(ResetError::ValuesNotWritten));
+        stays_on(&rig);
         assert_eq!(rig.status(), LockStatus::LockedCannotPrompt);
+        assert_eq!(rig.reset().await, Ok(()));
+        assert_eq!(cold_start_state(&rig), LockState::Disabled);
+    });
+}
+
+/// The lock counts as on, for the window now and for a start after this process.
+fn stays_on(rig: &Rig) {
+    assert_eq!(rig.machine.enabled().current(), LockEnabled::Enabled);
+    assert_ne!(cold_start_state(rig), LockState::Disabled);
+}
+
+#[test]
+fn values_that_could_not_be_written_again_keep_the_lock_on_until_a_prompt_writes_them() {
+    run(async {
+        let rig = rig(Stored::KeyGone, AppState::Background);
+        rig.secrets.fail_next_writes(Owner::Preferences, 1);
+        // The first write finds the lost key; the one under the new key is the one that fails.
+        let failed = rig.unlock_with(PromptOutcome::Success).await;
+        assert_eq!(failed, Err(UnlockError::ValuesNotRewritten));
+        assert_eq!(rig.status(), LockStatus::Locked);
+        sleep(SETTLE).await;
+        stays_on(&rig);
+        assert_eq!(rig.unlock_with(PromptOutcome::Success).await, Ok(()));
+        assert_eq!(cold_start_state(&rig), LockState::Enabled);
+    });
+}
+
+/// Reads the state until the cover takes the foreground at `millis` into account, and answers the
+/// cover published with it.
+async fn cover_as_of(rig: &Rig, millis: u64) -> Cover {
+    let mut state = rig.navigation.state();
+    let wanted = CoverBasis::AsOf {
+        lifecycle: Lifecycle {
+            state: AppState::Foreground,
+            elapsed: ElapsedRealtime::from_millis(millis),
+        },
+    };
+    while state.current().cover_basis != wanted {
+        state.changed().await.expect("the state is still watched");
+    }
+    state.current().cover
+}
+
+/// Away from `left` to `back`: the cover published with that return.
+async fn cover_after(rig: &Rig, left: u64, back: u64) -> Cover {
+    rig.lifecycle(AppState::Background, left).await;
+    rig.device
+        .set_lifecycle(AppState::Foreground, ElapsedRealtime::from_millis(back));
+    cover_as_of(rig, back).await
+}
+
+#[test]
+fn a_return_is_told_as_handled_only_with_the_cover_it_brought() {
+    run(async {
+        let rig = rig(armed(30), AppState::Background);
+        let unlocked = rig.unlock_with(PromptOutcome::Success).await;
+        unlocked.expect("unlocked");
+        assert_eq!(cover_after(&rig, 1_000, 20_000).await, Cover::Clear);
+        assert_eq!(cover_after(&rig, 30_000, 60_000).await, Cover::Locked);
+    });
+}
+
+#[test]
+fn a_lock_that_is_off_waits_for_no_lifecycle_change_and_one_turned_on_does() {
+    run(async {
+        let rig = rig(Stored::Off, AppState::Foreground);
+        let mut state = rig.navigation.state();
+        assert_eq!(state.current().cover_basis, CoverBasis::LockOff);
+        rig.lifecycle(AppState::Background, 1_000).await;
+        rig.lifecycle(AppState::Foreground, 2_000).await;
+        assert!(timeout(SETTLE, state.changed()).await.is_err(), "told");
+        rig.settings.set_lock_mode(LockMode::Enabled).expect("on");
+        assert_eq!(cover_as_of(&rig, 2_000).await, Cover::Clear);
+        rig.settings.set_lock_mode(LockMode::Disabled).expect("off");
+        sleep(SETTLE).await;
+        assert_eq!(state.current().cover_basis, CoverBasis::LockOff);
+    });
+}
+
+#[test]
+fn a_reset_after_which_a_prompt_can_run_again_says_that_the_lock_is_still_on() {
+    run(async {
+        let delay = Duration::from_millis(100);
+        let sign_out = ScriptedSignOut::answering(&[SignOutResult::Cleared], delay);
+        let rig = rig_with(armed(60), AppState::Background, sign_out);
+        rig.cannot_prompt().await;
+        let cancelled = rig.unlock_with(PromptOutcome::Cancelled);
+        let (reset, unlock) = tokio::join!(rig.reset(), cancelled);
+        assert_eq!(unlock, Err(UnlockError::Cancelled));
+        assert_eq!(reset, Err(ResetError::ValuesNotWritten));
+        assert_eq!((rig.status(), rig.sign_out.runs()), (LockStatus::Locked, 1));
+        assert_eq!(cold_start_state(&rig), LockState::Enabled);
     });
 }
 
@@ -796,6 +889,34 @@ fn the_lock_switch_is_on_when_unreadable_and_follows_the_setting() {
         reaches(&mut enabled, LockEnabled::Enabled).await;
         rig.settings.set_lock_mode(LockMode::Disabled).expect("off");
         reaches(&mut enabled, LockEnabled::Disabled).await;
+    });
+}
+
+/// What the machine says it takes is what it then asks the prompt for.
+async fn takes(stored: Stored, wanted: UnlockAccepts, asked: CredentialFallback) {
+    let rig = rig(stored, AppState::Background);
+    assert_eq!(rig.machine.accepts(), wanted);
+    let outcome = rig.unlock_with(PromptOutcome::Cancelled).await;
+    assert_eq!(outcome, Err(UnlockError::Cancelled));
+    assert_eq!(rig.prompt.calls(), [asked]);
+}
+
+#[test]
+fn what_an_unlock_takes_follows_the_stored_credential_choice() {
+    run(async {
+        let denied = Stored::Armed {
+            grace: 60,
+            credential: DeviceCredential::Denied,
+        };
+        let allowed = CredentialFallback::Allowed;
+        takes(armed(60), UnlockAccepts::DeviceCredential, allowed).await;
+        takes(Stored::KeyGone, UnlockAccepts::DeviceCredential, allowed).await;
+        takes(
+            denied,
+            UnlockAccepts::BiometricOnly,
+            CredentialFallback::Denied,
+        )
+        .await;
     });
 }
 

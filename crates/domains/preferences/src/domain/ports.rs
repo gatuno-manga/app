@@ -49,6 +49,19 @@ pub enum ProtectedFailure {
     KeyGone,
 }
 
+/// Whether a replacement of all the protected entries is under way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Replacing {
+    /// The entries are whole.
+    Whole,
+    /// A replacement began and did not end: an entry that is missing says nothing.
+    Begun,
+}
+
+/// The mark of a replacement could not be changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MarkError;
+
 /// The protected entries as text.
 pub trait ProtectedValues: Send + Sync + fmt::Debug {
     /// The text of the entry, or `None` when there is none. A value that is not valid text is an
@@ -69,4 +82,21 @@ pub trait ProtectedValues: Send + Sync + fmt::Debug {
     /// # Errors
     /// [`ProtectedFailure`] when entries may remain; the call can be repeated.
     fn clear(&self) -> Result<(), ProtectedFailure>;
+
+    /// Whether a replacement of all the entries was begun and not ended, by this process or by one
+    /// before it. It is kept apart from the entries, so [`clear`](Self::clear) does not touch it,
+    /// and an answer that cannot be had counts as begun.
+    fn replacing(&self) -> Replacing;
+
+    /// Keeps, for the next process too, that a replacement of all the entries begins.
+    ///
+    /// # Errors
+    /// [`MarkError`] when it was not kept: then no entry may be touched.
+    fn begin_replacing(&self) -> Result<(), MarkError>;
+
+    /// The replacement is complete.
+    ///
+    /// # Errors
+    /// [`MarkError`] when it still counts as begun; the replacement can be repeated.
+    fn end_replacing(&self) -> Result<(), MarkError>;
 }

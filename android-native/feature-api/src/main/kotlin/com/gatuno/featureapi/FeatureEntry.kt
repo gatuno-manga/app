@@ -1,6 +1,7 @@
 package com.gatuno.featureapi
 
 import androidx.compose.runtime.Composable
+import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.Destination
 import com.gatuno.featureapi.slot.FeatureSlot
 
@@ -20,6 +21,9 @@ interface FeatureEntry {
     /** The screen for [destination], or `null` when this module does not own it. */
     fun screen(destination: Destination): FeatureScreen? = null
 
-    /** The composable that fills [slot], or `null` when this module does not fill it. */
-    fun slot(slot: FeatureSlot): (@Composable () -> Unit)? = null
+    /**
+     * The composable that fills [slot], or `null` when this module does not fill it. The host gives it
+     * the `Core`, as it gives a screen its context.
+     */
+    fun slot(slot: FeatureSlot): (@Composable (Core) -> Unit)? = null
 }

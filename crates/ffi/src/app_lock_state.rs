@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use gatuno_app::lock_state::{self, LockCommands, LockEnabled, LockStatus};
+use gatuno_app::lock_state::{self, LockCommands, LockEnabled, LockStatus, UnlockAccepts};
 use gatuno_core::ErrorCode;
 
 use crate::app::App;
@@ -31,6 +31,15 @@ pub enum LockEnabled {
     Enabled,
     /// The lock is off.
     Disabled,
+}
+
+/// What an unlock request takes as a proof; the cover words its description from it (`LOCK-C6`).
+#[uniffi::remote(Enum)]
+pub enum UnlockAccepts {
+    /// A biometric or the screen lock of the device.
+    DeviceCredential,
+    /// A biometric alone.
+    BiometricOnly,
 }
 
 /// Why an unlock request did not unlock. Kotlin shows one string per case and never the case
@@ -109,7 +118,7 @@ pub enum ResetError {
     /// The sign-out may have left tokens behind; the app stays locked.
     #[error("the sign-out may not have cleared the session")]
     SessionMayRemain,
-    /// The lock values could not be written; the app stays locked.
+    /// The person is signed out and the lock was not turned off; the app stays locked.
     #[error("the lock values could not be written")]
     ValuesNotWritten,
     /// A shared code: the gate refused the command, or the core stopped while it ran.
@@ -149,6 +158,17 @@ impl App {
         let commands = self.lock().commands();
         let gate = self.gate().clone();
         gate.run(unlock_run(commands)).await
+    }
+
+    /// What an unlock request takes now. It reads memory only.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn unlock_accepts(&self) -> Result<UnlockAccepts, ErrorCode> {
+        let gate = self.gate();
+        gate.enter()?;
+        Ok(self.lock().accepts())
     }
 
     /// Signs out and writes the lock as off; only for the state "locked, cannot prompt". It

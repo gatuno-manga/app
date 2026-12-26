@@ -27,6 +27,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gatuno_core::ServerAddress;
+use gatuno_device::Lifecycle;
 use gatuno_preferences::LockState;
 use gatuno_session::{AuthState, Watch as AuthWatch};
 use tokio::runtime::Handle;
@@ -55,6 +56,21 @@ pub enum Cover {
     Clear,
     /// The lock is on, or its value cannot be read: the locked cover shows.
     Locked,
+}
+
+/// Which lifecycle change the cover takes into account. A shell that comes back to the foreground
+/// shows nothing of the app before the cover is as of that return.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CoverBasis {
+    /// The lock is off: no lifecycle change brings the cover.
+    LockOff,
+    /// The lock is on and no lifecycle change was handled yet.
+    Unsettled,
+    /// The lock is on, and this change and all before it were handled.
+    AsOf {
+        /// The change.
+        lifecycle: Lifecycle,
+    },
 }
 
 /// The auth state as navigation reads it (case (c)).
@@ -86,6 +102,8 @@ pub struct NavigationState {
     pub start: StartDestination,
     /// The cover over every destination.
     pub cover: Cover,
+    /// What [`Self::cover`] takes into account; the two change together.
+    pub cover_basis: CoverBasis,
     /// The auth state, with the landing of a signed-out user (case (c)).
     pub standing: Standing,
     /// The changing-server redirect.
@@ -153,6 +171,7 @@ struct Inputs {
     landing: Landing,
     sign_in_above: SignInAbove,
     cover: Cover,
+    cover_basis: CoverBasis,
     server_change: ServerChange,
 }
 
@@ -164,7 +183,7 @@ enum Change {
     SignedIn,
     ServerSaved,
     ServerChange(ServerChange),
-    Cover(Cover),
+    Cover(Cover, CoverBasis),
 }
 
 /// What the start reads to build [`Navigation`].
@@ -233,6 +252,7 @@ const fn state_of(inputs: &Inputs, auth: AuthStatus) -> NavigationState {
     NavigationState {
         start: start_of(inputs, auth),
         cover: inputs.cover,
+        cover_basis: inputs.cover_basis,
         standing: standing_of(auth),
         server_change: inputs.server_change,
     }
@@ -262,7 +282,7 @@ const fn apply(inputs: &mut Inputs, auth: AuthStatus, change: &Change) {
         Change::SignedIn => inputs.sign_in_above = SignInAbove::Done,
         Change::ServerSaved => inputs.server = Server::Saved,
         Change::ServerChange(value) => inputs.server_change = *value,
-        Change::Cover(value) => inputs.cover = *value,
+        Change::Cover(value, basis) => (inputs.cover, inputs.cover_basis) = (*value, *basis),
     }
 }
 
@@ -303,6 +323,13 @@ const fn cover_of(lock: LockState) -> Cover {
     }
 }
 
+const fn basis_of(lock: LockState) -> CoverBasis {
+    match lock {
+        LockState::Disabled => CoverBasis::LockOff,
+        LockState::Enabled | LockState::StillLocked(_) => CoverBasis::Unsettled,
+    }
+}
+
 const fn server_of(address: Option<&ServerAddress>) -> Server {
     match address {
         Some(_) => Server::Saved,
@@ -328,6 +355,7 @@ impl Navigation {
             landing: start.landing,
             sign_in_above: SignInAbove::Possible,
             cover: cover_of(start.lock),
+            cover_basis: basis_of(start.lock),
             server_change: ServerChange::Idle,
         };
         let status = status_of(&auth.current());
@@ -400,9 +428,9 @@ impl Navigation {
         self.shared.update(&Change::ServerChange(change));
     }
 
-    /// Sets the cover (#429 drives it from the live lock state).
-    pub fn set_cover(&self, cover: Cover) {
-        self.shared.update(&Change::Cover(cover));
+    /// Sets the cover and what it takes into account (#429 drives both from the live lock state).
+    pub fn set_cover(&self, cover: Cover, basis: CoverBasis) {
+        self.shared.update(&Change::Cover(cover, basis));
     }
 }
 
