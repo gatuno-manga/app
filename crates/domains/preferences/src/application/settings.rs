@@ -342,7 +342,7 @@ impl Settings {
         self.publish_lock()
     }
 
-    fn take_protected_turn(&self) -> MutexGuard<'_, ()> {
+    pub(super) fn take_protected_turn(&self) -> MutexGuard<'_, ()> {
         let turn = self.protected_turn.lock();
         turn.unwrap_or_else(PoisonError::into_inner)
     }
@@ -354,8 +354,12 @@ impl Settings {
         snapshot
     }
 
-    fn write_protected(&self, key: ProtectedKey, text: &str) -> Result<(), PreferencesError> {
-        let _turn = self.take_protected_turn();
+    /// Stores and publishes, for a caller that holds the turn.
+    pub(super) fn write_in_turn(
+        &self,
+        key: ProtectedKey,
+        text: &str,
+    ) -> Result<(), PreferencesError> {
         self.protected.write(key, text)?;
         self.publish_lock();
         Ok(())
@@ -366,7 +370,7 @@ impl Settings {
     /// # Errors
     /// [`PreferencesError`] when the protected store failed; the previous value stays.
     pub fn set_lock_mode(&self, mode: LockMode) -> Result<(), PreferencesError> {
-        self.write_protected(ProtectedKey::LockMode, mode.as_wire())
+        self.lock_turn().set_mode(mode)
     }
 
     /// Stores the grace period in whole seconds.
@@ -374,7 +378,7 @@ impl Settings {
     /// # Errors
     /// [`PreferencesError`] when the protected store failed; the previous value stays.
     pub fn set_grace_seconds(&self, seconds: u32) -> Result<(), PreferencesError> {
-        self.write_protected(ProtectedKey::GraceSeconds, &seconds.to_string())
+        self.lock_turn().set_grace_seconds(seconds)
     }
 
     /// Stores whether the device credential is allowed.
@@ -385,7 +389,7 @@ impl Settings {
         &self,
         credential: DeviceCredential,
     ) -> Result<(), PreferencesError> {
-        self.write_protected(ProtectedKey::DeviceCredential, credential.as_wire())
+        self.lock_turn().set_device_credential(credential)
     }
 
     /// Replaces the three protected values with the values the caller gives, under a fresh key.
@@ -394,7 +398,11 @@ impl Settings {
     /// # Errors
     /// [`PreferencesError`] when the store failed; the call can be repeated with the same values.
     pub fn recover(&self, values: LockValues) -> Result<(), PreferencesError> {
-        let _turn = self.take_protected_turn();
+        self.lock_turn().recover(values)
+    }
+
+    /// Replaces the values and publishes, for a caller that holds the turn.
+    pub(super) fn recover_in_turn(&self, values: LockValues) -> Result<(), PreferencesError> {
         let written = self.write_all(values);
         self.publish_lock();
         written

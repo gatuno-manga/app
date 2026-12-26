@@ -6,6 +6,8 @@
 //! feature rule: when to prompt and what a lifecycle change means belong to higher crates.
 
 mod prompt;
+#[cfg(feature = "test-support")]
+mod test_support;
 mod values;
 
 use std::sync::{Arc, Mutex, PoisonError};
@@ -15,6 +17,8 @@ use tokio::sync::watch;
 /// Re-exported so an implementation of the port (a fake in a test) needs no dependency of its own.
 pub use async_trait::async_trait;
 pub use prompt::{BiometricPrompt, PromptOutcome};
+#[cfg(feature = "test-support")]
+pub use test_support::{Closing, HeldClosing};
 pub use values::{
     AppState, CanAuthenticate, CredentialFallback, ElapsedRealtime, Lifecycle, Network,
     NetworkKind, PromptShowing, StartValues, Watch,
@@ -49,6 +53,9 @@ struct Shared {
     /// Requests that joined the open prompt; a test waits on it instead of sleeping.
     #[cfg(feature = "test-support")]
     joiners: watch::Sender<usize>,
+    /// Lets a test hold a prompt between freeing the slot and telling that none shows.
+    #[cfg(feature = "test-support")]
+    closing: Closing,
 }
 
 /// Opens at most one prompt at a time and exposes whether one is showing.
@@ -65,12 +72,7 @@ async fn run_prompt(
     sender: watch::Sender<Option<PromptOutcome>>,
 ) {
     let outcome = shared.port.prompt(fallback).await;
-    shared
-        .open
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .take();
-    shared.showing.send_replace(PromptShowing::NotShowing);
+    shared.close();
     sender.send_replace(Some(outcome));
 }
 
@@ -98,6 +100,17 @@ impl Shared {
         self.joiners.send_replace(0);
         tokio::spawn(run_prompt(Arc::clone(self), fallback, sender));
         outcome
+    }
+
+    /// Frees the gate. "Not showing" is told under the lock of the slot: told after it, it could
+    /// come after the "showing" of a prompt that opened in between, which would then be hidden.
+    fn close(&self) {
+        let mut slot = self.open.lock().unwrap_or_else(PoisonError::into_inner);
+        slot.take();
+        #[cfg(feature = "test-support")]
+        self.closing.wait();
+        self.showing.send_replace(PromptShowing::NotShowing);
+        drop(slot);
     }
 
     /// Counts a request that joined the open prompt, for the tests.
@@ -147,6 +160,8 @@ impl Gate {
                 showing: watch::Sender::new(PromptShowing::NotShowing),
                 #[cfg(feature = "test-support")]
                 joiners: watch::Sender::new(0),
+                #[cfg(feature = "test-support")]
+                closing: Closing::default(),
             }),
         }
     }
@@ -256,6 +271,13 @@ impl Device {
     #[must_use]
     pub fn prompt_joiners(&self) -> Watch<usize> {
         Watch::new(self.gate.shared.joiners.subscribe())
+    }
+
+    /// Holds the end of the next prompt halfway: its slot is free and "not showing" is not told.
+    #[cfg(feature = "test-support")]
+    #[must_use]
+    pub fn hold_closing(&self) -> HeldClosing {
+        self.gate.shared.closing.hold()
     }
 
     /// Whether a prompt is showing.

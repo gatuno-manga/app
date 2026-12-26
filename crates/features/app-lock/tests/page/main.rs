@@ -7,5 +7,7 @@ pub mod log;
 pub mod main_thread;
 pub mod proof;
 pub mod rig;
+pub mod slow_store;
 pub mod state;
 pub mod values;
+pub mod waits;

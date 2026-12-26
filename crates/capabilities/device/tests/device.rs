@@ -1,5 +1,7 @@
 //! The device capability on the scripted fake port (#544).
 
+use std::error::Error;
+use std::future::Future;
 use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::Duration;
@@ -10,8 +12,19 @@ use gatuno_device::{
 };
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
+use tokio::time::timeout;
 
-use gatuno_testkit::{FakeBiometricPrompt, PendingPrompt, block_on};
+use gatuno_testkit::{FakeBiometricPrompt, PendingPrompt};
+
+/// Longer than any passing test takes. A gate that never answers fails the test and does not
+/// hang the run.
+const LIMIT: Duration = Duration::from_secs(20);
+
+/// Runs `test` in time.
+fn block_on<T>(test: impl Future<Output = T>) -> Result<T, Box<dyn Error>> {
+    let timed = async { timeout(LIMIT, test).await };
+    Ok(gatuno_testkit::block_on(timed)??)
+}
 
 const ALLOWED: CredentialFallback = CredentialFallback::Allowed;
 const DENIED: CredentialFallback = CredentialFallback::Denied;
@@ -402,4 +415,41 @@ fn a_prompt_of_its_own_can_be_joined() {
     let ended = block_on(both).unwrap();
     assert_eq!(ended, (PromptOutcome::Success, PromptOutcome::Success));
     assert_eq!(port.calls(), [DENIED]);
+}
+
+/// Waits until the port was called `count` times.
+async fn until_called(port: &FakeBiometricPrompt, count: usize) {
+    while port.calls().len() < count {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// A prompt that opens while the one before it ends must show: the page ignores every change
+/// while one shows (`LOCK-C15`).
+#[test]
+fn the_end_of_a_prompt_does_not_hide_the_next_one() {
+    let port = Arc::new(FakeBiometricPrompt::new());
+    let device = Arc::new(device_over(&port));
+    let first = port.pending();
+    let second = port.pending();
+    let held = device.hold_closing();
+    let shown = block_on(async {
+        let ending = ask(&device, ALLOWED);
+        first.release(PromptOutcome::Success);
+        held.reached.recv_timeout(LIMIT).unwrap();
+        // Asked for on a thread of its own: it may wait for the gate.
+        let handle = Handle::current();
+        let asking = Arc::clone(&device);
+        let next = thread::spawn(move || handle.block_on(asking.request_new_prompt(DENIED)));
+        // Time for a gate that is free too early to open the second prompt.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        held.release.send(()).unwrap();
+        ending.await.unwrap();
+        until_called(&port, 2).await;
+        let shown = device.prompt_showing().current();
+        second.release(PromptOutcome::Success);
+        assert_eq!(next.join().unwrap(), PromptOutcome::Success);
+        shown
+    });
+    assert_eq!(shown.unwrap(), PromptShowing::Showing);
 }

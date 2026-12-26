@@ -1,6 +1,7 @@
 package com.gatuno.features.applock
 
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,6 +26,10 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -54,6 +59,7 @@ import com.gatuno.testing.fakes.FakeScreenObject.Command
 import com.gatuno.testing.fakes.appLockPage
 import com.gatuno.testing.stringRes
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -107,18 +113,32 @@ class AppLockSettingsPageTest {
     private val locked = appLockPage(LockMode.ENABLED)
     private val withoutScreenLock = DeviceScreenLock.ABSENT
 
+    /** What the shell caps at `CREATED` while another tab is shown. The page stays composed. */
+    private val tab =
+        object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry(this)
+        }
+
+    private fun tabMovesTo(state: Lifecycle.State) {
+        rule.runOnUiThread { tab.lifecycle.currentState = state }
+        rule.waitForIdle()
+    }
+
     private fun show(
         first: AppLockPageState = appLockPage(),
         pane: PanePlacement = PanePlacement.Page,
     ) {
         screen.script.state = first
+        rule.runOnUiThread { tab.lifecycle.currentState = Lifecycle.State.RESUMED }
         val page = checkNotNull(AppLockFeature().screen(Destination.AppLock))
         rule.setContent {
             val controller = rememberNavController().also { pages = it }
             GatunoTheme(ThemeChoice.Light, false) {
-                NavHost(controller, startDestination = AppLockRoute) {
-                    composable<AppLockRoute> { page(ScreenContext(core, navigator = navigator, pane = pane)) }
-                    composable<FailureRoute> { }
+                CompositionLocalProvider(LocalLifecycleOwner provides tab) {
+                    NavHost(controller, startDestination = AppLockRoute) {
+                        composable<AppLockRoute> { page(ScreenContext(core, navigator = navigator, pane = pane)) }
+                        composable<FailureRoute> { }
+                    }
                 }
             }
         }
@@ -334,6 +354,20 @@ class AppLockSettingsPageTest {
         rule.runOnUiThread { checkNotNull(pages).navigate(FailureRoute) }
         rule.waitForIdle()
         assertEquals(listOf(Command("leave", emptyList())), screen.script.commands)
+    }
+
+    @Test
+    fun `choosing another tab ends it too, though the page stays composed`() {
+        show(locked)
+        tabMovesTo(Lifecycle.State.STARTED)
+        assertTrue("only paused", screen.script.commands.isEmpty())
+
+        tabMovesTo(Lifecycle.State.CREATED)
+        assertEquals(listOf(Command("leave", emptyList())), screen.script.commands)
+        assertFalse(screen.script.closed)
+
+        tabMovesTo(Lifecycle.State.RESUMED)
+        assertEquals(1, screen.script.commands.size)
     }
 
     @Test

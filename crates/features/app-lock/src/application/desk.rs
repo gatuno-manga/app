@@ -10,7 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
 use gatuno_preferences::{
-    DeviceCredential, LockMode, LockSnapshot, LockState, LockValues, PreferencesError, Settings,
+    DeviceCredential, LockMode, LockSnapshot, LockState, LockTurn, LockValues, PreferencesError,
+    Settings,
 };
 use tokio::runtime::Handle;
 
@@ -120,7 +121,7 @@ impl Desk {
     ) -> impl Future<Output = Outcome> + Send + use<> {
         let begun = self.begin(visit).and_then(|claim| match change.proof() {
             Proof::NotNeeded => Ok(Begun::Queued(
-                self.queue.run(move |values| write(values, change)),
+                self.queue.run(move |values| write_plain(values, change)),
             )),
             Proof::Needed => self.grant(claim).map(Begun::Proven),
         });
@@ -164,7 +165,7 @@ async fn make_proven(desk: &Desk, change: Change, claim: &Claim) -> Outcome {
     claim.check()?;
     passed(desk.prove.run(change.accepts(&now)).await)?;
     let claim = claim.clone();
-    let proven = move |values: &Settings| claim.check().and_then(|()| write(values, change));
+    let proven = move |values: &Settings| write_proven(values, change, &claim);
     desk.queue.run(proven).await?
 }
 
@@ -205,23 +206,31 @@ const fn passed(outcome: ProofOutcome) -> Outcome {
     }
 }
 
-/// Stores the one value of `change`.
-fn write(settings: &Settings, change: Change) -> Outcome {
-    let written = match change {
-        Change::Lock(LockMode::Enabled) => settings.set_lock_mode(LockMode::Enabled),
-        Change::Lock(LockMode::Disabled) => switch_off(settings),
-        Change::Credential(credential) => settings.set_device_credential(credential),
-        Change::Grace(grace) => return write_grace(settings, grace),
-    };
-    saved(written)
+/// A change that proved nothing. The turn comes first here too, so a lock that is being turned
+/// off takes no grace period.
+fn write_plain(settings: &Settings, change: Change) -> Outcome {
+    let turn = settings.lock_turn();
+    write(settings, &turn, change)
 }
 
-/// A lock that is off has no grace period to choose.
-fn write_grace(settings: &Settings, grace: Grace) -> Outcome {
-    if settings.lock().get().state() == LockState::Disabled {
-        return Err(ChangeError::Ignored);
+/// The proof is checked once the turn is taken, so nothing the write waits for comes in between.
+fn write_proven(settings: &Settings, change: Change, claim: &Claim) -> Outcome {
+    let turn = settings.lock_turn();
+    claim.check()?;
+    write(settings, &turn, change)
+}
+
+/// Stores the one value of `change`.
+fn write(settings: &Settings, turn: &LockTurn<'_>, change: Change) -> Outcome {
+    let off = settings.lock().get().state() == LockState::Disabled;
+    match change {
+        Change::Lock(LockMode::Enabled) => saved(turn.set_mode(LockMode::Enabled)),
+        Change::Lock(LockMode::Disabled) => saved(switch_off(settings, turn)),
+        Change::Credential(credential) => saved(turn.set_device_credential(credential)),
+        // A lock that is off has no grace period to choose.
+        Change::Grace(_) if off => Err(ChangeError::Ignored),
+        Change::Grace(grace) => saved(turn.set_grace_seconds(grace.seconds())),
     }
-    saved(settings.set_grace_seconds(grace.seconds()))
 }
 
 fn saved(written: Result<(), PreferencesError>) -> Outcome {
@@ -235,9 +244,9 @@ fn saved(written: Result<(), PreferencesError>) -> Outcome {
 /// them are deleted, and deleted values read as "off": only this change, whose proof passed and
 /// which wants that, may do it. Any other fails and leaves the app to lock, and the next unlock
 /// writes the values again (#429).
-fn switch_off(settings: &Settings) -> Result<(), PreferencesError> {
-    match settings.set_lock_mode(LockMode::Disabled) {
-        Err(PreferencesError::ProtectedKeyGone) => settings.recover(turned_off(settings)),
+fn switch_off(settings: &Settings, turn: &LockTurn<'_>) -> Result<(), PreferencesError> {
+    match turn.set_mode(LockMode::Disabled) {
+        Err(PreferencesError::ProtectedKeyGone) => turn.recover(turned_off(settings)),
         written => written,
     }
 }

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use gatuno_preferences::{LockMode, LockState, Settings, open};
+use gatuno_preferences::{DeviceCredential, LockMode, LockState, LockValues, Settings, open};
 use gatuno_session::{Owner, Secret, SecretId, SecretStore, SecretStoreError};
 use gatuno_testkit::FakeSecretStore;
 use tempfile::TempDir;
@@ -59,16 +59,28 @@ impl SecretStore for HeldRead {
     }
 }
 
-fn turn_on(settings: &Settings, done: &Sender<()>) {
+/// How the lock is turned on while a read waits.
+type TurnOn = fn(&Settings);
+
+fn switch(settings: &Settings) {
     settings.set_lock_mode(LockMode::Enabled).expect("stored");
+}
+
+fn recover(settings: &Settings) {
+    let values = LockValues {
+        mode: LockMode::Enabled,
+        grace_seconds: 60,
+        credential: DeviceCredential::Allowed,
+    };
+    settings.recover(values).expect("stored");
+}
+
+fn run(turn_on: TurnOn, settings: &Settings, done: &Sender<()>) {
+    turn_on(settings);
     done.send(()).expect("told");
 }
 
-/// The lock state machine reads the values again while the settings page turns the lock on: what
-/// it read before the write must not be published after it, or the app would act as if the lock
-/// were off.
-#[test]
-fn a_read_that_began_before_a_write_does_not_undo_it() {
+fn a_read_does_not_undo(turn_on: TurnOn) {
     let dir = TempDir::new().expect("directory");
     let store = Arc::new(HeldRead::default());
     let settings = Arc::new(open(dir.path().join("settings.json"), store.clone()));
@@ -80,7 +92,7 @@ fn a_read_that_began_before_a_write_does_not_undo_it() {
     reading.recv().expect("has the old value");
     let (done, stored) = channel();
     let writer = Arc::clone(&settings);
-    let change = thread::spawn(move || turn_on(&writer, &done));
+    let change = thread::spawn(move || run(turn_on, &writer, &done));
     // With no order between the two the write ends here; with one it waits for the read.
     let ended_first = stored.recv_timeout(Duration::from_millis(200)).is_ok();
     release.send(()).expect("released");
@@ -88,4 +100,17 @@ fn a_read_that_began_before_a_write_does_not_undo_it() {
     change.join().expect("change");
     assert!(!ended_first);
     assert_eq!(settings.lock().get().state(), LockState::Enabled);
+}
+
+/// The lock state machine reads the values again while the settings page turns the lock on: what
+/// it read before the write must not be published after it, or the app would act as if the lock
+/// were off.
+#[test]
+fn a_read_that_began_before_a_write_does_not_undo_it() {
+    a_read_does_not_undo(switch);
+}
+
+#[test]
+fn a_read_that_began_before_a_recover_does_not_undo_it() {
+    a_read_does_not_undo(recover);
 }

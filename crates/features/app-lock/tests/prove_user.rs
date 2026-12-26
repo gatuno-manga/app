@@ -1,7 +1,9 @@
 //! The "prove the user" call over the real prompt gate of `gatuno-device` and the scripted port.
 
+use std::error::Error;
 use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gatuno_app_lock::adapters::GateProver;
 use gatuno_app_lock::application::ProveUser;
@@ -10,7 +12,18 @@ use gatuno_device::{
     AppState, BiometricPrompt, CanAuthenticate, CredentialFallback, Device, ElapsedRealtime,
     Lifecycle, NetworkKind, PromptOutcome, PromptShowing, StartValues,
 };
-use gatuno_testkit::{FakeBiometricPrompt, PendingPrompt, block_on};
+use gatuno_testkit::{FakeBiometricPrompt, PendingPrompt};
+use tokio::time::timeout;
+
+/// Longer than any passing test takes. A gate that never answers fails the test and does not
+/// hang the run.
+const LIMIT: Duration = Duration::from_secs(20);
+
+/// Runs `test` in time.
+fn block_on<T>(test: impl Future<Output = T>) -> Result<T, Box<dyn Error>> {
+    let timed = async { timeout(LIMIT, test).await };
+    Ok(gatuno_testkit::block_on(timed)??)
+}
 
 const START: StartValues = StartValues {
     lifecycle: Lifecycle {
