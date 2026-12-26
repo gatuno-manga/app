@@ -22,6 +22,8 @@ use common::{Users, user};
 const RULE: State = State::Queued(Queued::Waiting(Waiting::UnmeteredNetwork));
 const SERVER: State = State::Queued(Queued::Waiting(Waiting::Connection));
 const AWHILE: Duration = Duration::from_millis(250);
+/// Only reached when the code under test is broken.
+const LIMIT: Duration = Duration::from_secs(20);
 
 /// The manifests a test counts, and the connection it switches.
 struct Parts {
@@ -63,6 +65,12 @@ fn rule(rig: &Rig, book_type: BookType, network: DownloadNetwork) {
 
 fn work(rig: &Rig) -> Work {
     rig.downloads.watch_work().current()
+}
+
+/// The next change of what the queue asks for, which must come.
+async fn changed_work(watch: &mut Watch<Work>) -> Work {
+    let next = tokio::time::timeout(LIMIT, watch.changed()).await;
+    next.expect("a change").expect("the queue")
 }
 
 /// The next change of what the queue asks for, `None` when there is none for a while.
@@ -118,7 +126,7 @@ fn an_unmetered_network_lets_go_and_no_network_at_all_does_not() {
         rig.device.set_network(NetworkKind::Metered);
         assert_eq!(next_work(&mut seen).await, None);
         rig.device.set_network(NetworkKind::Unmetered);
-        assert_eq!(next_work(&mut seen).await, Some(Work::Pending));
+        assert_eq!(changed_work(&mut seen).await, Work::Pending);
     });
 }
 
@@ -132,7 +140,7 @@ fn a_server_that_is_back_asks_for_a_run_with_no_run_live() {
         let mut seen = rig.downloads.watch_work();
         assert_eq!(next_work(&mut seen).await, None);
         switch.set(Link::Reachable);
-        assert_eq!(next_work(&mut seen).await, Some(Work::Pending));
+        assert_eq!(changed_work(&mut seen).await, Work::Pending);
         assert_eq!(rig.drain().await, Ok(Drained::Idle));
         assert!(rig.all_done(&[1, 2]));
     });
@@ -147,7 +155,7 @@ fn a_server_that_is_back_on_mobile_data_leaves_the_chapter_to_its_rule() {
         let _following = rig.engine.follow();
         let mut seen = rig.downloads.watch_work();
         switch.set(Link::Reachable);
-        assert_eq!(next_work(&mut seen).await, Some(Work::HeldByNetwork));
+        assert_eq!(changed_work(&mut seen).await, Work::HeldByNetwork);
         assert_eq!(next_work(&mut seen).await, None);
     });
 }
@@ -162,7 +170,37 @@ fn a_rule_relaxed_while_the_server_is_away_changes_the_cause_and_asks_for_no_run
         switch.set(Link::Unreachable);
         let mut seen = rig.downloads.watch_work();
         rule(&rig, BookType::Other, DownloadNetwork::WifiAndMobile);
-        assert_eq!(next_work(&mut seen).await, Some(Work::HeldByConnection));
+        assert_eq!(changed_work(&mut seen).await, Work::HeldByConnection);
+        assert_eq!(next_work(&mut seen).await, None);
+    });
+}
+
+/// The follower asks about the server first and gates the chapters later, on another thread.
+#[test]
+fn a_server_that_goes_after_it_was_asked_about_lets_no_held_chapter_go() {
+    on_runtime(async {
+        let away = Switch::falling();
+        let Parts { rig, switch, .. } = parts(NetworkKind::Unmetered, away, None).await;
+        switch.set(Link::Unreachable);
+        held(&rig, &[1], SERVER).await;
+        switch.set(Link::Reachable);
+        let mut seen = rig.downloads.watch_work();
+        let _following = rig.engine.follow();
+        assert_eq!(next_work(&mut seen).await, None);
+        assert_eq!(rig.state(1), Some(SERVER));
+    });
+}
+
+#[test]
+fn a_rule_relaxed_as_the_server_goes_leaves_the_chapter_to_the_connection() {
+    on_runtime(async {
+        let away = Switch::falling();
+        let Parts { rig, .. } = parts(NetworkKind::Metered, away, None).await;
+        held(&rig, &[1], RULE).await;
+        rule(&rig, BookType::Other, DownloadNetwork::WifiAndMobile);
+        let mut seen = rig.downloads.watch_work();
+        let _following = rig.engine.follow();
+        assert_eq!(changed_work(&mut seen).await, Work::HeldByConnection);
         assert_eq!(next_work(&mut seen).await, None);
     });
 }
@@ -210,14 +248,14 @@ fn a_flapping_server_and_a_flipping_rule_ask_for_one_run_each_time_they_let_go()
         let _following = rig.engine.follow();
         let mut seen = rig.downloads.watch_work();
         rule(&rig, BookType::Other, DownloadNetwork::WifiAndMobile);
-        assert_eq!(next_work(&mut seen).await, Some(Work::Pending));
+        assert_eq!(changed_work(&mut seen).await, Work::Pending);
         // Ready chapters are of a run: the changes back hold nothing and ask for nothing more.
         rule(&rig, BookType::Other, DownloadNetwork::WifiOnly);
         switch.set(Link::Unreachable);
         assert_eq!(next_work(&mut seen).await, None);
         // The run holds it again, and that is where it stays.
         assert_eq!(rig.drain().await, Ok(Drained::Idle));
-        assert_eq!(next_work(&mut seen).await, Some(Work::HeldByConnection));
+        assert_eq!(changed_work(&mut seen).await, Work::HeldByConnection);
         assert_eq!(next_work(&mut seen).await, None);
     });
 }
