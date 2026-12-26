@@ -36,13 +36,14 @@ pub(super) trait Group: Send + Sync + 'static {
 
     /// Says in the state that a load starts. The task says it at the start of every load, so what
     /// it says is cleared by the publication of the same load, or by the reset that dropped it.
-    fn begin(&self);
+    /// `false` when the screen is closed: nothing is said, and the load must not start.
+    fn begin(&self) -> bool;
 
     /// Reads what the group shows, going as far for an answer of the server as `ask` says.
     fn read(&self, ask: Ask) -> impl Future<Output = Self::Read> + Send;
 
     /// Puts what the read found in the state, unless it is no longer valid, and says how much of
-    /// it came from the server.
+    /// it came from the server. A closed screen keeps the state it had.
     fn publish(&self, read: Self::Read) -> Freshness;
 }
 
@@ -69,7 +70,7 @@ enum Ended {
     Done(Freshness, Heard),
     /// A Restart came in: the load was dropped.
     Restart,
-    /// Nobody can send a trigger any more.
+    /// The screen is closed, or nobody can send a trigger any more.
     Closed,
 }
 
@@ -90,7 +91,8 @@ impl Heard {
     }
 }
 
-/// Loads the group on each trigger until the feed is dropped or the task is aborted.
+/// Loads the group on each trigger until the screen closes: the task is aborted, and one that is
+/// in the middle of a step then ends at the start of its next load.
 pub(super) async fn keep<G: Group>(group: G, mut triggers: mpsc::UnboundedReceiver<Trigger>) {
     while next_cycle(&group, &mut triggers).await {}
 }
@@ -110,7 +112,7 @@ const fn ask_of(trigger: Trigger) -> Ask {
     }
 }
 
-/// Loads until the group is up to date. `false` when the feed is gone.
+/// Loads until the group is up to date. `false` when the screen is closed or the feed is gone.
 async fn cycle<G: Group>(
     group: &G,
     mut ask: Ask,
@@ -132,7 +134,9 @@ async fn one<G: Group>(
     ask: Ask,
     triggers: &mut mpsc::UnboundedReceiver<Trigger>,
 ) -> Ended {
-    group.begin();
+    if !group.begin() {
+        return Ended::Closed;
+    }
     let load = group.read(ask);
     tokio::pin!(load);
     let mut heard = Heard::Nothing;

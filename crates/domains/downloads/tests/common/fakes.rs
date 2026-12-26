@@ -335,6 +335,8 @@ pub struct Switch {
     sender: watch::Sender<Link>,
     /// What the check that is due will find, when one is.
     due: Option<Link>,
+    /// What the connection becomes right after each answer of the check, when it does.
+    then: Option<Link>,
 }
 
 impl Switch {
@@ -344,6 +346,7 @@ impl Switch {
         Arc::new(Self {
             sender: watch::channel(start).0,
             due: None,
+            then: None,
         })
     }
 
@@ -354,6 +357,17 @@ impl Switch {
         Arc::new(Self {
             sender: watch::channel(Link::Reachable).0,
             due: Some(truth),
+            then: None,
+        })
+    }
+
+    /// A connection that answers and is gone as soon as somebody was told so by the check.
+    #[must_use]
+    pub fn falling() -> Arc<Self> {
+        Arc::new(Self {
+            sender: watch::channel(Link::Reachable).0,
+            due: None,
+            then: Some(Link::Unreachable),
         })
     }
 
@@ -361,7 +375,9 @@ impl Switch {
         let wait = Duration::from_millis(50).saturating_mul(u32::from(self.due.is_some()));
         tokio::time::sleep(wait).await;
         self.due.map(|truth| self.find(truth)).unwrap_or_default();
-        *self.sender.borrow()
+        let told = *self.sender.borrow();
+        self.then.map(|next| self.find(next)).unwrap_or_default();
+        told
     }
 
     fn find(&self, truth: Link) {

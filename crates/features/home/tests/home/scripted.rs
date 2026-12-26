@@ -7,6 +7,7 @@
 )]
 
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -90,12 +91,77 @@ pub struct Script {
     pub asks: Mutex<Vec<Ask>>,
     /// A read waits for a permit.
     pub hold: Semaphore,
+    /// Stops the next read that ends in the middle of the step of its task.
+    pub brake: Mutex<Option<Brake>>,
 }
+
+/// The side of a read that stops its task: it tells that it is there and waits to go on.
+#[derive(Debug)]
+pub struct Brake {
+    arrived: Sender<()>,
+    freed: Receiver<()>,
+}
+
+impl Brake {
+    fn stop(self) {
+        self.arrived.send(()).expect("the test listens");
+        self.freed.recv_timeout(LIMIT).expect("the test lets go");
+    }
+}
+
+/// The side of the test of a [`Brake`].
+#[derive(Debug)]
+pub struct Stopped {
+    arrived: Receiver<()>,
+    free: Sender<()>,
+}
+
+impl Stopped {
+    /// Waits, on this thread, until the task is stopped.
+    ///
+    /// # Panics
+    ///
+    /// When it is not in 10 seconds.
+    pub fn arrived(&self) {
+        self.arrived.recv_timeout(LIMIT).expect("a read ends");
+    }
+
+    /// Lets the task go on.
+    ///
+    /// # Panics
+    ///
+    /// When it is not stopped any more.
+    pub fn resume(&self) {
+        self.free.send(()).expect("the task waits");
+    }
+}
+
+/// Only reached when the code under test is broken.
+const LIMIT: Duration = Duration::from_secs(10);
 
 impl Script {
     /// Lets `count` held reads end.
     pub fn release(&self, count: usize) {
         self.hold.add_permits(count);
+    }
+
+    /// Stops the task of the next read that ends, before the task goes on to its next wait: where
+    /// an abort does not reach it.
+    pub fn brake(&self) -> Stopped {
+        let ((arrived, told), (free, freed)) = (channel(), channel());
+        let brake = Brake { arrived, freed };
+        *self.brake.lock().unwrap_or_else(PoisonError::into_inner) = Some(brake);
+        Stopped {
+            arrived: told,
+            free,
+        }
+    }
+
+    fn stop(&self) {
+        let mut brake = self.brake.lock().unwrap_or_else(PoisonError::into_inner);
+        let taken = brake.take();
+        drop(brake);
+        taken.map(Brake::stop).unwrap_or_default();
     }
 
     fn note(&self, ask: Ask) {
@@ -155,6 +221,7 @@ async fn held(script: Arc<Script>) -> Result<Loaded<Vec<HomeBook>>, ContentError
         .fetch_add(1, Ordering::AcqRel)
         .saturating_add(1);
     script.hold.acquire().await.expect("open").forget();
+    script.stop();
     script.answer().map(|origin| Loaded {
         value: vec![home_book(number)],
         origin,
@@ -271,6 +338,7 @@ impl Controls {
             calls: AtomicUsize::new(0),
             asks: Mutex::new(Vec::new()),
             hold: Semaphore::new(0),
+            brake: Mutex::new(None),
         };
         Self {
             script: Arc::new(script),

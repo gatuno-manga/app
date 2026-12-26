@@ -49,9 +49,15 @@ const fn gated(state: State, server: Link, verdict: Verdict) -> Option<Event> {
 }
 
 impl Shared {
-    /// Holds or lets go each chapter of `queue`, as things are `now`.
-    pub(super) fn gate(&self, queue: &[Record], (server, now): (Link, Instant)) {
+    /// Holds or lets go each chapter of `queue`, as things are `now`, and says whether the server
+    /// answered.
+    ///
+    /// The server is read here, after `queue` and after the rule, and never handed over by a caller
+    /// who read it before: a chapter that failed as the server went, or one whose rule was relaxed
+    /// after it, would be let go for a server that is away.
+    pub(super) fn gate(&self, queue: &[Record], now: Instant) -> Link {
         let terms = self.gear.policy.current();
+        let server = self.gear.reach.watch().current();
         let free = |record: &&Record| !self.is_paused(record, now);
         let due = queue
             .iter()
@@ -59,13 +65,14 @@ impl Shared {
             .filter_map(|record| Some((&record.chapter, self.event_for(record, (server, terms))?)));
         // An event the state refuses is of a chapter that was paused, deleted or let go meanwhile.
         due.for_each(|(chapter, event)| self.downloads.report(chapter, event).map_or((), drop));
+        server
     }
 
     /// [`Shared::gate`] for the held chapters of the user of the session alone: a chapter that is
     /// ready or running is of a run.
-    pub(super) fn gate_held(&self, seen: (Link, Instant)) {
+    pub(super) fn gate_held(&self, now: Instant) {
         let held = self.downloads.ports.records.waiting();
-        self.gate(&held.unwrap_or_default(), seen);
+        self.gate(&held.unwrap_or_default(), now);
     }
 
     /// Whether a chapter waits for a host that is not the server, which may answer all the while
