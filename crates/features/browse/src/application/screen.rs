@@ -29,7 +29,9 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use super::layouts::{self, LayoutEdit, Layouts, change};
-use super::offline::{Found, Since, Verdict, found_after, found_with, judge, mark, turned};
+use super::offline::{
+    Found, Since, Verdict, found_after, found_with, judge, mark, turned, without_server,
+};
 use super::options::Shelves;
 use super::{filters, options};
 use crate::domain::{
@@ -561,6 +563,11 @@ async fn load(shared: Arc<Shared>, job: Job) {
     let request = job.query.page(job.page);
     let asked = shared.ports.scope.current();
     let answer = Box::pin(shared.ports.books.page(&request, job.ask)).await;
+    if job.page > 1 && without_server(&answer) {
+        // Whether the page failed or the server went is known when the check of the server that
+        // the failed request started has ended.
+        shared.ports.server.settled().await;
+    }
     // Read before the lock is taken. A change after this is told by the watcher of `follow`.
     let scopes = Scopes {
         asked,

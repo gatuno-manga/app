@@ -8,7 +8,7 @@
 #   for the first time, and then never connects (#913). It reads them again after airplane mode;
 #   `svc data disable` and `enable` change nothing.
 # Without this each test that needs the network waits on its own and fails late in the run.
-# Called by `just native-instrumented`, which CI runs too.
+# Called by `just native-instrumented` and by the emulator jobs of CI.
 set -uo pipefail
 
 first_wait=30

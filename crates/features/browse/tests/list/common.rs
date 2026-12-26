@@ -455,12 +455,36 @@ impl Scope for FakeScope {
 
 /// The reachability of the server, which the test turns. It has no say in what the server answers.
 #[derive(Debug)]
-pub struct FakeReach(watch::Sender<Reach>);
+pub struct FakeReach {
+    value: watch::Sender<Reach>,
+    /// Whether a check of the server runs.
+    checking: watch::Sender<bool>,
+}
 
 impl FakeReach {
-    /// The value changes.
+    /// A server that answers.
+    fn new() -> Self {
+        Self {
+            value: watch::Sender::new(Reach::Reachable),
+            checking: watch::Sender::new(false),
+        }
+    }
+
+    /// The value changes, which ends a check that runs.
     pub fn turn(&self, reach: Reach) {
-        self.0.send_replace(reach);
+        self.value.send_replace(reach);
+        self.checking.send_replace(false);
+    }
+
+    /// A check of the server starts. It ends with [`Self::turn`].
+    pub fn check(&self) {
+        self.checking.send_replace(true);
+    }
+
+    async fn checked(&self) -> Reach {
+        let mut checking = self.checking.subscribe();
+        checking.wait_for(|runs| !runs).await.expect("alive");
+        *self.value.borrow()
     }
 }
 
@@ -478,11 +502,15 @@ impl Watching<Reach> for ReachChanges {
 
 impl ServerReach for FakeReach {
     fn current(&self) -> Reach {
-        *self.0.borrow()
+        *self.value.borrow()
     }
 
     fn watch(&self) -> Watcher<Reach> {
-        Box::new(ReachChanges(self.0.subscribe()))
+        Box::new(ReachChanges(self.value.subscribe()))
+    }
+
+    fn settled(&self) -> PortFuture<'_, Reach> {
+        Box::pin(self.checked())
     }
 }
 
@@ -580,7 +608,7 @@ pub fn open_stored(opening: Opening, told: Told, layout: Arc<dyn LayoutStore>) -
     let content = Arc::new(content_over(&server, &labels, &settings));
     let scope = Arc::new(FakeScope::new(told));
     let fake_scope: Arc<dyn Scope> = scope.clone();
-    let reach = Arc::new(FakeReach(watch::Sender::new(Reach::Reachable)));
+    let reach = Arc::new(FakeReach::new());
     let fake_reach: Arc<dyn ServerReach> = reach.clone();
     let ports = Ports {
         books: Arc::new(ContentBooks::new(Arc::clone(&content))),

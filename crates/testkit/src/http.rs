@@ -73,9 +73,6 @@ impl HttpMock {
     /// Stops the server and keeps its port refusing connections, for a server that "goes away"
     /// under a client. It ends the open connections too. [`HttpMock::start_on`] brings it back.
     ///
-    /// Only for a server of [`HttpMock::start_on`]: the others come from a pool of wiremock and
-    /// go on listening.
-    ///
     /// # Errors
     ///
     /// Returns [`crate::TestkitError::IoFailure`] when the port is not free after a few seconds.
@@ -154,13 +151,17 @@ impl HttpMock {
 
     /// Starts the server with nothing mounted: the health endpoint gets a 404, for the tests of
     /// the probe.
+    ///
+    /// The server is new. `MockServer::start` of wiremock takes one from a pool, whose servers go
+    /// on listening between two tests of a binary: a request the client of an earlier test had
+    /// under way was then in the record of a later one (#927). `clippy.toml` refuses it.
     pub async fn start_without_health() -> Self {
         // reqwest builds with `rustls-no-provider` (#666): a test that calls it directly, as the
         // samples of gatuno-core do, needs the provider gatuno-http installs for the app. An
         // `Err` means one is installed already.
         drop(tokio_rustls::rustls::crypto::ring::default_provider().install_default());
         Self {
-            server: MockServer::start().await,
+            server: MockServer::builder().start().await,
             health: Health::Unanswered,
         }
     }

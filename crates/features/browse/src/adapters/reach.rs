@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use gatuno_core::ServerPresence;
 use gatuno_http::{Http, Reachability, Watch};
 
 use crate::domain::{PortFuture, Reach, ServerReach, Watcher, Watching};
@@ -29,6 +30,18 @@ impl ServerReach for HttpReach {
         Box::new(ReachWatch {
             inner: self.http.reachability(),
         })
+    }
+
+    fn settled(&self) -> PortFuture<'_, Reach> {
+        Box::pin(checked(&self.http))
+    }
+}
+
+async fn checked(http: &Http) -> Reach {
+    if http.confirm_away().await {
+        Reach::Unreachable
+    } else {
+        Reach::Reachable
     }
 }
 
