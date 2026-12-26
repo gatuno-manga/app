@@ -350,6 +350,21 @@ fn one_answer_with_no_bytes_after_a_short_one_does_not_ask_for_the_whole_file() 
     });
 }
 
+/// A busy server says nothing of ranges.
+#[test]
+fn a_busy_server_is_never_asked_for_the_whole_file() {
+    on_runtime(async {
+        let case = far().await;
+        case.storage.behave(Manner::Busy);
+        case.fails_with_the_bytes(RIDE).await;
+        let rest = Some(RIDE);
+        assert_eq!(case.storage.asked(), [None, rest, rest, rest]);
+        assert_eq!(case.rig.state(1), Some(State::Failed(Failure::Server)));
+        case.storage.behave(Manner::Standard);
+        case.ends_from(RIDE).await;
+    });
+}
+
 /// The rest between two errors: the server does serve ranges.
 #[test]
 fn errors_that_are_not_in_a_row_do_not_ask_for_the_whole_file() {

@@ -29,6 +29,10 @@ pub enum Manner {
     Fails,
     /// It takes a request for a range and says nothing.
     Hangs,
+    /// It answers 429 to every range.
+    Busy,
+    /// Another host answers in its place: 200 with this type and a page of its own.
+    Portal(&'static str),
 }
 
 /// A version of the file, and the header that names it, if any.
@@ -49,6 +53,9 @@ struct Shelf {
     gate: Option<Arc<Gate>>,
     heads: Vec<String>,
 }
+
+/// The page of a captive portal.
+pub const PORTAL: &[u8] = b"<!DOCTYPE html><html><body>Sign in to the Wi-Fi</body></html>";
 
 /// When every answer is given.
 const DATE: &str = "Date: Tue, 01 Dec 2026 10:00:00 GMT\r\n";
@@ -80,6 +87,11 @@ fn wanted(head: &str) -> Option<Wanted> {
 fn response(status: &str, headers: &str, length: usize) -> Vec<u8> {
     format!("HTTP/1.1 {status}\r\n{headers}Content-Length: {length}\r\nConnection: close\r\n\r\n")
         .into_bytes()
+}
+
+fn portal(media: &str) -> (Vec<u8>, Vec<u8>) {
+    let typed = format!("Content-Type: {media}\r\n");
+    (response("200 OK", &typed, PORTAL.len()), PORTAL.to_vec())
 }
 
 impl Shelf {
@@ -120,6 +132,8 @@ impl Shelf {
     fn answer(&self, head: &str) -> (Vec<u8>, Vec<u8>) {
         let empty = |status| (response(status, "", 0), Vec::new());
         match (self.manner, wanted(head)) {
+            (Manner::Portal(media), _) => portal(media),
+            (Manner::Busy, Some(_)) => empty("429 Too Many Requests"),
             (Manner::NoRanges, _) | (_, None) => self.whole(),
             (Manner::Refuses, _) => empty("416 Range Not Satisfiable"),
             (Manner::Fails, _) => empty("500 Internal Server Error"),

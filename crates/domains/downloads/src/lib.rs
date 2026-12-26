@@ -122,9 +122,9 @@ pub use domain::{
 pub use domain::{Bearer, Kinds, Policy, PolicyWatch, Terms, Verdict};
 pub use domain::{
     ByteCount, Catalog, CatalogError, CatalogPage, Change, Completeness, DownloadError, Event,
-    Failure, FileName, FileRecord, Files, Finished, Held, Integrity, InvalidFileName, Owner, Place,
-    PortFuture, Progress, Queued, Record, Records, Refused, Request, Selection, State,
-    StoreFailure, Summary, Tally, Totals, Waiting, Work, event, reconcile, request,
+    Failure, FileKind, FileName, FileRecord, Files, Finished, Held, Integrity, InvalidFileName,
+    Owner, Place, PortFuture, Progress, Queued, Record, Records, Refused, Request, Selection,
+    State, StoreFailure, Summary, Tally, Totals, Waiting, Work, event, reconcile, request,
 };
 pub use domain::{
     Coding, Head, Modified, Portion, RESUMABLE, Reply, Saved, Span, Validator, Version,

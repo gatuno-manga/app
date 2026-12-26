@@ -79,6 +79,7 @@ fn head_of(download: &Download) -> Head {
     Head {
         declared: length.map(ByteCount::new),
         portion: portion(download.status().as_u16(), text("content-range")),
+        media: text("content-type").map(str::to_owned),
         validator: Validator::of(tag, modified.as_ref()),
         coding: if plain {
             Coding::Identity
@@ -112,9 +113,9 @@ const fn refusal(error: HttpError) -> FetchFailure {
         HttpError::Transient => FetchFailure::TimedOut,
         HttpError::Status { status: 404, .. } => FetchFailure::NotFound,
         HttpError::Status { status: 416, .. } => FetchFailure::NoSuchPart,
+        HttpError::Status { status: 429, .. } => FetchFailure::Busy,
         HttpError::Status {
-            status: 429 | 500..=599,
-            ..
+            status: 500..=599, ..
         } => FetchFailure::Server,
         HttpError::Status { .. } => FetchFailure::Refused,
         HttpError::SessionEnded | HttpError::Stale => FetchFailure::SessionEnded,

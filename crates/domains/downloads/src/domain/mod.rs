@@ -4,6 +4,7 @@ pub mod auto;
 pub mod error;
 pub mod file;
 pub mod limits;
+pub mod media;
 pub mod ports;
 pub mod reading;
 pub mod record;
@@ -20,6 +21,7 @@ pub use crate::domain::auto::{
 pub use crate::domain::error::{CatalogError, DownloadError, StoreFailure};
 pub use crate::domain::file::{ByteCount, FileName, FileRecord, Finished, InvalidFileName};
 pub use crate::domain::limits::{Limits, MIN_FREE};
+pub use crate::domain::media::FileKind;
 pub use crate::domain::ports::{Catalog, CatalogPage, Files, Place, PortFuture, Records};
 pub use crate::domain::reading::{
     Availability, Damage, Downloaded, DownloadedFile, Opened, StoredManifests,

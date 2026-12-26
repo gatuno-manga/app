@@ -90,6 +90,11 @@ pub enum FetchFailure {
     SessionEnded,
     /// The server answered with a status that is no failure of its own (401, 403, 410).
     Refused,
+    /// The server said to come back later (429).
+    Busy,
+    /// The answer is a web page or something else that is no file of a chapter, as a captive portal
+    /// sends it.
+    NotTheFile,
     /// The file has no such part (416): the bytes saved are not of the file it has now.
     NoSuchPart,
     /// Anything else.
@@ -102,7 +107,13 @@ impl FetchFailure {
     pub const fn is_transient(self) -> bool {
         matches!(
             self,
-            Self::TimedOut | Self::Server | Self::Refused | Self::NoSuchPart | Self::Unknown
+            Self::TimedOut
+                | Self::Server
+                | Self::Busy
+                | Self::NotTheFile
+                | Self::Refused
+                | Self::NoSuchPart
+                | Self::Unknown
         )
     }
 
@@ -111,7 +122,7 @@ impl FetchFailure {
     pub const fn failure(self) -> Failure {
         match self {
             Self::TimedOut => Failure::TimedOut,
-            Self::Server => Failure::Server,
+            Self::Server | Self::Busy | Self::NotTheFile => Failure::Server,
             Self::NotFound => Failure::NotFound,
             Self::SessionEnded => Failure::SignInAgain,
             Self::Offline | Self::Refused | Self::NoSuchPart | Self::Unknown => Failure::Unknown,

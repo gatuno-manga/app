@@ -54,6 +54,7 @@ impl Host {
                 portion: Portion::Whole,
                 validator: None,
                 coding: Coding::Identity,
+                media: None,
             },
             body: Box::new(Bytes(Some(vec![7]))),
         };
@@ -213,6 +214,7 @@ impl Slow {
             },
             validator: Some(Validator::Tag("\"one\"".to_owned())),
             coding: Coding::Identity,
+            media: None,
         };
         let body = Box::new(Part(Some(vec![7; 1000])));
         let answers = turn.is_multiple_of(2);

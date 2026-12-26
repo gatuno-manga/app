@@ -123,6 +123,8 @@ pub struct Head {
     pub validator: Option<Validator>,
     /// The form of its bytes.
     pub coding: Coding,
+    /// The `Content-Type`, when it has one.
+    pub media: Option<String>,
 }
 
 /// A version of a file of a chapter: bytes with the same one may be put together.
@@ -192,6 +194,15 @@ impl Saved {
             Portion::Span(span) if self.is_rest(span, head) => Reply::Rest,
             Portion::Span(_) | Portion::Unknown => Reply::Other,
         }
+    }
+
+    /// Whether `head`, of a whole answer, names another version of the file: the saved bytes are of no
+    /// use then. An answer that names none says nothing of them.
+    #[must_use]
+    pub fn is_outdated_by(&self, head: &Head) -> bool {
+        let named = head.validator.as_ref().zip(head.declared);
+        let own = (&self.version.validator, self.version.total);
+        head.coding == Coding::Identity && named.is_some_and(|named| named != own)
     }
 
     fn is_rest(&self, span: Span, head: &Head) -> bool {

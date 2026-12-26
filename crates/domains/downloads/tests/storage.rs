@@ -453,6 +453,7 @@ fn head(portion: Portion) -> Head {
         portion,
         validator: Some(version().validator),
         coding: Coding::Identity,
+        media: None,
     }
 }
 

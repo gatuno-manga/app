@@ -10,8 +10,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::application::task::{Stop, Task, pause};
 use crate::domain::{
-    Asked, Body, ByteCount, Failure, FetchFailure, FileName, Incoming, Partial, Portion, RESUMABLE,
-    Reply, Resumed, Source, Version, WriteFailure, has_room, is_complete, needed,
+    Asked, Body, ByteCount, Failure, FetchFailure, FileKind, FileName, Incoming, Partial,
+    PortFuture, Portion, RESUMABLE, Reply, Resumed, Source, Version, WriteFailure, has_room,
+    is_complete, needed,
 };
 
 /// How one try of a file ended, when it did not give the file.
@@ -22,6 +23,8 @@ enum Try {
     /// No other try is made.
     Final(Stop),
 }
+
+const NOT_THE_FILE: Try = Try::Again(FetchFailure::NotTheFile);
 
 const FULL: Try = Try::Final(Stop::Failed(Failure::StorageFull));
 
@@ -182,6 +185,8 @@ struct Transfer {
     partial: Option<Box<dyn Partial>>,
     /// The saved bytes to write the whole file beside.
     saved: Option<Box<dyn Partial>>,
+    /// How long the file has to be more than: the saved bytes it would take the place of.
+    least: ByteCount,
     body: Box<dyn Body>,
 }
 
@@ -193,6 +198,7 @@ impl Transfer {
             version: Version::of(source, &incoming.head),
             partial: None,
             saved: None,
+            least: ByteCount::default(),
             body: incoming.body,
         }
     }
@@ -204,6 +210,7 @@ impl Transfer {
             version: Some(saved.version),
             partial: Some(partial),
             saved: None,
+            least: ByteCount::default(),
             body: incoming.body,
         }
     }
@@ -246,29 +253,107 @@ async fn open_beside(
     trace.from = resumed.saved.length;
     trace.reached = trace.from;
     trace.ranges = Ranges::Fine;
-    let mut transfer = open_whole(task, source).await?;
-    let changed = transfer.version.as_ref();
-    if changed.is_some_and(|version| *version != resumed.saved.version) {
-        resumed.partial.discard().await;
-    } else {
-        transfer.saved = Some(resumed.partial);
-    }
-    Ok(transfer)
+    let incoming = ask_whole(task, source).await?;
+    replacing(source, resumed, incoming).await
 }
 
 async fn open_whole(task: &Task, source: &Source) -> Result<Transfer, Try> {
+    let incoming = ask_whole(task, source).await?;
+    let incoming = vetted(source, incoming).await?;
+    Ok(Transfer::whole(source, incoming))
+}
+
+async fn ask_whole(task: &Task, source: &Source) -> Result<Incoming, Try> {
     let network = &task.shared.gear.network;
     let receive = task.limits().file_receive;
     let asked = Asked {
         url: &source.url,
         saved: None,
     };
-    let incoming = network.open(asked, receive).await;
-    let incoming = incoming.map_err(Try::of)?;
-    // A part nobody asked for is not the file.
-    (incoming.head.portion == Portion::Whole)
-        .then(|| Transfer::whole(source, incoming))
-        .ok_or(Try::Again(FetchFailure::Unknown))
+    network.open(asked, receive).await.map_err(Try::of)
+}
+
+/// The whole file in the place of the saved bytes. Another version of the server makes them useless at
+/// once. An answer that is of the same one or does not say is written beside them, and only counts when
+/// it is longer: it may be the page of a portal, or be cut again.
+async fn replacing(source: &Source, resumed: Resumed, incoming: Incoming) -> Result<Transfer, Try> {
+    let incoming = vetted(source, incoming).await?;
+    let Resumed { saved, partial } = resumed;
+    if saved.is_outdated_by(&incoming.head) {
+        partial.discard().await;
+        return Ok(Transfer::whole(source, incoming));
+    }
+    let transfer = Transfer {
+        saved: Some(partial),
+        least: saved.length,
+        ..Transfer::whole(source, incoming)
+    };
+    is_longer(transfer.total, transfer.least)
+        .then_some(transfer)
+        .ok_or(NOT_THE_FILE)
+}
+
+/// Whether a file of the length `total`, if that is known, is longer than what is saved.
+fn is_longer(total: Option<ByteCount>, saved: ByteCount) -> bool {
+    total.is_none_or(|total| total > saved || saved == ByteCount::default())
+}
+
+/// The answer, when it can be the whole file: not a part nobody asked for, not a web page, and of the
+/// size the manifest states. The first bytes of a document are read for it. Nothing was written and
+/// nothing deleted yet, so what is refused here costs nothing.
+async fn vetted(source: &Source, incoming: Incoming) -> Result<Incoming, Try> {
+    let head = &incoming.head;
+    let kind = FileKind::of(&source.name);
+    let sized = source.size.is_none() || head.declared.is_none() || head.declared == source.size;
+    let whole = head.portion == Portion::Whole && sized;
+    whole
+        .then_some(())
+        .ok_or(Try::Again(FetchFailure::Unknown))?;
+    let allowed = kind.allows(head.media.as_deref());
+    allowed.then_some(()).ok_or(NOT_THE_FILE)?;
+    match kind.magic() {
+        [] => Ok(incoming),
+        magic => begins_with(magic, incoming).await,
+    }
+}
+
+/// The answer, when its body starts with `magic`; the bytes read for it stay in the body.
+async fn begins_with(magic: &[u8], incoming: Incoming) -> Result<Incoming, Try> {
+    let Incoming { head, mut body } = incoming;
+    let mut first = Vec::new();
+    while first.len() < magic.len() {
+        let next = body.next().await.map_err(Try::of)?;
+        first.extend(next.ok_or(NOT_THE_FILE)?);
+    }
+    let body = Box::new(Begun {
+        first: Some(first),
+        rest: body,
+    });
+    let right = body.starts_with(magic);
+    right.then_some(Incoming { head, body }).ok_or(NOT_THE_FILE)
+}
+
+/// A body of which the first bytes were read.
+#[derive(Debug)]
+struct Begun {
+    first: Option<Vec<u8>>,
+    rest: Box<dyn Body>,
+}
+
+impl Begun {
+    fn starts_with(&self, magic: &[u8]) -> bool {
+        let first = self.first.as_ref();
+        first.is_some_and(|bytes| bytes.starts_with(magic))
+    }
+}
+
+impl Body for Begun {
+    fn next(&mut self) -> PortFuture<'_, Result<Option<Vec<u8>>, FetchFailure>> {
+        match self.first.take() {
+            Some(first) => Box::pin(std::future::ready(Ok(Some(first)))),
+            None => self.rest.next(),
+        }
+    }
 }
 
 /// Asks for the bytes after the saved ones; `None` when the answer is of no use, so that the whole
@@ -289,8 +374,9 @@ async fn open_rest(
     };
     match network.open(asked, receive).await {
         Ok(incoming) => {
+            let transfer = continued(source, resumed, incoming).await?;
             trace.ranges = Ranges::Fine;
-            Ok(continued(source, resumed, incoming).await)
+            Ok(transfer)
         }
         Err(FetchFailure::NoSuchPart) => {
             resumed.partial.discard().await;
@@ -310,13 +396,19 @@ const fn ranges(failure: FetchFailure) -> Ranges {
     }
 }
 
-async fn continued(source: &Source, resumed: Resumed, incoming: Incoming) -> Option<Transfer> {
-    let reply = resumed.saved.judge(&incoming.head);
-    if reply == Reply::Rest {
-        return Some(Transfer::rest(resumed, incoming));
+async fn continued(
+    source: &Source,
+    resumed: Resumed,
+    incoming: Incoming,
+) -> Result<Option<Transfer>, Try> {
+    match resumed.saved.judge(&incoming.head) {
+        Reply::Rest => Ok(Some(Transfer::rest(resumed, incoming))),
+        Reply::Whole => replacing(source, resumed, incoming).await.map(Some),
+        Reply::Other => {
+            resumed.partial.discard().await;
+            Ok(None)
+        }
     }
-    resumed.partial.discard().await;
-    (reply == Reply::Whole).then(|| Transfer::whole(source, incoming))
 }
 
 /// One try: open the file, check the room, write a temporary file, check its length, and
@@ -331,7 +423,8 @@ async fn attempt(
     let _reservation = reserve(task, transfer.missing(source))?;
     let mut partial = file_of(task, &mut transfer).await?;
     let written = copy(&mut transfer, &mut *partial, trace).await?;
-    if !is_complete(written, transfer.total, source.size) {
+    let whole = is_complete(written, transfer.total, source.size);
+    if !whole || !is_longer(Some(written), transfer.least) {
         partial.discard().await;
         return Err(Try::Again(FetchFailure::Unknown));
     }
