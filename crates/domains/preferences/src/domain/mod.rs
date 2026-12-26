@@ -12,7 +12,8 @@ mod reader;
 
 pub use crate::domain::error::PreferencesError;
 pub use crate::domain::ports::{
-    ProtectedFailure, ProtectedKey, ProtectedValues, SettingsText, SettingsTextError,
+    MarkError, ProtectedFailure, ProtectedKey, ProtectedValues, Replacing, SettingsText,
+    SettingsTextError,
 };
 pub use crate::domain::protected::{
     LockSnapshot, LockState, LockValues, ProtectedRead, Unreadable,

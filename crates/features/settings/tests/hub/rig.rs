@@ -207,7 +207,8 @@ impl Rig {
             holds: Mutex::default(),
         });
         let text: Arc<dyn SettingsText> = file.clone();
-        let preferences = Preferences::new(text, Arc::new(SecretProtected::new(secrets)));
+        let mark = file.inner.lock_rewrite_path();
+        let preferences = Preferences::new(text, Arc::new(SecretProtected::new(secrets, mark)));
         let database = Arc::new(in_memory_store(&[Account::set()]).expect("store"));
         let wiring = wiring(&server, &database, (&session, Arc::new(preferences)));
         Self {

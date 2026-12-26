@@ -145,7 +145,9 @@ fn held() -> (Arc<Held>, Answers, Arc<Preferences>) {
         answers: Mutex::new(received),
         begun: Mutex::default(),
     });
-    let secrets = SecretProtected::new(Arc::new(FakeSecretStore::new()));
+    // No test here replaces the lock values, so the mark is never made.
+    let mark = std::env::temp_dir().join("gatuno-no-such-directory/mark");
+    let secrets = SecretProtected::new(Arc::new(FakeSecretStore::new()), mark);
     let store: Arc<dyn SettingsText> = Arc::<Held>::clone(&text);
     let preferences = Preferences::new(store, Arc::new(secrets));
     (text, answers, Arc::new(preferences))

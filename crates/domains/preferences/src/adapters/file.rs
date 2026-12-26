@@ -37,6 +37,15 @@ impl SettingsFile {
         PathBuf::from(name)
     }
 
+    /// The mark of an unfinished replacement of the lock values: the file name with
+    /// `.lock-rewrite` appended.
+    #[must_use]
+    pub fn lock_rewrite_path(&self) -> PathBuf {
+        let mut name = OsString::from(self.path.as_os_str());
+        name.push(".lock-rewrite");
+        PathBuf::from(name)
+    }
+
     fn store(&self, text: &str) -> std::io::Result<()> {
         make_parent(&self.path)?;
         let temp = self.temp_path();
@@ -46,7 +55,7 @@ impl SettingsFile {
 }
 
 /// Not found, or a parent that is not a directory: either way no file can be there.
-fn is_absent(error: &std::io::Error) -> bool {
+pub(super) fn is_absent(error: &std::io::Error) -> bool {
     matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
 }
 
