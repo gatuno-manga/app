@@ -1762,7 +1762,9 @@ without them. The stamp is api#178. The status per row has no api issue yet
   connection.
 - The log line of a connect names the host and the port the client uses
   (`SYNC-G8`). No log line holds the token.
-- TLS trust is the platform verifier, for HTTP and MQTT alike. Whether that
+- TLS trust is the platform verifier, for HTTP and MQTT alike. On Android it
+  reads the CAs of the device once per process, so a CA the user installs or
+  removes counts after a restart of the app (#921). Whether that
   alone covers self-hosted servers is the #433/#434 spike (d9, d28).
 - When live sync cannot run, progress still syncs over HTTP. After a refusal
   the client tries again on the next foreground or reconnect (d9a).
