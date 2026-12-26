@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.size.Scale
@@ -26,12 +27,14 @@ private const val CACHE_EXTRA = "backdrop"
  * The blurred picture of [resource] behind a hero (`bg-image` of `Core/Organism/Home/Destaque`).
  * It is decoration only: while it loads, or when it cannot be loaded, it draws nothing and the
  * colour under it shows; it loads again as [AppImage] does. It is not in the semantics tree. It is
- * decoded small, not at the size of the hero.
+ * decoded small, not at the size of the hero. [onShow] is told whether there is a picture, for a screen
+ * that draws something over it.
  */
 @Composable
 fun BackdropImage(
     resource: ImageResource,
     modifier: Modifier = Modifier,
+    onShow: (Boolean) -> Unit = {},
 ) {
     val context = LocalPlatformContext.current
     val request =
@@ -44,5 +47,10 @@ fun BackdropImage(
                 .memoryCacheKeyExtra(CACHE_EXTRA, BACKDROP_PX.toString())
                 .build()
         }
-    CoreImage(resource, modifier.blur(BlurRadius).alpha(PICTURE_ALPHA), model = request)
+    CoreImage(
+        resource = resource,
+        modifier = modifier.blur(BlurRadius).alpha(PICTURE_ALPHA),
+        model = request,
+        onState = { onShow(it is AsyncImagePainter.State.Success) },
+    )
 }

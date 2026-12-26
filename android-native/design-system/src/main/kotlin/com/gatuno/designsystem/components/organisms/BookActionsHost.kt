@@ -18,6 +18,7 @@ import com.gatuno.core.ids.BookId
 import com.gatuno.designsystem.R
 import com.gatuno.designsystem.book.BookActions
 import com.gatuno.designsystem.book.BookActionsNotice
+import com.gatuno.designsystem.book.openingFrom
 import com.gatuno.designsystem.components.molecules.AppSnackbarHost
 
 /**
@@ -43,13 +44,14 @@ fun BookActionsHost(
         if (started) Notices(actions, Modifier.align(Alignment.BottomCenter))
     }
     open?.takeIf { started }?.let { sheet ->
+        val card = sheet.book.card
         val choices =
             BookActionsChoices(
-                open = { actions.take()?.let { onOpen(it.id) } },
+                open = openingFrom(card.spot, card.cover) { actions.take()?.let { onOpen(it.id) } },
                 download = actions::download,
                 close = actions::close,
             )
-        BookActionsSheet(sheet.book.card, sheet.connection, choices)
+        BookActionsSheet(card, sheet.connection, choices)
     }
 }
 

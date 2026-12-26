@@ -26,6 +26,7 @@ class SystemBarBackgroundTest {
     // Not the Compose rule: it fails for what an earlier test of the module threw on purpose.
     private val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
     private val background get() = SystemBarBackgrounds.of(controller.get().window)
+    private val navigation get() = SystemBarBackgrounds.ofNavigation(controller.get().window)
 
     private class Page(
         color: Color,
@@ -33,6 +34,7 @@ class SystemBarBackgroundTest {
         override val lifecycle = LifecycleRegistry(this)
         var color by mutableStateOf(color)
         var shown by mutableStateOf(true)
+        var statusOnly by mutableStateOf(false)
 
         fun move(state: Lifecycle.State) {
             lifecycle.currentState = state
@@ -45,7 +47,9 @@ class SystemBarBackgroundTest {
     @Composable
     private fun Draw(page: Page) {
         if (page.shown) {
-            CompositionLocalProvider(LocalLifecycleOwner provides page) { SystemBarBackground(page.color) }
+            CompositionLocalProvider(LocalLifecycleOwner provides page) {
+                if (page.statusOnly) StatusBarBackground(page.color) else SystemBarBackground(page.color)
+            }
         }
     }
 
@@ -106,6 +110,20 @@ class SystemBarBackgroundTest {
 
         change { second.shown = false }
         assertEquals(Color.Red, background)
+    }
+
+    @Test
+    fun `a page that asks for the status bar alone leaves the navigation bar as it is`() {
+        second.statusOnly = true
+        show(Lifecycle.State.RESUMED, Lifecycle.State.RESUMED)
+        assertEquals(Color.White to Color.Black, background to navigation)
+
+        change { first.shown = false }
+        assertEquals(Color.White, background)
+        assertNull(navigation)
+
+        change { second.statusOnly = false }
+        assertEquals(Color.White, navigation)
     }
 
     @Test

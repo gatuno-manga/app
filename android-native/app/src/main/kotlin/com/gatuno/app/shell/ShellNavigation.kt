@@ -39,6 +39,7 @@ import androidx.navigation.createGraph
 import com.gatuno.app.R
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.StartDestination
+import com.gatuno.designsystem.book.CoverTransitionLayout
 import com.gatuno.designsystem.components.molecules.AppNavState
 import com.gatuno.designsystem.components.molecules.BannerVisibility
 import com.gatuno.designsystem.components.molecules.OfflineBanner
@@ -166,7 +167,9 @@ private fun TabArea(
                 // A hidden tab is only CREATED, so its back callbacks are inactive.
                 LifecycleCap(if (shown) Lifecycle.State.RESUMED else Lifecycle.State.CREATED) {
                     CompositionLocalProvider(LocalViewModelStoreOwner provides graphs.owner) {
-                        NavHost(controller, graphs.graphs[index], if (shown) Modifier else Modifier.hidden())
+                        CoverTransitionLayout(if (shown) Modifier else Modifier.hidden()) {
+                            NavHost(controller, graphs.graphs[index])
+                        }
                     }
                 }
             }

@@ -29,6 +29,7 @@ import com.gatuno.designsystem.components.molecules.ErrorView
 import com.gatuno.designsystem.components.molecules.OfflineEmptyView
 import com.gatuno.designsystem.components.organisms.AppLogoBar
 import com.gatuno.designsystem.components.organisms.BookActionsHost
+import com.gatuno.designsystem.window.currentWindowClass
 import com.gatuno.featureapi.Navigator
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.TabReselected

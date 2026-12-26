@@ -23,10 +23,10 @@ import androidx.compose.ui.unit.dp
 import com.gatuno.designsystem.components.ShellIcons
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.LocalGatunoColors
+import com.gatuno.designsystem.window.WindowClass
 import com.gatuno.features.home.HomeActions
 import com.gatuno.features.home.HomeContent
 import com.gatuno.features.home.R
-import com.gatuno.features.home.WindowClass
 
 private val IconSize = 64.dp
 

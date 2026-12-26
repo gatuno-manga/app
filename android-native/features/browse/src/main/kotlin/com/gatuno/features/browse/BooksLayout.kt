@@ -1,40 +1,15 @@
 package com.gatuno.features.browse
 
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.BrowseLayout
 import com.gatuno.core.ffi.BrowseLayoutMode
-import com.gatuno.designsystem.theme.GatunoSizes
 import com.gatuno.designsystem.theme.GatunoSpacing
+import com.gatuno.designsystem.window.WindowClass
 
 private val MinCardWidth = 160.dp
 private val MinRowWidth = 320.dp
-
-/** The size class of the window, by its width (DESIGN.md, "Window size classes and tablets"). */
-internal enum class WindowClass {
-    Compact,
-    Medium,
-    Expanded,
-}
-
-/** The class of a window [width] wide. */
-internal fun windowClassOf(width: Dp): WindowClass =
-    when {
-        width >= GatunoSizes.breakpointExpanded -> WindowClass.Expanded
-        width >= GatunoSizes.breakpointMedium -> WindowClass.Medium
-        else -> WindowClass.Compact
-    }
-
-/** The class of the window, not of the room beside the rail. */
-@Composable
-internal fun currentWindowClass(): WindowClass {
-    val width = LocalWindowInfo.current.containerSize.width
-    return windowClassOf(with(LocalDensity.current) { width.toDp() })
-}
 
 /**
  * How the books are laid out: [window] is the class of the window, [content] the width the page has
@@ -76,7 +51,3 @@ internal data class BooksLayout(
         val Gap: Dp = GatunoSpacing.lg
     }
 }
-
-/** The side padding of the page in a window of this class. */
-internal val WindowClass.edge: Dp
-    get() = if (this == WindowClass.Compact) GatunoSpacing.lg else GatunoSpacing.x2l

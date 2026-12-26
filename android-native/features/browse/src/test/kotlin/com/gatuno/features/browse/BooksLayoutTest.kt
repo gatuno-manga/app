@@ -4,6 +4,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.BrowseLayoutMode
 import com.gatuno.core.ffi.BrowseListSort
+import com.gatuno.designsystem.window.windowClassOf
 import com.gatuno.features.browse.components.organisms.searchText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

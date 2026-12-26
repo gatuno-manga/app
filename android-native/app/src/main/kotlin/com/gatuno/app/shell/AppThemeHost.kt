@@ -66,7 +66,8 @@ internal fun AppThemeHost(
 
 /**
  * [GatunoTheme] for [choice], plus the status and navigation bar icons that suit it, or that suit
- * the background a shown screen asks for with `SystemBarBackground` (the readers).
+ * the background a shown screen asks for with `SystemBarBackground` (the readers) or, for the status
+ * bar alone, `StatusBarBackground` (the cover of a book).
  */
 @Composable
 internal fun AppThemeHost(
@@ -88,11 +89,12 @@ private fun SystemBarIcons(lightTheme: Boolean) {
     val view = LocalView.current
     if (view.isInEditMode) return
     val window = view.context.findActivity()?.window ?: return
-    val light = SystemBarBackgrounds.of(window)?.let(::isLight) ?: lightTheme
+    val lightStatus = SystemBarBackgrounds.of(window)?.let(::isLight) ?: lightTheme
+    val lightNavigation = SystemBarBackgrounds.ofNavigation(window)?.let(::isLight) ?: lightTheme
     SideEffect {
         WindowCompat.getInsetsController(window, view).apply {
-            isAppearanceLightStatusBars = light
-            isAppearanceLightNavigationBars = light
+            isAppearanceLightStatusBars = lightStatus
+            isAppearanceLightNavigationBars = lightNavigation
         }
     }
 }
