@@ -202,13 +202,16 @@ pub trait Files: Send + Sync + fmt::Debug {
     /// there.
     fn path(&self, chapter: &ChapterId, name: &FileName) -> PathBuf;
 
-    /// Deletes every temporary file of the download directory: what a stopped transfer left.
-    fn remove_temporaries(&self);
+    /// Deletes the temporary files of the download directory but the bytes saved of the chapters
+    /// `unfinished`, from which their next transfer goes on. It is for the start of a run, before
+    /// anything is written.
+    fn remove_temporaries(&self, unfinished: &[ChapterId]);
 
     /// Deletes the directory of every chapter not in `listed`: what a delete or a crash left
     /// after the record went.
     fn remove_unlisted(&self, listed: &[ChapterId]);
 
-    /// Deletes the directory of a chapter, with its files.
+    /// Deletes the directory of a chapter, with its files, and the bytes saved of one that was cut
+    /// off.
     fn remove_chapter(&self, chapter: &ChapterId);
 }

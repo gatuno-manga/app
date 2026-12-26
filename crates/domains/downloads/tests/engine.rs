@@ -154,7 +154,7 @@ fn a_text_chapter_has_no_file_and_is_done() {
 fn a_document_chapter_is_saved_as_one_file() {
     on_runtime(async {
         let (api, raw) = fixture().await;
-        raw.serve("/book.epub", vec![raw::whole(b"epub-bytes")]);
+        raw.serve("/book.epub", vec![raw::whole(b"PK\x03\x04-bytes")]);
         let mut body = images(1, &book(AKIRA), &[]);
         body["data"]["contentType"] = "document".into();
         body["data"]["documentPath"] = raw.url("/book.epub").into();
@@ -163,7 +163,7 @@ fn a_document_chapter_is_saved_as_one_file() {
         let rig = rig(Setup::on(&api.uri()));
         assert_eq!(ends(&rig).await, State::Done);
         let saved = std::fs::read(rig.file(1, "document.epub")).expect("file");
-        assert_eq!(saved, b"epub-bytes");
+        assert_eq!(saved, b"PK\x03\x04-bytes");
     });
 }
 

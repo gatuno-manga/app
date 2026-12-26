@@ -1043,6 +1043,60 @@ and it blocks #496.
     it can run beside a run, a delete or a download. Nothing waits for it: until
     it is over each read of a done record checks the files of that record
     (`application/seen.rs`), and a request acts on what the read showed.
+- **A file that was cut off** (`DOWN-G2`, #897). A run that starts with the app
+  closed has the time of an ordinary Worker, so a large file ends only when each
+  run goes on from the bytes the last one saved.
+  - *What is saved.* A file of 1 MiB or more keeps its bytes in
+    `.partial/<chapter>.part` of the download directory, with a note beside it
+    (`<chapter>.json`) of the version they are of: the name of the file, a hash of
+    its address, its length, and a strong `ETag`, or a `Last-Modified` older than
+    the `Date` of the answer when there is no `ETag`. With none of them, with a
+    compressed answer or with no `Content-Length` nothing is saved. A smaller file
+    starts again: a page takes about as long as the request for its rest. The
+    store has no part in it.
+  - *What counts as saved.* Only the bytes the note counts, never the length of the
+    file: after a power cut a file system may have the length and not the blocks,
+    which read as zeros. The bytes are synced first and noted then, every 4 MiB and
+    when the transfer lets go of the file, so a killed process loses at most what
+    came after the last note. The note is replaced by a rename and its directory
+    synced. A deleted note may come back with a power cut, so the directory is
+    synced before a file that may be gone on from starts, and any other file has a
+    name no note gives; a delete syncs nothing. A finished file is synced before its rename and so before the record
+    says anything of it, small ones too: one sync for a page.
+  - *Never a mix.* The rest is asked for with `Range` and `If-Range`, and the
+    answer is used only when it repeats the validator, starts where the bytes end
+    and names the same total. The check is ours and not only the storage's:
+    RustFS before 1.1.0 answers with the range of whatever version it has now. A
+    whole answer that names another version is written from the start; one of the
+    same version, or that names none, is written beside the saved bytes and only
+    counts when it is longer. After any other answer the whole file is asked for,
+    in the same try.
+  - *A page in place of the file.* A captive portal or a proxy answers 200 with a
+    page of its own. `text/html` and `application/xhtml+xml` are never a file, nor
+    is another text, JSON, XML or a PDF for an image; no type, or
+    `application/octet-stream`, which the api stores documents with, is accepted.
+    The first bytes of a document must be those of a PDF or an EPUB, as the reader
+    asks, since it has no size in the manifest. What is refused is not written and
+    the saved bytes stay. After the tries of a file the chapter fails as a server
+    error, so nothing loops, and a retry goes on once the portal is gone. An image
+    with no size and no type that tells is taken as it comes.
+  - *A server that fails on ranges.* After two error statuses in a row in answer to
+    the request for the rest, the next try asks for the whole file, so the chapter
+    can end. A 429, a time-out, a cut or a refused connection says nothing of ranges and
+    is not counted, and a valid 206 sets the count back: a host that hangs on
+    ranges fails the chapter with its bytes kept. The whole file is written beside
+    the saved bytes (`<chapter>.next`), which stay until it is longer: the note
+    names its file, so its rename puts the new one in the place of the old. Until
+    then both are on the disk and the free space must hold both, or the try fails
+    and the saved bytes stay.
+  - *Tries.* A file has three. One that brings 1 MiB more than any before it
+    gives it three more, so a file ends over a connection that keeps breaking and
+    a server that cuts every answer after a few bytes is given up on. Any saved
+    progress also starts the pauses of a host that is away over (#864).
+  - *Whose it is.* The bytes are the chapter's, as its files are: every user who has
+    the chapter goes on from them, a delete by the last one takes them, and the
+    start of a run deletes those of a chapter nobody has or that is done, and
+    a file its note does not name. The free space must hold only what is missing.
 - **What the result notification counts** (`DOWN-C10`, #826). Rust counts the
   chapters that ended, done or failed, each once with its last end, and
   `run_queue` answers the text to show: nothing, N downloaded, or N of M

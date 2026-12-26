@@ -1,31 +1,32 @@
 //! Writing the files: a temporary name first, the final name only when the file is whole.
 
+use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use gatuno_core::ChapterId;
 use rustix::fs::statvfs;
-use tokio::fs::File;
-use tokio::io::{AsyncWriteExt, BufWriter};
+use tokio::sync::{Mutex as Turn, OwnedMutexGuard};
 
-use crate::adapters::disk::PARTIAL;
-use crate::domain::{ByteCount, FileName, Partial, PortFuture, Sink, WriteFailure};
-
-/// The bytes kept before they reach the file: a page is a few hundred kilobytes, and the writes
-/// of one are fewer for it.
-const BUFFER: usize = 256 * 1024;
+use crate::adapters::partial::{Claimed, Spot};
+use crate::domain::{
+    ByteCount, FileName, Partial, PortFuture, Resumed, Saved, Sink, Source, Version, WriteFailure,
+};
 
 /// ENOSPC, for the platforms whose `ErrorKind` does not say it.
 const NO_SPACE: i32 = 28;
 
-/// The download directory as a place to write: `<root>/.partial/<chapter>-<n>.part` while a file
-/// is written, `<root>/<chapter>/<final name>` once it is whole.
+/// Whose turn it is with the temporary file of each chapter.
+type Turns = Mutex<HashMap<ChapterId, Arc<Turn<()>>>>;
+
+/// The download directory as a place to write: `<root>/.partial/<chapter>.part` while a file
+/// is written, `<root>/<chapter>/<final name>` once it is whole. A process has one, whose clones
+/// share the turns.
 #[derive(Debug, Clone)]
 pub struct DiskSink {
     root: PathBuf,
-    sequence: Arc<AtomicU64>,
+    turns: Arc<Turns>,
 }
 
 impl DiskSink {
@@ -34,24 +35,94 @@ impl DiskSink {
     pub fn new(root: PathBuf) -> Self {
         Self {
             root,
-            sequence: Arc::new(AtomicU64::new(0)),
+            turns: Arc::default(),
         }
     }
 
-    async fn open(&self, chapter: &ChapterId) -> Result<Box<dyn Partial>, WriteFailure> {
-        let directory = self.root.join(PARTIAL);
-        tokio::fs::create_dir_all(&directory)
-            .await
-            .map_err(|cause| failure(&cause))?;
-        let number = self.sequence.fetch_add(1, Ordering::Relaxed);
-        let path = directory.join(format!("{chapter}-{number}.part"));
-        let home = self.root.join(chapter.as_str());
+    /// The claim on the temporary file of `chapter`, once the transfer that has it is done.
+    async fn claim(&self, chapter: &ChapterId) -> OwnedMutexGuard<()> {
+        self.turn(chapter).lock_owned().await
+    }
+
+    fn turn(&self, chapter: &ChapterId) -> Arc<Turn<()>> {
+        let mut turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
+        // One nobody holds or waits for has no other owner.
+        turns.retain(|_, turn| Arc::strong_count(turn) > 1);
+        Arc::clone(turns.entry(chapter.clone()).or_default())
+    }
+
+    /// The turns somebody may have.
+    fn held(&self) -> Vec<Arc<Turn<()>>> {
+        let turns = self.turns.lock().unwrap_or_else(PoisonError::into_inner);
+        turns.values().map(Arc::clone).collect()
+    }
+
+    fn holding(&self, chapter: &ChapterId, claimed: Claimed) -> Box<dyn Partial> {
+        Box::new(Temporary {
+            home: self.root.join(chapter.as_str()),
+            claimed: Some(claimed),
+        })
+    }
+
+    async fn open(
+        &self,
+        chapter: &ChapterId,
+        version: Option<Version>,
+    ) -> Result<Box<dyn Partial>, WriteFailure> {
+        let claim = self.claim(chapter).await;
+        let spot = Spot::of(&self.root, chapter);
         // The file and the value that deletes it are made in one step. A transfer that is stopped
         // here drops the answer, and the file goes with it, also when it is made after the stop.
-        let made = tokio::task::spawn_blocking(move || Temporary::create(path, home)).await;
-        let temporary = made.map_err(|_| WriteFailure::Other)?;
-        Ok(Box::new(temporary.map_err(|cause| failure(&cause))?))
+        let made = blocking(move || created(spot, version.as_ref(), claim)).await?;
+        Ok(self.holding(chapter, made))
     }
+
+    async fn reopen(&self, chapter: &ChapterId, source: Source) -> Option<Resumed> {
+        let claim = self.claim(chapter).await;
+        let spot = Spot::of(&self.root, chapter);
+        let work = move || Ok(reopened(&spot, &source, claim));
+        let (saved, claimed) = blocking(work).await.ok().flatten()?;
+        Some(Resumed {
+            saved,
+            partial: self.holding(chapter, claimed),
+        })
+    }
+}
+
+/// Waits for each turn once.
+async fn all_free(turns: Vec<Arc<Turn<()>>>) {
+    for turn in turns {
+        drop(turn.lock().await);
+    }
+}
+
+fn created(
+    spot: Spot,
+    version: Option<&Version>,
+    claim: OwnedMutexGuard<()>,
+) -> std::io::Result<Claimed> {
+    Ok(Claimed::new(spot.create(version)?, claim))
+}
+
+/// Writes what waits, and gives the file back.
+fn flushed(mut claimed: Claimed) -> std::io::Result<Claimed> {
+    claimed.written()?.write_waiting()?;
+    Ok(claimed)
+}
+
+fn reopened(spot: &Spot, source: &Source, claim: OwnedMutexGuard<()>) -> Option<(Saved, Claimed)> {
+    let (saved, written) = spot.clone().reopen(source)?;
+    Some((saved, Claimed::new(written, claim)))
+}
+
+/// Runs `work` on a thread that may block. It goes on when the caller is stopped, and what it answers
+/// is dropped there.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> std::io::Result<T> + Send + 'static,
+) -> Result<T, WriteFailure> {
+    let done = tokio::task::spawn_blocking(work).await;
+    let done = done.map_err(|_| WriteFailure::Other)?;
+    done.map_err(|cause| failure(&cause))
 }
 
 fn failure(cause: &std::io::Error) -> WriteFailure {
@@ -72,11 +143,24 @@ fn other(cause: &std::io::Error) -> WriteFailure {
 }
 
 impl Sink for DiskSink {
+    fn saved<'port>(
+        &'port self,
+        chapter: &'port ChapterId,
+        source: &'port Source,
+    ) -> PortFuture<'port, Option<Resumed>> {
+        Box::pin(self.reopen(chapter, source.clone()))
+    }
+
     fn create<'port>(
         &'port self,
         chapter: &'port ChapterId,
+        version: Option<&'port Version>,
     ) -> PortFuture<'port, Result<Box<dyn Partial>, WriteFailure>> {
-        Box::pin(self.open(chapter))
+        Box::pin(self.open(chapter, version.cloned()))
+    }
+
+    fn settled(&self) -> PortFuture<'_, ()> {
+        Box::pin(all_free(self.held()))
     }
 
     fn free(&self) -> Option<ByteCount> {
@@ -88,59 +172,43 @@ impl Sink for DiskSink {
     }
 }
 
-/// A file being written. Dropping it, as a transfer that is stopped does, deletes it.
+/// A file being written. Dropping it, as a transfer that is stopped does, deletes it or keeps its
+/// bytes, as it was made.
 #[derive(Debug)]
 struct Temporary {
-    path: PathBuf,
     home: PathBuf,
-    file: BufWriter<File>,
+    /// None while a write has it, and after one that failed.
+    claimed: Option<Claimed>,
 }
 
 impl Temporary {
-    fn create(path: PathBuf, home: PathBuf) -> std::io::Result<Self> {
-        let file = File::from_std(std::fs::File::create(&path)?);
-        Ok(Self {
-            path,
-            home,
-            file: BufWriter::with_capacity(BUFFER, file),
-        })
-    }
-
     async fn append(&mut self, bytes: &[u8]) -> Result<(), WriteFailure> {
-        self.file
-            .write_all(bytes)
-            .await
-            .map_err(|cause| failure(&cause))
+        let due = self
+            .claimed
+            .as_mut()
+            .map(|claimed| claimed.written().is_ok_and(|written| written.take(bytes)));
+        match due {
+            Some(false) => Ok(()),
+            Some(true) => self.flush().await,
+            None => Err(WriteFailure::Other),
+        }
     }
 
-    /// Syncs, then gives the file its final name and reads its length.
-    ///
-    /// The final name and the stored length are two steps, not one (#736): an abort of the
-    /// task between the rename and the record, or a crash there, leaves a whole file with no
-    /// stored length. It is harmless: the engine fetches the file again (a file counts as kept
-    /// only with a stored length that matches the disk), and the reconcile sweeps a file no
-    /// record claims. Recording the length first or adopting the file at reconcile would save
-    /// that one refetch; it is not worth a second source of truth for it.
-    async fn commit(mut self, name: &FileName) -> Result<ByteCount, WriteFailure> {
-        self.file.flush().await.map_err(|cause| failure(&cause))?;
-        self.file
-            .get_ref()
-            .sync_all()
-            .await
-            .map_err(|cause| failure(&cause))?;
-        let target = self.home.join(name.as_str());
-        let directory = target.parent().unwrap_or(&self.home);
-        tokio::fs::create_dir_all(directory)
-            .await
-            .map_err(|cause| failure(&cause))?;
-        tokio::fs::rename(&self.path, &target)
-            .await
-            .map_err(|cause| failure(&cause))?;
-        let length = tokio::fs::metadata(&target)
-            .await
-            .map_err(|cause| failure(&cause))?
-            .len();
-        Ok(ByteCount::new(length))
+    /// Hands the file to the write and takes it back, so that a stop leaves it with the write.
+    async fn flush(&mut self) -> Result<(), WriteFailure> {
+        let claimed = self.claimed.take().ok_or(WriteFailure::Other)?;
+        let work = move || flushed(claimed);
+        self.claimed = Some(blocking(work).await?);
+        Ok(())
+    }
+
+    async fn commit(self, name: FileName) -> Result<ByteCount, WriteFailure> {
+        let Self { home, claimed } = self;
+        let mut claimed = claimed.ok_or(WriteFailure::Other)?;
+        let (written, claim) = claimed.take().ok_or(WriteFailure::Other)?;
+        // The claim comes back with the answer, after the last write.
+        let named = blocking(move || Ok((written.name(&home, &name)?, claim))).await;
+        named.map(|(length, _claim)| length)
     }
 }
 
@@ -153,13 +221,50 @@ impl Partial for Temporary {
     }
 
     fn finish(self: Box<Self>, name: &FileName) -> PortFuture<'_, Result<ByteCount, WriteFailure>> {
-        Box::pin((*self).commit(name))
+        Box::pin((*self).commit(name.clone()))
+    }
+
+    fn beside(
+        mut self: Box<Self>,
+        version: Option<&Version>,
+    ) -> PortFuture<'_, Result<Box<dyn Partial>, WriteFailure>> {
+        let (home, claimed) = (self.home.clone(), self.claimed.take());
+        Box::pin(another(home, claimed, version.cloned()))
+    }
+
+    fn discard(mut self: Box<Self>) -> PortFuture<'static, ()> {
+        let claimed = self.claimed.take();
+        Box::pin(thrown_away(claimed))
     }
 }
 
-impl Drop for Temporary {
-    fn drop(&mut self) {
-        // After a rename there is nothing at the path; a file that is there is a partial one.
-        std::fs::remove_file(&self.path).unwrap_or(());
+async fn another(
+    home: PathBuf,
+    claimed: Option<Claimed>,
+    version: Option<Version>,
+) -> Result<Box<dyn Partial>, WriteFailure> {
+    let mut claimed = claimed.ok_or(WriteFailure::Other)?;
+    let made = blocking(move || {
+        let (written, claim) = claimed.take().ok_or(ErrorKind::NotFound)?;
+        Ok(Claimed::new(written.beside(version.as_ref())?, claim))
+    });
+    let claimed = Some(made.await?);
+    Ok(Box::new(Temporary { home, claimed }))
+}
+
+/// Deletes the file, and returns when it is gone.
+async fn thrown_away(claimed: Option<Claimed>) {
+    let work = move || {
+        spoiled(claimed);
+        Ok(())
+    };
+    blocking(work).await.unwrap_or_default();
+}
+
+fn spoiled(claimed: Option<Claimed>) {
+    // The pair is dropped as one: the file goes before the claim is given back.
+    let mut held = claimed.and_then(|mut claimed| claimed.take());
+    if let Some((written, _)) = held.as_mut() {
+        written.spoil();
     }
 }
