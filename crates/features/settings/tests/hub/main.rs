@@ -5,6 +5,7 @@
 
 pub mod card;
 pub mod entries;
+pub mod log;
 pub mod main_thread;
 pub mod rig;
 pub mod values;

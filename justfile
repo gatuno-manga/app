@@ -468,6 +468,7 @@ native-size: native-release
 # Instrumented tests of every module under android-native/ on the device adb sees (a running
 # emulator: `just avd` then `just emulator`, inside `nix develop .#ci-native-emulator` or `.#emulator`).
 # Runs the suite once and fails when a test fails; it neither boots nor stops the emulator.
+# Before it builds, it fails within two minutes when the device has no validated Wi-Fi (tool/await-wifi.sh).
 native-instrumented:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -475,6 +476,7 @@ native-instrumented:
         echo "No device attached to adb. Run 'just avd' and 'just emulator' first." >&2
         exit 1
     fi
+    tool/await-wifi.sh
     cd android-native && ./gradlew connectedDebugAndroidTest
 
 # detekt and ktlint on android-native/ (cosmo limits, #331 decision 5), plus the tests

@@ -17,8 +17,10 @@
 //! - The shell reads "device can authenticate" again on each resume and hands it to `device`;
 //!   the hub follows that value, so the entry comes and goes while it is open (`LOCK-C10`).
 //! - A write goes to `preferences` on a blocking thread, one at a time and in the order of the
-//!   calls, whichever screen sent it. So of two quick choices the last one stays, also when the
-//!   first takes long or fails. The state changes when the value is stored, never before, so a
+//!   calls, whichever screen of this crate sent it. So of two quick choices the last one stays,
+//!   also when the first takes long or fails. The reader's sheet has a queue of its own (the
+//!   binding of `preferences`): no change of either is lost, but the order between a choice here
+//!   and one there is not guaranteed. The state changes when the value is stored, never before, so a
 //!   failed write leaves it as it was (`SET-G3`).
 //!
 //! # The download rules

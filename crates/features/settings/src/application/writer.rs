@@ -6,6 +6,7 @@ use std::sync::Arc;
 use gatuno_preferences::{PreferencesError, Settings as Preferences};
 use tokio::runtime::Handle;
 use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinError;
 
 use crate::domain::{Change, WriteError};
 
@@ -52,10 +53,19 @@ async fn run(preferences: Arc<Preferences>, mut queued: mpsc::UnboundedReceiver<
         let target = Arc::clone(&preferences);
         // A write waits for the disk.
         let done = tokio::task::spawn_blocking(move || apply(change, &target)).await;
-        let written = done.map(|result| result.map_err(WriteError::from));
         // A caller that left does not want the answer; the write happened all the same.
-        reply.send(written.unwrap_or(Err(WriteError::Stopped))).ok();
+        reply.send(outcome(done)).ok();
     }
+}
+
+fn outcome(done: Result<Result<(), PreferencesError>, JoinError>) -> Written {
+    done.map_err(|error| panicked(&error))?
+        .map_err(WriteError::from)
+}
+
+fn panicked(error: &JoinError) -> WriteError {
+    tracing::error!(%error, "the write of a setting ended abnormally");
+    WriteError::Stopped
 }
 
 fn apply(change: Change, preferences: &Preferences) -> Result<(), PreferencesError> {
