@@ -52,7 +52,7 @@ private fun descriptionOf(
     }
 
 @StringRes
-private fun nameOf(theme: AppTheme): Int =
+internal fun nameOf(theme: AppTheme): Int =
     when (theme) {
         AppTheme.SYSTEM -> R.string.settings_settings_theme_system
         AppTheme.LIGHT -> R.string.settings_settings_theme_light

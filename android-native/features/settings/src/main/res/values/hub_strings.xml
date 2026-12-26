@@ -12,4 +12,9 @@
     <string name="settings_hub_app_lock">App lock</string>
     <string name="settings_hub_server">Server</string>
     <string name="settings_hub_about_desc">Version, licenses and app logs</string>
+    <string name="settings_hub_sensitive">Sensitive content</string>
+    <string name="settings_hub_sensitive_desc">Show books with sensitive content</string>
+    <string name="settings_save_error">Could not save. The previous choice was kept.</string>
+    <string name="settings_theme_note">System follows the light or dark theme of the device.</string>
+    <string name="settings_theme_save_error">Could not save the theme. The previous theme was kept.</string>
 </resources>
