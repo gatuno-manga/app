@@ -209,6 +209,41 @@ internal val FileIcon: ImageVector =
         "M14 2v4a2 2 0 0 0 2 2h4",
     )
 
+/** Lucide `contrast` (ISC), for the theme. */
+internal val ContrastIcon: ImageVector =
+    lucide(
+        "Contrast",
+        "M22 12a10 10 0 1 1-20 0a10 10 0 0 1 20 0z",
+        "M12 18a6 6 0 0 0 0-12v12z",
+    )
+
+/** Lucide `lock` (ISC), for the app lock. */
+internal val LockIcon: ImageVector =
+    lucide(
+        "Lock",
+        "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z",
+        "M7 11V7a5 5 0 0 1 10 0v4",
+    )
+
+/** Lucide `globe` (ISC), for the server. */
+internal val GlobeIcon: ImageVector =
+    lucide(
+        "Globe",
+        "M22 12a10 10 0 1 1-20 0a10 10 0 0 1 20 0z",
+        "M12 2a14.5 14.5 0 0 0 0 20a14.5 14.5 0 0 0 0-20",
+        "M2 12h20",
+    )
+
+/** The Lucide glyphs of the rows of a list. */
+object ListIcons {
+    val Open: ImageVector get() = ArrowRightIcon
+    val Document: ImageVector get() = FileTextIcon
+    val Theme: ImageVector get() = ContrastIcon
+    val Lock: ImageVector get() = LockIcon
+    val Download: ImageVector get() = DownloadIcon
+    val Server: ImageVector get() = GlobeIcon
+}
+
 /** The Lucide glyphs a feature gives to a button of the design system. */
 object ActionIcons {
     val Add: ImageVector get() = PlusIcon

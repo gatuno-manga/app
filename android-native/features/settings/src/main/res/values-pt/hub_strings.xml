@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_hub_title">Perfil e configurações</string>
+    <string name="settings_hub_guest_sign_in">Entrar na sua conta</string>
+    <string name="settings_hub_account">Conta</string>
+    <string name="settings_hub_device">Aparelho</string>
+    <string name="settings_hub_app">Aplicativo</string>
+    <string name="settings_hub_two_factor">Autenticação em dois fatores</string>
+    <string name="settings_hub_appearance">Aparência</string>
+    <string name="settings_hub_theme">Tema: %1$s</string>
+    <string name="settings_hub_reading_desc">Tema de leitura e ajustes do texto</string>
+    <string name="settings_hub_app_lock">Bloqueio do app</string>
+    <string name="settings_hub_server">Servidor</string>
+    <string name="settings_hub_about_desc">Versão, licenças e logs do app</string>
+</resources>

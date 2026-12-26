@@ -9,6 +9,7 @@ use gatuno_settings::domain::{Change, WriteError};
 use gatuno_testkit::{FakeSecretStore, RefusedPort};
 use tempfile::TempDir;
 
+use super::log::{listen, logged};
 use super::rig::{Outcome, Rig, offline, real, until};
 
 const DARK: Change = Change::Theme(Theme::Dark);
@@ -107,6 +108,26 @@ fn a_failed_last_choice_leaves_the_one_before() {
         assert_eq!(light.await, Err(WriteError::NotWritten));
         assert_eq!(theme(&screen), Theme::Dark);
     });
+}
+
+/// The panic of a write leaves its line in the log, and the queue goes on.
+#[test]
+fn a_write_that_panics_is_logged_and_the_next_one_is_stored() {
+    listen();
+    real(async {
+        let (_port, rig) = offline(None);
+        let screen = rig.settings.open_hub();
+        let held = rig.hold();
+        let write = screen.write(DARK);
+        held.runs();
+        // The file panics when the test never says how the write ends.
+        drop(held);
+        assert_eq!(write.await, Err(WriteError::Stopped));
+        assert_eq!(theme(&screen), Theme::System);
+        assert_eq!(screen.write(LIGHT).await, Ok(()));
+        assert_eq!(theme(&screen), Theme::Light);
+    });
+    assert!(logged("the write of a setting ended abnormally"));
 }
 
 /// The hub and one of its pages are two screens and one queue.
