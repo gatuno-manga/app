@@ -134,7 +134,18 @@
             includeEmulator = false;
             includeSystemImages = false;
           };
-          nativeAndroidSdk = (pkgs.androidenv.composeAndroidPackages nativeAndroidArgs).androidsdk;
+          # nixpkgs gives the build-tools a 32-bit ncurses 5 that its binary cache lacks:
+          # every CI job compiled it for a minute and no binary of version 36 links to it.
+          # autoPatchelf fails the build if one ever does.
+          nativeAndroidenv =
+            (pkgs.extend (
+              _: prev: {
+                pkgsi686Linux = prev.pkgsi686Linux // {
+                  ncurses5 = null;
+                };
+              }
+            )).androidenv;
+          nativeAndroidSdk = (nativeAndroidenv.composeAndroidPackages nativeAndroidArgs).androidsdk;
           nativeSdkRoot = "${nativeAndroidSdk}/libexec/android-sdk";
 
           # The NDK, outside the SDK: cargo-ndk finds it through ANDROID_NDK_HOME and
