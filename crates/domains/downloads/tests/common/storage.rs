@@ -44,6 +44,7 @@ pub struct Edition {
 struct Shelf {
     edition: Edition,
     manner: Manner,
+    script: VecDeque<Manner>,
     cuts: VecDeque<usize>,
     gate: Option<Arc<Gate>>,
     heads: Vec<String>,
@@ -132,11 +133,12 @@ impl Shelf {
     /// The answer, cut or held where the test said.
     fn steps(&mut self, asked: &str) -> Vec<Step> {
         self.heads.push(asked.to_owned());
+        self.manner = self.script.pop_front().unwrap_or(self.manner);
         let (opening, bytes) = self.answer(asked);
         let cut = self.cuts.pop_front().unwrap_or(bytes.len());
         let (sent, rest) = bytes.split_at(cut.min(bytes.len()));
         let mut steps = vec![Step::Send([opening, sent.to_vec()].concat())];
-        let held = self.gate.take().filter(|_| !rest.is_empty());
+        let held = self.gate.take_if(|_| !rest.is_empty());
         steps.extend(held.map(Step::Wait));
         let hangs = self.manner == Manner::Hangs && wanted(asked).is_some();
         steps.extend(hangs.then(|| Step::Wait(Gate::new())));
@@ -169,6 +171,11 @@ impl Storage {
         self.shelf().manner = manner;
     }
 
+    /// Changes how it answers the next requests, one each; it stays with the last.
+    pub fn behave_in_turn(&self, manners: impl IntoIterator<Item = Manner>) {
+        self.shelf().script.extend(manners);
+    }
+
     /// Cuts the next answers after so many bytes of their bodies.
     pub fn cut(&self, after: impl IntoIterator<Item = usize>) {
         self.shelf().cuts.extend(after);
@@ -179,7 +186,7 @@ impl Storage {
         self.shelf().cuts.clear();
     }
 
-    /// Holds the next answer that is cut at the place of the cut.
+    /// Holds an answer after so many bytes: the one after the cuts there are.
     #[must_use]
     pub fn hold(&self, after: usize) -> Arc<Gate> {
         let gate = Gate::new();

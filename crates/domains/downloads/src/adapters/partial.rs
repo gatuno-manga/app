@@ -6,9 +6,14 @@
 //! nothing after a power cut: a file system may store it before the blocks, which then read as zeros
 //! and look written. So only the bytes the note counts are used, and it counts them after they were
 //! synced: every [`SYNC`] bytes, and when the transfer lets go of the file. A process that is killed
-//! loses at most what came after the last note. The note is replaced whole, by a rename. Before the
-//! file of another version starts, the note of the last one is gone from the disk too, so that it
-//! cannot come back over the bytes of others.
+//! loses at most what came after the last note. The note is replaced whole, by a rename.
+//!
+//! A new file can be written beside the saved one (`<chapter>.next`), which stays until the new one
+//! is longer: the note names its file, so the one rename puts the new bytes in the place of the old.
+//!
+//! A note that was deleted may come back with a power cut. Before a file it could be taken for
+//! starts, its end is synced; a file that is not kept has a name no note can give
+//! (`<chapter>.once`), so a small one needs no sync for that.
 
 use std::fmt::Write as _;
 use std::fs::File;
@@ -33,8 +38,37 @@ const BUFFER: usize = 256 * 1024;
 /// what a killed process has to fetch again is half a minute at 1 Mbit/s.
 const SYNC: u64 = 4 * 1024 * 1024;
 
-/// The extension of the temporary file.
-const BYTES: &str = "part";
+/// Which of the files of a chapter: each has its own extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Slot {
+    /// `.part`, the file of a transfer that may be gone on from.
+    Part,
+    /// `.next`, the same, for one written beside a [`Slot::Part`]; they take turns.
+    Next,
+    /// `.once`, a file that is never gone on from.
+    Once,
+}
+
+impl Slot {
+    const ALL: [Self; 3] = [Self::Part, Self::Next, Self::Once];
+
+    const fn extension(self) -> &'static str {
+        match self {
+            Self::Part => "part",
+            Self::Next => "next",
+            Self::Once => "once",
+        }
+    }
+
+    /// The one for a file written beside this one.
+    const fn other(self) -> Self {
+        match self {
+            Self::Part => Self::Next,
+            _ => Self::Part,
+        }
+    }
+}
 
 /// The extension of its note.
 const NOTE: &str = "json";
@@ -51,6 +85,7 @@ struct Note {
     validator: Named,
     total: u64,
     synced: u64,
+    file: Slot,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -60,8 +95,9 @@ enum Named {
     LastModified(String),
 }
 
-impl From<&Version> for Note {
-    fn from(version: &Version) -> Self {
+impl Note {
+    /// The note of a file that is empty yet.
+    fn of(version: &Version, file: Slot) -> Self {
         Self {
             name: version.name.as_str().to_owned(),
             address: hashed(&version.url),
@@ -71,6 +107,7 @@ impl From<&Version> for Note {
             },
             total: version.total.get(),
             synced: 0,
+            file,
         }
     }
 }
@@ -107,7 +144,7 @@ fn with_byte(mut text: String, byte: u8) -> String {
 #[derive(Debug, Clone)]
 pub(super) struct Spot {
     directory: PathBuf,
-    bytes: PathBuf,
+    chapter: String,
     note: PathBuf,
     draft: PathBuf,
 }
@@ -117,7 +154,7 @@ impl Spot {
         let directory = root.join(PARTIAL);
         let named = |extension: &str| directory.join(format!("{chapter}.{extension}"));
         Self {
-            bytes: named(BYTES),
+            chapter: chapter.as_str().to_owned(),
             note: named(NOTE),
             draft: named(DRAFT),
             directory,
@@ -127,20 +164,27 @@ impl Spot {
     /// Deletes the file and its note. The note goes first, and once more after the file: a transfer
     /// that is being let go may write it in between.
     pub(super) fn clear(&self) {
-        self.forget();
-        let _gone = [&self.bytes, &self.draft].map(remove);
-        self.forget();
+        remove(&self.note);
+        let files = Slot::ALL.map(|slot| self.bytes(slot));
+        files.iter().map(PathBuf::as_path).for_each(remove);
+        remove(&self.draft);
+        remove(&self.note);
     }
 
-    /// Deletes the note, on the disk too.
-    fn forget(&self) {
-        let gone = remove(&self.note).then(|| synced(&self.directory));
-        gone.and_then(Result::err).iter().for_each(note_failure);
+    fn bytes(&self, slot: Slot) -> PathBuf {
+        let name = format!("{}.{}", self.chapter, slot.extension());
+        self.directory.join(name)
     }
 
-    /// Whether it has both a file and a note: one with none is what a crash left.
-    fn is_pair(&self) -> bool {
-        self.bytes.is_file() && self.note.is_file()
+    fn remove(&self, slot: Slot) {
+        remove(&self.bytes(slot));
+    }
+
+    /// Whether `path` is the note or the file it names, with both there: anything else is what a crash
+    /// left.
+    fn has(&self, path: &Path) -> bool {
+        let named = self.noted().map(|note| self.bytes(note.file));
+        named.is_some_and(|bytes| bytes.is_file() && (*path == bytes || *path == self.note))
     }
 
     fn noted(&self) -> Option<Note> {
@@ -160,12 +204,27 @@ impl Spot {
     pub(super) fn create(self, version: Option<&Version>) -> std::io::Result<Written> {
         self.clear();
         std::fs::create_dir_all(&self.directory)?;
+        version.map_or(Ok(()), |_| synced(&self.directory))?;
+        self.start(version, (Slot::Part, None))
+    }
+
+    /// An empty file in `slot`, beside a saved one of the length `rival` if there is one.
+    fn start(
+        self,
+        version: Option<&Version>,
+        (slot, rival): (Slot, Option<u64>),
+    ) -> std::io::Result<Written> {
+        let slot = version.map_or(Slot::Once, |_| slot);
+        let path = self.bytes(slot);
+        remove(&path);
         Ok(Written {
-            file: File::create_new(&self.bytes)?,
+            file: File::create_new(&path)?,
+            slot,
             spot: self,
             buffer: Vec::new(),
             length: 0,
-            note: version.map(Note::from),
+            note: version.map(|version| Note::of(version, slot)),
+            rival,
             fate: version.map_or(Fate::Deleted, |_| Fate::Kept),
         })
     }
@@ -179,7 +238,9 @@ impl Spot {
             spot: self,
             buffer: Vec::new(),
             length,
+            slot: note.file,
             note: Some(note),
+            rival: None,
             fate: Fate::Kept,
         };
         let length = ByteCount::new(length);
@@ -196,7 +257,7 @@ fn synced(directory: &Path) -> std::io::Result<()> {
 fn left(spot: &Spot, source: &Source) -> Option<((File, u64), Version, Note)> {
     let note = spot.noted()?;
     let version = note.version_of(source)?;
-    Some((opened(&spot.bytes, &note)?, version, note))
+    Some((opened(&spot.bytes(note.file), &note)?, version, note))
 }
 
 /// `found`, with what is there deleted when it is nothing.
@@ -234,12 +295,15 @@ enum Fate {
 #[derive(Debug)]
 pub(super) struct Written {
     file: File,
+    slot: Slot,
     spot: Spot,
     buffer: Vec<u8>,
     /// How many bytes were written.
     length: u64,
     /// The note, as it was last written; none for a file that is not kept.
     note: Option<Note>,
+    /// The length of the saved file this one is written beside, until it takes its place.
+    rival: Option<u64>,
     fate: Fate,
 }
 
@@ -254,10 +318,20 @@ impl Written {
     pub(super) fn write_waiting(&mut self) -> std::io::Result<()> {
         self.put_waiting()?;
         let noted = self.noted().unwrap_or(self.length);
-        match self.length.saturating_sub(noted) {
-            0..SYNC => Ok(()),
+        let unsynced = self.length.saturating_sub(noted);
+        match (unsynced, self.rival) {
+            (0, _) | (0..SYNC, None) => Ok(()),
+            (_, Some(saved)) if self.length <= saved => Ok(()),
             _ => self.keep(),
         }
+    }
+
+    /// A new file beside this one, which stays as it is saved until the new one is longer.
+    pub(super) fn beside(mut self, version: Option<&Version>) -> std::io::Result<Self> {
+        let rival = self.is_kept().then_some(self.length);
+        let slot = self.slot.other();
+        self.fate = Fate::Finished;
+        self.spot.clone().start(version, (slot, rival))
     }
 
     /// Writes all that waits; a file with a failed write is not kept.
@@ -274,7 +348,7 @@ impl Written {
         self.note.as_ref().map(|note| note.synced)
     }
 
-    /// Syncs what was written, and then notes it. After a failure the bytes are not trusted: a second
+    /// Syncs what was written, and then notes it, in the place of a file it was written beside. After a failure the bytes are not trusted: a second
     /// sync may say that all is well when it is not.
     fn keep(&mut self) -> std::io::Result<()> {
         let done = self.sync_and_note();
@@ -289,7 +363,11 @@ impl Written {
         });
         self.note = note;
         let written = self.note.as_ref().map(|note| self.spot.write(note));
-        written.unwrap_or(Ok(()))
+        written.unwrap_or(Ok(()))?;
+        let replaced = self.rival.take().map(|_| self.slot.other());
+        let old = replaced.map(|slot| self.spot.bytes(slot));
+        old.as_deref().into_iter().for_each(remove);
+        Ok(())
     }
 
     /// The bytes are of no use: the file goes when it is let go.
@@ -317,19 +395,37 @@ impl Written {
         self.file.sync_all()?;
         let target = home.join(name.as_str());
         std::fs::create_dir_all(target.parent().unwrap_or(home))?;
-        std::fs::rename(&self.spot.bytes, &target)?;
+        std::fs::rename(self.spot.bytes(self.slot), &target)?;
         self.fate = Fate::Finished;
-        self.spot.forget();
+        self.finish_others();
         Ok(ByteCount::new(std::fs::metadata(&target)?.len()))
+    }
+
+    /// Deletes the note, and the file this one was written beside.
+    fn finish_others(&self) {
+        match self.rival {
+            Some(_) => self.spot.clear(),
+            None => remove(&self.spot.note),
+        }
+    }
+
+    /// Deletes what is of no use: this file, and what else there is of the chapter but a saved file
+    /// that is longer.
+    fn delete(&self) {
+        match self.rival {
+            Some(_) => self.spot.remove(self.slot),
+            None => self.spot.clear(),
+        }
     }
 
     /// Whether the file stays, with all it has noted: the last write of a transfer that lets go of it.
     fn is_kept(&mut self) -> bool {
-        let written = self.put_waiting().is_ok() && self.length > 0;
+        let least = self.rival.unwrap_or(0);
+        let written = self.put_waiting().is_ok() && self.length > least;
         let noted = self.noted() == Some(self.length);
         let kept = written && (noted || self.keep().is_ok());
         // Deleted meanwhile, with its chapter: a note alone is of nothing.
-        kept && self.spot.bytes.exists()
+        kept && self.spot.bytes(self.slot).exists()
     }
 }
 
@@ -339,9 +435,9 @@ impl Drop for Written {
         let kept = self.fate == Fate::Kept && self.is_kept();
         let of_no_use = !kept && self.fate != Fate::Finished;
         of_no_use
-            .then_some(&self.spot)
+            .then_some(&*self)
             .into_iter()
-            .for_each(Spot::clear);
+            .for_each(Self::delete);
     }
 }
 
@@ -389,40 +485,31 @@ fn let_go(
 }
 
 /// Deletes the temporary files of the chapters that are not in `unfinished`, and of those what is not
-/// a file with its note.
+/// a note with the file it names.
 pub(super) fn prune(root: &Path, unfinished: &[ChapterId]) {
-    let directory = root.join(PARTIAL);
-    let entries = std::fs::read_dir(&directory);
+    let entries = std::fs::read_dir(root.join(PARTIAL));
     let paths = entries
         .into_iter()
         .flatten()
         .flatten()
         .map(|each| each.path());
-    let gone = paths
+    paths
         .filter(|path| !is_kept(root, path, unfinished))
-        .filter(remove)
-        .count();
-    let done = (gone > 0).then(|| synced(&directory));
-    done.and_then(Result::err).iter().for_each(note_failure);
+        .for_each(|path| remove(&path));
 }
 
 fn is_kept(root: &Path, path: &Path, unfinished: &[ChapterId]) -> bool {
     let stem = path.file_stem().and_then(|stem| stem.to_str());
     let chapter = stem.and_then(|stem| ChapterId::new(stem).ok());
-    chapter.is_some_and(|chapter| {
-        let spot = Spot::of(root, &chapter);
-        let own = *path == spot.bytes || *path == spot.note;
-        own && unfinished.contains(&chapter) && spot.is_pair()
-    })
+    chapter
+        .is_some_and(|chapter| unfinished.contains(&chapter) && Spot::of(root, &chapter).has(path))
 }
 
-/// Deletes a file, and says whether there was one.
-fn remove(path: &PathBuf) -> bool {
+fn remove(path: &Path) {
     let removed = std::fs::remove_file(path);
-    let failed = removed.as_ref().err();
+    let failed = removed.err();
     let failed = failed.filter(|cause| cause.kind() != ErrorKind::NotFound);
-    failed.into_iter().for_each(note_failure);
-    removed.is_ok()
+    failed.iter().for_each(note_failure);
 }
 
 fn note_failure(cause: &std::io::Error) {

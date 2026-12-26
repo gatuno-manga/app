@@ -57,16 +57,26 @@ struct Tries {
     made: u32,
     /// The most bytes of the file there were after a try.
     reached: ByteCount,
-    refusal: Refusal,
+    /// How many requests for the rest in a row the server answered with an error.
+    refused: u32,
     last: FetchFailure,
 }
 
-/// Whether the last request for the rest of the file brought nothing of it.
+/// The errors in answer to a request for the rest after which the whole file is asked for. One may
+/// pass by itself.
+const REFUSALS: u32 = 2;
+
+/// What a try says of the ranges of the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-enum Refusal {
+enum Ranges {
+    /// Nothing: no answer came, whatever the reason. The connection may be bad, and the saved bytes
+    /// must not go for that.
     #[default]
-    None,
-    Rest,
+    Unsaid,
+    /// It answered a request for the rest with an error.
+    Refused,
+    /// It gave the rest, or the whole file was asked for.
+    Fine,
 }
 
 /// What a try asks for.
@@ -85,19 +95,12 @@ struct Trace {
     from: ByteCount,
     /// The bytes there were at its end, when they are kept.
     reached: ByteCount,
+    ranges: Ranges,
 }
 
 impl Trace {
     fn has_grown(&self) -> bool {
         self.reached > self.from
-    }
-
-    /// Whether a request for the rest brought nothing: an error, or a host that hangs on it.
-    fn refusal(&self) -> Refusal {
-        match self.from.get() {
-            from if from > 0 && !self.has_grown() => Refusal::Rest,
-            _ => Refusal::None,
-        }
     }
 }
 
@@ -108,18 +111,18 @@ impl Tries {
             left: most,
             made: 0,
             reached: ByteCount::new(0),
-            refusal: Refusal::None,
+            refused: 0,
             last: FetchFailure::Unknown,
         }
     }
 
-    /// What the next try asks for, `None` when there is none. The last one asks for the whole file
-    /// when a request for the rest brought nothing: a host that fails or hangs on ranges must not
-    /// keep the chapter from ever ending.
+    /// What the next try asks for, `None` when there is none: the whole file once the server refused
+    /// the rest [`REFUSALS`] times in a row, since one that fails on ranges must not keep the chapter
+    /// from ever ending.
     const fn next(&self) -> Option<Ask> {
-        match (self.left, self.refusal) {
+        match (self.left, self.refused) {
             (0, _) => None,
-            (1, Refusal::Rest) => Some(Ask::Whole),
+            (_, REFUSALS..) => Some(Ask::Whole),
             _ => Some(Ask::Rest),
         }
     }
@@ -132,7 +135,11 @@ impl Tries {
         };
         self.made = self.made.saturating_add(1);
         self.reached = self.reached.max(trace.from).max(trace.reached);
-        self.refusal = trace.refusal();
+        self.refused = match trace.ranges {
+            Ranges::Unsaid => self.refused,
+            Ranges::Refused => self.refused.saturating_add(1),
+            Ranges::Fine => 0,
+        };
         self.last = failure;
     }
 }
@@ -173,6 +180,8 @@ struct Transfer {
     version: Option<Version>,
     /// The file to go on writing; none for one that starts.
     partial: Option<Box<dyn Partial>>,
+    /// The saved bytes to write the whole file beside.
+    saved: Option<Box<dyn Partial>>,
     body: Box<dyn Body>,
 }
 
@@ -183,6 +192,7 @@ impl Transfer {
             total: incoming.head.declared,
             version: Version::of(source, &incoming.head),
             partial: None,
+            saved: None,
             body: incoming.body,
         }
     }
@@ -193,6 +203,7 @@ impl Transfer {
             total: Some(saved.version.total),
             version: Some(saved.version),
             partial: Some(partial),
+            saved: None,
             body: incoming.body,
         }
     }
@@ -212,18 +223,37 @@ async fn open(
     source: &Source,
     (ask, trace): (Ask, &mut Trace),
 ) -> Result<Transfer, Try> {
-    let resumed = match ask {
-        Ask::Rest => task.shared.gear.sink.saved(&task.chapter, source).await,
-        Ask::Whole => None,
-    };
-    let opened = match resumed {
-        Some(resumed) => open_rest(task, source, (resumed, trace)).await?,
-        None => None,
+    let sink = &task.shared.gear.sink;
+    let resumed = sink.saved(&task.chapter, source).await;
+    let opened = match (resumed, ask) {
+        (Some(resumed), Ask::Rest) => open_rest(task, source, (resumed, trace)).await?,
+        (Some(resumed), Ask::Whole) => Some(open_beside(task, source, (resumed, trace)).await?),
+        (None, _) => None,
     };
     match opened {
         Some(transfer) => Ok(transfer),
         None => open_whole(task, source).await,
     }
+}
+
+/// Asks for the whole file and keeps the saved bytes, which the new file only takes the place of once
+/// it is longer: the connection may break again. An answer of another version makes them useless.
+async fn open_beside(
+    task: &Task,
+    source: &Source,
+    (resumed, trace): (Resumed, &mut Trace),
+) -> Result<Transfer, Try> {
+    trace.from = resumed.saved.length;
+    trace.reached = trace.from;
+    trace.ranges = Ranges::Fine;
+    let mut transfer = open_whole(task, source).await?;
+    let changed = transfer.version.as_ref();
+    if changed.is_some_and(|version| *version != resumed.saved.version) {
+        resumed.partial.discard().await;
+    } else {
+        transfer.saved = Some(resumed.partial);
+    }
+    Ok(transfer)
 }
 
 async fn open_whole(task: &Task, source: &Source) -> Result<Transfer, Try> {
@@ -258,12 +288,25 @@ async fn open_rest(
         saved: Some(&resumed.saved),
     };
     match network.open(asked, receive).await {
-        Ok(incoming) => Ok(continued(source, resumed, incoming).await),
+        Ok(incoming) => {
+            trace.ranges = Ranges::Fine;
+            Ok(continued(source, resumed, incoming).await)
+        }
         Err(FetchFailure::NoSuchPart) => {
             resumed.partial.discard().await;
             Ok(None)
         }
-        Err(failure) => Err(Try::of(failure)),
+        Err(failure) => {
+            trace.ranges = ranges(failure);
+            Err(Try::of(failure))
+        }
+    }
+}
+
+const fn ranges(failure: FetchFailure) -> Ranges {
+    match failure {
+        FetchFailure::Server | FetchFailure::Refused => Ranges::Refused,
+        _ => Ranges::Unsaid,
     }
 }
 
@@ -312,8 +355,11 @@ async fn file_of(task: &Task, transfer: &mut Transfer) -> Result<Box<dyn Partial
     if let Some(partial) = transfer.partial.take() {
         return Ok(partial);
     }
-    let sink = &task.shared.gear.sink;
-    let made = sink.create(&task.chapter, transfer.version.as_ref()).await;
+    let version = transfer.version.as_ref();
+    let made = match transfer.saved.take() {
+        Some(saved) => saved.beside(version).await,
+        None => task.shared.gear.sink.create(&task.chapter, version).await,
+    };
     made.map_err(Try::written)
 }
 

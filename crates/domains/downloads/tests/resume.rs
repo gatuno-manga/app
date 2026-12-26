@@ -123,7 +123,7 @@ impl Case {
         let found = self.rig.temporaries();
         let bytes = found
             .iter()
-            .find(|path| path.extension() == Some("part".as_ref()));
+            .find(|path| path.extension() != Some("json".as_ref()));
         let length = bytes.and_then(|path| std::fs::metadata(path).ok());
         length.map_or(0, |found| usize::try_from(found.len()).expect("length"))
     }
@@ -272,24 +272,189 @@ fn an_answer_that_is_not_the_rest_gives_the_whole_file() {
     on_runtime(answered_with(Manner::Refuses, &again));
 }
 
-/// The last try asks for the whole file, so the chapter ends all the same.
+/// Two errors in a row, and the whole file is asked for, so the chapter ends all the same.
 #[test]
 fn a_storage_that_fails_every_range_does_not_hold_the_chapter_for_ever() {
     let asked = [None, Some(CUT), Some(CUT), None];
     on_runtime(answered_with(Manner::Fails, &asked));
 }
 
-/// A host that takes a request for a range and never answers it.
+/// A host that takes a request for a range and never answers it. Nothing says that it is not the
+/// connection, so the bytes stay.
 #[test]
-fn a_storage_that_hangs_on_every_range_does_not_hold_the_chapter_for_ever() {
+fn a_storage_that_hangs_on_every_range_fails_the_chapter_and_keeps_the_bytes() {
     on_runtime(async {
         let hurried = |setup: &mut Setup| setup.limits.file_receive = Duration::from_millis(300);
         let case = stopped().await.started_again(hurried);
         case.storage.behave(Manner::Hangs);
+        case.fails_with_the_bytes(CUT).await;
+        assert_eq!(
+            case.storage.asked(),
+            [None, Some(CUT), Some(CUT), Some(CUT)]
+        );
+    });
+}
+
+const RIDE: usize = 5 * MIB;
+
+/// A file of which 5 MiB are saved.
+async fn far() -> Case {
+    let case = case_with(large(1), |_| ()).await;
+    let gate = case.storage.hold(RIDE);
+    case.stop_at((&gate, RIDE)).await;
+    assert_eq!(case.saved(), RIDE);
+    case
+}
+
+impl Case {
+    /// The run ends with the chapter failed and so many bytes saved, from which a retry goes on.
+    async fn fails_with_the_bytes(&self, saved: usize) {
+        self.drain().await;
+        assert!(matches!(self.rig.state(1), Some(State::Failed(_))));
+        assert_eq!(self.rig.temporaries().len(), 2);
+        assert_eq!(self.saved(), saved);
+    }
+
+    async fn ends_from(&self, saved: usize) {
+        self.storage.mend();
+        self.ask(Request::Retry).await;
+        self.drain().await;
+        assert_eq!(self.rig.state(1), Some(State::Done));
+        assert!(self.has(&large(1).bytes));
+        assert_eq!(self.storage.asked().last(), Some(&Some(saved)));
+        assert_eq!(self.rig.temporaries(), Vec::<PathBuf>::new());
+    }
+}
+
+/// The answers of a train: two that are cut before any byte, and one that is cut soon after.
+#[test]
+fn a_connection_that_keeps_breaking_never_costs_the_saved_bytes() {
+    on_runtime(async {
+        let case = far().await;
+        case.storage.cut([0, 0, 100_000]);
+        case.fails_with_the_bytes(RIDE + 100_000).await;
+        let rest = Some(RIDE);
+        assert_eq!(case.storage.asked(), [None, rest, rest, rest]);
+        case.ends_from(RIDE + 100_000).await;
+    });
+}
+
+#[test]
+fn one_answer_with_no_bytes_after_a_short_one_does_not_ask_for_the_whole_file() {
+    on_runtime(async {
+        let case = far().await;
+        case.storage.cut([300_000, 0, 0]);
+        case.fails_with_the_bytes(RIDE + 300_000).await;
+        assert!(case.storage.asked()[1..].iter().all(Option::is_some));
+        case.ends_from(RIDE + 300_000).await;
+    });
+}
+
+/// The rest between two errors: the server does serve ranges.
+#[test]
+fn errors_that_are_not_in_a_row_do_not_ask_for_the_whole_file() {
+    on_runtime(async {
+        let case = far().await;
+        let turns = [Manner::Fails, Manner::Standard, Manner::Fails];
+        case.storage.behave_in_turn(turns);
+        case.storage.cut([0, 0, 0]);
+        case.fails_with_the_bytes(RIDE).await;
+        assert!(case.storage.asked()[1..].iter().all(Option::is_some));
+    });
+}
+
+/// The same with a rest that brings enough for new tries: the error before it is forgotten.
+#[test]
+fn a_rest_that_was_served_sets_the_count_of_errors_back() {
+    on_runtime(async {
+        let case = case_with(large(1), |_| ()).await;
+        let fails = Manner::Fails;
+        let turns = [Manner::Standard, fails, Manner::Standard, fails];
+        case.storage
+            .behave_in_turn(turns.into_iter().chain([Manner::Standard]));
+        case.storage.cut([CUT, 0, 2 * MIB, 0]);
         case.drain().await;
-        case.assert_done(1);
-        let asked = [None, Some(CUT), Some(CUT), None];
+        assert!(case.has(&large(1).bytes));
+        let far = Some(CUT + 2 * MIB);
+        let asked = [None, Some(CUT), Some(CUT), far, far];
         assert_eq!(case.storage.asked(), asked);
+    });
+}
+
+/// Two errors that passed, and then the whole file cut short of what is saved.
+#[test]
+fn a_whole_file_that_is_cut_early_leaves_the_saved_bytes() {
+    on_runtime(async {
+        let case = far().await;
+        let turns = [Manner::Fails, Manner::Fails, Manner::Standard];
+        case.storage.behave_in_turn(turns);
+        case.storage.cut([0, 0, 4 * MIB + 300_000]);
+        case.fails_with_the_bytes(RIDE).await;
+        assert_eq!(case.storage.asked(), [None, Some(RIDE), Some(RIDE), None]);
+        case.ends_from(RIDE).await;
+    });
+}
+
+/// The new file takes the place of the saved one as soon as it is longer.
+#[test]
+fn a_whole_file_that_is_cut_late_is_gone_on_from() {
+    on_runtime(async {
+        let case = far().await;
+        let turns = [Manner::Fails, Manner::Fails, Manner::Standard];
+        case.storage.behave_in_turn(turns);
+        case.storage.cut([0, 0, RIDE + 200_000]);
+        case.fails_with_the_bytes(RIDE + 200_000).await;
+        assert_eq!(case.storage.asked()[3], None);
+        case.ends_from(RIDE + 200_000).await;
+    });
+}
+
+/// Both files are on the disk for a while: with no room for the second the first one stays.
+#[test]
+fn a_whole_file_with_no_room_beside_the_saved_bytes_leaves_them() {
+    on_runtime(async {
+        let size = u64::try_from(6 * MIB).expect("size");
+        let tight = far().await.started_again(|setup| roomy(setup, size));
+        tight.storage.behave(Manner::Fails);
+        tight.fails_with_the_bytes(RIDE).await;
+        assert_eq!(
+            tight.rig.state(1),
+            Some(State::Failed(Failure::StorageFull))
+        );
+        let case = tight.started_again(|setup| roomy(setup, size + 1));
+        case.ask(Request::Retry).await;
+        case.drain().await;
+        assert!(case.has(&large(1).bytes));
+        assert_eq!(case.rig.temporaries(), Vec::<PathBuf>::new());
+    });
+}
+
+/// An error page that hides another version: the saved bytes are of no use any more.
+#[test]
+fn a_whole_file_of_another_version_is_written_in_place_of_the_saved_bytes() {
+    on_runtime(async {
+        let case = stopped().await;
+        case.storage.replace(edition(2, TWO));
+        case.storage.behave(Manner::Fails);
+        case.storage.cut([0, 0, 100_000]);
+        case.fails_with_the_bytes(100_000).await;
+    });
+}
+
+#[test]
+fn a_delete_while_the_whole_file_is_written_beside_leaves_neither() {
+    on_runtime(async {
+        let case = far().await;
+        case.storage.behave(Manner::Fails);
+        case.storage.cut([0, 0]);
+        let gate = case.storage.hold(MIB);
+        let _running = case.rig.start();
+        let two = || gate.reached() && case.rig.temporaries().len() == 3;
+        until("both files are there", two).await;
+        case.ask(Request::Delete).await;
+        case.rig.engine.cancel_and_wait().await;
+        assert_eq!(case.rig.temporaries(), Vec::<PathBuf>::new());
+        gate.open();
     });
 }
 

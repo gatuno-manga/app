@@ -1059,24 +1059,33 @@ and it blocks #496.
     which read as zeros. The bytes are synced first and noted then, every 4 MiB and
     when the transfer lets go of the file, so a killed process loses at most what
     came after the last note. The note is replaced by a rename and its directory
-    synced; the note of another version is gone from the disk before new bytes
-    start. A finished file is synced before its rename and so before the record
+    synced. A deleted note may come back with a power cut, so the directory is
+    synced before a file that may be gone on from starts, and any other file has a
+    name no note gives; a delete syncs nothing. A finished file is synced before its rename and so before the record
     says anything of it, small ones too: one sync for a page.
   - *Never a mix.* The rest is asked for with `Range` and `If-Range`, and the
     answer is used only when it repeats the validator, starts where the bytes end
     and names the same total. The check is ours and not only the storage's:
     RustFS before 1.1.0 answers with the range of whatever version it has now. A
     whole answer is written from the start, and after any other the whole file is
-    asked for, in the same try. The last try asks for the whole file when the
-    request for the rest brought nothing: an error, or a host that hangs on it.
+    asked for, in the same try.
+  - *A server that fails on ranges.* After two error statuses in a row in answer to
+    the request for the rest, the next try asks for the whole file, so the chapter
+    can end. A time-out, a cut or a refused connection says nothing of ranges and
+    is not counted, and a valid 206 sets the count back: a host that hangs on
+    ranges fails the chapter with its bytes kept. The whole file is written beside
+    the saved bytes (`<chapter>.next`), which stay until it is longer: the note
+    names its file, so its rename puts the new one in the place of the old. Until
+    then both are on the disk and the free space must hold both, or the try fails
+    and the saved bytes stay. An answer of another version replaces them at once.
   - *Tries.* A file has three. One that brings 1 MiB more than any before it
     gives it three more, so a file ends over a connection that keeps breaking and
     a server that cuts every answer after a few bytes is given up on. Any saved
     progress also starts the pauses of a host that is away over (#864).
   - *Whose it is.* The bytes are the chapter's, as its files are: every user who has
     the chapter goes on from them, a delete by the last one takes them, and the
-    start of a run deletes those of a chapter nobody has or that is done. The
-    free space must hold only what is missing.
+    start of a run deletes those of a chapter nobody has or that is done, and
+    a file its note does not name. The free space must hold only what is missing.
 - **What the result notification counts** (`DOWN-C10`, #826). Rust counts the
   chapters that ended, done or failed, each once with its last end, and
   `run_queue` answers the text to show: nothing, N downloaded, or N of M

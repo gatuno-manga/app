@@ -123,6 +123,12 @@ struct ObservedFile {
 }
 
 impl ObservedFile {
+    async fn another(self, version: Option<&Version>) -> Result<Box<dyn Partial>, WriteFailure> {
+        let Self { inner, mark } = self;
+        let inner = inner.beside(version).await?;
+        Ok(Box::new(Self { inner, mark }))
+    }
+
     async fn append(&mut self, bytes: &[u8]) -> Result<(), WriteFailure> {
         self.inner.write(bytes).await?;
         self.mark.count();
@@ -142,6 +148,13 @@ impl Partial for ObservedFile {
 
     fn finish(self: Box<Self>, name: &FileName) -> PortFuture<'_, Result<ByteCount, WriteFailure>> {
         self.inner.finish(name)
+    }
+
+    fn beside(
+        self: Box<Self>,
+        version: Option<&Version>,
+    ) -> PortFuture<'_, Result<Box<dyn Partial>, WriteFailure>> {
+        Box::pin((*self).another(version))
     }
 
     fn discard(self: Box<Self>) -> PortFuture<'static, ()> {
@@ -271,6 +284,19 @@ impl Wrapped {
     }
 }
 
+async fn another(
+    inner: Option<Box<dyn Partial>>,
+    mode: Mode,
+    version: Option<&Version>,
+) -> Result<Box<dyn Partial>, WriteFailure> {
+    let inner = inner.ok_or(WriteFailure::Other)?.beside(version).await?;
+    Ok(Box::new(Wrapped {
+        inner: Some(inner),
+        written: 0,
+        mode,
+    }))
+}
+
 impl Partial for Wrapped {
     fn write<'port>(
         &'port mut self,
@@ -281,6 +307,14 @@ impl Partial for Wrapped {
 
     fn finish(self: Box<Self>, name: &FileName) -> PortFuture<'_, Result<ByteCount, WriteFailure>> {
         Box::pin((*self).close(name))
+    }
+
+    fn beside(
+        mut self: Box<Self>,
+        version: Option<&Version>,
+    ) -> PortFuture<'_, Result<Box<dyn Partial>, WriteFailure>> {
+        let (inner, mode) = (self.inner.take(), self.mode);
+        Box::pin(another(inner, mode, version))
     }
 
     fn discard(mut self: Box<Self>) -> PortFuture<'static, ()> {

@@ -224,10 +224,32 @@ impl Partial for Temporary {
         Box::pin((*self).commit(name.clone()))
     }
 
+    fn beside(
+        mut self: Box<Self>,
+        version: Option<&Version>,
+    ) -> PortFuture<'_, Result<Box<dyn Partial>, WriteFailure>> {
+        let (home, claimed) = (self.home.clone(), self.claimed.take());
+        Box::pin(another(home, claimed, version.cloned()))
+    }
+
     fn discard(mut self: Box<Self>) -> PortFuture<'static, ()> {
         let claimed = self.claimed.take();
         Box::pin(thrown_away(claimed))
     }
+}
+
+async fn another(
+    home: PathBuf,
+    claimed: Option<Claimed>,
+    version: Option<Version>,
+) -> Result<Box<dyn Partial>, WriteFailure> {
+    let mut claimed = claimed.ok_or(WriteFailure::Other)?;
+    let made = blocking(move || {
+        let (written, claim) = claimed.take().ok_or(ErrorKind::NotFound)?;
+        Ok(Claimed::new(written.beside(version.as_ref())?, claim))
+    });
+    let claimed = Some(made.await?);
+    Ok(Box::new(Temporary { home, claimed }))
 }
 
 /// Deletes the file, and returns when it is gone.

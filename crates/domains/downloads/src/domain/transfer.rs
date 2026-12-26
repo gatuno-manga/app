@@ -88,6 +88,8 @@ pub enum FetchFailure {
     NotFound,
     /// The session ended.
     SessionEnded,
+    /// The server answered with a status that is no failure of its own (401, 403, 410).
+    Refused,
     /// The file has no such part (416): the bytes saved are not of the file it has now.
     NoSuchPart,
     /// Anything else.
@@ -100,7 +102,7 @@ impl FetchFailure {
     pub const fn is_transient(self) -> bool {
         matches!(
             self,
-            Self::TimedOut | Self::Server | Self::NoSuchPart | Self::Unknown
+            Self::TimedOut | Self::Server | Self::Refused | Self::NoSuchPart | Self::Unknown
         )
     }
 
@@ -112,7 +114,7 @@ impl FetchFailure {
             Self::Server => Failure::Server,
             Self::NotFound => Failure::NotFound,
             Self::SessionEnded => Failure::SignInAgain,
-            Self::Offline | Self::NoSuchPart | Self::Unknown => Failure::Unknown,
+            Self::Offline | Self::Refused | Self::NoSuchPart | Self::Unknown => Failure::Unknown,
         }
     }
 }
@@ -189,6 +191,16 @@ pub trait Partial: Send + fmt::Debug {
     /// # Errors
     /// [`WriteFailure`] when the file could not be flushed or renamed; no file is left.
     fn finish(self: Box<Self>, name: &FileName) -> PortFuture<'_, Result<ByteCount, WriteFailure>>;
+
+    /// An empty file beside this one, for the whole file again. What is saved here stays until the new
+    /// file is longer or gets its final name, and the new one is deleted when neither came.
+    ///
+    /// # Errors
+    /// [`WriteFailure`] when it cannot be made; what is saved stays.
+    fn beside(
+        self: Box<Self>,
+        version: Option<&Version>,
+    ) -> PortFuture<'_, Result<Box<dyn Partial>, WriteFailure>>;
 
     /// Deletes the temporary file, also one that would be kept: its bytes are no use.
     /// It returns when the file is gone, so that the free space counts without it.

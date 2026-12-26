@@ -106,6 +106,13 @@ impl Partial for SlowFile {
         Box::pin((*self).detached(name.clone()))
     }
 
+    fn beside(
+        self: Box<Self>,
+        version: Option<&Version>,
+    ) -> PortFuture<'_, Result<Box<dyn Partial>, WriteFailure>> {
+        self.inner.beside(version)
+    }
+
     fn discard(self: Box<Self>) -> PortFuture<'static, ()> {
         self.inner.discard()
     }
@@ -255,6 +262,13 @@ impl Partial for LateFile {
     }
 
     fn finish(self: Box<Self>, _: &FileName) -> PortFuture<'_, Result<ByteCount, WriteFailure>> {
+        Box::pin(std::future::ready(Err(WriteFailure::Other)))
+    }
+
+    fn beside(
+        self: Box<Self>,
+        _: Option<&Version>,
+    ) -> PortFuture<'_, Result<Box<dyn Partial>, WriteFailure>> {
         Box::pin(std::future::ready(Err(WriteFailure::Other)))
     }
 

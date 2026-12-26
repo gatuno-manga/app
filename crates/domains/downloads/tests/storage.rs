@@ -330,6 +330,56 @@ fn a_note_that_was_cut_off_makes_the_bytes_useless() {
     });
 }
 
+/// A new file of 200,000 bytes beside the 700,000 saved ones.
+async fn beside(sink: &DiskSink) -> Box<dyn Partial> {
+    let saved = sink.saved(&chapter(1), &document()).await.expect("saved");
+    let made = saved.partial.beside(Some(&version())).await;
+    let mut partial = made.expect("beside");
+    partial.write(&vec![8; 200_000]).await.expect("write");
+    partial
+}
+
+/// A process killed while there are two files: the note names the one that counts.
+#[test]
+fn a_crash_between_the_two_files_leaves_the_one_the_note_names() {
+    let fixture = shelved();
+    let root = fixture.directory.path().to_path_buf();
+    fixture.queue(&[1]);
+    on_runtime(async {
+        let sink = DiskSink::new(root.clone());
+        drop(half_written(&sink, 1).await);
+        std::mem::forget(beside(&sink).await);
+        assert_eq!(temporaries_in(&root).len(), 3);
+        fixture.downloads.reconcile().expect("reconcile");
+        assert_eq!(temporaries_in(&root).len(), 2);
+        assert_eq!(left(&DiskSink::new(root.clone())).await, Some(HALF));
+    });
+}
+
+/// The same with the new file in the place of the old one, which was not deleted yet.
+#[test]
+fn a_crash_after_the_new_file_took_the_place_leaves_the_new_one() {
+    let fixture = shelved();
+    let root = fixture.directory.path().to_path_buf();
+    fixture.queue(&[1]);
+    on_runtime(async {
+        let sink = DiskSink::new(root.clone());
+        drop(half_written(&sink, 1).await);
+        sink.settled().await;
+        let old = std::fs::read(temporary(&root, "part")).expect("read");
+        let mut partial = beside(&sink).await;
+        partial.write(&vec![8; 600_000]).await.expect("write");
+        std::mem::forget(partial);
+        assert!(!temporary(&root, "part").exists());
+        std::fs::write(temporary(&root, "part"), old).expect("written");
+        fixture.downloads.reconcile().expect("reconcile");
+        assert!(!temporary(&root, "part").exists());
+        let kept = std::fs::read(temporary(&root, "next")).expect("the new file");
+        assert_eq!(left(&DiskSink::new(root.clone())).await, Some(800_000));
+        assert!(kept.iter().all(|byte| *byte == 8));
+    });
+}
+
 /// Whether `work` does not end while the disk has all the time it needs.
 async fn waits(work: impl Future<Output: Send> + Unpin) -> bool {
     let early = tokio::time::timeout(Duration::from_millis(300), work).await;

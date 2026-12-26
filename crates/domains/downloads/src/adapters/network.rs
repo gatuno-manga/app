@@ -116,6 +116,7 @@ const fn refusal(error: HttpError) -> FetchFailure {
             status: 429 | 500..=599,
             ..
         } => FetchFailure::Server,
+        HttpError::Status { .. } => FetchFailure::Refused,
         HttpError::SessionEnded | HttpError::Stale => FetchFailure::SessionEnded,
         _ => FetchFailure::Unknown,
     }
