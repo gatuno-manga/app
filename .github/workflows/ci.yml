@@ -117,8 +117,10 @@ jobs:
           echo "native=$native" >> "$GITHUB_OUTPUT"
           [ "$native" = true ] || echo "Only documentation changed: the native jobs are skipped."
 
-  # New stack (android-native + Rust core), in the lean `ci-native` shell
-  # (JDK 17, Android SDK/NDK, cargo-ndk; no Flutter). release.yml is unaffected.
+  # New stack (android-native + Rust core). Each job uses the `ci-native-*` shell of flake.nix
+  # that holds only what its recipes need, because every run sets the shell up from nothing; a
+  # recipe that gains a tool gains it in that shell too. `ci-native` holds all of them, for
+  # developers. release.yml is unaffected.
   #
   # `just native-check` is split in four parallel jobs below, each a set of its recipes, and
   # `ci / native-check` (the required check, #505) passes only when all four do. The parts are
@@ -143,7 +145,7 @@ jobs:
 
       # Format, clippy (host and Android), guards, architecture boundaries, generated theme.
       - name: Run the static Rust checks and the design tokens
-        run: nix develop .#ci-native --command just rust-check-static design-tokens
+        run: nix develop .#ci-native-rust-static --command just rust-check-static design-tokens
 
   native-check-rust-test:
     name: ci / native-check-rust-test
@@ -164,7 +166,7 @@ jobs:
 
       # Tests of the workspace and its feature runs, one run of each benchmark.
       - name: Run the Rust tests
-        run: nix develop .#ci-native --command just rust-check-test
+        run: nix develop .#ci-native-rust-test --command just rust-check-test
 
   native-check-kotlin-lint:
     name: ci / native-check-kotlin-lint
@@ -185,12 +187,12 @@ jobs:
 
       # detekt, ktlint and the tests of the custom detekt rules.
       - name: Run detekt, ktlint and the detekt rule tests
-        run: nix develop .#ci-native --command just kotlin-lint
+        run: nix develop .#ci-native-kotlin-lint --command just kotlin-lint
 
       # The list the About page shows is that of the release build (#894). Here because the job
       # has Gradle up and compiles the least.
       - name: Check the open-source licences
-        run: nix develop .#ci-native --command just licences-check
+        run: nix develop .#ci-native-kotlin-lint --command just licences-check
 
       # A push, or a failure: a run that died on a download keeps what it fetched (#670, #721).
       # A pull request that passed saves nothing and reads main's (setup-native says why).
@@ -222,9 +224,9 @@ jobs:
         # Three invocations: `check-android-process` takes variadic arguments, so a recipe
         # named after it on the same command line would be passed to it, not run.
         run: |
-          nix develop .#ci-native --command just kotlin-test
-          nix develop .#ci-native --command just check-android-process
-          nix develop .#ci-native --command just feature-sample-check
+          nix develop .#ci-native-android --command just kotlin-test
+          nix develop .#ci-native-android --command just check-android-process
+          nix develop .#ci-native-android --command just feature-sample-check
 
       # A push, or a failure: a run that died on a download keeps what it fetched (#670, #721).
       # A pull request that passed saves nothing and reads main's (setup-native says why).
@@ -299,19 +301,19 @@ jobs:
       - name: Build debug APK, androidTest APKs and merged manifests
         if: needs.changes.outputs.native == 'true'
         run: >-
-          nix develop .#ci-native --command bash -c
+          nix develop .#ci-native-android --command bash -c
           'cd android-native && ./gradlew :app:assembleDebug :app:processDebugManifest :app:processReleaseManifest'
 
       # Builds the release library for both ABIs and its bindings (which must hold no
       # probe symbol), then compiles :testing and :feature-api against them (#695).
       - name: Compile :testing and :feature-api against the release bindings
         if: needs.changes.outputs.native == 'true'
-        run: nix develop .#ci-native --command just native-release-bindings
+        run: nix develop .#ci-native-android --command just native-release-bindings
 
       # A dependency can add android:process through manifest merging.
       - name: Check merged manifests for android:process
         if: needs.changes.outputs.native == 'true'
-        run: nix develop .#ci-native --command just check-android-process --require-merged
+        run: nix develop .#ci-native-android --command just check-android-process --require-merged
 
       # A push, or a failure: a run that died on a download keeps what it fetched (#670, #721).
       # A pull request that passed saves nothing and reads main's (setup-native says why).
