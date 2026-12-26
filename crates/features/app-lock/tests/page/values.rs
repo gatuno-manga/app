@@ -18,6 +18,7 @@ fn each_change_stores_its_own_value_alone() {
         let page = rig.lock.open_page();
         rig.port.answer(PromptOutcome::Success);
         page.change(Change::Lock(LOCK_ON)).await.expect("on");
+        rig.port.answer(PromptOutcome::Success);
         page.change(Change::Grace(Grace::FiveMinutes))
             .await
             .expect("grace");
@@ -32,20 +33,62 @@ fn each_change_stores_its_own_value_alone() {
     });
 }
 
+/// A lock that is on, with the longest grace period.
+const LONG: LockValues = LockValues {
+    grace_seconds: 900,
+    ..LOCKED
+};
+
 /// `LOCK-C3`: quick choices are stored in the order of the taps, whichever answer is asked for
 /// first.
 #[test]
 fn the_last_of_quick_grace_choices_stays() {
     run(async {
-        let rig = Rig::with(LOCKED);
+        let rig = Rig::with(LONG);
+        let page = rig.lock.open_page();
+        let first = page.change(Change::Grace(Grace::FiveMinutes));
+        let second = page.change(Change::Grace(Grace::OneMinute));
+        let last = page.change(Change::Grace(Grace::Immediately));
+        assert_eq!(last.await, Ok(()));
+        assert_eq!((second.await, first.await), (Ok(()), Ok(())));
+        assert_eq!(rig.stored().grace_seconds, ProtectedRead::Value(0));
+        assert_eq!(rig.port.calls(), []);
+    });
+}
+
+/// The second choice is shorter than the value of the tap, and longer than the first one, which is
+/// stored by the time of its write.
+#[test]
+fn a_quick_choice_longer_than_the_one_before_it_needs_a_proof() {
+    run(async {
+        let rig = Rig::with(LONG);
+        rig.port.answer(PromptOutcome::Cancelled);
         let page = rig.lock.open_page();
         let first = page.change(Change::Grace(Grace::Immediately));
         let second = page.change(Change::Grace(Grace::FiveMinutes));
-        let last = page.change(Change::Grace(Grace::FifteenMinutes));
-        assert_eq!(last.await, Ok(()));
-        assert_eq!((second.await, first.await), (Ok(()), Ok(())));
-        assert_eq!(rig.stored().grace_seconds, ProtectedRead::Value(900));
-        assert_eq!(rig.port.calls(), []);
+        assert_eq!(first.await, Ok(()));
+        assert_eq!(second.await, Err(ChangeError::Dismissed));
+        assert_eq!(rig.port.calls().len(), 1);
+        assert_eq!(rig.stored().grace_seconds, ProtectedRead::Value(0));
+    });
+}
+
+/// Nobody can say which is longer than a value that cannot be read, so even the shortest one
+/// needs a proof.
+#[test]
+fn any_grace_period_over_an_unreadable_one_needs_a_proof() {
+    run(async {
+        let rig = Rig::with(LONG);
+        put(&rig, "lock_grace_seconds", "soon");
+        let page = rig.lock.open_page();
+        let shortest = Change::Grace(Grace::Immediately);
+        rig.port.answer(PromptOutcome::Cancelled);
+        let refused = page.change(shortest).await;
+        assert_eq!(refused, Err(ChangeError::Dismissed));
+        rig.port.answer(PromptOutcome::Success);
+        page.change(shortest).await.expect("stored");
+        assert_eq!(rig.stored().grace_seconds, ProtectedRead::Value(0));
+        assert_eq!(rig.port.calls().len(), 2);
     });
 }
 
@@ -56,6 +99,7 @@ fn a_lock_that_is_off_takes_no_grace_period() {
         let page = rig.lock.open_page();
         let grace = page.change(Change::Grace(Grace::FifteenMinutes)).await;
         assert_eq!(grace, Err(ChangeError::Ignored));
+        assert_eq!(rig.port.calls(), []);
         assert_eq!(rig.stored().grace_seconds, ProtectedRead::Value(60));
     });
 }
@@ -78,6 +122,7 @@ fn a_failed_write_leaves_every_value() {
         (LOCKED, Change::Lock(LOCK_OFF)),
         (LOCKED, NO_FALLBACK),
         (LOCKED, Change::Grace(Grace::Immediately)),
+        (LOCKED, Change::Grace(Grace::FiveMinutes)),
     ] {
         run(not_saved(values, change));
     }

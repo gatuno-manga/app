@@ -38,7 +38,6 @@ fn a_change_logs_the_type_of_a_failure_and_no_value() {
     run(async {
         let rig = Rig::with(LOCKED);
         rig.sign_in(ANA);
-        rig.port.answer(PromptOutcome::Failed);
         rig.port.answer(PromptOutcome::Success);
         let page = rig.lock.open_page();
         rig.secrets.fail_next_writes(Owner::Preferences, 1);

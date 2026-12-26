@@ -58,8 +58,10 @@ import com.gatuno.testing.fakes.FakeAppLockPage
 import com.gatuno.testing.fakes.FakeScreenObject.Command
 import com.gatuno.testing.fakes.appLockPage
 import com.gatuno.testing.stringRes
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -323,6 +325,49 @@ class AppLockSettingsPageTest {
             refuse("setDeviceCredential", error)
             tapSays(FALLBACK, ofFallback)
         }
+    }
+
+    @Test
+    fun `a grace period refused for a missing biometric names the switch above it`() {
+        show(locked)
+        val errors = listOf(AppLockChangeException.NoBiometricsEnrolled(), AppLockChangeException.NoSensor())
+        errors.forEach { error ->
+            refuse("setGrace", error)
+            choice(R.string.app_lock_app_lock_grace_five_minutes).performScrollTo().performClick()
+            rule.waitForIdle()
+            rule.onNodeWithText(stringRes(R.string.app_lock_page_grace_needs_biometric)).assertIsDisplayed()
+            expireNotice()
+        }
+    }
+
+    @Test
+    fun `a tap ignored during the prompt of a grace period does not hide why that one was refused`() {
+        val prompt = CompletableDeferred<Unit>()
+        val waiting =
+            object : FakeAppLockPage(locked) {
+                override suspend fun setGrace(grace: AppLockGrace) {
+                    if (grace == AppLockGrace.FIVE_MINUTES) prompt.await()
+                    throw if (prompt.isCompleted) {
+                        AppLockChangeException.LockedOut()
+                    } else {
+                        AppLockChangeException
+                            .Ignored()
+                    }
+                }
+            }
+        core.appLock =
+            object : FakeAppLock() {
+                override fun openPage(): AppLockPage = waiting
+            }
+        val viewModel = AppLockViewModel(core, screenInputsOf(AppLockRoute))
+        viewModel.choose(AppLockGrace.FIVE_MINUTES)
+        viewModel.choose(AppLockGrace.FIFTEEN_MINUTES)
+        rule.waitForIdle()
+        assertNull(viewModel.refusal.value)
+
+        prompt.complete(Unit)
+        rule.waitForIdle()
+        assertTrue(viewModel.refusal.value?.reason is AppLockChangeException.LockedOut)
     }
 
     private fun same(

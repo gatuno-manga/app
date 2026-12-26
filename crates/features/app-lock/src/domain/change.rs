@@ -1,6 +1,6 @@
 //! What the page changes, and what a change must prove first.
 
-use gatuno_preferences::{DeviceCredential, LockMode, LockSnapshot, ProtectedRead};
+use gatuno_preferences::{DeviceCredential, LockMode, LockSnapshot, LockState, ProtectedRead};
 
 use crate::domain::Grace;
 
@@ -25,23 +25,34 @@ pub enum Proof {
 }
 
 impl Change {
-    /// The rule of each change.
+    /// The rule of each change over the values `now`. What makes the lock weaker needs a proof, as
+    /// turning it off does: the fallback on, a longer grace period, and any grace period when the
+    /// stored one cannot be read, since nobody can say which is longer.
     #[must_use]
-    pub const fn proof(self) -> Proof {
+    pub fn proof(self, now: &LockSnapshot) -> Proof {
+        let stored = now.grace_seconds.readable();
+        let longer = |grace: Grace| stored.is_none_or(|stored| grace.seconds() > stored);
         match self {
-            Self::Lock(_) | Self::Credential(DeviceCredential::Denied) => Proof::Needed,
-            Self::Credential(DeviceCredential::Allowed) | Self::Grace(_) => Proof::NotNeeded,
+            Self::Grace(grace) if !longer(grace) => Proof::NotNeeded,
+            Self::Lock(_) | Self::Credential(_) | Self::Grace(_) => Proof::Needed,
         }
     }
 
-    /// What the prompt of the change accepts. The switch asks for what unlocks the app, so a lock
-    /// that turns on is one the user can open; turning the fallback off asks for a biometric
-    /// alone, since nothing else unlocks afterwards.
+    /// Whether there is anything to change: a lock that is off has no grace period to choose.
+    #[must_use]
+    pub fn applies(self, now: &LockSnapshot) -> bool {
+        !matches!(self, Self::Grace(_)) || now.state() != LockState::Disabled
+    }
+
+    /// What the prompt of the change accepts. The switch and the grace period ask for what unlocks
+    /// the app, so a lock that turns on is one the user can open. Turning the fallback off asks
+    /// for a biometric alone, since nothing else unlocks afterwards. Turning it on takes the
+    /// screen lock too: it is the way out of a biometric that is gone, broken or locked out.
     #[must_use]
     pub const fn accepts(self, now: &LockSnapshot) -> DeviceCredential {
         match self {
-            Self::Credential(DeviceCredential::Denied) => DeviceCredential::Denied,
-            _ => credential_in_force(now),
+            Self::Credential(credential) => credential,
+            Self::Lock(_) | Self::Grace(_) => credential_in_force(now),
         }
     }
 

@@ -10,8 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
 use gatuno_preferences::{
-    DeviceCredential, LockMode, LockSnapshot, LockState, LockTurn, LockValues, PreferencesError,
-    Settings,
+    DeviceCredential, LockMode, LockSnapshot, LockTurn, LockValues, PreferencesError, Settings,
 };
 use tokio::runtime::Handle;
 
@@ -78,7 +77,7 @@ impl Claim {
 /// A change that was let in.
 enum Begun<W> {
     /// It needs no proof: its write is queued already, so quick choices keep their order.
-    Queued(W),
+    Queued(Claim, W),
     /// It proves the user first.
     Proven(Granted),
 }
@@ -119,18 +118,22 @@ impl Desk {
         change: Change,
         visit: Weak<()>,
     ) -> impl Future<Output = Outcome> + Send + use<> {
-        let begun = self.begin(visit).and_then(|claim| match change.proof() {
-            Proof::NotNeeded => Ok(Begun::Queued(
-                self.queue.run(move |values| write_plain(values, change)),
-            )),
-            Proof::Needed => self.grant(claim).map(Begun::Proven),
-        });
+        let begun = self
+            .begin(change, visit)
+            .and_then(|claim| match self.proof(change) {
+                Proof::NotNeeded => Ok(Begun::Queued(claim, self.queue.run(plain(change)))),
+                Proof::Needed => self.grant(claim).map(Begun::Proven),
+            });
         finished(Arc::clone(self), change, begun)
     }
 
-    /// Lets a change in: with the page open, the app in front, no prompt open and no other change
-    /// that needs a proof under way.
-    fn begin(&self, visit: Weak<()>) -> Result<Claim, ChangeError> {
+    fn proof(&self, change: Change) -> Proof {
+        change.proof(&self.settings.lock().get())
+    }
+
+    /// Lets a change in: with something to change, the page open, the app in front, no prompt open
+    /// and no other change that needs a proof under way.
+    fn begin(&self, change: Change, visit: Weak<()>) -> Result<Claim, ChangeError> {
         let moment = self.presence.now();
         let free = !self.taken.load(Ordering::SeqCst);
         let closed = self.device.prompt() == PromptOpen::NotShowing;
@@ -140,7 +143,8 @@ impl Desk {
             moment,
             presence: Arc::clone(&self.presence),
         };
-        (here && free && closed)
+        let applies = change.applies(&self.settings.lock().get());
+        (applies && here && free && closed)
             .then_some(claim)
             .ok_or(ChangeError::Ignored)
     }
@@ -161,6 +165,9 @@ async fn make_proven(desk: &Desk, change: Change, claim: &Claim) -> Outcome {
     if change.holds(&now) {
         return Ok(());
     }
+    if !change.applies(&now) {
+        return Err(ChangeError::Ignored);
+    }
     // No prompt opens over another page than the one of the tap.
     claim.check()?;
     passed(desk.prove.run(change.accepts(&now)).await)?;
@@ -169,15 +176,27 @@ async fn make_proven(desk: &Desk, change: Change, claim: &Claim) -> Outcome {
     desk.queue.run(proven).await?
 }
 
+/// How a write without a proof ended.
+enum Plain {
+    Ended(Outcome),
+    /// Nothing was written: an earlier choice was stored since the tap, and over its value this
+    /// change needs a proof.
+    NeedsProof,
+}
+
 async fn finished(
     desk: Arc<Desk>,
     change: Change,
-    begun: Result<Begun<impl Future<Output = Result<Outcome, ChangeError>> + Send>, ChangeError>,
+    begun: Result<Begun<impl Future<Output = Result<Plain, ChangeError>> + Send>, ChangeError>,
 ) -> Outcome {
-    match begun? {
-        Begun::Queued(written) => written.await?,
-        Begun::Proven(granted) => make_proven(&desk, change, &granted.claim).await,
-    }
+    let granted = match begun? {
+        Begun::Proven(granted) => granted,
+        Begun::Queued(claim, written) => match written.await? {
+            Plain::Ended(outcome) => return outcome,
+            Plain::NeedsProof => desk.grant(claim)?,
+        },
+    };
+    make_proven(&desk, change, &granted.claim).await
 }
 
 /// The values, read again when one of them could not be. Values that were read stay as they are:
@@ -206,11 +225,16 @@ const fn passed(outcome: ProofOutcome) -> Outcome {
     }
 }
 
-/// A change that proved nothing. The turn comes first here too, so a lock that is being turned
-/// off takes no grace period.
-fn write_plain(settings: &Settings, change: Change) -> Outcome {
-    let turn = settings.lock_turn();
-    write(settings, &turn, change)
+/// The write of a change that proved nothing. Whether it needs a proof is decided again in the
+/// turn of the write, over the value it replaces.
+fn plain(change: Change) -> impl FnOnce(&Settings) -> Plain + Send + 'static {
+    move |settings| {
+        let turn = settings.lock_turn();
+        match change.proof(&settings.lock().get()) {
+            Proof::Needed => Plain::NeedsProof,
+            Proof::NotNeeded => Plain::Ended(write(settings, &turn, change)),
+        }
+    }
 }
 
 /// The proof is checked once the turn is taken, so nothing the write waits for comes in between.
@@ -222,13 +246,13 @@ fn write_proven(settings: &Settings, change: Change, claim: &Claim) -> Outcome {
 
 /// Stores the one value of `change`.
 fn write(settings: &Settings, turn: &LockTurn<'_>, change: Change) -> Outcome {
-    let off = settings.lock().get().state() == LockState::Disabled;
+    if !change.applies(&settings.lock().get()) {
+        return Err(ChangeError::Ignored);
+    }
     match change {
         Change::Lock(LockMode::Enabled) => saved(turn.set_mode(LockMode::Enabled)),
         Change::Lock(LockMode::Disabled) => saved(switch_off(settings, turn)),
         Change::Credential(credential) => saved(turn.set_device_credential(credential)),
-        // A lock that is off has no grace period to choose.
-        Change::Grace(_) if off => Err(ChangeError::Ignored),
         Change::Grace(grace) => saved(turn.set_grace_seconds(grace.seconds())),
     }
 }

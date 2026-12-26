@@ -32,7 +32,7 @@ fn nothing_waits_for_a_write_to_the_secret_store() {
         drop(
             rig.lock
                 .open_page()
-                .change(Change::Grace(Grace::FiveMinutes)),
+                .change(Change::Grace(Grace::ThirtySeconds)),
         );
         waiting.recv_timeout(LIMIT).expect("the write waits");
         let (done, finished) = mpsc::channel();

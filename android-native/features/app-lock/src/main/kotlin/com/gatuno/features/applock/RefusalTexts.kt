@@ -17,16 +17,21 @@ internal val RefusedChange.message: Int?
             is AppLockChangeException.LockedOut -> R.string.app_lock_app_lock_error_locked_out
             is AppLockChangeException.NoScreenLock -> R.string.app_lock_app_lock_error_no_credentials
             is AppLockChangeException.NoBiometricsEnrolled ->
-                forFallback(R.string.app_lock_app_lock_fallback_needs_biometric)
-            is AppLockChangeException.NoSensor -> forFallback(R.string.app_lock_app_lock_fallback_no_sensor)
+                orFallback(R.string.app_lock_app_lock_fallback_needs_biometric)
+            is AppLockChangeException.NoSensor -> orFallback(R.string.app_lock_app_lock_fallback_no_sensor)
             is AppLockChangeException.Unavailable -> R.string.app_lock_app_lock_error_unavailable
             is AppLockChangeException.NotProved -> R.string.app_lock_app_lock_error_failed
             is AppLockChangeException.NotSaved, is AppLockChangeException.Shared ->
                 R.string.app_lock_app_lock_error_save
         }
 
-/** With the fallback off, the way out of a missing biometric for the lock is the switch below it. */
+/** The way out of a missing biometric is the fallback switch: under the lock, over the grace period. */
 @StringRes
-private fun RefusedChange.forFallback(
-    @StringRes text: Int,
-): Int = if (setting == LockSetting.Fallback) text else R.string.app_lock_app_lock_enable_needs_biometric
+private fun RefusedChange.orFallback(
+    @StringRes ofFallback: Int,
+): Int =
+    when (setting) {
+        LockSetting.Lock -> R.string.app_lock_app_lock_enable_needs_biometric
+        LockSetting.Fallback -> ofFallback
+        LockSetting.Grace -> R.string.app_lock_page_grace_needs_biometric
+    }

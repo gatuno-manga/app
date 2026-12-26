@@ -10,11 +10,12 @@
 //!   one the user has just opened, and it does not cover the open app: it locks at the next
 //!   return after the grace period.
 //! - Turning the fallback off asks for a biometric alone, so a device where none works keeps it.
-//!   Turning it on asks for nothing, as in v0.4.1: it is the way out for a person whose biometric
-//!   stopped working while the app is open. It gives away nothing, because whoever knows the
-//!   screen lock can enrol a biometric in the system settings.
-//! - The grace period is stored with no prompt, only while the lock is on. The lock state machine
-//!   reads it when the app returns, so a new one holds from the next return on.
+//!   Turning it on asks for a biometric or the screen lock: it makes the lock weaker, and it is
+//!   the way out for a person whose biometric is gone, broken or locked out while the app is open.
+//! - A shorter grace period is stored with no prompt. A longer one makes the lock weaker, so it
+//!   asks for what unlocks the app now, and so does any choice while the stored one cannot be
+//!   read. There is one only while the lock is on. The lock state machine reads it when the app
+//!   returns, so a new one holds from the next return on.
 //! - One change that needs a proof is under way at a time, whichever page asked. Its prompt is its
 //!   own, never one somebody opened for the cover, and the proof counts only while the same page
 //!   shows, for the same user, with no time in the background since the tap.

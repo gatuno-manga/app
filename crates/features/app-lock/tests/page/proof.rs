@@ -11,6 +11,7 @@ use super::rig::{ANA, BIOMETRIC_ONLY, LOCK_OFF, LOCK_ON, LOCKED, OPEN, Rig, run}
 const OTHER: &str = "223e4567-e89b-12d3-a456-426614174000";
 const NO_FALLBACK: Change = Change::Credential(DeviceCredential::Denied);
 const AT_ONCE: Change = Change::Grace(Grace::Immediately);
+const LONGER: Change = Change::Grace(Grace::FifteenMinutes);
 const FALLBACK: Change = Change::Credential(DeviceCredential::Allowed);
 
 const REFUSALS: [(PromptOutcome, ChangeError); 8] = [
@@ -55,12 +56,82 @@ fn the_switch_asks_for_what_unlocks_the_app() {
 }
 
 #[test]
-fn turning_the_fallback_off_asks_for_a_biometric_and_turning_it_on_for_nothing() {
+fn turning_the_fallback_off_asks_for_a_biometric_and_turning_it_on_takes_the_screen_lock_too() {
     for values in [LOCKED, OPEN] {
         let asked = run(prompts_for(values, NO_FALLBACK));
         assert_eq!(asked, [CredentialFallback::Denied]);
     }
-    assert_eq!(run(prompts_for(BIOMETRIC_ONLY, FALLBACK)), []);
+    let asked = run(prompts_for(BIOMETRIC_ONLY, FALLBACK));
+    assert_eq!(asked, [CredentialFallback::Allowed]);
+}
+
+fn with_grace(seconds: u32, values: LockValues) -> LockValues {
+    LockValues {
+        grace_seconds: seconds,
+        ..values
+    }
+}
+
+/// A longer time away before the lock makes it weaker, a shorter one does not.
+#[test]
+fn only_a_longer_grace_period_asks_and_for_what_unlocks_the_app() {
+    let five = Change::Grace(Grace::FiveMinutes);
+    let longer = [
+        (60, LOCKED, CredentialFallback::Allowed),
+        (0, BIOMETRIC_ONLY, CredentialFallback::Denied),
+        (90, LOCKED, CredentialFallback::Allowed),
+    ];
+    for (seconds, values, accepted) in longer {
+        let asked = run(prompts_for(with_grace(seconds, values), five));
+        assert_eq!(asked, [accepted], "from {seconds}");
+    }
+    for seconds in [300, 301, 900] {
+        let asked = run(prompts_for(with_grace(seconds, LOCKED), five));
+        assert_eq!(asked, [], "from {seconds}");
+    }
+}
+
+/// With a biometric that is gone, the screen lock turns the fallback on, and the rest follows.
+#[test]
+fn a_biometric_only_lock_whose_biometric_is_gone_has_a_way_out() {
+    run(async {
+        let rig = Rig::with(BIOMETRIC_ONLY);
+        let page = rig.lock.open_page();
+        rig.port.answer(PromptOutcome::NoBiometricsEnrolled);
+        let off = page.change(Change::Lock(LOCK_OFF)).await;
+        assert_eq!(off, Err(ChangeError::NoBiometricsEnrolled));
+        rig.port.answer(PromptOutcome::Success);
+        page.change(FALLBACK).await.expect("by the screen lock");
+        rig.port.answer(PromptOutcome::Success);
+        page.change(Change::Lock(LOCK_OFF)).await.expect("off");
+        let asked = [
+            CredentialFallback::Denied,
+            CredentialFallback::Allowed,
+            CredentialFallback::Allowed,
+        ];
+        assert_eq!(rig.port.calls(), asked);
+        assert_eq!(rig.stored().mode, ProtectedRead::Value(LOCK_OFF));
+    });
+}
+
+/// Two taps with no proof used to weaken the lock: the fallback on, then the longest grace period.
+#[test]
+fn taps_without_a_proof_leave_the_lock_as_strong_as_it_was() {
+    run(async {
+        let rig = Rig::with(BIOMETRIC_ONLY);
+        let before = rig.values();
+        let page = rig.lock.open_page();
+        rig.port.answer(PromptOutcome::Cancelled);
+        page.change(FALLBACK).await.expect_err("dismissed");
+        rig.port.answer(PromptOutcome::Cancelled);
+        page.change(LONGER).await.expect_err("dismissed");
+        rig.port.answer(PromptOutcome::Cancelled);
+        let off = page.change(Change::Lock(LOCK_OFF)).await;
+        off.expect_err("dismissed");
+        let last = rig.port.calls().pop();
+        assert_eq!(last, Some(CredentialFallback::Denied), "still a biometric");
+        assert_eq!((rig.values(), rig.stored()), (before, before));
+    });
 }
 
 async fn refused(
@@ -82,6 +153,8 @@ fn only_a_success_writes() {
         run(refused((OPEN, Change::Lock(LOCK_ON)), outcome, error));
         run(refused((LOCKED, Change::Lock(LOCK_OFF)), outcome, error));
         run(refused((LOCKED, NO_FALLBACK), outcome, error));
+        run(refused((BIOMETRIC_ONLY, FALLBACK), outcome, error));
+        run(refused((LOCKED, LONGER), outcome, error));
     }
 }
 

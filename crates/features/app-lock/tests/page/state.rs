@@ -71,6 +71,7 @@ fn a_closed_page_leaves_the_other_one_working() {
         let rig = Rig::with(BIOMETRIC_ONLY);
         let (page, other) = (rig.lock.open_page(), rig.lock.open_page());
         page.close();
+        rig.port.answer(PromptOutcome::Success);
         let allow = Change::Credential(DeviceCredential::Allowed);
         other.change(allow).await.expect("allowed");
         let allowed = |state: &State| state.credential == DeviceCredential::Allowed;

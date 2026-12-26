@@ -55,7 +55,10 @@ internal class AppLockViewModel(
     /** Asks for the screen lock to be accepted or not (`LOCK-C5`). */
     fun allow(credential: DeviceCredential) = change(LockSetting.Fallback) { it.setDeviceCredential(credential) }
 
-    /** Stores the grace period (`LOCK-C3`). The one shown is sent too: an earlier tap can be on its way. */
+    /**
+     * Asks for the grace period (`LOCK-C3`). The core proves the user before a longer one. The one shown
+     * is sent too: an earlier tap can be on its way.
+     */
     fun choose(grace: AppLockGrace) = change(LockSetting.Grace) { it.setGrace(grace) }
 
     /** The page is not shown any more: a prompt it asked for changes nothing then. */
@@ -72,10 +75,14 @@ internal class AppLockViewModel(
         ask: suspend (AppLockPage) -> Unit,
     ) = page.command {
         val number = ++changes
+        val graceBefore = lastGrace
         if (setting == LockSetting.Grace) lastGrace = number
         untold.value = null
         try {
             ask(it)
+        } catch (_: AppLockChangeException.Ignored) {
+            // It replaces nothing: the choice before it still has its prompt.
+            if (lastGrace == number) lastGrace = graceBefore
         } catch (reason: AppLockChangeException) {
             refuse(RefusedChange(setting, reason, number))
         }

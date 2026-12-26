@@ -130,7 +130,7 @@ impl AppLockPage {
     }
 
     /// Says whether the screen lock may stand in for a biometric (`LOCK-C5`). Turning it off
-    /// asks for a biometric first.
+    /// asks for a biometric first, and turning it on for a biometric or the screen lock.
     ///
     /// # Errors
     ///
@@ -143,7 +143,7 @@ impl AppLockPage {
         self.gate.run(asked).await
     }
 
-    /// Stores the grace period, with no prompt (`LOCK-C3`).
+    /// Stores the grace period (`LOCK-C3`). A longer one than the stored one asks for a proof first.
     ///
     /// # Errors
     ///
