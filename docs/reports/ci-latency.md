@@ -75,6 +75,49 @@ Nix, -2 to -6 min per job from Rust, so a PR in roughly 8 to 10 minutes.
 - #793: the key uses the runner's rustc (`RUSTUP_TOOLCHAIN=stable`), not the pinned one; cargo fingerprints keep
   results correct, only reuse is affected. Lower debug info changes no checked behaviour.
 
+## Tool setup of the native jobs (#906)
+
+Seconds from the start of the first `nix develop` to the first line of its recipe. Before: the median
+(min..max) of five green pull request runs of 2026-12-26 (51871651566, 51873276032, 51876563851,
+51877986646, 51879822961). After: the two attempts of run 51888815023, on the same commit.
+
+| Job | Shell | Setup before | Setup after | Whole job before | Whole job after |
+| --- | --- | --- | --- | --- | --- |
+| `native-check-rust-static` | `ci-native-rust-static` | 264 (233..307) | 43, 51 | 360 | 143, 167 |
+| `native-check-rust-test` | `ci-native-rust-test` | 297 (237..346) | 25, 24 | 615 | 375, failed |
+| `native-check-kotlin-lint` | `ci-native-kotlin-lint` | 329 (224..335) | 27, 18 | 525 | 164, 171 |
+| `native-check-kotlin-test` | `ci-native-android` | 280 (254..332) | 61, 57 | 899 | 747, 633 |
+| `native-build` | `ci-native-android` | 229 (226..338) | 62, 47 | 637 | 581, 606 |
+| `native-instrumented` | `ci-native-emulator` | 353 (291..367) | 120, 101 | 1028 | 920, 1014 |
+
+The failure is one test of `gatuno-browse` that ran out of time waiting for a state
+(`a_page_asked_for_before_the_client_knows_is_cut_and_the_list_goes_on_later`); the same commit passed in
+the first attempt. The whole-job times also move with the runner and the caches.
+
+What the setup did in every job, whether it used the result or not (sizes unpacked):
+
+| Part | Cost in a run | Now |
+| --- | --- | --- |
+| `tools` 0.5.0 (`arch-lint`, `clap`, ... compiled, then its tests) | until 3.5 minutes after it started; the last to finish in most jobs | only in rust-static, as the binary of the same release; nixpkgs does not have it |
+| NDK 29 (747 MB archive, 2.5 GB) | 1 to 3 minutes: written twice, binaries patched up to three times, 2.5 GB hashed | unpacked once without editor, debugger and profiler tools (1.5 GB); not in rust-test and kotlin-lint |
+| 32-bit ncurses 5, compiled for the build-tools | 1 to 1.5 minutes; it hid behind the two above | gone: no binary of build-tools 36 links to it |
+| JDK 21 (596 MB, for `ndk-build`), JDK 8 (200 MB) and `androidsdk-tools` (177 MB) | download and patching | gone |
+| build-tools 35 and 37, platform 35 in the build SDK, CMake 4.1 | 158, 163, 105 and 78 MB | gone: Gradle uses build-tools 36.0.0 and platform 36 only |
+| Rust 1.98.1 (rustc 409 MB, std 161 MB, two Android std of 147 MB) | about 25 seconds | the same; rust-test has no Android std |
+| emulator (939 MB), system image (3.8 GB, 1.7 GB archive) | about 100 seconds, in parallel | the same, only in `native-instrumented` |
+
+Closure of a shell (`nix path-info -Sh`): `ci-native` 6.4 to 4.4 GiB, `ci-native-emulator` 11.5 to 7.5 GiB;
+rust-static 3.0, rust-test 1.3, kotlin-lint 1.4, android 4.2 GiB. Downloaded from cache.nixos.org on an empty
+store (`nix build --dry-run --store <empty>`): `ci-native` was 2.1 GiB; the job shells take 0.2 GiB (Rust) and
+0.7 GiB (Android), the emulator one 2.4 instead of 3.8 GiB.
+
+What is left is about 17 seconds to fetch and evaluate the flake inputs, then the NDK, and for the emulator
+its image. An image or a cache was measured on a developer machine only, as `tar | zstd -3` of the closure:
+the four shells without the emulator are 1.7 GB together (1.6 GB for `ci-native-android` alone, unpacked in 9
+seconds on 32 cores), the emulator shell 3.1 GB. Against a setup of 20 to 60 seconds, a pull of 1.6 GB can
+save little. #791 as written is not worth finishing; if the setup matters again, the emulator shell is the
+only one with more than a minute to win.
+
 ## Proposals not implemented (issue #802)
 
 1. Save the Gradle cache only on main under one key per hash (frees ~8 GB of quota).
