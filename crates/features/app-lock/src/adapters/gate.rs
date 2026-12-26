@@ -20,7 +20,11 @@ impl GateProver {
     }
 
     async fn ask(&self, credential: DeviceCredential) -> ProofOutcome {
-        proof_of(self.device.request_prompt(fallback_of(credential)).await)
+        proof_of(
+            self.device
+                .request_new_prompt(fallback_of(credential))
+                .await,
+        )
     }
 }
 

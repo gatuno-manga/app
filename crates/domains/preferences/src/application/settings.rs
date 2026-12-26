@@ -1,7 +1,7 @@
 //! The settings object: typed watchable values over the settings file, and the protected lock
 //! values over the secret store.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::document::Document;
 use super::setting::Setting;
@@ -108,6 +108,9 @@ pub struct Settings {
     downloads: Setting<DownloadRules>,
     reader: Setting<ReaderValues>,
     lock: Setting<LockSnapshot>,
+    /// Held from a write or a read of the protected values to the publishing of what was read, so
+    /// a read that began before a write never publishes the old values over the new ones.
+    protected_turn: Mutex<()>,
 }
 
 impl Settings {
@@ -126,6 +129,7 @@ impl Settings {
             downloads: Setting::new(store.document.download_rules()),
             reader: Setting::new(store.document.reader()),
             lock: Setting::new(lock),
+            protected_turn: Mutex::new(()),
             document: Mutex::new(store),
             file,
             protected,
@@ -334,9 +338,31 @@ impl Settings {
     /// Reads the three protected values again and publishes them. A value that was unreadable
     /// for now is asked again; nothing is rewritten or deleted.
     pub fn refresh_lock(&self) -> LockSnapshot {
+        let _turn = self.take_protected_turn();
+        self.publish_lock()
+    }
+
+    pub(super) fn take_protected_turn(&self) -> MutexGuard<'_, ()> {
+        let turn = self.protected_turn.lock();
+        turn.unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Reads and publishes, for a caller that holds the turn.
+    fn publish_lock(&self) -> LockSnapshot {
         let snapshot = read_lock(self.protected.as_ref());
         self.lock.publish(snapshot);
         snapshot
+    }
+
+    /// Stores and publishes, for a caller that holds the turn.
+    pub(super) fn write_in_turn(
+        &self,
+        key: ProtectedKey,
+        text: &str,
+    ) -> Result<(), PreferencesError> {
+        self.protected.write(key, text)?;
+        self.publish_lock();
+        Ok(())
     }
 
     /// Stores the lock switch.
@@ -344,10 +370,7 @@ impl Settings {
     /// # Errors
     /// [`PreferencesError`] when the protected store failed; the previous value stays.
     pub fn set_lock_mode(&self, mode: LockMode) -> Result<(), PreferencesError> {
-        self.protected
-            .write(ProtectedKey::LockMode, mode.as_wire())?;
-        self.refresh_lock();
-        Ok(())
+        self.lock_turn().set_mode(mode)
     }
 
     /// Stores the grace period in whole seconds.
@@ -355,10 +378,7 @@ impl Settings {
     /// # Errors
     /// [`PreferencesError`] when the protected store failed; the previous value stays.
     pub fn set_grace_seconds(&self, seconds: u32) -> Result<(), PreferencesError> {
-        self.protected
-            .write(ProtectedKey::GraceSeconds, &seconds.to_string())?;
-        self.refresh_lock();
-        Ok(())
+        self.lock_turn().set_grace_seconds(seconds)
     }
 
     /// Stores whether the device credential is allowed.
@@ -369,10 +389,7 @@ impl Settings {
         &self,
         credential: DeviceCredential,
     ) -> Result<(), PreferencesError> {
-        self.protected
-            .write(ProtectedKey::DeviceCredential, credential.as_wire())?;
-        self.refresh_lock();
-        Ok(())
+        self.lock_turn().set_device_credential(credential)
     }
 
     /// Replaces the three protected values with the values the caller gives, under a fresh key.
@@ -381,8 +398,13 @@ impl Settings {
     /// # Errors
     /// [`PreferencesError`] when the store failed; the call can be repeated with the same values.
     pub fn recover(&self, values: LockValues) -> Result<(), PreferencesError> {
+        self.lock_turn().recover(values)
+    }
+
+    /// Replaces the values and publishes, for a caller that holds the turn.
+    pub(super) fn recover_in_turn(&self, values: LockValues) -> Result<(), PreferencesError> {
         let written = self.write_all(values);
-        self.refresh_lock();
+        self.publish_lock();
         written
     }
 

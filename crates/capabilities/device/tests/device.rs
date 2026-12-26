@@ -1,5 +1,7 @@
 //! The device capability on the scripted fake port (#544).
 
+use std::error::Error;
+use std::future::Future;
 use std::sync::{Arc, Barrier};
 use std::thread;
 use std::time::Duration;
@@ -10,8 +12,19 @@ use gatuno_device::{
 };
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
+use tokio::time::timeout;
 
-use gatuno_testkit::{FakeBiometricPrompt, block_on};
+use gatuno_testkit::{FakeBiometricPrompt, PendingPrompt};
+
+/// Longer than any passing test takes. A gate that never answers fails the test and does not
+/// hang the run.
+const LIMIT: Duration = Duration::from_secs(20);
+
+/// Runs `test` in time.
+fn block_on<T>(test: impl Future<Output = T>) -> Result<T, Box<dyn Error>> {
+    let timed = async { timeout(LIMIT, test).await };
+    Ok(gatuno_testkit::block_on(timed)??)
+}
 
 const ALLOWED: CredentialFallback = CredentialFallback::Allowed;
 const DENIED: CredentialFallback = CredentialFallback::Denied;
@@ -191,16 +204,24 @@ fn a_request_that_accepts_the_screen_lock_joins_a_biometric_only_prompt() {
     assert_eq!(port.calls(), vec![DENIED]);
 }
 
+/// Asks for a biometric, then lets the prompt of the other request pass.
+async fn ask_then_pass(device: &Device, open: PendingPrompt) -> PromptOutcome {
+    let outcome = device.request_prompt(DENIED).await;
+    open.release(PromptOutcome::Success);
+    outcome
+}
+
 #[test]
 fn a_biometric_only_request_in_the_instant_a_prompt_opens_is_busy() {
     let port = Arc::new(FakeBiometricPrompt::new());
-    port.answer(PromptOutcome::Success);
+    let open = port.pending();
     port.answer(PromptOutcome::Cancelled);
     let device = device_over(&port);
-    // Both run before the task of the prompt called the port.
+    // Neither waits for the prompt to show. It stays open until the second one was answered: its
+    // task runs on another thread and could end first.
     let (first, second, after) = block_on(async {
         let (first, second) =
-            tokio::join!(biased; device.request_prompt(ALLOWED), device.request_prompt(DENIED));
+            tokio::join!(biased; device.request_prompt(ALLOWED), ask_then_pass(&device, open));
         (first, second, device.request_prompt(DENIED).await)
     })
     .unwrap();
@@ -336,4 +357,99 @@ fn a_lifecycle_change_carries_the_time_the_shell_read() {
     let seen = block_on(watcher.changed()).unwrap().unwrap();
     assert_eq!(seen.state, AppState::Foreground);
     assert_eq!(seen.elapsed.since_boot(), Duration::from_millis(42));
+}
+
+/// Asks for a prompt of its own while the scripted one shows, then lets that one pass.
+async fn ask_alone_meanwhile(
+    device: &Device,
+    open: PendingPrompt,
+    fallback: CredentialFallback,
+) -> PromptOutcome {
+    until_showing(device).await;
+    let outcome = device.request_new_prompt(fallback).await;
+    open.release(PromptOutcome::Success);
+    outcome
+}
+
+async fn both_ask(
+    port: &FakeBiometricPrompt,
+    device: &Device,
+    fallback: CredentialFallback,
+) -> (PromptOutcome, PromptOutcome) {
+    let alone = ask_alone_meanwhile(device, port.pending(), fallback);
+    tokio::join!(device.request_prompt(fallback), alone)
+}
+
+/// A request for a prompt of its own never gets the outcome of another, even one that would
+/// answer it.
+#[test]
+fn a_prompt_of_its_own_joins_none() {
+    for fallback in [ALLOWED, DENIED] {
+        let port = Arc::new(FakeBiometricPrompt::new());
+        let device = device_over(&port);
+        let ended = block_on(both_ask(&port, &device, fallback)).unwrap();
+        assert_eq!(ended, (PromptOutcome::Success, PromptOutcome::Busy));
+        assert_eq!(port.calls(), [fallback]);
+    }
+}
+
+async fn join_and_pass(device: &Device, open: PendingPrompt) -> PromptOutcome {
+    until_showing(device).await;
+    let (outcome, ()) = tokio::join!(device.request_prompt(ALLOWED), pass(device, open));
+    outcome
+}
+
+async fn pass(device: &Device, open: PendingPrompt) {
+    until_joined(device, 1).await;
+    open.release(PromptOutcome::Success);
+}
+
+/// As the cover does when the app locks while the settings page waits for a proof.
+#[test]
+fn a_prompt_of_its_own_can_be_joined() {
+    let port = Arc::new(FakeBiometricPrompt::new());
+    let device = device_over(&port);
+    let open = port.pending();
+    let own = device.request_new_prompt(DENIED);
+    let both = async { tokio::join!(own, join_and_pass(&device, open)) };
+    let ended = block_on(both).unwrap();
+    assert_eq!(ended, (PromptOutcome::Success, PromptOutcome::Success));
+    assert_eq!(port.calls(), [DENIED]);
+}
+
+/// Waits until the port was called `count` times.
+async fn until_called(port: &FakeBiometricPrompt, count: usize) {
+    while port.calls().len() < count {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+/// A prompt that opens while the one before it ends must show: the page ignores every change
+/// while one shows (`LOCK-C15`).
+#[test]
+fn the_end_of_a_prompt_does_not_hide_the_next_one() {
+    let port = Arc::new(FakeBiometricPrompt::new());
+    let device = Arc::new(device_over(&port));
+    let first = port.pending();
+    let second = port.pending();
+    let held = device.hold_closing();
+    let shown = block_on(async {
+        let ending = ask(&device, ALLOWED);
+        first.release(PromptOutcome::Success);
+        held.reached.recv_timeout(LIMIT).unwrap();
+        // Asked for on a thread of its own: it may wait for the gate.
+        let handle = Handle::current();
+        let asking = Arc::clone(&device);
+        let next = thread::spawn(move || handle.block_on(asking.request_new_prompt(DENIED)));
+        // Time for a gate that is free too early to open the second prompt.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        held.release.send(()).unwrap();
+        ending.await.unwrap();
+        until_called(&port, 2).await;
+        let shown = device.prompt_showing().current();
+        second.release(PromptOutcome::Success);
+        assert_eq!(next.join().unwrap(), PromptOutcome::Success);
+        shown
+    });
+    assert_eq!(shown.unwrap(), PromptShowing::Showing);
 }

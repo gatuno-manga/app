@@ -22,6 +22,7 @@ use gatuno_store::{DATABASE_FILE, Migration, MigrationSet, Tier};
 use tempfile::TempDir;
 
 use super::{Started, Steps, start};
+use crate::app_lock::AppLockChangeError;
 use crate::init_error::InitError;
 use crate::settings::SettingsWriteError;
 
@@ -232,6 +233,27 @@ fn the_settings_hub_of_the_built_core_stores_through_the_gate() {
     assert_eq!(refused, Err(SettingsWriteError::Shared { code }));
     let settings = started.crates.domains.preferences.settings();
     assert_eq!(settings.theme().get(), Theme::Slate);
+}
+
+/// The page of the built core follows its device: the test starts in the background, where every
+/// change is ignored. A change asked for once the gate refuses is not made.
+#[test]
+fn the_app_lock_page_of_the_built_core_goes_through_the_gate() {
+    use gatuno_device::{AppState, ElapsedRealtime};
+    use gatuno_preferences::DeviceCredential;
+    let directory = TempDir::new().unwrap();
+    let started = start(config_under(&directory), &Steps::real()).unwrap();
+    let page = started.crates.features.app_lock.open_page().unwrap();
+    let allow = || page.set_device_credential(DeviceCredential::Allowed);
+    let away = started.runtime.block_on(allow());
+    assert_eq!(away, Err(AppLockChangeError::Ignored));
+    let device = &started.crates.capabilities.device;
+    device.set_lifecycle(AppState::Foreground, ElapsedRealtime::from_millis(1));
+    assert_eq!(started.runtime.block_on(allow()), Ok(()));
+    started.gate.refuse(ErrorCode::ChangingServer);
+    let code = ErrorCode::ChangingServer;
+    let refused = started.runtime.block_on(allow());
+    assert_eq!(refused, Err(AppLockChangeError::Shared { code }));
 }
 
 /// A bootstrap entry that answers values of its own, and a sign-out step that notes its input.
