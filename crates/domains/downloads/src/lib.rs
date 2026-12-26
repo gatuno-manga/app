@@ -31,7 +31,18 @@
 //! ends with a transport error is not complete. Nothing is decoded, so a `Content-Encoding`
 //! changes no count. A file that does not fit (less than 200 MB would remain free, or the disk is
 //! full) fails the chapter with `StorageFull` and no retry. There is no time limit on a file
-//! (`DOWN-G2`). With the server unreachable the chapters wait for the connection and planning
+//! (`DOWN-G2`).
+//!
+//! A file of 1 MiB or more ([`RESUMABLE`]) whose transfer is cut off, by a lost connection, the end
+//! of a run or a killed process, goes on from the bytes on the disk (#897). They are kept with the
+//! version they are of ([`Version`]: the address, a strong `ETag` or `Last-Modified`, the length),
+//! the rest is asked for with `If-Range`, and the answer is used only when it is exactly that
+//! rest of that version ([`Saved::judge`]); anything else gives a whole new file. A try that brings
+//! [`RESUMABLE`] more bytes than any before it gives the file its 3 tries anew. The saved bytes are
+//! the chapter's, as its files are: they go with its last record, and [`Downloads::reconcile`]
+//! deletes those no unfinished chapter wants.
+//!
+//! With the server unreachable the chapters wait for the connection and planning
 //! stops (`DOWN-O3`), and go on when `http` reports it reachable.
 //!
 //! The network rule of each book type (`DOWN-C13`) is read from `preferences` and the kind of
@@ -42,7 +53,7 @@
 //! stay.
 //!
 //! [`Engine::run`] runs under the scope of the session: [`Engine::cancel`] drops every transfer
-//! of a scope with its temporary file, and a write that comes after the session ended is
+//! of a scope, and a write that comes after the session ended is
 //! refused. [`Downloads::totals`] and [`Downloads::totals_of`] are the count and the size
 //! downloaded, overall and per book (`DOWN-C20`).
 //!
@@ -97,6 +108,11 @@ pub use application::{
     Intents, Outcome, Ports, QueuedFor, Reading, Reconciled, STALE_AFTER, WORKER_BUDGET, Watch,
     WholeBook,
 };
+pub use domain::{
+    Asked, Body, FetchFailure, Incoming, Limits, Link, MIN_FREE, Manifests, Network, Partial,
+    PlanFailure, Reach, ReachWatch, Resumed, ScopeWatch, Scopes, Sink, Source, WriteFailure,
+    has_room, is_complete, needed,
+};
 pub use domain::{Availability, Damage, Downloaded, DownloadedFile, Opened, StoredManifests};
 pub use domain::{
     BATCH, Baseline, CutShort, Decision, Known, Ledger, Listed, Listing, ListingError, Listings,
@@ -105,15 +121,13 @@ pub use domain::{
 };
 pub use domain::{Bearer, Kinds, Policy, PolicyWatch, Terms, Verdict};
 pub use domain::{
-    Body, FetchFailure, Incoming, Limits, Link, MIN_FREE, Manifests, Network, Partial, PlanFailure,
-    Reach, ReachWatch, ScopeWatch, Scopes, Sink, Source, WriteFailure, has_room, is_complete,
-    needed,
+    ByteCount, Catalog, CatalogError, CatalogPage, Change, Completeness, DownloadError, Event,
+    Failure, FileKind, FileName, FileRecord, Files, Finished, Held, Integrity, InvalidFileName,
+    Owner, Place, PortFuture, Progress, Queued, Record, Records, Refused, Request, Selection,
+    State, StoreFailure, Summary, Tally, Totals, Waiting, Work, event, reconcile, request,
 };
 pub use domain::{
-    ByteCount, Catalog, CatalogError, CatalogPage, Change, Completeness, DownloadError, Event,
-    Failure, FileName, FileRecord, Files, Finished, Held, Integrity, InvalidFileName, Owner, Place,
-    PortFuture, Progress, Queued, Record, Records, Refused, Request, Selection, State,
-    StoreFailure, Summary, Tally, Totals, Waiting, Work, event, reconcile, request,
+    Coding, Head, Modified, Portion, RESUMABLE, Reply, Saved, Span, Validator, Version,
 };
 
 use std::path::PathBuf;

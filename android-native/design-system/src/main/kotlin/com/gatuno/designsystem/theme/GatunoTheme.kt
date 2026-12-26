@@ -50,8 +50,9 @@ internal fun resolveTheme(
 
 /**
  * The Gatuno theme: Material colours and typography from the generated tokens, plus
- * [LocalGatunoColors] for the colours Material has no role for. Icons and texts with no colour of
- * their own are drawn in `onBackground` until a `Surface` or a component sets another.
+ * [LocalGatunoColors] for the colours Material has no role for and the palette of the standard
+ * reading theme. Icons and texts with no colour of their own are drawn in `onBackground` until a
+ * `Surface` or a component sets another.
  */
 @Composable
 fun GatunoTheme(
@@ -60,7 +61,10 @@ fun GatunoTheme(
     content: @Composable () -> Unit,
 ) {
     val resolved = resolveTheme(choice, if (systemInDarkTheme) OsMode.Dark else OsMode.Light)
-    CompositionLocalProvider(LocalGatunoColors provides resolved.gatunoColors) {
+    CompositionLocalProvider(
+        LocalGatunoColors provides resolved.gatunoColors,
+        LocalStandardReaderPalette provides resolved.standardReaderPalette(),
+    ) {
         MaterialTheme(
             colorScheme = resolved.colorScheme,
             typography = GatunoTypography,

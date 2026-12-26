@@ -82,7 +82,21 @@ SET-G1 (#387, provisional until #543): Light `color/primary` is `#b65400` and Li
 **Background gradient (#387).** The paint style `Degradê/Fundo` draws `GatunoColors.backgroundGradient` with three variable-bound stops, `color/app-background` at 0, `color/app-background` at 55% and `color/secondary` at 100%, from right to left. The generator writes the three stops of every theme.
 
 ### Reader themes
-`Gatuno / Leitura (temas)` has four modes (Padrão, Sépia, Creme, Alto contraste) with `leitura/fundo`, `leitura/superficie`, `leitura/texto`, `leitura/texto-suave`, `leitura/acento`, `leitura/destaque`, `leitura/borda`. They apply only inside the reader (frame `882:910` uses Creme with the dyslexia preset). Code: `ReaderPalettes` (generated) holds one `ReaderPalette` per mode, Padrão included. The text reader applies the chosen palette to its own subtree through `ReaderThemeScope` (`features/reading/presentation/theme/`), which overrides `colorScheme.surface`, `onSurface`, `primary`, `outline` and the container roles; the image reader does not use it yet.
+`Gatuno / Leitura (temas)` has four modes (Padrão, Sépia, Creme, Alto contraste) with `leitura/fundo`, `leitura/superficie`, `leitura/texto`, `leitura/texto-suave`, `leitura/acento`, `leitura/destaque`, `leitura/borda`. They apply only inside the reader (frame `882:910` uses Creme with the dyslexia preset). **Padrão follows the app theme** (`READ-C17`, #847): the values of its Figma mode are only a drawing of the reader under Dark, and the app takes the colours of the current app theme instead:
+
+| Token | Padrão in the app |
+| --- | --- |
+| `leitura/fundo` | `color/app-background` |
+| `leitura/superficie` | `color/secondary` |
+| `leitura/texto` | `color/text` |
+| `leitura/texto-suave` | `color/text` at 70% (Figma has 62%, which fails 4.5:1 on Light) |
+| `leitura/acento` | `color/primary` |
+| `leitura/destaque` | `color/primary` at 12% |
+| `leitura/borda` | `color/border` |
+
+Text and soft text reach 4.5:1 on the background and the surface of the five app themes. The accent reaches 3:1, enough for icons and controls; as text on the background it is 4.3:1 in Light, the ratio of `color/primary` on every page of that theme.
+
+Code: `readingPalette(theme)` in `android-native/design-system` is the one source of the reader (`ReaderFrame`) and of the swatches (`ReadingThemePicker`). It takes Sépia, Creme and Alto contraste from `ReaderPalettes` (generated, one `ReaderPalette` per Figma mode) and Padrão from the enclosing `GatunoTheme`, also inside a reader of another theme; `ReaderPalettes.Padrao` is not drawn.
 
 ### Intentionally fixed colors
 Raw (unbound) solid paints in the mobile frames of page "04 · Telas Mobile (App)" that stay fixed on purpose, so a later check for unbound paints does not flag them again. Machine-readable list: `fixedColors` in `.impeccable/design.json`. As of issue #144 no other unbound solid paint was found in these frames.
@@ -145,7 +159,7 @@ Mobile frames are 390×844 with a bottom navigation bar, a top app bar per scree
 - **Native behaviour** (code, #172): system and predictive back, swipe back on iOS, re-tap pops to the tab root and then scrolls to the top, one stack per tab, safe areas and the gesture inset around the bar.
 - **Sizes.** The bottom bar is 80 dp tall (Material 3 navigation bar with labels), not counting the system gesture inset below it (its background extends under the inset, see "System bars, edge to edge and immersive reading"); the code bar is 48 dp without labels today. The top bar is 64 dp, and 120 dp with the search field of Livros (64 dp row plus a 56 dp row).
 - **Large font scales (#840).** Every size above, and every size in the frames, is the size at font scale 1.0; text is never cut at a larger one (checked up to 2.0). The frames draw 1.0 only.
-  - **Top bar.** 64 dp is a minimum: the row grows with its title (about 88 dp at 2.0), and the actions stay centred in it. A bar with the logo instead of a title stays 64 dp.
+  - **Top bar.** 64 dp is a minimum: the row grows with its title (about 88 dp at 2.0), and the actions stay centred in it. A bar with the logo instead of a title stays 64 dp. A title that does not fit on one line takes two, broken into lines of about the same length (#908, "Autenticação em dois fatores" in a 390 dp window), and the row grows with them (80 dp at 1.0). A title too long for two lines, or with a word wider than its room, as at 2.0, is drawn smaller, never below its size at 1.0 (`Título/3`, 20 dp). A title that fits one line keeps its size at every scale.
   - **Bottom bar and rail.** 80 dp holds a label at 2.0, so their heights do not change; the rail gets wider when a label needs it. In the bottom bar the tabs share the width, so a label wider than its tab ("Biblioteca" below about 350 dp at 2.0) is drawn smaller, never below its size at 1.0 (12 dp); the other labels keep theirs. Only a label that does not fit even then ends in an ellipsis. A screen reader always gets the whole label.
   - **Type badge of a book.** The cover keeps its size (70×100 dp in a list row), so the badge does not outgrow it: a kind that does not fit is drawn smaller, down to 6 dp, and never cut. In a list row that leaves the badge near its size at 1.0; the grid card has room for the larger text.
   - **Snackbar with an action (#880).** The action stays beside the message while the message keeps its words whole there, in three lines at most; otherwise it goes on a line of its own under the message, at the end. At 1.0 the action is always beside the messages of today, from a 320 dp window up.

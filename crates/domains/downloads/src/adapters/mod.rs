@@ -7,6 +7,7 @@ mod ledger;
 mod listing;
 mod manifests;
 mod network;
+mod partial;
 mod policy;
 mod session;
 mod signals;

@@ -13,8 +13,9 @@ use std::time::Duration;
 use gatuno_core::ChapterId;
 use gatuno_device::NetworkKind;
 use gatuno_downloads::{
-    Body, Drained, FetchFailure, Incoming, Limits, Link, Manifests, Network, PlanFailure,
-    PortFuture, Queued, Request, Selection, Source, State, Waiting, Watch, Work,
+    Asked, Body, ByteCount, Coding, Drained, FetchFailure, Head, Incoming, Limits, Link, Manifests,
+    Network, PlanFailure, PortFuture, Portion, Queued, Request, Selection, Source, Span, State,
+    Validator, Waiting, Watch, Work,
 };
 use gatuno_preferences::{BookType, DownloadNetwork};
 use gatuno_testkit::HttpMock;
@@ -48,7 +49,13 @@ impl Host {
             .map(|link| link.set(Link::Unreachable))
             .unwrap_or_default();
         let file = Incoming {
-            declared: None,
+            head: Head {
+                declared: None,
+                portion: Portion::Whole,
+                validator: None,
+                coding: Coding::Identity,
+                media: None,
+            },
             body: Box::new(Bytes(Some(vec![7]))),
         };
         let answers = self.answers.load(Ordering::SeqCst);
@@ -59,7 +66,7 @@ impl Host {
 impl Network for Host {
     fn open<'port>(
         &'port self,
-        _url: &'port str,
+        _asked: Asked<'port>,
         _receive: Duration,
     ) -> PortFuture<'port, Result<Incoming, FetchFailure>> {
         Box::pin(std::future::ready(self.answer()))
@@ -101,11 +108,17 @@ struct Parts {
 }
 
 fn parts_for(users: Option<Arc<Users>>) -> Parts {
+    let host = Arc::<Host>::default();
+    let parts = parts_over(users, host.clone());
+    Parts { host, ..parts }
+}
+
+fn parts_over(users: Option<Arc<Users>>, network: Arc<dyn Network>) -> Parts {
     let (host, server) = (Arc::<Host>::default(), Switch::new(Link::Reachable));
     let mut setup = Setup::on(&closed_port());
     setup.limits.host_pause_first = FIRST;
     setup.manifests = Some(Arc::new(OneImage));
-    setup.network = Some(host.clone());
+    setup.network = Some(network);
     setup.reach = Some(server.clone());
     setup.users = users;
     let rig = rig(setup);
@@ -164,6 +177,73 @@ fn a_host_that_stays_away_is_asked_after_a_pause_that_doubles() {
         host.answers.store(true, Ordering::SeqCst);
         assert_eq!(rig.drain().await, Ok(Drained::Idle));
         assert!(rig.is(1, State::Done));
+    });
+}
+
+/// A host that brings a part of a large file and is away for the next try, each time.
+#[derive(Debug, Default)]
+struct Slow {
+    asked: AtomicU32,
+}
+
+#[derive(Debug)]
+struct Part(Option<Vec<u8>>);
+
+impl Body for Part {
+    fn next(&mut self) -> PortFuture<'_, Result<Option<Vec<u8>>, FetchFailure>> {
+        let next = self.0.take().map(Some).ok_or(FetchFailure::TimedOut);
+        Box::pin(std::future::ready(next))
+    }
+}
+
+const TOTAL: u64 = 2_000_000;
+
+impl Slow {
+    fn answer(&self, saved: u64) -> Result<Incoming, FetchFailure> {
+        let turn = self.asked.fetch_add(1, Ordering::SeqCst);
+        let span = Span {
+            first: saved,
+            last: TOTAL - 1,
+            total: TOTAL,
+        };
+        let head = Head {
+            declared: Some(ByteCount::new(TOTAL.saturating_sub(saved))),
+            portion: match saved {
+                0 => Portion::Whole,
+                _ => Portion::Span(span),
+            },
+            validator: Some(Validator::Tag("\"one\"".to_owned())),
+            coding: Coding::Identity,
+            media: None,
+        };
+        let body = Box::new(Part(Some(vec![7; 1000])));
+        let answers = turn.is_multiple_of(2);
+        answers
+            .then_some(Incoming { head, body })
+            .ok_or(FetchFailure::Offline)
+    }
+}
+
+impl Network for Slow {
+    fn open<'port>(
+        &'port self,
+        asked: Asked<'port>,
+        _receive: Duration,
+    ) -> PortFuture<'port, Result<Incoming, FetchFailure>> {
+        let saved = asked.saved.map_or(0, |saved| saved.length.get());
+        Box::pin(std::future::ready(self.answer(saved)))
+    }
+}
+
+#[test]
+fn a_slow_host_that_brings_a_part_each_time_never_waits_longer() {
+    on_paused_time(async {
+        let slow = Arc::<Slow>::default();
+        let Parts { rig, .. } = parts_over(None, slow.clone());
+        let _following = rig.engine.follow();
+        rig.queue(&[1]).await;
+        paused_for(&rig, &[30, 30, 30]).await;
+        assert_eq!(slow.asked.load(Ordering::SeqCst), 6);
     });
 }
 
