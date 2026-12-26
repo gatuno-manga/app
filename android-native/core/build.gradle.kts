@@ -4,6 +4,9 @@ plugins {
 
 android {
     namespace = "com.gatuno.core"
+
+    // The test of the prompt texts reads the resources of this module.
+    testOptions.unitTests.isIncludeAndroidResources = true
 }
 
 dependencies {

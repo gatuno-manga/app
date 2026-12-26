@@ -102,6 +102,7 @@ pub enum PromptOutcome {
     Unavailable,
     Failed,
     NoUi,
+    Busy,
 }
 
 /// Whether the device credential may stand in for a biometric.

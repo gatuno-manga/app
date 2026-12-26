@@ -43,6 +43,28 @@ fn everything_that_reloads(rig: &Rig, screen: &Screen) {
     screen.retry();
 }
 
+/// An abort does not stop the step a task is in, and the task takes what it was told since.
+#[test]
+fn a_close_in_the_middle_of_a_step_of_the_load_ends_it_too() {
+    run(a_close_in_the_middle_of_a_step_of_the_load_ends_it_too_case());
+}
+
+async fn a_close_in_the_middle_of_a_step_of_the_load_ends_it_too_case() {
+    let (ports, controls) = scripted(Origin::Cache, None);
+    let screen = open(&ports);
+    started(&controls.script, 2).await;
+    let task = controls.script.brake();
+    controls.script.release(2);
+    task.arrived();
+    screen.close();
+    let state = screen.state();
+    screen.reload();
+    task.resume();
+    quiet().await;
+    assert_eq!(controls.script.started(), 2, "nothing reloads");
+    assert_eq!(screen.state(), state, "the state stays");
+}
+
 #[test]
 fn closing_ends_the_watches_and_a_dropped_object_closes() {
     run(closing_ends_the_watches_and_a_dropped_object_closes_case());

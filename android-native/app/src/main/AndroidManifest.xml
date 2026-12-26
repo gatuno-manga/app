@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
+    <!-- The app lock: the authentication sheet of the system (#430). -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
     <!-- The log export asks whether any app can receive the files before it opens the share
          sheet, so those apps must be visible to this one. -->
     <queries>

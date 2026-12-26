@@ -11,7 +11,7 @@ import java.io.File
  *
  * The check is on names, as the detekt rules are: it finds every Kotlin class or object under
  * `android-native/` that implements an interface of the record, and fails when a file of its
- * package names the accessor. So the `BiometricPrompt` shell of #430 is covered when it lands.
+ * package names the accessor. So the prompt shell of #430 is covered too.
  */
 class ConfigCallbacksTest {
     private fun androidNative(): File =
@@ -30,7 +30,7 @@ class ConfigCallbacksTest {
     @Test
     fun theImplementationsOfTheRecordsCallbacksAreFound() {
         assertEquals(
-            listOf("KeystoreSecretStore.kt", "NoUiBiometricPrompt.kt"),
+            listOf("KeystoreSecretStore.kt", "SystemBiometricPrompt.kt"),
             implementations().map { it.name }.sorted(),
         )
     }

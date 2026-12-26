@@ -87,14 +87,15 @@ fn not_checked() {
 
 /// Lets go what may, now and at each change. The server is asked about only once that is certain, so
 /// that the start of the process or a change of network does not start a chapter that cannot go on.
+/// What it answers then is read by the gate itself, which may run much later on its thread.
 async fn let_go(shared: &Arc<Shared>, mut causes: Causes) {
     let mut woke = Some(Woke::Other);
     while let Some(cause) = woke {
         lift(shared, &cause);
-        let server = shared.gear.reach.settled().await;
+        shared.gear.reach.settled().await;
         let gated_at = Instant::now();
         let held = Arc::clone(shared);
-        let gated = spawn_blocking(move || held.gate_held((server, gated_at))).await;
+        let gated = spawn_blocking(move || held.gate_held(gated_at)).await;
         gated.unwrap_or_else(|cause| tracing::error!(%cause, "the held chapters were not gated"));
         woke = causes.changed((shared, gated_at)).await;
     }

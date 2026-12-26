@@ -146,15 +146,20 @@ impl Leave {
 fn each_upload_has_its_own_id_and_the_state_says_which_ended() {
     real(async {
         let api = server().await;
+        let (answer, mut hold) = held(ResponseTemplate::new(403));
+        serve_upload(&api, (ANA, AVATAR), answer).await;
         let (_rig, screen) = showing_ana(&api).await;
-        let file = picked(b"not an image");
+        let file = picked(PNG);
         let first = file.start(&screen, AVATAR);
-        // Nothing has ended yet, whatever the status of an older state says.
+        // Nothing has ended while the server holds its answer.
+        hold.arrived().await;
         assert_eq!(screen.state().avatar_ended, None);
+        hold.open();
         let one = until(&screen, |state| state.avatar_ended == Some(first)).await;
         let second = file.start(&screen, AVATAR);
         assert!(second > first);
         let two = until(&screen, |state| state.avatar_ended == Some(second)).await;
+        assert_eq!(one.failure, Some(failed(AVATAR, FailureReason::Forbidden)));
         // The same failure twice: only the id makes the second state another one.
         assert_eq!(
             (one.failure, one.avatar_upload),

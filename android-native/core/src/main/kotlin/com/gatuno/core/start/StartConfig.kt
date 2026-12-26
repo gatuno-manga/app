@@ -4,7 +4,7 @@ import android.content.Context
 import android.provider.Settings
 import com.gatuno.core.config.DeviceIdCandidate
 import com.gatuno.core.config.StoragePaths
-import com.gatuno.core.device.NoUiBiometricPrompt
+import com.gatuno.core.device.SystemBiometricPrompt
 import com.gatuno.core.ffi.AppConfig
 import com.gatuno.core.ffi.StartValues
 import com.gatuno.core.secrets.KeystoreSecretStore
@@ -45,7 +45,7 @@ internal fun startConfig(
         logTrash = paths.logTrash,
         deviceIdCandidate = DeviceIdCandidate.from(androidId(context)),
         secretStore = KeystoreSecretStore(secretsDirectory(context)),
-        biometricPrompt = NoUiBiometricPrompt,
+        biometricPrompt = SystemBiometricPrompt(context),
         deviceStart = deviceStart,
     )
 }

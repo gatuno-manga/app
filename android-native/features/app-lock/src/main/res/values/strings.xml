@@ -15,13 +15,9 @@
     <string name="app_lock_app_lock_fallback_title">Allow device PIN, pattern or passcode</string>
     <string name="app_lock_app_lock_fallback_on_desc">Used when your fingerprint or face is unavailable. Turning this off can lock you out of Gatuno after a biometric lockout.</string>
     <string name="app_lock_app_lock_fallback_off_desc">If biometrics get locked out, Gatuno stays locked until the device allows them again.</string>
-    <string name="app_lock_app_lock_confirm_reason">Confirm it\'s you to change the app lock</string>
     <string name="app_lock_app_lock_fallback_needs_biometric">Enroll a fingerprint or face in the system settings before turning off the device PIN.</string>
     <string name="app_lock_app_lock_fallback_no_sensor">This device has no fingerprint or face sensor, so the device PIN must stay allowed.</string>
     <string name="app_lock_app_lock_enable_needs_biometric">Allow the device PIN below, or enroll a fingerprint or face in the system settings.</string>
-    <string name="app_lock_app_lock_prompt_hint">Use your fingerprint or face</string>
-    <string name="app_lock_app_lock_prompt_hint_with_credential">Use your fingerprint, face or device PIN</string>
-    <string name="app_lock_app_lock_prompt_reason">Unlock Gatuno</string>
     <string name="app_lock_app_lock_locked_title">Gatuno is locked</string>
     <string name="app_lock_app_lock_locked_desc">Use your fingerprint, face or device PIN to continue</string>
     <string name="app_lock_app_lock_locked_desc_biometric_only">Use your fingerprint or face to continue</string>
