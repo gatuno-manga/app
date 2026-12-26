@@ -10,7 +10,7 @@ import org.gradle.kotlin.dsl.register
 import java.io.File
 
 /** Probes the release bindings must not have. */
-private val PROBES = listOf("probePanic", "probeScreen", "probeDownloadBook", "probeSignIn", "probeAllowMobileData")
+private val PROBES = listOf("probePanic", "probeScreen", "probeDownloadBook", "probeSignIn", "probeAllowMobileData", "probeTurnLockOn")
 
 private const val VERIFIER_GROUP_MODULE = "org.rustls:rustls-platform-verifier"
 

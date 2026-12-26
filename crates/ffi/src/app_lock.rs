@@ -1,7 +1,7 @@
 //! `UniFFI` bindings of the `gatuno-app-lock` crate.
 //!
-//! Empty until the crate's own task fills it: records, objects and error mapping go here and
-//! in no other file.
+//! It exports no command yet: the settings page (#595) adds its object, records and error mapping
+//! here and in no other file. The crate's "prove the user" call is for that page's rules in Rust.
 
 use crate::gate::Gate;
 use crate::start::{Feature, Over};
@@ -15,10 +15,10 @@ pub struct AppLock {
 }
 
 impl Feature for AppLock {
-    /// Over nothing yet.
-    fn build(gate: Gate, _: &Over<'_>) -> Self {
+    /// Over the device, whose gate opens every prompt.
+    fn build(gate: Gate, over: &Over<'_>) -> Self {
         Self {
-            _inner: gatuno_app_lock::AppLock::build(),
+            _inner: gatuno_app_lock::AppLock::build(over.capabilities.device.inner()),
             _gate: gate,
         }
     }

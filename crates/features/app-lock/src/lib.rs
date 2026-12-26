@@ -1,29 +1,45 @@
 //! The app-lock feature crate.
 //!
+//! [`AppLock::prove_user`] is the one way this crate asks for a prompt: through the prompt gate
+//! of `device`, which the lock state machine of the app crate uses too. The crate holds no prompt
+//! and no "prompt open" value of its own.
+//!
 //! Other features never depend on this crate; `gatuno-ffi` wires it.
 
 pub mod adapters;
 pub mod application;
 pub mod domain;
 
+use std::sync::Arc;
+
+use gatuno_device::Device;
+
+use crate::adapters::GateProver;
+use crate::application::ProveUser;
+use crate::domain::{DeviceCredential, ProofOutcome};
+
 /// The app-lock feature object, built once by `gatuno-ffi` in tier order.
 #[derive(Debug)]
-pub struct AppLock {}
-
-impl AppLock {
-    /// Builds the object. It takes no input until the crate's own task gives it some.
-    #[must_use]
-    pub const fn build() -> Self {
-        Self {}
-    }
+pub struct AppLock {
+    prove_user: ProveUser,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::AppLock;
+impl AppLock {
+    /// Builds the object over `device`, whose gate opens every prompt of the app.
+    #[must_use]
+    pub fn build(device: Arc<Device>) -> Self {
+        Self {
+            prove_user: ProveUser::new(Arc::new(GateProver::new(device))),
+        }
+    }
 
-    #[test]
-    fn build_returns_the_stub() {
-        assert_eq!(format!("{:?}", AppLock::build()), "AppLock");
+    /// Asks the user to prove who they are. `credential` says whether the screen lock is
+    /// accepted in place of a biometric.
+    ///
+    /// While a prompt is open the gate opens no second one and answers with the outcome of the
+    /// open one, whatever `credential` says. So a caller that needs a biometric proof does not
+    /// ask while the "prompt showing" value of `device` says one shows (`LOCK-C15`).
+    pub async fn prove_user(&self, credential: DeviceCredential) -> ProofOutcome {
+        self.prove_user.run(credential).await
     }
 }

@@ -15,13 +15,9 @@
     <string name="app_lock_app_lock_fallback_title">Permitir PIN, padrão ou senha do aparelho</string>
     <string name="app_lock_app_lock_fallback_on_desc">Usado quando sua digital ou rosto não estiver disponível. Desativar isto pode deixar você sem acesso ao Gatuno após um bloqueio da biometria.</string>
     <string name="app_lock_app_lock_fallback_off_desc">Se a biometria for bloqueada, o Gatuno fica bloqueado até o aparelho liberá-la de novo.</string>
-    <string name="app_lock_app_lock_confirm_reason">Confirme que é você para alterar o bloqueio do app</string>
     <string name="app_lock_app_lock_fallback_needs_biometric">Cadastre uma digital ou rosto nos ajustes do sistema antes de desativar o PIN do aparelho.</string>
     <string name="app_lock_app_lock_fallback_no_sensor">Este aparelho não tem sensor de digital ou rosto, então o PIN do aparelho precisa continuar permitido.</string>
     <string name="app_lock_app_lock_enable_needs_biometric">Permita o PIN do aparelho abaixo ou cadastre uma digital ou rosto nos ajustes do sistema.</string>
-    <string name="app_lock_app_lock_prompt_hint">Use sua digital ou rosto</string>
-    <string name="app_lock_app_lock_prompt_hint_with_credential">Use sua digital, rosto ou PIN do aparelho</string>
-    <string name="app_lock_app_lock_prompt_reason">Desbloquear o Gatuno</string>
     <string name="app_lock_app_lock_locked_title">O Gatuno está bloqueado</string>
     <string name="app_lock_app_lock_locked_desc">Use sua digital, rosto ou PIN do aparelho para continuar</string>
     <string name="app_lock_app_lock_locked_desc_biometric_only">Use sua digital ou rosto para continuar</string>

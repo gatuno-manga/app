@@ -764,9 +764,19 @@ keeps an Activity: it asks the shell's one holder of the resumed Activity at
 call time and returns the outcome "no UI" when there is none (`ResumedActivityHolder`
 in `:core`, registered by the application class).
 
+The biometric prompt of the shell (#430, `SystemBiometricPrompt` in `:core`) is
+the framework's `BiometricPrompt`, with strong biometrics and, when the call
+allows it, the screen lock. The system draws the sheet in a window of its own,
+so the shell gives it the application context: no Activity is kept, and a
+rotation neither ends the sheet nor loses its answer. Each call ends with the
+first outcome that comes, and only an authentication the system reports is a
+success. The system ends the sheet when the user leaves the app. If it loses
+one without an answer, the call fails after the app had the focus for 30
+seconds, so the gate is never held for good.
+
 How the implementations reach Rust: the shell builds the implementation (the
-Keystore secret store; later the `BiometricPrompt` shell of #430) and puts it
-in the config record, and `ffi` wraps it in an adapter and hands the Rust trait
+Keystore secret store and the biometric prompt of the shell) and puts them
+in the config record, and `ffi` wraps each in an adapter and hands the Rust trait
 to the crate. An implementation never calls the `Core` accessor, because it can
 run while `Core` is still being built. The values `device` watches go the other
 way: the shell's `DeviceValues` (lifecycle from the started Activities with the

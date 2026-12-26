@@ -33,8 +33,9 @@ These APIs exist on every supported device, so none needs a version check.
 - **BiometricPrompt.** The framework `android.hardware.biometrics.BiometricPrompt`
   is present, with the `BiometricManager.Authenticators` constants
   (`BIOMETRIC_STRONG`, `DEVICE_CREDENTIAL`, API 30). The app lock (`app_lock`
-  feature) needs no legacy fingerprint path. `androidx.biometric` stays
-  optional.
+  feature) needs no legacy fingerprint path. The app uses the framework
+  prompt (#430): `androidx.biometric` adds nothing at this level, and its
+  prompt needs a `FragmentActivity`, which `MainActivity` is not.
 - **Photo picker.** The system picker (`ACTION_PICK_IMAGES`, or the
   `PickVisualMedia` contract) is native from API 33, so it needs no Play
   services backport. API 34 adds selected-photos access

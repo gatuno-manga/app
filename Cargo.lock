@@ -1165,6 +1165,10 @@ name = "gatuno-app-lock"
 version = "0.1.0"
 dependencies = [
  "gatuno-core",
+ "gatuno-device",
+ "gatuno-preferences",
+ "gatuno-testkit",
+ "tokio",
 ]
 
 [[package]]
