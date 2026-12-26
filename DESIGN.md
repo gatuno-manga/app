@@ -82,7 +82,21 @@ SET-G1 (#387, provisional until #543): Light `color/primary` is `#b65400` and Li
 **Background gradient (#387).** The paint style `Degradê/Fundo` draws `GatunoColors.backgroundGradient` with three variable-bound stops, `color/app-background` at 0, `color/app-background` at 55% and `color/secondary` at 100%, from right to left. The generator writes the three stops of every theme.
 
 ### Reader themes
-`Gatuno / Leitura (temas)` has four modes (Padrão, Sépia, Creme, Alto contraste) with `leitura/fundo`, `leitura/superficie`, `leitura/texto`, `leitura/texto-suave`, `leitura/acento`, `leitura/destaque`, `leitura/borda`. They apply only inside the reader (frame `882:910` uses Creme with the dyslexia preset). Code: `ReaderPalettes` (generated) holds one `ReaderPalette` per mode, Padrão included. The text reader applies the chosen palette to its own subtree through `ReaderThemeScope` (`features/reading/presentation/theme/`), which overrides `colorScheme.surface`, `onSurface`, `primary`, `outline` and the container roles; the image reader does not use it yet.
+`Gatuno / Leitura (temas)` has four modes (Padrão, Sépia, Creme, Alto contraste) with `leitura/fundo`, `leitura/superficie`, `leitura/texto`, `leitura/texto-suave`, `leitura/acento`, `leitura/destaque`, `leitura/borda`. They apply only inside the reader (frame `882:910` uses Creme with the dyslexia preset). **Padrão follows the app theme** (`READ-C17`, #847): the values of its Figma mode are only a drawing of the reader under Dark, and the app takes the colours of the current app theme instead:
+
+| Token | Padrão in the app |
+| --- | --- |
+| `leitura/fundo` | `color/app-background` |
+| `leitura/superficie` | `color/secondary` |
+| `leitura/texto` | `color/text` |
+| `leitura/texto-suave` | `color/text` at 70% (Figma has 62%, which fails 4.5:1 on Light) |
+| `leitura/acento` | `color/primary` |
+| `leitura/destaque` | `color/primary` at 12% |
+| `leitura/borda` | `color/border` |
+
+Text and soft text reach 4.5:1 on the background and the surface of the five app themes. The accent reaches 3:1, enough for icons and controls; as text on the background it is 4.3:1 in Light, the ratio of `color/primary` on every page of that theme.
+
+Code: `readingPalette(theme)` in `android-native/design-system` is the one source of the reader (`ReaderFrame`) and of the swatches (`ReadingThemePicker`). It takes Sépia, Creme and Alto contraste from `ReaderPalettes` (generated, one `ReaderPalette` per Figma mode) and Padrão from the enclosing `GatunoTheme`, also inside a reader of another theme; `ReaderPalettes.Padrao` is not drawn.
 
 ### Intentionally fixed colors
 Raw (unbound) solid paints in the mobile frames of page "04 · Telas Mobile (App)" that stay fixed on purpose, so a later check for unbound paints does not flag them again. Machine-readable list: `fixedColors` in `.impeccable/design.json`. As of issue #144 no other unbound solid paint was found in these frames.

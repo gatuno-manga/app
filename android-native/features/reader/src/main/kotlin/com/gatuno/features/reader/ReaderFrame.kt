@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,10 +30,11 @@ import com.gatuno.designsystem.components.atoms.LoadingIndicator
 import com.gatuno.designsystem.components.atoms.LoadingSize
 import com.gatuno.designsystem.components.molecules.ErrorView
 import com.gatuno.designsystem.components.molecules.OfflineEmptyView
+import com.gatuno.designsystem.components.molecules.reading.ReadingTheme
+import com.gatuno.designsystem.components.molecules.reading.readingPalette
 import com.gatuno.designsystem.error.errorMessage
 import com.gatuno.designsystem.theme.LocalGatunoColors
 import com.gatuno.designsystem.theme.ReaderPalette
-import com.gatuno.designsystem.theme.ReaderPalettes
 import com.gatuno.designsystem.theme.gatunoColors
 import com.gatuno.featureapi.window.SystemBarBackground
 
@@ -55,22 +57,29 @@ internal data class ReaderSlots(
     val document: @Composable (ReaderChapter) -> Unit = {},
 )
 
-/** The palette of a reader theme; the default one while the theme is not known yet. */
+/**
+ * The palette of a reader theme, the one its swatch shows. The standard theme is the default, also
+ * while the theme is not known yet, and has the colours of the app theme (`READ-C17`).
+ */
+@Composable
+@ReadOnlyComposable
 internal fun ReaderTheme?.palette(): ReaderPalette =
-    when (this) {
-        null, ReaderTheme.STANDARD -> ReaderPalettes.Padrao
-        ReaderTheme.SEPIA -> ReaderPalettes.Sepia
-        ReaderTheme.CREAM -> ReaderPalettes.Creme
-        ReaderTheme.HIGH_CONTRAST -> ReaderPalettes.AltoContraste
-    }
+    readingPalette(
+        when (this) {
+            null, ReaderTheme.STANDARD -> ReadingTheme.Standard
+            ReaderTheme.SEPIA -> ReadingTheme.Sepia
+            ReaderTheme.CREAM -> ReadingTheme.Cream
+            ReaderTheme.HIGH_CONTRAST -> ReadingTheme.HighContrast
+        },
+    )
 
 /**
  * The frame every reader shares (`READ-C2`, `READ-C3`, `READ-C4`, `READ-O2`, `READ-O3`): a
  * spinner while the chapter loads, the error view for a failure or a chapter the server has not
  * finished, the offline view, and, once loaded, the slot of the chapter's content type and
- * nothing else. It draws with the palette of [theme], so a change of the theme shows at once.
- * The icons of the system bars follow the same palette. The overlay bars are #583's and live in
- * the content.
+ * nothing else. It draws with the palette of [theme], so a change of the theme, or of the app
+ * theme under the standard one, shows at once. The icons of the system bars follow the same
+ * palette. The overlay bars are #583's and live in the content.
  */
 @Composable
 internal fun ReaderFrame(
