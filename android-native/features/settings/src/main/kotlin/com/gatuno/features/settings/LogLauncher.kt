@@ -5,12 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 
-/** Starts what hands the logs to another app (`SET-C14`). A test replaces it. */
+/** Starts the app that gets the logs or the link to the source (`SET-C14`). A test replaces it. */
 interface LogLauncher {
     /** Opens the share sheet over [share]; false when no app can receive it. */
     fun share(share: Intent): Boolean
 
-    /** Opens the app that shows the file of [view]; false when there is none. */
+    /** Opens the app that shows the file or the address of [view]; false when there is none. */
     fun open(view: Intent): Boolean
 }
 

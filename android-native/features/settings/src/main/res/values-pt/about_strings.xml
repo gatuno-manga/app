@@ -5,4 +5,15 @@
     <string name="settings_logs_failed">Não foi possível ler os logs. Tente novamente.</string>
     <string name="settings_logs_no_receiver">Nenhum aplicativo neste aparelho pode receber os logs.</string>
     <string name="settings_logs_no_viewer">Nenhum aplicativo neste aparelho pode abrir o arquivo de log.</string>
+    <string name="settings_about_version">Versão %1$s (%2$d)</string>
+    <string name="settings_licences_title">Licenças de código aberto</string>
+    <string name="settings_licences_desc">Bibliotecas usadas pelo app</string>
+    <string name="settings_licences_group_assets">Fontes e ícones</string>
+    <string name="settings_licences_group_android">Bibliotecas Android</string>
+    <string name="settings_licences_group_rust">Bibliotecas Rust</string>
+    <string name="settings_licences_bar">Licenças</string>
+    <string name="settings_licence_title">Licença</string>
+    <string name="settings_source_title">Código-fonte</string>
+    <string name="settings_source_no_browser">Nenhum aplicativo neste aparelho pode abrir o link.</string>
+    <string name="settings_logs_contents">O log contém o endereço do servidor e os IDs de livros e capítulos. Ele não identifica nenhuma conta.</string>
 </resources>
