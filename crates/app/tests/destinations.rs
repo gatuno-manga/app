@@ -99,6 +99,8 @@ fn authentication_and_app() -> Vec<Marks> {
 fn settings_and_requests() -> Vec<Marks> {
     vec![
         row(Destination::SettingsHub, Mounting::PushedInTab, Guard::Open),
+        detail(Destination::Appearance, Guard::Open),
+        detail(Destination::Reading, Guard::Open),
         detail(Destination::DownloadRules, Guard::Open),
         detail(Destination::AppLock, Guard::Open),
         detail(Destination::MfaSettings, Guard::SignedInOnly),
@@ -168,6 +170,8 @@ fn the_settings_pages_are_marked_as_details_of_the_hub() {
     assert_eq!(
         details,
         [
+            Destination::Appearance,
+            Destination::Reading,
             Destination::DownloadRules,
             Destination::AppLock,
             Destination::MfaSettings,

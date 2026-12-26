@@ -39,6 +39,8 @@ class FeatureEntryContractTest {
             Destination.SignUp(null),
             Destination.MfaChallenge(ReturnTarget.Profile),
             Destination.SettingsHub,
+            Destination.Appearance,
+            Destination.Reading,
             Destination.DownloadRules,
             Destination.AppLock,
             Destination.MfaSettings,
