@@ -121,26 +121,102 @@
           # import-from-derivation) and the native stack picks its own NDK.
           # Bump it together with the native stack's Gradle `ndkVersion` (#345).
           nativeNdkVersion = "29.0.14206865";
-          nativeAndroidComposition = pkgs.androidenv.composeAndroidPackages {
-            platformVersions = [
-              "35"
-              "36"
-            ];
-            # Keep in step with BUILD_TOOLS in android-native/build-logic/Sdk.kt: the
-            # store is read-only, so AGP cannot download another version.
-            buildToolsVersions = [
-              "35.0.0"
-              "36.0.0"
-            ];
+          nativeAndroidArgs = {
+            # Keep both in step with COMPILE_SDK and BUILD_TOOLS in
+            # android-native/build-logic/src/main/kotlin/Sdk.kt: the store is read-only,
+            # so AGP cannot download another version.
+            platformVersions = [ "36" ];
+            buildToolsVersions = [ "36.0.0" ];
+            # The obsolete `tools` package (monitor, old sdkmanager) brings a JDK 8.
+            toolsVersion = null;
             extraLicenses = androidLicenses;
-            includeNDK = true;
-            ndkVersions = [ nativeNdkVersion ];
             includeCmake = false;
             includeEmulator = false;
             includeSystemImages = false;
           };
-          nativeSdkRoot = "${nativeAndroidComposition.androidsdk}/libexec/android-sdk";
-          nativeNdkRoot = "${nativeSdkRoot}/ndk/${nativeNdkVersion}";
+          # nixpkgs gives the build-tools a 32-bit ncurses 5 that its binary cache lacks:
+          # every CI job compiled it for a minute and no binary of version 36 links to it.
+          # autoPatchelf fails the build if one ever does.
+          nativeAndroidenv =
+            (pkgs.extend (
+              _: prev: {
+                pkgsi686Linux = prev.pkgsi686Linux // {
+                  ncurses5 = null;
+                };
+              }
+            )).androidenv;
+          nativeAndroidSdk = (nativeAndroidenv.composeAndroidPackages nativeAndroidArgs).androidsdk;
+          nativeSdkRoot = "${nativeAndroidSdk}/libexec/android-sdk";
+
+          # The NDK, outside the SDK: cargo-ndk finds it through ANDROID_NDK_HOME and
+          # Gradle does not use it. The archive is the one nixpkgs pins. Its package is not
+          # used because it took 2 to 3 minutes of each CI job: it writes the tree twice,
+          # patches each binary up to three times and adds a JDK 21 for `ndk-build`.
+          nixpkgsNdk =
+            (pkgs.androidenv.composeAndroidPackages (
+              nativeAndroidArgs
+              // {
+                includeNDK = true;
+                ndkVersions = [ nativeNdkVersion ];
+              }
+            )).ndk-bundle;
+          nativeNdkRoot = pkgs.stdenvNoCC.mkDerivation {
+            pname = "android-ndk";
+            version = nativeNdkVersion;
+            inherit (nixpkgsNdk) src meta;
+            nativeBuildInputs = [
+              pkgs.unzip
+            ]
+            ++ pkgs.lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.autoPatchelfHook;
+            buildInputs = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+              pkgs.zlib
+              (pkgs.lib.getLib pkgs.stdenv.cc.cc)
+            ];
+            autoPatchelfIgnoreMissingDeps = [ "*" ];
+            dontUnpack = true;
+            # Left out, 1 GB of the 2.5: tools for editors, debugging and profiling, which no
+            # build runs. A build that needs one fails on the missing file: take it off the list.
+            installPhase = ''
+              mkdir $out
+              unzip -q $src -d $out -x \
+                '*/simpleperf/*' '*/shader-tools/*' '*/prebuilt/*/musl/*' '*/prebuilt/*/python3/*' \
+                '*/bin/clangd' '*/bin/clang-check' '*/bin/clang-scan-deps' '*/bin/clang-tidy' \
+                '*/bin/llvm-bolt' '*/bin/lldb*' '*/lib/liblldb*' '*/lib/libclang-cpp.*'
+              mv $out/*/* $out/
+              rmdir $out/android-ndk-*
+            ''
+            # The host tools only; the libraries for Android stay as they are.
+            + pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+              autoPatchelf --no-recurse $out/toolchains/llvm/prebuilt/linux-x86_64/{bin,lib}
+            '';
+            dontFixup = true;
+          };
+
+          # For the job that runs no Android build: the pinned toolchain without the
+          # standard libraries of the Android targets.
+          hostRustToolchain = rustToolchain.override { targets = [ ]; };
+
+          # `tools` for CI. Its flake package compiles it, and runs its tests, in every
+          # run (3.5 minutes); this is the binary of the same release, which
+          # .github/workflows/tools.yml already uses. A bump of the input fails here
+          # until the hash is updated. Other systems keep the flake package.
+          flakeTools = jaoppb-tools.packages.${system}.tools;
+          ciTools =
+            if system != "x86_64-linux" then
+              flakeTools
+            else
+              pkgs.stdenvNoCC.mkDerivation {
+                pname = "tools-bin";
+                inherit (flakeTools) version;
+                src = pkgs.fetchurl {
+                  url = "https://github.com/jaoppb/tools/releases/download/v${flakeTools.version}/tools-v${flakeTools.version}-x86_64-unknown-linux-gnu.tar.gz";
+                  hash = "sha256-6inBhOXnoCqnQPwLAgzTFfX/Lw9zEvnrMcHayHcqw7Y=";
+                };
+                sourceRoot = ".";
+                nativeBuildInputs = [ pkgs.autoPatchelfHook ];
+                buildInputs = [ (pkgs.lib.getLib pkgs.stdenv.cc.cc) ];
+                installPhase = "install -Dm755 tools $out/bin/tools";
+              };
 
           # Emulator and one system image, kept apart from the build SDK above:
           # nixpkgs adds an image per platform version, so reusing that
@@ -151,6 +227,11 @@
           emulatorAbi = if pkgs.stdenv.hostPlatform.isAarch64 then "arm64-v8a" else "x86_64";
           emulatorComposition = pkgs.androidenv.composeAndroidPackages {
             platformVersions = [ emulatorApi ];
+            # The build uses the other SDK: no build-tools, CMake or `tools` here
+            # (nixpkgs adds the latest of each by default).
+            buildToolsVersions = [ ];
+            toolsVersion = null;
+            includeCmake = false;
             includeEmulator = true;
             includeSystemImages = true;
             systemImageTypes = [ "google_apis" ];
@@ -176,9 +257,8 @@
             JAVA_HOME = jdk.home;
             ANDROID_HOME = androidSdkRoot;
             ANDROID_SDK_ROOT = androidSdkRoot;
-            # cargo-ndk reads this. It points into the native SDK on purpose, so the
-            # default shell holds two SDK roots; Flutter and Gradle keep the SDK
-            # above (`flutter build apk --debug` still builds with it set).
+            # cargo-ndk reads this: the NDK of the native stack. Flutter and Gradle keep
+            # the SDK above with its own (`flutter build apk --debug` still builds with it set).
             ANDROID_NDK_HOME = nativeNdkRoot;
           };
 
@@ -189,8 +269,10 @@
             packages = [ pkgs.flutter ];
           };
 
-          # Native stack CI shell: Rust toolchain, cargo-ndk, JDK 17 and its own
-          # Android SDK/NDK. No Flutter.
+          # Native stack shell: Rust toolchain, cargo-ndk, JDK 17 and its own Android
+          # SDK/NDK. No Flutter. It runs all of `just native-check`; the CI jobs use the
+          # `ci-native-*` shells below, each with what its recipes need, because a job
+          # sets its shell up from nothing (docs/reports/ci-latency.md).
           devShells.ci-native = pkgs.mkShell {
             packages = [
               rustToolchain
@@ -201,7 +283,7 @@
               # tool/check-no-android-process.sh
               pkgs.python3
               jdk
-              nativeAndroidComposition.androidsdk
+              nativeAndroidSdk
             ];
 
             JAVA_HOME = jdk.home;
@@ -210,13 +292,67 @@
             ANDROID_NDK_HOME = nativeNdkRoot;
           };
 
-          # `nix develop .#ci-native-emulator`: the `ci-native` packages and variables
+          # `just rust-check-static design-tokens`: clippy for Android needs the NDK, not
+          # the rest of the SDK.
+          devShells.ci-native-rust-static = pkgs.mkShell {
+            packages = [
+              rustToolchain
+              pkgs.cargo-ndk
+              pkgs.just
+              ciTools
+              pkgs.python3
+            ];
+
+            ANDROID_NDK_HOME = nativeNdkRoot;
+          };
+
+          # `just rust-check-test`: host tests only.
+          devShells.ci-native-rust-test = pkgs.mkShell {
+            packages = [
+              hostRustToolchain
+              pkgs.just
+              pkgs.python3
+            ];
+          };
+
+          # `just kotlin-lint` and `just licences-check`: Gradle without the Rust core.
+          devShells.ci-native-kotlin-lint = pkgs.mkShellNoCC {
+            packages = [
+              pkgs.just
+              pkgs.python3
+              jdk
+              nativeAndroidSdk
+            ];
+
+            JAVA_HOME = jdk.home;
+            ANDROID_HOME = nativeSdkRoot;
+            ANDROID_SDK_ROOT = nativeSdkRoot;
+          };
+
+          # The Gradle builds that compile the Rust core: `ci-native` without `tools`.
+          devShells.ci-native-android = pkgs.mkShell {
+            packages = [
+              rustToolchain
+              pkgs.cargo-ndk
+              pkgs.just
+              pkgs.python3
+              jdk
+              nativeAndroidSdk
+            ];
+
+            JAVA_HOME = jdk.home;
+            ANDROID_HOME = nativeSdkRoot;
+            ANDROID_SDK_ROOT = nativeSdkRoot;
+            ANDROID_NDK_HOME = nativeNdkRoot;
+          };
+
+          # `nix develop .#ci-native-emulator`: the `ci-native-android` packages and variables
           # plus the emulator variables, for `just avd`, `just emulator` and
           # `just native-instrumented` in CI. No Flutter, so it avoids the
           # import-from-derivation the `emulator` shell inherits from the default
           # shell. #527 renames it with the other CI names.
           devShells.ci-native-emulator = pkgs.mkShell {
-            inputsFrom = [ self.devShells.${system}.ci-native ];
+            inputsFrom = [ self.devShells.${system}.ci-native-android ];
             EMULATOR_SDK_ROOT = emulatorSdkRoot;
             EMULATOR_SYSTEM_IMAGE = "system-images;android-${emulatorApi};google_apis;${emulatorAbi}";
           };
