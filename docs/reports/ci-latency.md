@@ -146,7 +146,7 @@ last check is now `native-check-kotlin-test` (763 and 602 seconds). Two runs are
 a third between runs of the same commit.
 
 Why it is shorter: the Rust and Gradle build ran twice, in `native-build` and beside a running emulator;
-the old job built the test APKs of the twelve modules that have no instrumented test; and the emulator
+the old job built the test APKs of the thirteen modules that have no instrumented test; and the emulator
 booted before the build, not during it. The test APKs are 230 MB, 8 to 13 seconds to upload.
 
 ### What `:device-tests` waits for
@@ -166,7 +166,7 @@ The first two are 106 and 97 of about 350 seconds. Waits that may be longer than
 
 - The backoff of those two tests. `awaitWork` runs due works at once, but a work in backoff is not due. A
   shorter backoff in the debug build, set through `DownloadsProbe`, would save about a minute.
-- `SETTLE_MILLIS`, a fixed 3 seconds, runs 19 times in the suite: 57 seconds. It proves that something does
+- `SETTLE_MILLIS`, a fixed 3 seconds, runs 18 times in the suite: 54 seconds. It proves that something does
   *not* happen, so it can be shortened, not dropped.
 
 ## Proposals not implemented (issue #802)
