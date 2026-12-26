@@ -4,11 +4,11 @@
 
 use std::sync::Arc;
 
-use crate::application::page::{Next, Shown};
+use crate::application::page::{Next, Shown, Step};
 use crate::application::sealed::Sealed;
 use crate::domain::{
-    BackupCodes, Code, Confirmation, Failure, MfaFailure, MfaPhase, MfaSettingsState, SetupKey,
-    TotpStatus, Visit,
+    BackupCodes, Code, Confirmation, Failure, MfaActivity, MfaFailure, MfaPhase, MfaSettingsState,
+    SetupKey, TotpStatus, Visit,
 };
 
 const fn plain(state: MfaSettingsState) -> Next {
@@ -74,7 +74,16 @@ async fn known_after(
         return status(known).failed(failure);
     }
     let read = visit.status().await;
-    read.map_or_else(unavailable, |now| status(now).failed(failure))
+    read.map_or_else(unavailable, |now| status(now).failed(told(failure, now)))
+}
+
+/// What to say of `failure` over the status `now`. A second factor that was on for the server and
+/// is off since is no longer one turned on elsewhere: the set-up can be tried again.
+const fn told(failure: MfaFailure, now: TotpStatus) -> MfaFailure {
+    match (failure, now) {
+        (MfaFailure::AlreadyOn, TotpStatus::Disabled) => MfaFailure::Other(Failure::Rejected),
+        _ => failure,
+    }
 }
 
 /// Confirms the set-up on the page. The secret stays there after a failure, so another code can
@@ -132,11 +141,17 @@ pub(super) async fn disable(visit: Arc<dyn Visit>, asked: (TotpStatus, Sealed<Co
 
 /// Replaces the authenticator on a page that shows `known`: the second factor is turned off with
 /// the code, for the api starts no set-up while it is on, and a set-up starts. Nothing is started
-/// when it is still on.
-pub(super) async fn reconfigure(visit: Arc<dyn Visit>, asked: (TotpStatus, Sealed<Code>)) -> Next {
+/// when it is still on. The page says that it is off while the set-up starts.
+pub(super) async fn reconfigure(visit: Arc<dyn Visit>, asked: (TotpStatus, Sealed<Code>)) -> Step {
     if let Err(page) = turn_off(visit.as_ref(), asked).await {
-        return plain(page);
+        return Step::Done(plain(page));
     }
+    let off = status(TotpStatus::Disabled).doing(MfaActivity::StartingSetup);
+    Step::Then(off, Box::pin(begin_again(visit)))
+}
+
+/// Starts the set-up after a [`turn_off`].
+async fn begin_again(visit: Arc<dyn Visit>) -> Next {
     match visit.begin().await {
         Ok(key) => set_up(key),
         Err(failure) => plain(off_after(visit.as_ref(), failure).await),

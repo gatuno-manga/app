@@ -290,7 +290,12 @@ class MfaSettingsScreenTest {
         rule.waitForIdle()
 
         val text = stringRes(R.string.authentication_mfa_code_required)
-        rule.onNode(field(CODE_LABEL)).assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, text))
+        // The button took the focus with the tap; the field has it again.
+        rule
+            .onNode(
+                field(CODE_LABEL),
+            ).assertIsFocused()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, text))
         inDialog(CANCEL).performClick()
         rule.tap(action)
         rule.onNode(field(CODE_LABEL)).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Error))

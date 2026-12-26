@@ -441,6 +441,27 @@ fn a_reconfigure_turns_the_factor_off_and_then_sets_it_up() {
     });
 }
 
+/// The server does not answer the set-up yet.
+#[test]
+fn the_factor_shows_off_while_the_set_up_after_it_starts() {
+    run_paused(async {
+        let (_rig, mut script, page) = reconfiguring(turned_off()).await;
+        let asked = script.next().await;
+        assert_eq!(asked.request.url.path(), SETUP);
+        let starting = shows(FACTOR_OFF).doing(MfaActivity::StartingSetup);
+        assert_eq!(page.state(), starting);
+        assert_eq!(*page.watch().borrow(), starting);
+        // Still one thing at a time.
+        page.begin_setup();
+        page.reconfigure(CODE.to_owned());
+        settle().await;
+        script.assert_quiet();
+        asked.reply(201, &key());
+        settle().await;
+        assert_eq!(page.state(), shows(MfaPhase::Setup));
+    });
+}
+
 #[test]
 fn a_wrong_code_reconfigures_nothing_and_keeps_the_user() {
     let list = json!({"message": ["code must be longer"], "error": "x", "statusCode": 400});
@@ -561,15 +582,45 @@ fn a_set_up_refused_because_the_factor_is_on_reads_the_status() {
 }
 
 #[test]
-fn another_conflict_is_not_a_factor_that_is_on() {
+fn a_factor_that_went_off_again_is_not_told_as_on() {
     run_paused(async {
         let (_rig, mut script, page) = page(DISABLED).await;
         page.begin_setup();
-        reply(&mut script, SETUP, refused(409, "x")).await;
+        reply(&mut script, SETUP, already_on()).await;
         reply(&mut script, endpoint::MFA_STATUS, (200, status(&DISABLED))).await;
-        let unknown = shows(FACTOR_OFF).failed(other(Failure::Unexpected));
-        assert_eq!(page.state(), unknown);
+        let general = shows(FACTOR_OFF).failed(other(Failure::Rejected));
+        assert_eq!(page.state(), general);
     });
+}
+
+/// How a set-up refused with `answer` ends, with the second factor on.
+async fn set_up_refused(answer: (u16, Value)) -> Option<MfaFailure> {
+    let (_rig, mut script, page) = page(DISABLED).await;
+    page.begin_setup();
+    reply(&mut script, SETUP, answer).await;
+    reply(&mut script, endpoint::MFA_STATUS, (200, status(&ENABLED))).await;
+    page.state().failure
+}
+
+#[test]
+fn only_a_409_with_its_code_says_that_the_factor_is_on() {
+    let coded = |code: &str| {
+        let (status, mut body) = already_on();
+        body["code"] = json!(code);
+        (status, body)
+    };
+    let (_, own) = already_on();
+    let unexpected = other(Failure::Unexpected);
+    let cases = [
+        (coded("MFA_ALREADY_ENABLED"), MfaFailure::AlreadyOn),
+        (coded("REFRESH_IN_PROGRESS"), unexpected),
+        (refused(409, "x"), unexpected),
+        ((400, own.clone()), other(Failure::Rejected)),
+        ((201, own), unexpected),
+    ];
+    for (answer, wanted) in cases {
+        assert_eq!(run_paused(set_up_refused(answer)), Some(wanted));
+    }
 }
 
 #[test]
