@@ -88,10 +88,11 @@ runner user and fails when `/dev/kvm` is still not writable, runs the suite once
 logcat as artifacts when it fails. A criterion that names another API level is a run
 by hand, recorded in its pull request.
 
-Before the build, `just native-instrumented` (in CI and locally) waits for the device to use a
-validated Wi-Fi, which the download tests need. It switches the Wi-Fi off and on once, and after
-about a minute and a half it fails and lists the networks it found (`tool/await-wifi.sh`). In CI,
-re-run the job.
+Before the build, `just native-instrumented` (in CI and locally) waits for the device to have a
+validated Wi-Fi and validated mobile data, which the download tests need
+(`tool/await-networks.sh`). It recovers each once, the Wi-Fi by switching it off and on and the
+mobile data with airplane mode; about a minute and a half later it fails and lists the networks it
+found. In CI, re-run the job.
 
 ## Claude Code setup
 
