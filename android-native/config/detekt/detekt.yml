@@ -85,7 +85,9 @@ Compose:
     active: true
     # LocalImageLoader (#396): internal to :design-system, set only by ImagePathsProvider, so
     # that a screen test answers the images of the screen instead of the Rust core.
-    allowedCompositionLocals: LocalGatunoColors, LocalImageLoader
+    # LocalStandardReaderPalette (#847): internal to :design-system, set only by GatunoTheme. The
+    # reader replaces the Material colours, and its standard theme is still that of the app.
+    allowedCompositionLocals: LocalGatunoColors, LocalImageLoader, LocalStandardReaderPalette
   CompositionLocalNaming:
     active: true
   ContentEmitterReturningValues:
