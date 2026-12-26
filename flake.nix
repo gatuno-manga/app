@@ -121,11 +121,7 @@
           # import-from-derivation) and the native stack picks its own NDK.
           # Bump it together with the native stack's Gradle `ndkVersion` (#345).
           nativeNdkVersion = "29.0.14206865";
-          # nixpkgs puts a second JDK (21, 600 MB) on the PATH of the `ndk-build` wrapper.
-          # The build calls the NDK through cargo-ndk only, so an empty package takes its
-          # place; `ndk-build` itself still finds the JDK of the shell.
-          nativeAndroidenv = (pkgs.extend (_: _: { jdk_headless = pkgs.emptyDirectory; })).androidenv;
-          nativeSdkArgs = {
+          nativeAndroidArgs = {
             # Keep both in step with COMPILE_SDK and BUILD_TOOLS in
             # android-native/build-logic/src/main/kotlin/Sdk.kt: the store is read-only,
             # so AGP cannot download another version.
@@ -138,19 +134,52 @@
             includeEmulator = false;
             includeSystemImages = false;
           };
-          nativeAndroidComposition = nativeAndroidenv.composeAndroidPackages (
-            nativeSdkArgs
-            // {
-              includeNDK = true;
-              ndkVersions = [ nativeNdkVersion ];
-            }
-          );
-          nativeSdkRoot = "${nativeAndroidComposition.androidsdk}/libexec/android-sdk";
-          nativeNdkRoot = "${nativeSdkRoot}/ndk/${nativeNdkVersion}";
+          nativeAndroidSdk = (pkgs.androidenv.composeAndroidPackages nativeAndroidArgs).androidsdk;
+          nativeSdkRoot = "${nativeAndroidSdk}/libexec/android-sdk";
 
-          # The same SDK without the NDK, for the job that compiles no Rust for Android.
-          lintAndroidSdk = (nativeAndroidenv.composeAndroidPackages nativeSdkArgs).androidsdk;
-          lintSdkRoot = "${lintAndroidSdk}/libexec/android-sdk";
+          # The NDK, outside the SDK: cargo-ndk finds it through ANDROID_NDK_HOME and
+          # Gradle does not use it. The archive is the one nixpkgs pins. Its package is not
+          # used because it took 2 to 3 minutes of each CI job: it writes the tree twice,
+          # patches each binary up to three times and adds a JDK 21 for `ndk-build`.
+          nixpkgsNdk =
+            (pkgs.androidenv.composeAndroidPackages (
+              nativeAndroidArgs
+              // {
+                includeNDK = true;
+                ndkVersions = [ nativeNdkVersion ];
+              }
+            )).ndk-bundle;
+          nativeNdkRoot = pkgs.stdenvNoCC.mkDerivation {
+            pname = "android-ndk";
+            version = nativeNdkVersion;
+            inherit (nixpkgsNdk) src meta;
+            nativeBuildInputs = [
+              pkgs.unzip
+            ]
+            ++ pkgs.lib.optional pkgs.stdenv.hostPlatform.isLinux pkgs.autoPatchelfHook;
+            buildInputs = pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
+              pkgs.zlib
+              (pkgs.lib.getLib pkgs.stdenv.cc.cc)
+            ];
+            autoPatchelfIgnoreMissingDeps = [ "*" ];
+            dontUnpack = true;
+            # Left out, 1 GB of the 2.5: tools for editors, debugging and profiling, which no
+            # build runs. A build that needs one fails on the missing file: take it off the list.
+            installPhase = ''
+              mkdir $out
+              unzip -q $src -d $out -x \
+                '*/simpleperf/*' '*/shader-tools/*' '*/prebuilt/*/musl/*' '*/prebuilt/*/python3/*' \
+                '*/bin/clangd' '*/bin/clang-check' '*/bin/clang-scan-deps' '*/bin/clang-tidy' \
+                '*/bin/llvm-bolt' '*/bin/lldb*' '*/lib/liblldb*' '*/lib/libclang-cpp.*'
+              mv $out/*/* $out/
+              rmdir $out/android-ndk-*
+            ''
+            # The host tools only; the libraries for Android stay as they are.
+            + pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+              autoPatchelf --no-recurse $out/toolchains/llvm/prebuilt/linux-x86_64/{bin,lib}
+            '';
+            dontFixup = true;
+          };
 
           # For the job that runs no Android build: the pinned toolchain without the
           # standard libraries of the Android targets.
@@ -217,9 +246,8 @@
             JAVA_HOME = jdk.home;
             ANDROID_HOME = androidSdkRoot;
             ANDROID_SDK_ROOT = androidSdkRoot;
-            # cargo-ndk reads this. It points into the native SDK on purpose, so the
-            # default shell holds two SDK roots; Flutter and Gradle keep the SDK
-            # above (`flutter build apk --debug` still builds with it set).
+            # cargo-ndk reads this: the NDK of the native stack. Flutter and Gradle keep
+            # the SDK above with its own (`flutter build apk --debug` still builds with it set).
             ANDROID_NDK_HOME = nativeNdkRoot;
           };
 
@@ -244,7 +272,7 @@
               # tool/check-no-android-process.sh
               pkgs.python3
               jdk
-              nativeAndroidComposition.androidsdk
+              nativeAndroidSdk
             ];
 
             JAVA_HOME = jdk.home;
@@ -264,7 +292,7 @@
               pkgs.python3
             ];
 
-            ANDROID_NDK_HOME = "${nativeAndroidComposition.ndk-bundle}/libexec/android-sdk/ndk/${nativeNdkVersion}";
+            ANDROID_NDK_HOME = nativeNdkRoot;
           };
 
           # `just rust-check-test`: host tests only.
@@ -282,12 +310,12 @@
               pkgs.just
               pkgs.python3
               jdk
-              lintAndroidSdk
+              nativeAndroidSdk
             ];
 
             JAVA_HOME = jdk.home;
-            ANDROID_HOME = lintSdkRoot;
-            ANDROID_SDK_ROOT = lintSdkRoot;
+            ANDROID_HOME = nativeSdkRoot;
+            ANDROID_SDK_ROOT = nativeSdkRoot;
           };
 
           # The Gradle builds that compile the Rust core: `ci-native` without `tools`.
@@ -298,7 +326,7 @@
               pkgs.just
               pkgs.python3
               jdk
-              nativeAndroidComposition.androidsdk
+              nativeAndroidSdk
             ];
 
             JAVA_HOME = jdk.home;
