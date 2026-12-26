@@ -147,6 +147,30 @@ fn an_append_with_nothing_saved_pauses_the_server_list_too() {
     }));
 }
 
+/// A request that breaks half way does not say that the server went: the check it starts does, and
+/// ends after the answer from the saved books is in.
+#[test]
+fn an_append_that_breaks_as_the_server_goes_is_judged_when_the_server_was_checked() {
+    run(async {
+        let harness = open().await;
+        harness.server.answer_from(Origin::Cache);
+        harness.reach.check();
+        harness.screen.load_more();
+        idle().await;
+        assert_eq!(harness.server.pages(), [1, 2]);
+        assert_eq!(load(&harness), Load::LoadingMore, "not known yet");
+        turn(&harness, Reach::Unreachable).await;
+        assert_eq!(now(&harness).3, Some(Notice::PagingPaused));
+        assert_eq!(load(&harness), Load::Ready(More::Available), "not failed");
+        restore(&harness);
+        turn(&harness, Reach::Reachable).await;
+        assert_eq!(harness.server.pages(), [1, 2], "nothing is asked twice");
+        harness.screen.load_more();
+        idle().await;
+        assert_eq!(now(&harness), (40, 45, SERVER, None));
+    });
+}
+
 #[test]
 fn an_append_that_ends_offline_after_the_server_is_back_is_not_paused() {
     run(async {

@@ -84,6 +84,10 @@ pub trait ServerReach: Send + Sync + fmt::Debug {
     /// A watcher of the value. A change made after the call is seen by it; changes that follow
     /// each other at once can come as the last one alone.
     fn watch(&self) -> Watcher<Reach>;
+
+    /// The value once it is certain: a request that broke or timed out starts a check of the
+    /// server, and this waits for its end. It takes no longer than one timeout.
+    fn settled(&self) -> PortFuture<'_, Reach>;
 }
 
 /// The scope of the session: whose books the list holds.
