@@ -6,11 +6,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.gatuno.core.ffi.BrowseSort
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.ImageResource
 import com.gatuno.core.ffi.LaunchIntent
 import com.gatuno.core.ffi.ReturnTarget
 import com.gatuno.core.ffi.Standing
 import com.gatuno.core.ffi.StartDestination
+import com.gatuno.designsystem.book.CoverSpot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -163,5 +167,23 @@ internal class ShellNavigationTest : ShellTest() {
         screen("Home").assertIsDisplayed()
         screen("SignUp").assertDoesNotExist()
         screen("SignIn").assertDoesNotExist()
+    }
+
+    /** `BOOK-C12`: the same book can be open in two tabs, each with the card of its own. */
+    @Test
+    fun the_card_that_opened_a_book_is_known_in_its_own_tab_only() {
+        show()
+        val cover = ImageResource.Cover(BOOK, "https://example.com/1.png")
+        fixture.screens.covers
+            .getValue("Home")
+            ?.tapped(CoverSpot(BOOK, "row"), cover)
+        open("Home", details)
+        assertEquals(cover, fixture.screens.covers["BookDetails 0"]?.coverOf(BOOK))
+
+        tapTab("Books")
+        open("Browse", details)
+
+        assertNotNull(fixture.screens.covers["BookDetails 0"])
+        assertNull(fixture.screens.covers["BookDetails 0"]?.coverOf(BOOK))
     }
 }

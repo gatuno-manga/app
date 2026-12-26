@@ -6,6 +6,7 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
+import com.gatuno.designsystem.book.CoverTransitionPage
 import com.gatuno.featureapi.route.AboutRoute
 import com.gatuno.featureapi.route.AppLockRoute
 import com.gatuno.featureapi.route.AppearanceRoute
@@ -67,7 +68,9 @@ private inline fun <reified T : Route> kind(): RouteKind =
             graph,
             content,
             ->
-            graph.composable<T> { entry -> content(entry, decoded { entry.toRoute<T>() }) }
+            graph.composable<T> { entry ->
+                CoverTransitionPage(entry.id, this) { content(entry, decoded { entry.toRoute<T>() }) }
+            }
         },
         codec = codec<T>(serializer<T>()),
     )

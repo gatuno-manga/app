@@ -15,6 +15,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -45,6 +47,8 @@ import com.gatuno.designsystem.components.atoms.AppIconButton
 import com.gatuno.designsystem.components.molecules.AppNavState
 import com.gatuno.designsystem.components.molecules.AppNavTab
 import com.gatuno.designsystem.theme.GatunoTheme
+import com.gatuno.designsystem.theme.HeroColors
+import com.gatuno.designsystem.theme.LightColorScheme
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.testing.assertWhole
 import com.gatuno.testing.layoutOf
@@ -309,4 +313,35 @@ class NavigationComponentsTest {
         rule.onNodeWithContentDescription("Back").assertDoesNotExist()
         rule.onNodeWithText("Home").assertExists()
     }
+
+    @Test
+    fun over_a_picture_the_icons_of_the_bar_are_light_in_the_light_theme() {
+        val inks = mutableMapOf<TopBarGround, Color>()
+        rule.setContent {
+            GatunoTheme(ThemeChoice.Light, false) {
+                Column {
+                    TopBarGround.entries.forEach { ground ->
+                        AppTopBar(title = null, ground = ground) { inks[ground] = LocalContentColor.current }
+                    }
+                }
+            }
+        }
+
+        assertEquals(LightColorScheme.onBackground, inks[TopBarGround.Clear])
+        assertEquals(LightColorScheme.onBackground, inks[TopBarGround.Page])
+        assertEquals(HeroColors.ink, inks[TopBarGround.Picture])
+    }
+
+    /** The worst picture is a white one, at the alpha of the backdrop, over a light page. */
+    @Test
+    fun the_scrim_keeps_the_icons_legible_over_any_picture() {
+        val behind = HeroColors.scrim.compositeOver(Color.White)
+
+        assertTrue(contrast(HeroColors.ink, behind) >= 3f)
+    }
+
+    private fun contrast(
+        light: Color,
+        dark: Color,
+    ): Float = (light.luminance() + 0.05f) / (dark.luminance() + 0.05f)
 }

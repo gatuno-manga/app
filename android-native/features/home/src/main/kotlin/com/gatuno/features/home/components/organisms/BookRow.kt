@@ -64,7 +64,7 @@ internal fun BookRow(
             LoadingCards(layout)
         } else {
             if (section.error != null) RefreshFailedLine(layout, actions.retry, retry = section.retryState())
-            Cards(section, layout, actions)
+            Cards(row.name, section, layout, actions)
         }
     }
 }
@@ -72,6 +72,7 @@ internal fun BookRow(
 /** On a phone the row runs off the edge of the window; from medium up it fits between the edges. */
 @Composable
 private fun Cards(
+    name: String,
     section: HomeSection,
     layout: HomeLayout,
     actions: HomeActions,
@@ -87,10 +88,10 @@ private fun Cards(
         // A refresh moves the card of a book with its book, so it never changes under a finger.
         items(section.books, key = { it.bookId.value }) { book ->
             BookGridCard(
-                book = book.summary(),
+                book = book.summary(name),
                 onClick = { actions.open(Destination.BookDetails(book.bookId)) },
                 modifier = Modifier.width(layout.cardWidth),
-                onLongPress = { actions.showActions(book.pressed()) },
+                onLongPress = { actions.showActions(book.pressed(name)) },
             )
         }
     }

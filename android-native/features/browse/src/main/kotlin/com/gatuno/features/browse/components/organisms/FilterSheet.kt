@@ -32,14 +32,14 @@ import com.gatuno.designsystem.components.atoms.ButtonLabel
 import com.gatuno.designsystem.components.atoms.ButtonState
 import com.gatuno.designsystem.components.organisms.AppBottomSheet
 import com.gatuno.designsystem.theme.GatunoSpacing
+import com.gatuno.designsystem.window.WindowClass
+import com.gatuno.designsystem.window.currentWindowClass
 import com.gatuno.features.browse.BooksCommand
 import com.gatuno.features.browse.BooksContent
 import com.gatuno.features.browse.FilterFields
 import com.gatuno.features.browse.R
-import com.gatuno.features.browse.WindowClass
 import com.gatuno.features.browse.components.BrowseIcons
 import com.gatuno.features.browse.components.molecules.BooksNote
-import com.gatuno.features.browse.currentWindowClass
 import kotlinx.coroutines.launch
 
 /** Under this height, as with the keyboard over a phone on its side, Apply scrolls with the filters. */

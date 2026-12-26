@@ -1,0 +1,128 @@
+package com.gatuno.features.bookdetails.components.organisms
+
+import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
+import com.gatuno.core.ffi.BookDetailsChapter
+import com.gatuno.core.ffi.BookDetailsContent
+import com.gatuno.designsystem.components.atoms.SkeletonBlock
+import com.gatuno.designsystem.components.molecules.LoadMoreFooter
+import com.gatuno.designsystem.components.molecules.LoadMoreState
+import com.gatuno.designsystem.theme.GatunoSpacing
+import com.gatuno.features.bookdetails.BookDetailsActions
+import com.gatuno.features.bookdetails.BookDetailsCommand
+import com.gatuno.features.bookdetails.ChaptersBody
+import com.gatuno.features.bookdetails.ChaptersFooter
+import com.gatuno.features.bookdetails.R
+import com.gatuno.features.bookdetails.chaptersBodyOf
+import com.gatuno.features.bookdetails.components.atoms.ChaptersTab
+import com.gatuno.features.bookdetails.components.molecules.ChapterControls
+import com.gatuno.features.bookdetails.components.molecules.ChapterRow
+import com.gatuno.features.bookdetails.components.molecules.ChapterRowMinHeight
+import com.gatuno.features.bookdetails.components.molecules.ChapterRowShape
+import com.gatuno.features.bookdetails.components.molecules.NoChapters
+import com.gatuno.features.bookdetails.components.molecules.SpokenLanguage
+import com.gatuno.features.bookdetails.line
+import com.gatuno.features.bookdetails.reader
+
+/** Enough to fill the page, so that the controls stay where they were tapped while the order changes. */
+private const val SKELETONS = 14
+
+/** What the list of chapters draws. */
+@Immutable
+internal class ChaptersContent(
+    val details: BookDetailsContent?,
+    val spoken: SpokenLanguage,
+)
+
+@Composable
+internal fun rememberChapters(details: BookDetailsContent?): ChaptersContent =
+    remember(details) {
+        val several =
+            details
+                ?.chapters
+                .orEmpty()
+                .distinctBy { it.languageCode }
+                .size > 1
+        ChaptersContent(details, if (several) SpokenLanguage.Said else SpokenLanguage.Left)
+    }
+
+/**
+ * `App/Organism/Capítulos/Lista`, as items of the list of the page: the tab, the controls, the chapters
+ * and what follows them. There are as many items around the chapters whatever they show, so the page
+ * keeps its place while the list changes; the strip of the downloads (#580) goes between the first two.
+ */
+internal fun LazyListScope.chapterList(
+    chapters: ChaptersContent,
+    actions: BookDetailsActions,
+) {
+    val body = chaptersBodyOf(chapters.details)
+    item(key = "tab", contentType = "tab") { ChaptersTab(Modifier.padding(bottom = GatunoSpacing.sm)) }
+    item(key = "controls", contentType = "controls") {
+        if (chapters.details != null && body != ChaptersBody.NoChapters) {
+            ChapterControls(chapters.details.order, { actions.send(BookDetailsCommand.OrderBy(it)) }, RowGap)
+        }
+    }
+    when (body) {
+        is ChaptersBody.Listed ->
+            items(chapters.details?.chapters.orEmpty(), key = { it.chapterId.value }, contentType = { "chapter" }) {
+                Chapter(it, chapters.spoken, actions, RowGap)
+            }
+        ChaptersBody.Loading ->
+            items(SKELETONS, contentType = { "skeleton" }) {
+                SkeletonBlock(Dp.Infinity, ChapterRowMinHeight, RowGap.fillMaxWidth().clip(ChapterRowShape))
+            }
+        else -> Unit
+    }
+    item(key = "end", contentType = "end") { End(body) { actions.send(BookDetailsCommand.Retry) } }
+}
+
+private val RowGap = Modifier.padding(bottom = GatunoSpacing.sm)
+
+/** Each change of the state brings new records; the row gets a value that is equal to the last one. */
+@Composable
+private fun Chapter(
+    chapter: BookDetailsChapter,
+    spoken: SpokenLanguage,
+    actions: BookDetailsActions,
+    modifier: Modifier = Modifier,
+) {
+    val line = remember(chapter) { chapter.line() }
+    val reader = remember(chapter) { chapter.reader() }
+    ChapterRow(line, spoken, onOpen = { actions.open(reader) }, modifier)
+}
+
+/** What follows the last chapter, or stands where there is none. */
+@Composable
+private fun End(
+    body: ChaptersBody,
+    onRetry: () -> Unit,
+) {
+    val message = body.message
+    when {
+        body == ChaptersBody.NoChapters -> NoChapters()
+        body == ChaptersBody.Listed(ChaptersFooter.Loading) -> LoadMoreFooter(LoadMoreState.Loading)
+        message != null -> LoadMoreFooter(LoadMoreState.Failed(stringResource(message), onRetry))
+    }
+}
+
+/** Why the list is not whole. With each of them, Retry asks the server for the rest. */
+@get:StringRes
+private val ChaptersBody.message: Int?
+    get() =
+        when (this) {
+            ChaptersBody.Failed -> R.string.book_details_chapters_failed
+            ChaptersBody.NoneSaved -> R.string.book_details_no_saved_chapters
+            ChaptersBody.Listed(ChaptersFooter.Failed) -> R.string.book_details_more_chapters_failed
+            ChaptersBody.Listed(ChaptersFooter.EndOfSaved) -> R.string.book_details_end_of_saved_chapters
+            else -> null
+        }

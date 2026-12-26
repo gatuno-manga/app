@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
+import com.gatuno.designsystem.book.cardCover
+import com.gatuno.designsystem.book.openingFrom
 import com.gatuno.designsystem.components.atoms.ImageCorners
 import com.gatuno.designsystem.components.atoms.ImageStyle
 import com.gatuno.designsystem.theme.GatunoSpacing
@@ -47,9 +49,13 @@ fun BookCoverCard(
             modifier
                 .fillMaxWidth()
                 .aspectRatio(BookMetrics.COVER_ASPECT_RATIO)
-                .bookButton(bookButtonNames(book), interaction, BookPresses(onClick, onLongPress)),
+                .bookButton(
+                    bookButtonNames(book),
+                    interaction,
+                    BookPresses(openingFrom(book.spot, book.cover, onClick), onLongPress),
+                ),
     ) {
-        BookCover(book.cover, CellCover, Modifier.fillMaxSize(), book.blurhash)
+        BookCover(book.cover, CellCover, Modifier.cardCover(book.spot).fillMaxSize(), book.blurhash)
         BadgeCorner(book.kind)
         ScrimTitle(book.title)
         InteractionOverlay(interaction, Modifier.fillMaxSize())

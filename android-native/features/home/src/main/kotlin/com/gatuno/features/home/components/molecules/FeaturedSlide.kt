@@ -27,6 +27,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.HomeBook
+import com.gatuno.designsystem.book.CoverSpot
+import com.gatuno.designsystem.book.cardCover
+import com.gatuno.designsystem.book.openingFrom
 import com.gatuno.designsystem.components.atoms.AppButton
 import com.gatuno.designsystem.components.atoms.BackdropImage
 import com.gatuno.designsystem.components.atoms.ButtonLabel
@@ -72,6 +75,7 @@ internal fun FeaturedSlide(
     modifier: Modifier = Modifier,
 ) {
     val cover = featured.book.coverImage()
+    val spot = CoverSpot(featured.book.bookId, "featured")
     Box(modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
         Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.surfaceContainerHighest))
         if (cover != null) BackdropImage(cover, Modifier.matchParentSize())
@@ -79,8 +83,10 @@ internal fun FeaturedSlide(
         FeaturedPanel(
             style = style,
             fill = LocalGatunoColors.current.contextMenuBg,
-            cover = { BookCover(cover, ImageStyle.sized(style.cover, ImageCorners.Large)) },
-            texts = { SlideTexts(featured, style, onRead, it) },
+            cover = {
+                BookCover(cover, ImageStyle.sized(style.cover, ImageCorners.Large), Modifier.cardCover(spot))
+            },
+            texts = { SlideTexts(featured, style, openingFrom(spot, cover, onRead), it) },
         )
     }
 }

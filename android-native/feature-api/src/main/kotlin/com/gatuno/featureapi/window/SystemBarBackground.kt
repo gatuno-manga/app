@@ -29,9 +29,22 @@ import java.util.WeakHashMap
  * Only for a screen that fills the window: a pane beside another one is not what is behind the bars.
  */
 @Composable
-fun SystemBarBackground(color: Color) {
+fun SystemBarBackground(color: Color) = Claim(color, BarsClaimed.Both)
+
+/**
+ * [SystemBarBackground] for the status bar alone: a picture is behind it, while the navigation bar
+ * still lies on the bottom bar of the shell or on the page.
+ */
+@Composable
+fun StatusBarBackground(color: Color) = Claim(color, BarsClaimed.Status)
+
+@Composable
+private fun Claim(
+    color: Color,
+    bars: BarsClaimed,
+) {
     val window = LocalContext.current.activity()?.window ?: return
-    val claim = remember { SystemBarClaim(color) }
+    val claim = remember(bars) { SystemBarClaim(color, bars) }
     SideEffect { claim.color = color }
     LifecycleStartEffect(window, claim) {
         val claims = SystemBarBackgrounds.claims(window)
@@ -40,26 +53,36 @@ fun SystemBarBackground(color: Color) {
     }
 }
 
-/** The backgrounds asked for with [SystemBarBackground], kept per window. The shell reads them. */
+/**
+ * The backgrounds asked for with [SystemBarBackground] and [StatusBarBackground], kept per window. The
+ * shell reads them.
+ */
 @MainThread
 object SystemBarBackgrounds {
     // A claim holds no window, so the map lets a window that is gone go.
     private val asked = WeakHashMap<Window, SnapshotStateList<SystemBarClaim>>()
 
     /**
-     * What is behind the bars of [window], or `null` when it is the background of the app theme. It
-     * is snapshot state: a composition that reads it follows it.
+     * What is behind the status bar of [window], or `null` when it is the background of the app theme.
+     * It is snapshot state: a composition that reads it follows it.
      */
     fun of(window: Window): Color? = claims(window).lastOrNull()?.color
+
+    /** What is behind the navigation bar of [window], as [of] says it for the status bar. */
+    fun ofNavigation(window: Window): Color? = claims(window).lastOrNull { it.bars == BarsClaimed.Both }?.color
 
     internal fun claims(window: Window): SnapshotStateList<SystemBarClaim> =
         asked.getOrPut(window) { mutableStateListOf() }
 }
 
+/** The bars a screen asks for. */
+internal enum class BarsClaimed { Both, Status }
+
 /** One screen that asks. Its colour can change without the screen losing its turn. */
 @Stable
 internal class SystemBarClaim(
     first: Color,
+    val bars: BarsClaimed,
 ) {
     var color by mutableStateOf(first)
 }

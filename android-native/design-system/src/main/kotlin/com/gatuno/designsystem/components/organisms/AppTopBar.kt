@@ -13,11 +13,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -30,6 +36,7 @@ import com.gatuno.designsystem.components.ShellIcons
 import com.gatuno.designsystem.components.atoms.AppIconButton
 import com.gatuno.designsystem.components.autoSizeDownToUnscaled
 import com.gatuno.designsystem.theme.GatunoSpacing
+import com.gatuno.designsystem.theme.HeroColors
 
 /** The height of the frames; the bar grows over it when a large font scale makes the title taller. */
 private val BarMinHeight = 64.dp
@@ -41,26 +48,46 @@ data class BackAction(
     val onClick: () -> Unit,
 )
 
+/** What a top bar is drawn on. */
+enum class TopBarGround {
+    /** Its own: the colour of the page. */
+    Page,
+
+    /** What is behind it, which is of the colour of the page. */
+    Clear,
+
+    /**
+     * What is behind it, a picture: a scrim and light icons, which can be told from any picture. The
+     * screen asks for the icons of the status bar with [HeroColors.scrim].
+     */
+    Picture,
+}
+
 /**
  * The top bar of a screen: a [title], an optional [back] action and a slot for [actions] on the
  * right. It takes the status bar inset, so a screen draws it first and edge to edge. A null [title]
- * draws none, for a screen whose content has its own heading.
+ * draws none, for a screen whose content has its own heading. A screen whose content goes under the bar
+ * says with [ground] what is behind it.
  */
 @Composable
 fun AppTopBar(
     title: String?,
     modifier: Modifier = Modifier,
     back: BackAction? = null,
+    ground: TopBarGround = TopBarGround.Page,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
+    val ink = if (ground == TopBarGround.Picture) HeroColors.ink else MaterialTheme.colorScheme.onBackground
     Row(
-        modifier = modifier.barSurface(),
+        modifier = modifier.barSurface(ground),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.xs),
     ) {
-        if (back != null) AppIconButton(ShellIcons.Back, back.contentDescription, back.onClick)
-        if (title == null) Spacer(Modifier.weight(1f)) else BarTitle(title, Modifier.weight(1f))
-        actions()
+        CompositionLocalProvider(LocalContentColor provides ink) {
+            if (back != null) AppIconButton(ShellIcons.Back, back.contentDescription, back.onClick)
+            if (title == null) Spacer(Modifier.weight(1f)) else BarTitle(title, Modifier.weight(1f))
+            actions()
+        }
     }
 }
 
@@ -109,9 +136,35 @@ fun AppLogoBar(
 }
 
 @Composable
-private fun Modifier.barSurface(): Modifier =
+private fun Modifier.barSurface(ground: TopBarGround = TopBarGround.Page): Modifier =
     fillMaxWidth()
-        .background(MaterialTheme.colorScheme.background)
+        .then(groundModifier(ground))
         .windowInsetsPadding(WindowInsets.statusBars)
         .heightIn(min = BarMinHeight)
         .padding(horizontal = GatunoSpacing.sm)
+
+/** The scrim reaches a little under the bar, so that it ends in no edge. */
+private const val SCRIM_REACH = 1.2f
+
+/** The scrim is whole down to here, which is behind the icons. */
+private const val SCRIM_WHOLE = 0.64f
+
+@Composable
+private fun groundModifier(ground: TopBarGround): Modifier =
+    when (ground) {
+        TopBarGround.Page -> Modifier.background(MaterialTheme.colorScheme.background)
+        TopBarGround.Clear -> Modifier
+        TopBarGround.Picture -> Modifier.drawBehind { drawScrim() }
+    }
+
+private fun DrawScope.drawScrim() {
+    val scrim = size.copy(height = size.height * SCRIM_REACH)
+    val fade =
+        Brush.verticalGradient(
+            0f to HeroColors.scrim,
+            SCRIM_WHOLE to HeroColors.scrim,
+            1f to Color.Transparent,
+            endY = scrim.height,
+        )
+    drawRect(fade, size = scrim)
+}

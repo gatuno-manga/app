@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Core/Atom/Bandeira, language en: 16 dp, the corners are clipped where it is drawn. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="16dp"
+    android:viewportWidth="16"
+    android:viewportHeight="16">
+    <path
+        android:fillColor="#FF012169"
+        android:pathData="M0,0h16v16h-16z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5.5,0h5v5.5h5.5v5h-5.5v5.5h-5v-5.5h-5.5v-5h5.5z" />
+    <path
+        android:fillColor="#FFC8102E"
+        android:pathData="M6.5,0h3v6.5h6.5v3h-6.5v6.5h-3v-6.5h-6.5v-3h6.5z" />
+</vector>

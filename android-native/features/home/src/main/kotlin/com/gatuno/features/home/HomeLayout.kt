@@ -5,43 +5,15 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.gatuno.designsystem.theme.GatunoSizes
 import com.gatuno.designsystem.theme.GatunoSpacing
+import com.gatuno.designsystem.window.WindowClass
 
 private val CompactCardWidth = 140.dp
 private const val COMPACT_SKELETONS = 3
 private const val MEDIUM_CARDS = 4
 private const val EXPANDED_CARDS = 6
-
-/** The size class of the window, by its width (DESIGN.md, "Window size classes and tablets"). */
-internal enum class WindowClass {
-    Compact,
-    Medium,
-    Expanded,
-    ;
-
-    /** The side padding of the page. */
-    val edge: Dp get() = if (this == Compact) GatunoSpacing.lg else GatunoSpacing.x2l
-}
-
-/** The class of a window [width] wide. */
-internal fun windowClassOf(width: Dp): WindowClass =
-    when {
-        width >= GatunoSizes.breakpointExpanded -> WindowClass.Expanded
-        width >= GatunoSizes.breakpointMedium -> WindowClass.Medium
-        else -> WindowClass.Compact
-    }
-
-/** The class of the window, not of the room beside the rail. */
-@Composable
-internal fun currentWindowClass(): WindowClass {
-    val width = LocalWindowInfo.current.containerSize.width
-    return windowClassOf(with(LocalDensity.current) { width.toDp() })
-}
 
 /**
  * The room the page leaves at its end: beside the rail it reaches the gesture area, and over the
