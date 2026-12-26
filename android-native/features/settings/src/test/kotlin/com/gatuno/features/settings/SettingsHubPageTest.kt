@@ -152,6 +152,22 @@ class SettingsHubPageTest {
     }
 
     @Test
+    fun `each row with a page opens that page and no other`() {
+        show { opens = ::destinationOf }
+
+        rows().drop(1).forEach { tap(row(it.first())) }
+        val pages =
+            listOf(
+                Destination.MfaSettings,
+                Destination.Appearance,
+                Destination.Reading,
+                Destination.DownloadRules,
+                Destination.About,
+            )
+        assertEquals(pages, fixture.opened)
+    }
+
+    @Test
     fun `the rows that name what is chosen now follow the state`() {
         show()
         val theme = { name: Int -> stringRes(R.string.settings_hub_theme).replace("%1\$s", stringRes(name)) }
