@@ -11,7 +11,7 @@ use gatuno_device::{
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
-use gatuno_testkit::{FakeBiometricPrompt, block_on};
+use gatuno_testkit::{FakeBiometricPrompt, block_on, block_on_paused};
 
 const ALLOWED: CredentialFallback = CredentialFallback::Allowed;
 const DENIED: CredentialFallback = CredentialFallback::Denied;
@@ -191,23 +191,34 @@ fn a_request_that_accepts_the_screen_lock_joins_a_biometric_only_prompt() {
     assert_eq!(port.calls(), vec![DENIED]);
 }
 
+/// The answer to a biometric-only request, and how many prompts the port was asked for by then.
+async fn ask_and_count(device: &Device, port: &FakeBiometricPrompt) -> (PromptOutcome, usize) {
+    let outcome = device.request_prompt(DENIED).await;
+    (outcome, port.calls().len())
+}
+
 #[test]
 fn a_biometric_only_request_in_the_instant_a_prompt_opens_is_busy() {
     let port = Arc::new(FakeBiometricPrompt::new());
     port.answer(PromptOutcome::Success);
     port.answer(PromptOutcome::Cancelled);
     let device = device_over(&port);
-    // Both run before the task of the prompt called the port.
-    let (first, second, after) = block_on(async {
-        let (first, second) =
-            tokio::join!(biased; device.request_prompt(ALLOWED), device.request_prompt(DENIED));
-        (first, second, device.request_prompt(DENIED).await)
+    // One thread: the task of the prompt cannot run before both requests were made. On more, it
+    // could end the prompt between them, and the second request would open one of its own.
+    let (first, (second, asked), after) = block_on_paused(async {
+        let (first, instant) = tokio::join!(
+            biased;
+            device.request_prompt(ALLOWED),
+            ask_and_count(&device, &port)
+        );
+        (first, instant, device.request_prompt(DENIED).await)
     })
     .unwrap();
     assert_eq!(
         (first, second),
         (PromptOutcome::Success, PromptOutcome::Busy)
     );
+    assert_eq!(asked, 0, "answered before the prompt called the port");
     assert_eq!(after, PromptOutcome::Cancelled, "the gate is free again");
     assert_eq!(port.calls(), vec![ALLOWED, DENIED]);
 }
