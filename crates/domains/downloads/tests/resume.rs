@@ -612,7 +612,7 @@ fn a_chapter_replaced_on_the_server_starts_again_from_its_new_address() {
     on_runtime(async {
         let case = stopped().await;
         let other = Storage::at(&case.raw, "/p2.webp", edition(2, ONE));
-        case.api.server().reset().await;
+        case.api.reset().await.expect("reset");
         list(&case.api, case.raw.url("/p2.webp"), None).await;
         let reach = common::fakes::Switch::new(gatuno_downloads::Link::Reachable);
         let case = case.started_again(|setup| setup.reach = Some(reach));
@@ -631,7 +631,7 @@ fn a_manifest_with_another_size_starts_again() {
             bytes: bytes.clone(),
             named: ONE.to_owned(),
         });
-        case.api.server().reset().await;
+        case.api.reset().await.expect("reset");
         let size = u64::try_from(SIZE + 1).ok();
         list(&case.api, case.raw.url("/p1.webp"), size).await;
         let reach = common::fakes::Switch::new(gatuno_downloads::Link::Reachable);
@@ -652,7 +652,7 @@ fn the_rest_is_asked_for_through_a_redirect_with_no_credentials() {
         );
         let moved = vec![common::raw::Step::Send(moved.into_bytes())];
         case.raw.serve("/moved.webp", vec![moved]);
-        case.api.server().reset().await;
+        case.api.reset().await.expect("reset");
         list(&case.api, case.raw.url("/moved.webp"), None).await;
         let reach = common::fakes::Switch::new(gatuno_downloads::Link::Reachable);
         let case = case.started_again(|setup| setup.reach = Some(reach));

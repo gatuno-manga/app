@@ -88,6 +88,14 @@ async fn done_or_failed(case: &Case) -> State {
     case.rig.state(1).expect("a state")
 }
 
+/// Waits until no temporary file is left: the sweep comes after the state that ends the chapter.
+async fn swept(case: &Case) {
+    until("no temporary file is left", || {
+        case.rig.temporaries().is_empty()
+    })
+    .await;
+}
+
 fn stored(case: &Case) -> Vec<u8> {
     std::fs::read(case.rig.file(1, PAGE)).expect("the file")
 }
@@ -155,7 +163,7 @@ fn a_response_shorter_than_its_length_is_a_failed_try_and_leaves_no_file() {
         );
         assert_eq!(case.raw.hits("/p1.webp"), 3);
         assert!(!case.rig.file(1, PAGE).exists());
-        assert!(case.rig.temporaries().is_empty());
+        swept(&case).await;
     });
 }
 
@@ -179,7 +187,7 @@ fn a_chunked_response_cut_before_its_end_is_a_failed_try() {
         );
         assert_eq!(case.raw.hits("/p1.webp"), 3);
         assert!(!case.rig.file(1, PAGE).exists());
-        assert!(case.rig.temporaries().is_empty());
+        swept(&case).await;
     });
 }
 
@@ -218,7 +226,7 @@ fn a_clean_body_that_differs_from_the_size_of_the_manifest_is_a_failed_try() {
         assert_eq!(done_or_failed(&case).await, State::Failed(Failure::Unknown));
         assert_eq!(case.raw.hits("/p1.webp"), 3);
         assert!(!case.rig.file(1, PAGE).exists());
-        assert!(case.rig.temporaries().is_empty());
+        swept(&case).await;
     });
 }
 
@@ -297,7 +305,7 @@ fn a_file_on_which_the_server_goes_silent_fails_as_timed_out_after_its_tries() {
         gate.open();
         assert_eq!(ended, State::Failed(Failure::TimedOut));
         assert_eq!(case.raw.hits("/p1.webp"), 3);
-        assert!(case.rig.temporaries().is_empty());
+        swept(&case).await;
     });
 }
 
@@ -326,7 +334,7 @@ fn a_file_has_its_temporary_name_until_it_is_whole() {
         gate.open();
         until("the chapter is done", || case.rig.is(1, State::Done)).await;
         assert_eq!(stored(&case), b"01234567");
-        assert!(case.rig.temporaries().is_empty());
+        swept(&case).await;
     });
 }
 
@@ -372,7 +380,7 @@ fn a_write_that_runs_out_of_space_deletes_the_file_and_is_not_tried_again() {
         );
         assert_eq!(case.raw.hits("/p1.webp"), 1);
         assert!(!case.rig.file(1, PAGE).exists());
-        assert!(case.rig.temporaries().is_empty());
+        swept(&case).await;
     });
 }
 

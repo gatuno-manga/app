@@ -296,7 +296,7 @@ fn a_truncated_file_is_never_the_answer_when_the_download_fails() {
         let rig = Rig::new(&api);
         let first = rig.images.path(cover(BOOK, "/a.png")).await.expect("a");
         leave(&first, b"");
-        api.server().reset().await;
+        api.reset().await.expect("reset");
         let failed = rig.images.path(cover(BOOK, "/a.png")).await;
         assert_eq!(failed, Err(ImageError::Miss));
         assert!(rig.files().is_empty());
