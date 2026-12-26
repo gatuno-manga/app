@@ -41,6 +41,18 @@ class IconsTest {
             ArrowRightIcon,
             EyeIcon,
             EyeOffIcon,
+            ListIcons.Hidden,
+            LucideEyeIcon,
+            MinusIcon,
+            ChevronDownIcon,
+            TypeIcon,
+            AlignJustifyIcon,
+            AlignLeftIcon,
+            MoveHorizontalIcon,
+            HashIcon,
+            WrapTextIcon,
+            ItalicIcon,
+            LayersIcon,
         )
 
     @Test

@@ -1828,7 +1828,7 @@
     },
     "App/Organism/Shell/Barra superior": {
       "figmaNode": "1096:1580",
-      "variants": "Type=Root (64 dp; Show logo=True swaps the title for the logo), Stacked (64), Root with search (120: the Root row plus a 56 dp search row); every bar is one 64 dp row since #266, plus the 56 dp search row on Root with search; 64 dp is the minimum of the row, which grows with the title at a large font scale (#840); properties Title, Show action 2, Show action 3, Show back (Stacked only, #265)",
+      "variants": "Type=Root (64 dp; Show logo=True swaps the title for the logo), Stacked (64), Root with search (120: the Root row plus a 56 dp search row); every bar is one 64 dp row since #266, plus the 56 dp search row on Root with search; 64 dp is the minimum of the row, which grows with the title at a large font scale (#840); a title that does not fit one line takes two, and is drawn smaller, not below its size at 1.0, when two are not enough (#908); properties Title, Show action 2, Show action 3, Show back (Stacked only, #265)",
       "issue": 169
     },
     "App/Organism/Shell/Trilho de navegação": {

@@ -1,6 +1,7 @@
 package com.gatuno.features.settings
 
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -8,6 +9,8 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -25,13 +28,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import com.gatuno.core.ffi.AppTheme
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.SensitiveContent
 import com.gatuno.core.ffi.SettingsCard
 import com.gatuno.core.ffi.SettingsEntry
 import com.gatuno.core.ffi.SettingsHubState
+import com.gatuno.core.ffi.SettingsWriteException
 import com.gatuno.featureapi.PanePlacement
 import com.gatuno.featureapi.route.SettingsHubRoute
 import com.gatuno.featureapi.screen.screenInputsOf
 import com.gatuno.testing.assertClosesItsHandles
+import com.gatuno.testing.fakes.FakeScreenObject
 import com.gatuno.testing.fakes.settingsHub
 import com.gatuno.testing.stringRes
 import org.junit.Assert.assertEquals
@@ -49,6 +55,10 @@ private val APPEARANCE = R.string.settings_hub_appearance
 private val APP_LOCK = R.string.settings_hub_app_lock
 private val DOWNLOADS = R.string.settings_settings_download_network
 private val ABOUT = R.string.settings_about_title
+private val READING = R.string.settings_settings_reading_section
+private val SENSITIVE = R.string.settings_hub_sensitive
+private val NOT_SAVED = R.string.settings_save_error
+private val switch = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
 private val GUEST = DesignR.string.common_guest
 
 /** The settings list over the fake object, asserted on semantics (`SET-R1`, `SET-C9` to `SET-C12`, `SET-C18`). */
@@ -78,9 +88,9 @@ class SettingsHubPageTest {
         rule.waitForIdle()
     }
 
-    /** What each row says, in the order of the list; the back action has no text. */
+    /** What each row that opens a page says, in the order of the list; the back action has no text. */
     private fun rows(): List<List<String>> =
-        rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().mapNotNull { node ->
+        rule.onAllNodes(hasClickAction() and switch.not()).fetchSemanticsNodes().mapNotNull { node ->
             node.config.getOrNull(SemanticsProperties.Text)?.map { it.text }
         }
 
@@ -131,7 +141,7 @@ class SettingsHubPageTest {
     @Test
     fun `only the entries with a page are drawn, and nothing else is in the list`() {
         show { opens = ::destinationOf }
-        val built = listOf(DOWNLOADS, ABOUT).map { stringRes(it) }
+        val built = listOf(APPEARANCE, READING, DOWNLOADS, ABOUT).map { stringRes(it) }
         assertEquals(listOf("Ana Reader", stringRes(TWO_FACTOR)) + built, rows().map { it.first() })
 
         become(settingsHub())
@@ -280,6 +290,52 @@ class SettingsHubPageTest {
     private fun SemanticsNodeInteraction.assertReachable() {
         assertIsDisplayed()
         assertTrue(getUnclippedBoundsInRoot().height >= 48.dp)
+    }
+
+    @Test
+    fun `the sensitive content is one switch after the general rows, for a guest too`() {
+        show(settingsHub())
+        val all = rule.onAllNodes(hasClickAction() and hasText("", substring = true)).fetchSemanticsNodes()
+        val titles = all.map { it.config[SemanticsProperties.Text].first().text }
+        assertEquals(titles.indexOf(stringRes(READING)) + 1, titles.indexOf(stringRes(SENSITIVE)))
+        val description = stringRes(R.string.settings_hub_sensitive_desc)
+        rule.onNode(switch).assertTextEquals(stringRes(SENSITIVE), description).assertIsOff()
+    }
+
+    @Test
+    fun `the sensitive switch asks for the other value and moves when it is stored`() {
+        show()
+        tap(switch)
+        val asked = FakeScreenObject.Command("setSensitiveContent", listOf(SensitiveContent.SHOWN))
+        assertEquals(
+            listOf(asked),
+            fixture.screens
+                .single()
+                .script.commands,
+        )
+        rule.onNode(switch).assertIsOff()
+
+        become(settingsHub(ana).copy(sensitiveContent = SensitiveContent.SHOWN))
+        rule.onNode(switch).assertIsOn()
+        tap(switch)
+        val last =
+            fixture.screens
+                .single()
+                .script.commands
+                .last()
+        assertEquals(listOf(SensitiveContent.HIDDEN), last.arguments)
+    }
+
+    @Test
+    fun `a failed write of the sensitive switch is said and the switch stays`() {
+        show()
+        fixture.screens
+            .single()
+            .script
+            .answer("setSensitiveContent") { throw SettingsWriteException.Unreadable() }
+        tap(switch)
+        rule.onNodeWithText(stringRes(NOT_SAVED)).assertIsDisplayed()
+        rule.onNode(switch).assertIsOff()
     }
 
     @Test
