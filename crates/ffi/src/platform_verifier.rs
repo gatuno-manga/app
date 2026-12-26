@@ -1,7 +1,8 @@
 //! JNI entry that hands the Android `Context` to rustls-platform-verifier.
 //!
 //! The verifier calls back into the JVM (system and user-installed CAs), so it must be
-//! initialised once before the first TLS connection. Kotlin calls it from
+//! initialised once before the first TLS connection. Its JVM half keeps the CAs it read at the
+//! first check until the process ends, also for a verifier built later (#921). Kotlin calls it from
 //! `GatunoApplication.onCreate`, which runs without an Activity (#331 decision 8).
 
 use jni::errors::ThrowRuntimeExAndDefault;
