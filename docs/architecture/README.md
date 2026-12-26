@@ -505,6 +505,14 @@ caches, progress rows and settings stay. No path opens a signed-in session
 without a passed device authentication: Reset is the only one that writes the
 lock as off without it, and it signs out. This amends `LOCK-C6` and `LOCK-C9`.
 
+**Under the lock cover** the shell composes no screen (#431): a dialog, a
+sheet or a menu is a window of its own and would lie above the cover, and a
+screen that is not composed cannot be seen, focused, read or tapped. The
+stacks, their ViewModels and the saved state of the screens are kept, so the
+unlock looks like the end of a rotation: what a screen holds in a plain
+`remember` is gone. The window is secure from `onCreate` until the app crate
+says that the lock is off, through `SecureWindows` of `:feature-api`.
+
 **Flows are commands.** The app crate exposes its flows over FFI: sign out,
 set the first server, start a server change. A feature's Compose screen may
 call them directly, beside its own feature's use cases. It never calls another

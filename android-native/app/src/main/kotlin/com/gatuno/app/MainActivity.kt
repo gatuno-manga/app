@@ -19,6 +19,7 @@ import com.gatuno.app.background.queueWork
 import com.gatuno.app.background.renewPeriodicCheck
 import com.gatuno.app.logs.ShareSheetLogExport
 import com.gatuno.app.shell.AppThemeHost
+import com.gatuno.app.shell.LockedWindow
 import com.gatuno.app.shell.ShellCovers
 import com.gatuno.app.shell.ShellDeps
 import com.gatuno.app.shell.ShellHost
@@ -31,6 +32,7 @@ import com.gatuno.app.startup.SystemAppDataCleaner
 import com.gatuno.app.startup.keepSplashWhile
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.Work
+import com.gatuno.core.stream.lockEnabled
 import com.gatuno.featureapi.FeatureRegistry
 import com.gatuno.featureapi.slot.FeatureSlot
 import kotlinx.coroutines.Dispatchers
@@ -48,15 +50,19 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val registry = FeatureRegistry.load()
-        val covers = ShellCovers(locked = registry.slot(FeatureSlot.LockCover))
+        // Before anything is drawn, and until the core says that the lock is off.
+        val lockedWindow = LockedWindow(window)
+        val lockCover = registry.slot(FeatureSlot.LockCover)
         val startup =
             Startup(ProcessCoreStart(applicationContext), ShareSheetLogExport(this), SystemAppDataCleaner(this))
         val ask = notificationAsk()
         setContent {
             StartupHost(startup) { core ->
+                LaunchedEffect(core) { lockedWindow.follow(core.app().lockEnabled()) }
                 LaunchedEffect(core) { whileVisible(core, ask) }
                 AppThemeHost(core) {
                     val deps = remember(core) { ShellDeps(core, registry) }
+                    val covers = remember(core) { ShellCovers(locked = lockCover?.let { cover -> { cover(core) } }) }
                     ShellHost(deps, options = ShellOptions(covers))
                 }
             }

@@ -2,8 +2,10 @@ package com.gatuno.app
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
+import android.content.ComponentName
 import android.content.Context
 import android.view.ViewGroup
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -42,6 +44,7 @@ import org.junit.runner.RunWith
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import com.gatuno.features.applock.R as LockR
 
 /** A Worker of the shell that keeps the `Core` it was given. */
 internal class AskingWorker(
@@ -69,7 +72,8 @@ internal class AskingWorker(
  * It is also the start that shows a real authentication prompt (#430): the lock is turned on in the
  * process the Worker started, so the first Activity finds the app locked. That an unlock request
  * has a sheet then shows that the prompt port, which was built with no Activity, looks the
- * Activity up when it is called.
+ * Activity up when it is called. From there it is the test of the lock cover (#431): what shows, when
+ * the window is secure, a second lock, and the reset of a device that lost its screen lock.
  *
  * This is the one test of the module that starts the Activity or calls the accessor. Every
  * instrumented test of a module runs in one process and the accessor builds `Core` once per
@@ -154,12 +158,12 @@ class HeadlessStartInstrumentedTest {
                 "'${window.title}' ($owner${if (window.isActive) ", active" else ""})"
             }.ifEmpty { "none" }
 
-    /** The texts of the Activity once it shows any, polled up to the bound. */
-    private fun ActivityScenario<MainActivity>.textsOnceShown(): List<String> =
-        bounded("the Activity to show its first text") {
+    /** The texts of the Activity once it shows any and [gone] is not among them, polled up to the bound. */
+    private fun ActivityScenario<MainActivity>.textsWithout(gone: String): List<String> =
+        bounded("the Activity to show a text, and '$gone' no more") {
             var texts = emptyList<String>()
             onActivity { texts = textsOf(it) }
-            while (texts.isEmpty()) {
+            while (texts.isEmpty() || gone in texts) {
                 Thread.sleep(POLL_MS)
                 onActivity { texts = textsOf(it) }
             }
@@ -194,8 +198,12 @@ class HeadlessStartInstrumentedTest {
                 ActivityScenario.launch(MainActivity::class.java)
             }.use { scenario ->
                 theActivityHasTheCoreOfTheWorker(scenario, fromWorker)
+                theCoverIsAllThatShows(scenario)
                 anUnlockRequestShowsThePrompt(fromWorker)
                 theAppIsShown(scenario)
+                assertTrue("the window is open while the lock is on", scenario.isSecure())
+                aReturnLocksTheAppAgain(scenario, fromWorker)
+                aDeviceWithNoScreenLockOffersTheReset(scenario, fromWorker)
             }
         }
         assertNull(ResumedActivityHolder.current())
@@ -219,6 +227,92 @@ class HeadlessStartInstrumentedTest {
         assertSame(fromWorker, (fromActivity as CoreInit.Ready).core)
     }
 
+    /** The lock cover (#431): its texts and none of the app, in a window that is secure. */
+    private fun theCoverIsAllThatShows(scenario: ActivityScenario<MainActivity>) {
+        val cover = CoverTexts(context)
+        val texts = scenario.textsWith(cover.title)
+        assertEquals("something shows beside the cover", emptyList<String>(), texts - cover.all)
+        assertTrue("the window is not secure under the cover", scenario.isSecure())
+    }
+
+    private fun ActivityScenario<MainActivity>.isSecure(): Boolean {
+        var flags = 0
+        onActivity { flags = it.window.attributes.flags }
+        return flags and FLAG_SECURE != 0
+    }
+
+    /** The texts of the Activity once [wanted] is among them, polled up to the bound. */
+    private fun ActivityScenario<MainActivity>.textsWith(wanted: String): List<String> =
+        bounded("the text '$wanted'") {
+            var texts = emptyList<String>()
+            while (wanted !in texts) {
+                Thread.sleep(POLL_MS)
+                onActivity { texts = textsOf(it) }
+            }
+            texts
+        }
+
+    /** The lock of the probe has no grace period: leaving and coming back locks, and asks once. */
+    private fun aReturnLocksTheAppAgain(
+        scenario: ActivityScenario<MainActivity>,
+        core: Core,
+    ) {
+        prompt.goHome()
+        awaitBackground(core.device())
+        prompt.bringToFront(ComponentName(context, MainActivity::class.java))
+        awaitPrompt()
+        theCoverIsAllThatShows(scenario)
+        closePrompt()
+        scenario.textsWith(CoverTexts(context).cancelled)
+        // Neither the lock state nor the cover asks again by itself.
+        Thread.sleep(QUIET_MS)
+        assertFalse("a prompt the user closed came back", prompt.isShown())
+    }
+
+    /** With the screen lock gone the prompt cannot run: the cover offers the reset, which ends the lock. */
+    private fun aDeviceWithNoScreenLockOffersTheReset(
+        scenario: ActivityScenario<MainActivity>,
+        core: Core,
+    ) {
+        val cover = CoverTexts(context)
+        assertFalse("the reset is offered while the prompt can run", cover.reset in scenario.textsWith(cover.title))
+        prompt.removeScreenLock()
+        val refused = bounded("the request to end with no prompt") { runBlocking { unlocking(core).await() } }
+        assertTrue("no screen lock ended as $refused", refused.exceptionOrNull() is UnlockException.NoScreenLock)
+        assertTrue("the cover does not say why", cover.noScreenLock in scenario.textsWith(cover.reset))
+
+        bounded("the reset to end") { runBlocking { core.app().resetLock() } }
+
+        bounded("the window to be open again") { while (scenario.isSecure()) Thread.sleep(POLL_MS) }
+        theAppIsShown(scenario)
+    }
+
+    /** The texts of the lock cover, as the app shows them. */
+    private class CoverTexts(
+        context: Context,
+    ) {
+        val title = context.getString(LockR.string.app_lock_app_lock_locked_title)
+        val cancelled = context.getString(LockR.string.app_lock_app_lock_error_cancelled)
+        val noScreenLock = context.getString(LockR.string.app_lock_app_lock_error_no_credentials)
+        val reset = context.getString(LockR.string.app_lock_cover_reset)
+        val all =
+            setOf(
+                title,
+                cancelled,
+                context.getString(LockR.string.app_lock_app_lock_locked_desc),
+                context.getString(LockR.string.app_lock_app_lock_unlock_button),
+                context.getString(LockR.string.app_lock_app_lock_retry_button),
+            )
+    }
+
+    private fun closePrompt() =
+        bounded("Back to end the prompt") {
+            while (prompt.isShown()) {
+                prompt.back()
+                Thread.sleep(BACK_MS)
+            }
+        }
+
     /**
      * The app is locked, so the first foreground opened a prompt on its own, and a request made
      * now shares it. A request after that one ended has a prompt of its own.
@@ -226,12 +320,7 @@ class HeadlessStartInstrumentedTest {
     private fun anUnlockRequestShowsThePrompt(core: Core) {
         awaitPrompt()
         val shared = unlocking(core)
-        bounded("Back to end the prompt") {
-            while (prompt.isShown()) {
-                prompt.back()
-                Thread.sleep(BACK_MS)
-            }
-        }
+        closePrompt()
         val refused = bounded("the request to end with the prompt") { runBlocking { shared.await() } }
         assertTrue("a dismissed prompt ended as $refused", refused.exceptionOrNull() is UnlockException.Cancelled)
 
@@ -249,9 +338,9 @@ class HeadlessStartInstrumentedTest {
     private fun awaitPrompt() =
         bounded("the authentication sheet of the system") { while (!prompt.isShown()) Thread.sleep(POLL_MS) }
 
-    /** The Activity went on to the app: it is not on the init-error screen. */
+    /** The Activity went on to the app: the cover is gone, and it is not on the init-error screen. */
     private fun theAppIsShown(scenario: ActivityScenario<MainActivity>) {
-        val texts = scenario.textsOnceShown()
+        val texts = scenario.textsWithout(CoverTexts(context).title)
         assertFalse(
             "the init-error screen is shown: $texts",
             context.getString(R.string.app_init_error_title) in texts,
@@ -276,5 +365,8 @@ class HeadlessStartInstrumentedTest {
 
         /** Between two presses of Back, so that the first has done its work. */
         const val BACK_MS = 500L
+
+        /** How long no prompt may show after the user closed one. */
+        const val QUIET_MS = 3_000L
     }
 }

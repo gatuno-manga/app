@@ -17,9 +17,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -52,34 +54,39 @@ import com.gatuno.featureapi.route.DestinationCodec
 import com.gatuno.featureapi.route.Route
 import com.gatuno.featureapi.route.WelcomeRoute
 
-/** The root host: the tab area, and the destinations mounted outside the tabs. */
+/**
+ * Gives every stack its graph and answers the one of the root: the tab area, and the destinations
+ * mounted outside the tabs. It is apart from the hosts, because
+ * under the lock cover no host is composed (#431): the stacks are there all the same, so they are
+ * restored, saved for the next Activity and swept.
+ */
 @Composable
-internal fun ShellNavigation(
+internal fun rememberShellGraph(
     deps: ShellDeps,
     shell: ShellController,
     start: StartDestination,
     offline: Boolean,
-) {
+): NavGraph {
     // Read once: a later change of the start value is applied by `finishFirstSetUp`, not by a new graph.
     val welcomeFirst = remember { start == StartDestination.WELCOME }
     val root = EntrySite(shell.stacks.root, tabIndex = null)
     val tabs = rememberTabGraphs(deps, shell)
+    val offlineNow by rememberUpdatedState(offline)
     val builder: NavGraphBuilder.() -> Unit = {
-        composable(TABS_ROUTE) { TabsScreen(deps, shell, tabs, offline) }
+        composable(TABS_ROUTE) { TabsScreen(deps, shell, tabs, offlineNow) }
         screens { entry, route -> EntryScreen(deps, shell, root, OpenedEntry(entry, route)) }
     }
     val controller = shell.stacks.root
-    val graph =
-        remember(controller, builder) {
+    return remember(controller, tabs) {
+        controller.setViewModelStore(tabs.owner.viewModelStore)
+        val graph =
             if (welcomeFirst) {
                 controller.createGraph(WelcomeRoute, builder = builder)
             } else {
                 controller.createGraph(TABS_ROUTE, builder = builder)
             }
-        }
-    // One call for both starts: the saved state of every screen is stored under a key made from the
-    // place of this call, and a recreation after the first set-up starts on the other value (#817).
-    NavHost(controller, graph, Modifier.fillMaxSize())
+        graph.also { controller.graph = it }
+    }
 }
 
 /** The graph of each tab, set on its controller, and the owner of the ViewModels of the tabs' screens. */

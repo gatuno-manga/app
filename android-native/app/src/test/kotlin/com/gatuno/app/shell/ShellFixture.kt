@@ -27,6 +27,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.Popup
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gatuno.core.ffi.Connection
@@ -224,6 +226,9 @@ internal class StandIns : FeatureEntry {
     val barBackgrounds = mutableStateMapOf<String, Color>()
     var focused by mutableStateOf(false)
 
+    /** Whether the home has a dialog and a menu open: each is a window of its own. */
+    var windows by mutableStateOf(false)
+
     /** The screens whose ViewModel was created, and those whose ViewModel was cleared, in order. */
     val created = mutableListOf<String>()
     val cleared = mutableListOf<String>()
@@ -240,6 +245,7 @@ internal class StandIns : FeatureEntry {
         { context ->
             barBackgrounds[nameOf(destination)]?.let { SystemBarBackground(it) }
             StandIn(destination, nameOf(destination), context)
+            if (windows && destination == Destination.Home) OpenWindows(nameOf(destination))
         }
 
     @Composable
@@ -272,6 +278,12 @@ internal class StandIns : FeatureEntry {
             }
         }
     }
+}
+
+@Composable
+private fun OpenWindows(name: String) {
+    Dialog(onDismissRequest = {}) { Text("dialog $name") }
+    Popup { Text("popup $name") }
 }
 
 /** The stand-in of a screen's ViewModel: it only reports its end. */

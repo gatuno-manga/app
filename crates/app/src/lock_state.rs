@@ -61,6 +61,15 @@ pub enum LockEnabled {
     Disabled,
 }
 
+/// What an unlock request takes as a proof, for the wording of the cover.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnlockAccepts {
+    /// A biometric or the screen lock of the device.
+    DeviceCredential,
+    /// A biometric alone.
+    BiometricOnly,
+}
+
 /// Why an unlock request did not unlock: one case per outcome of the gate that is not success,
 /// and the write that recover could not make. The state is as the table of #429 says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -533,6 +542,16 @@ impl LockMachine {
     #[must_use]
     pub fn enabled(&self) -> Watch<LockEnabled> {
         Watch::new(self.inner.enabled.subscribe())
+    }
+
+    /// What an unlock request takes now, from the values in memory; a value that cannot be read
+    /// counts as it does for the prompt.
+    #[must_use]
+    pub fn accepts(&self) -> UnlockAccepts {
+        match fallback_of(&self.inner.snapshot()) {
+            CredentialFallback::Allowed => UnlockAccepts::DeviceCredential,
+            CredentialFallback::Denied => UnlockAccepts::BiometricOnly,
+        }
     }
 
     /// The two commands, as a handle a spawned task can own.

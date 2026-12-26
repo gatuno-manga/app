@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use gatuno_app::bootstrap::Landing;
 use gatuno_app::lock_state::{
-    LockEnabled, LockMachine, LockStatus, Parts, ResetError, SignOutRun, UnlockError,
+    LockEnabled, LockMachine, LockStatus, Parts, ResetError, SignOutRun, UnlockAccepts, UnlockError,
 };
 use gatuno_app::navigation::{Cover, Navigation, StartInputs, Watch};
 use gatuno_app::sign_out::{Boxed, SignOutResult};
@@ -796,6 +796,34 @@ fn the_lock_switch_is_on_when_unreadable_and_follows_the_setting() {
         reaches(&mut enabled, LockEnabled::Enabled).await;
         rig.settings.set_lock_mode(LockMode::Disabled).expect("off");
         reaches(&mut enabled, LockEnabled::Disabled).await;
+    });
+}
+
+/// What the machine says it takes is what it then asks the prompt for.
+async fn takes(stored: Stored, wanted: UnlockAccepts, asked: CredentialFallback) {
+    let rig = rig(stored, AppState::Background);
+    assert_eq!(rig.machine.accepts(), wanted);
+    let outcome = rig.unlock_with(PromptOutcome::Cancelled).await;
+    assert_eq!(outcome, Err(UnlockError::Cancelled));
+    assert_eq!(rig.prompt.calls(), [asked]);
+}
+
+#[test]
+fn what_an_unlock_takes_follows_the_stored_credential_choice() {
+    run(async {
+        let denied = Stored::Armed {
+            grace: 60,
+            credential: DeviceCredential::Denied,
+        };
+        let allowed = CredentialFallback::Allowed;
+        takes(armed(60), UnlockAccepts::DeviceCredential, allowed).await;
+        takes(Stored::KeyGone, UnlockAccepts::DeviceCredential, allowed).await;
+        takes(
+            denied,
+            UnlockAccepts::BiometricOnly,
+            CredentialFallback::Denied,
+        )
+        .await;
     });
 }
 

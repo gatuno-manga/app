@@ -2,6 +2,7 @@ package com.gatuno.app
 
 import android.accessibilityservice.AccessibilityService
 import android.app.Instrumentation
+import android.content.ComponentName
 import android.os.ParcelFileDescriptor
 import com.gatuno.core.R as CoreR
 
@@ -40,13 +41,26 @@ internal class SystemPromptDriver(
         shell("input keyevent KEYCODE_ENTER")
     }
 
+    fun goHome() {
+        automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+    }
+
+    /** What a tap on the icon of the app does: its task comes back as it was. */
+    fun bringToFront(launcher: ComponentName) {
+        val intent = "-a android.intent.action.MAIN -c android.intent.category.LAUNCHER"
+        shell("am start -W $intent -n ${launcher.flattenToString()}")
+    }
+
+    /** The user removes the screen lock in the settings of the device. */
+    fun removeScreenLock() = shell("locksettings clear --old $PIN")
+
     /** Runs [block] on a device with a screen lock, which is removed again whatever happens. */
     fun <T> withScreenLock(block: () -> T): T {
         shell("locksettings set-pin $PIN")
         try {
             return block()
         } finally {
-            shell("locksettings clear --old $PIN")
+            removeScreenLock()
         }
     }
 
