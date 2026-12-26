@@ -2,6 +2,10 @@ package com.gatuno.features.settings
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -23,6 +27,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.gatuno.core.ffi.AppTheme
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.DiagnosticsScreen
 import com.gatuno.core.ffi.DyslexiaPreset
 import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.Italics
@@ -56,6 +61,7 @@ import com.gatuno.featureapi.route.ReadingRoute
 import com.gatuno.featureapi.screen.screenInputsOf
 import com.gatuno.testing.FakeCore
 import com.gatuno.testing.assertClosesItsHandles
+import com.gatuno.testing.fakes.FakeDiagnosticsScreen
 import com.gatuno.testing.fakes.FakeScreenObject.Command
 import com.gatuno.testing.fakes.FakeSettings
 import com.gatuno.testing.fakes.FakeSettingsHubScreen
@@ -87,6 +93,8 @@ class HubPagesTest {
             settings =
                 object : FakeSettings() {
                     override fun openHub(): SettingsHubScreen = screen
+
+                    override fun openDiagnostics(): DiagnosticsScreen = FakeDiagnosticsScreen()
                 }
         }
 
@@ -194,6 +202,23 @@ class HubPagesTest {
         rule.onNode(hasText(stringRes(R.string.settings_settings_theme_title))).assertDoesNotExist()
         rule.onNode(hasContentDescription(stringRes(R.string.settings_settings_theme_title))).assertExists()
         rule.onNodeWithText(stringRes(R.string.settings_theme_note)).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `the settings list and each of its pages draw the page of their destination`() {
+        val titles =
+            mapOf(
+                Destination.SettingsHub to R.string.settings_hub_title,
+                Destination.Appearance to R.string.settings_hub_appearance,
+                Destination.Reading to R.string.settings_settings_reading_section,
+                Destination.About to R.string.settings_about_title,
+            )
+        var shown: Destination by mutableStateOf(Destination.SettingsHub)
+        rule.setContent { key(shown) { Page(shown, PanePlacement.Page) } }
+        titles.forEach { (destination, title) ->
+            rule.runOnIdle { shown = destination }
+            rule.onNode(isHeading()).assert(hasText(stringRes(title)))
+        }
     }
 
     @Test
