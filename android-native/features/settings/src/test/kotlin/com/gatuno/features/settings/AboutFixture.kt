@@ -2,13 +2,18 @@ package com.gatuno.features.settings
 
 import android.content.Intent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -88,14 +93,37 @@ internal class DiagnosticsSettings : FakeSettings() {
         }
 }
 
+/** One licence of each group, the last with two texts, and enough crates that the list scrolls. */
+internal val someLicences =
+    Licences(
+        listOf(
+            Licence(LicenceGroup.Assets, "Lexend", "", "OFL-1.1", "", listOf("Font terms")),
+            Licence(LicenceGroup.Android, "androidx.core:core", "1.17.0", "Apache-2.0", "", listOf("Shared terms")),
+        ) +
+            List(300) { Licence(LicenceGroup.Rust, "crate-$it", "1.0.$it", "MIT", "", listOf("Terms of $it")) } +
+            Licence(
+                LicenceGroup.Rust,
+                "ring",
+                "0.17.14",
+                "Apache-2.0 AND ISC",
+                "https://crates.io/crates/ring/0.17.14",
+                listOf("First paragraph\n\nSecond paragraph", "The other text"),
+            ),
+    )
+
 /** The about page over the fake core, in a back-stack entry of its own. */
 internal class AboutFixture {
     val settings = DiagnosticsSettings()
     val core = FakeCore().also { it.settings = settings }
     val intents = FakeIntents()
     val launcher = FakeLauncher()
+    var licences = LicenceSource { someLicences }
+    var scale by mutableFloatStateOf(1f)
     var backs = 0
     var pane: PanePlacement by mutableStateOf(PanePlacement.Page)
+    private val tools by lazy {
+        AboutTools(LogHandOver(intents, launcher, EmptyCoroutineContext), launcher, licences)
+    }
     private val navigator =
         object : Navigator by Navigator.None {
             override fun back() {
@@ -104,12 +132,13 @@ internal class AboutFixture {
         }
 
     @Composable
-    private fun Content() {
+    fun Content() {
         GatunoTheme(ThemeChoice.Light, false) {
-            NavHost(rememberNavController(), startDestination = AboutRoute) {
-                composable<AboutRoute> {
-                    val context = ScreenContext(core, navigator = navigator, pane = pane)
-                    AboutPage(context, LogHandOver(intents, launcher, EmptyCoroutineContext))
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, scale)) {
+                NavHost(rememberNavController(), startDestination = AboutRoute) {
+                    composable<AboutRoute> {
+                        AboutPage(ScreenContext(core, navigator = navigator, pane = pane), tools)
+                    }
                 }
             }
         }
@@ -122,6 +151,6 @@ internal class AboutFixture {
 }
 
 internal fun ComposeContentTestRule.tap(label: Int) {
-    onNode(hasText(stringRes(label)) and hasClickAction()).performClick()
+    onNode(hasText(stringRes(label)) and hasClickAction()).performScrollTo().performClick()
     waitForIdle()
 }

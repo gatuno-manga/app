@@ -11,8 +11,8 @@ use gatuno_testkit::wiremock::ResponseTemplate;
 use gatuno_testkit::{HttpMock, RefusedPort};
 
 use super::rig::{
-    ANA, NEW, OLD, PNG, Rig, fetched, known, picked, profile, quiet, real, serve_me, serve_upload,
-    server, showing_ana, shows, until, uploaded, uploads,
+    ANA, Hold, NEW, OLD, PNG, Rig, fetched, held, known, picked, profile, quiet, real,
+    serve_me_now, serve_upload, server, showing_ana, shows, until, uploaded, uploads,
 };
 
 const AVATAR: ImageKind = ImageKind::Avatar;
@@ -23,10 +23,14 @@ const fn failed(kind: ImageKind, reason: FailureReason) -> Failure {
     Failure { kind, reason }
 }
 
-/// A server that answers an avatar with `avatar` after a while, and takes a banner at once.
+/// How long the avatar of [`slow_avatar`] takes: what a test does meanwhile has to fit, also on a
+/// busy machine.
+const A_WHILE: Duration = Duration::from_secs(3);
+
+/// A server that answers an avatar with `avatar` after [`A_WHILE`], and takes a banner at once.
 async fn slow_avatar(avatar: ResponseTemplate) -> HttpMock {
     let api = server().await;
-    let later = avatar.set_delay(Duration::from_secs(1));
+    let later = avatar.set_delay(A_WHILE);
     serve_upload(&api, (ANA, AVATAR), later).await;
     serve_upload(&api, (ANA, BANNER), profile(ANA, NEW)).await;
     api
@@ -94,16 +98,26 @@ fn an_upload_that_waits_for_its_turn_is_not_sent_after_a_close() {
     real(leaving(Leave::Close));
 }
 
+/// A server that holds an avatar back until the test lets it go, and takes a banner.
+async fn held_avatar() -> (HttpMock, Hold) {
+    let api = server().await;
+    let (answer, hold) = held(profile(ANA, NEW));
+    serve_upload(&api, (ANA, AVATAR), answer).await;
+    serve_upload(&api, (ANA, BANNER), profile(ANA, NEW)).await;
+    (api, hold)
+}
+
 async fn leaving(leave: Leave) {
-    let api = slow_avatar(profile(ANA, NEW)).await;
+    let (api, mut hold) = held_avatar().await;
     let (rig, screen) = showing_ana(&api).await;
     let file = picked(PNG);
     file.start(&screen, AVATAR);
-    avatar_arrived(&api).await;
+    hold.arrived().await;
     let waiting = file.start(&screen, BANNER);
     leave.run(&rig, &screen);
     ended_silently(&screen, waiting).await;
-    tokio::time::sleep(Duration::from_millis(1300)).await;
+    hold.open();
+    quiet().await;
     assert_eq!(uploads(&api, BANNER).await, 0);
 }
 
@@ -282,12 +296,10 @@ fn a_refresh_that_ends_after_an_upload_does_not_bring_the_old_image_back() {
         serve_upload(&api, (ANA, AVATAR), profile(ANA, NEW)).await;
         let (rig, first) = showing_ana(&api).await;
         drop(first);
-        api.server().reset().await;
         let later = profile(ANA, OLD).set_delay(Duration::from_secs(1));
-        serve_me(&api, ANA, later).await;
-        serve_upload(&api, (ANA, AVATAR), profile(ANA, NEW)).await;
+        serve_me_now(&api, ANA, later).await;
         let screen = rig.profile.open();
-        fetched(&api, 1).await;
+        fetched(&api, 3).await;
         let file = picked(PNG);
         file.start(&screen, AVATAR);
         assert_eq!(uploaded(&screen).await.identity, known(ANA, NEW));

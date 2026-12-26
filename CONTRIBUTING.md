@@ -71,6 +71,13 @@ the recipe. A dependency-update bot must run the recipe too, or its pull request
 someone does. Never fix a failure with `--dependency-verification=off` or by editing a checksum
 by hand.
 
+Then run `just licences-gen` and commit `licences.json`: the About page shows the licence of every
+Maven module of the release build, of every crate linked into the Rust library, of the fonts and of
+the icons (#894). The list comes from the POMs and the crates, and `just licences-check` (part of
+`just native-check`) fails when it is stale, also after a change of `Cargo.lock` or of the Rust
+toolchain, or when a dependency has no licence the app accepts. The accepted ones are `ACCEPTED` in
+`tool/licences.py`; read the terms of a new one before you add it.
+
 `ci / native-instrumented` runs the instrumented tests of every module on an
 emulator (`just native-instrumented`, in the `ci-native-emulator` shell). It
 always starts, but its first step compares the changed files with `android-native/`,
@@ -601,7 +608,8 @@ Run `just check` before pushing. It runs two gates, each also available alone:
   `lib/l10n` is not what `flutter gen-l10n` generates).
 - `just native-check`: `just rust-check` (format, clippy for host and Android,
   tests, one run of each benchmark, unwind guard, release profile guard, the test-only
-  feature guard and its self-test, verifier guard, architecture boundaries), `just kotlin-lint` (detekt and
+  feature guard and its self-test, verifier guard, architecture boundaries), `just licences-check` (the licences the
+  About page shows are those of the release build), `just kotlin-lint` (detekt and
   ktlint on `android-native/` with the cosmo limits, and the tests of the custom
   rules in `android-native/detekt-rules/`), `just kotlin-test` (Gradle unit
   tests, including the Compose tests, which run on the JVM with no device; it also

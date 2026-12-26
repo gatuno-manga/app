@@ -1,13 +1,9 @@
 package com.gatuno.features.settings
 
 import androidx.annotation.StringRes
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
 import com.gatuno.core.logs.LogFileIntent
 import com.gatuno.core.logs.LogFileIntents
-import com.gatuno.core.logs.ProviderLogFileIntents
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -56,10 +52,4 @@ class LogHandOver(
             LogAction.Share -> R.string.settings_logs_no_receiver.takeUnless { launcher.share(built.intent) }
             LogAction.Open -> R.string.settings_logs_no_viewer.takeUnless { launcher.open(built.intent) }
         }
-}
-
-@Composable
-internal fun rememberLogHandOver(): LogHandOver {
-    val context = LocalContext.current
-    return remember(context) { LogHandOver(ProviderLogFileIntents(context), SystemLogLauncher(context)) }
 }

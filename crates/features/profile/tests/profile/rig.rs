@@ -106,6 +106,16 @@ pub async fn serve_me(api: &HttpMock, user: &str, answer: impl Respond + 'static
     mock.mount(api.server()).await;
 }
 
+/// Answers every later profile request of `user` with `answer` instead of what [`serve_me`] gave.
+/// Works once for each test.
+///
+/// Not a reset of the server: that drops the health stub too, and a liveness probe that comes
+/// after it gets a 404, which makes the client offline, so the page keeps the cached profile.
+pub async fn serve_me_now(api: &HttpMock, user: &str, answer: impl Respond + 'static) {
+    let mock = asked_by(user, "GET", PROFILE).respond_with(answer);
+    mock.with_priority(1).mount(api.server()).await;
+}
+
 /// Answers the uploads of `kind` by `user`.
 pub async fn serve_upload(
     api: &HttpMock,
@@ -135,6 +145,11 @@ pub async fn fetches(api: &HttpMock) -> usize {
 
 /// Waits until the server got `count` profile requests.
 pub async fn fetched(api: &HttpMock, count: usize) {
+    let reached = tokio::time::timeout(LIMIT, fetched_by(api, count));
+    reached.await.expect("the requests come");
+}
+
+async fn fetched_by(api: &HttpMock, count: usize) {
     while fetches(api).await < count {
         quiet().await;
     }
