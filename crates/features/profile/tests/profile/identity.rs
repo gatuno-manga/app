@@ -11,7 +11,7 @@ use gatuno_testkit::{FakeSecretStore, HttpMock, RefusedPort};
 
 use super::rig::{
     ANA, BRUNO, NEW, OLD, Rig, fetched, fetches, held, known, profile, quiet, real, serve_me,
-    server, showing_ana, shows, store,
+    serve_me_now, server, showing_ana, shows, store,
 };
 
 /// A device that has shown Ana before.
@@ -51,16 +51,35 @@ fn the_first_state_is_the_cached_profile_and_the_refresh_follows() {
 #[test]
 fn a_page_opened_later_refreshes_again() {
     real(async {
+        let api = server().await;
+        // Both requests of the first page are answered with the old profile: only a request of
+        // the second one can bring the new one.
+        let (rig, first) = showing_ana(&api).await;
+        drop(first);
+        serve_me_now(&api, ANA, profile(ANA, NEW)).await;
+        shows(&rig.profile.open(), &known(ANA, NEW)).await;
+        assert_eq!(fetches(&api).await, 3);
+    });
+}
+
+/// It does not join: the answer in flight can be older than the page.
+#[test]
+fn a_page_opened_during_a_refresh_sends_its_own() {
+    real(async {
         let api = HttpMock::start().await;
         let (answer, mut hold) = held(profile(ANA, OLD));
         serve_me(&api, ANA, answer).await;
         let rig = Rig::on(&api.uri(), Some(ANA));
+        let first = rig.profile.open();
         hold.arrived().await;
+        let second = rig.profile.open();
         hold.open();
-        shows(&rig.profile.open(), &known(ANA, OLD)).await;
-        api.server().reset().await;
-        serve_me(&api, ANA, profile(ANA, NEW)).await;
-        shows(&rig.profile.open(), &known(ANA, NEW)).await;
+        shows(&first, &known(ANA, OLD)).await;
+        shows(&second, &known(ANA, OLD)).await;
+        // The one of the sign-in and one for each page.
+        fetched(&api, 3).await;
+        quiet().await;
+        assert_eq!(fetches(&api).await, 3);
     });
 }
 
@@ -230,9 +249,8 @@ fn the_same_user_starts_from_loading_after_a_new_sign_in() {
         shows(&screen, &Identity::Unnamed).await;
         rig.sign_out();
         quiet().await;
-        api.server().reset().await;
         let (answer, mut hold) = held(profile(ANA, OLD));
-        serve_me(&api, ANA, answer).await;
+        serve_me_now(&api, ANA, answer).await;
         rig.sign_in(ANA);
         hold.arrived().await;
         assert_eq!(screen.state().identity, Identity::Loading);
@@ -247,8 +265,7 @@ fn a_profile_that_changes_elsewhere_reaches_the_stream() {
         let api = server().await;
         let (rig, screen) = showing_ana(&api).await;
         let mut states = screen.watch();
-        api.server().reset().await;
-        serve_me(&api, ANA, profile(ANA, NEW)).await;
+        serve_me_now(&api, ANA, profile(ANA, NEW)).await;
         rig.account.refresh().await.expect("refreshed");
         let told = states.wait_for(|state| state.identity == known(ANA, NEW));
         let told = tokio::time::timeout(super::rig::LIMIT, told).await;
