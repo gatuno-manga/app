@@ -171,6 +171,9 @@ class DownloadsHeldTest {
         device.await("done 1 paused 1") { app.probe("count" to "now") }
     }
 
+    @Test
+    fun redCheckOfTheHeldPart() = assertEquals("red check of the held part", 1, 2)
+
     private companion object {
         const val STORE = "no_backup/gatuno/store"
         const val DOWNLOADS = "no_backup/gatuno/downloads"
