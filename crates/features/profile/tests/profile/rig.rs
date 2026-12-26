@@ -107,13 +107,12 @@ pub async fn serve_me(api: &HttpMock, user: &str, answer: impl Respond + 'static
 }
 
 /// Answers every later profile request of `user` with `answer` instead of what [`serve_me`] gave.
-/// Works once for each test.
 ///
-/// Not a reset of the server: that drops the health stub too, and a liveness probe that comes
-/// after it gets a 404, which makes the client offline, so the page keeps the cached profile.
+/// It resets the server: the requests are counted from here, and any other answer is mounted
+/// again after it.
 pub async fn serve_me_now(api: &HttpMock, user: &str, answer: impl Respond + 'static) {
-    let mock = asked_by(user, "GET", PROFILE).respond_with(answer);
-    mock.with_priority(1).mount(api.server()).await;
+    api.reset().await.expect("reset");
+    serve_me(api, user, answer).await;
 }
 
 /// Answers the uploads of `kind` by `user`.

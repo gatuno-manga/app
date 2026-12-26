@@ -97,6 +97,8 @@ disallowed-methods = [
     { path = "rustls::client::WebPkiServerVerifier::builder", reason = "trust is the platform verifier only (#378)" },
     { path = "rustls::client::WebPkiServerVerifier::builder_with_provider", reason = "trust is the platform verifier only (#378)" },
     { path = "rustls::KeyLogFile::new", reason = "session keys are never written out (#378)" },
+    # Only tests see wiremock.
+    { path = "wiremock::MockServer::reset", reason = "it drops the health stub, and the client goes offline; use HttpMock::reset of gatuno-testkit (#911)" },
 ]
 
 # Types that have no place outside a test: the variants of `rumqttc::TlsConfiguration` carry a

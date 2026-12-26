@@ -230,7 +230,7 @@ async fn a_refresh_that_works_case() {
     let (api, _rig, screen) = failing_after_one_answer().await;
     screen.reload();
     until(&screen, latest_failed).await;
-    api.server().reset().await;
+    api.reset().await.expect("reset");
     serve_lists(&api, &safe(7, 9), &safe(10, 12)).await;
     screen.retry();
     let state = until(&screen, latest_works).await;

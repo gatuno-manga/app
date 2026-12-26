@@ -27,10 +27,11 @@ rumqttd.workspace = true
 socket2.workspace = true
 tempfile.workspace = true
 thiserror.workspace = true
-tokio = { workspace = true, features = ["net", "rt-multi-thread", "sync", "time", "test-util"] }
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread", "sync", "time", "test-util"] }
 tokio-rustls.workspace = true
 wiremock.workspace = true
 
 [dev-dependencies]
+reqwest.workspace = true
 gatuno-account = { path = "../domains/account", version = "0.1.0" }
 gatuno-images = { path = "../capabilities/images", version = "0.1.0" }

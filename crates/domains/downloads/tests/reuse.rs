@@ -42,7 +42,7 @@ impl Case {
 
     /// The server now answers the manifest with these sizes.
     async fn manifest(&self, sizes: [Option<u64>; 2]) {
-        self.api.server().reset().await;
+        self.api.reset().await.expect("reset");
         let body = images(1, &book(AKIRA), &self.pages(sizes));
         mount(&self.api, 1, &body).await;
     }
@@ -113,7 +113,7 @@ fn a_second_owner_takes_the_files_the_manifest_matches() {
 fn a_second_owner_the_server_refuses_gets_nothing() {
     on_runtime(async {
         let case = finished_by_the_first(SIZES).await;
-        case.api.server().reset().await;
+        case.api.reset().await.expect("reset");
         let target = format!("/chapters/{}", chapter(1).as_str());
         route(&case.api, &target, ResponseTemplate::new(404)).await;
         case.drain().await;

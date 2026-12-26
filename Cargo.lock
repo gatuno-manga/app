@@ -1613,6 +1613,7 @@ dependencies = [
  "hyper 1.13.0",
  "hyper-util",
  "rcgen",
+ "reqwest",
  "rumqttd",
  "socket2 0.6.5",
  "tempfile",
