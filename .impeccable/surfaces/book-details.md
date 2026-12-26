@@ -25,10 +25,10 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 
 ## Reference frames (#448)
 
-The reference for the Compose screen (#450). Rules, size modes and component changes are in DESIGN.md, "Book detail (#448)"; where the older frames differ, these win.
+The reference for the Compose screen (#450), signed off by the owner on 2026-12-26. Rules, size modes and component changes are in DESIGN.md, "Book detail (#448)"; where the older frames differ, these win.
 
-- Template `App/Template/Livro/Detalhe` (`2988:3126`), State=Default/Loading/Empty/Error/Offline. Size is the mode of `Gatuno / Tamanhos` and theme the mode of `Gatuno / Tokens (código)` on the frame.
-- Compact (page 04, section `2691:24832`): padrão `2691:24833`, carregando `2694:28436`, vazio `2988:54748`, erro `2988:54831`, offline `2988:54879`; scrolled to the chapters `2693:25108`.
+- Template `App/Template/Livro/Detalhe` (`2988:3126`), State=Default/Loading/Empty/Error/Offline and Scroll=Top/Chapters/End. Size is the mode of `Gatuno / Tamanhos` and theme the mode of `Gatuno / Tokens (código)` on the frame.
+- Compact (page 04, section `2691:24832`), 15 frames, each an instance: padrão `2691:24833`, rolado até os capítulos `2693:25108`, carregando mais `2693:25448`, falha ao carregar mais `2693:25788`, título longo `2694:25907`, ordem crescente `2694:26403`, carregando `2694:28436`, capa carregando `2694:27367`, capa com erro `2694:27426`, capítulos carregando `2694:27751`, falha nos capítulos `2694:28068`, mais de uma aba `2694:28358`, vazio `2988:54748`, erro `2988:54831`, offline `2988:54879`.
 - Medium `1104:9365` and expanded `1104:9629` (page 05): the same instance in another mode.
 - Chapter rows by reading state: `State=Unread`, `Reading` (icon and page), `Read`, `Completed` and `Unavailable` (not processed by the server: dimmed, no download, the reason as a tag) of `Core/Molecule/Capítulo/Item` Layout=Mobile.
 
@@ -37,6 +37,7 @@ The reference for the Compose screen (#450). Rules, size modes and component cha
 | Empty | Este livro ainda não tem capítulos. | This book has no chapters yet. |
 | Error | Não foi possível carregar o livro. | Could not load the book. |
 | Chapters failed | Não foi possível carregar os capítulos. | Could not load the chapters. |
+| Next page failed | Não foi possível carregar mais capítulos | Could not load more chapters |
 | Reading states | Não lido; Página 12; Lido; Concluído; Processando | Unread; Page 12; Read; Completed; Processing |
 
 ## Figma components used

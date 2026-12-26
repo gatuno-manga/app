@@ -425,6 +425,7 @@ Variant values (old to new): `Aguardando conexão` → `Waiting for connection`,
 | `App/Molecule/Página/Cabeçalho` | App | Molecule | Page header: one-line title or subtitle with an optional icon button | `features/library/presentation/views/library_screen.dart` (the latest reads screen has no code yet; no shared widget) |
 | `App/Organism/Livro/Cabeçalho` | App | Organism | Book detail header: cover, title, authors, type, chapter count and release, continue button, small actions (Layout=Stacked/Wide, State=Default/Loading, #448) | header of `features/books/presentation/views/book_details_screen.dart` (no shared widget yet) |
 | `App/Template/Livro/Detalhe` | App | Template | The book detail screen: State as a variant, size and theme as modes (#448) | not built yet (#450) |
+| `App/Atom/Livro/Fundo da capa` | App | Atom | Blurred cover behind the book header (#448) | `BackdropImage` of `:design-system` draws the picture; the fade is not built yet (#450) |
 | `App/Organism/Capítulos/Lista` | App | Organism | Tab, list controls and chapter rows of the book detail (#448) | not built yet (#450) |
 | `App/Molecule/Livro/Sobre` | App | Molecule | Tags and synopsis of a book (#448) | not built yet (#450) |
 | `App/Atom/Botão de ação flutuante` | App | Atom | Floating action button | raw `FloatingActionButton` in `features/certificates/presentation/components/templates/certificates_template.dart` (no shared widget yet) |
@@ -927,14 +928,15 @@ Known gaps reported on #386 (no component was changed here, the frames work arou
 
 ### Book detail (#448)
 
-Issue #448, first pass. The screen is one component, `App/Template/Livro/Detalhe` (`2988:3126`), built from the components of the file. The frames on pages 04 and 05 hold an instance of it.
+Issue #448, signed off by the owner on 2026-12-26. The screen is one component, `App/Template/Livro/Detalhe` (`2988:3126`), built from the components of the file. Every frame of its two sections, listed under "Frames" below, is an instance of it. The older frames of #165 in the section "Livro — ficha do livro (/books/:id)" are not; they belong to the downloads (#461).
 
 **Modes and variants instead of duplicated screens.** This is the rule for every screen from here on:
 
 - **Size** is a mode of `Gatuno / Tamanhos`, set on the frame: Compacto (390×844), Médio (834×1194) or Expandido (1194×834).
 - **Theme** is a mode of `Gatuno / Tokens (código)`, set on the same frame.
-- **State** is a variant of the template (State=Default, Loading, Empty, Error, Offline).
-- A second drawing of a screen is right only for something none of the three can say, such as another scroll position.
+- **State** is a variant of the template (State=Default, Loading, Empty, Error, Offline), and so is the scroll position (Scroll=Top, Chapters, End).
+- Everything smaller is a property of the template or of a component inside it: a hidden part, a text, the state of the cover.
+- A frame is an instance with those set. A screen is not drawn a second time.
 
 **Size modes.** `Gatuno / Tamanhos` had one mode, `Fixo`. It now has `Compacto`, `Médio` and `Expandido` too. The five older variables have the same value in every mode. The new ones describe the drawing, so they are not in `.impeccable/design.json` and the code gets no constant from them:
 
@@ -957,17 +959,19 @@ The two panes sit in a wrapping row: at Compacto and Médio they do not fit side
 | Component | Before | Now | Why |
 |---|---|---|---|
 | `Core/Molecule/Capítulo/Item` Layout=Mobile (`895:381`) | 84 dp; the download beside the reading icon on the second line; the title cut on one line; a read title in `color/text-secondary`; states Unread, Read, Selected | a list item of 72 dp or more; the download at the end in a 48 dp target; the title on up to two lines; the reading state as icon and text; a read title in `color/text` at 72%; new states Reading, Completed, Unavailable | 48 dp targets, the Material 3 list item, and a state that does not rest on an icon alone |
-| `App/Organism/Livro/Cabeçalho` (set `2987:31104`, the older component is Layout=Stacked, State=Default, `1125:9063`) | glass panel with 20 dp padding, 160×240 cover, no type | no panel, 200×300 cover, the type as a `Core/Atom/Tag`, authors and year in `color/text` at 72%; Layout=Wide and State=Loading; booleans Show actions, Show release, Show type | the header sits on the page as in a Material 3 detail screen, and `BOOK-C12` asks for the type |
+| `App/Organism/Livro/Cabeçalho` (set `2987:31104`, the older component is Layout=Stacked, State=Default, `1125:9063`) | glass panel with 20 dp padding, 160×240 cover, no type | no panel, 200×300 cover, the type as a `Core/Atom/Tag`, authors and year in `color/text` at 72%; Layout=Wide and State=Loading; booleans Show actions, Show release, Show type; the cover, the type and the button are exposed | the header sits on the page as in a Material 3 detail screen, and `BOOK-C12` asks for the type |
 | `Core/Atom/Tag` Type=Sensitive (`895:207`) | label `color/lilac` | label `color/badge-sensitive-text` | 2.4:1 in Light, now 5.3:1 (6.2:1 or more in the other themes) |
 | `App/Molecule/Rodapé de carregar mais` State=Failed (`1161:1679`) | fixed 60 dp, the button overflowed | hugs its content, 109 dp | the gap reported in #440 and #444 |
 
 Layout=Default of the chapter row is the row of the web frames and did not change.
 
-**New components.** Frames repeated by hand on the book screens became `App/Molecule/Livro/Sobre` (`2987:31288`; tags and synopsis; State=Default/Loading) and `App/Organism/Capítulos/Lista` (`2987:31626`; tab, list controls and rows; State=Default/Loading/Empty/Error).
+**New components.** Frames repeated by hand on the book screens became `App/Atom/Livro/Fundo da capa` (`3000:3561`; the blurred cover behind the header; State=Loaded/Loading/Error, which follows the cover), `App/Molecule/Livro/Sobre` (`2987:31288`; tags and synopsis; State=Default/Loading) and `App/Organism/Capítulos/Lista` (`2987:31626`; tab, list controls and rows; State=Default/Loading/Empty/Error; Show more tabs; Show footer, the load-more footer with its State).
 
 **Categories.** Page "02 · Componentes" has the subsection `App · Templates` (`2987:31259`) with the first template. `App/Molecule/Lista/Indicador de atualização` moved from the page into `App · Molecules`. The tier of every other component the screen uses was checked and is right.
 
 **Tabs.** The screen uses `Core/Atom/Livro/Aba`. `App/Molecule/Abas` is another version of the same thing with exactly two tabs, used by the certificates frames only. The tab stays 40 dp tall, because a taller one is clipped in the tab rows of other frames; the row that holds it here is 48 dp, which is the touch target. The app has one tab, "Capítulos"; the scrolling rule of #230 applies when there are more (`2694:28358`).
+
+**Template.** State and Scroll are the variants. Scroll=Chapters is the page once the header has scrolled away, with the title in the bar; Scroll=End is its last rows. Both exist for State=Default, at compact and medium: at expanded the two panes scroll on their own. Show about hides the tags and synopsis of a book that has none. The nested header, backdrop, chapter list and top bar are exposed, so their properties are set on the instance.
 
 **States.**
 
@@ -981,9 +985,29 @@ Layout=Default of the chapter row is the row of the web frames and did not chang
 
 There is no sync control (`BOOK-G6`). The top bar shows its title only once the header has scrolled away. "Selecionar" and the download indicators are the slots of #461.
 
-**Frames.** Page 04, section "Livro — /books/:id · estados (#448)" (`2691:24832`): padrão `2691:24833`, carregando `2694:28436`, vazio `2988:54748`, erro `2988:54831` and offline `2988:54879` hold the template. The other twelve keep their own composition, with the shared header and rows: rolado até os capítulos `2693:25108`, carregando mais `2693:25448`, falha ao carregar mais `2693:25788`, título longo `2694:25907`, ordem crescente `2694:26403`, Light `2694:26727` and `2694:27047`, capa carregando `2694:27367`, capa com erro `2694:27426`, troca de ordem `2694:27751`, falha nos capítulos `2694:28068`, mais de uma aba `2694:28358`. Page 05, section "Livro — /books/:id" (`1104:9364`): médio `1104:9365` and expandido `1104:9629` hold the same instance in another mode; the other states were checked in both modes by switching the variant.
+**Frames.** Page 04, section "Livro — /books/:id · estados (#448)" (`2691:24832`), all at Compacto:
 
-**Known gaps.** The status bar icons do not follow a mode: in Light at Médio and Expandido, set Icons=Dark on the instance. Below 4.5:1 because of their tokens, and not changed here: the label of the primary button (2.4 to 2.5:1 in the four dark themes) and the selected tab in Light (4.3:1).
+| Frame | Node | Set on the template |
+|---|---|---|
+| Padrão (topo) | `2691:24833` | State=Default |
+| Rolado até os capítulos | `2693:25108` | Scroll=Chapters |
+| Rolado até o fim, carregando mais | `2693:25448` | Scroll=End, Show footer, footer Loading |
+| Rolado até o fim, falha ao carregar mais | `2693:25788` | Scroll=End, Show footer, footer Failed |
+| Livro novo, título longo, sem ano, tags e sinopse | `2694:25907` | Show about=No, Show release=No, texts |
+| Ordem crescente | `2694:26403` | Scroll=Chapters, texts; the long title takes two lines in the bar (#908) and ends in an ellipsis |
+| Carregando (primeira carga) | `2694:28436` | State=Loading |
+| Capa carregando | `2694:27367` | cover and backdrop State=Loading |
+| Capa com erro | `2694:27426` | cover and backdrop State=Error, status bar Scrim=Off |
+| Capítulos carregando (troca de ordem) | `2694:27751` | Scroll=Chapters, list State=Loading |
+| Falha ao carregar os capítulos | `2694:28068` | Scroll=Chapters, list State=Error |
+| Mais de uma aba | `2694:28358` | Scroll=Chapters, Show more tabs |
+| Vazio | `2988:54748` | State=Empty |
+| Erro | `2988:54831` | State=Error |
+| Offline | `2988:54879` | State=Offline |
+
+Page 05, section "Livro — /books/:id" (`1104:9364`): médio `1104:9365` and expandido `1104:9629`, State=Default. The other states have no tablet frame: they are the same instance with another variant, and were checked that way in both modes. The two Light frames (`2694:26727` and `2694:27047`) were deleted with the owner's approval; the Light theme is the mode on any of these frames, and was checked at the three sizes.
+
+**Known gaps.** The status bar icons do not follow a mode: in Light at Médio and Expandido, set Icons=Dark on the instance. Below 4.5:1 because of their tokens, and not changed here: the label of the primary button (2.4 to 2.5:1 in the four dark themes) and the selected tab in Light (4.3:1). The failed load-more message is `color/text-secondary`, as in its component (4.3:1 in Light, 3.6:1 in True-dark, 3.0:1 in Dracula). Not drawn: a chapter the server failed to process, which is the Unavailable row with the "Erro" tag, and a book whose chapters were all read, which has no reading button.
 
 States: only states drawn in Figma are specified. Figma defines the tokens `color/hover` and the `-10`/`-15`/`-40` tints for interaction states, but per-component state mapping has not been audited here, except for the base components of "Base components (#387)", which define the pressed, focused, disabled and loading treatments; do not invent pressed, disabled or focus treatments for any other component, flag them as missing instead.
 
