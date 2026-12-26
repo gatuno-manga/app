@@ -42,11 +42,11 @@ const fn settled(now: TotpStatus, confirmation: Confirmation) -> MfaSettingsStat
     }
 }
 
-/// Starts a set-up on a page that shows `known`.
-pub(super) async fn begin(visit: Arc<dyn Visit>, known: TotpStatus) -> Next {
+/// Starts a set-up on a page that shows the second factor off.
+pub(super) async fn begin(visit: Arc<dyn Visit>) -> Next {
     match visit.begin().await {
         Ok(key) => set_up(key),
-        Err(failure) => plain(known_after(visit.as_ref(), known, failure).await),
+        Err(failure) => plain(known_after(visit.as_ref(), TotpStatus::Disabled, failure).await),
     }
 }
 
@@ -124,22 +124,51 @@ async fn doubt_after(visit: &dyn Visit, failure: MfaFailure) -> Confirmation {
     }
 }
 
-/// Turns the second factor off on a page that shows `known`. When the status read after a doubt
-/// says it is off, it worked.
-pub(super) async fn disable(
-    visit: Arc<dyn Visit>,
+/// Turns the second factor off on a page that shows `known`.
+pub(super) async fn disable(visit: Arc<dyn Visit>, asked: (TotpStatus, Sealed<Code>)) -> Next {
+    let off = turn_off(visit.as_ref(), asked).await;
+    plain(off.err().unwrap_or(status(TotpStatus::Disabled)))
+}
+
+/// Replaces the authenticator on a page that shows `known`: the second factor is turned off with
+/// the code, for the api starts no set-up while it is on, and a set-up starts. Nothing is started
+/// when it is still on.
+pub(super) async fn reconfigure(visit: Arc<dyn Visit>, asked: (TotpStatus, Sealed<Code>)) -> Next {
+    if let Err(page) = turn_off(visit.as_ref(), asked).await {
+        return plain(page);
+    }
+    match visit.begin().await {
+        Ok(key) => set_up(key),
+        Err(failure) => plain(off_after(visit.as_ref(), failure).await),
+    }
+}
+
+/// Sends the code once, and wipes it when the answer is there. The error is the page when the
+/// second factor is not known to be off. When the status read after a doubt says it is off, it
+/// worked.
+async fn turn_off(
+    visit: &dyn Visit,
     (known, code): (TotpStatus, Sealed<Code>),
-) -> Next {
+) -> Result<(), MfaSettingsState> {
     let disabled = visit.disable(code.get()).await;
     drop(code);
-    let state = match disabled {
-        Ok(()) => status(TotpStatus::Disabled),
-        Err(failure) => known_after(visit.as_ref(), known, failure).await,
+    let Err(failure) = disabled else {
+        return Ok(());
     };
-    let off = state.phase == MfaPhase::Status(TotpStatus::Disabled);
-    plain(if off {
-        status(TotpStatus::Disabled)
+    let page = known_after(visit, known, failure).await;
+    let off = page.phase == MfaPhase::Status(TotpStatus::Disabled);
+    off.then_some(()).ok_or(page)
+}
+
+/// The status page when the set-up after a [`turn_off`] ended with `failure`. The second factor is
+/// off and a set-up alone does not turn it on, so a status that cannot be read leaves it at that;
+/// but not when the server said that it is on.
+async fn off_after(visit: &dyn Visit, failure: MfaFailure) -> MfaSettingsState {
+    let page = known_after(visit, TotpStatus::Disabled, failure).await;
+    let unread = page.phase == MfaPhase::Unavailable && failure != MfaFailure::AlreadyOn;
+    if unread {
+        status(TotpStatus::Disabled).failed(failure)
     } else {
-        state
-    })
+        page
+    }
 }

@@ -32,7 +32,7 @@ pub enum MfaPhase {
     /// The status.
     Status(TotpStatus),
     /// A set-up waits for its first code. The second factor is off meanwhile, also when it was
-    /// on before: the api turns it off when a set-up starts.
+    /// on before: reconfiguring turns it off first.
     Setup,
     /// The second factor is on and its backup codes are shown, this once.
     BackupCodes,
@@ -45,7 +45,8 @@ pub enum MfaActivity {
     Idle,
     /// Reading the status.
     Loading,
-    /// Starting a set-up, to enable or to reconfigure.
+    /// Starting a set-up, to enable or to reconfigure; the latter turns the second factor off
+    /// first.
     StartingSetup,
     /// Confirming the set-up with a code.
     ConfirmingSetup,
@@ -63,6 +64,9 @@ pub enum MfaFailure {
     /// The second factor is on, and the answer with its backup codes never came: nobody has seen
     /// them. Reconfiguring makes new ones.
     CodesNotSeen,
+    /// The server starts no set-up because the second factor is on: it was turned on elsewhere
+    /// since the page read the status.
+    AlreadyOn,
     /// Any other failure; never [`Failure::InvalidCredentials`].
     Other(Failure),
 }
@@ -84,7 +88,9 @@ impl MfaFailure {
     /// with a code never does (`AUTH-C17`).
     #[must_use]
     pub const fn leaves_doubt(self) -> bool {
-        self.may_have_worked() || self.is_access() || matches!(self, Self::Other(Failure::Rejected))
+        self.may_have_worked()
+            || self.is_access()
+            || matches!(self, Self::AlreadyOn | Self::Other(Failure::Rejected))
     }
 
     /// Whether the server may have done what it was asked.
@@ -245,7 +251,8 @@ pub trait Visit: Send + Sync + fmt::Debug {
     /// Reads the status.
     fn status(&self) -> PortFuture<'_, Result<TotpStatus, MfaFailure>>;
 
-    /// Starts a set-up. The server turns the second factor off and forgets the codes before.
+    /// Starts a set-up. A server refuses it while the second factor is on
+    /// ([`MfaFailure::AlreadyOn`]); one before that change turns the second factor off.
     fn begin(&self) -> PortFuture<'_, Result<SetupKey, MfaFailure>>;
 
     /// Turns the second factor on with the first code of the set-up.

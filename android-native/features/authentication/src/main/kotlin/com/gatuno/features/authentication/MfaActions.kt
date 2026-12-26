@@ -27,6 +27,8 @@ internal data class MfaActions(
     val cancel: () -> Unit,
     val keep: (CodesKept) -> Unit,
     val done: () -> Unit,
+    val askToReconfigure: () -> Unit,
+    val reconfigure: () -> Unit,
     val askToDisable: () -> Unit,
     val disable: () -> Unit,
     val dismiss: () -> Unit,
@@ -109,6 +111,8 @@ internal fun MfaSettingsViewModel.actions(around: MfaSurroundings) =
             keep(it)
         },
         done = ::codesSaved,
+        askToReconfigure = ::askToReconfigure,
+        reconfigure = ::reconfigure,
         askToDisable = ::askToDisable,
         disable = ::disable,
         dismiss = ::dismiss,

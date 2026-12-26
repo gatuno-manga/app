@@ -74,6 +74,7 @@ fn command_mfa(challenge: &MfaChallenge, settings: &MfaSettings) {
     assert_eq!(settings.state(), MfaSettingsState::loading());
     settings.retry();
     settings.begin_setup();
+    settings.reconfigure(code());
     settings.confirm_setup(code());
     settings.cancel_setup();
     settings.codes_saved();

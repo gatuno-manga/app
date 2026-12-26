@@ -26,7 +26,7 @@ import kotlinx.coroutines.flow.update
 
 /** What the page asks before it does it. */
 enum class MfaQuestion {
-    /** Starting a set-up turns the second factor off at once. */
+    /** A new authenticator: it turns the second factor off at once, and needs a code for that. */
     Reconfigure,
 
     /** Turning it off needs a code. */
@@ -82,26 +82,21 @@ class MfaSettingsViewModel(
 
     fun retry() = send { it.retry() }
 
-    /** Enables the second factor, or asks first when it is on: a set-up turns it off. */
-    fun beginSetup() {
-        val on = shown.value.state.phase is MfaSettingsPhase.Enabled
-        if (on && shown.value.question != MfaQuestion.Reconfigure) return ask(MfaQuestion.Reconfigure)
-        shown.update { it.copy(question = null) }
-        send { it.beginSetup() }
-    }
+    fun beginSetup() = send { it.beginSetup() }
 
     fun confirmSetup() = send { it.confirmSetup(code.text) }
 
     fun cancelSetup() = send { it.cancelSetup() }
 
+    fun askToReconfigure() = ask(MfaQuestion.Reconfigure)
+
+    /** Turns the second factor off with the code of the question and sets it up again. */
+    fun reconfigure() = answer { it.reconfigure(code.text) }
+
     fun askToDisable() = ask(MfaQuestion.Disable)
 
-    /** Sends the code of the question. It stays open for a code that was not sent. */
-    fun disable() =
-        send {
-            it.disable(code.text)
-            if (it.state().codeError == null) dismiss()
-        }
+    /** Turns the second factor off with the code of the question. */
+    fun disable() = answer { it.disable(code.text) }
 
     /** Closes the question with nothing done. */
     fun dismiss() {
@@ -131,6 +126,13 @@ class MfaSettingsViewModel(
         code = TypedCode()
         shown.update { it.copy(state = it.state.copy(codeError = null), question = question) }
     }
+
+    /** Sends the code of the question. It stays open for a code that was not sent. */
+    private fun answer(command: (MfaSettingsScreen) -> Unit) =
+        send {
+            command(it)
+            if (it.state().codeError == null) dismiss()
+        }
 
     /** Sends a command, unless one runs: the core would ignore it. */
     private fun send(command: (MfaSettingsScreen) -> Unit) {

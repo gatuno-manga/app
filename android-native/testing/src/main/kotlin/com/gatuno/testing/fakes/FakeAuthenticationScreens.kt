@@ -145,6 +145,8 @@ open class FakeMfaSettingsScreen : MfaSettingsScreen(NoHandle) {
 
     override fun disable(code: String) = script.command<Unit>("disable", code)
 
+    override fun reconfigure(code: String) = script.command<Unit>("reconfigure", code)
+
     override fun finish() = script.command<Unit>("finish")
 
     override fun close() = script.close()

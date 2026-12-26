@@ -126,7 +126,7 @@ private fun EnabledButtons(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(GatunoSpacing.md)) {
         AppOutlinedButton(
             label = ButtonLabel(stringResource(R.string.authentication_mfa_reconfigure_button)),
-            onClick = actions.setUp,
+            onClick = actions.askToReconfigure,
             modifier = Modifier.fillMaxWidth(),
             state = activity.buttonFor(MfaSettingsActivity.STARTING_SETUP),
         )

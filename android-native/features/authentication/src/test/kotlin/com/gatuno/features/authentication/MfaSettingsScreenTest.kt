@@ -178,12 +178,76 @@ class MfaSettingsScreenTest {
         inDialog(CANCEL).performClick()
         rule.onNodeWithText(warning).assertDoesNotExist()
         assertTrue(sent.isEmpty())
+    }
 
+    @Test
+    fun `a reconfigure asks for a code in a field with the focus and sends it`() {
+        show(enabled)
+        script.answer("reconfigure") { script.state = mfaSettings(enabled, MfaSettingsActivity.STARTING_SETUP) }
         rule.tap(RECONFIGURE)
+        rule.onNode(field(CODE_LABEL)).assertIsFocused()
+        rule.type(CODE_LABEL, "4F7A0-92CD1")
         inDialog(RECONFIGURE).performClick()
         rule.waitForIdle()
-        assertEquals(listOf("beginSetup"), sent)
-        rule.onNodeWithText(warning).assertDoesNotExist()
+
+        assertEquals(listOf("reconfigure"), sent)
+        assertEquals(listOf("4F7A0-92CD1"), script.commands.single().arguments)
+        rule.onNode(field(CODE_LABEL)).assertDoesNotExist()
+        rule.onNode(button(RECONFIGURE)).assertIsNotEnabled()
+        rule.onNode(button(DISABLE)).assertIsNotEnabled()
+
+        become(mfaSettings(MfaSettingsPhase.Setup))
+        assertLive(R.string.authentication_mfa_setup_instructions)
+        // The code of the question is not the one of the set-up.
+        assertEquals("", rule.drawn(CODE_LABEL))
+    }
+
+    @Test
+    fun `a wrong code to reconfigure is told on the page, and the next question starts empty`() {
+        show(enabled)
+        script.answer("reconfigure") {
+            script.state = mfaSettings(enabled).copy(failure = MfaSettingsFailure.WrongCode)
+        }
+        rule.tap(RECONFIGURE)
+        rule.type(CODE_LABEL, CODE)
+        rule.onNode(field(CODE_LABEL)).performImeAction()
+        rule.waitForIdle()
+
+        assertEquals(listOf("reconfigure"), sent)
+        assertLive(R.string.authentication_mfa_error_invalid_code)
+        rule.onNodeWithText(stringRes(R.string.authentication_mfa_status_enabled)).assertExists()
+        rule.tap(RECONFIGURE)
+        assertEquals("", rule.drawn(CODE_LABEL))
+    }
+
+    @Test
+    fun `a set-up that fails after the factor went off says that it is off and why`() {
+        show(enabled)
+        script.answer("reconfigure") {
+            script.state = mfaSettings(MfaSettingsPhase.Disabled).failed(SignInFailure.Offline)
+        }
+        rule.tap(RECONFIGURE)
+        rule.type(CODE_LABEL, CODE)
+        inDialog(RECONFIGURE).performClick()
+        rule.waitForIdle()
+
+        assertLive(R.string.authentication_mfa_status_disabled)
+        assertLive(R.string.authentication_form_error_offline)
+        assertGone(R.string.authentication_mfa_status_enabled)
+        rule.onNode(button(ENABLE)).assertIsEnabled()
+    }
+
+    @Test
+    fun `a factor turned on elsewhere is told, with the state it has now`() {
+        show(MfaSettingsPhase.Disabled)
+        script.answer("beginSetup") {
+            script.state = mfaSettings(enabled).copy(failure = MfaSettingsFailure.AlreadyOn)
+        }
+        rule.tap(ENABLE)
+
+        assertLive(R.string.authentication_mfa_already_on)
+        assertLive(R.string.authentication_mfa_status_enabled)
+        rule.onNode(button(RECONFIGURE)).assertIsEnabled()
     }
 
     @Test
@@ -209,17 +273,26 @@ class MfaSettingsScreenTest {
     }
 
     @Test
-    fun `a code that was not sent keeps the question open with the error`() {
+    fun `a code that was not sent keeps the question open with the error`() = assertKeptOpen("disable", DISABLE)
+
+    @Test
+    fun `a code to reconfigure that was not sent keeps the question open with the error`() =
+        assertKeptOpen("reconfigure", RECONFIGURE)
+
+    private fun assertKeptOpen(
+        command: String,
+        action: Int,
+    ) {
         show(enabled)
-        script.answer("disable") { script.state = mfaSettings(enabled).copy(codeError = MfaCodeFieldError.MISSING) }
-        rule.tap(DISABLE)
-        inDialog(DISABLE).performClick()
+        script.answer(command) { script.state = mfaSettings(enabled).copy(codeError = MfaCodeFieldError.MISSING) }
+        rule.tap(action)
+        inDialog(action).performClick()
         rule.waitForIdle()
 
         val text = stringRes(R.string.authentication_mfa_code_required)
         rule.onNode(field(CODE_LABEL)).assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, text))
         inDialog(CANCEL).performClick()
-        rule.tap(DISABLE)
+        rule.tap(action)
         rule.onNode(field(CODE_LABEL)).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Error))
     }
 
@@ -377,9 +450,10 @@ class MfaSettingsScreenTest {
 
         assertLive(R.string.authentication_mfa_codes_not_seen)
         rule.tap(RECONFIGURE)
+        rule.type(CODE_LABEL, CODE)
         inDialog(RECONFIGURE).performClick()
         rule.waitForIdle()
-        assertEquals(listOf("beginSetup"), sent)
+        assertEquals(listOf("reconfigure"), sent)
     }
 
     @Test
