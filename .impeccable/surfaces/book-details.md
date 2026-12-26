@@ -11,7 +11,7 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 - `903:928` /books/:id — Mais opções aberto (mobile): archived in #230 (page "Arquivo · Exploração redesign")
 - `906:1075` /books/:id — Capítulos agrupados (mobile)
 - The two live frames above (`903:637`, `906:1075`) carry `App/Organism/Shell/Barra superior` Type=Stacked (back, title "Livro", more) with a transparent fill over the cover, and `App/Organism/Shell/Barra inferior` with Início selected, as opened from Home (#170). Opened from Books the same screen selects Livros.
-- `App/Organism/Livro/Cabeçalho` (#265, `1125:9063`): the cover, title, authors, continue button and small actions panel on every book detail frame
+- `App/Organism/Livro/Cabeçalho` (#265, `1125:9063`): the cover, title, authors, type, continue button and small actions on every book detail frame (a set without the panel since #448)
 - `1023:5698` /books/:id — Downloads · estados dos capítulos (#165): download summary and one tile per indicator state
 - `1023:6647` /books/:id — Downloads · resumo (#165): the five summary states
 - `1023:6696` /books/:id — Downloads · seleção (#165): selection top and bottom bars
@@ -22,6 +22,23 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 - `1025:6243` /books/:id — Downloads · offline (#165): tiles waiting for connection
 - `1025:6544` /books/:id — Downloads · visitante (#165): sign-in SnackBar
 - `1011:4909` /books/:id — Downloads · confirmar exclusão (#165): `App/Organism/Diálogo/Confirmação` Destructive with the chapter count and the space freed
+
+## Reference frames (#448)
+
+The reference for the Compose screen (#450), signed off by the owner on 2026-12-26. Rules, size modes and component changes are in DESIGN.md, "Book detail (#448)"; where the older frames differ, these win.
+
+- Template `App/Template/Livro/Detalhe` (`2988:3126`), State=Default/Loading/Empty/Error/Offline and Scroll=Top/Chapters/End. Size is the mode of `Gatuno / Tamanhos` and theme the mode of `Gatuno / Tokens (código)` on the frame.
+- Compact (page 04, section `2691:24832`), 15 frames, each an instance: padrão `2691:24833`, rolado até os capítulos `2693:25108`, carregando mais `2693:25448`, falha ao carregar mais `2693:25788`, título longo `2694:25907`, ordem crescente `2694:26403`, carregando `2694:28436`, capa carregando `2694:27367`, capa com erro `2694:27426`, capítulos carregando `2694:27751`, falha nos capítulos `2694:28068`, mais de uma aba `2694:28358`, vazio `2988:54748`, erro `2988:54831`, offline `2988:54879`.
+- Medium `1104:9365` and expanded `1104:9629` (page 05): the same instance in another mode.
+- Chapter rows by reading state: `State=Unread`, `Reading` (icon and page), `Read`, `Completed` and `Unavailable` (not processed by the server: dimmed, no download, the reason as a tag) of `Core/Molecule/Capítulo/Item` Layout=Mobile.
+
+| Text | Portuguese (drawn) | English |
+|---|---|---|
+| Empty | Este livro ainda não tem capítulos. | This book has no chapters yet. |
+| Error | Não foi possível carregar o livro. | Could not load the book. |
+| Chapters failed | Não foi possível carregar os capítulos. | Could not load the chapters. |
+| Next page failed | Não foi possível carregar mais capítulos | Could not load more chapters |
+| Reading states | Não lido; Página 12; Lido; Concluído; Processando | Unread; Page 12; Read; Completed; Processing |
 
 ## Figma components used
 - `App/Organism/Diálogo/Confirmação` (issue #165, `1010:1327`) → multi-chapter delete confirmation
@@ -93,8 +110,8 @@ Kotlin module `android-native/features/books` (its Rust crate, when it has one, 
 Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md (Layout).
 
 - Medium: `1104:9365` /books/:id — tablet médio (one column, wide header). Expanded: `1104:9629` /books/:id — tablet expandido (two panes).
-- Components: `App/Organism/Shell/Trilho de navegação` (`1112:9248`, 80 dp, three destinations, replaces the bottom bar from 600 dp up) with Livros selected; `App/Organism/Shell/Barra superior` Stacked; `Core/Atom/Livro/Capa`, `Core/Atom/Tag`, `Core/Atom/Botão`, `Core/Atom/Leitor/Botão ícone`, `Core/Atom/Livro/Aba`, `Core/Molecule/Capítulo/Item` (Layout Mobile at medium, Padrão at expanded).
-- Remaining differences from v0.4.1: the action row keeps the ⋮ and sync buttons beside the read button, and the tablet frames' tabs (Capítulos, art, info) are web-only, so code has no tab row.
+- Components: `App/Organism/Shell/Trilho de navegação` (`1112:9248`, 80 dp, three destinations, replaces the bottom bar from 600 dp up) with Livros selected; `App/Organism/Shell/Barra superior` Stacked; `Core/Atom/Livro/Capa`, `Core/Atom/Tag`, `Core/Atom/Botão`, `Core/Atom/Leitor/Botão ícone`, `Core/Atom/Livro/Aba`, `Core/Molecule/Capítulo/Item` (Layout Mobile at every size since #448).
+- Since #448 the two frames hold the template: no small action row, ⋮ in the top bar, and one tab.
 - Not drawn: the downloads, options and selection states and sheets of the phone frames; sheets follow the 640 dp rule in DESIGN.md.
 
 ## Gaps (Figma vs code)
