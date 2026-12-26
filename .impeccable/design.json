@@ -1742,7 +1742,7 @@
     },
     {
       "id": "books-controls-code-differences",
-      "summary": "The #228 frames draw the phone books list as one control row with sheets: sort, view options and filters are three icon buttons under the search field, the sort opens a sheet of radio rows, the view selector lives in the view options sheet, the filter button carries the active-filter count badge with removable chips under the row, the load-more footer has an error state with \"Tentar novamente\", and the filter sheet fills the height with a grabber, \"Limpar\" and a pinned \"Aplicar\". Still differing from v0.4.1: there is no online/downloaded source selector (the Figma `Core/Molecule/Seletor cíclico/Fonte` in the row; follow-up #325); the control row scrolls with the list, so it leaves the screen when the list is scrolled (the floating bar hides the row until the list is back near the top); the pagination bar and the Pages or Infinite option were removed on every window size, while the tablet frames (#171) still draw `Paginação/Página` (follow-up #324 redraws them without it)."
+      "summary": "The #228 frames draw the phone books list as one control row with sheets: sort, view options and filters are three icon buttons under the search field, the sort opens a sheet of radio rows, the view selector lives in the view options sheet, the filter button carries the active-filter count badge with removable chips under the row, the load-more footer has an error state with \"Tentar novamente\", and the filter sheet fills the height with a grabber, \"Limpar\" and a pinned \"Aplicar\". Still differing from v0.4.1: there is no online/downloaded source selector (the Figma `Core/Molecule/Seletor cíclico/Fonte` in the row; follow-up #325); the control row scrolls with the list, so it leaves the screen when the list is scrolled (the floating bar hides the row until the list is back near the top); the pagination bar and the Pages or Infinite option were removed on every window size, while the tablet frames (#171) still draw `Paginação/Página` (follow-up #324 redraws them without it). At a large font scale the frames, drawn at 1.0, do not apply as they are (#880): the sort label wraps to a second line and the row grows with it, a sort with a word wider than its room is drawn smaller, not below its size at 1.0, and a filter chip grows from its 30 dp with 4 dp over and under its text."
     }
   ],
   "components": {
@@ -1828,7 +1828,7 @@
     },
     "App/Organism/Shell/Barra superior": {
       "figmaNode": "1096:1580",
-      "variants": "Type=Root (64 dp; Show logo=True swaps the title for the logo), Stacked (64), Root with search (120: the Root row plus a 56 dp search row); every bar is one 64 dp row since #266, plus the 56 dp search row on Root with search; 64 dp is the minimum of the row, which grows with the title at a large font scale (#840); properties Title, Show action 2, Show action 3, Show back (Stacked only, #265)",
+      "variants": "Type=Root (64 dp; Show logo=True swaps the title for the logo), Stacked (64), Root with search (120: the Root row plus a 56 dp search row); every bar is one 64 dp row since #266, plus the 56 dp search row on Root with search; 64 dp is the minimum of the row, which grows with the title at a large font scale (#840); a title that does not fit one line takes two, and is drawn smaller, not below its size at 1.0, when two are not enough (#908); properties Title, Show action 2, Show action 3, Show back (Stacked only, #265)",
       "issue": 169
     },
     "App/Organism/Shell/Trilho de navegação": {
@@ -1890,6 +1890,11 @@
       "figmaNode": "1161:1631",
       "variants": "Variant=Plain/Filled, State=Default/Pressed/Focused/Disabled; property Icon; 48 dp touch target around a 40 dp container",
       "issue": 387
+    },
+    "App/Molecule/Aviso/Snackbar": {
+      "figmaNode": "997:1294",
+      "variants": "text properties Message, Action; boolean Show action; the action goes under the message when beside it a word would break or the message would take more than three lines, as at a large font scale (#880)",
+      "issue": 162
     },
     "App/Molecule/Aviso/Banner offline": {
       "figmaNode": "1161:1639",

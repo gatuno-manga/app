@@ -30,12 +30,12 @@
     <string name="settings_settings_download_wifi_only">Só Wi-Fi</string>
     <string name="settings_settings_download_wifi_and_mobile">Wi-Fi e dados</string>
     <string name="settings_settings_download_other_hint">Inclui livros sem tipo</string>
-    <string name="settings_settings_download_network_notice">Ao trocar para Só Wi-Fi, downloads em andamento por dados móveis pausam até haver Wi-Fi, e arquivos que estavam pela metade recomeçam do zero. As mudanças valem na hora.</string>
+    <string name="settings_settings_download_network_notice">As mudanças valem na hora. Ao trocar para Só Wi-Fi, o arquivo que já está sendo baixado por dados móveis termina, e o resto espera pelo Wi-Fi.</string>
     <string name="settings_settings_download_save_error">Não foi possível salvar. A regra anterior foi mantida.</string>
     <string name="settings_settings_diagnostics_section">Diagnósticos</string>
-    <string name="settings_settings_export_logs">Exportar Logs</string>
+    <string name="settings_settings_export_logs">Exportar logs</string>
     <string name="settings_settings_export_logs_desc">Compartilhar o arquivo de log do app</string>
-    <string name="settings_settings_open_logs">Abrir Logs</string>
+    <string name="settings_settings_open_logs">Abrir logs</string>
     <string name="settings_settings_open_logs_desc">Visualizar logs neste dispositivo</string>
     <string name="settings_cert_trust_dialog_title">Certificado não confiável</string>
     <string name="settings_cert_trust_dialog_message">O servidor em %1$s está usando um certificado não confiável. Deseja confiar nele e continuar?</string>

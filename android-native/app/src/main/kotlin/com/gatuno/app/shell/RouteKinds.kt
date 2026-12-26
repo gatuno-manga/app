@@ -6,7 +6,9 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.compose.composable
 import androidx.navigation.toRoute
+import com.gatuno.featureapi.route.AboutRoute
 import com.gatuno.featureapi.route.AppLockRoute
+import com.gatuno.featureapi.route.AppearanceRoute
 import com.gatuno.featureapi.route.BookDetailsRoute
 import com.gatuno.featureapi.route.BrowseRoute
 import com.gatuno.featureapi.route.CertificatesRoute
@@ -18,6 +20,7 @@ import com.gatuno.featureapi.route.MfaChallengeRoute
 import com.gatuno.featureapi.route.MfaSettingsRoute
 import com.gatuno.featureapi.route.ProfileRoute
 import com.gatuno.featureapi.route.ReaderRoute
+import com.gatuno.featureapi.route.ReadingRoute
 import com.gatuno.featureapi.route.RequestFormRoute
 import com.gatuno.featureapi.route.RequestsListRoute
 import com.gatuno.featureapi.route.Route
@@ -106,11 +109,14 @@ internal val RouteKinds: List<RouteKind> =
         kind<SignUpRoute>(),
         kind<MfaChallengeRoute>(),
         kind<SettingsHubRoute>(),
+        kind<AppearanceRoute>(),
+        kind<ReadingRoute>(),
         kind<DownloadRulesRoute>(),
         kind<AppLockRoute>(),
         kind<MfaSettingsRoute>(),
         kind<ProfileRoute>(),
         kind<CertificatesRoute>(),
+        kind<AboutRoute>(),
         kind<RequestsListRoute>(),
         kind<RequestFormRoute>(),
         kind<WelcomeRoute>(),

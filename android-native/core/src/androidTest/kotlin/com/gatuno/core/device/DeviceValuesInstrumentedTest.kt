@@ -15,6 +15,7 @@ import com.gatuno.core.start.CoreInit
 import com.gatuno.core.start.awaitCore
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,8 +33,8 @@ class StartedActivity : Activity()
  *
  * - The lifecycle says "foreground", with the time the Activity started at. It does not change
  *   when the system recreates the Activity, and says "background" once the Activity stopped.
- * - The network is the kind of the device's default network, which only the connectivity
- *   callback reports: the start value is "none".
+ * - The network is the kind of the device's default network, also in the values read before `Core`
+ *   is built (#864).
  * - "Device can authenticate" is what the platform says on this device. The start value is
  *   read the same way, so this alone does not show that the shell supplies it again; the
  *   Robolectric test of `DeviceSupply` changes the answer between the two reads.
@@ -101,6 +102,8 @@ class DeviceValuesInstrumentedTest {
     @Test
     fun anActivityStartedBeforeCoreIsBuiltIsForegroundAndItsStopIsBackground() {
         instrumentation.runOnMainSync { DeviceValues.register(context.applicationContext as Application) }
+
+        assertNotEquals(NetworkKind.NONE, DeviceValues.startValues(context).network)
 
         val beforeStart = now()
         val scenario = bounded("the Activity to resume") { ActivityScenario.launch(StartedActivity::class.java) }

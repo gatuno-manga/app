@@ -223,7 +223,7 @@ internal class ShellRecreationTest : ShellTest() {
         open("Library", Destination.SignIn(ReturnTarget.BookDetails(BOOK)))
 
         recreate()
-        // The tabs are under the sign-in, so this Activity has not composed them yet.
+        // The tabs are under the sign-in, so this Activity does not compose them yet.
         signedIn("SignIn", ReturnTarget.BookDetails(BOOK))
 
         screen("BookDetails 0").assertIsDisplayed()

@@ -1,5 +1,6 @@
 package com.gatuno.designsystem.components.organisms
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.material3.LocalContentColor
@@ -40,12 +41,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.toSize
 import com.gatuno.designsystem.components.ShellIcons
-import com.gatuno.designsystem.components.assertWhole
-import com.gatuno.designsystem.components.layoutOf
+import com.gatuno.designsystem.components.atoms.AppIconButton
 import com.gatuno.designsystem.components.molecules.AppNavState
 import com.gatuno.designsystem.components.molecules.AppNavTab
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
+import com.gatuno.testing.assertWhole
+import com.gatuno.testing.layoutOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -70,6 +72,15 @@ private fun AtFontScale(
         GatunoTheme(ThemeChoice.Light, false, content = content)
     }
 }
+
+private const val LONG_TITLE = "Autenticação em dois fatores"
+
+/** A bar with a title that needs two lines between its back arrow and its action. */
+@Composable
+private fun LongTitleBar() =
+    AppTopBar(LONG_TITLE, Modifier.requiredWidth(390.dp), BackAction("Back") {}) {
+        AppIconButton(ShellIcons.Home, "Home", {})
+    }
 
 /** The tab item, the bottom bar, the rail and the top bar template. */
 @RunWith(RobolectricTestRunner::class)
@@ -194,6 +205,55 @@ class NavigationComponentsTest {
             rule.assertWhole("Página")
         }
         assertTrue(rule.onNodeWithTag("bar").getUnclippedBoundsInRoot().height > 64.dp)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text sizes
+    fun a_title_that_fits_one_line_is_drawn_at_its_whole_size_at_every_font_scale() {
+        var scale by mutableFloatStateOf(1f)
+        rule.setContent {
+            key(scale) {
+                AtFontScale(scale) {
+                    Column(Modifier.requiredWidth(390.dp)) {
+                        AppTopBar("Meu Perfil", back = BackAction("Back") {})
+                        Text("Meu Perfil ", style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                    }
+                }
+            }
+        }
+
+        for (next in listOf(0.85f, 1f, 1.15f, 1.3f, 1.7f, 2f)) {
+            scale = next
+            rule.waitForIdle()
+            val (bar, plain) = listOf("Meu Perfil", "Meu Perfil ").map(rule::layoutOf)
+            assertEquals(1, bar.lineCount)
+            assertEquals(plain.layoutInput.style.fontSize, bar.layoutInput.style.fontSize)
+            assertEquals(plain.size.height, bar.size.height)
+            val end = "Meu Perfil".length
+            assertEquals(plain.getHorizontalPosition(end, true), bar.getHorizontalPosition(end, true), 0f)
+            assertEquals(plain.getLineBaseline(0), bar.getLineBaseline(0), 0f)
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text sizes
+    fun a_long_title_takes_two_lines_and_is_smaller_only_where_those_are_not_enough() {
+        var scale by mutableFloatStateOf(1f)
+        rule.setContent { key(scale) { AtFontScale(scale) { LongTitleBar() } } }
+
+        for (next in listOf(1f, 1.3f, 2f)) {
+            scale = next
+            rule.waitForIdle()
+            rule.assertWhole(LONG_TITLE)
+            val layout = rule.layoutOf(LONG_TITLE)
+            assertEquals(2, layout.lineCount)
+            val size =
+                with(Density(1f, next)) {
+                    layout.layoutInput.style.fontSize
+                        .toPx()
+                }
+            assertTrue("$size at $next", size in 20f..20f * next)
+        }
     }
 
     @Test

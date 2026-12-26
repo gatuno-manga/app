@@ -7,7 +7,6 @@ import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -24,19 +23,16 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.gatuno.core.ffi.ImageResource
 import com.gatuno.designsystem.components.ActionIcons
 import com.gatuno.designsystem.components.ProfileIcons
-import com.gatuno.designsystem.components.atoms.FallbackImage
+import com.gatuno.designsystem.components.atoms.AvatarSize
 import com.gatuno.designsystem.components.atoms.LoadingIndicator
 import com.gatuno.designsystem.components.atoms.LoadingLabel
 import com.gatuno.designsystem.components.atoms.LoadingSize
-import com.gatuno.designsystem.theme.LocalGatunoColors
+import com.gatuno.designsystem.components.atoms.UserAvatar
 import com.gatuno.designsystem.R as DesignR
 
 internal val AvatarSide = 96.dp
-private val PersonIconSize = 48.dp
-private val RingWidth = 2.dp
 private val DiscSize = 32.dp
 private val DiscIconSize = 16.dp
 
@@ -72,7 +68,7 @@ internal fun ProfileAvatar(
             }.then(if (uploading) Modifier else Modifier.editButton(image.mode, presses, onEdit)),
     ) {
         Box(Modifier.clip(CircleShape).indication(presses, ripple())) {
-            if (owner == AvatarOwner.Guest) GuestPicture() else UserPicture(image.url)
+            if (owner == AvatarOwner.Guest) GuestPicture() else UserAvatar(image.url, AvatarSize.ExtraLarge)
         }
         if (uploading) {
             UploadOverlay(CircleShape) { LoadingIndicator(LoadingSize.Medium, label = LoadingLabel.Decorative) }
@@ -99,22 +95,6 @@ private fun Modifier.editButton(
 @Composable
 private fun GuestPicture() {
     Icon(ProfileIcons.Person, null, Modifier.size(AvatarSide), MaterialTheme.colorScheme.onBackground)
-}
-
-@Composable
-private fun UserPicture(url: String?) {
-    val primary = MaterialTheme.colorScheme.primary
-    FallbackImage(
-        resource = url?.takeIf(String::isNotEmpty)?.let(ImageResource::Url),
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .clip(CircleShape)
-                .background(LocalGatunoColors.current.primary15)
-                .border(RingWidth, primary, CircleShape),
-    ) {
-        Icon(ProfileIcons.Person, null, Modifier.size(PersonIconSize), primary)
-    }
 }
 
 @Composable

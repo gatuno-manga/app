@@ -30,13 +30,13 @@ import androidx.compose.ui.unit.height
 import com.gatuno.core.ffi.ImageException
 import com.gatuno.core.ffi.ImageResource
 import com.gatuno.designsystem.R
-import com.gatuno.designsystem.components.assertWhole
 import com.gatuno.designsystem.components.atoms.ImageTestTags
 import com.gatuno.designsystem.image.COVER
 import com.gatuno.designsystem.image.ImagePathsProvider
 import com.gatuno.designsystem.image.ScriptedImagePaths
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
+import com.gatuno.testing.assertWhole
 import com.gatuno.testing.stringRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull

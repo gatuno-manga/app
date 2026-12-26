@@ -1,4 +1,4 @@
-package com.gatuno.features.authentication.components.molecules
+package com.gatuno.designsystem.components.molecules
 
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -20,7 +20,7 @@ private val NoticeMaxWidth = 432.dp
 
 /** Where the short notices show (`App/Molecule/Aviso/Snackbar`). The host is a polite live region. */
 @Composable
-internal fun Notices(
+fun Notices(
     state: SnackbarHostState,
     modifier: Modifier = Modifier,
 ) {

@@ -120,16 +120,30 @@ pub fn status(code: u16) -> Vec<Step> {
     vec![Step::Send(text.into_bytes())]
 }
 
-type Routes = HashMap<String, Vec<Vec<Step>>>;
+type Made = Arc<dyn Fn(&str) -> Vec<Step> + Send + Sync>;
+
+/// What a path answers.
+#[derive(Clone)]
+enum Route {
+    Listed(Vec<Vec<Step>>),
+    Made(Made),
+}
+
+type Routes = HashMap<String, Route>;
 type Hits = HashMap<String, Arc<AtomicUsize>>;
 
 /// The server: each path has a list of answers, the first for its first request, the next for
 /// the next, the last for every one after.
-#[derive(Debug)]
 pub struct Raw {
     address: SocketAddr,
     routes: Arc<Mutex<Routes>>,
     hits: Arc<Mutex<Hits>>,
+}
+
+impl std::fmt::Debug for Raw {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Raw").finish_non_exhaustive()
+    }
 }
 
 impl Raw {
@@ -160,7 +174,12 @@ impl Raw {
 
     /// Sets the answers of a path.
     pub fn serve(&self, path: &str, answers: Vec<Vec<Step>>) {
-        locked(&self.routes).insert(path.to_owned(), answers);
+        locked(&self.routes).insert(path.to_owned(), Route::Listed(answers));
+    }
+
+    /// Answers a path with what `made` gives for the head of each request, in lower case.
+    pub fn serve_with(&self, path: &str, made: Made) {
+        locked(&self.routes).insert(path.to_owned(), Route::Made(made));
     }
 
     /// How many requests a path got.
@@ -178,15 +197,14 @@ fn accept(listener: &TcpListener, routes: &Arc<Mutex<Routes>>, hits: &Arc<Mutex<
     }
 }
 
-fn path_of(stream: &mut TcpStream) -> Option<String> {
+fn head_of(stream: &mut TcpStream) -> Option<String> {
     let mut seen = Vec::new();
     let mut byte = [0_u8; 1];
     while !seen.ends_with(b"\r\n\r\n") {
         stream.read_exact(&mut byte).ok()?;
         seen.push(byte[0]);
     }
-    let text = String::from_utf8_lossy(&seen).into_owned();
-    text.split_whitespace().nth(1).map(str::to_owned)
+    Some(String::from_utf8_lossy(&seen).to_lowercase())
 }
 
 fn next_index(hits: &Mutex<Hits>, path: &str) -> usize {
@@ -194,11 +212,18 @@ fn next_index(hits: &Mutex<Hits>, path: &str) -> usize {
     counter.fetch_add(1, Ordering::SeqCst)
 }
 
-fn pick(routes: &Mutex<Routes>, hits: &Mutex<Hits>, path: &str) -> Vec<Step> {
+fn pick((routes, hits): (&Mutex<Routes>, &Mutex<Hits>), asked: &str) -> Vec<Step> {
+    let path = asked.split_whitespace().nth(1).unwrap_or_default();
     let index = next_index(hits, path);
-    let answers = locked(routes).get(path).cloned().unwrap_or_default();
-    let chosen = answers.get(index).or_else(|| answers.last());
-    chosen.cloned().unwrap_or_else(|| status(404))
+    let route = locked(routes).get(path).cloned();
+    match route {
+        Some(Route::Made(made)) => made(asked),
+        Some(Route::Listed(answers)) => {
+            let chosen = answers.get(index).or_else(|| answers.last());
+            chosen.cloned().unwrap_or_else(|| status(404))
+        }
+        None => status(404),
+    }
 }
 
 fn play(stream: &mut TcpStream, step: &Step) -> std::io::Result<()> {
@@ -212,10 +237,10 @@ fn play(stream: &mut TcpStream, step: &Step) -> std::io::Result<()> {
 }
 
 fn answer(mut stream: TcpStream, routes: &Mutex<Routes>, hits: &Mutex<Hits>) {
-    let Some(path) = path_of(&mut stream) else {
+    let Some(asked) = head_of(&mut stream) else {
         return;
     };
-    let steps = pick(routes, hits, &path);
+    let steps = pick((routes, hits), &asked);
     steps
         .iter()
         .try_for_each(|step| play(&mut stream, step))

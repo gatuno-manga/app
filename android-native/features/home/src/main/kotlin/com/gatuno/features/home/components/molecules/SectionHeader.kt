@@ -11,7 +11,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -56,9 +55,8 @@ internal fun SectionHeader(
         if (onViewAll != null) {
             val name = stringResource(R.string.home_home_view_all_of, title)
             AppTextButton(
-                label = ButtonLabel(stringResource(R.string.home_home_view_all)),
+                label = ButtonLabel(stringResource(R.string.home_home_view_all), spokenName = name),
                 onClick = onViewAll,
-                modifier = Modifier.semantics { contentDescription = name },
                 tone = AppTextButtonTone.Primary,
             )
         }

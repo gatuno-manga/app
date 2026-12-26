@@ -1,15 +1,16 @@
 //! Lifecycle and network wiring (#588). Exports nothing over ffi.
 //!
-//! `gatuno-session`, `gatuno-http` and `gatuno-device` cannot depend on each other, so their
+//! `gatuno-session`, `gatuno-http` and `gatuno-images` cannot depend on `gatuno-device`, so their
 //! lifecycle entries have no caller below the app tier. This module is that caller. It watches
-//! the lifecycle and network values of `device` and the reachability of `http`, and calls five
+//! the lifecycle and network values of `device` and the reachability of `http`, and calls six
 //! entries. The order of the calls and the debounce live here and nowhere else; the stable
 //! period of reachability stays in `http`.
 //!
 //! - Background: `Session::pause_refresh`.
 //! - Foreground: `Http::resumed` first, `Session::resume_refresh` second.
 //! - A network change: `Http::network_changed`, once for a burst, [`NETWORK_DEBOUNCE`] after
-//!   the last change of it.
+//!   the last change of it. `Images::network_changed` second, unless the device is left with no
+//!   network.
 //! - Reachable, the first value included: `Session::server_reachable_again`. Unreachable calls
 //!   nothing.
 //!
@@ -23,8 +24,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 use std::time::Duration;
 
-use gatuno_device::{AppState, Device, Lifecycle, Network, Watch as DeviceWatch};
+use gatuno_device::{AppState, Device, Lifecycle, Network, NetworkKind, Watch as DeviceWatch};
 use gatuno_http::{Http, Reachability, Watch as HttpWatch};
+use gatuno_images::Images;
 use gatuno_session::Session;
 use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
@@ -46,18 +48,23 @@ impl Drop for Wiring {
     }
 }
 
-/// The two objects whose entries the wiring calls.
+/// The objects whose entries the wiring calls.
 #[derive(Debug, Clone)]
 pub struct Entries {
     session: Arc<Session>,
     http: Arc<Http>,
+    images: Arc<Images>,
 }
 
 impl Entries {
-    /// Groups the session and the client the wiring calls.
+    /// Groups the session, the client and the images the wiring calls.
     #[must_use]
-    pub const fn new(session: Arc<Session>, http: Arc<Http>) -> Self {
-        Self { session, http }
+    pub const fn new(session: Arc<Session>, http: Arc<Http>, images: Arc<Images>) -> Self {
+        Self {
+            session,
+            http,
+            images,
+        }
     }
 
     fn pause(&self) {
@@ -72,6 +79,11 @@ impl Entries {
 
     fn network_changed(&self) {
         call("http network changed", &*self.http, Http::network_changed);
+    }
+
+    fn on_another_network(&self) {
+        let images = &*self.images;
+        call("images network changed", images, Images::network_changed);
     }
 
     fn reachable_again(&self) {
@@ -142,10 +154,19 @@ async fn quiet(watch: &mut DeviceWatch<Network>) -> Option<()> {
     Some(())
 }
 
+/// The client first, so that its probe of the new network is due when the images look at it.
+/// With no network there is nothing to ask for.
+fn moved(entries: &Entries, kind: NetworkKind) {
+    entries.network_changed();
+    if kind != NetworkKind::None {
+        entries.on_another_network();
+    }
+}
+
 /// A burst of network changes gives one call, [`NETWORK_DEBOUNCE`] after the last of them.
 async fn network(mut watch: DeviceWatch<Network>, entries: Entries) {
     while watch.changed().await.is_some() && quiet(&mut watch).await.is_some() {
-        entries.network_changed();
+        moved(&entries, watch.current().kind);
     }
 }
 

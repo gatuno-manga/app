@@ -3,6 +3,7 @@ package com.gatuno.features.home.components
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
+import android.view.accessibility.AccessibilityManager.AccessibilityServicesStateChangeListener
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.pager.PagerState
@@ -15,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.onFocusChanged
@@ -82,7 +84,7 @@ internal fun carouselMotion(hold: CarouselHold): CarouselMotion {
     // A hidden tab is CREATED, and so is a home under another screen or a cover.
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val shown = lifecycle == Lifecycle.State.RESUMED
-    val still = !shown || hold.focused || animationsAreOff() || screenReaderIsOn() || switchIsOn(lifecycle)
+    val still = !shown || hold.focused || animationsAreOff() || screenReaderIsOn() || switchIsOn()
     return when {
         hold.touched -> CarouselMotion.Held
         still -> CarouselMotion.Still
@@ -104,7 +106,7 @@ internal fun CarouselTimer(
     LaunchedEffect(pager, motion, pager.settledPage, pager.pageCount) {
         when (motion) {
             CarouselMotion.Held -> Unit
-            CarouselMotion.Still -> unlessTaken { pager.settle() }
+            CarouselMotion.Still -> untilNotTaken { pager.settle() }
             CarouselMotion.Advancing -> pager.advance()
         }
     }
@@ -112,7 +114,7 @@ internal fun CarouselTimer(
 
 private suspend fun PagerState.advance() {
     while (true) {
-        unlessTaken {
+        untilNotTaken {
             settle()
             delay(ADVANCE_INTERVAL_MS)
             val next = (currentPage + 1) % pageCount.coerceAtLeast(1)
@@ -128,14 +130,21 @@ private suspend fun PagerState.settle() {
 }
 
 /**
- * Runs [scroll] and ends quietly when a scroll of the person takes the pager from it. A
+ * Runs [scroll], and again from its start when a scroll of the person takes the pager from it. A
  * cancellation of the effect itself goes on.
+ *
+ * The pager refuses a scroll at once, without suspending, from the moment a finger lands. The new
+ * try has to wait for a frame: the finger is handled, and this effect restarted for it, on the same
+ * thread, so without the wait the tries would never end (#900).
  */
-private suspend fun unlessTaken(scroll: suspend () -> Unit) {
-    try {
-        scroll()
-    } catch (_: CancellationException) {
-        currentCoroutineContext().ensureActive()
+private suspend fun untilNotTaken(scroll: suspend () -> Unit) {
+    while (true) {
+        try {
+            return scroll()
+        } catch (_: CancellationException) {
+            currentCoroutineContext().ensureActive()
+        }
+        withFrameNanos { }
     }
 }
 
@@ -162,20 +171,27 @@ private fun screenReaderIsOn(): Boolean {
 
 /**
  * Whether a service that is driven by keys, such as Switch Access, is on. It moves a highlight of
- * its own, which the app is not told about, so the carousel cannot wait for it to come in. The
- * services are asked for again when [lifecycle] changes, as it does on the way back from the
- * settings.
+ * its own, which the app is not told about, so the carousel cannot wait for it to come in.
  */
 @Composable
-private fun switchIsOn(lifecycle: Lifecycle.State): Boolean {
+private fun switchIsOn(): Boolean {
     val manager = accessibilityManager()
-    return remember(manager, lifecycle) {
-        manager
-            .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
-            .orEmpty()
-            .any { it.flags and AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS != 0 }
+    val executor = LocalContext.current.mainExecutor
+    var on by remember(manager) { mutableStateOf(manager.hasServiceDrivenByKeys()) }
+    DisposableEffect(manager, executor) {
+        // Also called when a service changes its flags while it runs.
+        val listener = AccessibilityServicesStateChangeListener { on = it.hasServiceDrivenByKeys() }
+        manager.addAccessibilityServicesStateChangeListener(executor, listener)
+        on = manager.hasServiceDrivenByKeys()
+        onDispose { manager.removeAccessibilityServicesStateChangeListener(listener) }
     }
+    return on
 }
+
+private fun AccessibilityManager.hasServiceDrivenByKeys(): Boolean =
+    getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+        .orEmpty()
+        .any { it.flags and AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS != 0 }
 
 @Composable
 private fun accessibilityManager(): AccessibilityManager {

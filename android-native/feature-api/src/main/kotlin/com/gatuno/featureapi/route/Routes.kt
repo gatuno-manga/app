@@ -91,6 +91,14 @@ data class MfaChallengeRoute(
 @Serializable
 data object SettingsHubRoute : Route
 
+/** The appearance page. */
+@Serializable
+data object AppearanceRoute : Route
+
+/** The page of the reader values. */
+@Serializable
+data object ReadingRoute : Route
+
 /** The download rules page. */
 @Serializable
 data object DownloadRulesRoute : Route
@@ -110,6 +118,10 @@ data object ProfileRoute : Route
 /** The certificates page. */
 @Serializable
 data object CertificatesRoute : Route
+
+/** The about page. */
+@Serializable
+data object AboutRoute : Route
 
 /** The requests list. */
 @Serializable

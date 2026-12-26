@@ -82,7 +82,21 @@ SET-G1 (#387, provisional until #543): Light `color/primary` is `#b65400` and Li
 **Background gradient (#387).** The paint style `Degradê/Fundo` draws `GatunoColors.backgroundGradient` with three variable-bound stops, `color/app-background` at 0, `color/app-background` at 55% and `color/secondary` at 100%, from right to left. The generator writes the three stops of every theme.
 
 ### Reader themes
-`Gatuno / Leitura (temas)` has four modes (Padrão, Sépia, Creme, Alto contraste) with `leitura/fundo`, `leitura/superficie`, `leitura/texto`, `leitura/texto-suave`, `leitura/acento`, `leitura/destaque`, `leitura/borda`. They apply only inside the reader (frame `882:910` uses Creme with the dyslexia preset). Code: `ReaderPalettes` (generated) holds one `ReaderPalette` per mode, Padrão included. The text reader applies the chosen palette to its own subtree through `ReaderThemeScope` (`features/reading/presentation/theme/`), which overrides `colorScheme.surface`, `onSurface`, `primary`, `outline` and the container roles; the image reader does not use it yet.
+`Gatuno / Leitura (temas)` has four modes (Padrão, Sépia, Creme, Alto contraste) with `leitura/fundo`, `leitura/superficie`, `leitura/texto`, `leitura/texto-suave`, `leitura/acento`, `leitura/destaque`, `leitura/borda`. They apply only inside the reader (frame `882:910` uses Creme with the dyslexia preset). **Padrão follows the app theme** (`READ-C17`, #847): the values of its Figma mode are only a drawing of the reader under Dark, and the app takes the colours of the current app theme instead:
+
+| Token | Padrão in the app |
+| --- | --- |
+| `leitura/fundo` | `color/app-background` |
+| `leitura/superficie` | `color/secondary` |
+| `leitura/texto` | `color/text` |
+| `leitura/texto-suave` | `color/text` at 70% (Figma has 62%, which fails 4.5:1 on Light) |
+| `leitura/acento` | `color/primary` |
+| `leitura/destaque` | `color/primary` at 12% |
+| `leitura/borda` | `color/border` |
+
+Text and soft text reach 4.5:1 on the background and the surface of the five app themes. The accent reaches 3:1, enough for icons and controls; as text on the background it is 4.3:1 in Light, the ratio of `color/primary` on every page of that theme.
+
+Code: `readingPalette(theme)` in `android-native/design-system` is the one source of the reader (`ReaderFrame`) and of the swatches (`ReadingThemePicker`). It takes Sépia, Creme and Alto contraste from `ReaderPalettes` (generated, one `ReaderPalette` per Figma mode) and Padrão from the enclosing `GatunoTheme`, also inside a reader of another theme; `ReaderPalettes.Padrao` is not drawn.
 
 ### Intentionally fixed colors
 Raw (unbound) solid paints in the mobile frames of page "04 · Telas Mobile (App)" that stay fixed on purpose, so a later check for unbound paints does not flag them again. Machine-readable list: `fixedColors` in `.impeccable/design.json`. As of issue #144 no other unbound solid paint was found in these frames.
@@ -145,9 +159,12 @@ Mobile frames are 390×844 with a bottom navigation bar, a top app bar per scree
 - **Native behaviour** (code, #172): system and predictive back, swipe back on iOS, re-tap pops to the tab root and then scrolls to the top, one stack per tab, safe areas and the gesture inset around the bar.
 - **Sizes.** The bottom bar is 80 dp tall (Material 3 navigation bar with labels), not counting the system gesture inset below it (its background extends under the inset, see "System bars, edge to edge and immersive reading"); the code bar is 48 dp without labels today. The top bar is 64 dp, and 120 dp with the search field of Livros (64 dp row plus a 56 dp row).
 - **Large font scales (#840).** Every size above, and every size in the frames, is the size at font scale 1.0; text is never cut at a larger one (checked up to 2.0). The frames draw 1.0 only.
-  - **Top bar.** 64 dp is a minimum: the row grows with its title (about 88 dp at 2.0), and the actions stay centred in it. A bar with the logo instead of a title stays 64 dp.
+  - **Top bar.** 64 dp is a minimum: the row grows with its title (about 88 dp at 2.0), and the actions stay centred in it. A bar with the logo instead of a title stays 64 dp. A title that does not fit on one line takes two, broken into lines of about the same length (#908, "Autenticação em dois fatores" in a 390 dp window), and the row grows with them (80 dp at 1.0). A title too long for two lines, or with a word wider than its room, as at 2.0, is drawn smaller, never below its size at 1.0 (`Título/3`, 20 dp). A title that fits one line keeps its size at every scale.
   - **Bottom bar and rail.** 80 dp holds a label at 2.0, so their heights do not change; the rail gets wider when a label needs it. In the bottom bar the tabs share the width, so a label wider than its tab ("Biblioteca" below about 350 dp at 2.0) is drawn smaller, never below its size at 1.0 (12 dp); the other labels keep theirs. Only a label that does not fit even then ends in an ellipsis. A screen reader always gets the whole label.
   - **Type badge of a book.** The cover keeps its size (70×100 dp in a list row), so the badge does not outgrow it: a kind that does not fit is drawn smaller, down to 6 dp, and never cut. In a list row that leaves the badge near its size at 1.0; the grid card has room for the larger text.
+  - **Snackbar with an action (#880).** The action stays beside the message while the message keeps its words whole there, in three lines at most; otherwise it goes on a line of its own under the message, at the end. At 1.0 the action is always beside the messages of today, from a 320 dp window up.
+  - **Filter chips (#880).** 30 dp is a minimum: the chip grows with its text and keeps 4 dp over and under it, inside its 48 dp target.
+  - **Sort label of the books list (#880).** It is not cut: it wraps to a second line, and the control row grows with it (its height at 1.0 is a minimum). A sort with a word wider than the label's room ("Adicionados recentemente" at 2.0 in a 320 dp window) is drawn smaller, never below its size at 1.0. In a window too narrow for one line at 1.0 it takes two lines inside the same row. The sort button says the whole sort to a screen reader.
 
 ### Browsing controls and sheets (issue #228)
 
@@ -730,6 +747,8 @@ The whole Conta group goes away for a guest, and the Aparelho group keeps "Rede 
 
 **Reading (`SET-C4`).** "Tema de leitura" with the four `Core/Atom/Leitor/Tema de leitura` swatches, then "Texto" with `Core/Molecule/Leitor/Item de ajuste` rows for the font (Selector), the font size and the line height (Steps) and the alignment (Selector), and a row that opens the reading accessibility sheet: the controls of the reader's sheet (`READ-C15`), which #576 and #484 share. Drawn once per size, as a slot: the reader issue owns the controls and their states.
 
+Built (#576) with these differences: the "Padrão" swatch takes the colours of the app theme, which that reading theme follows (`READ-C17`); a step button keeps its 32 dp tile inside a 48 dp target, so the two tiles are 16 dp apart; from a font scale of 1.2 up the control of a row goes under its texts, and the swatches (these and those of the app themes) go to two columns when a word would be broken. A failed write says "Não foi possível salvar. A escolha anterior foi mantida.", inside the accessibility sheet while it is open, as the sensitive-content switch does over the list. The controls are in `components/molecules/reading` and `components/organisms` of `:design-system` and take no type of the core.
+
 **Server (`SET-C5`, `SET-C6`, `SET-O2`, `SET-A4`).** A sentence that says what a change costs before anyone types ("O Gatuno usa um servidor por vez. Trocar de servidor apaga os downloads e a biblioteca offline deste aparelho e encerra a sua sessão."), `App/Atom/Campo/Texto` "URL do servidor" filled with the current URL, and `Core/Atom/Botão` Primary "Salvar" at full column width. The button is never disabled.
 
 - **Checking.** While the probe and the flush run, the field is State=Disabled with the typed URL kept and the button is Loading; back stays enabled.
@@ -747,6 +766,8 @@ The whole Conta group goes away for a guest, and the Aparelho group keeps "Rede 
 | Server too old (the minimum api rule) | Este servidor é antigo demais para este app. Atualize o servidor Gatuno e tente de novo. | This server is too old for this app. Update the Gatuno server, then try again. | `1604:17780` |
 
 **About (`SET-C14`, `SET-G4`, #241).** `Core/Atom/Marca/Logo` at 56 dp, "Gatuno" in `Título/2` and the version with its build number ("Versão 1.0.0 (100)", `Corpo/Padrão`, `color/text-secondary`), centred; then `App/Molecule/Lista/Item` rows: "Licenças de código aberto" and "Código-fonte" (opens the project page in the browser), and, under the caption "Diagnósticos", "Exportar logs" (the share sheet) and "Abrir logs" (an external viewer). The diagnostics rows live here and not in the list: they are for the rare day something is wrong, next to the version a bug report needs. When no app can receive or open the file, the SnackBar "Nenhum aplicativo neste aparelho pode abrir o arquivo de log." is shown ("Nenhum aplicativo neste aparelho pode receber os logs." for the share action). Everything works offline; the page has no loading and no empty state. The server version is not shown: no command returns it today.
+
+Not drawn (#894): the note under the log rows ("O log contém o endereço do servidor e os IDs de livros e capítulos. Ele não identifica nenhuma conta.", the note of the download rules), the SnackBar of the source link ("Nenhum aplicativo neste aparelho pode abrir o link.") and the two pages behind "Licenças de código aberto". The list has a heading for each group (fonts and icons, Android, Rust) and a row of at least 56 dp for each library, with the name in `Interface/Botão` over the version and the licence in `Corpo/Pequeno`; a row opens the text of the licence in `Corpo/Pequeno`. Both take the place of the page inside `settings/about`, with no route of their own, and go back to it; in the detail pane, where the shell has the bar, they have a back arrow beside their heading.
 
 **States asked by the issue.** Default: every page. Loading: only the server form checking; the other pages read local values and draw at once. Empty: none, no page has a list that can be empty. Error: the probe failures, the failed theme write and the logs action without an app. Offline: the list and a sub-page with the shell banner, and the unreachable failure of the form.
 

@@ -78,8 +78,8 @@ l10n-check:
 # Flutter gate: format check, analysis, tests, lint-rule tests and l10n staleness
 flutter-check: fmt-check analyze test test-lints l10n-check
 
-# New stack gate: Rust, design tokens (the generated theme is current), Kotlin lints and tests, android:process guard (needs the default or `ci-native` nix shell: cargo-ndk, NDK)
-native-check: rust-check design-tokens kotlin-lint kotlin-test check-android-process feature-sample-check
+# New stack gate: Rust, design tokens (the generated theme is current), licences of the About page, Kotlin lints and tests, android:process guard (needs the default or `ci-native` nix shell: cargo-ndk, NDK)
+native-check: rust-check design-tokens licences-check kotlin-lint kotlin-test check-android-process feature-sample-check
 
 # Full local gate: both stacks
 check: flutter-check native-check
@@ -468,6 +468,7 @@ native-size: native-release
 # Instrumented tests of every module under android-native/ on the device adb sees (a running
 # emulator: `just avd` then `just emulator`, inside `nix develop .#ci-native-emulator` or `.#emulator`).
 # Runs the suite once and fails when a test fails; it neither boots nor stops the emulator.
+# Before it builds, it fails within minutes when the device has no validated Wi-Fi or no mobile data (tool/await-networks.sh).
 native-instrumented:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -475,6 +476,7 @@ native-instrumented:
         echo "No device attached to adb. Run 'just avd' and 'just emulator' first." >&2
         exit 1
     fi
+    tool/await-networks.sh
     cd android-native && ./gradlew connectedDebugAndroidTest
 
 # detekt and ktlint on android-native/ (cosmo limits, #331 decision 5), plus the tests
@@ -513,10 +515,23 @@ gradle-verification-update:
         :app:assembleDebug :app:assembleDebugAndroidTest :device-tests:assembleDebugAndroidTest \
         testDebugUnitTest kotlinLint :detekt-rules:test \
         :testing:compileReleaseKotlin :feature-api:compileReleaseKotlin \
-        :app:assembleRelease :app:processReleaseManifest
+        :app:assembleRelease :app:processReleaseManifest :app:releaseDependencies
     cd ..
     git --no-pager diff --stat -- "$file"
     echo "Review the diff: every new or changed checksum must belong to a dependency you meant to update."
+
+# Fail when the open-source licences of the About page are not those of the release build, or when a
+# dependency has no known licence (#894). Resolves the metadata of the dependencies; compiles no app code
+licences-check: release-dependencies
+    tool/licences.py --check
+
+# Rewrite the open-source licences of the About page; run it after changing a dependency and commit the result
+licences-gen: release-dependencies
+    tool/licences.py
+
+[private]
+release-dependencies:
+    cd android-native && ./gradlew :app:releaseDependencies
 
 # Add a throwaway Kotlin feature module in a temp copy and check it is discovered with no shared-file edit
 feature-sample-check:

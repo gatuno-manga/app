@@ -1,8 +1,15 @@
 use std::net::SocketAddr;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use tokio::io::AsyncWriteExt;
+use tokio::join;
+use tokio::net::TcpStream;
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
+use tokio::task::unconstrained;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 /// The liveness endpoint `gatuno-http` probes at start (`endpoint::HEALTH_LIVENESS`; the testkit
 /// sits below that crate, and a test of the client pins the two together).
@@ -12,6 +19,9 @@ const HEALTH_LIVENESS: &str = "/health/liveness";
 /// stub is answered by that one.
 const DEFAULT_PRIORITY: u8 = u8::MAX;
 
+/// The path of the request [`HttpMock::reset`] sends to its own server.
+const GATE: &str = "/gatuno-testkit/reset";
+
 /// How often [`HttpMock::stop`] tries to take the port, and how long it waits in between.
 const STOP_TRIES: u32 = 500;
 const STOP_PAUSE: Duration = Duration::from_millis(10);
@@ -20,12 +30,21 @@ const STOP_PAUSE: Duration = Duration::from_millis(10);
 ///
 /// Mount stubs on [`HttpMock::server`]; unmatched requests get a 404, except `GET
 /// /health/liveness`, which answers 200 at the lowest priority so a client built over the mock
-/// stays reachable (#653). [`HttpMock::start_without_health`] leaves it out. The
+/// stays reachable (#653). [`HttpMock::start_without_health`] leaves it out, and
+/// [`HttpMock::reset`] is the way to replace the stubs without losing it. The
 /// server stops when the fixture is dropped, and wiremock verifies the
 /// expectations of every mounted stub at that point.
 #[derive(Debug)]
 pub struct HttpMock {
     server: MockServer,
+    health: Health,
+}
+
+/// Whether the server came with the health stub, which a reset then keeps.
+#[derive(Debug, Clone, Copy)]
+enum Health {
+    Answered,
+    Unanswered,
 }
 
 impl HttpMock {
@@ -47,7 +66,8 @@ impl HttpMock {
             .listener(port.into_listener()?)
             .start()
             .await;
-        Ok(Self { server }.with_health().await)
+        let health = Health::Unanswered;
+        Ok(Self { server, health }.with_health().await)
     }
 
     /// Stops the server and keeps its port refusing connections, for a server that "goes away"
@@ -66,13 +86,70 @@ impl HttpMock {
     }
 
     async fn with_health(self) -> Self {
-        Mock::given(method("GET"))
-            .and(path(HEALTH_LIVENESS))
-            .respond_with(ResponseTemplate::new(200))
-            .with_priority(DEFAULT_PRIORITY)
-            .mount(&self.server)
-            .await;
-        self
+        self.server.register(health_stub()).await;
+        Self {
+            health: Health::Answered,
+            ..self
+        }
+    }
+
+    /// Forgets every stub a test mounted and every request recorded so far, and keeps the health
+    /// endpoint: the way to change what the server answers in the middle of a test.
+    ///
+    /// The reset of wiremock drops the health stub too. A liveness probe that comes after it gets
+    /// a 404 and the client goes offline, so `clippy.toml` refuses it (#911).
+    ///
+    /// No request finds the server without its health stub. One that arrived before keeps its old
+    /// answer and is not in the record; one that comes later finds only what is mounted after
+    /// this. As with wiremock, the expectations of the dropped stubs are not verified.
+    ///
+    /// A server of [`HttpMock::start_without_health`] stays without it. For a server that stops
+    /// being healthy, mount a stub for the endpoint: it wins over this one.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`crate::TestkitError::IoFailure`] when the server does not take a connection.
+    pub async fn reset(&self) -> Result<(), crate::TestkitError> {
+        match self.health {
+            Health::Answered => unconstrained(self.forget_all_but_health()).await?,
+            Health::Unanswered => self.forget().await,
+        }
+        Ok(())
+    }
+
+    /// Two calls of wiremock, and a request that waits for its lock would get in between them. So
+    /// the server is kept busy until both wait for the lock, which goes by order of arrival.
+    async fn forget_all_but_health(&self) -> Result<(), crate::TestkitError> {
+        let busy = self.busy().await?;
+        let health = self.server.register(health_stub());
+        join!(biased; self.forget(), health, release(busy));
+        Ok(())
+    }
+
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one reset, which puts the health stub back"
+    )]
+    async fn forget(&self) {
+        self.server.reset().await;
+    }
+
+    /// Keeps the only thread of the server, and the lock of its stubs, in the answer to a request
+    /// of our own until the result is dropped.
+    async fn busy(&self) -> Result<Busy, crate::TestkitError> {
+        let (entered, mut inside) = unbounded_channel();
+        let (open, opened) = channel();
+        let opened = Mutex::new(opened);
+        let gate = Mock::given(path(GATE)).respond_with(Gate { entered, opened });
+        self.server.register(gate.with_priority(1)).await;
+        let mut asking = TcpStream::connect(self.server.address()).await?;
+        let request = format!("GET {GATE} HTTP/1.1\r\nhost: mock\r\n\r\n");
+        asking.write_all(request.as_bytes()).await?;
+        inside.recv().await;
+        Ok(Busy {
+            _open: open,
+            _asking: asking,
+        })
     }
 
     /// Starts the server with nothing mounted: the health endpoint gets a 404, for the tests of
@@ -84,6 +161,7 @@ impl HttpMock {
         drop(tokio_rustls::rustls::crypto::ring::default_provider().install_default());
         Self {
             server: MockServer::start().await,
+            health: Health::Unanswered,
         }
     }
 
@@ -123,6 +201,44 @@ impl HttpMock {
     pub async fn request_count(&self, route: &str) -> usize {
         self.requests_to(route).await.len()
     }
+}
+
+/// The answer that keeps the server busy: see [`HttpMock::busy`].
+struct Gate {
+    entered: UnboundedSender<()>,
+    opened: Mutex<Receiver<()>>,
+}
+
+impl Respond for Gate {
+    fn respond(&self, _request: &Request) -> ResponseTemplate {
+        // Nobody listens when the reset was dropped half way; then the gate is open too.
+        self.entered.send(()).unwrap_or(());
+        let opened = self.opened.lock().unwrap_or_else(PoisonError::into_inner);
+        // Nothing is ever sent: it ends when `Busy` is dropped.
+        opened.recv().unwrap_or(());
+        drop(opened);
+        ResponseTemplate::new(200)
+    }
+}
+
+/// The server answers nothing while this lives.
+struct Busy {
+    _open: Sender<()>,
+    _asking: TcpStream,
+}
+
+/// Lets the server go on, when it is polled and not before.
+#[expect(clippy::unused_async, reason = "the call must not release it yet")]
+async fn release(busy: Busy) {
+    drop(busy);
+}
+
+/// The health endpoint, answered by the stub of a test when there is one.
+fn health_stub() -> Mock {
+    Mock::given(method("GET"))
+        .and(path(HEALTH_LIVENESS))
+        .respond_with(ResponseTemplate::new(200))
+        .with_priority(DEFAULT_PRIORITY)
 }
 
 /// Takes the port of a dropped server, which ends on its own thread: it is free a moment later.

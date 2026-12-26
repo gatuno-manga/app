@@ -4,17 +4,17 @@
 //! and the branches are free functions over a [`Task`].
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use gatuno_core::{ChapterId, RequestScope};
 
 use crate::application::downloads::Downloads;
 use crate::application::engine::Shared;
+use crate::application::fetch::fetch;
+use crate::application::pauses::Paused;
 use crate::domain::{
-    Body, ByteCount, DownloadError, Event, Failure, FetchFailure, FileRecord, Finished, Incoming,
-    Limits, Partial, PlanFailure, Progress, Source, Verdict, Waiting, WriteFailure, has_room,
-    is_complete, needed,
+    ByteCount, DownloadError, Event, Failure, FileRecord, Finished, Limits, Link, Owner,
+    PlanFailure, Progress, Source, Verdict, Waiting,
 };
 
 /// Why the work of a chapter stops before its end.
@@ -22,45 +22,13 @@ use crate::domain::{
 pub(super) enum Stop {
     /// The chapter fails with a reason.
     Failed(Failure),
-    /// The server cannot be reached: the chapter waits for it.
+    /// The server, or the host of a file, cannot be reached: the chapter waits for it.
     Offline,
     /// The rule of the book type no longer allows the next file (`DOWN-G4`): the chapter waits
     /// for the unmetered network, with the files it finished kept.
     Held,
     /// Nobody wants the work any more: the chapter was paused or deleted, or the session is over.
     Dropped,
-}
-
-/// How one try of a file ended, when it did not give the file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Try {
-    /// Another try may succeed; the failure is what the chapter gets if none does.
-    Again(FetchFailure),
-    /// No other try is made.
-    Final(Stop),
-}
-
-const FULL: Try = Try::Final(Stop::Failed(Failure::StorageFull));
-
-const fn fatal(failure: FetchFailure) -> Try {
-    Try::Final(Stop::Failed(failure.failure()))
-}
-
-impl Try {
-    const fn of(failure: FetchFailure) -> Self {
-        match failure {
-            FetchFailure::Offline => Self::Final(Stop::Offline),
-            FetchFailure::NotFound | FetchFailure::SessionEnded => fatal(failure),
-            other => Self::Again(other),
-        }
-    }
-
-    const fn written(failure: WriteFailure) -> Self {
-        match failure {
-            WriteFailure::Full => FULL,
-            WriteFailure::Other => Self::Again(FetchFailure::Unknown),
-        }
-    }
 }
 
 const fn stop_of(failure: PlanFailure) -> Stop {
@@ -86,9 +54,9 @@ fn count_of(count: usize) -> u32 {
 /// One chapter being worked on, under the scope the engine started in.
 #[derive(Debug)]
 pub(super) struct Task {
-    shared: Arc<Shared>,
+    pub(super) shared: Arc<Shared>,
     scope: RequestScope,
-    chapter: ChapterId,
+    pub(super) chapter: ChapterId,
 }
 
 impl Task {
@@ -107,12 +75,27 @@ impl Task {
         self.chapter
     }
 
-    fn downloads(&self) -> &Downloads {
+    pub(super) fn downloads(&self) -> &Downloads {
         &self.shared.downloads
     }
 
-    fn limits(&self) -> &Limits {
+    pub(super) fn limits(&self) -> &Limits {
         &self.shared.limits
+    }
+
+    fn paused(&self) -> Paused {
+        (Owner::of(self.scope.user_id()), self.chapter.clone())
+    }
+
+    /// The host of the files answered: the next pause of the chapter is a first one.
+    pub(super) fn reached_host(&self) {
+        self.downloads().pauses.forget(&self.paused());
+    }
+
+    /// Whether the server answers. A request that finds the server gone says so before it fails, so
+    /// one that could not connect while this holds was to another host.
+    fn has_server(&self) -> bool {
+        self.shared.gear.reach.watch().current() == Link::Reachable
     }
 
     /// A write is dropped when the session it started in is over (a sign-out or a server
@@ -126,7 +109,7 @@ impl Task {
     /// Lets a file start only while the rule of the book type allows it (`DOWN-C13`). The
     /// engine gates a chapter before it takes a slot; this is the gate in front of each file of
     /// a chapter that already runs, so a file in transfer ends and the next one holds.
-    fn admit(&self) -> Result<(), Stop> {
+    pub(super) fn admit(&self) -> Result<(), Stop> {
         let gear = &self.shared.gear;
         let book = gear.kinds.book_type_of(&self.chapter);
         match gear.policy.current().verdict(book) {
@@ -193,66 +176,6 @@ impl Task {
         let on_disk = self.shared.files().length(&self.chapter, &source.name);
         stored.is_some() && stored == on_disk
     }
-
-    /// One try: open the file, check the room, write a temporary file, check its length, and
-    /// only then give it its final name. A try that fails after the file was opened leaves no
-    /// file: the temporary one goes with the value that holds it.
-    async fn attempt(&self, source: &Source) -> Result<ByteCount, Try> {
-        let network = &self.shared.gear.network;
-        let opened = network.open(&source.url, self.limits().file_receive).await;
-        let Incoming { declared, mut body } = opened.map_err(Try::of)?;
-        let incoming = declared.or(source.size);
-        let reservation = Reservation::take(&self.shared.reserved, incoming);
-        // The file is judged with what the transfers already running declared, so that four
-        // chapters cannot each take the last of the room. A transfer's declared length stays
-        // reserved while it writes, and the disk already shows its written bytes as used, so
-        // the check is on the cautious side.
-        let others = reservation.others();
-        let room = has_room(
-            self.shared.gear.sink.free(),
-            Some(needed(incoming, others)),
-            self.limits(),
-        );
-        room.then_some(()).ok_or(FULL)?;
-        let sink = &self.shared.gear.sink;
-        let mut partial = sink.create(&self.chapter).await.map_err(Try::written)?;
-        let written = copy(&mut *body, &mut *partial).await?;
-        let whole = is_complete(written, declared, source.size);
-        whole
-            .then_some(())
-            .ok_or(Try::Again(FetchFailure::Unknown))?;
-        partial.finish(&source.name).await.map_err(Try::written)
-    }
-}
-
-/// Bytes held back for a file in transfer; dropping it gives them back.
-struct Reservation<'held> {
-    held: &'held AtomicU64,
-    bytes: u64,
-    others: u64,
-}
-
-impl<'held> Reservation<'held> {
-    fn take(held: &'held AtomicU64, incoming: Option<ByteCount>) -> Self {
-        let bytes = incoming.map_or(0, ByteCount::get);
-        let others = held.fetch_add(bytes, Ordering::SeqCst);
-        Self {
-            held,
-            bytes,
-            others,
-        }
-    }
-
-    /// What the transfers that reserved before this one hold.
-    const fn others(&self) -> ByteCount {
-        ByteCount::new(self.others)
-    }
-}
-
-impl Drop for Reservation<'_> {
-    fn drop(&mut self) {
-        self.held.fetch_sub(self.bytes, Ordering::SeqCst);
-    }
 }
 
 fn length_of(files: &[FileRecord], source: &Source) -> Option<ByteCount> {
@@ -260,7 +183,7 @@ fn length_of(files: &[FileRecord], source: &Source) -> Option<ByteCount> {
 }
 
 /// The wait before a try that follows a failed one: none before the first.
-async fn pause(task: &Task, tried: u32) {
+pub(super) async fn pause(task: &Task, tried: u32) {
     let delay = task.limits().retry_delay;
     let wait: Duration = delay.saturating_mul(u32::from(tried > 0));
     tokio::time::sleep(wait).await;
@@ -303,34 +226,9 @@ async fn transfer(task: &Task, source: &Source) -> Result<(), Stop> {
         length,
     };
     let stored = task.downloads().complete(&task.chapter, &done);
-    stored.map_err(|error| refused(&error))
-}
-
-/// The file with the tries it has (`DOWN-C12`: three in all).
-async fn fetch(task: &Task, source: &Source) -> Result<ByteCount, Stop> {
-    let mut last = FetchFailure::Unknown;
-    for tried in 0..task.limits().file_tries {
-        pause(task, tried).await;
-        // A hold before a retry ends the work as held, so it spends no try and fails nothing.
-        task.admit()?;
-        match task.attempt(source).await {
-            Ok(length) => return Ok(length),
-            Err(Try::Final(stop)) => return Err(stop),
-            Err(Try::Again(failure)) => last = failure,
-        }
-    }
-    Err(Stop::Failed(last.failure()))
-}
-
-/// Writes the body into the file, and counts what was written.
-async fn copy(body: &mut dyn Body, partial: &mut dyn Partial) -> Result<ByteCount, Try> {
-    let mut written = ByteCount::default();
-    while let Some(chunk) = body.next().await.map_err(Try::of)? {
-        partial.write(&chunk).await.map_err(Try::written)?;
-        let bytes = u64::try_from(chunk.len()).unwrap_or(u64::MAX);
-        written = written.plus(ByteCount::new(bytes));
-    }
-    Ok(written)
+    stored.map_err(|error| refused(&error))?;
+    task.reached_host();
+    Ok(())
 }
 
 /// Reports how the work ended. An event the downloads object refuses is the work of a chapter
@@ -342,10 +240,26 @@ fn settle(task: &Task, ended: Result<(), Stop>) {
         Err(Stop::Held) => Some(Event::Blocked(Waiting::UnmeteredNetwork)),
         Ok(()) | Err(Stop::Dropped) => None,
     };
+    // Before the state is stored: the gate must not see the chapter wait with no pause.
+    rest(task, ended);
     if let Some(event) = event.filter(|_| task.guard().is_ok()) {
-        task.downloads().report(&task.chapter, event).ok();
+        let reported = task.downloads().report(&task.chapter, event);
+        // Deleted meanwhile: the pause it was just given is of no chapter.
+        let gone = reported == Err(DownloadError::NoDownload);
+        gone.then(|| task.downloads().pauses.forget(&task.paused()));
     }
     sweep(task);
+}
+
+/// Pauses the chapter when a host that is not the server could not be reached (#864), and ends the
+/// pauses of one that ended.
+fn rest(task: &Task, ended: Result<(), Stop>) {
+    let pauses = &task.downloads().pauses;
+    match ended {
+        Err(Stop::Offline) if task.has_server() => pauses.grow(task.paused(), task.limits()),
+        Ok(()) | Err(Stop::Failed(_)) => pauses.forget(&task.paused()),
+        _ => (),
+    }
 }
 
 /// A chapter nobody has a record of has no files: a write that came after the delete is removed.
@@ -353,7 +267,5 @@ fn settle(task: &Task, ended: Result<(), Stop>) {
 /// a change of user the current owner has no record of a chapter another user finished, and that
 /// user's files stay (#761).
 fn sweep(task: &Task) {
-    if !task.downloads().held_by_anyone(&task.chapter) {
-        task.shared.files().remove_chapter(&task.chapter);
-    }
+    task.downloads().sweep_deleted(&task.chapter);
 }

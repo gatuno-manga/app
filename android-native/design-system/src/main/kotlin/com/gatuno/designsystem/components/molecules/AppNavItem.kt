@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -17,7 +16,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -28,6 +26,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.gatuno.designsystem.components.autoSizeDownToUnscaled
 
 /** The height of a bar and of a rail item (`HOME-A5`), well above the 48 dp touch target. */
 val NavItemExtent = 80.dp
@@ -131,13 +130,6 @@ private fun NavLabel(
 ) {
     val colors = MaterialTheme.colorScheme
     val style = MaterialTheme.typography.labelSmall
-    // The size at font scale 1.0. Below that scale it is more than the size of the style, which then stays.
-    val unscaled =
-        with(LocalDensity.current) {
-            style.fontSize.value.dp
-                .toSp()
-        }
-    val smallest = if (unscaled < style.fontSize) unscaled else style.fontSize
     Text(
         text = label,
         modifier = modifier,
@@ -146,6 +138,6 @@ private fun NavLabel(
         textAlign = TextAlign.Center,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        autoSize = TextAutoSize.StepBased(minFontSize = smallest, maxFontSize = style.fontSize),
+        autoSize = autoSizeDownToUnscaled(style),
     )
 }

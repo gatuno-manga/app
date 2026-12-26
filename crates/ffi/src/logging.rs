@@ -47,6 +47,12 @@ impl Logging {
             _gate: gate,
         }
     }
+
+    /// The installed sinks, which the diagnostics of `settings` read; `None` when another
+    /// subscriber was installed first.
+    pub(crate) const fn installed(&self) -> Option<&'static gatuno_logging::Logging> {
+        self.installed
+    }
 }
 
 #[uniffi::export]

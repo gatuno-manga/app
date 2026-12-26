@@ -106,6 +106,15 @@ pub async fn serve_me(api: &HttpMock, user: &str, answer: impl Respond + 'static
     mock.mount(api.server()).await;
 }
 
+/// Answers every later profile request of `user` with `answer` instead of what [`serve_me`] gave.
+///
+/// It resets the server: the requests are counted from here, and any other answer is mounted
+/// again after it.
+pub async fn serve_me_now(api: &HttpMock, user: &str, answer: impl Respond + 'static) {
+    api.reset().await.expect("reset");
+    serve_me(api, user, answer).await;
+}
+
 /// Answers the uploads of `kind` by `user`.
 pub async fn serve_upload(
     api: &HttpMock,
@@ -135,6 +144,11 @@ pub async fn fetches(api: &HttpMock) -> usize {
 
 /// Waits until the server got `count` profile requests.
 pub async fn fetched(api: &HttpMock, count: usize) {
+    let reached = tokio::time::timeout(LIMIT, fetched_by(api, count));
+    reached.await.expect("the requests come");
+}
+
+async fn fetched_by(api: &HttpMock, count: usize) {
     while fetches(api).await < count {
         quiet().await;
     }

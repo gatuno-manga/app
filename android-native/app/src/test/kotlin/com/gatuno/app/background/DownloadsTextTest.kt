@@ -54,6 +54,16 @@ class DownloadsTextTest {
     }
 
     @Test
+    fun the_finished_and_failed_texts_count_chapters_in_both_locales() {
+        val texts =
+            listOf("en", "pt").map { tag ->
+                listOf(DownloadsText.Finished(2), DownloadsText.Failed(1, 3)).map { it.body(localized(tag)) }
+            }
+        assertEquals(listOf("2 chapters downloaded", "1 of 3 chapters failed"), texts[0])
+        assertEquals(listOf("2 capítulos baixados", "1 de 3 capítulos falharam"), texts[1])
+    }
+
+    @Test
     fun the_titles_differ_between_the_locales_except_the_channel_name() {
         val titles =
             listOf(

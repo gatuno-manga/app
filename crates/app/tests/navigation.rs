@@ -285,8 +285,11 @@ fn open_rows() -> Vec<Row> {
         same(Destination::SignUp { return_to: None }),
         same(Destination::MfaChallenge { return_to: None }),
         same(Destination::SettingsHub),
+        same(Destination::Appearance),
+        same(Destination::Reading),
         same(Destination::DownloadRules),
         same(Destination::AppLock),
+        same(Destination::About),
         same(Destination::Failure),
     ]
 }

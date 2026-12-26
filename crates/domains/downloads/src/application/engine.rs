@@ -14,8 +14,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use gatuno_core::{ChapterId, RequestScope};
-use tokio::sync::{Notify, Semaphore, watch};
+use tokio::sync::{Notify, RwLock, Semaphore, watch};
 use tokio::task::{self, AbortHandle, JoinError, JoinSet};
+use tokio::time::Instant;
 
 use crate::application::downloads::Downloads;
 use crate::application::ended::Ended;
@@ -56,25 +57,36 @@ pub(super) struct Shared {
     /// The bytes the files in transfer declared, so that the free-space floor holds across the
     /// chapters running and not for each file alone.
     pub(super) reserved: AtomicU64,
+    /// Read by each file that is getting its final name, which goes on when its transfer is
+    /// stopped; a run ends once it can write it.
+    pub(super) finishing: Arc<RwLock<()>>,
 }
 
 impl Shared {
     pub(super) fn files(&self) -> &dyn Files {
         &*self.downloads.ports.files
     }
+
+    /// Whether the queue has chapters and every one of them is held.
+    fn is_all_held(&self) -> bool {
+        let queue = self.downloads.queue().unwrap_or_default();
+        let work = Work::of(queue.into_iter().map(|record| record.state));
+        matches!(work, Work::HeldByConnection | Work::HeldByNetwork)
+    }
 }
 
 /// The file transfer of the downloads.
 ///
 /// [`Engine::run`] runs the queue until [`Engine::cancel`] stops it for a scope. `cancel` is the
-/// contract: the sign-out and the server change call it, and the transfers in flight are dropped
-/// with their temporary files. A write that comes after the session ended is refused whether or
-/// not `cancel` was called, and a run notices a session that is over at its next wake-up, but
-/// nothing wakes it for that, so a caller must not rely on it. The records stay as they were; the
-/// next [`Engine::run`] reconciles them (a running chapter is planned again) before it starts.
+/// contract: the sign-out and the server change call it, and the transfers in flight are dropped.
+/// The bytes a large file has by then stay for the next run (#897); the other temporary files go.
+/// A write that comes after the session ended is refused whether or not `cancel` was called, and a
+/// run notices a session that is over at its next wake-up, but nothing wakes it for that, so a
+/// caller must not rely on it. The records stay as they were; the next
+/// [`Engine::run`] reconciles them (a running chapter is planned again) before it starts.
 ///
 /// One run at a time: a second [`Engine::run`] while one is live is [`AlreadyRunning`], because
-/// its reconcile would delete the temporary files and reset the running records of the first.
+/// its reconcile would reset the running records of the first.
 /// After a [`Engine::cancel`], wait for the first run to return before starting the next.
 #[derive(Debug)]
 pub struct Engine {
@@ -150,6 +162,7 @@ impl Engine {
                 limits,
                 planning,
                 reserved: AtomicU64::new(0),
+                finishing: Arc::default(),
             }),
             operations: Arc::new(Operations::default()),
             live: Arc::new(Live::default()),
@@ -160,6 +173,12 @@ impl Engine {
     #[must_use]
     pub fn scope(&self) -> RequestScope {
         self.shared.gear.scopes.current()
+    }
+
+    /// Whether a run is live now.
+    #[must_use]
+    pub fn is_live(&self) -> bool {
+        self.live.flag.load(Ordering::SeqCst)
     }
 
     /// Stops every run under `scope` and returns at once, without waiting for a transfer to
@@ -201,9 +220,12 @@ impl Engine {
         let mut run = Run::new(Arc::clone(&self.shared), scope);
         run.begun = begun;
         let ended = registration.run(drive(&mut run)).await;
-        // Dropping a task set only asks its tasks to abort; they end, and their temporary files
-        // go, later. Waiting here makes a returned run mean that no transfer is left.
+        // Dropping a task set only asks its tasks to abort; they end, and let go of their temporary
+        // files, later. Waiting here makes a returned run mean that no transfer is left.
         run.tasks.shutdown().await;
+        drop(self.shared.finishing.write().await);
+        self.shared.gear.sink.settled().await;
+        run.sweep_all();
         ended.unwrap_or_else(|cancelled| cancelled)
     }
 
@@ -282,15 +304,15 @@ async fn idle(mut work: Watch<Work>, begun: Arc<Notify>) {
 /// Waits until it is certain whether the server answers, when every chapter is held: in a new
 /// process it seems to until a request fails, so each short run of a held queue would start
 /// chapters only to hold them again (#852). A chapter that is ready waits for nothing.
-async fn settle(run: &mut Run) {
-    if run.is_all_held() {
-        run.server = run.shared.gear.reach.settled().await;
+async fn settle(shared: &Shared) {
+    if shared.is_all_held() {
+        shared.gear.reach.settled().await;
     }
 }
 
 async fn drive(run: &mut Run) -> Cancelled {
     run.reconcile();
-    settle(run).await;
+    settle(&run.shared).await;
     while run.is_current() {
         run.tick();
         run.begun.notify_one();
@@ -311,6 +333,8 @@ struct Run {
     server: Link,
     tasks: JoinSet<ChapterId>,
     handles: HashMap<ChapterId, AbortHandle>,
+    /// The chapters whose task was stopped and did not end yet.
+    let_go: HashMap<task::Id, ChapterId>,
     /// Told after each pass over the queue.
     begun: Arc<Notify>,
 }
@@ -321,22 +345,29 @@ impl std::fmt::Debug for Run {
     }
 }
 
-/// Whether the record of a chapter still wants its task: it is running. A task nobody wants
-/// is aborted, and its temporary file goes with it.
-fn is_wanted(queue: &[Record], chapter: &ChapterId, handle: &AbortHandle) -> bool {
-    let running = |record: &&Record| record.chapter == *chapter;
-    let found = queue.iter().find(running);
-    let wanted = found.is_some_and(|record| matches!(record.state, State::Running(_)));
-    if !wanted {
-        handle.abort();
-    }
-    wanted
+/// Whether the record of a chapter still wants its task: it is running.
+fn is_wanted(queue: &[Record], chapter: &ChapterId) -> bool {
+    let own = |record: &&Record| record.chapter == *chapter;
+    let found = queue.iter().find(own);
+    found.is_some_and(|record| matches!(record.state, State::Running(_)))
+}
+
+/// Stops the task of a chapter, and names it.
+fn aborted((chapter, handle): (ChapterId, AbortHandle)) -> (task::Id, ChapterId) {
+    handle.abort();
+    (handle.id(), chapter)
 }
 
 /// The task that panicked, when the join says so; an abort is not a crash.
 fn crashed_task(joined: Option<&Result<(task::Id, ChapterId), JoinError>>) -> Option<task::Id> {
     let error = joined?.as_ref().err()?;
     (!error.is_cancelled()).then(|| error.id())
+}
+
+/// The task a join is of.
+fn task_of(joined: Option<&Result<(task::Id, ChapterId), JoinError>>) -> Option<task::Id> {
+    let done = |ended: &(task::Id, ChapterId)| ended.0;
+    joined.map(|ended| ended.as_ref().map_or_else(JoinError::id, done))
 }
 
 fn spawn_all(run: &mut Run, chapters: &[ChapterId]) {
@@ -360,6 +391,7 @@ impl Run {
             session: shared.gear.scopes.watch(),
             tasks: JoinSet::new(),
             handles: HashMap::new(),
+            let_go: HashMap::new(),
             begun: Arc::default(),
             scope,
             shared,
@@ -379,18 +411,11 @@ impl Run {
         );
     }
 
-    /// Whether the queue has chapters and every one of them is held.
-    fn is_all_held(&self) -> bool {
-        let queue = self.shared.downloads.queue().unwrap_or_default();
-        let work = Work::of(queue.into_iter().map(|record| record.state));
-        matches!(work, Work::HeldByConnection | Work::HeldByNetwork)
-    }
-
     /// Waits for something to change: a record, the server, or the end of a task.
     async fn wait(&mut self) {
         tokio::select! {
             _ = self.revision.changed() => {}
-            seen = self.reach.changed() => self.server = seen.unwrap_or(self.server),
+            _ = self.reach.changed() => {}
             _ = self.policy.changed() => {}
             () = self.session.changed() => {}
             joined = self.tasks.join_next_with_id(), if !self.tasks.is_empty() => self.joined(joined),
@@ -402,6 +427,9 @@ impl Run {
     /// task was let go by [`is_wanted`] and has nothing to report.
     fn joined(&mut self, joined: Option<Result<(task::Id, ChapterId), JoinError>>) {
         let crashed = crashed_task(joined.as_ref());
+        let let_go = task_of(joined.as_ref()).and_then(|task| self.let_go.remove(&task));
+        let sweep = |chapter: ChapterId| self.shared.downloads.sweep_deleted(&chapter);
+        let_go.map(sweep).unwrap_or_default();
         joined
             .and_then(Result::ok)
             .iter()
@@ -430,11 +458,28 @@ impl Run {
     /// One pass over the queue: let go of the chapters nobody wants, hold or release the ones
     /// that need the server, and start the ones that are ready.
     fn tick(&mut self) {
+        // Read now, whatever woke the run: a chapter that failed as the server went is seen to wait
+        // before the change of the server is, and would start once more.
+        self.server = self.reach.current();
         let queue = self.shared.downloads.queue().unwrap_or_default();
-        self.handles
-            .retain(|chapter, handle| is_wanted(&queue, chapter, handle));
-        self.shared.gate(&queue, self.server);
+        self.let_go(&queue);
+        self.shared.gate(&queue, (self.server, Instant::now()));
         self.start(&queue);
+    }
+
+    /// Stops the tasks nobody wants. Each leaves the bytes it saved, for the transfer that goes on
+    /// with them, and [`Run::joined`] deletes them when the chapter was deleted.
+    fn let_go(&mut self, queue: &[Record]) {
+        let unwanted = |chapter: &ChapterId, _: &mut AbortHandle| !is_wanted(queue, chapter);
+        let stopped = self.handles.extract_if(unwanted);
+        self.let_go.extend(stopped.map(aborted));
+    }
+
+    /// Deletes what the tasks that were stopped left of chapters that are deleted, once all of them
+    /// ended.
+    fn sweep_all(&self) {
+        let stopped = self.let_go.values().chain(self.handles.keys());
+        stopped.for_each(|chapter| self.shared.downloads.sweep_deleted(chapter));
     }
 
     /// Takes the ready chapters, in queue order, up to the free slots; none while the server is

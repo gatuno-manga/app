@@ -1,5 +1,5 @@
 //! The lifecycle and network wiring (#588) on the paused-time runner (#591). It builds the real
-//! `gatuno-device`, `gatuno-session` and `gatuno-http`; only the refresh port of the session
+//! `gatuno-device`, `gatuno-session`, `gatuno-http` and `gatuno-images`; only the refresh port of the session
 //! and the transport of the client are scripted, and the test asserts the calls by what those
 //! two record.
 
@@ -13,11 +13,16 @@ use gatuno_core::{ServerOrigin, UserId};
 use gatuno_device::{
     AppState, CanAuthenticate, Device, ElapsedRealtime, Lifecycle, NetworkKind, StartValues,
 };
-use gatuno_http::{Config, Http, Reachability, ReplyFuture, SentRequest, WireResponse};
+use gatuno_http::{
+    Config, Http, Reachability, ReplyFuture, SentRequest, TransportFailure, WireResponse,
+};
+use gatuno_images::{Directories, ImageResource, Images};
 use gatuno_session::{Clock, RefreshOutcome, RefreshPort, Session, TestAuth, TestWiring, Token};
+use gatuno_store::Migrations;
 use gatuno_testkit::time::{Instant, sleep};
-use gatuno_testkit::{FakeBiometricPrompt, FakeSecretStore, block_on_paused};
+use gatuno_testkit::{FakeBiometricPrompt, FakeSecretStore, block_on_paused, in_memory_store};
 use http::{HeaderMap, StatusCode};
+use tempfile::TempDir;
 use tokio::runtime::Handle;
 
 const USER: &str = "123e4567-e89b-12d3-a456-426614174000";
@@ -57,7 +62,9 @@ impl RefreshPort for RecordingPort {
 struct World {
     device: Device,
     http: Arc<Http>,
+    images: Arc<Images>,
     log: Log,
+    _directory: TempDir,
     // Dropped last: it stops the tasks.
     _wiring: Wiring,
 }
@@ -81,11 +88,20 @@ impl World {
     }
 }
 
+/// An image that never gets an answer, from a server that is there.
+const BROKEN: &str = "/broken.png";
+
+/// Answers every request but the one for [`BROKEN`], and logs it as a probe.
 fn probe_answer(log: Log) -> impl Fn(SentRequest) -> ReplyFuture + Send + Sync {
-    move |_sent| {
-        note(&log, "probe");
-        Box::pin(std::future::ready(Ok(answer())))
+    move |sent| Box::pin(std::future::ready(reply_to(&sent, &log)))
+}
+
+fn reply_to(sent: &SentRequest, log: &Log) -> Result<WireResponse, TransportFailure> {
+    if sent.url.path() == BROKEN {
+        return Err(TransportFailure::Transient);
     }
+    note(log, "probe");
+    Ok(answer())
 }
 
 fn answer() -> WireResponse {
@@ -131,6 +147,17 @@ fn device(start: AppState) -> Device {
     )
 }
 
+fn images(http: &Arc<Http>) -> Result<(Arc<Images>, TempDir), Box<dyn Error>> {
+    let directory = TempDir::new()?;
+    let directories = Directories {
+        covers: directory.path().join("covers"),
+        pages: directory.path().join("pages"),
+    };
+    let database = Arc::new(in_memory_store(&[Images::set()])?);
+    let images = Images::build(directories, database, Arc::clone(http));
+    Ok((Arc::new(images), directory))
+}
+
 /// A world whose token expires `expires_after` seconds from the start.
 fn world(
     start: AppState,
@@ -144,12 +171,15 @@ fn world(
     let script = probe_answer(Arc::clone(&log));
     let http = Arc::new(Http::with_reachability(config, reachability, script));
     let device = device(start);
-    let entries = Entries::new(session, Arc::clone(&http));
+    let (images, directory) = images(&http)?;
+    let entries = Entries::new(session, Arc::clone(&http), Arc::clone(&images));
     let running = wiring::start(&handle, &device, &entries);
     Ok(World {
         device,
         http,
+        images,
         log,
+        _directory: directory,
         _wiring: running,
     })
 }
@@ -276,6 +306,33 @@ fn a_burst_of_network_changes_gives_one_probe_a_second_after_the_last() {
     })
     .expect("scenario");
     assert_eq!(counts, (0, 1, 2));
+}
+
+impl World {
+    /// Whether the broken image may be asked for again within a minute.
+    async fn may_ask_again(&self) -> bool {
+        let source = BROKEN.to_owned();
+        let wait = self.images.may_ask_again(ImageResource::Url { source });
+        let waited = gatuno_testkit::time::timeout(Duration::from_secs(60), wait).await;
+        waited.unwrap_or(false)
+    }
+}
+
+#[test]
+fn a_change_to_another_network_lets_a_broken_image_be_asked_again_and_a_loss_does_not() {
+    let again = run(async {
+        let world = world(AppState::Foreground, Reachability::Reachable, 100_000)?;
+        let source = BROKEN.to_owned();
+        let asked = world.images.path(ImageResource::Url { source }).await;
+        assert!(asked.is_err());
+        let before = world.may_ask_again().await;
+        world.device.set_network(NetworkKind::None);
+        let lost = world.may_ask_again().await;
+        world.device.set_network(NetworkKind::Metered);
+        Ok((before, lost, world.may_ask_again().await))
+    })
+    .expect("scenario");
+    assert_eq!(again, (false, false, true));
 }
 
 #[test]

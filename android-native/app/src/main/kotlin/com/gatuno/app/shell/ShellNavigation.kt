@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
@@ -26,7 +27,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavGraph
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -59,8 +63,9 @@ internal fun ShellNavigation(
     // Read once: a later change of the start value is applied by `finishFirstSetUp`, not by a new graph.
     val welcomeFirst = remember { start == StartDestination.WELCOME }
     val root = EntrySite(shell.stacks.root, tabIndex = null)
+    val tabs = rememberTabGraphs(deps, shell)
     val builder: NavGraphBuilder.() -> Unit = {
-        composable(TABS_ROUTE) { TabsScreen(deps, shell, offline) }
+        composable(TABS_ROUTE) { TabsScreen(deps, shell, tabs, offline) }
         screens { entry, route -> EntryScreen(deps, shell, root, OpenedEntry(entry, route)) }
     }
     val controller = shell.stacks.root
@@ -77,16 +82,53 @@ internal fun ShellNavigation(
     NavHost(controller, graph, Modifier.fillMaxSize())
 }
 
+/** The graph of each tab, set on its controller, and the owner of the ViewModels of the tabs' screens. */
+@Immutable
+private class TabGraphs(
+    val owner: ViewModelStoreOwner,
+    val graphs: List<NavGraph>,
+)
+
+/**
+ * Gives every tab its graph here, not where the tab area is drawn: under a screen outside the tabs
+ * that area is not composed, and a restored `NavController` with no graph has no stack. It would save
+ * nothing for the next Activity (#884), and a sweep would find nothing to remove. No screen of a tab
+ * is composed for it.
+ *
+ * The ViewModels belong to the owner around the root host, because the store of a controller cannot
+ * change after its graph is set, and the one of the [TABS_ROUTE] entry is not there yet.
+ */
+@Composable
+private fun rememberTabGraphs(
+    deps: ShellDeps,
+    shell: ShellController,
+): TabGraphs {
+    val owner = checkNotNull(LocalViewModelStoreOwner.current) { "the shell needs a ViewModelStoreOwner" }
+    return remember(deps, shell, owner) {
+        val graphs =
+            shell.stacks.tabs.mapIndexed { index, controller ->
+                val site = EntrySite(controller, index)
+                controller.setViewModelStore(owner.viewModelStore)
+                controller
+                    .createGraph(startDestination = shell.stacks.tabRoots[index]) {
+                        screens { entry, route -> EntryScreen(deps, shell, site, OpenedEntry(entry, route)) }
+                    }.also { controller.graph = it }
+            }
+        TabGraphs(owner, graphs)
+    }
+}
+
 /** The bottom bar below 600 dp, the rail from there; the tab area is the same composition in both. */
 @Composable
 private fun TabsScreen(
     deps: ShellDeps,
     shell: ShellController,
+    graphs: TabGraphs,
     offline: Boolean,
 ) {
     val banner = if (offline) BannerVisibility.Visible else BannerVisibility.Hidden
     val tabs = AppNavState(deps.table.tabs().map { tabOf(it) }, shell.stacks.selected.intValue)
-    val area = remember(shell) { movableContentOf { TabArea(deps, shell) } }
+    val area = remember(shell, graphs) { movableContentOf { TabArea(shell, graphs) } }
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (maxWidth >= GatunoSizes.breakpointMedium) {
             Row(Modifier.fillMaxSize()) {
@@ -114,26 +156,17 @@ private fun TabsScreen(
 /** Every tab's host stays composed, so its stack and the state of its screens stay alive (`HOME-C14`). */
 @Composable
 private fun TabArea(
-    deps: ShellDeps,
     shell: ShellController,
+    graphs: TabGraphs,
 ) {
-    LaunchedEffect(shell) {
-        // The tabs have their stacks now: show what was asked for before that.
-        shell.waiting?.also { shell.waiting = null }?.let(shell::show)
-    }
     Box(Modifier.fillMaxSize()) {
         shell.stacks.tabs.forEachIndexed { index, controller ->
             key(index) {
                 val shown = index == shell.stacks.selected.intValue
-                val site = EntrySite(controller, index)
                 // A hidden tab is only CREATED, so its back callbacks are inactive.
                 LifecycleCap(if (shown) Lifecycle.State.RESUMED else Lifecycle.State.CREATED) {
-                    NavHost(
-                        navController = controller,
-                        startDestination = shell.stacks.tabRoots[index],
-                        modifier = if (shown) Modifier else Modifier.hidden(),
-                    ) {
-                        screens { entry, route -> EntryScreen(deps, shell, site, OpenedEntry(entry, route)) }
+                    CompositionLocalProvider(LocalViewModelStoreOwner provides graphs.owner) {
+                        NavHost(controller, graphs.graphs[index], if (shown) Modifier else Modifier.hidden())
                     }
                 }
             }

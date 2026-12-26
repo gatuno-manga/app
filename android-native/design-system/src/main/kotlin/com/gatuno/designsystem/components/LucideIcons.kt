@@ -184,6 +184,76 @@ internal val ShareIcon: ImageVector =
         "M15.41 6.51l-6.82 3.98",
     )
 
+/** Lucide `arrow-right` (ISC), at the end of a row of a list. */
+internal val ArrowRightIcon: ImageVector =
+    lucide(
+        "ArrowRight",
+        "M5 12h14",
+        "m12 5 7 7-7 7",
+    )
+
+/** Lucide `upload` (ISC), for an action that hands files to another app. */
+internal val UploadIcon: ImageVector =
+    lucide(
+        "Upload",
+        "M12 3v12",
+        "m17 8-5-5-5 5",
+        "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4",
+    )
+
+/** Lucide `file` (ISC). */
+internal val FileIcon: ImageVector =
+    lucide(
+        "File",
+        "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z",
+        "M14 2v4a2 2 0 0 0 2 2h4",
+    )
+
+/** Lucide `contrast` (ISC), for the theme. */
+internal val ContrastIcon: ImageVector =
+    lucide(
+        "Contrast",
+        "M22 12a10 10 0 1 1-20 0a10 10 0 0 1 20 0z",
+        "M12 18a6 6 0 0 0 0-12v12z",
+    )
+
+/** Lucide `lock` (ISC), for the app lock. */
+internal val LockIcon: ImageVector =
+    lucide(
+        "Lock",
+        "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z",
+        "M7 11V7a5 5 0 0 1 10 0v4",
+    )
+
+/** Lucide `globe` (ISC), for the server. */
+internal val GlobeIcon: ImageVector =
+    lucide(
+        "Globe",
+        "M22 12a10 10 0 1 1-20 0a10 10 0 0 1 20 0z",
+        "M12 2a14.5 14.5 0 0 0 0 20a14.5 14.5 0 0 0 0-20",
+        "M2 12h20",
+    )
+
+/** Lucide `link` (ISC), for an address that opens outside the app. */
+internal val LinkIcon: ImageVector =
+    lucide(
+        "Link",
+        "M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71",
+        "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71",
+    )
+
+/** The Lucide glyphs of the rows of a list. */
+object ListIcons {
+    val Open: ImageVector get() = ArrowRightIcon
+    val Document: ImageVector get() = FileTextIcon
+    val Theme: ImageVector get() = ContrastIcon
+    val Lock: ImageVector get() = LockIcon
+    val Download: ImageVector get() = DownloadIcon
+    val Server: ImageVector get() = GlobeIcon
+    val Hidden: ImageVector get() = LucideEyeOffIcon
+    val Source: ImageVector get() = LinkIcon
+}
+
 /** The Lucide glyphs a feature gives to a button of the design system. */
 object ActionIcons {
     val Add: ImageVector get() = PlusIcon
@@ -193,9 +263,81 @@ object ActionIcons {
     val OpenApp: ImageVector get() = SmartphoneIcon
     val Copy: ImageVector get() = CopyIcon
     val Share: ImageVector get() = ShareIcon
+    val Export: ImageVector get() = UploadIcon
+    val File: ImageVector get() = FileIcon
 }
 
 /** The Lucide glyph that stands for a person: a guest, or a user with no photo. */
 object ProfileIcons {
     val Person: ImageVector get() = UserIcon
 }
+
+/** Lucide `check` (ISC), for the chosen segment of a control. */
+internal val CheckIcon: ImageVector = lucide("Check", "M20 6 9 17l-5-5")
+
+/** Lucide `info` (ISC), for a note that explains. */
+internal val InfoIcon: ImageVector =
+    lucide(
+        "Info",
+        "M22 12a10 10 0 1 1-20 0a10 10 0 0 1 20 0z",
+        "M12 16v-4",
+        "M12 8h.01",
+    )
+
+/** The Lucide glyphs of a note in a page. */
+object NoteIcons {
+    val Info: ImageVector get() = InfoIcon
+}
+
+/** Lucide `minus` (ISC), one step down. */
+internal val MinusIcon: ImageVector = lucide("Minus", "M5 12h14")
+
+/** Lucide `chevron-down` (ISC), a control that opens a menu. */
+internal val ChevronDownIcon: ImageVector = lucide("ChevronDown", "m6 9 6 6 6-6")
+
+/** Lucide `type` (ISC), the font and its size. */
+internal val TypeIcon: ImageVector =
+    lucide("Type", "M12 4v16", "M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2", "M9 20h6")
+
+/** Lucide `align-justify` (ISC), the line height. */
+internal val AlignJustifyIcon: ImageVector = lucide("AlignJustify", "M3 6h18", "M3 12h18", "M3 18h18")
+
+/** Lucide `align-left` (ISC), the alignment. */
+internal val AlignLeftIcon: ImageVector = lucide("AlignLeft", "M21 6H3", "M15 12H3", "M17 18H3")
+
+/** Lucide `move-horizontal` (ISC), the letter spacing. */
+internal val MoveHorizontalIcon: ImageVector =
+    lucide("MoveHorizontal", "m18 8 4 4-4 4", "M2 12h20", "m6 8-4 4 4 4")
+
+/** Lucide `hash` (ISC), the word spacing. */
+internal val HashIcon: ImageVector = lucide("Hash", "M4 9h16", "M4 15h16", "M10 3 8 21", "M16 3l-2 18")
+
+/** Lucide `wrap-text` (ISC), the line width. */
+internal val WrapTextIcon: ImageVector =
+    lucide("WrapText", "M3 6h18", "M3 12h15a3 3 0 1 1 0 6h-4", "m16 16-2 2 2 2", "M3 18h7")
+
+/** Lucide `italic` (ISC), the suppressed italics. */
+internal val ItalicIcon: ImageVector = lucide("Italic", "M19 4h-9", "M14 20H5", "M15 4 9 20")
+
+/** Lucide `layers` (ISC), the reading ruler. */
+internal val LayersIcon: ImageVector =
+    lucide(
+        "Layers",
+        "m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z",
+        "m22 12.5-9.17 4.16a2 2 0 0 1-1.66 0L2 12.5",
+        "m22 17.5-9.17 4.16a2 2 0 0 1-1.66 0L2 17.5",
+    )
+
+/** Lucide `eye` (ISC), the reading accessibility. */
+internal val LucideEyeIcon: ImageVector =
+    lucide("LucideEye", "M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z", "M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6")
+
+/** Lucide `eye-off` (ISC), the sensitive content. */
+internal val LucideEyeOffIcon: ImageVector =
+    lucide(
+        "LucideEyeOff",
+        "M9.88 9.88a3 3 0 1 0 4.24 4.24",
+        "M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68",
+        "M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61",
+        "M2 2l20 20",
+    )

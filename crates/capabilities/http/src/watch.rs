@@ -23,6 +23,12 @@ impl<T: Clone + Send + Sync> Watch<T> {
         self.receiver.borrow().clone()
     }
 
+    /// The value, when it changed since the last look. It waits for nothing.
+    pub fn take_change(&mut self) -> Option<T> {
+        let changed = self.receiver.has_changed().unwrap_or(false);
+        changed.then(|| self.receiver.borrow_and_update().clone())
+    }
+
     /// Waits for the next change and returns the value then. `None` when the http object is gone.
     pub async fn changed(&mut self) -> Option<T> {
         self.receiver.changed().await.ok()?;

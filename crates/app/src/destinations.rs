@@ -105,9 +105,12 @@ impl ReturnTarget {
             | Destination::SignUp { .. }
             | Destination::MfaChallenge { .. }
             | Destination::SettingsHub
+            | Destination::Appearance
+            | Destination::Reading
             | Destination::DownloadRules
             | Destination::AppLock
             | Destination::Certificates
+            | Destination::About
             | Destination::Welcome
             | Destination::Failure => None,
         }
@@ -155,6 +158,10 @@ pub enum Destination {
     },
     /// The settings hub.
     SettingsHub,
+    /// The appearance page with the theme (`SET-C1`), a detail of the settings hub.
+    Appearance,
+    /// The page of the reader values (`SET-C4`), a detail of the settings hub.
+    Reading,
     /// The download rules, a detail of the settings hub.
     DownloadRules,
     /// The app lock settings, a detail of the settings hub.
@@ -165,6 +172,8 @@ pub enum Destination {
     Profile,
     /// The certificates page, a detail of the settings hub.
     Certificates,
+    /// The about page with the log export (`SET-C14`), a detail of the settings hub.
+    About,
     /// The requests list.
     RequestsList,
     /// The request form.
@@ -224,8 +233,11 @@ impl Destination {
             Self::Home | Self::Library | Self::Browse { .. } => Mounting::Tab,
             Self::BookDetails { .. }
             | Self::SettingsHub
+            | Self::Appearance
+            | Self::Reading
             | Self::DownloadRules
             | Self::AppLock
+            | Self::About
             | Self::MfaSettings
             | Self::Profile
             | Self::Certificates
@@ -260,8 +272,11 @@ impl Destination {
             | Self::SignUp { .. }
             | Self::MfaChallenge { .. }
             | Self::SettingsHub
+            | Self::Appearance
+            | Self::Reading
             | Self::DownloadRules
             | Self::AppLock
+            | Self::About
             | Self::Certificates
             | Self::Welcome
             | Self::Failure => Guard::Open,
@@ -272,8 +287,11 @@ impl Destination {
     #[must_use]
     pub const fn is_settings_detail(&self) -> bool {
         match self {
-            Self::DownloadRules
+            Self::Appearance
+            | Self::Reading
+            | Self::DownloadRules
             | Self::AppLock
+            | Self::About
             | Self::MfaSettings
             | Self::Profile
             | Self::Certificates => true,
@@ -309,8 +327,11 @@ impl Destination {
             | Self::SignUp { .. }
             | Self::MfaChallenge { .. }
             | Self::SettingsHub
+            | Self::Appearance
+            | Self::Reading
             | Self::DownloadRules
             | Self::AppLock
+            | Self::About
             | Self::MfaSettings
             | Self::Profile
             | Self::RequestsList

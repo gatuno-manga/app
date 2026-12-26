@@ -13,7 +13,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gatuno_core::ServerAddress;
-use gatuno_downloads::{ByteCount, DiskSink, Failure, HttpNetwork, MIN_FREE, Network, Sink, State};
+use gatuno_downloads::{
+    Asked, ByteCount, DiskSink, Failure, HttpNetwork, MIN_FREE, Network, Sink, State,
+};
 use gatuno_http::{Config, Http};
 use gatuno_testkit::wiremock::ResponseTemplate;
 use gatuno_testkit::{HttpMock, signed_in_session};
@@ -43,6 +45,8 @@ enum Tweak {
     Fault(Mode),
     Roomy(ByteCount),
     Reserve,
+    /// How long the server may stay silent in the middle of a file.
+    Silence(Duration),
 }
 
 fn tweaked(mut setup: Setup, tweak: Tweak) -> Setup {
@@ -54,6 +58,7 @@ fn tweaked(mut setup: Setup, tweak: Tweak) -> Setup {
             setup.limits.min_free = MIN_FREE;
         }
         Tweak::Reserve => setup.limits.min_free = MIN_FREE,
+        Tweak::Silence(longest) => setup.limits.file_receive = longest,
     }
     setup
 }
@@ -83,6 +88,14 @@ async fn done_or_failed(case: &Case) -> State {
     case.rig.state(1).expect("a state")
 }
 
+/// Waits until no temporary file is left: the sweep comes after the state that ends the chapter.
+async fn swept(case: &Case) {
+    until("no temporary file is left", || {
+        case.rig.temporaries().is_empty()
+    })
+    .await;
+}
+
 fn stored(case: &Case) -> Vec<u8> {
     std::fs::read(case.rig.file(1, PAGE)).expect("the file")
 }
@@ -93,7 +106,9 @@ async fn read_as_user(server: &str, url: &str) {
     let session = signed_in_session(address.origin()).expect("session");
     let config = Config::new(session, Some(address), "device-1");
     let network = HttpNetwork::new(Arc::new(Http::build(config).expect("client")));
-    let opened = network.open(url, Duration::from_secs(3)).await;
+    let opened = network
+        .open(Asked { url, saved: None }, Duration::from_secs(3))
+        .await;
     let mut body = opened.expect("opened").body;
     assert_eq!(body.next().await, Ok(Some(b"page".to_vec())));
 }
@@ -148,7 +163,7 @@ fn a_response_shorter_than_its_length_is_a_failed_try_and_leaves_no_file() {
         );
         assert_eq!(case.raw.hits("/p1.webp"), 3);
         assert!(!case.rig.file(1, PAGE).exists());
-        assert!(case.rig.temporaries().is_empty());
+        swept(&case).await;
     });
 }
 
@@ -172,7 +187,7 @@ fn a_chunked_response_cut_before_its_end_is_a_failed_try() {
         );
         assert_eq!(case.raw.hits("/p1.webp"), 3);
         assert!(!case.rig.file(1, PAGE).exists());
-        assert!(case.rig.temporaries().is_empty());
+        swept(&case).await;
     });
 }
 
@@ -211,7 +226,7 @@ fn a_clean_body_that_differs_from_the_size_of_the_manifest_is_a_failed_try() {
         assert_eq!(done_or_failed(&case).await, State::Failed(Failure::Unknown));
         assert_eq!(case.raw.hits("/p1.webp"), 3);
         assert!(!case.rig.file(1, PAGE).exists());
-        assert!(case.rig.temporaries().is_empty());
+        swept(&case).await;
     });
 }
 
@@ -242,6 +257,58 @@ fn a_file_that_fails_every_try_fails_the_chapter_with_the_server_error() {
     });
 }
 
+/// A body of one byte after each gate, with the gates.
+fn dripped(count: usize) -> (Vec<Step>, Vec<Arc<Gate>>) {
+    let gates: Vec<_> = (0..count).map(|_| Gate::new()).collect();
+    let drips = gates
+        .iter()
+        .flat_map(|gate| [Step::Wait(Arc::clone(gate)), Step::Send(b"x".to_vec())]);
+    let head = Step::Send(raw::head(count, ""));
+    (std::iter::once(head).chain(drips).collect(), gates)
+}
+
+/// Opens each gate a moment after the server reached it.
+async fn opened_slowly(gates: &[Arc<Gate>]) {
+    for gate in gates {
+        until("the server paused", || gate.reached()).await;
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        gate.open();
+    }
+}
+
+/// v0.4.1 gave a file nine minutes; here only a silence of the server ends a try (`DOWN-G2`).
+#[test]
+fn a_file_that_takes_longer_than_the_silence_allowed_is_not_failed_while_it_goes_on() {
+    on_runtime(async {
+        let silence = Duration::from_secs(2);
+        let (answer, gates) = dripped(4);
+        let case = case_with(vec![answer], None, Tweak::Silence(silence)).await;
+        case.rig.queue(&[1]).await;
+        let _engine = case.rig.start();
+        let from = std::time::Instant::now();
+        opened_slowly(&gates).await;
+        until("the chapter ends", || case.rig.ended(1)).await;
+        assert!(from.elapsed() > silence);
+        assert_eq!(case.rig.state(1), Some(State::Done));
+        assert_eq!(case.raw.hits("/p1.webp"), 1);
+    });
+}
+
+#[test]
+fn a_file_on_which_the_server_goes_silent_fails_as_timed_out_after_its_tries() {
+    on_runtime(async {
+        let gate = Gate::new();
+        let answer = raw::paused(b"0123", b"4567", &gate);
+        let silence = Tweak::Silence(Duration::from_millis(300));
+        let case = case_with(vec![answer], None, silence).await;
+        let ended = done_or_failed(&case).await;
+        gate.open();
+        assert_eq!(ended, State::Failed(Failure::TimedOut));
+        assert_eq!(case.raw.hits("/p1.webp"), 3);
+        swept(&case).await;
+    });
+}
+
 #[test]
 fn a_file_the_server_does_not_have_is_not_tried_again() {
     on_runtime(async {
@@ -267,7 +334,7 @@ fn a_file_has_its_temporary_name_until_it_is_whole() {
         gate.open();
         until("the chapter is done", || case.rig.is(1, State::Done)).await;
         assert_eq!(stored(&case), b"01234567");
-        assert!(case.rig.temporaries().is_empty());
+        swept(&case).await;
     });
 }
 
@@ -283,7 +350,7 @@ async fn stopped_while_opening(sink: &DiskSink, root: &Path) {
     tokio::select! {
         biased;
         () = appears_in(root) => {}
-        opened = sink.create(&ident) => drop(opened.expect("a file")),
+        opened = sink.create(&ident, None) => drop(opened.expect("a file")),
     }
     until("the file is gone", || temporaries_in(root).is_empty()).await;
 }
@@ -313,7 +380,7 @@ fn a_write_that_runs_out_of_space_deletes_the_file_and_is_not_tried_again() {
         );
         assert_eq!(case.raw.hits("/p1.webp"), 1);
         assert!(!case.rig.file(1, PAGE).exists());
-        assert!(case.rig.temporaries().is_empty());
+        swept(&case).await;
     });
 }
 

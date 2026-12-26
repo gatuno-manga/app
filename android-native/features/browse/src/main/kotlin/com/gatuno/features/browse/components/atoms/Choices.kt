@@ -27,13 +27,11 @@ import androidx.compose.ui.unit.dp
 import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.LocalGatunoColors
-import com.gatuno.features.browse.components.BrowseIcons
 
 private val RowHeight = 56.dp
 private val Target = 48.dp
 private val Tile = 40.dp
 private val IconSize = 20.dp
-private val CheckSize = 16.dp
 
 /** A choice of a sheet as a whole row (`App/Molecule/Rádio/Item`). */
 @Composable
@@ -90,28 +88,5 @@ internal fun IconSegment(
         ) {
             Icon(icon, null, Modifier.size(IconSize), if (chosen) scheme.onPrimary else scheme.onSurface)
         }
-    }
-}
-
-/** A choice of a segmented control that is a short text; the chosen one has a check too. */
-@Composable
-internal fun TextSegment(
-    text: String,
-    chosen: Boolean,
-    onChoose: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier =
-            modifier
-                .heightIn(min = Target)
-                .selectable(chosen, role = Role.RadioButton, onClick = onChoose)
-                .then(if (chosen) Modifier.background(LocalGatunoColors.current.primary40) else Modifier),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.sm, Alignment.CenterHorizontally),
-    ) {
-        val ink = MaterialTheme.colorScheme.onSurface
-        if (chosen) Icon(BrowseIcons.Check, null, Modifier.size(CheckSize), ink)
-        Text(text, style = MaterialTheme.typography.labelLarge, color = ink)
     }
 }

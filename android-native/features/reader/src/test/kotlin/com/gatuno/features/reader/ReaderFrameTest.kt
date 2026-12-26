@@ -2,6 +2,7 @@ package com.gatuno.features.reader
 
 import android.app.Activity
 import androidx.compose.foundation.shape.CutCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Text
@@ -28,7 +29,6 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -47,6 +47,7 @@ import com.gatuno.core.ffi.ReaderNotReady
 import com.gatuno.core.ffi.ReaderState
 import com.gatuno.core.ffi.ReaderTheme
 import com.gatuno.designsystem.theme.GatunoTheme
+import com.gatuno.designsystem.theme.ReaderPalette
 import com.gatuno.designsystem.theme.ReaderPalettes
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.featureapi.window.SystemBarBackgrounds
@@ -70,6 +71,9 @@ class ReaderFrameTest {
     private var backs = 0
     private var state by mutableStateOf<ReaderState>(ReaderState.Loading)
     private var theme by mutableStateOf<ReaderTheme?>(null)
+    private var appTheme by mutableStateOf(ThemeChoice.Light)
+    private var appColors: ColorScheme? = null
+    private var asked: Color? = null
 
     private val slots =
         ReaderSlots(
@@ -81,7 +85,9 @@ class ReaderFrameTest {
     private fun show(first: ReaderState) {
         state = first
         rule.setContent {
-            GatunoTheme(ThemeChoice.Light, false) {
+            asked = SystemBarBackgrounds.of((LocalContext.current as Activity).window)
+            GatunoTheme(appTheme, false) {
+                appColors = MaterialTheme.colorScheme
                 ReaderFrame(state, theme, ReaderActions({ retries++ }, { backs++ }), slots)
             }
         }
@@ -139,11 +145,13 @@ class ReaderFrameTest {
     /**
      * The arrow takes the focus of a screen reader as the view appears, and a live region is lost to
      * that. A pane is announced when it appears, so the error view must not be one with the same name.
+     * A live region beside it is often spoken before it, so the pane says the message too.
      */
     @Test
-    fun the_offline_view_that_replaces_the_error_view_appears_as_a_pane_named_by_its_title() {
+    fun the_offline_view_that_replaces_the_error_view_appears_as_a_pane_that_says_the_title_and_then_the_message() {
         val title = stringRes(DesignR.string.offline_empty_title)
-        val pane = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, title)
+        val message = stringRes(DesignR.string.offline_empty_message)
+        val pane = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "$title. $message")
         show(ReaderState.Failed(ErrorCode.NotFound()))
         rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.PaneTitle)).assertDoesNotExist()
 
@@ -152,11 +160,10 @@ class ReaderFrameTest {
 
         rule.onNode(pane).assertIsDisplayed()
         rule.onNode(pane and hasAnyDescendant(hasContentDescription(back))).assertExists()
-        // Once: the title is not announced a second time, and the message still is.
-        rule.onNodeWithText(title).assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
-        rule
-            .onNodeWithText(stringRes(DesignR.string.offline_empty_message))
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        // Once: neither text is announced a second time, or before the pane.
+        val silent = SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion)
+        rule.onNodeWithText(title).assert(silent)
+        rule.onNodeWithText(message).assert(silent)
     }
 
     @Test
@@ -166,8 +173,7 @@ class ReaderFrameTest {
         val live = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
         rule.onNodeWithText(stillOffline).assertDoesNotExist()
-        // The message of the view is a live region too; the footer is the last.
-        rule.onAllNodes(live).onLast().assertHeightIsAtLeast(1.dp)
+        rule.onNode(live).assertHeightIsAtLeast(1.dp)
 
         state = ReaderState.Offline(stillOffline = 1u)
         rule.waitForIdle()
@@ -223,21 +229,38 @@ class ReaderFrameTest {
             .layoutInput.style.color
     }
 
-    private fun assertFollowsEveryTheme(text: String) {
-        for (next in ReaderTheme.entries) {
-            theme = next
-            rule.waitForIdle()
-            assertEquals(next.name, next.palette().text, drawnColor(rule.onNodeWithText(text)))
+    /** The three palettes that do not depend on the app theme. */
+    private val fixed =
+        mapOf(
+            ReaderTheme.SEPIA to ReaderPalettes.Sepia,
+            ReaderTheme.CREAM to ReaderPalettes.Creme,
+            ReaderTheme.HIGH_CONTRAST to ReaderPalettes.AltoContraste,
+        )
+
+    /** Goes through the app themes and, in each, the reader themes, with the reader open. */
+    private fun inEveryTheme(check: (name: String, text: Color, background: Color) -> Unit) {
+        for (app in ThemeChoice.entries) {
+            appTheme = app
+            for (next in listOf(null) + ReaderTheme.entries) {
+                theme = next
+                rule.waitForIdle()
+                val colors = checkNotNull(appColors)
+                val palette = fixed[next]
+                check("$next in $app", palette?.text ?: colors.onSurface, palette?.background ?: colors.background)
+            }
         }
     }
+
+    private fun assertFollowsEveryTheme(text: String) =
+        inEveryTheme { name, expected, _ ->
+            assertEquals(name, expected, drawnColor(rule.onNodeWithText(text)))
+        }
 
     @Test
     fun a_change_of_the_reader_theme_changes_the_colour_of_the_error_on_screen() {
         show(ReaderState.Failed(ErrorCode.NotFound()))
-        val message = stringRes(DesignR.string.error_code_not_found)
-        assertEquals(ReaderPalettes.Padrao.text, drawnColor(rule.onNodeWithText(message)))
 
-        assertFollowsEveryTheme(message)
+        assertFollowsEveryTheme(stringRes(DesignR.string.error_code_not_found))
     }
 
     /** The title takes the content colour, which is also the one the back arrow beside it takes. */
@@ -250,19 +273,9 @@ class ReaderFrameTest {
 
     @Test
     fun the_reader_asks_for_the_system_bars_with_the_background_of_its_theme() {
-        var asked: Color? = null
-        rule.setContent {
-            asked = SystemBarBackgrounds.of((LocalContext.current as Activity).window)
-            GatunoTheme(ThemeChoice.Light, false) { ReaderFrame(state, theme, ReaderActions({}, {}), slots) }
-        }
-        rule.waitForIdle()
-        assertEquals(ReaderPalettes.Padrao.background, asked)
+        show(ReaderState.Loading)
 
-        for (next in ReaderTheme.entries) {
-            theme = next
-            rule.waitForIdle()
-            assertEquals(next.name, next.palette().background, asked)
-        }
+        inEveryTheme { name, _, expected -> assertEquals(name, expected, asked) }
     }
 
     @Test
@@ -294,7 +307,9 @@ class ReaderFrameTest {
 
     @Test
     fun every_reader_theme_has_its_own_palette() {
-        val palettes = ReaderTheme.entries.map { it.palette() }
+        var palettes = emptyList<ReaderPalette>()
+        rule.setContent { palettes = ReaderTheme.entries.map { it.palette() } }
+        rule.waitForIdle()
 
         assertEquals(palettes.size, palettes.toSet().size)
     }

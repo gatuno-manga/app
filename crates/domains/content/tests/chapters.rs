@@ -528,7 +528,7 @@ fn a_manifest_keeps_the_neighbours_a_later_list_does_not_have() {
 
 /// A server whose chapter `ONE` has one page now.
 async fn serve_changed(api: &gatuno_testkit::HttpMock) {
-    api.server().reset().await;
+    api.reset().await.expect("reset");
     let mut changed = images_body();
     changed["pages"] = json!([{"id": 9, "index": 0, "path": "https://cdn.example/n.webp"}]);
     let route = format!("/chapters/{ONE}");

@@ -71,6 +71,13 @@ the recipe. A dependency-update bot must run the recipe too, or its pull request
 someone does. Never fix a failure with `--dependency-verification=off` or by editing a checksum
 by hand.
 
+Then run `just licences-gen` and commit `licences.json`: the About page shows the licence of every
+Maven module of the release build, of every crate linked into the Rust library, of the fonts and of
+the icons (#894). The list comes from the POMs and the crates, and `just licences-check` (part of
+`just native-check`) fails when it is stale, also after a change of `Cargo.lock` or of the Rust
+toolchain, or when a dependency has no licence the app accepts. The accepted ones are `ACCEPTED` in
+`tool/licences.py`; read the terms of a new one before you add it.
+
 `ci / native-instrumented` runs the instrumented tests of every module on an
 emulator (`just native-instrumented`, in the `ci-native-emulator` shell). It
 always starts, but its first step compares the changed files with `android-native/`,
@@ -80,6 +87,12 @@ runner user and fails when `/dev/kvm` is still not writable, runs the suite once
 (no retry) on the API level of `just avd`, and uploads the test report and the
 logcat as artifacts when it fails. A criterion that names another API level is a run
 by hand, recorded in its pull request.
+
+Before the build, `just native-instrumented` (in CI and locally) waits for the device to have a
+validated Wi-Fi and validated mobile data, which the download tests need
+(`tool/await-networks.sh`). It recovers each once, the Wi-Fi by switching it off and on and the
+mobile data with airplane mode; about a minute and a half later it fails and lists the networks it
+found. In CI, re-run the job.
 
 ## Claude Code setup
 
@@ -368,8 +381,9 @@ The Kotlin modules under `android-native/features/` are `welcome`, `authenticati
   the book molecules two features share (`...designsystem.components.molecules.book`) with the
   quick actions of a book card (`BookActions` in the ViewModel of the screen, `BookActionsHost`
   around its page, #611), the
-  image atom, and the `common`, `error` and `offline` strings. It depends on `:core` and on no
-  feature. An image of the server is drawn with `AppImage` (`...designsystem.components.atoms`)
+  image atom, and the `common`, `error` and `offline` strings, and the
+  template of a settings sub-page (`SubPage`, `...designsystem.components.templates`). It
+  depends on `:core`, on `:feature-api` and on no feature. An image of the server is drawn with `AppImage` (`...designsystem.components.atoms`)
   and never with Coil directly: its loader (`...designsystem.image`) has the one fetcher that
   asks the Rust core for a file, no disk cache and no network artifact ("Images" in
   `docs/architecture/README.md`). Its size, corners and error tile come from an
@@ -595,7 +609,8 @@ Run `just check` before pushing. It runs two gates, each also available alone:
   `lib/l10n` is not what `flutter gen-l10n` generates).
 - `just native-check`: `just rust-check` (format, clippy for host and Android,
   tests, one run of each benchmark, unwind guard, release profile guard, the test-only
-  feature guard and its self-test, verifier guard, architecture boundaries), `just kotlin-lint` (detekt and
+  feature guard and its self-test, verifier guard, architecture boundaries), `just licences-check` (the licences the
+  About page shows are those of the release build), `just kotlin-lint` (detekt and
   ktlint on `android-native/` with the cosmo limits, and the tests of the custom
   rules in `android-native/detekt-rules/`), `just kotlin-test` (Gradle unit
   tests, including the Compose tests, which run on the JVM with no device; it also

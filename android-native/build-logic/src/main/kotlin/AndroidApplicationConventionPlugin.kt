@@ -10,6 +10,7 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
         target.pluginManager.apply("gatuno.kotlin.lint")
         target.logFailedTests()
         target.limitDexMerges()
+        target.registerReleaseDependencies()
         target.extensions.configure<ApplicationExtension> {
             compileSdk = COMPILE_SDK
             buildToolsVersion = BUILD_TOOLS

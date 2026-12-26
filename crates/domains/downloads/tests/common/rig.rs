@@ -64,6 +64,8 @@ pub struct Setup {
     pub limits: Limits,
     /// A fault of the disk.
     pub fault: Option<Mode>,
+    /// A disk of the test, whose fault is its own.
+    pub sink: Option<Arc<dyn Sink>>,
     /// A connection of the test.
     pub reach: Option<Arc<dyn Reach>>,
     /// Manifests of the test.
@@ -88,6 +90,7 @@ impl Setup {
             api: api.to_owned(),
             limits: quick(),
             fault: None,
+            sink: None,
             reach: None,
             manifests: None,
             network: None,
@@ -187,10 +190,11 @@ impl Kinds for Untyped {
     }
 }
 
-fn sink_of(root: PathBuf, fault: Option<Mode>, writing: Writing) -> Arc<dyn Sink> {
-    let inner: Arc<dyn Sink> = match fault {
-        Some(mode) => Meddled::new(root, mode),
-        None => Arc::new(DiskSink::new(root)),
+fn sink_of(root: PathBuf, setup: &mut Setup, writing: Writing) -> Arc<dyn Sink> {
+    let inner: Arc<dyn Sink> = match (setup.sink.take(), setup.fault) {
+        (Some(sink), _) => sink,
+        (None, Some(mode)) => Meddled::new(root, mode),
+        (None, None) => Arc::new(DiskSink::new(root)),
     };
     Arc::new(Observed { inner, writing })
 }
@@ -222,7 +226,7 @@ fn gear_over(setup: &mut Setup, database: &Arc<Database>, root: &Path) -> Built 
     let gear = Gear {
         manifests: manifests.unwrap_or_else(|| Arc::new(ContentManifests::new(Arc::new(content)))),
         network: network.unwrap_or_else(|| Arc::new(HttpNetwork::new(Arc::clone(&http)))),
-        sink: sink_of(root.to_path_buf(), setup.fault, writing.clone()),
+        sink: sink_of(root.to_path_buf(), setup, writing.clone()),
         reach: reach.unwrap_or_else(|| Arc::new(HttpReach::new(http))),
         scopes: scopes_of(setup.users.as_ref(), &session),
         policy: Arc::new(DevicePolicy::new(

@@ -14,4 +14,28 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+gatuno-account = { path = "../../domains/account", version = "0.1.0" }
 gatuno-core = { path = "../../core", version = "0.1.0" }
+gatuno-device = { path = "../../capabilities/device", version = "0.1.0" }
+gatuno-http = { path = "../../capabilities/http", version = "0.1.0" }
+gatuno-logging = { path = "../../capabilities/logging", version = "0.1.0" }
+gatuno-preferences = { path = "../../domains/preferences", version = "0.1.0" }
+gatuno-session = { path = "../../capabilities/session", version = "0.1.0" }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tracing = { workspace = true }
+
+[dev-dependencies]
+base64 = { version = "=0.22.1", default-features = false, features = ["std"] }
+gatuno-content = { path = "../../domains/content", version = "0.1.0" }
+gatuno-device = { path = "../../capabilities/device", version = "0.1.0", features = ["test-support"] }
+gatuno-downloads = { path = "../../domains/downloads", version = "0.1.0" }
+gatuno-http = { path = "../../capabilities/http", version = "0.1.0", features = ["test-support"] }
+gatuno-images = { path = "../../capabilities/images", version = "0.1.0", features = ["test-support"] }
+gatuno-session = { path = "../../capabilities/session", version = "0.1.0", features = ["test-support"] }
+gatuno-store = { path = "../../capabilities/store", version = "0.1.0", features = ["test-support"] }
+gatuno-testkit = { path = "../../testkit", version = "0.1.0" }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tracing-subscriber = { workspace = true }

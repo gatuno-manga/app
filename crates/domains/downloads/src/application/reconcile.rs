@@ -1,5 +1,7 @@
 //! The reconcile of the start (`DOWN-O4`, `DOWN-C21`).
 
+use gatuno_core::ChapterId;
+
 use crate::application::downloads::{Downloads, LEGACY_PIN, pin_key};
 use crate::application::seen::{broken, repaired};
 use crate::domain::{DownloadError, FileName, Place, Record, Records, State, StoreFailure};
@@ -56,8 +58,9 @@ impl Downloads {
     /// queued to be planned again. Paused, failed and held records stay. Only the metadata of the
     /// files is read.
     ///
-    /// Before it compares anything it deletes every temporary file of the download directory,
-    /// which a stopped transfer left, and the directory of every chapter no record names. It
+    /// Before it compares anything it deletes the temporary files a stopped transfer left, but the
+    /// bytes a chapter that is not done can go on from (#897), and the directory of every chapter no
+    /// record names. It
     /// reads the records of every owner (#761): the files of another user's queue are theirs, not
     /// left over, and a record that died with the process is queued again whoever owns it.
     ///
@@ -65,8 +68,8 @@ impl Downloads {
     /// [`DownloadError::Store`] when the records could not be read or written.
     pub fn reconcile(&self) -> Result<Reconciled, DownloadError> {
         let _writing = self.writing();
-        self.ports.files.remove_temporaries();
         let records = self.ports.records.everyone()?;
+        self.ports.files.remove_temporaries(&unfinished(&records));
         let listed: Vec<_> = records
             .iter()
             .map(|record| record.chapter.clone())
@@ -149,6 +152,12 @@ impl Downloads {
     pub(super) fn broken(&self, record: &Record) -> Vec<FileName> {
         broken(&*self.ports.files, record)
     }
+}
+
+/// The chapters some owner has not done: what was saved of a file of theirs is still wanted.
+fn unfinished(records: &[Record]) -> Vec<ChapterId> {
+    let waiting = records.iter().filter(|each| each.state != State::Done);
+    waiting.map(|record| record.chapter.clone()).collect()
 }
 
 /// Every done record, page by page: how many were paused.
