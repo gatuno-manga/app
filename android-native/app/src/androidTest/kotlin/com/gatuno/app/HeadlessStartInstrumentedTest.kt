@@ -279,9 +279,11 @@ class HeadlessStartInstrumentedTest {
         prompt.removeScreenLock()
         val refused = bounded("the request to end with no prompt") { runBlocking { unlocking(core).await() } }
         assertTrue("no screen lock ended as $refused", refused.exceptionOrNull() is UnlockException.NoScreenLock)
-        assertTrue("the cover does not say why", cover.noScreenLock in scenario.textsWith(cover.reset))
+        // The request was not the cover's, so the cover asks for the reason itself.
+        assertTrue("the reset is not offered", cover.reset in scenario.textsWith(cover.noScreenLock))
 
-        bounded("the reset to end") { runBlocking { core.app().resetLock() } }
+        prompt.tap(cover.reset)
+        prompt.tap(cover.confirm)
 
         bounded("the window to be open again") { while (scenario.isSecure()) Thread.sleep(POLL_MS) }
         theAppIsShown(scenario)
@@ -295,6 +297,7 @@ class HeadlessStartInstrumentedTest {
         val cancelled = context.getString(LockR.string.app_lock_app_lock_error_cancelled)
         val noScreenLock = context.getString(LockR.string.app_lock_app_lock_error_no_credentials)
         val reset = context.getString(LockR.string.app_lock_cover_reset)
+        val confirm = context.getString(LockR.string.app_lock_cover_reset_confirm)
         val all =
             setOf(
                 title,

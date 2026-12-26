@@ -511,7 +511,19 @@ screen that is not composed cannot be seen, focused, read or tapped. The
 stacks, their ViewModels and the saved state of the screens are kept, so the
 unlock looks like the end of a rotation: what a screen holds in a plain
 `remember` is gone. The window is secure from `onCreate` until the app crate
-says that the lock is off, through `SecureWindows` of `:feature-api`.
+says that the lock is off and the app unlocked, through `SecureWindows` of
+`:feature-api`.
+
+**A return to the app** shows nothing before the core said whether it locks.
+The navigation state carries, in the same value as the cover, which lifecycle
+change that cover takes into account (`CoverBasis`): the lock state machine
+publishes both after it handled the change. While the lock is on, the shell
+(`ReturnGate`) hides the content and every other window when the Activity
+stops, and holds the frames of the composition. It goes on when the state is
+as of the return, and shows the windows once that state is applied. Without an
+answer for one second it shows the lock cover, which a later answer replaces.
+Nothing blocks the main thread. With the lock off the state says so and the
+shell hides and waits for nothing.
 
 **Flows are commands.** The app crate exposes its flows over FFI: sign out,
 set the first server, start a server change. A feature's Compose screen may
@@ -1349,7 +1361,12 @@ For the lock, both unreadable results read as "still locked", a state apart
 from "on", so the app tier keeps the app locked and can tell the cause. After a
 key is gone each of the three values is read by itself. The recover call
 replaces the three values with the values its caller gives; the crate never
-calls it by itself and holds no rule for the values.
+calls it by itself and holds no rule for the values. It is all or nothing for
+whoever reads: a mark file beside the settings file is made before the first
+entry is touched and removed after the last one is stored, and while it is
+there the switch reads as "key gone", in a later process too. The values are
+written over; the entries are deleted only when their key is gone. While the
+mark is there a write of one value is refused as with a lost key.
 
 Still open, in [Open questions](#open-questions): whether the certificate
 trust list (if the feature is kept) survives a server change as it does in

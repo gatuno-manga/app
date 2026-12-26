@@ -57,12 +57,14 @@ internal fun ShellHost(
     modifier: Modifier = Modifier,
     options: ShellOptions = ShellOptions(),
 ) {
-    val state by deps.navigation.collectAsState(initial = null)
+    val gate = deps.gate
+    val state = if (gate == null) deps.navigation.collectAsState(initial = null).value else gate.navigation
     // Until the first value nothing is offline and nothing is fatal.
     val global by deps.globalState.collectAsState(initial = null)
     DiscardingSavedState(options.dropSavedNavigation) {
         state?.let { Shell(deps, options, it, global, modifier) }
     }
+    gate?.ShowWhenApplied()
 }
 
 @Composable
@@ -76,14 +78,15 @@ private fun Shell(
     val shell = rememberShellController(deps)
     val changing = state.serverChange == ServerChange.CHANGING
     val fatal = global?.fatal
-    val covered = changing || state.cover == Cover.LOCKED || fatal != null
+    val locked = state.cover == Cover.LOCKED || deps.gate?.settled == false
+    val covered = changing || locked || fatal != null
     options.onReady(shell)
     shell.accepting = !changing
     shell.covered = covered
-    shell.stacks.hosted = state.cover != Cover.LOCKED
+    shell.stacks.hosted = !locked
 
     // Only the fatal error screen is shown alone: the user must be able to leave the app.
-    val fatalAlone = fatal != null && !changing && state.cover != Cover.LOCKED
+    val fatalAlone = fatal != null && !changing && !locked
     ShellBack(shell, covered, fatalAlone)
 
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -94,20 +97,12 @@ private fun Shell(
             val offline = global?.connection == Connection.OFFLINE
             val graph = rememberShellGraph(deps, shell, state.start, offline)
             ShellEffects(shell, state)
-            KeptUnderLock(state.cover) { StacksLayer(shell, graph, covered) }
+            val saved = rememberSaveableStateHolder()
+            // Composed only while the app is not locked; what the screens saved waits for the unlock.
+            if (!locked) saved.SaveableStateProvider(SCREENS_KEY) { StacksLayer(shell, graph, covered) }
         }
-        if (covered) CoverLayer(options, state, changing, fatal)
+        if (covered) CoverLayer(options.covers, deps.gate, state, fatal)
     }
-}
-
-/** [screens], composed only while the app is not locked; what they saved waits for the unlock. */
-@Composable
-private fun KeptUnderLock(
-    cover: Cover,
-    screens: @Composable () -> Unit,
-) {
-    val saved = rememberSaveableStateHolder()
-    if (cover != Cover.LOCKED) saved.SaveableStateProvider(SCREENS_KEY, screens)
 }
 
 /** The stacks, under a lifecycle that stops at CREATED while a cover is shown. */
@@ -173,14 +168,16 @@ private fun FatalErrorScreen(code: ErrorCode) {
 /** The lock and the server change come before the fatal error: they hide the app first. */
 @Composable
 private fun CoverLayer(
-    options: ShellOptions,
+    covers: ShellCovers,
+    gate: ReturnGate?,
     state: NavigationState,
-    changing: Boolean,
     fatal: ErrorCode?,
 ) {
     when {
-        changing -> CoverSlot(options.covers.changingServer)
-        state.cover == Cover.LOCKED -> CoverSlot(options.covers.locked)
+        state.serverChange == ServerChange.CHANGING -> CoverSlot(covers.changingServer)
+        state.cover == Cover.LOCKED -> CoverSlot(covers.locked)
+        // The core has not said yet whether the last return locks: nothing, and the cover when that takes long.
+        gate?.settled == false -> CoverSlot(covers.locked.takeIf { gate.waitedOut })
         fatal != null -> CoverSlot { FatalErrorScreen(fatal) }
     }
 }

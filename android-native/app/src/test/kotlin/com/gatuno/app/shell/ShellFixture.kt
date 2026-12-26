@@ -34,6 +34,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gatuno.core.ffi.Connection
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.Cover
+import com.gatuno.core.ffi.CoverBasis
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.GlobalState
@@ -50,8 +51,6 @@ import com.gatuno.core.ffi.Standing
 import com.gatuno.core.ffi.StartDestination
 import com.gatuno.core.ffi.Subscription
 import com.gatuno.core.ids.BookId
-import com.gatuno.core.stream.globalState
-import com.gatuno.core.stream.navigationState
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.featureapi.FeatureEntry
@@ -180,7 +179,8 @@ internal class WatchedApp(
 internal val GLOBAL = GlobalState(Connection.ONLINE, null, Destination.DownloadRules)
 
 /** Home, no cover, signed in, no server change: a test changes what it needs with `copy`. */
-internal val NAV = NavigationState(StartDestination.HOME, Cover.CLEAR, Standing.SignedIn, ServerChange.IDLE)
+internal val NAV =
+    NavigationState(StartDestination.HOME, Cover.CLEAR, CoverBasis.LockOff, Standing.SignedIn, ServerChange.IDLE)
 
 internal val SIGNED_OUT = Standing.SignedOut(Destination.SettingsHub)
 
@@ -222,12 +222,16 @@ internal class StandIns : FeatureEntry {
     val contexts = mutableMapOf<String, ScreenContext>()
     val composed = mutableListOf<String>()
 
+    /** The screens that entered the composition, once each time they did. */
+    val entered = mutableListOf<String>()
+
     /** The screens that ask for the system bars, as a reader does, and the background they ask with. */
     val barBackgrounds = mutableStateMapOf<String, Color>()
     var focused by mutableStateOf(false)
 
-    /** Whether the home has a dialog and a menu open: each is a window of its own. */
-    var windows by mutableStateOf(false)
+    /** Whether the home has a dialog open, and a menu: each is a window of its own. */
+    var dialog by mutableStateOf(false)
+    var menu by mutableStateOf(false)
 
     /** The screens whose ViewModel was created, and those whose ViewModel was cleared, in order. */
     val created = mutableListOf<String>()
@@ -245,8 +249,17 @@ internal class StandIns : FeatureEntry {
         { context ->
             barBackgrounds[nameOf(destination)]?.let { SystemBarBackground(it) }
             StandIn(destination, nameOf(destination), context)
-            if (windows && destination == Destination.Home) OpenWindows(nameOf(destination))
+            if (destination == Destination.Home) {
+                if (dialog) Dialog(onDismissRequest = {}) { Text("dialog Home") }
+                if (menu) Popup { Text("popup Home") }
+            }
         }
+
+    @Composable
+    private fun Enter(name: String) {
+        composed += name
+        remember { entered += name }
+    }
 
     @Composable
     private fun StandIn(
@@ -256,7 +269,7 @@ internal class StandIns : FeatureEntry {
     ) {
         contexts[name] = context
         viewModel(key = name) { Probe { cleared += name }.also { created += name } }
-        composed += name
+        Enter(name)
         BackHandler(enabled = name in takingBack) { tookBack += name }
         HoldPage(context.holds, if (name in holding) ({ told += name }) else null)
         var count by rememberSaveable { mutableIntStateOf(0) }
@@ -278,12 +291,6 @@ internal class StandIns : FeatureEntry {
             }
         }
     }
-}
-
-@Composable
-private fun OpenWindows(name: String) {
-    Dialog(onDismissRequest = {}) { Text("dialog $name") }
-    Popup { Text("popup $name") }
 }
 
 /** The stand-in of a screen's ViewModel: it only reports its end. */
@@ -319,6 +326,9 @@ internal class ShellFixture(
     val registry = FeatureRegistry(listOf(screens))
     var controller: ShellController? = null
 
+    /** What holds the app back on a return; the tests of the shell alone have none. */
+    var gate: ReturnGate? = null
+
     @Composable
     fun Shell(
         width: Dp,
@@ -326,7 +336,7 @@ internal class ShellFixture(
         options: ShellOptions = ShellOptions(),
     ) {
         val deps =
-            remember { ShellDeps(core, registry, FakeTable, core.app().navigationState(), core.app().globalState()) }
+            remember { ShellDeps(core, registry, FakeTable, gate = gate) }
         val wired =
             remember(options) {
                 ShellOptions(options.covers, options.dropSavedNavigation) {

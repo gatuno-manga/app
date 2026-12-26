@@ -1,5 +1,6 @@
 package com.gatuno.features.applock
 
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.annotation.StringRes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
@@ -25,6 +26,7 @@ import com.gatuno.core.ffi.UnlockAccepts
 import com.gatuno.core.ffi.UnlockException
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
+import com.gatuno.featureapi.window.SecureWindow
 import com.gatuno.testing.assertWhole
 import com.gatuno.testing.layoutOf
 import com.gatuno.testing.stringRes
@@ -58,6 +60,8 @@ class LockCoverTest {
     private fun show(lock: ScriptedLock = ScriptedLock()) {
         app = lock
         rule.setContent {
+            // The hold the shell takes while the lock is on.
+            SecureWindow()
             GatunoTheme(ThemeChoice.Dark, true) {
                 neutral = MaterialTheme.colorScheme.onSurfaceVariant
                 danger = MaterialTheme.colorScheme.error
@@ -205,6 +209,14 @@ class LockCoverTest {
             rule.waitForIdle()
         }
         assertEquals(3, app.unlocks.size)
+    }
+
+    @Test
+    fun `the window of the question is as secure as the one of the cover`() {
+        showCannotPrompt()
+        openQuestion()
+        val window = checkNotNull(ShadowDialog.getLatestDialog().window)
+        assertTrue(window.attributes.flags and FLAG_SECURE != 0)
     }
 
     @Test

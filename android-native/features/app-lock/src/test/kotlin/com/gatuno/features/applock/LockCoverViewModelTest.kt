@@ -157,6 +157,26 @@ class LockCoverViewModelTest {
     }
 
     @Test
+    fun `each return asks again while the reset is offered, and a prompt that runs takes the reset away`() {
+        val shown = resume()
+        cannotPrompt()
+        pause(shown)
+        val again = resume()
+        assertEquals(2, app.unlocks.size)
+        cannotPrompt()
+        assertEquals("no second request in one visit", 2, app.unlocks.size)
+        pause(again)
+
+        // Back from the settings with a screen lock: the prompt opens and the user closes it.
+        resume()
+        assertEquals(3, app.unlocks.size)
+        act { app.failUnlock(UnlockException.Cancelled()) }
+        assertEquals(ResetOffer.None, now.reset)
+        pause(resume())
+        assertEquals(3, app.unlocks.size)
+    }
+
+    @Test
     fun `one confirmed reset sends one command and nothing else until it ends`() {
         val shown = resume()
         cannotPrompt()

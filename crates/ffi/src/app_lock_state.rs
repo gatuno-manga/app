@@ -118,7 +118,7 @@ pub enum ResetError {
     /// The sign-out may have left tokens behind; the app stays locked.
     #[error("the sign-out may not have cleared the session")]
     SessionMayRemain,
-    /// The lock values could not be written; the app stays locked.
+    /// The person is signed out and the lock was not turned off; the app stays locked.
     #[error("the lock values could not be written")]
     ValuesNotWritten,
     /// A shared code: the gate refused the command, or the core stopped while it ran.

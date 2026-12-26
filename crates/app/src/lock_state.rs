@@ -15,12 +15,13 @@
 //! leaves it. Reset signs out through the one sign-out sequence of the app and then writes the
 //! lock as off; it is the only path that writes "off" without a passed authentication.
 //!
-//! The cover of `navigation` follows the status: locked and "cannot prompt" both show it.
+//! The cover of `navigation` follows the status: locked and "cannot prompt" both show it. It is
+//! published with the lifecycle change it takes into account, so the shell can wait for that.
 
 use std::fmt::Debug;
 use std::ops::Not;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, PoisonError};
 use std::time::Duration;
 
 use gatuno_device::{
@@ -34,7 +35,7 @@ use tokio::runtime::Handle;
 use tokio::sync::{Mutex, watch};
 use tokio::task::JoinHandle;
 
-use crate::navigation::{Cover, Navigation, Watch};
+use crate::navigation::{Cover, CoverBasis, Navigation, Watch};
 use crate::sign_out::{Boxed, SignOut, SignOutResult};
 
 /// The grace period of a lock whose values were lost, and of a value that cannot be read.
@@ -116,7 +117,8 @@ pub enum ResetError {
     /// The sign-out may have left tokens behind; nothing was written and the app stays locked.
     #[error("the sign-out may not have cleared the session")]
     SessionMayRemain,
-    /// The lock values could not be written; the app stays locked.
+    /// The person is signed out and the lock was not turned off: the values could not be written,
+    /// or a prompt could run again by then.
     #[error("the lock values could not be written")]
     ValuesNotWritten,
 }
@@ -156,6 +158,11 @@ struct Inner {
     /// Prompts this machine decided to ask for and has not finished: the pause such a prompt
     /// causes is its own even before the gate says "showing".
     asking: AtomicUsize,
+    /// Where the cover is published.
+    navigation: Navigation,
+    /// The last lifecycle change handled. Held while the cover is published, so the newest status
+    /// is always the last one published.
+    handled: std::sync::Mutex<Option<Lifecycle>>,
 }
 
 /// The lock state machine and the tasks that drive it. Dropping it stops them.
@@ -301,6 +308,17 @@ impl Inner {
         self.status.send_replace(status);
     }
 
+    /// Publishes the cover of the status now, as of the last lifecycle change handled, which is
+    /// `newly` when it is given.
+    fn publish_cover(&self, newly: Option<Lifecycle>) {
+        let mut handled = self.handled.lock().unwrap_or_else(PoisonError::into_inner);
+        *handled = newly.or(*handled);
+        let status = *self.status.borrow();
+        let basis = basis_of(status, self.snapshot().state(), *handled);
+        self.navigation.set_cover(cover_of(status), basis);
+        drop(handled);
+    }
+
     fn is_open(&self) -> bool {
         *self.status.borrow() == LockStatus::Unlocked
     }
@@ -391,11 +409,15 @@ async fn reset(inner: &Inner) -> Result<(), ResetError> {
 }
 
 /// The sign-out takes long and an unlock can pass meanwhile: the state is read again, with the
-/// lock of what follows a prompt held, so the lock is never written off over a success.
+/// lock of what follows a prompt held, so the lock is never written off over a success. The
+/// person is signed out by now, so what is left to say is that the lock is still on.
 async fn finish_reset(inner: &Inner) -> Result<(), ResetError> {
     let _turn = inner.finishing.lock().await;
-    if !inner.can_only_reset() {
-        return Err(ResetError::NotCannotPrompt);
+    let status = *inner.status.borrow();
+    match status {
+        LockStatus::LockedCannotPrompt => {}
+        LockStatus::Unlocked => return Err(ResetError::NotCannotPrompt),
+        LockStatus::Locked => return Err(ResetError::ValuesNotWritten),
     }
     switch_off(inner)
 }
@@ -474,21 +496,28 @@ fn away_is_long(inner: &Inner, since: ElapsedRealtime, now: ElapsedRealtime) -> 
     snapshot.state() != LockState::Disabled && lapsed(since, now, grace)
 }
 
+/// The cover is published right after, so whoever sees the change handled sees what it did.
+fn handle_lifecycle(inner: &Arc<Inner>, tracker: &mut Tracker, lifecycle: Lifecycle) {
+    on_lifecycle(inner, tracker, lifecycle);
+    inner.publish_cover(Some(lifecycle));
+}
+
 async fn follow_lifecycle(inner: Arc<Inner>, mut watch: DeviceWatch<Lifecycle>) {
     let mut tracker = Tracker {
         last: None,
         away_since: None,
         cold: ColdStart::Owed,
     };
-    on_lifecycle(&inner, &mut tracker, watch.current());
+    handle_lifecycle(&inner, &mut tracker, watch.current());
     while let Some(value) = watch.changed().await {
-        on_lifecycle(&inner, &mut tracker, value);
+        handle_lifecycle(&inner, &mut tracker, value);
     }
 }
 
 async fn follow_enabled(inner: Arc<Inner>, mut watch: gatuno_preferences::Watch<LockSnapshot>) {
     while let Some(snapshot) = watch.changed().await {
         inner.enabled.send_replace(enabled_of(snapshot.state()));
+        inner.publish_cover(None);
     }
 }
 
@@ -499,10 +528,20 @@ const fn cover_of(status: LockStatus) -> Cover {
     }
 }
 
-async fn follow_cover(mut status: Watch<LockStatus>, navigation: Navigation) {
-    navigation.set_cover(cover_of(status.current()));
-    while let Some(next) = status.changed().await {
-        navigation.set_cover(cover_of(next));
+/// An open app with the lock off gets no cover from any lifecycle change.
+fn basis_of(status: LockStatus, lock: LockState, handled: Option<Lifecycle>) -> CoverBasis {
+    match (status, lock) {
+        (LockStatus::Unlocked, LockState::Disabled) => CoverBasis::LockOff,
+        _ => handled.map_or(CoverBasis::Unsettled, |lifecycle| CoverBasis::AsOf {
+            lifecycle,
+        }),
+    }
+}
+
+async fn follow_cover(inner: Arc<Inner>, mut status: Watch<LockStatus>) {
+    inner.publish_cover(None);
+    while status.changed().await.is_some() {
+        inner.publish_cover(None);
     }
 }
 
@@ -522,12 +561,14 @@ impl LockMachine {
             finishing: Mutex::new(()),
             resetting: Mutex::new(()),
             asking: AtomicUsize::new(0),
+            navigation,
+            handled: std::sync::Mutex::new(None),
         });
         let status = Watch::new(inner.status.subscribe());
         let tasks = vec![
             runtime.spawn(follow_lifecycle(Arc::clone(&inner), lifecycle)),
             runtime.spawn(follow_enabled(Arc::clone(&inner), watched)),
-            runtime.spawn(follow_cover(status, navigation)),
+            runtime.spawn(follow_cover(Arc::clone(&inner), status)),
         ];
         Self { inner, tasks }
     }

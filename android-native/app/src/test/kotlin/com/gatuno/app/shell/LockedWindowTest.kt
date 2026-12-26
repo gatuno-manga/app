@@ -4,6 +4,7 @@ import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.ComponentActivity
 import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.LockEnabled
+import com.gatuno.core.ffi.LockStatus
 import com.gatuno.featureapi.window.SecureWindows
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -28,7 +29,10 @@ internal class LockedWindowTest {
     private val secured get() = window.attributes.flags and FLAG_SECURE != 0
     private val locked = LockedWindow(window)
 
-    private fun follow(values: Flow<LockEnabled>) = runBlocking { locked.follow(values) }
+    private fun follow(
+        values: Flow<LockEnabled>,
+        status: LockStatus = LockStatus.UNLOCKED,
+    ) = runBlocking { locked.follow(values, flowOf(status)) }
 
     @Test
     fun the_window_is_secure_before_the_core_said_anything() = assertTrue(secured)
@@ -43,6 +47,18 @@ internal class LockedWindowTest {
         assertTrue(secured)
         follow(flowOf(LockEnabled.DISABLED))
         assertFalse(secured)
+    }
+
+    @Test
+    fun a_switch_that_reads_off_while_the_app_is_locked_leaves_the_window_secure() {
+        for (status in listOf(LockStatus.LOCKED, LockStatus.LOCKED_CANNOT_PROMPT)) {
+            follow(flowOf(LockEnabled.DISABLED), status)
+            assertTrue(secured)
+        }
+        follow(flowOf(LockEnabled.DISABLED))
+        assertFalse(secured)
+        follow(flowOf(LockEnabled.DISABLED), LockStatus.LOCKED)
+        assertTrue(secured)
     }
 
     @Test

@@ -41,6 +41,12 @@ internal class ShellLockTest : ShellTest() {
         show()
     }
 
+    private fun openWindows() =
+        compose.runOnUiThread {
+            fixture.screens.dialog = true
+            fixture.screens.menu = true
+        }
+
     private fun assertOnlyTheCover() {
         compose.onNodeWithText("lock cover").assertIsDisplayed()
         // One window, and in it no text but that of the cover.
@@ -53,7 +59,7 @@ internal class ShellLockTest : ShellTest() {
     @Test
     fun a_dialog_and_a_menu_that_were_open_are_gone_with_the_screen() {
         show()
-        compose.runOnUiThread { fixture.screens.windows = true }
+        openWindows()
         compose.waitForIdle()
         compose.onNodeWithText("dialog Home").assertIsDisplayed()
         compose.onNodeWithText("popup Home").assertIsDisplayed()
@@ -68,7 +74,7 @@ internal class ShellLockTest : ShellTest() {
         show()
         tell(LOCKED)
 
-        compose.runOnUiThread { fixture.screens.windows = true }
+        openWindows()
         compose.waitForIdle()
         assertOnlyTheCover()
 

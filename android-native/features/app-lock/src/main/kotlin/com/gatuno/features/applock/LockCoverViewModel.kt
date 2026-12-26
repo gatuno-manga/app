@@ -36,7 +36,7 @@ internal class LockCoverViewModel(
     private var lock = 0
     private var resumed = false
 
-    /** Whether the cover asks with no tap: it has not asked yet, or it does not know why no prompt can run. */
+    /** Whether the cover asks with no tap: it has not asked yet, or a prompt may be able to run again. */
     private var owesRequest = true
 
     init {
@@ -46,6 +46,8 @@ internal class LockCoverViewModel(
     /** Runs while the cover is shown on a resumed Activity, so while a prompt can open. */
     suspend fun whileResumed() {
         resumed = true
+        // The user can have come from the settings with a screen lock: the prompt may run again.
+        if (shown.value.reset != ResetOffer.None) owesRequest = true
         askWhenOwed()
         try {
             awaitCancellation()
