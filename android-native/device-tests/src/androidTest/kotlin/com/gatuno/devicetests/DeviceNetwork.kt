@@ -25,7 +25,8 @@ internal class DeviceNetwork(
     /**
      * Switches the device to [bearer] and waits until the system uses it, validated as WorkManager
      * asks. The Wi-Fi of the emulator sometimes hangs as it connects, for minutes, and connects at
-     * once when it is switched off and on again: each new try does that.
+     * once when it is switched off and on again: each new try does that. Mobile data that is still not
+     * there after a try is recovered once, by [restartRadio].
      */
     fun use(bearer: Bearer) {
         app.shell("svc data ${if (bearer == Bearer.NONE) "disable" else "enable"}")
@@ -33,9 +34,32 @@ internal class DeviceNetwork(
         while (now() != bearer && tries++ < TRIES) {
             app.shell("svc wifi disable")
             if (bearer == Bearer.WIFI) app.shell("svc wifi enable")
+            if (bearer == Bearer.MOBILE_DATA && tries == RADIO_TRY) restartRadio()
             awaitFor(TRY_NANOS, bearer)
         }
-        assertEquals("the network this test needs is not there", bearer, now())
+        val found = now()
+        if (found != bearer) assertEquals("the network this test needs is not there\n${state()}\n", bearer, found)
+    }
+
+    /**
+     * Airplane mode on and off. When the emulator boots, the phone app can miss the settings of the
+     * carrier and then never connects; it reads them again after this, and not after `svc data` (#913).
+     */
+    private fun restartRadio() {
+        app.shell("cmd connectivity airplane-mode enable")
+        Thread.sleep(RADIO_OFF_MILLIS)
+        app.shell("cmd connectivity airplane-mode disable")
+    }
+
+    /** The networks of the device and the settings that decide them, for a failure. */
+    @Suppress("DEPRECATION") // allNetworks: a callback would have to wait for each network.
+    private fun state(): String {
+        val settings =
+            listOf("mobile_data", "wifi_on", "airplane_mode_on")
+                .joinToString { "$it=${app.shell("settings get global $it").trim()}" }
+        val sim = app.shell("getprop gsm.sim.state").trim()
+        val networks = connectivity.allNetworks.map { "$it ${connectivity.getNetworkCapabilities(it)}" }
+        return "$settings, SIM $sim, networks: ${networks.ifEmpty { "none" }}"
     }
 
     private fun awaitFor(
@@ -62,6 +86,8 @@ internal class DeviceNetwork(
     private companion object {
         const val TRIES = 6
         const val TRY_NANOS = 15_000_000_000L
+        const val RADIO_TRY = 2
+        const val RADIO_OFF_MILLIS = 3_000L
         const val POLL_MILLIS = 250L
     }
 }
