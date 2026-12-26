@@ -8,7 +8,7 @@
     <string name="welcome_error_invalid_url">Enter a valid server URL, for example https://example.com/api.</string>
     <string name="welcome_error_unreachable">Could not reach the server. Check the URL and your connection.</string>
     <string name="welcome_error_not_gatuno">The server answered, but it is not a Gatuno server. Check the URL.</string>
-    <string name="welcome_error_tls">The server\'s certificate is not trusted. If the server uses its own certificate, install it as a CA certificate in this device\'s security settings, then connect again.</string>
+    <string name="welcome_error_tls">The server\'s certificate is not trusted. If the server uses its own certificate, install it as a CA certificate in this device\'s security settings. Then close this app from the recent apps, open it again and connect.</string>
     <string name="welcome_error_redirected">The server redirected elsewhere. Ask the server owner for the correct address (use https).</string>
     <string name="welcome_error_redirected_https">The server only accepts secure connections. Enter the address starting with https://.</string>
     <string name="welcome_error_server_too_old">This server is too old for this app. Update the Gatuno server, then connect again.</string>
