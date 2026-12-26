@@ -75,18 +75,20 @@ jobs:
   # Decides whether the native jobs have anything to check. Only a pull request that changes
   # nothing but documentation skips them; a push to main or develop always runs them. The jobs
   # keep their names and report on every run (a required check that never reports blocks the
-  # merge, #505): `native-build` still starts and ends green, `ci / native-check` always runs.
+  # merge, #505): `native-build` still starts and ends green, `ci / native-check` and
+  # `ci / native-instrumented` always run.
   changes:
     name: ci / changes
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       native: ${{ steps.filter.outputs.native }}
+      instrumented: ${{ steps.instrumented.outputs.run }}
     steps:
-      # The merge commit of a pull request has the base as first parent: two commits give the diff.
+      # The whole history: a push is compared with the commit before it.
       - uses: actions/checkout@v7
         with:
-          fetch-depth: 2
+          fetch-depth: 0
 
       - name: Decide whether the native stack changed
         id: filter
@@ -116,6 +118,28 @@ jobs:
           fi
           echo "native=$native" >> "$GITHUB_OUTPUT"
           [ "$native" = true ] || echo "Only documentation changed: the native jobs are skipped."
+
+      # A path of this list always sets `native` too, so native-build has the APKs.
+      - name: Decide whether the instrumented tests run
+        id: instrumented
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          run=true
+          # A new branch or a force push has no usable base: run the emulator.
+          if [ -n "$BASE_SHA" ] && ! [[ "$BASE_SHA" =~ ^0+$ ]] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            files="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
+            echo "Changed files:"; echo "$files"
+            if grep -qE '^(android-native/|crates/|Cargo\.toml$|Cargo\.lock$|flake\.nix$|flake\.lock$|justfile$|\.github/)' <<< "$files"; then
+              run=true
+            else
+              run=false
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          [ "$run" = true ] || echo "No native path changed: the instrumented tests are skipped."
 
   # New stack (android-native + Rust core). Each job uses the `ci-native-*` shell of flake.nix
   # that holds only what its recipes need, because every run sets the shell up from nothing; a
@@ -294,15 +318,22 @@ jobs:
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      # The only step that is not a just recipe: no recipe builds :app and its
-      # merged manifests yet. TODO: replace it with that recipe once the justfile
-      # owner adds one.
-      # assembleDebugAndroidTest compiles the androidTest sources without an emulator.
-      - name: Build debug APK, androidTest APKs and merged manifests
+      # First what the emulator jobs wait for: the debug APK and the test APKs.
+      - name: Build debug APK, test APKs and merged manifests
         if: needs.changes.outputs.native == 'true'
         run: >-
-          nix develop .#ci-native-android --command bash -c
-          'cd android-native && ./gradlew :app:assembleDebug :app:processDebugManifest :app:processReleaseManifest'
+          nix develop .#ci-native-android --command
+          just native-test-apks :app:processDebugManifest :app:processReleaseManifest
+
+      - name: Upload the APKs of the instrumented tests
+        if: needs.changes.outputs.instrumented == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: native-test-apks
+          path: android-native/build/test-apks/
+          compression-level: 1
+          retention-days: 7
+          if-no-files-found: error
 
       # Builds the release library for both ABIs and its bindings (which must hold no
       # probe symbol), then compiles :testing and :feature-api against them (#695).
@@ -332,50 +363,33 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  # Instrumented tests on an emulator. The job always starts (a required check that
-  # a workflow-level `paths` filter skips never reports); the first step decides
-  # whether any emulator step runs, and the job ends green when none does.
-  native-instrumented:
-    name: ci / native-instrumented
+  # Instrumented tests, in two parts with an emulator each (tool/run-test-apks.py says which test
+  # is in which). They start with native-build and boot while it builds, then take its APKs: no
+  # Gradle and no Rust here. `just native-instrumented` runs the same tests in one go.
+  native-instrumented-part:
+    name: ci / native-instrumented-${{ matrix.part }}
+    needs: changes
+    if: needs.changes.outputs.instrumented == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
+    # actions: read is for the artifact of native-build, which is still running.
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [held, rest]
     steps:
-      # lfs: gradle-wrapper.jar is an LFS object; without it ./gradlew fails.
       - uses: actions/checkout@v7
-        with:
-          lfs: true
-          fetch-depth: 0
 
-      - name: List changed files
-        id: changes
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
-        run: |
-          run=true
-          # A new branch or a force push has no usable base: run the emulator.
-          if [ -n "$BASE_SHA" ] && ! [[ "$BASE_SHA" =~ ^0+$ ]] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
-            files="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
-            echo "Changed files:"; echo "$files"
-            if grep -qE '^(android-native/|crates/|Cargo\.toml$|Cargo\.lock$|flake\.nix$|flake\.lock$|justfile$|\.github/)' <<< "$files"; then
-              run=true
-            else
-              run=false
-            fi
-          fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-          [ "$run" = true ] || echo "No native path changed: the emulator steps are skipped."
-
-      - uses: ./.github/actions/setup-native
-        id: native
-        if: steps.changes.outputs.run == 'true'
+      - name: Install Nix
+        uses: cachix/install-nix-action@v31
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          extra_nix_config: access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
 
       # /dev/kvm exists on ubuntu-latest but the runner user cannot open it.
       - name: Enable KVM for the runner user
-        if: steps.changes.outputs.run == 'true'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
@@ -384,43 +398,63 @@ jobs:
           test -w /dev/kvm || { echo "::error::/dev/kvm is not writable"; exit 1; }
 
       - name: Create the AVD
-        if: steps.changes.outputs.run == 'true'
-        run: nix develop .#ci-native-emulator --command just avd
+        run: nix develop .#ci-native-emulator-run --command just avd
 
       - name: Boot the emulator
-        if: steps.changes.outputs.run == 'true'
-        run: nix develop .#ci-native-emulator --command just emulator
+        run: nix develop .#ci-native-emulator-run --command just emulator
+
+      - name: Wait for the networks of the emulator
+        run: nix develop .#ci-native-emulator-run --command tool/await-networks.sh
+
+      - name: Wait for the APKs of native-build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: tool/await-run-artifact.sh native-test-apks 'ci / native-build' "$RUNNER_TEMP/test-apks"
 
       # One run, no retry: a failing test fails the job.
       - name: Run instrumented tests
-        if: steps.changes.outputs.run == 'true'
-        run: nix develop .#ci-native-emulator --command just native-instrumented
-
-      # A push, or a failure: a run that died on a download keeps what it fetched (#670, #721).
-      # A pull request that passed saves nothing and reads main's (setup-native says why).
-      - name: Save Gradle cache
-        if: always() && (github.event_name == 'push' || failure()) && steps.changes.outputs.run == 'true' && steps.native.outputs.gradle-cache-key != ''
-        uses: ./.github/actions/save-native-cache
-        with:
-          key: ${{ steps.native.outputs.gradle-cache-key }}
+        run: nix develop .#ci-native-emulator-run --command just native-instrumented-apks "$RUNNER_TEMP/test-apks" ${{ matrix.part }}
 
       - name: Collect logcat
-        if: failure() && steps.changes.outputs.run == 'true'
-        run: nix develop .#ci-native-emulator --command adb logcat -d > logcat.txt || true
+        if: failure()
+        run: nix develop .#ci-native-emulator-run --command adb logcat -d > logcat.txt || true
 
-      - name: Upload test report and logcat
-        if: failure() && steps.changes.outputs.run == 'true'
+      # The report of each test is in the log of the step above.
+      - name: Upload logcat
+        if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: native-instrumented-report
+          name: native-instrumented-${{ matrix.part }}-logcat
           path: |
-            android-native/**/build/reports/androidTests/
-            android-native/**/build/outputs/androidTest-results/
             logcat.txt
             /tmp/gatuno-emulator.log
           retention-days: 7
           if-no-files-found: warn
 
       - name: Stop the emulator
-        if: always() && steps.changes.outputs.run == 'true'
-        run: nix develop .#ci-native-emulator --command just emulator-stop
+        if: always()
+        run: nix develop .#ci-native-emulator-run --command just emulator-stop
+
+  # The required check keeps its name (#505) and reports on every run, as native-check does.
+  native-instrumented:
+    name: ci / native-instrumented
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: always()
+    needs:
+      - changes
+      - native-instrumented-part
+    steps:
+      - name: Require every part of native-instrumented
+        env:
+          RUN: ${{ needs.changes.outputs.instrumented }}
+          CHANGES: ${{ needs.changes.result }}
+          # Of a matrix: success only when every part succeeded.
+          PARTS: ${{ needs.native-instrumented-part.result }}
+        run: |
+          echo "changes: $CHANGES, instrumented: $RUN, parts: $PARTS"
+          [ "$CHANGES" = success ] || { echo "::error::the changes job ended as $CHANGES"; exit 1; }
+          # Skipped is right only when no native path changed.
+          want=success
+          [ "$RUN" = true ] || want=skipped
+          [ "$PARTS" = "$want" ] || { echo "::error::the instrumented tests ended as $PARTS, expected $want"; exit 1; }

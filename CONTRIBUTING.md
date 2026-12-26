@@ -79,17 +79,21 @@ the icons (#894). The list comes from the POMs and the crates, and `just licence
 toolchain, or when a dependency has no licence the app accepts. The accepted ones are `ACCEPTED` in
 `tool/licences.py`; read the terms of a new one before you add it.
 
-`ci / native-instrumented` runs the instrumented tests of every module on an
-emulator (`just native-instrumented`, in the `ci-native-emulator` shell). It
-always starts, but its first step compares the changed files with `android-native/`,
+`ci / native-instrumented` passes when the instrumented tests of every module do. They run in two
+jobs with an emulator each, `ci / native-instrumented-held` (the slowest class of `:device-tests`)
+and `ci / native-instrumented-rest` (every other test, so a new one needs no line anywhere). Neither
+builds: `ci / native-build` builds the debug APK and the test APKs (`just native-test-apks`), and the
+emulators boot meanwhile, in the small `ci-native-emulator-run` shell. `tool/run-test-apks.py` then
+runs the tests with `am instrument` and prints each with its time. Locally `just native-instrumented`
+runs them all through Gradle. `ci / changes` compares the changed files with `android-native/`,
 `crates/`, `Cargo.toml`, `Cargo.lock`, `flake.nix`, `flake.lock`, the `justfile` and
-`.github/`, and when none matches it ends green without an emulator. It enables KVM for the
-runner user and fails when `/dev/kvm` is still not writable, runs the suite once
-(no retry) on the API level of `just avd`, and uploads the test report and the
-logcat as artifacts when it fails. A criterion that names another API level is a run
+`.github/`, and when none matches no emulator starts and the check ends green. The jobs enable KVM
+for the runner user and fail when `/dev/kvm` is still not writable, run each test once
+(no retry) on the API level of `just avd`, and upload the logcat as an artifact when they fail (the
+stack of a failed test is in the log). A criterion that names another API level is a run
 by hand, recorded in its pull request.
 
-Before the build, `just native-instrumented` (in CI and locally) waits for the device to have a
+Before the build, `just native-instrumented` (in CI, a step of each job) waits for the device to have a
 validated Wi-Fi and validated mobile data, which the download tests need
 (`tool/await-networks.sh`). It recovers each once, the Wi-Fi by switching it off and on and the
 mobile data with airplane mode; about a minute and a half later it fails and lists the networks it
@@ -279,7 +283,7 @@ object of `Core.probeScreen()`, used by the instrumented tests).
 - The instrumented tests need a device. With an emulator running (`just avd`, then
   `just emulator`, inside `nix develop .#ci-native-emulator` or `.#emulator`; see
   "Running on an emulator"), `just native-instrumented` runs those of every module.
-  CI runs it in the `ci / native-instrumented` job.
+  CI runs the same tests in two jobs behind `ci / native-instrumented`.
 - An instrumented test of `:app` runs inside the app, so it cannot kill it, and the system lets
   an instrumented app start a foreground service from the background, which it refuses the app
   itself. A test of such behaviour goes in `:device-tests`: its tests run in a process of their

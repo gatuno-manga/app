@@ -479,6 +479,29 @@ native-instrumented:
     tool/await-networks.sh
     cd android-native && ./gradlew connectedDebugAndroidTest
 
+# For `just native-instrumented-apks`. TASKS run in the same Gradle build.
+# Build the debug APK and the test APK of every module with instrumented tests into android-native/build/test-apks
+native-test-apks *tasks:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd android-native
+    out=build/test-apks
+    modules="$(find . -path '*/src/androidTest' -not -path '*/build/*' | sed 's|^\./||; s|/src/androidTest$||' | sort)"
+    ./gradlew :app:assembleDebug $(sed 's|/|:|g; s|.*|:&:assembleDebugAndroidTest|' <<< "$modules") {{ tasks }}
+    rm -rf "$out"
+    mkdir -p "$out"
+    # cp fails when a module has no APK or, by the target name, more than one.
+    cp app/build/outputs/apk/debug/*.apk "$out/app.apk"
+    for module in $modules; do
+        cp "$module"/build/outputs/apk/androidTest/debug/*.apk "$out/${module//\//-}-androidTest.apk"
+    done
+    ls -l "$out"
+
+# CI runs the two parts on an emulator each; `just native-instrumented` builds and runs everything.
+# Run the instrumented tests of the APKs in DIR without Gradle (PART: all, held or rest, see tool/run-test-apks.py)
+native-instrumented-apks dir='android-native/build/test-apks' part='all':
+    tool/run-test-apks.py "{{ dir }}" "{{ part }}"
+
 # detekt and ktlint on android-native/ (cosmo limits, #331 decision 5), plus the tests
 # of the custom detekt rules in android-native/detekt-rules. Any finding fails.
 kotlin-lint:
