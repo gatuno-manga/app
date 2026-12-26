@@ -28,6 +28,7 @@ import com.gatuno.features.authentication.components.molecules.CodeInput
 import com.gatuno.features.authentication.components.organisms.DisableQuestion
 import com.gatuno.features.authentication.components.organisms.FormAction
 import com.gatuno.features.authentication.components.organisms.Question
+import com.gatuno.features.authentication.components.organisms.ReconfigureQuestion
 import com.gatuno.features.authentication.components.organisms.ShortQuestionBody
 import com.gatuno.features.authentication.components.templates.FormParts
 import com.gatuno.testing.fakes.mfaSettings
@@ -41,7 +42,7 @@ import org.robolectric.annotation.Config
 import com.gatuno.designsystem.R as DesignR
 
 /**
- * The disable dialog in the height a keyboard leaves it in landscape. Its body is shown without the
+ * The two dialogs with a code in the height a keyboard leaves it in landscape. Its body is shown without the
  * window of a dialog: under Robolectric a text field in one never gets idle on a screen of this size.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -56,18 +57,34 @@ class ShortDialogTest {
     private var cancelled = 0
 
     @Composable
-    private fun Dialog() {
+    private fun Dialog(question: MfaQuestion) {
         val parts = remember { FormParts() }
-        val confirm = FormAction(stringRes(R.string.authentication_mfa_disable_button)) { sent++ }
+        val input = CodeInput(TypedCode(), { sent++ }, {})
+        val confirm = FormAction(stringRes(question.action()), input.onSubmit)
         ShortQuestionBody(Question(confirm, AppTextButtonTone.Danger, { cancelled++ }, parts)) {
-            DisableQuestion(page, CodeInput(TypedCode(), { sent++ }, {}), parts)
+            when (question) {
+                MfaQuestion.Reconfigure -> ReconfigureQuestion(page, input, parts)
+                MfaQuestion.Disable -> DisableQuestion(page, input, parts)
+            }
         }
     }
 
+    private fun MfaQuestion.action() =
+        when (this) {
+            MfaQuestion.Reconfigure -> R.string.authentication_mfa_reconfigure_button
+            MfaQuestion.Disable -> R.string.authentication_mfa_disable_button
+        }
+
     @Test
-    fun `the field shows when the keyboard opens, and its error and the buttons are scrolled to`() {
+    fun `the field shows when the keyboard opens, and its error and the buttons are scrolled to`() =
+        assertReached(MfaQuestion.Disable)
+
+    @Test
+    fun `the field shows under the longer text of a reconfigure too`() = assertReached(MfaQuestion.Reconfigure)
+
+    private fun assertReached(question: MfaQuestion) {
         rule.setContent {
-            GatunoTheme(ThemeChoice.Light, false) { Box(Modifier.size(560.dp, height)) { Dialog() } }
+            GatunoTheme(ThemeChoice.Light, false) { Box(Modifier.size(560.dp, height)) { Dialog(question) } }
         }
         rule.runOnIdle { height = 116.dp }
         rule.waitForIdle()
@@ -83,7 +100,7 @@ class ShortDialogTest {
             .onNodeWithText(stringRes(R.string.authentication_mfa_code_required), useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
-        rule.onNode(button(R.string.authentication_mfa_disable_button)).performScrollTo().performClick()
+        rule.onNode(button(question.action())).performScrollTo().performClick()
         rule.onNode(button(DesignR.string.common_cancel)).performScrollTo().performClick()
         assertEquals(1 to 1, sent to cancelled)
     }

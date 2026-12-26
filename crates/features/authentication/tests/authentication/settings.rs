@@ -11,7 +11,7 @@ use gatuno_core::ErrorCode;
 use gatuno_http::{TransportFailure, endpoint};
 use gatuno_testkit::HttpMock;
 use gatuno_testkit::wiremock::matchers::{method, path};
-use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
+use gatuno_testkit::wiremock::{Mock, Request, ResponseTemplate};
 use serde_json::{Value, json};
 
 use crate::common::{
@@ -64,8 +64,7 @@ fn a_set_up_shows_the_secret_then_the_codes_and_then_the_status() {
         sign_in_to(&rig, ADA, &api.uri());
         let page = rig.auth.open_mfa_settings();
         until(&page, FACTOR_ON).await;
-        // The second factor is on: this reconfigures it.
-        page.begin_setup();
+        page.reconfigure(format!(" {CODE} "));
         until(&page, MfaPhase::Setup).await;
         assert_eq!(page.setup_secret().as_deref(), Some(SECRET));
         assert_eq!(page.authenticator_link(), Some(link()));
@@ -86,21 +85,23 @@ fn a_set_up_shows_the_secret_then_the_codes_and_then_the_status() {
 
 async fn assert_requests(api: &HttpMock) {
     let bodies = [
-        (endpoint::MFA_TOTP_VERIFY_SETUP, json!({"code": CODE})),
-        (endpoint::MFA_TOTP_DISABLE, json!({"code": "0A1B2-C3D4E"})),
+        (endpoint::MFA_TOTP_VERIFY_SETUP, vec![CODE]),
+        (endpoint::MFA_TOTP_DISABLE, vec![CODE, "0A1B2-C3D4E"]),
     ];
-    for (route, wanted) in bodies {
+    for (route, codes) in bodies {
         let sent = api.requests_to(route).await;
-        assert_eq!(sent.len(), 1);
-        let body: Value = sent[0].body_json().expect("json");
-        assert_eq!(body, wanted);
-        assert!(sent[0].headers.contains_key("authorization"));
+        let bodies: Vec<Value> = sent.iter().flat_map(Request::body_json).collect();
+        let wanted: Vec<Value> = codes.iter().map(|code| json!({"code": code})).collect();
+        assert_eq!(bodies, wanted);
+        let signed = |one: &Request| one.headers.contains_key("authorization");
+        assert!(sent.iter().all(signed));
     }
 }
 
 fn command_all(page: &MfaSettings) {
     page.retry();
     page.begin_setup();
+    page.reconfigure(CODE.to_owned());
     page.confirm_setup(CODE.to_owned());
     page.disable(CODE.to_owned());
     page.cancel_setup();
@@ -174,13 +175,13 @@ fn a_load_that_cannot_reach_the_server_says_so() {
 #[test]
 fn a_set_up_refused_for_sure_leaves_the_status() {
     run_paused(async {
-        let (_rig, mut script, page) = page(ENABLED).await;
+        let (_rig, mut script, page) = page(DISABLED).await;
         page.begin_setup();
-        let busy = shows(FACTOR_ON).doing(MfaActivity::StartingSetup);
+        let busy = shows(FACTOR_OFF).doing(MfaActivity::StartingSetup);
         assert_eq!(page.state(), busy);
         reply(&mut script, endpoint::MFA_TOTP_SETUP, refused(429, "x")).await;
         let limited = other(Failure::RateLimited { wait: None });
-        assert_eq!(page.state(), shows(FACTOR_ON).failed(limited));
+        assert_eq!(page.state(), shows(FACTOR_OFF).failed(limited));
         script.assert_quiet();
         page.begin_setup();
         assert_eq!(page.state(), busy);
@@ -188,7 +189,7 @@ fn a_set_up_refused_for_sure_leaves_the_status() {
         settle().await;
         assert_eq!(
             page.state(),
-            shows(FACTOR_ON).failed(other(Failure::Offline))
+            shows(FACTOR_OFF).failed(other(Failure::Offline))
         );
         script.assert_quiet();
     });
@@ -197,9 +198,7 @@ fn a_set_up_refused_for_sure_leaves_the_status() {
 #[test]
 fn a_set_up_in_doubt_reads_the_status_again() {
     run_paused(async {
-        // The api turns the second factor off when a set-up starts, so with no answer the page
-        // must not go on saying that it is on.
-        let (_rig, mut script, page) = page(ENABLED).await;
+        let (_rig, mut script, page) = page(DISABLED).await;
         page.begin_setup();
         script.next().await.fail(TransportFailure::Transient);
         reply(&mut script, endpoint::MFA_STATUS, (200, status(&DISABLED))).await;
@@ -406,6 +405,240 @@ fn a_disable_does_nothing_when_it_is_off() {
     });
 }
 
+const DISABLE: &str = endpoint::MFA_TOTP_DISABLE;
+const SETUP: &str = endpoint::MFA_TOTP_SETUP;
+
+fn turned_off() -> (u16, Value) {
+    (201, json!({"enabled": false}))
+}
+
+/// What a set-up is refused with while the second factor is on (`mfaAlreadyEnabled`).
+fn already_on() -> (u16, Value) {
+    let message = "Two-factor authentication is already enabled";
+    let (status, mut body) = refused(409, message);
+    body["code"] = json!("MFA_ALREADY_ENABLED");
+    (status, body)
+}
+
+/// Reconfigures with the server answering `disabled` to the code.
+async fn reconfiguring(disabled: (u16, Value)) -> (Rig, Script, MfaSettings) {
+    let (rig, mut script, page) = page(ENABLED).await;
+    page.reconfigure(CODE.to_owned());
+    let busy = shows(FACTOR_ON).doing(MfaActivity::StartingSetup);
+    assert_eq!(page.state(), busy);
+    reply(&mut script, DISABLE, disabled).await;
+    (rig, script, page)
+}
+
+#[test]
+fn a_reconfigure_turns_the_factor_off_and_then_sets_it_up() {
+    run_paused(async {
+        let (_rig, mut script, page) = reconfiguring(turned_off()).await;
+        reply(&mut script, SETUP, (201, key())).await;
+        assert_eq!(page.state(), shows(MfaPhase::Setup));
+        assert_eq!(page.setup_secret().as_deref(), Some(SECRET));
+        script.assert_quiet();
+    });
+}
+
+/// The server does not answer the set-up yet.
+#[test]
+fn the_factor_shows_off_while_the_set_up_after_it_starts() {
+    run_paused(async {
+        let (_rig, mut script, page) = reconfiguring(turned_off()).await;
+        let asked = script.next().await;
+        assert_eq!(asked.request.url.path(), SETUP);
+        let starting = shows(FACTOR_OFF).doing(MfaActivity::StartingSetup);
+        assert_eq!(page.state(), starting);
+        assert_eq!(*page.watch().borrow(), starting);
+        // Still one thing at a time.
+        page.begin_setup();
+        page.reconfigure(CODE.to_owned());
+        settle().await;
+        script.assert_quiet();
+        asked.reply(201, &key());
+        settle().await;
+        assert_eq!(page.state(), shows(MfaPhase::Setup));
+    });
+}
+
+#[test]
+fn a_wrong_code_reconfigures_nothing_and_keeps_the_user() {
+    let list = json!({"message": ["code must be longer"], "error": "x", "statusCode": 400});
+    let wrong = refused(401, "Invalid MFA verification code");
+    for answer in [wrong, (400, list)] {
+        run_paused(refused_reconfigure(answer));
+    }
+}
+
+async fn refused_reconfigure(answer: (u16, Value)) {
+    let (rig, mut script, page) = reconfiguring(answer).await;
+    let failed = shows(FACTOR_ON).failed(MfaFailure::WrongCode);
+    assert_eq!(page.state(), failed);
+    // No set-up, no second try with the code and no refresh of the token (`AUTH-C17`).
+    script.assert_quiet();
+    assert!(rig.session.auth_state().current().user_id().is_some());
+}
+
+#[test]
+fn a_code_no_api_takes_does_not_reconfigure() {
+    run_paused(async {
+        let (_rig, mut script, page) = page(ENABLED).await;
+        page.reconfigure("12345".to_owned());
+        assert_eq!(page.state(), shows(FACTOR_ON).refused(CodeError::Malformed));
+        settle().await;
+        script.assert_quiet();
+    });
+}
+
+/// Reconfigures with the disable answered with `lost`, and `now` to the status read after it.
+async fn in_doubt(lost: (u16, Value), now: TotpStatus) -> (Rig, Script, MfaSettings) {
+    let (rig, mut script, page) = reconfiguring(lost).await;
+    reply(&mut script, endpoint::MFA_STATUS, (200, status(&now))).await;
+    (rig, script, page)
+}
+
+async fn set_up_after_doubt(lost: (u16, Value)) {
+    let (_rig, mut script, page) = in_doubt(lost, DISABLED).await;
+    reply(&mut script, SETUP, (201, key())).await;
+    assert_eq!(page.state(), shows(MfaPhase::Setup));
+    script.assert_quiet();
+}
+
+#[test]
+fn a_disable_in_doubt_sets_up_only_when_the_factor_is_off() {
+    // The second one: another device turned it off first.
+    for lost in [refused(504, "x"), refused(400, "MFA is not enabled")] {
+        run_paused(set_up_after_doubt(lost));
+    }
+    run_paused(async {
+        let (_rig, mut script, page) = in_doubt(refused(504, "x"), ENABLED).await;
+        let failed = shows(FACTOR_ON).failed(other(Failure::NoAnswer));
+        assert_eq!(page.state(), failed);
+        script.assert_quiet();
+    });
+}
+
+#[test]
+fn a_disable_in_doubt_with_no_status_sets_nothing_up() {
+    run_paused(async {
+        let (_rig, mut script, page) = reconfiguring(refused(504, "x")).await;
+        script.next().await.fail(TransportFailure::Offline);
+        settle().await;
+        let unknown = shows(MfaPhase::Unavailable).failed(other(Failure::Offline));
+        assert_eq!(page.state(), unknown);
+        script.assert_quiet();
+    });
+}
+
+#[test]
+fn a_set_up_that_fails_after_the_factor_went_off_says_it_is_off() {
+    run_paused(async {
+        let (_rig, mut script, page) = reconfiguring(turned_off()).await;
+        script.next().await.fail(TransportFailure::Offline);
+        settle().await;
+        let offline = shows(FACTOR_OFF).failed(other(Failure::Offline));
+        assert_eq!(page.state(), offline);
+        script.assert_quiet();
+    });
+    run_paused(async {
+        let (_rig, mut script, page) = reconfiguring(turned_off()).await;
+        reply(&mut script, SETUP, refused(504, "x")).await;
+        // Its status cannot be read either: the server said that it is off.
+        script.next().await.fail(TransportFailure::Offline);
+        settle().await;
+        let lost = shows(FACTOR_OFF).failed(other(Failure::NoAnswer));
+        assert_eq!(page.state(), lost);
+        assert_nothing_shown(&page);
+    });
+}
+
+#[test]
+fn a_set_up_refused_because_the_factor_is_on_reads_the_status() {
+    let told = shows(FACTOR_ON).failed(MfaFailure::AlreadyOn);
+    run_paused(async {
+        let (_rig, mut script, page) = page(DISABLED).await;
+        page.begin_setup();
+        reply(&mut script, SETUP, already_on()).await;
+        reply(&mut script, endpoint::MFA_STATUS, (200, status(&ENABLED))).await;
+        assert_eq!(page.state(), told);
+        script.assert_quiet();
+    });
+    // Turned on elsewhere between the two steps of a reconfigure.
+    run_paused(async {
+        let (_rig, mut script, page) = reconfiguring(turned_off()).await;
+        reply(&mut script, SETUP, already_on()).await;
+        reply(&mut script, endpoint::MFA_STATUS, (200, status(&ENABLED))).await;
+        assert_eq!(page.state(), told);
+    });
+    run_paused(async {
+        let (_rig, mut script, page) = reconfiguring(turned_off()).await;
+        reply(&mut script, SETUP, already_on()).await;
+        script.next().await.fail(TransportFailure::Offline);
+        settle().await;
+        // The page must not say that it is off.
+        assert_eq!(page.state().phase, MfaPhase::Unavailable);
+    });
+}
+
+#[test]
+fn a_factor_that_went_off_again_is_not_told_as_on() {
+    run_paused(async {
+        let (_rig, mut script, page) = page(DISABLED).await;
+        page.begin_setup();
+        reply(&mut script, SETUP, already_on()).await;
+        reply(&mut script, endpoint::MFA_STATUS, (200, status(&DISABLED))).await;
+        let general = shows(FACTOR_OFF).failed(other(Failure::Rejected));
+        assert_eq!(page.state(), general);
+    });
+}
+
+/// How a set-up refused with `answer` ends, with the second factor on.
+async fn set_up_refused(answer: (u16, Value)) -> Option<MfaFailure> {
+    let (_rig, mut script, page) = page(DISABLED).await;
+    page.begin_setup();
+    reply(&mut script, SETUP, answer).await;
+    reply(&mut script, endpoint::MFA_STATUS, (200, status(&ENABLED))).await;
+    page.state().failure
+}
+
+#[test]
+fn only_a_409_with_its_code_says_that_the_factor_is_on() {
+    let coded = |code: &str| {
+        let (status, mut body) = already_on();
+        body["code"] = json!(code);
+        (status, body)
+    };
+    let (_, own) = already_on();
+    let unexpected = other(Failure::Unexpected);
+    let cases = [
+        (coded("MFA_ALREADY_ENABLED"), MfaFailure::AlreadyOn),
+        (coded("REFRESH_IN_PROGRESS"), unexpected),
+        (refused(409, "x"), unexpected),
+        ((400, own.clone()), other(Failure::Rejected)),
+        ((201, own), unexpected),
+    ];
+    for (answer, wanted) in cases {
+        assert_eq!(run_paused(set_up_refused(answer)), Some(wanted));
+    }
+}
+
+#[test]
+fn each_command_needs_its_own_status() {
+    run_paused(async {
+        let (_rig, mut script, enabled) = page(ENABLED).await;
+        enabled.begin_setup();
+        settle().await;
+        assert_eq!(enabled.state(), shows(FACTOR_ON));
+        script.assert_quiet();
+        let (_rig, mut script, disabled) = page(DISABLED).await;
+        disabled.reconfigure(CODE.to_owned());
+        settle().await;
+        assert_eq!(disabled.state(), shows(FACTOR_OFF));
+        script.assert_quiet();
+    });
+}
+
 const RECALLED: Confirmation = Confirmation::InDoubt;
 const VERIFY: &str = endpoint::MFA_TOTP_VERIFY_SETUP;
 
@@ -430,7 +663,8 @@ async fn left_unseen(lost: (u16, Value)) {
     let unseen = shows(FACTOR_ON).failed(MfaFailure::CodesNotSeen);
     assert_eq!(page.state(), unseen);
     // Reconfiguring settles it.
-    page.begin_setup();
+    page.reconfigure(CODE.to_owned());
+    reply(&mut script, DISABLE, turned_off()).await;
     reply(&mut script, endpoint::MFA_TOTP_SETUP, (201, key())).await;
     page.cancel_setup();
     reply(&mut script, endpoint::MFA_STATUS, (200, status(&ENABLED))).await;

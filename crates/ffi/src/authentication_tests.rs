@@ -209,6 +209,8 @@ fn a_failure_of_the_settings_keeps_its_reason() {
     assert_eq!(wrong, MfaSettingsFailure::WrongCode);
     let unseen = MfaSettingsFailure::from(model::MfaFailure::CodesNotSeen);
     assert_eq!(unseen, MfaSettingsFailure::CodesNotSeen);
+    let already_on = MfaSettingsFailure::from(model::MfaFailure::AlreadyOn);
+    assert_eq!(already_on, MfaSettingsFailure::AlreadyOn);
 }
 
 #[test]

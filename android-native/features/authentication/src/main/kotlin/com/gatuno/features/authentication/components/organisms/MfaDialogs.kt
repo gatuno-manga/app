@@ -25,19 +25,34 @@ import com.gatuno.features.authentication.components.templates.ShowProblem
 import com.gatuno.features.authentication.components.templates.formField
 import com.gatuno.features.authentication.messageRes
 
-/** Asks before a set-up replaces the authenticator: the server turns the second factor off when it starts. */
+/**
+ * Asks for a code before the authenticator is replaced, and says that the second factor goes off for
+ * it. The errors are told as in [DisableDialog].
+ */
 @Composable
 internal fun ReconfigureDialog(
-    onConfirm: () -> Unit,
+    page: MfaPage,
+    input: CodeInput,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val confirm = FormAction(stringResource(R.string.authentication_mfa_reconfigure_button), onConfirm)
+    val confirm = FormAction(stringResource(R.string.authentication_mfa_reconfigure_button), input.onSubmit)
     val parts = remember { FormParts() }
     QuestionDialog(Question(confirm, AppTextButtonTone.Primary, onCancel, parts), modifier) {
-        DialogTitle(stringResource(R.string.authentication_mfa_reconfigure_title))
-        Text(stringResource(R.string.authentication_mfa_reconfigure_warning))
+        ReconfigureQuestion(page, input, parts)
     }
+}
+
+/** What the reconfigure dialog asks. */
+@Composable
+internal fun ColumnScope.ReconfigureQuestion(
+    page: MfaPage,
+    input: CodeInput,
+    parts: FormParts,
+) {
+    DialogTitle(stringResource(R.string.authentication_mfa_reconfigure_title))
+    Text(stringResource(R.string.authentication_mfa_reconfigure_warning))
+    QuestionCode(page, input, parts)
 }
 
 /**
@@ -58,9 +73,20 @@ internal fun DisableDialog(
     }
 }
 
-/** What the disable dialog asks. The field takes the focus, and again with an error, and is kept in view. */
+/** What the disable dialog asks. */
 @Composable
 internal fun ColumnScope.DisableQuestion(
+    page: MfaPage,
+    input: CodeInput,
+    parts: FormParts,
+) {
+    DialogTitle(stringResource(R.string.authentication_mfa_disable_title))
+    QuestionCode(page, input, parts)
+}
+
+/** The code a question needs. The field takes the focus, and again with an error, and is kept in view. */
+@Composable
+private fun ColumnScope.QuestionCode(
     page: MfaPage,
     input: CodeInput,
     parts: FormParts,
@@ -68,8 +94,7 @@ internal fun ColumnScope.DisableQuestion(
     KeepSubmitInView(parts, FormPart.Code)
     ShowProblem(parts, page.submit, FormPart.Code.takeIf { page.state.codeError != null })
     LaunchedEffect(parts) { parts.focus(FormPart.Code) }
-    DialogTitle(stringResource(R.string.authentication_mfa_disable_title))
-    Text(stringResource(R.string.authentication_mfa_disable_description))
+    Text(stringResource(R.string.authentication_mfa_code_needed))
     CodeField(
         input = input,
         error = page.state.codeError?.let { stringResource(it.messageRes()) },

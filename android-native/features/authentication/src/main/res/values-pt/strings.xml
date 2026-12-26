@@ -51,7 +51,7 @@
     <string name="authentication_mfa_reconfigure_title">Reconfigurar a autenticação em dois fatores?</string>
     <string name="authentication_mfa_reconfigure_warning">Seu autenticador atual e todos os códigos de backup deixarão de funcionar imediatamente. A autenticação em dois fatores fica desativada até você confirmar um código da nova configuração.</string>
     <string name="authentication_mfa_disable_title">Desativar autenticação em dois fatores</string>
-    <string name="authentication_mfa_disable_description">Informe um código do seu aplicativo autenticador ou um código de backup.</string>
+    <string name="authentication_mfa_code_needed">Informe um código do seu aplicativo autenticador ou um código de backup.</string>
     <string name="authentication_mfa_setup_instructions">Adicione este segredo ao seu aplicativo autenticador (ou gerenciador de senhas) e informe o código de 6 dígitos exibido.</string>
     <string name="authentication_mfa_copy_secret">Copiar segredo</string>
     <string name="authentication_mfa_open_authenticator">Abrir no aplicativo autenticador</string>
@@ -60,6 +60,7 @@
     <string name="authentication_mfa_confirming">O servidor está conferindo seu código. Aguarde a resposta.</string>
     <string name="authentication_mfa_setup_in_doubt">O servidor não deu uma resposta válida, então a autenticação em dois fatores já pode estar ativada. Informe um novo código para receber seus códigos de backup.</string>
     <string name="authentication_mfa_codes_not_seen">A autenticação em dois fatores foi ativada, mas os códigos de backup não chegaram a este dispositivo. Reconfigure para receber novos.</string>
+    <string name="authentication_mfa_already_on">A autenticação em dois fatores foi ativada nesse meio-tempo, então nenhuma nova configuração foi iniciada. Reconfigure para trocar o autenticador.</string>
     <string name="authentication_mfa_backup_codes_title">Guarde seus códigos de backup</string>
     <string name="authentication_mfa_backup_codes_warning">Cada código funciona uma vez caso você perca o acesso ao autenticador. Eles não serão exibidos novamente.</string>
     <string name="authentication_mfa_backup_code_hyphen">hífen</string>

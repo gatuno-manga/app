@@ -60,6 +60,7 @@ internal fun settingsFailureMessage(
         MfaSettingsFailure.NotSignedIn -> stringResource(DesignR.string.error_code_unauthorized)
         MfaSettingsFailure.WrongCode -> stringResource(R.string.authentication_mfa_error_invalid_code)
         MfaSettingsFailure.CodesNotSeen -> stringResource(R.string.authentication_mfa_codes_not_seen)
+        MfaSettingsFailure.AlreadyOn -> stringResource(R.string.authentication_mfa_already_on)
         is MfaSettingsFailure.Other -> requestFailureMessage(failure.failure, phase)
     }
 
