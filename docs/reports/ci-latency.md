@@ -118,12 +118,64 @@ seconds on 32 cores), the emulator shell 3.1 GB. Against a setup of 20 to 60 sec
 save little. #791 as written is not worth finishing; if the setup matters again, the emulator shell is the
 only one with more than a minute to win.
 
+## Instrumented tests on two emulators (#802)
+
+`ci / native-instrumented` was the check a pull request waited for. Now `native-build` builds the debug
+APK and the test APKs first and uploads them; two jobs boot an emulator meanwhile, take the APKs and run
+half of the test time each, with `am instrument` and no Gradle. `ci / native-instrumented` stays as the
+check that both passed.
+
+Before: the median (min..max) of the runs since #918 (2026-12-26): both attempts of 51888815023,
+51892649190, 51892757393 and 51894600561 (the last two on main); the runner time is of the last three,
+which were green. The parts of the old job are of 51892649190. After: runs 51896910263 and 51898522908.
+
+| Seconds | Before | After, run 1 | After, run 2 |
+| --- | --- | --- | --- |
+| `ci / native-instrumented` green, from the start of the run | 1014 (915..1338) | 659 | 527 |
+| Last check green | 1014 (915..1341) | 787 | 637 |
+| Runner time of all jobs | 3269 (3248..4716) | 3659 | 3095 |
+| `native-build` | 606 (479..882) | 662 | 510 |
+| Emulator jobs, `held` / `rest` | one job, 1014 | 606 / 634 | 509 / 488 |
+| of which shell and AVD | 100 | 110 / 180 | 101 / 94 |
+| of which emulator boot and its networks | 105 | 93 / 112 | 72 / 66 |
+| of which waiting for the APKs | (built there, about 360) | 199 / 110 | 148 / 164 |
+| of which tests | about 435 | 193 / 220 | 174 / 152 |
+
+All 52 tests ran in both (app 5, core 16, feature-api 1, profile 7, device-tests 8 + 15), as before. The
+last check is now `native-check-kotlin-test` (763 and 602 seconds). Two runs are few, and runners differ by
+a third between runs of the same commit.
+
+Why it is shorter: the Rust and Gradle build ran twice, in `native-build` and beside a running emulator;
+the old job built the test APKs of the twelve modules that have no instrumented test; and the emulator
+booted before the build, not during it. The test APKs are 230 MB, 8 to 13 seconds to upload.
+
+### What `:device-tests` waits for
+
+Seconds in the two runs. Nothing was changed in the tests.
+
+| Test | Seconds | Waits for |
+| --- | --- | --- |
+| `DownloadsHeldTest.aServerThatIsBack...WithTheAppClosed` | 64, 35 | the 30 s backoff of WorkManager, whose alarm can be 22 s late |
+| `DownloadsHeldTest.aWorkerWhoseInitFails...` | 42, 62 | the same backoff |
+| `DownloadsTimeLimitTest.atTheLimit...` | 24, 19 | a limit of 6 s, then a fixed 6 s |
+| `DownloadsHeldTest.aNetworkThatIsBack...` | 19, 16 | two fixed 3 s waits and the Wi-Fi |
+| `DownloadsRunTest.manySmallFiles...` | 17, 11 | 300 files, a fixed 3 s |
+| `DownloadsHeldTest.aServerThatIsBack...OfTheOpenApp` | 14, 13 | the connectivity probe, 30 s apart at most |
+
+The first two are 106 and 97 of about 350 seconds. Waits that may be longer than needed:
+
+- The backoff of those two tests. `awaitWork` runs due works at once, but a work in backoff is not due. A
+  shorter backoff in the debug build, set through `DownloadsProbe`, would save about a minute.
+- `SETTLE_MILLIS`, a fixed 3 seconds, runs 19 times in the suite: 57 seconds. It proves that something does
+  *not* happen, so it can be shortened, not dropped.
+
 ## Proposals not implemented (issue #802)
 
 1. Save the Gradle cache only on main under one key per hash (frees ~8 GB of quota).
 2. Persist `~/.gradle/caches/build-cache-1` (Kotlin compile outputs) from main.
 3. One Rust build shared by native-check, native-build and instrumented; `feature-sample-check` reusing it.
-4. Emulator: cache the AVD, use a snapshot; measure with KVM.
+4. Emulator: cache the AVD, use a snapshot. Little to win now: the emulator boots while the APKs are built,
+   and in both runs waited 110 to 199 seconds for them.
 5. Merge queue (a repository setting, not changed here).
 6. `cargo nextest` for the 5.9 minute Rust test stage.
 7. Split `kotlin-test` further: it is the critical path of #792.
