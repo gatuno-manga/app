@@ -99,6 +99,7 @@ disallowed-methods = [
     { path = "rustls::KeyLogFile::new", reason = "session keys are never written out (#378)" },
     # Only tests see wiremock.
     { path = "wiremock::MockServer::reset", reason = "it drops the health stub, and the client goes offline; use HttpMock::reset of gatuno-testkit (#911)" },
+    { path = "wiremock::MockServer::start", reason = "it takes a server from a pool, which can still get a request of an earlier test; use HttpMock::start of gatuno-testkit (#927)" },
 ]
 
 # Types that have no place outside a test: the variants of `rumqttc::TlsConfiguration` carry a
