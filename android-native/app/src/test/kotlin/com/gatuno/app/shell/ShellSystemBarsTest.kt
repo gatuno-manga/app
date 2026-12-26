@@ -45,7 +45,7 @@ internal class ShellSystemBarsTest : ShellTest() {
 
     /** The app theme is Light and the reader is dark, unless a test says otherwise. */
     private fun showReader(width: Dp = ShellFixture.COMPACT) {
-        fixture.screens.barBackgrounds[READER] = ReaderPalettes.Padrao.background
+        fixture.screens.barBackgrounds[READER] = ReaderPalettes.AltoContraste.background
         show(width)
         assertIcons(BarIcons.Dark)
         open("Home", CHAPTER)
@@ -135,7 +135,7 @@ internal class ShellSystemBarsTest : ShellTest() {
     /** The reader lives outside the tabs today; a screen inside one that asks must follow the same rule. */
     @Test
     fun a_screen_of_a_tab_that_is_not_shown_does_not_decide() {
-        fixture.screens.barBackgrounds["BookDetails 0"] = ReaderPalettes.Padrao.background
+        fixture.screens.barBackgrounds["BookDetails 0"] = ReaderPalettes.AltoContraste.background
         show()
         open("Home", Destination.BookDetails(BOOK))
         assertIcons(BarIcons.Light)
@@ -164,7 +164,7 @@ internal class ShellSystemBarsTest : ShellTest() {
 
     @Test
     fun the_reader_covers_the_panes_from_840dp_and_decides_for_the_whole_window() {
-        fixture.screens.barBackgrounds[READER] = ReaderPalettes.Padrao.background
+        fixture.screens.barBackgrounds[READER] = ReaderPalettes.AltoContraste.background
         show(EXPANDED)
         open("Home", Destination.SettingsHub)
         compose.onNodeWithTag(LIST_PANE_TAG).assertExists()

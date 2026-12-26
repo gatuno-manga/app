@@ -13,7 +13,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gatuno_core::ServerAddress;
-use gatuno_downloads::{ByteCount, DiskSink, Failure, HttpNetwork, MIN_FREE, Network, Sink, State};
+use gatuno_downloads::{
+    Asked, ByteCount, DiskSink, Failure, HttpNetwork, MIN_FREE, Network, Sink, State,
+};
 use gatuno_http::{Config, Http};
 use gatuno_testkit::wiremock::ResponseTemplate;
 use gatuno_testkit::{HttpMock, signed_in_session};
@@ -96,7 +98,9 @@ async fn read_as_user(server: &str, url: &str) {
     let session = signed_in_session(address.origin()).expect("session");
     let config = Config::new(session, Some(address), "device-1");
     let network = HttpNetwork::new(Arc::new(Http::build(config).expect("client")));
-    let opened = network.open(url, Duration::from_secs(3)).await;
+    let opened = network
+        .open(Asked { url, saved: None }, Duration::from_secs(3))
+        .await;
     let mut body = opened.expect("opened").body;
     assert_eq!(body.next().await, Ok(Some(b"page".to_vec())));
 }
@@ -338,7 +342,7 @@ async fn stopped_while_opening(sink: &DiskSink, root: &Path) {
     tokio::select! {
         biased;
         () = appears_in(root) => {}
-        opened = sink.create(&ident) => drop(opened.expect("a file")),
+        opened = sink.create(&ident, None) => drop(opened.expect("a file")),
     }
     until("the file is gone", || temporaries_in(root).is_empty()).await;
 }

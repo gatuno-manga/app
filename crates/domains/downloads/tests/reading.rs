@@ -272,7 +272,7 @@ fn a_document_opens_with_its_one_file() {
     on_runtime(async {
         let api = HttpMock::start().await;
         let raw = Raw::start();
-        raw.serve("/book.epub", vec![raw::whole(b"epub-bytes")]);
+        raw.serve("/book.epub", vec![raw::whole(b"PK\x03\x04-bytes")]);
         let mut body = images(1, &book(AKIRA), &[]);
         body["data"]["contentType"] = "document".into();
         body["data"]["documentPath"] = raw.url("/book.epub").into();

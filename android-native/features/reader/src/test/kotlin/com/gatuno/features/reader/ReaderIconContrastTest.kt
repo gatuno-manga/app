@@ -43,6 +43,7 @@ class ReaderIconContrastTest {
 
     private var appTheme by mutableStateOf(ThemeChoice.Light)
     private var readerTheme by mutableStateOf(ReaderTheme.STANDARD)
+    private var expectedBackground = Color.Unspecified
 
     private fun drawn(): PixelMap {
         val view = (rule.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
@@ -65,7 +66,7 @@ class ReaderIconContrastTest {
         val text = rule.onNodeWithText(title).fetchSemanticsNode().boundsInRoot
         val pixels = drawn()
         val background = pixels[0, text.top.toInt()]
-        assertEquals("$readerTheme", readerTheme.palette().background, background)
+        assertEquals("$readerTheme in $appTheme", expectedBackground, background)
         val icon = (text.top.toInt() - ICON_AREA_PX) until text.top.toInt()
         val middle = pixels.width / 2
         return icon.maxOf { y ->
@@ -80,6 +81,7 @@ class ReaderIconContrastTest {
         rule.setContent {
             key(appTheme) {
                 GatunoTheme(appTheme, false) {
+                    expectedBackground = readerTheme.palette().background
                     val slots = ReaderSlots(document = { DocumentPlaceholder(it) {} })
                     ReaderFrame(state, readerTheme, ReaderActions({}, {}), slots)
                 }

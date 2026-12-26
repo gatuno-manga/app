@@ -5,18 +5,21 @@
 
 pub mod common;
 
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use gatuno_core::ChapterId;
 use gatuno_downloads::{
-    ByteCount, DiskSink, FileName, Partial, PortFuture, Request, Selection, Sink, State,
-    WriteFailure,
+    ByteCount, DiskSink, FileName, Partial, PortFuture, Request, Resumed, Selection, Sink, Source,
+    State, Version, WriteFailure,
 };
 use gatuno_testkit::HttpMock;
 use gatuno_testkit::wiremock::ResponseTemplate;
 use tokio::sync::Semaphore;
 
+use common::raw::{Gate, Raw, paused};
 use common::rig::{Before, Rig, Setup, images, mount, on_runtime, rig, route, until};
 use common::{AKIRA, Library, book, chapter, store};
 
@@ -31,9 +34,13 @@ struct SlowDisk {
 }
 
 impl SlowDisk {
-    async fn open(&self, chapter: &ChapterId) -> Result<Box<dyn Partial>, WriteFailure> {
+    async fn open(
+        &self,
+        chapter: &ChapterId,
+        version: Option<&Version>,
+    ) -> Result<Box<dyn Partial>, WriteFailure> {
         Ok(Box::new(SlowFile {
-            inner: self.inner.create(chapter).await?,
+            inner: self.inner.create(chapter, version).await?,
             reached: Arc::clone(&self.reached),
             names: Arc::clone(&self.names),
         }))
@@ -41,11 +48,24 @@ impl SlowDisk {
 }
 
 impl Sink for SlowDisk {
+    fn saved<'port>(
+        &'port self,
+        chapter: &'port ChapterId,
+        source: &'port Source,
+    ) -> PortFuture<'port, Option<Resumed>> {
+        self.inner.saved(chapter, source)
+    }
+
     fn create<'port>(
         &'port self,
         chapter: &'port ChapterId,
+        version: Option<&'port Version>,
     ) -> PortFuture<'port, Result<Box<dyn Partial>, WriteFailure>> {
-        Box::pin(self.open(chapter))
+        Box::pin(self.open(chapter, version))
+    }
+
+    fn settled(&self) -> PortFuture<'_, ()> {
+        self.inner.settled()
     }
 
     fn free(&self) -> Option<ByteCount> {
@@ -84,6 +104,17 @@ impl Partial for SlowFile {
 
     fn finish(self: Box<Self>, name: &FileName) -> PortFuture<'_, Result<ByteCount, WriteFailure>> {
         Box::pin((*self).detached(name.clone()))
+    }
+
+    fn beside(
+        self: Box<Self>,
+        version: Option<&Version>,
+    ) -> PortFuture<'_, Result<Box<dyn Partial>, WriteFailure>> {
+        self.inner.beside(version)
+    }
+
+    fn discard(self: Box<Self>) -> PortFuture<'static, ()> {
+        self.inner.discard()
     }
 }
 
@@ -163,5 +194,143 @@ fn a_chapter_deleted_and_queued_again_as_its_file_is_named_is_downloaded() {
         assert!(rig.file(1, "pages/0001.webp").exists());
         rig.engine.cancel(&rig.engine.scope());
         running.await.expect("joined").expect("the run ends");
+    });
+}
+
+/// A disk that makes the file of a transfer only as the transfer is let go: what a delete in the
+/// moment a file is opened comes to.
+#[derive(Debug)]
+struct LateDisk {
+    inner: DiskSink,
+    path: PathBuf,
+    made: Arc<AtomicBool>,
+}
+
+impl LateDisk {
+    async fn open(
+        &self,
+        chapter: &ChapterId,
+        version: Option<&Version>,
+    ) -> Result<Box<dyn Partial>, WriteFailure> {
+        Ok(Box::new(LateFile {
+            inner: Some(self.inner.create(chapter, version).await?),
+            path: self.path.clone(),
+            made: Arc::clone(&self.made),
+        }))
+    }
+}
+
+impl Sink for LateDisk {
+    fn saved<'port>(
+        &'port self,
+        chapter: &'port ChapterId,
+        source: &'port Source,
+    ) -> PortFuture<'port, Option<Resumed>> {
+        self.inner.saved(chapter, source)
+    }
+
+    fn create<'port>(
+        &'port self,
+        chapter: &'port ChapterId,
+        version: Option<&'port Version>,
+    ) -> PortFuture<'port, Result<Box<dyn Partial>, WriteFailure>> {
+        Box::pin(self.open(chapter, version))
+    }
+
+    fn settled(&self) -> PortFuture<'_, ()> {
+        self.inner.settled()
+    }
+
+    fn free(&self) -> Option<ByteCount> {
+        None
+    }
+}
+
+#[derive(Debug)]
+struct LateFile {
+    inner: Option<Box<dyn Partial>>,
+    path: PathBuf,
+    made: Arc<AtomicBool>,
+}
+
+impl Partial for LateFile {
+    fn write<'port>(
+        &'port mut self,
+        bytes: &'port [u8],
+    ) -> PortFuture<'port, Result<(), WriteFailure>> {
+        self.inner.as_mut().expect("a file").write(bytes)
+    }
+
+    fn finish(self: Box<Self>, _: &FileName) -> PortFuture<'_, Result<ByteCount, WriteFailure>> {
+        Box::pin(std::future::ready(Err(WriteFailure::Other)))
+    }
+
+    fn beside(
+        self: Box<Self>,
+        _: Option<&Version>,
+    ) -> PortFuture<'_, Result<Box<dyn Partial>, WriteFailure>> {
+        Box::pin(std::future::ready(Err(WriteFailure::Other)))
+    }
+
+    fn discard(self: Box<Self>) -> PortFuture<'static, ()> {
+        Box::pin(std::future::ready(()))
+    }
+}
+
+impl Drop for LateFile {
+    fn drop(&mut self) {
+        drop(self.inner.take());
+        std::fs::write(&self.path, b"late").expect("file");
+        self.made.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Chapter 1 stopped in the middle of its page, and whether its late file was made.
+async fn mid_page() -> (HttpMock, Raw, Rig, Arc<AtomicBool>) {
+    let (api, raw, gate) = (HttpMock::start().await, Raw::start(), Gate::new());
+    raw.serve("/1.webp", vec![paused(b"one", b"two", &gate)]);
+    let pages = [(raw.url("/1.webp"), None)];
+    mount(&api, 1, &images(1, &book(AKIRA), &pages)).await;
+    let directory = tempfile::tempdir().expect("directory");
+    let made = Arc::new(AtomicBool::new(false));
+    let name = format!(".partial/{}.part", chapter(1).as_str());
+    let mut setup = Setup::on(&api.uri());
+    setup.sink = Some(Arc::new(LateDisk {
+        inner: DiskSink::new(directory.path().to_path_buf()),
+        path: directory.path().join(name),
+        made: Arc::clone(&made),
+    }));
+    setup.before = Some(Before {
+        database: store(),
+        library: Library::new(2),
+        directory,
+    });
+    let rig = rig(setup);
+    rig.queue(&[1]).await;
+    (api, raw, rig, made)
+}
+
+#[test]
+fn a_file_made_after_its_chapter_was_deleted_goes_while_the_run_lives() {
+    on_runtime(async {
+        let (_api, _raw, rig, made) = mid_page().await;
+        let _running = rig.start();
+        until("mid-file", || rig.is_writing()).await;
+        ask(&rig, Request::Delete).await;
+        until("the file is made", || made.load(Ordering::SeqCst)).await;
+        until("the file is gone", || rig.is_quiet()).await;
+    });
+}
+
+#[test]
+fn a_file_made_after_its_chapter_was_deleted_goes_with_the_end_of_the_run() {
+    on_runtime(async {
+        let (_api, _raw, rig, made) = mid_page().await;
+        let _running = rig.start();
+        until("mid-file", || rig.is_writing()).await;
+        ask(&rig, Request::Delete).await;
+        rig.engine.cancel_and_wait().await;
+        assert!(made.load(Ordering::SeqCst));
+        assert!(rig.is_quiet());
     });
 }

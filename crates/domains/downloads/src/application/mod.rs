@@ -9,6 +9,7 @@ mod bulk;
 mod downloads;
 mod ended;
 mod engine;
+mod fetch;
 mod follow;
 mod gate;
 mod intent;

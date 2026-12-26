@@ -24,8 +24,11 @@ gatuno-store = { path = "../../capabilities/store", version = "0.1.0" }
 # The free space of the download directory, without `unsafe`: the version `gatuno-images` and
 # `tempfile` already resolve.
 rustix = { version = "=1.1.6", default-features = false, features = ["fs", "std"] }
+# The dates of `Last-Modified` and `Date`: the version `hyper` already resolves.
+httpdate = "=1.0.3"
 serde.workspace = true
 serde_json.workspace = true
+sha2 = { version = "=0.11.3", default-features = false }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt", "sync", "time"] }
 tracing.workspace = true

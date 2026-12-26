@@ -30,7 +30,7 @@ import com.gatuno.designsystem.components.molecules.SwatchLayout
 import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.GatunoTextStyles
-import com.gatuno.designsystem.theme.ReaderPalettes
+import com.gatuno.designsystem.theme.ReaderPalette
 
 private const val SAMPLE = "Aa"
 private val SwatchMaxWidth = 84.dp
@@ -83,7 +83,7 @@ private fun Swatch(
         verticalArrangement = Arrangement.spacedBy(PartsGap),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Sample(coloursOf(theme), chosen)
+        Sample(readingPalette(theme), chosen)
         Text(
             text = stringResource(theme.label),
             modifier = Modifier.fillMaxWidth(),
@@ -95,46 +95,24 @@ private fun Swatch(
     }
 }
 
-private class SampleColours(
-    val background: Color,
-    val text: Color,
-    val border: Color,
-)
-
-/** The standard theme takes the colours of the app (`READ-C17`), the others their own. */
-@Composable
-private fun coloursOf(theme: ReadingTheme): SampleColours {
-    val palette =
-        when (theme) {
-            ReadingTheme.Standard -> {
-                val app = MaterialTheme.colorScheme
-                return SampleColours(app.background, app.onSurface, app.outline)
-            }
-            ReadingTheme.Sepia -> ReaderPalettes.Sepia
-            ReadingTheme.Cream -> ReaderPalettes.Creme
-            ReadingTheme.HighContrast -> ReaderPalettes.AltoContraste
-        }
-    return SampleColours(palette.background, palette.text, palette.border)
-}
-
 @Composable
 private fun Sample(
-    colours: SampleColours,
+    palette: ReaderPalette,
     chosen: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(GatunoRadius.md)
     val width = if (chosen) SelectedBorder else 1.dp
-    val border = if (chosen) MaterialTheme.colorScheme.primary else colours.border
+    val border = if (chosen) MaterialTheme.colorScheme.primary else palette.border
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
                 .heightIn(min = SampleHeight)
-                .background(colours.background, shape)
+                .background(palette.background, shape)
                 .border(width, border, shape),
         contentAlignment = Alignment.Center,
     ) {
-        Text(SAMPLE, Modifier.clearAndSetSemantics {}, colours.text, style = GatunoTextStyles.readingDyslexia)
+        Text(SAMPLE, Modifier.clearAndSetSemantics {}, palette.text, style = GatunoTextStyles.readingDyslexia)
     }
 }

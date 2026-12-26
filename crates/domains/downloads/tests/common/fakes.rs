@@ -8,19 +8,28 @@ use std::time::Duration;
 use gatuno_core::ChapterId;
 use gatuno_downloads::{
     ByteCount, DiskSink, FileName, Link, Manifests, Partial, PlanFailure, PortFuture, Reach,
-    ReachWatch, Sink, Source, WriteFailure,
+    ReachWatch, Resumed, Sink, Source, Version, WriteFailure,
 };
 use tokio::sync::watch;
 
 /// How many files hold bytes and are neither finished nor dropped.
 #[derive(Debug, Clone, Default)]
-pub struct Writing(Arc<AtomicUsize>);
+pub struct Writing {
+    files: Arc<AtomicUsize>,
+    bytes: Arc<AtomicUsize>,
+}
 
 impl Writing {
     /// Whether a file holds bytes.
     #[must_use]
     pub fn any(&self) -> bool {
-        self.0.load(Ordering::SeqCst) > 0
+        self.files.load(Ordering::SeqCst) > 0
+    }
+
+    /// How many bytes the files took since the start, each after its write came back.
+    #[must_use]
+    pub fn bytes(&self) -> usize {
+        self.bytes.load(Ordering::SeqCst)
     }
 }
 
@@ -35,24 +44,50 @@ pub struct Observed {
 }
 
 impl Observed {
-    async fn open(&self, chapter: &ChapterId) -> Result<Box<dyn Partial>, WriteFailure> {
-        let inner = self.inner.create(chapter).await?;
-        Ok(Box::new(ObservedFile {
+    fn watched(&self, inner: Box<dyn Partial>) -> Box<dyn Partial> {
+        Box::new(ObservedFile {
             inner,
             mark: Mark {
                 writing: self.writing.clone(),
                 counted: 0,
             },
-        }))
+        })
+    }
+
+    async fn reopen(&self, chapter: &ChapterId, source: &Source) -> Option<Resumed> {
+        let Resumed { saved, partial } = self.inner.saved(chapter, source).await?;
+        let partial = self.watched(partial);
+        Some(Resumed { saved, partial })
+    }
+
+    async fn open(
+        &self,
+        chapter: &ChapterId,
+        version: Option<&Version>,
+    ) -> Result<Box<dyn Partial>, WriteFailure> {
+        Ok(self.watched(self.inner.create(chapter, version).await?))
     }
 }
 
 impl Sink for Observed {
+    fn saved<'port>(
+        &'port self,
+        chapter: &'port ChapterId,
+        source: &'port Source,
+    ) -> PortFuture<'port, Option<Resumed>> {
+        Box::pin(self.reopen(chapter, source))
+    }
+
     fn create<'port>(
         &'port self,
         chapter: &'port ChapterId,
+        version: Option<&'port Version>,
     ) -> PortFuture<'port, Result<Box<dyn Partial>, WriteFailure>> {
-        Box::pin(self.open(chapter))
+        Box::pin(self.open(chapter, version))
+    }
+
+    fn settled(&self) -> PortFuture<'_, ()> {
+        self.inner.settled()
     }
 
     fn free(&self) -> Option<ByteCount> {
@@ -70,14 +105,14 @@ struct Mark {
 impl Mark {
     fn count(&mut self) {
         let more = 1_usize.saturating_sub(self.counted);
-        self.writing.0.fetch_add(more, Ordering::SeqCst);
+        self.writing.files.fetch_add(more, Ordering::SeqCst);
         self.counted = 1;
     }
 }
 
 impl Drop for Mark {
     fn drop(&mut self) {
-        self.writing.0.fetch_sub(self.counted, Ordering::SeqCst);
+        self.writing.files.fetch_sub(self.counted, Ordering::SeqCst);
     }
 }
 
@@ -88,9 +123,17 @@ struct ObservedFile {
 }
 
 impl ObservedFile {
+    async fn another(self, version: Option<&Version>) -> Result<Box<dyn Partial>, WriteFailure> {
+        let Self { inner, mark } = self;
+        let inner = inner.beside(version).await?;
+        Ok(Box::new(Self { inner, mark }))
+    }
+
     async fn append(&mut self, bytes: &[u8]) -> Result<(), WriteFailure> {
         self.inner.write(bytes).await?;
         self.mark.count();
+        let taken = &self.mark.writing.bytes;
+        taken.fetch_add(bytes.len(), Ordering::SeqCst);
         Ok(())
     }
 }
@@ -106,6 +149,21 @@ impl Partial for ObservedFile {
     fn finish(self: Box<Self>, name: &FileName) -> PortFuture<'_, Result<ByteCount, WriteFailure>> {
         self.inner.finish(name)
     }
+
+    fn beside(
+        self: Box<Self>,
+        version: Option<&Version>,
+    ) -> PortFuture<'_, Result<Box<dyn Partial>, WriteFailure>> {
+        Box::pin((*self).another(version))
+    }
+
+    fn discard(self: Box<Self>) -> PortFuture<'static, ()> {
+        self.inner.discard()
+    }
+}
+
+fn nothing() -> PortFuture<'static, ()> {
+    Box::pin(std::future::ready(()))
 }
 
 /// How the disk misbehaves.
@@ -136,22 +194,52 @@ impl Meddled {
         })
     }
 
-    async fn open(&self, chapter: &ChapterId) -> Result<Box<dyn Partial>, WriteFailure> {
-        let inner = self.inner.create(chapter).await?;
-        Ok(Box::new(Wrapped {
+    fn wrapped(&self, inner: Box<dyn Partial>) -> Box<dyn Partial> {
+        Box::new(Wrapped {
             inner: Some(inner),
             written: 0,
             mode: self.mode,
-        }))
+        })
+    }
+
+    async fn reopen(&self, chapter: &ChapterId, source: &Source) -> Option<Resumed> {
+        let Resumed { saved, partial } = self.inner.saved(chapter, source).await?;
+        let partial = self.wrapped(partial);
+        Some(Resumed { saved, partial })
+    }
+
+    async fn open(
+        &self,
+        chapter: &ChapterId,
+        version: Option<&Version>,
+    ) -> Result<Box<dyn Partial>, WriteFailure> {
+        Ok(self.wrapped(self.inner.create(chapter, version).await?))
     }
 }
 
 impl Sink for Meddled {
+    fn saved<'port>(
+        &'port self,
+        chapter: &'port ChapterId,
+        source: &'port Source,
+    ) -> PortFuture<'port, Option<Resumed>> {
+        Box::pin(self.reopen(chapter, source))
+    }
+
     fn create<'port>(
         &'port self,
         chapter: &'port ChapterId,
+        version: Option<&'port Version>,
     ) -> PortFuture<'port, Result<Box<dyn Partial>, WriteFailure>> {
-        Box::pin(self.open(chapter))
+        Box::pin(self.open(chapter, version))
+    }
+
+    /// The files of a killed process are never let go.
+    fn settled(&self) -> PortFuture<'_, ()> {
+        match self.mode {
+            Mode::Killed => Box::pin(std::future::ready(())),
+            _ => self.inner.settled(),
+        }
     }
 
     fn free(&self) -> Option<ByteCount> {
@@ -170,10 +258,19 @@ struct Wrapped {
 }
 
 impl Wrapped {
+    /// The disk is full: as the real one does, it lets go of the file.
+    async fn fill(&mut self) -> WriteFailure {
+        let inner = self.inner.take().map(Partial::discard);
+        inner
+            .unwrap_or_else(|| Box::pin(std::future::ready(())))
+            .await;
+        WriteFailure::Full
+    }
+
     async fn append(&mut self, bytes: &[u8]) -> Result<(), WriteFailure> {
         self.written = self.written.saturating_add(bytes.len());
         match (self.mode, self.inner.as_mut()) {
-            (Mode::FullAfter(limit), _) if self.written > limit => Err(WriteFailure::Full),
+            (Mode::FullAfter(limit), _) if self.written > limit => Err(self.fill().await),
             (_, Some(inner)) => inner.write(bytes).await,
             (_, None) => Err(WriteFailure::Other),
         }
@@ -187,6 +284,19 @@ impl Wrapped {
     }
 }
 
+async fn another(
+    inner: Option<Box<dyn Partial>>,
+    mode: Mode,
+    version: Option<&Version>,
+) -> Result<Box<dyn Partial>, WriteFailure> {
+    let inner = inner.ok_or(WriteFailure::Other)?.beside(version).await?;
+    Ok(Box::new(Wrapped {
+        inner: Some(inner),
+        written: 0,
+        mode,
+    }))
+}
+
 impl Partial for Wrapped {
     fn write<'port>(
         &'port mut self,
@@ -197,6 +307,19 @@ impl Partial for Wrapped {
 
     fn finish(self: Box<Self>, name: &FileName) -> PortFuture<'_, Result<ByteCount, WriteFailure>> {
         Box::pin((*self).close(name))
+    }
+
+    fn beside(
+        mut self: Box<Self>,
+        version: Option<&Version>,
+    ) -> PortFuture<'_, Result<Box<dyn Partial>, WriteFailure>> {
+        let (inner, mode) = (self.inner.take(), self.mode);
+        Box::pin(another(inner, mode, version))
+    }
+
+    fn discard(mut self: Box<Self>) -> PortFuture<'static, ()> {
+        let inner = self.inner.take();
+        inner.map_or_else(nothing, Partial::discard)
     }
 }
 
