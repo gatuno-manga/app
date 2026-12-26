@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The authentication sheet of the system (LOCK-C13). The cover and the lock settings page share
+     it, so its text names neither. -->
+<resources>
+    <string name="device_prompt_title">App lock</string>
+    <string name="device_prompt_reason">Confirm it\'s you to continue</string>
+    <string name="device_prompt_hint">Use your fingerprint or face</string>
+    <string name="device_prompt_hint_with_credential">Use your fingerprint, face or device PIN</string>
+    <string name="device_prompt_cancel">Cancel</string>
+</resources>

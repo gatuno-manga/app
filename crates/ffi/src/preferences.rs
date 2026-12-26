@@ -85,6 +85,27 @@ impl Preferences {
     }
 }
 
+// Kotlin has no way to turn the lock on but the settings page, whose rules prove the user first
+// (#595), so the instrumented test of the prompt needs this one (#430).
+#[cfg(feature = "test-probes")]
+#[uniffi::export]
+impl Preferences {
+    /// Stores the lock as on, with no grace period and the device credential allowed.
+    ///
+    /// # Errors
+    ///
+    /// The protected store failed, or the code of the gate.
+    pub fn probe_turn_lock_on(&self) -> Result<(), PreferencesError> {
+        self.gate.enter()?;
+        self.inner.recover(gatuno_preferences::LockValues {
+            mode: gatuno_preferences::LockMode::Enabled,
+            grace_seconds: 0,
+            credential: gatuno_preferences::DeviceCredential::Allowed,
+        })?;
+        Ok(())
+    }
+}
+
 /// What a write command answers.
 type Answer = Result<(), PreferencesError>;
 

@@ -23,6 +23,9 @@ pub enum PromptOutcome {
     Failed,
     /// No Activity is resumed, so no prompt can show.
     NoUi,
+    /// The gate's own answer, never the port's: a prompt that accepts the screen lock is showing,
+    /// and this request accepts a biometric only. Nothing was asked of the user for it.
+    Busy,
 }
 
 /// The port the shell implements; one call shows the prompt and returns how it ended.

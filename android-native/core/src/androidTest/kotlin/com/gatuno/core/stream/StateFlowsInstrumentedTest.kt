@@ -2,10 +2,10 @@ package com.gatuno.core.stream
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.gatuno.core.NoUiPrompt
 import com.gatuno.core.config.DeviceIdCandidate
 import com.gatuno.core.config.StoragePaths
 import com.gatuno.core.device.DeviceValues
-import com.gatuno.core.device.NoUiBiometricPrompt
 import com.gatuno.core.ffi.AppConfig
 import com.gatuno.core.ffi.AuthState
 import com.gatuno.core.ffi.Core
@@ -64,7 +64,7 @@ class StateFlowsInstrumentedTest {
                 logTrash = paths.logTrash,
                 deviceIdCandidate = DeviceIdCandidate.from(null),
                 secretStore = KeystoreSecretStore(root),
-                biometricPrompt = NoUiBiometricPrompt,
+                biometricPrompt = NoUiPrompt,
                 deviceStart = DeviceValues.startValues(context),
             ),
         )

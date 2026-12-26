@@ -1,17 +1,20 @@
 //! The device capability on the scripted fake port (#544).
 
-use std::sync::Arc;
+use std::sync::{Arc, Barrier};
+use std::thread;
 use std::time::Duration;
 
 use gatuno_device::{
     AppState, BiometricPrompt, CanAuthenticate, CredentialFallback, Device, ElapsedRealtime,
-    Lifecycle, Network, NetworkKind, PromptOutcome, PromptShowing, StartValues,
+    Lifecycle, Network, NetworkKind, PromptOutcome, PromptShowing, StartValues, async_trait,
 };
+use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 
 use gatuno_testkit::{FakeBiometricPrompt, block_on};
 
 const ALLOWED: CredentialFallback = CredentialFallback::Allowed;
+const DENIED: CredentialFallback = CredentialFallback::Denied;
 
 const START: StartValues = StartValues {
     lifecycle: Lifecycle {
@@ -129,7 +132,7 @@ fn two_concurrent_requests_share_one_prompt_and_its_outcome() {
     let (first, second) = block_on(async {
         let first = ask(&device, ALLOWED);
         until_showing(&device).await;
-        let second = ask(&device, CredentialFallback::Denied);
+        let second = ask(&device, ALLOWED);
         until_joined(&device, 1).await;
         release.release(PromptOutcome::Success);
         (first.await.unwrap(), second.await.unwrap())
@@ -144,6 +147,114 @@ fn two_concurrent_requests_share_one_prompt_and_its_outcome() {
         vec![ALLOWED],
         "one prompt, opened by the first request"
     );
+}
+
+#[test]
+fn a_biometric_only_request_never_gets_the_outcome_of_a_prompt_that_accepts_the_screen_lock() {
+    let port = Arc::new(FakeBiometricPrompt::new());
+    let release = port.pending();
+    let device = Arc::new(device_over(&port));
+    let (first, second, still) = block_on(async {
+        let first = ask(&device, ALLOWED);
+        until_showing(&device).await;
+        // Answered at once, while the prompt is still open.
+        let second = device.request_prompt(DENIED).await;
+        let still = device.prompt_showing().current();
+        release.release(PromptOutcome::Success);
+        (first.await.unwrap(), second, still)
+    })
+    .unwrap();
+    assert_eq!(first, PromptOutcome::Success);
+    assert_eq!(second, PromptOutcome::Busy);
+    assert_eq!(still, PromptShowing::Showing);
+    assert_eq!(port.calls(), vec![ALLOWED]);
+}
+
+#[test]
+fn a_request_that_accepts_the_screen_lock_joins_a_biometric_only_prompt() {
+    let port = Arc::new(FakeBiometricPrompt::new());
+    let release = port.pending();
+    let device = Arc::new(device_over(&port));
+    let (first, second) = block_on(async {
+        let first = ask(&device, DENIED);
+        until_showing(&device).await;
+        let second = ask(&device, ALLOWED);
+        until_joined(&device, 1).await;
+        release.release(PromptOutcome::Success);
+        (first.await.unwrap(), second.await.unwrap())
+    })
+    .unwrap();
+    assert_eq!(
+        (first, second),
+        (PromptOutcome::Success, PromptOutcome::Success)
+    );
+    assert_eq!(port.calls(), vec![DENIED]);
+}
+
+#[test]
+fn a_biometric_only_request_in_the_instant_a_prompt_opens_is_busy() {
+    let port = Arc::new(FakeBiometricPrompt::new());
+    port.answer(PromptOutcome::Success);
+    port.answer(PromptOutcome::Cancelled);
+    let device = device_over(&port);
+    // Both run before the task of the prompt called the port.
+    let (first, second, after) = block_on(async {
+        let (first, second) =
+            tokio::join!(biased; device.request_prompt(ALLOWED), device.request_prompt(DENIED));
+        (first, second, device.request_prompt(DENIED).await)
+    })
+    .unwrap();
+    assert_eq!(
+        (first, second),
+        (PromptOutcome::Success, PromptOutcome::Busy)
+    );
+    assert_eq!(after, PromptOutcome::Cancelled, "the gate is free again");
+    assert_eq!(port.calls(), vec![ALLOWED, DENIED]);
+}
+
+/// Accepts the screen lock and refuses every biometric, so a success is always the screen lock's.
+#[derive(Debug)]
+struct ScreenLockOnly;
+
+#[async_trait]
+impl BiometricPrompt for ScreenLockOnly {
+    async fn prompt(&self, fallback: CredentialFallback) -> PromptOutcome {
+        tokio::task::yield_now().await;
+        match fallback {
+            CredentialFallback::Allowed => PromptOutcome::Success,
+            CredentialFallback::Denied => PromptOutcome::Failed,
+        }
+    }
+}
+
+/// `fallback` asked for from a thread of its own, at the moment the other thread asks too.
+fn ask_at(
+    start: &Arc<Barrier>,
+    device: &Arc<Device>,
+    fallback: CredentialFallback,
+) -> thread::JoinHandle<PromptOutcome> {
+    let (start, device, handle) = (Arc::clone(start), Arc::clone(device), Handle::current());
+    thread::spawn(move || {
+        start.wait();
+        handle.block_on(device.request_prompt(fallback))
+    })
+}
+
+#[test]
+fn requests_from_two_threads_at_once_never_pass_the_screen_lock_off_as_a_biometric() {
+    let runtime = tokio::runtime::Builder::new_multi_thread().build().unwrap();
+    let _inside = runtime.enter();
+    let device = Arc::new(Device::with_port(Arc::new(ScreenLockOnly), START));
+    for _ in 0..500 {
+        let start = Arc::new(Barrier::new(2));
+        let lock = ask_at(&start, &device, ALLOWED);
+        let finger = ask_at(&start, &device, DENIED).join().unwrap();
+        lock.join().unwrap();
+        assert!(
+            matches!(finger, PromptOutcome::Busy | PromptOutcome::Failed),
+            "a biometric-only request ended as {finger:?}"
+        );
+    }
 }
 
 #[test]

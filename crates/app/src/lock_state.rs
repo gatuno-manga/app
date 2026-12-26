@@ -89,6 +89,10 @@ pub enum UnlockError {
     /// No Activity is resumed.
     #[error("no UI")]
     NoUi,
+    /// A prompt that accepts the screen lock is showing and this request needs a biometric; it
+    /// asked nothing and changed nothing.
+    #[error("another prompt is showing")]
+    Busy,
     /// The prompt passed and the lost values could not be written again: the app stays locked.
     #[error("the lock values could not be rewritten")]
     ValuesNotRewritten,
@@ -199,22 +203,25 @@ const fn error_of(outcome: PromptOutcome) -> Option<UnlockError> {
         PromptOutcome::Unavailable => Some(UnlockError::Unavailable),
         PromptOutcome::Failed => Some(UnlockError::Failed),
         PromptOutcome::NoUi => Some(UnlockError::NoUi),
+        PromptOutcome::Busy => Some(UnlockError::Busy),
     }
 }
 
 /// The status a request that did not unlock leaves: the four "cannot run" outcomes give the
-/// distinct one, whatever the stored values.
-const fn status_after(outcome: PromptOutcome) -> LockStatus {
+/// distinct one, whatever the stored values. `None` keeps the status: a busy gate asked nothing,
+/// and the request behind the open prompt sets the status when that one ends.
+const fn status_after(outcome: PromptOutcome) -> Option<LockStatus> {
     match outcome {
         PromptOutcome::NoScreenLock
         | PromptOutcome::NoBiometricsEnrolled
         | PromptOutcome::NoSensor
-        | PromptOutcome::Unavailable => LockStatus::LockedCannotPrompt,
-        PromptOutcome::Success => LockStatus::Unlocked,
+        | PromptOutcome::Unavailable => Some(LockStatus::LockedCannotPrompt),
+        PromptOutcome::Success => Some(LockStatus::Unlocked),
         PromptOutcome::Cancelled
         | PromptOutcome::LockedOut
         | PromptOutcome::Failed
-        | PromptOutcome::NoUi => LockStatus::Locked,
+        | PromptOutcome::NoUi => Some(LockStatus::Locked),
+        PromptOutcome::Busy => None,
     }
 }
 
@@ -338,7 +345,9 @@ async fn unlock(inner: &Inner) -> Result<(), UnlockError> {
 /// A prompt that did not unlock. An app that something else unlocked meanwhile (a reset, another
 /// request) stays unlocked: a stale failure must not cover it again.
 fn stay(inner: &Inner, outcome: PromptOutcome, error: UnlockError) -> Result<(), UnlockError> {
-    (!inner.is_open()).then(|| inner.set_status(status_after(outcome)));
+    if let Some(status) = status_after(outcome).filter(|_| !inner.is_open()) {
+        inner.set_status(status);
+    }
     Err(error)
 }
 

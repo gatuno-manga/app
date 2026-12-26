@@ -20,7 +20,25 @@ pub use values::{
     NetworkKind, PromptShowing, StartValues, Watch,
 };
 
-type Open = watch::Receiver<Option<PromptOutcome>>;
+type Outcome = watch::Receiver<Option<PromptOutcome>>;
+
+/// The open prompt: where its outcome will be, and what it accepts.
+#[derive(Debug, Clone)]
+struct Open {
+    outcome: Outcome,
+    fallback: CredentialFallback,
+}
+
+impl Open {
+    /// Whether its outcome answers a request for `asked`. A prompt that accepts the screen lock
+    /// proves nothing to a request for a biometric.
+    const fn answers(&self, asked: CredentialFallback) -> bool {
+        matches!(
+            (self.fallback, asked),
+            (CredentialFallback::Denied, _) | (_, CredentialFallback::Allowed)
+        )
+    }
+}
 
 /// What the gate and the task it spawns share.
 #[derive(Debug)]
@@ -57,22 +75,29 @@ async fn run_prompt(
 }
 
 /// The outcome of the prompt behind `open`; a prompt that vanished without one failed.
-async fn outcome_of(mut open: Open) -> PromptOutcome {
-    let waited = open.wait_for(Option::is_some).await;
+async fn outcome_of(mut outcome: Outcome) -> PromptOutcome {
+    let waited = outcome.wait_for(Option::is_some).await;
     waited.map_or(PromptOutcome::Failed, |done| {
         done.unwrap_or(PromptOutcome::Failed)
     })
 }
 
 impl Shared {
-    fn open_new(self: &Arc<Self>, slot: &mut Option<Open>, fallback: CredentialFallback) -> Open {
-        let (sender, receiver) = watch::channel(None);
-        *slot = Some(receiver.clone());
+    fn open_new(
+        self: &Arc<Self>,
+        slot: &mut Option<Open>,
+        fallback: CredentialFallback,
+    ) -> Outcome {
+        let (sender, outcome) = watch::channel(None);
+        *slot = Some(Open {
+            outcome: outcome.clone(),
+            fallback,
+        });
         self.showing.send_replace(PromptShowing::Showing);
         #[cfg(feature = "test-support")]
         self.joiners.send_replace(0);
         tokio::spawn(run_prompt(Arc::clone(self), fallback, sender));
-        receiver
+        outcome
     }
 
     /// Counts a request that joined the open prompt, for the tests.
@@ -86,11 +111,21 @@ impl Shared {
     #[expect(clippy::unused_self, reason = "the counter exists only for the tests")]
     const fn note_joiner(&self) {}
 
-    fn join_or_open(self: &Arc<Self>, fallback: CredentialFallback) -> Open {
+    /// Where the outcome of this request will be; `None` when the open prompt does not answer
+    /// it. One lock covers the look and the opening, so no prompt can open in between.
+    fn join_or_open(self: &Arc<Self>, fallback: CredentialFallback) -> Option<Outcome> {
         let mut slot = self.open.lock().unwrap_or_else(PoisonError::into_inner);
-        slot.clone()
-            .inspect(|_| self.note_joiner())
-            .unwrap_or_else(|| self.open_new(&mut slot, fallback))
+        slot.clone().map_or_else(
+            || Some(self.open_new(&mut slot, fallback)),
+            |open| self.join(open, fallback),
+        )
+    }
+
+    /// The outcome of the open prompt, when it answers a request for `fallback`.
+    fn join(&self, open: Open, fallback: CredentialFallback) -> Option<Outcome> {
+        let answers = open.answers(fallback);
+        answers.then(|| self.note_joiner());
+        answers.then_some(open.outcome)
     }
 }
 
@@ -107,10 +142,13 @@ impl Gate {
         }
     }
 
-    /// Joins the open prompt, or opens one. The port call runs on its own task, so it
+    /// Joins the open prompt, opens one, or answers busy. The port call runs on its own task, so it
     /// finishes whatever happens to the callers waiting on it.
     async fn request(&self, fallback: CredentialFallback) -> PromptOutcome {
-        outcome_of(self.shared.join_or_open(fallback)).await
+        match self.shared.join_or_open(fallback) {
+            Some(outcome) => outcome_of(outcome).await,
+            None => PromptOutcome::Busy,
+        }
     }
 }
 
@@ -145,8 +183,9 @@ impl Device {
         Self::build(port, start)
     }
 
-    /// Asks for a prompt. While one is open this opens no second one and returns the open
-    /// prompt's outcome, whatever `fallback` says.
+    /// Asks for a prompt. While one is open this opens no second one: it returns the open
+    /// prompt's outcome, or [`PromptOutcome::Busy`] at once when the open prompt accepts the
+    /// screen lock and `fallback` does not. So a success always means what the caller asked for.
     pub async fn request_prompt(&self, fallback: CredentialFallback) -> PromptOutcome {
         self.gate.request(fallback).await
     }
