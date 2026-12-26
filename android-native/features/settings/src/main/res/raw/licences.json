@@ -164,6 +164,7 @@
 {"group": "rust", "name": "http-body", "version": "1.1.0", "licence": "MIT", "source": "https://crates.io/crates/http-body/1.1.0", "texts": [12]},
 {"group": "rust", "name": "http-body-util", "version": "0.1.5", "licence": "MIT", "source": "https://crates.io/crates/http-body-util/0.1.5", "texts": [12]},
 {"group": "rust", "name": "httparse", "version": "1.10.1", "licence": "Apache-2.0", "source": "https://crates.io/crates/httparse/1.10.1", "texts": [8]},
+{"group": "rust", "name": "httpdate", "version": "1.0.3", "licence": "Apache-2.0", "source": "https://crates.io/crates/httpdate/1.0.3", "texts": [8]},
 {"group": "rust", "name": "hybrid-array", "version": "0.4.16", "licence": "Apache-2.0", "source": "https://crates.io/crates/hybrid-array/0.4.16", "texts": [8]},
 {"group": "rust", "name": "hyper", "version": "1.13.0", "licence": "MIT", "source": "https://crates.io/crates/hyper/1.13.0", "texts": [13]},
 {"group": "rust", "name": "hyper-rustls", "version": "0.27.11", "licence": "Apache-2.0", "source": "https://crates.io/crates/hyper-rustls/0.27.11", "texts": [8]},
