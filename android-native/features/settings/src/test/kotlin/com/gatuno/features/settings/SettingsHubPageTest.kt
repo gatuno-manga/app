@@ -131,10 +131,14 @@ class SettingsHubPageTest {
     @Test
     fun `only the entries with a page are drawn, and nothing else is in the list`() {
         show { opens = ::destinationOf }
-        assertEquals(listOf("Ana Reader", stringRes(TWO_FACTOR), stringRes(DOWNLOADS)), rows().map { it.first() })
+        val built = listOf(DOWNLOADS, ABOUT).map { stringRes(it) }
+        assertEquals(listOf("Ana Reader", stringRes(TWO_FACTOR)) + built, rows().map { it.first() })
 
         become(settingsHub())
-        assertEquals(listOf(stringRes(GUEST), stringRes(DOWNLOADS)), rows().map { it.first() })
+        assertEquals(listOf(stringRes(GUEST)) + built, rows().map { it.first() })
+
+        tap(row(ABOUT))
+        assertEquals(listOf<Destination>(Destination.About), fixture.opened)
     }
 
     @Test

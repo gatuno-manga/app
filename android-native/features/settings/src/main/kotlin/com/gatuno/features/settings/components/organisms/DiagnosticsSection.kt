@@ -3,19 +3,16 @@ package com.gatuno.features.settings.components.organisms
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import com.gatuno.designsystem.components.ActionIcons
 import com.gatuno.designsystem.components.molecules.AppListItem
 import com.gatuno.designsystem.components.molecules.ListItemText
 import com.gatuno.designsystem.theme.GatunoSpacing
-import com.gatuno.designsystem.theme.LocalGatunoColors
 import com.gatuno.features.settings.LogAction
 import com.gatuno.features.settings.R
+import com.gatuno.features.settings.components.atoms.SectionCaption
 import com.gatuno.features.settings.components.molecules.SettingsNote
 
 /**
@@ -28,13 +25,7 @@ internal fun DiagnosticsSection(
     modifier: Modifier = Modifier,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(GatunoSpacing.xs)) {
-        Text(
-            text = stringResource(R.string.settings_settings_diagnostics_section),
-            // The rows say what they are, so a screen reader does not stop at the caption (`SET-A2`).
-            modifier = Modifier.padding(top = GatunoSpacing.lg, bottom = GatunoSpacing.xs).clearAndSetSemantics {},
-            style = MaterialTheme.typography.labelMedium,
-            color = LocalGatunoColors.current.textSecondary,
-        )
+        SectionCaption(stringResource(R.string.settings_settings_diagnostics_section))
         AppListItem(ActionIcons.Export, shareText(), onClick = { onAction(LogAction.Share) })
         AppListItem(ActionIcons.File, openText(), onClick = { onAction(LogAction.Open) })
         SettingsNote(stringResource(R.string.settings_logs_contents), Modifier.padding(top = GatunoSpacing.sm))
