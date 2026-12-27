@@ -776,9 +776,8 @@ impl MfaSettingsScreen {
         Ok(())
     }
 
-    /// Starts a set-up from the status, to enable or to reconfigure. The server turns the second
-    /// factor off until the set-up is confirmed, and asks for no code: when it is on, the screen
-    /// asks the user first.
+    /// Starts a set-up from the status, to enable the second factor. While it is on this does
+    /// nothing: `reconfigure` is for that.
     ///
     /// # Errors
     ///
@@ -830,6 +829,19 @@ impl MfaSettingsScreen {
     pub fn disable(&self, code: String) -> Result<(), ErrorCode> {
         self.gate.enter()?;
         self.screen.disable(code);
+        Ok(())
+    }
+
+    /// Turns the second factor off with a TOTP or backup code, then starts a set-up. It stays off
+    /// until the new set-up is confirmed, also when the set-up cannot start: the screen says so
+    /// first.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn reconfigure(&self, code: String) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.reconfigure(code);
         Ok(())
     }
 
@@ -982,7 +994,7 @@ pub enum MfaSettingsActivity {
     Idle,
     /// Reading the status.
     Loading,
-    /// Starting a set-up.
+    /// Starting a set-up, to enable or to reconfigure.
     StartingSetup,
     /// Confirming the set-up.
     ConfirmingSetup,
@@ -1012,6 +1024,9 @@ pub enum MfaSettingsFailure {
     /// The second factor is on and nobody has seen its backup codes, because the answer with them
     /// was lost: the user reconfigures it.
     CodesNotSeen,
+    /// No set-up started: the second factor was turned on elsewhere since the page read the
+    /// status.
+    AlreadyOn,
     /// Any other failure, never `InvalidCredentials`.
     Other {
         /// Why.
@@ -1025,6 +1040,7 @@ impl From<model::MfaFailure> for MfaSettingsFailure {
             model::MfaFailure::NotSignedIn => Self::NotSignedIn,
             model::MfaFailure::WrongCode => Self::WrongCode,
             model::MfaFailure::CodesNotSeen => Self::CodesNotSeen,
+            model::MfaFailure::AlreadyOn => Self::AlreadyOn,
             model::MfaFailure::Other(failure) => Self::Other {
                 failure: failure.into(),
             },

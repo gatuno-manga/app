@@ -5,6 +5,7 @@
 //! for the secret store is called outside of it.
 
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gatuno_core::UserId;
@@ -32,6 +33,23 @@ pub(super) struct Next {
     pub(super) shown: Option<Shown>,
 }
 
+/// What a job came to.
+pub(super) enum Step {
+    /// Its end.
+    Done(Next),
+    /// A state to show while the rest of it runs.
+    Then(MfaSettingsState, Rest),
+}
+
+/// The rest of a job.
+pub(super) type Rest = Pin<Box<dyn Future<Output = Next> + Send>>;
+
+impl From<Next> for Step {
+    fn from(next: Next) -> Self {
+        Self::Done(next)
+    }
+}
+
 /// What a command does.
 #[derive(Debug)]
 pub(super) enum Plan<J> {
@@ -51,8 +69,8 @@ enum Standing {
 }
 
 /// The work of a command.
-pub(super) trait Job: Future<Output = Next> + Send + 'static {}
-impl<F: Future<Output = Next> + Send + 'static> Job for F {}
+pub(super) trait Job: Future<Output: Into<Step>> + Send + 'static {}
+impl<F: Future<Output: Into<Step>> + Send + 'static> Job for F {}
 
 /// The page under its lock.
 #[derive(Debug)]
@@ -98,6 +116,13 @@ impl Board {
     fn settle(&mut self, number: u64, next: Next) {
         let current = self.job == number;
         current.then(|| self.end(next));
+    }
+
+    /// Shows how far the job `number` got. `false` when it was stopped: the rest must not run.
+    fn advance(&mut self, number: u64, state: MfaSettingsState) -> bool {
+        let current = self.job == number;
+        current.then(|| self.show(state));
+        current
     }
 
     fn end(&mut self, next: Next) {
@@ -234,6 +259,17 @@ impl Page {
 }
 
 async fn work(page: Arc<Page>, number: u64, job: impl Job) {
-    let next = job.await;
-    page.board().settle(number, next);
+    let ended = match job.await.into() {
+        Step::Done(next) => Some(next),
+        Step::Then(state, rest) => go_on(&page, number, (state, rest)).await,
+    };
+    if let Some(next) = ended {
+        page.board().settle(number, next);
+    }
+}
+
+/// Shows `state` and runs the rest of the job `number`, unless it was stopped meanwhile.
+async fn go_on(page: &Page, number: u64, (state, rest): (MfaSettingsState, Rest)) -> Option<Next> {
+    let current = page.board().advance(number, state);
+    Some(current.then_some(rest)?.await)
 }

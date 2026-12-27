@@ -1,7 +1,7 @@
 //! The wire of `/auth/mfa/*`, as the api sends it to a mobile client.
 //!
-//! The api tells its refusals apart by the text only: they have no `code`. The text is read here
-//! and goes no further. The texts are of `AuthService.verifyMfaAndCompleteSignIn`
+//! The api tells its refusals apart by the text only: they have no `code`, but for a set-up that
+//! is refused while the second factor is on. The text is read here and goes no further. The texts are of `AuthService.verifyMfaAndCompleteSignIn`
 //! (`auth.service.ts`) and of `MfaService` (`mfa.service.ts`).
 
 use bytes::Bytes;
@@ -30,6 +30,8 @@ const BAD_CODES: [&str; 3] = [
 ];
 /// What the guard of a signed-in route says of an access token it refuses (`JwtAuthGuard`).
 const BAD_ACCESS: &str = "Unauthorized";
+/// The `code` of the 409 to a set-up while the second factor is on (`AuthErrorCode`).
+const ALREADY_ON: &str = "MFA_ALREADY_ENABLED";
 /// How an authenticator link starts. The shell opens the link, so nothing else is taken.
 const LINK_START: &str = "otpauth://totp/";
 
@@ -167,8 +169,22 @@ fn read_setup(body: &[u8]) -> Option<SetupKey> {
     })
 }
 
+#[derive(Deserialize)]
+struct Coded {
+    code: String,
+}
+
+/// Whether a set-up was refused because the second factor is on.
+fn is_already_on(response: &Response) -> bool {
+    let coded = serde_json::from_slice::<Coded>(response.body());
+    response.status().as_u16() == 409 && coded.is_ok_and(|said| said.code == ALREADY_ON)
+}
+
 /// What the answer to `setup` says.
 pub(super) fn setup_in(response: Response) -> Result<SetupKey, MfaFailure> {
+    if is_already_on(&response) {
+        return Err(MfaFailure::AlreadyOn);
+    }
     answered(response, read_setup)
 }
 
