@@ -424,10 +424,10 @@ Variant values (old to new): `Aguardando conexão` → `Waiting for connection`,
 | `App/Molecule/Configurações/Linha de tipo` | App | Molecule | Book type label above an `App/Molecule/Seletor segmentado` (download network per type) | `shared/components/molecules/app_labeled_segmented_button.dart` rows in `features/settings/presentation/views/download_settings_screen.dart` |
 | `App/Molecule/Página/Cabeçalho` | App | Molecule | Page header: one-line title or subtitle with an optional icon button | `features/library/presentation/views/library_screen.dart` (the latest reads screen has no code yet; no shared widget) |
 | `App/Organism/Livro/Cabeçalho` | App | Organism | Book detail header: cover, title, authors, type, chapter count and release, continue button, small actions (Layout=Stacked/Wide, State=Default/Loading, #448) | header of `features/books/presentation/views/book_details_screen.dart` (no shared widget yet) |
-| `App/Template/Livro/Detalhe` | App | Template | The book detail screen: State as a variant, size and theme as modes (#448) | not built yet (#450) |
-| `App/Atom/Livro/Fundo da capa` | App | Atom | Blurred cover behind the book header (#448) | `BackdropImage` of `:design-system` draws the picture; the fade is not built yet (#450) |
-| `App/Organism/Capítulos/Lista` | App | Organism | Tab, list controls and chapter rows of the book detail (#448) | not built yet (#450) |
-| `App/Molecule/Livro/Sobre` | App | Molecule | Tags and synopsis of a book (#448) | not built yet (#450) |
+| `App/Template/Livro/Detalhe` | App | Template | The book detail screen: State as a variant, size and theme as modes (#448) | `BookDetailsPage` in the `book-details` module (#450) |
+| `App/Atom/Livro/Fundo da capa` | App | Atom | Blurred cover behind the book header (#448) | `CoverBackdrop` in the `book-details` module, over `BackdropImage` of `:design-system` (#450) |
+| `App/Organism/Capítulos/Lista` | App | Organism | Tab, list controls and chapter rows of the book detail (#448) | `chapterList` in the `book-details` module (#450) |
+| `App/Molecule/Livro/Sobre` | App | Molecule | Tags and synopsis of a book (#448) | `BookAbout` in the `book-details` module (#450) |
 | `App/Atom/Botão de ação flutuante` | App | Atom | Floating action button | raw `FloatingActionButton` in `features/certificates/presentation/components/templates/certificates_template.dart` (no shared widget yet) |
 | `App/Molecule/Certificado/Item` | App | Molecule | Certificate list row | `features/certificates/presentation/components/molecules/certificate_item_tile.dart` |
 | `Web/*/Avaliação/*`, `Core/*/Histórico/*` | Web, Core | any | Ratings, reading history | no code counterpart found |

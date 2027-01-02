@@ -33,6 +33,20 @@ impl List {
         }
     }
 
+    /// Goes on to the next page when the last one brought nothing: there are still the `held` chapters
+    /// of before, so the person would see no change. The cursor to load, none when the list stands,
+    /// also when the server names the page it just answered, `asked`, as the next one.
+    pub(super) fn beyond_repeats(&mut self, held: usize, asked: Option<&str>) -> Option<String> {
+        let repeats = self.paging == Paging::More && self.chapters.len() == held;
+        let onward = |next: &String| repeats && Some(next.as_str()) != asked;
+        let next = self.cursor.clone().filter(onward)?;
+        self.paging = match held {
+            0 => Paging::Loading,
+            _ => Paging::LoadingMore,
+        };
+        Some(next)
+    }
+
     /// Takes the answer to a page.
     pub(super) fn append(&mut self, loaded: Result<Loaded<ChapterPage>, ContentError>) {
         match loaded {
