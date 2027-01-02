@@ -3,11 +3,21 @@ import dev.detekt.gradle.extensions.DetektExtension
 import dev.detekt.gradle.extensions.FailOnSeverity
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.services.BuildService
+import org.gradle.api.services.BuildServiceParameters
 import org.gradle.kotlin.dsl.configure
 import org.gradle.kotlin.dsl.dependencies
 import org.gradle.kotlin.dsl.register
 import org.gradle.kotlin.dsl.withType
 import org.jlleitschuh.gradle.ktlint.KtlintExtension
+
+/**
+ * detekt resolves types inside the Gradle daemon. One analysis per core, as Gradle would run them,
+ * exhausts the daemon's heap, so the typed tasks take one of these few slots.
+ */
+abstract class TypedAnalysisSlots : BuildService<BuildServiceParameters.None>
+
+private const val PARALLEL_TYPED_ANALYSES = 2
 
 /** The tasks detekt registers that resolve types: the debug variant and its unit tests. */
 private val TYPED_TASKS = listOf("detektDebug", "detektDebugUnitTest")
@@ -48,9 +58,14 @@ class KotlinLintConventionPlugin : Plugin<Project> {
             add("detektPlugins", target.versionCatalog("design-lints-compose"))
         }
         // detekt's default jvmTarget is lower than the Java level the code compiles to.
+        val slots =
+            target.gradle.sharedServices.registerIfAbsent("typedAnalysisSlots", TypedAnalysisSlots::class.java) {
+                maxParallelUsages.set(PARALLEL_TYPED_ANALYSES)
+            }
         target.tasks.withType<Detekt>().configureEach {
             jvmTarget.set("17")
             if (name in TYPED_TASKS) {
+                usesService(slots)
                 config.setFrom(target.rootProject.file("config/detekt/typed.yml"))
                 buildUponDefaultConfig.set(false)
             } else {
