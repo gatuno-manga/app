@@ -35,6 +35,11 @@ const THREE: &str = "c0000000-0000-4000-8000-000000000003";
 const DOC: &str = "c0000000-0000-4000-8000-0000000000d0";
 const PROCESSING: &str = "c0000000-0000-4000-8000-0000000000e0";
 const GONE: &str = "c0000000-0000-4000-8000-0000000000ff";
+/// The cursor after the second chapter of the list, as `chapter-list-cursor.ts` writes it:
+/// base64url of `{"order":"ASC","languageFilter":null,"index":2,"languageCode":"pt-BR",
+/// "id":"c0000000-0000-4000-8000-000000000002"}`.
+const AFTER_TWO: &str = "eyJvcmRlciI6IkFTQyIsImxhbmd1YWdlRmlsdGVyIjpudWxsLCJpbmRleCI6Miw\
+ibGFuZ3VhZ2VDb2RlIjoicHQtQlIiLCJpZCI6ImMwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiJ9";
 
 /// The content object over `database` with the book `AKIRA` cached: a chapter is cached with its
 /// book, so the book is fetched first.
@@ -76,11 +81,11 @@ async fn serve_list(api: &gatuno_testkit::HttpMock) {
     let route = format!("/books/{AKIRA}/chapters");
     let first = page_body(
         &[item(ONE, 1.0, "image"), item(TWO, 2.0, "image")],
-        Some("Mg=="),
+        Some(AFTER_TWO),
     );
     let last = page_body(&[item(THREE, 3.0, "text")], None);
     // The one that asks for the cursor goes first: the first mock that matches answers.
-    let second = gatuno_testkit::wiremock::matchers::query_param("cursor", "Mg==");
+    let second = gatuno_testkit::wiremock::matchers::query_param("cursor", AFTER_TWO);
     serve(api, get(&route).and(second), taken(&last)).await;
     serve(api, get(&route), taken(&first)).await;
 }
@@ -149,7 +154,7 @@ async fn page_online_then_offline(query: &ChapterQuery) -> (Page, Page) {
     let online = opened(&api, &database).await;
     // The cache holds what was fetched, so the rest of the list is fetched too.
     let mut rest = first_query();
-    rest.cursor = Some("Mg==".to_owned());
+    rest.cursor = Some(AFTER_TWO.to_owned());
     online.chapters(&rest).await.expect("rest");
     let first = online.chapters(query).await;
     let offline = started(&closed_port(), &database).chapters(query).await;
@@ -184,7 +189,7 @@ fn a_page_is_fetched_and_says_it_came_from_the_server() {
 fn a_page_has_the_chapters_the_cursor_and_the_languages() {
     let (loaded, _seen) = block_on(page_with_its_request()).expect("runtime");
     let page = loaded.expect("page").value;
-    assert_eq!(page.next_cursor.as_deref(), Some("Mg=="));
+    assert_eq!(page.next_cursor.as_deref(), Some(AFTER_TWO));
     assert_eq!(page.available_languages, ["pt-BR"]);
     let first = &page.chapters[0];
     assert_eq!(first.chapter_id, chapter_id(ONE));
@@ -199,7 +204,11 @@ fn offline_the_page_opened_before_is_returned_as_the_cache() {
     let (online, offline) = block_on(page_online_then_offline(&first_query())).expect("runtime");
     let cached = offline.expect("cached");
     assert_eq!(cached.origin, Origin::Cache);
-    assert_eq!(cached.value, online.expect("online").value);
+    let online = online.expect("online").value;
+    assert_eq!(cached.value.chapters, online.chapters);
+    assert_eq!(cached.value.available_languages, online.available_languages);
+    // The cache writes its own cursor, with the index as `2.0` where the server writes `2`.
+    assert!(cached.value.next_cursor.is_some() && online.next_cursor.is_some());
 }
 
 #[test]
@@ -231,7 +240,7 @@ async fn offline_with_the_whole_list() -> Content {
     let content = opened(&api, &database).await;
     content.chapters(&first_query()).await.expect("first");
     let mut query = first_query();
-    query.cursor = Some("Mg==".to_owned());
+    query.cursor = Some(AFTER_TWO.to_owned());
     content.chapters(&query).await.expect("second");
     started(&closed_port(), &database)
 }
@@ -695,11 +704,11 @@ async fn offline_ids_after(cursor: &str) -> Vec<ChapterId> {
 
 #[test]
 fn offline_a_cursor_that_is_not_one_reads_as_no_cursor() {
-    // Not base64, and "inf", which Rust parses as a float and JS reads as NaN.
+    // Not base64, and an index that no number holds.
     let (garbage, infinite) = block_on(async {
         (
             offline_ids_after("!!").await,
-            offline_ids_after("aW5m").await,
+            offline_ids_after("eyJpbmRleCI6MWU5OTksImxhbmd1YWdlQ29kZSI6ImVuIiwiaWQiOiJhIn0").await,
         )
     })
     .expect("runtime");
@@ -726,8 +735,117 @@ fn offline_a_descending_list_pages_by_the_cursor_it_gave() {
             .collect()
     };
     assert_eq!(ids(&first), [chapter_id(THREE), chapter_id(TWO)]);
-    // The cursor is the index of the last chapter, 2, base64 of "2".
-    assert_eq!(first.next_cursor.as_deref(), Some("Mg=="));
     assert_eq!(ids(&second), [chapter_id(ONE)]);
     assert_eq!(second.next_cursor, None);
+}
+
+/// A server whose list of `AKIRA` is `page`.
+async fn listing(page: &Value) -> gatuno_testkit::HttpMock {
+    let api = server().await;
+    let route = format!("/books/{AKIRA}/chapters");
+    serve(&api, get(&route), taken(page)).await;
+    api
+}
+
+/// A device with the list `before`, and the manifest of `open` when one is named.
+async fn device_with(before: [(&str, f64); 3], open: Option<&str>) -> Arc<Database> {
+    let database = store();
+    let listed = before.map(|(chapter, index)| item(chapter, index, "image"));
+    let api = listing(&page_body(&listed, None)).await;
+    serve_chapters(&api).await;
+    let content = opened(&api, &database).await;
+    content.chapters(&first_query()).await.expect("before");
+    if let Some(open) = open {
+        let manifest = content.chapter_manifest(&chapter_id(open)).await;
+        manifest.expect("opened");
+    }
+    database
+}
+
+/// The ids the device has after `query` is answered with `after`, by a server asked again.
+async fn kept_after(
+    (before, after): ([(&str, f64); 3], Value),
+    (query, open): (ChapterQuery, Option<&str>),
+) -> Vec<ChapterId> {
+    let database = device_with(before, open).await;
+    let later = listing(&after).await;
+    let content = started(&later.uri(), &database);
+    let listed = content.chapters(&query).await.expect("after");
+    assert_eq!(listed.origin, Origin::Server);
+    let kept = content.book_chapters(&book_id(AKIRA)).expect("kept");
+    kept.into_iter().map(|each| each.chapter_id).collect()
+}
+
+const THREE_CHAPTERS: [(&str, f64); 3] = [(ONE, 1.0), (TWO, 2.0), (THREE, 3.0)];
+
+fn whole() -> ChapterQuery {
+    ChapterQuery::new(book_id(AKIRA))
+}
+
+#[test]
+fn a_chapter_the_server_no_longer_lists_leaves_the_saved_list() {
+    for (last, expected) in [
+        // Deleted between two others, and deleted at the end of the list.
+        ((THREE, 3.0), [ONE, THREE]),
+        ((TWO, 2.0), [ONE, TWO]),
+    ] {
+        let page = page_body(
+            &[item(ONE, 1.0, "image"), item(last.0, last.1, "image")],
+            None,
+        );
+        let kept = block_on(kept_after((THREE_CHAPTERS, page), (whole(), None))).expect("runtime");
+        assert_eq!(kept, expected.map(chapter_id));
+    }
+    let empty = page_body(&[], None);
+    let kept = block_on(kept_after((THREE_CHAPTERS, empty), (whole(), None))).expect("runtime");
+    assert_eq!(kept, Vec::new());
+}
+
+#[test]
+fn a_chapter_with_stored_content_stays_when_the_server_stops_listing_it() {
+    let page = page_body(&[item(ONE, 1.0, "image"), item(THREE, 3.0, "image")], None);
+    let kept = block_on(kept_after((THREE_CHAPTERS, page), (whole(), Some(ONE))));
+    assert_eq!(kept.expect("runtime"), [ONE, THREE].map(chapter_id));
+    let page = page_body(&[item(TWO, 2.0, "image"), item(THREE, 3.0, "image")], None);
+    let kept = block_on(kept_after((THREE_CHAPTERS, page), (whole(), Some(ONE))));
+    assert_eq!(kept.expect("runtime"), [ONE, TWO, THREE].map(chapter_id));
+}
+
+#[test]
+fn a_page_removes_nothing_outside_what_it_accounts_for() {
+    let every = [ONE, TWO, THREE].map(chapter_id);
+    let alone = |chapter, index, next| page_body(&[item(chapter, index, "image")], next);
+    let mut second = whole();
+    second.cursor = Some(AFTER_TWO.to_owned());
+    let mut descending = whole();
+    descending.order = Order::Desc;
+    let mut english = whole();
+    english.language_code = Some("en".to_owned());
+    for (page, query) in [
+        // A first page that goes on says nothing of what is past it.
+        (alone(ONE, 1.0, Some(AFTER_TWO)), whole()),
+        // A later page says nothing of what is before it.
+        (alone(THREE, 3.0, None), second),
+        (alone(THREE, 3.0, Some(AFTER_TWO)), descending),
+        // A list of one language says nothing of another.
+        (page_body(&[], None), english),
+    ] {
+        let kept = block_on(kept_after((THREE_CHAPTERS, page), (query, None))).expect("runtime");
+        assert_eq!(kept, every);
+    }
+}
+
+#[test]
+fn the_cursor_the_cache_writes_is_one_the_server_takes() {
+    let page = block_on(async {
+        let content = offline_with_the_whole_list().await;
+        let mut query = first_query();
+        query.order = Order::Desc;
+        content.chapters(&query).await.expect("first").value
+    })
+    .expect("runtime");
+    // base64url of `{"order":"DESC","languageFilter":null,"index":2.0,
+    // "languageCode":"pt-BR","id":"c0000000-0000-4000-8000-000000000002"}`.
+    let expected = "eyJvcmRlciI6IkRFU0MiLCJsYW5ndWFnZUZpbHRlciI6bnVsbCwiaW5kZXgiOjIuMCwibGFuZ3VhZ2VDb2RlIjoicHQtQlIiLCJpZCI6ImMwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiJ9";
+    assert_eq!(page.next_cursor.as_deref(), Some(expected));
 }
