@@ -83,13 +83,9 @@ fn first_query() -> ChapterQuery {
     query
 }
 
-fn enveloped(chapter: &Value) -> Value {
-    json!({"data": chapter, "meta": null, "links": null})
-}
-
 /// An image chapter with two pages, sorted the other way in the body to show the order is kept.
 fn images_body() -> Value {
-    json!({"id": ONE, "bookId": AKIRA, "bookTitle": "Akira", "title": "Chapter 1", "index": 1,
+    json!({"id": ONE, "bookId": AKIRA, "bookTitle": "Akira", "title": "Chapter 1", "index": "1.00000",
            "languageCode": "pt-BR", "contentType": "image", "scrapingStatus": "ready",
            "next": TWO, "totalChapters": 3, "pages": [
         {"id": 2, "index": 1, "path": "https://cdn.example/p2.webp",
@@ -100,19 +96,19 @@ fn images_body() -> Value {
 }
 
 fn document_body() -> Value {
-    json!({"id": DOC, "bookId": AKIRA, "title": "Volume", "index": 4, "languageCode": "pt-BR",
+    json!({"id": DOC, "bookId": AKIRA, "title": "Volume", "index": "4.00000", "languageCode": "pt-BR",
            "contentType": "document", "documentPath": "https://cdn.example/v.epub",
            "documentFormat": "epub", "scrapingStatus": "ready", "previous": THREE})
 }
 
 fn text_body() -> Value {
-    json!({"id": THREE, "bookId": AKIRA, "title": "Chapter 3", "index": 3,
+    json!({"id": THREE, "bookId": AKIRA, "title": "Chapter 3", "index": "3.00000",
            "languageCode": "pt-BR", "contentType": "text", "content": "# Hello",
            "contentFormat": "markdown", "scrapingStatus": "ready", "previous": TWO})
 }
 
 fn processing_body() -> Value {
-    json!({"id": PROCESSING, "bookId": AKIRA, "title": null, "index": 5, "languageCode": "pt-BR",
+    json!({"id": PROCESSING, "bookId": AKIRA, "title": null, "index": "5.00000", "languageCode": "pt-BR",
            "contentType": "image", "scrapingStatus": "process", "previous": DOC})
 }
 
@@ -124,7 +120,7 @@ async fn serve_chapters(api: &gatuno_testkit::HttpMock) {
         (PROCESSING, processing_body()),
     ] {
         let route = format!("/chapters/{chapter}");
-        serve(api, get(&route), taken(&enveloped(&body))).await;
+        serve(api, get(&route), taken(&body)).await;
     }
     let route = format!("/chapters/{GONE}");
     serve(api, get(&route), ResponseTemplate::new(404)).await;
@@ -435,7 +431,7 @@ fn an_answer_for_another_chapter_is_malformed_and_cached_under_no_id() {
     let (answer, cached) = block_on(async {
         let api = server().await;
         let route = format!("/chapters/{TWO}");
-        serve(&api, get(&route), taken(&enveloped(&text_body()))).await;
+        serve(&api, get(&route), taken(&text_body())).await;
         let content = opened(&api, &store()).await;
         (
             content.chapter_manifest(&chapter_id(TWO)).await,
@@ -532,7 +528,7 @@ async fn serve_changed(api: &gatuno_testkit::HttpMock) {
     let mut changed = images_body();
     changed["pages"] = json!([{"id": 9, "index": 0, "path": "https://cdn.example/n.webp"}]);
     let route = format!("/chapters/{ONE}");
-    serve(api, get(&route), taken(&enveloped(&changed))).await;
+    serve(api, get(&route), taken(&changed)).await;
 }
 
 #[test]

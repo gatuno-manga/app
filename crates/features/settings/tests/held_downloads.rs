@@ -51,16 +51,15 @@ async fn server() -> HttpMock {
         "coverMetadata": null, "type": "manga", "publication": 1988, "totalChapters": 1,
         "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
         "authors": [], "tags": [], "sensitiveContent": []});
-    let wrapped = json!({"data": book, "meta": null, "links": null});
-    serve(&api, &format!("/books/{BOOK}"), wrapped).await;
+    serve(&api, &format!("/books/{BOOK}"), book).await;
     let listed = json!({"id": CHAPTER, "title": "Chapter 1", "index": 1, "languageCode": "pt-BR",
         "contentType": "text", "scrapingStatus": "ready"});
     let list = json!({"data": [listed], "nextCursor": null, "hasNextPage": false,
         "availableLanguages": ["pt-BR"]});
     serve(&api, &format!("/books/{BOOK}/chapters"), list).await;
-    let manifest = json!({"data": {"id": CHAPTER, "bookId": BOOK, "title": "Chapter 1",
+    let manifest = json!({"id": CHAPTER, "bookId": BOOK, "title": "Chapter 1",
         "index": 1, "languageCode": "pt-BR", "contentType": "text", "content": "# Hi",
-        "contentFormat": "markdown", "scrapingStatus": "ready"}, "meta": null, "links": null});
+        "contentFormat": "markdown", "scrapingStatus": "ready"});
     serve(&api, &format!("/chapters/{CHAPTER}"), manifest).await;
     api
 }

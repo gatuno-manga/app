@@ -81,13 +81,13 @@ fn server(sent: &SentRequest) -> ReplyFuture {
 fn serde_json_body() -> String {
     let pages = r#"[{"id":0,"index":0,"path":"/pages/a.png","metadata":{"width":800,"height":1200,"blurHash":"LEHV6n"}},{"id":1,"index":1,"path":"/pages/b.png"}]"#;
     format!(
-        r#"{{"data":{{"id":"{ONE}","bookId":"123e4567-e89b-12d3-a456-426614174001","title":"One","index":1,"languageCode":"pt-BR","contentType":"image","scrapingStatus":"ready","pages":{pages}}},"meta":null,"links":null}}"#
+        r#"{{"id":"{ONE}","bookId":"123e4567-e89b-12d3-a456-426614174001","title":"One","index":"1.00000","languageCode":"pt-BR","contentType":"image","scrapingStatus":"ready","pages":{pages}}}"#
     )
 }
 
 fn text_body() -> String {
     format!(
-        r#"{{"data":{{"id":"{TEXT}","bookId":"123e4567-e89b-12d3-a456-426614174001","title":"Two","index":2,"languageCode":"pt-BR","contentType":"text","scrapingStatus":"ready","content":"![a](a%20b.png)","contentFormat":"markdown"}},"meta":null,"links":null}}"#
+        r#"{{"id":"{TEXT}","bookId":"123e4567-e89b-12d3-a456-426614174001","title":"Two","index":"2.00000","languageCode":"pt-BR","contentType":"text","scrapingStatus":"ready","content":"![a](a%20b.png)","contentFormat":"markdown"}}"#
     )
 }
 

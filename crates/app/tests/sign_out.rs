@@ -112,9 +112,9 @@ fn wire(status: u16, body: &str) -> WireResponse {
     }
 }
 
-const TAGS: &str = r#"{"data":[{"id":"5f1c1c52-0000-4000-8000-0000000000a1","name":"Action"}],"meta":null,"links":null}"#;
+const TAGS: &str = r#"[{"id":"5f1c1c52-0000-4000-8000-0000000000a1","name":"Action"}]"#;
 const PROFILE: &str = r#"{"data":{"id":"123e4567-e89b-12d3-a456-426614174000","userName":"ana","name":"Ana Lima","email":"ana@example.com","roles":[{"id":"5f1c1c52-0000-4000-8000-000000000002","name":"user","maxWeightSensitiveContent":0}],"permissions":[],"maxWeightSensitiveContent":0,"profileImageUrl":null,"profileBannerUrl":null,"createdAt":"2024-05-06T07:08:09.000Z","updatedAt":"2025-06-07T08:09:10.000Z"},"meta":null,"links":null}"#;
-const NO_LIST: &str = r#"{"data":[],"meta":null,"links":null}"#;
+const NO_LIST: &str = "[]";
 
 /// How the scripted server behaves, changed by a scenario.
 #[derive(Debug, Default)]
@@ -131,7 +131,7 @@ const BOOK_B: &str = "123e4567-e89b-12d3-a456-426614174002";
 
 fn book_body(book: &str) -> String {
     format!(
-        r#"{{"data":{{"id":"{book}","title":"T","description":null,"cover":null,"coverMetadata":null,"type":"manga","publication":2000,"totalChapters":1,"createdAt":"2024-05-06T07:08:09.000Z","updatedAt":"2025-06-07T08:09:10.000Z","authors":[],"tags":[],"sensitiveContent":[]}},"meta":null,"links":null}}"#
+        r#"{{"id":"{book}","title":"T","description":null,"cover":null,"coverMetadata":null,"type":"manga","publication":2000,"totalChapters":1,"createdAt":"2024-05-06T07:08:09.000Z","updatedAt":"2025-06-07T08:09:10.000Z","authors":[],"tags":[],"sensitiveContent":[]}}"#
     )
 }
 

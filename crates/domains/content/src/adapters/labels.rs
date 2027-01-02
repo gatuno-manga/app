@@ -3,8 +3,7 @@
 //!
 //! Read from `gatuno-manga/api` at `1bddf0d48a1db8288c8bfcd128ac03ac799d8cee`
 //! (`books/infrastructure/http/controllers/{tags,authors}.controller.ts`): both routes answer
-//! an array of entities (`id`, `name`, and fields this crate ignores), which
-//! `DataEnvelopeInterceptor` wraps as `{"data": [...], "meta": null, "links": null}`. The
+//! a bare array of entities (`id`, `name`, and fields this crate ignores), with no envelope. The
 //! server filters the lists by the sensitive-content weight of the signed-in user, so the copy
 //! stored is the one for the session that fetched it. A guest may read both.
 
@@ -17,6 +16,7 @@ use gatuno_store::rusqlite;
 use gatuno_store::{Database, HasErrorCode, ReadError, Source, read_through};
 use serde::Deserialize;
 
+use super::body::value_in;
 use super::owner::{OwnedRows, Shelf};
 use crate::domain::{CacheError, ContentError, LabelRepository, Loaded, Named, Origin, PortFuture};
 
@@ -48,11 +48,6 @@ impl List {
             Self::Authors => "authors",
         }
     }
-}
-
-#[derive(Deserialize)]
-struct Envelope {
-    data: Vec<Entry>,
 }
 
 #[derive(Deserialize)]
@@ -92,10 +87,8 @@ impl ServerLabels {
 
     async fn fetch(&self, list: List) -> Result<Vec<Named>, Failure> {
         let reply = self.http.get(list.route()).send().await.map_err(Failure)?;
-        let envelope: Envelope =
-            serde_json::from_slice(reply.body()).map_err(|_| Failure(HttpError::Malformed))?;
-        Ok(envelope
-            .data
+        let entries: Vec<Entry> = value_in(reply.body()).ok_or(Failure(HttpError::Malformed))?;
+        Ok(entries
             .into_iter()
             .map(|entry| Named {
                 identifier: entry.identifier,

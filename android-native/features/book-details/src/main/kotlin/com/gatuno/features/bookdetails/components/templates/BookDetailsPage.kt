@@ -17,13 +17,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.traversalIndex
+import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ImageResource
+import com.gatuno.core.ffi.ReturnTarget
 import com.gatuno.core.ids.BookId
+import com.gatuno.core.ids.ChapterId
 import com.gatuno.designsystem.book.LocalCoverTransitions
 import com.gatuno.designsystem.components.molecules.BannerVisibility
 import com.gatuno.designsystem.components.molecules.ErrorView
@@ -37,8 +41,12 @@ import com.gatuno.designsystem.window.currentWindowClass
 import com.gatuno.featureapi.window.StatusBarBackground
 import com.gatuno.features.bookdetails.BookDetailsActions
 import com.gatuno.features.bookdetails.BookDetailsCommand
+import com.gatuno.features.bookdetails.DownloadsShown
 import com.gatuno.features.bookdetails.PageContent
 import com.gatuno.features.bookdetails.PageNearTheEnd
+import com.gatuno.features.bookdetails.components.organisms.ChapterOptions
+import com.gatuno.features.bookdetails.components.organisms.ChapterOptionsChoices
+import com.gatuno.features.bookdetails.components.organisms.DownloadNotices
 import com.gatuno.features.bookdetails.coverImage
 import com.gatuno.features.bookdetails.message
 import com.gatuno.features.bookdetails.rememberPageScroll
@@ -46,22 +54,27 @@ import com.gatuno.designsystem.R as DesignR
 
 /**
  * `App/Template/Livro/Detalhe`: the top bar over the book, or over the view that says why there is none.
- * On a phone the page goes under the bar and the status bar, up to the title of the book.
+ * On a phone the page goes under the bar and the status bar, up to the title of the book. [options] is
+ * the chapter whose options are open.
  */
 @Composable
 internal fun BookDetailsPage(
     content: PageContent,
+    downloads: DownloadsShown,
+    options: ChapterId?,
     actions: BookDetailsActions,
     modifier: Modifier = Modifier,
 ) {
     val room = rememberPageRoom()
+    val details = (content as? PageContent.Book)?.details
     Surface(modifier.fillMaxSize().then(room.follow), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))) {
             Box(Modifier.weight(1f)) {
                 when (content) {
-                    is PageContent.Book -> BookPage(content, room, actions)
+                    is PageContent.Book -> BookPage(content, downloads, room, actions)
                     is PageContent.Missing -> MissingBook(content, room, actions)
                 }
+                Notices(content, downloads, room, actions)
             }
             val offline = (content as? PageContent.Book)?.offline ?: BannerVisibility.Hidden
             // Over the gesture area beside the rail; the bottom bar takes it on a phone.
@@ -69,11 +82,38 @@ internal fun BookDetailsPage(
             OfflineBanner(offline, Modifier.padding(bottom = inset))
         }
     }
+    if (options != null) ChapterOptions(options, details, downloads, choicesOf(options, actions))
+}
+
+private fun choicesOf(
+    chapter: ChapterId,
+    actions: BookDetailsActions,
+) = ChapterOptionsChoices(
+    act = { actions.send(BookDetailsCommand.Act(chapter, it)) },
+    close = { actions.options(null) },
+)
+
+/** Over the end of the page, and over the gesture area, which the banner takes when it shows. */
+@Composable
+private fun BoxScope.Notices(
+    content: PageContent,
+    downloads: DownloadsShown,
+    room: PageRoom,
+    actions: BookDetailsActions,
+) {
+    val banner = (content as? PageContent.Book)?.offline == BannerVisibility.Visible
+    DownloadNotices(
+        downloads = downloads,
+        onSignIn = { actions.open(Destination.SignIn(ReturnTarget.BookDetails(content.bookId))) },
+        onShow = { actions.send(BookDetailsCommand.NoticeTold) },
+        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (banner) NoRoom else room.bottom()),
+    )
 }
 
 @Composable
 private fun BoxScope.BookPage(
     content: PageContent.Book,
+    downloads: DownloadsShown,
     room: PageRoom,
     actions: BookDetailsActions,
 ) {
@@ -82,7 +122,7 @@ private fun BoxScope.BookPage(
     val cover = coverOf(content)
     var picture by remember(cover) { mutableStateOf(false) }
     PageNearTheEnd(scroll.list, content.details) { actions.send(BookDetailsCommand.More) }
-    BookBody(BookPlace(content, cover, window, scroll), room, actions, onPicture = { picture = it })
+    BookBody(BookPlace(content, cover, window, scroll, downloads), room, actions, onPicture = { picture = it })
     val ground =
         when {
             scroll.atTitle || window != WindowClass.Compact -> TopBarGround.Page

@@ -19,6 +19,7 @@ private val Ink = SolidColor(Color.Black)
 private fun lucide(
     name: String,
     vararg paths: String,
+    stroke: Float = STROKE,
 ): ImageVector =
     ImageVector
         .Builder(name, 24.dp, 24.dp, VIEWPORT, VIEWPORT)
@@ -27,7 +28,7 @@ private fun lucide(
                 addPath(
                     pathData = addPathNodes(it),
                     stroke = Ink,
-                    strokeLineWidth = STROKE,
+                    strokeLineWidth = stroke,
                     strokeLineCap = StrokeCap.Round,
                     strokeLineJoin = StrokeJoin.Round,
                 )
@@ -366,4 +367,40 @@ object ChapterIcons {
 
     /** Lucide `arrow-up-down`, the order of the list. */
     val Order: ImageVector = lucide("ArrowUpDown", "m21 16-4 4-4-4", "M17 20V4", "m3 8 4-4 4 4", "M7 4v16")
+}
+
+/** Lucide `pause` and `play` (ISC) at 10 dp in a ring, with a stroke of 1.5 dp there. */
+private const val RING_STROKE = 3.6f
+
+/** The Lucide glyphs (ISC) of the download of a chapter: one for each state. */
+object DownloadIcons {
+    val Download: ImageVector get() = DownloadIcon
+    val WaitingForConnection: ImageVector get() = CloudOffIcon
+    val Failed: ImageVector get() = AlertCircleIcon
+    val Done: ImageVector get() = CheckIcon
+
+    /** Lucide `clock`. */
+    val Queued: ImageVector = lucide("Clock", "M22 12a10 10 0 1 1-20 0a10 10 0 0 1 20 0z", "M12 6v6l4 2")
+
+    /** Lucide `wifi`. */
+    val WaitingForNetwork: ImageVector =
+        lucide(
+            "Wifi",
+            "M12 20h.01",
+            "M2 8.82a15 15 0 0 1 20 0",
+            "M5 12.859a10 10 0 0 1 14 0",
+            "M8.5 16.429a5 5 0 0 1 7 0",
+        )
+
+    /** Lucide `pause`, in a ring. */
+    val Pause: ImageVector =
+        lucide(
+            "Pause",
+            "M15 4h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z",
+            "M7 4h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z",
+            stroke = RING_STROKE,
+        )
+
+    /** Lucide `play`, in a ring. */
+    val Resume: ImageVector = lucide("Play", "m6 3 14 9-14 9V3z", stroke = RING_STROKE)
 }

@@ -112,8 +112,7 @@ impl Device {
     }
 
     async fn opens(&self, body: &Value) -> Manifest {
-        self.answers(taken(&json!({"data": body, "meta": null, "links": null})))
-            .await;
+        self.answers(taken(body)).await;
         let opened = self.content.chapter_manifest(&one()).await;
         opened.expect("manifest").value
     }
@@ -248,7 +247,7 @@ fn a_ready_answer_with_no_page_has_no_page() {
 
 async fn is_malformed(kind: &'static str) {
     let device = Device::new().await;
-    let body = json!({"data": bare(kind, Some("ready"))});
+    let body = bare(kind, Some("ready"));
     device.answers(taken(&body)).await;
     let refused = device.content.chapter_manifest(&one()).await.err();
     let malformed = ContentError::Failed(ErrorCode::ServerError);
@@ -327,7 +326,7 @@ fn an_answer_with_no_content_does_not_replace_a_stored_manifest_that_has_some() 
 fn the_attempt_of_a_download_gets_no_content_and_keeps_the_stored_manifest() {
     block_on(async {
         let device = Device::that_read("image").await;
-        let body = json!({"data": bare("image", Some("process"))});
+        let body = bare("image", Some("process"));
         device.answers(taken(&body)).await;
         let fetched = device.content.fetch_chapter_manifest(&one(), WAIT).await;
         let content = fetched.expect("answer").content;

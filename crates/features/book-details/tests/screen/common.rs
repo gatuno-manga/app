@@ -234,9 +234,8 @@ impl Rig {
     pub async fn classifies(&self, classes: Value) {
         let mut book = book_json();
         book["sensitiveContent"] = classes;
-        let body = json!({"data": book, "meta": null, "links": null});
         let first = Mock::given(method("GET")).and(path(format!("/books/{AKIRA}")));
-        let first = first.respond_with(answer(&body)).with_priority(1);
+        let first = first.respond_with(answer(&book)).with_priority(1);
         mount(&self.api, first).await;
     }
 
@@ -292,10 +291,10 @@ fn item_read((number, read): (u32, &Option<bool>)) -> Value {
 pub async fn serve_manifest(api: &HttpMock, number: u32, next: Option<u32>) {
     let target = chapter(number);
     let following = next.map(|each| chapter(each).as_str().to_owned());
-    let body = json!({"data": {"id": target.as_str(), "bookId": AKIRA,
-        "title": format!("Chapter {number}"), "index": number, "languageCode": "pt-BR",
+    let body = json!({"id": target.as_str(), "bookId": AKIRA,
+        "title": format!("Chapter {number}"), "index": format!("{number}.00000"), "languageCode": "pt-BR",
         "contentType": "text", "content": "# Hi", "contentFormat": "markdown",
-        "scrapingStatus": "ready", "next": following}, "meta": null, "links": null});
+        "scrapingStatus": "ready", "next": following});
     serve(api, &format!("/chapters/{target}"), answer(&body)).await;
 }
 
@@ -465,9 +464,8 @@ async fn serve_chapters(api: &HttpMock, setup: Setup) {
 }
 
 async fn serve_book(api: &HttpMock) {
-    let body = json!({"data": book_json(), "meta": null, "links": null});
     let route = format!("/books/{AKIRA}");
-    serve(api, &route, ResponseTemplate::new(200).set_body_json(&body)).await;
+    serve(api, &route, answer(&book_json())).await;
 }
 
 /// A chapter of the list, as `BookChapterCursorItemDto` has it.

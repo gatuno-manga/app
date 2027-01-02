@@ -100,11 +100,10 @@ pub async fn serve_lists(api: &HttpMock, latest: &[Value], recent: &[Value]) {
 /// Mounts the details of `book`.
 pub async fn serve_details(api: &HttpMock, book: &Value) {
     let text = book["id"].as_str().expect("id").to_owned();
-    let body = json!({"data": book, "meta": null, "links": null});
     mount(
         api,
         &format!("/books/{text}"),
-        ResponseTemplate::new(200).set_body_json(body),
+        ResponseTemplate::new(200).set_body_json(book),
     )
     .await;
 }
