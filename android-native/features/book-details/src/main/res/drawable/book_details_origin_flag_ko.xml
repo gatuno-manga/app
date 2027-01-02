@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Core/Atom/Livro/Capa origin flag, language ko: 28 x 20 dp, the corners are clipped where it is drawn.
+     Drawn for this app from the official proportions of the flag. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp"
+    android:height="20dp"
+    android:viewportWidth="28"
+    android:viewportHeight="20">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M0,0h28v20h-28z" />
+    <path
+        android:fillColor="#FFCD2E3A"
+        android:pathData="M9,10a5,5 0 1,0 10,0a5,5 0 1,0 -10,0z" />
+    <path
+        android:fillColor="#FF0047A0"
+        android:pathData="M9.84,7.23A2.5,2.5 0 0,0 14,10A2.5,2.5 0 0,1 18.16,12.77A5,5 0 0,1 9.84,7.23z" />
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M6.37,7.92L9.15,3.76L8.45,3.3L5.68,7.46zM5.33,7.23L8.11,3.07L7.41,2.6L4.64,6.76zM4.29,6.53L7.07,2.37L6.37,1.91L3.6,6.07zM9.15,16.24L6.37,12.08L5.68,12.54L8.45,16.7zM8.11,16.93L6.84,15.03L6.14,15.49L7.41,17.4zM6.6,14.68L5.33,12.77L4.64,13.24L5.91,15.14zM7.07,17.63L4.29,13.47L3.6,13.93L6.37,18.09zM18.85,3.76L20.12,5.67L20.82,5.2L19.55,3.3zM20.36,6.01L21.63,7.92L22.32,7.46L21.05,5.55zM19.89,3.07L22.67,7.23L23.36,6.76L20.59,2.6zM20.93,2.37L22.2,4.28L22.9,3.82L21.63,1.91zM22.44,4.63L23.71,6.53L24.4,6.07L23.13,4.16zM21.63,12.08L20.36,13.99L21.05,14.45L22.32,12.54zM20.12,14.33L18.85,16.24L19.55,16.7L20.82,14.8zM22.67,12.77L21.4,14.68L22.09,15.14L23.36,13.24zM21.16,15.03L19.89,16.93L20.59,17.4L21.86,15.49zM23.71,13.47L22.44,15.37L23.13,15.84L24.4,13.93zM22.2,15.72L20.93,17.63L21.63,18.09L22.9,16.18z" />
+</vector>
