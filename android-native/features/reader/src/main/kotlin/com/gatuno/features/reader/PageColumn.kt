@@ -47,7 +47,8 @@ private const val SCREENS_AROUND = 2
 /**
  * The chapter as one column of pages, in pixels, for a screen [viewport] tall and pages
  * [width] wide. It is pure: every question of where something is, and of which page that is, is
- * answered from it.
+ * answered from it. Under the last page is a [tail] of that height, the credits: it can be scrolled
+ * to and is no page, so [total] and the pages do not count it.
  */
 internal class PageColumn(
     shapes: List<PageShape>,
@@ -84,9 +85,16 @@ internal class PageColumn(
         }
     }
 
+    /** The height of what is under the last page; 0 with nothing there. */
+    var tail = 0
+        private set
+
+    /** This column with a tail [height] pixels tall, which is given once, as it is built. */
+    fun over(height: Int): PageColumn = apply { tail = height }
+
     val pages: Int get() = tops.size - 1
     val total: Int get() = tops.last()
-    val maxScroll: Int get() = maxOf(0, total - viewport)
+    val maxScroll: Int get() = maxOf(0, total + tail - viewport)
 
     fun top(page: Int): Int = tops[page.coerceIn(0, pages - 1)]
 
@@ -99,15 +107,23 @@ internal class PageColumn(
         return (if (found >= 0) found else -found - 2).coerceIn(0, pages - 1)
     }
 
+    /** A point in the tail is a spot of the page after the last one, which does not scale with them. */
     fun spotAt(y: Int): Spot {
+        if (tail > 0 && y >= total) return Spot(pages, (y - total).toFloat() / tail)
         val page = pageAt(y)
         return Spot(page, (y - top(page)).toFloat() / height(page))
     }
 
-    fun yOf(spot: Spot): Int = top(spot.page) + (spot.fraction * height(spot.page)).roundToInt()
+    fun yOf(spot: Spot): Int =
+        if (spot.page >= pages) {
+            total + (spot.fraction * tail).roundToInt()
+        } else {
+            top(spot.page) + (spot.fraction * height(spot.page)).roundToInt()
+        }
 
-    /** The index of the part at [scroll], and how far into it that is. */
+    /** The index of the part at [scroll], and how far into it that is; the tail is after the parts. */
     fun position(scroll: Int): Pair<Int, Int> {
+        if (tail > 0 && scroll >= total) return parts.size to scroll - total
         var low = 0
         var high = parts.lastIndex
         while (low < high) {
@@ -121,7 +137,7 @@ internal class PageColumn(
     fun scrollOf(
         index: Int,
         offset: Int,
-    ): Int = parts[index.coerceIn(0, parts.lastIndex)].top + offset
+    ): Int = (if (index >= parts.size) total else parts[index.coerceAtLeast(0)].top) + offset
 }
 
 /** Whether the end of the last page is on the screen when it is scrolled to [scroll]. */

@@ -23,4 +23,12 @@
     <string name="reader_reading_hide_controls">Hide controls</string>
     <string name="reader_reading_progress">Reading progress: %1$d%%</string>
     <string name="reader_load_page_failed">Page %1$d could not be loaded.</string>
+    <string name="reader_credits_title">Translation</string>
+    <plurals name="reader_credits_heading">
+        <item quantity="one">Translation: %1$d group</item>
+        <item quantity="other">Translation: %1$d groups</item>
+    </plurals>
+    <string name="reader_credits_link">%1$s, opens outside the app</string>
+    <string name="reader_reading_resumed">Picking up where you left off</string>
+    <string name="reader_reading_go_to_start">Go to the start</string>
 </resources>

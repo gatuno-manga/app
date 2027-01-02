@@ -12,6 +12,8 @@ internal data class Kept(
     val atTop: Boolean = true,
     val spot: Spot = Spot(start, 0f),
     val panCentre: Float = CENTRE,
+    /** The height of the credits under the pages, so that a screen built again can be in them. */
+    val tail: Int = 0,
 )
 
 /** Saves an [ImageReaderState] as its [Kept]. */
@@ -22,7 +24,16 @@ internal fun readerStateSaver(zoom: ImageZoom): Saver<ImageReaderState, Any> =
     )
 
 private fun saved(kept: Kept): List<Any> =
-    listOf(kept.start, kept.reported, kept.moved, kept.atTop, kept.spot.page, kept.spot.fraction, kept.panCentre)
+    listOf(
+        kept.start,
+        kept.reported,
+        kept.moved,
+        kept.atTop,
+        kept.spot.page,
+        kept.spot.fraction,
+        kept.tail,
+        kept.panCentre,
+    )
 
 private fun keptOf(values: List<Any>): Kept {
     val (start, reported, moved) = values
@@ -34,10 +45,12 @@ private fun keptOf(values: List<Any>): Kept {
         atTop = atTop as Boolean,
         spot = Spot(page as Int, fraction as Float),
         panCentre = values.last() as Float,
+        tail = values[TAIL_AT] as Int,
     )
 }
 
 private const val PLACE_FROM = 3
+private const val TAIL_AT = 6
 
 /** The scroll of [next] that puts a screen built again where it was, in a chapter that opened at [start]. */
 internal fun Kept.scrollIn(

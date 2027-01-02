@@ -148,13 +148,11 @@ Differences from the frames, by the decisions of 2027-01-02: the "Padrão" swatc
 
 Built as `ReaderOverlay` of the `reader` module from the frames of #472: top bar (`3178:7606` page), pill and bottom bar with icon over label, the same bars over every content type. Hidden on open; a single tap of the content toggles them, confirmed after the double-tap timeout where the content takes double taps. A neighbour not downloaded reads "Não baixado".
 
-The text reader (#478) adds the one settings button in the middle of the bottom bar, and the percentage and the progress line of a text chapter in the top bar, which has no pill. Not built here: the sync indicator of the top bar (#596), and the end panel (#957). With its bars hidden the reader hides the system bars too (#584).
+The text reader (#478) adds the one settings button in the middle of the bottom bar, and the percentage and the progress line of a text chapter in the top bar, which has no pill. Not built here: and the sync indicator of the top bar (#596). With its bars hidden the reader hides the system bars too (#584).
 
 ## Text reader (issue #478)
 
 `TextReader` of the `reader` module, from `App/Organism/Leitor/Texto do capítulo` (`3181:107271`), `App/Template/Leitor/Texto` (`3182:7798`) and `Core/Atom/Leitor/Régua de leitura` (`878:126`). The column is 680 dp wide at most, or the line width chosen, with 24 dp beside it and 20 dp between blocks. With the serif the title and the headings keep the title family; another font draws them too, as the dyslexia frame does. The title and the headings keep their size at every text size, as the frames do. The ruler covers the page outside the band with the reader background at 72% and starts in the middle.
-
-Not built: the "Continuando de onde você parou" message with "Ir ao início" of the frames, which no acceptance criterion of #478 names.
 
 ## Image page list (issue #584)
 
@@ -162,4 +160,10 @@ Built as `ImageReader` of the `reader` module inside the frame: one vertical lis
 
 While the bars of the reader are hidden the system bars are hidden too, as the immersive frames draw it; a swipe from the edge shows them for a moment. This holds for every content type.
 
-Not built here: the end panel (#956) and the sync indicator.
+Not built here: the sync indicator.
+
+## Credits and the resume message (issues #957 and #1020)
+
+Of `App/Organism/Leitor/Fim do capítulo` (`3177:7431`) the reader draws the groups only: the label "Tradução" and one `App/Atom/Leitor/Grupo de tradução` (`3177:7316`) per group, a pill in a 48 dp target, with the link icon when it opens an address. The heading "Fim do capítulo", the chapter title and the buttons to the next chapter and to the book of the frames are not built. It is under the last page or block, as wide as the screen allows up to 512 dp whatever the zoom, and no part of the chapter: the page count, the percentage and the end of a text do not see it. With no group there is nothing.
+
+"Continuando de onde você parou" with "Ir ao início" is the lilac notice (`Notices` of `:design-system`, now with an action), over the bottom bar, or over the navigation inset while the bars are hidden. It shows once, when a chapter opened with no page is past its start, and leaves by itself after the long time of Android for a message with an action.

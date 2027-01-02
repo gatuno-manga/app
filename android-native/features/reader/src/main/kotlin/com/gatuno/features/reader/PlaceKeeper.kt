@@ -150,19 +150,21 @@ internal class PlaceKeeper(
         whole()
     }
 
+    /** The user asked for the start of the chapter: that is a move, told as a scroll is. */
+    suspend fun toStart() {
+        // A text that was not placed yet is first: the move would pass for where it was put.
+        place()
+        scroll?.ticker?.cancel()
+        scroll = null
+        list.scrollToItem(0)
+        view.anchor.value = Anchor(Hold.Start, TextSpot.TOP)
+        screen.report(Moved.Scrolled)
+    }
+
     /** The screen goes while a scroll runs: what it came to is told now or never. */
     fun leave() {
         scroll?.let(::end)
     }
-
-    private fun relaid(
-        before: Sample?,
-        now: Sample,
-    ): Boolean =
-        before == null ||
-            before.look != now.look ||
-            before.viewport != now.viewport ||
-            now.sizes.any { (index, size) -> before.sizes[index]?.let { it != size } == true }
 
     private fun CoroutineScope.begin(): Scroll {
         // A scroll before the text was placed: where it began is where the chapter was put.
@@ -210,3 +212,12 @@ internal class PlaceKeeper(
         screen.report(Moved.Placed)
     }
 }
+
+private fun relaid(
+    before: Sample?,
+    now: Sample,
+): Boolean =
+    before == null ||
+        before.look != now.look ||
+        before.viewport != now.viewport ||
+        now.sizes.any { (index, size) -> before.sizes[index]?.let { it != size } == true }
