@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use gatuno_core::ErrorCode;
+use gatuno_home::application::Screen;
 use gatuno_home::domain::{SectionError, State, Status, Visibility};
 use gatuno_http::Reachability;
 use gatuno_preferences::SensitiveContent;
@@ -267,4 +268,76 @@ async fn throttled_lists_case() {
 #[test]
 fn throttled_lists_show_the_saved_books_and_say_why() {
     run(throttled_lists_case());
+}
+
+/// A device that has seen the lists, restarted with a server that answers `status` to them.
+async fn restarted_refused(status: u16) -> (HttpMock, Rig) {
+    let first = server().await;
+    serve_lists(&first, &safe(1, 3), &safe(4, 6)).await;
+    let kept = Kept::new(SensitiveContent::Shown);
+    let before = Rig::over(&first.uri(), &kept);
+    settled(&before.home.open()).await;
+    let api = server().await;
+    mount(&api, "/books", ResponseTemplate::new(status)).await;
+    let rig = Rig::over(&api.uri(), &kept);
+    (api, rig)
+}
+
+#[test]
+fn a_server_error_after_a_restart_shows_the_saved_books_and_says_why() {
+    run(server_error_with_saved_books_case());
+}
+
+async fn server_error_with_saved_books_case() {
+    let (api, rig) = restarted_refused(500).await;
+    let screen = rig.home.open();
+    let state = settled(&screen).await;
+    assert_eq!(state.status, Status::Ready);
+    let failed = Some(SectionError::Failed(ErrorCode::ServerError));
+    let sections = [&state.latest_updates, &state.recently_added];
+    assert_eq!(sections.map(|section| section.error), [failed, failed]);
+    assert_saved_books_show(&state);
+    assert_retry_renews(&api, &screen).await;
+}
+
+/// The server works again: Retry brings its books.
+async fn assert_retry_renews(api: &HttpMock, screen: &Screen) {
+    api.reset().await.expect("reset");
+    serve_lists(api, &safe(7, 9), &safe(10, 12)).await;
+    screen.retry();
+    let renewed = until(screen, |state| state.latest_updates.error.is_none()).await;
+    assert_eq!(titles(&renewed.latest_updates), numbered(7, 9));
+}
+
+fn assert_saved_books_show(state: &State) {
+    let shown = [
+        &state.latest_updates,
+        &state.recently_added,
+        &state.featured,
+    ];
+    assert_eq!(
+        shown.map(|section| section.visibility),
+        [Visibility::Shown; 3]
+    );
+    let mut latest = titles(&state.latest_updates);
+    latest.sort();
+    assert_eq!(latest, numbered(1, 6));
+}
+
+#[test]
+fn a_refusal_about_what_was_asked_shows_no_saved_book() {
+    run(refusals_case());
+}
+
+async fn refusals_case() {
+    for (status, code) in [
+        (401, ErrorCode::Unauthorized),
+        (403, ErrorCode::NoAccess),
+        (404, ErrorCode::NotFound),
+    ] {
+        let (_api, rig) = restarted_refused(status).await;
+        let state = settled(&rig.home.open()).await;
+        assert_eq!(state.status, Status::Failed(code), "{status}");
+        assert!(state.latest_updates.books.is_empty(), "{status}");
+    }
 }

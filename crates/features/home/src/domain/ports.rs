@@ -46,6 +46,10 @@ pub trait Library: Send + Sync + fmt::Debug {
         ask: Ask,
     ) -> PortFuture<'_, Result<Loaded<Vec<HomeBook>>, ContentError>>;
 
+    /// The saved books that [`Library::books`] would list in `sort` order, under the same rule.
+    /// It asks the server nothing.
+    fn saved_list(&self, sort: Sort) -> PortFuture<'_, Vec<HomeBook>>;
+
     /// The books of `ids` that are saved on this device, in that order, exempt from the
     /// sensitive-content rule. It asks the server nothing.
     fn saved<'port>(&'port self, ids: &'port [BookId]) -> PortFuture<'port, Vec<HomeBook>>;
