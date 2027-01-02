@@ -135,11 +135,7 @@ pub(super) fn details(body: &[u8]) -> Option<Book> {
 /// The page of a list answer to `query`. `None` when the body is not one.
 pub(super) fn page(body: &[u8], query: &ListQuery) -> Option<BookPage> {
     let parsed: Listing = serde_json::from_slice(body).ok()?;
-    let books = parsed
-        .data
-        .into_iter()
-        .map(book)
-        .collect::<Option<Vec<_>>>()?;
+    let books = all(parsed.data)?;
     let counted = u32::try_from(books.len()).unwrap_or(u32::MAX);
     let meta = parsed.metadata;
     let total = meta
@@ -155,6 +151,16 @@ pub(super) fn page(body: &[u8], query: &ListQuery) -> Option<BookPage> {
         limit: query.effective_limit(),
         total_pages: last.unwrap_or_else(|| total.div_ceil(query.effective_limit())),
     })
+}
+
+/// The books of a list answer, whatever page it is. `None` when the body is not one.
+pub(super) fn listed(body: &[u8]) -> Option<Vec<Book>> {
+    let parsed: Listing = serde_json::from_slice(body).ok()?;
+    all(parsed.data)
+}
+
+fn all(data: Vec<BookWire>) -> Option<Vec<Book>> {
+    data.into_iter().map(book).collect()
 }
 
 fn book(wire: BookWire) -> Option<Book> {

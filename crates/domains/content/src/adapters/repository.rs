@@ -9,7 +9,7 @@ use gatuno_session::Session;
 use gatuno_store::{Database, HasErrorCode, Read, ReadError, Source, read_through};
 
 use super::cache::Cache;
-use super::request::list_target;
+use super::request::{ids_target, list_target};
 use super::wire;
 use crate::domain::{
     Book, BookPage, BookRepository, CacheError, ContentError, ListQuery, Loaded, Origin, PortFuture,
@@ -57,6 +57,16 @@ impl ServerBooks {
             .ok_or(Failure(HttpError::Malformed))
     }
 
+    /// The books of `ids` the server lets the user see, in the order of `ids`: it answers them in
+    /// an order of its own.
+    async fn fetch_by_ids(&self, ids: &[BookId]) -> Result<Vec<Book>, Failure> {
+        let target = ids_target(endpoint::BOOKS, ids);
+        let reply = self.http.get(&target).send().await.map_err(Failure)?;
+        let books = wire::listed(reply.body()).ok_or(Failure(HttpError::Malformed))?;
+        let found = |wanted: &BookId| books.iter().find(|book| book.book_id == *wanted).cloned();
+        Ok(ids.iter().filter_map(found).collect())
+    }
+
     async fn load_page(
         &self,
         query: &ListQuery,
@@ -71,6 +81,24 @@ impl ServerBooks {
                 || Ok(self.cache.page_for(&scope, query).unwrap_or(None)),
                 // A write that fails is logged by the cache; the page is still good.
                 |page| self.cache.store_page(&scope, page).or(Ok(())),
+            ),
+        )
+        .await;
+        loaded(read)
+    }
+
+    async fn load_by_ids(
+        &self,
+        ids: &[BookId],
+        ask: Ask,
+    ) -> Result<Loaded<Vec<Book>>, ContentError> {
+        let scope = self.cache.scope();
+        let read = read_through(
+            (&*self.http, ask),
+            || self.fetch_by_ids(ids),
+            (
+                || Ok(self.cache.books_for(&scope, ids).unwrap_or(None)),
+                |books| self.cache.store_listed(&scope, books).or(Ok(())),
             ),
         )
         .await;
@@ -101,6 +129,14 @@ impl BookRepository for ServerBooks {
         ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<BookPage>, ContentError>> {
         Box::pin(self.load_page(query, ask))
+    }
+
+    fn by_ids<'port>(
+        &'port self,
+        ids: &'port [BookId],
+        ask: Ask,
+    ) -> PortFuture<'port, Result<Loaded<Vec<Book>>, ContentError>> {
+        Box::pin(self.load_by_ids(ids, ask))
     }
 
     fn details<'port>(

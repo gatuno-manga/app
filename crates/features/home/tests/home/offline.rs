@@ -10,8 +10,8 @@ use gatuno_testkit::wiremock::ResponseTemplate;
 use gatuno_testkit::{HttpMock, RefusedPort, SilentPort};
 
 use super::common::{
-    ADA, Kept, Rig, book_json, list_requests, mount, numbered, run, safe, serve_details,
-    serve_lists, server, settled, titles, until,
+    ADA, Kept, Rig, book_json, list_requests, mount, named, numbered, row_requests, run, safe,
+    serve_by_ids, serve_details, serve_lists, server, settled, titles, until,
 };
 
 /// A device that has seen the lists, restarted with a server that does not answer.
@@ -46,7 +46,8 @@ fn a_continue_reading_book_that_is_not_saved_is_left_out_offline() {
     run(a_continue_reading_book_that_is_not_saved_is_left_out_offline_case());
 }
 
-async fn a_continue_reading_book_that_is_not_saved_is_left_out_offline_case() {
+/// ADA reads the books 1 and 8 and the device has the first; then it starts with no server.
+async fn reading_offline() -> (Rig, RefusedPort) {
     let api = server().await;
     serve_lists(&api, &safe(1, 3), &safe(1, 3)).await;
     let kept = Kept::new(SensitiveContent::Shown);
@@ -59,9 +60,30 @@ async fn a_continue_reading_book_that_is_not_saved_is_left_out_offline_case() {
     let port = RefusedPort::bind().expect("port");
     let rig = Rig::over(&port.uri(), &kept);
     rig.sign_in(ADA);
+    (rig, port)
+}
+
+async fn a_continue_reading_book_that_is_not_saved_is_left_out_offline_case() {
+    let (rig, port) = reading_offline().await;
     let state = settled(&rig.home.open()).await;
-    assert_eq!(titles(&state.continue_reading), ["Book 1"]);
-    assert_eq!(state.continue_reading.visibility, Visibility::Shown);
+    let section = &state.continue_reading;
+    assert_eq!((titles(section), section.error), (named(&[1]), None));
+    assert_eq!(section.visibility, Visibility::Shown);
+    comes_back(&rig, port).await;
+}
+
+/// The server answers again: the row is asked for once and is whole.
+async fn comes_back(rig: &Rig, port: RefusedPort) {
+    let screen = rig.home.open();
+    settled(&screen).await;
+    rig.http.set_reachability(Reachability::Unreachable);
+    let back = server_back(port).await;
+    serve_by_ids(&back, &[book_json(8, &[]), book_json(1, &[])]).await;
+    rig.http.set_reachability(Reachability::Reachable);
+    let whole = |state: &State| state.continue_reading.books.len() == 2;
+    let state = until(&screen, whole).await;
+    assert_eq!(titles(&state.continue_reading), named(&[8, 1]));
+    assert_eq!(row_requests(&back).await.len(), 1);
 }
 
 /// A fresh device whose server does not answer, and the port it will answer on.
