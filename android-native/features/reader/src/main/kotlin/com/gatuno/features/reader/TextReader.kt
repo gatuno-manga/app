@@ -37,6 +37,7 @@ import com.gatuno.core.ffi.ReaderBody
 import com.gatuno.core.ffi.ReaderChapter
 import com.gatuno.core.ffi.ReaderPageException
 import com.gatuno.core.ids.ImageSource
+import com.gatuno.designsystem.book.chapterNumberText
 import com.gatuno.designsystem.components.atoms.FlowImageSlot
 import com.gatuno.designsystem.components.molecules.DocumentPlaceholderView
 import com.gatuno.designsystem.components.molecules.reading.ReadingValues
@@ -143,7 +144,7 @@ private fun TextColumn(
     KeepPlace(view, drawing, images)
     val title =
         chapter.title?.takeIf { it.isNotBlank() }
-            ?: stringResource(R.string.reader_reading_chapter_number, chapter.number)
+            ?: stringResource(R.string.reader_reading_chapter_number, chapterNumberText(chapter.number))
     Pieces(title, view, drawing, images)
 }
 

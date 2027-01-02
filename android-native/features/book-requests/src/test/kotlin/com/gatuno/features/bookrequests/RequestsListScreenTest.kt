@@ -101,7 +101,7 @@ class RequestsListScreenTest {
         show(listOfRequests(rejected))
 
         rule.onNodeWithText("Rejeitado").assertExists()
-        rule.onNodeWithText("Solicitado em 12 de nov. de 2026").assertIsDisplayed()
+        rule.onNodeWithText("Pedido em 12 de nov. de 2026").assertIsDisplayed()
     }
 
     @Test
