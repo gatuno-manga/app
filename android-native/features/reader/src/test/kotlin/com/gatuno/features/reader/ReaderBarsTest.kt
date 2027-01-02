@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -35,6 +36,7 @@ import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.testing.stringRes
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -64,6 +66,7 @@ class ReaderBarsTest {
                 onPrevious = { sent += "previous" },
                 onNext = { sent += "next" },
                 onPageVisible = { sent += "page $it" },
+                onOpenSettings = { sent += "settings" },
             )
         rule.setContent {
             GatunoTheme(ThemeChoice.Light, false) {
@@ -207,14 +210,53 @@ class ReaderBarsTest {
         assertEquals(listOf("page 18"), sent)
     }
 
+    private val settings get() = stringRes(R.string.reader_reading_settings_action)
+
     @Test
-    fun a_text_chapter_with_pages_has_the_pill_and_no_progress_line() {
+    fun a_text_chapter_says_how_much_was_read_before_its_title_and_has_the_line_and_no_pill() {
         state = ReaderState.Loaded(between(ReaderContentType.TEXT))
         show()
         tap()
 
-        rule.onNodeWithText(pill).assertIsDisplayed()
-        rule.onNodeWithContentDescription(line).assertDoesNotExist()
+        rule
+            .onNodeWithText(stringRes(R.string.reader_reading_chapter_percent).format(63, "Chapter 1"))
+            .assertIsDisplayed()
+        rule.onNodeWithContentDescription(line).assertIsDisplayed()
+        rule.onNodeWithText(pill).assertDoesNotExist()
+    }
+
+    @Test
+    fun a_text_chapter_has_one_settings_button_in_the_bottom_bar() {
+        state = ReaderState.Loaded(between(ReaderContentType.TEXT))
+        show()
+        tap()
+
+        rule
+            .onNodeWithContentDescription(settings)
+            .assertIsEnabled()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        rule.waitForIdle()
+
+        assertEquals(listOf("settings"), sent)
+        val bar = rule.onNodeWithContentDescription(settings).getBoundsInRoot()
+        assertTrue("${bar.top}", bar.top > 400.dp)
+        assertTrue(bar.left > rule.onNodeWithContentDescription(previous).getBoundsInRoot().right)
+        assertTrue(bar.right < rule.onNodeWithContentDescription(next).getBoundsInRoot().left)
+    }
+
+    @Test
+    fun image_and_document_chapters_have_no_settings_button() {
+        show()
+        tap()
+        rule.onNodeWithContentDescription(settings).assertDoesNotExist()
+
+        state = ReaderState.Loaded(between(ReaderContentType.DOCUMENT, pages = 0, startPage = 0))
+        rule.waitForIdle()
+
+        rule.onNodeWithContentDescription(next).assertExists()
+        rule.onNodeWithContentDescription(settings).assertDoesNotExist()
     }
 
     @Test

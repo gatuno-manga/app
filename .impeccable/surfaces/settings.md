@@ -204,7 +204,7 @@ A number and its unit are joined by a no-break space ("34 capítulos", "1,2 GB")
 - The swatch grid is a single-choice group named "Tema"; each swatch is one node with its label and its selected state (`SET-A1`). Selection is the outline, the check disc and the state, not colour alone. A preview shows another theme's colours on purpose; its outline in `color/border` is decoration (1.2 to 1.6:1), the label names it.
 - Captions are not semantic nodes (`SET-A2`); the rows under them carry their own names. The current theme and the current host are part of the row name, so TalkBack reads "Aparência, Tema: Sistema".
 - The app lock row appears and goes with the state of #421; nothing else moves group, so the order a person learned stays.
-- A probe failure is the error of the field (announced as a live region, `SET-A4`), in `color/danger` with the red outline and the text: the pairs of `figma-contrast` (3.5:1 in Light). The busy button keeps its name. SnackBars are announced; none carries an action.
+- A probe failure is the error of the field (announced as a live region, `SET-A4`), in `color/text` with the red outline and a `color/danger` alert icon (#975). The busy button keeps its name. SnackBars are announced; none carries an action.
 - The dialog reads title, body, then Cancelar before "Trocar e apagar"; the destructive action is `color/danger` text on `color/context-menu-bg` (`SET-G1` pairs). Back and a tap outside cancel.
 - Descriptions are `color/text-secondary` on `color/app-background`: the pairs of `figma-contrast` (3.0:1 in Dracula, 3.6:1 in True-dark, 4.3:1 in Light).
 

@@ -121,7 +121,7 @@ The frames draw the Portuguese column, the longer of the two. At 342 dp the titl
 
 ### Accessibility
 - The title is a heading and the error is a live region (`WELC-G5`, `WELC-G6`); both are semantics, with no visual mark.
-- The error is the field's error text (`WELC-A3`), in `color/danger` on `color/app-background`: the pairs measured above apply (3.5:1 in Light with the v0.4.1 value; Light `color/danger` is `#e30000` since #387, 4.2:1). The red outline is not the only signal: the message says what failed.
+- The error is the field's error text (`WELC-A3`), in `color/text` behind a `color/danger` alert icon (#975; `color/danger` as text was 4.2:1 in Light). The red outline is not the only signal: the icon and the message say what failed.
 - Connecting: the disabled field is the component at 38% opacity, so the kept URL is below 3:1 by design; the busy state is announced by the button, which keeps its name.
 - Touch targets: the field and the button are 48 dp high.
 
