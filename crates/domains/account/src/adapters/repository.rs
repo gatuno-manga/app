@@ -194,6 +194,7 @@ mod tests {
         HttpError::Status {
             status,
             code: ErrorCode::Validation,
+            wait: None,
         }
     }
 

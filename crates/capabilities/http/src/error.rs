@@ -1,5 +1,7 @@
 //! What a request can fail with, and the error code each failure maps to.
 
+use std::time::Duration;
+
 use gatuno_core::ErrorCode;
 
 /// Why a request failed. [`HttpError::code`] is what crosses to the shell.
@@ -18,13 +20,17 @@ pub enum HttpError {
     /// The target or a header is not valid. Nothing was sent.
     #[error("invalid request")]
     InvalidRequest,
-    /// The server answered with a status outside 2xx.
+    /// The server answered with a status outside 2xx. A GraphQL answer of status 200 that the
+    /// throttler refused is a 429 here.
     #[error("status {status}")]
     Status {
         /// The HTTP status.
         status: u16,
         /// The code the status maps to.
         code: ErrorCode,
+        /// The wait a 429 asked for, `None` when it named none. It can be longer than a request
+        /// waits by itself, and is a day at most, so adding it to an instant cannot overflow.
+        wait: Option<Duration>,
     },
     /// The server could not be reached.
     #[error("offline")]
@@ -84,7 +90,7 @@ impl HttpError {
     }
 
     /// The failure for a status outside 2xx.
-    pub(crate) const fn from_status(status: u16) -> Self {
+    pub(crate) const fn from_status(status: u16, wait: Option<Duration>) -> Self {
         let code = match status {
             401 => ErrorCode::Unauthorized,
             404 => ErrorCode::NotFound,
@@ -92,7 +98,7 @@ impl HttpError {
             400..=499 => ErrorCode::Validation,
             _ => ErrorCode::ServerError,
         };
-        Self::Status { status, code }
+        Self::Status { status, code, wait }
     }
 }
 

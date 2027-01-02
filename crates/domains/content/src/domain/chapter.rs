@@ -166,11 +166,34 @@ pub struct Chapter {
     pub language_code: String,
     /// How its content is delivered.
     pub kind: ChapterKind,
-    /// The scraping status; `None` counts as ready.
+    /// Whether it can be opened; `None` counts as ready. It is the scraping status of the server,
+    /// except that a chapter whose content is known is ready while the server scrapes it again
+    /// (see [`Chapter::with_content`]).
     pub status: Option<ScrapingStatus>,
     /// The neighbours; `None` until a response of the chapter itself gave them, because a list
     /// item has none and an unknown neighbour is not the end of the book.
     pub neighbours: Option<Neighbours>,
+}
+
+impl Chapter {
+    /// The chapter, when its content is in the answer or stored on this device. The server sets
+    /// the status back to `process`, and to `error` when that fails, each time it scrapes a
+    /// chapter again, and keeps what it has until the new content is there. So such a chapter is
+    /// ready.
+    #[must_use]
+    pub fn with_content(self) -> Self {
+        let status = self.status.map(|_| ScrapingStatus::Ready);
+        Self { status, ..self }
+    }
+
+    /// Whether the status says there is nothing to open.
+    #[must_use]
+    pub const fn is_unfinished(&self) -> bool {
+        matches!(
+            self.status,
+            Some(ScrapingStatus::Processing | ScrapingStatus::Failed)
+        )
+    }
 }
 
 /// One page image of an image chapter.
@@ -208,8 +231,23 @@ pub enum ChapterContent {
         /// The text.
         content: String,
     },
-    /// The server has not finished the chapter: there is nothing to open yet.
+    /// The server has not finished the chapter and has no content of it: there is nothing to
+    /// open yet.
     NotReady(Unfinished),
+}
+
+impl ChapterContent {
+    /// Whether there is something to open: at least one page, the address of a document, or a
+    /// text.
+    #[must_use]
+    pub const fn has_some(&self) -> bool {
+        match self {
+            Self::Images { pages } => !pages.is_empty(),
+            Self::Document { url, .. } => !url.is_empty(),
+            Self::Text { content, .. } => !content.is_empty(),
+            Self::NotReady(_) => false,
+        }
+    }
 }
 
 /// A chapter and what it holds: the value `downloads` and the readers work from.

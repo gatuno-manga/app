@@ -215,7 +215,10 @@ fn every_other_answer_has_its_error() {
         let error = |status| error_for(ResponseTemplate::new(status));
         let failed = |code| Some(SubmitError::Failed(code));
         assert_eq!(error(403).await, Some(SubmitError::Forbidden));
-        assert_eq!(error(429).await, failed(ErrorCode::TooManyRequests));
+        // A wait too long for the client, which else waits and sends the request again.
+        let limited = ResponseTemplate::new(429).insert_header("retry-after-long", "60");
+        let busy = failed(ErrorCode::TooManyRequests);
+        assert_eq!(error_for(limited).await, busy);
         assert_eq!(error(500).await, failed(ErrorCode::ServerError));
         assert_eq!(error(504).await, Some(SubmitError::Unconfirmed));
         // A 2xx that is not the answer of the api.

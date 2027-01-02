@@ -44,7 +44,9 @@ async fn opened(api: &HttpMock) -> Content {
 async fn failure_for(status: u16) -> Option<ManifestFailure> {
     let api = server().await;
     let route = format!("/chapters/{ONE}");
-    serve(&api, get(&route), ResponseTemplate::new(status)).await;
+    // Longer than the client waits by itself, so a 429 comes back at once (#944).
+    let refused = ResponseTemplate::new(status).insert_header("retry-after-long", "60");
+    serve(&api, get(&route), refused).await;
     let content = opened(&api).await;
     content.fetch_chapter_manifest(&chapter(), WAIT).await.err()
 }
