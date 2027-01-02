@@ -184,7 +184,7 @@ fn offline_a_cached_text_chapter_still_opens() {
 }
 
 #[test]
-fn the_change_chapter_command_loads_another_chapter_in_the_same_object_from_page_0() {
+fn the_change_chapter_command_loads_another_chapter_in_the_same_object() {
     run(async {
         let rig = rig().await;
         mount_images(&rig, 1, 3).await;

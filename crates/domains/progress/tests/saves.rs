@@ -142,6 +142,59 @@ fn a_chapter_is_finished_at_its_last_page_or_completed_with_no_known_total() {
 }
 
 #[test]
+fn a_save_keeps_the_stamp_of_the_server() {
+    let stamped = ChapterProgress {
+        server_stamp: Some("2027-01-02T03:04:05.678Z".to_owned()),
+        sync: SyncState::Synced,
+        ..ChapterProgress::after(None, &image((1, 10, 4)))
+    };
+    let next = ChapterProgress::after(Some(&stamped), &image((1, 10, 2)));
+    assert_eq!(next.server_stamp, stamped.server_stamp);
+    assert_eq!(next.sync, SyncState::Unsynced);
+}
+
+#[test]
+fn an_open_that_stores_wakes_the_changes() {
+    let progress = progress();
+    let scope = progress.as_user(&user(ADA));
+    let mut changes = progress.changes();
+    progress.open(&scope, &image((1, 10, 0))).unwrap();
+    let wait = std::time::Duration::from_secs(5);
+    let woken =
+        gatuno_testkit::block_on(async { tokio::time::timeout(wait, changes.changed()).await });
+    assert_eq!(woken.unwrap().unwrap(), Some(()));
+}
+
+#[test]
+fn the_number_of_pages_of_the_chapter_says_where_it_resumes() {
+    let row = |page, total_pages, completion| ChapterProgress {
+        page,
+        total_pages,
+        completion,
+        ..ChapterProgress::after(None, &image((1, 10, 0)))
+    };
+    let (reading, completed) = (Completion::Reading, Completion::Completed);
+    let cases = [
+        // It grew: the row was finished and the chapter is not.
+        (row(9, Some(10), completed), 14, 9),
+        // The row does not know the total, or has another one.
+        (row(9, Some(0), reading), 10, 0),
+        (row(9, None, reading), 10, 0),
+        (row(3, Some(0), completed), 10, 3),
+        (row(9, Some(20), reading), 10, 0),
+        // It became shorter: the end for who was not finished, the top for who was.
+        (row(7, Some(10), reading), 5, 4),
+        (row(9, Some(10), completed), 5, 0),
+        // Nothing to count.
+        (row(4, Some(10), reading), 0, 4),
+        (row(0, None, completed), 0, 0),
+    ];
+    for (kept, pages, page) in cases {
+        assert_eq!(kept.resume_page_in(pages), page, "{kept:?} in {pages}");
+    }
+}
+
+#[test]
 fn completed_never_goes_back_to_reading() {
     let progress = progress();
     let ada = user(ADA);

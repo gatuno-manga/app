@@ -121,8 +121,8 @@ pub enum Run {
 /// What [`decide`] decides from.
 #[derive(Debug, Clone, Copy)]
 pub struct Evidence<'data> {
-    /// The progress saved last.
-    pub last: Option<&'data ChapterProgress>,
+    /// The progress of the book, the one saved last first.
+    pub progress: &'data [ChapterProgress],
     /// What the server said.
     pub learned: &'data Learned,
     /// The chapters listed, in any order and in every language.
@@ -168,12 +168,12 @@ impl Decision {
 /// With no progress it starts at the real first chapter, which only the server says, whatever
 /// order or pages are listed. A chapter being read is continued at its saved page, also
 /// a completed one that is read again. A finished chapter (its saved page is the last) is never
-/// offered again: the action is the next chapter in its language, or [`Primary::Finished`] when
+/// offered again: the action is the next chapter in its language, where that was left, or [`Primary::Finished`] when
 /// the server says there is none. A chapter that cannot be opened is
 /// never offered, and another is never offered in its place.
 #[must_use]
 pub fn decide(evidence: &Evidence<'_>) -> Decision {
-    match evidence.last {
+    match evidence.progress.first() {
         None => start(evidence),
         Some(row) if row.is_finished() => after(evidence, &row.chapter),
         Some(row) => resume(evidence, row),
@@ -222,9 +222,10 @@ fn after(evidence: &Evidence<'_>, done: &ChapterId) -> Decision {
 }
 
 fn go_on(evidence: &Evidence<'_>, next: &ChapterId) -> Decision {
+    let kept = evidence.progress.iter().find(|row| row.chapter == *next);
     let action = Primary::Continue {
         chapter: next.clone(),
-        page: 0,
+        page: kept.map_or(0, ChapterProgress::resume_page),
     };
     offer(status(evidence, next), next, action)
 }

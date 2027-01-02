@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use gatuno_core::{BookId, ChapterId};
-use gatuno_progress::{Completion, UserKey};
+use gatuno_progress::{ChapterProgress, Completion, UserKey};
 use gatuno_reader::adapters::StoredReports;
 use gatuno_reader::application::Reporter;
 use gatuno_reader::domain::{
@@ -32,8 +32,8 @@ impl ProgressLog for Slow {
         })
     }
 
-    fn resume_page(&self, chapter: &ChapterId) -> Option<u32> {
-        self.stored.resume_page(chapter)
+    fn kept(&self, chapter: &ChapterId) -> Option<ChapterProgress> {
+        self.stored.kept(chapter)
     }
 }
 
@@ -54,6 +54,10 @@ impl ProgressWriter for SlowWriter {
 
     fn save(&self, reached: &Reached) -> Result<ReadState, ReportFailure> {
         self.stored.save(reached)
+    }
+
+    fn show_only(&self, reached: &Reached) -> Result<Opened, ReportFailure> {
+        self.stored.show_only(reached)
     }
 
     fn mark_read(&self, reached: &Reached) -> Result<(), ReportFailure> {

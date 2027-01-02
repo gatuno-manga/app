@@ -1,5 +1,7 @@
 //! The rows and the local save rules (`READ-C23`, `READ-C24`, `READ-C25`, `SYNC-C6`).
 
+use std::cmp::Ordering;
+
 use gatuno_content::ChapterKind;
 use gatuno_core::{BookId, ChapterId};
 
@@ -151,7 +153,8 @@ pub struct ChapterProgress {
     pub chapter: ChapterId,
     /// The page index saved last, which going back lowers.
     pub page: u32,
-    /// The number of pages, when it was ever known.
+    /// The number of pages, when it was ever known. 0 is "not known" too: the api stores it for
+    /// a save without a total, which most saves of the website are.
     pub total_pages: Option<u32>,
     /// Reading or completed.
     pub completion: Completion,
@@ -205,16 +208,37 @@ impl ChapterProgress {
         }
     }
 
-    /// The page the chapter opens at (`BOOK-C15`): the kept page, or the top of a finished one.
+    /// The page the chapter opens at (`BOOK-C15`), as far as the row knows: the kept page, or
+    /// the top of a finished one. The reader, which has the chapter itself, asks
+    /// [`ChapterProgress::resume_page_in`].
     #[must_use]
     pub fn resume_page(&self) -> u32 {
         resume_page_of(self)
+    }
+
+    /// The page the chapter opens at when it has `pages` pages now. That number says what is
+    /// finished, not the total of the row: a chapter that grew goes on at the kept page, and one
+    /// whose last page is kept opens at the top. A page past the end is the last page, or the
+    /// top when the row was finished. With no page to count, the row decides alone.
+    #[must_use]
+    pub fn resume_page_in(&self, pages: u32) -> u32 {
+        let last = pages.checked_sub(1);
+        last.map_or_else(|| self.resume_page(), |last| resumed(self, last))
     }
 
     /// Whether this chapter counts as read (`READ-C25`).
     #[must_use]
     pub fn counts_as_read(&self) -> bool {
         counts_as_read(self.page, self.total_pages.unwrap_or(0), self.completion)
+    }
+}
+
+fn resumed(row: &ChapterProgress, last: u32) -> u32 {
+    match row.page.cmp(&last) {
+        Ordering::Less => row.page,
+        Ordering::Equal => 0,
+        Ordering::Greater if row.is_finished() => 0,
+        Ordering::Greater => last,
     }
 }
 

@@ -4,10 +4,31 @@
 
 use gatuno_content::{ChapterContent, ChapterKind, Manifest, PageImage, Unfinished};
 use gatuno_core::{BookId, ChapterId, ErrorCode};
+use gatuno_progress::ChapterProgress;
 
 use crate::domain::Body;
 use crate::domain::offline::{Links, Neighbour, Neighbours, Offline};
 use crate::domain::ports::TextParsing;
+
+/// Where a chapter is opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StartAt {
+    /// At the page the destination gave.
+    Given(u32),
+    /// Where the user left it: what `progress` has of it, when it has anything.
+    Kept(Option<ChapterProgress>),
+}
+
+impl StartAt {
+    /// The page to start at in a chapter of `pages` pages, inside the chapter.
+    fn page_in(&self, pages: u32) -> u32 {
+        let page = match self {
+            Self::Given(page) => *page,
+            Self::Kept(kept) => kept.as_ref().map_or(0, |row| row.resume_page_in(pages)),
+        };
+        page.min(pages.saturating_sub(1))
+    }
+}
 
 /// How a chapter is delivered, which picks the reader the screen shows (`READ-C1`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -83,7 +104,8 @@ pub struct Loaded {
     pub source: Source,
     /// The pages of an image chapter, in reading order; none for the other types.
     pub pages: Vec<PageInfo>,
-    /// The page to show first: the one the object was built with, held inside the chapter.
+    /// The page to show first: the one the object was built with, or where the chapter was left
+    /// when it was built with none. It is inside the chapter.
     pub start_page: u32,
     /// What the chapter holds besides pages: the parsed text of a text chapter, or the format
     /// of a document chapter, whose file is asked for apart (#753).
@@ -96,12 +118,16 @@ pub struct Loaded {
 }
 
 impl Loaded {
-    /// The chapter of `manifest`, to be read from `source`, starting at `page`. The text of a
-    /// text chapter is parsed by `texts`.
+    /// The chapter of `manifest`, to be read from `source`, opened as `opening` says. The
+    /// text of a text chapter is parsed by `texts`.
     #[must_use]
-    pub fn of(manifest: &Manifest, (source, page): (Source, u32), texts: &dyn TextParsing) -> Self {
+    pub fn of(
+        manifest: &Manifest,
+        (source, opening): (Source, &StartAt),
+        texts: &dyn TextParsing,
+    ) -> Self {
         let pages = pages_of(&manifest.content);
-        let last = u32::try_from(pages.len().saturating_sub(1)).unwrap_or(u32::MAX);
+        let count = u32::try_from(pages.len()).unwrap_or(u32::MAX);
         Self {
             chapter_id: manifest.chapter.chapter_id.clone(),
             book_id: manifest.chapter.book_id.clone(),
@@ -109,7 +135,7 @@ impl Loaded {
             content_type: manifest.chapter.kind.into(),
             source,
             pages,
-            start_page: page.min(last),
+            start_page: opening.page_in(count),
             body: Body::of(&manifest.content, texts),
             neighbours: assumed(&Links::of(manifest)),
         }

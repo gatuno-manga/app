@@ -5,7 +5,8 @@ use std::sync::Arc;
 use gatuno_content::ChapterKind;
 use gatuno_core::ChapterId;
 use gatuno_progress::{
-    ChapterProgress, ChapterRef, Operation, Progress, Save, Target, WriteError, counts_as_read,
+    ChapterProgress, ChapterRef, Completion, Operation, Progress, Save, Target, WriteError,
+    counts_as_read,
 };
 
 use crate::domain::{
@@ -29,19 +30,20 @@ impl StoredReports {
 impl ProgressLog for StoredReports {
     fn begin(&self) -> Arc<dyn ProgressWriter> {
         Arc::new(Writer {
+            progress: Arc::clone(&self.progress),
             operation: self.progress.begin(),
         })
     }
 
-    fn resume_page(&self, chapter: &ChapterId) -> Option<u32> {
+    fn kept(&self, chapter: &ChapterId) -> Option<ChapterProgress> {
         let scope = self.progress.scope();
-        let row = self.progress.progress(scope.user(), chapter).ok()??;
-        Some(row.resume_page())
+        self.progress.progress(scope.user(), chapter).ok()?
     }
 }
 
 #[derive(Debug)]
 struct Writer {
+    progress: Arc<Progress>,
     operation: Operation,
 }
 
@@ -55,6 +57,16 @@ impl ProgressWriter for Writer {
     fn save(&self, reached: &Reached) -> Result<ReadState, ReportFailure> {
         let row = self.operation.save(&save_of(reached)).map_err(failure)?;
         Ok(read_state(&row, reached))
+    }
+
+    fn show_only(&self, reached: &Reached) -> Result<Opened, ReportFailure> {
+        let user = self.operation.scope().user();
+        let kept = self.progress.progress(user, &reached.chapter);
+        let kept = kept.map_err(|fault| ReportFailure::Failed(fault.to_string()))?;
+        match kept.map(|row| row.completion) {
+            Some(Completion::Completed) => Ok(Opened::Again),
+            _ => self.save(reached).map(Opened::First),
+        }
     }
 
     fn mark_read(&self, reached: &Reached) -> Result<(), ReportFailure> {

@@ -72,6 +72,8 @@ fn page(chapters: &[Chapter]) -> ChapterPage {
 #[derive(Default)]
 struct Case {
     last: Option<ChapterProgress>,
+    /// The rows of other chapters.
+    others: Vec<ChapterProgress>,
     learned: Learned,
     listed: Vec<Chapter>,
     run: Option<Run>,
@@ -112,8 +114,9 @@ impl Case {
     }
 
     fn decision(&self) -> Decision {
+        let progress: Vec<_> = self.last.iter().chain(&self.others).cloned().collect();
         decide(&Evidence {
-            last: self.last.as_ref(),
+            progress: &progress,
             learned: &self.learned,
             listed: &self.listed,
             run: self.run.unwrap_or(Run::Gapped),
@@ -321,6 +324,26 @@ fn a_completed_chapter_that_is_read_again_is_continued_until_it_is_finished_agai
         .told(&before(chapter(4, 4.0, "en"), Some(5)))
         .told(&chapter(5, 5.0, "en"))
         .gives(go_on(5), Ask::Nothing);
+}
+
+#[test]
+fn the_next_chapter_is_continued_where_it_was_left() {
+    let list = [
+        chapter(1, 1.0, "en"),
+        chapter(2, 2.0, "en"),
+        chapter(3, 3.0, "en"),
+    ];
+    let case = |others| {
+        let case = Case::completed(1).served(Run::Unbroken, &list);
+        Case { others, ..case }
+    };
+    let left = Primary::Continue {
+        chapter: named(2),
+        page: 6,
+    };
+    case(vec![saved(3, 4), saved(2, 6)]).gives(left, Ask::Nothing);
+    case(vec![saved(3, 4)]).gives(go_on(2), Ask::Nothing);
+    case(vec![saved(2, 9)]).gives(go_on(2), Ask::Nothing);
 }
 
 #[test]
