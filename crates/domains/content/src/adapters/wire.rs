@@ -5,7 +5,7 @@
 //!   `{"data": [book], "metadata": {"total", "page", "lastPage"}}`. `DataEnvelopeInterceptor`
 //!   leaves a body with `data` and `metadata` as it is. The list carries no `limit`: the page
 //!   size is the one asked for.
-//! - `GET /books/:id` answers the book in the envelope `{"data": book, "meta": null, ...}`.
+//! - `GET /books/:id` answers the bare book, with no envelope.
 //! - A book is the `Book` entity (`books/domain/entities/book.ts`) without `covers`, with
 //!   `cover` (a URL) and `coverMetadata` (`ImageMetadata`). `BookQueryService.toListItems` and
 //!   `loadListRelations` give a list item its `authors`, `tags` and `sensitiveContent` too, and
@@ -16,15 +16,11 @@
 use gatuno_core::BookId;
 use serde::{Deserialize, Serialize};
 
+use super::body::value_in;
 use super::renditions::{Answered, Rendition, chosen};
 use crate::domain::{
     Book, BookPage, BookType, CoverMetadata, ListQuery, Named, Relations, Timestamp,
 };
-
-#[derive(Deserialize)]
-struct Details {
-    data: BookWire,
-}
 
 #[derive(Deserialize)]
 struct Listing {
@@ -128,8 +124,7 @@ impl From<&CoverMetadata> for CoverWire {
 
 /// The book of a details answer. `None` when the body is not one.
 pub(super) fn details(body: &[u8]) -> Option<Book> {
-    let parsed: Details = serde_json::from_slice(body).ok()?;
-    book(parsed.data)
+    book(value_in(body)?)
 }
 
 /// The page of a list answer to `query`. `None` when the body is not one.

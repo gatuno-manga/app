@@ -3,6 +3,7 @@
 //! The server and the cached books are behind the repository port; the migration set is the
 //! crate's own.
 
+mod body;
 mod cache;
 mod chapter_cache;
 mod chapter_repository;

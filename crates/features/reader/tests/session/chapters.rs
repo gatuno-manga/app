@@ -79,13 +79,13 @@ fn the_page_the_object_was_built_with_is_where_the_chapter_starts() {
 fn a_text_and_a_document_chapter_report_their_content_type() {
     run(async {
         let rig = rig().await;
-        let text = json!({"data": {"id": chapter(2).as_str(), "bookId": AKIRA, "title": "T",
+        let text = json!({"id": chapter(2).as_str(), "bookId": AKIRA, "title": "T",
             "index": 2, "languageCode": "pt-BR", "contentType": "text", "content": "# Hi",
-            "contentFormat": "markdown", "scrapingStatus": "ready"}, "meta": null, "links": null});
-        let document = json!({"data": {"id": chapter(3).as_str(), "bookId": AKIRA, "title": "D",
+            "contentFormat": "markdown", "scrapingStatus": "ready"});
+        let document = json!({"id": chapter(3).as_str(), "bookId": AKIRA, "title": "D",
             "index": 3, "languageCode": "pt-BR", "contentType": "document",
             "documentPath": "https://cdn.example/v.epub", "documentFormat": "epub",
-            "scrapingStatus": "ready"}, "meta": null, "links": null});
+            "scrapingStatus": "ready"});
         mount(&rig, 2, &text).await;
         mount(&rig, 3, &document).await;
         let first = rig.reader.open(chapter(2), None);
@@ -101,9 +101,9 @@ fn a_text_and_a_document_chapter_report_their_content_type() {
 }
 
 fn unfinished(number: u32, status: &str) -> serde_json::Value {
-    json!({"data": {"id": chapter(number).as_str(), "bookId": AKIRA, "title": null,
+    json!({"id": chapter(number).as_str(), "bookId": AKIRA, "title": null,
         "index": number, "languageCode": "pt-BR", "contentType": "image",
-        "scrapingStatus": status}, "meta": null, "links": null})
+        "scrapingStatus": status})
 }
 
 #[test]
@@ -171,9 +171,9 @@ fn offline_with_nothing_cached_the_chapter_does_not_open() {
 fn offline_a_cached_text_chapter_still_opens() {
     run(async {
         let rig = rig().await;
-        let text = json!({"data": {"id": chapter(2).as_str(), "bookId": AKIRA, "title": "T",
+        let text = json!({"id": chapter(2).as_str(), "bookId": AKIRA, "title": "T",
             "index": 2, "languageCode": "pt-BR", "contentType": "text", "content": "# Hi",
-            "contentFormat": "markdown", "scrapingStatus": "ready"}, "meta": null, "links": null});
+            "contentFormat": "markdown", "scrapingStatus": "ready"});
         mount(&rig, 2, &text).await;
         settled(&rig.reader.open(chapter(2), None)).await;
         let rig = rig.offline();
