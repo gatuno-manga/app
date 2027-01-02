@@ -87,6 +87,13 @@ pub(super) struct CoverWire {
     format_origin: Option<String>,
 }
 
+impl CoverWire {
+    /// The width in pixels of the file it describes.
+    pub(super) const fn width(&self) -> u32 {
+        self.width
+    }
+}
+
 impl From<CoverWire> for CoverMetadata {
     fn from(wire: CoverWire) -> Self {
         Self {

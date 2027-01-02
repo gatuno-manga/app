@@ -2,7 +2,8 @@
 //!
 //! A list answer has `cover`, the 300 px rendition or the original when there is none, its
 //! `coverMetadata`, and `coverVariants`, every rendition by width. Those are empty until the
-//! server has processed the cover, and a width that is not below the original's is never made.
+//! server has processed the cover, and a width that is not below the original's is never made: an
+//! original of 290 px has renditions of 150 and 75 px only, and is itself the file to store.
 //! `GET /books/:id` answers the original and no rendition.
 
 use serde::Deserialize;
@@ -26,12 +27,24 @@ pub(super) struct Answered {
 
 /// The address of the cover file to store, and what is known of that same file.
 pub(super) fn chosen(answered: Answered) -> (Option<String>, Option<CoverMetadata>) {
+    let own = own_width(&answered).unwrap_or_default();
     let metadata = answered.metadata.map(CoverMetadata::from);
-    match widest(answered.renditions) {
+    match widest(answered.renditions).filter(|found| found.width > own) {
         Some(found) => (Some(found.url), resized(metadata, found.width)),
         // The api writes a book with no cover as an empty address.
         None => (answered.cover.filter(|url| !url.is_empty()), metadata),
     }
+}
+
+/// The width of `cover` when it is the original and no wider than the file to store.
+///
+/// The api gives a rendition that has no metadata of its own those of the original, so the
+/// metadata are of `cover` only when it is not one of the renditions.
+fn own_width(answered: &Answered) -> Option<u32> {
+    let cover = answered.cover.as_deref().filter(|url| !url.is_empty())?;
+    let rendition = answered.renditions.iter().any(|each| each.url == cover);
+    let width = answered.metadata.as_ref()?.width();
+    (!rendition && width <= COVER_WIDTH).then_some(width)
 }
 
 fn widest(renditions: Vec<Rendition>) -> Option<Rendition> {

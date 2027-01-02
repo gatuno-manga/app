@@ -297,6 +297,32 @@ fn of_every_subset_of_widths_the_widest_file_is_stored_with_its_own_size() {
 }
 
 #[test]
+fn an_original_of_at_most_600_px_is_stored_when_its_renditions_are_narrower() {
+    // The api makes no rendition of 300 px of this one, so `cover` is the original.
+    let small = Cover {
+        size: (290, 387),
+        widths: &[150, 75],
+        ..FIRST
+    };
+    let (path, size, _) = stored_of(|uri| small.listed(uri));
+    assert_eq!((path, size), (small.path(None), Some((290, 387))));
+}
+
+#[test]
+fn a_rendition_with_the_metadata_of_the_original_is_stored_with_its_own_size() {
+    // `listVariant.metadata || cover.metadata` of the api: `cover` is the 300 px file.
+    let middle = Cover {
+        size: (450, 600),
+        widths: &[300, 150, 75],
+        ..FIRST
+    };
+    let original = middle.metadata(None);
+    let (path, size, _) =
+        stored_of(|uri| with(middle.listed(uri), |book| book["coverMetadata"] = original));
+    assert_eq!((path, size), (middle.path(Some(300)), Some((300, 400))));
+}
+
+#[test]
 fn the_order_of_the_renditions_does_not_matter_and_a_wider_one_is_not_taken() {
     let (path, size, _) = stored_of(|uri| {
         let mut book = FIRST.listed(uri);
