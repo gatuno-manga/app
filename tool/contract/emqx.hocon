@@ -1,0 +1,33 @@
+# The broker of the contract test. Who may connect and subscribe is the decision of the api, with
+# the calls and bodies of emqx/cluster.hocon of gatuno-manga/api.
+authentication = [
+  {
+    mechanism = password_based
+    backend = http
+    method = post
+    url = "http://api:3000/api/auth/mqtt/connect"
+    body { clientid = "${clientid}", username = "${username}", password = "${password}" }
+    headers { "Content-Type" = "application/json" }
+  }
+]
+authorization {
+  no_match = deny
+  deny_action = ignore
+  cache { enable = true, max_size = 32, ttl = 1m }
+  sources = [
+    {
+      type = http
+      enable = true
+      method = post
+      url = "http://api:3000/api/auth/mqtt/acl"
+      body {
+        clientid = "${clientid}"
+        username = "${username}"
+        userId = "${client_attrs.userId}"
+        access = "${action}"
+        topic = "${topic}"
+      }
+      headers { "Content-Type" = "application/json" }
+    }
+  ]
+}

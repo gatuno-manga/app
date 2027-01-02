@@ -1,0 +1,18 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "GET /books?page=1&limit=20&orderBy=title&order=ASC&search=nothing",
+  "as": "guest",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "data": [],
+    "metadata": {
+      "total": 0,
+      "page": 1,
+      "lastPage": 0
+    }
+  }
+}

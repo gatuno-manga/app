@@ -1,0 +1,16 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "POST /auth/mfa/totp/setup",
+  "as": "user",
+  "status": 409,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "statusCode": 409,
+    "error": "Conflict",
+    "message": "Two-factor authentication is already enabled",
+    "code": "MFA_ALREADY_ENABLED"
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "GET /chapters/01991111-0000-7000-8000-000000000001",
+  "as": "guest",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "id": "01991111-0000-7000-8000-000000000001",
+    "title": "Chapter 1",
+    "languageCode": "pt-BR",
+    "originalUrl": null,
+    "index": "1.00000",
+    "specificSelector": null,
+    "contentType": "image",
+    "content": null,
+    "contentFormat": null,
+    "documentPath": null,
+    "documentFormat": null,
+    "scrapingStatus": "ready",
+    "retries": 0,
+    "isFinal": false,
+    "createdAt": "2026-01-02T03:04:05.678Z",
+    "updatedAt": "2026-01-02T03:04:05.678Z",
+    "deletedAt": null,
+    "pages": [
+      {
+        "id": 1,
+        "index": 0,
+        "path": "http://storage.example/books/ab/one.webp",
+        "metadata": {
+          "pHash": "a1b2c3d4e5f60718",
+          "width": 800,
+          "height": 1200,
+          "entropy": 1.25,
+          "blurHash": "LEHV6nWB2yk8pyo0adR*.7kCMdnj",
+          "mimeType": "image/webp",
+          "sizeBytes": 1790,
+          "formatOrigin": "webp",
+          "dominantColor": "#336699"
+        },
+        "updatedAt": "2026-02-03T04:05:06.789Z",
+        "deletedAt": null
+      },
+      {
+        "id": 2,
+        "index": 1,
+        "path": "http://storage.example/books/ab/two.webp",
+        "metadata": {
+          "pHash": "a1b2c3d4e5f60718",
+          "width": 800,
+          "height": 1100,
+          "entropy": 1.25,
+          "blurHash": "LEHV6nWB2yk8pyo0adR*.7kCMdnj",
+          "mimeType": "image/webp",
+          "sizeBytes": 1652,
+          "formatOrigin": "webp",
+          "dominantColor": "#336699"
+        },
+        "updatedAt": "2026-02-03T04:05:06.789Z",
+        "deletedAt": null
+      }
+    ],
+    "scanGroups": [],
+    "next": "01991111-0000-7000-8000-000000000002",
+    "bookId": "0199aaaa-0000-7000-8000-000000000001",
+    "bookTitle": "The open book",
+    "totalChapters": 5,
+    "otherLanguages": [],
+    "nextOfOtherLanguages": []
+  }
+}
