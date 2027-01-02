@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,6 +35,7 @@ import com.gatuno.features.bookdetails.R
 import com.gatuno.features.bookdetails.components.molecules.QUIET_ALPHA
 
 private const val WHOLE = 100
+private val CountsRoom = 112.dp
 
 /**
  * `App/Organism/Livro/Resumo de downloads`: what of the book is on the device, the one action that fits it,
@@ -51,14 +53,14 @@ internal fun DownloadSummary(
         modifier = modifier.fillMaxWidth().card(onOpen).padding(GatunoSpacing.lg),
         verticalArrangement = Arrangement.spacedBy(GatunoSpacing.sm),
     ) {
-        // With large text the button goes under the counts.
+        // The counts wrap beside the button, which goes under them when they would have too little room.
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.md),
             verticalArrangement = Arrangement.spacedBy(GatunoSpacing.sm),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Counts(strip)
+            Counts(strip, Modifier.weight(1f).widthIn(min = CountsRoom))
             strip.action?.let { action ->
                 AppOutlinedButton(ButtonLabel(action.stripText(strip.phase)), { onAction(action) })
             }

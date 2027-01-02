@@ -57,7 +57,6 @@ internal val ChapterRowShape = RoundedCornerShape(GatunoRadius.lg)
 private val RowPadding =
     PaddingValues(start = 14.dp, end = GatunoSpacing.xs, top = GatunoSpacing.sm, bottom = GatunoSpacing.sm)
 private val KindIconSize = 16.dp
-private val PickRoom = 24.dp
 private val PickedBorder = 2.dp
 private const val TITLE_LINES = 2
 
@@ -114,22 +113,11 @@ internal fun ChapterRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.xs),
     ) {
-        PickSlot(pick)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(GatunoSpacing.xs)) {
-            TitleLine(chapter, look.spoken)
+            TitleLine(chapter, look)
             ChapterStateLine(chapter.mark, download.now)
         }
         Indicator(chapter, download, tappable = pick == RowPick.Reading)
-    }
-}
-
-/** The box of the row while chapters are picked; its room stays with none, so that the titles start alike. */
-@Composable
-private fun PickSlot(pick: RowPick) {
-    when (pick) {
-        RowPick.Reading -> Unit
-        RowPick.Unpickable -> Spacer(Modifier.size(PickRoom))
-        RowPick.Picked, RowPick.Unpicked -> PickMark(pick == RowPick.Picked)
     }
 }
 
@@ -219,7 +207,7 @@ private fun Modifier.picking(
 @Composable
 private fun TitleLine(
     chapter: ChapterLine,
-    spoken: SpokenLanguage,
+    look: RowLook,
     modifier: Modifier = Modifier,
 ) {
     val title = chapter.heading()
@@ -228,11 +216,13 @@ private fun TitleLine(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.sm),
     ) {
+        // `App/Molecule/Capítulo/Item`, State=Selected: the box leads the title; one that cannot be picked has none.
+        if (look.pick == RowPick.Picked || look.pick == RowPick.Unpicked) PickMark(look.pick == RowPick.Picked)
         LanguageFlag(chapter.language)
         Icon(chapter.kind.icon, null, Modifier.size(KindIconSize), LocalGatunoColors.current.textSecondary)
         Text(
             text = title,
-            modifier = Modifier.weight(1f).then(spokenTitle(title, chapter.language, spoken)),
+            modifier = Modifier.weight(1f).then(spokenTitle(title, chapter.language, look.spoken)),
             style = MaterialTheme.typography.bodyMedium,
             color = titleColor(chapter.mark),
             maxLines = TITLE_LINES,

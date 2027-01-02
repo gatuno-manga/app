@@ -32,6 +32,7 @@ import com.gatuno.designsystem.components.ShellIcons
 import com.gatuno.designsystem.components.atoms.AppIconButton
 import com.gatuno.designsystem.components.organisms.AppTopBar
 import com.gatuno.designsystem.components.organisms.BackAction
+import com.gatuno.designsystem.components.organisms.sheetColor
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.features.bookdetails.BookDetailsActions
 import com.gatuno.features.bookdetails.BookDetailsCommand
@@ -124,7 +125,8 @@ private fun SelectionActions(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth().semantics { isTraversalGroup = true },
-        color = MaterialTheme.colorScheme.surface,
+        color = sheetColor(),
+        contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column {
             HorizontalDivider(color = MaterialTheme.colorScheme.outline)

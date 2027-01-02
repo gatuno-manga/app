@@ -134,7 +134,12 @@ private fun AutomaticRow(
         onChange = { onChange(if (it) AutomaticDownload.ENABLED else AutomaticDownload.DISABLED) },
         modifier = modifier.padding(horizontal = GatunoSpacing.x2l),
     ) {
-        Icon(DownloadActionIcons.Retry, contentDescription = null, Modifier.size(RowIcon))
+        // The texts of the row start where those of the other rows do.
+        Icon(
+            DownloadActionIcons.Retry,
+            contentDescription = null,
+            Modifier.padding(end = GatunoSpacing.xs).size(RowIcon),
+        )
     }
 }
 
