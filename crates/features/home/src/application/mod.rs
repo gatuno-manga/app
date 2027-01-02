@@ -14,6 +14,7 @@ mod feed;
 mod groups;
 mod latest;
 mod readings;
+mod recency;
 mod screen;
 
 pub use crate::application::latest::{LatestPorts, LatestScreen, LatestWatch};

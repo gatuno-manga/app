@@ -59,6 +59,42 @@ async fn a_guest_reads() {
 }
 
 #[test]
+fn a_book_read_while_the_home_is_open_comes_into_the_row() {
+    run(read_while_open());
+}
+
+fn only_book_3(state: &State) -> bool {
+    titles(&state.continue_reading) == named(&[3])
+}
+
+fn book_1_before_book_3(state: &State) -> bool {
+    titles(&state.continue_reading) == named(&[1, 3])
+}
+
+/// A home left open while books 3 and then 1 are read over it.
+async fn open_while_reading() -> (HttpMock, Rig, gatuno_home::Screen) {
+    let (api, rig) = started().await;
+    let screen = rig.home.open();
+    settled(&screen).await;
+    reads_all(&rig, &api, &[3]).await;
+    until(&screen, only_book_3).await;
+    reads_all(&rig, &api, &[1]).await;
+    (api, rig, screen)
+}
+
+/// The same screen, with no reload: what the reader does over the home.
+async fn read_while_open() {
+    let (api, rig, screen) = open_while_reading().await;
+    until(&screen, book_1_before_book_3).await;
+    quiet().await;
+    let asked = row_requests(&api).await.len();
+    // The same book again: the row holds the same books, so nothing is asked.
+    rig.read(1, 20);
+    quiet().await;
+    assert_eq!(row_requests(&api).await.len(), asked);
+}
+
+#[test]
 fn a_signed_in_user_continues_the_most_recent_books_first() {
     run(the_most_recent_first());
 }

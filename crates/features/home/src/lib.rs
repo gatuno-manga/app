@@ -21,6 +21,7 @@
 //!   filter them by the weight of the user, and the sign-out sequence clears only the tag and
 //!   author lists, not the books.
 //! - The page status stays loading while both lists are empty and continue reading is loading.
+//! - A save that changes which books were read last loads continue reading again.
 //! - Each book of a section says how far the user is in it ([`domain::State::readings`],
 //!   `HOME-C21`). The books of all the sections are asked of `progress` at once, after a section is
 //!   published and after every save, which reloads no list. A user never sees another's.

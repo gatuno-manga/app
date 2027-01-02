@@ -15,6 +15,7 @@ use crate::application::board::Board;
 use crate::application::feed::{Feed, Trigger, keep};
 use crate::application::groups::{Continuing, Lists, Shared};
 use crate::application::readings;
+use crate::application::recency::{self, Recency};
 use crate::domain::{
     Accounts, Library, Positions, Reach, Recents, Section, ServerReach, State, Watcher,
 };
@@ -170,14 +171,17 @@ struct Parts {
     watches: Watches,
     hooks: Hooks,
     readings: readings::Follower,
+    recency: Recency,
 }
 
 impl Parts {
     fn of(ports: &Ports, state: &Shared, feeds: &Feeds) -> Self {
         let rules = Arc::new(AtomicU64::new(0));
         let listed = Arc::new(Notify::new());
+        let recent = recency::Read::default();
         Self {
             readings: readings::Follower::new(ports, state, &listed),
+            recency: Recency::new(ports, (&feeds.continuing, &recent)),
             lists: Lists {
                 ports: ports.clone(),
                 state: Arc::clone(state),
@@ -188,6 +192,7 @@ impl Parts {
                 ports: ports.clone(),
                 state: Arc::clone(state),
                 listed,
+                recent,
             },
             watches: Watches::of(ports),
             hooks: Hooks {
@@ -198,13 +203,15 @@ impl Parts {
         }
     }
 
-    /// Starts the two group tasks, the watch task and the task of the readings.
+    /// Starts the two group tasks, the watch task and the tasks of the readings and of the
+    /// recent books.
     fn spawn(self, runtime: &Handle, inboxes: Inboxes) -> Vec<JoinHandle<()>> {
         vec![
             runtime.spawn(keep(self.lists, inboxes.lists)),
             runtime.spawn(keep(self.continuing, inboxes.continuing)),
             runtime.spawn(watch_all(self.watches, self.hooks)),
             runtime.spawn(self.readings.follow()),
+            runtime.spawn(self.recency.follow()),
         ]
     }
 }
