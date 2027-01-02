@@ -16,8 +16,8 @@ use crate::application::hold::{Leave, leave_of};
 use crate::application::pauses::Paused;
 use crate::domain::{
     Asked, ByteCount, DownloadError, Event, Failure, FetchFailure, FileRecord, Finished, Heard,
-    Incoming, Limits, Link, Owner, PlanFailure, Progress, Source, State, Unplanned, Verdict,
-    Waiting,
+    Incoming, Limits, Link, Owner, PlanFailure, Planned, Progress, Source, State, Unplanned,
+    Verdict, Waiting,
 };
 
 /// Why the work of a chapter stops before its end.
@@ -127,21 +127,28 @@ impl Task {
     }
 
     async fn process(&self) -> Result<(), Stop> {
-        let sources = plan_with_retries(self).await?;
-        self.record(&sources)?;
+        let planned = plan_with_retries(self).await?;
+        let sources = self.record(planned)?;
         transfer_all(self, &sources).await?;
         self.finish()
     }
 
-    /// Stores the files the manifest names; the chapter has none done yet that it did not have.
-    fn record(&self, sources: &[Source]) -> Result<(), Stop> {
+    /// Stores the files the manifest names and what they are made from; the chapter has none done
+    /// yet that it did not have.
+    fn record(&self, plan: Planned) -> Result<Vec<Source>, Stop> {
         self.guard()?;
+        let placed = self.downloads().place(&self.chapter, plan.sources);
+        let sources = placed.map_err(|error| refused(&error))?;
         let names = sources.iter().map(|source| source.name.clone()).collect();
         let planned = self.downloads().plan(&self.chapter, names);
         planned.map_err(|error| refused(&error))?;
-        let adopted = self.downloads().adopt(&self.chapter, sources);
+        let snapshot = plan.snapshot.as_ref();
+        let kept = snapshot.map(|each| self.downloads().keep(&self.chapter, each));
+        kept.unwrap_or(Ok(())).map_err(|error| refused(&error))?;
+        let adopted = self.downloads().adopt(&self.chapter, &sources);
         adopted.map_err(|error| refused(&error))?;
-        self.advance()
+        self.advance()?;
+        Ok(sources)
     }
 
     /// Every file has its final name and its length: the chapter is done.
@@ -164,7 +171,7 @@ impl Task {
     }
 
     /// One request for the manifest.
-    async fn manifest(&self) -> Result<Vec<Source>, Unplanned> {
+    async fn manifest(&self) -> Result<Planned, Unplanned> {
         let manifests = &self.shared.gear.manifests;
         manifests
             .plan(&self.chapter, self.limits().manifest_receive)
@@ -228,7 +235,7 @@ async fn slot(task: &Task) -> Result<(Leave, SemaphorePermit<'_>), Stop> {
 
 /// One try at the manifest. "Too many requests" holds the transfer and is asked again after it: it
 /// ends no try.
-async fn plan(task: &Task) -> Result<Result<Vec<Source>, PlanFailure>, Stop> {
+async fn plan(task: &Task) -> Result<Result<Planned, PlanFailure>, Stop> {
     loop {
         let (leave, slot) = slot(task).await?;
         let answer = task.manifest().await;
@@ -268,7 +275,7 @@ pub(super) async fn ask(
 
 /// The manifest, with its retries (`DOWN-C12`): a timeout or a busy server (502, 503, 504) is
 /// tried again, up to the limit of retries, with the delay between tries.
-async fn plan_with_retries(task: &Task) -> Result<Vec<Source>, Stop> {
+async fn plan_with_retries(task: &Task) -> Result<Planned, Stop> {
     let mut last = PlanFailure::Unknown;
     for tried in 0..=task.limits().manifest_retries {
         pause(task, tried).await;

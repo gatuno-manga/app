@@ -11,6 +11,7 @@ pub mod reading;
 pub mod record;
 pub mod resume;
 pub mod rules;
+pub mod snapshot;
 pub mod state;
 pub mod throttle;
 pub mod transfer;
@@ -34,6 +35,7 @@ pub use crate::domain::resume::{
     Coding, Head, Modified, Portion, RESUMABLE, Reply, Saved, Span, Validator, Version,
 };
 pub use crate::domain::rules::{Bearer, Kinds, Policy, PolicyWatch, Terms, Verdict};
+pub use crate::domain::snapshot::{Holder, Planned, Snapshot, apart, folder_of, path_of};
 pub use crate::domain::state::{
     Change, Completeness, Event, Failure, Integrity, Progress, Queued, Refused, Request, State,
     Waiting, event, reconcile, request,

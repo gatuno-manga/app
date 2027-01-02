@@ -15,8 +15,8 @@ use gatuno_core::ChapterId;
 use gatuno_device::NetworkKind;
 use gatuno_downloads::{
     AlreadyRunning, Asked, Body, Coding, Drained, FetchFailure, Following, Head, Incoming, Limits,
-    Link, Manifests, Network, PortFuture, Portion, Queued, Request, Selection, Source, State,
-    Unplanned, Waiting, Work,
+    Link, Manifests, Network, Planned, PortFuture, Portion, Queued, Request, Selection, Source,
+    State, Unplanned, Waiting, Work,
 };
 use gatuno_http::{SentRequest, TransportFailure, WireResponse, endpoint};
 use gatuno_preferences::{BookType, DownloadNetwork};
@@ -767,13 +767,13 @@ impl Manifests for OneImage {
         &'port self,
         chapter: &'port ChapterId,
         _receive: Duration,
-    ) -> PortFuture<'port, Result<Vec<Source>, Unplanned>> {
+    ) -> PortFuture<'port, Result<Planned, Unplanned>> {
         let image = Source {
             name: name("pages/0001.webp"),
             url: chapter.as_str().to_owned(),
             size: None,
         };
-        Box::pin(std::future::ready(Ok(vec![image])))
+        Box::pin(std::future::ready(Ok(vec![image].into())))
     }
 }
 

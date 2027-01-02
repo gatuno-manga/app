@@ -19,6 +19,7 @@ mod renditions;
 mod repository;
 mod request;
 mod rows;
+mod saved;
 mod scan_groups;
 #[cfg(test)]
 mod scope_fixture;
@@ -30,4 +31,5 @@ pub use crate::adapters::chapter_repository::ServerChapters;
 pub use crate::adapters::covers::StoredCovers;
 pub use crate::adapters::labels::ServerLabels;
 pub use crate::adapters::repository::ServerBooks;
+pub use crate::adapters::saved::{saved_of, saved_text};
 pub use crate::adapters::standing::{list_requests, standings};
