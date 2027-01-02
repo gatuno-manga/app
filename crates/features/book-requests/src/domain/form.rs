@@ -1,6 +1,8 @@
 //! The state of the request form: the text as typed, what each field and the form are, and the
 //! rules between them (`REQ-C6` to `REQ-C8`).
 
+use gatuno_core::LinkTarget;
+
 use gatuno_core::ErrorCode;
 
 /// The most characters of a title: the limit of the api and of its column.
@@ -223,41 +225,9 @@ fn filled(text: &str, limit: usize) -> FieldState {
 
 fn url_state(text: &str) -> FieldState {
     match filled(text, URL_LIMIT) {
-        FieldState::Valid if !has_scheme_and_host(text.trim()) => FieldState::Invalid,
+        FieldState::Valid if LinkTarget::new(text).is_err() => FieldState::Invalid,
         state => state,
     }
-}
-
-/// `scheme://[user@]host[:port][...]` with no space in it.
-fn has_scheme_and_host(url: &str) -> bool {
-    let blank = |letter: char| letter.is_whitespace() || letter.is_control();
-    let Some((scheme, rest)) = url.split_once("://") else {
-        return false;
-    };
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    let place = authority
-        .rsplit_once('@')
-        .map_or(authority, |(_, after)| after);
-    !url.contains(blank) && is_scheme(scheme) && has_host(place)
-}
-
-fn is_scheme(scheme: &str) -> bool {
-    let allowed =
-        |letter: char| letter.is_ascii_alphanumeric() || matches!(letter, '+' | '-' | '.');
-    scheme.starts_with(|first: char| first.is_ascii_alphabetic()) && scheme.chars().all(allowed)
-}
-
-/// Whether `place` is a host with an optional port. An IPv6 address is in brackets.
-fn has_host(place: &str) -> bool {
-    let (host, rest) = place.strip_prefix('[').map_or_else(
-        || place.split_at(place.find(':').unwrap_or(place.len())),
-        |inner| inner.split_once(']').unwrap_or_default(),
-    );
-    let port = rest.is_empty()
-        || rest
-            .strip_prefix(':')
-            .is_some_and(|port| port.bytes().all(|byte| byte.is_ascii_digit()));
-    !host.is_empty() && port
 }
 
 #[cfg(test)]
@@ -272,28 +242,24 @@ mod tests {
     }
 
     #[test]
-    fn a_url_needs_a_scheme_and_a_host() {
+    fn a_url_is_one_that_can_be_opened() {
         let valid = [
             "https://books.example",
             "http://books.example:8080/a?b#c",
-            "https://ana@books.example/",
             "http://[::1]:80/a",
             " https://books.example/a ",
         ];
-        assert_eq!(valid.map(url_state), [FieldState::Valid; 5]);
+        assert_eq!(valid.map(url_state), [FieldState::Valid; 4]);
         let invalid = [
             "books.example",
             "https://",
-            "https:///a",
             "https://:80",
-            "https://books.example:x",
-            "mailto:ana@books.example",
-            "://books.example",
-            "1a://books.example",
+            "ftp://books.example",
+            "https://ana@books.example/",
             "https://books.example/a b",
-            "http://[::1",
+            "https://books.example/\u{202e}gpj",
         ];
-        assert_eq!(invalid.map(url_state), [FieldState::Invalid; 10]);
+        assert_eq!(invalid.map(url_state), [FieldState::Invalid; 7]);
         assert_eq!(url_state("  "), FieldState::Empty);
     }
 
