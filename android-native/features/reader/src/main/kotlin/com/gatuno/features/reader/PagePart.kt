@@ -23,6 +23,7 @@ import com.gatuno.designsystem.components.atoms.PageTileImage
 import com.gatuno.designsystem.components.molecules.PageFailedView
 import com.gatuno.designsystem.image.PageSize
 import com.gatuno.designsystem.image.PageTile
+import com.gatuno.designsystem.theme.LocalGatunoColors
 import kotlinx.coroutines.launch
 import com.gatuno.designsystem.R as DesignR
 
@@ -44,7 +45,12 @@ internal fun PagePart(
             PageLoad.Failed -> FailedPage(part.page, pages.loader, room)
             is PageLoad.Loaded ->
                 LoadedPart(LoadedPage(chapter, part, load.size), pages) {
-                    if (part.part == 0) PageLoading(blurhash, room, Modifier.fillMaxSize())
+                    if (part.part == 0) {
+                        PageLoading(blurhash, room, Modifier.fillMaxSize())
+                    } else {
+                        // A later part of a tall page that is still decoded: the ground of a page, no hole.
+                        Box(Modifier.fillMaxSize().background(LocalGatunoColors.current.text10))
+                    }
                 }
         }
     }
