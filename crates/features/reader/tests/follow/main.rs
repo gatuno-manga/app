@@ -669,6 +669,33 @@ fn a_reader_left_for_a_run_that_fails_writes_over_nothing_in_the_one_that_follow
     });
 }
 
+#[test]
+fn a_reader_left_during_a_run_that_fails_writes_over_nothing_in_the_one_that_follows() {
+    run(async {
+        let app = App::start().await;
+        app.synced_at(3).await;
+        let screen = app.opened().await;
+        app.requests(1).await;
+        a_moment().await;
+        app.api.forget();
+        mount_images(&app.rig, 2, 10).await;
+        app.slow(2_000);
+        app.api.state().failures.push_back(Failure::Status(500));
+        // A run is out already when the reader is left, and another chapter is opened.
+        let first = app.rig.reader.open(chapter(2), None);
+        settled(&first).await;
+        app.requests(1).await;
+        screen.page_visible(4);
+        screen.leave();
+        a_moment().await;
+        let next = app.rig.reader.open(chapter(2), None);
+        settled(&next).await;
+        app.api.state().write(1, 8);
+        until("the row of the server", || app.kept() == Some(8)).await;
+        assert_eq!(app.api.page(1), Some(8));
+    });
+}
+
 /// A row of chapter 1 that waits, with no reader of it; the pause of a save would send it in
 /// 10 s.
 fn waiting_row(app: &App) {

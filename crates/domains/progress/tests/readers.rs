@@ -177,6 +177,24 @@ fn a_conflict_is_not_sent_again_for_a_reader_that_was_told_something_meanwhile()
     .expect("runtime");
 }
 
+#[test]
+fn a_reader_that_was_left_holds_no_move_of_another_one() {
+    block_on(async {
+        let progress = progress();
+        let left = progress.follow(&scope(), &chapter(1));
+        let mut open = progress.follow(&scope(), &chapter(1));
+        left.attendance().left();
+        let server = Server::with(vec![server_row(3, 1)]);
+        progress.begin().pull(&server).await.expect("pull");
+        // The one on the screen has seen it; the one that was left has not.
+        open.news().await.expect("told");
+        open.seen();
+        progress.save(&scope(), &image((1, 1000, 5))).expect("save");
+        assert_eq!(row(&progress).page, 5);
+    })
+    .expect("runtime");
+}
+
 /// The store, whose first save takes long: a run gets all the time it wants between the look
 /// for a reader with something to see and the write.
 #[derive(Debug)]

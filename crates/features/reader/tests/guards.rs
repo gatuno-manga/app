@@ -219,6 +219,19 @@ impl Shared {
         });
         reloaded.join().expect("loaded again");
     }
+
+    /// The user turns to `page`, and the move is stored. From another thread, as in
+    /// [`Shared::reload`].
+    fn turn_to(&self, page: u32) {
+        let screen = Arc::clone(self.screen.get().expect("screen"));
+        let turned = std::thread::spawn(move || screen.page_visible(page));
+        turned.join().expect("turned");
+        while self.saves.lock().is_ok_and(|saves| saves.is_empty()) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // And the task that saved it went idle.
+        std::thread::sleep(Duration::from_millis(100));
+    }
 }
 
 #[derive(Debug)]
@@ -279,8 +292,7 @@ impl Following for Once {
             return Held::Nothing;
         }
         self.shared.reload();
-        self.shared.screen().page_visible(3);
-        std::thread::sleep(Duration::from_millis(200));
+        self.shared.turn_to(3);
         Held::Move
     }
 

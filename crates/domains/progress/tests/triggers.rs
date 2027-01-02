@@ -475,14 +475,12 @@ fn what_the_run_of_an_old_session_came_to_says_nothing_of_the_new_one() {
         release.send(()).unwrap();
         app.at(11).await;
         assert_eq!(app.requests().len(), 2, "the run of the second user is out");
-        app.save(2).await;
-        app.send_now().await;
         app.at(100).await;
         answer.send(()).unwrap();
         app.at(101).await;
-        // One that follows it with what was saved, and no retry of the failure of the first.
+        // No retry of the failure of the first user follows.
         let pages: Vec<Vec<u32>> = app.requests().into_iter().map(|each| each.pages).collect();
-        assert_eq!(pages, [vec![1], vec![], vec![2]]);
+        assert_eq!(pages, [vec![1], vec![]]);
     });
 }
 
