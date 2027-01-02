@@ -31,4 +31,10 @@
     <string name="reader_credits_link">%1$s, abre fora do aplicativo</string>
     <string name="reader_reading_resumed">Continuando de onde você parou</string>
     <string name="reader_reading_go_to_start">Ir ao início</string>
+    <string name="reader_end_title">Fim do capítulo</string>
+    <string name="reader_end_up_next">A seguir</string>
+    <string name="reader_end_next">Próximo capítulo</string>
+    <string name="reader_end_back">Voltar ao livro</string>
+    <string name="reader_end_not_downloaded">Não está baixado. Conecte-se ao servidor para continuar.</string>
+    <string name="reader_end_last">Você chegou ao último capítulo.</string>
 </resources>

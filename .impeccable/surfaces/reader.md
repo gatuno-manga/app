@@ -162,8 +162,8 @@ While the bars of the reader are hidden the system bars are hidden too, as the i
 
 Not built here: the sync indicator.
 
-## Credits and the resume message (issues #957 and #1020)
+## End panel and resume message (issues #957, #1020 and #1038)
 
-Of `App/Organism/Leitor/Fim do capítulo` (`3177:7431`) the reader draws the groups only: the label "Tradução" and one `App/Atom/Leitor/Grupo de tradução` (`3177:7316`) per group, a pill in a 48 dp target, with the link icon when it opens an address. The heading "Fim do capítulo", the chapter title and the buttons to the next chapter and to the book of the frames are not built. It is under the last page or block, as wide as the screen allows up to 512 dp whatever the zoom, and no part of the chapter: the page count, the percentage and the end of a text do not see it. With no group there is nothing.
+`App/Organism/Leitor/Fim do capítulo` (`3177:7431`) is `EndPanel` of the `reader` module: "Fim do capítulo" and the title; "Tradução" and one `App/Atom/Leitor/Grupo de tradução` (`3177:7316`) per group, a pill in a 48 dp target, with the link icon when it opens an address, or nothing with no group; then the next chapter: "A seguir" with its saved name (left out when the device has none), "Próximo capítulo" and "Voltar ao livro"; not downloaded with the server away, the note and the disabled button; with no next chapter, "Você chegou ao último capítulo." and "Voltar ao livro" filled. It is under the last page or block, as wide as the screen allows up to 512 dp whatever the zoom, and no part of the chapter: the page count, the percentage and the end of a text do not see it. The bars come back once when a scroll brings it onto the screen. "Voltar ao livro" goes to the page of the book, however many chapters were read in a row.
 
 "Continuando de onde você parou" with "Ir ao início" is the lilac notice (`Notices` of `:design-system`, now with an action), over the bottom bar, or over the navigation inset while the bars are hidden. It shows once, when a chapter opened with no page is past its start, and leaves by itself after the long time of Android for a message with an action.

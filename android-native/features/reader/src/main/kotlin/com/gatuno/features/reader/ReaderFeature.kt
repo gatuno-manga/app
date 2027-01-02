@@ -82,6 +82,7 @@ private fun actionsOf(
     onNext = viewModel::next,
     onPageVisible = viewModel::pageVisible,
     opensWhereLeft = viewModel.opensWhereLeft,
+    onBackToBook = { navigator.open(Destination.BookDetails(it)) },
 )
 
 /**
