@@ -1,5 +1,6 @@
 package com.gatuno.features.home.components.organisms
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -21,9 +22,11 @@ import androidx.compose.ui.semantics.contentDescription
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.HomeBook
 import com.gatuno.core.ffi.HomeSection
+import com.gatuno.core.ffi.HomeSectionError
 import com.gatuno.core.ffi.HomeVisibility
 import com.gatuno.core.ids.BookId
 import com.gatuno.designsystem.components.molecules.book.BookGridCard
+import com.gatuno.designsystem.error.throttledMessageRes
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.features.home.HomeActions
 import com.gatuno.features.home.HomeLayout
@@ -64,7 +67,9 @@ internal fun BookRow(
         if (section.visibility == HomeVisibility.LOADING) {
             LoadingCards(layout)
         } else {
-            if (section.error != null) RefreshFailedLine(layout, actions.retry, retry = section.retryState())
+            if (section.error != null) {
+                RefreshFailedLine(layout, actions.retry, retry = section.retryState(), reason = section.reason())
+            }
             Cards(row.name, section, layout, actions)
         }
     }
@@ -150,3 +155,7 @@ private fun Modifier.rowEdges(layout: HomeLayout): Modifier =
 
 private fun rowPadding(layout: HomeLayout): PaddingValues =
     if (layout.compact) PaddingValues(horizontal = layout.edge) else PaddingValues(horizontal = FocusRingRoom)
+
+/** The sentence of a refresh that says why: "too many requests". */
+@StringRes
+private fun HomeSection.reason(): Int? = throttledMessageRes((error as? HomeSectionError.Failed)?.code)

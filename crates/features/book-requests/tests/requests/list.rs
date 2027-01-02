@@ -381,3 +381,50 @@ fn a_page_asked_for_before_a_creation_does_not_lose_the_created_request() {
         assert_eq!(titles(&saved), ["Akira", "Book 0", "Book 1"]);
     });
 }
+
+/// The titles, the source and the load of a list.
+type Seen = (Vec<String>, Option<Source>, Load);
+
+fn seen(state: &ListState) -> Seen {
+    let titles = titles(state).into_iter().map(str::to_owned).collect();
+    (titles, state.source, state.load)
+}
+
+const TOO_MANY: Load = Load::Failed(Failure::Code(ErrorCode::TooManyRequests));
+
+/// `REQ-G2` with a throttled server (#973).
+#[test]
+fn a_throttled_list_shows_the_saved_requests_and_says_why_without_asking_again() {
+    run(async {
+        let api = HttpMock::start().await;
+        serve_list(&api, listed(&entries(0..2))).await;
+        let app = App::on(&api);
+        let first = settled(&app.requests.open_list()).await;
+        api.reset().await.expect("reset");
+        serve_list(&api, ResponseTemplate::new(429)).await;
+        let list = app.requests.open_list();
+        let limited = settled(&list).await;
+        let wanted = (seen(&first).0, Some(Source::Saved), TOO_MANY);
+        assert_eq!(seen(&limited), wanted);
+        // One quick repeat, and nothing asks again by itself.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(api.requests_to(MINE).await.len(), 2);
+        // A refresh keeps what is shown and says why. It has the whole patience of the client.
+        api.reset().await.expect("reset");
+        let refusal = ResponseTemplate::new(429).insert_header("Retry-After", "60");
+        serve_list(&api, refusal).await;
+        let refreshed = after(&list, ListScreen::refresh).await;
+        assert_eq!(seen(&refreshed), wanted);
+    });
+}
+
+#[test]
+fn a_throttled_list_with_nothing_saved_is_the_error() {
+    run(async {
+        let api = HttpMock::start().await;
+        let refusal = ResponseTemplate::new(429).insert_header("Retry-After", "60");
+        serve_list(&api, refusal).await;
+        let state = settled(&App::on(&api).requests.open_list()).await;
+        assert_eq!(seen(&state), (Vec::new(), None, TOO_MANY));
+    });
+}

@@ -340,9 +340,10 @@ async fn online(ports: Ports, chapter: &ChapterId, opening: StartAt) -> Result<S
 async fn usable(ports: &Ports, chapter: &ChapterId) -> Result<Fetched<Manifest>, ContentError> {
     let fetched = ports.manifests.manifest(chapter, Ask::Saved).await?;
     match (&fetched.value.content, fetched.origin) {
-        (ChapterContent::Images { .. } | ChapterContent::Document { .. }, Origin::Cache) => {
-            ports.manifests.manifest(chapter, Ask::ServerOnly).await
-        }
+        (
+            ChapterContent::Images { .. } | ChapterContent::Document { .. },
+            Origin::Cache | Origin::Limited,
+        ) => ports.manifests.manifest(chapter, Ask::ServerOnly).await,
         _ => Ok(fetched),
     }
 }

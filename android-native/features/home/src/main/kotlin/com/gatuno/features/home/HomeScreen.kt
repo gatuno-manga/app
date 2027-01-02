@@ -29,6 +29,7 @@ import com.gatuno.designsystem.components.molecules.ErrorView
 import com.gatuno.designsystem.components.molecules.OfflineEmptyView
 import com.gatuno.designsystem.components.organisms.AppLogoBar
 import com.gatuno.designsystem.components.organisms.BookActionsHost
+import com.gatuno.designsystem.error.throttledMessageRes
 import com.gatuno.designsystem.window.currentWindowClass
 import com.gatuno.featureapi.Navigator
 import com.gatuno.featureapi.ScreenContext
@@ -104,7 +105,7 @@ private fun HomeBody(
 ) {
     val window = currentWindowClass()
     val message = modifier.padding(bottom = bottomInset(window))
-    when (content.state.status) {
+    when (val status = content.state.status) {
         HomeStatus.Loading, HomeStatus.Ready ->
             BoxWithConstraints(modifier) {
                 HomeFeed(content, HomeLayout(window, maxWidth), actions, reselected)
@@ -113,7 +114,7 @@ private fun HomeBody(
         HomeStatus.OfflineNothingSaved -> OfflineEmptyView(actions.retry, message, content.state.pageRetry())
         is HomeStatus.Failed ->
             ErrorView(
-                message = stringResource(R.string.home_home_load_failed),
+                message = stringResource(throttledMessageRes(status.code) ?: R.string.home_home_load_failed),
                 onRetry = actions.retry,
                 modifier = message,
                 retry = content.state.pageRetry(),

@@ -21,6 +21,7 @@ import com.gatuno.designsystem.components.organisms.PullToRefresh
 import com.gatuno.designsystem.components.organisms.RefreshPhase
 import com.gatuno.features.browse.BooksCommand
 import com.gatuno.features.browse.R
+import com.gatuno.features.browse.failureReason
 import com.gatuno.designsystem.R as DesignR
 
 /**
@@ -57,7 +58,7 @@ private fun RefreshFailed(
     val failed = state.load is BrowseLoad.Failed && state.books.isNotEmpty()
     // Saved, so that a rotation does not say it again.
     var told by rememberSaveable { mutableStateOf(false) }
-    val message = stringResource(R.string.browse_books_load_failed)
+    val message = stringResource(state.failureReason() ?: R.string.browse_books_load_failed)
     val retry = stringResource(DesignR.string.error_retry)
     val command by rememberUpdatedState(onCommand)
     LaunchedEffect(failed) {
