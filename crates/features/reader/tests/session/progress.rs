@@ -357,11 +357,10 @@ fn a_page_past_the_end_is_ignored() {
 }
 
 #[test]
-fn the_read_mark_is_asked_for_once_per_opened_chapter_and_a_change_of_chapter_resets_it() {
+fn the_read_mark_is_asked_for_once_per_opened_chapter_and_a_reload_resets_it() {
     run(async {
         let rig = rig_signed_in().await;
         mount_images(&rig, 1, 5).await;
-        mount_images(&rig, 2, 5).await;
         let screen = rig.reader.open(chapter(1), None);
         settled(&screen).await;
         screen.page_visible(2);
@@ -374,11 +373,7 @@ fn the_read_mark_is_asked_for_once_per_opened_chapter_and_a_change_of_chapter_re
         screen.page_visible(3);
         screen.flush().await;
         assert_eq!(mark(&rig, &ada(), 1), Some(1), "not asked for again");
-        screen.change_chapter(chapter(2));
-        settled(&screen).await;
-        screen.flush().await;
-        assert_eq!(mark(&rig, &ada(), 2), None, "chapter 2 is at its start");
-        screen.change_chapter(chapter(1));
+        screen.retry();
         settled(&screen).await;
         screen.flush().await;
         assert_eq!(mark(&rig, &ada(), 1), Some(1), "the open stores nothing");
@@ -723,24 +718,6 @@ fn a_chapter_that_grew_goes_on_at_the_kept_page_and_one_read_to_its_last_page_op
         keep(&rig, 2, (9, Some(0)));
         let finished = rig.reader.open(chapter(2), None);
         assert_eq!(starts_at(&finished).await, Some(0));
-    });
-}
-
-#[test]
-fn a_change_of_chapter_opens_the_other_one_where_it_was_left() {
-    run(async {
-        let rig = rig().await;
-        mount_images(&rig, 1, 10).await;
-        mount_images(&rig, 2, 10).await;
-        keep(&rig, 2, (6, Some(10)));
-        let before = row(&rig, 2);
-        let screen = rig.reader.open(chapter(1), None);
-        settled(&screen).await;
-        screen.change_chapter(chapter(2));
-        assert_eq!(starts_at(&screen).await, Some(6));
-        screen.page_visible(6);
-        screen.flush().await;
-        assert_eq!(row(&rig, 2), before);
     });
 }
 

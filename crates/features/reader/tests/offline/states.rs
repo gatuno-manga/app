@@ -165,15 +165,3 @@ fn closing_the_screen_cancels_the_wait_for_the_server() {
         assert_eq!(screen.state(), Shown::Offline(Offline::default()));
     });
 }
-
-#[test]
-fn a_chapter_change_while_offline_starts_the_count_again() {
-    run(async {
-        let (rig, _) = down().await;
-        let screen = rig.reader.open(chapter(1), None);
-        settled(&screen).await;
-        retried_to(&screen, after(1)).await;
-        screen.change_chapter(chapter(2));
-        until(&screen, |state| *state == after(0)).await;
-    });
-}

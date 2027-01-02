@@ -19,6 +19,8 @@ internal fun chapter(
     title = "Chapter 1",
     contentType = type,
     source = ReaderSource.ONLINE,
+    bookTitle = "Book",
+    number = "1",
     pages = emptyList(),
     startPage = 0u,
     previous = ReaderNeighbour.None,

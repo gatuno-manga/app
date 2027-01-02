@@ -27,7 +27,7 @@ object DestinationCodec {
             Destination.Library -> LibraryRoute
             is Destination.Browse -> FlatFields.browseRoute(destination.launch)
             is Destination.BookDetails -> BookDetailsRoute(destination.bookId.value)
-            is Destination.Reader -> ReaderRoute(destination.chapterId.value, destination.page.toLong())
+            is Destination.Reader -> ReaderRoute(destination.chapterId.value, destination.page?.toLong())
             is Destination.SignIn -> signInRoute(destination.returnTo)
             is Destination.SignUp -> signUpRoute(destination.returnTo)
             is Destination.MfaChallenge -> mfaChallengeRoute(destination.returnTo)
@@ -90,9 +90,9 @@ object DestinationCodec {
 
     private fun reader(route: ReaderRoute): Destination? {
         val chapter = FlatFields.uuid(route.chapterId)
-        val inRange = route.page in 0..UInt.MAX_VALUE.toLong()
+        val inRange = route.page == null || route.page in 0..UInt.MAX_VALUE.toLong()
         return if (chapter != null && inRange) {
-            Destination.Reader(ChapterId(chapter), route.page.toUInt())
+            Destination.Reader(ChapterId(chapter), route.page?.toUInt())
         } else {
             null
         }

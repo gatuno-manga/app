@@ -1,11 +1,12 @@
 //! The groups an opened chapter is credited to (#956), online and from the download.
 
+use gatuno_reader::application::Screen;
 use gatuno_reader::domain::{LinkTarget, ScanGroup, Source, State as Shown};
 use serde_json::{Value, json};
 
 use super::common::{
-    PNG, Rig, chapter, document_chapter, download, download_files, image_chapter, mount,
-    mount_images, rig, run, settled, text_chapter,
+    PNG, Rig, chapter, document_chapter, download, download_files, image_chapter, mount, rig, run,
+    serve_once, settled, text_chapter,
 };
 
 fn credited(mut body: Value) -> Value {
@@ -75,19 +76,22 @@ fn a_downloaded_chapter_of_each_kind_has_its_groups_offline() {
 }
 
 #[test]
-fn a_chapter_change_leaves_no_group_of_the_one_before() {
+fn a_reload_keeps_no_group_of_the_load_before() {
     run(async {
         let rig = rig().await;
-        mount_each_kind(&rig).await;
-        mount_images(&rig, 4, 1).await;
+        serve_once(&rig, 1, &credited(image_chapter(1, 1))).await;
+        mount(&rig, 1, &image_chapter(1, 1)).await;
         let screen = rig.reader.open(chapter(1), None);
-        settled(&screen).await;
-        screen.change_chapter(chapter(4));
-        let state = settled(&screen).await;
-        let groups = match state {
-            Shown::Loaded(found) if found.chapter_id == chapter(4) => found.scan_groups,
-            other => panic!("chapter 4 did not open: {other:?}"),
-        };
-        assert_eq!(groups, []);
+        assert_eq!(groups(&screen).await, expected());
+        screen.retry();
+        assert_eq!(groups(&screen).await, []);
     });
+}
+
+/// The groups of the chapter that is open on `screen`.
+async fn groups(screen: &Screen) -> Vec<ScanGroup> {
+    match settled(screen).await {
+        Shown::Loaded(found) => found.scan_groups,
+        other => panic!("the chapter did not open: {other:?}"),
+    }
 }

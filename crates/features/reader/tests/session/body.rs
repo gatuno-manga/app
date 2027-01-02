@@ -252,9 +252,9 @@ fn only_a_document_chapter_has_a_document() {
         let screen = rig.reader.open(chapter(1), None);
         settled(&screen).await;
         assert_eq!(screen.document().await, Err(DocumentError::NotADocument));
-        screen.change_chapter(chapter(2));
-        settled(&screen).await;
-        assert_eq!(screen.document().await, Err(DocumentError::NotADocument));
+        let text = rig.reader.open(chapter(2), None);
+        settled(&text).await;
+        assert_eq!(text.document().await, Err(DocumentError::NotADocument));
         screen.close();
         assert_eq!(screen.document().await, Err(DocumentError::Closed));
     });

@@ -437,19 +437,20 @@ fn the_pages_on_the_way_to_the_opening_one_are_ignored() {
 }
 
 #[test]
-fn back_under_80_percent_and_over_it_again_says_nothing_new() {
+fn back_under_80_percent_and_over_it_again_on_one_page_says_nothing_new() {
     run(async {
         let rig = rig().await;
-        mount(&rig, 2, &blocks(2, 2)).await;
+        // 2 pages: 85% and 60% of the read part are both on the second one.
+        mount(&rig, 2, &blocks(2, 4)).await;
         let (screen, _) = open(&rig, 2).await;
-        screen.text_visible(Place::TOP, place(0, 500));
-        screen.text_visible(place(1, 600), place(1, 650));
-        screen.flush().await;
-        let read = revision(&rig, 2);
-        screen.text_visible(place(0, 100), place(0, 600));
-        screen.text_visible(place(1, 600), place(1, 650));
-        screen.flush().await;
-        assert_eq!(revision(&rig, 2), read);
+        show(&screen, Place::TOP).await;
+        show(&screen, place(2, 550)).await;
+        show(&screen, place(1, 200)).await;
+        show(&screen, place(1, 800)).await;
+        let before = revision(&rig, 2);
+        assert_eq!(kept(&rig, 2), Some((1, Completion::Reading, Some(2))));
+        show(&screen, place(2, 550)).await;
+        assert_eq!(revision(&rig, 2), before);
     });
 }
 

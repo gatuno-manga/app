@@ -2,6 +2,7 @@
 //! reaches the store only through the port of `domain`.
 
 mod operations;
+mod positions;
 mod progress;
 
 pub use crate::application::operations::{Cancelled, Operations, Registration};

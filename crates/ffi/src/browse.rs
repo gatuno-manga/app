@@ -1385,6 +1385,7 @@ mod tests {
             created_at: None,
             updated_at: None,
             relations: None,
+            list_progress: gatuno_content::ListProgress::default(),
         };
         let across = BrowseBook::from(&book);
         assert_eq!(across.description.as_deref(), Some("Neo-Tokyo"));

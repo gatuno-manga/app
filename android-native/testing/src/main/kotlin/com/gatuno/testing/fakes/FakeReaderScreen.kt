@@ -23,11 +23,12 @@ import com.gatuno.core.ffi.StepperUnit
 import com.gatuno.core.ffi.StepperValue
 import com.gatuno.core.ffi.Subscription
 import com.gatuno.core.ids.ChapterId
+import kotlinx.coroutines.Deferred
 
 /**
  * A [ReaderScreen] with no Rust object behind it, over a [FakeScreenObject] a test reads (#474).
  * Set `script.state` to move the screen to another state; `script.commands` has `retry`,
- * `changeChapter`, `textVisible`, `markFinished` and `finish`, and `script.closed` tells the ViewModel closed it.
+ * `textVisible`, `markFinished`, `pageVisible` and `finish`, and `script.closed` tells the ViewModel closed it.
  */
 open class FakeReaderScreen(
     first: ReaderState,
@@ -41,14 +42,20 @@ open class FakeReaderScreen(
 
     override fun retry() = script.command<Unit>("retry")
 
-    override fun changeChapter(chapterId: ChapterId) = script.command<Unit>("changeChapter", chapterId)
+    /** While set and not complete, `markFinished` does not answer: the save is still running. */
+    var finishing: Deferred<Unit>? = null
 
     override fun textVisible(
         first: ReaderPlace,
         last: ReaderPlace,
     ) = script.command<Unit>("textVisible", first, last)
 
-    override suspend fun markFinished() = script.command<Unit>("markFinished")
+    override suspend fun markFinished() {
+        script.command<Unit>("markFinished")
+        finishing?.await()
+    }
+
+    override fun pageVisible(page: UInt) = script.command<Unit>("pageVisible", page)
 
     override fun finish() = script.command<Unit>("finish")
 

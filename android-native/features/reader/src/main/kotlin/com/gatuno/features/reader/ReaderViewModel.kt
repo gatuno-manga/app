@@ -3,6 +3,8 @@ package com.gatuno.features.reader
 import androidx.lifecycle.viewModelScope
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.ErrorCode
+import com.gatuno.core.ffi.ReaderChapter
+import com.gatuno.core.ffi.ReaderNeighbour
 import com.gatuno.core.ffi.ReaderScreen
 import com.gatuno.core.ffi.ReaderState
 import com.gatuno.core.ffi.ReaderValues
@@ -14,11 +16,18 @@ import com.gatuno.designsystem.setting.SettingWrites
 import com.gatuno.featureapi.route.ReaderRoute
 import com.gatuno.featureapi.screen.ScreenInputs
 import com.gatuno.featureapi.screen.ScreenViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+
+/** A neighbour the reader goes to: what the screen is asked to open, once. */
+data class Departure(
+    val chapterId: ChapterId,
+)
 
 /**
  * The ViewModel of the reader frame (#474), scoped to the back-stack entry of the reader
@@ -26,8 +35,11 @@ import kotlinx.coroutines.flow.stateIn
  * its state and finishes and closes it when the entry leaves the back stack. It keeps no chapter
  * state of its own: the frame draws [state], and the readers inside it take plain state.
  *
- * What is saved is the route, with the page the user is on ([savePage]); after process death
+ * What is saved is the route, with the page the user is on ([pageVisible]); after process death
  * the ViewModel is built again from it and opens a new object.
+ *
+ * Previous and Next chapter (`READ-C12`) push a new reader, so this one stays under it with its
+ * object. [next] and [previous] only say, in [leaving], which chapter the screen has to open.
  */
 class ReaderViewModel(
     core: Core,
@@ -66,12 +78,78 @@ class ReaderViewModel(
     /** Stores [change]. Taps are stored in their order, so each tap on a step button is one step. */
     fun change(change: ReadingChange) = command { writes.run(change.setting) { core.preferences().store(change) } }
 
-    /** Saves the page the user is on, so a rebuilt screen opens there. It creates no object. */
-    fun savePage(page: Int) = replaceInputs(route.copy(page = page.coerceAtLeast(0).toLong()))
+    private val departure = MutableStateFlow<Departure?>(null)
+
+    /** The neighbour to open now; the screen opens it and calls [left]. */
+    val leaving: StateFlow<Departure?> = departure.asStateFlow()
+
+    private var marking = false
+    private var departing = false
+
+    /**
+     * The content shows [page]: it is reported to the object and saved with the route, so a rebuilt
+     * screen opens there. From the moment a neighbour was asked for, until the screen is shown again,
+     * nothing is reported: the pages that show while it leaves are not moves of the reader.
+     */
+    fun pageVisible(page: Int) {
+        if (departing || page < 0) return
+        savePage(page.toLong())
+        screen.command { it.screen.pageVisible(page.toUInt()) }
+    }
+
+    /**
+     * Next chapter: marks this one as finished (`READ-C29`) and only then opens the next. A save
+     * that failed does not hold the reader back: Rust keeps it and tries it again.
+     */
+    fun next() {
+        val chapter = leavable() ?: return
+        val neighbour = chapter.next as? ReaderNeighbour.Available ?: return
+        depart(chapter)
+        marking = true
+        screen.command {
+            try {
+                it.screen.markFinished()
+            } catch (_: ErrorCode) {
+                // Not stored, or the core refuses every command: the reader goes on either way.
+            }
+            marking = false
+            departure.value = Departure(neighbour.chapterId)
+        }
+    }
+
+    /** Previous chapter: it marks nothing. */
+    fun previous() {
+        val chapter = leavable() ?: return
+        val neighbour = chapter.previous as? ReaderNeighbour.Available ?: return
+        depart(chapter)
+        departure.value = Departure(neighbour.chapterId)
+    }
+
+    /** The screen opened [leaving]. */
+    fun left() {
+        departure.value = null
+    }
+
+    /** The screen is shown, at first or again after Back: it takes taps and page reports again. */
+    fun shown() {
+        if (!marking && departure.value == null) departing = false
+    }
+
+    /** The open chapter, unless it is being left already. */
+    private fun leavable(): ReaderChapter? = (state.value as? ReaderState.Loaded)?.chapter?.takeUnless { departing }
+
+    private fun depart(chapter: ReaderChapter) {
+        departing = true
+        // The page is explicit from here: this chapter may be finished by now, and one that is
+        // opened with no page starts at the top, not where it was left.
+        if (chapter.pages.isNotEmpty()) savePage(route.page ?: chapter.startPage.toLong())
+    }
+
+    private fun savePage(page: Long) = replaceInputs(route.copy(page = page))
 }
 
-/** The page a route opens at: 0 when none was given, never above what the core takes. */
-private fun ReaderRoute.firstPage(): UInt = page.coerceIn(0L, UInt.MAX_VALUE.toLong()).toUInt()
+/** The page a route gives, never outside what the core takes; `null` is where the chapter was left. */
+private fun ReaderRoute.firstPage(): UInt? = page?.coerceIn(0L, UInt.MAX_VALUE.toLong())?.toUInt()
 
 /**
  * The reader object and its end. Closing a generated object only releases the handle, while the
