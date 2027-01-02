@@ -1,6 +1,6 @@
 package com.gatuno.detekt
 
-import io.gitlab.arturbosch.detekt.api.Config
+import dev.detekt.api.Config
 import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
@@ -8,7 +8,7 @@ import org.jetbrains.kotlin.psi.KtCallExpression
  * `MaterialTheme.typography` and adjust them with `copy`. Matched by name.
  */
 class InlineTextStyle(config: Config = Config.empty) :
-    DesignSystemRule(config, "InlineTextStyle", "A TextStyle built outside the theme package.") {
+    DesignSystemRule(config, "A TextStyle built outside the theme package.") {
     override fun visitCallExpression(expression: KtCallExpression) {
         super.visitCallExpression(expression)
         if (expression.calleeExpression?.text == "TextStyle" &&

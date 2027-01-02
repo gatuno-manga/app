@@ -1,6 +1,6 @@
 package com.gatuno.detekt
 
-import io.gitlab.arturbosch.detekt.api.Config
+import dev.detekt.api.Config
 import org.jetbrains.kotlin.psi.KtDoWhileExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtWhileExpression
@@ -11,7 +11,7 @@ import org.jetbrains.kotlin.psi.KtWhileExpression
  * `while (isActive)` is not flagged.
  */
 class NoInfiniteLoopInViewModel(config: Config = Config.empty) :
-    DesignSystemRule(config, "NoInfiniteLoopInViewModel", "A ViewModel loops forever.") {
+    DesignSystemRule(config, "A ViewModel loops forever.") {
     override fun visitWhileExpression(expression: KtWhileExpression) {
         super.visitWhileExpression(expression)
         check(expression, expression.condition)

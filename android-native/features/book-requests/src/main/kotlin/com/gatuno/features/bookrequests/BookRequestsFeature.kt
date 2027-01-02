@@ -3,8 +3,6 @@ package com.gatuno.features.bookrequests
 import com.gatuno.core.ffi.Destination
 import com.gatuno.featureapi.FeatureEntry
 import com.gatuno.featureapi.FeatureScreen
-import com.gatuno.features.bookrequests.components.organisms.RequestForm
-import com.gatuno.features.bookrequests.components.organisms.RequestsList
 
 /**
  * The book-requests feature's entry, discovered by `ServiceLoader` (see `META-INF/services`). It owns

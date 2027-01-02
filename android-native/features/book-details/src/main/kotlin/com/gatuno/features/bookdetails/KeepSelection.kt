@@ -58,6 +58,7 @@ private val SelectionSaver =
  * Saves the selection as the object shows it, and gives it back to an object that has none the first time
  * it is seen loaded. The object takes it only from the user it was saved by.
  */
+@Suppress("StateParam") // Read in the effect.
 @Composable
 internal fun KeepSelection(
     shown: State<ShownDetails>,

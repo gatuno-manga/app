@@ -1,25 +1,14 @@
-# Cosmo limits for Kotlin (#331 decision 5). Every number is the MAXIMUM allowed;
-# detekt 1.23 reports at `>= threshold`, so each key below is limit + 1.
-# Layered on detekt's defaults (buildUponDefaultConfig).
-build:
-  maxIssues: 0
-
+# Cosmo limits for Kotlin (#331 decision 5). Every number is the MAXIMUM allowed.
+# Layered on detekt's defaults (buildUponDefaultConfig). The rules that resolve types, the
+# LongParameterList limit and the design lints of jaoppb/tools among them, are in typed.yml.
 complexity:
-  LongParameterList:
-    active: true
-    functionThreshold: 4 # 3 allowed
-    constructorThreshold: 4 # 3 allowed
-    ignoreDefaultParameters: false
-    ignoreDataClasses: true # data classes are the escape hatch (UI-state holders are data classes)
-    ignoreAnnotated:
-      - Composable # ComposableParameterCount owns the Compose limit
   LongMethod:
     active: true
-    threshold: 26 # 25 lines allowed
+    allowedLines: 25
     ignoreAnnotated: []
   NestedBlockDepth:
     active: true
-    threshold: 3 # depth 2 allowed
+    allowedDepth: 2
 
 naming:
   FunctionNaming:

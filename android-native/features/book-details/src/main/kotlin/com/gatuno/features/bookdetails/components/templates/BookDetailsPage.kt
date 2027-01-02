@@ -83,6 +83,8 @@ internal fun BookDetailsPage(
     val details = (content as? PageContent.Book)?.details
     val selecting by remember(downloads) { derivedStateOf { downloads.book.selection != null } }
     if (selecting) SelectionHold(actions)
+    // The background of the page, not a control: there is no atom for a surface.
+    @Suppress("atoms-location/warning")
     Surface(modifier.fillMaxSize().then(room.follow), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))) {
             Box(Modifier.weight(1f)) {

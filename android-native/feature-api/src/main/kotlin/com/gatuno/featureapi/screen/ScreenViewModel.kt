@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
  * has a loading variant, the object starts with it and tells the loaded one through [handle]'s
  * state stream, from Rust's own threads.
  */
+@Suppress("AbstractClassCanBeConcreteClass") // Only a base of screens.
 abstract class ScreenViewModel<R : Route>(
     /** The Rust core. A test passes the `FakeCore` of `:testing`. */
     protected val core: Core,

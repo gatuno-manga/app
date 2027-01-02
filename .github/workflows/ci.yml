@@ -252,6 +252,11 @@ jobs:
           nix develop .#ci-native-android --command just check-android-process
           nix develop .#ci-native-android --command just feature-sample-check
 
+      # The design lints and the other detekt rules that resolve types (#939). Here and not with
+      # the other lints: they need the compiled app, which this job has.
+      - name: Run the type-resolved lints
+        run: nix develop .#ci-native-android --command just kotlin-typed-lint
+
       # A push, or a failure: a run that died on a download keeps what it fetched (#670, #721).
       # A pull request that passed saves nothing and reads main's (setup-native says why).
       - name: Save Gradle cache

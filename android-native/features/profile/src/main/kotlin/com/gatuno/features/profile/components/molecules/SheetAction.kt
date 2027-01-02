@@ -39,6 +39,8 @@ internal fun SheetAction(
         horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Decoration: the row is a button named by its text, and a description would be read twice.
+        @Suppress("missing-semantics/error")
         Icon(icon, contentDescription = null, Modifier.size(IconSize), ink)
         Text(label, style = MaterialTheme.typography.labelLarge, color = ink)
     }

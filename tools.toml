@@ -98,3 +98,51 @@ collection = "Gatuno / Leitura (temas)"
 kind = "number"
 required = ["size/breakpoint-expanded", "size/breakpoint-medium", "size/pane-detail-max", "size/pane-list", "size/rail"]
 collection = "Gatuno / Tamanhos"
+
+[design.platforms.compose]
+lint_files = ["android-native"]
+
+[[design.platforms.compose.outputs]]
+path = "android-native/design-system/src/main/kotlin/com/gatuno/designsystem/theme/generated/GeneratedColorSchemes.kt"
+template = "design/templates/GeneratedColorSchemes.kt.j2"
+
+[[design.platforms.compose.outputs]]
+path = "android-native/design-system/src/main/kotlin/com/gatuno/designsystem/theme/generated/GeneratedGatunoColors.kt"
+template = "design/templates/GeneratedGatunoColors.kt.j2"
+
+[[design.platforms.compose.outputs]]
+path = "android-native/design-system/src/main/kotlin/com/gatuno/designsystem/theme/generated/GeneratedReaderPalettes.kt"
+template = "design/templates/GeneratedReaderPalettes.kt.j2"
+
+[[design.platforms.compose.outputs]]
+path = "android-native/design-system/src/main/kotlin/com/gatuno/designsystem/theme/generated/GeneratedTypography.kt"
+template = "design/templates/GeneratedTypography.kt.j2"
+
+[[design.platforms.compose.outputs]]
+path = "android-native/design-system/src/main/kotlin/com/gatuno/designsystem/theme/generated/GeneratedFonts.kt"
+template = "design/templates/GeneratedFonts.kt.j2"
+
+[[design.platforms.compose.outputs]]
+path = "android-native/design-system/src/main/kotlin/com/gatuno/designsystem/theme/generated/GeneratedDimensions.kt"
+template = "design/templates/GeneratedDimensions.kt.j2"
+
+[design.lint]
+tap_target_min = 48
+theme_layer = ["android-native/design-system/src/main/kotlin/com/gatuno/designsystem/theme"]
+typography_layer = ["android-native/design-system/src/main/kotlin/com/gatuno/designsystem/theme"]
+atoms_dir = "android-native/design-system/src/main/kotlin/com/gatuno/designsystem/components/atoms"
+body_font_min = 14
+
+[design.rules]
+presets = ["anti-patterns"]
+
+[design.adapters]
+rules_copies = ["design/rules.json"]
+
+[[design.constraints]]
+assert = 'tokens["size/rail"] < tokens["size/breakpoint-medium"]'
+message = "the navigation rail must be narrower than the medium breakpoint"
+
+[[design.constraints]]
+assert = 'tokens["size/breakpoint-medium"] < tokens["size/breakpoint-expanded"]'
+message = "the medium breakpoint must be below the expanded one"

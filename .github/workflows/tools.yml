@@ -24,9 +24,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - uses: jaoppb/tools@v0.5.0
+      - uses: jaoppb/tools@b6392004c949658aab58e25fb231efc98c77eb6b # v0.8.0
         with:
-          version: v0.5.0
+          version: v0.8.0
           check-issues: 'true'
           check-repo: 'true'
           # The default GITHUB_TOKEN (contents: read) cannot read merge settings,
@@ -42,9 +42,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - uses: jaoppb/tools@v0.5.0
+      - uses: jaoppb/tools@b6392004c949658aab58e25fb231efc98c77eb6b # v0.8.0
         with:
-          version: v0.5.0
+          version: v0.8.0
 
       - name: Check the design context
         run: tools design check

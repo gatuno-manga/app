@@ -66,6 +66,8 @@ internal fun SideSheet(
     }
 }
 
+// Hidden from a screen reader on purpose (clearAndSetSemantics): back and the close action are its way.
+@Suppress("missing-semantics/error")
 @Composable
 private fun Scrim(onClose: () -> Unit) {
     Box(
@@ -84,6 +86,8 @@ private fun SidePanel(
     content: @Composable () -> Unit,
 ) {
     val sides = WindowInsetsSides.Vertical + WindowInsetsSides.End
+    // A panel over the page, not a control: there is no atom for a surface.
+    @Suppress("atoms-location/warning")
     Surface(
         modifier = Modifier.fillMaxHeight().semantics { paneTitle = name },
         shape = RoundedCornerShape(topStart = GatunoRadius.xl, bottomStart = GatunoRadius.xl),

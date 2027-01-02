@@ -134,6 +134,8 @@ private fun ReaderTopBar(
 ) {
     val title = chapterLine(chapter, position)
     val book = chapter.bookTitle?.takeIf { it.isNotBlank() }
+    // A panel over the page, not a control: there is no atom for a surface.
+    @Suppress("atoms-location/warning")
     Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
         Column(
             Modifier.fillMaxWidth().windowInsetsPadding(
@@ -190,6 +192,8 @@ private fun ProgressLine(position: PagePosition) {
 /** "Page 12 of 19 · 63%" over the bottom bar (`READ-C11`). */
 @Composable
 private fun PagePill(position: PagePosition) {
+    // A panel over the page, not a control: there is no atom for a surface.
+    @Suppress("atoms-location/warning")
     Surface(
         shape = CircleShape,
         color = MaterialTheme.colorScheme.background,
@@ -211,6 +215,8 @@ private fun ReaderBottomBar(
     chapter: ReaderChapter,
     actions: ReaderActions,
 ) {
+    // A panel over the page, not a control: there is no atom for a surface.
+    @Suppress("atoms-location/warning")
     Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
         Column(Modifier.fillMaxWidth()) {
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)

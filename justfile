@@ -46,7 +46,7 @@ fmt-check:
 test-lints:
     cd tool/gatuno_lints && dart pub get && dart test
 
-# Check the design context: the DTCG copy .impeccable/tokens.json is current, `tools design check` passes, the committed Compose theme is what the generator writes from .impeccable/design.json, DESIGN.md and design.json agree, and the surface files name real tokens
+# Check the design context: the DTCG copy .impeccable/tokens.json and design/rules.json are current, `tools design check` passes (the committed Compose theme is what `tools design generate` writes, the token constraints hold), DESIGN.md and design.json agree, and the surface files name real tokens
 design-tokens:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -54,16 +54,19 @@ design-tokens:
     tmp="$(mktemp)"
     trap 'rm -f "$tmp"' EXIT
     tools design migrate .impeccable/design.json --out "$tmp" --force >/dev/null 2>&1
+    cargo run --locked -q -p gatuno-design-tokens -- . --enrich "$tmp"
     if ! diff -q "$tmp" .impeccable/tokens.json >/dev/null; then
         echo ".impeccable/tokens.json is stale: run just design-tokens-gen and commit it." >&2
         exit 1
     fi
     tools design check
 
-# Regenerate the Compose theme in :design-system from .impeccable/design.json; commit the output
+# Regenerate .impeccable/tokens.json, the Compose theme in :design-system and the catalogue of the design lints from .impeccable/design.json and tools.toml; commit the output
 design-tokens-gen:
-    cargo run --locked -q -p gatuno-design-tokens -- . --write
     tools design migrate .impeccable/design.json --out .impeccable/tokens.json --force >/dev/null 2>&1
+    cargo run --locked -q -p gatuno-design-tokens -- . --enrich .impeccable/tokens.json
+    tools design generate
+    tools design rules --format json > design/rules.json
 
 # Fail when `flutter gen-l10n` changes or adds files under lib/l10n (run `just l10n` and commit)
 l10n-check:
@@ -79,7 +82,7 @@ l10n-check:
 flutter-check: fmt-check analyze test test-lints l10n-check
 
 # New stack gate: Rust, design tokens (the generated theme is current), licences of the About page, Kotlin lints and tests, android:process guard (needs the default or `ci-native` nix shell: cargo-ndk, NDK)
-native-check: rust-check design-tokens licences-check kotlin-lint kotlin-test check-android-process feature-sample-check
+native-check: rust-check design-tokens licences-check kotlin-lint kotlin-typed-lint kotlin-test check-android-process feature-sample-check
 
 # Full local gate: both stacks
 check: flutter-check native-check
@@ -527,6 +530,11 @@ kotlin-fmt:
 kotlin-detekt:
     cd android-native && ./gradlew detekt
 
+# The Compose design lints of jaoppb/tools (design/rules.json) and the detekt rules that resolve types
+# (config/detekt/typed.yml). It compiles what the modules depend on, the Rust core included
+kotlin-typed-lint:
+    cd android-native && ./gradlew typedLint
+
 # Gradle unit tests of the app modules (feature contract tests, registry tests); also builds the Rust core
 kotlin-test:
     cd android-native && ./gradlew testDebugUnitTest
@@ -548,7 +556,7 @@ gradle-verification-update:
     export GRADLE_USER_HOME="$home"
     ./gradlew --no-daemon --no-build-cache --no-configuration-cache --write-verification-metadata sha256 \
         :app:assembleDebug :app:assembleDebugAndroidTest :device-tests:assembleDebugAndroidTest \
-        testDebugUnitTest kotlinLint :detekt-rules:test \
+        testDebugUnitTest kotlinLint typedLint :detekt-rules:test \
         :testing:compileReleaseKotlin :feature-api:compileReleaseKotlin \
         :app:assembleRelease :app:processReleaseManifest :app:releaseDependencies
     cd ..

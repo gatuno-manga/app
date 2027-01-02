@@ -425,9 +425,11 @@ The Kotlin modules under `android-native/features/` are `welcome`, `authenticati
   for tokens, `components.atoms` for raw Material widgets). A feature's own atoms go in
   `<feature namespace>.components.atoms` for the same reason. The colour schemes, typography,
   fonts and dimensions of the theme are generated from `.impeccable/design.json`: change a token
-  there, run `just design-tokens-gen` and commit the output (it also rewrites the DTCG copy
-  `.impeccable/tokens.json` that `tools design check` reads); `just design-tokens` (also in
-  `just native-check`) fails when either is stale or `tools design check` fails.
+  there, run `just design-tokens-gen` and commit the output. It writes the DTCG copy
+  `.impeccable/tokens.json`, renders the Kotlin from it with `tools design generate` (the
+  templates are in `design/templates/`) and rewrites `design/rules.json`, the catalogue of the
+  design lints. `just design-tokens` (also in `just native-check`) fails when any of them is
+  stale or `tools design check` fails, the `[[design.constraints]]` of `tools.toml` included.
 - **Generated objects and fakes.** Feature code gets a generated UniFFI object from `Core` or
   from a method of another object and never constructs one; only `Core` has a UniFFI
   constructor (a test in `crates/ffi` fails otherwise), and `Core` itself is built only by its
@@ -641,19 +643,27 @@ Run `just check` before pushing. It runs two gates, each also available alone:
   feature guard and its self-test, verifier guard, architecture boundaries), `just licences-check` (the licences the
   About page shows are those of the release build), `just kotlin-lint` (detekt and
   ktlint on `android-native/` with the cosmo limits, and the tests of the custom
-  rules in `android-native/detekt-rules/`), `just kotlin-test` (Gradle unit
+  rules in `android-native/detekt-rules/`), `just kotlin-typed-lint` (the design
+  lints and the detekt rules that resolve types), `just kotlin-test` (Gradle unit
   tests, including the Compose tests, which run on the JVM with no device; it also
   builds the Rust core)
   and the `android:process` guard. It needs cargo-ndk and the NDK: use the
   default or the `ci-native` nix shell.
 
 `just kotlin-fmt` fixes ktlint's formatting findings. The thresholds live in
-`android-native/config/detekt/detekt.yml`; the `@Composable` functions are
+`android-native/config/detekt/detekt.yml` and, for the parameter limit of other
+functions and constructors (3), in `typed.yml`; the `@Composable` functions are
 bounded by the `ComposableParameterCount` rule (`modifier` does not count, 4
 other parameters at most) and are exempt from the no-Boolean-parameter rule
-because `enabled: Boolean` is how Compose APIs look. The Compose theme
-generator's stale check is not wired yet; it joins `native-check` with the
-generator.
+because `enabled: Boolean` is how Compose APIs look.
+
+`just kotlin-typed-lint` runs detekt with type resolution over the main, debug
+and unit test sources (`android-native/config/detekt/typed.yml`): the rules
+detekt 2 runs only with types, and the Compose design lints of `jaoppb/tools`
+(`design/...` findings). The design lints take their rules and severities from
+`[design]` in `tools.toml` through `design/rules.json`, and leave test sources
+alone. A justified exception is a `@Suppress("<rule>/<severity>")` on the line,
+with the reason in a comment, such as `@Suppress("atoms-location/warning")`.
 
 If you add or change user-facing strings, run `just l10n`. If you change
 generated code inputs, run `just gen`.

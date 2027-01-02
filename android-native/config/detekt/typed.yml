@@ -1,0 +1,136 @@
+# What `typedLint` runs (`just kotlin-typed-lint`), with type resolution, over the main, debug
+# and unit test sources. Nothing else runs here: `buildUponDefaultConfig` is off.
+#
+# Two groups (#939):
+# - the rules detekt 1.23 ran on the syntax alone and detekt 2 runs only with types, so the
+#   untyped `detekt` task (detekt.yml) would skip them in silence;
+# - the Compose design lints of jaoppb/tools. Which of them are on, their severity and their
+#   parameters come from design/rules.json, which `tools design rules` writes from [design] in
+#   tools.toml. Each is declared once per severity and the one the catalogue does not name
+#   stays silent.
+
+complexity:
+  active: true
+  excludes: ['**/build/**', '**/generated/**']
+  LongParameterList:
+    active: true
+    allowedFunctionParameters: 3
+    allowedConstructorParameters: 3
+    ignoreDefaultParameters: false
+    ignoreDataClasses: true # data classes are the escape hatch (UI-state holders are data classes)
+    ignoreAnnotated:
+      - Composable # ComposableParameterCount owns the Compose limit
+
+exceptions:
+  active: true
+  excludes: ['**/build/**', '**/generated/**']
+  ErrorUsageWithThrowable:
+    active: true
+  InstanceOfCheckForException:
+    active: true
+    excludes: ['**/test/**', '**/androidTest/**']
+
+naming:
+  active: true
+  excludes: ['**/build/**', '**/generated/**']
+  MemberNameEqualsClassName:
+    active: true
+
+performance:
+  active: true
+  excludes: ['**/build/**', '**/generated/**']
+  SpreadOperator:
+    active: true
+    excludes: ['**/test/**', '**/androidTest/**']
+
+potential-bugs:
+  active: true
+  excludes: ['**/build/**', '**/generated/**']
+  ImplicitDefaultLocale:
+    active: true
+    # A test formats a string resource as the screen it reads does, with the default locale.
+    excludes: ['**/test/**', '**/androidTest/**']
+  MissingSuperCall:
+    active: true
+
+standard-library:
+  active: true
+  excludes: ['**/build/**', '**/generated/**']
+  CharArrayToStringCall:
+    active: true
+  MapGetWithNotNullAssertionOperator:
+    active: true
+  UseCheckOrError:
+    active: true
+  UseRequire:
+    active: true
+
+style:
+  active: true
+  excludes: ['**/build/**', '**/generated/**']
+  AbstractClassCanBeConcreteClass:
+    active: true
+  AbstractClassCanBeInterface:
+    active: true
+  UnusedImport:
+    active: true
+  UnusedParameter:
+    active: true
+  UnusedPrivateFunction:
+    active: true
+  UnusedPrivateProperty:
+    active: true
+  UnusedVariable:
+    active: true
+
+design:
+  active: true
+  rules: design/rules.json
+  # UI code only, as our own design rules have it: a test draws raw controls and colours on purpose.
+  excludes: ['**/build/**', '**/generated/**', '**/src/test/**']
+  no-raw-color/error:
+    active: true
+    severity: error
+  no-raw-color/warning:
+    active: true
+    severity: warning
+  no-inline-text-style/error:
+    active: true
+    severity: error
+  no-inline-text-style/warning:
+    active: true
+    severity: warning
+  tap-target-min/error:
+    active: true
+    severity: error
+  tap-target-min/warning:
+    active: true
+    severity: warning
+  atoms-location/error:
+    active: true
+    severity: error
+    # atoms_dir names one directory; the atoms of a feature are atoms too (AGENTS.md, Atomic Design).
+    excludes: ['**/components/atoms/**']
+  atoms-location/warning:
+    active: true
+    severity: warning
+    # atoms_dir names one directory; the atoms of a feature are atoms too (AGENTS.md, Atomic Design).
+    excludes: ['**/components/atoms/**']
+  missing-semantics/error:
+    active: true
+    severity: error
+  missing-semantics/warning:
+    active: true
+    severity: warning
+  no-pure-surface/error:
+    active: true
+    severity: error
+  no-pure-surface/warning:
+    active: true
+    severity: warning
+  min-body-font-size/error:
+    active: true
+    severity: error
+  min-body-font-size/warning:
+    active: true
+    severity: warning

@@ -181,15 +181,18 @@ Notes on the table:
   module, the Kotlin-only ones included. `:app` depends on `:design-system`;
   `:design-system` depends on `:core`, on `:feature-api`
   (`PanePlacement`, for the sub-page template) and on no feature module.
-- **The theme is generated** (#390). `tools/design-tokens` (`gatuno-design-tokens`)
-  reads `.impeccable/design.json` and writes the colour schemes of the five
-  themes, the extra Gatuno colours, the reader palettes, the typography, the
-  font families, and the radius, spacing and size values into
-  `...designsystem.theme.generated`. `just design-tokens-gen` writes them;
-  `just design-tokens` (part of `native-check`) fails when the committed Kotlin
-  differs, when `DESIGN.md` and `design.json` disagree, or when a surface file
-  in `.impeccable/surfaces/` (one per feature module, plus `shell`) names a
-  token that does not exist. The fonts and the logo are resources of the module.
+- **The theme is generated** (#390, #939). `tools design generate` of
+  `jaoppb/tools` writes the colour schemes of the five themes, the extra Gatuno
+  colours, the reader palettes, the typography, the font families, and the
+  radius, spacing and size values into `...designsystem.theme.generated`, from
+  the templates of `design/templates/` and `.impeccable/tokens.json`. That file
+  is `.impeccable/design.json` converted by `tools design migrate`, to which
+  `tools/design-tokens` (`gatuno-design-tokens`) adds the Compose mappings.
+  `just design-tokens-gen` writes them; `just design-tokens` (part of
+  `native-check`) fails when a committed file differs, when `DESIGN.md` and
+  `design.json` disagree, or when a surface file in `.impeccable/surfaces/` (one
+  per feature module, plus `shell`) names a token that does not exist. The fonts
+  and the logo are resources of the module.
 - **Generated objects and fakes** (#586). Only `Core` has a UniFFI
   constructor. Kotlin gets every other object from a `Core` accessor or from a
   method of another object. Feature code names the generated classes as types
