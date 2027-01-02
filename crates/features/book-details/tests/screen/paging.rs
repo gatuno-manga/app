@@ -67,8 +67,7 @@ async fn not_found_run() {
     let failed = until(&screen, |state| matches!(state, State::Failed(_))).await;
     same(failed, State::Failed(Failure::NotFound));
     let route = format!("/books/{GONE}");
-    let body =
-        serde_json::json!({"data": {"id": GONE, "title": "Gone"}, "meta": null, "links": null});
+    let body = serde_json::json!({"id": GONE, "title": "Gone"});
     let answer = ResponseTemplate::new(200).set_body_json(&body);
     serve(&rig.api, &route, answer).await;
     screen.retry();

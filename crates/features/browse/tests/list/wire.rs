@@ -15,13 +15,13 @@ use serde_json::{Value, json};
 use crate::common::label_id;
 use crate::rig::{Rig, real, until};
 
-/// An envelope as the api wraps a list of tags or authors.
-fn envelope(names: &[(u32, &str)]) -> Value {
+/// A list of tags or authors, which the api answers as a bare array.
+fn labels(names: &[(u32, &str)]) -> Value {
     let entries: Vec<Value> = names
         .iter()
         .map(|(number, name)| json!({"id": label_id(*number), "name": name, "altNames": []}))
         .collect();
-    json!({"data": entries, "meta": null, "links": null})
+    entries.into()
 }
 
 async fn api() -> HttpMock {
@@ -29,8 +29,8 @@ async fn api() -> HttpMock {
     let empty = json!({"data": [], "metadata": {"total": 0, "page": 1, "lastPage": 0}});
     let answers = [
         ("/books", empty),
-        ("/tags", envelope(&[(1, "Ação & Aventura"), (2, "Drama")])),
-        ("/authors", envelope(&[(11, "Ōtomo"), (12, "Toriyama")])),
+        ("/tags", labels(&[(1, "Ação & Aventura"), (2, "Drama")])),
+        ("/authors", labels(&[(11, "Ōtomo"), (12, "Toriyama")])),
     ];
     for (route, body) in answers {
         let answer = ResponseTemplate::new(200).set_body_json(body);

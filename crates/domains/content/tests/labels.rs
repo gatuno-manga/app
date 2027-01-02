@@ -17,20 +17,20 @@ use common::{ACTION, OTOMO, closed_port, get, serve, server, started, store, tak
 
 type Answer = Result<Loaded<Vec<Named>>, ContentError>;
 
-/// The `Tag` entities of the api, in the envelope of `DataEnvelopeInterceptor`.
+/// The `Tag` entities of the api, in a bare array.
 fn tags_json() -> Value {
-    json!({"data": [
+    json!([
         {"id": ACTION, "name": "Action", "altNames": null, "aliases": null, "description": null},
         {"id": "5f1c1c52-0000-4000-8000-0000000000a2", "name": "Drama", "altNames": [],
          "aliases": ["Dramatic"], "description": "Serious"}
-    ], "meta": null, "links": null})
+    ])
 }
 
-/// The `Author` entities of the api, in the same envelope.
+/// The `Author` entities of the api, in a bare array too.
 fn authors_json() -> Value {
-    json!({"data": [
+    json!([
         {"id": OTOMO, "name": "Otomo", "biography": null, "createdAt": "2024-05-06T07:08:09.000Z"}
-    ], "meta": null, "links": null})
+    ])
 }
 
 async fn server_with_lists(tags: &Value) -> HttpMock {
@@ -140,7 +140,7 @@ fn the_two_lists_are_cached_apart() {
 #[test]
 fn a_list_loaded_empty_is_an_empty_cache_hit_and_not_a_miss() {
     let answer = block_on(async {
-        let api = server_with_lists(&json!({"data": [], "meta": null, "links": null})).await;
+        let api = server_with_lists(&json!([])).await;
         let database = store();
         tags(&api.uri(), &database).await.expect("online");
         tags(&closed_port(), &database).await
@@ -156,7 +156,7 @@ fn a_fresh_fetch_replaces_the_stored_list() {
         let database = store();
         let first = server_with_lists(&tags_json()).await;
         tags(&first.uri(), &database).await.expect("first");
-        let one = json!({"data": [{"id": ACTION, "name": "Action"}], "meta": null, "links": null});
+        let one = json!([{"id": ACTION, "name": "Action"}]);
         let second = server_with_lists(&one).await;
         tags(&second.uri(), &database).await.expect("second");
         tags(&closed_port(), &database).await

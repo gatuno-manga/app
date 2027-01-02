@@ -1,6 +1,7 @@
 package com.gatuno.features.bookdetails
 
 import androidx.lifecycle.viewModelScope
+import com.gatuno.core.ffi.BookDetailsAction
 import com.gatuno.core.ffi.BookDetailsFailure
 import com.gatuno.core.ffi.BookDetailsOrder
 import com.gatuno.core.ffi.BookDetailsScreen
@@ -10,6 +11,7 @@ import com.gatuno.core.ffi.Connection
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ids.BookId
+import com.gatuno.core.ids.ChapterId
 import com.gatuno.core.stream.WatchSink
 import com.gatuno.core.stream.globalState
 import com.gatuno.core.stream.watchFlow
@@ -94,6 +96,15 @@ internal sealed class BookDetailsCommand(
     class OrderBy(
         val order: BookDetailsOrder,
     ) : BookDetailsCommand({ setOrder(order) })
+
+    /** [action] for the download of one chapter: the one that was shown, so a second tap changes nothing. */
+    class Act(
+        val chapter: ChapterId,
+        val action: BookDetailsAction,
+    ) : BookDetailsCommand({ actOnChapter(chapter, action) })
+
+    /** The notice was shown. */
+    data object NoticeTold : BookDetailsCommand({ dismissNotice() })
 }
 
 /** Whether the object that told this has no more to tell, because the user is another one. */

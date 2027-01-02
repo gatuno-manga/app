@@ -47,11 +47,11 @@ fn database() -> Arc<Database> {
 }
 
 async fn mount_book(api: &HttpMock) {
-    let body = json!({"data": {"id": AKIRA, "title": "Akira", "description": null,
+    let body = json!({"id": AKIRA, "title": "Akira", "description": null,
         "cover": null, "coverMetadata": null, "type": "manga", "publication": 1988,
         "totalChapters": 1, "createdAt": "2024-05-06T07:08:09.000Z",
         "updatedAt": "2025-06-07T08:09:10.000Z", "authors": [], "tags": [],
-        "sensitiveContent": []}, "meta": null, "links": null});
+        "sensitiveContent": []});
     let route = Mock::given(method("GET")).and(path(format!("/books/{AKIRA}")));
     let answer = ResponseTemplate::new(200).set_body_json(body);
     route.respond_with(answer).mount(api.server()).await;
@@ -202,7 +202,7 @@ fn without_the_pin_an_evicted_book_makes_the_chapter_damaged_and_paused() {
 async fn scraped_again(world: &World, pages: &[(String, Option<u64>)]) {
     world.api.reset().await.expect("reset");
     let mut body = images(1, &book(AKIRA), pages);
-    body["data"]["scrapingStatus"] = "process".into();
+    body["scrapingStatus"] = "process".into();
     mount(&world.api, 1, &body).await;
     let seen = world.content.chapter_manifest(&chapter(1)).await;
     seen.expect("the server's answer");
