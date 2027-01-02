@@ -109,7 +109,7 @@ Raw (unbound) solid paints in the mobile frames of page "04 · Telas Mobile (App
 | Where | Colors | Why fixed |
 | --- | --- | --- |
 | `Core/Atom/Marca/Logo` main component (`909:46`) | `#000212`, `#20142a` (30% opacity), `#f18522` | Brand art: the mark looks the same in every theme. |
-| `Core/Atom/Bandeira` instances (origin flags, `Language=pt-BR/en/es/ja`; found by component name) | flag colors (`#219e45`, `#ffd900`, `#002675`, `#00247d`, `#c70f2e`, `#ab141c`, `#fabf00`, and `#ffffff`, `#bd002e`) | Flags are fixed by nature. |
+| `Core/Atom/Bandeira` instances (chapter rows at 16×16 and the original language on a cover; `Language=pt-BR, en, es, ja, ko, zh-CN, zh-TW, fr, it, de, ru, id, th, vi`; found by component name) | the colours of each flag, drawn as vectors (the app has the same ones, `book_details_flag_*`; no flag for another language) | Flags are fixed by nature. |
 | `Core/Atom/Livro/Capa` origin flag (JP; found by component name) | `#ffffff`, `#bd002e` | Same: a flag. |
 | Sections of the Leitor board and the notes inside it (`983:3725`) | section fill `#444444`, section stroke `#ffffff` at 10%, note text `#ffffff` at 90% | Canvas annotation chrome, not app UI. |
 
@@ -1080,7 +1080,7 @@ Approved by the owner on 2027-01-02. Frames of `/latest-reads` (#132) and of the
 | %d de %d capítulos em %s baixados | %d of %d chapters in %s downloaded |
 | Baixar todos em %s; Só os %d capítulos do idioma escolhido; Só o que sair em %s | Download all in %s; Only the %d chapters of the chosen language; Only what comes out in %s |
 
-**Gaps.** The `en` variant of `Core/Atom/Bandeira` does not read as an English flag. The 200% frames scale the top bar title by 1.5, as Android scales large text less.
+**Gaps.** The 200% frames scale the top bar title by 1.5, as Android scales large text less.
 
 ## Do's and Don'ts
 
