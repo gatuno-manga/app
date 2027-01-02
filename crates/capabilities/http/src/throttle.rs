@@ -41,7 +41,7 @@ const SENT_ONCE: [&str; 3] = [endpoint::SIGN_IN, endpoint::SIGN_UP, endpoint::AU
 pub enum Repeats {
     /// By the rule of this module (the default).
     WhenThrottled,
-    /// Never: the server may have run a part of it.
+    /// Never: the server may have run a part of it, or the caller waits by itself.
     Never,
 }
 

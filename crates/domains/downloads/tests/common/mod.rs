@@ -404,10 +404,19 @@ impl Users {
         self.set(None);
     }
 
-    fn set(&self, user: Option<UserId>) {
+    /// Signs `user` in and wakes nobody, as in the moment before a run hears of it.
+    pub fn sign_in_unheard(&self, user: &UserId) {
+        self.change(Some(user.clone()));
+    }
+
+    fn change(&self, user: Option<UserId>) -> u64 {
         let mut now = self.now.lock().unwrap_or_else(PoisonError::into_inner);
         *now = (now.0.saturating_add(1), user);
-        self.changes.send_replace(now.0);
+        now.0
+    }
+
+    fn set(&self, user: Option<UserId>) {
+        self.changes.send_replace(self.change(user));
     }
 }
 

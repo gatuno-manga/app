@@ -350,18 +350,18 @@ fn one_answer_with_no_bytes_after_a_short_one_does_not_ask_for_the_whole_file() 
     });
 }
 
-/// A busy server says nothing of ranges.
+/// A server that wants no request says nothing of ranges, and its refusals are no tries: there are
+/// three, and the file ends.
 #[test]
 fn a_busy_server_is_never_asked_for_the_whole_file() {
     on_runtime(async {
         let case = far().await;
-        case.storage.behave(Manner::Busy);
-        case.fails_with_the_bytes(RIDE).await;
+        let turns = [Manner::Busy, Manner::Busy, Manner::Busy, Manner::Standard];
+        case.storage.behave_in_turn(turns);
+        case.drain().await;
+        assert!(case.has(&large(1).bytes));
         let rest = Some(RIDE);
-        assert_eq!(case.storage.asked(), [None, rest, rest, rest]);
-        assert_eq!(case.rig.state(1), Some(State::Failed(Failure::Server)));
-        case.storage.behave(Manner::Standard);
-        case.ends_from(RIDE).await;
+        assert_eq!(case.storage.asked(), [None, rest, rest, rest, rest]);
     });
 }
 
