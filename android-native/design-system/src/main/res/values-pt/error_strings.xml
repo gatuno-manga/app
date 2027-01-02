@@ -17,4 +17,6 @@
     <string name="error_code_changing_server">O app está trocando de servidor. Aguarde.</string>
     <string name="error_code_no_server">Nenhum servidor definido ainda. Informe o endereço do servidor primeiro.</string>
     <string name="error_code_tls">O certificado do servidor não é confiável.</string>
+    <string name="error_tls_install">Instale primeiro o certificado do servidor nas configurações do Android e depois reinicie o Gatuno.</string>
+    <string name="error_restart">Reiniciar o Gatuno</string>
 </resources>

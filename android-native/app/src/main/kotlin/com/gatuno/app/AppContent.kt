@@ -30,6 +30,7 @@ import com.gatuno.core.ffi.Work
 import com.gatuno.core.stream.lockEnabled
 import com.gatuno.core.stream.lockStatus
 import com.gatuno.core.stream.navigationState
+import com.gatuno.featureapi.AppRelaunch
 import com.gatuno.featureapi.FeatureRegistry
 import com.gatuno.featureapi.slot.FeatureSlot
 import kotlinx.coroutines.flow.combine
@@ -41,6 +42,7 @@ internal data class AppParts(
     val ask: NotificationPermissionAsk,
     val table: DestinationTable = RustDestinationTable,
     val requests: OpenRequests = OpenRequests(),
+    val relaunch: AppRelaunch = AppRelaunch.None,
     val lifecycle: () -> Lifecycle = DeviceValues::lifecycle,
 )
 
@@ -71,7 +73,14 @@ internal class AppContent(
         }
 
     private fun shellDeps(core: Core) =
-        ShellDeps(core, parts.registry, parts.table, gate = gate, requests = parts.requests)
+        ShellDeps(
+            core,
+            parts.registry,
+            parts.table,
+            gate = gate,
+            requests = parts.requests,
+            relaunch = parts.relaunch,
+        )
 
     @Composable
     private fun Watches(core: Core) {

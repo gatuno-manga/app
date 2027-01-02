@@ -5,9 +5,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import com.gatuno.core.ffi.BookRequestFailure
+import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.designsystem.components.ShellIcons
 import com.gatuno.designsystem.components.atoms.AppButton
 import com.gatuno.designsystem.components.atoms.ButtonLabel
+import com.gatuno.designsystem.components.molecules.CertificateErrorView
 import com.gatuno.designsystem.components.molecules.ErrorView
 import com.gatuno.designsystem.components.molecules.MessageView
 import com.gatuno.designsystem.components.molecules.OfflineEmptyView
@@ -39,9 +42,23 @@ private fun Reason(
         RequestsBody.Empty -> NothingAskedYet(actions.create, modifier)
         RequestsBody.NothingSaved ->
             OfflineEmptyView(stringResource(R.string.book_requests_nothing_saved), actions.retry, modifier)
-        is RequestsBody.Failed -> ErrorView(stringResource(body.failure.loadFailedRes()), actions.retry, modifier)
+        is RequestsBody.Failed -> LoadFailed(body.failure, actions, modifier)
         // The list draws these two itself.
         RequestsBody.Loading, RequestsBody.Listed -> Unit
+    }
+}
+
+@Composable
+private fun LoadFailed(
+    failure: BookRequestFailure,
+    actions: ListActions,
+    modifier: Modifier = Modifier,
+) {
+    val message = stringResource(failure.loadFailedRes())
+    if ((failure as? BookRequestFailure.Other)?.code is ErrorCode.Tls) {
+        CertificateErrorView(message, actions.retry, actions.restart, modifier)
+    } else {
+        ErrorView(message, actions.retry, modifier)
     }
 }
 

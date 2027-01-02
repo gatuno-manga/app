@@ -2023,7 +2023,9 @@ them.
   (`SYNC-G8`). No log line holds the token.
 - TLS trust is the platform verifier, for HTTP and MQTT alike. On Android it
   reads the CAs of the device once per process, so a CA the user installs or
-  removes counts after a restart of the app (#921). Whether that
+  removes counts after a restart of the app (#921): the error for an untrusted
+  certificate offers that restart (#924), and a CA that was removed counts from
+  the next start of the app. Whether that
   alone covers self-hosted servers is the #433/#434 spike (d9, d28).
 - When live sync cannot run, progress still syncs over HTTP. After a refusal
   the client tries again on the next foreground or reconnect (d9a).
