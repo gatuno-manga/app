@@ -12,7 +12,7 @@ use std::time::Duration;
 use gatuno_core::ChapterId;
 use gatuno_downloads::{
     AlreadyRunning, Drain, Drained, Ended, Engine, Failure, Limits, Link, Manifests, PlanFailure,
-    PortFuture, Request, Selection, Source, State, Unplanned, Work,
+    Planned, PortFuture, Request, Selection, Source, State, Unplanned, Work,
 };
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -52,13 +52,19 @@ impl Script {
     }
 }
 
+impl Script {
+    async fn planned(&self, chapter: &ChapterId) -> Result<Planned, Unplanned> {
+        self.plan_of(chapter).await.map(Into::into)
+    }
+}
+
 impl Manifests for Script {
     fn plan<'port>(
         &'port self,
         chapter: &'port ChapterId,
         _: Duration,
-    ) -> PortFuture<'port, Result<Vec<Source>, Unplanned>> {
-        Box::pin(self.plan_of(chapter))
+    ) -> PortFuture<'port, Result<Planned, Unplanned>> {
+        Box::pin(self.planned(chapter))
     }
 }
 

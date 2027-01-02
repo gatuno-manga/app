@@ -1299,7 +1299,12 @@ the broker fields) and has no path for a server without them.
   left. An owner who queues a chapter another one finished takes those files
   when the manifest the server gives them now names the same files and states
   the same size for each, and the disk still has them (#776); with a size
-  missing or different every file is fetched. The manifest is always asked for
+  missing or different every file is fetched. When a record of another owner has
+  a finished file under a name of the plan that is not the same file (another
+  path of the address, or another stated size), the whole plan goes into a folder
+  of its own (`v2/`, `v3/`) inside the directory of the chapter, so that no
+  download overwrites another's, and a delete removes the files only its record
+  named (#983). The manifest is always asked for
   under the session of the owner of the record, so a chapter the server refuses
   to one user is not given to them from the files of another. The cover of a
   book is pinned with the key `download:<owner>` (#766), and the reconcile lets
@@ -2212,8 +2217,8 @@ above (#378).
   needed either way. A file of the right length with the wrong bytes is not
   detected (#663).
 - A downloaded page reaches the image pipeline by identity and not by path
-  (#469). `downloads` opens a done chapter (`Reading::open`): the stored
-  manifest and a typed file for every page or document, each built from the
+  (#469). `downloads` opens a done chapter (`Reading::open`): the manifest
+  and a typed file for every page or document, each built from the
   download directory, the chapter id and a validated `FileName`, after a
   metadata check of every stored length. A damaged chapter is paused and the
   reader falls back to the online path. The `reader` crate holds that handle
@@ -2230,6 +2235,20 @@ above (#378).
   cover pin of the owner `download:<owner>`, which keeps the book row past the 90 days;
   without that pin the eviction takes the manifest too (tested against the real
   cache).
+- A finished download keeps its own content (#983). The cache of `content` has
+  one manifest per chapter and replaces it when the server answers with other
+  pages, so the plan of a download writes what the chapter holds and its credits
+  on the record (`downloads` migration 8), and a delete takes it with the row.
+  The copy opens with that; the title and the neighbours are those of the cached
+  manifest. **The reader shows a finished download online and offline, whatever
+  the server has now.** The new pages are read once the download is deleted;
+  telling the user that there are newer ones is #161. So a position that the
+  sync brings may belong to other pages: the copy opens at it as far as it has
+  pages, and showing it saves no move. A download from before has nothing on its
+  record: its first open takes the cached manifest when it agrees with the files
+  (their number, every stated size, the format of a document), else it describes
+  the files alone (pages with no metadata). A text chapter has no file, so one
+  whose text was replaced by pages before that open is damaged.
 - A document chapter (PDF or EPUB) gives its file the way a page does, with its
   own port (#753): `ReaderScreen.document_file` answers the downloaded
   `document.<fmt>`, else a copy fetched through the one HTTP client into a
