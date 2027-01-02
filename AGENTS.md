@@ -253,7 +253,7 @@ registered inline in `initDI()`, and `authentication` pairs
 
 - **Design tokens.** The Gatuno Figma file is the source of truth;
   `DESIGN.md` documents it, including known gaps, [`docs/figma.md`](docs/figma.md)
-says how the file is kept, and `lib/core/theme/`
+  says how the file is kept, and `lib/core/theme/`
   implements it (`theme.dart`,
   `app_palette.dart`, `app_typography.dart`, the `GatunoColors` extension).
   Use theme colors and text styles, never raw colors or fonts in widgets (the

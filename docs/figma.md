@@ -27,7 +27,7 @@ The file is [`QlUrvomONqwfefHCwTg0Hh`](https://www.figma.com/design/QlUrvomONqwf
    | Outer section on 02 | `color/secondary` |
    | Archive | `color/warning-15`, with "Arquivo" in the name |
 
-   Sections stay in the Dark mode. Page 04 and the archive page have a #1e1e1e canvas; give another page the same when it is next worked on.
+   Sections stay in the Dark mode. The canvas is #1e1e1e on every page of the product; page 03 gets it when its owners next work on it. A script that binds a section fill also gives the paint the resolved colour: a bound section paint with a black placeholder can render black.
 4. **Spacing:** 100 between frames and from the edge, 150 above the first row (room for the note); 200 between inner sections; 400 between features. (100 and 150 are what most sections use.)
 5. **Rows mean something:** row 1 default and scrolled; row 2 sheets and dialogs; row 3 loading, empty, error; row 4 offline, no access; last row 200% text and the theme sample. At most 8 phone frames in a row. On 05: a row for medium, a row for expanded.
 6. **Every inner section starts with a note** in `Corpo/Pequeno`: issue, what it shows, what is not obvious, approval. At most three lines; the rules themselves go to `DESIGN.md`.
@@ -146,7 +146,7 @@ Each line can be checked on a frame. N = Nielsen's heuristic; W = WCAG 2.2; A = 
 | Clear space | the width of one eye, on all sides |
 | Smallest size | 32 dp in the interface (the smallest in use) |
 | With the name | the mark on the left or above, the name in Inknut Antiqua Bold |
-| Never | recolour, tint with the accent, add an outline, shadow or glow, stretch, rotate, crop, place on a cover or photo, use as an icon or a loader |
+| Never | recolour, tint with the accent, add an outline, shadow or glow, stretch, rotate, crop, place on a cover or photo, use as an interface icon or a loader. The launcher and notification icons are the cat; the launcher icon is the cat on the beige circle |
 
 **Cats of the services.** One coat per service on the same silhouette (965:120): api grey tabby, web black, app brown and white, file-processor calico, scraping spotted grey, translate siamese. For READMEs, documentation and the cover; inside the products only the black cat appears.
 

@@ -29,7 +29,7 @@ Self-hosted: the user supplies their own server URL on first launch (`/welcome`)
 How to use each of these is in `docs/figma.md`, "Brand".
 
 - Name: Gatuno, capital G, no article in titles. "Gatuno Manga" is the GitHub organisation, not a name in the interface.
-- Mark: the black cat with orange eyes (`Core/Atom/Marca/Logo`): body `#000212`, inner ears `#20142a` at 30%, eyes `#F18522`. It never follows the theme, and is never recoloured, outlined, stretched, cropped, put on a cover or used as an icon or loader. On a dark ground inside the product only the eyes read, and that is intended; outside the product it sits on the beige circle of the cover.
+- Mark: the black cat with orange eyes (`Core/Atom/Marca/Logo`): body `#000212`, inner ears `#20142a` at 30%, eyes `#F18522`. It never follows the theme, and is never recoloured, outlined, stretched, cropped, put on a cover or used as an interface icon or loader; the launcher icon is the cat on the beige circle, and the notification icon is the cat too. On a dark ground inside the product only the eyes read, and that is intended; outside the product it sits on the beige circle of the cover.
 - Colour: one accent per theme (`color/primary`) for the main action, the current place and progress. Brand orange `#F18522` wherever no theme applies.
 - Type: Inknut Antiqua for titles, Manrope for text, Plus Jakarta Sans for controls; Literata and Lexend only in the reader.
 - Icons: Lucide, one family, no emoji.
