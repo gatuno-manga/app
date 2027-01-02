@@ -1,12 +1,16 @@
 package com.gatuno.features.reader
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.gatuno.core.ffi.Destination
 import com.gatuno.designsystem.reading.shown
 import com.gatuno.featureapi.FeatureEntry
 import com.gatuno.featureapi.FeatureScreen
+import com.gatuno.featureapi.Navigator
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.ReaderRoute
 import com.gatuno.featureapi.screen.screenViewModel
@@ -25,8 +29,8 @@ class ReaderFeature : FeatureEntry {
 
 /**
  * The reader destination: its ViewModel is the one of the back-stack entry, and Back is the
- * navigator's, which the shell applies like the system Back. The frame
- * starts no forward navigation.
+ * navigator's, which the shell applies like the system Back. Previous and Next push a reader
+ * (`READ-C12`), each once the ViewModel says so.
  */
 @Composable
 private fun ReaderScreenHost(context: ScreenContext) {
@@ -34,13 +38,49 @@ private fun ReaderScreenHost(context: ScreenContext) {
     val state by viewModel.state.collectAsState()
     val values by viewModel.values.collectAsState()
     val navigator = context.navigator
+    Departures(viewModel, navigator)
     ReaderSheets(values?.shown(), viewModel.writes, viewModel::change) { onOpenSettings ->
-        val actions = ReaderActions(viewModel::retry, navigator::back, onOpenSettings)
+        val actions =
+            remember(viewModel, navigator, onOpenSettings) { actionsOf(viewModel, navigator, onOpenSettings) }
         ReaderFrame(
             state = state,
             theme = values?.theme,
             actions = actions,
-            slots = ReaderSlots(document = { DocumentPlaceholder(it, actions.onBack) }),
+            slots = ReaderSlots(document = { chapter, _ -> DocumentPlaceholder(chapter, actions.onBack) }),
         )
+    }
+}
+
+/** Back is the shell's, the settings sheet is the screen's, and the rest are commands of the ViewModel. */
+private fun actionsOf(
+    viewModel: ReaderViewModel,
+    navigator: Navigator,
+    onOpenSettings: () -> Unit,
+) = ReaderActions(
+    onRetry = viewModel::retry,
+    onBack = navigator::back,
+    onOpenSettings = onOpenSettings,
+    onPrevious = viewModel::previous,
+    onNext = viewModel::next,
+    onPageVisible = viewModel::pageVisible,
+)
+
+/** Opens the neighbour the ViewModel asks for, and tells it when the screen is shown again. */
+@Composable
+private fun Departures(
+    viewModel: ReaderViewModel,
+    navigator: Navigator,
+) {
+    val leaving by viewModel.leaving.collectAsState()
+    LaunchedEffect(leaving) {
+        leaving?.let {
+            // With no page: the neighbour opens where it was left (`READ-R1`).
+            navigator.open(Destination.Reader(it.chapterId, null))
+            viewModel.left()
+        }
+    }
+    LifecycleResumeEffect(viewModel) {
+        viewModel.shown()
+        onPauseOrDispose {}
     }
 }

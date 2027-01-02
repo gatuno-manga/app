@@ -141,3 +141,9 @@ Rules in DESIGN.md (Layout, "System bars, edge to edge and immersive reading"); 
 - A failed write says "Não foi possível salvar. O valor anterior voltou." inside the open sheet, or over the page when it was closed meanwhile.
 
 Differences from the frames, by the decisions of 2027-01-02: the "Padrão" swatch takes the colours of the app theme, so under Light it is light (`READ-C17`); the text reader has one settings button, in the bottom bar, and the gear of the top bar in the frames is not built. As on the settings page (#576): a step button has a 48 dp target, so the two tiles are 16 dp apart and the row is 72 dp, and from a font scale of 1.2 up every control goes under its texts.
+
+## Overlay bars (issue #583)
+
+Built as `ReaderOverlay` of the `reader` module from the frames of #472: top bar (`3178:7606` page), pill and bottom bar with icon over label, the same bars over every content type. Hidden on open; a single tap of the content toggles them, confirmed after the double-tap timeout where the content takes double taps. A neighbour not downloaded reads "Não baixado".
+
+Not built here: the sync indicator of the top bar (#596), the settings button and the percentage of a text chapter in the top bar (#478), the end panel, and the system bars of the immersive mode (#232/#234).

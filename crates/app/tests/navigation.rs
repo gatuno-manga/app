@@ -273,7 +273,7 @@ fn open_rows() -> Vec<Row> {
     };
     let reader = Destination::Reader {
         chapter_id: ChapterId::new(CHAPTER).expect("chapter"),
-        page: 3,
+        page: Some(3),
     };
     vec![
         same(Destination::Home),

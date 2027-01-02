@@ -59,11 +59,14 @@ data class BookDetailsRoute(
     val bookId: String,
 ) : Route
 
-/** The chapter reader; [page] is 0 when none was given. */
+/**
+ * The chapter reader. With no [page] the chapter opens where it was left (`READ-R1`); the reader saves
+ * the page the user is on here, so that a rebuild after process death opens there.
+ */
 @Serializable
 data class ReaderRoute(
     val chapterId: String,
-    val page: Long = 0,
+    val page: Long? = null,
 ) : Route
 
 /** The sign-in screen, with its return target flattened into [returnKind] and [returnBookId]. */

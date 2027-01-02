@@ -77,7 +77,7 @@ fn tabs_and_screens() -> Vec<Marks> {
         row(
             Destination::Reader {
                 chapter_id,
-                page: 0,
+                page: None,
             },
             Mounting::OutsideTabs,
             Guard::Open,

@@ -741,6 +741,11 @@ pub struct ReaderChapter {
     pub book_id: gatuno_core::BookId,
     /// The title, when the server has one.
     pub title: Option<String>,
+    /// The title of the book, when this device has it saved.
+    pub book_title: Option<String>,
+    /// The position of the chapter in the book, such as `10` or `10.5`, to name a chapter with no
+    /// title by.
+    pub number: String,
     /// Which reader to show.
     pub content_type: ReaderContentType,
     /// Where its pages come from now: it changes when a broken download moves the chapter
@@ -931,6 +936,10 @@ pub enum ReaderNotReady {
 }
 
 /// What the reader screen shows.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "UniFFI takes no boxed record, and one state is held per screen"
+)]
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum ReaderState {
     /// The chapter is being opened.
@@ -1054,6 +1063,8 @@ impl From<&model::Loaded> for ReaderChapter {
             chapter_id: loaded.chapter_id.clone(),
             book_id: loaded.book_id.clone(),
             title: loaded.title.clone(),
+            book_title: loaded.names.book_title.clone(),
+            number: loaded.names.number.clone(),
             content_type: loaded.content_type.into(),
             source: loaded.source.into(),
             pages: loaded.pages.iter().map(ReaderPage::from).collect(),

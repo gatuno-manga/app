@@ -49,6 +49,22 @@ fn a_guest_opens_an_image_chapter_with_its_pages_and_their_metadata() {
     });
 }
 
+/// The top bar names the book and, for a chapter with no title, the chapter by its number.
+#[test]
+fn an_opened_chapter_says_its_number_and_the_saved_title_of_its_book() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 1).await;
+        let screen = rig.reader.open(chapter(1), None);
+        let state = settled(&screen).await;
+        let opened = loaded(&state);
+        let book = gatuno_core::BookId::new(AKIRA).expect("id");
+        let saved = rig.content.book(&book).expect("store").expect("cached");
+        assert_eq!(opened.names.book_title, Some(saved.title));
+        assert_eq!(opened.names.number, "1");
+    });
+}
+
 #[test]
 fn a_new_subscriber_sees_the_current_state_at_once() {
     run(async {

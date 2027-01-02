@@ -186,6 +186,8 @@ fn unreachable_state() -> ReaderChapter {
         chapter_id: chapter(),
         book_id: gatuno_core::BookId::new("123e4567-e89b-12d3-a456-426614174001").unwrap(),
         title: None,
+        book_title: None,
+        number: String::new(),
         content_type: ReaderContentType::Text,
         source: ReaderSource::Downloaded,
         pages: Vec::new(),

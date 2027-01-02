@@ -88,6 +88,16 @@ impl PageInfo {
     }
 }
 
+/// The names of a chapter that are not its title.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Names {
+    /// The title of the book, when this device has it saved.
+    pub book_title: Option<String>,
+    /// The position of the chapter in the book as text, such as `10` or `10.5`: a screen names a
+    /// chapter with no title by it.
+    pub number: String,
+}
+
 /// An opened chapter, as the screen draws it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Loaded {
@@ -97,6 +107,9 @@ pub struct Loaded {
     pub book_id: BookId,
     /// The title, when the server has one.
     pub title: Option<String>,
+    /// What the top bar names besides the title (`READ-C10`). Boxed, so that the state of a
+    /// screen with no chapter stays small.
+    pub names: Box<Names>,
     /// Which reader to show.
     pub content_type: ContentType,
     /// Where its pages come from now. It is live: a download that breaks moves the session
@@ -132,6 +145,10 @@ impl Loaded {
             chapter_id: manifest.chapter.chapter_id.clone(),
             book_id: manifest.chapter.book_id.clone(),
             title: manifest.chapter.title.clone(),
+            names: Box::new(Names {
+                book_title: None,
+                number: manifest.chapter.index.to_string(),
+            }),
             content_type: manifest.chapter.kind.into(),
             source,
             pages,
