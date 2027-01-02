@@ -34,6 +34,9 @@ pub enum Refreshed {
     Settled,
     /// It is: the server could not be reached, and what is shown is saved or nothing.
     Offline,
+    /// It is tried once more after a while: the server said "too many requests", and what is
+    /// shown is saved (#973). No reconnection says when that is over.
+    Limited,
 }
 
 /// The profile of `account`.

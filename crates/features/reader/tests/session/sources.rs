@@ -166,3 +166,20 @@ fn a_chapter_that_is_not_downloaded_is_read_online_even_when_the_server_is_slow_
         assert_eq!(screen.page(1).await, Err(PageError::OutOfRange));
     });
 }
+
+/// A saved image manifest says what to fetch and the pages need the server (decision 53), also
+/// when it is there and refuses (#973).
+#[test]
+fn a_saved_image_chapter_of_a_throttled_server_is_the_error_and_not_opened() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 2).await;
+        settled(&rig.reader.open(chapter(1), None)).await;
+        rig.api.reset().await.expect("reset");
+        let route = format!("/chapters/{}", chapter(1).as_str());
+        let refusal = ResponseTemplate::new(429).insert_header("Retry-After", "60");
+        serve(&rig.api, &route, refusal).await;
+        let state = settled(&rig.reader.open(chapter(1), None)).await;
+        assert_eq!(state, Shown::Failed(ErrorCode::TooManyRequests));
+    });
+}

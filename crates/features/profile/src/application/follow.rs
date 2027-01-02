@@ -3,12 +3,17 @@
 
 use std::convert::Infallible;
 use std::sync::Arc;
+use std::time::Duration;
 
 use gatuno_account::ProfileState;
 use gatuno_core::UserId;
 
 use crate::application::shared::{Shared, next_of};
 use crate::domain::{Reach, Refreshed, Watcher};
+
+/// When a refresh that was refused for too many requests is tried again: past the window of a
+/// minute of the api.
+const LIMITED_RETRY: Duration = Duration::from_secs(60);
 
 /// What the task watches. Made before it runs, so no change is missed.
 pub(super) struct Watches {
@@ -64,8 +69,35 @@ async fn refresh_for(shared: &Shared, user: Option<UserId>) -> Infallible {
 async fn refresh_until_settled(shared: &Shared, user: &UserId) {
     // Made before the first request, whose own failure is what marks the server unreachable.
     let mut reach = shared.ports.server.watch();
-    while refresh_once(shared, user).await == Refreshed::Offline {
-        reachable_again(&mut reach).await;
+    // Once, so that a server that keeps refusing is not asked for ever.
+    let mut retries = 1_u8;
+    let mut refreshed = refresh_once(shared, user).await;
+    while let Some(wait) = retry_of(refreshed, &mut retries) {
+        match wait {
+            Wait::Reconnection => reachable_again(&mut reach).await,
+            Wait::Limit => tokio::time::sleep(LIMITED_RETRY).await,
+        }
+        refreshed = refresh_once(shared, user).await;
+    }
+}
+
+/// What the next try waits for.
+enum Wait {
+    Reconnection,
+    /// [`LIMITED_RETRY`].
+    Limit,
+}
+
+/// What to wait for before the next try; `None` when there is none.
+fn retry_of(refreshed: Refreshed, retries: &mut u8) -> Option<Wait> {
+    match refreshed {
+        Refreshed::Offline => Some(Wait::Reconnection),
+        Refreshed::Limited => {
+            let left = retries.checked_sub(1)?;
+            *retries = left;
+            Some(Wait::Limit)
+        }
+        Refreshed::Settled => None,
     }
 }
 

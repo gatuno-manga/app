@@ -9,6 +9,7 @@ use std::slice::Iter;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
+use gatuno_core::Waiting;
 use http::header::{DATE, RETRY_AFTER};
 use http::{HeaderMap, HeaderName, HeaderValue};
 use serde::Deserialize;
@@ -17,7 +18,8 @@ use tokio::time::Instant;
 use url::Url;
 
 use crate::constants::{
-    MAX_NAMED_WAIT, THROTTLE_BACKOFF, THROTTLE_BUDGET, THROTTLE_GAP, THROTTLE_PLACES, endpoint,
+    MAX_NAMED_WAIT, THROTTLE_BACKOFF, THROTTLE_BUDGET, THROTTLE_BUDGET_BRIEF, THROTTLE_GAP,
+    THROTTLE_PLACES, endpoint,
 };
 
 /// Where the wait is. The throttler of the api puts the name of the limit that was passed in the
@@ -122,12 +124,19 @@ pub struct Patience {
 impl Patience {
     /// The repeats of a request for `url`, sent now.
     #[must_use]
-    pub fn new(repeats: Repeats, url: &Url, deadline: Option<Duration>) -> Self {
+    pub fn new(
+        (repeats, waiting): (Repeats, Waiting),
+        url: &Url,
+        deadline: Option<Duration>,
+    ) -> Self {
         let once = repeats == Repeats::Never || is_sent_once(url);
         let steps = THROTTLE_BACKOFF.get(..).filter(|_| !once);
         Self {
             steps: steps.unwrap_or_default().iter(),
-            budget: THROTTLE_BUDGET,
+            budget: match waiting {
+                Waiting::Full => THROTTLE_BUDGET,
+                Waiting::Brief => THROTTLE_BUDGET_BRIEF,
+            },
             ends: deadline.and_then(|total| Instant::now().checked_add(total)),
         }
     }

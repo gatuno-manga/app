@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gatuno_core::{Ask, ErrorCode, RequestScope, UserId};
+use gatuno_core::{Ask, ErrorCode, RequestScope, UserId, Waiting};
 use gatuno_http::{Http, HttpError, Response, endpoint};
 use gatuno_session::Session;
 use gatuno_store::{Database, HasErrorCode, Read, ReadError, Source, read_through};
@@ -51,8 +51,9 @@ impl ServerProfiles {
     }
 
     /// `GET /users/me`. An answer that is not the profile of `user` is a malformed one.
-    async fn fetch(&self, user: &UserId) -> Result<Profile, Failure> {
-        let sent = self.http.get(endpoint::USERS_ME).send().await;
+    async fn fetch(&self, user: &UserId, waiting: Waiting) -> Result<Profile, Failure> {
+        let request = self.http.get(endpoint::USERS_ME).waiting(waiting);
+        let sent = request.send().await;
         sent.and_then(|reply| profile_of(&reply, user))
             .map_err(Failure)
     }
@@ -61,7 +62,7 @@ impl ServerProfiles {
         let user = scope.user_id().ok_or(RefreshError::SignedOut)?;
         let read = read_through(
             (&*self.http, Ask::Saved),
-            || self.fetch(user),
+            |waiting| self.fetch(user, waiting),
             (
                 // A cache that cannot be read counts as nothing cached.
                 || Ok(self.cache.read(user).unwrap_or(None)),
@@ -150,6 +151,7 @@ const fn origin_of(source: Source) -> Origin {
     match source {
         Source::Network => Origin::Server,
         Source::Cache => Origin::Cache,
+        Source::Limited => Origin::Limited,
     }
 }
 

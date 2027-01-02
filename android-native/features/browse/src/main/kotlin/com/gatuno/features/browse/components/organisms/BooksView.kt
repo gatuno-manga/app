@@ -1,5 +1,6 @@
 package com.gatuno.features.browse.components.organisms
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -22,6 +23,7 @@ internal fun BooksView(
     body: BooksBody,
     onCommand: (BooksCommand) -> Unit,
     modifier: Modifier = Modifier,
+    @StringRes reason: Int? = null,
 ) {
     val retry = { onCommand(BooksCommand.Retry) }
     when (body) {
@@ -32,7 +34,8 @@ internal fun BooksView(
         is BooksBody.NoSavedMatch -> NoSavedMatch(body.waiting.button, onCommand, modifier)
         is BooksBody.NothingSaved -> OfflineEmptyView(retry, modifier, body.waiting.button)
         BooksBody.OnlyHidden -> OnlyHidden(onCommand, modifier)
-        BooksBody.Failed -> ErrorView(stringResource(R.string.browse_books_load_failed), retry, modifier)
+        BooksBody.Failed ->
+            ErrorView(stringResource(reason ?: R.string.browse_books_load_failed), retry, modifier)
         // The list draws these two itself.
         BooksBody.Loading, is BooksBody.Listed -> Unit
     }

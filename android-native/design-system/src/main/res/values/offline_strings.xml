@@ -3,4 +3,5 @@
     <string name="offline_banner_message">Offline: showing saved data</string>
     <string name="offline_empty_title">You\'re offline</string>
     <string name="offline_empty_message">This isn\'t saved on this device yet. It loads once the server is reachable again.</string>
+    <string name="saved_banner_message">Showing saved data</string>
 </resources>

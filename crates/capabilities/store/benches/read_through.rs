@@ -74,7 +74,7 @@ impl Rig {
     fn read(&self, fetched: Result<String, ErrorCode>) -> Answer {
         self.runtime.block_on(read_through(
             (&Reachable, Ask::Saved),
-            || std::future::ready(fetched),
+            |_| std::future::ready(fetched),
             (
                 || Ok(counted(self.cached()).flatten()),
                 |value: &String| counted(self.save(value)).map_or(Ok(()), Ok),

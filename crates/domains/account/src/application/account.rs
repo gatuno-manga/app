@@ -191,7 +191,7 @@ impl Shared {
         let Loaded { profile, origin } = self.ports.profiles.refresh(scope).await?;
         let source = match origin {
             Origin::Server => Source::Fetch(started),
-            Origin::Cache => Source::Cache,
+            Origin::Cache | Origin::Limited => Source::Cache,
         };
         self.commit(scope, Answer { source, profile })
             .map(|profile| Loaded { profile, origin })
@@ -319,6 +319,10 @@ const fn failure_of(refreshed: &Result<Loaded, RefreshError>) -> Option<RefreshE
             origin: Origin::Cache,
             ..
         }) => Some(RefreshError::Failed(ErrorCode::Offline)),
+        Ok(Loaded {
+            origin: Origin::Limited,
+            ..
+        }) => Some(RefreshError::Failed(ErrorCode::TooManyRequests)),
         Err(error) => Some(*error),
     }
 }

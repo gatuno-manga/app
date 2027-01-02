@@ -127,9 +127,6 @@ async fn failing(answer: ResponseTemplate, code: ErrorCode) {
 
 #[test]
 fn a_refusal_is_its_error_and_not_the_saved_books() {
-    // A wait longer than the client takes, so the request is not sent again.
-    let throttled = ResponseTemplate::new(429).insert_header("Retry-After", "60");
-    block_on(failing(throttled, ErrorCode::TooManyRequests)).expect("runtime");
     let strange = taken(&json!({"data": "no list"}));
     block_on(failing(strange, ErrorCode::ServerError)).expect("runtime");
 }

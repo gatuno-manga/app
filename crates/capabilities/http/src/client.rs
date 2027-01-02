@@ -685,7 +685,7 @@ impl<'run> Run<'run> {
             http,
             spec,
             scope,
-            patience: Patience::new(spec.repeats, &url, spec.deadline),
+            patience: Patience::new((spec.repeats, spec.waiting), &url, spec.deadline),
         })
     }
 

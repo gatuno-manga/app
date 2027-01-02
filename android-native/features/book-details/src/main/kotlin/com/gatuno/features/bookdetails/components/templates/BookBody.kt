@@ -18,13 +18,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.ImageResource
-import com.gatuno.designsystem.components.molecules.BannerVisibility
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.window.WindowClass
 import com.gatuno.features.bookdetails.BookDetailsActions
 import com.gatuno.features.bookdetails.DownloadsShown
 import com.gatuno.features.bookdetails.PageContent
 import com.gatuno.features.bookdetails.PageScroll
+import com.gatuno.features.bookdetails.SavedNote
 import com.gatuno.features.bookdetails.components.organisms.BookInfo
 import com.gatuno.features.bookdetails.components.organisms.ChaptersContent
 import com.gatuno.features.bookdetails.components.organisms.CoverBackdrop
@@ -87,7 +87,7 @@ private fun partsOf(
     val details = place.content.details
     val texts = remember(details?.book) { details?.book?.texts() }
     // The banner has the end of the page then, and its room.
-    val inset = if (place.content.offline == BannerVisibility.Visible) NoRoom else room.bottom()
+    val inset = if (place.content.note != SavedNote.None) NoRoom else room.bottom()
     val edge = place.window.edge
     return BodyParts(
         header = HeaderContent(place.content.bookId, place.cover, texts, place.content.read),

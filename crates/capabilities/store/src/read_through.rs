@@ -1,4 +1,5 @@
-//! The read-through helper: network first, the cache when the server does not answer (#374).
+//! The read-through helper: network first, the cache when the server does not answer (#374), or
+//! when it says "too many requests" to what the app loads on its own (#973).
 //!
 //! The caller supplies the fetch, the cache read and the cache write, so the helper holds no
 //! table and needs no edge to `gatuno-http`: it knows the server as a [`ServerPresence`].
@@ -9,7 +10,7 @@
 
 use std::future::Future;
 
-use gatuno_core::{Ask, ErrorCode, ServerPresence};
+use gatuno_core::{Ask, ErrorCode, ServerPresence, Waiting};
 use thiserror::Error;
 
 use crate::StoreError;
@@ -34,6 +35,8 @@ pub enum Source {
     Network,
     /// Read from the cache because the server did not answer, or is known to be away.
     Cache,
+    /// Read from the cache because the server is there and said "too many requests".
+    Limited,
 }
 
 /// A value and where it came from.
@@ -64,7 +67,8 @@ pub enum ReadError<E> {
     #[error("offline and nothing is cached")]
     Offline,
     /// The fetch failed for another reason, returned as it came: the server answered with an
-    /// error, or it is there and this one request timed out with nothing cached.
+    /// error, "too many requests" included, or it is there and this one request timed out with
+    /// nothing cached.
     #[error("the fetch failed")]
     Failed(E),
 }
@@ -79,6 +83,10 @@ pub enum ReadError<E> {
 /// - With nothing cached a timeout says little: one slow route times out too. So the helper waits
 ///   for the server to be checked ([`ServerPresence::confirm_away`]) and answers
 ///   [`ReadError::Offline`] only when it is away.
+/// - "Too many requests" ([`ErrorCode::TooManyRequests`]) is answered from the cache only for
+///   [`Ask::Saved`], as [`Source::Limited`]: what the user asked for again keeps what is shown and
+///   says why. So that saved data shows soon, the fetch of such a read is told to wait only a
+///   moment ([`Waiting::Brief`]) when something is cached. The server is not taken to be away.
 /// - Any other failure is returned as it came: the server answered, and old data would hide it.
 ///
 /// A successful fetch is written with the second function of `cache`; a failed write does not lose
@@ -97,7 +105,7 @@ pub async fn read_through<S, T, E, F, Fut, R, W>(
 where
     S: ServerPresence,
     E: HasErrorCode,
-    F: FnOnce() -> Fut,
+    F: FnOnce(Waiting) -> Fut,
     Fut: Future<Output = Result<T, E>>,
     R: Fn() -> Result<Option<T>, StoreError>,
     W: FnOnce(&T) -> Result<(), StoreError>,
@@ -108,20 +116,43 @@ where
     {
         return Ok(saved);
     }
-    let error = match fetch().await {
+    let error = match fetch(waiting_for(ask, &read_cache)).await {
         Ok(value) => return Ok(fresh(value, write_cache)),
         Err(error) => error,
     };
-    if !is_silence(error.error_code()) {
-        return Err(ReadError::Failed(error));
-    }
-    let saved = (ask != Ask::ServerOnly)
-        .then(|| cached(&read_cache))
-        .flatten();
-    match saved {
+    match fallback((ask, error.error_code()), &read_cache) {
         Some(saved) => Ok(saved),
-        None => Err(missed(server, error).await),
+        None if is_silence(error.error_code()) => Err(missed(server, error).await),
+        None => Err(ReadError::Failed(error)),
     }
+}
+
+/// How long the fetch waits for a throttled server. Only a hint: what answers in its place is
+/// read again after it.
+fn waiting_for<T, R>(ask: Ask, read_cache: &R) -> Waiting
+where
+    R: Fn() -> Result<Option<T>, StoreError>,
+{
+    match ask {
+        Ask::Saved if cached(read_cache).is_some() => Waiting::Brief,
+        Ask::Saved | Ask::Server | Ask::ServerOnly => Waiting::Full,
+    }
+}
+
+/// What is saved, when it may answer in place of a fetch that failed with `code`.
+fn fallback<T, R>((ask, code): (Ask, ErrorCode), read_cache: &R) -> Option<Read<T>>
+where
+    R: Fn() -> Result<Option<T>, StoreError>,
+{
+    let limited = code == ErrorCode::TooManyRequests && ask == Ask::Saved;
+    let silent = is_silence(code) && ask != Ask::ServerOnly;
+    let source = if limited {
+        Source::Limited
+    } else {
+        Source::Cache
+    };
+    let saved = (limited || silent).then(|| cached(read_cache)).flatten();
+    saved.map(|read| Read { source, ..read })
 }
 
 /// Whether a failed fetch got no answer from the server.

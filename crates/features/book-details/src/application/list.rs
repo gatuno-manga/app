@@ -61,7 +61,7 @@ impl List {
     fn take(&mut self, found: Loaded<ChapterPage>) {
         let page = found.value;
         let source = match self.source {
-            Some(Source::Cache) => Source::Cache,
+            Some(held) if held.is_saved() => held,
             _ => source_of(found.origin),
         };
         self.source = Some(source);
@@ -110,7 +110,7 @@ const fn paging_after(cursor: Option<&String>, source: Source) -> Paging {
     match (cursor, source) {
         (Some(_), _) => Paging::More,
         (None, Source::Server) => Paging::End,
-        (None, Source::Cache) => Paging::Cached,
+        (None, Source::Cache | Source::Limited) => Paging::Cached,
     }
 }
 

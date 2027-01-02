@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use bytes::Bytes;
-use gatuno_core::RequestScope;
+use gatuno_core::{RequestScope, Waiting};
 use http::{HeaderMap, HeaderName, HeaderValue, Method};
 
 use crate::client::Http;
@@ -66,6 +66,8 @@ pub struct Spec {
     pub(crate) accepts: Accepts,
     /// Whether it is sent again after "too many requests".
     pub(crate) repeats: Repeats,
+    /// How long it waits for those repeats.
+    pub(crate) waiting: Waiting,
     /// The only session the request may be sent in, when the caller names one.
     pub(crate) scope: Option<RequestScope>,
 }
@@ -158,6 +160,7 @@ impl<'client> RequestBuilder<'client> {
                 deadline: None,
                 accepts: Accepts::Success,
                 repeats: Repeats::WhenThrottled,
+                waiting: Waiting::Full,
                 scope: None,
             },
         }
@@ -176,6 +179,13 @@ impl<'client> RequestBuilder<'client> {
     #[must_use]
     pub const fn once(self) -> Self {
         self.repeats(Repeats::Never)
+    }
+
+    /// How long the request waits while the server answers "too many requests" (#973).
+    #[must_use]
+    pub const fn waiting(mut self, waiting: Waiting) -> Self {
+        self.spec.waiting = waiting;
+        self
     }
 
     /// Whether the request is sent again when the server answers "too many requests".

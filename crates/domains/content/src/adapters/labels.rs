@@ -9,7 +9,7 @@
 
 use std::sync::Arc;
 
-use gatuno_core::{Ask, ErrorCode, RequestScope};
+use gatuno_core::{Ask, ErrorCode, RequestScope, Waiting};
 use gatuno_http::{Http, HttpError, endpoint};
 use gatuno_session::Session;
 use gatuno_store::rusqlite;
@@ -85,8 +85,9 @@ impl ServerLabels {
         }
     }
 
-    async fn fetch(&self, list: List) -> Result<Vec<Named>, Failure> {
-        let reply = self.http.get(list.route()).send().await.map_err(Failure)?;
+    async fn fetch(&self, list: List, waiting: Waiting) -> Result<Vec<Named>, Failure> {
+        let request = self.http.get(list.route()).waiting(waiting);
+        let reply = request.send().await.map_err(Failure)?;
         let entries: Vec<Entry> = value_in(reply.body()).ok_or(Failure(HttpError::Malformed))?;
         Ok(entries
             .into_iter()
@@ -101,7 +102,7 @@ impl ServerLabels {
         let scope = self.rows.scope();
         let read = read_through(
             (&*self.http, Ask::Saved),
-            || self.fetch(list),
+            |waiting| self.fetch(list, waiting),
             (
                 // A cache that cannot be read counts as nothing cached.
                 || Ok(self.read(&scope, list).unwrap_or(None)),
@@ -221,6 +222,7 @@ const fn origin_of(source: Source) -> Origin {
     match source {
         Source::Network => Origin::Server,
         Source::Cache => Origin::Cache,
+        Source::Limited => Origin::Limited,
     }
 }
 
