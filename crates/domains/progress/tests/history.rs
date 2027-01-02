@@ -156,24 +156,6 @@ fn pages_end_with_a_whole_day_and_together_are_the_whole_history() {
 }
 
 #[test]
-fn rows_of_one_millisecond_are_not_lost_between_pages() {
-    let progress = progress();
-    let ada = user(ADA);
-    read(&progress, &ada, (1, 1, MIDNIGHT + HOUR));
-    read(&progress, &ada, (2, 2, MIDNIGHT - HOUR));
-    read(&progress, &ada, (3, 3, MIDNIGHT - HOUR));
-
-    let first = progress.history(&ada, query(None, 1, UTC)).unwrap();
-    let rest = progress.history(&ada, query(first.next, 10, UTC)).unwrap();
-
-    assert_eq!(told(&first.entries), [entry(1, TODAY, 0)]);
-    assert_eq!(
-        told(&rest.entries),
-        [entry(3, TODAY - 1, 0), entry(2, TODAY - 1, 0)]
-    );
-}
-
-#[test]
 fn no_row_of_another_account_is_in_the_history() {
     let progress = progress();
     let (ada, bob) = (user(ADA), user(BOB));

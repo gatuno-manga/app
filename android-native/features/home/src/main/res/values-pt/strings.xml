@@ -16,4 +16,23 @@
     <string name="home_home_refresh_failed">Não foi possível atualizar esta lista.</string>
     <string name="home_home_empty">Ainda não há livros neste servidor.</string>
     <string name="home_home_load_failed">Não foi possível carregar os livros.</string>
+    <string name="home_latest_reads_title">Últimas leituras</string>
+    <string name="home_latest_reads_today">Hoje</string>
+    <string name="home_latest_reads_yesterday">Ontem</string>
+    <string name="home_latest_reads_chapter_page">Capítulo %1$s · Página %2$d</string>
+    <string name="home_latest_reads_chapter_completed">Capítulo %1$s · Concluído</string>
+    <string name="home_latest_reads_page">Página %1$d</string>
+    <string name="home_latest_reads_completed">Concluído</string>
+    <plurals name="home_latest_reads_more">
+        <item quantity="one">%1$s · mais %2$d capítulo neste dia</item>
+        <item quantity="other">%1$s · mais %2$d capítulos neste dia</item>
+    </plurals>
+    <string name="home_latest_reads_empty">Seu histórico de leitura está vazio.</string>
+    <string name="home_latest_reads_explore">Explorar livros</string>
+    <string name="home_latest_reads_load_failed">Não foi possível carregar o histórico.</string>
+    <string name="home_latest_reads_unsaved_title">Livro ainda não salvo neste aparelho</string>
+    <string name="home_latest_reads_unsaved_note">Carrega quando o servidor responder</string>
+    <string name="home_latest_reads_guest_note">Como visitante, este histórico fica só neste aparelho.</string>
+    <string name="home_latest_reads_sign_in">Entrar</string>
+    <string name="home_latest_reads_open_book">Abrir o livro, %1$s</string>
 </resources>

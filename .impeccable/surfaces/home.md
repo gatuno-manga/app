@@ -190,7 +190,7 @@ Facts come from the Gatuno Figma file (file key `QlUrvomONqwfefHCwTg0Hh`). Rules
 
 ### Latest reads: Route
 - Figma: /latest-reads — compacto, médio, expandido
-- Code: not built yet (#132); `/latest-reads` is not a route of the v0.4.1 release.
+- Code: `android-native/features/home` (`latest/`, destination `LatestReads`), over the history of `crates/domains/progress` (#132).
 
 ### Latest reads: Figma frames
 - Compact: section `3275:93254`: content `3275:93255`, long list `3275:93394`, Light `3275:93593`, loading `3275:93741`, empty `3275:93864`, error `3275:93954`, offline `3275:94046`, guest `3275:94195`, way in from Home `3275:94334`, 200% `3275:94368`.

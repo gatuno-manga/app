@@ -24,13 +24,12 @@ pub enum Zone {
     },
 }
 
-/// Where a page of the history ended: the next one starts after this row.
+/// Where a page of the history ended: the next one holds what was read before. A page ends with a
+/// whole day, so no row of this millisecond is left for the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HistoryCursor {
-    /// When the row was read, in milliseconds since the Unix epoch.
+    /// When the last row of the page was read, in milliseconds since the Unix epoch.
     pub read_at_millis: i64,
-    /// The order of saving, between two rows of one millisecond.
-    pub sequence: i64,
 }
 
 /// What of the history is asked for.
