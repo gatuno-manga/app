@@ -45,7 +45,6 @@ class FeatureEntryContractTest {
             Destination.AppLock,
             Destination.MfaSettings,
             Destination.Profile,
-            Destination.Certificates,
             Destination.About,
             Destination.RequestsList,
             Destination.RequestForm,

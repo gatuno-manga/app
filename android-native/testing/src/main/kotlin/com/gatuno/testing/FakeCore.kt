@@ -7,7 +7,6 @@ import com.gatuno.core.ffi.Authentication
 import com.gatuno.core.ffi.BookDetails
 import com.gatuno.core.ffi.BookRequests
 import com.gatuno.core.ffi.Browse
-import com.gatuno.core.ffi.Certificates
 import com.gatuno.core.ffi.Content
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.CoreInfo
@@ -34,7 +33,6 @@ import com.gatuno.testing.fakes.FakeAuthentication
 import com.gatuno.testing.fakes.FakeBookDetails
 import com.gatuno.testing.fakes.FakeBookRequests
 import com.gatuno.testing.fakes.FakeBrowse
-import com.gatuno.testing.fakes.FakeCertificates
 import com.gatuno.testing.fakes.FakeContent
 import com.gatuno.testing.fakes.FakeCoreInfo
 import com.gatuno.testing.fakes.FakeDevice
@@ -68,7 +66,6 @@ open class FakeCore : Core(NoHandle) {
     var bookDetails: BookDetails = FakeBookDetails()
     var bookRequests: BookRequests = FakeBookRequests()
     var browse: Browse = FakeBrowse()
-    var certificates: Certificates = FakeCertificates()
     var content: Content = FakeContent()
     var coreInfo: CoreInfo = FakeCoreInfo()
     var device: Device = FakeDevice()
@@ -100,8 +97,6 @@ open class FakeCore : Core(NoHandle) {
     override fun `bookRequests`(): BookRequests = bookRequests
 
     override fun `browse`(): Browse = browse
-
-    override fun `certificates`(): Certificates = certificates
 
     override fun `content`(): Content = content
 

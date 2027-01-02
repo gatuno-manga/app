@@ -1,6 +1,6 @@
 # 0005: Trust a server's own certificate through the Android settings
 
-- Status: proposed (the owner accepts or rejects)
+- Status: accepted, decided by the owner
 - Date: 2027-01-02
 - Issue: #434 (story #432; HTTP half #433; history in decision 9 of #331)
 
@@ -12,7 +12,7 @@ trust dialog, a list of trusted and ignored certificates, and import of a file
 (`docs/parity/certificates.md`). Does v1.0.0 need that page, or are the Android
 settings enough?
 
-## Proposed decision
+## Decision
 
 **Drop the `certificates` feature.** v1.0.0 trusts what the platform verifier
 trusts: the system CAs and the CAs the user installed in the Android settings.
@@ -32,10 +32,15 @@ Both HTTP and MQTT over TLS in the Rust core already work this way. Both use
 3. Tap **Install anyway** on the warning "Your data won't be private". Enter the
    screen lock if asked.
 4. Choose the file (menu > **Downloads** if it is not listed).
-5. Close Gatuno from the recent apps, open it again and connect.
+5. Go back to Gatuno, tap **Restart Gatuno** (**Reiniciar o Gatuno**) on the
+   certificate error, and connect. Gatuno opens again where it was, with the
+   typed server address. The welcome screen, a book requests page that failed to
+   load and the unavailable two-factor page have the button (#924, #1035);
+   anywhere else, close Gatuno from the recent apps and open it again.
 
 To remove it: **Encryption & credentials > Trusted credentials > User**, tap the
-certificate, **Uninstall**, **OK**, then restart Gatuno.
+certificate, **Uninstall**, **OK**, then close Gatuno from the recent apps and
+open it again.
 
 The labels are those of the Google emulator images of Android 14 and 17. Other
 vendors may differ.
@@ -76,12 +81,17 @@ Results were the same at both levels, and HTTPS and MQTT always agreed:
 `https` server address, first set-up failed with the TLS error without the CA and
 succeeded with it, and MQTT then connected.
 
-So a CA installed or removed while the app runs counts reliably only after a
-restart. The welcome screen already says so (#922); #924 is about making the
-restart unnecessary.
+So a CA installed or removed while the app runs counts reliably only after a new
+process. The error says to install the certificate and then restart Gatuno
+(#922), and since #1035 (which closes #924) it has a button that ends the process
+and opens the app again. Nothing restarts by itself. #1035 checked this on an API
+35 emulator: the certificate was refused on the welcome screen, the CA was
+installed, the same process still refused it, and after **Restart Gatuno** the
+new process kept the address and connected.
 
 Not covered: physical devices, vendor settings apps, a work profile or managed
-device, and API 35 and 36.
+device, the spike itself at API 35 and 36, and the restart button at other API
+levels than 35.
 
 ## Why
 
@@ -98,24 +108,25 @@ device, and API 35 and 36.
 - **Certificates that are not CAs.** v0.4.1 accepts any certificate the user
   confirms, by fingerprint. Android does not install a self-signed certificate
   without `CA:TRUE`, so that server needs a new certificate.
-- **Ease.** One tap in a dialog becomes the five steps above, plus a restart.
+- **Ease.** One tap in a dialog becomes the steps above, the restart included.
 - **Scope.** A user CA counts for every host the app connects to, not only for
   the Gatuno server.
 - **Warnings.** Android shows that a third party may be able to monitor the
   network.
 
-## Alternative: keep the feature
+## Rejected: keep the feature
 
-Worth it only if self-hosted users with a certificate that Android cannot
-install, or without the willingness to install a CA, must be served by v1.0.0.
-It is narrower (one server) and needs no restart. The tasks are those #434 lists
-under "If kept".
+It would serve self-hosted users whose certificate Android cannot install, or who
+will not install a CA. It would be narrower (one server) and need no restart. The
+owner did not take it: v1.0.0 has no certificates page.
 
-## If accepted
+## What follows from it
 
-#434 then files under #432 the tasks it lists under "If dropped": record the
-parity break and waive the `CERT` rows, `SET-C13` and `SET-R6` (`CERT-G2`
-becomes `confirmed`), remove the `certificates` crate and Kotlin module, and set
-the final TLS error text of the welcome screen. It also states the outcome in
-`docs/architecture/README.md` ("Live sync and the broker" and the crate table).
-#496 takes the steps above for the release notes.
+- The `CERT` rows, `SET-C13` and `SET-R6` are dropped and recorded as a parity
+  break (`docs/parity/certificates.md`, "Parity break").
+- The `certificates` crate, its FFI object, the Kotlin module, its route and its
+  destination are removed.
+- The certificate error of the welcome screen is final: it says to install the
+  certificate in the Android settings and to restart Gatuno.
+- The release notes carry the steps above (#496).
+- The Figma frames of the page go to the archive (#1012).

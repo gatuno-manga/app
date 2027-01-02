@@ -19,7 +19,7 @@ class FeatureDiscoveryTest {
     }
 
     @Test
-    fun twelve_features_are_registered() {
-        assertEquals(12, FeatureRegistry.load().ids.size)
+    fun eleven_features_are_registered() {
+        assertEquals(11, FeatureRegistry.load().ids.size)
     }
 }

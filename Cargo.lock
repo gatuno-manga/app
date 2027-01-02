@@ -1264,13 +1264,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gatuno-certificates"
-version = "0.1.0"
-dependencies = [
- "gatuno-core",
-]
-
-[[package]]
 name = "gatuno-content"
 version = "0.1.0"
 dependencies = [
@@ -1362,7 +1355,6 @@ dependencies = [
  "gatuno-book-details",
  "gatuno-book-requests",
  "gatuno-browse",
- "gatuno-certificates",
  "gatuno-content",
  "gatuno-core",
  "gatuno-device",

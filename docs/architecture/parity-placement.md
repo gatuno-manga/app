@@ -205,7 +205,8 @@ How to read the tables:
 
 ## Certificates
 
-Every row here is conditional on spike #433/#434 (`CERT-G2`).
+Every row here is conditional on spike #433/#434 (`CERT-G2`). Since then the
+feature was dropped ([ADR 0005](../decisions/0005-server-certificate-trust.md)): no row here has a home.
 
 | Row | Home | Uses | Note |
 | --- | --- | --- | --- |
