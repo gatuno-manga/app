@@ -150,27 +150,6 @@ pub struct Gap {
     pub name: String,
 }
 
-/// One window size class.
-#[derive(Debug, Deserialize)]
-pub struct WindowClass {
-    /// The class name.
-    pub name: Option<String>,
-    /// The smallest width in dp.
-    #[serde(rename = "minWidth")]
-    pub min_width: Option<u32>,
-}
-
-/// The window size classes.
-#[derive(Debug, Default, Deserialize)]
-pub struct WindowClasses {
-    /// The classes in order.
-    #[serde(default)]
-    pub classes: Vec<WindowClass>,
-    /// The navigation rail width in dp.
-    #[serde(rename = "railWidth")]
-    pub rail_width: Option<u32>,
-}
-
 /// The whole design file.
 #[derive(Debug, Deserialize)]
 pub struct Design {
@@ -200,9 +179,6 @@ pub struct Design {
     /// The known gaps.
     #[serde(default)]
     pub gaps: Vec<Gap>,
-    /// The window size classes.
-    #[serde(rename = "windowSizeClasses", default)]
-    pub window_size_classes: WindowClasses,
 }
 
 impl Design {

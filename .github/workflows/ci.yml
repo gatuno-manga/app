@@ -44,7 +44,7 @@ jobs:
         run: git lfs pull
 
       - name: Install Nix
-        uses: cachix/install-nix-action@v31
+        uses: cachix/install-nix-action@v32
         with:
           # Avoids the unauthenticated GitHub API rate limit when fetching flake inputs.
           extra_nix_config: access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
@@ -252,6 +252,11 @@ jobs:
           nix develop .#ci-native-android --command just check-android-process
           nix develop .#ci-native-android --command just feature-sample-check
 
+      # The design lints and the other detekt rules that resolve types (#939). Here and not with
+      # the other lints: they need the compiled app, which this job has.
+      - name: Run the type-resolved lints
+        run: nix develop .#ci-native-android --command just kotlin-typed-lint
+
       # A push, or a failure: a run that died on a download keeps what it fetched (#670, #721).
       # A pull request that passed saves nothing and reads main's (setup-native says why).
       - name: Save Gradle cache
@@ -384,7 +389,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Install Nix
-        uses: cachix/install-nix-action@v31
+        uses: cachix/install-nix-action@v32
         with:
           extra_nix_config: access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
 

@@ -56,6 +56,8 @@ internal fun ProfileFrame(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val title = stringResource(R.string.profile_user_me_title)
+    // The background of the page, not a control: there is no atom for a surface.
+    @Suppress("atoms-location/warning")
     Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))) {
             if (placement == PanePlacement.DetailPane) {

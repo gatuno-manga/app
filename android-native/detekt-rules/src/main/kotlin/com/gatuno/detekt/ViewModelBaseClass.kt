@@ -1,6 +1,6 @@
 package com.gatuno.detekt
 
-import io.gitlab.arturbosch.detekt.api.Config
+import dev.detekt.api.Config
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtTypeAlias
@@ -24,7 +24,7 @@ import org.jetbrains.kotlin.psi.KtUserType
  * is not followed.
  */
 class ViewModelBaseClass(config: Config = Config.empty) :
-    DesignSystemRule(config, "ViewModelBaseClass", "A feature class extends ViewModel instead of ScreenViewModel.") {
+    DesignSystemRule(config, "A feature class extends ViewModel instead of ScreenViewModel.") {
     override fun visitClassOrObject(classOrObject: KtClassOrObject) {
         super.visitClassOrObject(classOrObject)
         if (!classOrObject.isInFeatureModule()) return

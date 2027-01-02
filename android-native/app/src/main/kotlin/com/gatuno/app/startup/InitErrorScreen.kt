@@ -72,6 +72,8 @@ internal fun InitErrorScreen(
     var confirming by rememberSaveable { mutableStateOf(false) }
     // While the data is being cleared nothing may leave the screen half-way.
     BackHandler(enabled = state.busy == InitErrorBusy.Clearing) {}
+    // The background of the page, not a control: there is no atom for a surface.
+    @Suppress("atoms-location/warning")
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing), contentAlignment = Alignment.Center) {
             InitErrorColumn(

@@ -20,7 +20,7 @@ class StringResourcesTest {
             .listFiles { f -> f.name.endsWith("strings.xml") || f.name.endsWith("_strings.xml") }
             .orEmpty()
             .flatMap { f ->
-                Regex("<(?:string|plurals) name=\"([^\"]+)\"").findAll(f.readText()).map { it.groupValues[1] }.toList()
+                Regex("""<(?:string|plurals) name="([^"]+)"""").findAll(f.readText()).map { it.groupValues[1] }.toList()
             }
 
     @Test

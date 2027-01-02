@@ -1,6 +1,6 @@
 package com.gatuno.detekt
 
-import io.gitlab.arturbosch.detekt.api.Config
+import dev.detekt.api.Config
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
@@ -20,7 +20,7 @@ import org.jetbrains.kotlin.psi.KtProperty
  * answers is not. Test sources are exempt.
  */
 class InvisibleVectorInk(config: Config = Config.empty) :
-    DesignSystemRule(config, "InvisibleVectorInk", "A vector painted with a colour that has no alpha.") {
+    DesignSystemRule(config, "A vector painted with a colour that has no alpha.") {
     override fun visitCallExpression(expression: KtCallExpression) {
         super.visitCallExpression(expression)
         if (expression.isInTestSource()) return
