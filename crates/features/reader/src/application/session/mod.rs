@@ -12,9 +12,10 @@ use gatuno_core::{Ask, ChapterId, ErrorCode};
 use tokio::sync::watch;
 
 use crate::domain::{
-    ChapterManifests, DocumentFiles, DocumentRequest, DownloadedChapter, DownloadedChapters, Held,
-    ImageAddresses, ImageSource, Links, Loaded, Neighbours, NotReady, Pace, PageError, PageFailure,
-    PageFiles, PageRequest, ProgressLog, Reach, ServerReach, Source, StartAt, TextParsing,
+    ChapterManifests, ChapterName, DocumentFiles, DocumentRequest, DownloadedChapter,
+    DownloadedChapters, Held, ImageAddresses, ImageSource, Links, Loaded, Neighbours, NotReady,
+    Pace, PageError, PageFailure, PageFiles, PageRequest, ProgressLog, Reach, ServerReach, Source,
+    StartAt, TextParsing,
 };
 
 mod document;
@@ -364,12 +365,21 @@ async fn loaded_of(
     parsed.map_err(|_| Unopened::Failed(ErrorCode::Transient))
 }
 
-/// `loaded` with the saved title of its book, read off the async threads.
+/// `loaded` with the saved title of its book and the saved names of its next chapter, read off
+/// the async threads.
 async fn titled(ports: &Ports, mut loaded: Loaded) -> Loaded {
     let (manifests, book) = (Arc::clone(&ports.manifests), loaded.book_id.clone());
     let found = tokio::task::spawn_blocking(move || manifests.book_title(&book)).await;
     loaded.names.book_title = found.ok().flatten();
+    loaded.names.next = named(ports, loaded.neighbours.next.chapter().cloned()).await;
     loaded
+}
+
+/// The saved names of `chapter`, read off the async threads.
+pub(super) async fn named(ports: &Ports, chapter: Option<ChapterId>) -> Option<ChapterName> {
+    let (manifests, chapter) = (Arc::clone(&ports.manifests), chapter?);
+    let found = tokio::task::spawn_blocking(move || manifests.chapter_name(&chapter)).await;
+    found.ok().flatten()
 }
 
 /// Whether the server has finished the chapter.
