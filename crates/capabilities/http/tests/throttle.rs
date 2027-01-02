@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use gatuno_core::{ErrorCode, ServerOrigin, UserId};
+use gatuno_core::{ErrorCode, ServerOrigin, UserId, Waiting};
 use gatuno_http::constants::{RECEIVE_TIMEOUT, THROTTLE_GAP, THROTTLE_PLACES};
 use gatuno_http::{
     Config, Http, HttpError, Reachability, ReplyFuture, SentRequest, WireResponse, endpoint,
@@ -717,5 +717,34 @@ fn a_throttled_probe_in_the_stable_period_does_not_report_the_server_back() {
         sleep(Duration::from_secs(120)).await;
         assert!(app.seen.times(HEALTH).len() > 2);
         assert_eq!(app.http.reachability().current(), Reachability::Unreachable);
+    });
+}
+
+/// Asks for a list that is always refused, waiting as `waiting` says. The times of the sends.
+async fn refused_while(waiting: Waiting, headers: Headers) -> Vec<Duration> {
+    let app = app!(move |_, _| limited(headers));
+    let sent = app.http.get("/books").waiting(waiting).send().await;
+    assert!(sent.is_err());
+    app.seen.times("/books")
+}
+
+#[test]
+fn a_brief_wait_makes_one_repeat_and_gives_up() {
+    run(async {
+        let times = refused_while(Waiting::Brief, &[]).await;
+        assert_eq!(times, secs(&[0, 1]));
+    });
+}
+
+#[test]
+fn a_brief_wait_does_not_start_a_wait_it_cannot_end() {
+    run(async {
+        let started = Instant::now();
+        let times = refused_while(Waiting::Brief, &[("retry-after", "5")]).await;
+        assert_eq!(times, secs(&[0]));
+        assert_eq!(started.elapsed(), Duration::ZERO);
+        // The same header is waited for by a read with nothing to show.
+        let times = refused_while(Waiting::Full, &[("retry-after", "5")]).await;
+        assert_eq!(times, secs(&[0, 5, 10]));
     });
 }

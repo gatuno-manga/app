@@ -19,6 +19,16 @@ pub enum Ask {
     ServerOnly,
 }
 
+/// How long a request waits while the server says "too many requests" (#944, #973).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Waiting {
+    /// As long as the rule of the client allows.
+    #[default]
+    Full,
+    /// Only a moment: something saved can be shown instead.
+    Brief,
+}
+
 /// Whether the server answers, for whoever has to choose between it and what is saved.
 pub trait ServerPresence: Sync {
     /// Whether the server is known to be away. It touches memory only.

@@ -292,6 +292,24 @@ class HomeScreenTest {
     }
 
     @Test
+    fun `a throttled section and a throttled page say why (#973)`() {
+        val why = HomeSectionError.Failed(ErrorCode.TooManyRequests())
+        val state = ready().copy(latestUpdates = shown(book(21), sort = UPDATED, error = why))
+        val fixture = HomeFixture(state)
+        fixture.show(rule)
+
+        page().performScrollToNode(hasAnyDescendant(card(21)))
+        rule.onNode(card(21)).assertExists()
+        assertAnnounced(text(DesignR.string.error_code_too_many_requests))
+
+        fixture.screen.script.state = nothing(HomeStatus.Failed(ErrorCode.TooManyRequests()))
+        rule.waitForIdle()
+
+        assertAnnounced(text(DesignR.string.error_code_too_many_requests))
+        rule.onNode(button(text(DesignR.string.error_retry))).assertExists()
+    }
+
+    @Test
     fun `the Retry of a section is busy while its load runs and the message stays`() {
         val state = ready().copy(latestUpdates = shown(book(21), sort = UPDATED, error = HomeSectionError.Offline))
         val fixture = HomeFixture(state)

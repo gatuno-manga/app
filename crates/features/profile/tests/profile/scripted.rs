@@ -13,6 +13,7 @@ use gatuno_profile::domain::{
     Watching,
 };
 use gatuno_profile::{Ports, Screen};
+use gatuno_testkit::block_on_paused;
 use tokio::runtime::Handle;
 use tokio::sync::{Semaphore, watch};
 
@@ -167,4 +168,62 @@ fn an_image_picked_by_one_user_is_not_sent_for_the_next() {
         assert_eq!(screen.state().avatar_upload, UploadStatus::Idle);
         assert_eq!(screen.state().failure, None);
     });
+}
+
+/// A profile whose every refresh is refused for too many requests.
+#[derive(Debug)]
+struct Refused {
+    profile: watch::Sender<ProfileState>,
+    asked: AtomicUsize,
+}
+
+impl Profiles for Refused {
+    fn current(&self) -> ProfileState {
+        self.profile.borrow().clone()
+    }
+
+    fn watch(&self) -> Watcher<ProfileState> {
+        Box::new(Watched(self.profile.subscribe()))
+    }
+
+    fn refresh(&self) -> PortFuture<'_, Refreshed> {
+        self.asked.fetch_add(1, Ordering::AcqRel);
+        Box::pin(std::future::ready(Refreshed::Limited))
+    }
+
+    fn upload<'port>(
+        &'port self,
+        _kind: ImageKind,
+        _path: &'port Path,
+    ) -> PortFuture<'port, Result<(), UploadError>> {
+        Box::pin(std::future::ready(Ok(())))
+    }
+}
+
+/// How often a page has asked after each wait.
+async fn asked_of_a_refusing_server() -> [usize; 3] {
+    let refused = Arc::new(Refused {
+        profile: watch::Sender::new(ProfileState::Guest),
+        asked: AtomicUsize::new(0),
+    });
+    let profiles: Arc<dyn Profiles> = refused.clone();
+    let ports = Ports {
+        profiles,
+        users: Arc::new(Knob(watch::Sender::new(Some(user(ANA))))),
+        server: Arc::new(Knob(watch::Sender::new(Reach::Reachable))),
+    };
+    let screen = Screen::open(&ports, &Handle::current());
+    let mut asked = [0; 3];
+    for (seen, wait) in asked.iter_mut().zip([59, 2, 600]) {
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+        *seen = refused.asked.load(Ordering::Acquire);
+    }
+    drop(screen);
+    asked
+}
+
+#[test]
+fn a_refresh_refused_for_too_many_requests_is_tried_once_more_after_a_minute() {
+    let asked = block_on_paused(asked_of_a_refusing_server()).expect("runtime");
+    assert_eq!(asked, [1, 2, 2]);
 }
