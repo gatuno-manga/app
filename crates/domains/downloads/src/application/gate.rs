@@ -5,7 +5,7 @@
 use tokio::time::Instant;
 
 use crate::application::engine::Shared;
-use crate::domain::{Event, Link, Queued, Record, State, Terms, Verdict, Waiting};
+use crate::domain::{DownloadError, Event, Link, Queued, Record, State, Terms, Verdict, Waiting};
 
 const BLOCK: Event = Event::Blocked(Waiting::Connection);
 const HOLD: Event = Event::Blocked(Waiting::UnmeteredNetwork);
@@ -62,10 +62,29 @@ impl Shared {
         let due = queue
             .iter()
             .filter(free)
-            .filter_map(|record| Some((&record.chapter, self.event_for(record, (server, terms))?)));
-        // An event the state refuses is of a chapter that was paused, deleted or let go meanwhile.
-        due.for_each(|(chapter, event)| self.downloads.report(chapter, event).map_or((), drop));
+            .filter_map(|record| Some((record, self.event_for(record, (server, terms))?)));
+        due.for_each(|(record, event)| self.tell(record, event));
         server
+    }
+
+    /// An event the state refuses is of a chapter that was paused, deleted or let go meanwhile; the pause
+    /// a deleted one was just given is of no chapter.
+    fn tell(&self, record: &Record, event: Event) {
+        let told = self.downloads.report(&record.chapter, event);
+        let gone = told == Err(DownloadError::NoDownload);
+        let pauses = &self.downloads.pauses;
+        gone.then(|| pauses.forget(&(record.owner.clone(), record.chapter.clone())));
+    }
+
+    /// With a server that was given up a chapter that is ready waits like those it refused, so that
+    /// the whole queue leaves at once and not a few chapters at each wait (#945).
+    fn given_up(&self, record: &Record) -> Option<Event> {
+        let least = self.hold.given_up();
+        let until = least.filter(|_| record.state == State::QUEUED)?;
+        let chapter = (record.owner.clone(), record.chapter.clone());
+        let pauses = &self.downloads.pauses;
+        pauses.grow(chapter, (&self.limits, Some(until)));
+        Some(BLOCK)
     }
 
     /// [`Shared::gate`] for the held chapters of the user of the session alone: a chapter that is
@@ -83,7 +102,8 @@ impl Shared {
     }
 
     fn event_for(&self, record: &Record, (server, terms): (Link, Terms)) -> Option<Event> {
-        gated(record.state, server, self.verdict(terms, record))
+        let event = gated(record.state, server, self.verdict(terms, record));
+        event.or_else(|| self.given_up(record))
     }
 
     /// What the rule of the book type says about a queued chapter; only a queued chapter is

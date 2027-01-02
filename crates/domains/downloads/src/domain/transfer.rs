@@ -11,6 +11,7 @@ use crate::domain::limits::Limits;
 use crate::domain::ports::PortFuture;
 use crate::domain::resume::{Head, Saved, Version};
 use crate::domain::state::Failure;
+use crate::domain::throttle::Unplanned;
 
 /// One file of a chapter as its manifest names it: where it is, what it is called on disk, and
 /// its size when the manifest gives one.
@@ -31,7 +32,7 @@ pub enum PlanFailure {
     Offline,
     /// The request timed out.
     TimedOut,
-    /// The server said to come back later (429, 502, 503, 504).
+    /// The server said to come back later (502, 503, 504).
     Busy,
     /// The chapter has no content to download: the server does not have it, or has none yet
     /// (`DOWN-C9`).
@@ -70,12 +71,13 @@ impl PlanFailure {
 /// The manifests of the chapters, as `content` fetches them.
 pub trait Manifests: Send + Sync + fmt::Debug {
     /// One attempt to learn the files of a chapter from the server; `receive` is how long the
-    /// server has to answer. The retries are the caller's.
+    /// server has to answer. The request is sent once, also after "too many requests": the retries and the
+    /// waits are the caller's.
     fn plan<'port>(
         &'port self,
         chapter: &'port ChapterId,
         receive: Duration,
-    ) -> PortFuture<'port, Result<Vec<Source>, PlanFailure>>;
+    ) -> PortFuture<'port, Result<Vec<Source>, Unplanned>>;
 }
 
 /// Why a try of a file got nothing.
@@ -93,8 +95,9 @@ pub enum FetchFailure {
     SessionEnded,
     /// The server answered with a status that is no failure of its own (401, 403, 410).
     Refused,
-    /// The server said to come back later (429).
-    Busy,
+    /// "Too many requests" (429), with the wait the server named. The transfer waits and asks again, so
+    /// it ends no try.
+    TooMany(Option<Duration>),
     /// The answer is a web page or something else that is no file of a chapter, as a captive portal
     /// sends it.
     NotTheFile,
@@ -112,7 +115,7 @@ impl FetchFailure {
             self,
             Self::TimedOut
                 | Self::Server
-                | Self::Busy
+                | Self::TooMany(_)
                 | Self::NotTheFile
                 | Self::Refused
                 | Self::NoSuchPart
@@ -125,7 +128,7 @@ impl FetchFailure {
     pub const fn failure(self) -> Failure {
         match self {
             Self::TimedOut => Failure::TimedOut,
-            Self::Server | Self::Busy | Self::NotTheFile => Failure::Server,
+            Self::Server | Self::TooMany(_) | Self::NotTheFile => Failure::Server,
             Self::NotFound => Failure::NotFound,
             Self::SessionEnded => Failure::SignInAgain,
             Self::Offline | Self::Refused | Self::NoSuchPart | Self::Unknown => Failure::Unknown,
