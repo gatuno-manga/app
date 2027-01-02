@@ -37,7 +37,7 @@ class PageColumnTest {
 
     @Test
     fun no_picture_is_larger_than_a_texture() {
-        val sizes = listOf(800 to 15_000, 10_000 to 1_000, 9_000 to 90_000, 1_000 to 4_000)
+        val sizes = listOf(800 to 15_000, 10_000 to 1_000, 8_600 to 1_000, 9_000 to 90_000, 1_000 to 4_000)
         val all = sizes.flatMap { (width, height) -> listOf(true, false).map { PageSize(width, height, it) } }
 
         all

@@ -152,5 +152,29 @@ class ImageReaderZoomTest {
         }
 
         assertEquals(400f, harness.boundsOf(5).right.value, 1f)
+
+        // What was asked past the edge is not owed: the way back moves at once.
+        harness.list.performTouchInput {
+            down(Offset(20f, 400f))
+            repeat(10) { moveBy(Offset(10f, 0f)) }
+            advanceEventTime(500)
+            up()
+        }
+        harness.settle()
+
+        assertEquals(true, harness.boundsOf(5).right.value > 450f)
+    }
+
+    @Test
+    fun a_screen_that_widens_never_shows_past_the_edge_of_a_zoomed_page() {
+        opened()
+        doubleTap(Offset(399f, 400f))
+        assertEquals(400f, harness.boundsOf(5).right.value, 2f)
+
+        // Wider than the column: the point that was in the middle would leave a gap at the side.
+        harness.width = 1000
+        harness.settle()
+
+        assertEquals(1000f, harness.boundsOf(5).right.value, 1f)
     }
 }
