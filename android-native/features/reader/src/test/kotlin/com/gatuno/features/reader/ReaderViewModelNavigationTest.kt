@@ -2,6 +2,7 @@ package com.gatuno.features.reader
 
 import androidx.lifecycle.SavedStateHandle
 import com.gatuno.core.ffi.ErrorCode
+import com.gatuno.core.ffi.ReaderContentType
 import com.gatuno.core.ffi.ReaderNeighbour
 import com.gatuno.core.ffi.ReaderState
 import com.gatuno.featureapi.route.ReaderRoute
@@ -29,7 +30,12 @@ class ReaderViewModelNavigationTest {
             preferences = FakeReaderPreferences()
         }
     private val screen get() = reader.screens.single()
-    private val commands get() = screen.script.commands.map { it.name }
+
+    /** The commands after the report of the opening page, which every ViewModel sends first. */
+    private val commands get() =
+        screen.script.commands
+            .drop(1)
+            .map { it.name }
 
     private fun viewModel() = ReaderViewModel(core, screenInputsOf(ReaderRoute(CHAPTER)))
 
@@ -47,6 +53,33 @@ class ReaderViewModelNavigationTest {
         assertNull(viewModel.destination)
         saving.complete(Unit)
         assertEquals(NEXT, viewModel.destination)
+    }
+
+    /** Going back from the page a chapter opened at is saved only when that page was told (#941). */
+    @Test
+    fun `the page the chapter opened at is reported once, and does not become the saved page`() {
+        val saved = SavedStateHandle(mapOf("chapterId" to CHAPTER))
+
+        ReaderViewModel(core, saved.screenInputs<ReaderRoute>())
+        screen.script.state = ReaderState.Loaded(between(startPage = 3))
+
+        assertEquals(listOf(Command("pageVisible", listOf(11u))), screen.script.commands)
+        assertNull(saved.get<Long>("page"))
+    }
+
+    @Test
+    fun `a chapter with no pages reports none`() {
+        val text = FakeReaderObject(ReaderState.Loaded(between(ReaderContentType.TEXT, pages = 0, startPage = 0)))
+        core.reader = text
+
+        ReaderViewModel(core, screenInputsOf(ReaderRoute(CHAPTER)))
+
+        assertEquals(
+            emptyList<Command>(),
+            text.screens
+                .single()
+                .script.commands,
+        )
     }
 
     @Test
@@ -70,12 +103,25 @@ class ReaderViewModelNavigationTest {
     }
 
     @Test
+    fun `the zoom is 100 percent again once a neighbour was opened`() {
+        val viewModel = viewModel()
+        viewModel.pages.zoom.set(2f)
+
+        viewModel.previous()
+        assertEquals(2f, viewModel.pages.zoom.value, 0f)
+        viewModel.left()
+
+        assertEquals(1f, viewModel.pages.zoom.value, 0f)
+    }
+
+    @Test
     fun `leaving the screen by Back marks nothing`() {
         val viewModel = viewModel()
 
         assertClosesItsHandles(viewModel, screen.script)
 
-        assertEquals(listOf(Command("finish", emptyList())), screen.script.commands)
+        val opening = Command("pageVisible", listOf(11u))
+        assertEquals(listOf(opening, Command("finish", emptyList())), screen.script.commands)
     }
 
     @Test

@@ -538,12 +538,24 @@ impl Images {
     /// [`ImageError::Miss`] when no server is set.
     /// Otherwise the [`ImageError`] of the download.
     pub async fn page(&self, page: PageResource) -> Result<PathBuf, ImageError> {
-        self.answering()?;
-        let key = self.page_key(&page)?;
+        let key = self.page_key(&page);
+        let there = self.answering();
+        let there = there.inspect_err(|_| note_refused(&self.inner, key.as_ref().ok()));
+        there?;
+        let key = key?;
         let asked = self.inner.asked(Route::Page { key: key.clone() });
         let inner = Arc::clone(&self.inner);
-        let download = load_page(inner, key, page);
+        let download = load_page(inner, (key, asked.clone()), page);
         self.flights.join(asked, download).await
+    }
+
+    /// [`Images::may_ask_again`] for a page whose [`Images::page`] just failed: `true` when the
+    /// server answers again, or the network changed, after a request that got no answer or was
+    /// not sent because the server was away. `true` at once when the page is stored by now, and
+    /// `false` at once for a page that was answered and refused.
+    pub async fn may_ask_page_again(&self, page: PageResource) -> bool {
+        let key = self.page_key(&page).ok();
+        page_again(&self.inner, key, &page.source).await
     }
 
     /// Takes note that the file [`Images::page`] answered for `page` was not there when it was
@@ -722,16 +734,18 @@ async fn load(
         return Ok(path.clone());
     }
     let wanted = (key.as_str(), resource.source());
-    let fetched = fetch_image(&inner, asked, wanted).await;
+    let shelf = (&inner.covers, Some(asked.scope.clone()));
+    let fetched = fetch_noted(&inner, asked, (wanted, shelf)).await;
     fetched.or_else(|error| stored.map(|old| old.path).ok_or(error))
 }
 
-/// The download of an image, noted when it gets no answer. One that got none before waits for a
-/// place. It belongs to the session it was asked in: a change of user while it waits drops it.
-async fn fetch_image(
+/// The download of an image or a page, noted when it gets no answer. One that got none before
+/// waits for a place. With a `scope` it belongs to the session it was asked in: a change of user
+/// while it waits drops it.
+async fn fetch_noted(
     inner: &Inner,
     asked: Asked,
-    wanted: (&str, &str),
+    (wanted, (index, scope)): ((&str, &str), (&Index, Option<RequestScope>)),
 ) -> Result<PathBuf, ImageError> {
     let lane = lane_of(inner, wanted.1);
     let last = inner.unanswered.last(&asked);
@@ -739,9 +753,9 @@ async fn fetch_image(
     let attempt = inner.attempt();
     let terms = Terms {
         deadline: place.as_ref().map(|_| LIMITED_DEADLINE),
-        scope: Some(&asked.scope),
+        scope: scope.as_ref(),
     };
-    let fetched = fetch(&inner.http, &inner.covers, (wanted, terms)).await;
+    let fetched = fetch(&inner.http, index, (wanted, terms)).await;
     drop(place);
     if matches!(&fetched, Err(failure) if failure.ending == Ending::Silence) {
         let own = own_failures(inner, last, lane).await;
@@ -751,6 +765,30 @@ async fn fetch_image(
         inner.unanswered.answered(&asked);
     }
     fetched.map_err(|failure| failure.error)
+}
+
+/// A page refused while the server does not answer waits for it like a download that got no
+/// answer, so that [`Images::may_ask_page_again`] can say when it is back.
+fn note_refused(inner: &Inner, key: Option<&String>) {
+    let Some(key) = key else {
+        return;
+    };
+    let asked = inner.asked(Route::Page { key: key.clone() });
+    let attempt = inner.attempt();
+    inner
+        .unanswered
+        .missed(asked, (attempt, Backoff::default()));
+}
+
+/// What [`Images::may_ask_page_again`] answers for the page kept as `key`.
+async fn page_again(inner: &Inner, key: Option<String>, source: &str) -> bool {
+    let Some(key) = key else {
+        return false;
+    };
+    let asked = inner.asked(Route::Page { key: key.clone() });
+    let lane = lane_of(inner, source);
+    let answer = answer_for(inner, &asked, lane).await;
+    answer.unwrap_or_else(|| inner.pages.find(&key).is_some())
 }
 
 /// The round is told of an image it let in that was answered.
@@ -784,7 +822,7 @@ async fn own_failures(inner: &Inner, last: Option<Noted>, lane: &Lane) -> Backof
 /// The cached page, or the download that fills the cache.
 async fn load_page(
     inner: Arc<Inner>,
-    key: String,
+    (key, asked): (String, Asked),
     page: PageResource,
 ) -> Result<PathBuf, ImageError> {
     if let Some(cached) = inner.pages.find(&key) {
@@ -792,10 +830,13 @@ async fn load_page(
     }
     let wanted = (key.as_str(), page.source.as_str());
     match page.pace {
-        Pace::Free => fetch(&inner.http, &inner.pages, (wanted, Terms::default())).await,
-        Pace::Limited => fetch_limited(&inner, wanted).await,
+        // A page is public: a change of user does not drop its download.
+        Pace::Free => fetch_noted(&inner, asked, (wanted, (&inner.pages, None))).await,
+        Pace::Limited => {
+            let fetched = fetch_limited(&inner, wanted).await;
+            fetched.map_err(|failure| failure.error)
+        }
     }
-    .map_err(|failure| failure.error)
 }
 
 /// A download that waits for its place, held until the file is written. The place, or the wait

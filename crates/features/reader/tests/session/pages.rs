@@ -1,11 +1,15 @@
 //! A page request by position: the page cache, its retry rule and its reports.
 
+use std::sync::Arc;
+
+use gatuno_http::Reachability;
+use gatuno_reader::application::Screen;
 use gatuno_reader::domain::PageError;
 use gatuno_testkit::wiremock::ResponseTemplate;
 
 use super::common::{
-    PNG, ask, chapter, image_chapter, mount, mount_images, page_requests, request_arrived, rig,
-    run, serve, settled, unreachable,
+    PNG, ask, chapter, download, image_chapter, mount, mount_images, page_requests,
+    request_arrived, rig, run, serve, settled, unreachable,
 };
 
 fn is_png(file: &std::path::Path) -> bool {
@@ -127,5 +131,39 @@ fn closing_cancels_a_page_request_in_flight() {
         // The slow answer is 5 seconds away: the request ends because it was cancelled.
         let answer = request.await.expect("joined");
         assert_eq!(answer, Err(PageError::Closed));
+    });
+}
+
+async fn asked_again(screen: Arc<Screen>) -> bool {
+    screen.may_ask_again(1).await
+}
+
+#[test]
+fn a_page_that_failed_offline_may_be_asked_for_once_the_server_is_back() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 2).await;
+        let screen = Arc::new(rig.reader.open(chapter(1), None));
+        settled(&screen).await;
+        unreachable(&rig);
+        assert_eq!(screen.page(1).await, Err(PageError::Offline));
+        let wait = tokio::spawn(asked_again(Arc::clone(&screen)));
+        tokio::task::yield_now().await;
+        assert!(!wait.is_finished(), "the server is still away");
+        rig.http.set_reachability(Reachability::Reachable);
+        assert!(wait.await.expect("the wait"));
+        assert!(is_png(&screen.page(1).await.expect("page")));
+    });
+}
+
+#[test]
+fn a_page_of_a_downloaded_chapter_is_not_asked_for_again() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 1).await;
+        download(&rig, 1, 1).await;
+        let screen = rig.reader.open(chapter(1), None);
+        settled(&screen).await;
+        assert!(!screen.may_ask_again(0).await);
     });
 }
