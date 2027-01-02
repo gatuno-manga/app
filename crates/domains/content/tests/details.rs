@@ -229,3 +229,33 @@ fn the_set_is_the_crates_own_and_every_table_is_named_for_it() {
     assert!(names.len() >= 6);
     assert!(names.iter().all(|name| name.starts_with("content_")));
 }
+
+/// The language of `AKIRA` from the server that says `code`, then from the copy of the device.
+async fn language_online_and_cached(code: serde_json::Value) -> [Option<String>; 2] {
+    let api = server().await;
+    let mut akira = fixture(AKIRA, "Akira", ("manga", 1988, &[]));
+    akira["originalLanguageCode"] = code;
+    serve(
+        &api,
+        get(&format!("/books/{AKIRA}")),
+        taken(&details_json(&akira)),
+    )
+    .await;
+    let database = store();
+    let online = started(&api.uri(), &database)
+        .book_details(&book_id(AKIRA))
+        .await;
+    let offline = started(&closed_port(), &database)
+        .book_details(&book_id(AKIRA))
+        .await;
+    [online, offline].map(|answer| answer.expect("book").value.original_language)
+}
+
+#[test]
+fn the_original_language_is_the_tag_of_the_server_and_is_kept_with_the_book() {
+    let read = |code| block_on(language_online_and_cached(code)).expect("runtime");
+    let kept = Some("zh-Hant".to_owned());
+    assert_eq!(read("zh-Hant".into()), [kept.clone(), kept]);
+    assert_eq!(read(serde_json::Value::Null), [None, None]);
+    assert_eq!(read(" ".into()), [None, None]);
+}

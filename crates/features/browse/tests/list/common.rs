@@ -54,6 +54,7 @@ fn book(number: u32, classes: &[&str]) -> Book {
         cover_metadata: None,
         book_type: None,
         publication: Some(2000_u32.saturating_add(number)),
+        original_language: None,
         total_chapters: Some(number),
         created_at: None,
         updated_at: None,

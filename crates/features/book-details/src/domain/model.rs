@@ -89,6 +89,8 @@ pub struct BookInfo {
     pub book_type: Option<BookType>,
     /// The year of publication.
     pub publication_year: Option<u32>,
+    /// The BCP 47 tag of the language the book was first written in, when the server says it.
+    pub original_language: Option<String>,
     /// The chapter count the server states.
     pub chapter_count: Option<u32>,
 }
@@ -112,6 +114,7 @@ impl BookInfo {
             sensitive_content,
             book_type: book.book_type,
             publication_year: book.publication,
+            original_language: book.original_language.clone(),
             chapter_count: book.total_chapters,
         }
     }

@@ -32,6 +32,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import com.gatuno.designsystem.R as DesignR
 
 private val TITLE_LABEL = R.string.book_requests_form_title
@@ -84,6 +85,26 @@ class RequestFormScreenTest {
         assertDoesNotSay(R.string.book_requests_form_title_required)
         assertDoesNotSay(R.string.book_requests_form_url_required)
         submitButton().assertIsNotEnabled()
+    }
+
+    @Test
+    fun `each empty field shows its example before it has the focus, and not once it is typed in`() {
+        show()
+
+        listOf(TITLE, "https://", "Why do you want this book?").forEach { rule.onNodeWithText(it).assertIsDisplayed() }
+
+        field(TITLE_LABEL).performTextInput("x")
+        rule.onNodeWithText(TITLE).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "pt")
+    fun `the examples are the frame's in Portuguese`() {
+        show()
+
+        listOf(TITLE, "https://", "Por que você quer este livro?").forEach {
+            rule.onNodeWithText(it).assertIsDisplayed()
+        }
     }
 
     @Test

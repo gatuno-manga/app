@@ -26,6 +26,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import com.gatuno.designsystem.R as DesignR
 
 private const val APP = "the app"
@@ -96,6 +97,31 @@ class StartupHostTest {
         rule.onNodeWithText(APP).assertIsDisplayed()
         assertEquals(listOf<Any>(core), shown.distinct())
         title.assertDoesNotExist()
+    }
+
+    @Test
+    fun `the init error screen has the title and the explanation of the frame`() {
+        failWith()
+
+        rule.onNodeWithText("Could not start Gatuno").assertIsDisplayed()
+        rule
+            .onNodeWithText(
+                "The app ran into a problem opening the data on this device. " +
+                    "You can try again or export the logs.",
+            ).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "pt")
+    fun `the title and the explanation of the init error screen are the frame's in Portuguese`() {
+        failWith()
+
+        rule.onNodeWithText("Não foi possível iniciar o Gatuno").assertIsDisplayed()
+        rule
+            .onNodeWithText(
+                "O app encontrou um problema ao abrir os dados deste aparelho. " +
+                    "Você pode tentar novamente ou exportar os logs.",
+            ).assertIsDisplayed()
     }
 
     @Test

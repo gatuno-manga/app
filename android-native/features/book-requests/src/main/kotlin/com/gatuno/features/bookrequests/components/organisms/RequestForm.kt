@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.foundation.text.input.delete
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -105,16 +107,20 @@ private fun FormField(
             mode = if (state.takesInput) FieldMode.Enabled else FieldMode.Disabled,
             maxLines = if (field == BookRequestField.TITLE) 1 else LONG_TEXT_LINES,
         )
-    RequestField(input, stringResource(field.labelRes), options, onType = {
-        val text = field.kept(it)
-        input.type(text)
-        actions.type(field, text)
+    RequestField(input, stringResource(field.labelRes), options, typed = {
+        field.keep(this)
+        input.typed()
+        actions.type(field, asCharSequence().toString())
     })
 }
 
 /** An address is drawn over several lines but is one: a break that was pasted or typed is no part of it. */
-private fun BookRequestField.kept(text: String): String =
-    if (this == BookRequestField.URL) text.filterNot { it == '\n' || it == '\r' } else text
+private fun BookRequestField.keep(text: TextFieldBuffer) {
+    if (this != BookRequestField.URL) return
+    for (at in text.length - 1 downTo 0) {
+        if (text.charAt(at) == '\n' || text.charAt(at) == '\r') text.delete(at, at + 1)
+    }
+}
 
 private val BookRequestField.labelRes: Int
     @StringRes get() =

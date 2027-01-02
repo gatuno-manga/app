@@ -1,5 +1,6 @@
 package com.gatuno.features.bookrequests
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
@@ -23,14 +24,14 @@ internal class FieldInput(
     text: String = "",
     touched: Boolean = false,
 ) {
-    var text: String by mutableStateOf(text)
-        private set
+    val state = TextFieldState(text)
+    val text: String get() = state.text.toString()
     var touched: Boolean by mutableStateOf(touched)
         private set
     private var focused = false
 
-    fun type(next: String) {
-        text = next
+    /** The user changed the text of [state]. */
+    fun typed() {
         touched = true
     }
 

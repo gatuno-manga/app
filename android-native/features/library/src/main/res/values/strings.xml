@@ -105,4 +105,5 @@
         <item quantity="other">%1$d chapters leave this device and free %2$s. You can download them again later.</item>
     </plurals>
     <string name="library_delete_confirm">Delete</string>
+    <string name="library_offline_banner">Offline: what is downloaded stays here</string>
 </resources>
