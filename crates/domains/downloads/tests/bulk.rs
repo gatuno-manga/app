@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use gatuno_core::{BookId, ChapterId};
 use gatuno_downloads::{
     Asking, Bulk, DiskFiles, Downloads, Event, Failure, Intent, Owner, Place, Ports, Record,
-    Records, Request, Selection, State, StoreFailure, StoredRecords,
+    Records, Request, Selection, Snapshot, State, StoreFailure, StoredRecords,
 };
 
 use common::{
@@ -116,6 +116,18 @@ impl Counted {
 }
 
 impl Records for Counted {
+    fn keep(&self, key: (&Owner, &ChapterId), snapshot: &Snapshot) -> Result<(), StoreFailure> {
+        self.inner.keep(key, snapshot)
+    }
+
+    fn kept(&self, owner: &Owner, chapter: &ChapterId) -> Result<Option<Snapshot>, StoreFailure> {
+        self.inner.kept(owner, chapter)
+    }
+
+    fn holders(&self, chapter: &ChapterId) -> Result<Vec<Record>, StoreFailure> {
+        self.inner.holders(chapter)
+    }
+
     fn owner(&self) -> Owner {
         self.inner.owner()
     }

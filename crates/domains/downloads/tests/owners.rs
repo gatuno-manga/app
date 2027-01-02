@@ -13,16 +13,16 @@ use gatuno_content::Content;
 use gatuno_core::{BookId, ChapterId};
 use gatuno_downloads::adapters::MIGRATIONS;
 use gatuno_downloads::{
-    Catalog, CatalogError, CatalogPage, DiskFiles, DownloadError, Downloads, Drained, Event,
-    Manifests, Owner, PortFuture, Ports, Record, Records, Request, Selection, Source, State,
-    StoreFailure, StoredRecords, Unplanned, Waiting, Work,
+    ByteCount, Catalog, CatalogError, CatalogPage, DiskFiles, DownloadError, Downloads, Drained,
+    Event, Finished, Manifests, Owner, Planned, PortFuture, Ports, Record, Records, Request,
+    Selection, State, StoreFailure, StoredRecords, Unplanned, Waiting, Work,
 };
 use gatuno_store::{Database, Migration, MigrationSet, Migrations, Tier};
 use gatuno_testkit::HttpMock;
 use gatuno_testkit::wiremock::ResponseTemplate;
 
 use common::rig::{Before, Rig, Setup, images, mount, on_runtime, rig, route, until};
-use common::{AKIRA, Pins, Users, book, chapter, user};
+use common::{AKIRA, Pins, Users, book, chapter, name, user};
 
 /// A chapter of text: done with no file, so no transfer is needed.
 async fn mount_text(api: &HttpMock, number: u32) {
@@ -376,6 +376,19 @@ fn held_chapters_say_what_they_wait_for() {
     );
 }
 
+/// Chapter 1 has the file `1.png` of four bytes on its record.
+fn keep_a_file_of(downloads: &Downloads) {
+    let planned = downloads.plan(&chapter(1), vec![name("1.png")]);
+    planned.expect("plan");
+    let finished = Finished {
+        name: name("1.png"),
+        length: ByteCount::new(4),
+    };
+    downloads
+        .complete(&chapter(1), &finished)
+        .expect("complete");
+}
+
 /// Manifests that sign the user out as the answer comes, as a sign-out that lands while a chapter
 /// is being planned.
 #[derive(Debug)]
@@ -386,9 +399,9 @@ impl Manifests for SignsOut {
         &'port self,
         _: &'port ChapterId,
         _: Duration,
-    ) -> PortFuture<'port, Result<Vec<Source>, Unplanned>> {
+    ) -> PortFuture<'port, Result<Planned, Unplanned>> {
         self.0.sign_out();
-        Box::pin(std::future::ready(Ok(Vec::new())))
+        Box::pin(std::future::ready(Ok(Vec::new().into())))
     }
 }
 
@@ -407,6 +420,8 @@ async fn a_sign_out_mid_task_keeps_the_files_run() {
         ..Setup::on(&api.uri())
     });
     rig.queue(&[1]).await;
+    // A record with the file finished: one no record has finished is not kept (#983).
+    keep_a_file_of(&rig.downloads);
     let file = rig.file(1, "1.png");
     std::fs::create_dir_all(file.parent().expect("directory")).expect("directory");
     std::fs::write(&file, b"kept").expect("file");
