@@ -22,7 +22,7 @@ pub enum ProofOutcome {
     Failed,
     /// No Activity is resumed, so no prompt can show.
     NoUi,
-    /// Another prompt is showing, and it accepts the screen lock while this proof needs a
-    /// biometric. Nothing was asked: the change is ignored, with no message (`LOCK-C15`).
+    /// Another prompt is showing. Nothing was asked: the change is ignored, with no message
+    /// (`LOCK-C15`).
     Busy,
 }

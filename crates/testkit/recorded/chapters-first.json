@@ -1,0 +1,35 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "GET /books/0199aaaa-0000-7000-8000-000000000001/chapters?limit=2&order=ASC",
+  "as": "guest",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "data": [
+      {
+        "id": "01991111-0000-7000-8000-000000000001",
+        "title": "Chapter 1",
+        "index": 1,
+        "languageCode": "pt-BR",
+        "contentType": "image",
+        "scrapingStatus": "ready"
+      },
+      {
+        "id": "01991111-0000-7000-8000-000000000002",
+        "title": "Chapter 2",
+        "index": 2.5,
+        "languageCode": "pt-BR",
+        "contentType": "text",
+        "scrapingStatus": "ready"
+      }
+    ],
+    "nextCursor": "eyJvcmRlciI6IkFTQyIsImxhbmd1YWdlRmlsdGVyIjpudWxsLCJpbmRleCI6Mi41LCJsYW5ndWFnZUNvZGUiOiJwdC1CUiIsImlkIjoiMDE5OTExMTEtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAyIn0",
+    "hasNextPage": true,
+    "availableLanguages": [
+      "pt-BR"
+    ]
+  }
+}

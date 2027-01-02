@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_lock_page_grace_needs_biometric">Allow the device PIN above, or enroll a fingerprint or face in the system settings.</string>
+</resources>
