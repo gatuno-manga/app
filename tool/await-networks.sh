@@ -36,7 +36,6 @@ networks() {
 }
 
 has_wifi() {
-    [ -z "${FORCE_NO_WIFI:-}" ] || return 1 # TEMPORARY (#1007)
     grep -E '^[0-9]+ \(default\) Transports: WIFI ' <<< "$1" | grep -E '[ &]VALIDATED(&|$)' | grep -qE '[ &]NOT_METERED(&|$)'
 }
 
