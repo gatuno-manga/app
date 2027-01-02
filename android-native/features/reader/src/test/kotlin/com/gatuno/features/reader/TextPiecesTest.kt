@@ -65,7 +65,7 @@ class TextPiecesTest {
 
     @Test
     fun a_long_block_of_code_is_cut_between_its_lines() {
-        val line = "x".repeat(60) + " y z"
+        val line = "w ".repeat(30) + "z"
 
         val pieces = piecesOf(listOf(TextBlock.Code(null, "$line\n".repeat(90))))
 
