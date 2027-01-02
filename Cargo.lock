@@ -1164,11 +1164,18 @@ dependencies = [
 name = "gatuno-app-lock"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "gatuno-core",
  "gatuno-device",
  "gatuno-preferences",
+ "gatuno-session",
  "gatuno-testkit",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
  "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
