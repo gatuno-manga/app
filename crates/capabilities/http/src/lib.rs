@@ -26,7 +26,7 @@
 //!
 //! A request the server refuses with "too many requests" waits and is sent again, three times at
 //! most, by the one rule of the `throttle` module (#944). Sign-in, sign-up, the MFA routes, the
-//! token refresh, a GraphQL mutation and [`RequestBuilder::send_stream`] are sent once. The
+//! token refresh, a GraphQL mutation, [`RequestBuilder::once`] and [`RequestBuilder::send_stream`] are sent once. The
 //! failure carries the wait the server asked for.
 //!
 //! A GraphQL operation is [`Http::graphql`]: the same request path, with typed variables and a
