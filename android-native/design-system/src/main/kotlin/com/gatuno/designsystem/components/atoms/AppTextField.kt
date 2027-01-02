@@ -1,10 +1,16 @@
 package com.gatuno.designsystem.components.atoms
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -18,7 +24,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentType
@@ -31,7 +39,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import com.gatuno.designsystem.R
+import com.gatuno.designsystem.components.AlertCircleIcon
 import com.gatuno.designsystem.theme.GatunoRadius
+import com.gatuno.designsystem.theme.GatunoSpacing
 
 private const val CONTAINER_ALPHA = 0.5f
 
@@ -79,12 +89,13 @@ fun AppTextField(
 ) {
     var revealed by rememberSaveable { mutableStateOf(false) }
     val masked = options.mode.isPassword && !(revealed && options.mode.isEnabled)
+    val floating = floatingLabel(label, value.isEmpty())
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.fieldSemantics(options),
+        modifier = modifier.then(floating.room).fieldSemantics(options),
         enabled = options.mode.isEnabled,
-        label = { Text(label) },
+        label = floating.label,
         placeholder = options.hint?.let { { Text(it) } },
         leadingIcon = options.leadingIcon?.let { { Icon(it, contentDescription = null) } },
         trailingIcon = options.mode.passwordToggle(masked) { revealed = !revealed },
@@ -112,12 +123,13 @@ fun AppTextField(
     modifier: Modifier = Modifier,
     options: TextFieldOptions = TextFieldOptions(),
 ) {
+    val floating = floatingLabel(label, value.text.isEmpty())
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.fieldSemantics(options),
+        modifier = modifier.then(floating.room).fieldSemantics(options),
         enabled = options.mode.isEnabled,
-        label = { Text(label) },
+        label = floating.label,
         placeholder = options.hint?.let { { Text(it) } },
         leadingIcon = options.leadingIcon?.let { { Icon(it, contentDescription = null) } },
         supportingText = options.supportingText(),
@@ -138,11 +150,32 @@ private fun TextFieldOptions.supportingText(): (@Composable () -> Unit)? =
         else -> null
     }
 
-/** The error under the field: a polite live region, so a screen reader announces it when it appears. */
+/**
+ * The error under the field, in the text colour behind an icon in the error colour (#975). The text is
+ * a polite live region, so a screen reader announces it when it appears; the icon repeats what the
+ * field already says, so it has no description.
+ */
 @Composable
 private fun ErrorText(text: String) {
-    Text(text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    val style = LocalTextStyle.current
+    val (size, line) = with(LocalDensity.current) { style.fontSize.toDp() to style.lineHeight.toDp() }
+    Row(horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.xs)) {
+        // Centred on the first line.
+        Icon(
+            AlertCircleIcon,
+            contentDescription = null,
+            modifier = Modifier.padding(top = (line - size) / 2).size(size),
+            tint = MaterialTheme.colorScheme.error,
+        )
+        Text(text, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
 }
+
+/**
+ * The colour of the texts of a field with an error, its label among them. The error colour is 4.2:1 on
+ * Light, so the border and the icon say that it is an error (#975). `ContrastTest` checks this pair.
+ */
+internal fun fieldErrorInk(scheme: ColorScheme): Color = scheme.onBackground
 
 private fun TextFieldOptions.keyboardOptions(): KeyboardOptions =
     KeyboardOptions(
@@ -182,5 +215,7 @@ private fun fieldColors(): TextFieldColors {
         unfocusedContainerColor = container,
         disabledContainerColor = container,
         errorContainerColor = container,
+        errorLabelColor = fieldErrorInk(MaterialTheme.colorScheme),
+        errorSupportingTextColor = fieldErrorInk(MaterialTheme.colorScheme),
     )
 }

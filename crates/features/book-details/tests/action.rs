@@ -419,6 +419,7 @@ fn page_of_the_book(listed: &[Chapter], row: &ChapterProgress) -> (Reading, u32,
     let reads = Reads {
         progress: vec![row.clone()],
         marks: Vec::new(),
+        position: None,
     };
     let inputs = Inputs {
         chapters: listed,

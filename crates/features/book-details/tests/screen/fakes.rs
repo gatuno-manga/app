@@ -404,6 +404,7 @@ impl Readings for World {
         Reads {
             progress: held(&self.progress).clone(),
             marks: Vec::new(),
+            position: None,
         }
     }
 

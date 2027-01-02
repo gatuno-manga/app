@@ -8,7 +8,7 @@ use std::pin::Pin;
 use gatuno_content::{Book, Chapter, ChapterPage, ChapterQuery, ContentError, Loaded};
 use gatuno_core::{Ask, BookId, ChapterId, RequestScope};
 use gatuno_downloads::{DownloadError, Intent, Listed, Request, Selection, Setting};
-use gatuno_progress::{ChapterProgress, ReadMark, Scope};
+use gatuno_progress::{BookPosition, ChapterProgress, ReadMark, Scope};
 
 use crate::domain::shelf::{Link, Saved};
 
@@ -42,12 +42,14 @@ pub trait Library: Send + Sync + fmt::Debug {
 }
 
 /// What `progress` holds of one book for one user.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Reads {
     /// The rows of progress, the most recently saved first.
     pub progress: Vec<ChapterProgress>,
     /// The read marks.
     pub marks: Vec<ReadMark>,
+    /// How far the user is in the book, as the cards say it; none with no progress.
+    pub position: Option<BookPosition>,
 }
 
 /// The reading progress, read for the user of a scope.

@@ -90,7 +90,7 @@ private fun partsOf(
     val inset = if (place.content.note != SavedNote.None) NoRoom else room.bottom()
     val edge = place.window.edge
     return BodyParts(
-        header = HeaderContent(place.content.bookId, place.cover, texts, place.content.read),
+        header = HeaderContent(place.content.bookId, place.cover, texts, place.content.read, details?.read),
         chapters = rememberChapters(details, place.downloads),
         padding = PaddingValues(edge, room.bar() + GatunoSpacing.sm, edge, PageEnd + inset),
     )
