@@ -763,7 +763,8 @@ pub struct ReaderChapter {
     /// Where its pages come from now: it changes when a broken download moves the chapter
     /// online.
     pub source: ReaderSource,
-    /// The pages of an image chapter; none for the other types.
+    /// The pages of an image chapter, and of a text chapter that is drawn: 300 words each, as
+    /// the website counts them, with a position and no image. None for a document.
     pub pages: Vec<ReaderPage>,
     /// The page to show first.
     pub start_page: u32,
@@ -818,8 +819,6 @@ pub enum ReaderBody {
         format: TextFormat,
         /// The document.
         document: TextDocument,
-        /// The number of pages of 300 words, as the website counts them.
-        pages: u32,
         /// The place to show first: the one the start page of the chapter stands for.
         start: ReaderPlace,
     },
@@ -952,7 +951,6 @@ impl From<&model::Body> for ReaderBody {
                 Ok(document) => Self::Text {
                     format: text.format.into(),
                     document: TextDocument::from(&**document),
-                    pages: text.position.pages(),
                     start: text.start.into(),
                 },
                 Err(model::ParseError::TooLarge) => Self::TextRefused {

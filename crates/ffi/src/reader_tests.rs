@@ -363,7 +363,7 @@ fn the_body_of_a_chapter_and_the_document_errors_map_to_their_own_variants() {
     let parsed = model::Body::Text(model::TextBody {
         format: model::TextFormat::Plain,
         document: Ok(Arc::new(model::Document::default())),
-        position: Arc::new(model::TextPosition::of(&"word ".repeat(301), None)),
+        position: Arc::new(model::TextPosition::of("", None)),
         start: model::Place {
             block: 3,
             thousandths: 250,
@@ -373,7 +373,6 @@ fn the_body_of_a_chapter_and_the_document_errors_map_to_their_own_variants() {
         ReaderBody::from(&parsed),
         ReaderBody::Text {
             format: TextFormat::Plain,
-            pages: 2,
             start: ReaderPlace {
                 block: 3,
                 thousandths: 250

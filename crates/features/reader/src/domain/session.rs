@@ -102,7 +102,10 @@ pub struct Loaded {
     /// Where its pages come from now. It is live: a download that breaks moves the session
     /// online and the state changes with it.
     pub source: Source,
-    /// The pages of an image chapter, in reading order; none for the other types.
+    /// The pages in reading order: those of an image chapter, and those of a text chapter that
+    /// is drawn, which have a position and nothing else (they are no images). None for a
+    /// document and for a text over the limit of the parser. So the number of pages and the page
+    /// the reader is on mean the same for both types.
     pub pages: Vec<PageInfo>,
     /// The page to show first: the one the object was built with, or where the chapter was left
     /// when it was built with none. It is inside the chapter. The page of a text chapter is one
@@ -127,12 +130,12 @@ impl Loaded {
         (source, opening): (Source, &StartAt),
         texts: &dyn TextParsing,
     ) -> Self {
-        let pages = pages_of(&manifest.content);
         let mut body = Body::of(&manifest.content, texts);
-        let count = match &body {
-            Body::Text(text) => text.position.pages(),
-            Body::Pages | Body::Document { .. } => u32::try_from(pages.len()).unwrap_or(u32::MAX),
+        let pages = match &body {
+            Body::Text(text) if text.document.is_ok() => text_pages(text.position.pages()),
+            Body::Text(_) | Body::Pages | Body::Document { .. } => pages_of(&manifest.content),
         };
+        let count = u32::try_from(pages.len()).unwrap_or(u32::MAX);
         let start_page = opening.page_in(count);
         start_at(&mut body, start_page);
         Self {
@@ -147,6 +150,17 @@ impl Loaded {
             neighbours: assumed(&Links::of(manifest)),
         }
     }
+}
+
+/// The pages of a text chapter: positions only.
+fn text_pages(count: u32) -> Vec<PageInfo> {
+    let page = |position| PageInfo {
+        position,
+        width: None,
+        height: None,
+        blur_hash: None,
+    };
+    (0..count).map(page).collect()
 }
 
 /// Puts the place of `page` in the body of a text chapter.

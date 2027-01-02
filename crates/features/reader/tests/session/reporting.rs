@@ -534,7 +534,7 @@ fn text_chapter() -> Loaded {
     Loaded {
         content_type: ContentType::Text,
         body: Body::Text(body),
-        ..pages(0, 0)
+        ..pages(5, 0)
     }
 }
 

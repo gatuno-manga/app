@@ -118,7 +118,9 @@ async fn opens_with_its_pages(rig: &Rig, number: u32, (format, content, pages): 
     mount(rig, number, &text_chapter(number, format, content)).await;
     let (_screen, loaded) = open(rig, number).await;
     let text = text_of(&loaded);
-    assert_eq!(text.position.pages(), pages, "{format} {number}");
+    // The count and the page the bars show, as for an image chapter.
+    let positions = loaded.pages.iter().map(|each| each.position);
+    assert!(positions.eq(0..pages), "{format} {number}");
     assert_eq!((loaded.start_page, text.start), (0, Place::TOP));
     let first = Some((0, Completion::Reading, Some(pages)));
     assert_eq!(kept(rig, number), first, "the first open saves page 0");

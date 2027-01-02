@@ -118,6 +118,14 @@ async fn starts_at(screen: &Screen) -> Option<u32> {
     }
 }
 
+/// The number of pages of the loaded chapter.
+async fn page_count(screen: &Screen) -> Option<usize> {
+    match settled(screen).await {
+        Shown::Loaded(found) => Some(found.pages.len()),
+        _ => None,
+    }
+}
+
 /// Opens chapter `number` and shows some pages of it.
 async fn leafed(rig: &Rig, number: u32) -> Screen {
     let screen = rig.reader.open(chapter(number), None);
@@ -309,7 +317,7 @@ fn the_finished_command_gives_a_text_over_the_parser_limit_the_read_mark_alone()
         huge["content"] = json!("w ".repeat(1_048_577));
         mount(&rig, 2, &huge).await;
         let screen = rig.reader.open(chapter(2), None);
-        settled(&screen).await;
+        assert_eq!(page_count(&screen).await, Some(0), "nothing is drawn");
         assert_eq!(screen.mark_finished().await, Finished::Stored);
         assert_eq!(row(&rig, 2), None);
         assert_eq!(mark(&rig, &guest(), 2), Some(1));

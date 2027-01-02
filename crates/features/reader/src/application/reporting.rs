@@ -360,9 +360,9 @@ fn text_of(loaded: &Loaded) -> Option<Arc<TextPosition>> {
 }
 
 fn total_of(loaded: &Loaded) -> Option<u32> {
-    let pages = u32::try_from(loaded.pages.len()).ok();
-    let counted = text_of(loaded).map(|each| each.pages()).or(pages);
-    counted.filter(|total| *total > 0)
+    u32::try_from(loaded.pages.len())
+        .ok()
+        .filter(|total| *total > 0)
 }
 
 /// What finishing a chapter stores: nothing for a document.
