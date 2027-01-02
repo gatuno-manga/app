@@ -138,6 +138,9 @@ pub struct Book {
     pub book_type: Option<BookType>,
     /// The year of publication.
     pub publication: Option<u32>,
+    /// The BCP 47 tag of the language the book was first written in, as the server names it.
+    /// `None` when the server does not say.
+    pub original_language: Option<String>,
     /// How many chapters the book has.
     pub total_chapters: Option<u32>,
     /// When the server first saw the book.

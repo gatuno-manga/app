@@ -62,7 +62,6 @@ each other (d59, d63).
 | domain | `gatuno-progress` | `crates/domains/progress` | reading progress, read marks, merge, push and pull, MQTT handling, the sync status and Retry | `gatuno-content` |
 | domain | `gatuno-downloads` | `crates/domains/downloads` | queue, files, storage counts, auto-download, new-chapter ledger | `gatuno-content`, `gatuno-preferences` |
 | feature | `gatuno-authentication`, `gatuno-profile`, `gatuno-settings`, `gatuno-app-lock`, `gatuno-home`, `gatuno-library`, `gatuno-browse`, `gatuno-book-details`, `gatuno-reader`, `gatuno-book-requests` | `crates/features/<name>` | screen-level use cases; private data nobody else reads | none |
-| feature | `gatuno-certificates` | `crates/features/certificates` | a stub; kept only if the #433/#434 spike says keep | none |
 | feature | no crate: `welcome` | | a Kotlin module only; the feature has no use case | |
 | app | `gatuno-app` | `crates/app` | destination table and guards, `open(destination)`, start destination, redirects, global states, the lock state machine, the bootstrap file, the server probe, lifecycle and network wiring, sign-out, server change, recovery | |
 | ffi | `gatuno-ffi` | `crates/ffi` | bindings only | |
@@ -311,7 +310,7 @@ Notes on the table:
   crate.
 - **Bindings.** `ffi` has one file per crate, `crates/ffi/src/<crate>.rs`,
   named after the crate's directory with underscores (`core.rs`, `http.rs`,
-  `book_details.rs`, `app_lock.rs`, `certificates.rs`), with that crate's
+  `book_details.rs`, `app_lock.rs`, `book_requests.rs`), with that crate's
   records, objects and error mapping. The app crate has one file per module,
   `crates/ffi/src/app_<module>.rs` (see [The app tier](#the-app-tier)). A task
   edits only its own crate's file. `welcome` has no file.
@@ -1467,10 +1466,6 @@ read, and a key that never works again holds up neither the unlock nor the
 reset. While the mark is there a write of one value is refused as with a lost
 key.
 
-Still open, in [Open questions](#open-questions): whether the certificate
-trust list (if the feature is kept) survives a server change as it does in
-v0.4.1.
-
 ## Server change
 
 A server change restarts the process, and the wipe runs only in startup
@@ -2040,8 +2035,11 @@ them.
   reads the CAs of the device once per process, so a CA the user installs or
   removes counts after a restart of the app (#921): the error for an untrusted
   certificate offers that restart (#924), and a CA that was removed counts from
-  the next start of the app. Whether that
-  alone covers self-hosted servers is the #433/#434 spike (d9, d28).
+  the next start of the app. This is
+  the whole of the app's TLS trust: it keeps no trust list and has no
+  certificates feature, so a self-hosted server with its own certificate needs
+  that certificate installed in the Android settings
+  ([ADR 0005](../decisions/0005-server-certificate-trust.md), d9, d28).
 - When live sync cannot run, progress still syncs over HTTP. After a refusal
   the client tries again on the next foreground or reconnect (d9a).
 
@@ -2412,9 +2410,9 @@ author decided each one; the decisions are worked into the sections above.
 | `images` was described as covers and pages only | `images` is authenticated image loading and caching |
 | Three rows describe go_router URLs (`REQ-R3`, `HOME-R5`, `READ-C13`) | The rows are amended: the native app has destinations, not URL paths |
 
-Still conditional: the trust store was placed in `http`, but `images` and
-`realtime` need it too. If spike #433/#434 keeps the certificates feature, a
-`trust` capability is shared by the three.
+The test placed a trust store in `http`, which `images` and `realtime` would
+need too. v1.0.0 has none:
+[ADR 0005](../decisions/0005-server-certificate-trust.md).
 
 One fact the test found at the `v0.4.1` tag: the sync button on book details
 (`BOOK-G6`) is never wired, so `SYNC-C12` ("no sync button") and `BOOK-G6`
@@ -2713,9 +2711,9 @@ It does not edit this table: #494 removes the answered rows.
 | The maximum size per image file; v0.4.1 has no limit | the author, on #375; #545 uses the same value | the cover store (#375), the page cache (#545) |
 | What raises the fatal error state after start | the author, on #571, written in "The app tier" | the global states (#571) |
 | Whether the fatal error screen needs Retry or a log export. Decided in #593: it shows the message only, with no button to home (the state never clears, so home would reveal nothing) and no back arrow; system Back is not swallowed and leaves the app, so the user is never trapped. Retry and log export stay open | the author, on #571 and #593 | the error screen (#593) |
-| Whether system and user CAs replace the certificates feature | spike #433/#434 | `certificates` |
-| Where the one global trust prompt at a time (`CERT-C11`, `CERT-O3`) goes, if the feature is kept | spike #433/#434; noted on #571 | `certificates` |
-| Whether the certificate trust list survives a server change, as it does in v0.4.1 | the author, with #434; noted on #552 | the survivors test |
+| Whether system and user CAs replace the certificates feature. **Answered:** they do (ADR 0005) | nobody | nothing |
+| Where the one global trust prompt at a time (`CERT-C11`, `CERT-O3`) goes, if the feature is kept. **Answered:** there is no prompt (ADR 0005) | nobody | nothing |
+| Whether the certificate trust list survives a server change, as it does in v0.4.1. **Answered:** there is no trust list (ADR 0005) | nobody | nothing |
 | Where the profile image is resized: in the screen with the limits of `profile`, or in Rust with an image codec | the author, on #416 | the profile use cases (#416) |
 | Whether the long-press quick actions and the row actions of the book card are dropped from v1.0.0 | the author, on #437 | the book card frames (#437) |
 | Whether the page long-press menu of the image reader is dropped from v1.0.0 | the author, on #472 | the image reader frames (#472) |

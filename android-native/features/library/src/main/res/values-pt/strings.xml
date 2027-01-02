@@ -121,4 +121,5 @@
         <item quantity="other">%1$d capítulos saem deste aparelho e liberam %2$s. Você pode baixá-los de novo depois.</item>
     </plurals>
     <string name="library_delete_confirm">Excluir</string>
+    <string name="library_offline_banner">Offline: o que está baixado continua aqui</string>
 </resources>

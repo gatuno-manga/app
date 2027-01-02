@@ -75,6 +75,7 @@ fn the_details_of_a_book_are_read_in_both_forms() {
         let book = book.expect("book").value;
         assert_eq!(book.title, "The open book");
         assert_eq!(book.publication, Some(2001));
+        assert_eq!(book.original_language.as_deref(), Some("ja"));
         assert_eq!(book.total_chapters, Some(5));
         assert!(book.relations.is_some());
     });

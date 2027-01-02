@@ -47,7 +47,6 @@ class DestinationCodecTest {
             Destination.AppLock to AppLockRoute,
             Destination.MfaSettings to MfaSettingsRoute,
             Destination.Profile to ProfileRoute,
-            Destination.Certificates to CertificatesRoute,
             Destination.About to AboutRoute,
             Destination.RequestsList to RequestsListRoute,
             Destination.RequestForm to RequestFormRoute,

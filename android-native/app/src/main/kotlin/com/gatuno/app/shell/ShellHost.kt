@@ -162,8 +162,7 @@ private fun DiscardingSavedState(
 @Composable
 private fun FatalErrorScreen(code: ErrorCode) {
     ShellErrorScreen(
-        title = stringResource(R.string.app_shell_fatal_title),
-        message = errorMessage(code),
+        words = ShellErrorWords(stringResource(R.string.app_shell_fatal_title), errorMessage(code)),
     )
 }
 

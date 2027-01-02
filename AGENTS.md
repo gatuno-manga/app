@@ -379,9 +379,8 @@ yet; remove the tag when that issue merges.
   (`crates/features/<name>/`) and module (`android-native/features/<name>/`).
   Kotlin discovers modules and their `FeatureEntry` automatically; Rust has no
   feature registry. The modules are `welcome`, `authentication`, `profile`,
-  `settings`, `app-lock`, `home`, `browse`, `book-details`, `reader`, `library`,
-  `book-requests` and `certificates`; a feature has a Rust crate only when it has
-  a use case. Steps: "Adding a feature to the
+  `settings`, `app-lock`, `home`, `browse`, `book-details`, `reader`, `library`
+  and `book-requests`; a feature has a Rust crate only when it has a use case. Steps: "Adding a feature to the
   native app" in `CONTRIBUTING.md`. Never add a line to a shared file for a
   stubbed feature.
 - **Core accessor.** Kotlin reaches `Core` only through the suspend function

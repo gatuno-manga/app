@@ -6,6 +6,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -17,6 +18,7 @@ import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.StartDestination
 import com.gatuno.featureapi.route.ReaderRoute
 import com.gatuno.featureapi.route.WelcomeRoute
+import com.gatuno.testing.stringRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -24,6 +26,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import com.gatuno.designsystem.R as DesignR
 
 private const val BANNER = "Offline: showing saved data"
 
@@ -98,6 +101,35 @@ internal class ShellOfflineTest : ShellTest() {
     }
 
     @Test
+    fun `a page with its own words has them in the banner, and no other page does`() {
+        assertWordsOfThePage(ShellFixture.COMPACT)
+    }
+
+    @Test
+    fun `a page with its own words has them in the banner beside the rail`() {
+        assertWordsOfThePage(ShellFixture.WIDE)
+    }
+
+    private fun assertWordsOfThePage(width: Dp) {
+        fixture.screens.bannerWords["Library"] = DesignR.string.offline_empty_title
+        val own = stringRes(DesignR.string.offline_empty_title)
+        show(width)
+        tellGlobal(GLOBAL.copy(connection = Connection.OFFLINE))
+        banner.assertIsDisplayed()
+
+        tab("Library").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(own).assertIsDisplayed()
+        banner.assertDoesNotExist()
+
+        // The library stays composed in its hidden tab.
+        tab("Home").performClick()
+        compose.waitForIdle()
+        banner.assertIsDisplayed()
+        compose.onNodeWithText(own).assertDoesNotExist()
+    }
+
+    @Test
     fun the_banner_is_a_polite_live_region() {
         show()
         tellGlobal(GLOBAL.copy(connection = Connection.OFFLINE))
@@ -158,14 +190,41 @@ internal class ShellOfflineTest : ShellTest() {
         app.answerOpen = { Destination.Failure }
         open("BookDetails 0", Destination.Library)
 
-        compose.onNodeWithText("Something went wrong").assertIsDisplayed()
-        compose.onNodeWithText("An unexpected error occurred.").assertIsDisplayed()
+        assertPageNotFound(
+            "Page not found",
+            "We could not find that page",
+            "The address you opened does not exist or was moved.",
+        )
         compose.onNodeWithContentDescription("Back").assertIsDisplayed()
 
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Something went wrong").assertDoesNotExist()
+        compose.onNodeWithText("We could not find that page").assertDoesNotExist()
         screen("BookDetails 0").assertIsDisplayed()
+    }
+
+    private fun assertPageNotFound(
+        bar: String,
+        heading: String,
+        message: String,
+    ) {
+        compose.onNodeWithText(bar).assertIsDisplayed()
+        compose.onNodeWithText(heading).assertIsDisplayed().assert(isHeading())
+        compose.onNodeWithText(message).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "pt")
+    fun `the screen that cannot be shown has the words of the frame in Portuguese`() {
+        show()
+        app.answerOpen = { if (it == Destination.Library) Destination.Failure else it }
+        open("Home", Destination.Library)
+
+        assertPageNotFound(
+            "Página não encontrada",
+            "Não encontramos essa página",
+            "O endereço que você abriu não existe ou foi movido.",
+        )
     }
 
     @Test

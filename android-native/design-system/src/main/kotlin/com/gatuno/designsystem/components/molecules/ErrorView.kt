@@ -1,5 +1,7 @@
 package com.gatuno.designsystem.components.molecules
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,6 +20,7 @@ import com.gatuno.designsystem.components.atoms.AppTextButton
 import com.gatuno.designsystem.components.atoms.ButtonLabel
 import com.gatuno.designsystem.components.atoms.ButtonState
 import com.gatuno.designsystem.theme.GatunoSpacing
+import com.gatuno.designsystem.theme.LocalGatunoColors
 
 /**
  * A full-screen error with a retry action and, when [onBack] is given, a back action. Without
@@ -31,20 +34,47 @@ fun ErrorView(
     modifier: Modifier = Modifier,
     retry: ButtonState = ButtonState.Enabled,
     onBack: (() -> Unit)? = null,
+) = ErrorView(FailureText(message), onRetry, modifier, retry, onBack)
+
+/** The [ErrorView] that also says why: both texts of [text] are announced when they appear. */
+@Composable
+fun ErrorView(
+    text: FailureText,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    retry: ButtonState = ButtonState.Enabled,
+    onBack: (() -> Unit)? = null,
 ) {
     CenteredMessage(modifier) {
-        Text(
-            text = message,
-            // On the text itself: a live region is announced only by the node that holds the text.
-            modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.Center,
-        )
+        Sentences(text)
         Spacer(Modifier.height(GatunoSpacing.lg))
         AppButton(ButtonLabel(stringResource(R.string.error_retry)), onRetry, state = retry)
         if (onBack != null) {
             Spacer(Modifier.height(GatunoSpacing.lg))
             AppTextButton(ButtonLabel(stringResource(R.string.error_back)), onBack)
+        }
+    }
+}
+
+@Composable
+private fun Sentences(text: FailureText) {
+    // On each text itself: a live region is announced only by the node that holds the text.
+    val announced = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
+    Column(verticalArrangement = Arrangement.spacedBy(GatunoSpacing.sm)) {
+        Text(
+            text = text.message,
+            modifier = announced,
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+        )
+        if (text.detail != null) {
+            Text(
+                text = text.detail,
+                modifier = announced,
+                style = MaterialTheme.typography.bodySmall,
+                color = LocalGatunoColors.current.textMuted,
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }

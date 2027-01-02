@@ -376,8 +376,8 @@ Filling a feature in edits only its own files: `crates/features/<name>/` in Rust
 `android-native/features/<name>/` in Kotlin.
 
 The Kotlin modules under `android-native/features/` are `welcome`, `authentication`,
-`profile`, `settings`, `app-lock`, `home`, `browse`, `book-details`, `reader`, `library`,
-`book-requests` and `certificates`. A feature has a Rust crate only when it has a use case:
+`profile`, `settings`, `app-lock`, `home`, `browse`, `book-details`, `reader`, `library`
+and `book-requests`. A feature has a Rust crate only when it has a use case:
 `welcome` is a Kotlin module alone.
 
 - **Kotlin** discovers features on its own. `settings.gradle.kts` includes every directory

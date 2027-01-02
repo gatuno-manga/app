@@ -16,14 +16,14 @@ Self-hosted: the user supplies their own server URL on first launch (`/welcome`)
 - First launch asks for the API URL; the app is then usable as a guest on `/home` without signing in.
 - Signing in adds profile and synced reading progress (real-time sync over MQTT).
 - Long reading sessions on a phone, including late at night.
-- Self-signed certificates are possible on private servers (the app has a certificate trust flow).
+- Self-signed certificates are possible on private servers (the user installs the certificate in the Android settings; the app has no trust flow of its own).
 
 ## Capabilities and Constraints
 - Content types in the product: image chapters, markdown text, and documents (PDF and EPUB are marked as proposals in Figma).
 - Sensitive content: books can be flagged sensitive; a Settings toggle controls whether it is shown. Default behaviour is not recorded here (undecided in this file; check code before relying on it).
 - Languages: English and Portuguese (ARB keys, feature-prefixed). Portuguese strings run longer.
 - Book requests exist as a feature (`/requests`).
-- Design source of truth: the Gatuno Figma file (see `DESIGN.md`). Library, profile, auth and settings have mobile frames (Dark theme only); web frames for them and the welcome and certificates screens are still missing.
+- Design source of truth: the Gatuno Figma file (see `DESIGN.md`). Library, profile, auth and settings have mobile frames (Dark theme only); web frames for them and the welcome screen are still missing.
 
 ## Brand Commitments
 How to use each of these is in `docs/figma.md`, "Brand".

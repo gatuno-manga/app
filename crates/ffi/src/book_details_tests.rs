@@ -214,11 +214,13 @@ fn the_sensitive_content_crosses_apart_from_the_tags_and_not_known_is_not_none()
         sensitive_content,
         book_type: None,
         publication_year: None,
+        original_language: Some("zh-Hant".to_owned()),
         chapter_count: None,
     };
     for known in [None, Some(Vec::new()), Some(vec!["Gore".to_owned()])] {
         let crossed = BookDetailsBook::from(&book(known.clone()));
         assert_eq!(crossed.sensitive_content, known);
+        assert_eq!(crossed.original_language.as_deref(), Some("zh-Hant"));
         assert_eq!(crossed.tags.len(), 1);
     }
 }

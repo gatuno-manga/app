@@ -150,4 +150,5 @@
     </plurals>
     <string name="book_details_books_downloads_percent">%1$d%%</string>
     <string name="book_details_books_downloads_open">ver todos os downloads</string>
+    <string name="book_details_original_language">Idioma original: %1$s</string>
 </resources>

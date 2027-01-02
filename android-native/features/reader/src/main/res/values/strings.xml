@@ -37,4 +37,5 @@
     <string name="reader_end_back">Back to the book</string>
     <string name="reader_end_not_downloaded">Not downloaded. Connect to the server to continue.</string>
     <string name="reader_end_last">You reached the last chapter.</string>
+    <string name="reader_load_failed">This chapter could not be loaded.</string>
 </resources>

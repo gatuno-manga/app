@@ -174,14 +174,14 @@ internal class ShellHoldTest : ShellTest() {
     fun each_of_two_tabs_holds_its_own_page() {
         showHeldMfa(ShellFixture.COMPACT)
         tapTab("Library")
-        open("Library", Destination.Certificates)
-        hold("Certificates")
+        open("Library", Destination.About)
+        hold("About")
 
         tapTab("Library")
-        assertTold("Certificates")
-        screen("Certificates").assertIsDisplayed()
+        assertTold("About")
+        screen("About").assertIsDisplayed()
 
-        letGo("Certificates")
+        letGo("About")
         tapTab("Library")
         screen("Library").assertIsDisplayed()
         assertTold()
@@ -218,15 +218,15 @@ internal class ShellHoldTest : ShellTest() {
         screen("Browse").assertIsDisplayed()
         assertTold()
 
-        open("Browse", Destination.Certificates)
-        hold("Certificates")
+        open("Browse", Destination.About)
+        hold("About")
         openFromOutside(Destination.Library)
         screen("Library").assertIsDisplayed()
         assertTold()
         openFromOutside(Destination.Browse(LaunchIntent(null, BrowseSort.TITLE_ASCENDING)))
 
-        assertTold("Certificates")
-        screen("Certificates").assertIsDisplayed()
+        assertTold("About")
+        screen("About").assertIsDisplayed()
         tapTab("Home")
         assertMfaHeld(times = 0)
     }

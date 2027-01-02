@@ -300,8 +300,6 @@ fn gated_rows() -> Vec<Row> {
         gated(Destination::Profile, ReturnTarget::Profile),
         gated(Destination::RequestsList, ReturnTarget::RequestsList),
         gated(Destination::RequestForm, ReturnTarget::RequestForm),
-        // Marked as one that cannot be shown.
-        answered(Destination::Certificates, Destination::Failure),
         // A server is saved: welcome is never answered.
         answered(Destination::Welcome, Destination::Home),
     ]

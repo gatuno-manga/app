@@ -42,6 +42,7 @@ import com.gatuno.designsystem.components.atoms.ButtonState
 import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.GatunoTextStyles
+import com.gatuno.designsystem.theme.LocalGatunoColors
 
 /** The widest the column of the screen gets; narrower windows fill it. */
 private val ColumnMaxWidth = 480.dp
@@ -112,6 +113,11 @@ private fun InitErrorColumn(
             text = stringResource(R.string.app_init_error_title),
             modifier = Modifier.semantics { heading() },
             style = MaterialTheme.typography.headlineSmall,
+        )
+        Text(
+            text = stringResource(R.string.app_init_error_explanation),
+            style = MaterialTheme.typography.bodyLarge,
+            color = LocalGatunoColors.current.textSecondary,
         )
         CauseBox(cause)
         if (notice != null) Notice(notice)

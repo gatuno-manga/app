@@ -1,5 +1,6 @@
 package com.gatuno.features.library
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -36,6 +37,8 @@ import com.gatuno.core.ffi.LaunchIntent
 import com.gatuno.core.ffi.ProfileSummary
 import com.gatuno.core.ffi.ProfileSummaryListener
 import com.gatuno.core.ffi.Subscription
+import com.gatuno.designsystem.components.molecules.LocalOfflineBannerClaims
+import com.gatuno.designsystem.components.molecules.OfflineBannerClaims
 import com.gatuno.featureapi.route.LibraryRoute
 import com.gatuno.featureapi.screen.screenInputsOf
 import com.gatuno.testing.assertClosesItsHandles
@@ -76,6 +79,27 @@ class LibraryScreenTest {
 
     private fun assertShown(vararg texts: String) =
         texts.forEach { rule.onNode(hasText(it, substring = true)).assertIsDisplayed() }
+
+    @Test
+    fun `offline, the strip says that what is downloaded stays, only while the page is on screen`() {
+        val claims = OfflineBannerClaims()
+        val fixture = LibraryFixture(loaded(content(book(1))))
+        fixture.show(rule) { content ->
+            rule.setContent { CompositionLocalProvider(LocalOfflineBannerClaims provides claims, content) }
+        }
+
+        assertEquals("Offline: what is downloaded stays here", claims.message?.let(::stringRes))
+
+        rule.runOnUiThread { fixture.lifecycle.move(Lifecycle.State.CREATED) }
+        rule.waitForIdle()
+        assertNull(claims.message)
+    }
+
+    @Test
+    @Config(qualifiers = "pt")
+    fun `the words of the strip are the frame's in Portuguese`() {
+        assertEquals("Offline: o que está baixado continua aqui", stringRes(R.string.library_offline_banner))
+    }
 
     @Test
     fun `a row is one item that says the title, the counts, the size and the state, and opens the book`() {
