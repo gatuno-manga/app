@@ -197,6 +197,7 @@ fn unreachable_state() -> ReaderChapter {
         next: ReaderNeighbour::None,
         body: ReaderBody::Pages,
         scan_groups: Vec::new(),
+        next_name: None,
     }
 }
 
