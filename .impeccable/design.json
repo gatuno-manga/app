@@ -1693,6 +1693,21 @@
           "target": "ReaderPalette.accent"
         }
       },
+      "leitura/sobre-acento": {
+        "figma": {
+          "name": "leitura/sobre-acento",
+          "collection": "Gatuno / Leitura (temas)"
+        },
+        "values": {
+          "Padrão": "#000212",
+          "Sépia": "#ffffff",
+          "Creme": "#ffffff",
+          "Alto contraste": "#000000"
+        },
+        "compose": {
+          "target": "ReaderPalette.onAccent"
+        }
+      },
       "leitura/destaque": {
         "figma": {
           "name": "leitura/destaque",
