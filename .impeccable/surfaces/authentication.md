@@ -3,14 +3,16 @@
 Anchors a single app surface for `/impeccable critique` and related commands. Facts come from the Gatuno Figma file (page "04 · Telas Mobile (App)", file key `QlUrvomONqwfefHCwTg0Hh`) and the repo; frames were drawn in issue #52 from the existing mobile frames, using only existing components and tokens (Dark theme only). Token keys refer to `.impeccable/design.json`.
 
 ## Route
-- Figma: /auth/login, /auth/register (mobile section `859:37`, "Autenticação — login, cadastro")
+- Figma: /auth/login, /auth/register (mobile section `859:37`, "Arquivo · Autenticação — login, cadastro → #405" on the archive page; current frames in "Autenticação · entrar e criar conta — /auth/signin, /auth/signup (#405)")
 - Code: `/auth/signin`, `/auth/signup` (module `authentication`, rows `AUTH-*`); `/welcome` (API URL setup) has its own surface file, `welcome.md`
 
 ## Figma frames
-- `954:2559` /auth/signin — mobile
-- `954:2602` /auth/signin — mobile · erro (validation messages)
-- `954:2641` /auth/signin — mobile · carregando (disabled action with loader)
-- `954:2688` /auth/signup — mobile
+
+Lines and sections marked archived are old drawings, moved in #1000 to the page "Arquivo · Telas do app antes da v1.0.0". Build from the newer frames.
+- `954:2559` /auth/signin — mobile (archived)
+- `954:2602` /auth/signin — mobile · erro (validation messages) (archived)
+- `954:2641` /auth/signin — mobile · carregando (disabled action with loader) (archived)
+- `954:2688` /auth/signup — mobile (archived)
 
 ## Figma components used
 - `Core/Atom/Marca/Logo`
@@ -81,7 +83,7 @@ Rules in DESIGN.md (Layout, "System bars, edge to edge and immersive reading"). 
 
 ## Compose frames (issue #405)
 
-Every state the Compose sign-in and sign-up screens (#407) show, in two sections named "Autenticação — /auth/signin e /auth/signup · estados (#405)". Rules and the error table are in DESIGN.md ("Sign-in and sign-up states (#405)"). Frames only: built from existing components, every fill, stroke and text style bound; no token or component was added or changed. These frames are the reference for #407; the frames listed under "Figma frames" and "Tablet frames (issue #171)" above are the older drawing and are kept. Layer names and the copy in the frames are Portuguese, like the rest of the file; the table under "Copy" has both languages.
+Every state the Compose sign-in and sign-up screens (#407) show, in two sections named "Autenticação · entrar e criar conta — /auth/signin, /auth/signup (#405)". Rules and the error table are in DESIGN.md ("Sign-in and sign-up states (#405)"). Frames only: built from existing components, every fill, stroke and text style bound; no token or component was added or changed. These frames are the reference for #407; the frames listed under "Figma frames" and "Tablet frames (issue #171)" above are the older drawing and are kept. Layer names and the copy in the frames are Portuguese, like the rest of the file; the table under "Copy" has both languages.
 
 Compact, page "04 · Telas Mobile (App)", section `1224:12762` (390×844):
 
@@ -157,25 +159,25 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 
 ### MFA: Figma frames
 - Layout (#266): on `/auth/mfa` and on the first three `/settings/mfa` states (carregando, erro ao carregar, desativada) the top bar stays and the content block is vertically centered in the remaining area, 24 dp side padding, 342 dp wide.
-- `1052:38040` /auth/mfa — mobile (description, code field, Verificar)
-- `1052:38063` /auth/mfa — mobile · erro (invalid code message under the field)
-- `1052:38085` /auth/mfa — mobile · carregando (button with loader)
-- `1052:39165` /settings/mfa — mobile · carregando (`MfaPhase.loading`)
-- `1052:39176` /settings/mfa — mobile · erro ao carregar (`MfaPhase.loadFailed`, retry)
-- `1052:39191` /settings/mfa — mobile · desativada (`MfaPhase.status`, off)
-- `1052:39206` /settings/mfa — mobile · ativada (`MfaPhase.status`, on: backup codes left, Reconfigurar, Desativar)
-- `1052:39231` /settings/mfa — mobile · configuração (`MfaPhase.setup`: secret, copy/open buttons, code field)
-- `1052:39273` /settings/mfa — mobile · códigos de backup (`MfaPhase.backupCodes`, box unchecked, Concluir dimmed)
-- `1052:39313` /settings/mfa — mobile · códigos de backup · confirmado (box checked, Concluir enabled)
-- `1052:39354` /settings/mfa — mobile · confirmar desativação (code dialog over the "ativada" frame)
-- `1052:39411` /settings/mfa — mobile · confirmar reconfiguração (warning dialog over the "ativada" frame)
+- `1052:38040` /auth/mfa — mobile (description, code field, Verificar) (archived)
+- `1052:38063` /auth/mfa — mobile · erro (invalid code message under the field) (archived)
+- `1052:38085` /auth/mfa — mobile · carregando (button with loader) (archived)
+- `1052:39165` /settings/mfa — mobile · carregando (`MfaPhase.loading`) (archived)
+- `1052:39176` /settings/mfa — mobile · erro ao carregar (`MfaPhase.loadFailed`, retry) (archived)
+- `1052:39191` /settings/mfa — mobile · desativada (`MfaPhase.status`, off) (archived)
+- `1052:39206` /settings/mfa — mobile · ativada (`MfaPhase.status`, on: backup codes left, Reconfigurar, Desativar) (archived)
+- `1052:39231` /settings/mfa — mobile · configuração (`MfaPhase.setup`: secret, copy/open buttons, code field) (archived)
+- `1052:39273` /settings/mfa — mobile · códigos de backup (`MfaPhase.backupCodes`, box unchecked, Concluir dimmed) (archived)
+- `1052:39313` /settings/mfa — mobile · códigos de backup · confirmado (box checked, Concluir enabled) (archived)
+- `1052:39354` /settings/mfa — mobile · confirmar desativação (code dialog over the "ativada" frame) (archived)
+- `1052:39411` /settings/mfa — mobile · confirmar reconfiguração (warning dialog over the "ativada" frame) (archived)
 
 ### MFA: Figma components used
 - `App/Atom/Campo/Texto` (`951:869`) → `AppTextField`
 - `Core/Atom/Botão` Primary, Outline, Text (set `895:204`, Outline `895:194`) → `AppButton`; Outline stands for the raw `OutlinedButton` the screen uses today and `AppOutlinedButton` (#101, not yet used here)
-- `App/Atom/Caixa de seleção` (new in #128, `1052:37844`) → Material `CheckboxListTile` (backup-codes confirmation)
+- `Core/Atom/Caixa de seleção` (new in #128, `1052:37844`) → Material `CheckboxListTile` (backup-codes confirmation)
 - `App/Atom/Indicador de carregamento` (`1048:1829`, Size=Default) → `AppLoadingIndicator`; the settings loading phase builds a raw `CircularProgressIndicator` today (see Gaps)
-- `App/Organism/Diálogo/Confirmação` (`1010:1327`, Variant=Default for reconfigure, Destructive for disable) → the two `AlertDialog`s of the settings screen
+- `Core/Organism/Diálogo/Confirmação` (`1010:1327`, Variant=Default for reconfigure, Destructive for disable) → the two `AlertDialog`s of the settings screen
 - Every `/settings/mfa` frame draws `App/Organism/Shell/Barra superior` Type=Stacked (left-aligned "Autenticação em dois fatores", no actions) and `App/Organism/Shell/Barra inferior` Items=3 with Início selected, redrawn in #260 (code in #251 and #172; the frames carried a copy of the `/settings/download` inline `app-bar` before). The content area is 700 dp. The two backup-codes frames (`1052:39273`, `1052:39313`) have no back button, as `automaticallyImplyLeading: false` does: their bar is `App/Organism/Shell/Barra superior` Type=Stacked with Show back = No (#265; the earlier detached copy is gone). The dialog frames (`1052:39354`, `1052:39411`) keep their scrim over both bars.
 
 ### MFA: Code
@@ -187,7 +189,7 @@ Kotlin module `android-native/features/authentication` (its Rust crate, when it 
 - Settings: every `MfaPhase` (loading, load failed, status off/on, setup, backup codes) plus the disable and reconfigure dialogs. The status and setup phases with an error (a failed enable, reconfigure or disable shows the message under the status; a failed confirmation shows it under the code field) and the busy button states are not drawn.
 - Copy follows the Portuguese string resources. The secret, backup codes and the "7 códigos de backup restantes" count are sample data.
 - The disabled "Concluir" is drawn at 40% opacity, the same approximation as other disabled buttons; Figma has no disabled button treatment.
-- The Desativar dialog is `App/Organism/Diálogo/Confirmação` Variant=Destructive with Show field = Yes (#265), an `App/Atom/Campo/Texto` between message and actions (the earlier detached copy is gone).
+- The Desativar dialog is `Core/Organism/Diálogo/Confirmação` Variant=Destructive with Show field = Yes (#265), an `App/Atom/Campo/Texto` between message and actions (the earlier detached copy is gone).
 
 ### MFA: Accessibility
 - The error text is `color/danger` on `color/app-background`: 4.9:1 Dark, 5.0:1 True-dark, 4.8:1 Slate, 4.5:1 Dracula, 3.5:1 Light. It must be a live region (`semantics { liveRegion }`), so TalkBack announces it; the message wording also carries the cue, not only the color.
@@ -210,7 +212,7 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 
 ### MFA: Compose frames (issue #410)
 
-Every state the Compose challenge screen and MFA settings page (#412) show, plus the sign-in frame with the expired-challenge SnackBar, in two sections named "Autenticação — /auth/mfa e /settings/mfa · estados (#410)". Rules and the error table are in DESIGN.md ("MFA states (#410)"). Frames only: built from existing components, every fill, stroke and text style bound; no token or component was added or changed. These frames are the reference for #412; the frames listed under "MFA: Figma frames" above are the older drawing and are kept. Layer names and the copy in the frames are Portuguese; the table under "Copy" has both languages. Both screens are in the `authentication` module (#412).
+Every state the Compose challenge screen and MFA settings page (#412) show, plus the sign-in frame with the expired-challenge SnackBar, in two sections named "Autenticação · MFA — /auth/mfa, /settings/mfa (#410)". Rules and the error table are in DESIGN.md ("MFA states (#410)"). Frames only: built from existing components, every fill, stroke and text style bound; no token or component was added or changed. These frames are the reference for #412; the frames listed under "MFA: Figma frames" above are the older drawing and are kept. Layer names and the copy in the frames are Portuguese; the table under "Copy" has both languages. Both screens are in the `authentication` module (#412).
 
 Compact, page "04 · Telas Mobile (App)", section `1344:13693` (390×844):
 
@@ -263,7 +265,7 @@ The challenge strings exist in the module (`authentication_mfa_*`). The settings
 At 342 dp the description of the challenge takes two lines, the off status line two, the backup-codes title two and the two longer SnackBars two; at 432 dp the status line and the title take one.
 
 #### Components and tokens
-- `App/Organism/Shell/Barra superior` (Stacked; back only on the challenge, title and no actions on the page, Show back = No on the backup codes), `App/Organism/Shell/Barra inferior`, `App/Organism/Shell/Trilho de navegação`, `App/Molecule/Lista/Item` (the expanded list), `App/Atom/Campo/Texto` (Empty, Filled, Focused, Error, Disabled), `Core/Atom/Botão` (Primary; Outline Neutral and Danger; Text Neutral; Default, Loading, Disabled; icons `smartphone`, `copy`, `share`), `App/Atom/Caixa de seleção`, `App/Atom/Indicador de carregamento` Large, `App/Molecule/Vista de erro`, `App/Molecule/Vista offline`, `App/Molecule/Aviso/Snackbar`, `App/Organism/Diálogo/Confirmação` (Default, and Destructive with Show field), `App/Atom/Barra de status`, `App/Atom/Barra de gestos`, the keyboard stand-in of #401.
+- `App/Organism/Shell/Barra superior` (Stacked; back only on the challenge, title and no actions on the page, Show back = No on the backup codes), `App/Organism/Shell/Barra inferior`, `App/Organism/Shell/Trilho de navegação`, `App/Molecule/Lista/Item` (the expanded list), `App/Atom/Campo/Texto` (Empty, Filled, Focused, Error, Disabled), `Core/Atom/Botão` (Primary; Outline Neutral and Danger; Text Neutral; Default, Loading, Disabled; icons `smartphone`, `copy`, `share`), `Core/Atom/Caixa de seleção`, `App/Atom/Indicador de carregamento` Large, `App/Molecule/Vista de erro`, `App/Molecule/Vista offline`, `App/Molecule/Aviso/Snackbar`, `Core/Organism/Diálogo/Confirmação` (Default, and Destructive with Show field), `App/Atom/Barra de status`, `App/Atom/Barra de gestos`, the keyboard stand-in of #401.
 - Local frames, not components: `mensagem do formulário · erro` (#405), `Core/Atom/Botão · Loading (largura total)` (#401), the bordered boxes of the secret and the codes (1 dp `color/border`, `radius/md`).
 - Text styles: `Título/2`, `Título/3`, `Interface/Título`, `Corpo/Padrão`, `Corpo/Pequeno`, `Código/Mono`, and those of the components. Besides the tokens above: `color/lilac`, `color/on-lilac`, `color/primary-15`.
 

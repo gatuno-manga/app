@@ -7,7 +7,9 @@ Anchors the app-lock screens for `/impeccable critique` and related commands. Fa
 - Code: module `app-lock` (rows `LOCK-*` of `docs/parity/app_lock.md`). The cover is a global cover the shell draws above the stack (#431, over the lock state of #429); the page is the `app-lock` sub-page of settings (#595). The OS prompt is the shell's (#430) and is system UI.
 
 ## Figma frames
-- Older drawing (issue #127), kept: section "Bloqueio do app (/settings/app-lock)" (`1052:38698`) on page "04 · Telas Mobile (App)", listed in `.impeccable/surfaces/settings.md`. Where it differs, the frames below are the reference.
+
+Lines and sections marked archived are old drawings, moved in #1000 to the page "Arquivo · Telas do app antes da v1.0.0". Build from the newer frames.
+- Older drawing (issue #127), kept: section "Arquivo · Bloqueio do app (/settings/app-lock) → #428" (`1052:38698`) on page "04 · Telas Mobile (App)", listed in `.impeccable/surfaces/settings.md`. Where it differs, the frames below are the reference.
 
 ## Tokens used
 - `color/app-background`
@@ -35,7 +37,7 @@ Anchors the app-lock screens for `/impeccable critique` and related commands. Fa
 
 ## Compose frames (issue #428)
 
-Every state the Compose lock cover (#431) and the app lock settings page (#595) show, in two sections named "Bloqueio do app — capa de bloqueio e /settings/app-lock · estados (#428)". Rules and the outcome table are in DESIGN.md ("App lock states (#428)"). Frames only: built from existing components, every fill, stroke, text style and effect bound; no token or component was added or changed. Layer names and the copy in the frames are Portuguese; the table under "Copy" has both languages.
+Every state the Compose lock cover (#431) and the app lock settings page (#595) show, in two sections named "Bloqueio do app · estados (#428)". Rules and the outcome table are in DESIGN.md ("App lock states (#428)"). Frames only: built from existing components, every fill, stroke, text style and effect bound; no token or component was added or changed. Layer names and the copy in the frames are Portuguese; the table under "Copy" has both languages.
 
 Compact, page "04 · Telas Mobile (App)", section `1713:17807` (390×844):
 
@@ -51,7 +53,7 @@ Compact, page "04 · Telas Mobile (App)", section `1713:17807` (390×844):
   - `1713:18380` confirmar sair e desativar: the confirmation dialog over the scrim
   - `1713:18471` saindo e desativando: the Reset action Loading, Tentar novamente Disabled, the message unchanged
   - `1713:18536` erro ao sair · sessão não encerrada, `1713:18590` erro ao sair · bloqueio não desativado: the typed error of the reset in `color/danger`, both actions enabled again
-  - `1713:18644` tema Light · sem poder autenticar
+  - `1713:18644` tema Light · sem poder autenticar (archived)
 - Settings page (row 3)
   - `1714:18208` bloqueio desligado (padrão): both switches, no grace list
   - `1714:18341` bloqueio ligado · PIN do aparelho permitido: both switches on, the grace list with "Após 1 minuto" selected
@@ -116,7 +118,7 @@ Existing keys are in `android-native/features/app-lock/src/main/res/values*/stri
 At 342 dp the cancel message takes one line, the "no biometrics enrolled" message three and the others two; the confirmation body takes five lines in the 262 dp of the dialog.
 
 ### Components and tokens
-- Cover: `Core/Atom/Marca/Logo` (80 dp), `Core/Atom/Botão` Primary (Default, Loading, Disabled) and Text, Danger (Default, Loading), `App/Organism/Diálogo/Confirmação` Destructive, `App/Atom/Barra de status`, `App/Atom/Barra de gestos`.
+- Cover: `Core/Atom/Marca/Logo` (80 dp), `Core/Atom/Botão` Primary (Default, Loading, Disabled) and Text, Danger (Default, Loading), `Core/Organism/Diálogo/Confirmação` Destructive, `App/Atom/Barra de status`, `App/Atom/Barra de gestos`.
 - Settings page: `App/Organism/Shell/Barra superior` (Stacked), `App/Organism/Shell/Barra inferior`, `App/Organism/Shell/Trilho de navegação`, `Core/Molecule/Interruptor/Item` (Icon=No; On, Off), `App/Molecule/Rádio/Item`, `App/Molecule/Aviso/Snackbar`, `Core/Atom/Ícone/info`, and at expanded the list of #419 (`App/Molecule/Perfil/Cartão`, `App/Molecule/Lista/Item`).
 - Local frames, not components: `Core/Atom/Botão · Loading (largura total)` (#401) and its Text, Danger twin `· sair e desativar`, the `scrim`, `aviso · sem bloqueio de tela`, the group title of the radios, `linha (selecionada)` (#388).
 - Text styles: `Título/2`, `Título/3`, `Corpo/Padrão`, `Corpo/Pequeno`, `Interface/Título`, `Interface/Botão`, `Interface/Legenda`, and those of the components. Colours: `color/app-background`, `color/text`, `color/text-secondary`, `color/primary`, `color/primary-15`, `color/on-primary`, `color/danger`, `color/border`, `color/overlay`, `color/context-menu-bg`, `color/text-10`, `color/lilac`, `color/on-lilac`. Spacing and shape: `space/sm`, `space/md`, `space/lg`, `space/2xl`, `radius/md`, `radius/xl`; effect `Vidro/Painel` (the dialog).
