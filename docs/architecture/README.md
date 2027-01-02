@@ -258,6 +258,21 @@ Notes on the table:
   GraphQL guards refuse a token, with HTTP 200): it takes the path of a 401,
   one refresh and one retry, then "unauthorized" (#650). A token an optional
   guard silently drops looks like a guest answer and is not detected.
+- **`http`** has one rule for "too many requests" (#944). The api answers 429,
+  or a GraphQL 200 whose error names `ThrottlerException`, before the route
+  runs, so nothing was done and the request is sent again: after the longest
+  `Retry-After` of the answer (also `Retry-After-short`, `-medium` and `-long`;
+  seconds or a date), else after 1, 2 and 4 s, three times at most. A wait over
+  10 s is not made: the request fails at once and the failure carries the wait,
+  for a caller that can hold (`downloads`, #945). Sign-in, sign-up, MFA and the
+  token refresh keep their own rule, and a GraphQL mutation and a streamed body
+  are not repeated.
+- **`http`** tells "no access" apart (#946): a 403 is an `ErrorCode` of its own
+  and not "validation". The api lets a guest use the book and chapter routes,
+  so an expired token is answered there as a guest's, with a 403 and not a 401.
+  A 403 to a request whose token has expired, or expires within 60 s, therefore
+  refreshes once and sends the request again. A 403 never falls back to the
+  cache; a downloaded chapter still opens.
 - **There is no `sync` feature and no `downloads` feature.** Sync lives in
   `progress` (d61). v0.4.1 has no downloads screen: the download UI is part of
   `book-details` and the rules are edited in `settings` (d71).
@@ -364,9 +379,9 @@ shell. Rust holds no route stack, no screen registry and no saved screen
 state.
 
 A change inside a screen is not an `open` call. It is a command of that
-screen's object. Previous and Next chapter are the "change chapter" command of
-the reader object: the neighbour loads in the same reader and the back stack
-does not change (`READ-C12`, #583).
+screen's object. Previous and Next chapter are no such change: each opens the
+neighbour with `open`, so Back returns to the chapter read just before
+(`READ-G3`, which amends `READ-C12`; #583).
 
 **The navigation contract** has five cases. #551 states them and the shell
 applies each one (#398):
@@ -900,12 +915,15 @@ URL without changing
 the server address of `http` and without credentials, and passes only on HTTP 200.
 It reads the api version from the answer and refuses a server below one stated
 minimum with a typed "server too old" error. The minimum is the first api
-release that contains api#176, api#177, api#178 and the status per pushed
-row. It is one named constant in the `bootstrap` module. #402 names it, with a
-provisional value, and #496 sets the final value and checks the release notes
-against it. The provisional value is not above the newest api release that
-exists when #402 lands, so the probe refuses no server that device
-verification (#490) can use. The probe with the final value is checked once
+release that contains api#183, which puts the version in the liveness answer: a
+number above v2.7.0. Everything else the app needs is older: the TLS broker
+(api#176, v2.0.0), the broker fields, the stamps and the result per row
+(api#177 and api#178, v2.6.0), and live sync that survives a refusal by the
+broker (v2.6.1). Until api#183 is released the probe refuses every server, since
+none tells its version. The minimum is one named constant in the `bootstrap`
+module. #402 names it, with a provisional value, and #496 sets the final value
+and checks the release notes against it. Device verification (#490) needs a
+server of that release. The probe with the final value is checked once
 on the release candidate (#497). The probe takes the minimum as an argument,
 so its rule is tested for any value.
 
@@ -920,7 +938,7 @@ route, refused connection, timeout, a 502, 503 or 504), not a Gatuno server
 (any other status, or an answer that is not the liveness object), TLS (the
 platform verifier refused the certificate) and server too old. If the api does
 not carry the field yet, the author files an api issue and it blocks #496, not
-#402. The probe sends the full-URL request of `http` to
+#402: it does not (v2.7.0), and the issue is api#183. The probe sends the full-URL request of `http` to
 `<address>/health/liveness`, so the base path is kept, and it works while
 `http` has no server. It adds no credentials of its own: the origin rule of
 `http` gives them only to the configured server's origin, so while `http` has
@@ -934,16 +952,8 @@ later start. The value of the constant is provisional (1.0.0, not above the
 newest release when #402 landed) and #496 sets the final one.
 
 Later code assumes
-what that release gives (server stamps, a status per pushed row, the broker
-fields) and has no path for a server without them.
-
-The api version is checked at first set-up and at a server change only. It is
-not checked again at a later start; the "Risks" list accepts this. Whether the
-liveness answer already carries the version, and the constant's value, are in
-[Open questions](#open-questions). The first is #496's open point and does
-not block #402: #402 fixes the shape of the field the probe reads and tests
-against `HttpMock`. If the api lacks the field, the author files an api issue
-and it blocks #496.
+what that release gives (server stamps, a result per pushed row, the cursor,
+the broker fields) and has no path for a server without them.
 
 **Proposed** init contract, built in #564:
 
@@ -1679,51 +1689,117 @@ single-flight entry.
 
 ## Progress sync
 
-Sync is part of `progress`: push, pull, single-flight, the last-sync time and
+Sync is part of `progress`: push, pull, single-flight, the cursor and
 the MQTT handling. A save triggers its sync by a plain call (d61).
 
-- **Merge on pull:** the whole row of the newest write wins, as in v0.4.1.
-  "Highest page" and "completed never regresses" apply to local saves only
-  (d43).
-- **Newest** compares server time. The server stamps a row when it accepts
-  it; a local unsynced row is newer than anything pulled until it is pushed.
-  This fixes `SYNC-G1`. The stamp comes with the minimum api (api#178).
-- **Push acknowledgement:** each row has a local revision. An acknowledgement
-  stores the server stamp and clears "unsynced" only if the revision has not
-  changed since the push started (d52).
+The app and the website share one row per user and chapter on the server, so
+both follow the same rules (decided 2027-01-02, see
+[Decisions on the released api](#decisions-on-the-released-api)). With
+different ones each would undo the progress of the other.
 
-**Proposed:**
+**What a save is** (#941).
 
-- A row is dropped and its chapter pulled again only on 400, 404, 410 or 422
-  for that row, and only if its revision is unchanged. A 401 goes through
-  refresh; 408, 429 and 5xx end the run as failed and keep every row unsynced;
-  409 keeps the row and pulls that chapter. A batch answer carries a status
-  per row.
-- A 400, 404, 410 or 422 for the whole batch drops no row. The rows of that
-  batch are sent again one row per request, and a row is dropped only when the
-  request that carries it alone gets one of those codes (#487).
-- An answer that carries no status for a row it was sent fails the run with a
-  typed error and drops nothing: no row of that push is dropped or
-  acknowledged, every one stays unsynced, and the last sync time is not
-  stored. An accepted row whose answer has no server stamp also fails the run
-  with a typed error and stays unsynced (#487).
-- Read marks follow the same revision rule.
-- `progress` syncs on a transition into "signed in and reachable", including
-  at start, at most once per minimum interval, and a failed run retries with
-  capped backoff on its own. A save's call is not held back by the interval,
-  and a retry does not run while the server is unreachable (#568).
+- The newest save wins, as a whole row. Going back is saved and sent like going
+  forward. There is no "highest page", on the device or on the server; this
+  replaces that part of d43.
+- `completed` is not taken back by a local save, as the api keeps it when a
+  client leaves it out. A newer row of the server replaces it like every other
+  field.
+- Only a move of the reader is saved. Opening a chapter that has a row saves
+  nothing, and neither does a page passed on the way to the kept one. The first
+  opening of a chapter saves its first page.
+- A chapter is *finished* when its kept page is the last one. It reopens at the
+  top, and that does not overwrite the last page until the reader has moved on
+  to another page. "Next chapter" finishes the chapter it leaves: last page,
+  `completed` and the read mark.
+- Images count as read at 80% of the pages, text at 80% of the text, and both
+  at their end.
 
-The numbers are not decided. #568 proposes 30 s between two runs started by a
-transition, and a retry after 30 s, doubling, up to 5 min. The author confirms
-or changes them; see [Open questions](#open-questions).
+**Text position** (#942). A text chapter has pages of 300 words, counted over
+the raw text as the website counts them, and its row has that page and total.
+Going back and the text position are released together: no progress is pushed
+(#487) before both are in, because a text chapter that reported page 0 on open
+would erase the position saved on the website. For the same reason a document
+chapter, which v1.0.0 cannot show, saves no page; its pages are defined for
+v1.1.0 in #759.
+
+**One run** (#487) pushes and pulls in one request:
+`POST /users/me/reading-progress/sync` with rows to send, at most 500 at a
+time, and `POST /sync` with none. `GET /sync/pull` is not used: it always sends
+the favorites, the collections and the comments too.
+
+- **Stamps.** The server stamps a row when it writes it. The app stores the
+  stamp as the text it received and sends it back as `baseUpdatedAt`. No device
+  clock takes part (`SYNC-G1`). A row without a stamp fails the run with a typed
+  error and nothing of that answer is stored.
+- **Cursor.** The app keeps the `cursor` of the answer per user and sends it as
+  `lastSyncAt`. It is not `syncedAt`, and an answer with none leaves the stored
+  one. The row with the highest stamp comes back once more; that changes
+  nothing.
+- **Merge.** A pulled row replaces a synced local row when its stamp is newer.
+  It does not replace an unsent one, and it does not change the base of that
+  one: the server decides when the row is pushed.
+- **Results.** The answer has one result per pushed row, by index:
+  - `accepted`: the stamp is stored, and "unsynced" is cleared only if the
+    revision is the one that was pushed (d52).
+  - `conflict`, with the row of the server. When that row has the page, the
+    total and the `completed` of this push, or of one whose answer never came,
+    it is the app's own save: it is handled as accepted. When the chapter is
+    being read and the reader started from the server's position, the row is
+    sent once more on the new stamp. In every other case the server's row is
+    stored and the local one is gone; so an old queued save gives way to what
+    another device saved later.
+  - `rejected` with `chapter_not_found` (a 404 for the row): the row is dropped
+    if its revision is unchanged. `rejected` with `invalid`: the row is kept and
+    is not sent again until it changes or the app starts again.
+- A failure of the whole request drops no row. A 401 takes the path of a
+  refresh; any other ends the run as failed, and every row stays unsynced. An
+  answer with no result for a row it was sent fails the run with a typed error.
+- **Deleted rows.** A pulled row with `deleted: true` removes the synced local
+  row and leaves its stamp as the base for writing again. In conflicts it is a
+  row like any other. A guest row does not replace it (default).
+- **Opening a chapter** (#943) shows the local position at once. A run starts
+  beside it, and a newer row that arrives within 5 s, before the reader moved,
+  moves the open chapter. After that nothing moves it, a live message included;
+  its next page is then a save on the newest base.
+
+**Guest rows** are adopted in the transaction that stores the first pull, only
+for a chapter where the account has no row (d51, d70); guest progress never
+replaces the account's. The read marks of a guest are adopted too (`READ-G5`):
+a mark says nothing but "read", and sending one twice is harmless.
+
+**Read marks** go as a batch of ids after a run that succeeded
+(`POST /chapters/batch/read`, 100 at a time). They have no stamp and no code:
+the answer says per id that it worked or not, and why only as a text, so an
+unknown chapter and a failure of the database look alike. A mark that failed is
+kept and sent with the next run. After 5 answers that refused it, it stays on
+the device and is not sent any more.
+
+**When a run starts** (#568).
+
+- A save starts one 10 s after the last change of a page. Changing the chapter,
+  closing the reader and the app going to the background start it at once. One
+  request per page would meet the limit of the api, 3 per second.
+- **Proposed:** a transition into "signed in and reachable", including at
+  start, starts one at most once per minimum interval, and a failed run is tried
+  again with capped backoff, or after the wait of a 429 when that is longer. A
+  save is not held back by the interval, and no retry runs while the server is
+  unreachable.
+
+The last two numbers are not decided. #568 proposes 30 s between two runs
+started by a transition, and a retry after 30 s, doubling, up to 5 min. The
+author confirms or changes them; see [Open questions](#open-questions).
+
+**Page numbers that no longer fit.** The server moves the rows itself when an
+administrator replaces the pages of a chapter, and a pull brings them; it sends
+no live message for it. When lost parts of a tall page are put back, later pages
+shift and nothing moves the rows, so a kept page can point a little early. The
+app does not correct it. A kept page past the end opens the last page.
 
 **Minimum api.** The probe of [Startup](#startup) refuses a server below the
-minimum api: the first api release that contains api#176, api#177, api#178
-and the status per pushed row. So sync assumes the server stamp on push and
-pull and the status per row. There is no fallback: no sync and no merge path
-exists for a server
-without them. The stamp is api#178. The status per row has no api issue yet
-(#487); see [Open questions](#open-questions).
+minimum api, so sync assumes the stamps, the result per row and the cursor.
+There is no fallback: no sync and no merge path exists for a server without
+them.
 
 ## Live sync and the broker
 
@@ -1733,13 +1809,21 @@ without them. The stamp is api#178. The status per row has no api issue yet
   runs no broker leaves the fields out: that is the "no broker" status, a
   normal case, and progress still syncs over HTTP (d33).
 - `progress` fetches the two fields from the api through `http` and passes
-  them to `realtime` on connect: a port and a TLS flag, or "no broker".
+  them to `realtime` on connect: a port and a TLS flag, or "no broker". They
+  are `data.broker: {port, tls}` of `GET /interactions/mqtt-topics`, for a
+  signed-in user; the api leaves `broker` out when it advertises none.
   `realtime` has no edge to `http`. `progress` asks for a connect only while
   the auth state is signed in and the lifecycle value is foreground
   (`SYNC-C10`, #549).
 - `realtime` is built and tested against the broker of `testkit` and waits on
-  no api release (#378). api#176 and api#177 block #549, which fetches the
-  fields. api#176 blocks the spike on real servers (#434).
+  no api release (#378). What #549 and the spike on real servers (#434) need is
+  released: api#176 in v2.0.0 and api#177 in v2.6.0.
+- The topic `users/<id>/reading-progress` carries three messages (#549), each
+  `{event, payload}`: `progress:synced` with a row, `progress:deleted` with
+  `{chapterId, updatedAt}` and `progress:book:deleted` with
+  `{bookId, updatedAt}`. Each is merged by the rules of a pull, so an unsent
+  local row stays, and none moves an open reader. A message that is missed is
+  not sent again: a run follows each connect.
 - **What authenticates to the broker** (#378). The connect sends the user's
   access token as the password, as v0.4.1 does (`SYNC-C10`). The access token
   is the only credential. The username is the user id, which is the `sub` of
@@ -1909,6 +1993,16 @@ above (#378).
   reading a body at it. A response with no `Content-Type`, or with
   `application/octet-stream` (a raw upload the server has not processed), is
   stored when its first bytes are those of a JPEG, PNG, GIF, WebP or AVIF file.
+- A cover has one file and one width, 600 px (`COVER_WIDTH`, a default; #947).
+  The lists of the api offer 600, 300, 150 and 75 px, and `content` stores as
+  the source of a cover the widest that is at most 600, else the cover of the
+  list. At 3x a list row needs 210 px, a home card 420, a card of the two-column
+  grid about 510 and the book page 480, so one file is sharp in all of them;
+  the phone carousel (about 1170) scales it up. The details of a book answer the
+  original and no renditions, so they do not replace a source the row has.
+  Two sources for one book were the reason a cover was downloaded again on the
+  way from a list to the details and back. 300 px would be a quarter of the
+  pixels and soft in the grid and on the book page.
 - The path request takes a cover (book id and source), kept as one file per
   book, or any other image by its source. A cover whose new source fails to
   load answers with the old file. A request fails only when nothing is stored:
@@ -2039,6 +2133,10 @@ above (#378).
   open chapter does not show, one with a user name or password, and one over 8
   KiB are refused with no request. The bitmap is bounded by Coil, which
   samples a picture down to 4096 by 4096.
+- The reader loads the pages within about two screens of the one shown, in both
+  directions, and not the next chapter (#584).
+- A chapter whose status is `process` or `error` and that has its content is a
+  ready chapter (#949): the server scrapes again what could be read before.
 - The page cache is read only while the server answers: while `http` says
   "unreachable", a page request fails as unreachable, reads no file and sends
   no request. Offline reading means downloads, as in v0.4.1 (d53).
@@ -2188,7 +2286,9 @@ Scope:
 
 - iOS, desktop and web.
 - New features beyond the refined design. The v0.5 to v0.7 feature work waits
-  for v1.1.0.
+  for v1.1.0. Three are in, decided 2027-01-02: the chapter on the "Continue"
+  button with "N of M read", the reading position on the book cards, and the
+  credits of the scan groups at the end of a chapter.
 - Migrating v0.x data, or an in-place upgrade from v0.x (d15).
 - A Flutter and Rust hybrid build, and any Flutter change after v0.4.1,
   security fixes included (d11, d12).
@@ -2236,8 +2336,9 @@ Sync and data:
 - A sync or merge path for a server below the minimum api.
 - A `sync` feature, or a generic sync mechanism for data other than progress
   (d61).
-- A merge that keeps the highest page or a sticky completed flag on the pull
-  path (d43).
+- A merge or a save that keeps the highest page, and a sticky completed flag on
+  the pull path (d43 as amended 2027-01-02).
+- Correcting a kept page after the pages of a chapter changed on the server.
 - Guest progress overwriting an account's row (d51).
 - A banner, snackbar or notification for live-sync status. The status is the
   indicator in the reader overlay bar.
@@ -2314,12 +2415,59 @@ The sections above state them. This list says where.
 
 - The probe runs at set-up and at a server change. A server downgraded or
   restored from an old backup afterwards is below the minimum with no check.
-- The minimum api puts api#176, #177 and #178 on the path of every user, not
-  only of live sync. They have no milestone or owner in this repository.
+- The minimum api is a release that does not exist yet: until api#183 ships, no
+  server passes the first set-up.
+- The list of books can be 3 minutes old: the api caches it per user and query,
+  also for a pull to refresh. The reading position in it is current. No rule of
+  the app may take a book missing from a list, or an old field in one, as news.
 - `open(destination)` adds a call across the boundary to every tap. It must
   stay synchronous and never wait on the network or the store.
 - Screens now hold platform code (intents, pickers). The detekt bans cover
   ViewModels only, so review keeps rules out of that code.
+
+## Decisions on the released api
+
+Taken on 2027-01-02, after api v2.7.0 and website v1.12.0. Where they differ
+from a numbered decision of #331 or from the list above, they are current.
+
+1. **Reading progress works as on the website**, because both share one row on
+   the server: going back is saved, the newest save wins, an old queued save
+   gives way, a conflict while reading is settled by one resend, text has a
+   position, a finished chapter reopens at the top, "next chapter" finishes the
+   one it leaves. Amends d43 and d52. See [Progress sync](#progress-sync).
+2. **Push and pull are one request**, 10 s after the last change or at once on a
+   chapter change, a close and the background (#487, #568).
+3. **One rule for "too many requests"**, in `http`; downloads hold and spend no
+   try (#944, #945). See [Tiers and crates](#tiers-and-crates).
+4. **The server's cursor**, its deleted rows, its result per row and its three
+   live messages replace `syncedAt` and the status codes (#548, #487, #549).
+5. **One cover file per book, 600 px wide** (#947). See [Images](#images).
+6. **Fewer requests.** The recent books come in one (#948), the read marks of
+   the server with the chapter list (#950).
+7. **Three features of the website are in v1.0.0**: the chapter on the
+   "Continue" button and "N of M read" (#955), the position on the book cards
+   (#954), and the credits at the end of a chapter (#956, #957). They need
+   frames (#953, #472, #476).
+8. **"No access" is typed**, and a 403 with a token at its end refreshes once
+   (#946).
+9. **A chapter that changes on the server** stays readable while it is scraped
+   again (#949), and a resumed download does not mix two versions (#951).
+   Comparing versions needs api#160 and is v1.1.0 (#161).
+10. **The reader keeps its place** when the screen turns, an image gets its real
+    size or the text settings change (#584, #478).
+11. **The minimum api** is the first release with api#183. See
+    [Startup](#startup).
+12. **Later.** v1.1.0: PDF and EPUB first (#19, #759), then partly downloaded
+    chapters offline (#959), the library and collections (#452, #453, #35),
+    reading history (#132), `ETag` (#958), the home hero (#960), the other tabs
+    of the book page (#961), hidden tags (#962) and the random book (#963).
+    Backlog: reviews and saved pages (#964), comments (#965), upload progress
+    (#966), public profiles and collections (#131), notifications (#97).
+
+Defaults of this list that the author may change: a deleted row of the account
+counts as a row for a guest's progress; the cover width; 5 refusals of a read
+mark; 100 marks per request; 5 s for the position of another device; no wait
+over 10 s for a 429.
 
 ## Open questions
 
@@ -2328,21 +2476,21 @@ It does not edit this table: #494 removes the answered rows.
 
 | Question | Decided by | Blocks |
 | --- | --- | --- |
-| Whether the liveness answer of the api already carries its version | the author, on #496: a check against gatuno-manga/api, and an api issue if it does not; #402 fixes the shape of the field and is not blocked | the release notes (#496) |
-| The final value of the minimum api version constant; #402 names it with a provisional value | #496, once the first api release with api#176, api#177, api#178 and the status per pushed row exists | the release notes (#496) |
+| Whether the liveness answer of the api already carries its version. It does not, up to v2.7.0; api#183 adds it | open until api#183 is released | the release notes (#496), device verification (#490) |
+| The final value of the minimum api version constant; #402 names it with a provisional value. It is the first release with api#183, above v2.7.0 | #496, once that release exists | the release notes (#496) |
 | Whether the bootstrap file and the settings file keep two rules for a higher version: the bootstrap file fails start (#402), the settings file is read (#420) | the author, on #420, in the review of the later task | the first release after v1.0.0 |
 | Whether `gatuno-lifecycle` is the app crate or a crate inside the app tier, and the package name of the app crate | the scaffold task (#539) | the app crate |
 | Relaunch-and-exit on Android with a foreground service running and a Worker pending, at minSdk and the latest API, single process | a spike with that pass rule | the server-change task |
 | The watch type for the state streams and the tokio features it needs | the `session` task (#370) | `session`, `http` |
 | Whether rotated tokens that could not be written stay in memory until the process ends, or are thrown away | the author, on #370 | the `session` task (#370) |
 | The reachability value while `http` is in the "no server" state | the author, on #377, with #571 | the offline state (#571) |
-| Which api response carries the broker port and TLS flag | gatuno-manga/api#177 | the fetch of the fields (#549) |
+| Which api response carries the broker port and TLS flag. **Answered:** `GET /interactions/mqtt-topics`, `data.broker` (api v2.6.0) | gatuno-manga/api#177 | nothing |
 | The username of the broker connect: `jwt`, as v0.4.1 and api#176 say, or the token's `sub`, which the api's `mqtt-auth.controller.ts` requires | the author, on #378 | the `realtime` task (#378) |
 | Length of the connect timeout to the broker | the author, on #597 | "broker unreachable" |
 | The reconnect backoff of `realtime`: first delay, factor and cap | the author, on #597 | the live-sync statuses task (#597) |
 | Whether `realtime` keeps retrying after it reports "broker unreachable", or stops until the next connect call | the author, on #597 | the live-sync statuses task (#597) |
 | Whether the sync indicator shows for "offline" and for "idle" and "connecting"; the table marks the three hidden until then | the author, on #597; #596 and #549 follow | the indicator and its sheet (#596) |
-| Which gatuno-manga/api issue gives the status per pushed row; none exists | the author, who files it and adds it as a blocker of #487 | the push task (#487), the final minimum api value (#496) |
+| Which gatuno-manga/api issue gives the status per pushed row. **Answered:** it is part of gatuno-manga/api#178 (api v2.6.0) | nobody | nothing |
 | The minimum interval between two sync runs and the retry backoff; #568 proposes 30 s, and 30 s doubling up to 5 min | the author, in the review of #568 | the sync triggers (#568) |
 | The maximum size per image file; v0.4.1 has no limit | the author, on #375; #545 uses the same value | the cover store (#375), the page cache (#545) |
 | What raises the fatal error state after start | the author, on #571, written in "The app tier" | the global states (#571) |
@@ -2390,7 +2538,10 @@ row by row (d13). Two things connect it to this design:
 | Server change restarts, signs out and wipes | `SET-C5`, `SET-C6`, `SET-C7`, `WELC-C5`, `DOWN-C18` |
 | Sign-out sequence | `AUTH-C18`, `USER-C14` |
 | Guest rows at sign-in | `SYNC-C4`, `SYNC-C5`, `READ-C26` |
-| Merge on server time, push acknowledgement | `SYNC-C2`, `SYNC-C5`, `SYNC-C8`, `SYNC-G1`, `SYNC-G3` |
+| Newest save wins, stamps, cursor, results per row | `SYNC-C2`, `SYNC-C5`, `SYNC-C6`, `SYNC-C8`, `SYNC-G1`, `SYNC-G3`, `READ-C23`, `READ-C24`, `READ-C25`, `READ-O7`, `READ-G6`, `BOOK-C13`, `BOOK-C15`; new: `READ-C29` to `READ-C31`, `SYNC-C13` to `SYNC-C15` |
+| Previous and Next push the chapter | `READ-C12`, `READ-G3` |
+| Covers, chapter list, recent books and throttling | new: `BOOK-C25`, `BOOK-C26`, `HOME-C22`, `DOWN-C22`, `DOWN-C23`, `READ-C33`, `READ-C34` |
+| Features of the website in v1.0.0 | new: `BOOK-C22` to `BOOK-C24`, `HOME-C21`, `READ-C32` |
 | Broker port and TLS flag from the api | `SYNC-C9`, `SYNC-C10`, `SYNC-G4`, `SYNC-G5`, `SYNC-G6`, `SYNC-G8` |
 | Sync status indicator in the reader overlay bar, with a sheet and Retry | `SYNC-C12`, `SYNC-A1`, `SYNC-G7`; `READ-C10`, the top bar that holds the indicator |
 | Minimum api at the probe | `WELC-C3`, `WELC-G3`, `SET-C5` |
