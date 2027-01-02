@@ -3,8 +3,8 @@
 #
 #   tool/contract/run.sh [--record] [ref]
 #
-# `ref` is a tag, branch or commit of gatuno-manga/api (default below). The image is built from
-# the source once and kept for the next run; everything else has a name of this run, takes a free
+# `ref` is a tag, branch or commit of gatuno-manga/api (default: the file `api-version` beside
+# this script). The image is built from the source once and kept for the next run; everything else has a name of this run, takes a free
 # port on loopback and is removed at the end, whatever happened. No .env file is read or written:
 # every value is test data below. `--record` writes the answers the fixtures of the crates come
 # from into crates/testkit/recorded/ in place of running the test.
@@ -15,8 +15,8 @@ if [ "${1:-}" = --record ]; then
     record=true
     shift
 fi
-ref=${1:-v2.7.0}
 here=$(cd "$(dirname "$0")" && pwd)
+ref=${1:-$(cat "$here/api-version")}
 root=$(cd "$here/../.." && pwd)
 run=gatuno-contract-$$
 image=gatuno-contract-api:${ref//\//-}
