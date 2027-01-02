@@ -208,6 +208,21 @@ fn the_cursor_the_cache_writes_is_taken_by_the_server() {
     });
 }
 
+/// The call of the reading history for chapters this device never opened (#132).
+#[test]
+#[ignore = "needs the api of `just contract-test`"]
+fn several_chapters_come_by_their_ids_in_one_request() {
+    run(async {
+        let app = guest();
+        let ids = [chapter(1), chapter(2), chapter(3)];
+        let found = app.content.chapters_by_ids(&ids).await.expect("chapters");
+        let mut numbers: Vec<_> = found.iter().map(|each| each.index).collect();
+        numbers.sort_by(f64::total_cmp);
+        assert_eq!(numbers, [1.0, 2.5, 3.0]);
+        assert!(found.iter().all(|each| each.book_id == book(BOOK)));
+    });
+}
+
 #[test]
 #[ignore = "needs the api of `just contract-test`"]
 fn a_chapter_of_images_has_its_pages_and_their_files_load() {

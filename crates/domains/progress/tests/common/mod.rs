@@ -94,6 +94,20 @@ impl Fixture {
         sent.expect("sent");
     }
 
+    /// Says when the row of a chapter was read, as if its save had been made then.
+    ///
+    /// # Panics
+    /// When the store fails.
+    pub fn read_at(&self, (user, number): (&UserKey, u32), millis: i64) {
+        let sql =
+            "UPDATE progress_entries SET read_at = ?1 WHERE user_key = ?2 AND chapter_id = ?3";
+        let (user, chapter) = (user.as_text(), chapter(number));
+        let connection = self.database.connection();
+        let changed = connection.execute(sql, (millis, user, chapter.as_str()));
+        drop(connection);
+        assert_eq!(changed.expect("read at"), 1);
+    }
+
     /// Makes `scope` the session's.
     ///
     /// # Panics

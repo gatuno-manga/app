@@ -285,6 +285,13 @@ impl ChapterRepository for Unused {
         )))
     }
 
+    fn fetch_many<'port>(
+        &'port self,
+        _ids: &'port [gatuno_core::ChapterId],
+    ) -> PortFuture<'port, Result<Vec<gatuno_content::Chapter>, ContentError>> {
+        Box::pin(std::future::ready(Err(ContentError::Offline)))
+    }
+
     fn cached(
         &self,
         _chapter: &gatuno_core::ChapterId,

@@ -76,12 +76,12 @@ fn the_recent_books_are_unique_ordered_and_at_most_ten() {
 }
 
 #[test]
-fn a_guest_has_no_recent_books_as_in_v0_4_1() {
+fn a_guest_has_the_recent_books_of_the_device() {
     let progress = progress();
     progress
         .save(&progress.as_user(&UserKey::Guest), &image((1, 10, 1)))
         .unwrap();
-    assert!(progress.recent_books(&UserKey::Guest).unwrap().is_empty());
+    assert_eq!(progress.recent_books(&UserKey::Guest).unwrap().len(), 1);
 }
 
 #[test]

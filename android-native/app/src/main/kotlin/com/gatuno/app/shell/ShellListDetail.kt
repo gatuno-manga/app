@@ -129,7 +129,7 @@ private fun pageTitle(page: Destination?): String =
             Destination.Home, Destination.Library, is Destination.Browse, is Destination.BookDetails,
             is Destination.Reader, is Destination.SignIn, is Destination.SignUp, is Destination.MfaChallenge,
             Destination.SettingsHub, Destination.RequestsList, Destination.RequestForm, Destination.Welcome,
-            Destination.Failure, null,
+            Destination.LatestReads, Destination.Failure, null,
             -> R.string.app_shell_detail_pane
         },
     )

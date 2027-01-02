@@ -34,6 +34,7 @@ class FeatureEntryContractTest {
             Destination.Library,
             Destination.Browse(LaunchIntent(LaunchFocus.SEARCH, BrowseSort.TITLE_ASCENDING)),
             Destination.BookDetails(BookId(id)),
+            Destination.LatestReads,
             Destination.Reader(ChapterId(id), 3u),
             Destination.SignIn(ReturnTarget.BookDetails(BookId(id))),
             Destination.SignUp(null),

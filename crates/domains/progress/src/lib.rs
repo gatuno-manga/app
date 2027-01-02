@@ -42,6 +42,9 @@
 //! more, and it is told of a position of the server before its next move is sent. Nothing here
 //! starts a run (#568).
 //!
+//! The history ([`Progress::history`], #132) is one entry per book and day, read in pages from
+//! the rows by the time each was read.
+//!
 //! Queries: the last-read chapter of a book, all progress of a book and up to 10 most recent
 //! books (`READ-C27`). Only a run calls the server, so a save succeeds with it unreachable.
 //! Chapters belong to `content`, which stores no `read`, `completed` or page.
@@ -63,11 +66,12 @@ pub use adapters::{HttpSync, SessionScopes, StoredProgress};
 pub use application::{Cancelled, Changes, Opening, Operation, Operations, Progress, Registration};
 pub use domain::{
     Again, Answered, Applied, BatchAnswer, BookPosition, ChapterProgress, ChapterRef, Completion,
-    Elsewhere, MARKS_PER_BATCH, MAX_REFUSALS, MarkOutcome, Merge, Outcome, PositionStore, Prepared,
+    Elsewhere, HistoryCursor, HistoryEntry, HistoryPage, HistoryQuery, HistoryStore,
+    MARKS_PER_BATCH, MAX_REFUSALS, MarkOutcome, Merge, Outcome, PositionStore, Prepared,
     ProgressError, ProgressStore, Pull, PullAnswer, PulledRow, PushAnswer, RECENT_BOOKS_LIMIT,
     ROWS_PER_PUSH, ReachedChapter, ReadMark, Reading, Resend, RowState, SINGLES_PER_RUN, Save,
     Scope, ScopeSource, Sent, Settlement, Stamp, SyncError, SyncFuture, SyncServer, SyncState,
-    Target, Unanswered, UserKey, Write, WriteError, adopted, counts_as_read, merge, settle,
+    Target, Unanswered, UserKey, Write, WriteError, Zone, adopted, counts_as_read, merge, settle,
 };
 
 use std::sync::Arc;

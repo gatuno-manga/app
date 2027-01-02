@@ -59,6 +59,10 @@ data class BookDetailsRoute(
     val bookId: String,
 ) : Route
 
+/** The reading history. */
+@Serializable
+data object LatestReadsRoute : Route
+
 /**
  * The chapter reader. With no [page] the chapter opens where it was left (`READ-R1`); the reader saves
  * the page the user is on here, so that a rebuild after process death opens there.

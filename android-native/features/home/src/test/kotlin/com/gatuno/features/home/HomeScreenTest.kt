@@ -227,12 +227,14 @@ class HomeScreenTest {
         assertViewAllIsSpokenOnce("Ver tudo", "Ver tudo, " + text(R.string.home_home_latest_updates_title))
 
     @Test
-    fun `continue reading has no View all`() {
-        HomeFixture().show(rule)
+    fun `View all of continue reading opens the reading history and is named after the row`() {
+        val fixture = HomeFixture()
+        fixture.show(rule)
 
-        scrollTo(row(R.string.home_home_continue_reading_title)).assertExists()
         val name = text(R.string.home_home_view_all_of, text(R.string.home_home_continue_reading_title))
-        rule.onNode(button(name)).assertDoesNotExist()
+        scrollTo(button(name)).assertHasClickAction().performClick()
+
+        assertEquals(listOf<Destination>(Destination.LatestReads), fixture.navigator.opened)
     }
 
     @Test
