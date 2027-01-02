@@ -10,7 +10,7 @@ use gatuno_authentication::domain::{
 };
 use gatuno_http::endpoint;
 use gatuno_session::{AuthState, Credentials, Token};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use crate::common::{
     ADA, BOB, DISABLED, ENABLED, Rig, Script, codes, jwt, key, page, reply, run_paused, scripted,
@@ -25,9 +25,11 @@ const LIMIT: Duration = Duration::from_secs(1);
 fn one_thing_runs_at_a_time() {
     run_paused(async {
         let (_rig, mut script, page) = page(ENABLED).await;
-        page.begin_setup();
-        page.begin_setup();
+        page.reconfigure(CODE.to_owned());
+        page.reconfigure(CODE.to_owned());
         page.disable(CODE.to_owned());
+        reply(&mut script, endpoint::MFA_TOTP_DISABLE, turned_off()).await;
+        page.begin_setup();
         let asked = script.next().await;
         settle().await;
         script.assert_quiet();
@@ -47,6 +49,51 @@ fn one_thing_runs_at_a_time() {
         settle().await;
         script.assert_quiet();
         assert_eq!(page.backup_codes().len(), 2);
+    });
+}
+
+fn turned_off() -> (u16, Value) {
+    (201, json!({"enabled": false}))
+}
+
+/// Reconfigures, and lets the server answer the disable after `change`.
+async fn between_the_steps(change: impl FnOnce(&Rig, &MfaSettings)) -> (Rig, Script, MfaSettings) {
+    let (rig, mut script, page) = page(ENABLED).await;
+    page.reconfigure(CODE.to_owned());
+    let asked = script.next().await;
+    assert_eq!(asked.request.url.path(), endpoint::MFA_TOTP_DISABLE);
+    change(&rig, &page);
+    let (status, body) = turned_off();
+    asked.reply(status, &body);
+    settle().await;
+    (rig, script, page)
+}
+
+#[test]
+fn a_page_closed_in_the_middle_of_a_reconfigure_starts_no_set_up() {
+    run_paused(async {
+        let (rig, mut script, _page) = between_the_steps(|_, page| page.close()).await;
+        script.assert_quiet();
+        // The next page says what the server says.
+        let next = rig.auth.open_mfa_settings();
+        reply(&mut script, endpoint::MFA_STATUS, (200, status(&DISABLED))).await;
+        assert_eq!(
+            next.state(),
+            MfaSettingsState::at(MfaPhase::Status(DISABLED))
+        );
+    });
+}
+
+#[test]
+fn a_reconfigure_that_crosses_a_change_of_user_starts_no_set_up_for_the_next() {
+    run_paused(async {
+        let (_rig, mut script, page) = between_the_steps(|rig, _| sign_in_as(rig, BOB)).await;
+        reply(&mut script, endpoint::MFA_STATUS, (200, status(&ENABLED))).await;
+        assert_eq!(
+            page.state(),
+            MfaSettingsState::at(MfaPhase::Status(ENABLED))
+        );
+        script.assert_quiet();
     });
 }
 
@@ -137,7 +184,7 @@ fn the_same_user_after_a_sign_out_starts_over() {
 #[test]
 fn an_answer_that_crosses_a_change_of_user_is_dropped() {
     run_paused(async {
-        let (rig, mut script, page) = page(ENABLED).await;
+        let (rig, mut script, page) = page(DISABLED).await;
         page.begin_setup();
         let late = script.next().await;
         sign_in_as(&rig, BOB);
@@ -154,9 +201,9 @@ fn an_answer_that_crosses_a_change_of_user_is_dropped() {
 #[test]
 fn a_command_for_the_user_before_is_not_sent_for_the_next() {
     run_paused(async {
-        let (rig, mut script, page) = page(ENABLED).await;
+        let (rig, mut script, page) = page(DISABLED).await;
         sign_in_as(&rig, BOB);
-        // The page has not seen the change: a set-up sent now would turn BOB's factor off.
+        // The page has not seen the change: a set-up sent now would be BOB's.
         page.begin_setup();
         settle().await;
         let next = script.next().await;
