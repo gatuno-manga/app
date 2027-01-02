@@ -22,6 +22,7 @@ import com.gatuno.designsystem.components.molecules.BannerVisibility
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.window.WindowClass
 import com.gatuno.features.bookdetails.BookDetailsActions
+import com.gatuno.features.bookdetails.DownloadsShown
 import com.gatuno.features.bookdetails.PageContent
 import com.gatuno.features.bookdetails.PageScroll
 import com.gatuno.features.bookdetails.components.organisms.BookInfo
@@ -43,6 +44,7 @@ internal data class BookPlace(
     val cover: ImageResource?,
     val window: WindowClass,
     val scroll: PageScroll,
+    val downloads: DownloadsShown,
 )
 
 /** What the layouts draw, the room the bar takes and the room at the end. */
@@ -89,7 +91,7 @@ private fun partsOf(
     val edge = place.window.edge
     return BodyParts(
         header = HeaderContent(place.content.bookId, place.cover, texts, place.content.read),
-        chapters = rememberChapters(details),
+        chapters = rememberChapters(details, place.downloads),
         padding = PaddingValues(edge, room.bar() + GatunoSpacing.sm, edge, PageEnd + inset),
     )
 }
