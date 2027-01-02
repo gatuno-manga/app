@@ -50,6 +50,8 @@ import com.gatuno.core.ffi.Subscription
 import com.gatuno.core.ids.BookId
 import com.gatuno.core.stream.globalState
 import com.gatuno.core.stream.navigationState
+import com.gatuno.designsystem.book.CoverTransitions
+import com.gatuno.designsystem.book.LocalCoverTransitions
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.featureapi.FeatureEntry
@@ -220,6 +222,9 @@ internal class StandIns : FeatureEntry {
     val contexts = mutableMapOf<String, ScreenContext>()
     val composed = mutableListOf<String>()
 
+    /** What each screen shares the covers of its cards with (#450). */
+    val covers = mutableMapOf<String, CoverTransitions?>()
+
     /** The screens that ask for the system bars, as a reader does, and the background they ask with. */
     val barBackgrounds = mutableStateMapOf<String, Color>()
     var focused by mutableStateOf(false)
@@ -238,6 +243,7 @@ internal class StandIns : FeatureEntry {
 
     override fun screen(destination: Destination): FeatureScreen =
         { context ->
+            covers[nameOf(destination)] = LocalCoverTransitions.current
             barBackgrounds[nameOf(destination)]?.let { SystemBarBackground(it) }
             StandIn(destination, nameOf(destination), context)
         }

@@ -87,7 +87,9 @@ Compose:
     # that a screen test answers the images of the screen instead of the Rust core.
     # LocalStandardReaderPalette (#847): internal to :design-system, set only by GatunoTheme. The
     # reader replaces the Material colours, and its standard theme is still that of the app.
-    allowedCompositionLocals: LocalGatunoColors, LocalImageLoader, LocalStandardReaderPalette
+    # LocalCoverTransitions (#450): set only by the shell, around each navigation host and each of its
+    # entries. The two ends of the transition of a cover are cards and a page of different features.
+    allowedCompositionLocals: LocalGatunoColors, LocalImageLoader, LocalStandardReaderPalette, LocalCoverTransitions
   CompositionLocalNaming:
     active: true
   ContentEmitterReturningValues:
