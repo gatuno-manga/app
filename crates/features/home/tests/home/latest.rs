@@ -147,6 +147,24 @@ fn what_is_not_stored_comes_in_one_request_for_the_books_and_one_for_the_chapter
 }
 
 #[test]
+fn the_sensitive_content_setting_does_not_filter_the_history() {
+    run(async {
+        let api = server().await;
+        let violent = [7, 5].map(|number| book_json(number, &["violence"]));
+        serve_by_ids(&api, &violent).await;
+        serve_chapters(&api).await;
+        let rig = Rig::over(&api.uri(), &Kept::new(SensitiveContent::Hidden));
+        rig.sign_in(ADA);
+        rig.read(5, 5);
+        rig.read(7, 7);
+
+        let state = until(&rig.home.open_latest_reads(), both).await;
+
+        assert_eq!(titles(&state), named(&[7, 5]));
+    });
+}
+
+#[test]
 fn a_guest_has_the_history_of_the_device_and_an_empty_one_says_so() {
     run(async {
         let (_api, rig) = started().await;
