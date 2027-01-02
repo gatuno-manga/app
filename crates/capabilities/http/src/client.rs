@@ -629,6 +629,9 @@ fn landed(asked: (&Http, &Spec), opened: Opened, bearer: Option<Token>) -> Openi
 ///
 /// Only for a method that changes nothing. The routes of the api that change something take no
 /// guest and answer an expired token with a 401.
+///
+/// `POST /chapters/batch/data` is a read that takes a guest, and is not covered: its method says
+/// nothing of that. No crate calls it; one that will needs a rule of its own here.
 fn refused_token(
     (http, spec): (&Http, &Spec),
     (status, headers): (StatusCode, &HeaderMap),

@@ -91,38 +91,41 @@ fn downloads() -> Vec<Record> {
     all
 }
 
-fn names_of(database: &Database, kind: &str) -> Vec<String> {
+/// The tables and the indexes of the crate, each with the statement that makes it: the columns,
+/// the checks, the keys and `AUTOINCREMENT` are all in it.
+fn schema_of(database: &Database) -> Vec<(String, String)> {
     let connection = database.connection();
     let mut statement = connection
         .prepare(
-            "SELECT name FROM sqlite_master WHERE type = ?1 AND name LIKE 'downloads_%' \
+            "SELECT name, sql FROM sqlite_master WHERE name LIKE 'downloads_%' AND sql NOT NULL \
              ORDER BY name",
         )
         .expect("prepare");
-    let rows = statement.query_map([kind], |row| row.get(0));
-    let names = rows.expect("query").map(|row| row.expect("name")).collect();
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)));
+    let schema = rows.expect("query").map(|row| row.expect("row")).collect();
     drop(statement);
     drop(connection);
-    names
+    schema
 }
 
 #[test]
-fn every_download_keeps_its_state_its_files_and_its_place() {
+fn every_download_keeps_its_state_its_files_and_its_place_in_the_same_tables() {
     let directory = tempfile::tempdir().expect("directory");
     let saved = downloads();
     let schema = {
         let old = open(directory.path(), BEFORE);
         let records = records_of(&old);
         save_all(&records, &saved);
-        ["table", "index"].map(|kind| names_of(&old, kind))
+        schema_of(&old)
     };
     let migrated = open(directory.path(), MIGRATIONS);
     let kept = records_of(&migrated).everyone().expect("everyone");
     assert_eq!(kept, saved);
-    assert_eq!(
-        ["table", "index"].map(|kind| names_of(&migrated, kind)),
-        schema
-    );
+    let without_the_reason: Vec<_> = schema_of(&migrated)
+        .into_iter()
+        .map(|(name, sql)| (name, sql.replace("'no_access', ", "")))
+        .collect();
+    assert_eq!(without_the_reason, schema, "only the reason is new");
 }
 
 #[test]

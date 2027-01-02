@@ -132,13 +132,18 @@ async fn answers(api: &HttpMock, route: &str, template: ResponseTemplate) {
 
 /// A chapter for the new token only, and a refresh that answers `refresh`.
 async fn hidden_from_guests(refresh: ResponseTemplate) -> HttpMock {
+    hidden_at(CHAPTER, refresh).await
+}
+
+/// [`hidden_from_guests`] for what is at `route`.
+async fn hidden_at(route: &str, refresh: ResponseTemplate) -> HttpMock {
     let api = HttpMock::start().await;
-    Mock::given(path(CHAPTER))
+    Mock::given(path(route))
         .and(header("authorization", format!("Bearer {NEW_ACCESS}")))
         .respond_with(ResponseTemplate::new(200))
         .mount(api.server())
         .await;
-    answers(&api, CHAPTER, refused_at(DATE)).await;
+    answers(&api, route, refused_at(DATE)).await;
     answers(&api, REFRESH, refresh).await;
     api
 }
@@ -257,6 +262,20 @@ fn a_403_to_a_request_that_changes_something_is_never_sent_again() {
     });
 }
 
+#[test]
+fn a_head_follows_the_same_rule() {
+    run!(async {
+        // The mock knows the methods of the api's routes, and the api lists no `HEAD`.
+        let file = "/files/1";
+        let api = hidden_at(file, renewed()).await;
+        let app = app!(api, 0);
+        let reply = app.http.head(file).send().await;
+        assert_eq!(reply.expect("sent again").status().as_u16(), 200);
+        assert_eq!(api.request_count(file).await, 2);
+        assert_eq!(api.request_count(REFRESH).await, 1);
+    });
+}
+
 /// How a stream ends `left` seconds before the token does, and what was asked for.
 async fn streamed(left: u64) -> (Option<ErrorCode>, (usize, usize)) {
     let api = hidden_from_guests(renewed()).await;
@@ -269,6 +288,19 @@ async fn streamed(left: u64) -> (Option<ErrorCode>, (usize, usize)) {
 fn a_stream_follows_the_same_rule() {
     assert_eq!(run!(streamed(60)), (None, (2, 1)));
     assert_eq!(run!(streamed(61)), (Some(ErrorCode::NoAccess), (1, 0)));
+}
+
+#[test]
+fn a_second_403_on_a_stream_is_no_access_also_when_the_new_token_is_at_its_end_too() {
+    run!(async {
+        let api = HttpMock::start().await;
+        answers(&api, CHAPTER, refused_at(FAR_DATE)).await;
+        answers(&api, REFRESH, renewed()).await;
+        let app = app!(api, 0);
+        let opened = app.http.get(CHAPTER).send_stream().await;
+        assert_eq!(code(opened), Some(ErrorCode::NoAccess));
+        assert_eq!(asked(&api).await, (2, 1));
+    });
 }
 
 fn refused_without_a_date(_sent: SentRequest) -> ReplyFuture {
