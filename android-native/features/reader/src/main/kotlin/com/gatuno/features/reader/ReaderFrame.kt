@@ -32,10 +32,13 @@ import com.gatuno.designsystem.components.molecules.OfflineEmptyView
 import com.gatuno.designsystem.components.molecules.reading.ReadingTheme
 import com.gatuno.designsystem.components.molecules.reading.readingPalette
 import com.gatuno.designsystem.error.errorMessage
+import com.gatuno.designsystem.theme.GatunoColors
 import com.gatuno.designsystem.theme.LocalGatunoColors
 import com.gatuno.designsystem.theme.ReaderPalette
 import com.gatuno.designsystem.theme.gatunoColors
 import com.gatuno.featureapi.window.SystemBarBackground
+
+private const val PLACEHOLDER_ALPHA = 0.1f
 
 /**
  * What the views of the frame send up: Back is the shell's, [onOpenSettings] opens the settings
@@ -203,7 +206,7 @@ private fun ReaderThemed(
             onSurfaceVariant = palette.textSoft,
             outlineVariant = palette.border,
         )
-    val gatuno = gatunoColors().copy(textMuted = palette.textSoft, textSecondary = palette.textSoft)
+    val gatuno = gatunoColors().reading(palette)
     MaterialTheme(colorScheme = colors) {
         CompositionLocalProvider(
             LocalGatunoColors provides gatuno,
@@ -213,3 +216,14 @@ private fun ReaderThemed(
         )
     }
 }
+
+/**
+ * The colours of the app theme as the reader [palette] has them. `text10` is the ground of a page
+ * that loads, which the reader palettes have no value for.
+ */
+private fun GatunoColors.reading(palette: ReaderPalette): GatunoColors =
+    copy(
+        textMuted = palette.textSoft,
+        textSecondary = palette.textSoft,
+        text10 = palette.text.copy(alpha = PLACEHOLDER_ALPHA),
+    )

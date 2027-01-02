@@ -64,6 +64,7 @@ private val Blurhashes = BlurhashCache(BLURHASHES_KEPT, ::blurhashBitmap)
 internal fun ImageLoadingPlaceholder(
     blurhash: String?,
     modifier: Modifier = Modifier,
+    indicator: Boolean = true,
 ) {
     val blurred = remember(blurhash) { blurhash?.let(Blurhashes::of) }
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
@@ -78,7 +79,7 @@ internal fun ImageLoadingPlaceholder(
         } else {
             Box(Modifier.fillMaxSize().placeholder(ImageTestTags.PLAIN).background(LocalGatunoColors.current.text10))
         }
-        LoadingIndicator(LoadingSize.Medium, label = LoadingLabel.Decorative)
+        if (indicator) LoadingIndicator(LoadingSize.Medium, label = LoadingLabel.Decorative)
     }
 }
 

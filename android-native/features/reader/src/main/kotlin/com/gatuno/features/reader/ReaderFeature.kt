@@ -45,7 +45,11 @@ private fun ReaderScreenHost(context: ScreenContext) {
             state = state,
             theme = values?.theme,
             actions = actions,
-            slots = ReaderSlots(document = { chapter, _ -> DocumentPlaceholder(chapter, actions.onBack) }),
+            slots =
+                ReaderSlots(
+                    image = { chapter, events -> ImageReader(chapter, viewModel.pages, events) },
+                    document = { chapter, _ -> DocumentPlaceholder(chapter, actions.onBack) },
+                ),
         )
     }
 }

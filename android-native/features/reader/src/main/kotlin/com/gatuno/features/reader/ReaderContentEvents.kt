@@ -40,7 +40,7 @@ internal fun ReaderContent(
 ) {
     var barsShown by rememberSaveable { mutableStateOf(false) }
     // The page the content last said is on screen, which the bars show.
-    var page by rememberSaveable(chapter.chapterId.value) { mutableStateOf<Int?>(null) }
+    var page by rememberSaveable(chapter.chapterId.value, chapter.startPage.toInt()) { mutableStateOf<Int?>(null) }
     val toggle = { barsShown = !barsShown }
     val events =
         ReaderContentEvents(toggle) {
@@ -92,7 +92,7 @@ private fun ContentBody(
 @Composable
 internal fun Modifier.readerTaps(
     onTap: () -> Unit,
-    onDoubleTap: (() -> Unit)? = null,
+    onDoubleTap: ((Offset) -> Unit)? = null,
 ): Modifier {
     val tap by rememberUpdatedState(onTap)
     val doubleTap by rememberUpdatedState(onDoubleTap)
@@ -100,7 +100,7 @@ internal fun Modifier.readerTaps(
     return pointerInput(takesTwo) {
         detectTapGestures(
             onTap = { tap() },
-            onDoubleTap = if (takesTwo) ({ _: Offset -> doubleTap?.invoke() }) else null,
+            onDoubleTap = if (takesTwo) ({ at: Offset -> doubleTap?.invoke(at) }) else null,
         )
     }
 }
