@@ -1100,16 +1100,23 @@ the broker fields) and has no path for a server without them.
     longest of their waits. A wait that follows another with nothing let through
     in between is twice as long at least. None is over 60 s, whatever the server
     names (`Limits::hold`). An answer that is no 429, also an error, ends the
-    growth; no answer says nothing. The request then goes out again inside the
+    growth; no answer says nothing. Neither does a wait that ended more than a
+    minute ago. The request then goes out again inside the
     same try, after the session and the network rule were asked again, so no try
     is spent and no chapter fails for it.
   - *What a hold shows.* No state and no reason is added. A chapter that did not
     start stays queued, and one that did stays running with its percent. They are
     not held by the connection: that would end the run and its foreground service,
     which the system may not let start again from the background, for a wait of a
-    minute at most. So a server that never lets through keeps the run up and gets
-    four requests a minute, until it answers, the user pauses, or the system ends
-    the service. A pause, a delete, a cancel and a sign-out act at once.
+    minute at most. A pause, a delete, a cancel and a sign-out act at once.
+  - *A server that never lets through* is given up after 10 waits in a row
+    (`Limits::hold_waits`), which is about 8 minutes. At the next refusal the
+    whole queue, not only the four chapters that asked, waits for the connection
+    with the pauses of a host that is away (30 seconds, doubling up to one hour,
+    and never shorter than the wait). The run and the service end, and no chapter
+    fails. Each later run asks with four chapters at most and ends again at the
+    first refusal, until an answer is no 429. The count of the waits is forgotten
+    two hours after the last one.
   - *Where a hold lives.* In memory, with the engine and not with a run: the next
     run sits the rest out. A new process finds the limit out with its first
     requests. The list of a check of new chapters or of a whole book is not of the

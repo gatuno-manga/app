@@ -24,7 +24,8 @@ use crate::domain::{
 pub(super) enum Stop {
     /// The chapter fails with a reason.
     Failed(Failure),
-    /// The server, or the host of a file, cannot be reached: the chapter waits for it.
+    /// The server, or the host of a file, cannot be reached, or the server was given up after nothing but
+    /// "too many requests": the chapter waits for it.
     Offline,
     /// The rule of the book type no longer allows the next file (`DOWN-G4`): the chapter waits
     /// for the unmetered network, with the files it finished kept.
@@ -202,7 +203,7 @@ pub(super) async fn pause(task: &Task, tried: u32) {
 
 /// The leave to ask the server for a file, once it wants requests (`DOWN-C22`).
 async fn leave(task: &Task) -> Result<Leave, Stop> {
-    let leave = leave_of(&task.shared.hold).await;
+    let leave = leave_of(&task.shared.hold).await.ok_or(Stop::Offline)?;
     task.may_ask().map(|()| leave)
 }
 
@@ -210,7 +211,7 @@ async fn leave(task: &Task) -> Result<Leave, Stop> {
 /// that waits for the server holds no slot, and one that waited for a slot asks for leave again.
 async fn slot(task: &Task) -> Result<(Leave, SemaphorePermit<'_>), Stop> {
     loop {
-        leave_of(&task.shared.hold).await;
+        leave_of(&task.shared.hold).await.ok_or(Stop::Offline)?;
         let slot = task.shared.planning.acquire().await;
         let slot = slot.map_err(|_| Stop::Failed(Failure::Unknown))?;
         match task.shared.hold.leave() {
@@ -226,11 +227,12 @@ async fn plan(task: &Task) -> Result<Result<Vec<Source>, PlanFailure>, Stop> {
     loop {
         let (leave, slot) = slot(task).await?;
         let answer = task.manifest().await;
-        drop(slot);
         let heard = answer
             .as_ref()
             .map_or_else(|error| error.heard(), |_| Heard::LetThrough);
+        // Before the slot is free: who gets it must know that the server wants no request.
         task.note(leave, heard);
+        drop(slot);
         match answer {
             Ok(sources) => return Ok(Ok(sources)),
             Err(Unplanned::Failed(failure)) => return Ok(Err(failure)),
@@ -321,12 +323,15 @@ fn settle(task: &Task, ended: Result<(), Stop>) {
     sweep(task);
 }
 
-/// Pauses the chapter when a host that is not the server could not be reached (#864), and ends the
+/// Pauses the chapter when a host that is not the server could not be reached (#864), or the server was
+/// given up (#945), and ends the
 /// pauses of one that ended.
 fn rest(task: &Task, ended: Result<(), Stop>) {
     let pauses = &task.downloads().pauses;
     match ended {
-        Err(Stop::Offline) if task.has_server() => pauses.grow(task.paused(), task.limits()),
+        Err(Stop::Offline) if task.has_server() => {
+            pauses.grow(task.paused(), (task.limits(), task.shared.hold.given_up()));
+        }
         Ok(()) | Err(Stop::Failed(_)) => pauses.forget(&task.paused()),
         _ => (),
     }

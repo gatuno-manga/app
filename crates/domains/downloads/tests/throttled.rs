@@ -14,18 +14,19 @@ use bytes::Bytes;
 use gatuno_core::ChapterId;
 use gatuno_device::NetworkKind;
 use gatuno_downloads::{
-    AlreadyRunning, Asked, Body, Coding, Drained, FetchFailure, Head, Incoming, Limits, Manifests,
-    Network, PortFuture, Portion, Queued, Request, Selection, Source, State, Unplanned, Waiting,
-    Work,
+    AlreadyRunning, Asked, Body, Coding, Drained, FetchFailure, Following, Head, Incoming, Limits,
+    Link, Manifests, Network, PortFuture, Portion, Queued, Request, Selection, Source, State,
+    Unplanned, Waiting, Work,
 };
-use gatuno_http::{SentRequest, WireResponse};
+use gatuno_http::{SentRequest, TransportFailure, WireResponse, endpoint};
 use gatuno_preferences::{BookType, DownloadNetwork};
 use http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep};
 
+use common::fakes::Switch;
 use common::rig::{Before, LATENCY, Rig, Scripted, Setup, images, on_paused_time, quick, rig};
-use common::{AKIRA, book, chapter, name};
+use common::{AKIRA, Users, book, chapter, name, user};
 
 const SERVER: &str = "https://gatuno.example";
 /// A moment in which everything that can happen without a wait has happened.
@@ -42,6 +43,8 @@ enum Say {
     TooMany,
     /// An error status.
     Status(u16),
+    /// Nothing: the connection is cut.
+    Cut,
 }
 
 /// A request the server got: its path, when, since the start, and the answer.
@@ -147,14 +150,24 @@ fn manifest(ident: &str, pages: u32) -> Vec<u8> {
 }
 
 impl Scripted for Api {
-    fn answer(&self, sent: &SentRequest) -> WireResponse {
+    fn answer(&self, sent: &SentRequest) -> Result<WireResponse, TransportFailure> {
+        match sent.url.path() {
+            endpoint::HEALTH_LIVENESS => Ok(wire(200, None, Vec::new())),
+            _ => self.judged(sent),
+        }
+    }
+}
+
+impl Api {
+    fn judged(&self, sent: &SentRequest) -> Result<WireResponse, TransportFailure> {
         let (path, time) = (sent.url.path().to_owned(), self.start.elapsed());
         let said = locked(&self.rule)(&self.seen(), &path, time);
         let answer = match said {
-            Say::Serve => wire(200, None, self.body(&path)),
-            Say::Wait(seconds) => wire(429, Some(seconds), Vec::new()),
-            Say::TooMany => wire(429, None, Vec::new()),
-            Say::Status(status) => wire(status, None, Vec::new()),
+            Say::Serve => Ok(wire(200, None, self.body(&path))),
+            Say::Wait(seconds) => Ok(wire(429, Some(seconds), Vec::new())),
+            Say::TooMany => Ok(wire(429, None, Vec::new())),
+            Say::Status(status) => Ok(wire(status, None, Vec::new())),
+            Say::Cut => Err(TransportFailure::Transient),
         };
         locked(&self.seen).push(Seen { path, time, said });
         answer
@@ -348,6 +361,215 @@ async fn asked_again_at(named: u64) -> Vec<u64> {
 fn a_wait_of_an_hour_is_asked_again_after_a_minute_and_one_of_0_after_a_second() {
     assert_eq!(on_paused_time(asked_again_at(3600)), [0, 60]);
     assert_eq!(on_paused_time(asked_again_at(0)), [0, 1]);
+}
+
+/// The moments at which chapter 1, with `pages` images, was asked for.
+async fn moments_of(
+    pages: u32,
+    rule: impl Fn(&[Seen], &str, Duration) -> Say + Send + Sync + 'static,
+) -> Vec<u64> {
+    let api = Api::new(pages, rule);
+    let mut setup = setup_on(&api);
+    // A connection that is cut makes the client ask whether the server is there; that is not counted.
+    setup.reach = Some(Switch::new(Link::Reachable));
+    let rig = rig(setup);
+    rig.queue(&[1]).await;
+    assert_eq!(rig.drain().await, Ok(Drained::Idle));
+    assert!(rig.is(1, State::Done));
+    api.moments()
+}
+
+#[test]
+fn a_wait_that_is_named_grows_too() {
+    let says = &[Say::Wait(10), Say::Wait(10)];
+    let moments = on_paused_time(moments_of(0, in_turn(route(1), says)));
+    assert_eq!(moments, [0, 10, 30]);
+}
+
+/// A cut connection says nothing of the limit, so the wait after it grows.
+#[test]
+fn no_answer_does_not_end_the_growth() {
+    let says = &[Say::TooMany, Say::Cut, Say::TooMany];
+    let manifest = on_paused_time(moments_of(0, in_turn(route(1), says)));
+    let file = on_paused_time(moments_of(1, in_turn(page(1, 1), says)));
+    assert_eq!((manifest, file), (vec![0, 10, 30], vec![0, 10, 30]));
+}
+
+#[test]
+fn an_error_status_of_a_file_ends_the_growth() {
+    let says = &[Say::TooMany, Say::Status(500), Say::TooMany];
+    let moments = on_paused_time(moments_of(1, in_turn(page(1, 1), says)));
+    assert_eq!(moments, [0, 10, 20]);
+}
+
+/// Refuses each page once and then serves it.
+fn each_page_once(seen: &[Seen], path: &str, _: Duration) -> Say {
+    let before = seen.iter().filter(|each| each.path == path).count();
+    match (path.starts_with("/s3/"), before) {
+        (true, 0) => Say::TooMany,
+        _ => Say::Serve,
+    }
+}
+
+/// The first page is served before the second is refused.
+#[test]
+fn a_file_that_is_served_ends_the_growth() {
+    let moments = on_paused_time(moments_of(2, each_page_once));
+    assert_eq!(moments, [0, 10, 20]);
+}
+
+/// More waits than a server is given up after, and something was let through between any two.
+#[test]
+fn a_server_that_lets_something_through_is_never_given_up() {
+    let moments = on_paused_time(moments_of(14, each_page_once));
+    // The answers take a moment each, which is over a second in the end: a page each ten seconds.
+    let mut tens: Vec<_> = moments.iter().map(|moment| moment / 10).collect();
+    tens.dedup();
+    assert_eq!(tens, (0..=14).collect::<Vec<_>>());
+}
+
+/// A wait that ended long ago says nothing of the limit now.
+#[test]
+fn a_refusal_a_minute_after_the_last_wait_starts_with_the_first_one() {
+    on_paused_time(async {
+        let api = Api::new(0, in_turn(route(1), &[Say::TooMany, Say::TooMany]));
+        let rig = app(&api);
+        rig.queue(&[1]).await;
+        let draining = background(&rig);
+        sleep(MOMENT).await;
+        ask(&rig, Request::Pause, &[1]).await;
+        draining.await.expect("joined").expect("drained");
+        sleep(Duration::from_secs(80)).await;
+        ask(&rig, Request::Resume, &[1]).await;
+        rig.drain().await.expect("drained");
+        assert!(rig.is(1, State::Done));
+        assert_eq!(api.moments(), [0, 80, 90]);
+    });
+}
+
+const AWAY: State = State::Queued(Queued::Waiting(Waiting::Connection));
+
+fn are_all(rig: &Rig, numbers: &[u32], state: State) -> bool {
+    numbers.iter().all(|number| rig.is(*number, state))
+}
+
+/// Runs the queue when it asks for it, as the shell does; how long that took.
+async fn next_run(rig: &Rig) -> Duration {
+    let mut work = rig.downloads.watch_work();
+    while work.current() != Work::Pending {
+        work.changed().await.expect("the queue");
+    }
+    let from = Instant::now();
+    assert_eq!(rig.drain().await, Ok(Drained::Idle));
+    from.elapsed()
+}
+
+async fn short_runs(rig: &Rig, times: u32) {
+    for _ in 0..times {
+        let took = next_run(rig).await;
+        assert!(took < Duration::from_secs(1), "{took:?}");
+    }
+}
+
+/// Sixty chapters given up by the first run, with the app alive.
+async fn sixty_given_up() -> (Arc<Api>, Rig, Following, Vec<u32>) {
+    let api = Api::new(0, |_, _, _| Say::TooMany);
+    let rig = app(&api);
+    let following = rig.engine.follow();
+    let numbers: Vec<u32> = (1..=60).collect();
+    rig.queue(&numbers).await;
+    let took = next_run(&rig).await;
+    assert!(took < Duration::from_mins(10), "{took:?}");
+    (api, rig, following, numbers)
+}
+
+#[test]
+fn a_server_that_never_lets_through_ends_the_run_with_the_whole_queue_waiting() {
+    on_paused_time(async {
+        let (api, rig, _following, numbers) = sixty_given_up().await;
+        assert!(are_all(&rig, &numbers, AWAY));
+        assert_eq!(rig.downloads.watch_work().current(), Work::HeldByConnection);
+        // Ten waits and the refusal after them, of four chapters each.
+        assert_eq!(api.count(), 11 * 4);
+        api.turn_to(|_, _, _| Say::Serve);
+        next_run(&rig).await;
+        assert!(rig.all_done(&numbers));
+    });
+}
+
+#[test]
+fn a_server_that_was_given_up_is_asked_once_in_each_run_and_less_and_less() {
+    on_paused_time(async {
+        let (api, rig, _following, numbers) = sixty_given_up().await;
+        short_runs(&rig, 4).await;
+        assert!(are_all(&rig, &numbers, AWAY));
+        assert_eq!(api.count(), 15 * 4);
+        let asked = api.moments();
+        let pairs = asked.windows(2).skip(10);
+        let gaps: Vec<_> = pairs.map(|pair| pair[1].abs_diff(pair[0])).collect();
+        assert_eq!(gaps, [60, 60, 120, 240]);
+    });
+}
+
+/// A chapter that is between two files as the server is given up leaves with the others.
+#[test]
+fn a_chapter_with_files_left_waits_too_and_keeps_those_it_has() {
+    on_paused_time(async {
+        let api = Api::new(3, |seen, _, _| match seen.len() {
+            3.. => Say::TooMany,
+            _ => Say::Serve,
+        });
+        let rig = app(&api);
+        let _following = rig.engine.follow();
+        rig.queue(&[1]).await;
+        next_run(&rig).await;
+        assert!(rig.is(1, AWAY));
+        api.turn_to(|_, _, _| Say::Serve);
+        next_run(&rig).await;
+        assert!(rig.is(1, State::Done));
+        assert_eq!(api.times(&page(1, 1)), 1);
+    });
+}
+
+/// What the server did hours ago does not give it up at the first refusal of a later day.
+#[test]
+fn a_server_given_up_long_ago_is_waited_for_again() {
+    on_paused_time(async {
+        let api = Api::new(0, |_, _, _| Say::TooMany);
+        let rig = app(&api);
+        rig.queue(&[1]).await;
+        rig.drain().await.expect("drained");
+        assert!(rig.is(1, AWAY));
+        ask(&rig, Request::Pause, &[1]).await;
+        sleep(Duration::from_hours(5)).await;
+        let before = api.times(&route(1));
+        api.turn_to(move |seen, _, _| match seen.len().checked_sub(before) {
+            Some(0) => Say::TooMany,
+            _ => Say::Serve,
+        });
+        ask(&rig, Request::Resume, &[1]).await;
+        rig.drain().await.expect("drained");
+        assert!(rig.is(1, State::Done));
+    });
+}
+
+/// Another user signed in during the wait, and the run did not hear of it yet.
+#[test]
+fn a_session_that_changed_in_the_wait_asks_for_nothing() {
+    on_paused_time(async {
+        let users = Users::guest();
+        users.sign_in(&user('1'));
+        let api = Api::new(0, in_turn(route(1), &[Say::TooMany]));
+        let mut setup = setup_on(&api);
+        setup.users = Some(Arc::clone(&users));
+        let rig = rig(setup);
+        rig.queue(&[1]).await;
+        let running = rig.start();
+        sleep(MOMENT).await;
+        users.sign_in_unheard(&user('2'));
+        running.await.expect("joined").expect("the run ends");
+        assert_eq!(api.count(), 1);
+    });
 }
 
 /// The longest wait named by the requests that were on their way together is the one that counts.

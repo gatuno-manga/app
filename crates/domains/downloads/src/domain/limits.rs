@@ -34,6 +34,10 @@ pub struct Limits {
     pub hold_first: Duration,
     /// The longest of those waits, whatever the server names (`DOWN-C22`: 60 s).
     pub hold_most: Duration,
+    /// How many of those waits in a row, with nothing let through, a run sits out (`DOWN-C22`: 10, which
+    /// is about 8 minutes). At the next refusal the queue waits as for a host that is away
+    /// ([`Limits::host_pause`]).
+    pub hold_waits: u32,
     /// The pause of a chapter whose files are on a host that cannot be reached while the server
     /// answers (#864); it doubles each time in a row, up to [`Limits::host_pause_most`].
     pub host_pause_first: Duration,
@@ -65,6 +69,7 @@ impl Default for Limits {
             retry_delay: Duration::from_secs(2),
             hold_first: Duration::from_secs(10),
             hold_most: Duration::from_mins(1),
+            hold_waits: 10,
             host_pause_first: Duration::from_secs(30),
             host_pause_most: Duration::from_hours(1),
             min_free: MIN_FREE,

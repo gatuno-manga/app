@@ -20,7 +20,7 @@ use tokio::time::Instant;
 
 use crate::application::downloads::Downloads;
 use crate::application::ended::Ended;
-use crate::application::hold::Hold;
+use crate::application::hold::{Closed, Hold};
 use crate::application::operations::{Cancelled, Operations};
 use crate::application::pauses::reach;
 use crate::application::task::Task;
@@ -502,7 +502,7 @@ impl Run {
             .limits
             .running
             .saturating_sub(self.handles.len());
-        self.held = self.shared.hold.leave().err();
+        self.held = self.shared.hold.leave().err().map(Closed::until);
         let room = match (server, self.held) {
             (Link::Reachable, None) => free,
             _ => 0,

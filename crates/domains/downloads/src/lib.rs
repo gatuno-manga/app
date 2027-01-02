@@ -47,7 +47,8 @@
 //!
 //! After "too many requests" nothing is asked for until the wait the server named is over, or 10 s,
 //! at most 60 s (`DOWN-C22`, #945). That spends no try and fails no chapter; the files in transfer go
-//! on, and the chapters stay queued or running meanwhile.
+//! on, and the chapters stay queued or running meanwhile. After ten such waits in a row with nothing let through the
+//! queue waits for the connection, as for a host that is away, and the run ends.
 //!
 //! The network rule of each book type (`DOWN-C13`) is read from `preferences` and the kind of
 //! network from `device`, both as values that change. A queued chapter whose rule is "Wi-Fi only"

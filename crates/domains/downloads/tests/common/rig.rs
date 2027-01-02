@@ -19,7 +19,9 @@ use gatuno_downloads::{
     Gear, HttpNetwork, HttpReach, Kinds, Limits, Manifests, Network, Ports, Reach, Request, Scopes,
     Selection, SessionScopes, Sink, State, StoredRecords,
 };
-use gatuno_http::{Config, Http, Reachability, ReplyFuture, SentRequest, WireResponse};
+use gatuno_http::{
+    Config, Http, Reachability, ReplyFuture, SentRequest, TransportFailure, WireResponse,
+};
 use gatuno_preferences::{SensitiveContent, Settings};
 use gatuno_session::{Session, TestAuth};
 use gatuno_store::Database;
@@ -62,8 +64,11 @@ pub const LATENCY: Duration = Duration::from_millis(50);
 
 /// A server with no socket, so that it can run on a paused clock.
 pub trait Scripted: Send + Sync + std::fmt::Debug {
-    /// What it answers to a request.
-    fn answer(&self, sent: &SentRequest) -> WireResponse;
+    /// What it answers to a request, or how the connection failed.
+    ///
+    /// # Errors
+    /// [`TransportFailure`] when the test wants no answer.
+    fn answer(&self, sent: &SentRequest) -> Result<WireResponse, TransportFailure>;
 }
 
 /// What a test chooses.
@@ -164,10 +169,10 @@ fn parts_of(api: &str, scripted: Option<Arc<dyn Scripted>>) -> (Arc<Session>, Ar
 }
 
 async fn after_a_while(
-    answer: WireResponse,
-) -> Result<WireResponse, gatuno_http::TransportFailure> {
+    answer: Result<WireResponse, TransportFailure>,
+) -> Result<WireResponse, TransportFailure> {
     tokio::time::sleep(LATENCY).await;
-    Ok(answer)
+    answer
 }
 
 fn client_of(config: Config, server: Arc<dyn Scripted>) -> Http {
