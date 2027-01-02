@@ -17,7 +17,7 @@ use crate::domain::ports::Reads;
 pub struct Heading {
     /// The primary action: none for a finished book, whatever was decided.
     pub primary: Primary,
-    /// The number of the chapter a [`Primary::Continue`] opens; `None` when nothing here says it.
+    /// The number of the chapter the button opens; `None` when nothing here says it.
     pub number: Option<f64>,
     /// "N of M read"; `None` when the number of chapters is not known.
     pub read: Option<ReadCount>,
@@ -44,7 +44,9 @@ pub fn heading(
         other => other,
     };
     let number = match &primary {
-        Primary::Continue { chapter, .. } => number_of(evidence, position, chapter),
+        Primary::Start { chapter } | Primary::Continue { chapter, .. } => {
+            number_of(evidence, position, chapter)
+        }
         _ => None,
     };
     Heading {

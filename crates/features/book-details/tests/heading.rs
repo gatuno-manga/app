@@ -169,14 +169,14 @@ fn a_number_nothing_says_is_not_made_up() {
 }
 
 #[test]
-fn a_book_not_started_has_no_number_in_its_button() {
+fn a_book_not_started_names_its_first_chapter() {
     let case = Case {
         listed: vec![chapter(1, 1.0)],
         total: Some(8),
         ..Case::default()
     };
     let found = case.of(start());
-    assert_eq!((found.primary, found.number), (start(), None));
+    assert_eq!((found.primary, found.number), (start(), Some(1.0)));
     assert_eq!(found.read, Some(count(0, 8)));
 }
 

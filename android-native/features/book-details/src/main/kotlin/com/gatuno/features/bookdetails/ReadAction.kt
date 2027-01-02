@@ -22,14 +22,17 @@ internal sealed interface ReadAction {
     ) : ReadAction
 }
 
-/** What the button says. */
+/** What the button says. [number] is the one of the chapter it opens (`BOOK-C22`); null is not known. */
 @Immutable
 internal sealed interface ReadLabel {
-    data object Start : ReadLabel
+    val number: Double?
 
-    /** [number] is the one of the chapter it opens (`BOOK-C22`); null is not known. */
+    data class Start(
+        override val number: Double?,
+    ) : ReadLabel
+
     data class Continue(
-        val number: Double?,
+        override val number: Double?,
     ) : ReadLabel
 }
 
@@ -38,7 +41,7 @@ internal fun readActionOf(details: BookDetailsContent?): ReadAction =
     when (val primary = details?.primary) {
         null -> ReadAction.Pending
         is BookDetailsPrimary.Start ->
-            ReadAction.Read(ReadLabel.Start, Destination.Reader(primary.chapterId, null))
+            ReadAction.Read(ReadLabel.Start(details.primaryNumber), Destination.Reader(primary.chapterId, null))
         is BookDetailsPrimary.Continue ->
             ReadAction.Read(
                 ReadLabel.Continue(details.primaryNumber),

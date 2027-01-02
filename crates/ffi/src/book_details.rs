@@ -1050,7 +1050,7 @@ pub struct BookDetailsContent {
     pub paging: BookDetailsPaging,
     /// The primary action.
     pub primary: BookDetailsPrimary,
-    /// The number of the chapter a continue action opens, when it is known.
+    /// The number of the chapter a start or continue action opens, when it is known.
     pub primary_number: Option<f64>,
     /// How many chapters are read; none when the number of chapters is not known.
     pub read: Option<BookDetailsReadCount>,

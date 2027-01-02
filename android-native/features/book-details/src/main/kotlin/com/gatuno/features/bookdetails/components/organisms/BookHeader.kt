@@ -28,10 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.BookDetailsReadCount
 import com.gatuno.core.ffi.ImageResource
 import com.gatuno.core.ids.BookId
-import com.gatuno.designsystem.book.chapterNumberText
 import com.gatuno.designsystem.book.detailsCover
-import com.gatuno.designsystem.components.atoms.AppButton
-import com.gatuno.designsystem.components.atoms.ButtonLabel
 import com.gatuno.designsystem.components.atoms.ImageCorners
 import com.gatuno.designsystem.components.atoms.ImageStyle
 import com.gatuno.designsystem.components.atoms.SkeletonBlock
@@ -43,15 +40,15 @@ import com.gatuno.designsystem.window.WindowClass
 import com.gatuno.features.bookdetails.BookTexts
 import com.gatuno.features.bookdetails.R
 import com.gatuno.features.bookdetails.ReadAction
-import com.gatuno.features.bookdetails.ReadLabel
 import com.gatuno.features.bookdetails.components.atoms.BookTag
 import com.gatuno.features.bookdetails.components.molecules.QUIET_ALPHA
+import com.gatuno.features.bookdetails.components.molecules.ReadButton
 import com.gatuno.features.bookdetails.components.molecules.ReadCountBar
 import com.gatuno.designsystem.R as DesignR
 
 private val WideCover = ImageStyle.sized(DpSize(160.dp, 240.dp), ImageCorners.Large)
 private val WideButton = 320.dp
-private val ButtonHeight = 48.dp
+private val Skeleton = DpSize(WideButton, 48.dp)
 private val TextSkeletons = listOf(DpSize(220.dp, 32.dp), DpSize(160.dp, 20.dp), DpSize(200.dp, 20.dp))
 
 /** What the header draws. [texts] is null while the book loads; [cover] can be there before. */
@@ -136,7 +133,7 @@ private fun Texts(
             Facts(header.texts)
         }
         val width = if (align == TextAlign.Center) Modifier else Modifier.widthIn(max = WideButton)
-        ReadButton(header.read, events.onRead, width.fillMaxWidth())
+        ReadButton(header.read, events.onRead, Skeleton, width.fillMaxWidth())
         if (header.count != null) ReadCountBar(header.count, width.fillMaxWidth())
     }
 }
@@ -220,28 +217,4 @@ private fun countText(chapters: Int): String =
         stringResource(R.string.book_details_chapters_zero)
     } else {
         pluralStringResource(R.plurals.book_details_chapters, chapters, chapters)
-    }
-
-@Composable
-private fun ReadButton(
-    read: ReadAction,
-    onRead: (ReadAction.Read) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    when (read) {
-        ReadAction.None -> Unit
-        ReadAction.Pending -> SkeletonBlock(WideButton, ButtonHeight, modifier)
-        is ReadAction.Read -> AppButton(ButtonLabel(readText(read.label)), { onRead(read) }, modifier)
-    }
-}
-
-/** A continue button names the chapter it opens, when its number is known (`BOOK-C22`). */
-@Composable
-private fun readText(label: ReadLabel): String =
-    when (label) {
-        ReadLabel.Start -> stringResource(R.string.book_details_books_start_reading)
-        is ReadLabel.Continue ->
-            label.number?.let {
-                stringResource(R.string.book_details_books_continue_chapter, chapterNumberText(it))
-            } ?: stringResource(R.string.book_details_books_continue_reading)
     }

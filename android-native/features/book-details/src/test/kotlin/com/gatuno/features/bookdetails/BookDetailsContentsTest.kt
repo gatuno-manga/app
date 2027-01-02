@@ -43,7 +43,7 @@ class BookDetailsContentsTest {
         ) = readActionOf(details(emptyList(), paging, primary))
 
         assertEquals(
-            ReadAction.Read(ReadLabel.Start, Destination.Reader(chapterId(1), null)),
+            ReadAction.Read(ReadLabel.Start(null), Destination.Reader(chapterId(1), null)),
             read(BookDetailsPrimary.Start(chapterId(1))),
         )
         assertEquals(

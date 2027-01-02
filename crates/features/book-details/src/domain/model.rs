@@ -270,7 +270,7 @@ pub struct Details {
     pub paging: Paging,
     /// The primary action.
     pub primary: Primary,
-    /// The number of the chapter a [`Primary::Continue`] opens, when it is known (`BOOK-C22`).
+    /// The number of the chapter the button opens, when it is known (`BOOK-C22`).
     pub primary_number: Option<f64>,
     /// How many chapters are read; none when the number of chapters is not known.
     pub read: Option<ReadCount>,

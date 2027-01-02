@@ -50,11 +50,20 @@ class BookReadingHeaderTest {
     }
 
     @Test
-    fun `the button names the chapter, in a sentence`() {
+    fun `the button names the chapter and is read as a sentence`() {
         val fixture = show(number = 118.0)
 
-        rule.onNodeWithText("Continue, chapter 118").assertHasClickAction().performClick()
+        words("Continue · Chapter 118").assertExists()
+        said("Continue, chapter 118").assertHasClickAction().performClick()
         assertEquals(listOf<Destination>(Destination.Reader(chapterId(2), null)), fixture.navigator.opened)
+    }
+
+    @Test
+    fun `a book not started names its first chapter`() {
+        show(primary = BookDetailsPrimary.Start(chapterId(1)), number = 1.0)
+
+        words("Start · Chapter 1").assertExists()
+        said("Start, chapter 1").assertHasClickAction()
     }
 
     @Test
@@ -62,7 +71,7 @@ class BookReadingHeaderTest {
         val fixture = show(number = null)
         words("Continue reading").assertExists()
 
-        fixture.state = loaded(details(primary = BookDetailsPrimary.Start(chapterId(1))))
+        fixture.state = content(primary = BookDetailsPrimary.Start(chapterId(1)))
         words("Start reading").assertExists()
         words("Continue reading").assertDoesNotExist()
     }
@@ -103,12 +112,17 @@ class BookReadingHeaderTest {
     fun `in Portuguese the number has a comma and the texts their plurals`() {
         val fixture = show(number = 10.5, read = BookDetailsReadCount(read = 117u, total = 120u))
 
-        words("Continuar, capítulo 10,5").assertExists()
+        words("Continuar · Capítulo 10,5").assertExists()
+        said("Continuar, capítulo 10,5").assertExists()
         words("117 de 120 lidos").assertExists()
         said("117 de 120 capítulos lidos").assertExists()
 
         fixture.state = content(read = BookDetailsReadCount(read = 0u, total = 1u))
         words("0 de 1 lido").assertExists()
         said("0 de 1 capítulo lido").assertExists()
+
+        fixture.state = content(primary = BookDetailsPrimary.Start(chapterId(1)), number = 1.0)
+        words("Começar · Capítulo 1").assertExists()
+        said("Começar, capítulo 1").assertExists()
     }
 }

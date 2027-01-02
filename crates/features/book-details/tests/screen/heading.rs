@@ -28,7 +28,7 @@ fn a_book_not_started_says_none_of_its_chapters_is_read() {
     run(async {
         let rig = rig().await;
         let details = loaded(&rig.details.open(akira())).await;
-        same(header(&details), (None, Some((0, 3))));
+        same(header(&details), (Some(1.0), Some((0, 3))));
     });
 }
 
@@ -104,7 +104,7 @@ fn a_pull_moves_the_header_of_an_open_screen() {
     run(async {
         let rig = rig_signed_in().await;
         let screen = rig.details.open(akira());
-        details_where(&screen, says(None, (0, 3))).await;
+        details_where(&screen, says(Some(1.0), (0, 3))).await;
         pulls(&rig, 2).await;
         details_where(&screen, says(Some(2.0), (0, 3))).await;
     });
