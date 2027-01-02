@@ -1864,6 +1864,15 @@ unknown chapter and a failure of the database look alike. A mark that failed is
 kept and sent with the next run. After 5 answers that refused it, it stays on
 the device and is not sent any more.
 
+The chapter list of a book says `read` per chapter to a signed-in user, and
+`content` keeps it with the chapter row (#950). A chapter shows as read when its
+progress says so, when this device has a mark of it, or when the last list that
+said anything said so. A mark that waits to be sent wins over the list. A mark
+that was sent gives way to it: when the book page asked for a list after the
+mark was sent and the list says "unread", the mark is removed. A list asked for
+before, a saved one, and one without `read` (a guest's) remove nothing. So a push
+only sets the mark to synced, and needs no order of its own with the lists.
+
 **When a run starts** (#568).
 
 - A save starts one 10 s after the last change of a page, and reading on
