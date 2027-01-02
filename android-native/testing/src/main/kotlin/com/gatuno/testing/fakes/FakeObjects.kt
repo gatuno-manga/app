@@ -16,6 +16,8 @@ import com.gatuno.core.ffi.Home
 import com.gatuno.core.ffi.Http
 import com.gatuno.core.ffi.Images
 import com.gatuno.core.ffi.LibraryShelf
+import com.gatuno.core.ffi.LockChoices
+import com.gatuno.core.ffi.LockChoicesListener
 import com.gatuno.core.ffi.Logging
 import com.gatuno.core.ffi.NoHandle
 import com.gatuno.core.ffi.Preferences
@@ -41,8 +43,13 @@ open class FakeAccount : Account(NoHandle)
 /** A [App] with no Rust object behind it. */
 open class FakeApp : App(NoHandle)
 
-/** A [AppLock] with no Rust object behind it. */
-open class FakeAppLock : AppLock(NoHandle)
+/** A [AppLock] with no Rust object behind it; no choice of it went back to its default. */
+open class FakeAppLock : AppLock(NoHandle) {
+    override fun subscribeChoices(listener: LockChoicesListener): Subscription {
+        listener.value(LockChoices.KEPT)
+        return FakeSubscription()
+    }
+}
 
 /** A [Authentication] with no Rust object behind it. */
 open class FakeAuthentication : Authentication(NoHandle)

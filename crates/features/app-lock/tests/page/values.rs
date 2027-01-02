@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use gatuno_app_lock::domain::{Change, ChangeError, DeviceCredential, Grace};
+use gatuno_app_lock::domain::{Change, ChangeError, DeviceCredential, Grace, LockChoices, State};
 use gatuno_device::{CredentialFallback, PromptOutcome};
-use gatuno_preferences::{LockState, LockValues, ProtectedRead, open};
+use gatuno_preferences::{LockState, LockValues, ProtectedRead, Watch, open};
 use gatuno_session::{Owner, Secret, SecretId, SecretName, SecretStore as _};
 
 use super::rig::{BIOMETRIC_ONLY, LOCK_OFF, LOCK_ON, LOCKED, OPEN, Rig, run};
@@ -298,5 +298,51 @@ fn a_new_process_reads_the_same_values() {
         let path = rig.directory.path().join("settings.json");
         let again = Arc::new(open(path, rig.secrets.clone()));
         assert_eq!(again.lock().get(), rig.values());
+    });
+}
+
+/// Waits until nothing is to be told.
+async fn kept(mut notice: Watch<LockChoices>) {
+    while notice.current() == LockChoices::Replaced {
+        notice.changed().await.expect("the settings are there");
+    }
+}
+
+/// The lock of the page turned off with the key gone writes the other values at their defaults.
+#[test]
+fn a_page_says_that_the_choices_went_back_and_only_until_it_was_seen() {
+    run(async {
+        let rig = Rig::with(BIOMETRIC_ONLY);
+        let (page, other) = (rig.lock.open_page(), rig.lock.open_page());
+        let notice = rig.lock.choices();
+        assert_eq!(page.state().choices, LockChoices::Kept);
+        page.told_choices();
+        rig.secrets.invalidate(Owner::Preferences);
+        rig.settings.refresh_lock();
+        rig.port.answer(PromptOutcome::Success);
+        page.change(Change::Lock(LOCK_OFF)).await.expect("off");
+        assert_eq!(page.state().choices, LockChoices::Replaced);
+        assert_eq!(other.state().choices, LockChoices::Replaced);
+        assert_eq!(notice.current(), LockChoices::Replaced);
+
+        page.told_choices();
+        kept(notice.clone()).await;
+        // The page that showed it goes on showing it; no other page does.
+        assert_eq!(page.state().choices, LockChoices::Replaced);
+        assert_eq!(other.state().choices, LockChoices::Kept);
+        assert_eq!(rig.lock.open_page().state().choices, LockChoices::Kept);
+    });
+}
+
+#[test]
+fn an_open_page_follows_the_choices_that_went_back() {
+    run(async {
+        let rig = Rig::with(BIOMETRIC_ONLY);
+        let page = rig.lock.open_page();
+        let mut states = page.watch();
+        rig.secrets.invalidate(Owner::Preferences);
+        rig.settings.recover(LOCKED).expect("written");
+        let replaced = |state: &State| state.choices == LockChoices::Replaced;
+        states.wait_for(replaced).await.expect("the page is alive");
     });
 }

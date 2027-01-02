@@ -130,6 +130,8 @@ internal class WatchedApp(
     val signedIns = mutableListOf<ReturnTarget?>()
     private val globalListeners = mutableListOf<GlobalStateListener>()
     var globalCurrent: GlobalState = GLOBAL
+    var lockEnabled = LockEnabled.ENABLED
+    private val enabledListeners = mutableListOf<LockEnabledListener>()
     var popFallbackReads = 0
         private set
     var signInClosedCalls = 0
@@ -156,10 +158,16 @@ internal class WatchedApp(
         return FakeSubscription()
     }
 
-    /** The lock streams of the shell: on, and open or locked as the cover of [current] says. */
+    /** The lock streams of the shell: [lockEnabled], and open or locked as the cover of [current] says. */
     override fun subscribeLockEnabled(listener: LockEnabledListener): Subscription {
-        listener.value(LockEnabled.ENABLED)
+        enabledListeners += listener
+        listener.value(lockEnabled)
         return FakeSubscription()
+    }
+
+    fun tellLockEnabled(next: LockEnabled) {
+        lockEnabled = next
+        enabledListeners.forEach { it.value(next) }
     }
 
     override fun subscribeLockStatus(listener: LockStatusListener): Subscription {

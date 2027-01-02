@@ -21,6 +21,9 @@
 //!   shows, for the same user, with no time in the background since the tap.
 //! - A change writes one value, so a failed write leaves the lock as it was. The one that turns
 //!   the lock off also starts over when the key of the values is gone.
+//! - When the values were lost, or the reset of the cover wrote them, a choice can be back at
+//!   its default. [`AppLock::choices`] says so, to the notice after the unlock and to the page,
+//!   until a page says it was shown ([`Page::told_choices`]).
 //! - What is logged of a change is the type of a failure, never a value.
 //!
 //! Other features never depend on this crate; `gatuno-ffi` wires it.
@@ -32,7 +35,7 @@ pub mod domain;
 use std::sync::Arc;
 
 use gatuno_device::Device;
-use gatuno_preferences::Settings;
+use gatuno_preferences::{LockChoices, Settings, Watch};
 use gatuno_session::Session;
 use tokio::runtime::Handle;
 
@@ -80,5 +83,12 @@ impl AppLock {
     #[must_use]
     pub fn open_page(&self) -> Page {
         Page::open(Arc::clone(&self.desk), &self.runtime)
+    }
+
+    /// Whether a choice went back to its default and the person was not told yet, watchable. It
+    /// reads memory only.
+    #[must_use]
+    pub fn choices(&self) -> Watch<LockChoices> {
+        self.desk.choices()
     }
 }

@@ -7,15 +7,12 @@ use super::document::Document;
 use super::setting::Setting;
 use super::watch::Watch;
 use crate::domain::{
-    BookType, DeviceCredential, DownloadNetwork, DownloadRules, DyslexiaPreset, FileState,
-    FontFamily, Italics, LockMode, LockSnapshot, LockValues, PreferencesError, ProtectedFailure,
-    ProtectedKey, ProtectedRead, ProtectedValues, ReaderNumber, ReaderStyle, ReaderTheme,
-    ReaderValues, ReadingRuler, Replacing, SensitiveContent, SettingsText, SettingsTextError,
-    StepDirection, TextAlignment, Theme,
+    BookType, DEFAULT_GRACE_SECONDS, DeviceCredential, DownloadNetwork, DownloadRules,
+    DyslexiaPreset, FileState, FontFamily, Italics, LockChoices, LockMode, LockSnapshot,
+    LockValues, MarkError, PreferencesError, ProtectedFailure, ProtectedKey, ProtectedRead,
+    ProtectedValues, ReaderNumber, ReaderStyle, ReaderTheme, ReaderValues, ReadingRuler, Replacing,
+    SensitiveContent, SettingsText, SettingsTextError, StepDirection, TextAlignment, Theme,
 };
-
-/// The grace period when none is stored, in whole seconds.
-const DEFAULT_GRACE_SECONDS: u32 = 60;
 
 /// What a write must do before it replaces the file.
 #[derive(Debug)]
@@ -108,6 +105,7 @@ pub struct Settings {
     downloads: Setting<DownloadRules>,
     reader: Setting<ReaderValues>,
     lock: Setting<LockSnapshot>,
+    lock_choices: Setting<LockChoices>,
     /// Held from a write or a read of the protected values to the publishing of what was read, so
     /// a read that began before a write never publishes the old values over the new ones.
     protected_turn: Mutex<()>,
@@ -129,6 +127,7 @@ impl Settings {
             downloads: Setting::new(store.document.download_rules()),
             reader: Setting::new(store.document.reader()),
             lock: Setting::new(lock),
+            lock_choices: Setting::new(read_choices(protected.as_ref())),
             protected_turn: Mutex::new(()),
             document: Mutex::new(store),
             file,
@@ -185,6 +184,29 @@ impl Settings {
     #[must_use]
     pub const fn lock(&self) -> &Setting<LockSnapshot> {
         &self.lock
+    }
+
+    /// Whether the person is still to be told that a choice of the lock went back to its
+    /// default. Only recover sets it.
+    #[must_use]
+    pub const fn lock_choices(&self) -> &Setting<LockChoices> {
+        &self.lock_choices
+    }
+
+    /// The person was told. It writes the disk: not for the main thread.
+    ///
+    /// # Errors
+    /// [`PreferencesError`] when it still counts as not told.
+    pub fn told_lock_choices(&self) -> Result<(), PreferencesError> {
+        let _turn = self.take_protected_turn();
+        self.protected.forget_replaced()?;
+        self.publish_choices();
+        Ok(())
+    }
+
+    fn publish_choices(&self) {
+        self.lock_choices
+            .publish(read_choices(self.protected.as_ref()));
     }
 
     /// Stores the theme.
@@ -419,11 +441,14 @@ impl Settings {
     pub(super) fn recover_in_turn(&self, values: LockValues) -> Result<(), PreferencesError> {
         let written = self.replace_all(values);
         self.publish_lock();
-        written
+        // Only a replacement that ended is told: until then the app stays locked.
+        written.inspect(|()| self.publish_choices())
     }
 
     fn replace_all(&self, values: LockValues) -> Result<(), PreferencesError> {
         let repeated = self.protected.replacing() == Replacing::Begun;
+        // Kept before a value is touched: whoever reads a default later cannot know it was one.
+        keep_if_replaced(self.protected.as_ref(), values)?;
         self.protected.begin_replacing()?;
         match (self.write_all(values), repeated, values.mode) {
             (Ok(()), ..) => Ok(()),
@@ -525,6 +550,21 @@ fn read_lock(protected: &dyn ProtectedValues) -> LockSnapshot {
     match protected.replacing() {
         Replacing::Whole => stored,
         Replacing::Begun => stored.while_replacing(),
+    }
+}
+
+fn keep_if_replaced(protected: &dyn ProtectedValues, new: LockValues) -> Result<(), MarkError> {
+    if read_lock(protected).replaces_a_choice(&new) {
+        protected.keep_replaced()?;
+    }
+    Ok(())
+}
+
+fn read_choices(protected: &dyn ProtectedValues) -> LockChoices {
+    if protected.replaced_untold() {
+        LockChoices::Replaced
+    } else {
+        LockChoices::Kept
     }
 }
 

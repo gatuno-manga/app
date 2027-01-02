@@ -136,7 +136,7 @@ private fun TabsScreen(
 ) {
     val banner = if (offline) BannerVisibility.Visible else BannerVisibility.Hidden
     val tabs = AppNavState(deps.table.tabs().map { tabOf(it) }, shell.stacks.selected.intValue)
-    val area = remember(shell, graphs) { movableContentOf { TabArea(shell, graphs) } }
+    val area = remember(deps, shell) { movableContentOf { foot: WindowInsets -> TabArea(deps, shell, graphs, foot) } }
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (maxWidth >= GatunoSizes.breakpointMedium) {
             Row(Modifier.fillMaxSize()) {
@@ -147,13 +147,13 @@ private fun TabsScreen(
                     val top = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End)
                     OfflineBanner(banner, if (offline) Modifier.windowInsetsPadding(top) else Modifier)
                     Box(Modifier.weight(1f).then(if (offline) Modifier.consumeWindowInsets(top) else Modifier)) {
-                        area()
+                        area(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                     }
                 }
             }
         } else {
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).tabContent()) { area() }
+                Box(Modifier.weight(1f).tabContent()) { area(WindowInsets(0)) }
                 OfflineBanner(banner)
                 AppBottomNavigationBar(tabs, shell::selectTab)
             }
@@ -161,11 +161,16 @@ private fun TabsScreen(
     }
 }
 
-/** Every tab's host stays composed, so its stack and the state of its screens stay alive (`HOME-C14`). */
+/**
+ * Every tab's host stays composed, so its stack and the state of its screens stay alive (`HOME-C14`).
+ * What is said over whichever tab is shown keeps clear of [foot].
+ */
 @Composable
 private fun TabArea(
+    deps: ShellDeps,
     shell: ShellController,
     graphs: TabGraphs,
+    foot: WindowInsets,
 ) {
     Box(Modifier.fillMaxSize()) {
         shell.stacks.tabs.forEachIndexed { index, controller ->
@@ -181,6 +186,7 @@ private fun TabArea(
                 }
             }
         }
+        TabNotice(deps, foot)
     }
 }
 
