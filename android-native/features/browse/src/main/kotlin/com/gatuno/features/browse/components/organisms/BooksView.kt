@@ -4,17 +4,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.gatuno.designsystem.components.ShellIcons
+import com.gatuno.designsystem.components.atoms.AppOutlinedButton
 import com.gatuno.designsystem.components.atoms.ButtonLabel
 import com.gatuno.designsystem.components.atoms.ButtonState
-import com.gatuno.designsystem.components.molecules.EmptyAction
 import com.gatuno.designsystem.components.molecules.ErrorView
+import com.gatuno.designsystem.components.molecules.MessageView
 import com.gatuno.designsystem.components.molecules.OfflineEmptyView
 import com.gatuno.features.browse.BooksBody
 import com.gatuno.features.browse.BooksCommand
 import com.gatuno.features.browse.R
 import com.gatuno.features.browse.Waiting
 import com.gatuno.features.browse.components.BrowseIcons
-import com.gatuno.features.browse.components.molecules.BooksMessage
 
 /** The view that stands in place of the books and says why there are none. */
 @Composable
@@ -26,9 +26,9 @@ internal fun BooksView(
     val retry = { onCommand(BooksCommand.Retry) }
     when (body) {
         BooksBody.NoBooks ->
-            BooksMessage(ShellIcons.Browse, stringResource(R.string.browse_books_no_books_found), modifier)
+            MessageView(ShellIcons.Browse, stringResource(R.string.browse_books_no_books_found), modifier)
         BooksBody.NoMatch ->
-            BooksMessage(BrowseIcons.Search, stringResource(R.string.browse_books_no_books_found), modifier)
+            MessageView(BrowseIcons.Search, stringResource(R.string.browse_books_no_books_found), modifier)
         is BooksBody.NoSavedMatch -> NoSavedMatch(body.waiting.button, onCommand, modifier)
         is BooksBody.NothingSaved -> OfflineEmptyView(retry, modifier, body.waiting.button)
         BooksBody.OnlyHidden -> OnlyHidden(onCommand, modifier)
@@ -49,11 +49,11 @@ private fun NoSavedMatch(
     modifier: Modifier = Modifier,
 ) {
     val refresh = ButtonLabel(stringResource(R.string.browse_books_refresh))
-    BooksMessage(
+    MessageView(
         icon = BrowseIcons.Search,
         text = stringResource(R.string.browse_books_offline_no_match),
         modifier = modifier,
-        action = EmptyAction(refresh, { onCommand(BooksCommand.Refresh) }, button),
+        action = { AppOutlinedButton(refresh, { onCommand(BooksCommand.Refresh) }, state = button) },
     )
 }
 
@@ -62,14 +62,13 @@ private fun OnlyHidden(
     onCommand: (BooksCommand) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BooksMessage(
+    MessageView(
         icon = ShellIcons.Browse,
         text = stringResource(R.string.browse_books_only_hidden),
         modifier = modifier,
-        action =
-            EmptyAction(
-                ButtonLabel(stringResource(R.string.browse_books_load_more)),
-                { onCommand(BooksCommand.More) },
-            ),
+        action = {
+            val more = ButtonLabel(stringResource(R.string.browse_books_load_more))
+            AppOutlinedButton(more, { onCommand(BooksCommand.More) })
+        },
     )
 }

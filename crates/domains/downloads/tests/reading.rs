@@ -8,8 +8,8 @@ pub mod common;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use gatuno_content::TextFormat;
 use gatuno_content::{Chapter, ChapterContent, ChapterKind, DocumentFormat, Manifest, PageImage};
+use gatuno_content::{ServerRead, TextFormat};
 use gatuno_core::ChapterId;
 use gatuno_downloads::{
     Availability, ByteCount, Damage, Downloaded, DownloadedFile, Downloads, Event, Opened, Reading,
@@ -40,6 +40,7 @@ impl Shelf {
                 kind: ChapterKind::Image,
                 status: None,
                 neighbours: None,
+                server_read: ServerRead::Unknown,
             },
             content,
         };

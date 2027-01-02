@@ -77,6 +77,14 @@ pub trait ProgressStore: Send + Sync + fmt::Debug {
     /// [`ProgressError`] when the store failed.
     fn read_marks(&self, user: &UserKey, book: &BookId) -> Result<Vec<ReadMark>, ProgressError>;
 
+    /// Removes those of `marks` that the store holds as they are given and that the server has: a
+    /// mark made again meanwhile stays. How many were removed. The check of the scope and the
+    /// writes are one transaction.
+    ///
+    /// # Errors
+    /// As [`ProgressStore::mark_read`].
+    fn drop_sent_marks(&self, scope: &Scope, marks: &[ReadMark]) -> Result<usize, WriteError>;
+
     /// The progress rows waiting to be sent. A guest's rows are never queued: the list is empty.
     ///
     /// # Errors

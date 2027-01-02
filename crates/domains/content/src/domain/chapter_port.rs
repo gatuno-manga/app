@@ -17,7 +17,8 @@ pub trait ChapterRepository: Send + Sync + fmt::Debug {
     /// list was never opened. The cached list is what the device saw, possibly one page or one
     /// language of it, so its absent `next_cursor` is not the end of the book. Nothing is
     /// cached when the book is not. A chapter the server scrapes again stays ready when this
-    /// device has its content.
+    /// device has its content, and a chapter the answer does not say the read mark of stays read
+    /// when an earlier list said so.
     fn list<'port>(
         &'port self,
         query: &'port ChapterQuery,
