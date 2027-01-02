@@ -213,3 +213,20 @@ fn a_load_that_brings_the_same_books_asks_for_the_readings_again() {
         .await;
     });
 }
+
+#[test]
+fn continue_reading_says_the_reading_while_the_lists_still_load() {
+    run(async {
+        let (ports, controls) = scripted(Origin::Server, Some(ADA));
+        controls.marks.keep(&user_key(ADA), (1, 4.0));
+        let screen = open(&ports);
+
+        controls.recents.add_permits(1);
+
+        until(&screen, |state| {
+            reading(state, 1) == Some(chapter_of_twelve(4.0))
+        })
+        .await;
+        assert!(screen.state().latest_updates.books.is_empty());
+    });
+}
