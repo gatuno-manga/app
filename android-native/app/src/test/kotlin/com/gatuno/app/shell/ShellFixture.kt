@@ -41,6 +41,10 @@ import com.gatuno.core.ffi.GlobalState
 import com.gatuno.core.ffi.GlobalStateListener
 import com.gatuno.core.ffi.Guard
 import com.gatuno.core.ffi.LaunchIntent
+import com.gatuno.core.ffi.LockEnabled
+import com.gatuno.core.ffi.LockEnabledListener
+import com.gatuno.core.ffi.LockStatus
+import com.gatuno.core.ffi.LockStatusListener
 import com.gatuno.core.ffi.Mounting
 import com.gatuno.core.ffi.NavigationListener
 import com.gatuno.core.ffi.NavigationState
@@ -134,6 +138,17 @@ internal class WatchedApp(
     override fun subscribeGlobalState(listener: GlobalStateListener): Subscription {
         globalListeners += listener
         listener.value(globalCurrent)
+        return FakeSubscription()
+    }
+
+    /** The lock streams of the shell: on, and open or locked as the cover of [current] says. */
+    override fun subscribeLockEnabled(listener: LockEnabledListener): Subscription {
+        listener.value(LockEnabled.ENABLED)
+        return FakeSubscription()
+    }
+
+    override fun subscribeLockStatus(listener: LockStatusListener): Subscription {
+        listener.value(if (current.cover == Cover.LOCKED) LockStatus.LOCKED else LockStatus.UNLOCKED)
         return FakeSubscription()
     }
 

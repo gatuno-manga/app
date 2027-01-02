@@ -1,16 +1,12 @@
 package com.gatuno.app.shell
 
 import android.view.View
-import android.view.ViewGroup
 import android.view.inspector.WindowInspector
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.node.RootForTest
-import androidx.compose.ui.semantics.SemanticsNode
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
-import androidx.core.view.children
+import androidx.compose.ui.window.Dialog
 import com.gatuno.core.device.ElapsedRealtime
 import com.gatuno.core.ffi.AppState
 import com.gatuno.core.ffi.Cover
@@ -18,6 +14,8 @@ import com.gatuno.core.ffi.CoverBasis
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.Lifecycle
 import com.gatuno.core.stream.navigationState
+import com.gatuno.featureapi.window.activity
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -26,6 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.android.controller.ActivityController
+import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 import java.util.concurrent.TimeUnit
 
@@ -34,9 +33,10 @@ import java.util.concurrent.TimeUnit
  * answers a return only when the test says so.
  */
 @RunWith(RobolectricTestRunner::class)
+@Config(instrumentedPackages = [OWN_SANDBOX])
 internal class ReturnGateTest {
     private val fixture = ShellFixture()
-    private val covers = ShellCovers(locked = { Text(COVER) })
+    private var covers = ShellCovers(locked = { Text(COVER) })
     private var now = at(1, AppState.FOREGROUND)
     private var controller = started()
     private lateinit var gate: ReturnGate
@@ -53,11 +53,18 @@ internal class ReturnGateTest {
 
     private fun basis(of: Lifecycle = now) = CoverBasis.AsOf(of)
 
+    /** Compose has one frame dispatcher for the process: a frame still asked for would stop those of the next test. */
+    @After
+    fun leaveNoFrame() {
+        controller.close()
+        ShadowLooper.idleMainLooper()
+    }
+
     private fun settle() {
         val main = ShadowLooper.shadowMainLooper()
         while (!main.isIdle) {
             main.runOneTask()
-            frames.add(shown())
+            frames.add(shownTexts())
         }
         main.idle()
     }
@@ -99,32 +106,15 @@ internal class ReturnGateTest {
         settle()
     }
 
-    private fun texts(node: SemanticsNode): List<String> =
-        node.config
-            .getOrNull(SemanticsProperties.Text)
-            .orEmpty()
-            .map { it.text } + node.children.flatMap(::texts)
-
-    private fun texts(view: View): List<String> =
-        when {
-            view.visibility != View.VISIBLE -> emptyList()
-            view is RootForTest -> texts(view.semanticsOwner.unmergedRootSemanticsNode)
-            view is ViewGroup -> view.children.flatMap(::texts).toList()
-            else -> emptyList()
-        }
-
-    /** The texts of every window of the process that is on the screen. */
-    private fun shown(): List<String> = WindowInspector.getGlobalWindowViews().flatMap(::texts)
-
     private fun openDialog() {
         // A menu asks for a frame all the time, so the main looper would never be idle.
         fixture.screens.dialog = true
         settle()
-        assertTrue(DIALOG in shown())
+        assertTrue(DIALOG in shownTexts())
     }
 
     private fun assertNothingOfTheApp() {
-        assertEquals(emptyList<String>(), shown())
+        assertEquals(emptyList<String>(), shownTexts())
         assertEquals("something was on the screen", emptySet<String>(), frames.flatten().toSet())
         val focusable = WindowInspector.getGlobalWindowViews().filter { it.findFocus() is RootForTest }
         assertEquals(emptyList<View>(), focusable)
@@ -141,8 +131,8 @@ internal class ReturnGateTest {
 
         tell(Cover.CLEAR)
 
-        assertTrue(SCREEN in shown())
-        assertTrue("the dialog is back", DIALOG in shown())
+        assertTrue(SCREEN in shownTexts())
+        assertTrue("the dialog is back", DIALOG in shownTexts())
         assertEquals("nothing was composed anew", composed, fixture.screens.entered)
     }
 
@@ -156,7 +146,7 @@ internal class ReturnGateTest {
 
         tell(Cover.LOCKED)
 
-        assertEquals(listOf(COVER), shown())
+        assertEquals(listOf(COVER), shownTexts())
         assertEquals("the app was on the screen", setOf(COVER), frames.flatten().toSet())
     }
 
@@ -170,7 +160,7 @@ internal class ReturnGateTest {
         controller.resume()
         settle()
 
-        assertEquals(listOf(COVER), shown())
+        assertEquals(listOf(COVER), shownTexts())
         assertEquals(setOf(COVER), frames.flatten().toSet())
     }
 
@@ -182,13 +172,13 @@ internal class ReturnGateTest {
         comeBack()
         ShadowLooper.idleMainLooper(ANSWER_MS, TimeUnit.MILLISECONDS)
         settle()
-        assertEquals(listOf(COVER), shown())
+        assertEquals(listOf(COVER), shownTexts())
         assertFalse(gate.clear)
 
         tell(Cover.CLEAR)
 
-        assertTrue(SCREEN in shown())
-        assertFalse(COVER in shown())
+        assertTrue(SCREEN in shownTexts())
+        assertFalse(COVER in shownTexts())
         assertTrue(gate.clear)
         assertFalse("the app showed first", frames.first { it.isNotEmpty() }.contains(SCREEN))
     }
@@ -209,7 +199,7 @@ internal class ReturnGateTest {
         assertNothingOfTheApp()
 
         tell(Cover.CLEAR)
-        assertTrue(DIALOG in shown())
+        assertTrue(DIALOG in shownTexts())
     }
 
     @Test
@@ -221,11 +211,11 @@ internal class ReturnGateTest {
         now = at(BACK, AppState.FOREGROUND)
         controller = started()
         show()
-        assertEquals(emptyList<String>(), shown())
+        assertEquals(emptyList<String>(), shownTexts())
         assertEquals(emptyList<String>(), fixture.screens.composed)
 
         tell(Cover.LOCKED)
-        assertEquals(listOf(COVER), shown())
+        assertEquals(listOf(COVER), shownTexts())
         assertEquals(emptyList<String>(), fixture.screens.composed)
     }
 
@@ -239,9 +229,75 @@ internal class ReturnGateTest {
         assertNothingOfTheApp()
 
         tell(Cover.LOCKED)
-        assertEquals(listOf(COVER), shown())
+        assertEquals(listOf(COVER), shownTexts())
         tell(Cover.CLEAR)
-        assertTrue(DIALOG in shown())
+        assertTrue(DIALOG in shownTexts())
+    }
+
+    private class Visit(
+        cover: Cover,
+    ) {
+        val fixture = ShellFixture()
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+
+        init {
+            val first = Lifecycle(AppState.FOREGROUND, ElapsedRealtime(1uL))
+            fixture.app.current = NAV.copy(cover = cover, coverBasis = CoverBasis.AsOf(first))
+            // The app never leaves the foreground: one Activity or the other is always started.
+            val gate = ReturnGate(controller.get()) { first }
+            fixture.gate = gate
+            gate.setContent {
+                LaunchedEffect(gate) { gate.follow(fixture.core.app().navigationState()) }
+                fixture.Shell(ShellFixture.COMPACT)
+            }
+            fixture.screens.dialog = true
+        }
+
+        val content: View = controller.get().findViewById(android.R.id.content)
+
+        /** Its content and its dialog are on the screen. */
+        val shown get() = content.visibility == View.VISIBLE && dialogs.all { it.visibility == View.VISIBLE }
+
+        private val dialogs
+            get() =
+                WindowInspector
+                    .getGlobalWindowViews()
+                    .filter { it.context.activity() === controller.get() }
+                    .also { check(it.isNotEmpty()) { "no dialog is open" } }
+    }
+
+    @Test
+    fun an_activity_that_stops_hides_nothing_of_another_one() {
+        val (older, newer) = Visit(Cover.CLEAR) to Visit(Cover.CLEAR)
+        settle()
+        assertTrue(older.shown && newer.shown)
+
+        for ((leaves, stays) in listOf(older to newer, newer to older)) {
+            leaves.controller.pause().stop()
+            settle()
+            assertFalse(leaves.shown)
+            assertTrue("the other one was hidden", stays.shown)
+
+            leaves.controller
+                .restart()
+                .start()
+                .resume()
+            settle()
+            assertTrue(leaves.shown && stays.shown)
+        }
+    }
+
+    @Test
+    fun a_dialog_of_the_cover_is_back_after_a_return_that_is_still_locked() {
+        covers = ShellCovers(locked = { Dialog(onDismissRequest = {}) { Text(QUESTION) } })
+        open(Cover.LOCKED)
+        assertEquals(listOf(QUESTION), shownTexts())
+        leave()
+        comeBack()
+        assertNothingOfTheApp()
+
+        tell(Cover.LOCKED)
+        assertEquals(listOf(QUESTION), shownTexts())
     }
 
     @Test
@@ -250,13 +306,13 @@ internal class ReturnGateTest {
         show()
         openDialog()
         controller.pause().stop()
-        assertTrue(SCREEN in shown())
+        assertTrue(SCREEN in shownTexts())
         now = at(BACK, AppState.FOREGROUND)
         controller.restart().start().resume()
         settle()
 
-        assertTrue(SCREEN in shown())
-        assertTrue(DIALOG in shown())
+        assertTrue(SCREEN in shownTexts())
+        assertTrue(DIALOG in shownTexts())
     }
 
     @Test
@@ -267,14 +323,15 @@ internal class ReturnGateTest {
         tell(Cover.LOCKED)
         fixture.shell.open(Destination.BookDetails(BOOK))
         settle()
-        assertEquals(listOf(COVER), shown())
+        assertEquals(listOf(COVER), shownTexts())
 
         tell(Cover.CLEAR)
-        assertTrue("screen BookDetails 0" in shown())
+        assertTrue("screen BookDetails 0" in shownTexts())
     }
 
     private companion object {
         const val COVER = "lock cover"
+        const val QUESTION = "question of the cover"
         const val SCREEN = "screen Home"
         const val DIALOG = "dialog Home"
         const val LEFT = 1_000

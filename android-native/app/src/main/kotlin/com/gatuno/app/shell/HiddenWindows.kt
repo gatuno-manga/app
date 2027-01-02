@@ -4,10 +4,12 @@ import android.app.Activity
 import android.view.View
 import android.view.inspector.WindowInspector
 import androidx.annotation.MainThread
+import com.gatuno.featureapi.window.activity
 
 /**
- * What the app has on the screen, taken off it for a while: the content of [activity] and every other
- * window of the process, which are the dialogs, sheets and menus over it. A view that is not visible is
+ * What [activity] has on the screen, taken off it for a while: its content and the windows it opened,
+ * which are the dialogs, sheets and menus over it. Those of another Activity of the process stay as they
+ * are: the two stop and start at different times. A view that is not visible is
  * not drawn, takes no touch and no focus, and is not told to a screen reader.
  */
 @MainThread
@@ -18,8 +20,8 @@ internal class HiddenWindows(
 
     fun hide() {
         val content: View = activity.findViewById(android.R.id.content)
-        val others = WindowInspector.getGlobalWindowViews() - activity.window.decorView
-        val now = (others + content).filter { it.visibility == View.VISIBLE }
+        val others = WindowInspector.getGlobalWindowViews().filter { it.context.activity() === activity }
+        val now = (others - activity.window.decorView + content).filter { it.visibility == View.VISIBLE }
         now.forEach { it.visibility = View.INVISIBLE }
         hidden = hidden + now
     }

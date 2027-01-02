@@ -70,6 +70,9 @@ internal class ReturnGate(
     private var stage = Stage.Shown
     private var waiting: Job? = null
 
+    /** What was on the screen when it was hidden: the app, or the lock cover. */
+    private var clearBefore = false
+
     init {
         activity.lifecycle.addObserver(Visits())
     }
@@ -99,7 +102,8 @@ internal class ReturnGate(
     private fun applied() {
         if (stage != Stage.Opening) return
         stage = Stage.Shown
-        if (clear) windows.showAll() else windows.showContent()
+        // What was open over the cover is not open over the app, and the other way round.
+        if (clear == clearBefore) windows.showAll() else windows.showContent()
     }
 
     private fun look() {
@@ -154,6 +158,7 @@ internal class ReturnGate(
             stopWaiting()
             val basis = navigation?.coverBasis
             if (basis == null || basis == CoverBasis.LockOff) return
+            if (stage == Stage.Shown) clearBefore = clear
             stage = Stage.Held
             frames.hold()
             windows.hide()
