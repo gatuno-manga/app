@@ -199,6 +199,7 @@ private fun ReaderThemed(
     val colors =
         base.copy(
             primary = palette.accent,
+            onPrimary = palette.onAccent,
             background = palette.background,
             surface = palette.surface,
             onBackground = palette.text,
