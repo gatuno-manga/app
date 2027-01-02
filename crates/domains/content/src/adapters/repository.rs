@@ -88,7 +88,9 @@ impl ServerBooks {
             ),
         )
         .await;
-        loaded(read)
+        let mut answer = loaded(read)?;
+        answer.value = self.cache.with_stored_cover(&scope, answer.value);
+        Ok(answer)
     }
 }
 

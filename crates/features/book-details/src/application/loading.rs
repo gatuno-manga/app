@@ -196,20 +196,35 @@ fn is_of_server(shared: &Shared) -> bool {
 }
 
 async fn page(shared: &Shared, generation: u64, (cursor, ask): (Option<String>, Ask)) {
+    let mut wanted = Some(cursor);
+    while let Some(cursor) = wanted {
+        wanted = one_page(shared, generation, (cursor, ask)).await.map(Some);
+    }
+}
+
+/// Loads a page into the list. The cursor of the page to load at once, when this one brought no
+/// chapter that is not listed.
+async fn one_page(
+    shared: &Shared,
+    generation: u64,
+    (cursor, ask): (Option<String>, Ask),
+) -> Option<String> {
     let continues = cursor.is_some() && is_of_server(shared);
     let query = shared.query(cursor);
     let ask = if continues { Ask::ServerOnly } else { ask };
     let loaded = shared.ports.library.chapters(&query, ask).await;
-    let Some(mut inner) = current(shared, generation) else {
-        return;
-    };
+    let mut inner = current(shared, generation)?;
     let _learned = loaded
         .as_ref()
         .ok()
         .and_then(|found| learn_page(&mut inner.data, &query, found));
-    inner.data.list.append(loaded);
+    let list = &mut inner.data.list;
+    let held = list.chapters.len();
+    list.append(loaded);
+    let next = list.beyond_repeats(held, query.cursor.as_deref());
     drop(inner);
     shared.changed.notify_one();
+    next
 }
 
 /// Learns from a page of the list the server answered: the status of its chapters and, from the
