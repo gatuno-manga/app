@@ -1,6 +1,7 @@
 package com.gatuno.features.bookdetails
 
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
@@ -22,6 +23,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.BookDetailsFailure
 import com.gatuno.core.ffi.BookDetailsOpenable
@@ -390,5 +392,56 @@ class BookDetailsScreenTest {
 
         rule.onNode(hasContentDescription(text(DesignR.string.common_loading))).assertExists()
         rule.onNodeWithContentDescription(text(DesignR.string.page_back)).assertIsDisplayed()
+    }
+
+    private fun whole(title: String): Int {
+        val bar = rule.onNodeWithContentDescription(text(DesignR.string.page_back)).fetchSemanticsNode().boundsInRoot
+        return rule.onAllNodesWithText(title).fetchSemanticsNodes().count { node ->
+            // The one of the header is hidden as far as it is under the bar, whose own title is beside the arrow.
+            val inBar = node.boundsInRoot.left >= bar.right && node.boundsInRoot.top < bar.bottom
+            inBar || node.positionInRoot.y >= bar.bottom
+        }
+    }
+
+    @Test
+    fun `while the page scrolls there are never two whole titles`() {
+        show(loaded(details((1..60).map { chapter(it) })))
+        val counts =
+            List(STEPS) {
+                list().performSemanticsAction(SemanticsActions.ScrollBy) { scroll -> scroll(0f, STEP) }
+                rule.waitForIdle()
+                whole("Red Blade")
+            }
+
+        assertEquals(setOf(0, 1), counts.toSet())
+        assertEquals(1, counts.last())
+    }
+
+    @Test
+    fun `nothing moves on the page when the chapters load again and nothing can be opened`() {
+        val fixture = show()
+        val tab = text(R.string.book_details_books_chapter_count)
+        val before = rule.onNodeWithText(tab).fetchSemanticsNode().positionInRoot
+
+        fixture.state = loaded(details(emptyList(), BookDetailsPaging.Loading))
+        rule.waitForIdle()
+
+        rule.onNodeWithText("Red Blade").assertIsDisplayed()
+        assertEquals(before, rule.onNodeWithText(tab).fetchSemanticsNode().positionInRoot)
+    }
+
+    @Test
+    fun `chapters that load say so, once`() {
+        show(loaded(details(emptyList(), BookDetailsPaging.Loading)))
+        val loading = hasContentDescription(text(DesignR.string.common_loading))
+
+        list().performScrollToNode(loading)
+
+        rule.onAllNodes(loading).assertCountEquals(1)
+    }
+
+    private companion object {
+        const val STEP = 12f
+        const val STEPS = 50
     }
 }

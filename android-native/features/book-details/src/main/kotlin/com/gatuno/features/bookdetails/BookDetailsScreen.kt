@@ -20,16 +20,16 @@ fun BookDetailsScreen(
     context: ScreenContext,
 ) {
     val viewModel = screenViewModel<BookDetailsRoute, BookDetailsViewModel>(context.core, ::BookDetailsViewModel)
-    val state by viewModel.state.collectAsState()
+    val shown by viewModel.shown.collectAsState()
     val connection by viewModel.connection.collectAsState()
     // From here, because no screen is composed while the core refuses to open one.
-    val ended = state.endedWithItsSession()
+    val ended = shown.state.endedWithItsSession()
     LaunchedEffect(viewModel, ended) { if (ended) viewModel.reopen() }
     val actions =
         remember(viewModel, context.navigator) {
             BookDetailsActions(context.navigator::open, viewModel::send, context.navigator::back)
         }
-    BookDetailsPage(pageOf(bookId, state, connection), actions)
+    BookDetailsPage(pageOf(bookId, shown, connection), actions)
 }
 
 /** What a tap does: opens a destination (the app crate decides what shows), sends a command or goes back. */

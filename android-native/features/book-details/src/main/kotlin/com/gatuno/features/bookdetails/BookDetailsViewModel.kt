@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.scan
 import kotlinx.coroutines.flow.stateIn
 
 /**
@@ -39,12 +40,15 @@ class BookDetailsViewModel(
     /** The object shown: another one after the session of the one before ended. */
     private val opened = MutableStateFlow(hold(open()))
 
+    private val first = null.then(opened.value.state.value)
+
     /** The book, its chapters and what a tap on them opens. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val state: StateFlow<BookDetailsState> =
+    val shown: StateFlow<ShownDetails> =
         opened
             .flatMapLatest { it.state }
-            .stateIn(viewModelScope, SharingStarted.Eagerly, opened.value.state.value)
+            .scan(first) { last, next -> last.then(next) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, first)
 
     /** Whether the server answers (#571); null until the first value arrives. */
     val connection: StateFlow<Connection?> =
@@ -61,7 +65,7 @@ class BookDetailsViewModel(
      */
     fun reopen() =
         command {
-            if (state.value.endedWithItsSession()) {
+            if (shown.value.state.endedWithItsSession()) {
                 // Refused here, not in `hold`, which would end this ViewModel.
                 val screen = open()
                 opened.value = hold(screen)

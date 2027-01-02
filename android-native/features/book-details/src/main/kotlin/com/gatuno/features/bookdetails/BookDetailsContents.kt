@@ -8,7 +8,6 @@ import com.gatuno.core.ffi.BookDetailsChapter
 import com.gatuno.core.ffi.BookDetailsContent
 import com.gatuno.core.ffi.BookDetailsFailure
 import com.gatuno.core.ffi.BookDetailsPaging
-import com.gatuno.core.ffi.BookDetailsPrimary
 import com.gatuno.core.ffi.BookDetailsSource
 import com.gatuno.core.ffi.BookDetailsState
 import com.gatuno.core.ffi.Connection
@@ -27,6 +26,7 @@ internal sealed interface PageContent {
     data class Book(
         override val bookId: BookId,
         val details: BookDetailsContent?,
+        val read: ReadAction,
         val offline: BannerVisibility,
     ) : PageContent
 
@@ -39,17 +39,19 @@ internal sealed interface PageContent {
 
 internal fun pageOf(
     bookId: BookId,
-    state: BookDetailsState,
+    shown: ShownDetails,
     connection: Connection?,
-): PageContent =
-    when {
+): PageContent {
+    val state = shown.state
+    return when {
         state is BookDetailsState.Loaded ->
-            PageContent.Book(bookId, state.content, offlineBanner(state.content, connection))
+            PageContent.Book(bookId, state.content, shown.read, offlineBanner(state.content, connection))
         // It is opened again at once.
         state is BookDetailsState.Failed && !state.endedWithItsSession() ->
             PageContent.Missing(bookId, state.failure)
-        else -> PageContent.Book(bookId, details = null, BannerVisibility.Hidden)
+        else -> PageContent.Book(bookId, details = null, shown.read, BannerVisibility.Hidden)
     }
+}
 
 /**
  * Saved data is always said to be saved (`BOOK-G1`). While the app is offline the shell has the banner,
@@ -95,37 +97,6 @@ private fun BookDetailsBookType.kind(): BookKind =
         BookDetailsBookType.MANHUA -> BookKind.Manhua
         BookDetailsBookType.BOOK -> BookKind.Book
         BookDetailsBookType.OTHER -> BookKind.Other
-    }
-
-/** The primary button (`BOOK-C13`). */
-@Immutable
-internal sealed interface ReadAction {
-    /** No button: there is nothing to open, or every chapter was read. */
-    data object None : ReadAction
-
-    /** The chapters that say what it opens are on their way, so its room is kept. */
-    data object Pending : ReadAction
-
-    data class Read(
-        @param:StringRes val label: Int,
-        val destination: Destination,
-    ) : ReadAction
-}
-
-/** The button of [details]; null is a book that loads. */
-internal fun readActionOf(details: BookDetailsContent?): ReadAction =
-    when (val primary = details?.primary) {
-        null -> ReadAction.Pending
-        is BookDetailsPrimary.Start ->
-            ReadAction.Read(R.string.book_details_books_start_reading, Destination.Reader(primary.chapterId, 0u))
-        is BookDetailsPrimary.Continue ->
-            ReadAction.Read(
-                R.string.book_details_books_continue_reading,
-                Destination.Reader(primary.chapterId, primary.page),
-            )
-        BookDetailsPrimary.Finished -> ReadAction.None
-        BookDetailsPrimary.Unavailable ->
-            if (details.paging == BookDetailsPaging.Loading) ReadAction.Pending else ReadAction.None
     }
 
 /** What a tap on a ready chapter opens: its saved page (`BOOK-C15`). */

@@ -143,11 +143,11 @@ private fun Modifier.barSurface(ground: TopBarGround = TopBarGround.Page): Modif
         .heightIn(min = BarMinHeight)
         .padding(horizontal = GatunoSpacing.sm)
 
-/** The scrim reaches a little under the bar, so that it ends in no edge. */
-private const val SCRIM_REACH = 1.2f
+/** The scrim reaches under the bar by half its height, so that it ends in no edge. */
+private const val SCRIM_REACH = 1.5f
 
 /** The scrim is whole down to here, which is behind the icons. */
-private const val SCRIM_WHOLE = 0.64f
+private const val SCRIM_WHOLE = 0.52f
 
 @Composable
 private fun groundModifier(ground: TopBarGround): Modifier =

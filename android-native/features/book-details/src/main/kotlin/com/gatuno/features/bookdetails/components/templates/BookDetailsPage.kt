@@ -85,7 +85,7 @@ private fun BoxScope.BookPage(
     BookBody(BookPlace(content, cover, window, scroll), room, actions, onPicture = { picture = it })
     val ground =
         when {
-            scroll.pastTitle || window != WindowClass.Compact -> TopBarGround.Page
+            scroll.atTitle || window != WindowClass.Compact -> TopBarGround.Page
             picture -> TopBarGround.Picture
             else -> TopBarGround.Clear
         }

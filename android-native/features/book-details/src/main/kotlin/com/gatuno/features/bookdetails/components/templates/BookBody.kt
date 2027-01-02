@@ -30,7 +30,6 @@ import com.gatuno.features.bookdetails.components.organisms.CoverBackdrop
 import com.gatuno.features.bookdetails.components.organisms.HeaderContent
 import com.gatuno.features.bookdetails.components.organisms.chapterList
 import com.gatuno.features.bookdetails.components.organisms.rememberChapters
-import com.gatuno.features.bookdetails.readActionOf
 import com.gatuno.features.bookdetails.texts
 
 /** The info pane from 840 dp; the chapters take the rest. */
@@ -89,7 +88,7 @@ private fun partsOf(
     val inset = if (place.content.offline == BannerVisibility.Visible) NoRoom else room.bottom()
     val edge = place.window.edge
     return BodyParts(
-        header = HeaderContent(place.content.bookId, place.cover, texts, readActionOf(details)),
+        header = HeaderContent(place.content.bookId, place.cover, texts, place.content.read),
         chapters = rememberChapters(details),
         padding = PaddingValues(edge, room.bar() + GatunoSpacing.sm, edge, PageEnd + inset),
     )

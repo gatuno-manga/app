@@ -35,7 +35,12 @@ internal fun BookInfo(
         remember(actions, scroll) {
             HeaderEvents(
                 onRead = { actions.open(it.destination) },
-                onTitlePlace = { title -> top.of(title)?.let { scroll.titleTop = it } },
+                onTitlePlace = { title ->
+                    top.of(title)?.let {
+                        scroll.titleTop = it
+                        scroll.titleBottom = it + title.size.height
+                    }
+                },
             )
         }
     Column(

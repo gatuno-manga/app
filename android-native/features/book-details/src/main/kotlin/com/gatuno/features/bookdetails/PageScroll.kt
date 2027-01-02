@@ -35,16 +35,21 @@ internal class PageScroll(
     val info: ScrollState,
     private val window: WindowClass,
 ) {
-    /** How far the title of the book is from the top of its info, in px. */
+    /** Where the title of the book starts and ends, from the top of its info, in px. */
     var titleTop by mutableIntStateOf(Int.MAX_VALUE)
+    var titleBottom by mutableIntStateOf(Int.MAX_VALUE)
 
-    /** Whether the title of the header went under the top bar, which then shows it. */
-    val pastTitle: Boolean by derivedStateOf {
+    /** Whether the title of the header reached the top bar, which then hides what goes under it. */
+    val atTitle: Boolean by derivedStateOf { scrolledTo(titleTop) }
+
+    /** Whether the whole title of the header went under the top bar, which then shows it. */
+    val pastTitle: Boolean by derivedStateOf { scrolledTo(titleBottom) }
+
+    private fun scrolledTo(place: Int): Boolean =
         when {
-            window == WindowClass.Expanded -> info.value >= titleTop
-            else -> list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset >= titleTop
+            window == WindowClass.Expanded -> info.value >= place
+            else -> list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset >= place
         }
-    }
 
     /** How far the top of the page was scrolled away, in px; null when nothing of its info shows. */
     fun infoOffset(): Int? = if (list.firstVisibleItemIndex == 0) list.firstVisibleItemScrollOffset else null

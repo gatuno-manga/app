@@ -1,5 +1,7 @@
 package com.gatuno.features.bookdetails
 
+import com.gatuno.core.ffi.BookDetailsPaging
+import com.gatuno.core.ffi.BookDetailsPrimary
 import com.gatuno.core.ffi.BookDetailsState
 import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.featureapi.route.BookDetailsRoute
@@ -30,7 +32,7 @@ class BookDetailsViewModelTest {
         fixture.state = next
         idle()
 
-        assertEquals(next, model.state.value)
+        assertEquals(next, model.shown.value.state)
     }
 
     @Test
@@ -57,10 +59,10 @@ class BookDetailsViewModelTest {
         idle()
 
         assertEquals(listOf(BOOK, BOOK), fixture.books.opened)
-        assertEquals(BookDetailsState.Loading, model.state.value)
+        assertEquals(BookDetailsState.Loading, model.shown.value.state)
         before.script.state = loaded()
         idle()
-        assertEquals(BookDetailsState.Loading, model.state.value)
+        assertEquals(BookDetailsState.Loading, model.shown.value.state)
         model.send(BookDetailsCommand.Retry)
         idle()
         assertEquals(emptyList<String>(), before.script.commands.map { it.name })
@@ -82,7 +84,7 @@ class BookDetailsViewModelTest {
         model.reopen()
         idle()
 
-        assertEquals(loaded(), model.state.value)
+        assertEquals(loaded(), model.shown.value.state)
     }
 
     @Test
@@ -91,5 +93,39 @@ class BookDetailsViewModelTest {
         idle()
 
         assertEquals(1, fixture.books.screens.size)
+    }
+
+    private val start = BookDetailsPrimary.Start(chapterId(1))
+    private val reloading = details(emptyList(), BookDetailsPaging.Loading)
+
+    @Test
+    fun `the button stays while the chapters load again, and is not kept for another user`() {
+        fixture.books.first = loaded(reloading)
+        val model = viewModel()
+        assertEquals(ReadAction.Pending, model.shown.value.read)
+        fixture.state = loaded(details(primary = start))
+        idle()
+        val button = model.shown.value.read
+
+        fixture.state = loaded(reloading)
+        idle()
+        assertEquals(button, model.shown.value.read)
+
+        fixture.state = SessionEnded
+        idle()
+        model.reopen()
+        idle()
+        assertEquals(ReadAction.Pending, model.shown.value.read)
+    }
+
+    @Test
+    fun `a book with nothing to open gets no room for a button while it loads again`() {
+        fixture.books.first = loaded(details(emptyList()))
+        val model = viewModel()
+
+        fixture.state = loaded(reloading)
+        idle()
+
+        assertEquals(ReadAction.None, model.shown.value.read)
     }
 }
