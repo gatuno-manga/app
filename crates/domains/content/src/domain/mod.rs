@@ -14,8 +14,8 @@ mod query;
 pub use crate::domain::book::{Book, BookType, CoverMetadata, Named, Relations, Timestamp};
 pub use crate::domain::chapter::{
     CHAPTER_PAGE_LIMIT, Chapter, ChapterContent, ChapterKind, ChapterPage, ChapterQuery,
-    DocumentFormat, ImageMetadata, Manifest, Neighbours, PageImage, ScrapingStatus, TextFormat,
-    Unfinished,
+    DocumentFormat, ImageMetadata, Manifest, Neighbours, PageImage, ScrapingStatus, ServerRead,
+    TextFormat, Unfinished,
 };
 pub use crate::domain::chapter_port::ChapterRepository;
 pub use crate::domain::covers::{BOOK_RETENTION, COVER_WIDTH, CoverKeeper};

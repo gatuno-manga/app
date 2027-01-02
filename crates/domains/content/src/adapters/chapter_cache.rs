@@ -2,6 +2,7 @@
 //! the reads and writes over them. Everything lives in the store, so a server change removes it
 //! with no code here.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use gatuno_core::{BookId, ChapterId, RequestScope};
@@ -11,7 +12,7 @@ use gatuno_store::{Database, Migration};
 
 use super::chapter_rows::{self as rows, Listing, Persist};
 use super::owner::{OwnedRows, Shelf};
-use crate::domain::{CacheError, Chapter, ChapterPage, ChapterQuery, Manifest};
+use crate::domain::{CacheError, Chapter, ChapterPage, ChapterQuery, Manifest, ServerRead};
 
 /// The migration of the chapters. A chapter belongs to a cached book and goes with it
 /// (`ON DELETE CASCADE`, as the eviction of #547 deletes only the book row), so a chapter of a
@@ -55,6 +56,14 @@ pub(super) const MIGRATION: Migration = Migration {
               url TEXT NOT NULL, \
               metadata TEXT, \
               PRIMARY KEY (chapter_id, position));",
+};
+
+/// Version 6 of the crate's set (#950): the read mark of the server, which the chapter list gives.
+/// `NULL` is "not known": what the rows of before have until a list says it.
+pub(super) const READ_MIGRATION: Migration = Migration {
+    version: 6,
+    sql: "ALTER TABLE content_chapters ADD COLUMN server_read INTEGER \
+          CHECK (server_read IN (0, 1));",
 };
 
 /// The cached chapters of the user of the session.
@@ -124,6 +133,30 @@ impl ChapterCache {
         ChapterPage { chapters, ..page }
     }
 
+    /// A page of the list of `book`, asked for in `scope`, where a chapter it says nothing of is
+    /// read when the server last said so. A user gets such a page when the server answers it as a
+    /// guest's. A stored "unread" is left out: it would pass for what this answer says.
+    pub(super) fn keeping_read(
+        &self,
+        scope: &RequestScope,
+        (book, page): (&BookId, ChapterPage),
+    ) -> ChapterPage {
+        let silent = scope.user_id().is_some() && page.chapters.iter().any(is_silent);
+        let marked = silent.then(|| self.marked_read(scope, book));
+        let marked = marked.unwrap_or_default();
+        let keep = |chapter| keeping_mark(&marked, chapter);
+        let chapters = page.chapters.into_iter().map(keep).collect();
+        ChapterPage { chapters, ..page }
+    }
+
+    /// A cache that cannot be read counts as nothing stored.
+    fn marked_read(&self, scope: &RequestScope, book: &BookId) -> HashSet<String> {
+        let read = |shelf: Shelf<'_>| rows::marked_read(shelf, book).map(Some);
+        let found = self.rows.read_for(scope, read);
+        let marked = found.map_err(|cause| failed(&cause));
+        marked.ok().flatten().unwrap_or_default()
+    }
+
     /// A cache that cannot be read counts as nothing stored.
     fn holds_content(&self, scope: &RequestScope, chapter: &ChapterId) -> bool {
         let read = |shelf: Shelf<'_>| rows::holds_content(shelf, chapter).map(Some);
@@ -159,6 +192,22 @@ impl ChapterCache {
 fn keeping_row(cache: &ChapterCache, scope: &RequestScope, chapter: Chapter) -> Chapter {
     if chapter.is_unfinished() && cache.holds_content(scope, &chapter.chapter_id) {
         chapter.with_content()
+    } else {
+        chapter
+    }
+}
+
+/// Whether the answer did not say if the chapter is read.
+fn is_silent(chapter: &Chapter) -> bool {
+    chapter.server_read == ServerRead::Unknown
+}
+
+fn keeping_mark(marked: &HashSet<String>, chapter: Chapter) -> Chapter {
+    if is_silent(&chapter) && marked.contains(chapter.chapter_id.as_str()) {
+        Chapter {
+            server_read: ServerRead::Read,
+            ..chapter
+        }
     } else {
         chapter
     }

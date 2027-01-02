@@ -26,7 +26,7 @@ use gatuno_downloads::{
 use gatuno_http::{Config, Http, Reachability};
 use gatuno_images::{Directories, Images};
 use gatuno_preferences::{SensitiveContent, Settings};
-use gatuno_progress::{Progress, Save, Target};
+use gatuno_progress::{ChapterRef, Progress, Save, Target};
 use gatuno_session::{Session, TestAuth};
 use gatuno_store::Migrations;
 use gatuno_testkit::wiremock::matchers::{method, path, query_param};
@@ -123,13 +123,16 @@ pub async fn rig_with(setup: Setup) -> Rig {
 
 /// As [`rig`], with `ADA` signed in.
 pub async fn rig_signed_in() -> Rig {
-    let user_id = UserId::new(ADA).expect("id");
-    let auth = TestAuth::SignedIn {
-        user_id,
+    rig_as(signed_in(), Setup::Plain).await
+}
+
+/// The session of `ADA`.
+fn signed_in() -> TestAuth {
+    TestAuth::SignedIn {
+        user_id: UserId::new(ADA).expect("id"),
         roles: Vec::new(),
         expires_at: u64::MAX,
-    };
-    rig_as(auth, Setup::Plain).await
+    }
 }
 
 /// A guest, over a server whose book has `count` chapters in one page.
@@ -169,6 +172,16 @@ impl Rig {
     /// server does not answer.
     #[must_use]
     pub fn offline(self) -> Self {
+        self.offline_as(TestAuth::SignedOut)
+    }
+
+    /// As [`Rig::offline`], with `ADA` signed in.
+    #[must_use]
+    pub fn offline_signed_in(self) -> Self {
+        self.offline_as(signed_in())
+    }
+
+    fn offline_as(self, auth: TestAuth) -> Self {
         let port = RefusedPort::bind().expect("port");
         let Self {
             api,
@@ -177,7 +190,7 @@ impl Rig {
             downloaded,
             ..
         } = self;
-        let kept = (database, root, downloaded, TestAuth::SignedOut);
+        let kept = (database, root, downloaded, auth);
         let mut rig = assemble(api, &port.uri(), kept);
         rig.http.set_reachability(Reachability::Unreachable);
         rig.refused = Some(port);
@@ -232,6 +245,49 @@ impl Rig {
         let first = chapters_of("ASC").respond_with(page).with_priority(1);
         mount(&self.api, first).await;
     }
+}
+
+impl Rig {
+    /// From now on the server lists chapters 1, 2 and so on in one page, after `delay`, with what
+    /// `read` says of each: a boolean for a user; none of them has one for a guest.
+    pub async fn lists_read(&self, read: &[Option<bool>], delay: Duration) {
+        let items: Vec<Value> = (1..).zip(read).map(item_read).collect();
+        let page = answer(&page_body(&items, None)).set_delay(delay);
+        let route = format!("/books/{AKIRA}/chapters");
+        self.api.reset().await.expect("reset");
+        serve(&self.api, "/health/liveness", ResponseTemplate::new(200)).await;
+        serve_book(&self.api).await;
+        serve(&self.api, &route, page).await;
+    }
+
+    /// Marks chapter `number` read, as the reader does.
+    pub fn mark(&self, number: u32) {
+        let (book, chapter) = (akira(), chapter(number));
+        let marked = self
+            .progress
+            .begin()
+            .mark_read(&ChapterRef { book, chapter });
+        marked.expect("marked");
+    }
+
+    /// The server takes every mark that waits, as the sync writes it (#487).
+    pub fn marks_are_sent(&self) {
+        let connection = self.database.connection();
+        let sent = connection.execute("UPDATE progress_read_marks SET sync_state = 'synced'", []);
+        drop(connection);
+        sent.expect("sent");
+    }
+}
+
+/// A chapter of the list as a user gets it with `read`, and as a guest gets it without.
+fn item_read((number, read): (u32, &Option<bool>)) -> Value {
+    let plain = item(number, "ready");
+    let Some(read) = read else {
+        return plain;
+    };
+    let mut changes = plain;
+    changes["read"] = json!(read);
+    recorded_first("chapters-read", &changes).expect("recorded")
 }
 
 /// Serves the manifest of chapter `number` as a text chapter whose next chapter is `next`.
