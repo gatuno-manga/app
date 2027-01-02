@@ -3,26 +3,28 @@
 Anchors a single app surface for `/impeccable critique` and related commands. Facts come from the Gatuno Figma file (page "04 · Telas Mobile (App)", file key `QlUrvomONqwfefHCwTg0Hh`) and the repo; frames were drawn in issue #52 from the existing mobile frames, using only existing components and tokens (Dark theme only); issue #127 added the `App/Molecule/Rádio/Item` component and the `Core/Atom/Ícone/lock` icon for the app lock frames. Token keys refer to `.impeccable/design.json`.
 
 ## Route
-- Figma: /user (mobile section `859:38`, "Configurações — /user", grown in #266 so the 1058 dp `/settings` frames fit; the guest frame `1112:8331` is inside it); app lock frames in the section "Bloqueio do app (/settings/app-lock)" (`1052:38698`)
+- Figma: current frames in "Configurações · estados — /settings (#419)"; the download frames in "Configurações · downloads — /settings/download" (`859:38`); the older `/user` drawings (`997:5052`, `1010:5184`, `1010:5288`, `1112:8331`) are on the archive page; app lock frames in the section "Arquivo · Bloqueio do app (/settings/app-lock) → #428" (`1052:38698`)
 - Code: `/settings` (module `settings`, rows `SET-*`), certificates under `/settings/certificates`, download network rules under `/settings/download` (issue #95), app lock under `/settings/app-lock` plus the lock cover (issue #127, module `app-lock`, rows `LOCK-*`)
 
 ## Figma frames
-- `997:5052` /settings — mobile: the merged profile and settings screen, "Perfil e configurações", pushed from the avatar action of any tab root (profile card, general, downloads, API, a "Solicitações de livros" row for `/requests`, certificates, diagnostics; replaced `954:2732` in issue #162 and grows to show every tile; redrawn in #170 with `App/Organism/Shell/Barra superior` Type=Stacked and `App/Organism/Shell/Barra inferior` with Início selected)
-- `1112:8331` /settings — mobile · visitante: sign-in card instead of the profile card, no requests row
-- `997:5174` /settings/download — mobile (five book types, each a `App/Molecule/Seletor segmentado`, plus a permanent caption)
-- `997:5230` /settings/download — mobile · erro ao salvar (reverted choice and `App/Molecule/Aviso/Snackbar`)
-- `1010:5184` /settings — mobile · confirmar troca de servidor (#147): `App/Organism/Diálogo/Confirmação` Destructive with chapter count and size
-- `1010:5288` /settings — mobile · confirmar troca de servidor · sem contagem (#147): fallback body when the download totals cannot be read
-- `997:5052` (#124) also draws what the code shows: the theme picker under Geral, the security (MFA) row, a Leitura section (reading theme and the two adjustment rows) and a `Core/Atom/Botão` "CONECTAR" under the API field; the frame is 1669 dp tall and the layer formerly named "section-Certificados" is the "Solicitações" section
-- `997:5052` also gained the app lock entry row `1052:39980` (`App/Molecule/Lista/Item`, `Core/Atom/Ícone/lock`, issue #127) after the sensitive-content switch, so the frame is now 974 dp tall
-- `1052:38699` /settings/app-lock — mobile (lock on: both switches on, grace radios with "Após 1 minuto" selected)
-- `1052:38771` /settings/app-lock — mobile · bloqueio desligado (grace radios hidden, as in code)
-- `1052:38818` /settings/app-lock — mobile · aparelho sem bloqueio de tela (only the unsupported-device text)
-- `1052:38854` /settings/app-lock — mobile · erro ao salvar (`App/Molecule/Aviso/Snackbar` "Não foi possível salvar a configuração. Tente novamente.")
-- `1052:38905` lock cover — mobile (logo, title, description, "DESBLOQUEAR")
-- `1052:38960` lock cover — mobile · erro (danger message, "TENTAR NOVAMENTE")
-- `1052:39017` lock cover — mobile · desbloqueio cancelado (muted message, "TENTAR NOVAMENTE")
-- `1052:39074` lock cover — mobile · autenticando (`Core/Atom/Botão` with loader, no label)
+
+Lines and sections marked archived are old drawings, moved in #1000 to the page "Arquivo · Telas do app antes da v1.0.0". Build from the newer frames.
+- `997:5052` /settings — mobile: the merged profile and settings screen, "Perfil e configurações", pushed from the avatar action of any tab root (profile card, general, downloads, API, a "Solicitações de livros" row for `/requests`, certificates, diagnostics; replaced `954:2732` in issue #162 and grows to show every tile; redrawn in #170 with `App/Organism/Shell/Barra superior` Type=Stacked and `App/Organism/Shell/Barra inferior` with Início selected) (archived)
+- `1112:8331` /settings — mobile · visitante: sign-in card instead of the profile card, no requests row (archived)
+- `997:5174` /settings/download — compacto (five book types, each a `App/Molecule/Seletor segmentado`, plus a permanent caption)
+- `997:5230` /settings/download — compacto · erro ao salvar (reverted choice and `App/Molecule/Aviso/Snackbar`)
+- `1010:5184` /settings — mobile · confirmar troca de servidor (#147): `Core/Organism/Diálogo/Confirmação` Destructive with chapter count and size (archived)
+- `1010:5288` /settings — mobile · confirmar troca de servidor · sem contagem (#147): fallback body when the download totals cannot be read (archived)
+- `997:5052` (#124) also draws what the code shows: the theme picker under Geral, the security (MFA) row, a Leitura section (reading theme and the two adjustment rows) and a `Core/Atom/Botão` "CONECTAR" under the API field; the frame is 1669 dp tall and the layer formerly named "section-Certificados" is the "Solicitações" section (archived)
+- `997:5052` also gained the app lock entry row `1052:39980` (`App/Molecule/Lista/Item`, `Core/Atom/Ícone/lock`, issue #127) after the sensitive-content switch, so the frame is now 974 dp tall (archived)
+- `1052:38699` /settings/app-lock — mobile (lock on: both switches on, grace radios with "Após 1 minuto" selected) (archived)
+- `1052:38771` /settings/app-lock — mobile · bloqueio desligado (grace radios hidden, as in code) (archived)
+- `1052:38818` /settings/app-lock — mobile · aparelho sem bloqueio de tela (only the unsupported-device text) (archived)
+- `1052:38854` /settings/app-lock — mobile · erro ao salvar (`App/Molecule/Aviso/Snackbar` "Não foi possível salvar a configuração. Tente novamente.") (archived)
+- `1052:38905` lock cover — mobile (logo, title, description, "DESBLOQUEAR") (archived)
+- `1052:38960` lock cover — mobile · erro (danger message, "TENTAR NOVAMENTE") (archived)
+- `1052:39017` lock cover — mobile · desbloqueio cancelado (muted message, "TENTAR NOVAMENTE") (archived)
+- `1052:39074` lock cover — mobile · autenticando (`Core/Atom/Botão` with loader, no label) (archived)
 
 ## Figma components used
 - `App/Organism/Shell/Barra superior` Type=Stacked (back, left-aligned title, actions hidden) and `App/Organism/Shell/Barra inferior` (#169, #170; code in #251 and #172). Settings is no longer a tab: the screen opens from the avatar action in each tab root's top bar. The `/settings/download` (`997:5174`, `997:5230`) and `/settings/app-lock` (`1052:38699`, `1052:38771`, `1052:38818`) frames draw both bars too since #260 (titles "Downloads" and "Bloqueio do app", no actions, Início selected); the content area is 700 dp and the snackbar of `997:5230` sits above the bottom bar.
@@ -33,7 +35,7 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 - `App/Molecule/Lista/Item` (new local component, `951:872`) → downloads, certificates, export logs, open logs
 - `App/Molecule/Seletor segmentado` (issue #162, `996:5077`) → per-type download network (`AppLabeledSegmentedButton`)
 - `App/Molecule/Aviso/Snackbar` (issue #162, `997:1294`) → failed save on /settings/download
-- `App/Organism/Diálogo/Confirmação` (issue #165, `1010:1327`) → server-change confirmation (#147)
+- `Core/Organism/Diálogo/Confirmação` (issue #165, `1010:1327`) → server-change confirmation (#147)
 - `App/Molecule/Rádio/Item` (issue #127, `1052:37854`) → grace-period choices (`AppRadioRow`, #225)
 - `Core/Molecule/Interruptor/Item` (Icon=No) → the two app lock switches (`AppSwitchRow`)
 - `Core/Atom/Botão` Primary and `Core/Atom/Marca/Logo` (96 dp) → lock cover; `App/Molecule/Aviso/Snackbar` → refused prompt or failed save
@@ -113,7 +115,7 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 
 ## Compose frames (issue #419)
 
-Every state the Compose settings hub (#575, #576) and the change-server form (#423) show, in two sections named "Configurações — /settings, aparência, leitura, servidor e sobre · estados (#419)". Rules, the list table and the failure table are in DESIGN.md ("Settings states (#419)"). Frames only: built from existing components, every fill, stroke, text style and effect bound; no token or component was added or changed. These frames are the reference for #575, #576 and #423 (and the diagnostics rows of #425); the frames listed above are the older drawing and are kept. Absorbs #241. Layer names and the copy in the frames are Portuguese; the table under "Copy" has both languages.
+Every state the Compose settings hub (#575, #576) and the change-server form (#423) show, in two sections named "Configurações · estados — /settings (#419)". Rules, the list table and the failure table are in DESIGN.md ("Settings states (#419)"). Frames only: built from existing components, every fill, stroke, text style and effect bound; no token or component was added or changed. These frames are the reference for #575, #576 and #423 (and the diagnostics rows of #425); the frames listed above are the older drawing and are kept. Absorbs #241. Layer names and the copy in the frames are Portuguese; the table under "Copy" has both languages.
 
 Compact, page "04 · Telas Mobile (App)", section `1537:15827` (390×844):
 
@@ -193,7 +195,7 @@ Existing strings of `android-native/features/settings/src/main/res/values*/strin
 A number and its unit are joined by a no-break space ("34 capítulos", "1,2 GB"), so neither starts a line. The strings `settings_settings_api_*` and `settings_settings_server_change_body*` of v0.4.1 are replaced by the texts above.
 
 ### Components and tokens
-- `App/Organism/Shell/Barra superior` (Stacked), `App/Organism/Shell/Barra inferior`, `App/Organism/Shell/Trilho de navegação`, `App/Molecule/Perfil/Cartão` with `Core/Atom/Avatar/Perfil` (Image, Guest), `App/Molecule/Lista/Item` (icons `smartphone`, `file-text`, `contrast`, `book-open`, `lock`, `download`, `globe`, `check-circle`, `info`, `link`, `upload`, `file`, `eye`), `Core/Molecule/Interruptor/Item` (Icon=Yes, State=Off), `Core/Atom/Leitor/Tema de leitura`, `Core/Molecule/Leitor/Item de ajuste` (Selector, Steps), `App/Atom/Campo/Texto` (Filled, Focused, Disabled, Error), `Core/Atom/Botão` Primary (Default, Loading), `App/Organism/Diálogo/Confirmação` Destructive, `App/Molecule/Aviso/Snackbar`, `App/Molecule/Aviso/Banner offline`, `Core/Atom/Marca/Logo`, `Core/Atom/Ícone/check`, `App/Atom/Barra de status`, `App/Atom/Barra de gestos`.
+- `App/Organism/Shell/Barra superior` (Stacked), `App/Organism/Shell/Barra inferior`, `App/Organism/Shell/Trilho de navegação`, `App/Molecule/Perfil/Cartão` with `Core/Atom/Avatar/Perfil` (Image, Guest), `App/Molecule/Lista/Item` (icons `smartphone`, `file-text`, `contrast`, `book-open`, `lock`, `download`, `globe`, `check-circle`, `info`, `link`, `upload`, `file`, `eye`), `Core/Molecule/Interruptor/Item` (Icon=Yes, State=Off), `Core/Atom/Leitor/Tema de leitura`, `Core/Molecule/Leitor/Item de ajuste` (Selector, Steps), `App/Atom/Campo/Texto` (Filled, Focused, Disabled, Error), `Core/Atom/Botão` Primary (Default, Loading), `Core/Organism/Diálogo/Confirmação` Destructive, `App/Molecule/Aviso/Snackbar`, `App/Molecule/Aviso/Banner offline`, `Core/Atom/Marca/Logo`, `Core/Atom/Ícone/check`, `App/Atom/Barra de status`, `App/Atom/Barra de gestos`.
 - Local frames, not components: `legenda da seção` (the caption), `linha (selecionada)` (the `color/primary-15` wrapper of the open row, as in #388), `amostra de tema` with its `prévia` and `selecionado` disc, `Core/Atom/Botão · Loading (largura total)` (#401), the keyboard stand-in (#401) and the `scrim`.
 - Text styles: `Título/2`, `Título/3`, `Corpo/Padrão`, `Corpo/Pequeno`, `Interface/Título`, `Interface/Rótulo`, `Interface/Botão`, `Interface/Legenda`, `Leitura/Dislexia` (the "Aa" of the reader swatch), and those of the components. Besides the tokens above: `color/secondary`, `color/on-primary`, `color/warning`, `color/warning-15`, `color/danger-40`, `radius/md`, `radius/pill`, `space/xs`, `space/md`, `space/lg`, `space/2xl`, `size/pane-list`, `size/pane-detail-max`, `Vidro/Painel`.
 

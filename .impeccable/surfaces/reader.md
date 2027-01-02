@@ -7,13 +7,15 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 - Code: `/chapters/:id` and `/chapters/:id/page/:index` (module `reading`, rows `READ-*`)
 
 ## Figma frames
-- `874:2` Leitor · Imagem (scroll contínuo)
-- `874:69` Leitor · Texto (markdown)
+
+Lines and sections marked archived are old drawings, moved in #1000 to the page "Arquivo · Telas do app antes da v1.0.0". Build from the newer frames.
+- `874:2` Leitor · Imagem (scroll contínuo) (archived)
+- `874:69` Leitor · Texto (markdown) (archived)
 - `874:585` Leitor · Documento PDF (proposta)
 - `874:643` Leitor · Documento EPUB (proposta)
-- `874:694` Leitor · Ajustes (folha inferior)
-- `882:910` Leitor · Texto · Modo dislexia (Creme)
-- `882:959` Leitor · Ajustes · Acessibilidade (folha)
+- `874:694` Leitor · Ajustes (folha inferior) (archived)
+- `882:910` Leitor · Texto · Modo dislexia (Creme) (archived)
+- `882:959` Leitor · Ajustes · Acessibilidade (folha) (archived)
 - `894:1837` Leitor · Imagem · menu de contexto (toque longo)
 - `983:3725` section Leitor · Documento (PDF e EPUB) · Ajustes (#72): six frames, see "Document reader settings (issue #72)"
 
@@ -76,12 +78,12 @@ Image and text reader against `874:2`, `874:69`, `874:694`, `882:910`, `882:959`
 
 ## Image reader settings (issue #70)
 
-Frames live in the Figma section `Leitor · Imagem · Ajustes (#70)` (id `979:3184`, inside "Leitor — leitura contínua, fim de capítulo"), built from the same sheet pattern as `874:694` / `882:959`. Light token mode, like the accessibility sheet.
-- `979:3185` Leitor · Imagem · Ajustes (padrão): theme Padrão, gap 0 dp (minus disabled), indicator on, keep screen on off
-- `979:3326` Leitor · Imagem · Ajustes (extremos: espaço máximo): theme Sépia, gap 16 dp (plus disabled), indicator off, keep screen on on
-- `979:3467` Leitor · Imagem · Ajustes (Creme, espaço 8): theme Creme, gap 8 dp (both steppers enabled)
-- `979:3602` Leitor · Imagem · Espaço entre páginas 8 dp (Sépia): the reader without the sheet, showing the gap on the `leitura/fundo` of Sépia
-- `979:3612` Leitor · Imagem · Ajustes (Alto contraste): theme Alto contraste, gap 4 dp
+Frames live in the Figma section `Leitor · Imagem · Ajustes (#70)` (id `979:3184`, inside "Leitor · menu de toque longo e nota do modo imersivo (#232)"), built from the same sheet pattern as `874:694` / `882:959`. Light token mode, like the accessibility sheet.
+- `979:3185` Leitor · Imagem · Ajustes (padrão): theme Padrão, gap 0 dp (minus disabled), indicator on, keep screen on off (archived)
+- `979:3326` Leitor · Imagem · Ajustes (extremos: espaço máximo): theme Sépia, gap 16 dp (plus disabled), indicator off, keep screen on on (archived)
+- `979:3467` Leitor · Imagem · Ajustes (Creme, espaço 8): theme Creme, gap 8 dp (both steppers enabled) (archived)
+- `979:3602` Leitor · Imagem · Espaço entre páginas 8 dp (Sépia): the reader without the sheet, showing the gap on the `leitura/fundo` of Sépia (archived)
+- `979:3612` Leitor · Imagem · Ajustes (Alto contraste): theme Alto contraste, gap 4 dp (archived)
 
 Decisions: the background is the shared theme picker (`Core/Atom/Leitor/Tema de leitura`, no new control or token). Rows below it: page gap stepper (`Core/Molecule/Leitor/Item de ajuste` Control=Steps; default 0, range 0-16 dp, step 4), "Mostrar indicador de página" (Switch, default on) and "Manter a tela ligada" (Switch, default off). Components reused: `Core/Molecule/Leitor/Item de ajuste` (Steps), `Core/Molecule/Interruptor/Item` (switches; the reader's Control=Switch variants moved there in #126), `Core/Atom/Leitor/Tema de leitura`, `Core/Atom/Leitor/Botão ícone`.
 
@@ -94,7 +96,7 @@ Accessibility for the implementation: the stepper buttons (32 dp) and switches i
 
 ## Document reader settings (issue #72)
 
-Frames live in the Figma section `Leitor · Documento (PDF e EPUB) · Ajustes (#72)` (id `983:3725`, inside "Leitor — leitura contínua, fim de capítulo"), built from the same sheet pattern as `874:694` / `882:959` (as #70). The sheet is one pattern with sections per format; the reader theme is applied through the `Gatuno / Leitura (temas)` mode of each frame.
+Frames live in the Figma section `Leitor · Documento (PDF e EPUB) · Ajustes (#72)` (id `983:3725`, inside "Leitor · menu de toque longo e nota do modo imersivo (#232)"), built from the same sheet pattern as `874:694` / `882:959` (as #70). The sheet is one pattern with sections per format; the reader theme is applied through the `Gatuno / Leitura (temas)` mode of each frame.
 - `983:3726` Leitor · PDF · Ajustes (padrão): theme Padrão, layout Contínuo, direction Vertical, zoom fit Largura
 - `983:3920` Leitor · PDF · Ajustes (Sépia, página única, zoom 125%): zoom row visible because fit is Personalizado
 - `983:4138` Leitor · PDF · Ajustes (Alto contraste, zoom mínimo 50%): minus disabled
