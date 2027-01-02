@@ -49,7 +49,7 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 - Profile (`/settings/profile`) and settings (`/settings`) are separate screens in v0.4.1; settings holds the profile card, sensitive-content switch and API, certificate and log entries.
 - Figma route `/users/:userId` (any user) differs from `/settings/profile` (current user only); the frame shows the current user.
 - The sensitive-content switch is not on the profile screen: the app puts it on settings, so the profile frame omits it.
-- Avatar has no image, loading or error state drawn (v0.4.1 showed a grey placeholder circle when the name is null; see `on-primary-dark` for the on-primary contrast); there is no logout-confirmation frame.
+- Avatar has no image, loading or error state drawn (v0.4.1 showed a grey placeholder circle when the name is null); there is no logout-confirmation frame.
 
 ## Compose frames (issue #414)
 
