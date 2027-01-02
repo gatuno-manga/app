@@ -50,6 +50,7 @@ fn book(number: u32, classes: &[&str]) -> Book {
             sensitive_content: classes.iter().map(|&class| class.to_owned()).collect(),
             ..Relations::default()
         }),
+        list_progress: gatuno_content::ListProgress::default(),
     }
 }
 

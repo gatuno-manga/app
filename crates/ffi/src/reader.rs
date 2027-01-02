@@ -605,6 +605,24 @@ impl ReaderScreen {
         Ok(())
     }
 
+    /// The "text visible" command (`READ-C30`): the screen of a text chapter shows the text from
+    /// `first`, at its top, to `last`, at its bottom. The place of each is the block and how much
+    /// of it is before that edge of the screen: 0 thousandths at the start of a block, 1000 at
+    /// its end, so the end of the text is 1000 of the last block. Send it once when the text is
+    /// laid out at the place the state gives, and then as the user scrolls: the first one is
+    /// where the chapter was put and is not a move, and neither is one with the same `first` as
+    /// the one before, as after a rotation (a text that then fits whole on the screen is read all
+    /// the same). It returns at once. A place past the end is ignored.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn text_visible(&self, first: ReaderPlace, last: ReaderPlace) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.text_visible(first.into(), last.into());
+        Ok(())
+    }
+
     /// The "chapter finished" command, for "Next chapter": stores the last page, completed and
     /// the read mark of the open chapter, and answers when they are stored. Call it before the
     /// command that leaves the chapter. It does nothing while no chapter is open, for a document
@@ -740,7 +758,8 @@ pub struct ReaderChapter {
     /// Where its pages come from now: it changes when a broken download moves the chapter
     /// online.
     pub source: ReaderSource,
-    /// The pages of an image chapter; none for the other types.
+    /// The pages of an image chapter, and of a text chapter that is drawn: 300 words each, as
+    /// the website counts them, with a position and no image. None for a document.
     pub pages: Vec<ReaderPage>,
     /// The page to show first.
     pub start_page: u32,
@@ -815,6 +834,8 @@ pub enum ReaderBody {
         format: TextFormat,
         /// The document.
         document: TextDocument,
+        /// The place to show first: the one the start page of the chapter stands for.
+        start: ReaderPlace,
     },
     /// A text chapter that was not parsed.
     TextRefused {
@@ -830,6 +851,33 @@ pub enum ReaderBody {
         /// The size in bytes, when the api gave it.
         size_bytes: Option<u64>,
     },
+}
+
+/// A place in a text chapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct ReaderPlace {
+    /// The index of the block in the document.
+    pub block: u32,
+    /// How much of the block is before the place: from 0, its start, to 1000, its end.
+    pub thousandths: u16,
+}
+
+impl From<ReaderPlace> for model::Place {
+    fn from(place: ReaderPlace) -> Self {
+        Self {
+            block: place.block,
+            thousandths: place.thousandths,
+        }
+    }
+}
+
+impl From<model::Place> for ReaderPlace {
+    fn from(place: model::Place) -> Self {
+        Self {
+            block: place.block,
+            thousandths: place.thousandths,
+        }
+    }
 }
 
 /// Why a text chapter was not parsed.
@@ -918,6 +966,7 @@ impl From<&model::Body> for ReaderBody {
                 Ok(document) => Self::Text {
                     format: text.format.into(),
                     document: TextDocument::from(&**document),
+                    start: text.start.into(),
                 },
                 Err(model::ParseError::TooLarge) => Self::TextRefused {
                     format: text.format.into(),

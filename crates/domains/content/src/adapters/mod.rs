@@ -22,6 +22,7 @@ mod rows;
 mod scan_groups;
 #[cfg(test)]
 mod scope_fixture;
+mod standing;
 mod wire;
 
 pub use crate::adapters::cache::MIGRATIONS;
@@ -29,3 +30,4 @@ pub use crate::adapters::chapter_repository::ServerChapters;
 pub use crate::adapters::covers::StoredCovers;
 pub use crate::adapters::labels::ServerLabels;
 pub use crate::adapters::repository::ServerBooks;
+pub use crate::adapters::standing::standings;

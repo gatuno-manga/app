@@ -16,10 +16,11 @@
 //! The local save rules (`READ-C23`, `READ-C24`, `SYNC-C6`): the newest save wins as a whole, so
 //! going back lowers the page; only completed is never taken back. Opening a chapter stores its
 //! first page when there is no row ([`Progress::open`]) and nothing otherwise. The last page
-//! completes a chapter. One function says that a chapter is finished, for its reopening at the
-//! top and for the action that goes on to the next ([`ChapterProgress::is_finished`]). The read
-//! rule (`READ-C25`) is [`counts_as_read`], in integers: completed, or `(page + 1) * 5 >=
-//! total * 4`. The once-per-opened-session guard is the reader's. Read marks are rows of their
+//! completes a page image chapter, and the end of the text a text chapter. One function says that
+//! a chapter of a kind is finished, for its reopening at the top and for the action that goes on
+//! to the next ([`ChapterProgress::is_finished`]). The read rule (`READ-C25`) of a row is
+//! [`ChapterProgress::counts_as_read`]: for images, in integers, completed or `(page + 1) * 5 >=
+//! total * 4` ([`counts_as_read`]); for a text, completed. The once-per-opened-session guard is the reader's. Read marks are rows of their
 //! own with a revision, one per (user, chapter), and a guest's mark stays under the guest key and
 //! is never queued: [`Progress::unsynced_read_marks`] and [`Progress::unsynced_progress`] are empty
 //! for a guest (`READ-G5`; adoption at sign-in is the pull's).
@@ -27,6 +28,10 @@
 //! Queries: the last-read chapter of a book, all progress of a book and up to 10 most recent
 //! books (`READ-C27`). Nothing here calls the server, so a save succeeds with it unreachable.
 //! Chapters belong to `content`, which stores no `read`, `completed` or page.
+//!
+//! [`Progress::positions`] says how far a user is in many books at once (#952), for the cards and
+//! the book page: the chapter read last and how many are read, of the local rows and of what
+//! `content` cached of the server's answers.
 //!
 //! The tables are the crate's own migration set ([`Progress::set`]); they live in the store
 //! directory, so a server change removes them with no code here, and sign-out keeps them, a
@@ -40,8 +45,9 @@ pub mod domain;
 pub use adapters::{SessionScopes, StoredProgress};
 pub use application::{Cancelled, Changes, Operation, Operations, Progress, Registration};
 pub use domain::{
-    ChapterProgress, ChapterRef, Completion, ProgressError, ProgressStore, RECENT_BOOKS_LIMIT,
-    ReadMark, Save, Scope, ScopeSource, SyncState, Target, UserKey, WriteError, counts_as_read,
+    BookPosition, ChapterProgress, ChapterRef, Completion, PositionStore, ProgressError,
+    ProgressStore, RECENT_BOOKS_LIMIT, ReachedChapter, ReadMark, Save, Scope, ScopeSource,
+    SyncState, Target, UserKey, WriteError, counts_as_read,
 };
 
 use std::sync::Arc;

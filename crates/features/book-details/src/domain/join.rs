@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use gatuno_content::{Chapter, ChapterPage, ServerRead};
+use gatuno_content::{Chapter, ChapterKind, ChapterPage, ServerRead};
 use gatuno_core::ChapterId;
 use gatuno_downloads::ByteCount;
 use gatuno_progress::{ChapterProgress, Completion, ReadMark, SyncState};
@@ -46,7 +46,7 @@ pub fn rows(inputs: &Inputs<'_>) -> Vec<ChapterRow> {
     let joined = |chapter: &Chapter| {
         let key = &chapter.chapter_id;
         let mark = Mark::of(chapter.server_read, marks.get(key).copied());
-        let place = Place::of(progress.get(key).copied(), mark);
+        let place = Place::of(progress.get(key).copied(), (chapter.kind, mark));
         row(chapter, place, downloads.get(key).copied())
     };
     inputs.chapters.iter().map(joined).collect()
@@ -93,10 +93,10 @@ struct Place {
 }
 
 impl Place {
-    fn of(kept: Option<&ChapterProgress>, mark: Mark) -> Self {
+    fn of(kept: Option<&ChapterProgress>, (kind, mark): (ChapterKind, Mark)) -> Self {
         Self {
-            reading: reading_of(kept, mark),
-            open_at: kept.map_or(0, ChapterProgress::resume_page),
+            reading: reading_of(kept, (kind, mark)),
+            open_at: kept.map_or(0, |row| row.resume_page(kind)),
         }
     }
 }
@@ -121,12 +121,13 @@ fn row(chapter: &Chapter, place: Place, saved: Option<&Saved>) -> ChapterRow {
 }
 
 /// What a row says of the progress of its chapter and its read mark (`BOOK-C15`): completed
-/// wins, then read (far enough, or marked), then started.
-fn reading_of(kept: Option<&ChapterProgress>, mark: Mark) -> Reading {
+/// wins, then read (far enough, or marked), then started. A text chapter is not read by how far
+/// its pages got.
+fn reading_of(kept: Option<&ChapterProgress>, (kind, mark): (ChapterKind, Mark)) -> Reading {
     let page = kept.map_or(0, |row| row.page);
     match kept {
         Some(row) if row.completion == Completion::Completed => Reading::Completed { page },
-        Some(row) if row.counts_as_read() => Reading::Read { page },
+        Some(row) if row.counts_as_read(kind) => Reading::Read { page },
         _ if mark == Mark::Marked => Reading::Read { page },
         Some(_) => Reading::Started { page },
         None => Reading::Unread,

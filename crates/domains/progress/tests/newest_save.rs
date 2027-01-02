@@ -9,6 +9,7 @@ pub mod common;
 use std::collections::HashMap;
 
 use common::{ADA, book, chapter, image, progress, user};
+use gatuno_content::ChapterKind;
 use gatuno_progress::{ChapterProgress, Completion, SyncState};
 use proptest::prelude::*;
 
@@ -48,7 +49,7 @@ proptest! {
         let row = applied(&pages);
         let reached = pages.contains(&(PAGES - 1));
         prop_assert_eq!(row.completion == Completion::Completed, reached);
-        prop_assert_eq!(row.is_finished(), row.page == PAGES - 1);
+        prop_assert_eq!(row.is_finished(ChapterKind::Image), row.page == PAGES - 1);
     }
 
     /// The saves come within one tick of any clock, and a clock set back between two of them
