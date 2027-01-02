@@ -51,7 +51,8 @@ pub fn count_of(counted: &[(String, u32)], code: &str) -> Option<u32> {
 #[derive(Debug, Clone)]
 struct Tongue {
     language: String,
-    kind: ChapterKind,
+    /// None for a chapter known by its language alone.
+    kind: Option<ChapterKind>,
 }
 
 /// The language of each chapter this screen has seen, loaded now or not, and which ones the
@@ -68,10 +69,19 @@ impl Tongues {
         chapters.into_iter().for_each(|each| self.take(each));
     }
 
+    /// Takes that `chapter` is of `language`, from an answer that says no more of it.
+    pub fn name(&mut self, chapter: &ChapterId, language: &str) {
+        let tongue = || Tongue {
+            language: language.to_owned(),
+            kind: None,
+        };
+        self.languages.entry(chapter.clone()).or_insert_with(tongue);
+    }
+
     fn take(&mut self, chapter: &Chapter) {
         let tongue = Tongue {
             language: chapter.language_code.clone(),
-            kind: chapter.kind,
+            kind: Some(chapter.kind),
         };
         self.languages.insert(chapter.chapter_id.clone(), tongue);
         let chapter_id = &chapter.chapter_id;
@@ -83,7 +93,10 @@ impl Tongues {
     }
 
     fn is_far(&self, row: &ChapterProgress) -> bool {
-        let kind = self.languages.get(&row.chapter).map(|tongue| tongue.kind);
+        let kind = self
+            .languages
+            .get(&row.chapter)
+            .and_then(|tongue| tongue.kind);
         row.completion == Completion::Completed || kind.is_some_and(|kind| row.counts_as_read(kind))
     }
 

@@ -11,7 +11,7 @@ use gatuno_downloads::{Request, Selection, Setting, State};
 
 use super::common::{akira, chapter, idle, same};
 use super::desk::these;
-use super::fakes::{Stage, go_on, play, processing, text};
+use super::fakes::{Reply, Stage, followed, go_on, play, processing, text};
 
 const ENGLISH: &str = "en";
 const PORTUGUESE: &str = "pt-BR";
@@ -609,5 +609,53 @@ fn the_box_of_a_group_leaves_out_a_chapter_that_cannot_be_picked() {
         screen.toggle_group(&chapter(11));
         let picked = stage.settle(&screen).await;
         same(picked.shelf.selected.map(|all| all.chapters), Some(1));
+    });
+}
+
+/// English listed in a first page of chapter 1 alone. Chapter 1 was read, then chapter 250 in
+/// English elsewhere, whose language this device does not know.
+fn read_far_elsewhere() -> Stage {
+    let stage = partly_listed();
+    stage.complete(11);
+    stage.complete(2501);
+    stage
+}
+
+#[test]
+fn a_chapter_read_in_a_page_not_loaded_is_looked_up_and_continued() {
+    play(async {
+        let stage = read_far_elsewhere();
+        stage.has(followed(2501, Some(2511)));
+        stage.reply(2501, Reply::Says(followed(2501, Some(2511))));
+        stage.reply(2511, Reply::Says(text(2511, 251.0, ENGLISH)));
+        let screen = stage.open();
+        same(stage.action(&screen).await, go_on(2511));
+        same(stage.asked_by_id(), vec![vec![chapter(2501)]]);
+    });
+}
+
+#[test]
+fn a_chapter_the_server_position_names_is_kept_without_a_lookup() {
+    play(async {
+        let stage = read_far_elsewhere();
+        stage.reached((2501, ENGLISH), (250, 300));
+        stage.reply(2501, Reply::Says(followed(2501, Some(2511))));
+        stage.reply(2511, Reply::Says(text(2511, 251.0, ENGLISH)));
+        let screen = stage.open();
+        same(stage.action(&screen).await, go_on(2511));
+        same(stage.asked_by_id(), Vec::<Vec<_>>::new());
+    });
+}
+
+#[test]
+fn a_chapter_the_server_does_not_give_leaves_the_last_one_known() {
+    play(async {
+        let stage = read_far_elsewhere();
+        stage.reply(11, Reply::Says(followed(11, Some(21))));
+        stage.reply(21, Reply::Says(text(21, 2.0, ENGLISH)));
+        let screen = stage.open();
+        same(stage.action(&screen).await, go_on(21));
+        // Asked for once, not at every change of the screen.
+        same(stage.asked_by_id().len(), 1);
     });
 }

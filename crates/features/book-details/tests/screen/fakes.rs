@@ -92,6 +92,9 @@ struct Languages {
     available: Option<Vec<String>>,
     /// The language of each page asked for.
     listed: Vec<Option<String>>,
+    /// The chapters the server gives when asked for them by id, and every such request.
+    by_id: HashMap<ChapterId, Chapter>,
+    asked_by_id: Vec<Vec<ChapterId>>,
     /// The order whose pages fail.
     failing: Option<Order>,
 }
@@ -239,6 +242,17 @@ impl Stage {
     /// The server fails every page asked for in `order`, none with none.
     pub fn fail_pages(&self, order: Option<Order>) {
         held(&self.world.script).languages.failing = order;
+    }
+
+    /// The server gives `each` when it is asked for by its id.
+    pub fn has(&self, each: Chapter) {
+        let mut script = held(&self.world.script);
+        script.languages.by_id.insert(each.chapter_id.clone(), each);
+    }
+
+    /// The chapters of each request by id since the last call.
+    pub fn asked_by_id(&self) -> Vec<Vec<ChapterId>> {
+        std::mem::take(&mut held(&self.world.script).languages.asked_by_id)
     }
 
     /// Opens the screen.
@@ -514,6 +528,20 @@ impl Library for World {
         asked: &'port ChapterId,
     ) -> PortFuture<'port, Result<Loaded<Chapter>, ContentError>> {
         Box::pin(self.answer(asked))
+    }
+
+    fn chapters_by_ids<'port>(
+        &'port self,
+        ids: &'port [ChapterId],
+    ) -> PortFuture<'port, Result<Vec<Chapter>, ContentError>> {
+        let mut script = held(&self.script);
+        script.languages.asked_by_id.push(ids.to_vec());
+        let known = ids
+            .iter()
+            .filter_map(|each| script.languages.by_id.get(each));
+        let found = known.cloned().collect();
+        drop(script);
+        Box::pin(ready(Ok(found)))
     }
 
     fn cached_chapter(&self, asked: &ChapterId) -> Option<Chapter> {

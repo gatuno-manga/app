@@ -168,6 +168,8 @@ pub enum Ask {
     First,
     /// A chapter on its own: its status and its neighbours.
     Chapter(ChapterId),
+    /// The languages of these chapters, which are read and this device does not know (#1044).
+    Languages(Vec<ChapterId>),
 }
 
 /// The action, and what would settle it.

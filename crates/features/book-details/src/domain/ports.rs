@@ -37,6 +37,13 @@ pub trait Library: Send + Sync + fmt::Debug {
         chapter: &'port ChapterId,
     ) -> PortFuture<'port, Result<Loaded<Chapter>, ContentError>>;
 
+    /// The chapters of `ids` as the server has them, asked for together; those it does not give
+    /// are left out.
+    fn chapters_by_ids<'port>(
+        &'port self,
+        ids: &'port [ChapterId],
+    ) -> PortFuture<'port, Result<Vec<Chapter>, ContentError>>;
+
     /// A chapter from the cache alone, with its neighbours when a response gave them.
     fn cached_chapter(&self, chapter: &ChapterId) -> Option<Chapter>;
 

@@ -45,6 +45,7 @@ async fn look(shared: &Shared, wanted: &Wanted) {
         Ask::Nothing => (),
         Ask::First => look_for_first(shared, wanted).await,
         Ask::Chapter(chapter) => look_at(shared, wanted, chapter).await,
+        Ask::Languages(chapters) => look_for_languages(shared, wanted, chapters).await,
     }
 }
 
@@ -75,6 +76,27 @@ async fn look_at(shared: &Shared, wanted: &Wanted, chapter: &ChapterId) {
         let learned = loaded.map(|found| learn_chapter(data, &found));
         settle(data, wanted, learned);
     });
+}
+
+async fn look_for_languages(shared: &Shared, wanted: &Wanted, chapters: &[ChapterId]) {
+    let found = shared.ports.library.chapters_by_ids(chapters).await;
+    shared.update(|data| take_languages(data, wanted, (chapters, found)));
+}
+
+/// Learns the languages answered. A chapter the server does not give is not asked for again
+/// until a Retry.
+fn take_languages(
+    data: &mut Data,
+    wanted: &Wanted,
+    (asked, found): (&[ChapterId], Result<Vec<Chapter>, ContentError>),
+) {
+    let learned = found.and_then(|chapters| {
+        Arc::make_mut(&mut data.tongues).learn(&chapters);
+        let all = asked.iter().all(|each| data.tongues.knows(each));
+        let missing = ContentError::Failed(ErrorCode::NotFound);
+        all.then_some(Some(())).ok_or(missing)
+    });
+    settle(data, wanted, learned);
 }
 
 /// Learns a chapter the server answered; none when the cache did, which is no answer.

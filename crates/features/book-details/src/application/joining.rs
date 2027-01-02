@@ -12,8 +12,8 @@ use crate::application::loading::{self, Job};
 use crate::application::shared::{Data, Shared, Shown, Wanted, locked};
 use crate::domain::{
     Ask, Cause, ChapterRow, Decision, Details, DownloadAll, Evidence, Failure, Heading, Holding,
-    Inputs, Link, Mode, Paging, Reads, Run, Said, Saved, Shelf, State, Tongues, Watcher, count_of,
-    decide, grouped, heading, marked, offered, rows, shown,
+    Inputs, Link, Mode, Paging, Primary, Reads, Run, Said, Saved, Shelf, State, Tongues, Watcher,
+    count_of, decide, grouped, heading, marked, offered, rows, shown,
 };
 
 pub(super) async fn keep(shared: Arc<Shared>) {
@@ -218,6 +218,71 @@ struct Listed {
     total: Option<u32>,
     /// The chapters "N of M read" is of; none when it is not shown.
     read_of: Option<u32>,
+    /// The chapters read since the last one of the language listed whose language this device
+    /// does not know: one of them can be the one to continue.
+    unnamed: Vec<ChapterId>,
+}
+
+/// `tongues` with the chapter the server says was read last, when it says it is of `language`.
+fn with_reached(mut tongues: Arc<Tongues>, reads: &Reads, language: &str) -> Arc<Tongues> {
+    let reached = reads
+        .position
+        .as_ref()
+        .and_then(|each| each.chapter.as_ref());
+    let of_language = reached
+        .filter(|each| each.language.as_deref() == Some(language) && !tongues.knows(&each.chapter));
+    if let Some(last) = of_language {
+        Arc::make_mut(&mut tongues).name(&last.chapter, language);
+    }
+    tongues
+}
+
+/// The chapters of the rows saved after the newest one of `language` whose language is not
+/// known.
+fn unnamed(reads: &Reads, tongues: &Tongues, language: &str) -> Vec<ChapterId> {
+    let newer = reads
+        .progress
+        .iter()
+        .take_while(|row| !tongues.is_of(&row.chapter, language));
+    let unknown = newer.filter(|row| !tongues.knows(&row.chapter));
+    unknown.map(|row| row.chapter.clone()).collect()
+}
+
+/// The button waits while the chapter to continue can be one that is being looked up.
+fn awaiting(
+    data: &Data,
+    unnamed: Vec<ChapterId>,
+    (mut heading, ask): (Heading, Ask),
+) -> (Heading, Ask) {
+    let wanted = Ask::Languages(unnamed);
+    let is_asked = matches!(&wanted, Ask::Languages(chapters) if !chapters.is_empty());
+    if !is_asked || data.missed.contains_key(&wanted) {
+        return (heading, ask);
+    }
+    heading.primary = Primary::Unavailable;
+    heading.number = None;
+    let loading = data.list.paging == Paging::Loading;
+    (heading, if loading { Ask::Nothing } else { wanted })
+}
+
+/// The languages of the chapters downloaded and read, and of the one the server says was read
+/// last.
+fn tongues_for(
+    shared: &Shared,
+    data: &Data,
+    (reads, downloads, language): (&Reads, &[Saved], &str),
+) -> Arc<Tongues> {
+    let recorded = downloads.iter().map(|each| &each.chapter);
+    let saved = reads.progress.iter().map(|each| &each.chapter);
+    let tongues = tongues_of(shared, data, recorded.chain(saved));
+    with_reached(tongues, reads, language)
+}
+
+fn saved_in(downloads: &[Saved], tongues: &Tongues, language: &str) -> Vec<Saved> {
+    let of_language = downloads
+        .iter()
+        .filter(|each| tongues.is_of(&each.chapter, language));
+    of_language.cloned().collect()
 }
 
 fn listed(
@@ -231,21 +296,19 @@ fn listed(
             counted: downloads.to_vec(),
             total: book.info.chapter_count,
             read_of: book.info.chapter_count,
+            unnamed: Vec::new(),
         };
     };
-    let recorded = downloads.iter().map(|each| &each.chapter);
-    let saved = all.progress.iter().map(|each| &each.chapter);
-    let tongues = tongues_of(shared, data, recorded.chain(saved));
+    let tongues = tongues_for(shared, data, (&all, downloads, language));
     let total = total_in(data, book, language);
-    let of_language = downloads
-        .iter()
-        .filter(|each| tongues.is_of(&each.chapter, language));
+    let unnamed = unnamed(&all, &tongues, language);
     let (reads, read_of) = in_language(data, all, (&tongues, language, total));
     Listed {
-        counted: of_language.cloned().collect(),
+        counted: saved_in(downloads, &tongues, language),
         reads,
         total,
         read_of,
+        unnamed,
     }
 }
 
@@ -256,6 +319,7 @@ fn details(shared: &Shared, scope: &Scope, (copy, book): (&Copy, &Shown)) -> (De
     let downloads = shown(shared.ports.desk.records(&shared.book), link);
     let listed = listed(shared, data, (book, all, &downloads));
     let decided = decision(shared, data, (&listed.reads, listed.read_of));
+    let decided = awaiting(data, listed.unnamed, decided);
     let holding = Holding {
         records: &downloads,
         counted: &listed.counted,
