@@ -99,8 +99,9 @@ Before the build, `just native-instrumented` (in CI, a step of each job) waits f
 validated Wi-Fi and validated mobile data, which the download tests need
 (`tool/await-networks.sh`). It recovers each once, the Wi-Fi by switching it off and on and the
 mobile data with airplane mode; about a minute and a half later it fails and lists the networks it
-found. In CI, `tool/boot-emulator.sh` then stops the emulator and boots it again, and the job fails
-after three boots; a warning in the log says so each time.
+found. On an emulator it also joins the Wi-Fi of the emulator by name. In CI,
+`tool/boot-emulator.sh` then stops the emulator and boots it again with its data wiped, and the job
+fails after three boots; a warning in the log says so each time.
 
 ## Claude Code setup
 

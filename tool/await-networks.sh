@@ -4,6 +4,9 @@
 # Wi-Fi as the default network, and validated mobile data, which Android keeps up beside it. Each
 # can be missing for the whole run after a bad boot, and is recovered once; then this fails.
 # - The Wi-Fi of the emulator sometimes hangs as it connects (#898): it is switched off and on.
+# - A Wi-Fi that came up at boot with no route to its DNS never validates, and the system does not
+#   join it again by itself after it was switched off; nor when it was never saved. The network of
+#   the emulator is joined by name, which only an emulator gets (#1007).
 # - The phone app does not notice the carrier settings when BOOT_COMPLETED comes while they load
 #   for the first time, and then never connects (#913). It reads them again after airplane mode;
 #   `svc data disable` and `enable` change nothing.
@@ -60,7 +63,7 @@ await() {
 fail() {
     {
         [ -z "${GITHUB_ACTIONS:-}" ] || echo "::warning::The emulator has no $1."
-        echo "$serial has no $1 after $((SECONDS - start)) s, also after switching $2 off and on."
+        echo "$serial has no $1 after $((SECONDS - start)) s, also after $2."
         echo "The download tests need it, so no test ran."
         echo "Networks found:"
         echo "${found:-none}" | sed 's/^/  /'
@@ -80,7 +83,12 @@ for serial in $serials; do
         on_device svc wifi disable
         sleep 2
         on_device svc wifi enable
-        await has_wifi "$second_wait" || fail "validated, unmetered Wi-Fi as its default network" "the Wi-Fi"
+        # Not on a phone: it would save a network there.
+        if [[ "$serial" == emulator-* ]]; then
+            sleep 2
+            on_device cmd wifi connect-network AndroidWifi open > /dev/null
+        fi
+        await has_wifi "$second_wait" || fail "validated, unmetered Wi-Fi as its default network" "switching the Wi-Fi off and on and joining its network"
     fi
     if ! await has_mobile_data "$first_wait"; then
         echo "$serial has no validated mobile data after $first_wait s: switching airplane mode on and off once."
@@ -88,7 +96,7 @@ for serial in $serials; do
         sleep 3
         on_device cmd connectivity airplane-mode disable
         # Airplane mode took the Wi-Fi away too.
-        await has_both "$second_wait" || fail "validated mobile data beside a validated Wi-Fi" "airplane mode"
+        await has_both "$second_wait" || fail "validated mobile data beside a validated Wi-Fi" "switching airplane mode off and on"
     fi
     echo "$serial has a validated Wi-Fi and mobile data ($((SECONDS - start)) s)."
 done
