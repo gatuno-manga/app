@@ -22,8 +22,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -56,7 +60,16 @@ private val LogoSize = 80.dp
 fun WelcomeScreen(context: ScreenContext) {
     val viewModel = screenViewModel<WelcomeRoute, WelcomeViewModel>(context.core, ::WelcomeViewModel)
     val state by viewModel.state.collectAsState()
-    WelcomeForm(state = state, onUrlChange = viewModel::urlChanged, onConnect = viewModel::connect)
+    var typed by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(viewModel) { viewModel.restore(typed) }
+    WelcomeForm(
+        state = state,
+        onUrlChange = {
+            typed = it
+            viewModel.urlChanged(it)
+        },
+        onConnect = viewModel::connect,
+    )
 }
 
 /** The form, over plain state and callbacks. */

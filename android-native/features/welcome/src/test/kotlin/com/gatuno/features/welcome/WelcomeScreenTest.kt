@@ -3,6 +3,7 @@ package com.gatuno.features.welcome
 import android.text.InputType
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -21,6 +23,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -60,6 +65,10 @@ private class ScriptedApp(
         urls += url
         answer()
     }
+}
+
+private class Owner : ViewModelStoreOwner {
+    override val viewModelStore = ViewModelStore()
 }
 
 /** The welcome screen over the fake core: one test per state, asserted on semantics. */
@@ -114,6 +123,30 @@ class WelcomeScreenTest {
         rule.onNode(field).assertTextContains("", substring = false)
         rule.onNodeWithText(stringRes(R.string.welcome_url_label)).assertExists()
         rule.onNode(connectButton(stringRes(R.string.welcome_connect_button))).assertIsEnabled()
+    }
+
+    @Test
+    fun `the typed address is there again after the process was replaced`() {
+        val restoration = StateRestorationTester(rule)
+        // A new owner of the ViewModels each time, as a new process has: only saved state comes back.
+        var owner = Owner()
+        restoration.setContent {
+            CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                GatunoTheme(ThemeChoice.Light, false) {
+                    NavHost(navController = rememberNavController(), startDestination = WelcomeRoute) {
+                        composable<WelcomeRoute> {
+                            WelcomeScreen(ScreenContext(FakeCore().apply { app = ScriptedApp() }))
+                        }
+                    }
+                }
+            }
+        }
+        rule.onNode(field).performTextInput("https://example.com/api")
+
+        owner = Owner()
+        restoration.emulateSavedInstanceStateRestore()
+
+        rule.onNode(field).assertTextContains("https://example.com/api")
     }
 
     @Test

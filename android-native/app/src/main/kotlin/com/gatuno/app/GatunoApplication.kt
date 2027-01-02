@@ -6,11 +6,15 @@ import com.gatuno.app.background.PeriodicCheckWatcher
 import com.gatuno.app.background.applyDownloadsSchedule
 import com.gatuno.app.background.applyPeriodicCheck
 import com.gatuno.app.startup.ProcessCoreStart
+import com.gatuno.app.trust.CaChangeRestart
+import com.gatuno.app.trust.ThisProcess
+import com.gatuno.app.trust.TrustStoreReceiver
 import com.gatuno.core.PlatformVerifier
 import com.gatuno.core.device.DeviceValues
 import com.gatuno.core.device.ResumedActivityHolder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
@@ -23,11 +27,19 @@ import kotlinx.coroutines.launch
  * Runs headless (no Activity), as workers and services need it (#331 decision 8).
  */
 class GatunoApplication : Application() {
+    /** Ends the process when the CAs of the device changed (#924). */
+    private val caChange by lazy {
+        CaChangeRestart(MainScope(), Dispatchers.IO, ThisProcess(this))
+    }
+
     override fun onCreate() {
         super.onCreate()
         PlatformVerifier.init(applicationContext)
         ResumedActivityHolder.register(this)
         DeviceValues.register(this)
+        registerActivityLifecycleCallbacks(caChange)
+        caChange.remember()
+        TrustStoreReceiver(caChange).register(this)
         // The queue is run by one unique work, enqueued when "queue has work" becomes true (#569).
         val watcher = DownloadsWorkWatcher(ProcessCoreStart(this)) { applyDownloadsSchedule(this, it) }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

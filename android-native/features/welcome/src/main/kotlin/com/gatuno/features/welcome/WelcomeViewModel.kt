@@ -70,6 +70,15 @@ class WelcomeViewModel(
         form.update { it.copy(url = url, failure = null) }
     }
 
+    /**
+     * Puts back the text the screen saved, in a process that took over from the one it was typed
+     * in: the app ends itself when a CA of the device changes (#924). An address that is here
+     * already stays, and so does its failure.
+     */
+    fun restore(url: String) {
+        form.update { if (it.url.isEmpty() && !it.connecting) it.copy(url = url) else it }
+    }
+
     /** Connect: sends the text as typed, once. A second call while one runs does nothing. */
     fun connect() {
         val url = form.value.url

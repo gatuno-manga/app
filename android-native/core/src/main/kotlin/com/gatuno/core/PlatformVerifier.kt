@@ -9,7 +9,8 @@ import android.content.Context
  *
  * The verifier reads that store once per process, at the first certificate it checks, and has no
  * way to read it again (0.7.1). A CA installed or removed later counts from the next start of the
- * process, and a new HTTP or MQTT client does not change that (#921).
+ * process, and a new HTTP or MQTT client does not change that (#921). The app therefore ends its
+ * process when the CAs changed (#924, `CaChangeRestart` of `:app`).
  */
 object PlatformVerifier {
     init {
