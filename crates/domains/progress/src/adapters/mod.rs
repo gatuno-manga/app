@@ -2,6 +2,7 @@
 //!
 //! The progress rows and read marks live in the store; the migration set is the crate's own.
 
+mod positions;
 mod rows;
 mod schema;
 mod scopes;

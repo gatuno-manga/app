@@ -27,7 +27,7 @@ const fn limit_for(user: &UserKey) -> usize {
 /// `READ-O6`). A write takes the scope it started in; a read takes the key of the user.
 #[derive(Debug, Clone)]
 pub struct Progress {
-    store: Arc<dyn ProgressStore>,
+    pub(super) store: Arc<dyn ProgressStore>,
     scopes: Arc<dyn ScopeSource>,
     operations: Arc<Operations>,
     /// Counts the saves and read marks stored, for [`Changes`].

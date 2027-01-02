@@ -29,6 +29,8 @@ use crate::domain::{Book, BookPage, CacheError, ListQuery};
 ///
 /// Version 7 keeps the scan groups of a manifest (#956).
 ///
+/// Version 8 keeps what the list says of reading a book (#952).
+///
 /// A book keeps `relations_known` as 0 until a response
 /// carried its authors, tags and sensitive content; `last_accessed_at` is what the eviction of
 /// #547 reads.
@@ -92,6 +94,7 @@ pub const MIGRATIONS: &[Migration] = &[
     super::owner_migration::MIGRATION,
     super::chapter_cache::READ_MIGRATION,
     super::scan_groups::MIGRATION,
+    super::standing::MIGRATION,
 ];
 
 /// The cached books of the user of the session.
@@ -221,7 +224,7 @@ mod tests {
 
     use super::super::scope_fixture::parts;
     use super::Cache;
-    use crate::domain::{Book, BookPage};
+    use crate::domain::{Book, BookPage, ListProgress};
 
     const BOOK: &str = "123e4567-e89b-12d3-a456-426614174001";
 
@@ -238,6 +241,7 @@ mod tests {
             created_at: None,
             updated_at: None,
             relations: None,
+            list_progress: ListProgress::default(),
         }
     }
 

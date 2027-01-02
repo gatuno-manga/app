@@ -23,6 +23,8 @@ tokio = { workspace = true, features = ["macros", "sync"] }
 tracing.workspace = true
 
 [dev-dependencies]
+# Only to count the statements of a read (tests/positions.rs).
+rusqlite = { workspace = true, features = ["trace"] }
 base64 = { version = "=0.22.1", default-features = false, features = ["std"] }
 serde_json.workspace = true
 gatuno-http = { path = "../../capabilities/http", version = "0.1.0", features = ["test-support"] }
