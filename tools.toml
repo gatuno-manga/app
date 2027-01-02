@@ -147,10 +147,9 @@ message = "the navigation rail must be narrower than the medium breakpoint"
 assert = 'tokens["size/breakpoint-medium"] < tokens["size/breakpoint-expanded"]'
 message = "the medium breakpoint must be below the expanded one"
 
-# `tools actions check`: every `uses:` of the workflows and local actions is at the latest major of
-# its action, and a pinned SHA is the release its comment names.
+# `tools actions check`, run on a pull request that changes `.github/` or this file: a pinned SHA is
+# the release its comment names. Only rules whose answer does not depend on the date belong here.
+# Whether each action is at its latest major changes when somebody else releases, so that is
+# tool/actions-latest.toml, run weekly and by hand.
 [actions]
-latest_major = true
 sha_matches_comment = true
-# Our own reusable workflows have no release to compare with: they are followed at `main`.
-ignore = ["gatuno-manga/workflows"]

@@ -272,10 +272,14 @@ screenshot name:
     mv "$tmp" "screenshots/$name.png"
     echo "screenshots/$name.png"
 
-# Verify repo settings, labels and milestones against tools.toml (needs a token that can read merge settings), and that the actions of the workflows are at their latest major ([actions])
+# Verify repo settings, labels and milestones against tools.toml (needs a token that can read merge settings), and the pinned actions of the workflows ([actions])
 repo-check:
     tools repo check
     tools actions check
+
+# Fail when an action of the workflows is behind its latest major (tool/actions-latest.toml)
+actions-latest:
+    tools actions check --config tool/actions-latest.toml --workflows .github/workflows --workflows .github/actions
 
 # Rust workspace (crates/). Run inside `nix develop` or `nix develop .#ci-native`.
 # The `rust-` prefix keeps these apart from the Flutter recipes above.

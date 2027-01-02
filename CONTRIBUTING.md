@@ -665,6 +665,12 @@ detekt 2 runs only with types, and the Compose design lints of `jaoppb/tools`
 alone. A justified exception is a `@Suppress("<rule>/<severity>")` on the line,
 with the reason in a comment, such as `@Suppress("atoms-location/warning")`.
 
+A pull request that changes `.github/` or `tools.toml` runs `tools actions check`
+(`just repo-check`): a pinned SHA is the release its comment names. Whether each
+action is at its latest major is not checked there, since a release by somebody
+else would fail it: the "Actions latest" workflow checks that weekly and by hand
+(`just actions-latest`, rules in `tool/actions-latest.toml`).
+
 If you add or change user-facing strings, run `just l10n`. If you change
 generated code inputs, run `just gen`.
 
