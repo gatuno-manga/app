@@ -76,7 +76,7 @@ fn put_save(
         row.server_stamp = rows::deleted_stamp(connection, user, chapter)?;
     }
     rows::forget_deleted(connection, user, chapter)?;
-    rows::put(connection, user, &row)?;
+    rows::put(connection, user, (&row, rows::ReadAt::Now))?;
     Ok(row)
 }
 

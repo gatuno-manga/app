@@ -61,6 +61,13 @@ impl Feature for Home {
     }
 }
 
+impl Home {
+    /// What the exports of the reading history (`latest_reads.rs`) are made of.
+    pub(crate) const fn parts(&self) -> (&gatuno_home::Home, &Gate) {
+        (&self.inner, &self.gate)
+    }
+}
+
 #[uniffi::export]
 impl Home {
     /// The screen of the home destination. It takes no input and loads on its own, so it returns

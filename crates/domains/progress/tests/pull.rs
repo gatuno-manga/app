@@ -686,3 +686,27 @@ async fn guest_reads_none() {
     let guest = world.progress.progress(&UserKey::Guest, &chapter(1));
     assert_eq!(guest.unwrap(), None);
 }
+
+scenario!(
+    a_pulled_row_was_read_at_the_stamp_of_the_server,
+    read_at_the_stamp
+);
+async fn read_at_the_stamp() {
+    let world = World::start().await;
+    world.pulled(&[row(1, (3, 10), 7)], Some(7)).await;
+
+    let utc = gatuno_progress::Zone::Offset { minutes: 0 };
+    let query = gatuno_progress::HistoryQuery {
+        before: None,
+        wanted: 10,
+        zone: utc,
+    };
+    let page = world.progress.history(&user(ADA), query).unwrap();
+    let read: Vec<_> = page
+        .entries
+        .iter()
+        .map(|each| each.read_at_millis)
+        .collect();
+    // 2026-02-03T04:05:07.000Z: the stamp of the server, not the time of the pull.
+    assert_eq!(read, [1_770_091_507_000]);
+}

@@ -38,20 +38,84 @@ fn newest_first(first: u32, last: u32) -> Vec<serde_json::Value> {
 }
 
 #[test]
-fn a_guest_has_no_continue_reading_and_nothing_is_read_for_it() {
-    run(a_guest_has_none());
+fn a_guest_continues_what_this_device_read() {
+    run(a_guest_reads());
 }
 
-async fn a_guest_has_none() {
-    let (_api, rig) = started().await;
-    let state = settled(&rig.home.open()).await;
+async fn a_guest_reads() {
+    let (api, rig) = started().await;
+    let nothing = settled(&rig.home.open()).await.continue_reading.visibility;
+    reads_all(&rig, &api, &[3, 1]).await;
+    let read = |state: &State| !state.continue_reading.books.is_empty();
+    let state = until(&rig.home.open(), read).await;
     assert_eq!(
         (
+            nothing,
             state.continue_reading.visibility,
-            state.continue_reading.books.len()
+            titles(&state.continue_reading)
         ),
-        (Visibility::Hidden, 0)
+        (Visibility::Hidden, Visibility::Shown, named(&[1, 3]))
     );
+}
+
+#[test]
+fn a_book_read_while_the_home_is_open_comes_into_the_row() {
+    run(read_while_open());
+}
+
+fn only_book_3(state: &State) -> bool {
+    titles(&state.continue_reading) == named(&[3])
+}
+
+fn book_1_before_book_3(state: &State) -> bool {
+    titles(&state.continue_reading) == named(&[1, 3])
+}
+
+/// A home left open while books 3 and then 1 are read over it.
+async fn open_while_reading() -> (HttpMock, Rig, gatuno_home::Screen) {
+    let (api, rig) = started().await;
+    let screen = rig.home.open();
+    settled(&screen).await;
+    reads_all(&rig, &api, &[3]).await;
+    until(&screen, only_book_3).await;
+    reads_all(&rig, &api, &[1]).await;
+    (api, rig, screen)
+}
+
+/// The same screen, with no reload: what the reader does over the home.
+async fn read_while_open() {
+    let (api, rig, screen) = open_while_reading().await;
+    until(&screen, book_1_before_book_3).await;
+    quiet().await;
+    let asked = row_requests(&api).await.len();
+    // The same book again: the row holds the same books, so nothing is asked.
+    rig.read(1, 20);
+    quiet().await;
+    assert_eq!(row_requests(&api).await.len(), asked);
+}
+
+/// Book 3 was read and the home is loading its row; book 1 is read meanwhile.
+async fn read_during_the_load() -> (HttpMock, Rig, gatuno_home::Screen) {
+    let (api, rig) = lists_only().await;
+    serve_by_ids_after(&api, &newest_first(1, 12), DELAY).await;
+    rig.reads(&api, 3).await;
+    serve_details(&api, &book_json(1, &[])).await;
+    rig.see(1).await;
+    let screen = rig.home.open();
+    asked_once(&api).await;
+    rig.read(1, 1);
+    (api, rig, screen)
+}
+
+#[test]
+fn a_book_read_while_the_row_loads_comes_into_it() {
+    run(async {
+        let (_api, _rig, screen) = read_during_the_load().await;
+
+        let state = until(&screen, book_1_before_book_3).await;
+
+        assert_eq!(state.continue_reading.visibility, Visibility::Shown);
+    });
 }
 
 #[test]

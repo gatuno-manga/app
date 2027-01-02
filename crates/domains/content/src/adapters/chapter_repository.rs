@@ -19,8 +19,11 @@ use crate::domain::{
     Manifest, ManifestFailure, PortFuture,
 };
 
-/// How long the request of a manifest for a download may take to go out: a `GET` with no body.
+/// How long a request with no body, or a short one, may take to go out.
 const SEND_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// How long the server has to answer for several chapters, which carry their pages and texts.
+const BATCH_RECEIVE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The chapter endpoints of the server and the cached chapters.
 #[derive(Debug, Clone)]
@@ -82,6 +85,24 @@ impl ServerChapters {
         Ok(manifest)
     }
 
+    async fn many(&self, ids: &[ChapterId]) -> Result<Vec<Chapter>, ContentError> {
+        let scope = self.cache.scope();
+        let chapters: Vec<&str> = ids.iter().map(ChapterId::as_str).collect();
+        let body = serde_json::to_vec(&chapters).map_err(|_| failed(HttpError::Malformed))?;
+        let request = self
+            .http
+            .post(endpoint::CHAPTERS_BATCH_DATA)
+            .header("content-type", "application/json")
+            .body(body)
+            .timeouts(SEND_TIMEOUT, BATCH_RECEIVE_TIMEOUT)
+            .reading();
+        let reply = request.send().await.map_err(failed)?;
+        let found = wire::batch(reply.body()).ok_or_else(|| failed(HttpError::Malformed))?;
+        // A cache that cannot be written is logged by it; the answer is still good.
+        self.cache.store_many(&scope, &found).unwrap_or(());
+        Ok(found)
+    }
+
     async fn load_page(
         &self,
         query: &ChapterQuery,
@@ -126,6 +147,14 @@ impl ServerChapters {
         )
         .await;
         loaded(read)
+    }
+}
+
+/// What a failed request of several chapters says.
+const fn failed(error: HttpError) -> ContentError {
+    match error {
+        HttpError::Offline => ContentError::Offline,
+        other => ContentError::Failed(other.code()),
     }
 }
 
@@ -189,6 +218,13 @@ impl ChapterRepository for ServerChapters {
         receive: Duration,
     ) -> PortFuture<'port, Result<Manifest, ManifestFailure>> {
         Box::pin(self.attempt(chapter, receive))
+    }
+
+    fn fetch_many<'port>(
+        &'port self,
+        ids: &'port [ChapterId],
+    ) -> PortFuture<'port, Result<Vec<Chapter>, ContentError>> {
+        Box::pin(self.many(ids))
     }
 
     fn cached(&self, chapter: &ChapterId) -> Result<Option<Chapter>, CacheError> {

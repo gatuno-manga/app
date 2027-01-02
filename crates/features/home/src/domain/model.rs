@@ -270,7 +270,7 @@ pub struct State {
     pub latest_updates: Section,
     /// The 12 most recently added books.
     pub recently_added: Section,
-    /// The books the signed-in user is reading; hidden for a guest.
+    /// The books the user is reading, a guest too.
     pub continue_reading: Section,
     /// What the card of each book of the sections says of the reading (`HOME-C21`), for the user
     /// of the session. A book that is not in it says nothing.
@@ -281,7 +281,7 @@ pub struct State {
 
 impl State {
     /// The state of a screen just built: both lists loading, and continue reading loading for a
-    /// signed-in user and hidden for a guest (`HOME-C8`).
+    /// signed-in user and hidden for a guest until something of theirs is found (`HOME-C8`).
     #[must_use]
     pub fn first(continue_reading: Section) -> Self {
         let latest = Some(Sort::LATEST_UPDATES);

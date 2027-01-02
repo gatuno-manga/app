@@ -6,6 +6,7 @@ use std::fmt;
 use gatuno_core::{BookId, ChapterId};
 
 use crate::domain::error::{ProgressError, WriteError};
+use crate::domain::history::HistoryStore;
 use crate::domain::marks::MarkOutcome;
 use crate::domain::position::PositionStore;
 use crate::domain::progress::{ChapterProgress, ChapterRef, ReadMark, Save};
@@ -52,7 +53,7 @@ pub struct Applied {
 }
 
 /// The local progress rows and read marks. Every call is local: none reaches the server.
-pub trait ProgressStore: PositionStore + Send + Sync + fmt::Debug {
+pub trait ProgressStore: HistoryStore + PositionStore + Send + Sync + fmt::Debug {
     /// Applies the save rules to the row of (scope's user, chapter) and stores the result in one
     /// transaction with the check of the scope: the revision rises and the row is unsynced.
     ///

@@ -16,4 +16,23 @@
     <string name="home_home_refresh_failed">Could not refresh this list.</string>
     <string name="home_home_empty">There are no books on this server yet.</string>
     <string name="home_home_load_failed">Could not load the books.</string>
+    <string name="home_latest_reads_title">Latest reads</string>
+    <string name="home_latest_reads_today">Today</string>
+    <string name="home_latest_reads_yesterday">Yesterday</string>
+    <string name="home_latest_reads_chapter_page">Chapter %1$s · Page %2$d</string>
+    <string name="home_latest_reads_chapter_completed">Chapter %1$s · Completed</string>
+    <string name="home_latest_reads_page">Page %1$d</string>
+    <string name="home_latest_reads_completed">Completed</string>
+    <plurals name="home_latest_reads_more">
+        <item quantity="one">%1$s · %2$d more chapter on this day</item>
+        <item quantity="other">%1$s · %2$d more chapters on this day</item>
+    </plurals>
+    <string name="home_latest_reads_empty">Your reading history is empty.</string>
+    <string name="home_latest_reads_explore">Explore books</string>
+    <string name="home_latest_reads_load_failed">Could not load the history.</string>
+    <string name="home_latest_reads_unsaved_title">Book not saved on this device yet</string>
+    <string name="home_latest_reads_unsaved_note">Loads when the server answers</string>
+    <string name="home_latest_reads_guest_note">As a guest, this history stays on this device only.</string>
+    <string name="home_latest_reads_sign_in">Sign in</string>
+    <string name="home_latest_reads_open_book">Open the book, %1$s</string>
 </resources>

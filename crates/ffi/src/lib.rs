@@ -33,6 +33,7 @@ mod home;
 mod http;
 mod images;
 mod init_error;
+mod latest_reads;
 mod library;
 mod logging;
 #[cfg(target_os = "android")]

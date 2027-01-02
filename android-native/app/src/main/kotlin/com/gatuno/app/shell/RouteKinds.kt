@@ -15,6 +15,7 @@ import com.gatuno.featureapi.route.BrowseRoute
 import com.gatuno.featureapi.route.DownloadRulesRoute
 import com.gatuno.featureapi.route.FailureRoute
 import com.gatuno.featureapi.route.HomeRoute
+import com.gatuno.featureapi.route.LatestReadsRoute
 import com.gatuno.featureapi.route.LibraryRoute
 import com.gatuno.featureapi.route.MfaChallengeRoute
 import com.gatuno.featureapi.route.MfaSettingsRoute
@@ -106,6 +107,7 @@ internal val RouteKinds: List<RouteKind> =
         kind<LibraryRoute>(),
         kind<BrowseRoute>(),
         kind<BookDetailsRoute>(),
+        kind<LatestReadsRoute>(),
         kind<ReaderRoute>(),
         kind<SignInRoute>(),
         kind<SignUpRoute>(),

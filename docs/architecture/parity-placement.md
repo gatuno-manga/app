@@ -319,7 +319,7 @@ feature was dropped ([ADR 0005](../decisions/0005-server-certificate-trust.md)):
 | HOME-G1 | feature: home | | Screen-state lifetime; see tests |
 | HOME-G2 | feature: home | | |
 | HOME-G3 | feature: home | | |
-| HOME-G4 | feature: home | progress | |
+| HOME-G4 | feature: home | progress, content | Opens the reading history, `HOME-C23` to `HOME-C26` |
 | HOME-G5 | feature: home | | |
 | HOME-G6 | platform shell | | Error screen rendering |
 

@@ -120,6 +120,15 @@ internal val SettingsIcon: ImageVector =
         "M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0z",
     )
 
+/** The Lucide glyphs (ISC) of the reading history. */
+object HistoryIcons {
+    /** Lucide `clock`, over an empty history. */
+    val Empty: ImageVector get() = DownloadIcons.Queued
+
+    /** Lucide `book-open`, which opens the book of an entry. */
+    val Book: ImageVector get() = BookOpenIcon
+}
+
 /** The Lucide glyphs the shell draws, for a host that builds its tabs and its back action. */
 object ShellIcons {
     val Home: ImageVector get() = HouseIcon
