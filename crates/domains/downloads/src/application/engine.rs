@@ -20,7 +20,9 @@ use tokio::time::Instant;
 
 use crate::application::downloads::Downloads;
 use crate::application::ended::Ended;
+use crate::application::hold::{Closed, Hold};
 use crate::application::operations::{Cancelled, Operations};
+use crate::application::pauses::reach;
 use crate::application::task::Task;
 use crate::application::watch::Watch;
 use crate::domain::{
@@ -54,6 +56,8 @@ pub(super) struct Shared {
     pub(super) gear: Gear,
     pub(super) limits: Limits,
     pub(super) planning: Semaphore,
+    /// Until when the server wants no request (#945).
+    pub(super) hold: Hold,
     /// The bytes the files in transfer declared, so that the free-space floor holds across the
     /// chapters running and not for each file alone.
     pub(super) reserved: AtomicU64,
@@ -161,6 +165,7 @@ impl Engine {
                 gear,
                 limits,
                 planning,
+                hold: Hold::new(limits),
                 reserved: AtomicU64::new(0),
                 finishing: Arc::default(),
             }),
@@ -334,6 +339,8 @@ struct Run {
     handles: HashMap<ChapterId, AbortHandle>,
     /// The chapters whose task was stopped and did not end yet.
     let_go: HashMap<task::Id, ChapterId>,
+    /// Until when the server wants no request, when the last pass started nothing for it.
+    held: Option<Instant>,
     /// Told after each pass over the queue.
     begun: Arc<Notify>,
 }
@@ -341,6 +348,14 @@ struct Run {
 impl std::fmt::Debug for Run {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.debug_struct("Run").finish_non_exhaustive()
+    }
+}
+
+/// Waits for a change of the session, or for the end of the hold the last pass met.
+async fn session_or_end(session: &mut dyn ScopeWatch, held: Option<Instant>) {
+    tokio::select! {
+        () = session.changed() => {}
+        () = reach(held) => {}
     }
 }
 
@@ -390,6 +405,7 @@ impl Run {
             tasks: JoinSet::new(),
             handles: HashMap::new(),
             let_go: HashMap::new(),
+            held: None,
             begun: Arc::default(),
             scope,
             shared,
@@ -409,13 +425,14 @@ impl Run {
         );
     }
 
-    /// Waits for something to change: a record, the server, or the end of a task.
+    /// Waits for something to change: a record, the server, the end of a task, or that of the hold the
+    /// last pass met.
     async fn wait(&mut self) {
         tokio::select! {
             _ = self.revision.changed() => {}
             _ = self.reach.changed() => {}
             _ = self.policy.changed() => {}
-            () = self.session.changed() => {}
+            () = session_or_end(&mut *self.session, self.held) => {}
             joined = self.tasks.join_next_with_id(), if !self.tasks.is_empty() => self.joined(joined),
         }
     }
@@ -478,16 +495,17 @@ impl Run {
     }
 
     /// Takes the ready chapters, in queue order, up to the free slots; none while the server is
-    /// out of reach.
+    /// out of reach or wants no request: they stay queued.
     fn start(&mut self, queue: &[Record], server: Link) {
         let free = self
             .shared
             .limits
             .running
             .saturating_sub(self.handles.len());
-        let room = match server {
-            Link::Reachable => free,
-            Link::Unreachable => 0,
+        self.held = self.shared.hold.leave().err().map(Closed::until);
+        let room = match (server, self.held) {
+            (Link::Reachable, None) => free,
+            _ => 0,
         };
         let ready = queue
             .iter()

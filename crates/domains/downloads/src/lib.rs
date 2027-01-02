@@ -24,7 +24,7 @@
 //! ([`Downloads::by_book`] is what the page of every book reads, #986).
 //!
 //! The file transfer is [`Engine`]. It runs the queue: a chapter takes a slot, plans itself from
-//! its manifest (4 manifests at a time, 3 retries on a timeout or a 429, 502, 503 or 504, 30 s to
+//! its manifest (4 manifests at a time, 3 retries on a timeout or a 502, 503 or 504, 30 s to
 //! answer), and transfers its files one after the other through `gatuno-http`, 3 tries each. A
 //! file is written under a temporary name in the download directory and renamed to its final name
 //! only when its length is right (`DOWN-C8`): the bytes written equal the `Content-Length` when
@@ -45,6 +45,11 @@
 //!
 //! With the server unreachable the chapters wait for the connection and planning
 //! stops (`DOWN-O3`), and go on when `http` reports it reachable.
+//!
+//! After "too many requests" nothing is asked for until the wait the server named is over, or 10 s,
+//! at most 60 s (`DOWN-C22`, #945). That spends no try and fails no chapter; the files in transfer go
+//! on, and the chapters stay queued or running meanwhile. After ten such waits in a row with nothing let through the
+//! queue waits for the connection, as for a host that is away, and the run ends.
 //!
 //! The network rule of each book type (`DOWN-C13`) is read from `preferences` and the kind of
 //! network from `device`, both as values that change. A queued chapter whose rule is "Wi-Fi only"
@@ -110,9 +115,9 @@ pub use application::{
     WholeBook,
 };
 pub use domain::{
-    Asked, Body, FetchFailure, Incoming, Limits, Link, MIN_FREE, Manifests, Network, Partial,
-    PlanFailure, Reach, ReachWatch, Resumed, ScopeWatch, Scopes, Sink, Source, WriteFailure,
-    has_room, is_complete, needed,
+    Asked, Body, FetchFailure, Heard, Incoming, Limits, Link, MIN_FREE, Manifests, Network,
+    Partial, PlanFailure, Reach, ReachWatch, Resumed, ScopeWatch, Scopes, Sink, Source, Unplanned,
+    WriteFailure, has_room, is_complete, needed,
 };
 pub use domain::{Availability, Damage, Downloaded, DownloadedFile, Opened, StoredManifests};
 pub use domain::{

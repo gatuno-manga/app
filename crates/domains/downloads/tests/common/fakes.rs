@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use gatuno_core::ChapterId;
 use gatuno_downloads::{
-    ByteCount, DiskSink, FileName, Link, Manifests, Partial, PlanFailure, PortFuture, Reach,
-    ReachWatch, Resumed, Sink, Source, Version, WriteFailure,
+    ByteCount, DiskSink, FileName, Link, Manifests, Partial, PortFuture, Reach, ReachWatch,
+    Resumed, Sink, Source, Unplanned, Version, WriteFailure,
 };
 use tokio::sync::watch;
 
@@ -454,7 +454,7 @@ impl Counting {
         self.asked.load(Ordering::SeqCst)
     }
 
-    async fn answer(&self) -> Result<Vec<Source>, PlanFailure> {
+    async fn answer(&self) -> Result<Vec<Source>, Unplanned> {
         self.asked.fetch_add(1, Ordering::SeqCst);
         let now = self.now.fetch_add(1, Ordering::SeqCst).saturating_add(1);
         self.most.fetch_max(now, Ordering::SeqCst);
@@ -477,7 +477,7 @@ impl Manifests for Counting {
         &'port self,
         _chapter: &'port ChapterId,
         _receive: Duration,
-    ) -> PortFuture<'port, Result<Vec<Source>, PlanFailure>> {
+    ) -> PortFuture<'port, Result<Vec<Source>, Unplanned>> {
         Box::pin(self.answer())
     }
 }
@@ -491,12 +491,12 @@ impl Manifests for Panicking {
         &'port self,
         _chapter: &'port ChapterId,
         _receive: Duration,
-    ) -> PortFuture<'port, Result<Vec<Source>, PlanFailure>> {
+    ) -> PortFuture<'port, Result<Vec<Source>, Unplanned>> {
         Box::pin(explode())
     }
 }
 
-async fn explode() -> Result<Vec<Source>, PlanFailure> {
+async fn explode() -> Result<Vec<Source>, Unplanned> {
     std::future::ready(()).await;
     panic!("the manifest of the test panics")
 }
