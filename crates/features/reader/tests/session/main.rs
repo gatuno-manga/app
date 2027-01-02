@@ -4,6 +4,7 @@
 #![cfg(test)]
 
 pub mod body;
+pub mod bursts;
 pub mod chapters;
 pub mod common;
 pub mod image_urls;
@@ -11,4 +12,5 @@ pub mod images;
 pub mod pages;
 pub mod progress;
 pub mod raw;
+pub mod reporting;
 pub mod sources;

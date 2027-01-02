@@ -46,13 +46,29 @@ pub fn rows(inputs: &Inputs<'_>) -> Vec<ChapterRow> {
     let joined = |chapter: &Chapter| {
         let key = &chapter.chapter_id;
         let mark = marks.get(key).copied();
-        let reading = reading_of(progress.get(key).copied(), mark);
-        row(chapter, reading, downloads.get(key).copied())
+        let place = Place::of(progress.get(key).copied(), mark);
+        row(chapter, place, downloads.get(key).copied())
     };
     inputs.chapters.iter().map(joined).collect()
 }
 
-fn row(chapter: &Chapter, reading: Reading, saved: Option<&Saved>) -> ChapterRow {
+/// What a row says of the progress of its chapter, and the page it opens at.
+#[derive(Debug, Clone, Copy)]
+struct Place {
+    reading: Reading,
+    open_at: u32,
+}
+
+impl Place {
+    fn of(kept: Option<&ChapterProgress>, mark: Option<&ChapterId>) -> Self {
+        Self {
+            reading: reading_of(kept, mark),
+            open_at: kept.map_or(0, ChapterProgress::resume_page),
+        }
+    }
+}
+
+fn row(chapter: &Chapter, place: Place, saved: Option<&Saved>) -> ChapterRow {
     let openable = Openable::of(chapter.status);
     let tap = tap_of(saved, openable);
     ChapterRow {
@@ -62,19 +78,12 @@ fn row(chapter: &Chapter, reading: Reading, saved: Option<&Saved>) -> ChapterRow
         language_code: chapter.language_code.clone(),
         kind: chapter.kind,
         openable,
-        reading,
-        open_at: page_of(reading),
+        reading: place.reading,
+        open_at: place.open_at,
         download: saved.map(|each| each.state),
         size: saved.map_or_else(ByteCount::default, |each| each.size),
         tap,
         pick: tap.map_or(Pick::Unavailable, |_| Pick::Unpicked),
-    }
-}
-
-const fn page_of(reading: Reading) -> u32 {
-    match reading {
-        Reading::Unread => 0,
-        Reading::Started { page } | Reading::Read { page } | Reading::Completed { page } => page,
     }
 }
 

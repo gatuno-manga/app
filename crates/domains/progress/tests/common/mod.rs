@@ -154,6 +154,7 @@ pub fn save(spec: Spec) -> Save {
             total_pages: spec.total_pages,
         },
         page: spec.page,
+        furthest: spec.page,
     }
 }
 

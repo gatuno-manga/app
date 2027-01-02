@@ -9,7 +9,7 @@ mod reporting;
 mod screen;
 mod session;
 
-pub use crate::application::reporting::{Flusher, Reporter};
+pub use crate::application::reporting::{Finished, Finishing, Flusher, Reporter};
 pub use crate::application::screen::{Screen, Start};
 pub use crate::application::session::{Ports, Session, Unopened};
 

@@ -76,6 +76,21 @@ fn save_row(
     Ok(row)
 }
 
+fn open_row(
+    connection: &Connection,
+    user: &UserKey,
+    save: &Save,
+) -> rusqlite::Result<Option<ChapterProgress>> {
+    let transaction = connection.unchecked_transaction()?;
+    if rows::find(&transaction, user, &save.target.chapter)?.is_some() {
+        return Ok(None);
+    }
+    let row = ChapterProgress::after(None, save);
+    rows::put(&transaction, user, &row)?;
+    transaction.commit()?;
+    Ok(Some(row))
+}
+
 fn mark_row(
     connection: &Connection,
     user: &UserKey,
@@ -92,6 +107,10 @@ fn mark_row(
 impl ProgressStore for StoredProgress {
     fn save(&self, scope: &Scope, save: &Save) -> Result<ChapterProgress, WriteError> {
         self.write(scope, |connection, user| save_row(connection, user, save))
+    }
+
+    fn open(&self, scope: &Scope, save: &Save) -> Result<Option<ChapterProgress>, WriteError> {
+        self.write(scope, |connection, user| open_row(connection, user, save))
     }
 
     fn progress(

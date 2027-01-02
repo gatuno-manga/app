@@ -1523,6 +1523,7 @@ dependencies = [
  "gatuno-session",
  "gatuno-store",
  "gatuno-testkit",
+ "proptest",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",

@@ -195,7 +195,14 @@ impl Stage {
             kind: ChapterKind::Image,
             total_pages: Some(10),
         };
-        let row = ChapterProgress::after(None, &Save { target, page: 9 });
+        let row = ChapterProgress::after(
+            None,
+            &Save {
+                target,
+                page: 9,
+                furthest: 9,
+            },
+        );
         held(&self.world.progress).insert(0, row);
         self.wake(Cause::Changed);
     }

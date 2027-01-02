@@ -43,9 +43,11 @@
 //! # Progress (#582)
 //!
 //! The session reports what is read to `progress` under the scope that `progress` hands out
-//! when the chapter opens: the open, with the content type, and every page that becomes visible
-//! ([`Screen::page_visible`]). Reports are coalesced (the highest of the pages queued behind a
-//! save) and saved off the screen's path; the read mark is asked for at most once per opened
+//! when the chapter opens: the page it opened at, when it has no row yet, and every move of the
+//! reader, also back ([`Screen::page_visible`]). Reports are coalesced (the last of the pages
+//! queued behind a save) and saved off the screen's path; a text and a document chapter have no
+//! pages to report yet (#942, #759). [`Screen::mark_finished`] finishes the chapter for the way
+//! to the next one. The read mark is asked for at most once per opened
 //! chapter and a change of chapter resets that guard. The last reports are saved when the
 //! session ends. A guest reports like a signed-in user and keeps everything on the device. The
 //! page the screen resumes at is the object's own: [`Screen::current_page`].
@@ -125,7 +127,7 @@ impl Reader {
 
     /// The screen of the reader destination for `chapter` at `page`: a guest can open it
     /// (`READ-R1`, `READ-R2`). Without a page it opens at the page `progress` kept for the
-    /// chapter, else at 0. It starts loading and returns at once, before any I/O.
+    /// chapter, else at 0; a finished chapter opens at 0 too. It starts loading and returns at once, before any I/O.
     #[must_use]
     pub fn open(&self, chapter: ChapterId, page: Option<u32>) -> Screen {
         let start = Start { chapter, page };
