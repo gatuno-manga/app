@@ -67,7 +67,9 @@ def adb(*args):
 
 def uninstall(package):
     for attempt in range(1, UNINSTALL_TRIES + 1):
-        worked, reason = try_adb("uninstall", package)
+        forced = attempt == 1 and not globals().get("FORCED")  # TEMPORARY (#1007)
+        globals()["FORCED"] = True
+        worked, reason = try_adb("uninstall", package + ".forced" if forced else package)
         if worked:
             return
         print(f"::warning::adb uninstall {package}, try {attempt} of {UNINSTALL_TRIES}, failed, {reason}", flush=True)
@@ -122,6 +124,8 @@ def run(module, component, arguments):
                 ended += 1
                 result = "ok" if code == 0 else SKIPPED.get(code, "FAILED")
                 print(f"  {time.monotonic() - started:6.1f} s  {result}  {name}", flush=True)
+                if "notClass" in command and "devicetests" in name:  # TEMPORARY (#1007): the emulator goes away
+                    subprocess.run("kill -9 $(cat /tmp/gatuno-emulator.lock)", shell=True)
                 if result == "FAILED":
                     problems.append(f"{name}\n{status.get('stack', '(no stack)')}")
             status, key = {}, None

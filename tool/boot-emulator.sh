@@ -9,7 +9,7 @@ lock=/tmp/gatuno-emulator.lock
 
 for boot in $(seq "$boots"); do
     # Past the 600 s that `just emulator` itself waits: only a hung adb reaches it.
-    if timeout 660 just emulator && tool/await-networks.sh; then
+    if timeout 660 just emulator && FORCE_NO_WIFI="$([ "$boot" = 1 ] && echo 1)" tool/await-networks.sh; then
         [ "$boot" -eq 1 ] || echo "The emulator is ready after $boot boots."
         exit 0
     fi
