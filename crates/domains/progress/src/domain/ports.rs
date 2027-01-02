@@ -7,6 +7,7 @@ use gatuno_core::{BookId, ChapterId};
 use crate::domain::error::{ProgressError, WriteError};
 use crate::domain::position::PositionStore;
 use crate::domain::progress::{ChapterProgress, ChapterRef, ReadMark, Save};
+use crate::domain::pull::Pull;
 use crate::domain::scope::Scope;
 use crate::domain::user::UserKey;
 
@@ -27,6 +28,28 @@ pub trait ProgressStore: PositionStore + Send + Sync + fmt::Debug {
     /// # Errors
     /// As [`ProgressStore::save`].
     fn open(&self, scope: &Scope, save: &Save) -> Result<Option<ChapterProgress>, WriteError>;
+
+    /// Stores `save` when the scope's user has no row of their own for the chapter, over the
+    /// guest's row they read when there is one, and nothing when there is one of their own: the
+    /// check and the write are one transaction. `None` when a row was there.
+    ///
+    /// # Errors
+    /// As [`ProgressStore::save`].
+    fn take_over(&self, scope: &Scope, save: &Save) -> Result<Option<ChapterProgress>, WriteError>;
+
+    /// The cursor the last pull of the user left; `None` before the first.
+    ///
+    /// # Errors
+    /// [`ProgressError`] when the store failed.
+    fn cursor(&self, user: &UserKey) -> Result<Option<String>, ProgressError>;
+
+    /// Stores a pull of the scope's user in one transaction with the check of the scope: merges
+    /// its rows, adopts the guest's rows and read marks, and keeps its cursor unless the stored
+    /// one is no longer the one it sent. Says whether a row or a mark changed.
+    ///
+    /// # Errors
+    /// As [`ProgressStore::save`].
+    fn store_pull(&self, scope: &Scope, pulled: &Pull) -> Result<bool, WriteError>;
 
     /// The progress of one chapter.
     ///

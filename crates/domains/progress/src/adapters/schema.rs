@@ -3,6 +3,9 @@
 
 use gatuno_store::Migration;
 
+/// The place of a row that is stored now in the recent order.
+pub const NEXT_SEQUENCE: &str = "SELECT COALESCE(MAX(sequence), 0) + 1 FROM progress_entries";
+
 /// The migrations of the crate's set.
 ///
 /// `progress_entries` is keyed by (user, chapter): `user_key` is a user id or the guest's word.
@@ -16,6 +19,12 @@ use gatuno_store::Migration;
 /// They stay, as the last thing read, but wait for no push any more and are not completed: a
 /// text chapter was when it was opened. The stamp stays empty, so any row of the server is newer. The next save makes such a row unsynced
 /// again, with a real page.
+///
+/// Version 3 (#548) is what a pull keeps: the cursor of the server per user, and the stamp of a
+/// chapter whose row was deleted on the server, the base of the next save of it. Read marks get
+/// no order of their own (#717): each is sent on its own id and sending one twice is harmless.
+/// The index on `sequence` is for [`NEXT_SEQUENCE`], which every stored row asks: without it a
+/// first pull takes time in the square of its rows, with the store locked.
 pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
@@ -48,5 +57,17 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 2,
         sql: "UPDATE progress_entries SET sync_state = 'synced', completion = 'reading' \
               WHERE total_pages IS NULL AND server_stamp IS NULL;",
+    },
+    Migration {
+        version: 3,
+        sql: "CREATE TABLE progress_cursors (\
+          user_key TEXT NOT NULL PRIMARY KEY, \
+          cursor TEXT NOT NULL); \
+      CREATE TABLE progress_deleted (\
+          user_key TEXT NOT NULL, \
+          chapter_id TEXT NOT NULL, \
+          server_stamp TEXT NOT NULL, \
+          PRIMARY KEY (user_key, chapter_id)); \
+      CREATE INDEX progress_entries_sequence ON progress_entries (sequence);",
     },
 ];
