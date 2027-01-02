@@ -1524,6 +1524,7 @@ dependencies = [
  "gatuno-store",
  "gatuno-testkit",
  "proptest",
+ "rusqlite",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",

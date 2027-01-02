@@ -3,15 +3,15 @@
 Anchors a single app surface for `/impeccable critique` and related commands. Facts come from the Gatuno Figma file (page "04 · Telas Mobile (App)", file key `QlUrvomONqwfefHCwTg0Hh`) and the repo; frames were drawn in issue #52 from the existing mobile frames, using only existing components and tokens (Dark theme only). Token keys refer to `.impeccable/design.json`.
 
 ## Route
-- Figma: `/library` (mobile section `859:36`, "Biblioteca e Perfil — /library, /users/:userId")
+- Figma: `/library` (mobile section `859:36`, "Biblioteca · proposta — /library (#452)")
 - Code: the root of the Biblioteca tab. In v1.0.0 it is the downloads page below (#986); the lists of the frames above are v1.1.0
 
 ## Figma frames
-- `953:2419` /library — mobile (saved books, tabs Lendo / Salvos / Concluídos, three `Core/Molecule/Livro/Card` list items)
-- `953:2492` /library — mobile · vazio
-- `1112:8220` /library — mobile · barra recolhida (since #266 the same Root bar as the default frame, kept as a scrolled-content frame)
-- `1112:8281` /library — mobile · em breve (antes do #130): the placeholder tab the app ships until #130 builds the screen
-- `1112:8305` /library — mobile · visitante: sign-in prompt
+- `953:2419` /library — compacto (saved books, tabs Lendo / Salvos / Concluídos, three `Core/Molecule/Livro/Card` list items)
+- `953:2492` /library — compacto · vazio
+- `1112:8220` /library — compacto · barra recolhida (since #266 the same Root bar as the default frame, kept as a scrolled-content frame)
+- `1112:8281` /library — compacto · em breve (antes do #130): the placeholder tab the app ships until #130 builds the screen
+- `1112:8305` /library — compacto · visitante: sign-in prompt
 
 ## Downloads page (#985, v1.0.0)
 - Frames: compact `3204:49326`, tablet `3204:87620`, template `3202:12747`. Signed off by the owner on 2027-01-02 as the content of the tab in v1.0.0; in v1.1.0 it becomes the part "Baixados".

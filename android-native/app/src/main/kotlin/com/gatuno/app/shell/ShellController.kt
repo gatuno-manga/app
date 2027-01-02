@@ -12,6 +12,8 @@ import com.gatuno.core.ffi.SignedInAnswer
 import com.gatuno.featureapi.Navigator
 import com.gatuno.featureapi.TabReselected
 import com.gatuno.featureapi.route.DestinationCodec
+import com.gatuno.featureapi.route.ReaderRoute
+import com.gatuno.featureapi.route.Route
 import com.gatuno.featureapi.route.SignInRoute
 import com.gatuno.featureapi.route.WelcomeRoute
 
@@ -139,7 +141,7 @@ internal class ShellController(
                     stacks.current().navigate(route)
                 }
             }
-            Mounting.OUTSIDE_TABS -> stacks.root.navigate(route) { launchSingleTop = true }
+            Mounting.OUTSIDE_TABS -> stacks.showOutsideTabs(route)
         }
     }
 
@@ -162,4 +164,18 @@ internal class ShellController(
             stacks.popToRoot(index)
         }
     }
+}
+
+/**
+ * A screen outside the tabs is not opened twice on top of itself. A reader over a reader is another
+ * chapter (`READ-C12`), which `launchSingleTop` would put in the place of the one under it, so there
+ * only the chapter on top is not opened again: a double tap on Next opens one.
+ */
+private fun ShellStacks.showOutsideTabs(route: Route) {
+    if (route !is ReaderRoute) {
+        root.navigate(route) { launchSingleTop = true }
+        return
+    }
+    val top = of(root).lastOrNull()?.let(::routeOf) as? ReaderRoute
+    if (top?.chapterId != route.chapterId) root.navigate(route)
 }

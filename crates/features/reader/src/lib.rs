@@ -48,7 +48,7 @@
 //! queued behind a save) and saved off the screen's path; a text and a document chapter have no
 //! pages to report yet (#942, #759). [`Screen::mark_finished`] finishes the chapter for the way
 //! to the next one. The read mark is asked for at most once per opened
-//! chapter and a change of chapter resets that guard. The last reports are saved when the
+//! chapter and a new session resets that guard. The last reports are saved when the
 //! session ends. A guest reports like a signed-in user and keeps everything on the device. The
 //! page the screen resumes at is the object's own: [`Screen::current_page`].
 //!

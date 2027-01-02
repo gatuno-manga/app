@@ -7,6 +7,7 @@ use gatuno_store::rusqlite::{self, OptionalExtension, Row, named_params};
 
 use super::filter::{clause, ordering};
 use super::owner::Shelf;
+use super::standing::{keep_list_progress, of_row};
 use super::wire::{cover_of, cover_text};
 use crate::domain::{
     Book, BookFace, BookPage, BookType, CoverMetadata, ListQuery, Named, Relations, Timestamp,
@@ -53,7 +54,8 @@ fn face(row: &Row<'_>) -> rusqlite::Result<Option<BookFace>> {
 }
 
 const COLUMNS: &str = "id, title, description, cover, cover_metadata, type, publication, \
-     total_chapters, created_at, updated_at, relations_known";
+     total_chapters, created_at, updated_at, relations_known, chapters_per_language, \
+     reading_progress";
 
 /// Which request a book came from, which says what its cover is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +87,7 @@ pub(super) fn write(shelf: Shelf<'_>, (book, answer): (&Book, Answer)) -> rusqli
         ":updated_at": book.updated_at.as_ref().map(Timestamp::as_str),
     };
     shelf.connection.execute(UPSERT, values)?;
+    keep_list_progress(shelf, book)?;
     book.relations.as_ref().map_or(Ok(()), |relations| {
         write_relations(shelf, &book.book_id, relations)
     })
@@ -181,7 +184,6 @@ fn read_row(row: &Row<'_>) -> rusqlite::Result<Option<(Book, bool)>> {
     let text: String = row.get("id")?;
     let cover: Option<String> = row.get("cover_metadata")?;
     let kind: Option<String> = row.get("type")?;
-    let known: i64 = row.get("relations_known")?;
     let Ok(book_id) = BookId::new(&text) else {
         return Ok(None);
     };
@@ -201,8 +203,9 @@ fn read_row(row: &Row<'_>) -> rusqlite::Result<Option<(Book, bool)>> {
             .get::<_, Option<String>>("updated_at")?
             .map(Timestamp::new),
         relations: None,
+        list_progress: of_row(row)?,
     };
-    Ok(Some((book, known != 0)))
+    Ok(Some((book, row.get::<_, i64>("relations_known")? != 0)))
 }
 
 /// The address of the stored cover and what is known of the file. `None` when the book has none.

@@ -2,6 +2,8 @@
 
 use gatuno_core::BookId;
 
+use crate::domain::standing::ListProgress;
+
 /// A point in time as the server writes it (ISO 8601, UTC). Kept as text: the format sorts as
 /// time does, and no screen needs more.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -144,6 +146,8 @@ pub struct Book {
     pub updated_at: Option<Timestamp>,
     /// The relations; `None` when the server did not send them, so they are not known.
     pub relations: Option<Relations>,
+    /// What the server said of reading the book (#952). `progress` makes the position of it.
+    pub list_progress: ListProgress,
 }
 
 impl From<Book> for BookFace {

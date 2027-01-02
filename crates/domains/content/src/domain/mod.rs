@@ -11,6 +11,7 @@ mod page;
 mod ports;
 mod query;
 mod scan_group;
+mod standing;
 
 pub use crate::domain::book::{
     Book, BookFace, BookType, CoverMetadata, Named, Relations, Timestamp,
@@ -30,3 +31,6 @@ pub use crate::domain::query::{
     IdFilter, ListQuery, Logic, Order, OrderBy, Publication, PublicationOperator,
 };
 pub use crate::domain::scan_group::{SCAN_GROUP_NAME_LIMIT, ScanGroup};
+pub use crate::domain::standing::{
+    CachedChapter, CachedStanding, LanguageCount, LastChapter, ListProgress, ServerReading,
+};

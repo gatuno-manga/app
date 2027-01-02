@@ -7,7 +7,8 @@ use gatuno_testkit::wiremock::ResponseTemplate;
 use std::sync::Arc;
 
 use super::common::{
-    PNG, chapter, download, mount_images, page_requests, rig, run, serve, settled, unreachable,
+    AKIRA, PNG, chapter, download, mount_images, page_requests, rig, run, serve, settled,
+    unreachable,
 };
 
 fn loaded(state: &Shown) -> &gatuno_reader::domain::Loaded {
@@ -55,6 +56,9 @@ fn a_downloaded_chapter_opens_with_the_server_not_answering() {
         let state = settled(&screen).await;
         assert_eq!(loaded(&state).source, Source::Downloaded);
         assert_eq!(loaded(&state).start_page, 1);
+        let book = gatuno_core::BookId::new(AKIRA).expect("id");
+        let saved = rig.content.book(&book).expect("store").expect("cached");
+        assert_eq!(loaded(&state).names.book_title, Some(saved.title));
         assert!(screen.page(0).await.is_ok());
         assert_eq!(page_requests(&rig.api).await, 0);
     });

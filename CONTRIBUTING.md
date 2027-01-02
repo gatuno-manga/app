@@ -563,7 +563,7 @@ type.
 
 `type:design` is for work whose deliverable lives in the Gatuno Figma file:
 frames, components, variable bindings, breakpoints. File it with the `design`
-form.
+form. The rules of the file are in [`docs/figma.md`](docs/figma.md).
 
 - Use the area of the feature being designed, or `area:app` for cross-cutting
   work (navigation shell, shared components, token bindings). Never

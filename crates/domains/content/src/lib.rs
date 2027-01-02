@@ -27,6 +27,11 @@
 //! details and every other screen ask `gatuno-images` for the same file, and it is downloaded
 //! once.
 //!
+//! A list item also says how many chapters the book has in each language and, to a signed-in
+//! user, how far they are in it ([`ListProgress`], #952). Both are kept with the book row of its
+//! owner, and an answer that leaves one out keeps what the row has. `progress` makes the position
+//! shown of them, with [`adapters::standings`].
+//!
 //! Chapters work the same way. A page of a book's chapter list (by cursor) and a chapter's
 //! [`Manifest`] are each fetched network first and stored; offline the cached copy answers, and the
 //! chapter list of a book never opened gives [`ContentError::Offline`] (`BOOK-O7`). A manifest is
@@ -63,12 +68,12 @@ pub use adapters::{ServerBooks, ServerChapters, ServerLabels, StoredCovers};
 pub use application::{Content, Covers, Repositories};
 pub use domain::{
     BOOK_RETENTION, Book, BookFace, BookPage, BookRepository, BookType, CHAPTER_PAGE_LIMIT,
-    COVER_WIDTH, CacheError, Chapter, ChapterContent, ChapterKind, ChapterPage, ChapterQuery,
-    ChapterRepository, ContentError, CoverKeeper, CoverMetadata, DocumentFormat, IdFilter,
-    ImageMetadata, LabelRepository, ListQuery, Loaded, Logic, Manifest, ManifestFailure, Named,
-    Neighbours, Order, OrderBy, Origin, PageImage, Publication, PublicationOperator, Relations,
-    SCAN_GROUP_NAME_LIMIT, ScanGroup, ScrapingStatus, ServerRead, TextFormat, Timestamp,
-    Unfinished,
+    COVER_WIDTH, CacheError, CachedChapter, CachedStanding, Chapter, ChapterContent, ChapterKind,
+    ChapterPage, ChapterQuery, ChapterRepository, ContentError, CoverKeeper, CoverMetadata,
+    DocumentFormat, IdFilter, ImageMetadata, LabelRepository, LanguageCount, LastChapter,
+    ListProgress, ListQuery, Loaded, Logic, Manifest, ManifestFailure, Named, Neighbours, Order,
+    OrderBy, Origin, PageImage, Publication, PublicationOperator, Relations, SCAN_GROUP_NAME_LIMIT,
+    ScanGroup, ScrapingStatus, ServerRead, ServerReading, TextFormat, Timestamp, Unfinished,
 };
 pub use gatuno_preferences::{SensitiveContent, Watch};
 

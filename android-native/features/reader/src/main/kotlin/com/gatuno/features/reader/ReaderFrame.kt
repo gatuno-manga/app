@@ -22,7 +22,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import com.gatuno.core.ffi.ReaderChapter
-import com.gatuno.core.ffi.ReaderContentType
 import com.gatuno.core.ffi.ReaderNotReady
 import com.gatuno.core.ffi.ReaderState
 import com.gatuno.core.ffi.ReaderTheme
@@ -39,27 +38,30 @@ import com.gatuno.designsystem.theme.gatunoColors
 import com.gatuno.featureapi.window.SystemBarBackground
 
 /**
- * What the views of the frame send up: Retry is the command of the reader object, Back is the shell's,
- * and [onOpenSettings] opens the settings sheet, for the one settings button of the text reader, in its
- * bottom bar (#478). The image reader has none (`READ-G2`).
+ * What the views of the frame send up: Back is the shell's, [onOpenSettings] opens the settings
+ * sheet, for the one settings button of the text reader, in its bottom bar (#478; the image reader has
+ * none, `READ-G2`), and the rest go to the ViewModel.
  */
 @Immutable
 internal data class ReaderActions(
     val onRetry: () -> Unit,
     val onBack: () -> Unit,
     val onOpenSettings: () -> Unit = {},
+    val onPrevious: () -> Unit = {},
+    val onNext: () -> Unit = {},
+    val onPageVisible: (Int) -> Unit = {},
 )
 
 /**
  * The content of a loaded chapter, one slot per content type: the image reader (#584), the text
- * reader (#478) and the document placeholder (#480) fill them. A slot takes the chapter and
- * creates no reader object.
+ * reader (#478) and the document placeholder (#480) fill them. A slot takes the chapter and the
+ * events of the frame, and creates no reader object.
  */
 @Immutable
 internal data class ReaderSlots(
-    val image: @Composable (ReaderChapter) -> Unit = {},
-    val text: @Composable (ReaderChapter) -> Unit = {},
-    val document: @Composable (ReaderChapter) -> Unit = {},
+    val image: @Composable (ReaderChapter, ReaderContentEvents) -> Unit = { _, _ -> },
+    val text: @Composable (ReaderChapter, ReaderContentEvents) -> Unit = { _, _ -> },
+    val document: @Composable (ReaderChapter, ReaderContentEvents) -> Unit = { _, _ -> },
 )
 
 /**
@@ -84,7 +86,7 @@ internal fun ReaderTheme?.palette(): ReaderPalette =
  * finished, the offline view, and, once loaded, the slot of the chapter's content type and
  * nothing else. It draws with the palette of [theme], so a change of the theme, or of the app
  * theme under the standard one, shows at once. The icons of the system bars follow the same
- * palette. The overlay bars are #583's and live in the content.
+ * palette. A loaded chapter has the overlay bars over it ([ReaderContent]), hidden as it opens.
  */
 @Composable
 internal fun ReaderFrame(
@@ -115,22 +117,10 @@ private fun ReaderStateContent(
 ) {
     when (state) {
         is ReaderState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator(LoadingSize.Large) }
-        is ReaderState.Loaded -> ReaderContent(state.chapter, slots)
+        is ReaderState.Loaded -> ReaderContent(state.chapter, actions, slots)
         is ReaderState.NotReady -> ReaderError(stringResource(state.reason.messageRes()), actions)
         is ReaderState.Failed -> ReaderError(errorMessage(state.code), actions)
         is ReaderState.Offline -> ReaderOffline(state.stillOffline, actions)
-    }
-}
-
-@Composable
-private fun ReaderContent(
-    chapter: ReaderChapter,
-    slots: ReaderSlots,
-) {
-    when (chapter.contentType) {
-        ReaderContentType.IMAGE -> slots.image(chapter)
-        ReaderContentType.TEXT -> slots.text(chapter)
-        ReaderContentType.DOCUMENT -> slots.document(chapter)
     }
 }
 

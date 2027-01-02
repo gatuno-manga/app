@@ -43,11 +43,11 @@ class BookDetailsContentsTest {
         ) = readActionOf(details(emptyList(), paging, primary))
 
         assertEquals(
-            ReadAction.Read(R.string.book_details_books_start_reading, Destination.Reader(chapterId(1), 0u)),
+            ReadAction.Read(R.string.book_details_books_start_reading, Destination.Reader(chapterId(1), null)),
             read(BookDetailsPrimary.Start(chapterId(1))),
         )
         assertEquals(
-            ReadAction.Read(R.string.book_details_books_continue_reading, Destination.Reader(chapterId(7), 11u)),
+            ReadAction.Read(R.string.book_details_books_continue_reading, Destination.Reader(chapterId(7), null)),
             read(BookDetailsPrimary.Continue(chapterId(7), 11u)),
         )
         assertEquals(ReadAction.None, read(BookDetailsPrimary.Finished))
@@ -56,11 +56,11 @@ class BookDetailsContentsTest {
     }
 
     @Test
-    fun `the page a person reads counts from 1 and the one that opens from 0`() {
+    fun `the page a person reads counts from 1 and the reader is given none`() {
         val started = chapter(5, BookDetailsReading.STARTED, openAt = 11)
 
         assertEquals(ChapterMark.Started(12), started.line().mark)
-        assertEquals(Destination.Reader(chapterId(5), 11u), started.reader())
+        assertEquals(Destination.Reader(chapterId(5), null), started.reader())
     }
 
     @Test

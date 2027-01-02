@@ -25,7 +25,7 @@
 //! the last page.
 //!
 //! The read mark is asked for at most once per reporter, that is once per opened chapter
-//! (`READ-C25`); a change of chapter makes a new reporter and so resets the guard. Dropping the
+//! (`READ-C25`); a new session makes a new reporter and so resets the guard. Dropping the
 //! reporter does not stop a save that runs: the task saves what is pending before it ends, which
 //! is the final flush. A save that failed is tried once more then, and at each
 //! [`Reporter::flusher`], unless a later one took its place. A scope that `progress` cancelled (sign-out) stops the reports with

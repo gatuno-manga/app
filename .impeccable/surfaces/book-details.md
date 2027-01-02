@@ -1,27 +1,29 @@
 # Surface: Book detail
 
-Anchors a single app surface for `/impeccable critique` and related commands. Facts come from the Gatuno Figma file (page "04 · Telas Mobile (App)", file key `QlUrvomONqwfefHCwTg0Hh`) and the repo; the download controls of issue #165 are new design in the section "Livro — ficha do livro (/books/:id)" (`1037:7224`). Token keys refer to `.impeccable/design.json`.
+Anchors a single app surface for `/impeccable critique` and related commands. Facts come from the Gatuno Figma file (page "04 · Telas Mobile (App)", file key `QlUrvomONqwfefHCwTg0Hh`) and the repo; the download controls of issue #165 are new design in the section "Livro · abas e capítulos agrupados — /books/:id (#230)" (`1037:7224`). Token keys refer to `.impeccable/design.json`.
 
 ## Route
-- Figma: /books/:id — Capítulos (mobile), Capítulos agrupados, Downloads (#165)
+- Figma: /books/:id — compacto · capítulos, Capítulos agrupados, Downloads (#165)
 - Code: `/books/:bookId` (module `books`, rows `BOOK-*`)
 
 ## Figma frames
-- `903:637` /books/:id — Capítulos (mobile)
+
+Lines and sections marked archived are old drawings, moved in #1000 to the page "Arquivo · Telas do app antes da v1.0.0". Build from the newer frames.
+- `903:637` /books/:id — compacto · capítulos
 - `903:928` /books/:id — Mais opções aberto (mobile): archived in #230 (page "Arquivo · Exploração redesign")
-- `906:1075` /books/:id — Capítulos agrupados (mobile)
+- `906:1075` /books/:id — compacto · capítulos agrupados
 - The two live frames above (`903:637`, `906:1075`) carry `App/Organism/Shell/Barra superior` Type=Stacked (back, title "Livro", more) with a transparent fill over the cover, and `App/Organism/Shell/Barra inferior` with Início selected, as opened from Home (#170). Opened from Books the same screen selects Livros.
 - `App/Organism/Livro/Cabeçalho` (#265, `1125:9063`): the cover, title, authors, type, continue button and small actions on every book detail frame (a set without the panel since #448)
-- `1023:5698` /books/:id — Downloads · estados dos capítulos (#165): download summary and one tile per indicator state
-- `1023:6647` /books/:id — Downloads · resumo (#165): the five summary states
-- `1023:6696` /books/:id — Downloads · seleção (#165): selection top and bottom bars
-- `1025:5929` /books/:id — Opções do livro (⋮) (#165): book sheet with the Downloads group
-- `1025:6019` /books/:id — Opções do livro (⋮) · offline (#165): Baixar todos disabled
-- `1025:6109` /books/:id — Downloads · capítulo com erro (folha) (#165)
-- `1025:6181` /books/:id — Downloads · capítulo baixado (folha) (#165)
-- `1025:6243` /books/:id — Downloads · offline (#165): tiles waiting for connection
-- `1025:6544` /books/:id — Downloads · visitante (#165): sign-in SnackBar
-- `1011:4909` /books/:id — Downloads · confirmar exclusão (#165): `App/Organism/Diálogo/Confirmação` Destructive with the chapter count and the space freed
+- `1023:5698` /books/:id — Downloads · estados dos capítulos (#165): download summary and one tile per indicator state (archived)
+- `1023:6647` /books/:id — Downloads · resumo (#165): the five summary states (archived)
+- `1023:6696` /books/:id — Downloads · seleção (#165): selection top and bottom bars (archived)
+- `1025:5929` /books/:id — Opções do livro (⋮) (#165): book sheet with the Downloads group (archived)
+- `1025:6019` /books/:id — Opções do livro (⋮) · offline (#165): Baixar todos disabled (archived)
+- `1025:6109` /books/:id — Downloads · capítulo com erro (folha) (#165) (archived)
+- `1025:6181` /books/:id — Downloads · capítulo baixado (folha) (#165) (archived)
+- `1025:6243` /books/:id — Downloads · offline (#165): tiles waiting for connection (archived)
+- `1025:6544` /books/:id — Downloads · visitante (#165): sign-in SnackBar (archived)
+- `1011:4909` /books/:id — Downloads · confirmar exclusão (#165): `Core/Organism/Diálogo/Confirmação` Destructive with the chapter count and the space freed (archived)
 
 ## Reference frames (#448)
 
@@ -41,7 +43,7 @@ The reference for the Compose screen (#450), signed off by the owner on 2026-12-
 | Reading states | Não lido; Página 12; Lido; Concluído; Processando | Unread; Page 12; Read; Completed; Processing |
 
 ## Figma components used
-- `App/Organism/Diálogo/Confirmação` (issue #165, `1010:1327`) → multi-chapter delete confirmation
+- `Core/Organism/Diálogo/Confirmação` (issue #165, `1010:1327`) → multi-chapter delete confirmation
 - `Core/Atom/Capítulo/Download` (extended in issue #165, `895:304`) → tile download indicator
 - `App/Organism/Livro/Resumo de downloads` (issue #165, `1023:1377`) → download summary
 - `App/Organism/Capítulos/Barra de seleção` (`1023:1378`) and `App/Organism/Capítulos/Ações da seleção` (`1023:1388`) (issue #165) → selection mode
@@ -109,7 +111,7 @@ Kotlin module `android-native/features/books` (its Rust crate, when it has one, 
 
 Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md (Layout).
 
-- Medium: `1104:9365` /books/:id — tablet médio (one column, wide header). Expanded: `1104:9629` /books/:id — tablet expandido (two panes).
+- Medium: `1104:9365` /books/:id — médio (one column, wide header). Expanded: `1104:9629` /books/:id — expandido (two panes).
 - Components: `App/Organism/Shell/Trilho de navegação` (`1112:9248`, 80 dp, three destinations, replaces the bottom bar from 600 dp up) with Livros selected; `App/Organism/Shell/Barra superior` Stacked; `Core/Atom/Livro/Capa`, `Core/Atom/Tag`, `Core/Atom/Botão`, `Core/Atom/Leitor/Botão ícone`, `Core/Atom/Livro/Aba`, `Core/Molecule/Capítulo/Item` (Layout Mobile at every size since #448).
 - Since #448 the two frames hold the template: no small action row, ⋮ in the top bar, and one tab.
 - Not drawn: the downloads, options and selection states and sheets of the phone frames; sheets follow the 640 dp rule in DESIGN.md.

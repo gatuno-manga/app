@@ -17,4 +17,9 @@
     <string name="reader_reading_settings_title">Reading settings</string>
     <string name="reader_reading_settings_action">Settings</string>
     <string name="reader_reading_ruler_semantics">Reading ruler. Swipe up or down to move it.</string>
+    <string name="reader_reading_chapter_number">Chapter %1$s</string>
+    <string name="reader_reading_bar_not_downloaded">Not downloaded</string>
+    <string name="reader_reading_show_controls">Show controls</string>
+    <string name="reader_reading_hide_controls">Hide controls</string>
+    <string name="reader_reading_progress">Reading progress: %1$d%%</string>
 </resources>
