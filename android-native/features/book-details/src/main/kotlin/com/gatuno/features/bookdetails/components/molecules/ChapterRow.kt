@@ -34,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.BookDetailsChapterKind
 import com.gatuno.core.ffi.BookDetailsTap
+import com.gatuno.designsystem.book.chapterNumberText
 import com.gatuno.designsystem.components.ChapterIcons
 import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
@@ -108,7 +109,7 @@ private fun Indicator(
     download: RowDownload,
 ) {
     val (state, tap) = download.now()
-    val name = stringResource(R.string.book_details_books_chapter_label, chapter.number)
+    val name = stringResource(R.string.book_details_books_chapter_label, chapterNumberText(chapter.index))
     when {
         tap != null -> DownloadIndicator(state, tap, name, onTap = { download.onTap(tap) })
         chapter.mark.opens -> Spacer(Modifier.size(DownloadTarget))

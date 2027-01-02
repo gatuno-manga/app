@@ -226,6 +226,15 @@ pub enum Primary {
     },
 }
 
+/// How many chapters of the book are read (`BOOK-C23`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReadCount {
+    /// The chapters read, never above `total`.
+    pub read: u32,
+    /// The chapters of the language being read, else of the book.
+    pub total: u32,
+}
+
 /// Where the paging of the chapter list stands (`BOOK-C14`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Paging {
@@ -261,6 +270,10 @@ pub struct Details {
     pub paging: Paging,
     /// The primary action.
     pub primary: Primary,
+    /// The number of the chapter the button opens, when it is known (`BOOK-C22`).
+    pub primary_number: Option<f64>,
+    /// How many chapters are read; none when the number of chapters is not known.
+    pub read: Option<ReadCount>,
     /// The downloads of the book, and what can be asked of them.
     pub shelf: Shelf,
 }

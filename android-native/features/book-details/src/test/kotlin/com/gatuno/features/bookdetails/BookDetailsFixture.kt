@@ -129,6 +129,8 @@ internal fun details(
     chaptersSource = BookDetailsSource.SERVER,
     paging = paging,
     primary = primary,
+    primaryNumber = null,
+    read = null,
     downloads = NoDownloads,
 )
 
