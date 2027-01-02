@@ -58,7 +58,7 @@ impl Shared {
     pub(super) fn gate(&self, queue: &[Record], now: Instant) -> Link {
         let terms = self.gear.policy.current();
         let server = self.gear.reach.watch().current();
-        let free = |record: &&Record| !self.is_paused(record, now);
+        let free = |record: &&Record| !self.is_paused(record, now) && !self.is_unsaved(record, now);
         let due = queue
             .iter()
             .filter(free)
@@ -68,12 +68,25 @@ impl Shared {
     }
 
     /// An event the state refuses is of a chapter that was paused, deleted or let go meanwhile; the pause
-    /// a deleted one was just given is of no chapter.
+    /// a deleted one was just given is of no chapter. A ready chapter the store does not let wait
+    /// is left for a later run, or the run would go on for it (#997).
     fn tell(&self, record: &Record, event: Event) {
         let told = self.downloads.report(&record.chapter, event);
         let gone = told == Err(DownloadError::NoDownload);
         let pauses = &self.downloads.pauses;
         gone.then(|| pauses.forget(&(record.owner.clone(), record.chapter.clone())));
+        let stuck = matches!(told, Err(DownloadError::Store(_))) && record.state == State::QUEUED;
+        stuck.then(|| self.leave_unsaved(record));
+    }
+
+    fn leave_unsaved(&self, record: &Record) {
+        let chapter = (record.owner.clone(), record.chapter.clone());
+        self.downloads.unsaved.note(chapter, &self.limits);
+    }
+
+    /// Whether a ready chapter is left alone since the store refused its state (#997).
+    pub(super) fn is_unsaved(&self, record: &Record, now: Instant) -> bool {
+        record.state == State::QUEUED && self.downloads.unsaved.holds(record, now)
     }
 
     /// With a server that was given up a chapter that is ready waits like those it refused, so that

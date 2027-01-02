@@ -7,7 +7,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use gatuno_content::{Chapter, ChapterPage};
+use gatuno_content::{Chapter, ChapterKind, ChapterPage};
 use gatuno_core::ChapterId;
 use gatuno_progress::ChapterProgress;
 
@@ -40,6 +40,7 @@ pub struct Learned {
     first: First,
     follows: HashMap<ChapterId, Follow>,
     openable: HashMap<ChapterId, Openable>,
+    kinds: HashMap<ChapterId, ChapterKind>,
 }
 
 impl Learned {
@@ -93,6 +94,7 @@ impl Learned {
     fn take_status(&mut self, chapter: &Chapter) {
         let openable = Openable::of(chapter.status);
         self.openable.insert(chapter.chapter_id.clone(), openable);
+        self.kinds.insert(chapter.chapter_id.clone(), chapter.kind);
     }
 }
 
@@ -175,7 +177,9 @@ impl Decision {
 pub fn decide(evidence: &Evidence<'_>) -> Decision {
     match evidence.progress.first() {
         None => start(evidence),
-        Some(row) if row.is_finished() => after(evidence, &row.chapter),
+        Some(row) if row.is_finished(kind_of(evidence, &row.chapter)) => {
+            after(evidence, &row.chapter)
+        }
         Some(row) => resume(evidence, row),
     }
 }
@@ -225,9 +229,22 @@ fn go_on(evidence: &Evidence<'_>, next: &ChapterId) -> Decision {
     let kept = evidence.progress.iter().find(|row| row.chapter == *next);
     let action = Primary::Continue {
         chapter: next.clone(),
-        page: kept.map_or(0, ChapterProgress::resume_page),
+        page: kept.map_or(0, |row| row.resume_page(kind_of(evidence, next))),
     };
     offer(status(evidence, next), next, action)
+}
+
+/// The kind of `chapter`, which says what finishes it. While nothing is known of the chapter it
+/// is judged as text, the rule that finishes the least: it is then continued where it was left,
+/// and is asked for.
+fn kind_of(evidence: &Evidence<'_>, chapter: &ChapterId) -> ChapterKind {
+    let said = evidence.learned.kinds.get(chapter).copied();
+    let kept = || {
+        find(evidence.listed, chapter)
+            .or_else(|| find(evidence.cached, chapter))
+            .map(|each| each.kind)
+    };
+    said.or_else(kept).unwrap_or(ChapterKind::Text)
 }
 
 /// What the server says comes after `done`. Its own word wins over the places in the list,

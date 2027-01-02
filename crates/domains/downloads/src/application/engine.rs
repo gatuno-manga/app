@@ -26,8 +26,8 @@ use crate::application::pauses::reach;
 use crate::application::task::Task;
 use crate::application::watch::Watch;
 use crate::domain::{
-    Event, Failure, Files, Kinds, Limits, Link, Manifests, Network, Policy, PolicyWatch, Reach,
-    ReachWatch, Record, ScopeWatch, Scopes, Sink, State, Work,
+    DownloadError, Event, Failure, Files, Kinds, Limits, Link, Manifests, Network, Policy,
+    PolicyWatch, Reach, ReachWatch, Record, ScopeWatch, Scopes, Sink, State, Work,
 };
 
 /// What the engine works through.
@@ -216,14 +216,15 @@ impl Engine {
         let exclusive = Exclusive::take(&self.live, downloads).ok_or(AlreadyRunning)?;
         let scope = self.scope();
         downloads.counting.begin(&scope);
+        downloads.unsaved.begin();
         Ok((exclusive, scope))
     }
 
-    /// The run itself, for who holds the claim. It tells `begun` once it went over the queue.
-    async fn work(&self, (scope, begun): (RequestScope, Arc<Notify>)) -> Cancelled {
+    /// The run itself, for who holds the claim. It tells `signals` what it finds of the queue.
+    async fn work(&self, (scope, signals): (RequestScope, Arc<Signals>)) -> Cancelled {
         let registration = self.operations.register(&scope);
         let mut run = Run::new(Arc::clone(&self.shared), scope);
-        run.begun = begun;
+        run.signals = signals;
         let ended = registration.run(drive(&mut run)).await;
         // Dropping a task set only asks its tasks to abort; they end, and let go of their temporary
         // files, later. Waiting here makes a returned run mean that no transfer is left.
@@ -237,6 +238,10 @@ impl Engine {
     /// Runs the queue until no chapter is queued or running, then stops it and returns after
     /// its transfers are gone: what the Worker and the foreground service call. A cancel or a
     /// change of session ends it earlier, as [`Drained::Cancelled`].
+    ///
+    /// It is idle too when all that is left is what this run cannot move, since the store did not
+    /// take its state or cannot be read (#997): the next run reconciles it. The queue still has
+    /// work then.
     ///
     /// The answer has the chapters that ended since the queue last ended, once it ended again
     /// ([`Ended`], #826): a run stopped with chapters left counts for the one that goes on with
@@ -253,9 +258,9 @@ impl Engine {
 
     async fn until_idle(&self, scope: &RequestScope) -> Drained {
         let work = self.shared.downloads.watch_work();
-        let begun = Arc::<Notify>::default();
-        let mut run = std::pin::pin!(self.work((scope.clone(), Arc::clone(&begun))));
-        let mut quiet = std::pin::pin!(idle(work, begun));
+        let signals = Arc::<Signals>::default();
+        let mut run = std::pin::pin!(self.work((scope.clone(), Arc::clone(&signals))));
+        let mut quiet = std::pin::pin!(idle(work, signals));
         tokio::select! {
             biased;
             _ = &mut run => return Drained::Cancelled,
@@ -299,10 +304,27 @@ pub enum Drained {
     Cancelled,
 }
 
-/// Returns when the queue has no work, or the object that holds it is gone. A queue that is all
-/// held has none until the run went over it, which may let a chapter go.
-async fn idle(mut work: Watch<Work>, begun: Arc<Notify>) {
-    begun.notified().await;
+/// What a run tells who waits for its end.
+#[derive(Debug, Default)]
+struct Signals {
+    /// A pass over the queue was made.
+    begun: Notify,
+    /// The run cannot move what is left (#997).
+    stalled: Notify,
+}
+
+/// Returns when the queue has no work, the run cannot move what is left of it, or the object that
+/// holds it is gone. A queue that is all held has none until the run went over it, which may let a
+/// chapter go.
+async fn idle(work: Watch<Work>, signals: Arc<Signals>) {
+    signals.begun.notified().await;
+    tokio::select! {
+        () = no_work(work) => {}
+        () = signals.stalled.notified() => {}
+    }
+}
+
+async fn no_work(mut work: Watch<Work>) {
     while work.current() == Work::Pending && work.changed().await.is_some() {}
 }
 
@@ -320,7 +342,7 @@ async fn drive(run: &mut Run) -> Cancelled {
     settle(&run.shared).await;
     while run.is_current() {
         run.tick();
-        run.begun.notify_one();
+        run.signals.begun.notify_one();
         run.wait().await;
     }
     Cancelled
@@ -342,7 +364,7 @@ struct Run {
     /// Until when the server wants no request, when the last pass started nothing for it.
     held: Option<Instant>,
     /// Told after each pass over the queue.
-    begun: Arc<Notify>,
+    signals: Arc<Signals>,
 }
 
 impl std::fmt::Debug for Run {
@@ -364,6 +386,15 @@ fn is_wanted(queue: &[Record], chapter: &ChapterId) -> bool {
     let own = |record: &&Record| record.chapter == *chapter;
     let found = queue.iter().find(own);
     found.is_some_and(|record| matches!(record.state, State::Running(_)))
+}
+
+const fn is_running(record: &Record) -> bool {
+    matches!(record.state, State::Running(_))
+}
+
+/// Whether a record is work for a run: ready or running.
+fn is_work(record: &Record) -> bool {
+    is_running(record) || record.state == State::QUEUED
 }
 
 /// Stops the task of a chapter, and names it.
@@ -390,10 +421,6 @@ fn spawn_all(run: &mut Run, chapters: &[ChapterId]) {
     }
 }
 
-fn started(downloads: &Downloads, chapter: &ChapterId) -> bool {
-    downloads.report(chapter, Event::Started).is_ok()
-}
-
 impl Run {
     fn new(shared: Arc<Shared>, scope: RequestScope) -> Self {
         let reach = shared.gear.reach.watch();
@@ -406,7 +433,7 @@ impl Run {
             handles: HashMap::new(),
             let_go: HashMap::new(),
             held: None,
-            begun: Arc::default(),
+            signals: Arc::default(),
             scope,
             shared,
         }
@@ -463,20 +490,62 @@ impl Run {
     fn fail(&mut self, chapter: &ChapterId) {
         tracing::error!(chapter = %chapter.as_str(), "a download task panicked");
         self.handles.remove(chapter);
+        self.report_crash(chapter);
+    }
+
+    fn report_crash(&self, chapter: &ChapterId) {
         let current = self.shared.gear.scopes.current();
         let event = Event::Stopped(Failure::Unknown);
         let live = self.scope.is_current(&current);
         let reported = live.then(|| self.shared.downloads.report(chapter, event));
-        reported.into_iter().for_each(drop);
+        let refused = matches!(reported, Some(Err(DownloadError::Store(_))));
+        refused.then(|| self.leave_unsaved(chapter));
+    }
+
+    /// Leaves a chapter of this run for a later one: the store did not take its state (#997).
+    fn leave_unsaved(&self, chapter: &ChapterId) {
+        let downloads = &self.shared.downloads;
+        let paused = (downloads.ports.records.owner(), chapter.clone());
+        downloads.unsaved.note(paused, &self.shared.limits);
     }
 
     /// One pass over the queue: let go of the chapters nobody wants, hold or release the ones
     /// that need the server, and start the ones that are ready.
+    ///
+    /// A queue that cannot be read says nothing of who is still wanted: the tasks go on.
     fn tick(&mut self) {
-        let queue = self.shared.downloads.queue().unwrap_or_default();
-        self.let_go(&queue);
-        let server = self.shared.gate(&queue, Instant::now());
-        self.start(&queue, server);
+        let now = Instant::now();
+        let read = self.shared.downloads.queue();
+        read.map(|queue| self.pass(&queue, now)).unwrap_or_default();
+        self.stall(now);
+    }
+
+    fn pass(&mut self, queue: &[Record], now: Instant) {
+        self.let_go(queue);
+        let server = self.shared.gate(queue, now);
+        self.start(queue, (server, now));
+    }
+
+    /// Whether the queue has work and all of it is beyond this run. With no task, a running record
+    /// is one whose end could not be saved, and that the reconcile could not queue again.
+    fn is_left(&self, queue: &[Record], now: Instant) -> bool {
+        let mut work = queue.iter().filter(|record| is_work(record)).peekable();
+        work.peek().is_some()
+            && work.all(|record| is_running(record) || self.shared.is_unsaved(record, now))
+    }
+
+    /// Tells that the run cannot move what is left, once no task of it is on: all the work of the
+    /// queue is beyond it, or the queue cannot be read (#997). It reads the queue again, since the
+    /// pass may have let a held chapter go.
+    fn stall(&self, now: Instant) {
+        let idle = self.handles.is_empty();
+        let stalled = idle && self.cannot_move(now);
+        stalled.then(|| self.signals.stalled.notify_one());
+    }
+
+    fn cannot_move(&self, now: Instant) -> bool {
+        let read = self.shared.downloads.queue();
+        read.map_or(true, |queue| self.is_left(&queue, now))
     }
 
     /// Stops the tasks nobody wants. Each leaves the bytes it saved, for the transfer that goes on
@@ -496,7 +565,7 @@ impl Run {
 
     /// Takes the ready chapters, in queue order, up to the free slots; none while the server is
     /// out of reach or wants no request: they stay queued.
-    fn start(&mut self, queue: &[Record], server: Link) {
+    fn start(&mut self, queue: &[Record], (server, now): (Link, Instant)) {
         let free = self
             .shared
             .limits
@@ -511,13 +580,19 @@ impl Run {
             .iter()
             .filter(|record| record.state == State::QUEUED)
             .filter(|record| !self.handles.contains_key(&record.chapter))
+            .filter(|record| !self.shared.is_unsaved(record, now))
             .take(room)
             .map(|record| record.chapter.clone());
-        let downloads = &self.shared.downloads;
-        let taken: Vec<_> = ready
-            .filter(|chapter| started(downloads, chapter))
-            .collect();
+        let taken: Vec<_> = ready.filter(|chapter| self.started(chapter)).collect();
         spawn_all(self, &taken);
+    }
+
+    /// Whether a chapter is now running. One the store does not take is left for a later run.
+    fn started(&self, chapter: &ChapterId) -> bool {
+        let reported = self.shared.downloads.report(chapter, Event::Started);
+        let refused = matches!(reported, Err(DownloadError::Store(_)));
+        refused.then(|| self.leave_unsaved(chapter));
+        reported.is_ok()
     }
 
     fn spawn(&mut self, chapter: &ChapterId) {

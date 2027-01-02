@@ -10,7 +10,7 @@ use gatuno_progress::{
 };
 
 use crate::domain::{
-    ContentType, Opened, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure,
+    ContentType, Opened, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure, TextReach,
 };
 
 /// Reports to [`Progress`].
@@ -90,7 +90,17 @@ fn save_of(reached: &Reached) -> Save {
             total_pages: reached.total_pages,
         },
         page: reached.page,
-        furthest: reached.furthest,
+        furthest: furthest_of(reached),
+    }
+}
+
+/// What completes the chapter. For a text chapter `progress` takes the number of pages as "the
+/// end was reached", and no page as that.
+fn furthest_of(reached: &Reached) -> u32 {
+    match (reached.content_type, reached.reach) {
+        (ContentType::Text, TextReach::End) => reached.total_pages.unwrap_or(reached.page),
+        (ContentType::Text, _) => reached.page,
+        _ => reached.furthest,
     }
 }
 
@@ -102,10 +112,17 @@ const fn kind_of(content: ContentType) -> ChapterKind {
     }
 }
 
-/// Whether the chapter is read, by the furthest page reached and not only by the kept one.
+/// Whether the chapter is read, by the furthest page reached and not only by the kept one; a
+/// text chapter by how much of it was read.
 fn read_state(row: &ChapterProgress, reached: &Reached) -> ReadState {
     let furthest = reached.furthest.max(row.page);
-    if counts_as_read(furthest, row.total_pages.unwrap_or(0), row.completion) {
+    let read = match reached.content_type {
+        ContentType::Text => {
+            row.completion == Completion::Completed || reached.reach >= TextReach::Most
+        }
+        _ => counts_as_read(furthest, row.total_pages.unwrap_or(0), row.completion),
+    };
+    if read {
         ReadState::Read
     } else {
         ReadState::Unread

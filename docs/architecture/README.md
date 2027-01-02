@@ -1800,12 +1800,17 @@ different ones each would undo the progress of the other.
 - Only a move of the reader is saved. Opening a chapter that has a row saves
   nothing, and neither does a page passed on the way to the kept one. The first
   opening of a chapter saves its first page.
-- A chapter is *finished* when its kept page is the last one. It reopens at the
-  top, and that does not overwrite the last page until the reader has moved on
-  to another page. "Next chapter" finishes the chapter it leaves: last page,
-  `completed` and the read mark.
-- Images count as read at 80% of the pages, text at 80% of the text, and both
-  at their end.
+- An image chapter is *finished* when its kept page is the last one. A page of
+  text is a part of it, so a text chapter is finished only when its kept page is
+  the last one **and** it is `completed`, which its end sets and not that page.
+  A finished chapter reopens at the top, and that does not overwrite the last
+  page until the reader has moved on to another page. "Next chapter" finishes
+  the chapter it leaves: last page, `completed` and the read mark. The row does
+  not say the kind of its chapter, so whoever judges it says it to `progress`,
+  which has the one rule (#942).
+- Images count as read at 80% of the pages or at their end. A text counts as
+  read at 80% of the text or at its end while it is read, and afterwards when it
+  is `completed` or has a read mark: its pages say nothing of it.
 
 **Text position** (#942). A text chapter has pages of 300 words, counted over
 the raw text as the website counts them, and its row has that page and total.

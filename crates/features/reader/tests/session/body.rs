@@ -67,7 +67,7 @@ fn a_text_chapter_opens_with_its_format_and_its_parsed_document() {
             document.blocks.first(),
             Some(Block::Heading { .. })
         ));
-        assert!(opened.pages.is_empty());
+        assert_eq!(opened.pages.len(), 1, "one page of 300 words");
     });
 }
 
