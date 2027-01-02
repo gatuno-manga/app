@@ -7,7 +7,7 @@ use gatuno_progress::{ChapterRef, Elsewhere, RowState};
 
 use super::common::{book, image};
 use super::device::{Device, Reader, Stored, listen};
-use super::model::{CHAPTERS, FILLERS, Refusal, Route, Row, Server, chapter_of, delete};
+use super::model::{CHAPTERS, FILLERS, Readers, Refusal, Route, Row, Server, chapter_of, delete};
 use super::ops::Step;
 use super::server::{Api, Fault, locked};
 
@@ -25,9 +25,13 @@ pub struct World {
 impl World {
     /// `count` devices and an empty server.
     #[must_use]
-    pub fn new(count: usize) -> Self {
+    pub fn new(count: usize, readers: Readers) -> Self {
+        let server = Server {
+            readers,
+            ..Server::default()
+        };
         Self {
-            server: Arc::default(),
+            server: Arc::new(Mutex::new(server)),
             devices: (0..count).map(|_| Device::new()).collect(),
             marked: BTreeSet::new(),
         }
@@ -45,6 +49,7 @@ impl World {
             faults: Mutex::new(faults.iter().copied().collect()),
             progress: held.progress.clone(),
             switch: Arc::clone(&held.switch),
+            database: Arc::clone(&held.database),
             died: Mutex::default(),
         }
     }
@@ -112,7 +117,8 @@ fn open(world: &mut World, device: usize, chapter: u32) {
     let held = &mut world.devices[device];
     held.reader = None;
     let scope = held.progress.scope();
-    let opening = held.progress.follow(&scope, &chapter_of(chapter));
+    let follows = locked(&world.server).readers == Readers::Follow;
+    let opening = follows.then(|| held.progress.follow(&scope, &chapter_of(chapter)));
     let user = held.user;
     let opened = held
         .progress
@@ -273,6 +279,10 @@ fn forget_adoption(world: &World, (device, user, number): (usize, usize, u32), g
 /// The latest move no request carried is still stored and waits.
 fn check_loss(world: &World, step: &Step) {
     let mut server = locked(&world.server);
+    for (device, held) in world.devices.iter().enumerate() {
+        let had = held.had().into_iter().map(|stamp| (device, stamp));
+        server.had.extend(had);
+    }
     let lost: Vec<(usize, usize, u32)> = server
         .unsent
         .iter()
@@ -365,7 +375,9 @@ async fn look(reader: &mut Reader, page: u32) {
         let follows = (page.is_multiple_of(4)).then_some(told);
         reader.page = follows.unwrap_or(reader.page);
     }
-    reader.opening.seen();
+    if let Some(opening) = reader.opening.as_mut() {
+        opening.seen();
+    }
 }
 
 /// A chapter is deleted: its rows go with it.

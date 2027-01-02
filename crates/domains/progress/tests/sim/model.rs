@@ -64,6 +64,8 @@ pub struct Row {
     pub state: RowState,
     /// The write that left it so.
     pub written: u64,
+    /// The device that made that write.
+    pub writer: usize,
 }
 
 impl Row {
@@ -103,6 +105,19 @@ pub enum Route {
     Missing,
 }
 
+/// Whether the readers of a sequence register their chapter, as they will with #943.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Readers {
+    /// They do: a conflict of theirs is sent again over the server's row, by design.
+    #[default]
+    Follow,
+    /// They do not: nothing writes over a row its device never had, but an opening.
+    Alone,
+}
+
+/// A page a device pushed of a chapter of a user.
+type Pushed = (usize, usize, u32, u32);
+
 /// What the server holds and what the test knows of the moves.
 #[derive(Debug, Default)]
 pub struct Server {
@@ -128,6 +143,14 @@ pub struct Server {
     pub unsent: HashMap<(usize, usize, u32), u32>,
     /// Rows and marks that requests carried.
     pub carried: usize,
+    /// How the readers of the sequence are.
+    pub readers: Readers,
+    /// The stamps each device stored as the server's position.
+    pub had: BTreeSet<(usize, String)>,
+    /// Every page pushed.
+    pub pushed: BTreeSet<Pushed>,
+    /// Those pushed with an end or a base.
+    pub firm: BTreeSet<Pushed>,
     /// What must never happen.
     pub violations: BTreeSet<String>,
 }
@@ -203,8 +226,38 @@ pub fn delete(server: &mut Server, key: (usize, u32)) {
     }
 }
 
+/// Whether `device` may write over the row `over`: one it wrote or had, one it pushed the page
+/// of itself (the app's own save), or an opening, which holds no place.
+fn may_write(server: &Server, (device, user): (usize, usize), (number, over): (u32, &Row)) -> bool {
+    let place = (device, user, number, over.page);
+    let opening = over.page == 0 && over.completion == Completion::Reading;
+    let reading = over.completion == Completion::Reading;
+    let own = server.firm.contains(&place) || (reading && server.pushed.contains(&place));
+    let had = (device, stamp(over.written).as_str().to_owned());
+    let followed = server.readers == Readers::Follow;
+    let deleted = over.state == RowState::Deleted;
+    followed || deleted || opening || own || over.writer == device || server.had.contains(&had)
+}
+
+/// Writes `row` for `device` over what is stored, noting a write it may not make.
+fn overwrite(
+    server: &mut Server,
+    (device, user): (usize, usize),
+    (number, stored, row): (u32, Option<&Row>, Row),
+) -> Row {
+    let over = stored.filter(|over| !may_write(server, (device, user), (number, over)));
+    let found = over.map(|over| format!("device {device} wrote over what it never had: {over:?}"));
+    server.violations.extend(found);
+    let written = Row {
+        writer: device,
+        ..row
+    };
+    server.write((user, number), &written)
+}
+
 /// `accept` of the writer: the row pushed by `user`.
-fn accept(server: &mut Server, user: usize, pushed: &ChapterProgress) -> Outcome {
+fn accept(server: &mut Server, who: (usize, usize), pushed: &ChapterProgress) -> Outcome {
+    let user = who.1;
     let number = number_of(&pushed.chapter);
     let stored = server.rows.get(&(user, number)).cloned();
     let base = pushed.server_stamp.as_deref();
@@ -215,8 +268,8 @@ fn accept(server: &mut Server, user: usize, pushed: &ChapterProgress) -> Outcome
         return Outcome::Conflict(row.wire(number));
     }
     let row = merged(stored.as_ref(), pushed);
-    let same = stored.filter(|stored| *stored == row);
-    let row = same.unwrap_or_else(|| server.write((user, number), &row));
+    let same = stored.clone().filter(|stored| *stored == row);
+    let row = same.unwrap_or_else(|| overwrite(server, who, (number, stored.as_ref(), row)));
     Outcome::Accepted(row.wire(number))
 }
 
@@ -231,7 +284,7 @@ fn outcome(server: &mut Server, who: (usize, usize), row: &ChapterProgress) -> O
         .then_some(Outcome::NotFound);
     let invalid = server.invalid.contains(&number).then_some(Outcome::Refused);
     let refused = missing.or(invalid);
-    refused.unwrap_or_else(|| accept(server, who.1, row))
+    refused.unwrap_or_else(|| accept(server, who, row))
 }
 
 fn note(server: &mut Server, (device, user): (usize, usize), row: &ChapterProgress) {
@@ -244,6 +297,11 @@ fn note(server: &mut Server, (device, user): (usize, usize), row: &ChapterProgre
         row.page
     );
     server.violations.extend((!chosen).then_some(found));
+    let place = (device, user, number, row.page);
+    server.pushed.insert(place);
+    let ended = row.completion == Completion::Completed;
+    let firm = ended || row.server_stamp.is_some();
+    server.firm.extend(firm.then_some(place));
     let key = (device, user, number);
     if server.unsent.get(&key) == Some(&row.page) {
         server.unsent.remove(&key);
@@ -290,6 +348,7 @@ fn merged(stored: Option<&Row>, pushed: &ChapterProgress) -> Row {
         completion: completion.unwrap_or(Completion::Reading),
         state: RowState::Live,
         written: stored.map_or(0, |row| row.written),
+        writer: stored.map_or(0, |row| row.writer),
     }
 }
 

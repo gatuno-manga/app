@@ -16,7 +16,7 @@ pub mod world;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use api::{Api, Failure};
+use api::{Api, Failure, Row};
 use common::{ADA, BOB, chapter, image, user};
 use gatuno_core::{ChapterId, ErrorCode};
 use gatuno_progress::{
@@ -77,18 +77,69 @@ async fn an_own_save_does_not_undo_a_delete() {
     assert_eq!(api.page(1), None);
 }
 
-/// The push of an opening that never arrived says nothing: the first page of another device is
-/// not taken for it, and the page read since gives way.
-async fn an_opening_is_not_taken_for_anothers() {
+/// The opening of a chapter reached the server and its answer was lost: the move made after it
+/// arrives.
+async fn a_move_after_a_lost_opening_arrives() {
+    let (world, api) = started().await;
+    drop(world.save(1, 0));
+    api.state().failures.push_back(Failure::LostAnswer);
+    assert_eq!(sync(&world).await, FAILED);
+    drop(world.save(1, 8));
+    synced(&world).await;
+    synced(&world).await;
+    assert_eq!((kept(&world, 1), api.page(1)), (sent_as(8, 2), Some(8)));
+}
+
+/// The push of an opening never arrived, another device wrote the chapter as `other` makes it,
+/// and this one reads on to page 8. What the server has in the end.
+async fn after_a_failed_opening(other: fn(&mut Row)) -> (u64, Completion, u64) {
     let (world, api) = started().await;
     drop(world.save(1, 0));
     api.state().failures.push_back(Failure::Status(500));
     assert_eq!(sync(&world).await, FAILED);
     api.state().write(1, 0);
+    api.state().rewrite(1, other);
     drop(world.save(1, 8));
     synced(&world).await;
     synced(&world).await;
-    assert_eq!((kept(&world, 1), api.page(1)), (sent_as(0, 1), Some(0)));
+    let row = api.state().rows[&api::text_of(1)].clone();
+    (row.page, row.completion, row.total)
+}
+
+async fn another_page_or_end_is_never_the_apps_opening() {
+    let further = after_a_failed_opening(|row| row.page = 5).await;
+    assert_eq!(further, (5, Completion::Reading, 10));
+    let finished = after_a_failed_opening(|row| row.completion = Completion::Completed).await;
+    assert_eq!(finished, (0, Completion::Completed, 10));
+    let longer = after_a_failed_opening(|row| row.total = 20).await;
+    assert_eq!(longer, (0, Completion::Reading, 20));
+}
+
+/// What the note of an opening costs: a first page another device wrote by opening the chapter,
+/// of the same total or none, is taken for ours, and no place is lost by it.
+async fn anothers_opening_may_be_taken_for_ours() {
+    let same = after_a_failed_opening(|_| {}).await;
+    assert_eq!(same, (8, Completion::Reading, 10));
+    let uncounted = after_a_failed_opening(|row| row.total = 0).await;
+    assert_eq!(uncounted, (8, Completion::Reading, 10));
+}
+
+/// A move back to the first page is not an opening: its row has a stamp, and its push is matched
+/// as any other, a finished row of the server included.
+async fn a_first_page_with_a_base_is_matched_as_any_push() {
+    let (world, api) = started().await;
+    drop(world.save(1, 3));
+    synced(&world).await;
+    drop(world.save(1, 0));
+    api.state().failures.push_back(Failure::Status(500));
+    assert_eq!(sync(&world).await, FAILED);
+    api.state().write(1, 0);
+    api.state()
+        .rewrite(1, |row| row.completion = Completion::Completed);
+    drop(world.save(1, 6));
+    synced(&world).await;
+    synced(&world).await;
+    assert_eq!((kept(&world, 1), api.page(1)), (sent_as(6, 4), Some(6)));
 }
 
 /// A push of the end that did not arrive; another device is at the same page, not at the end.
@@ -348,7 +399,16 @@ async fn a_refused_row_is_of_its_user() {
 
 scenario!(resend_keeps_the_end, a_resend_keeps_the_end_of_the_server);
 scenario!(delete_stands, an_own_save_does_not_undo_a_delete);
-scenario!(opening_not_noted, an_opening_is_not_taken_for_anothers);
+scenario!(lost_opening, a_move_after_a_lost_opening_arrives);
+scenario!(
+    another_is_not_ours,
+    another_page_or_end_is_never_the_apps_opening
+);
+scenario!(another_opening, anothers_opening_may_be_taken_for_ours);
+scenario!(
+    first_page_with_base,
+    a_first_page_with_a_base_is_matched_as_any_push
+);
 scenario!(own_end, another_end_is_not_the_apps_own);
 scenario!(own_total, another_total_is_not_the_apps_own);
 scenario!(

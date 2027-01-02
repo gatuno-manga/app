@@ -40,29 +40,34 @@ pub struct Unanswered {
 }
 
 impl Unanswered {
-    /// What is noted of a push of `row`: nothing for the opening of a chapter, a first page with
-    /// no base. Every device writes that same row when it opens a chapter, so a row of the
-    /// server that looks like it says nothing of who wrote it.
+    /// What a push of `row` sends.
     #[must_use]
-    pub fn of(row: &ChapterProgress) -> Option<Self> {
-        let opening =
-            row.server_stamp.is_none() && row.page == 0 && row.completion == Completion::Reading;
-        (!opening).then(|| Self {
+    pub fn of(row: &ChapterProgress) -> Self {
+        Self {
             page: row.page,
             total_pages: row.total_pages.filter(|total| *total > 0),
             completion: row.completion,
             revision: row.revision,
-        })
+        }
     }
 
     /// Whether `server` is the row this push would have left: a live one with the same page and,
     /// when they were sent, the total and the end of the chapter. A push that did not say
     /// `completed` left whatever the server had.
-    fn wrote(&self, server: &PulledRow) -> bool {
-        let counted = self
-            .total_pages
-            .is_none_or(|total| server.total_pages == Some(total));
-        let ended = self.completion == Completion::Reading || server.completion == self.completion;
+    ///
+    /// `row` is the row as it is pushed now. While it never had a stamp of the server, a push of
+    /// its opening (a first page, not at the end) is matched more closely: only a row that is
+    /// not completed, with the total sent or none. Every device writes such a row when it opens
+    /// a chapter, so another's can be taken for it, and no place is lost by that.
+    fn wrote(&self, row: &ChapterProgress, server: &PulledRow) -> bool {
+        let opening =
+            row.server_stamp.is_none() && self.page == 0 && self.completion == Completion::Reading;
+        let total = server.total_pages;
+        let as_sent = self.total_pages.is_none_or(|sent| total == Some(sent));
+        let sent_or_none = total.is_none() || total == self.total_pages;
+        let counted = (opening && sent_or_none) || (!opening && as_sent);
+        let ended = server.completion == self.completion
+            || (!opening && self.completion == Completion::Reading);
         server.state == RowState::Live && self.page == server.page && counted && ended
     }
 }
@@ -208,7 +213,9 @@ fn conflicted(
     server: &PulledRow,
 ) -> Settlement {
     let this = Unanswered::of(&sent.row);
-    let own = this.iter().chain(earlier).find(|push| push.wrote(server));
+    let own = std::iter::once(&this)
+        .chain(earlier)
+        .find(|push| push.wrote(&sent.row, server));
     if let Some(push) = own {
         return Settlement::quiet(accepted(current, push.revision, server));
     }

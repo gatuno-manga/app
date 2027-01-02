@@ -8,10 +8,11 @@ use gatuno_progress::{
     BatchAnswer, ChapterProgress, MarkOutcome, Progress, PullAnswer, PushAnswer, Scope, SyncError,
     SyncFuture, SyncServer, UserKey,
 };
+use gatuno_store::Database;
 use tokio::task::yield_now;
 
 use super::common::{ADA, BOB, image, scope_at, user};
-use super::device::Switch;
+use super::device::{Switch, stamps};
 use super::model::{CHAPTERS, Server, batch, delete, mark};
 
 /// What goes wrong with one request.
@@ -76,6 +77,8 @@ pub struct Api {
     pub progress: Progress,
     /// The session of the device.
     pub switch: Arc<Switch>,
+    /// The store of the device.
+    pub database: Arc<Database>,
     /// Set when the process is to die.
     pub died: Mutex<Option<()>>,
 }
@@ -101,6 +104,16 @@ impl Api {
     fn die(&self) -> SyncError {
         *self.died.lock().expect("lock") = Some(());
         failed(ErrorCode::Transient)
+    }
+
+    /// Notes what the store has of the server's rows by now.
+    fn has(&self) {
+        let had = stamps(&self.database);
+        let device = self.device;
+        let mut server = locked(&self.server);
+        server
+            .had
+            .extend(had.into_iter().map(|stamp| (device, stamp)));
     }
 
     /// What happens before the server looks at the request.
@@ -151,6 +164,7 @@ impl Api {
     /// One request, which lets others run before and after it.
     async fn request<T>(&self, work: impl FnOnce(&mut Server, Fault) -> T) -> Result<T, SyncError> {
         let fault = self.fault();
+        self.has();
         yield_now().await;
         self.before(fault)?;
         let answer = work(&mut locked(&self.server), fault);

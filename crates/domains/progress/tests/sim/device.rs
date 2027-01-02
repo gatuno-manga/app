@@ -41,8 +41,8 @@ pub struct Reader {
     pub user: usize,
     /// The page it shows.
     pub page: u32,
-    /// Its registration, as #943 makes it.
-    pub opening: Opening,
+    /// Its registration, as #943 makes it; none for a reader of today.
+    pub opening: Option<Opening>,
     /// What it was told and did not look at.
     pub news: Option<Elsewhere>,
 }
@@ -125,6 +125,38 @@ impl Device {
     }
 }
 
+impl Device {
+    /// The stamps of the rows the store holds as the server's.
+    ///
+    /// # Panics
+    /// Never: the statement is constant.
+    #[must_use]
+    pub fn had(&self) -> Vec<String> {
+        stamps(&self.database)
+    }
+}
+
+/// The stamps of the rows a store holds as the server's.
+///
+/// # Panics
+/// Never: the statement is constant.
+#[must_use]
+pub fn stamps(database: &Database) -> Vec<String> {
+    let connection = database.connection();
+    let sql = "SELECT server_stamp FROM progress_entries \
+                   WHERE sync_state = 'synced' AND server_stamp IS NOT NULL";
+    let mut statement = connection.prepare(sql).expect("sql");
+    let rows = statement.query_map([], stamped).expect("query");
+    let found = rows.map(|each| each.expect("stamp")).collect();
+    drop(statement);
+    drop(connection);
+    found
+}
+
+fn stamped(row: &Row<'_>) -> rusqlite::Result<String> {
+    row.get(0)
+}
+
 /// The page of a stored row, whether it waits and its completion.
 pub type Stored = (u32, String, String);
 
@@ -134,6 +166,9 @@ fn stored(row: &Row<'_>) -> rusqlite::Result<Stored> {
 
 /// Takes what the reader was told since it last looked.
 pub async fn listen(reader: &mut Reader) {
-    let told = timeout(Duration::ZERO, reader.opening.news()).await;
+    let Some(opening) = reader.opening.as_mut() else {
+        return;
+    };
+    let told = timeout(Duration::ZERO, opening.news()).await;
     reader.news = told.ok().flatten().or(reader.news);
 }

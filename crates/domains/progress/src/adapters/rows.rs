@@ -390,9 +390,7 @@ pub(super) fn note_sent(
     user: &UserKey,
     row: &ChapterProgress,
 ) -> rusqlite::Result<bool> {
-    let Some(push) = Unanswered::of(row) else {
-        return Ok(false);
-    };
+    let push = Unanswered::of(row);
     let sql = "INSERT OR IGNORE INTO progress_sent \
                (user_key, chapter_id, revision, page, total_pages, completion) \
                VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
