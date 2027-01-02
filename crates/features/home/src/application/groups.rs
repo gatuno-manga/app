@@ -84,11 +84,14 @@ fn freshness_of(reads: &[&Books]) -> Freshness {
 ///
 /// Saved books from a server that is there say that the refresh failed (`HOME-G3`): nothing else
 /// on the page would, and no reconnect would renew them. While the server is away the offline
-/// banner says it for the whole app.
+/// banner says it for the whole app. Saved books after "too many requests" say just that.
 fn section_of(current: &Section, read: Books, reach: Reach) -> Section {
     match read {
         Ok(loaded) if loaded.origin == Origin::Cache && reach == Reach::Reachable => {
             current.clone().loaded(loaded.value).failed(NO_ANSWER)
+        }
+        Ok(loaded) if loaded.origin == Origin::Limited => {
+            current.clone().loaded(loaded.value).failed(LIMITED)
         }
         Ok(loaded) => current.clone().loaded(loaded.value),
         Err(error) => current.clone().failed(error_of(error)),
@@ -97,6 +100,9 @@ fn section_of(current: &Section, read: Books, reach: Reach) -> Section {
 
 /// A server that is there and did not answer in time.
 const NO_ANSWER: SectionError = SectionError::Failed(ErrorCode::Transient);
+
+/// A server that is there and said "too many requests".
+const LIMITED: SectionError = SectionError::Failed(ErrorCode::TooManyRequests);
 
 const fn error_of(error: ContentError) -> SectionError {
     match error {

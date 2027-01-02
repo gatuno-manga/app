@@ -330,7 +330,8 @@ cache read and the cache write, and the server as a `ServerPresence` (a trait of
 `gatuno-core` that `Http` implements), so the helper needs no edge to `http` and
 no crate of its own. The capability tier stays at seven crates.
 
-The rule on a server that does not answer is in that helper alone (#829):
+The rule on a server that does not answer is in that helper alone (#829), and
+so is the one on a server that answers "too many requests" (#973):
 
 - A fetch that cannot connect or times out returns the cached value, marked as
   coming from the cache. A 4xx, a 5xx and any other failure is returned as it
@@ -343,6 +344,17 @@ The rule on a server that does not answer is in that helper alone (#829):
 - While `http` knows the server is away, a cached value is returned at once,
   with no fetch. With nothing cached the fetch runs, because the server may be
   back.
+- "Too many requests" on what the app loads on its own (`Ask::Saved`) returns
+  the cached value marked as `Limited`: saved data, with the server there. So
+  that it shows soon, the helper tells the fetch that something is cached, and
+  the client then waits 1.5 s in all (`THROTTLE_BUDGET_BRIEF`): an answer
+  within that is the answer, so nothing old flashes. With nothing cached the
+  client waits as always and the error is "too many requests", never offline. A
+  refresh or Retry of the user gets the error too, so the screen keeps what it
+  shows and says why. Nothing repeats by itself, except the profile, which asks
+  once more after a minute. A screen says the data is saved with its own words,
+  and never with "offline": book details has `SavedBanner`, the requests list
+  the error with its Retry, home the error of the section.
 - `Ask` says how far a read goes. `Saved` is that rule, for what the app loads
   on its own. `Server` asks the server also while it is known to be away, for a
   refresh or Retry of the user, and then falls back. `ServerOnly` never falls

@@ -38,6 +38,8 @@ pub enum Origin {
     Server,
     /// The cache, because the server could not be reached.
     Cache,
+    /// The cache, because the server said "too many requests" (#973).
+    Limited,
 }
 
 /// A profile and where it came from.

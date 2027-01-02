@@ -357,3 +357,22 @@ fn a_result_for_another_user_is_dropped() {
     // The row of Ana is gone, and nothing was written for her or for Bruno.
     assert_eq!(seen, (Some(RefreshError::SignedOut), true, vec![]));
 }
+
+/// What a refresh answers from a server that refuses everything, and how often it was asked.
+async fn throttled() -> (Result<Loaded, RefreshError>, usize) {
+    let rig = with_a_cached_profile().await;
+    rig.api.reset().await.expect("reset");
+    serve(&rig.api, get(PROFILE), ResponseTemplate::new(429)).await;
+    let refreshed = rig.account.refresh().await;
+    (refreshed, rig.requests("GET", PROFILE).await.len())
+}
+
+#[test]
+fn a_throttled_refresh_answers_the_cached_profile_after_one_repeat() {
+    let (refreshed, asked) = block_on(throttled()).expect("runtime");
+    let limited = Loaded {
+        profile: ana(),
+        origin: Origin::Limited,
+    };
+    assert_eq!((refreshed, asked), (Ok(limited), 2));
+}

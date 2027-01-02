@@ -9,6 +9,9 @@ pub enum Origin {
     Server,
     /// The cache, because the server did not answer or is known to be away.
     Cache,
+    /// The cache, because the server is there and said "too many requests" (#973). What is shown
+    /// is saved data, and not offline data.
+    Limited,
 }
 
 /// A value and where it came from.

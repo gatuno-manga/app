@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use gatuno_core::{Ask, BookId, ErrorCode};
+use gatuno_core::{Ask, BookId, ErrorCode, Waiting};
 use gatuno_http::{Http, HttpError, endpoint};
 use gatuno_session::Session;
 use gatuno_store::{Database, HasErrorCode, Read, ReadError, Source, read_through};
@@ -44,15 +44,17 @@ impl ServerBooks {
         }
     }
 
-    async fn fetch_page(&self, query: &ListQuery) -> Result<BookPage, Failure> {
+    async fn fetch_page(&self, query: &ListQuery, waiting: Waiting) -> Result<BookPage, Failure> {
         let target = list_target(endpoint::BOOKS, query);
-        let reply = self.http.get(&target).send().await.map_err(Failure)?;
+        let request = self.http.get(&target).waiting(waiting);
+        let reply = request.send().await.map_err(Failure)?;
         wire::page(reply.body(), query).ok_or(Failure(HttpError::Malformed))
     }
 
-    async fn fetch_book(&self, book: &BookId) -> Result<Book, Failure> {
+    async fn fetch_book(&self, book: &BookId, waiting: Waiting) -> Result<Book, Failure> {
         let target = format!("{}/{book}", endpoint::BOOKS);
-        let reply = self.http.get(&target).send().await.map_err(Failure)?;
+        let request = self.http.get(&target).waiting(waiting);
+        let reply = request.send().await.map_err(Failure)?;
         wire::details(reply.body())
             .filter(|found| found.book_id == *book)
             .ok_or(Failure(HttpError::Malformed))
@@ -60,9 +62,10 @@ impl ServerBooks {
 
     /// The books of `ids` the server lets the user see, in the order of `ids`: it answers them in
     /// an order of its own.
-    async fn fetch_by_ids(&self, ids: &[BookId]) -> Result<Vec<Book>, Failure> {
+    async fn fetch_by_ids(&self, ids: &[BookId], waiting: Waiting) -> Result<Vec<Book>, Failure> {
         let target = ids_target(endpoint::BOOKS, ids);
-        let reply = self.http.get(&target).send().await.map_err(Failure)?;
+        let request = self.http.get(&target).waiting(waiting);
+        let reply = request.send().await.map_err(Failure)?;
         let books = wire::listed(reply.body()).ok_or(Failure(HttpError::Malformed))?;
         let found = |wanted: &BookId| books.iter().find(|book| book.book_id == *wanted).cloned();
         Ok(ids.iter().filter_map(found).collect())
@@ -77,7 +80,7 @@ impl ServerBooks {
         let scope = request.scope.clone();
         let read = read_through(
             (&*self.http, ask),
-            || self.fetch_page(query),
+            |waiting| self.fetch_page(query, waiting),
             (
                 // A cache that cannot be read counts as nothing cached.
                 || Ok(self.cache.page_for(&scope, query).unwrap_or(None)),
@@ -86,7 +89,7 @@ impl ServerBooks {
             ),
         )
         .await;
-        loaded(read)
+        something_of(query, loaded(read)?)
     }
 
     async fn load_by_ids(
@@ -98,7 +101,7 @@ impl ServerBooks {
         let scope = request.scope.clone();
         let read = read_through(
             (&*self.http, ask),
-            || self.fetch_by_ids(ids),
+            |waiting| self.fetch_by_ids(ids, waiting),
             (
                 || Ok(self.cache.books_for(&scope, ids).unwrap_or(None)),
                 |books| self.cache.store_listed(&request, books).or(Ok(())),
@@ -113,7 +116,7 @@ impl ServerBooks {
         let scope = request.scope.clone();
         let read = read_through(
             (&*self.http, ask),
-            || self.fetch_book(book),
+            |waiting| self.fetch_book(book, waiting),
             (
                 || Ok(self.cache.book_for(&scope, book).unwrap_or(None)),
                 |book| self.cache.store_book(&request, book).or(Ok(())),
@@ -160,6 +163,19 @@ impl BookRepository for ServerBooks {
     }
 }
 
+/// `found`, unless no saved book is of `query`: there is then nothing to show in place of "too
+/// many requests".
+fn something_of(
+    query: &ListQuery,
+    found: Loaded<BookPage>,
+) -> Result<Loaded<BookPage>, ContentError> {
+    let nothing = found.origin == Origin::Limited && found.value.books.is_empty();
+    if nothing && query.page == 1 {
+        return Err(ContentError::Failed(ErrorCode::TooManyRequests));
+    }
+    Ok(found)
+}
+
 /// What the helper answered, as the port says it.
 pub(super) fn loaded<T>(
     read: Result<Read<T>, ReadError<Failure>>,
@@ -178,5 +194,6 @@ const fn origin_of(source: Source) -> Origin {
     match source {
         Source::Network => Origin::Server,
         Source::Cache => Origin::Cache,
+        Source::Limited => Origin::Limited,
     }
 }

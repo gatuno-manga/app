@@ -14,8 +14,8 @@ import com.gatuno.core.ffi.Connection
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ImageResource
 import com.gatuno.core.ids.BookId
-import com.gatuno.designsystem.components.molecules.BannerVisibility
 import com.gatuno.designsystem.components.molecules.book.BookKind
+import com.gatuno.designsystem.error.throttledMessageRes
 
 /** What the page of a book draws. */
 @Immutable
@@ -27,7 +27,7 @@ internal sealed interface PageContent {
         override val bookId: BookId,
         val details: BookDetailsContent?,
         val read: ReadAction,
-        val offline: BannerVisibility,
+        val note: SavedNote,
     ) : PageContent
 
     /** There is no book to show. */
@@ -45,24 +45,40 @@ internal fun pageOf(
     val state = shown.state
     return when {
         state is BookDetailsState.Loaded ->
-            PageContent.Book(bookId, state.content, shown.read, offlineBanner(state.content, connection))
+            PageContent.Book(bookId, state.content, shown.read, savedNote(state.content, connection))
         // It is opened again at once.
         state is BookDetailsState.Failed && !state.endedWithItsSession() ->
             PageContent.Missing(bookId, state.failure)
-        else -> PageContent.Book(bookId, details = null, shown.read, BannerVisibility.Hidden)
+        else -> PageContent.Book(bookId, details = null, shown.read, SavedNote.None)
     }
+}
+
+/** What the page says under it of saved data. */
+internal enum class SavedNote {
+    None,
+
+    /** "Offline": the server did not give it. */
+    Offline,
+
+    /** The server is there and refused for "too many requests" (#973). */
+    Limited,
 }
 
 /**
  * Saved data is always said to be saved (`BOOK-G1`). While the app is offline the shell has the banner,
- * so the page draws it only when the server is there again and what it shows is still the saved copy.
+ * so the page draws one only when the server is there and what it shows is still the saved copy.
  */
-private fun offlineBanner(
+private fun savedNote(
     content: BookDetailsContent,
     connection: Connection?,
-): BannerVisibility {
-    val saved = content.bookSource == BookDetailsSource.CACHE || content.chaptersSource == BookDetailsSource.CACHE
-    return if (saved && connection == Connection.ONLINE) BannerVisibility.Visible else BannerVisibility.Hidden
+): SavedNote {
+    val sources = setOf(content.bookSource, content.chaptersSource)
+    return when {
+        connection != Connection.ONLINE -> SavedNote.None
+        BookDetailsSource.CACHE in sources -> SavedNote.Offline
+        BookDetailsSource.LIMITED in sources -> SavedNote.Limited
+        else -> SavedNote.None
+    }
 }
 
 /** The texts of the header and what follows it. A field the book does not have is null or empty. */
@@ -170,5 +186,5 @@ internal val BookDetailsFailure.message: Int
         when (this) {
             BookDetailsFailure.Offline -> R.string.book_details_not_saved
             BookDetailsFailure.NotFound -> R.string.book_details_not_found
-            is BookDetailsFailure.Shared -> R.string.book_details_load_failed
+            is BookDetailsFailure.Shared -> throttledMessageRes(code) ?: R.string.book_details_load_failed
         }

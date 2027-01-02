@@ -238,3 +238,33 @@ async fn silent_server_case() {
     until(&screen, fresh).await;
     assert_eq!(list_requests(&back).await, 2, "one read per list");
 }
+
+/// The device saw the lists; then the server refuses every list request (#973).
+async fn throttled_lists() -> State {
+    let api = server().await;
+    serve_lists(&api, &safe(1, 3), &safe(4, 6)).await;
+    let kept = Kept::new(SensitiveContent::Shown);
+    let first = Rig::over(&api.uri(), &kept);
+    settled(&first.home.open()).await;
+    api.reset().await.expect("reset");
+    let refusal = ResponseTemplate::new(429).insert_header("Retry-After", "60");
+    mount(&api, "/books", refusal).await;
+    let rig = Rig::over(&api.uri(), &kept);
+    settled(&rig.home.open()).await
+}
+
+async fn throttled_lists_case() {
+    let state = throttled_lists().await;
+    let section = &state.latest_updates;
+    let why = Some(SectionError::Failed(ErrorCode::TooManyRequests));
+    let mut shown = titles(section);
+    shown.sort();
+    // Every saved book is of the saved list.
+    assert_eq!((shown, section.error), (numbered(1, 6), why));
+    assert_eq!(state.status, Status::Ready);
+}
+
+#[test]
+fn throttled_lists_show_the_saved_books_and_say_why() {
+    run(throttled_lists_case());
+}

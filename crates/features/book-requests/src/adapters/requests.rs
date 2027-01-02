@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gatuno_core::{Ask, ErrorCode, RequestScope, UserId};
+use gatuno_core::{Ask, ErrorCode, RequestScope, UserId, Waiting};
 use gatuno_http::{Http, HttpError, Response, endpoint};
 use gatuno_session::Session;
 use gatuno_store::{Database, HasErrorCode, Read, ReadError, Source as ReadFrom, read_through};
@@ -55,12 +55,17 @@ impl ServerRequests {
         }
     }
 
-    async fn fetch(&self, user: &UserId, number: u32) -> Result<Page, Refused> {
+    async fn fetch(
+        &self,
+        (user, number): (&UserId, u32),
+        waiting: Waiting,
+    ) -> Result<Page, Refused> {
         let target = format!(
             "{}?page={number}&limit={PAGE_SIZE}",
             endpoint::BOOK_REQUESTS_ME
         );
-        let reply = self.http.get(&target).send().await.map_err(Refused)?;
+        let request = self.http.get(&target).waiting(waiting);
+        let reply = request.send().await.map_err(Refused)?;
         page_of(reply.body(), user).ok_or(Refused(HttpError::Malformed))
     }
 
@@ -112,7 +117,8 @@ async fn load(
     if number <= 1 {
         return first(port, scope, (user, since, ask)).await;
     }
-    let page = port.fetch(user, number).await.map_err(failure_of)?;
+    let fetched = port.fetch((user, number), Waiting::Full).await;
+    let page = fetched.map_err(failure_of)?;
     settle(if is_whole_list(page.listed) {
         port.cache.replace((scope, since), &page.requests)
     } else {
@@ -134,7 +140,11 @@ async fn first(
     };
     // Rows that cannot be read count as none.
     let rows = || Ok(cache.read(scope).unwrap_or(None).map(saved));
-    let read = read_through((&*port.http, ask), || port.fetch(user, 1), (rows, store));
+    let read = read_through(
+        (&*port.http, ask),
+        |waiting| port.fetch((user, 1), waiting),
+        (rows, store),
+    );
     match read.await {
         Ok(Read { value, source, .. }) => Ok(Page {
             source: source_of(source),
@@ -162,6 +172,7 @@ const fn source_of(source: ReadFrom) -> Source {
     match source {
         ReadFrom::Network => Source::Server,
         ReadFrom::Cache => Source::Saved,
+        ReadFrom::Limited => Source::Limited,
     }
 }
 

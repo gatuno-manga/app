@@ -1,9 +1,12 @@
 package com.gatuno.features.browse
 
+import androidx.annotation.StringRes
+import com.gatuno.core.ffi.BrowseFailure
 import com.gatuno.core.ffi.BrowseLoad
 import com.gatuno.core.ffi.BrowseMore
 import com.gatuno.core.ffi.BrowseOfflineNotice
 import com.gatuno.core.ffi.BrowseState
+import com.gatuno.designsystem.error.throttledMessageRes
 
 /** Whether the action of a view works now, or waits for the answer it asked for. */
 internal enum class Waiting { No, Yes }
@@ -105,6 +108,18 @@ private fun footerOf(state: BrowseState): BooksFooter {
         state.offlineNotice == BrowseOfflineNotice.END_OF_SAVED_BOOKS -> BooksFooter.EndOfSaved
         else -> BooksFooter.Nothing
     }
+}
+
+/** The sentence of a failure that has one of its own: "too many requests" says why. */
+@StringRes
+internal fun BrowseState.failureReason(): Int? {
+    val failure =
+        when (val load = load) {
+            is BrowseLoad.Failed -> load.failure
+            is BrowseLoad.AppendFailed -> load.failure
+            else -> null
+        }
+    return throttledMessageRes((failure as? BrowseFailure.Failed)?.code)
 }
 
 /** Whether the end of the list asks for the next page: not after a failure, nor while paused. */
