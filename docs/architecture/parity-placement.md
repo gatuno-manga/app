@@ -28,8 +28,8 @@ The crate lists are the current output of those rules, not a fixed input:
 - Domains: `content`, `progress`, `downloads`, `preferences`, `account`.
 - Features: `welcome`, `authentication`, `profile`, `settings`, `app-lock`,
   `home`, `browse`, `book-details`, `reader`, `library`, `book-requests`,
-  `certificates` (conditional on spike #433/#434). `welcome` and `library`
-  are Kotlin modules with no Rust crate: a row placed there is implemented by
+  `certificates` (conditional on spike #433/#434). `welcome` is a
+  Kotlin module with no Rust crate: a row placed there is implemented by
   the Compose screen, and its rule, if it has one, is in a row placed in
   `app`.
 - App tier: the Rust app crate (`app`) and the Kotlin `platform shell`.
@@ -272,7 +272,7 @@ Every row here is conditional on spike #433/#434 (`CERT-G2`).
 | DOWN-G2 | domain: downloads | | |
 | DOWN-G3 | domain: downloads | | Rule meaning; the label follows it |
 | DOWN-G4 | domain: downloads | preferences | |
-| DOWN-G5 | feature: settings | downloads | Deferred; would need a downloads feature; see tests |
+| DOWN-G5 | feature: library | downloads, content | The page of every download (#986) |
 | DOWN-G6 | domain: downloads | session | |
 | DOWN-G7 | feature: reader | downloads | Placeholder is the reader's |
 
@@ -326,7 +326,7 @@ Every row here is conditional on spike #433/#434 (`CERT-G2`).
 
 | Row | Home | Uses | Note |
 | --- | --- | --- | --- |
-| LIB-C1 | feature: library | account | Profile action as on home; Kotlin module only |
+| LIB-C1 | feature: library | account, downloads, content | Profile action as on home; the downloads page (#986) |
 | LIB-C2 | feature: library | | |
 | LIB-R1 | app | library | Tab root |
 | LIB-R2 | app | | Pushed-route mounting |
@@ -842,9 +842,9 @@ under sync. They went to `capability: http` by rule 1, against the
 
 ### 14. Smaller cases
 
-- `DOWN-G5`: a global downloads screen is deferred, but it is the one row
+- `DOWN-G5`: a global downloads screen was deferred, and was the one row
   that would create the `downloads` feature the lists say does not exist.
-  Parked in `settings`, where its source file is.
+  It is the tab of `library` since #986, so no such feature is needed.
 - `DOWN-R1`, `SYNC-R1`, `LOCK-R1`, `CERT-R1`, `USER-R1`: "no routes" rows.
   They describe an absence, so the home is whichever crate the absence is
   about; `CERT-R1` also mentions the dialog and is split with `app`.
@@ -898,19 +898,18 @@ parity files, once each.
 | feature: authentication | 28 |
 | feature: book-details | 26 |
 | feature: home | 26 |
-| feature: settings | 22 |
+| feature: settings | 21 |
 | feature: browse | 20 |
 | feature: profile | 20 |
 | feature: book-requests | 18 |
 | feature: welcome | 15 |
 | feature: app-lock | 13 |
 | feature: certificates | 12 |
-| feature: library | 6 |
+| feature: library | 7 |
 | app | 46 |
 | platform shell | 18 |
 
-The 21 rows of `welcome` and `library` are implemented in Kotlin only: those
-features have no Rust crate.
+The 15 rows of `welcome` are implemented in Kotlin only: it has no Rust crate.
 
 Four things the counts show. `store` is nobody's primary home (it appears
 only under Uses), which is right for a capability no parity row describes

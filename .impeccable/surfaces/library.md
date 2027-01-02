@@ -4,7 +4,7 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 
 ## Route
 - Figma: `/library` (mobile section `859:36`, "Biblioteca e Perfil — /library, /users/:userId")
-- Code: no route
+- Code: the root of the Biblioteca tab. In v1.0.0 it is the downloads page below (#986); the lists of the frames above are v1.1.0
 
 ## Figma frames
 - `953:2419` /library — mobile (saved books, tabs Lendo / Salvos / Concluídos, three `Core/Molecule/Livro/Card` list items)
@@ -12,6 +12,12 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 - `1112:8220` /library — mobile · barra recolhida (since #266 the same Root bar as the default frame, kept as a scrolled-content frame)
 - `1112:8281` /library — mobile · em breve (antes do #130): the placeholder tab the app ships until #130 builds the screen
 - `1112:8305` /library — mobile · visitante: sign-in prompt
+
+## Downloads page (#985, v1.0.0)
+- Frames: compact `3204:49326`, tablet `3204:87620`, template `3202:12747`. Signed off by the owner on 2027-01-02 as the content of the tab in v1.0.0; in v1.1.0 it becomes the part "Baixados".
+- Code: `LibraryPage` in the `library` module over `gatuno-library`. Cards `SpaceCard`, `NowCard`, `AttentionCard`; row `BookDownloadsRow`; sheets `OptionsSheet`, `BookSheet`, `SortSheet`; the question is `ConfirmDialog` of the design system.
+- Less than 1 GB free is a warning. Deleting asks first, also for one book. The rows keep their places while sizes grow, and are sorted again when the page comes back.
+- Different from the frames: what waits has no bar, since the core counts the files of running chapters only; the empty view has a title over its text, as `EmptyView` has everywhere; the tab icon is the one of the shell.
 
 ## Figma components used
 - `App/Organism/Shell/Barra superior` Type=Root (title, search, avatar or Guest avatar) and `App/Organism/Shell/Barra inferior` with Biblioteca selected (#169, #170; code in #251 and #172)

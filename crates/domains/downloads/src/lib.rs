@@ -20,7 +20,8 @@
 //! unpinned with that owner's last download. Who may start a download is decided here (`DOWN-G6`): a guest may, as the
 //! triage #543 fixed; v0.4.1 refused. The tables are the crate's own migration set
 //! ([`Downloads::set`]) in the store directory, so a sign-out keeps them and a server change
-//! removes them; the crate has no wipe hook, and no feature and no screen (`DOWN-R1`).
+//! removes them; the crate has no wipe hook, and no screen of its own: the book details and the library show the downloads
+//! ([`Downloads::by_book`] is what the page of every book reads, #986).
 //!
 //! The file transfer is [`Engine`]. It runs the queue: a chapter takes a slot, plans itself from
 //! its manifest (4 manifests at a time, 3 retries on a timeout or a 429, 502, 503 or 504, 30 s to
