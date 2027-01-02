@@ -32,7 +32,7 @@
 //! chapter list of a book never opened gives [`ContentError::Offline`] (`BOOK-O7`). A manifest is
 //! typed by the three chapter kinds (image pages, a document file, text) plus the state of a
 //! chapter the server has not finished, and records the size in bytes of each page image the api
-//! gives. [`Content::chapter`], [`Content::book_chapters`] and [`Content::stored_manifest`] are the
+//! gives, and the [`ScanGroup`]s the chapter is credited to (#956). [`Content::chapter`], [`Content::book_chapters`] and [`Content::stored_manifest`] are the
 //! read API for chapters, with no network call. `read`, `completed` and the last page belong to
 //! `progress`, not here.
 //!
@@ -64,8 +64,8 @@ pub use domain::{
     CacheError, Chapter, ChapterContent, ChapterKind, ChapterPage, ChapterQuery, ChapterRepository,
     ContentError, CoverKeeper, CoverMetadata, DocumentFormat, IdFilter, ImageMetadata,
     LabelRepository, ListQuery, Loaded, Logic, Manifest, ManifestFailure, Named, Neighbours, Order,
-    OrderBy, Origin, PageImage, Publication, PublicationOperator, Relations, ScrapingStatus,
-    TextFormat, Timestamp, Unfinished,
+    OrderBy, Origin, PageImage, Publication, PublicationOperator, Relations, SCAN_GROUP_NAME_LIMIT,
+    ScanGroup, ScrapingStatus, TextFormat, Timestamp, Unfinished,
 };
 pub use gatuno_preferences::{SensitiveContent, Watch};
 

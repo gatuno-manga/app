@@ -154,6 +154,7 @@ fn chapter_of(content: ChapterContent) -> Manifest {
             neighbours,
         },
         content,
+        scan_groups: Vec::new(),
     }
 }
 

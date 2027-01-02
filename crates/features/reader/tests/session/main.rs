@@ -11,4 +11,5 @@ pub mod images;
 pub mod pages;
 pub mod progress;
 pub mod raw;
+pub mod scan_groups;
 pub mod sources;

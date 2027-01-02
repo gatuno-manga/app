@@ -28,5 +28,5 @@ pub use crate::domain::ports::{
 };
 pub use crate::domain::progress::{ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure};
 pub use crate::domain::session::{
-    ContentType, Loaded, NotReady, PageError, PageInfo, Source, State,
+    ContentType, Loaded, NotReady, PageError, PageInfo, ScanGroup, Source, State,
 };

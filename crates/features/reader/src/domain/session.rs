@@ -5,9 +5,9 @@
 use gatuno_content::{ChapterContent, ChapterKind, Manifest, PageImage, Unfinished};
 use gatuno_core::{BookId, ChapterId, ErrorCode};
 
-use crate::domain::Body;
 use crate::domain::offline::{Links, Neighbour, Neighbours, Offline};
 use crate::domain::ports::TextParsing;
+use crate::domain::{Body, LinkTarget, link_target};
 
 /// How a chapter is delivered, which picks the reader the screen shows (`READ-C1`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -67,6 +67,24 @@ impl PageInfo {
     }
 }
 
+/// A group the chapter is credited to (`READ-C32`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScanGroup {
+    /// Its name: never empty, at most 100 characters.
+    pub name: String,
+    /// Its page, when it has one the app may open.
+    pub link: Option<LinkTarget>,
+}
+
+impl From<&gatuno_content::ScanGroup> for ScanGroup {
+    fn from(group: &gatuno_content::ScanGroup) -> Self {
+        Self {
+            name: group.name().to_owned(),
+            link: group.link().and_then(link_target),
+        }
+    }
+}
+
 /// An opened chapter, as the screen draws it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Loaded {
@@ -93,6 +111,8 @@ pub struct Loaded {
     /// downloaded or removed, and (`READ-C28`) when a downloaded chapter that opened has its
     /// links refreshed from the server.
     pub neighbours: Neighbours,
+    /// The groups it is credited to, in the order of the server, for the panel after its end.
+    pub scan_groups: Vec<ScanGroup>,
 }
 
 impl Loaded {
@@ -112,6 +132,7 @@ impl Loaded {
             start_page: page.min(last),
             body: Body::of(&manifest.content, texts),
             neighbours: assumed(&Links::of(manifest)),
+            scan_groups: manifest.scan_groups.iter().map(ScanGroup::from).collect(),
         }
     }
 }
@@ -161,6 +182,10 @@ impl From<Unfinished> for NotReady {
 }
 
 /// What the screen shows of the session, now.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a screen holds one state, so the small variants waste nothing"
+)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum State {
     /// The chapter is being opened.

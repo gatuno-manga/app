@@ -42,6 +42,7 @@ impl Shelf {
                 neighbours: None,
             },
             content,
+            scan_groups: Vec::new(),
         };
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         held.insert(chapter(number), manifest);

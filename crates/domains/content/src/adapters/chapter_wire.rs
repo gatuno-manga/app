@@ -11,7 +11,8 @@
 //!   (ids, left out when there is none), and by `contentType` the `pages` (image: `{index, path,
 //!   metadata}` with `path` a full URL and `metadata` an `ImageMetadata` with `sizeBytes`),
 //!   `documentPath` and `documentFormat` (document), or `content` and `contentFormat` (text).
-//!   The api gives no size for a document file.
+//!   The api gives no size for a document file. Since v2.7.0 it has the `scanGroups`
+//!   (`scan_groups.rs`), which a list item has not.
 //!
 //! Since v2.6.0 a repeated scrape sets `scrapingStatus` to `process`, and to `error` when it
 //! fails, and the chapter keeps its content until the new one replaces it
@@ -20,8 +21,10 @@
 
 use gatuno_core::{BookId, ChapterId};
 use serde::Deserialize;
+use serde_json::Value;
 
 use super::body::{decimal, value_in};
+use super::scan_groups::groups_in;
 use super::wire::CoverWire;
 use crate::domain::{
     Chapter, ChapterContent, ChapterKind, ChapterPage, DocumentFormat, Manifest, Neighbours,
@@ -68,6 +71,8 @@ struct ChapterWire {
     pages: Option<Vec<PageWire>>,
     previous: Option<String>,
     next: Option<String>,
+    #[serde(default)]
+    scan_groups: Value,
 }
 
 #[derive(Deserialize)]
@@ -138,11 +143,31 @@ pub(super) fn manifest(body: &[u8]) -> Option<Manifest> {
     let wire: ChapterWire = value_in(body)?;
     let kind = ChapterKind::from_name(&wire.content_type)?;
     let status = status_of(wire.scraping_status.as_deref()).ok()?;
+    let chapter = chapter_of(&wire, kind, status)?;
+    let scan_groups = groups_in(&wire.scan_groups);
+    let content = content_of(wire, kind);
+    let (chapter, content) = match unfinished_of(status) {
+        Some(state) => scraped_again(chapter, content, state),
+        None => (chapter, content?),
+    };
+    Some(Manifest {
+        chapter,
+        content,
+        scan_groups,
+    })
+}
+
+/// The chapter of an answer, with its neighbours. `None` when an id is not one.
+fn chapter_of(
+    wire: &ChapterWire,
+    kind: ChapterKind,
+    status: Option<ScrapingStatus>,
+) -> Option<Chapter> {
     let neighbours = Neighbours {
         previous: optional_id(wire.previous.as_deref()).ok()?,
         next: optional_id(wire.next.as_deref()).ok()?,
     };
-    let chapter = Chapter {
+    Some(Chapter {
         chapter_id: ChapterId::new(&wire.identifier).ok()?,
         book_id: BookId::new(&wire.book_id).ok()?,
         title: wire.title.clone(),
@@ -151,12 +176,7 @@ pub(super) fn manifest(body: &[u8]) -> Option<Manifest> {
         kind,
         status,
         neighbours: Some(neighbours),
-    };
-    let content = content_of(wire, kind);
-    match unfinished_of(status) {
-        Some(state) => Some(scraped_again(chapter, content, state)),
-        None => content.map(|content| Manifest { chapter, content }),
-    }
+    })
 }
 
 const fn unfinished_of(status: Option<ScrapingStatus>) -> Option<Unfinished> {
@@ -167,18 +187,16 @@ const fn unfinished_of(status: Option<ScrapingStatus>) -> Option<Unfinished> {
     }
 }
 
-/// The manifest of a chapter the server is scraping or failed to scrape: ready when the answer
-/// has its content, which is then what an earlier scrape left.
-fn scraped_again(chapter: Chapter, content: Option<ChapterContent>, state: Unfinished) -> Manifest {
+/// The chapter and its content while the server scrapes it, or after that failed: ready when the
+/// answer has the content, which is then what an earlier scrape left.
+fn scraped_again(
+    chapter: Chapter,
+    content: Option<ChapterContent>,
+    state: Unfinished,
+) -> (Chapter, ChapterContent) {
     match content.filter(ChapterContent::has_some) {
-        Some(content) => Manifest {
-            chapter: chapter.with_content(),
-            content,
-        },
-        None => Manifest {
-            chapter,
-            content: ChapterContent::NotReady(state),
-        },
+        Some(content) => (chapter.with_content(), content),
+        None => (chapter, ChapterContent::NotReady(state)),
     }
 }
 

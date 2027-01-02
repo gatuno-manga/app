@@ -25,6 +25,8 @@ use crate::domain::{Book, BookPage, CacheError, ListQuery};
 ///
 /// Version 5 gives every row its owner, the user it was stored for (#804).
 ///
+/// Version 8 keeps the scan groups of a manifest (#956). 6 and 7 are taken by #950 and #952.
+///
 /// A book keeps `relations_known` as 0 until a response
 /// carried its authors, tags and sensitive content; `last_accessed_at` is what the eviction of
 /// #547 reads.
@@ -86,6 +88,7 @@ pub const MIGRATIONS: &[Migration] = &[
           UPDATE content_books SET title_folded = lower(title);",
     },
     super::owner_migration::MIGRATION,
+    super::scan_groups::MIGRATION,
 ];
 
 /// The cached books of the user of the session.
