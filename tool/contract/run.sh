@@ -94,8 +94,9 @@ start api -p 127.0.0.1::3000 --restart on-failure:10 -e NODE_ENV=production \
 
 # The published port changes when the container starts again.
 ready() { curl -sf -o /dev/null "http://127.0.0.1:$(port_of api 3000 2>/dev/null)/api/health/readiness"; }
+# The first start can answer and then stop on that missing topic, so it has to answer twice.
 for _ in $(seq 120); do
-    if ready; then break; fi
+    if ready && sleep 3 && ready; then break; fi
     sleep 1
 done
 ready || { echo "contract: the api did not start" >&2; exit 1; }
