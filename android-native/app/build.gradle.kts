@@ -16,6 +16,23 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    buildTypes {
+        release {
+            // R8 and resource shrinking (#665). The keep rules of the UniFFI bindings, JNA and the
+            // platform verifier travel with :core (consumer-rules.pro); the feature entries are
+            // found through META-INF/services, which R8 reads and keeps.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Devices only: JNA and AndroidX bring libraries for ABIs the app does not build for.
+            ndk.abiFilters += "arm64-v8a"
+        }
+        debug {
+            // The debug build also runs on the x86_64 emulator and CI.
+            ndk.abiFilters += listOf("arm64-v8a", "x86_64")
+        }
+    }
+
     buildFeatures {
         compose = true
     }
