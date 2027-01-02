@@ -53,6 +53,9 @@ class IconsTest {
             WrapTextIcon,
             ItalicIcon,
             LayersIcon,
+            ChapterIcons.Unread,
+            ChapterIcons.Completed,
+            ChapterIcons.Order,
         )
 
     @Test

@@ -4,6 +4,7 @@
 use gatuno_book_details::domain::{Failure, Paging, Source, State};
 use gatuno_content::Order;
 use gatuno_core::BookId;
+use gatuno_testkit::HttpMock;
 use gatuno_testkit::wiremock::ResponseTemplate;
 
 use super::common::{
@@ -112,4 +113,43 @@ async fn shifted_run() {
     screen.load_more();
     let whole = details_where(&screen, paged(Paging::End)).await;
     same(ids(&whole), vec![chapter(1), chapter(2), chapter(3)]);
+}
+
+#[test]
+fn a_page_with_nothing_new_is_followed_by_the_next_one() {
+    run(old_page_run());
+}
+
+async fn old_page_run() {
+    let rig = rig_with(Setup::SecondPageIsOld).await;
+    let screen = rig.details.open(akira());
+    loaded(&screen).await;
+    screen.load_more();
+    let whole = details_where(&screen, paged(Paging::End)).await;
+    same(ids(&whole), vec![chapter(1), chapter(2), chapter(3)]);
+}
+
+#[test]
+fn a_page_that_names_itself_as_the_next_is_not_asked_for_again() {
+    run(looping_page_run());
+}
+
+/// Waits for a request of the list. The state while it runs is no sign: a quick answer can hide it.
+async fn asked_since(api: &HttpMock, before: usize) {
+    while list_requests(api).await == before {
+        idle().await;
+    }
+}
+
+async fn looping_page_run() {
+    let rig = rig_with(Setup::SecondPageLoops).await;
+    let screen = rig.details.open(akira());
+    loaded(&screen).await;
+    let before = list_requests(&rig.api).await;
+    screen.load_more();
+    asked_since(&rig.api, before).await;
+    let _back = details_where(&screen, paged(Paging::More)).await;
+    idle().await;
+    let asked = list_requests(&rig.api).await.saturating_sub(before);
+    same(asked, 1);
 }
