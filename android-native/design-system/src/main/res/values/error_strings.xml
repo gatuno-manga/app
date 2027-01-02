@@ -17,4 +17,6 @@
     <string name="error_code_changing_server">The app is switching to another server. Please wait.</string>
     <string name="error_code_no_server">No server is set yet. Enter your server address first.</string>
     <string name="error_code_tls">The server\'s certificate is not trusted.</string>
+    <string name="error_tls_install">First install the server\'s certificate in the Android settings, then restart Gatuno.</string>
+    <string name="error_restart">Restart Gatuno</string>
 </resources>

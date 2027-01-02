@@ -15,10 +15,6 @@ pub(super) struct List {
     pub(super) cursor: Option<String>,
     pub(super) source: Option<Source>,
     pub(super) paging: Paging,
-    /// How many pages it is made of.
-    pages: usize,
-    /// How many languages the book has chapters in.
-    languages: usize,
 }
 
 impl List {
@@ -28,8 +24,6 @@ impl List {
             cursor: None,
             source: None,
             paging: Paging::Loading,
-            pages: 0,
-            languages: 0,
         }
     }
 
@@ -67,8 +61,6 @@ impl List {
         self.source = Some(source);
         self.paging = paging_after(page.next_cursor.as_ref(), source);
         self.cursor = page.next_cursor;
-        self.pages = self.pages.saturating_add(1);
-        self.languages = self.languages.max(page.available_languages.len());
         self.extend(page.chapters);
     }
 
@@ -85,13 +77,11 @@ impl List {
     }
 
     /// What the places of the chapters say. The cache holds what this device saw, with gaps. The
-    /// cursor of the server is an index alone, so a page boundary between two languages of the
-    /// same index loses the second one: a list of several languages has no gap only in its first
-    /// page.
+    /// cursor of the server names the index, the language and the id of its last chapter, so its
+    /// pages follow each other in any number of languages.
     pub(super) const fn run(&self) -> Run {
-        let split = self.languages > 1 && self.pages > 1;
         match self.source {
-            Some(Source::Server) if !split => Run::Unbroken,
+            Some(Source::Server) => Run::Unbroken,
             _ => Run::Gapped,
         }
     }
@@ -120,11 +110,11 @@ mod tests {
 
     use super::{List, Loaded, Paging, Run, Source};
 
-    fn page(next: Option<&str>, origin: Origin, languages: &[&str]) -> Loaded<ChapterPage> {
+    fn page(next: Option<&str>, origin: Origin) -> Loaded<ChapterPage> {
         let value = ChapterPage {
             chapters: Vec::new(),
             next_cursor: next.map(str::to_owned),
-            available_languages: languages.iter().map(|&each| each.to_owned()).collect(),
+            available_languages: vec!["en".to_owned()],
         };
         Loaded { value, origin }
     }
@@ -132,9 +122,9 @@ mod tests {
     #[test]
     fn a_cached_page_followed_by_a_server_page_is_never_reported_as_whole() {
         let mut list = List::empty();
-        list.take(page(Some("next"), Origin::Cache, &["en"]));
+        list.take(page(Some("next"), Origin::Cache));
         assert_eq!(list.paging, Paging::More);
-        list.take(page(None, Origin::Server, &["en"]));
+        list.take(page(None, Origin::Server));
         assert_eq!(list.paging, Paging::Cached);
         assert_eq!(list.source, Some(Source::Cache));
         assert_eq!(list.run(), Run::Gapped);
@@ -143,20 +133,11 @@ mod tests {
     #[test]
     fn server_pages_only_end_the_list() {
         let mut list = List::empty();
-        list.take(page(Some("next"), Origin::Server, &["en"]));
+        list.take(page(Some("next"), Origin::Server));
         assert_eq!(list.run(), Run::Unbroken);
-        list.take(page(None, Origin::Server, &["en"]));
+        list.take(page(None, Origin::Server));
         assert_eq!(list.paging, Paging::End);
         assert_eq!(list.source, Some(Source::Server));
         assert_eq!(list.run(), Run::Unbroken);
-    }
-
-    #[test]
-    fn a_page_boundary_in_a_list_of_two_languages_can_hide_a_chapter() {
-        let mut list = List::empty();
-        list.take(page(Some("next"), Origin::Server, &["en", "pt-BR"]));
-        assert_eq!(list.run(), Run::Unbroken);
-        list.take(page(None, Origin::Server, &["en", "pt-BR"]));
-        assert_eq!(list.run(), Run::Gapped);
     }
 }

@@ -23,17 +23,23 @@ internal class OpenRequests {
 
     /**
      * Keeps what was not opened yet for the next Activity: one that waits for the unlock outlives a
-     * rotation. Only the downloads are asked for, so that they are is all there is to keep.
+     * rotation. The downloads (a notification) and the app lock page (the notice of its choices)
+     * are all that is asked for.
      */
-    fun save(state: Bundle) = state.putBoolean(DOWNLOADS_ASKED, asked == Destination.Library)
+    fun save(state: Bundle) {
+        state.putBoolean(DOWNLOADS_ASKED, asked == Destination.Library)
+        state.putBoolean(APP_LOCK_ASKED, asked == Destination.AppLock)
+    }
 
     /** Asks again for what the Activity before did not open. */
     fun restore(state: Bundle) {
         if (state.getBoolean(DOWNLOADS_ASKED)) ask(Destination.Library)
+        if (state.getBoolean(APP_LOCK_ASKED)) ask(Destination.AppLock)
     }
 
     private companion object {
         const val DOWNLOADS_ASKED = "downloads asked"
+        const val APP_LOCK_ASKED = "app lock asked"
     }
 }
 

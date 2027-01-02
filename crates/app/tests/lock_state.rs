@@ -23,7 +23,7 @@ use gatuno_device::{
     PromptOutcome, StartValues,
 };
 use gatuno_preferences::{
-    DeviceCredential, LockMode, LockState, ProtectedRead, Settings, Unreadable,
+    DeviceCredential, LockChoices, LockMode, LockState, ProtectedRead, Settings, Unreadable,
 };
 use gatuno_session::{
     Clock, Owner, RefreshOutcome, RefreshPort, Secret, SecretId, SecretName, SecretStore, Session,
@@ -540,6 +540,7 @@ async fn a_lost_key_with_a_passed_prompt_writes_lock_on_sixty_seconds_and_fallba
         lock.credential,
         ProtectedRead::Value(DeviceCredential::Allowed)
     );
+    assert_eq!(rig.settings.lock_choices().get(), LockChoices::Replaced);
 }
 
 #[test]
@@ -697,6 +698,8 @@ async fn reset_from(stored: Stored) {
     );
     assert_eq!(rig.sign_out.runs(), 1);
     reaches(&mut rig.machine.enabled(), LockEnabled::Disabled).await;
+    // The grace period the person had, or may have had, is gone.
+    assert_eq!(rig.settings.lock_choices().get(), LockChoices::Replaced);
 }
 
 #[test]

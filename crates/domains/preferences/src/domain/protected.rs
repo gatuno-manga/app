@@ -78,6 +78,23 @@ pub struct LockValues {
     pub credential: DeviceCredential,
 }
 
+/// The grace period when none is stored, in whole seconds.
+pub const DEFAULT_GRACE_SECONDS: u32 = 60;
+
+/// Whether the choices of the lock are the ones the person made, as far as they were told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LockChoices {
+    /// Nothing to tell.
+    Kept,
+    /// A choice was replaced by its default and the person was not told yet.
+    Replaced,
+}
+
+/// Whether writing `new` over `old` puts the choice back to `default`.
+fn replaced<T: Copy + PartialEq>(old: ProtectedRead<T>, new: T, default: T) -> bool {
+    new == default && old.readable() != Some(new)
+}
+
 /// The three protected values, each read by itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LockSnapshot {
@@ -108,6 +125,15 @@ impl LockSnapshot {
             grace_seconds: self.grace_seconds.while_replacing(),
             credential: self.credential.while_replacing(),
         }
+    }
+
+    /// Whether writing `new` over these reads puts a choice back to its default: the grace
+    /// period or the fallback, unread or different before. The switch is not one: no default
+    /// turns a lock off, and whoever is locked sees that it is on.
+    #[must_use]
+    pub fn replaces_a_choice(&self, new: &LockValues) -> bool {
+        replaced(self.grace_seconds, new.grace_seconds, DEFAULT_GRACE_SECONDS)
+            || replaced(self.credential, new.credential, DeviceCredential::default())
     }
 
     /// The lock state: the switch, or "still locked" when it cannot be read.

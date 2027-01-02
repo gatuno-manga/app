@@ -19,11 +19,13 @@ import androidx.lifecycle.withResumed
 import com.gatuno.core.ffi.BookRequestListState
 import com.gatuno.core.ffi.BookRequestLoad
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ids.LinkTarget
 import com.gatuno.designsystem.components.ActionIcons
 import com.gatuno.designsystem.components.atoms.AppIconButton
 import com.gatuno.designsystem.components.molecules.OfflineBannerMessage
 import com.gatuno.designsystem.components.organisms.PullToRefresh
 import com.gatuno.designsystem.components.organisms.RefreshPhase
+import com.gatuno.featureapi.Relaunch
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.RequestsListRoute
 import com.gatuno.featureapi.screen.screenViewModel
@@ -40,10 +42,11 @@ import kotlinx.coroutines.launch
 @Immutable
 internal data class ListActions(
     val create: () -> Unit,
-    val openUrl: (String) -> Unit,
+    val openUrl: (LinkTarget) -> Unit,
     val loadMore: () -> Unit,
     val refresh: () -> Unit,
     val retry: () -> Unit,
+    val restart: () -> Unit = {},
 )
 
 /** The requests list of a destination: the ViewModel of its back-stack entry and the page. */
@@ -63,6 +66,7 @@ internal fun RequestsListScreen(
                 loadMore = viewModel::loadMore,
                 refresh = viewModel::refresh,
                 retry = viewModel::retry,
+                restart = { context.relaunch.relaunch(Relaunch.SAME_PLACE) },
             )
         }
     val list = rememberLazyListState()

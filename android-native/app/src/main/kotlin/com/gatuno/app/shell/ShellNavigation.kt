@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -134,27 +135,34 @@ private fun TabsScreen(
     val tabs = AppNavState(deps.table.tabs().map { tabOf(it) }, shell.stacks.selected.intValue)
     val area =
         remember(shell, graphs, claims) {
-            movableContentOf {
-                CompositionLocalProvider(LocalOfflineBannerClaims provides claims) { TabArea(shell, graphs) }
+            movableContentOf { foot: WindowInsets ->
+                CompositionLocalProvider(LocalOfflineBannerClaims provides claims) {
+                    TabArea(deps, shell, graphs, foot)
+                }
             }
         }
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (maxWidth >= GatunoSizes.breakpointMedium) {
             Row(Modifier.fillMaxSize()) {
                 AppNavigationRail(tabs, shell::selectTab)
-                RailContent(banner, Modifier.weight(1f)) { area() }
+                RailContent(banner, Modifier.weight(1f)) { foot -> area(foot) }
             }
         } else {
-            PhoneTabs(tabs, banner, shell::selectTab) { area() }
+            PhoneTabs(tabs, banner, shell::selectTab) { foot -> area(foot) }
         }
     }
 }
 
-/** Every tab's host stays composed, so its stack and the state of its screens stay alive (`HOME-C14`). */
+/**
+ * Every tab's host stays composed, so its stack and the state of its screens stay alive (`HOME-C14`).
+ * What is said over whichever tab is shown keeps clear of [foot].
+ */
 @Composable
 private fun TabArea(
+    deps: ShellDeps,
     shell: ShellController,
     graphs: TabGraphs,
+    foot: WindowInsets,
 ) {
     Box(Modifier.fillMaxSize()) {
         shell.stacks.tabs.forEachIndexed { index, controller ->
@@ -170,6 +178,7 @@ private fun TabArea(
                 }
             }
         }
+        TabNotice(deps, foot)
     }
 }
 
@@ -227,29 +236,29 @@ private fun DestinationScreen(
     shell: ShellController,
     shown: ShownScreen,
 ) {
-    val destination = shown.destination
     val signal = signalOf(shell, shown)
     val saved = rememberSaveableStateHolder() // the list, while the window is too narrow for it
-    val content = rememberMovableScreen(deps, destination)
+    val content = rememberMovableScreen(deps, shown.destination)
     val holds = shell.holds.of(shown.entryId)
-    if (shown.site.tabIndex != null && shell.expanded && deps.table.isSettingsDetail(destination)) {
+    val context = ScreenContext(deps.core, signal, shell, holds = holds, relaunch = deps.relaunch)
+    if (shown.site.tabIndex != null && shell.expanded && deps.table.isSettingsDetail(shown.destination)) {
         // A sub-page with an entry of its own: it was pushed below 840 dp.
         ListDetailPanes(
             shell = shell,
-            shown = ShownDetail(shown.entryId, destination),
+            shown = ShownDetail(shown.entryId, shown.destination),
             list = {
                 saved.SaveableStateProvider(LIST_PANE_TAG) {
                     PaneScreen(
                         deps,
                         shell,
-                        PaneSpot(Destination.SettingsHub, PanePlacement.ListPane(destination), holds),
+                        PaneSpot(Destination.SettingsHub, PanePlacement.ListPane(shown.destination), holds),
                     )
                 }
             },
-            detail = { content(ScreenContext(deps.core, signal, shell, PanePlacement.DetailPane, holds)) },
+            detail = { content(context.copy(pane = PanePlacement.DetailPane)) },
         )
     } else {
-        content(ScreenContext(deps.core, signal, shell, holds = holds))
+        content(context)
     }
 }
 

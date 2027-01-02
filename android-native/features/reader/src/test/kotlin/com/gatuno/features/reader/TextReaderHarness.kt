@@ -213,7 +213,14 @@ internal class TextReaderHarness(
         val text =
             ReaderSlots(
                 text = { chapter, events ->
-                    TextReader(chapter, values?.shown(), TextSession(current.text, events), footer = footer)
+                    val session = TextSession(current.text, events)
+                    val under = footer
+                    // With none of its own the reader draws what the app does.
+                    if (under == null) {
+                        TextReader(chapter, values?.shown(), session)
+                    } else {
+                        TextReader(chapter, values?.shown(), session, footer = under)
+                    }
                 },
             )
         Box(Modifier.size(width, height)) { ReaderFrame(state, values?.theme, actions, text) }

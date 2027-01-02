@@ -11,7 +11,7 @@ use gatuno_device::{
     AppState, BiometricPrompt, CanAuthenticate, CredentialFallback, ElapsedRealtime, Lifecycle,
     PromptOutcome, PromptShowing, StartValues,
 };
-use gatuno_preferences::{LockMode, LockState};
+use gatuno_preferences::{DeviceCredential, LockChoices, LockMode, LockState, LockValues};
 use gatuno_session::{Owner, Secret, SecretId, SecretStore, SecretStoreError};
 use tempfile::TempDir;
 use tokio::sync::{mpsc, oneshot};
@@ -241,4 +241,31 @@ fn a_prompt_to_turn_the_lock_off_that_ends_after_a_return_only_unlocks() {
     assert_eq!(rig.enabled(), LockEnabled::Enabled);
     let asked = [CredentialFallback::Allowed, CredentialFallback::Allowed];
     assert_eq!(rig.prompt.calls(), asked);
+}
+
+/// The reset of a lock that took a biometric alone: both the notice and the page say it, each
+/// until its own command.
+#[test]
+fn the_notice_is_answered_and_the_page_says_it_was_shown() {
+    let rig = rig();
+    let settings = rig.started.crates.domains.preferences.settings();
+    settings
+        .set_device_credential(DeviceCredential::Denied)
+        .unwrap();
+    let off = LockValues {
+        mode: LockMode::Disabled,
+        grace_seconds: 60,
+        credential: DeviceCredential::Allowed,
+    };
+    settings.recover(off).unwrap();
+    let app_lock = &rig.started.crates.features.app_lock;
+
+    app_lock.answer_choices().unwrap();
+    assert_eq!(settings.lock_notice().get(), LockChoices::Kept);
+    assert_eq!(rig.page.state().unwrap().choices, LockChoices::Replaced);
+
+    rig.page.told_choices().unwrap();
+    eventually("told", || {
+        settings.lock_choices().get() == LockChoices::Kept
+    });
 }

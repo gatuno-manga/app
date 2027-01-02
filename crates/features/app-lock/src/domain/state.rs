@@ -1,6 +1,6 @@
 //! What the page shows.
 
-use gatuno_preferences::{DeviceCredential, LockMode, LockSnapshot, LockState};
+use gatuno_preferences::{DeviceCredential, LockChoices, LockMode, LockSnapshot, LockState};
 
 use crate::domain::change::credential_in_force;
 
@@ -84,6 +84,8 @@ pub struct State {
     pub screen_lock: ScreenLock,
     /// Whether a prompt shows.
     pub prompt: PromptOpen,
+    /// Whether the page says that a choice went back to its default.
+    pub choices: LockChoices,
 }
 
 impl State {
@@ -100,6 +102,13 @@ impl State {
             grace: seconds.map_or(Some(GRACE_WHEN_UNREADABLE), Grace::from_seconds),
             screen_lock,
             prompt,
+            choices: LockChoices::Kept,
         }
+    }
+
+    /// The same state, saying of the choices what `choices` says.
+    #[must_use]
+    pub const fn telling(self, choices: LockChoices) -> Self {
+        Self { choices, ..self }
     }
 }

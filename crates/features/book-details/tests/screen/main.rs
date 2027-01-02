@@ -13,6 +13,7 @@ pub mod desk;
 pub mod fakes;
 pub mod heading;
 pub mod join;
+pub mod languages;
 pub mod lookup;
 pub mod marks;
 pub mod offline;

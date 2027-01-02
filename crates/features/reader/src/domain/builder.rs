@@ -6,8 +6,10 @@
 //! functions are small and free, because the lints of the workspace allow no nesting in a
 //! method.
 
+use gatuno_core::LinkTarget;
+
 use crate::domain::link::{image_source, link_target};
-use crate::domain::model::{Block, CodeLanguage, Document, LinkTarget, ListKind, MAX_DEPTH, Span};
+use crate::domain::model::{Block, CodeLanguage, Document, ListKind, MAX_DEPTH, Span};
 
 /// The kind of a node, to say which one an [`Event::End`] closes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

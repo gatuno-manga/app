@@ -7,16 +7,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.gatuno.core.ffi.AppLockPageState
 import com.gatuno.core.ffi.DeviceScreenLock
+import com.gatuno.core.ffi.LockChoices
 import com.gatuno.core.ffi.LockMode
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.features.applock.R
 import com.gatuno.features.applock.components.molecules.FallbackSwitch
 import com.gatuno.features.applock.components.molecules.GraceChoice
+import com.gatuno.features.applock.components.molecules.LockNotice
 import com.gatuno.features.applock.components.molecules.LockSwitch
-import com.gatuno.features.applock.components.molecules.NoScreenLockNotice
 
 /**
- * The controls of the lock. A device that cannot authenticate has the notice in their place, and the
+ * Whether the page says that a choice went back to its default (#980): only while the choices it
+ * speaks of are on it, which takes a lock that is on and a screen lock.
+ */
+internal val AppLockPageState.tellsChoices: Boolean
+    get() =
+        choices == LockChoices.REPLACED &&
+            lock == LockMode.ENABLED &&
+            screenLock == DeviceScreenLock.PRESENT
+
+/**
+ * The controls of the lock, under the notice of the choices that went back to their defaults when
+ * there is one. A device that cannot authenticate has the notice in their place, and the
  * switch only when the lock is on, so it can be turned off (`LOCK-C11`).
  */
 @Composable
@@ -28,7 +40,10 @@ internal fun AppLockForm(
     val on = state.lock == LockMode.ENABLED
     val usable = state.screenLock == DeviceScreenLock.PRESENT
     Column(modifier, verticalArrangement = Arrangement.spacedBy(GatunoSpacing.x2l)) {
-        if (!usable) NoScreenLockNotice(stringResource(noticeOf(state.lock)))
+        if (state.tellsChoices) {
+            LockNotice(stringResource(R.string.app_lock_page_choices_replaced))
+        }
+        if (!usable) LockNotice(stringResource(noticeOf(state.lock)))
         if (usable || on) {
             Column {
                 LockSwitch(state.lock, state.credential, actions.onTurn)

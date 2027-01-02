@@ -23,9 +23,11 @@ import com.gatuno.core.ffi.BookRequestSource
 import com.gatuno.core.ffi.BookRequestStatus
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ReturnTarget
+import com.gatuno.core.ids.LinkTarget
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.featureapi.Navigator
+import com.gatuno.featureapi.Relaunch
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.RequestFormRoute
 import com.gatuno.featureapi.route.RequestsListRoute
@@ -49,6 +51,7 @@ internal fun request(number: Int) =
         requestId = "r$number",
         title = "Book $number",
         url = "https://example.com/books/$number",
+        link = LinkTarget("https://example.com/books/$number"),
         reason = null,
         status = BookRequestStatus.PENDING,
         rejectionMessage = null,
@@ -59,6 +62,7 @@ internal val rejected =
     request(0).copy(
         title = TITLE,
         url = ADDRESS,
+        link = LinkTarget(ADDRESS),
         reason = "To read it all",
         status = BookRequestStatus.REJECTED,
         rejectionMessage = "Already in the library",
@@ -100,6 +104,7 @@ internal class RequestsFixture(
     val requests = FakeBookRequestsObject(list, form)
     val core = FakeCore().also { it.bookRequests = requests }
     val opened = mutableListOf<Destination>()
+    val relaunches = mutableListOf<Relaunch>()
     var backs = 0
     val feature = BookRequestsFeature()
     lateinit var controller: NavHostController
@@ -151,7 +156,8 @@ internal class RequestsFixture(
 
     @Composable
     private fun Screen(destination: Destination) {
-        checkNotNull(feature.screen(destination))(ScreenContext(core, navigator = navigator))
+        val context = ScreenContext(core, navigator = navigator, relaunch = { relaunches += it })
+        checkNotNull(feature.screen(destination))(context)
     }
 }
 
