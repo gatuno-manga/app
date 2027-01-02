@@ -1,6 +1,7 @@
 package com.gatuno.core.stream
 
 import com.gatuno.core.ffi.Cover
+import com.gatuno.core.ffi.CoverBasis
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.NavigationListener
 import com.gatuno.core.ffi.NavigationState
@@ -31,7 +32,8 @@ private class WatchedApp : FakeApp() {
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class AppFlowsTest {
-    private val home = NavigationState(StartDestination.HOME, Cover.CLEAR, Standing.SignedIn, ServerChange.IDLE)
+    private val home =
+        NavigationState(StartDestination.HOME, Cover.CLEAR, CoverBasis.LockOff, Standing.SignedIn, ServerChange.IDLE)
     private val locked = home.copy(cover = Cover.LOCKED)
 
     @Test

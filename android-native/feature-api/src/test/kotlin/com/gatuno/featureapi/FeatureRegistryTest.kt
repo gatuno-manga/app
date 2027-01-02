@@ -1,6 +1,7 @@
 package com.gatuno.featureapi
 
 import androidx.compose.runtime.Composable
+import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.Destination
 import com.gatuno.featureapi.slot.FeatureSlot
 import org.junit.Assert.assertEquals
@@ -12,16 +13,16 @@ import org.junit.Test
 class FeatureRegistryTest {
     private val screenA: FeatureScreen = {}
     private val screenB: FeatureScreen = {}
-    private val cover: @Composable () -> Unit = {}
+    private val cover: @Composable (Core) -> Unit = {}
 
     private class Fake(
         override val id: String,
         private val screen: FeatureScreen? = null,
-        private val cover: (@Composable () -> Unit)? = null,
+        private val cover: (@Composable (Core) -> Unit)? = null,
     ) : FeatureEntry {
         override fun screen(destination: Destination): FeatureScreen? = screen
 
-        override fun slot(slot: FeatureSlot): (@Composable () -> Unit)? = cover
+        override fun slot(slot: FeatureSlot): (@Composable (Core) -> Unit)? = cover
     }
 
     @Test
