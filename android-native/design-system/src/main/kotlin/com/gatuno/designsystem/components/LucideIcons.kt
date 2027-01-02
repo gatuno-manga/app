@@ -285,9 +285,21 @@ internal val InfoIcon: ImageVector =
         "M12 8h.01",
     )
 
+/** Lucide `calendar` (ISC), for the date of something. */
+internal val CalendarIcon: ImageVector =
+    lucide(
+        "Calendar",
+        "M8 2v4",
+        "M16 2v4",
+        "M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
+        "M3 10h18",
+    )
+
 /** The Lucide glyphs of a note in a page. */
 object NoteIcons {
     val Info: ImageVector get() = InfoIcon
+    val Alert: ImageVector get() = AlertCircleIcon
+    val Date: ImageVector get() = CalendarIcon
 }
 
 /** Lucide `minus` (ISC), one step down. */

@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
@@ -26,13 +25,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.findRootCoordinates
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
@@ -106,20 +101,6 @@ private fun inShortWindow(): Boolean = LocalWindowInfo.current.containerDpSize.h
 
 @Composable
 private fun typingInShortWindow(): Boolean = inShortWindow() && WindowInsets.ime.getBottom(LocalDensity.current) > 0
-
-/**
- * Room for the keyboard and the gesture bar. The shell can have its own bar under the page, so the
- * page gives up only what they cover of it, not their whole height.
- */
-@Composable
-private fun Modifier.aboveKeyboard(): Modifier {
-    var under by remember { mutableIntStateOf(0) }
-    val covered = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
-    return onPlaced { page ->
-        val window = page.findRootCoordinates()
-        under = window.size.height - window.localPositionOf(page).y.toInt() - page.size.height
-    }.windowInsetsPadding(covered.exclude(WindowInsets(bottom = under)))
-}
 
 /** The bordered card of the page from medium up; a phone has no room for one. */
 @Composable
