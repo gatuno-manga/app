@@ -8,6 +8,7 @@ use gatuno_core::{BookId, ChapterId};
 
 use crate::domain::book::CoverMetadata;
 use crate::domain::query::Order;
+use crate::domain::scan_group::ScanGroup;
 
 /// What the server says about an image: the size in bytes is what `downloads` checks a stored
 /// file against.
@@ -297,6 +298,8 @@ pub struct Manifest {
     pub chapter: Chapter,
     /// What it holds.
     pub content: ChapterContent,
+    /// The groups it is credited to, in the order of the server; none when it names none.
+    pub scan_groups: Vec<ScanGroup>,
 }
 
 /// The default size of a chapter list page, the server's own.

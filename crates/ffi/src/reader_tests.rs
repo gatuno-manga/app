@@ -19,8 +19,8 @@ use tokio::runtime::{Builder, Runtime};
 
 use super::{
     Reader, ReaderBody, ReaderChapter, ReaderContentType, ReaderDocumentError,
-    ReaderDocumentFormat, ReaderNeighbour, ReaderPageError, ReaderSource, ReaderState,
-    ReaderTextRefusal, TextFormat,
+    ReaderDocumentFormat, ReaderNeighbour, ReaderPageError, ReaderScanGroup, ReaderSource,
+    ReaderState, ReaderTextRefusal, TextFormat,
 };
 use crate::gate::Gate;
 
@@ -82,8 +82,9 @@ fn server(sent: &SentRequest) -> ReplyFuture {
 /// reads.
 fn serde_json_body() -> String {
     let pages = r#"[{"id":0,"index":0,"path":"/pages/a.png","metadata":{"width":800,"height":1200,"blurHash":"LEHV6n"}},{"id":1,"index":1,"path":"/pages/b.png"}]"#;
+    let groups = r#"[{"id":"g1","name":"Alpha","url":"https://alpha.example"},{"id":"g2","name":"Beta","url":"javascript:alert(1)"}]"#;
     format!(
-        r#"{{"id":"{ONE}","bookId":"123e4567-e89b-12d3-a456-426614174001","title":"One","index":"1.00000","languageCode":"pt-BR","contentType":"image","scrapingStatus":"ready","pages":{pages}}}"#
+        r#"{{"id":"{ONE}","bookId":"123e4567-e89b-12d3-a456-426614174001","title":"One","index":"1.00000","languageCode":"pt-BR","contentType":"image","scrapingStatus":"ready","pages":{pages},"scanGroups":{groups}}}"#
     )
 }
 
@@ -193,6 +194,7 @@ fn unreachable_state() -> ReaderChapter {
         previous: ReaderNeighbour::None,
         next: ReaderNeighbour::None,
         body: ReaderBody::Pages,
+        scan_groups: Vec::new(),
     }
 }
 
@@ -222,6 +224,23 @@ fn the_screen_starts_loading_and_opens_the_chapter_with_typed_values() {
         runtime.block_on(screen.page_file(2)),
         Err(ReaderPageError::OutOfRange)
     );
+}
+
+#[test]
+fn the_scan_groups_cross_with_a_link_only_when_it_is_a_web_address() {
+    let (runtime, directory) = (runtime(), TempDir::new().unwrap());
+    let reader = wired(&runtime, &directory, Gate::new(runtime.handle().clone()));
+    let screen = reader.open(chapter(), None).unwrap();
+    let found = loaded(&runtime, || screen.state().unwrap());
+    let group = |name: &str, link: Option<&str>| ReaderScanGroup {
+        name: name.to_owned(),
+        link: link.map(|url| gatuno_reader::domain::LinkTarget::new(url).unwrap()),
+    };
+    let expected = [
+        group("Alpha", Some("https://alpha.example")),
+        group("Beta", None),
+    ];
+    assert_eq!(found.scan_groups, expected);
 }
 
 #[test]

@@ -756,6 +756,26 @@ pub struct ReaderChapter {
     pub next: ReaderNeighbour,
     /// What the chapter holds besides pages: the parsed text, or the format of the document.
     pub body: ReaderBody,
+    /// The groups the chapter is credited to, in order; none when the server names none.
+    pub scan_groups: Vec<ReaderScanGroup>,
+}
+
+/// A group a chapter is credited to.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ReaderScanGroup {
+    /// Its name as the server has it: never empty, at most 100 characters.
+    pub name: String,
+    /// Its page, `http` or `https`, when it has one.
+    pub link: Option<LinkTarget>,
+}
+
+impl From<&model::ScanGroup> for ReaderScanGroup {
+    fn from(group: &model::ScanGroup) -> Self {
+        Self {
+            name: group.name.clone(),
+            link: group.link.clone(),
+        }
+    }
 }
 
 /// The chapter next to the open one, and whether it can be opened now. Live: it changes with
@@ -931,6 +951,10 @@ pub enum ReaderNotReady {
 }
 
 /// What the reader screen shows.
+#[expect(
+    clippy::large_enum_variant,
+    reason = "a state is made to cross to Kotlin and dropped, never kept in numbers"
+)]
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum ReaderState {
     /// The chapter is being opened.
@@ -1061,6 +1085,11 @@ impl From<&model::Loaded> for ReaderChapter {
             previous: (&loaded.neighbours.previous).into(),
             next: (&loaded.neighbours.next).into(),
             body: ReaderBody::from(&loaded.body),
+            scan_groups: loaded
+                .scan_groups
+                .iter()
+                .map(ReaderScanGroup::from)
+                .collect(),
         }
     }
 }

@@ -24,4 +24,5 @@ internal fun chapter(
     previous = ReaderNeighbour.None,
     next = ReaderNeighbour.None,
     body = body,
+    scanGroups = emptyList(),
 )

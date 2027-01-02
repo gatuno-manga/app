@@ -7,10 +7,11 @@ use gatuno_store::rusqlite::{self, OptionalExtension, Row, named_params};
 
 use super::cursor;
 use super::owner::Shelf;
+use super::scan_groups::{groups_of, groups_text};
 use super::wire::{cover_of, cover_text};
 use crate::domain::{
     Chapter, ChapterContent, ChapterKind, ChapterPage, ChapterQuery, DocumentFormat, Manifest,
-    Neighbours, Order, PageImage, ScrapingStatus, ServerRead, TextFormat, Unfinished,
+    Neighbours, Order, PageImage, ScanGroup, ScrapingStatus, ServerRead, TextFormat, Unfinished,
 };
 
 /// The columns of a chapter. `scraping_status` is the word of the server as it came, and
@@ -176,15 +177,16 @@ fn write_manifest(shelf: Shelf<'_>, manifest: &Manifest) -> rusqlite::Result<()>
         let delete = format!("DELETE FROM {table} WHERE owner = ?1 AND chapter_id = ?2");
         shelf.connection.execute(&delete, [shelf.owner, key])?;
     }
-    write_content(shelf, key, &manifest.content)
+    write_content(shelf, key, manifest)
 }
 
-fn write_content(shelf: Shelf<'_>, key: &str, content: &ChapterContent) -> rusqlite::Result<()> {
+fn write_content(shelf: Shelf<'_>, key: &str, manifest: &Manifest) -> rusqlite::Result<()> {
+    let content = &manifest.content;
     let stored = Stored::of(content);
     shelf.connection.execute(
         "INSERT INTO content_manifests (owner, chapter_id, kind, unfinished, text_format, \
-         text_content, document_format, document_url, document_size_bytes, cached_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, unixepoch())",
+         text_content, document_format, document_url, document_size_bytes, scan_groups, \
+         cached_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, unixepoch())",
         (
             shelf.owner,
             key,
@@ -195,6 +197,7 @@ fn write_content(shelf: Shelf<'_>, key: &str, content: &ChapterContent) -> rusql
             &stored.document_format,
             &stored.document_url,
             stored.document_size,
+            groups_text(&manifest.scan_groups),
         ),
     )?;
     match content {
@@ -398,8 +401,23 @@ pub(super) fn manifest(shelf: Shelf<'_>, target: &ChapterId) -> rusqlite::Result
     let Some(chapter) = chapter(shelf, target)? else {
         return Ok(None);
     };
-    let content = content_of(shelf, target)?;
-    Ok(content.map(|content| Manifest { chapter, content }))
+    let Some(content) = content_of(shelf, target)? else {
+        return Ok(None);
+    };
+    Ok(Some(Manifest {
+        chapter,
+        content,
+        scan_groups: stored_groups(shelf, target)?,
+    }))
+}
+
+fn stored_groups(shelf: Shelf<'_>, target: &ChapterId) -> rusqlite::Result<Vec<ScanGroup>> {
+    let stored: Option<String> = shelf.connection.query_row(
+        "SELECT scan_groups FROM content_manifests WHERE owner = ?1 AND chapter_id = ?2",
+        [shelf.owner, target.as_str()],
+        |row| row.get(0),
+    )?;
+    Ok(groups_of(stored.as_deref()))
 }
 
 fn content_of(shelf: Shelf<'_>, target: &ChapterId) -> rusqlite::Result<Option<ChapterContent>> {
