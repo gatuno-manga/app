@@ -67,11 +67,12 @@ internal class TextPages(
 
     /**
      * A command of the reader object that answers. Cancelling the caller cancels the call, which
-     * stops a download nothing else waits for.
+     * stops a download nothing else waits for. It only reads, and may take as long as the server,
+     * so it holds no restart of the app back (#924).
      */
     private suspend fun <T> ask(call: suspend (ReaderScreen) -> T): T {
         val answer = CompletableDeferred<T>()
-        screen.command { open ->
+        screen.unheld { open ->
             coroutineScope {
                 val asked = async { runCatching { call(open.screen) } }
                 answer.invokeOnCompletion { if (answer.isCancelled) asked.cancel() }

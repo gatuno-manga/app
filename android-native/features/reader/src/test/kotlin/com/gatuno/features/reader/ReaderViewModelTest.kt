@@ -17,6 +17,10 @@ import com.gatuno.testing.fakes.FakeReaderPreferences
 import com.gatuno.testing.fakes.FakeScreenObject.Command
 import com.gatuno.testing.fakes.OpenedReader
 import com.gatuno.testing.fakes.readerValues
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -24,6 +28,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 class ReaderViewModelTest {
@@ -119,6 +124,25 @@ class ReaderViewModelTest {
             Unfinished.settle()
             assertEquals(1, script.commands.count { it.name == "flush" })
         }
+
+    /** A restart of the app (#924) waits for running work, and this wait can last for ever. */
+    @Test
+    fun `a wait for the server that is away holds no restart back`() {
+        Unfinished.forget()
+        val viewModel = viewModel()
+        var asked = false
+        reader.screens.single().askPageAgain = {
+            asked = true
+            awaitCancellation()
+        }
+
+        val waiting = CoroutineScope(Dispatchers.Main).launch { viewModel.pages.source(5).mayAskAgain() }
+        ShadowLooper.idleMainLooper()
+
+        assertTrue(asked)
+        assertTrue(Unfinished.idle)
+        waiting.cancel()
+    }
 
     @Test
     fun `an object whose finish the core refuses is closed all the same`() {

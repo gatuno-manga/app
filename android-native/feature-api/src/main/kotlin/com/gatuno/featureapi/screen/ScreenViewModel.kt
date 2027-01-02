@@ -156,6 +156,8 @@ abstract class ScreenViewModel<R : Route>(
         override val state: StateFlow<S>,
     ) : ScreenHandle<O, S> {
         override fun command(block: suspend (O) -> Unit) = this@ScreenViewModel.command { block(screen) }
+
+        override fun unheld(block: suspend (O) -> Unit) = this@ScreenViewModel.unheld { block(screen) }
     }
 }
 
@@ -169,4 +171,7 @@ interface ScreenHandle<out O : AutoCloseable, out S> {
 
     /** Calls a command of the object, as `ScreenViewModel.command` runs it. */
     fun command(block: suspend (O) -> Unit)
+
+    /** As `ScreenViewModel.unheld`: for a call that may last as long as the screen. */
+    fun unheld(block: suspend (O) -> Unit)
 }

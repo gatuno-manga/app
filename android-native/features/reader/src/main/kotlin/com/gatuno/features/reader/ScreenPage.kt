@@ -23,11 +23,12 @@ internal class ScreenPage(
 
 /**
  * A command of the reader object that answers. Cancelling the caller cancels the call, which stops
- * a download nothing else waits for.
+ * a download nothing else waits for. It only reads, and may wait for a server that is away, so it
+ * holds no restart of the app back (#924).
  */
 private suspend fun <T> ScreenHandle<OpenReader, *>.ask(call: suspend (ReaderScreen) -> T): T {
     val answer = CompletableDeferred<T>()
-    command { open ->
+    unheld { open ->
         coroutineScope {
             val asked = async { runCatching { call(open.screen) } }
             answer.invokeOnCompletion { if (answer.isCancelled) asked.cancel() }
