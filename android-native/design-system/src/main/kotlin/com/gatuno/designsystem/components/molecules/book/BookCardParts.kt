@@ -35,6 +35,12 @@ import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.LocalGatunoColors
 
+/** The test tag of the bar of a cover, and of its filled part. */
+object BookReadingTestTags {
+    const val BAR: String = "book-reading-bar"
+    const val FILLED: String = "book-reading-filled"
+}
+
 /** The shape of a cover in a card, and of the whole list row. */
 internal val BookCardShape = RoundedCornerShape(GatunoRadius.lg)
 
@@ -56,15 +62,18 @@ internal class BookPresses(
     val onLongPress: (() -> Unit)?,
 )
 
-/** The label is the title, then the kind when there is one. */
+/** The label is the title, then the kind when there is one, then how far the reader is. */
 @Composable
-internal fun bookButtonNames(book: BookSummary): BookButtonNames =
-    BookButtonNames(
-        label =
-            book.kind?.let { stringResource(R.string.book_card_label, book.title, stringResource(it.label)) }
-                ?: book.title,
+internal fun bookButtonNames(book: BookSummary): BookButtonNames {
+    val named =
+        book.kind?.let { stringResource(R.string.book_card_label, book.title, stringResource(it.label)) }
+            ?: book.title
+    val spoken = book.reading?.spoken()
+    return BookButtonNames(
+        label = spoken?.let { stringResource(R.string.book_card_label, named, it) } ?: named,
         actions = stringResource(R.string.book_actions),
     )
+}
 
 /**
  * Makes a book molecule one button: it is named by [names], it has the button role and a click action,

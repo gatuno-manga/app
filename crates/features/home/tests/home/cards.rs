@@ -108,8 +108,10 @@ fn a_change_of_user_takes_the_readings_of_the_one_before_at_once() {
         controls.marks.keep(&user_key(ADA), (1, 4.0));
         let screen = open(&ports);
         release(&controls);
+        // Continue reading can end first, so the lists are waited for too.
         until(&screen, |state| {
-            reading(state, 1) == Some(chapter_of_twelve(4.0))
+            !state.latest_updates.books.is_empty()
+                && reading(state, 1) == Some(chapter_of_twelve(4.0))
         })
         .await;
 
