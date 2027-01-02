@@ -10,6 +10,7 @@ mod labels;
 mod page;
 mod ports;
 mod query;
+mod scan_group;
 
 pub use crate::domain::book::{Book, BookType, CoverMetadata, Named, Relations, Timestamp};
 pub use crate::domain::chapter::{
@@ -26,3 +27,4 @@ pub use crate::domain::ports::{BookRepository, PortFuture};
 pub use crate::domain::query::{
     IdFilter, ListQuery, Logic, Order, OrderBy, Publication, PublicationOperator,
 };
+pub use crate::domain::scan_group::{SCAN_GROUP_NAME_LIMIT, ScanGroup};
