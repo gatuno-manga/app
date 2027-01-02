@@ -26,7 +26,7 @@ object ReaderPalettes {
         background = Color(0xFF000212),
         surface = Color(0xFF181A1F),
         text = Color(0xFFE9E1D1),
-        textSoft = Color(0x9EE9E1D1),
+        textSoft = Color(0xB3E9E1D1),
     )
 
     val Sepia = ReaderPalette(

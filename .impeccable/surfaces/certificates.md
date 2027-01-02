@@ -3,15 +3,15 @@
 Anchors a single app surface for `/impeccable critique` and related commands. Facts come from the Gatuno Figma file (page "04 · Telas Mobile (App)", file key `QlUrvomONqwfefHCwTg0Hh`) and the repo; frames were drawn in issue #62 from the code as it is today, using the existing components, three components added for this screen, and tokens (Dark theme only). Token keys refer to `.impeccable/design.json`.
 
 ## Route
-- Figma: none in the original file; the code-only route is drawn in section "Certificados — /settings/certificates" (`1060:8393`)
+- Figma: none in the original file; the code-only route is drawn in section "Configurações · certificados — /settings/certificates" (`1060:8393`)
 - Code: `/settings/certificates` (module `certificates`, rows `CERT-*`), a child route of `/settings`. The Settings frame `997:5052` already has the "Certificados" `App/Molecule/Lista/Item` row that opens it.
 
 ## Figma frames
-- `1060:8394` /settings/certificates — mobile (Confiáveis tab, three certificates: two with a fingerprint, one without)
-- `1060:8453` /settings/certificates — mobile · ignorados vazio (Ignorados tab, `certEmptyIgnored`)
-- `1060:8478` /settings/certificates — mobile · adicionar certificado (add dialog over a `color/overlay` scrim, name field empty so Selecionar Arquivo PEM is disabled)
-- `1060:8553` /settings/certificates — mobile · remover certificado (`App/Organism/Diálogo/Confirmação` Destructive over the scrim)
-- `1060:8623` /settings/certificates — mobile · erro ao adicionar (`App/Molecule/Aviso/Snackbar` in `color/danger`, `certErrorInvalidFormat`; the FAB sits above it)
+- `1060:8394` /settings/certificates — compacto (Confiáveis tab, three certificates: two with a fingerprint, one without)
+- `1060:8453` /settings/certificates — compacto · ignorados vazio (Ignorados tab, `certEmptyIgnored`)
+- `1060:8478` /settings/certificates — compacto · adicionar certificado (add dialog over a `color/overlay` scrim, name field empty so Selecionar Arquivo PEM is disabled)
+- `1060:8553` /settings/certificates — compacto · remover certificado (`Core/Organism/Diálogo/Confirmação` Destructive over the scrim)
+- `1060:8623` /settings/certificates — compacto · erro ao adicionar (`App/Molecule/Aviso/Snackbar` in `color/danger`, `certErrorInvalidFormat`; the FAB sits above it)
 
 ## Figma components used
 - `App/Organism/Shell/Barra superior` Type=Stacked (back, left-aligned "Certificados") and `App/Organism/Shell/Barra inferior` with Início selected, drawn in #170 (code in #251 and #172); the other pushed Settings frames (`/settings/download`, `/settings/app-lock`, `/settings/mfa`) got the same bars in #260.
@@ -19,7 +19,7 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 - `App/Molecule/Certificado/Item` (new in #62, `1052:39702`; Fingerprint=Yes/No) → `CertificateItemTile`; its delete action is `Core/Atom/Leitor/Botão ícone` Ghost with `Core/Atom/Ícone/trash` in `color/danger`
 - `App/Atom/Botão de ação flutuante` (new in #62, `1052:39160`) → a Material 3 `FloatingActionButton`
 - `App/Organism/Diálogo/Confiar em certificado` (#126) → reused for the add dialog: message hidden, title "Adicionar Certificado", `App/Atom/Campo/Texto` Nome with the hint `api.exemplo.com`, actions Cancelar and Selecionar Arquivo PEM (disabled at 38%)
-- `App/Organism/Diálogo/Confirmação` Destructive (#165) → delete confirmation
+- `Core/Organism/Diálogo/Confirmação` Destructive (#165) → delete confirmation
 - `App/Molecule/Aviso/Snackbar` (#165) with its fill overridden to `color/danger` → error feedback
 - `App/Atom/Campo/Texto` → add dialog name field
 
