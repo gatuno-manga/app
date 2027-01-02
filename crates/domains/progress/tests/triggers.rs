@@ -187,9 +187,12 @@ fn a_save_while_the_server_is_unreachable_is_sent_when_it_is_reachable() {
         app.send_now().await;
         app.opened().await;
         app.shown(AppState::Background).await;
+        app.at(15).await;
+        app.save(4).await;
         app.at(20).await;
         assert!(app.moments().is_empty());
-        // Inside the interval of the start: a save is not held back by it.
+        // Inside the interval of the start, and inside the pause of the last save: the save is
+        // not held back by the interval, and does not wait for the pause either.
         app.reach(Reachability::Reachable).await;
         assert_eq!(app.moments(), [20]);
         assert!(!app.waits());
