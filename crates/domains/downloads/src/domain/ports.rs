@@ -12,6 +12,7 @@ use crate::domain::by_book::{BookHolding, by_book, fitting};
 use crate::domain::error::{CatalogError, StoreFailure};
 use crate::domain::file::{ByteCount, FileName};
 use crate::domain::record::{Owner, Record};
+use crate::domain::snapshot::Snapshot;
 use crate::domain::state::Request;
 
 /// The future an async port call returns.
@@ -118,6 +119,30 @@ pub trait Records: Send + Sync + fmt::Debug {
     /// # Errors
     /// [`StoreFailure`] when the store could not remove it.
     fn remove_of(&self, owner: &Owner, chapter: &ChapterId) -> Result<(), StoreFailure>;
+
+    /// Keeps what the download of `chapter` by `owner` was made from, with the record, which
+    /// takes it away when it is removed. A write of the record leaves it.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not write it.
+    fn keep(&self, key: (&Owner, &ChapterId), snapshot: &Snapshot) -> Result<(), StoreFailure>;
+
+    /// What [`Records::keep`] kept; `None` for a download from before it was.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn kept(&self, owner: &Owner, chapter: &ChapterId) -> Result<Option<Snapshot>, StoreFailure>;
+
+    /// The records every owner has of `chapter`: they share its files.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn holders(&self, chapter: &ChapterId) -> Result<Vec<Record>, StoreFailure> {
+        let everyone = self.everyone()?.into_iter();
+        Ok(everyone
+            .filter(|record| record.chapter == *chapter)
+            .collect())
+    }
 
     /// Whether any owner has a record of `chapter`. Asked for every chapter that is deleted, so
     /// the store answers it without reading the records.
@@ -249,6 +274,10 @@ pub trait Files: Send + Sync + fmt::Debug {
     /// Deletes the directory of a chapter, with its files, and the bytes saved of one that was cut
     /// off.
     fn remove_chapter(&self, chapter: &ChapterId);
+
+    /// Deletes one file of a chapter, for one no record names any more while others of the
+    /// chapter stay.
+    fn remove_file(&self, chapter: &ChapterId, name: &FileName);
 
     /// The free space where the files are, `None` when the system does not say.
     fn free(&self) -> Option<ByteCount> {

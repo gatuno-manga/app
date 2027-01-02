@@ -9,11 +9,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gatuno_content::{Chapter, ChapterContent, ChapterKind, DocumentFormat, Manifest, PageImage};
-use gatuno_content::{ServerRead, TextFormat};
+use gatuno_content::{ImageMetadata, ServerRead, TextFormat, Unfinished};
 use gatuno_core::ChapterId;
 use gatuno_downloads::{
     Availability, ByteCount, Damage, Downloaded, DownloadedFile, Downloads, Event, Opened, Reading,
-    State, StoreFailure, StoredManifests,
+    Request, Selection, State, StoreFailure, StoredManifests,
 };
 use gatuno_testkit::HttpMock;
 
@@ -232,14 +232,145 @@ fn a_missing_manifest_is_damaged_and_pauses_the_chapter() {
     });
 }
 
+/// The chapter as the server has it after it was replaced, as the cache of `content` has it.
+fn replaced(content: ChapterContent) -> Arc<Shelf> {
+    let shelf = Shelf::default();
+    shelf.keep(1, content);
+    Arc::new(shelf)
+}
+
+fn other_pages(count: u32) -> ChapterContent {
+    let address = |each| (format!("http://x/new-{each}.webp"), None);
+    page_images(&(1..=count).map(address).collect::<Vec<_>>())
+}
+
+/// What the chapter opens with over `stored`, which must be a whole copy.
+fn opened_over(rig: &Rig, stored: Arc<Shelf>) -> Box<Downloaded> {
+    ready(&Reading::new(Arc::clone(&rig.downloads), stored))
+}
+
+fn addresses(content: &ChapterContent) -> Vec<String> {
+    match content {
+        ChapterContent::Images { pages } => pages.iter().map(|page| page.url.clone()).collect(),
+        other => panic!("not images: {other:?}"),
+    }
+}
+
+/// The copy opens with the pages `own` whichever of `contents` the cache has.
+fn opens_as_downloaded(rig: &Rig, contents: [ChapterContent; 5], own: &[String]) {
+    for content in contents {
+        let found = opened_over(rig, replaced(content));
+        assert_eq!(addresses(&found.manifest().content), own);
+        assert_eq!(found.manifest().chapter.kind, ChapterKind::Image);
+        assert_eq!(found.files().len(), 2);
+        assert_eq!(rig.state(1), Some(State::Done));
+    }
+}
+
 #[test]
-fn a_manifest_that_does_not_fit_the_files_is_damaged() {
+fn a_finished_download_opens_with_its_own_pages_whatever_the_cache_has_now() {
+    on_runtime(async {
+        let (api, rig, reading) = two_pages().await;
+        let own = addresses(&ready(&reading).manifest().content);
+        let requests = api.requests_without_probe().await.len();
+        let now = [
+            other_pages(3),
+            other_pages(1),
+            other_pages(2),
+            ChapterContent::Text {
+                format: TextFormat::Plain,
+                content: "moved".to_owned(),
+            },
+            ChapterContent::NotReady(Unfinished::Processing),
+        ];
+        rig.library.set_server(Server::Unreachable);
+        opens_as_downloaded(&rig, now, &own);
+        assert_eq!(api.requests_without_probe().await.len(), requests);
+    });
+}
+
+#[test]
+fn a_resumed_broken_download_is_opened_with_the_pages_it_was_resumed_with() {
+    on_runtime(async {
+        let (api, rig, reading) = two_pages().await;
+        std::fs::remove_file(rig.file(1, "pages/0001.webp")).expect("removed");
+        assert!(matches!(
+            opened(&reading, 1),
+            Opened::Damaged(Damage::Files(_))
+        ));
+        let raw = Raw::start();
+        let urls = pages(&raw, 1, 3);
+        api.reset().await.expect("reset");
+        mount(&api, 1, &images(1, &book(AKIRA), &urls)).await;
+        let selection = Selection::Chapters(vec![chapter(1)]);
+        let resumed = rig.downloads.apply(Request::Resume, &selection).await;
+        resumed.expect("resume");
+        until("the chapter is done", || rig.is(1, State::Done)).await;
+        let found = opened_over(&rig, replaced(other_pages(2)));
+        assert_eq!(addresses(&found.manifest().content).len(), 3);
+        assert_eq!(found.files().len(), 3);
+    });
+}
+
+/// A download from before snapshots were kept.
+fn forget_the_snapshot(rig: &Rig) {
+    let connection = rig.database.connection();
+    let changed = connection.execute("UPDATE downloads_chapters SET snapshot = NULL", []);
+    drop(connection);
+    assert_eq!(changed.expect("update"), 1);
+}
+
+#[test]
+fn an_older_download_takes_the_stored_manifest_on_its_first_open_and_keeps_it() {
     on_runtime(async {
         let (_api, rig, _reading) = two_pages().await;
-        let shelf = Shelf::default();
-        shelf.keep(1, page_images(&[("http://x/1".to_owned(), None)]));
-        let reading = Reading::new(Arc::clone(&rig.downloads), Arc::new(shelf));
-        assert_eq!(opened(&reading, 1), Opened::Damaged(Damage::Manifest));
+        forget_the_snapshot(&rig);
+        let first = opened_over(&rig, replaced(other_pages(2)));
+        let adopted = addresses(&first.manifest().content);
+        assert_eq!(adopted, addresses(&other_pages(2)));
+        let later = opened_over(&rig, replaced(other_pages(5)));
+        assert_eq!(addresses(&later.manifest().content), adopted);
+    });
+}
+
+#[test]
+fn an_older_download_whose_manifest_was_replaced_opens_from_its_files() {
+    on_runtime(async {
+        let (_api, rig, _reading) = two_pages().await;
+        forget_the_snapshot(&rig);
+        let found = opened_over(&rig, replaced(other_pages(3)));
+        assert_eq!(addresses(&found.manifest().content), ["", ""]);
+        assert_eq!(found.files().len(), 2);
+        assert_eq!(rig.state(1), Some(State::Done));
+    });
+}
+
+fn state_a_size_of_the_second(content: &mut ChapterContent, size: u64) {
+    let ChapterContent::Images { pages } = content else {
+        panic!("not images: {content:?}");
+    };
+    pages[1].metadata = Some(ImageMetadata {
+        width: 1,
+        height: 1,
+        size_bytes: Some(size),
+        mime_type: None,
+        blur_hash: None,
+        dominant_color: None,
+        p_hash: None,
+        entropy: None,
+        format_origin: None,
+    });
+}
+
+#[test]
+fn an_older_download_takes_no_metadata_of_a_page_of_another_size() {
+    on_runtime(async {
+        let (_api, rig, _reading) = two_pages().await;
+        forget_the_snapshot(&rig);
+        let mut content = other_pages(2);
+        state_a_size_of_the_second(&mut content, 999);
+        let found = opened_over(&rig, replaced(content));
+        assert_eq!(addresses(&found.manifest().content), ["", ""]);
     });
 }
 

@@ -54,7 +54,7 @@ fn remove_tree(path: &Path) {
 }
 
 fn note(cause: &std::io::Error) {
-    tracing::warn!(%cause, "a download directory was not removed");
+    tracing::warn!(%cause, "a download file or directory was not removed");
 }
 
 fn is_listed(entry: &std::fs::DirEntry, listed: &[ChapterId]) -> bool {
@@ -89,6 +89,14 @@ impl Files for DiskFiles {
     fn remove_chapter(&self, chapter: &ChapterId) {
         remove_tree(&self.root.join(chapter.as_str()));
         Spot::of(&self.root, chapter).clear();
+    }
+
+    fn remove_file(&self, chapter: &ChapterId, name: &FileName) {
+        let removed = std::fs::remove_file(self.path(chapter, name));
+        let failed = removed
+            .err()
+            .filter(|cause| cause.kind() != std::io::ErrorKind::NotFound);
+        failed.iter().for_each(note);
     }
 
     fn free(&self) -> Option<ByteCount> {

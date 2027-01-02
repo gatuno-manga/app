@@ -14,7 +14,7 @@ use gatuno_core::{BookId, ChapterId};
 use gatuno_downloads::adapters::MIGRATIONS;
 use gatuno_downloads::{
     Catalog, CatalogError, CatalogPage, DiskFiles, DownloadError, Downloads, Drained, Event,
-    Manifests, Owner, PortFuture, Ports, Record, Records, Request, Selection, Source, State,
+    Manifests, Owner, Planned, PortFuture, Ports, Record, Records, Request, Selection, State,
     StoreFailure, StoredRecords, Unplanned, Waiting, Work,
 };
 use gatuno_store::{Database, Migration, MigrationSet, Migrations, Tier};
@@ -386,9 +386,9 @@ impl Manifests for SignsOut {
         &'port self,
         _: &'port ChapterId,
         _: Duration,
-    ) -> PortFuture<'port, Result<Vec<Source>, Unplanned>> {
+    ) -> PortFuture<'port, Result<Planned, Unplanned>> {
         self.0.sign_out();
-        Box::pin(std::future::ready(Ok(Vec::new())))
+        Box::pin(std::future::ready(Ok(Vec::new().into())))
     }
 }
 

@@ -14,7 +14,7 @@ use gatuno_content::Content;
 use gatuno_downloads::adapters::MIGRATIONS;
 use gatuno_downloads::{
     ByteCount, DiskFiles, Downloads, Event, Finished, Ledger, Owner, Place, Ports, Record, Records,
-    Request, Selection, State, StoreFailure, StoredLedger, StoredRecords,
+    Request, Selection, Snapshot, State, StoreFailure, StoredLedger, StoredRecords,
 };
 use gatuno_store::{Database, Migration, MigrationSet, Migrations, Tier};
 
@@ -270,6 +270,22 @@ struct Unreadable {
 }
 
 impl Records for Unreadable {
+    fn keep(
+        &self,
+        key: (&Owner, &gatuno_core::ChapterId),
+        snapshot: &Snapshot,
+    ) -> Result<(), StoreFailure> {
+        self.inner.keep(key, snapshot)
+    }
+
+    fn kept(
+        &self,
+        owner: &Owner,
+        chapter: &gatuno_core::ChapterId,
+    ) -> Result<Option<Snapshot>, StoreFailure> {
+        self.inner.kept(owner, chapter)
+    }
+
     fn owner(&self) -> Owner {
         self.inner.owner()
     }

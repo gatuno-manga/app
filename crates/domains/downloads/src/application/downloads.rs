@@ -15,8 +15,8 @@ use crate::application::unsaved::Unsaved;
 use crate::application::watch::{Reader, Watch};
 use crate::domain::{
     Catalog, CatalogPage, Change, DownloadError, Event, FileName, FileRecord, Files, Finished,
-    Listed, Owner, Readiness, Record, Records, Request, Selection, Source, State, StoreFailure,
-    Summary, Totals, Work, event, request,
+    Holder, Listed, Owner, Readiness, Record, Records, Request, Selection, Snapshot, Source, State,
+    StoreFailure, Summary, Totals, Work, apart, event, request,
 };
 
 /// The one pin key every download carried before the pins were per owner (#766): a release of it
@@ -398,7 +398,7 @@ impl Downloads {
         self.ports.records.remove_of(owner, chapter)?;
         self.pauses.forget(&(owner.clone(), chapter.clone()));
         self.sweep_files(chapter);
-        current.map_or(Ok(()), |record| release(&self.ports, owner, &record.book))
+        current.map_or(Ok(()), |record| let_go(&self.ports, owner, &record))
     }
 
     /// The files are the chapter's, shared by the records of every owner that has one (#765).
@@ -454,6 +454,41 @@ impl Downloads {
         self.ports.records.save(&Record { files, ..record })?;
         self.touched();
         Ok(())
+    }
+
+    /// The plan with names that overwrite no finished file another owner's record has of another
+    /// version of the chapter (#983).
+    pub(super) fn place(
+        &self,
+        chapter: &ChapterId,
+        sources: Vec<Source>,
+    ) -> Result<Vec<Source>, DownloadError> {
+        let _writing = self.writing();
+        let own = self.ports.records.owner();
+        let others = self.ports.records.holders(chapter)?.into_iter();
+        let others = others.filter(|record| record.owner != own);
+        let holders = others.map(|record| self.holder(record));
+        let holders = holders.collect::<Result<Vec<_>, _>>()?;
+        Ok(apart(sources, &holders))
+    }
+
+    fn holder(&self, record: Record) -> Result<Holder, StoreFailure> {
+        let snapshot = self.ports.records.kept(&record.owner, &record.chapter)?;
+        Ok(Holder {
+            files: record.files,
+            snapshot,
+        })
+    }
+
+    /// Keeps what the planned files of a chapter are made from, for the reader (#983).
+    pub(super) fn keep(
+        &self,
+        chapter: &ChapterId,
+        snapshot: &Snapshot,
+    ) -> Result<(), DownloadError> {
+        let _writing = self.writing();
+        let owner = self.ports.records.owner();
+        Ok(self.ports.records.keep((&owner, chapter), snapshot)?)
     }
 
     /// Takes over the lengths another owner stored for a chapter just planned, when that record
@@ -748,6 +783,34 @@ pub(super) fn ready(listed: Vec<Listed>) -> Vec<ChapterId> {
         .into_iter()
         .filter(|each| each.readiness == Readiness::Ready);
     ready.map(|each| each.chapter).collect()
+}
+
+/// What goes with a removed record besides its row and a directory nobody else holds.
+fn let_go(ports: &Ports, owner: &Owner, removed: &Record) -> Result<(), DownloadError> {
+    sweep_own(ports, removed);
+    release(ports, owner, &removed.book)
+}
+
+/// Removes the files of a removed record that no other record of the chapter names: those of a
+/// version only it had (#983). When none is left, [`Downloads::sweep_files`] removed all.
+fn sweep_own(ports: &Ports, removed: &Record) {
+    // A store that cannot answer names every file: nothing is deleted on a guess.
+    let holders = ports.records.holders(&removed.chapter);
+    let others = holders.ok().filter(|found| !found.is_empty());
+    let own = others.map(|others| unnamed(removed, &others));
+    for name in own.into_iter().flatten() {
+        ports.files.remove_file(&removed.chapter, &name);
+    }
+}
+
+/// The files of `removed` that none of `others` names.
+fn unnamed(removed: &Record, others: &[Record]) -> Vec<FileName> {
+    let named = |name: &FileName| {
+        let mut files = others.iter().flat_map(|record| &record.files);
+        files.any(|file| file.name == *name)
+    };
+    let own = removed.files.iter().map(|file| file.name.clone());
+    own.filter(|name| !named(name)).collect()
 }
 
 /// Unpins the cover of a book when its last download is gone.

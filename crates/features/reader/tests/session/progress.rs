@@ -22,8 +22,8 @@ use gatuno_testkit::wiremock::{Mock, Request, ResponseTemplate};
 use serde_json::json;
 
 use super::common::{
-    ADA, AKIRA, Rig, chapter, image_chapter, mount, mount_images, only_client_tasks_and, rig,
-    rig_signed_in, run, settled,
+    ADA, AKIRA, Rig, chapter, download, image_chapter, mount, mount_images, only_client_tasks_and,
+    rig, rig_signed_in, run, settled,
 };
 
 fn guest() -> UserKey {
@@ -741,5 +741,41 @@ fn a_chapter_of_one_page_with_an_unfinished_row_is_completed_by_showing_it() {
         again.page_visible(0);
         again.flush().await;
         assert_eq!(row(&rig, 1), before, "a completed one stays as it is");
+    });
+}
+
+/// Opens the downloaded chapter 1, shows the page it opens at, and closes.
+async fn glance_at_the_copy(rig: &Rig) -> Option<u32> {
+    let screen = rig.reader.open(chapter(1), None);
+    let page = starts_at(&screen).await;
+    screen.page_visible(page.unwrap_or(0));
+    screen.flush().await;
+    screen.close();
+    page
+}
+
+#[test]
+fn a_position_past_the_pages_of_the_copy_opens_at_its_end_and_stays_as_it_was() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 2).await;
+        download(&rig, 1, 2).await;
+        keep(&rig, 1, (3, Some(5)));
+        let before = row(&rig, 1);
+        assert_eq!(glance_at_the_copy(&rig).await, Some(1));
+        assert_eq!(row(&rig, 1), before);
+    });
+}
+
+#[test]
+fn a_copy_of_one_page_does_not_take_the_position_of_a_longer_chapter() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 1).await;
+        download(&rig, 1, 1).await;
+        keep(&rig, 1, (3, Some(5)));
+        let before = row(&rig, 1);
+        assert_eq!(glance_at_the_copy(&rig).await, Some(0));
+        assert_eq!(row(&rig, 1), before);
     });
 }

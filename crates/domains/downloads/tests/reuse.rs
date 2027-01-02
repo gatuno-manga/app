@@ -47,6 +47,12 @@ impl Case {
         mount(&self.api, 1, &body).await;
     }
 
+    async fn delete(&self) {
+        let selection = Selection::Chapters(vec![chapter(1)]);
+        let deleted = self.rig.downloads.apply(Request::Delete, &selection).await;
+        deleted.expect("delete");
+    }
+
     fn hits(&self) -> [usize; 2] {
         [self.raw.hits("/p1.webp"), self.raw.hits("/p2.webp")]
     }
@@ -132,7 +138,19 @@ fn a_manifest_with_another_size_fetches_every_file() {
         case.drain().await;
         assert!(case.rig.is(1, State::Done));
         assert_eq!(case.hits(), [2, 2]);
-        assert_eq!(case.read(FIRST), b"newer");
+        assert_eq!(case.read("v2/pages/0001.webp"), b"newer");
+        // The first owner's copy is as it was (#983).
+        assert_eq!(case.read(FIRST), b"one");
+        // A delete frees what only this record had, and leaves the other's files.
+        case.delete().await;
+        assert!(!case.rig.file(1, "v2/pages/0001.webp").exists());
+        assert!(!case.rig.file(1, "v2/pages/0002.webp").exists());
+        assert_eq!(case.read(FIRST), b"one");
+        assert_eq!(case.read(SECOND), b"two!");
+        case.users.sign_in(&user('1'));
+        assert!(case.rig.is(1, State::Done));
+        case.delete().await;
+        assert!(!case.rig.has_directory(1));
     });
 }
 
@@ -155,6 +173,22 @@ fn a_file_that_is_gone_from_the_disk_makes_every_file_fetched_again() {
         case.drain().await;
         assert!(case.rig.is(1, State::Done));
         assert_eq!(case.hits(), [2, 2]);
+        assert_eq!(case.read(FIRST), b"one");
+    });
+}
+
+#[test]
+fn a_replaced_page_of_the_same_size_does_not_overwrite_the_first_owners_file() {
+    on_runtime(async {
+        let case = finished_by_the_first(SIZES).await;
+        case.raw.serve("/p1-new.webp", vec![whole(b"new")]);
+        case.api.reset().await.expect("reset");
+        let mut pages = case.pages(SIZES);
+        pages[0].0 = case.raw.url("/p1-new.webp");
+        mount(&case.api, 1, &images(1, &book(AKIRA), &pages)).await;
+        case.drain().await;
+        assert!(case.rig.is(1, State::Done));
+        assert_eq!(case.read("v2/pages/0001.webp"), b"new");
         assert_eq!(case.read(FIRST), b"one");
     });
 }

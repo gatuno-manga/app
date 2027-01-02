@@ -63,8 +63,8 @@ impl ProgressWriter for Writer {
         let user = self.operation.scope().user();
         let kept = self.progress.progress(user, &reached.chapter);
         let kept = kept.map_err(|fault| ReportFailure::Failed(fault.to_string()))?;
-        match kept.map(|row| row.completion) {
-            Some(Completion::Completed) => Ok(Opened::Again),
+        match kept {
+            Some(row) if stays(&row, reached) => Ok(Opened::Again),
             _ => self.save(reached).map(Opened::First),
         }
     }
@@ -79,6 +79,14 @@ impl ProgressWriter for Writer {
             .map(|_| ())
             .map_err(failure)
     }
+}
+
+/// Whether showing a chapter leaves its row: a completed one, and one kept on a page this copy
+/// does not have. That row was made on other pages (a downloaded copy of an older version of the
+/// chapter, #983), and showing all of this one is not a move from there.
+fn stays(row: &ChapterProgress, reached: &Reached) -> bool {
+    let past = reached.total_pages.is_some_and(|total| row.page >= total);
+    row.completion == Completion::Completed || past
 }
 
 fn save_of(reached: &Reached) -> Save {
