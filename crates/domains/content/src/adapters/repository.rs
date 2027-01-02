@@ -73,7 +73,8 @@ impl ServerBooks {
         query: &ListQuery,
         ask: Ask,
     ) -> Result<Loaded<BookPage>, ContentError> {
-        let scope = self.cache.scope();
+        let request = self.cache.request();
+        let scope = request.scope.clone();
         let read = read_through(
             (&*self.http, ask),
             || self.fetch_page(query),
@@ -81,7 +82,7 @@ impl ServerBooks {
                 // A cache that cannot be read counts as nothing cached.
                 || Ok(self.cache.page_for(&scope, query).unwrap_or(None)),
                 // A write that fails is logged by the cache; the page is still good.
-                |page| self.cache.store_page(&scope, page).or(Ok(())),
+                |page| self.cache.store_page(&request, page).or(Ok(())),
             ),
         )
         .await;
@@ -93,13 +94,14 @@ impl ServerBooks {
         ids: &[BookId],
         ask: Ask,
     ) -> Result<Loaded<Vec<Book>>, ContentError> {
-        let scope = self.cache.scope();
+        let request = self.cache.request();
+        let scope = request.scope.clone();
         let read = read_through(
             (&*self.http, ask),
             || self.fetch_by_ids(ids),
             (
                 || Ok(self.cache.books_for(&scope, ids).unwrap_or(None)),
-                |books| self.cache.store_listed(&scope, books).or(Ok(())),
+                |books| self.cache.store_listed(&request, books).or(Ok(())),
             ),
         )
         .await;
@@ -107,13 +109,14 @@ impl ServerBooks {
     }
 
     async fn load_book(&self, book: &BookId, ask: Ask) -> Result<Loaded<Book>, ContentError> {
-        let scope = self.cache.scope();
+        let request = self.cache.request();
+        let scope = request.scope.clone();
         let read = read_through(
             (&*self.http, ask),
             || self.fetch_book(book),
             (
                 || Ok(self.cache.book_for(&scope, book).unwrap_or(None)),
-                |book| self.cache.store_book(&scope, book).or(Ok(())),
+                |book| self.cache.store_book(&request, book).or(Ok(())),
             ),
         )
         .await;

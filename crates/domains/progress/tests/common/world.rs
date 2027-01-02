@@ -11,7 +11,8 @@ use gatuno_content::Content;
 use gatuno_core::{ChapterId, ServerAddress, UserId};
 use gatuno_http::{Config, Http};
 use gatuno_progress::{
-    ChapterProgress, HttpSync, Progress, PullAnswer, PullError, PullFuture, Scope, SyncServer,
+    BatchAnswer, ChapterProgress, HttpSync, MarkOutcome, Progress, PullAnswer, PushAnswer, Scope,
+    SyncError, SyncFuture, SyncServer,
 };
 use gatuno_session::{Credentials, Session, TestAuth, Token};
 use gatuno_store::rusqlite::{self, Row};
@@ -143,7 +144,7 @@ impl World {
 
     /// # Errors
     /// Those of the pull.
-    pub async fn pull(&self) -> Result<(), PullError> {
+    pub async fn pull(&self) -> Result<(), SyncError> {
         self.progress.begin().pull(&self.sync).await
     }
 
@@ -285,15 +286,43 @@ impl std::fmt::Debug for Meanwhile<'_> {
 }
 
 impl SyncServer for Meanwhile<'_> {
-    fn pull<'call>(&'call self, _: &'call Scope, _: Option<&'call str>) -> PullFuture<'call> {
+    fn pull<'call>(
+        &'call self,
+        _: &'call Scope,
+        _: Option<&'call str>,
+    ) -> SyncFuture<'call, PullAnswer> {
         // When the answer is awaited, not when it is asked for: the client has the answer by
         // then, so nothing but the store and what runs before it can refuse it.
         Box::pin(std::future::poll_fn(|_| self.answered()))
     }
+
+    fn push<'call>(
+        &'call self,
+        _: &'call Scope,
+        _: (Option<&'call str>, &'call [ChapterProgress]),
+    ) -> SyncFuture<'call, PushAnswer> {
+        Box::pin(std::future::ready(Err(SyncError::Malformed)))
+    }
+
+    fn mark_batch<'call>(
+        &'call self,
+        _: &'call Scope,
+        _: &'call [ChapterId],
+    ) -> SyncFuture<'call, BatchAnswer> {
+        Box::pin(std::future::ready(Err(SyncError::Malformed)))
+    }
+
+    fn mark_one<'call>(
+        &'call self,
+        _: &'call Scope,
+        _: &'call ChapterId,
+    ) -> SyncFuture<'call, MarkOutcome> {
+        Box::pin(std::future::ready(Err(SyncError::Malformed)))
+    }
 }
 
 impl Meanwhile<'_> {
-    fn answered(&self) -> Poll<Result<PullAnswer, PullError>> {
+    fn answered(&self) -> Poll<Result<PullAnswer, SyncError>> {
         (self.then)();
         Poll::Ready(Ok(self.answer.clone()))
     }

@@ -8,7 +8,9 @@ use std::pin::Pin;
 use gatuno_core::{BookId, ChapterId, ErrorCode};
 
 use crate::domain::error::{ProgressError, WriteError};
+use crate::domain::marks::{BatchAnswer, MarkOutcome};
 use crate::domain::progress::{ChapterProgress, Completion, SyncState};
+use crate::domain::push::PushAnswer;
 use crate::domain::scope::Scope;
 use crate::domain::stamp::Stamp;
 
@@ -111,40 +113,65 @@ pub fn adopted(guest: &ChapterProgress) -> Option<ChapterProgress> {
     })
 }
 
-/// Why a pull stored nothing. The cursor and every local row are as before it.
+/// Why a run, or the request of one, stored nothing: the cursor and the rows of that request are
+/// as before it. What earlier requests of the run stored stays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum PullError {
+pub enum SyncError {
     /// The request failed.
-    #[error("the pull request failed")]
+    #[error("the sync request failed")]
     Request(ErrorCode),
     /// A pulled row has no stamp of the server, or one that cannot be ordered.
     #[error("a pulled row has no server stamp")]
     NoStamp,
-    /// The answer is not the one of a pull.
-    #[error("the answer of the pull is malformed")]
+    /// The answer is not the one of the request.
+    #[error("the answer of the sync is malformed")]
     Malformed,
+    /// The answer does not say one result for each row sent.
+    #[error("the answer of the push does not answer every row")]
+    Incomplete,
     /// Nothing could be written: the scope is stale or cancelled, or the store failed.
     #[error(transparent)]
     Write(#[from] WriteError),
 }
 
-impl From<ProgressError> for PullError {
+impl From<ProgressError> for SyncError {
     fn from(failed: ProgressError) -> Self {
         Self::Write(failed.into())
     }
 }
 
 /// The future of a [`SyncServer`] call.
-pub type PullFuture<'call> =
-    Pin<Box<dyn Future<Output = Result<PullAnswer, PullError>> + Send + 'call>>;
+pub type SyncFuture<'call, T> = Pin<Box<dyn Future<Output = Result<T, SyncError>> + Send + 'call>>;
 
-/// The server's half of the sync.
+/// The server's half of the sync. A request is sent only while the session is the one of
+/// `scope`.
 pub trait SyncServer: Send + Sync + fmt::Debug {
-    /// The rows of the scope's user that changed since `since`, all of them for `None`. The
-    /// request is sent only while the session is the one of `scope`.
+    /// The rows of the scope's user that changed since `since`, all of them for `None`.
     fn pull<'call>(
         &'call self,
         scope: &'call Scope,
         since: Option<&'call str>,
-    ) -> PullFuture<'call>;
+    ) -> SyncFuture<'call, PullAnswer>;
+
+    /// Sends the rows of `pushed`, after the cursor, at most [`ROWS_PER_PUSH`](crate::domain::ROWS_PER_PUSH) of them, and pulls as [`SyncServer::pull`] does,
+    /// in one request.
+    fn push<'call>(
+        &'call self,
+        scope: &'call Scope,
+        pushed: (Option<&'call str>, &'call [ChapterProgress]),
+    ) -> SyncFuture<'call, PushAnswer>;
+
+    /// Marks the chapters read, at most [`MARKS_PER_BATCH`](crate::domain::MARKS_PER_BATCH).
+    fn mark_batch<'call>(
+        &'call self,
+        scope: &'call Scope,
+        chapters: &'call [ChapterId],
+    ) -> SyncFuture<'call, BatchAnswer>;
+
+    /// Marks one chapter read, for a server without the batch.
+    fn mark_one<'call>(
+        &'call self,
+        scope: &'call Scope,
+        chapter: &'call ChapterId,
+    ) -> SyncFuture<'call, MarkOutcome>;
 }

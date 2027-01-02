@@ -11,7 +11,7 @@ use gatuno_content::{
 };
 use gatuno_core::{Ask, BookId, ChapterId, ServerAddress, UserId};
 use gatuno_http::{Config, Http};
-use gatuno_progress::{BookPosition, ChapterRef, Progress, Save, Target, UserKey};
+use gatuno_progress::{BookPosition, ChapterRef, HttpSync, Progress, Save, Target, UserKey};
 use gatuno_session::{Credentials, Session, TestAuth, Token};
 use gatuno_store::rusqlite::trace::{TraceEvent, TraceEventCodes};
 use gatuno_store::{Database, Migrations};
@@ -196,7 +196,9 @@ impl Device {
         Arc::new(Http::build(config).expect("client"))
     }
 
-    fn books(&self) -> ServerBooks {
+    /// The books of the mock.
+    #[must_use]
+    pub fn repository(&self) -> ServerBooks {
         self.books_at(&self.api.uri())
     }
 
@@ -218,6 +220,21 @@ impl Device {
         mock.respond_with(answer).mount(self.api.server()).await;
     }
 
+    /// The mock the device talks to.
+    #[must_use]
+    pub const fn server(&self) -> &HttpMock {
+        &self.api
+    }
+
+    /// A run of the sync against the mock.
+    ///
+    /// # Panics
+    /// When the run fails.
+    pub async fn syncs(&self) {
+        let sync = HttpSync::new(self.http(&self.api.uri()));
+        self.progress.begin().sync(&sync).await.expect("sync");
+    }
+
     /// `GET /books` answers `items`, and the device reads it.
     ///
     /// # Panics
@@ -228,7 +245,7 @@ impl Device {
         let page = recorded_with("books", &changes).expect("recorded");
         self.answers("/books", &page).await;
         let query = ListQuery::default();
-        let listed = self.books().list(&query, Ask::Saved).await;
+        let listed = self.repository().list(&query, Ask::Saved).await;
         assert_eq!(listed.expect("list").value.books.len(), items.len());
     }
 
@@ -253,7 +270,7 @@ impl Device {
         let body = recorded_with("book", &changes).expect("recorded");
         self.answers(&format!("/books/{}", wanted.as_str()), &body)
             .await;
-        let read = self.books().details(&wanted, Ask::Saved).await;
+        let read = self.repository().details(&wanted, Ask::Saved).await;
         read.expect("details");
     }
 
