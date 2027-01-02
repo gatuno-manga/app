@@ -13,7 +13,7 @@ import com.gatuno.core.ffi.SettingsEntry
 internal fun destinationOf(entry: SettingsEntry): Destination? =
     when (entry) {
         SettingsEntry.SECURITY -> Destination.MfaSettings
-        SettingsEntry.BOOK_REQUESTS -> null // Destination.RequestsList, with its screen
+        SettingsEntry.BOOK_REQUESTS -> Destination.RequestsList
         SettingsEntry.APPEARANCE -> Destination.Appearance
         SettingsEntry.READING -> Destination.Reading
         SettingsEntry.APP_LOCK -> Destination.AppLock
