@@ -28,10 +28,14 @@ import androidx.test.core.app.ApplicationProvider
 import com.gatuno.core.ffi.ReaderPlace
 import com.gatuno.core.ffi.ReaderScanGroup
 import com.gatuno.core.ffi.ReaderState
+import com.gatuno.core.ffi.StepLimit
+import com.gatuno.core.ffi.StepperUnit
+import com.gatuno.core.ffi.StepperValue
 import com.gatuno.core.ids.LinkTarget
 import com.gatuno.testing.stringRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -164,8 +168,10 @@ class CreditsTest {
         harness.sizes[18] = Size(400, 100)
         harness.show()
 
-        // From the top of page 16 to where the end of page 18 is the bottom of the screen.
-        harness.scroll(500)
+        // Down into the panel, which is measured then, and back to where the end of page 18 is the
+        // bottom of the screen. Page 17 crosses the middle there.
+        end()
+        harness.scroll(-(800 - harness.boundsOf(18).bottom.value).toInt())
 
         assertEquals(800f, harness.boundsOf(18).bottom.value, 0f)
         assertEquals(18, harness.reported.last())
@@ -243,6 +249,34 @@ class CreditsTest {
                 .second,
         )
     }
+
+    @Test
+    fun a_text_that_a_smaller_font_brings_whole_onto_the_screen_tells_its_end_with_the_panel_under_it() {
+        val harness = text(6)
+        harness.preferences.script.state = size(harness, 28u, StepLimit.AT_UPPER)
+        harness.footer = { Box(Modifier.height(3_000.dp)) { Text("Credits") } }
+        harness.show()
+        val opened =
+            harness.screen.reports
+                .single()
+        assertTrue("$opened", opened.second.block < 5u)
+
+        harness.values = size(harness, 14u, StepLimit.AT_LOWER)
+
+        assertEquals(
+            ReaderPlace(5u, 1000u.toUShort()),
+            harness.screen.reports
+                .last()
+                .second,
+        )
+        assertEquals(2, harness.screen.reports.size)
+    }
+
+    private fun size(
+        harness: TextReaderHarness,
+        dp: UByte,
+        limit: StepLimit,
+    ) = harness.defaults().copy(fontSizeDp = StepperValue(dp, StepperUnit.DENSITY_PIXELS, limit))
 
     @Test
     fun a_text_that_fits_is_read_to_its_end_also_when_what_is_under_it_does_not() {
