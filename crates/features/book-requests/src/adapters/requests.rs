@@ -225,6 +225,7 @@ mod tests {
         HttpError::Status {
             status,
             code: ErrorCode::ServerError,
+            wait: None,
         }
     }
 
