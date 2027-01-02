@@ -20,6 +20,7 @@ mod reading;
 mod reconcile;
 mod seen;
 mod task;
+mod unsaved;
 mod watch;
 
 pub use crate::application::auto::{

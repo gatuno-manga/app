@@ -1,12 +1,14 @@
 //! The ports of the list. `adapters` implements them over `content`, `http`, `session` and
 //! `store`.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 
 use gatuno_content::{BookPage, ContentError, ListQuery, Loaded, Named, SensitiveContent};
-use gatuno_core::{Ask, RequestScope, UserId};
+use gatuno_core::{Ask, BookId, RequestScope, UserId};
+use gatuno_progress::{Reading, UserKey};
 
 use crate::domain::labels::LabelKind;
 use crate::domain::layout::Layout;
@@ -46,6 +48,23 @@ pub trait Books: Send + Sync + fmt::Debug {
 pub trait Labels: Send + Sync + fmt::Debug {
     /// The whole list.
     fn list(&self, kind: LabelKind) -> PortFuture<'_, Result<Loaded<Vec<Named>>, ContentError>>;
+}
+
+/// How far the users are in books, as `progress` knows it.
+pub trait Positions: Send + Sync + fmt::Debug {
+    /// The user of the session now. The call touches memory only.
+    fn user(&self) -> UserKey;
+
+    /// What the card of each of `books` says for `user`, all read at once; a book with nothing to
+    /// say is not in the answer. `None` when the store could not be read.
+    fn readings<'port>(
+        &'port self,
+        user: &'port UserKey,
+        books: Vec<BookId>,
+    ) -> PortFuture<'port, Option<HashMap<BookId, Reading>>>;
+
+    /// A watcher of the saves and read marks. One made after the call is seen by it.
+    fn watch(&self) -> Watcher<()>;
 }
 
 /// The stored layout could not be read or written. The adapter logs why.

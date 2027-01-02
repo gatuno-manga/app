@@ -1253,6 +1253,7 @@ dependencies = [
  "gatuno-core",
  "gatuno-http",
  "gatuno-preferences",
+ "gatuno-progress",
  "gatuno-session",
  "gatuno-store",
  "gatuno-testkit",

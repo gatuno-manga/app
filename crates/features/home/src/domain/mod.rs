@@ -8,5 +8,5 @@ pub use crate::domain::model::{
     SortDirection, SortField, State, Status, Visibility,
 };
 pub use crate::domain::ports::{
-    Accounts, Library, PortFuture, Reach, Recents, ServerReach, Watcher, Watching,
+    Accounts, Library, PortFuture, Positions, Reach, Recents, ServerReach, Watcher, Watching,
 };

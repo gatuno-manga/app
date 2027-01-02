@@ -16,7 +16,8 @@ use crate::application::hold::{Leave, leave_of};
 use crate::application::pauses::Paused;
 use crate::domain::{
     Asked, ByteCount, DownloadError, Event, Failure, FetchFailure, FileRecord, Finished, Heard,
-    Incoming, Limits, Link, Owner, PlanFailure, Progress, Source, Unplanned, Verdict, Waiting,
+    Incoming, Limits, Link, Owner, PlanFailure, Progress, Source, State, Unplanned, Verdict,
+    Waiting,
 };
 
 /// Why the work of a chapter stops before its end.
@@ -30,6 +31,9 @@ pub(super) enum Stop {
     /// The rule of the book type no longer allows the next file (`DOWN-G4`): the chapter waits
     /// for the unmetered network, with the files it finished kept.
     Held,
+    /// The store did not take how far the chapter is (#997): it is left as it is for a later run,
+    /// not failed for it.
+    Unsaved,
     /// Nobody wants the work any more: the chapter was paused or deleted, or the session is over.
     Dropped,
 }
@@ -46,6 +50,7 @@ const fn stop_of(failure: PlanFailure) -> Stop {
 const fn refused(error: &DownloadError) -> Stop {
     match error {
         DownloadError::NoDownload | DownloadError::Refused(_) => Stop::Dropped,
+        DownloadError::Store(_) => Stop::Unsaved,
         _ => Stop::Failed(Failure::Unknown),
     }
 }
@@ -304,23 +309,36 @@ async fn transfer(task: &Task, source: &Source) -> Result<(), Stop> {
 }
 
 /// Reports how the work ended. An event the downloads object refuses is the work of a chapter
-/// that was paused or deleted meanwhile, and is let go; so is anything after the session ended.
+/// that was paused or deleted meanwhile, and is let go; so is anything after the session ended. One
+/// the store refuses leaves the chapter for a later run (`unsaved.rs`).
 fn settle(task: &Task, ended: Result<(), Stop>) {
     let event = match ended {
         Err(Stop::Failed(failure)) => Some(Event::Stopped(failure)),
         Err(Stop::Offline) => Some(Event::Blocked(Waiting::Connection)),
         Err(Stop::Held) => Some(Event::Blocked(Waiting::UnmeteredNetwork)),
-        Ok(()) | Err(Stop::Dropped) => None,
+        Ok(()) | Err(Stop::Unsaved | Stop::Dropped) => None,
     };
     // Before the state is stored: the gate must not see the chapter wait with no pause.
     rest(task, ended);
-    if let Some(event) = event.filter(|_| task.guard().is_ok()) {
-        let reported = task.downloads().report(&task.chapter, event);
-        // Deleted meanwhile: the pause it was just given is of no chapter.
-        let gone = reported == Err(DownloadError::NoDownload);
-        gone.then(|| task.downloads().pauses.forget(&task.paused()));
-    }
+    let told = event.filter(|_| task.guard().is_ok());
+    let reported = told.map(|event| task.downloads().report(&task.chapter, event));
+    // Deleted meanwhile: the pause it was just given is of no chapter.
+    let gone = matches!(reported, Some(Err(DownloadError::NoDownload)));
+    gone.then(|| task.downloads().pauses.forget(&task.paused()));
+    remember(task, ended, reported);
     sweep(task);
+}
+
+/// Notes a chapter the store did not take the state of, and ends the note of one it did.
+fn remember(task: &Task, ended: Result<(), Stop>, reported: Option<Result<State, DownloadError>>) {
+    let unsaved = &task.downloads().unsaved;
+    match (ended, reported) {
+        (Err(Stop::Unsaved), _) | (_, Some(Err(DownloadError::Store(_)))) => {
+            unsaved.note(task.paused(), task.limits());
+        }
+        (Ok(()), _) | (_, Some(Ok(_))) => unsaved.forget(&task.paused()),
+        _ => (),
+    }
 }
 
 /// Pauses the chapter when a host that is not the server could not be reached (#864), or the server was
