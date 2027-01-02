@@ -56,13 +56,14 @@ fun AppFilledIconButton(
     modifier: Modifier = Modifier,
 ) {
     IconButtonTooltip(contentDescription, modifier) {
-        FilledIconButton(
-            onClick = { onClick?.invoke() },
-            modifier = Modifier.size(TargetSize),
-            enabled =
-                onClick != null,
-        ) {
-            Icon(icon, contentDescription, Modifier.size(IconSize))
+        FilledOverlay {
+            FilledIconButton(
+                onClick = { onClick?.invoke() },
+                modifier = Modifier.size(TargetSize),
+                enabled = onClick != null,
+            ) {
+                Icon(icon, contentDescription, Modifier.size(IconSize))
+            }
         }
     }
 }
