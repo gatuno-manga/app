@@ -20,6 +20,20 @@ pub const PROBE_BACKOFF: [Duration; 5] = [
     Duration::from_secs(30),
 ];
 
+/// The waits before a throttled request is sent again when the answer names none, so also how many
+/// times it is sent again (#944).
+pub const THROTTLE_BACKOFF: [Duration; 3] = [
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+    Duration::from_secs(4),
+];
+/// The longest wait an answer may ask for. A request that must wait longer fails at once.
+pub const MAX_THROTTLE_WAIT: Duration = Duration::from_secs(10);
+/// The time between two throttled requests that come back: 3 in a second, the limit of a guest.
+pub const THROTTLE_GAP: Duration = Duration::from_millis(350);
+/// The places in the line of the throttled requests, so the line adds 3.15 s to a wait at most.
+pub const THROTTLE_PLACES: u32 = 10;
+
 /// The `Referer` of every request, as in v0.4.1.
 pub const REFERER: &str = "https://gatuno.canto.internal/";
 /// The `x-client-platform` header, sent to the server origin.
@@ -41,6 +55,8 @@ pub mod endpoint {
     pub const AUTH_REFRESH: &str = "/auth/refresh";
     /// Logout.
     pub const LOGOUT: &str = "/auth/logout";
+    /// What the path of every MFA route starts with.
+    pub const MFA_PREFIX: &str = "/auth/mfa/";
     /// MFA: verify a login.
     pub const MFA_VERIFY_LOGIN: &str = "/auth/mfa/verify-login";
     /// MFA: status.

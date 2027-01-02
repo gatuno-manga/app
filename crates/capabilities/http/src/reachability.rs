@@ -31,11 +31,13 @@ pub enum Reachability {
     Unreachable,
 }
 
-/// What a probe found: the health endpoint answered 2xx, or it did not.
+/// What a probe found: the health endpoint answered 2xx, it did not, or a limit of requests
+/// refused the probe, which says nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Health {
     Passed,
     Missed,
+    Throttled,
 }
 
 /// What happened.
@@ -163,17 +165,22 @@ const fn on_check(phase: Phase) -> (Phase, Option<Duration>) {
 
 fn on_probe(phase: Phase, health: Health) -> (Phase, Option<Duration>) {
     match (phase, health) {
-        (Phase::Online | Phase::Settling { .. }, Health::Passed) => ONLINE,
+        (Phase::Online | Phase::Settling { .. }, Health::Passed)
+        | (Phase::Online, Health::Throttled) => ONLINE,
         (Phase::Down { step }, Health::Passed) => settle(step),
         (Phase::Online, Health::Missed) => retry(0),
-        (Phase::Down { step } | Phase::Settling { step }, Health::Missed) => retry(step),
+        (Phase::Down { step } | Phase::Settling { step }, Health::Missed | Health::Throttled) => {
+            retry(step)
+        }
     }
 }
 
-/// What a reply says about the server. A refused certificate says nothing.
+/// What a reply says about the server. A refused certificate says nothing, and neither does a 429:
+/// a proxy in front of a server that is away can answer it too (#944).
 const fn event_of(reply: &Reply) -> Option<Event> {
     match reply {
         Ok(wire) if matches!(wire.status.as_u16(), 502..=504) => Some(Event::Doubted),
+        Ok(wire) if matches!(wire.status.as_u16(), 429) => None,
         Ok(_) | Err(TransportFailure::TooLarge) => Some(Event::Answered),
         Err(TransportFailure::Offline) => Some(Event::Failed),
         Err(TransportFailure::Transient) => Some(Event::Doubted),

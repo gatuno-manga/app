@@ -10,6 +10,7 @@ use gatuno_session::{RefreshPort, Session, Token};
 use http::header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, LOCATION, REFERER};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use tokio::task::AbortHandle;
+use tokio::time::{Instant, sleep_until};
 use url::Url;
 
 use crate::constants::{
@@ -23,6 +24,7 @@ use crate::request::{
     Accepts, Credentials, Downgrade, Reach, Refusal, RequestBuilder, Spec, Target,
 };
 use crate::response::{Download, Response};
+use crate::throttle::{Patience, Turns, is_throttled, wait_named};
 use crate::transport::{
     Limits, Opened, Reply, SentRequest, Transport, TransportFailure, WireResponse,
 };
@@ -59,6 +61,8 @@ pub struct Http {
     session: Arc<Session>,
     device_id: String,
     link: Arc<Link>,
+    /// When the throttled requests come back.
+    turns: Turns,
     probe: AbortHandle,
 }
 
@@ -120,6 +124,7 @@ impl Http {
             session: config.session,
             device_id: config.device_id,
             link,
+            turns: Turns::default(),
             probe,
         }
     }
@@ -221,7 +226,7 @@ impl Http {
     /// session is dropped, success or failure.
     pub(crate) async fn execute(&self, spec: Spec) -> Result<Response, HttpError> {
         let scope = self.scope_for(&spec)?;
-        let outcome = within(spec.deadline, exchange(self, spec, &scope)).await;
+        let outcome = within(spec.deadline, exchange(self, &spec, &scope)).await;
         self.ensure_current(&scope)?;
         outcome
     }
@@ -525,7 +530,9 @@ async fn within<T>(
 }
 
 fn health_of(wire: &WireResponse) -> Health {
-    if wire.status.is_success() {
+    if wire.status == StatusCode::TOO_MANY_REQUESTS {
+        Health::Throttled
+    } else if wire.status.is_success() {
         Health::Passed
     } else {
         Health::Missed
@@ -534,21 +541,25 @@ fn health_of(wire: &WireResponse) -> Health {
 
 /// The request, and after a 401 to the session's token one refresh and one retry of the whole
 /// request, body included: the server did not act on the refused one.
-async fn exchange(http: &Http, spec: Spec, scope: &RequestScope) -> Result<Response, HttpError> {
-    let first = follow(http, &spec, scope).await?;
+async fn exchange(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<Response, HttpError> {
+    let mut run = Run::new(http, spec, scope)?;
+    let first = follow(&mut run).await?;
     let Some(refused) = first.expired else {
-        return finish(first.wire, spec.accepts);
+        return finish(first.wire, spec);
     };
     http.ensure_current(scope)?;
     if let Err(error) = http.renew_after(refused).await {
         return not_renewed(first.wire, spec.accepts, error);
     }
-    let second = follow(http, &spec, scope).await?;
-    if body_refused(&spec, &second.wire) {
+    let second = follow(&mut run).await?;
+    if body_refused(spec, &second.wire) {
         // The new token was refused too: the same answer as a second 401.
-        return Err(HttpError::from_status(StatusCode::UNAUTHORIZED.as_u16()));
+        return Err(HttpError::from_status(
+            StatusCode::UNAUTHORIZED.as_u16(),
+            None,
+        ));
     }
-    finish(second.wire, spec.accepts)
+    finish(second.wire, spec)
 }
 
 /// A 401 whose token was not renewed. A caller that takes any status gets the 401 itself when the
@@ -626,27 +637,106 @@ fn finish_open(opened: Opened) -> Result<Opened, HttpError> {
     if opened.status.is_success() {
         Ok(opened)
     } else {
-        Err(HttpError::from_status(opened.status.as_u16()))
+        Err(refusal(opened.status, &opened.headers))
     }
 }
 
-async fn follow(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<Landed, HttpError> {
-    let mut hop = first_hop(http, spec)?;
-    for _redirect in 0..=MAX_REDIRECTS {
-        let (sent, bearer) = http.sent_by(&hop, spec.credentials)?;
+/// One request on its way: what it is, the session it runs in and the repeats it has left.
+#[derive(Debug)]
+struct Run<'run> {
+    http: &'run Http,
+    spec: &'run Spec,
+    scope: &'run RequestScope,
+    patience: Patience,
+}
+
+impl<'run> Run<'run> {
+    fn new(
+        http: &'run Http,
+        spec: &'run Spec,
+        scope: &'run RequestScope,
+    ) -> Result<Self, HttpError> {
+        let url = http.resolve(&spec.target)?;
+        Ok(Self {
+            http,
+            spec,
+            scope,
+            patience: Patience::new(spec.repeats, &url, spec.deadline),
+        })
+    }
+
+    /// When a throttled answer is asked for again; `None` for any other, and when it is given up.
+    fn repeat_at(&mut self, wire: &WireResponse) -> Option<Instant> {
+        let named = refused_by_limit(self.spec, wire).then(|| wait_named(&wire.headers))?;
+        self.patience.next_turn(named, &self.http.turns)
+    }
+
+    /// Sends one hop. The token it carries is returned when a 401 is worth a refresh.
+    async fn send(&self, hop: &Hop) -> Result<(WireResponse, Option<Token>), HttpError> {
+        let http = self.http;
+        let (sent, bearer) = http.sent_by(hop, self.spec.credentials)?;
         // After the token was read, so the token of a later user is never sent for this one.
-        http.ensure_current(scope)?;
-        // Only a 401 of a retriable URL is worth a refresh.
+        http.ensure_current(self.scope)?;
         let bearer = bearer.filter(|_| http.retriable(&hop.url));
-        let reply = http.link.transport.send_within(sent, limits_of(spec)).await;
+        let limits = limits_of(self.spec);
+        let reply = http.link.transport.send_within(sent, limits).await;
         http.observe(&hop.url, &reply);
-        let wire = reply?;
+        Ok((reply?, bearer))
+    }
+
+    /// Waits for `turn`, or fails as soon as the session is over. It holds no lock.
+    async fn wait_until(&self, turn: Instant) -> Result<(), HttpError> {
+        tokio::select! {
+            () = session_over(self.http, self.scope) => Err(HttpError::Stale),
+            () = sleep_until(turn) => Ok(()),
+        }
+    }
+}
+
+/// Ends when the session of `scope` is over. The client holds the session, so `changed` always
+/// waits.
+async fn session_over(http: &Http, scope: &RequestScope) {
+    let mut states = http.session.auth_state();
+    while http.ensure_current(scope).is_ok() {
+        states.changed().await;
+    }
+}
+
+/// Sends the hops of a request. A throttled hop is sent again by itself and not with the ones
+/// before it, which the server did run.
+async fn follow(run: &mut Run<'_>) -> Result<Landed, HttpError> {
+    let mut hop = first_hop(run.http, run.spec)?;
+    for _redirect in 0..=MAX_REDIRECTS {
+        let (wire, bearer) = answer_to(run, &hop).await?;
         match redirect(&hop, wire.status, &wire.headers) {
-            Some(next) => hop = permitted(spec, &hop, next)?,
-            None => return Ok(land(wire, bearer, spec)),
+            Some(next) => hop = permitted(run.spec, &hop, next)?,
+            None => return Ok(land(wire, bearer, run.spec)),
         }
     }
     Err(HttpError::TooManyRedirects)
+}
+
+/// The answer to one hop, after the repeats of a throttled one.
+async fn answer_to(
+    run: &mut Run<'_>,
+    hop: &Hop,
+) -> Result<(WireResponse, Option<Token>), HttpError> {
+    loop {
+        let (wire, bearer) = run.send(hop).await?;
+        match run.repeat_at(&wire) {
+            Some(turn) => run.wait_until(turn).await?,
+            None => return Ok((wire, bearer)),
+        }
+    }
+}
+
+/// Whether a limit of requests refused this one: a 429, or what a GraphQL answer says instead.
+fn refused_by_limit(spec: &Spec, wire: &WireResponse) -> bool {
+    wire.status == StatusCode::TOO_MANY_REQUESTS || throttled_in_body(spec, wire)
+}
+
+fn throttled_in_body(spec: &Spec, wire: &WireResponse) -> bool {
+    spec.refusal == Refusal::StatusOrBody && wire.status.is_success() && is_throttled(&wire.body)
 }
 
 const fn limits_of(spec: &Spec) -> Limits {
@@ -754,10 +844,19 @@ fn becomes_get(status: u16, method: &Method) -> bool {
     }
 }
 
-fn finish(wire: WireResponse, accepts: Accepts) -> Result<Response, HttpError> {
-    if wire.status.is_success() || accepts == Accepts::Any {
+fn finish(wire: WireResponse, spec: &Spec) -> Result<Response, HttpError> {
+    if throttled_in_body(spec, &wire) {
+        Err(refusal(StatusCode::TOO_MANY_REQUESTS, &wire.headers))
+    } else if wire.status.is_success() || spec.accepts == Accepts::Any {
         Ok(Response::new(wire))
     } else {
-        Err(HttpError::from_status(wire.status.as_u16()))
+        Err(refusal(wire.status, &wire.headers))
     }
+}
+
+/// The failure for a status outside 2xx, with the wait of a 429.
+fn refusal(status: StatusCode, headers: &HeaderMap) -> HttpError {
+    let limited = status == StatusCode::TOO_MANY_REQUESTS;
+    let wait = limited.then(|| wait_named(headers)).flatten();
+    HttpError::from_status(status.as_u16(), wait)
 }
