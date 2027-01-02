@@ -2,10 +2,13 @@
 
 #![cfg(test)]
 
-use gatuno_book_details::domain::{Ask, Decision, Evidence, Learned, Primary, Run, decide};
+use gatuno_book_details::domain::{
+    Ask, ChapterRow, Decision, Evidence, Inputs, Learned, Primary, Reading, Reads, Run, decide,
+    rows,
+};
 use gatuno_content::{Chapter, ChapterKind, ChapterPage, Neighbours, ScrapingStatus, ServerRead};
 use gatuno_core::{BookId, ChapterId};
-use gatuno_progress::{ChapterProgress, Save, Target};
+use gatuno_progress::{ChapterProgress, Completion, Save, Target};
 
 fn named(number: u32) -> ChapterId {
     ChapterId::new(&format!("c0000000-0000-4000-8000-{number:012}")).expect("id")
@@ -27,6 +30,14 @@ fn chapter(number: u32, index: f64, language: &str) -> Chapter {
         status: Some(ScrapingStatus::Ready),
         neighbours: None,
         server_read: ServerRead::Unknown,
+    }
+}
+
+/// Chapter `number` at `index`, of page images; [`chapter`] gives a text.
+fn images(number: u32, index: f64) -> Chapter {
+    Chapter {
+        kind: ChapterKind::Image,
+        ..chapter(number, index, "en")
     }
 }
 
@@ -358,8 +369,8 @@ fn a_completed_chapter_with_no_known_total_is_finished() {
         last: Some(row),
         ..Case::default()
     };
-    case.told(&before(chapter(1, 1.0, "en"), Some(2)))
-        .told(&chapter(2, 2.0, "en"))
+    case.told(&before(images(1, 1.0), Some(2)))
+        .told(&images(2, 2.0))
         .gives(go_on(2), Ask::Nothing);
 }
 
@@ -384,4 +395,102 @@ fn a_chapter_being_read_is_continued_unless_it_is_known_not_to_open() {
     case()
         .told(&chapter(4, 4.0, "en"))
         .gives(resume(), Ask::Nothing);
+}
+
+/// The row of text chapter 1 as a save of the app leaves it: `page` of `total`, having reached
+/// `furthest` (the total for the end of the text).
+fn text_row((page, total, furthest): (u32, u32, u32)) -> ChapterProgress {
+    let target = Target {
+        book: book(),
+        chapter: named(1),
+        kind: ChapterKind::Text,
+        total_pages: Some(total),
+    };
+    let save = Save {
+        target,
+        page,
+        furthest,
+    };
+    ChapterProgress::after(None, &save)
+}
+
+/// What the book page says of chapter 1 of `listed` with `row`, and what its button offers.
+fn page_of_the_book(listed: &[Chapter], row: &ChapterProgress) -> (Reading, u32, Primary) {
+    let reads = Reads {
+        progress: vec![row.clone()],
+        marks: Vec::new(),
+    };
+    let inputs = Inputs {
+        chapters: listed,
+        reads: &reads,
+        downloads: &[],
+    };
+    let first: Option<ChapterRow> = rows(&inputs).into_iter().next();
+    let first = first.expect("a row");
+    let case = Case {
+        last: Some(row.clone()),
+        ..Case::default()
+    };
+    let decision = case.served(Run::Unbroken, listed).decision();
+    (first.reading, first.open_at, decision.primary)
+}
+
+fn texts() -> [Chapter; 2] {
+    [chapter(1, 1.0, "en"), chapter(2, 2.0, "en")]
+}
+
+fn resumed(page: u32) -> Primary {
+    Primary::Continue {
+        chapter: named(1),
+        page,
+    }
+}
+
+#[test]
+fn a_text_at_the_last_of_its_two_pages_is_not_read_before_its_end() {
+    let found = page_of_the_book(&texts(), &text_row((1, 2, 1)));
+    assert_eq!(found, (Reading::Started { page: 1 }, 1, resumed(1)));
+}
+
+#[test]
+fn a_text_of_one_page_that_was_only_opened_is_not_read() {
+    let found = page_of_the_book(&texts(), &text_row((0, 1, 0)));
+    assert_eq!(found, (Reading::Started { page: 0 }, 0, resumed(0)));
+}
+
+#[test]
+fn a_text_read_to_its_end_opens_at_the_top_and_the_next_one_is_offered() {
+    let found = page_of_the_book(&texts(), &text_row((1, 2, 2)));
+    assert_eq!(found, (Reading::Completed { page: 1 }, 0, go_on(2)));
+}
+
+#[test]
+fn a_text_row_of_the_website_opens_at_its_kept_page() {
+    let row = ChapterProgress {
+        total_pages: None,
+        ..text_row((3, 5, 3))
+    };
+    let found = page_of_the_book(&texts(), &row);
+    assert_eq!(found, (Reading::Started { page: 3 }, 3, resumed(3)));
+}
+
+#[test]
+fn an_image_chapter_at_its_last_page_is_finished_without_being_completed() {
+    let row = ChapterProgress {
+        page: 9,
+        completion: Completion::Reading,
+        ..saved(1, 3)
+    };
+    let listed = [images(1, 1.0), images(2, 2.0)];
+    let found = page_of_the_book(&listed, &row);
+    assert_eq!(found, (Reading::Read { page: 9 }, 0, go_on(2)));
+}
+
+#[test]
+fn a_chapter_nothing_is_known_of_is_continued_and_asked_for() {
+    let case = Case {
+        last: Some(text_row((1, 2, 1))),
+        ..Case::default()
+    };
+    case.gives(resumed(1), Ask::Chapter(named(1)));
 }

@@ -15,3 +15,4 @@ pub mod raw;
 pub mod reporting;
 pub mod scan_groups;
 pub mod sources;
+pub mod text_position;

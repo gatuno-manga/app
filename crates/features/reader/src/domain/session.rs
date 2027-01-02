@@ -21,10 +21,12 @@ pub enum StartAt {
 
 impl StartAt {
     /// The page to start at in a chapter of `pages` pages, inside the chapter.
-    fn page_in(&self, pages: u32) -> u32 {
+    fn page_in(&self, kind: ChapterKind, pages: u32) -> u32 {
         let page = match self {
             Self::Given(page) => *page,
-            Self::Kept(kept) => kept.as_ref().map_or(0, |row| row.resume_page_in(pages)),
+            Self::Kept(kept) => kept
+                .as_ref()
+                .map_or(0, |row| row.resume_page_in(kind, pages)),
         };
         page.min(pages.saturating_sub(1))
     }
@@ -133,10 +135,14 @@ pub struct Loaded {
     /// Where its pages come from now. It is live: a download that breaks moves the session
     /// online and the state changes with it.
     pub source: Source,
-    /// The pages of an image chapter, in reading order; none for the other types.
+    /// The pages in reading order: those of an image chapter, and those of a text chapter that
+    /// is drawn, which have a position and nothing else (they are no images). None for a
+    /// document and for a text over the limit of the parser. So the number of pages and the page
+    /// the reader is on mean the same for both types.
     pub pages: Vec<PageInfo>,
     /// The page to show first: the one the object was built with, or where the chapter was left
-    /// when it was built with none. It is inside the chapter.
+    /// when it was built with none. It is inside the chapter. The page of a text chapter is one
+    /// of its [`TextPosition`](crate::domain::TextPosition), whose place is in the body.
     pub start_page: u32,
     /// What the chapter holds besides pages: the parsed text of a text chapter, or the format
     /// of a document chapter, whose file is asked for apart (#753).
@@ -159,8 +165,14 @@ impl Loaded {
         (source, opening): (Source, &StartAt),
         texts: &dyn TextParsing,
     ) -> Self {
-        let pages = pages_of(&manifest.content);
+        let mut body = Body::of(&manifest.content, texts);
+        let pages = match &body {
+            Body::Text(text) if text.document.is_ok() => text_pages(text.position.pages()),
+            Body::Text(_) | Body::Pages | Body::Document { .. } => pages_of(&manifest.content),
+        };
         let count = u32::try_from(pages.len()).unwrap_or(u32::MAX);
+        let start_page = opening.page_in(manifest.chapter.kind, count);
+        start_at(&mut body, start_page);
         Self {
             chapter_id: manifest.chapter.chapter_id.clone(),
             book_id: manifest.chapter.book_id.clone(),
@@ -172,11 +184,29 @@ impl Loaded {
             content_type: manifest.chapter.kind.into(),
             source,
             pages,
-            start_page: opening.page_in(count),
-            body: Body::of(&manifest.content, texts),
+            start_page,
+            body,
             neighbours: assumed(&Links::of(manifest)),
             scan_groups: manifest.scan_groups.iter().map(ScanGroup::from).collect(),
         }
+    }
+}
+
+/// The pages of a text chapter: positions only.
+fn text_pages(count: u32) -> Vec<PageInfo> {
+    let page = |position| PageInfo {
+        position,
+        width: None,
+        height: None,
+        blur_hash: None,
+    };
+    (0..count).map(page).collect()
+}
+
+/// Puts the place of `page` in the body of a text chapter.
+fn start_at(body: &mut Body, page: u32) {
+    if let Body::Text(text) = body {
+        text.start = text.position.place_of(page);
     }
 }
 
