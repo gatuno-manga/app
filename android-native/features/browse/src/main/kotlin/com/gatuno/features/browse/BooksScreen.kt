@@ -28,6 +28,8 @@ import com.gatuno.designsystem.components.atoms.ProfileAction
 import com.gatuno.designsystem.components.organisms.AppTopBar
 import com.gatuno.designsystem.components.organisms.BookActionsHost
 import com.gatuno.designsystem.theme.GatunoSpacing
+import com.gatuno.designsystem.window.WindowClass
+import com.gatuno.designsystem.window.currentWindowClass
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.TabReselected
 import com.gatuno.featureapi.route.BrowseRoute

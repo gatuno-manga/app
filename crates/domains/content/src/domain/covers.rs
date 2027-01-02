@@ -11,6 +11,12 @@ use crate::domain::error::CacheError;
 /// (`bookRetention` of `OfflineCacheMaintenance`).
 pub const BOOK_RETENTION: Duration = Duration::from_hours(90 * 24);
 
+/// The widest cover file the app stores, in pixels.
+///
+/// Each book has one file, for every place that shows it: at 3x a list row needs 210 px, a home card 420, a book page 480 and a card of the
+/// two-column grid about 510. Only the phone carousel, about 1170, scales it up.
+pub const COVER_WIDTH: u32 = 600;
+
 /// The covers of the cached books. `adapters` implements it over `images` and the store.
 pub trait CoverKeeper: Send + Sync + fmt::Debug {
     /// Keeps the cover of a book, and so its row, until `owner` unpins it.

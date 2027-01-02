@@ -15,6 +15,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
+import com.gatuno.designsystem.book.cardCover
+import com.gatuno.designsystem.book.openingFrom
 import com.gatuno.designsystem.components.atoms.ImageCorners
 import com.gatuno.designsystem.components.atoms.ImageStyle
 import com.gatuno.designsystem.theme.GatunoSpacing
@@ -45,11 +47,11 @@ fun BookGridCard(
             modifier.fillMaxWidth().bookButton(
                 bookButtonNames(book),
                 interaction,
-                BookPresses(onClick, onLongPress),
+                BookPresses(openingFrom(book.spot, book.cover, onClick), onLongPress),
             ),
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(BookMetrics.COVER_ASPECT_RATIO)) {
-            BookCover(book.cover, CellCover, Modifier.fillMaxSize(), book.blurhash)
+            BookCover(book.cover, CellCover, Modifier.cardCover(book.spot).fillMaxSize(), book.blurhash)
             BadgeCorner(book.kind)
             InteractionOverlay(interaction, Modifier.fillMaxSize())
         }

@@ -110,6 +110,10 @@ pub enum Setup {
     SecondPageMissesOnce,
     /// The list shifted between two pages: the second repeats chapter 2.
     SecondPageRepeats,
+    /// The second page holds only chapter 2 again, and the server has a third.
+    SecondPageIsOld,
+    /// As [`Setup::SecondPageIsOld`], and the server names that page again as the next one.
+    SecondPageLoops,
 }
 
 /// As [`rig`], with the server behaving as `setup` says.
@@ -360,6 +364,15 @@ pub async fn serve(api: &HttpMock, route: &str, answer: ResponseTemplate) {
     .await;
 }
 
+/// Answers `second` with chapter 2 again and `next` as the cursor, and `Mw==` with chapter 3.
+async fn serve_old_page(api: &HttpMock, second: MockBuilder, next: &str) {
+    let old = page_body(&[item(2, "ready")], Some(next));
+    mount(api, second.respond_with(answer(&old))).await;
+    let last = page_body(&[item(3, "ready")], None);
+    let third = chapters_of("ASC").and(query_param("cursor", "Mw=="));
+    mount(api, third.respond_with(answer(&last))).await;
+}
+
 async fn serve_chapters(api: &HttpMock, setup: Setup) {
     let cursor = || {
         let route = format!("/books/{AKIRA}/chapters");
@@ -376,6 +389,8 @@ async fn serve_chapters(api: &HttpMock, setup: Setup) {
             let repeated = page_body(&[item(2, "ready"), item(3, "ready")], None);
             mount(api, cursor().respond_with(answer(&repeated))).await;
         }
+        Setup::SecondPageIsOld => serve_old_page(api, cursor(), "Mw==").await,
+        Setup::SecondPageLoops => serve_old_page(api, cursor(), "Mg==").await,
         Setup::Plain | Setup::Processing | Setup::FirstProcessing => (),
     }
     let processing = match setup {

@@ -1,5 +1,7 @@
 package com.gatuno.features.browse
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
@@ -14,6 +16,11 @@ import com.gatuno.core.ffi.AuthState
 import com.gatuno.core.ffi.BookToDownload
 import com.gatuno.core.ffi.BrowseLayoutMode
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.ImageResource
+import com.gatuno.designsystem.book.CoverTransitionLayout
+import com.gatuno.designsystem.book.CoverTransitionPage
+import com.gatuno.designsystem.book.CoverTransitions
+import com.gatuno.designsystem.book.LocalCoverTransitions
 import com.gatuno.testing.fakes.ANA
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -90,5 +97,37 @@ class BooksQuickActionsTest {
         fixture.bookActions.user = AuthState.SignedOut
         rule.waitForIdle()
         rule.onNode(sheet).assertDoesNotExist()
+    }
+
+    private var transitions: CoverTransitions? = null
+
+    /** Shows the screen as the shell does, where the covers of its cards can move. */
+    private fun showWithCovers(show: ((@Composable () -> Unit) -> Unit) -> Unit) =
+        show { content ->
+            rule.setContent {
+                CoverTransitionLayout {
+                    AnimatedVisibility(visible = true) {
+                        CoverTransitionPage("page", this) {
+                            transitions = LocalCoverTransitions.current
+                            content()
+                        }
+                    }
+                }
+            }
+        }
+
+    @Test
+    fun `a tap on a card and Open in its sheet give the details its cover`() {
+        val fixture = BrowseFixture()
+        showWithCovers { fixture.show(rule, setContent = it) }
+
+        rule.onNode(hasContentDescription("Book 1, " + text(DesignR.string.book_type_manga))).performClick()
+        press(2)
+        choose(DesignR.string.book_actions_open)
+
+        listOf(1, 2).forEach {
+            val cover = ImageResource.Cover(bookId(it), "https://example.com/covers/$it.png")
+            assertEquals(cover, transitions?.coverOf(bookId(it)))
+        }
     }
 }

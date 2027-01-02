@@ -8,7 +8,9 @@ use gatuno_store::rusqlite::{self, OptionalExtension, Row, named_params};
 use super::filter::{clause, ordering};
 use super::owner::Shelf;
 use super::wire::{cover_of, cover_text};
-use crate::domain::{Book, BookPage, BookType, ListQuery, Named, Relations, Timestamp};
+use crate::domain::{
+    Book, BookPage, BookType, CoverMetadata, ListQuery, Named, Relations, Timestamp,
+};
 
 const UPSERT: &str = "INSERT INTO content_books (owner, id, title, description, cover, cover_metadata, \
      type, publication, total_chapters, created_at, updated_at, cached_at, last_accessed_at, \
@@ -17,7 +19,11 @@ const UPSERT: &str = "INSERT INTO content_books (owner, id, title, description, 
      :total_chapters, :created_at, :updated_at, unixepoch(), unixepoch(), :title_folded) \
      ON CONFLICT (owner, id) DO UPDATE SET title = excluded.title, description = excluded.description, \
      title_folded = excluded.title_folded, \
-     cover = excluded.cover, cover_metadata = excluded.cover_metadata, type = excluded.type, \
+     cover = CASE WHEN :keep_cover AND excluded.cover IS NOT NULL AND content_books.cover <> '' \
+         THEN content_books.cover ELSE excluded.cover END, \
+     cover_metadata = CASE WHEN :keep_cover AND excluded.cover IS NOT NULL \
+         AND content_books.cover <> '' \
+         THEN content_books.cover_metadata ELSE excluded.cover_metadata END, type = excluded.type, \
      publication = excluded.publication, total_chapters = excluded.total_chapters, \
      created_at = excluded.created_at, updated_at = excluded.updated_at, \
      cached_at = excluded.cached_at, last_accessed_at = excluded.last_accessed_at";
@@ -25,8 +31,19 @@ const UPSERT: &str = "INSERT INTO content_books (owner, id, title, description, 
 const COLUMNS: &str = "id, title, description, cover, cover_metadata, type, publication, \
      total_chapters, created_at, updated_at, relations_known";
 
-/// Writes `book`. Its relations replace the stored ones only when it has them.
-pub(super) fn write(shelf: Shelf<'_>, book: &Book) -> rusqlite::Result<()> {
+/// Which request a book came from, which says what its cover is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Answer {
+    /// A list: the cover is the file to store.
+    List,
+    /// The details: the cover is the original. It is stored only for a book that has none, and
+    /// the next list replaces it. No cover at all still removes the stored one.
+    Details,
+}
+
+/// Writes `book`. Its relations replace the stored ones only when it has them, and its cover as
+/// `answer` says.
+pub(super) fn write(shelf: Shelf<'_>, (book, answer): (&Book, Answer)) -> rusqlite::Result<()> {
     let cover = book.cover_metadata.as_ref().and_then(cover_text);
     let values = named_params! {
         ":owner": shelf.owner,
@@ -36,6 +53,7 @@ pub(super) fn write(shelf: Shelf<'_>, book: &Book) -> rusqlite::Result<()> {
         ":description": book.description,
         ":cover": book.cover,
         ":cover_metadata": cover,
+        ":keep_cover": answer == Answer::Details,
         ":type": book.book_type.map(BookType::name),
         ":publication": book.publication,
         ":total_chapters": book.total_chapters,
@@ -161,6 +179,22 @@ fn read_row(row: &Row<'_>) -> rusqlite::Result<Option<(Book, bool)>> {
         relations: None,
     };
     Ok(Some((book, known != 0)))
+}
+
+/// The address of the stored cover and what is known of the file. `None` when the book has none.
+pub(super) fn cover(
+    shelf: Shelf<'_>,
+    book: &BookId,
+) -> rusqlite::Result<Option<(String, Option<CoverMetadata>)>> {
+    let sql = "SELECT cover, cover_metadata FROM content_books \
+               WHERE owner = ?1 AND id = ?2 AND cover <> ''";
+    let found = shelf
+        .connection
+        .query_row(sql, [shelf.owner, book.as_str()], |row| {
+            Ok((row.get(0)?, row.get::<_, Option<String>>(1)?))
+        })
+        .optional()?;
+    Ok(found.map(|(url, text)| (url, text.as_deref().and_then(cover_of))))
 }
 
 /// A book with its relations, when they are known. Marking it as read is the caller's.
