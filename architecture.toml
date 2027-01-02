@@ -114,12 +114,6 @@ tier = "feature"
 edges = []
 
 [[crate]]
-package = "gatuno-certificates"
-dir = "crates/features/certificates"
-tier = "feature"
-edges = []
-
-[[crate]]
 package = "gatuno-home"
 dir = "crates/features/home"
 tier = "feature"

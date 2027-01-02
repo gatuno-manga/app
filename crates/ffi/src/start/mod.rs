@@ -24,9 +24,9 @@ use crate::gate::Gate;
 use crate::init_error::InitError;
 use crate::refresh_port::LateRefreshPort;
 use crate::{
-    account, app, app_lock, authentication, book_details, book_requests, browse, certificates,
-    content, core, device, downloads, home, http, images, library, logging, preferences, profile,
-    progress, reader, realtime, session, settings, store,
+    account, app, app_lock, authentication, book_details, book_requests, browse, content, core,
+    device, downloads, home, http, images, library, logging, preferences, profile, progress,
+    reader, realtime, session, settings, store,
 };
 
 pub use feature::{Feature, Over};
@@ -91,7 +91,7 @@ fn migration_sets() -> Vec<MigrationSet> {
 
 /// What each feature says of its tables, in its own file. The store sorts the sets by tier and
 /// name, so this order does not matter.
-fn feature_sets() -> [Option<MigrationSet>; 11] {
+fn feature_sets() -> [Option<MigrationSet>; 10] {
     [
         authentication::Authentication::migrations(),
         profile::Profile::migrations(),
@@ -103,7 +103,6 @@ fn feature_sets() -> [Option<MigrationSet>; 11] {
         book_details::BookDetails::migrations(),
         reader::Reader::migrations(),
         book_requests::BookRequests::migrations(),
-        certificates::Certificates::migrations(),
     ]
 }
 
@@ -172,7 +171,6 @@ tier! {
         book_details: book_details::BookDetails,
         reader: reader::Reader,
         book_requests: book_requests::BookRequests,
-        certificates: certificates::Certificates,
     }
 }
 
@@ -606,7 +604,6 @@ fn features(each: &Order<'_>, over: &Over<'_>) -> Features {
         book_details: each.feature("book_details", over),
         reader: each.feature("reader", over),
         book_requests: each.feature("book_requests", over),
-        certificates: each.feature("certificates", over),
     }
 }
 

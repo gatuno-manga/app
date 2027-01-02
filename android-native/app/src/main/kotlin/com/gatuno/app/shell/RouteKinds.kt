@@ -12,7 +12,6 @@ import com.gatuno.featureapi.route.AppLockRoute
 import com.gatuno.featureapi.route.AppearanceRoute
 import com.gatuno.featureapi.route.BookDetailsRoute
 import com.gatuno.featureapi.route.BrowseRoute
-import com.gatuno.featureapi.route.CertificatesRoute
 import com.gatuno.featureapi.route.DownloadRulesRoute
 import com.gatuno.featureapi.route.FailureRoute
 import com.gatuno.featureapi.route.HomeRoute
@@ -118,7 +117,6 @@ internal val RouteKinds: List<RouteKind> =
         kind<AppLockRoute>(),
         kind<MfaSettingsRoute>(),
         kind<ProfileRoute>(),
-        kind<CertificatesRoute>(),
         kind<AboutRoute>(),
         kind<RequestsListRoute>(),
         kind<RequestFormRoute>(),

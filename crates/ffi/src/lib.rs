@@ -21,7 +21,6 @@ mod authentication;
 mod book_details;
 mod book_requests;
 mod browse;
-mod certificates;
 mod constructor_guard;
 mod content;
 mod core;

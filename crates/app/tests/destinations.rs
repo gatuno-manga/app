@@ -105,10 +105,6 @@ fn settings_and_requests() -> Vec<Marks> {
         detail(Destination::AppLock, Guard::Open),
         detail(Destination::MfaSettings, Guard::SignedInOnly),
         detail(Destination::Profile, Guard::SignedInOnly),
-        Marks {
-            can_be_shown: Mark::Absent,
-            ..detail(Destination::Certificates, Guard::Open)
-        },
         detail(Destination::About, Guard::Open),
         row(
             Destination::RequestsList,
@@ -159,9 +155,9 @@ fn every_destination_has_its_marks() {
 }
 
 #[test]
-fn only_certificates_cannot_be_shown() {
+fn every_destination_can_be_shown() {
     let hidden = destinations_where(|marks| marks.can_be_shown == Mark::Absent);
-    assert_eq!(hidden, [Destination::Certificates]);
+    assert_eq!(hidden, []);
 }
 
 #[test]
@@ -176,7 +172,6 @@ fn the_settings_pages_are_marked_as_details_of_the_hub() {
             Destination::AppLock,
             Destination::MfaSettings,
             Destination::Profile,
-            Destination::Certificates,
             Destination::About,
         ]
     );

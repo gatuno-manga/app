@@ -86,7 +86,7 @@ product = "PRODUCT.md"
 
 [design.surfaces]
 dir = ".impeccable/surfaces"
-required = ["app-lock", "authentication", "book-details", "book-requests", "browse", "certificates", "home", "library", "profile", "reader", "settings", "shell", "welcome"]
+required = ["app-lock", "authentication", "book-details", "book-requests", "browse", "home", "library", "profile", "reader", "settings", "shell", "welcome"]
 sections = ["Route", "Figma frames", "Tokens used", "Gaps"]
 
 [design.groups.readerThemes]

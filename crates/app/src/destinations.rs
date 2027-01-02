@@ -109,7 +109,6 @@ impl ReturnTarget {
             | Destination::Reading
             | Destination::DownloadRules
             | Destination::AppLock
-            | Destination::Certificates
             | Destination::About
             | Destination::Welcome
             | Destination::Failure => None,
@@ -170,8 +169,6 @@ pub enum Destination {
     MfaSettings,
     /// The profile, a detail of the settings hub.
     Profile,
-    /// The certificates page, a detail of the settings hub.
-    Certificates,
     /// The about page with the log export (`SET-C14`), a detail of the settings hub.
     About,
     /// The requests list.
@@ -240,7 +237,6 @@ impl Destination {
             | Self::About
             | Self::MfaSettings
             | Self::Profile
-            | Self::Certificates
             | Self::RequestsList
             | Self::RequestForm => Mounting::PushedInTab,
             Self::Reader { .. }
@@ -277,7 +273,6 @@ impl Destination {
             | Self::DownloadRules
             | Self::AppLock
             | Self::About
-            | Self::Certificates
             | Self::Welcome
             | Self::Failure => Guard::Open,
         }
@@ -293,8 +288,7 @@ impl Destination {
             | Self::AppLock
             | Self::About
             | Self::MfaSettings
-            | Self::Profile
-            | Self::Certificates => true,
+            | Self::Profile => true,
             Self::Home
             | Self::Library
             | Self::Browse { .. }
@@ -312,12 +306,10 @@ impl Destination {
     }
 
     /// Whether the app has a screen for this destination; `open` answers the error destination
-    /// when not (#551). The certificates screen is not built: the task that builds it marks it
-    /// "yes" when #434 keeps the feature.
+    /// when not (#551). Every destination has one today; a new one without a screen answers "no".
     #[must_use]
     pub const fn can_be_shown(&self) -> bool {
         match self {
-            Self::Certificates => false,
             Self::Home
             | Self::Library
             | Self::Browse { .. }

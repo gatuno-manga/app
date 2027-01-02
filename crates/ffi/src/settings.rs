@@ -12,8 +12,7 @@
 //!
 //! - `card` is the profile card; it opens the profile, or sign-in for a guest (`SET-C9`);
 //! - `entries` are the rows that open a page and show now, in the order of the list. The groups,
-//!   the texts and the destination of each are Kotlin's. The certificates page has no entry
-//!   until #434 decides whether it stays (`SET-C13`);
+//!   the texts and the destination of each are Kotlin's;
 //! - `server_host` is the description of the server row;
 //! - the sensitive-content switch is a row that is always there, so it is no entry.
 //!

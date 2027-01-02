@@ -7,7 +7,6 @@ import com.gatuno.core.ffi.Authentication
 import com.gatuno.core.ffi.BookDetails
 import com.gatuno.core.ffi.BookRequests
 import com.gatuno.core.ffi.Browse
-import com.gatuno.core.ffi.Certificates
 import com.gatuno.core.ffi.Content
 import com.gatuno.core.ffi.CoreInfo
 import com.gatuno.core.ffi.Device
@@ -64,9 +63,6 @@ open class FakeBookRequests : BookRequests(NoHandle)
 
 /** A [Browse] with no Rust object behind it. */
 open class FakeBrowse : Browse(NoHandle)
-
-/** A [Certificates] with no Rust object behind it. */
-open class FakeCertificates : Certificates(NoHandle)
 
 /** A [Content] with no Rust object behind it. */
 open class FakeContent : Content(NoHandle)
