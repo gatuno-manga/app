@@ -123,7 +123,7 @@ pub use domain::{Availability, Damage, Downloaded, DownloadedFile, Opened, Store
 pub use domain::{
     BATCH, Baseline, CutShort, Decision, Known, Ledger, Listed, Listing, ListingError, Listings,
     Readiness, Recorded, Setting, Signal, SignalWatch, Signals, Since, Standing, Standings,
-    Tracked, Wanted, cut_short, decide,
+    Tracked, Wanted, cut_short, decide, of_language,
 };
 pub use domain::{Bearer, Kinds, Policy, PolicyWatch, Terms, Verdict};
 pub use domain::{BookHolding, by_book, fitting};

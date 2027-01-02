@@ -17,23 +17,28 @@
               "data": [
                 {
                   "id": "01991111-0000-7000-8000-000000000001",
-                  "scrapingStatus": "READY"
+                  "scrapingStatus": "READY",
+                  "languageCode": "pt-BR"
                 },
                 {
                   "id": "01991111-0000-7000-8000-000000000002",
-                  "scrapingStatus": "READY"
+                  "scrapingStatus": "READY",
+                  "languageCode": "pt-BR"
                 },
                 {
                   "id": "01991111-0000-7000-8000-000000000003",
-                  "scrapingStatus": "READY"
+                  "scrapingStatus": "READY",
+                  "languageCode": "pt-BR"
                 },
                 {
                   "id": "01991111-0000-7000-8000-000000000004",
-                  "scrapingStatus": "READY"
+                  "scrapingStatus": "READY",
+                  "languageCode": "pt-BR"
                 },
                 {
                   "id": "01991111-0000-7000-8000-000000000005",
-                  "scrapingStatus": "PROCESS"
+                  "scrapingStatus": "PROCESS",
+                  "languageCode": "pt-BR"
                 }
               ]
             }

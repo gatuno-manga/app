@@ -48,6 +48,7 @@ internal fun DownloadSummary(
     onOpen: () -> Unit,
     onAction: (BookDetailsAction) -> Unit,
     modifier: Modifier = Modifier,
+    language: String? = null,
 ) {
     Column(
         modifier = modifier.fillMaxWidth().card(onOpen).padding(GatunoSpacing.lg),
@@ -60,7 +61,7 @@ internal fun DownloadSummary(
             verticalArrangement = Arrangement.spacedBy(GatunoSpacing.sm),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Counts(strip, Modifier.weight(1f).widthIn(min = CountsRoom))
+            Counts(strip, language, Modifier.weight(1f).widthIn(min = CountsRoom))
             strip.action?.let { action ->
                 AppOutlinedButton(ButtonLabel(action.stripText(strip.phase)), { onAction(action) })
             }
@@ -87,16 +88,12 @@ private fun Modifier.card(onOpen: () -> Unit): Modifier {
 @Composable
 private fun Counts(
     strip: BookDetailsStrip,
+    language: String?,
     modifier: Modifier = Modifier,
 ) {
     val done = strip.downloaded.toInt()
     val total = strip.total?.toInt()
-    val title =
-        if (total == null) {
-            pluralStringResource(R.plurals.book_details_books_downloads_summary, done, done)
-        } else {
-            pluralStringResource(R.plurals.book_details_books_downloads_summary_of_total, total, total, done)
-        }
+    val title = countsTitle(done, total, language)
     val size = sizeText(strip.sizeBytes)
     val stopped = strip.phase.stopped()
     Column(modifier) {
@@ -110,6 +107,30 @@ private fun Counts(
         )
     }
 }
+
+/** What is on the device, of the one language listed when there is one. */
+@Composable
+private fun countsTitle(
+    done: Int,
+    total: Int?,
+    language: String?,
+): String =
+    when {
+        total == null && language == null ->
+            pluralStringResource(R.plurals.book_details_books_downloads_summary, done, done)
+        total == null ->
+            pluralStringResource(R.plurals.book_details_books_downloads_summary_in, done, done, language.orEmpty())
+        language == null ->
+            pluralStringResource(R.plurals.book_details_books_downloads_summary_of_total, total, total, done)
+        else ->
+            pluralStringResource(
+                R.plurals.book_details_books_downloads_summary_of_total_in,
+                total,
+                total,
+                done,
+                language,
+            )
+    }
 
 @Composable
 private fun BookDetailsPhase.stopped(): String? =

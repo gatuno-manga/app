@@ -71,6 +71,17 @@ impl Learned {
             .extend(follow.map(|each| (chapter.chapter_id.clone(), each)));
     }
 
+    /// Which chapter is the first, as far as it was learned.
+    #[must_use]
+    pub const fn first(&self) -> &First {
+        &self.first
+    }
+
+    /// Forgets which chapter is the first, which is of the languages listed (#1044).
+    pub fn forget_first(&mut self) {
+        self.first = First::Unknown;
+    }
+
     /// Forgets what may have changed since, for a user who asks again: which chapter follows,
     /// that the book is empty and that a chapter is not ready.
     pub fn refresh(&mut self) {
@@ -157,6 +168,8 @@ pub enum Ask {
     First,
     /// A chapter on its own: its status and its neighbours.
     Chapter(ChapterId),
+    /// The languages of these chapters, which are read and this device does not know (#1044).
+    Languages(Vec<ChapterId>),
 }
 
 /// The action, and what would settle it.

@@ -39,6 +39,13 @@ import com.gatuno.features.bookdetails.components.molecules.QUIET_ALPHA
 
 private val RowIcon = 24.dp
 
+/** The one language listed, which the options are of: as a sentence names it, and its chapters. */
+@Immutable
+internal data class OptionsLanguage(
+    val name: String,
+    val chapters: Int?,
+)
+
 /** What the options of the book ask for. [close] is called when the sheet was left. */
 @Immutable
 internal class BookOptionsChoices(
@@ -57,6 +64,7 @@ internal fun BookOptionsSheet(
     downloads: BookDetailsDownloads,
     choices: BookOptionsChoices,
     modifier: Modifier = Modifier,
+    language: OptionsLanguage? = null,
 ) {
     val name = stringResource(R.string.book_details_books_options_title)
     AppBottomSheet(name, choices.close, modifier) { close ->
@@ -68,8 +76,10 @@ internal fun BookOptionsSheet(
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = GatunoSpacing.lg)) {
             Head(name, title)
-            DownloadAllRow(downloads.downloadAll) { choose { choices.onBook(BookDetailsAction.DOWNLOAD) } }
-            AutomaticRow(downloads.automatic, choices.automatic)
+            DownloadAllRow(downloads.downloadAll, language) {
+                choose { choices.onBook(BookDetailsAction.DOWNLOAD) }
+            }
+            AutomaticRow(downloads.automatic, language, choices.automatic)
             downloads.removal?.let { removal ->
                 DeleteAllRow(removal) { choose { choices.onBook(BookDetailsAction.DELETE) } }
             }
@@ -103,33 +113,53 @@ private fun Head(
 @Composable
 private fun DownloadAllRow(
     state: BookDetailsDownloadAll,
+    language: OptionsLanguage?,
     onClick: () -> Unit,
 ) {
-    val note =
-        when (state) {
-            BookDetailsDownloadAll.NEEDS_SERVER -> R.string.book_details_books_download_all_offline
-            BookDetailsDownloadAll.AVAILABLE, BookDetailsDownloadAll.LISTING ->
-                R.string.book_details_books_download_all_subtitle
+    val label =
+        if (language == null) {
+            stringResource(R.string.book_details_books_download_all)
+        } else {
+            stringResource(R.string.book_details_books_download_all_in, language.name)
         }
     BookActionRow(
-        label = ButtonLabel(stringResource(R.string.book_details_books_download_all), DownloadIcons.Download),
+        label = ButtonLabel(label, DownloadIcons.Download),
         onClick = onClick,
-        note = ActionNote(stringResource(note), isAvailable = state == BookDetailsDownloadAll.AVAILABLE),
+        note = ActionNote(downloadAllNote(state, language), isAvailable = state == BookDetailsDownloadAll.AVAILABLE),
     )
+}
+
+@Composable
+private fun downloadAllNote(
+    state: BookDetailsDownloadAll,
+    language: OptionsLanguage?,
+): String {
+    val chapters = language?.chapters
+    return when {
+        state == BookDetailsDownloadAll.NEEDS_SERVER ->
+            stringResource(R.string.book_details_books_download_all_offline)
+        language == null -> stringResource(R.string.book_details_books_download_all_subtitle)
+        chapters == null -> stringResource(R.string.book_details_books_download_all_in_subtitle_uncounted)
+        else -> pluralStringResource(R.plurals.book_details_books_download_all_in_subtitle, chapters, chapters)
+    }
 }
 
 @Composable
 private fun AutomaticRow(
     setting: AutomaticDownload,
+    language: OptionsLanguage?,
     onChange: (AutomaticDownload) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val note =
+        if (language == null) {
+            stringResource(R.string.book_details_books_auto_download_subtitle)
+        } else {
+            stringResource(R.string.book_details_books_auto_download_in_subtitle, language.name)
+        }
     AppSwitchRow(
         text =
-            ListItemText(
-                stringResource(R.string.book_details_books_auto_download),
-                stringResource(R.string.book_details_books_auto_download_subtitle),
-            ),
+            ListItemText(stringResource(R.string.book_details_books_auto_download), note),
         checked = setting == AutomaticDownload.ENABLED,
         onChange = { onChange(if (it) AutomaticDownload.ENABLED else AutomaticDownload.DISABLED) },
         modifier = modifier.padding(horizontal = GatunoSpacing.x2l),

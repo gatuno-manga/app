@@ -215,6 +215,7 @@ fn the_sensitive_content_crosses_apart_from_the_tags_and_not_known_is_not_none()
         book_type: None,
         publication_year: None,
         original_language: Some("zh-Hant".to_owned()),
+        per_language: Vec::new(),
         chapter_count: None,
     };
     for known in [None, Some(Vec::new()), Some(vec!["Gore".to_owned()])] {

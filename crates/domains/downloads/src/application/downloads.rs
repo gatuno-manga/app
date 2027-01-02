@@ -16,7 +16,7 @@ use crate::application::watch::{Reader, Watch};
 use crate::domain::{
     Catalog, CatalogPage, Change, DownloadError, Event, FileName, FileRecord, Files, Finished,
     Holder, Listed, Owner, Readiness, Record, Records, Request, Selection, Snapshot, Source, State,
-    StoreFailure, Summary, Totals, Work, apart, event, folder_of, request,
+    StoreFailure, Summary, Totals, Work, apart, event, folder_of, of_language, request,
 };
 
 /// The one pin key every download carried before the pins were per owner (#766): a release of it
@@ -248,6 +248,23 @@ impl Downloads {
             (Selection::Chapters(chapters), _) => Ok(chapters.clone()),
             (Selection::Book(book), Request::Download) => Ok(ready(self.listed(book).await?)),
             (Selection::Book(book), _) => self.recorded(book),
+            (one, _) => self.in_one(asked, one.one_language()).await,
+        }
+    }
+
+    /// What `asked` is about of `language` of `book`: for a download the ready chapters the
+    /// server lists, else those that have a record.
+    async fn in_one(
+        &self,
+        asked: Request,
+        named: Option<(&BookId, &str)>,
+    ) -> Result<Vec<ChapterId>, DownloadError> {
+        // The other selections are taken above.
+        let (book, language) = named.ok_or(DownloadError::UnknownChapter)?;
+        let wanted = |listed| ready(of_language(listed, Some(language)));
+        match asked {
+            Request::Download => self.listed(book).await.map(wanted),
+            _ => self.recorded_in(book, language),
         }
     }
 
@@ -258,6 +275,15 @@ impl Downloads {
             _ => self.touched(),
         }
         Ok(change)
+    }
+
+    /// Whether the language of `chapter` was paused since `intent` was noted (#1044).
+    fn is_held_back(&self, intent: &Intent, chapter: &ChapterId) -> Result<bool, DownloadError> {
+        let paused = intent.paused_languages();
+        // Nothing is looked up for an intent that no pause of a language reached.
+        let found = (!paused.is_empty()).then(|| self.ports.catalog.language_of(chapter));
+        let language = found.transpose()?.flatten();
+        Ok(language.is_some_and(|each| paused.contains(&each)))
     }
 
     /// Applies the request to one chapter and tells no watcher.
@@ -272,7 +298,8 @@ impl Downloads {
         let current = self.seen.get_of(asking.owner, chapter)?;
         // Under the lock of the writers: after a delete or a pause marked it, nothing is written.
         let state = current.as_ref().map(|record| record.state);
-        let wanted = asking.intent.wants(chapter).then_some(asking.asked);
+        let held_back = self.is_held_back(asking.intent, chapter)?;
+        let wanted = (asking.intent.wants(chapter) && !held_back).then_some(asking.asked);
         let change = wanted.map_or(Change::Keep, |asked| request(state, asked));
         match change {
             Change::Set(state) => self.set(
@@ -706,6 +733,10 @@ fn queue_one(
     let current = downloads.ports.records.get_of(asking.owner, chapter)?;
     let state = current.as_ref().map(|record| record.state);
     // Under the lock of the writers, as in `change_one`.
+    // Left as one of a paused book is: new, so that a later check queues it.
+    if downloads.is_held_back(asking.intent, chapter)? {
+        return Ok(Made::Left);
+    }
     match (asking.intent.wish(chapter), request(state, asking.asked)) {
         (Wish::Stopped, _) => Ok(Made::Left),
         (Wish::Wanted, Change::Set(next)) => {

@@ -224,6 +224,19 @@ pub trait Catalog: Send + Sync + fmt::Debug {
     /// [`StoreFailure`] when the cache could not answer.
     fn book_of(&self, chapter: &ChapterId) -> Result<Option<BookId>, StoreFailure>;
 
+    /// The one language the user of the session chose to see of a book (#1044); none is every
+    /// language.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the cache could not answer.
+    fn chosen_language(&self, book: &BookId) -> Result<Option<String>, StoreFailure>;
+
+    /// The language of a chapter this device has seen, from the cache.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the cache could not answer.
+    fn language_of(&self, chapter: &ChapterId) -> Result<Option<String>, StoreFailure>;
+
     /// Whether this device has the book in its cache: a book the check of new chapters queues for
     /// must still be there when the record is written.
     ///

@@ -31,7 +31,7 @@ MADE = "0199dddd-0000-7000-8000-0000000000{:02}".format
 EMAIL, PASSWORD = "ana@example.com", "MyP@ssw0rd"
 LISTING = (
     "query NewChapters($filter: BookFilterInput) { books(filter: $filter) "
-    "{ data { id chapters { data { id scrapingStatus } } } } }"
+    "{ data { id chapters { data { id scrapingStatus languageCode } } } } }"
 )
 HEADERS = ("content-type", "retry-after", "retry-after-short", "retry-after-medium", "retry-after-long")
 

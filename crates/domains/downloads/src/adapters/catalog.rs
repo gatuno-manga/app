@@ -51,6 +51,7 @@ fn entry(chapter: Chapter) -> Listed {
             Some(ScrapingStatus::Processing | ScrapingStatus::Failed) => Readiness::Pending,
         },
         chapter: chapter.chapter_id,
+        language: Some(chapter.language_code),
     }
 }
 
@@ -65,6 +66,15 @@ impl Catalog for ContentCatalog {
     fn book_of(&self, chapter: &ChapterId) -> Result<Option<BookId>, StoreFailure> {
         let found = self.content.chapter(chapter).map_err(|_| StoreFailure)?;
         Ok(found.map(|each| each.book_id))
+    }
+
+    fn chosen_language(&self, book: &BookId) -> Result<Option<String>, StoreFailure> {
+        self.content.chosen_language(book).map_err(|_| StoreFailure)
+    }
+
+    fn language_of(&self, chapter: &ChapterId) -> Result<Option<String>, StoreFailure> {
+        let found = self.content.chapter(chapter).map_err(|_| StoreFailure)?;
+        Ok(found.map(|each| each.language_code))
     }
 
     fn knows_book(&self, book: &BookId) -> Result<bool, StoreFailure> {

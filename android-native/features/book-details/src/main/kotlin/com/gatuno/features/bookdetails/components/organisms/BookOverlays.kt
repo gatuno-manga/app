@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
@@ -19,7 +20,9 @@ import com.gatuno.features.bookdetails.BookDetailsActions
 import com.gatuno.features.bookdetails.BookDetailsCommand
 import com.gatuno.features.bookdetails.BookOverlay
 import com.gatuno.features.bookdetails.DownloadsShown
+import com.gatuno.features.bookdetails.LanguageChoices
 import com.gatuno.features.bookdetails.R
+import com.gatuno.features.bookdetails.listedLanguage
 
 /**
  * The options of the book, and the question before a delete. They have windows of their own, over
@@ -40,8 +43,9 @@ internal fun BookOverlays(
     when (overlay) {
         BookOverlay.Options -> {
             LaunchedEffect(book.notice) { if (book.notice != null) close() }
-            BookOptionsSheet(details.book.title, book, choicesOf(actions))
+            BookOptionsSheet(details.book.title, book, choicesOf(actions), language = optionsLanguage(details))
         }
+        BookOverlay.Language -> LanguageOverlay(details, actions, close)
         BookOverlay.DeleteAll ->
             Question(book.removal, R.string.book_details_books_delete_all_title, close) {
                 actions.send(BookDetailsCommand.OnBook(BookDetailsAction.DELETE))
@@ -54,6 +58,24 @@ internal fun BookOverlays(
             }
         }
     }
+}
+
+@Composable
+private fun LanguageOverlay(
+    details: BookDetailsContent,
+    actions: BookDetailsActions,
+    onClose: () -> Unit,
+) = LanguageSheet(
+    choices = LanguageChoices(details.languages, details.language),
+    onChoose = { actions.send(BookDetailsCommand.SetLanguage(it)) },
+    onClose = onClose,
+)
+
+@Composable
+private fun optionsLanguage(details: BookDetailsContent): OptionsLanguage? {
+    val name = details.listedLanguage(LocalConfiguration.current.locales[0]) ?: return null
+    val chapters = details.languages.firstOrNull { it.code == details.language }?.chapters
+    return OptionsLanguage(name, chapters?.toInt())
 }
 
 private fun choicesOf(actions: BookDetailsActions) =

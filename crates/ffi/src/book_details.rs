@@ -251,6 +251,34 @@ impl BookDetailsScreen {
         Ok(())
     }
 
+    /// Lists the chapters of `language` alone, or of every one with none, and keeps the choice
+    /// for the book and the user on this device.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn set_language(&self, language: Option<String>) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.set_language(language);
+        Ok(())
+    }
+
+    /// Picks every chapter that can be picked of the number of `chapter_id`, or none of them
+    /// when all are picked.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an exported method takes its arguments by value"
+    )]
+    pub fn toggle_group(&self, chapter_id: ChapterId) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.toggle_group(&chapter_id);
+        Ok(())
+    }
+
     /// Picks every chapter loaded now.
     ///
     /// # Errors
@@ -970,6 +998,79 @@ pub struct BookDetailsChapter {
     pub tap: Option<BookDetailsTap>,
     /// Where it stands in the selection.
     pub pick: BookDetailsPick,
+    /// Where it stands among the chapters of its number.
+    pub group: BookDetailsGroup,
+}
+
+/// Where a group stands in the selection: the box of its heading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum BookDetailsGroupPick {
+    /// No chapter of it can be picked.
+    Unavailable,
+    /// None is picked.
+    Unpicked,
+    /// Some are.
+    Mixed,
+    /// All are.
+    Picked,
+}
+
+impl From<model::GroupPick> for BookDetailsGroupPick {
+    fn from(pick: model::GroupPick) -> Self {
+        match pick {
+            model::GroupPick::Unavailable => Self::Unavailable,
+            model::GroupPick::Unpicked => Self::Unpicked,
+            model::GroupPick::Mixed => Self::Mixed,
+            model::GroupPick::Picked => Self::Picked,
+        }
+    }
+}
+
+/// Where a row stands among the chapters of its number, which follow each other in the list.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum BookDetailsGroup {
+    /// The number is in one language.
+    Single,
+    /// The first row of a group, which the heading goes over.
+    Head {
+        /// The languages of the group.
+        languages: Vec<String>,
+        /// The box of the heading.
+        pick: BookDetailsGroupPick,
+    },
+    /// One more row of the group.
+    Member,
+}
+
+impl From<&model::Group> for BookDetailsGroup {
+    fn from(group: &model::Group) -> Self {
+        match group {
+            model::Group::Single => Self::Single,
+            model::Group::Head { languages, pick } => Self::Head {
+                languages: languages.clone(),
+                pick: (*pick).into(),
+            },
+            model::Group::Member => Self::Member,
+        }
+    }
+}
+
+/// One language the filter offers.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BookDetailsLanguage {
+    /// The language, as the server names it.
+    pub code: String,
+    /// Its chapters, when the server counts them.
+    pub chapters: Option<u32>,
+}
+
+impl From<&model::LanguageOption> for BookDetailsLanguage {
+    fn from(option: &model::LanguageOption) -> Self {
+        Self {
+            code: option.code.clone(),
+            chapters: option.chapters,
+        }
+    }
 }
 
 impl From<&model::ChapterRow> for BookDetailsChapter {
@@ -986,6 +1087,7 @@ impl From<&model::ChapterRow> for BookDetailsChapter {
             download: row.download.into(),
             tap: row.tap.map(BookDetailsTap::from),
             pick: row.pick.into(),
+            group: (&row.group).into(),
         }
     }
 }
@@ -1090,6 +1192,12 @@ pub struct BookDetailsContent {
     pub book_source: BookDetailsSource,
     /// The order of the chapter list.
     pub order: BookDetailsOrder,
+    /// The languages the filter offers; empty for a book in one language.
+    pub languages: Vec<BookDetailsLanguage>,
+    /// The one language listed; none is every language.
+    pub language: Option<String>,
+    /// The language `read` counts, to be named beside it; none when it is not named.
+    pub read_language: Option<String>,
     /// The chapters loaded, in that order.
     pub chapters: Vec<BookDetailsChapter>,
     /// Where the chapters came from; none until a page arrived.
@@ -1112,6 +1220,13 @@ impl From<&model::Details> for BookDetailsContent {
             book: (&details.book).into(),
             book_source: details.book_source.into(),
             order: details.order.into(),
+            languages: details
+                .languages
+                .iter()
+                .map(BookDetailsLanguage::from)
+                .collect(),
+            language: details.language.clone(),
+            read_language: details.read_language.clone(),
             chapters: details
                 .chapters
                 .iter()

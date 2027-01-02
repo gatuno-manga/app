@@ -11,6 +11,7 @@ pub mod bulk;
 pub mod common;
 pub mod desk;
 pub mod fakes;
+pub mod filter;
 pub mod heading;
 pub mod join;
 pub mod languages;

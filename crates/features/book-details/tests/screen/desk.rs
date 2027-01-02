@@ -89,8 +89,19 @@ impl FakeDesk {
         let ready = |number: &u32| Listed {
             chapter: chapter(*number),
             readiness: Readiness::Ready,
+            language: None,
         };
         self.script().list = Ok(numbers.iter().map(ready).collect());
+    }
+
+    /// The server lists these chapters, each in its language.
+    pub fn list_in(&self, chapters: &[(u32, &str)]) {
+        let ready = |(number, language): &(u32, &str)| Listed {
+            chapter: chapter(*number),
+            readiness: Readiness::Ready,
+            language: Some((*language).to_owned()),
+        };
+        self.script().list = Ok(chapters.iter().map(ready).collect());
     }
 
     /// The list of the server fails.
@@ -173,7 +184,7 @@ fn wanted(order: &Order) -> Selection {
             let left = chapters.iter().filter(|each| order.intent.wants(each));
             Selection::Chapters(left.cloned().collect())
         }
-        whole @ Selection::Book(_) => whole.clone(),
+        whole => whole.clone(),
     }
 }
 

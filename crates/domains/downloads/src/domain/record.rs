@@ -117,6 +117,25 @@ pub enum Selection {
     /// Every chapter of the book: for a download, those the server lists, loaded or not
     /// (`DOWN-C3`); for any other request, those that have a record.
     Book(BookId),
+    /// The chapters of one language of a book (#1044), as [`Selection::Book`] chooses them. A
+    /// pause of it also stops what is still being queued of that language.
+    Language {
+        /// The book.
+        book: BookId,
+        /// The language, as the server names it.
+        language: String,
+    },
+}
+
+impl Selection {
+    /// The book and the language of a selection of one language.
+    #[must_use]
+    pub const fn one_language(&self) -> Option<(&BookId, &str)> {
+        match self {
+            Self::Language { book, language } => Some((book, language.as_str())),
+            Self::Chapters(_) | Self::Book(_) => None,
+        }
+    }
 }
 
 /// How many chapters of a book are in each state.

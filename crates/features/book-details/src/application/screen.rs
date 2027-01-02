@@ -10,7 +10,7 @@ use tokio::sync::{Notify, mpsc, watch};
 
 use crate::application::loading::{self, Job};
 use crate::application::shared::{Inner, Ports, Shared, Wanted, locked};
-use crate::application::{acting, joining, resolving};
+use crate::application::{acting, choosing, joining, resolving};
 use crate::domain::{Paging, State};
 
 /// One book details screen. Dropping it closes it.
@@ -36,6 +36,7 @@ impl Screen {
             changed: Notify::new(),
             wanted,
             turn: tokio::sync::Mutex::new(()),
+            choosing: tokio::sync::Mutex::new(()),
         });
         // Held while the tasks start, so none ends the screen before its handle is kept.
         let mut inner = locked(&shared.inner);
@@ -69,6 +70,19 @@ impl Screen {
     /// `order`. It does nothing when the list already has that order.
     pub fn set_order(&self, order: Order) {
         reorder(&self.shared, order);
+    }
+
+    /// Lists the chapters of `language` alone, or of every language (#1044). The choice is kept
+    /// for the book and the user on this device, and the list is fetched again from the start.
+    pub fn set_language(&self, language: Option<String>) {
+        choosing::choose(&self.shared, &mut locked(&self.shared.inner), language);
+        self.shared.changed.notify_one();
+    }
+
+    /// Picks every chapter that can be picked of the number of `chapter`, or none of them when
+    /// all are picked: the box of the heading of a group. Outside the selection it does nothing.
+    pub fn toggle_group(&self, chapter: &ChapterId) {
+        acting::toggle_group(&self.shared, chapter);
     }
 
     /// The Retry command (`BOOK-R3`, `BOOK-G5`): loads the book again after a failure, the page
@@ -176,7 +190,7 @@ impl Drop for Screen {
 // publishes what they changed.
 
 /// Fetches the list again from the start.
-fn restart_list(shared: &Arc<Shared>, inner: &mut Inner, ask: Ask) {
+pub(super) fn restart_list(shared: &Arc<Shared>, inner: &mut Inner, ask: Ask) {
     inner.data.drop_list();
     loading::launch(shared, inner, Job::Page(None, ask));
 }

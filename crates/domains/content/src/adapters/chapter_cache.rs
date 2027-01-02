@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use gatuno_core::{BookId, ChapterId, RequestScope};
 use gatuno_session::Session;
-use gatuno_store::rusqlite;
+use gatuno_store::rusqlite::{self, OptionalExtension};
 use gatuno_store::{Database, Migration};
 
 use super::chapter_rows::{self as rows, Listing, Persist, Several};
@@ -64,6 +64,17 @@ pub(super) const READ_MIGRATION: Migration = Migration {
     version: 6,
     sql: "ALTER TABLE content_chapters ADD COLUMN server_read INTEGER \
           CHECK (server_read IN (0, 1));",
+};
+
+/// Version 11 of the crate's set (#1044): the language each user chose to see of a book. No
+/// foreign key, as the choice is the user's and outlives the cached row of the book.
+pub(super) const LANGUAGE_MIGRATION: Migration = Migration {
+    version: 11,
+    sql: "CREATE TABLE content_book_languages (\
+              owner TEXT NOT NULL, \
+              book_id TEXT NOT NULL, \
+              language_code TEXT NOT NULL, \
+              PRIMARY KEY (owner, book_id));",
 };
 
 /// The cached chapters of the user of the session.
@@ -165,6 +176,22 @@ impl ChapterCache {
         held.ok().flatten().unwrap_or(false)
     }
 
+    /// The language the user of the session chose for `book`; none is every language.
+    pub(super) fn language(&self, book: &BookId) -> Result<Option<String>, CacheError> {
+        let found = self.rows.read(|shelf| chosen(shelf, book));
+        found.map_err(|cause| failed(&cause))
+    }
+
+    /// Keeps the choice of a book's language, while `scope` is the session's; none forgets it.
+    pub(super) fn keep_language(
+        &self,
+        scope: &RequestScope,
+        choice: (&BookId, Option<&str>),
+    ) -> Result<(), CacheError> {
+        let written = self.rows.write(scope, |shelf| keep(shelf, choice));
+        written.map_err(|cause| failed(&cause))
+    }
+
     /// Writes a fetched page of the list of a book, while `scope` is the session's.
     pub(super) fn store_page(
         &self,
@@ -196,6 +223,29 @@ impl ChapterCache {
         let written = self.rows.write(scope, |shelf| value.persist(shelf));
         written.map_err(|cause| failed(&cause))
     }
+}
+
+fn chosen(shelf: Shelf<'_>, book: &BookId) -> rusqlite::Result<Option<String>> {
+    let sql = "SELECT language_code FROM content_book_languages \
+               WHERE owner = ?1 AND book_id = ?2";
+    let key = [shelf.owner, book.as_str()];
+    let found = shelf.connection.query_row(sql, key, |row| row.get(0));
+    found.optional()
+}
+
+fn keep(shelf: Shelf<'_>, (book, language): (&BookId, Option<&str>)) -> rusqlite::Result<()> {
+    let forget = "DELETE FROM content_book_languages WHERE owner = ?1 AND book_id = ?2";
+    shelf
+        .connection
+        .execute(forget, [shelf.owner, book.as_str()])?;
+    let add = "INSERT INTO content_book_languages (owner, book_id, language_code) \
+               VALUES (?1, ?2, ?3)";
+    let chosen = language.map(|code| {
+        shelf
+            .connection
+            .execute(add, [shelf.owner, book.as_str(), code])
+    });
+    chosen.transpose().map(drop)
 }
 
 fn keeping_row(cache: &ChapterCache, scope: &RequestScope, chapter: Chapter) -> Chapter {
@@ -279,5 +329,43 @@ mod tests {
         let now = cache.scope();
         assert_eq!(cache.store_page(&now, &Listing::new(&query, &page)), Ok(()));
         assert_eq!(lists(&database), 1);
+    }
+
+    const CHOICE: Option<&str> = Some("en");
+
+    fn signed_out_cache_with_a_choice() -> (ChapterCache, Arc<Database>, BookId) {
+        let (cache, database) = cache();
+        let book = BookId::new(BOOK).expect("id");
+        let keep = |code| cache.keep_language(&cache.scope(), (&book, code));
+        assert_eq!(keep(CHOICE), Ok(()));
+        assert_eq!(keep(Some("pt-BR")), Ok(()));
+        (cache, database, book)
+    }
+
+    #[test]
+    fn the_choice_of_a_language_is_of_its_book_and_the_last_one_stands() {
+        let (cache, _database, book) = signed_out_cache_with_a_choice();
+        let other = BookId::new("123e4567-e89b-12d3-a456-426614174002").expect("id");
+        assert_eq!(cache.language(&book), Ok(Some("pt-BR".to_owned())));
+        assert_eq!(cache.language(&other), Ok(None));
+        assert_eq!(cache.keep_language(&cache.scope(), (&book, None)), Ok(()));
+        assert_eq!(cache.language(&book), Ok(None));
+    }
+
+    #[test]
+    fn the_choice_of_another_user_is_not_seen() {
+        let (cache, database, book) = signed_out_cache_with_a_choice();
+        let sql = "UPDATE content_book_languages SET owner = 'someone'";
+        database.connection().execute(sql, []).expect("moved");
+        assert_eq!(cache.language(&book), Ok(None));
+    }
+
+    #[test]
+    fn a_choice_of_a_scope_that_moved_on_is_not_kept() {
+        let (cache, _database) = cache();
+        let book = BookId::new(BOOK).expect("id");
+        let stale = RequestScope::new(Generation::new(u64::MAX), None);
+        assert_eq!(cache.keep_language(&stale, (&book, CHOICE)), Ok(()));
+        assert_eq!(cache.language(&book), Ok(None));
     }
 }

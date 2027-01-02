@@ -9,6 +9,8 @@ use gatuno_content::{
 use gatuno_core::{BookId, ChapterId, ErrorCode};
 use gatuno_downloads::{ByteCount, State as DownloadState};
 
+use crate::domain::group::Group;
+use crate::domain::language::LanguageOption;
 use crate::domain::shelf::{Pick, Shelf, Tap};
 
 /// Where a book or a list of chapters came from, so the screen can say it is offline data.
@@ -93,6 +95,8 @@ pub struct BookInfo {
     pub original_language: Option<String>,
     /// The chapter count the server states.
     pub chapter_count: Option<u32>,
+    /// The chapters per language the server states (#1044); empty when it says none.
+    pub per_language: Vec<(String, u32)>,
 }
 
 impl BookInfo {
@@ -116,6 +120,13 @@ impl BookInfo {
             publication_year: book.publication,
             original_language: book.original_language.clone(),
             chapter_count: book.total_chapters,
+            per_language: book
+                .list_progress
+                .chapters_per_language
+                .iter()
+                .flatten()
+                .map(|each| (each.language.clone(), each.count))
+                .collect(),
         }
     }
 }
@@ -203,6 +214,8 @@ pub struct ChapterRow {
     pub tap: Option<Tap>,
     /// Where it stands in the selection.
     pub pick: Pick,
+    /// Where it stands among the chapters of its number.
+    pub group: Group,
 }
 
 /// The primary action of the screen (`BOOK-C13`).
@@ -265,6 +278,12 @@ pub struct Details {
     pub book_source: Source,
     /// The order of the chapter list.
     pub order: Order,
+    /// The languages the filter offers; empty for a book in one language.
+    pub languages: Vec<LanguageOption>,
+    /// The one language the list, the counts and the downloads are of; none is every one.
+    pub language: Option<String>,
+    /// The language "N of M read" counts, to be named beside it; none when it is not named.
+    pub read_language: Option<String>,
     /// The chapters loaded, in `order`.
     pub chapters: Vec<ChapterRow>,
     /// Where the chapters came from; none until a page arrived.

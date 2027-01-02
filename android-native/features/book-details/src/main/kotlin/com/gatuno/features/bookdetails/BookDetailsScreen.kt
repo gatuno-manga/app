@@ -91,7 +91,7 @@ private fun rememberOver(
 }
 
 /** What is over the page: a sheet or the question of a delete. */
-internal enum class BookOverlay { Options, DeleteSelection, DeleteAll }
+internal enum class BookOverlay { Options, DeleteSelection, DeleteAll, Language }
 
 /** [chapter] is the one whose options are open, and [book] what is over the page for the whole book. */
 @Immutable

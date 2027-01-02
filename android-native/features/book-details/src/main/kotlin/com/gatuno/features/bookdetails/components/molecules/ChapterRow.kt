@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -35,7 +36,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.BookDetailsChapterKind
 import com.gatuno.core.ffi.BookDetailsTap
-import com.gatuno.designsystem.book.chapterNumberText
 import com.gatuno.designsystem.components.ChapterIcons
 import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
@@ -49,8 +49,9 @@ import com.gatuno.features.bookdetails.components.atoms.DownloadTarget
 import com.gatuno.features.bookdetails.components.atoms.LanguageFlag
 import com.gatuno.features.bookdetails.components.atoms.PickMark
 import com.gatuno.features.bookdetails.heading
+import com.gatuno.features.bookdetails.languageTitle
+import com.gatuno.features.bookdetails.numberName
 import com.gatuno.features.bookdetails.opens
-import java.util.Locale
 
 internal val ChapterRowMinHeight = 72.dp
 internal val ChapterRowShape = RoundedCornerShape(GatunoRadius.lg)
@@ -136,7 +137,7 @@ private fun Indicator(
     tappable: Boolean,
 ) {
     val (state, tap) = download.now()
-    val name = stringResource(R.string.book_details_books_chapter_label, chapterNumberText(chapter.index))
+    val name = chapter.numberName()
     when {
         tap != null -> {
             val onTap = { download.onTap(tap) }
@@ -222,7 +223,7 @@ private fun TitleLine(
         Icon(chapter.kind.icon, null, Modifier.size(KindIconSize), LocalGatunoColors.current.textSecondary)
         Text(
             text = title,
-            modifier = Modifier.weight(1f).then(spokenTitle(title, chapter.language, look.spoken)),
+            modifier = Modifier.weight(1f).then(spokenTitle(title, chapter, look.spoken)),
             style = MaterialTheme.typography.bodyMedium,
             color = titleColor(chapter.mark),
             maxLines = TITLE_LINES,
@@ -231,20 +232,18 @@ private fun TitleLine(
     }
 }
 
-/** The title says itself; the language is added to it when it is [spoken]. */
+/** The title says itself; the language is added to it when it is [spoken] and the title is not it. */
+@Composable
 private fun spokenTitle(
     title: String,
-    language: String,
+    chapter: ChapterLine,
     spoken: SpokenLanguage,
-): Modifier =
-    when (spoken) {
-        SpokenLanguage.Said ->
-            Modifier.semantics {
-                contentDescription =
-                    "$title, ${Locale.forLanguageTag(language).displayName}"
-            }
-        SpokenLanguage.Left -> Modifier
-    }
+): Modifier {
+    val language = languageTitle(chapter.language, LocalConfiguration.current.locales[0])
+    if (spoken == SpokenLanguage.Left || title == language) return Modifier
+    val said = stringResource(R.string.book_details_chapter_of_language, title, language)
+    return Modifier.semantics { contentDescription = said }
+}
 
 /** What was read steps back. */
 @Composable

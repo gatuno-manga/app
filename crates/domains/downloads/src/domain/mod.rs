@@ -19,7 +19,7 @@ pub mod transfer;
 pub use crate::domain::auto::{
     BATCH, Baseline, CutShort, Decision, Known, Ledger, Listed, Listing, ListingError, Listings,
     Readiness, Recorded, Setting, Signal, SignalWatch, Signals, Since, Standing, Standings,
-    Tracked, Wanted, cut_short, decide,
+    Tracked, Wanted, cut_short, decide, of_language,
 };
 pub use crate::domain::by_book::{BookHolding, by_book, fitting};
 pub use crate::domain::error::{CatalogError, DownloadError, StoreFailure};

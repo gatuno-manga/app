@@ -38,6 +38,8 @@ struct Held {
     /// The chapters deleted since, by each delete; shared, since a check of new chapters holds an
     /// intent for each book.
     spared: Vec<Arc<HashSet<ChapterId>>>,
+    /// The languages of its book paused since (#1044): a chapter of one is not queued.
+    paused: Vec<String>,
 }
 
 impl Held {
@@ -100,11 +102,16 @@ impl Intents {
     ) -> Intent {
         let whole = match selection {
             Selection::Book(whole) => Some(whole),
-            Selection::Chapters(_) => None,
+            // Of a part of the book alone: it stops no intent whole.
+            Selection::Chapters(_) | Selection::Language { .. } => None,
+        };
+        let about = match selection {
+            Selection::Language { book, .. } => Some(book),
+            _ => None,
         };
         let part = match asked {
             Request::Pause | Request::Delete => Part::Stops(self.open_stop(asked, selection)),
-            _ => Part::Starts(self.open(whole.or(book))),
+            _ => Part::Starts(self.open(whole.or(about).or(book))),
         };
         Intent {
             part,
@@ -138,6 +145,7 @@ impl Intents {
             book: book.cloned(),
             standing: Standing::Live,
             spared: Vec::new(),
+            paused: Vec::new(),
         };
         ledger.held.insert(number, held);
         drop(ledger);
@@ -190,9 +198,20 @@ fn marked(ledger: &mut Ledger, asked: Request, selection: &Selection) {
     match (selection, asked) {
         (Selection::Book(book), Request::Pause | Request::Delete) => stop_about(ledger, book),
         (Selection::Chapters(chapters), Request::Delete) => spare(ledger, chapters),
+        (Selection::Language { book, language }, Request::Pause) => {
+            pause_language(ledger, book, language);
+        }
         // A chapter that is paused has a record, which a download leaves as it is.
         _ => (),
     }
+}
+
+fn pause_language(ledger: &mut Ledger, book: &BookId, language: &str) {
+    let about = ledger
+        .held
+        .values_mut()
+        .filter(|held| held.book.as_ref() == Some(book));
+    about.for_each(|held| held.paused.push(language.to_owned()));
 }
 
 fn stop_about(ledger: &mut Ledger, book: &BookId) {
@@ -257,6 +276,13 @@ impl Intent {
     pub fn is_stopped(&self) -> bool {
         self.held(|held| held.standing == Standing::Stopped)
             .unwrap_or(false)
+    }
+
+    /// The languages of the book that were paused since (#1044): no chapter of one is to be
+    /// queued. Only the intent of what starts downloads has any.
+    #[must_use]
+    pub fn paused_languages(&self) -> Vec<String> {
+        self.held(|held| held.paused.clone()).unwrap_or_default()
     }
 
     /// Waits until every pause and every delete that was asked for before this one is carried out,

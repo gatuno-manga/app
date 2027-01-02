@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use gatuno_content::{Book, Chapter, ChapterPage, ChapterQuery, Content, ContentError, Loaded};
-use gatuno_core::{Ask, BookId, ChapterId};
+use gatuno_core::{Ask, BookId, ChapterId, RequestScope};
 
 use crate::domain::{Library, PortFuture};
 
@@ -45,9 +45,27 @@ impl Library for ContentLibrary {
         Box::pin(chapter_in(&self.content, chapter))
     }
 
+    fn chapters_by_ids<'port>(
+        &'port self,
+        ids: &'port [ChapterId],
+    ) -> PortFuture<'port, Result<Vec<Chapter>, ContentError>> {
+        Box::pin(many_in(&self.content, ids))
+    }
+
     fn cached_chapter(&self, chapter: &ChapterId) -> Option<Chapter> {
         // A cache that cannot be read counts as nothing cached.
         self.content.chapter(chapter).unwrap_or(None)
+    }
+
+    fn chosen_language(&self, book: &BookId) -> Option<String> {
+        self.content.chosen_language(book).unwrap_or_default()
+    }
+
+    fn choose_language(&self, scope: &RequestScope, choice: (&BookId, Option<&str>)) {
+        // The cache logs why; the screen shows what was chosen until it is left.
+        self.content
+            .choose_language(scope, choice)
+            .unwrap_or_default();
     }
 }
 
@@ -60,4 +78,15 @@ async fn chapter_in(
         value: found.value.chapter,
         origin: found.origin,
     })
+}
+
+/// The most chapters one request asks for.
+const BATCH: usize = 100;
+
+async fn many_in(content: &Content, ids: &[ChapterId]) -> Result<Vec<Chapter>, ContentError> {
+    let mut found = Vec::new();
+    for some in ids.chunks(BATCH) {
+        found.extend(content.chapters_by_ids(some).await?);
+    }
+    Ok(found)
 }
