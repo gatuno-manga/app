@@ -1,0 +1,33 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "POST /sync/push",
+  "as": "user",
+  "status": 201,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "success": true,
+    "syncedAt": "2026-02-03T04:05:06.789Z",
+    "results": {
+      "readingProgress": [
+        {
+          "index": 0,
+          "chapterId": "01991111-0000-7000-8000-000000000001",
+          "status": "conflict",
+          "progress": {
+            "id": "0199dddd-0000-7000-8000-000000000006",
+            "chapterId": "01991111-0000-7000-8000-000000000001",
+            "bookId": "0199aaaa-0000-7000-8000-000000000001",
+            "pageIndex": 1,
+            "totalPages": 2,
+            "completed": false,
+            "updatedAt": "2026-02-03T04:05:06.789Z",
+            "deleted": false
+          }
+        }
+      ]
+    }
+  }
+}

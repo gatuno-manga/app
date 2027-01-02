@@ -103,6 +103,8 @@ enum Server {
     Avatar(&'static str),
 }
 
+/// Written by hand, as the testkit is out of reach below `src/`: the fields the profile reads, and
+/// the ban, which the api does not send.
 fn profile_with(avatar: &str) -> String {
     format!(
         r#"{{"data": {{"id": "{USER}", "email": "{EMAIL}", "name": "Ana Lima",

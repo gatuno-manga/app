@@ -29,7 +29,10 @@ use gatuno_settings::application::{Desk, DownloadRulesScreen};
 use gatuno_store::Migrations;
 use gatuno_testkit::wiremock::matchers::{method, path};
 use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
-use gatuno_testkit::{FakeBiometricPrompt, FakeSecretStore, HttpMock, block_on, in_memory_store};
+use gatuno_testkit::{
+    FakeBiometricPrompt, FakeSecretStore, HttpMock, block_on, in_memory_store, recorded_first,
+    recorded_with,
+};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::runtime::Handle;
@@ -47,19 +50,35 @@ async fn serve(api: &HttpMock, route: &str, body: Value) {
 /// A server with one manga of one text chapter.
 async fn server() -> HttpMock {
     let api = HttpMock::start().await;
-    let book = json!({"id": BOOK, "title": "Akira", "description": null, "cover": null,
+    let book = recorded_with(
+        "book",
+        &json!({"id": BOOK, "title": "Akira", "description": null, "cover": null,
         "coverMetadata": null, "type": "manga", "publication": 1988, "totalChapters": 1,
         "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
-        "authors": [], "tags": [], "sensitiveContent": []});
+        "authors": [], "tags": [], "sensitiveContent": []}),
+    )
+    .expect("recorded");
     serve(&api, &format!("/books/{BOOK}"), book).await;
-    let listed = json!({"id": CHAPTER, "title": "Chapter 1", "index": 1, "languageCode": "pt-BR",
-        "contentType": "text", "scrapingStatus": "ready"});
-    let list = json!({"data": [listed], "nextCursor": null, "hasNextPage": false,
-        "availableLanguages": ["pt-BR"]});
+    let listed = recorded_first(
+        "chapters",
+        &json!({"id": CHAPTER, "title": "Chapter 1", "index": 1, "languageCode": "pt-BR",
+        "contentType": "text", "scrapingStatus": "ready"}),
+    )
+    .expect("recorded");
+    let list = recorded_with(
+        "chapters",
+        &json!({"data": [listed], "nextCursor": null, "hasNextPage": false,
+        "availableLanguages": ["pt-BR"]}),
+    )
+    .expect("recorded");
     serve(&api, &format!("/books/{BOOK}/chapters"), list).await;
-    let manifest = json!({"id": CHAPTER, "bookId": BOOK, "title": "Chapter 1",
-        "index": 1, "languageCode": "pt-BR", "contentType": "text", "content": "# Hi",
-        "contentFormat": "markdown", "scrapingStatus": "ready"});
+    let manifest = recorded_with(
+        "chapter-text",
+        &json!({"id": CHAPTER, "bookId": BOOK, "title": "Chapter 1",
+        "index": "1.00000", "languageCode": "pt-BR", "contentType": "text", "content": "# Hi",
+        "contentFormat": "markdown", "scrapingStatus": "ready"}),
+    )
+    .expect("recorded");
     serve(&api, &format!("/chapters/{CHAPTER}"), manifest).await;
     api
 }

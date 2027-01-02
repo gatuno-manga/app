@@ -31,6 +31,7 @@ use gatuno_testkit::wiremock::matchers::{header, method, path};
 use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
 use gatuno_testkit::{
     FakeBiometricPrompt, FakeSecretStore, HttpMock, RefusedPort, block_on, in_memory_store,
+    recorded_with,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -58,18 +59,22 @@ fn name_of(user: &str) -> &'static str {
 /// `users/application/mappers/user-resources.mapper.ts` in the envelope of
 /// `DataEnvelopeInterceptor`, gatuno-manga/api at f130d7f8a96dbf7e695bbe066117f31d1417029a.
 fn profile_json(user: &str) -> Value {
-    json!({"data": {
-        "id": user, "userName": name_of(user).to_lowercase(), "name": name_of(user),
-        "email": format!("{}@example.com", name_of(user).to_lowercase()),
-        "roles": [{"id": "5f1c1c52-0000-4000-8000-000000000002", "name": "user",
-                   "maxWeightSensitiveContent": 0}],
-        "permissions": [], "maxWeightSensitiveContent": 0,
-        "profileImagePath": "a.png", "profileImageMetadata": null,
-        "profileImageUrl": "https://cdn.example/a.png",
-        "profileBannerPath": null, "profileBannerMetadata": null, "profileBannerUrl": null,
-        "preferredLanguage": null, "contentLanguages": [], "preferences": {},
-        "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
-    }, "meta": null, "links": null})
+    recorded_with(
+        "profile",
+        &json!({
+            "id": user, "userName": name_of(user).to_lowercase(), "name": name_of(user),
+            "email": format!("{}@example.com", name_of(user).to_lowercase()),
+            "roles": [{"id": "5f1c1c52-0000-4000-8000-000000000002", "name": "user",
+                       "maxWeightSensitiveContent": 0}],
+            "permissions": [], "maxWeightSensitiveContent": 0,
+            "profileImagePath": "a.png", "profileImageMetadata": null,
+            "profileImageUrl": "https://cdn.example/a.png",
+            "profileBannerPath": null, "profileBannerMetadata": null, "profileBannerUrl": null,
+            "preferredLanguage": null, "contentLanguages": [], "preferences": {},
+            "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
+        }),
+    )
+    .expect("recorded")
 }
 
 /// The card of `user` once the profile is known.

@@ -19,7 +19,7 @@ use gatuno_preferences::SensitiveContent;
 use gatuno_store::{Database, Migrations};
 use gatuno_testkit::wiremock::matchers::{method, path};
 use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
-use gatuno_testkit::{FakeSecretStore, HttpMock};
+use gatuno_testkit::{FakeSecretStore, HttpMock, recorded_with};
 use serde_json::json;
 
 use common::raw::{self, Raw};
@@ -47,11 +47,15 @@ fn database() -> Arc<Database> {
 }
 
 async fn mount_book(api: &HttpMock) {
-    let body = json!({"id": AKIRA, "title": "Akira", "description": null,
+    let body = recorded_with(
+        "book",
+        &json!({"id": AKIRA, "title": "Akira", "description": null,
         "cover": null, "coverMetadata": null, "type": "manga", "publication": 1988,
         "totalChapters": 1, "createdAt": "2024-05-06T07:08:09.000Z",
         "updatedAt": "2025-06-07T08:09:10.000Z", "authors": [], "tags": [],
-        "sensitiveContent": []});
+        "sensitiveContent": []}),
+    )
+    .expect("recorded");
     let route = Mock::given(method("GET")).and(path(format!("/books/{AKIRA}")));
     let answer = ResponseTemplate::new(200).set_body_json(body);
     route.respond_with(answer).mount(api.server()).await;
