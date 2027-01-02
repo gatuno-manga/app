@@ -148,6 +148,19 @@ class TextRulerTest {
     }
 
     @Test
+    fun it_keeps_its_share_of_the_page_when_the_screen_turns() {
+        show()
+        repeat(8) { act(R.string.reader_reading_ruler_down) }
+        val page = { rule.onNodeWithTag(TEXT_TAG).getBoundsInRoot() }
+        val share = { bounds().top.value / (page().bottom.value - (bounds().bottom - bounds().top).value) }
+        val before = share()
+
+        harness.turn()
+
+        assertEquals(before, share(), 0.01f)
+    }
+
+    @Test
     fun a_scroll_outside_the_band_moves_the_text() {
         show()
         val start = bounds().top.value

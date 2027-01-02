@@ -43,8 +43,8 @@ private val BandBar = 3.dp
 /** The test tag of the band of the ruler. */
 internal const val RULER_TAG = "reading-ruler"
 
-/** Not moved yet: the band is in the middle. */
-private const val CENTRED = -1f
+/** Where the band starts: in the middle. */
+private const val CENTRED = 0.5f
 
 /**
  * The reading ruler (`READ-C20`, `READ-A4`): the page is dimmed except for a band of one line, which
@@ -61,10 +61,11 @@ internal fun TextRuler(
         val page = constraints.maxHeight.toFloat()
         val line = with(density) { look.body.fontSize.toPx() } * look.line
         val room = (page - line).coerceAtLeast(0f)
-        var moved by rememberSaveable { mutableFloatStateOf(CENTRED) }
-        val top = (if (moved == CENTRED) room / 2 else moved).coerceIn(0f, room)
+        // A share of the room, not pixels: after a turn of the screen the band is on it still.
+        var share by rememberSaveable { mutableFloatStateOf(CENTRED) }
+        val top = share * room
         // From the place as it is now, not as it was drawn: two moves before a frame both count.
-        val moveBy = { by: Float -> moved = ((if (moved == CENTRED) room / 2 else moved) + by).coerceIn(0f, room) }
+        val moveBy = { by: Float -> if (room > 0) share = (share + by / room).coerceIn(0f, 1f) }
         val topDp = with(density) { top.toDp() }
         val lineDp = with(density) { line.toDp() }
         Veil(look, topDp, lineDp)
