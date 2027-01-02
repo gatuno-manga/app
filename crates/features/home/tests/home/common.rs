@@ -22,7 +22,7 @@ use gatuno_progress::{Progress, Save, Target};
 use gatuno_session::{Credentials, Session, TestAuth, Token};
 use gatuno_store::{Database, Migrations};
 use gatuno_testkit::wiremock::matchers::{method, path, query_param};
-use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
+use gatuno_testkit::wiremock::{Mock, Request, Respond, ResponseTemplate};
 use gatuno_testkit::{FakeSecretStore, HttpMock, block_on, in_memory_store};
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
@@ -100,18 +100,88 @@ pub async fn serve_lists(api: &HttpMock, latest: &[Value], recent: &[Value]) {
 /// Mounts the details of `book`.
 pub async fn serve_details(api: &HttpMock, book: &Value) {
     let text = book["id"].as_str().expect("id").to_owned();
-    let body = json!({"data": book, "meta": null, "links": null});
     mount(
         api,
         &format!("/books/{text}"),
-        ResponseTemplate::new(200).set_body_json(body),
+        ResponseTemplate::new(200).set_body_json(book),
     )
     .await;
 }
 
+/// `GET /books?ids=` of the api: the books asked for that it has, by creation date and not in the
+/// order asked for, at most `limit` of them (10 when the request says none).
+struct ByIds {
+    books: Vec<Value>,
+    delay: Duration,
+}
+
+/// The ids a request asks for; none for a request of a list.
+pub fn ids_of(request: &Request) -> Vec<String> {
+    let pairs = request.url.query_pairs();
+    pairs
+        .filter(|(key, _)| key == "ids")
+        .map(|(_, value)| value.into_owned())
+        .collect()
+}
+
+impl Respond for ByIds {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let ids = ids_of(request);
+        let limit = request.url.query_pairs().find(|(key, _)| key == "limit");
+        let limit = limit.map_or(10, |(_, value)| value.parse().expect("limit"));
+        let asked = |each: &&Value| ids.iter().any(|text| each["id"] == text.as_str());
+        let found = self.books.iter().filter(asked).cloned();
+        let page: Vec<Value> = found.take(limit).collect();
+        ResponseTemplate::new(200)
+            .set_body_json(page_json(&page))
+            .set_delay(self.delay)
+    }
+}
+
+/// Mounts the books by ids: the server has `books`.
+pub async fn serve_by_ids(api: &HttpMock, books: &[Value]) {
+    serve_by_ids_after(api, books, Duration::ZERO).await;
+}
+
+/// As [`serve_by_ids`], each answer `delay` after its request.
+pub async fn serve_by_ids_after(api: &HttpMock, books: &[Value], delay: Duration) {
+    let answer = ByIds {
+        books: books.to_vec(),
+        delay,
+    };
+    by_ids_answer(api, answer).await;
+}
+
+/// Makes the request by ids fail with `status`. A 429 asks for a wait longer than the client
+/// takes, so it is not sent again.
+pub async fn fail_by_ids(api: &HttpMock, status: u16) {
+    let answer = ResponseTemplate::new(status).insert_header("Retry-After", "60");
+    by_ids_answer(api, answer).await;
+}
+
+async fn by_ids_answer(api: &HttpMock, answer: impl Respond + 'static) {
+    let with_ids = |request: &Request| !ids_of(request).is_empty();
+    let mock = Mock::given(method("GET")).and(path("/books")).and(with_ids);
+    mock.respond_with(answer).mount(api.server()).await;
+}
+
 /// How many requests the server got for the lists.
 pub async fn list_requests(api: &HttpMock) -> usize {
-    api.requests_to("/books").await.len()
+    let requests = api.requests_to("/books").await;
+    requests
+        .iter()
+        .filter(|each| ids_of(each).is_empty())
+        .count()
+}
+
+/// The ids of each request for the books of continue reading.
+pub async fn row_requests(api: &HttpMock) -> Vec<Vec<String>> {
+    let requests = api.requests_to("/books").await;
+    requests
+        .iter()
+        .map(ids_of)
+        .filter(|ids| !ids.is_empty())
+        .collect()
 }
 
 /// What outlives a restart of the app: the store, the settings and the auth state.

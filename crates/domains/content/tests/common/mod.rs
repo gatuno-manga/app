@@ -135,10 +135,10 @@ pub fn page_json(data: &[Value], total: u32) -> Value {
     json!({"data": data, "metadata": {"total": total, "page": 1, "lastPage": 1}})
 }
 
-/// A details answer: the book in the envelope of `DataEnvelopeInterceptor`.
+/// A details answer: the bare book, with no envelope.
 #[must_use]
 pub fn details_json(book: &Value) -> Value {
-    json!({"data": book, "meta": null, "links": null})
+    book.clone()
 }
 
 /// A 200 answer with a JSON body.

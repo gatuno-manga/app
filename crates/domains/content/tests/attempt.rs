@@ -25,10 +25,9 @@ fn chapter() -> ChapterId {
 }
 
 fn body() -> serde_json::Value {
-    let chapter = json!({"id": ONE, "bookId": AKIRA, "title": "One", "index": 1,
+    json!({"id": ONE, "bookId": AKIRA, "title": "One", "index": "1.00000",
         "languageCode": "pt-BR", "contentType": "text", "content": "# Hi",
-        "contentFormat": "markdown", "scrapingStatus": "ready"});
-    json!({"data": chapter, "meta": null, "links": null})
+        "contentFormat": "markdown", "scrapingStatus": "ready"})
 }
 
 /// The content object over `api` with the book cached, so that a chapter is stored with it.

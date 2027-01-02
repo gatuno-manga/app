@@ -13,6 +13,7 @@ enum KeyState {
     #[default]
     Intact,
     Lost,
+    Jammed,
 }
 
 #[derive(Debug, Default)]
@@ -35,6 +36,7 @@ const fn key_ok(key: KeyState) -> Result<(), SecretStoreError> {
     match key {
         KeyState::Intact => Ok(()),
         KeyState::Lost => Err(SecretStoreError::Invalidated),
+        KeyState::Jammed => Err(SecretStoreError::Transient),
     }
 }
 
@@ -104,6 +106,12 @@ impl FakeSecretStore {
     /// until `clear_owner`.
     pub fn invalidate(&self, owner: Owner) {
         self.with_owner(owner, OwnerState::lose_key);
+    }
+
+    /// Makes the owner's key fail at every use with `Transient`, which the store cannot tell from a
+    /// failure that passes; only `clear_owner` ends it.
+    pub fn jam(&self, owner: Owner) {
+        self.with_owner(owner, |state| state.key = KeyState::Jammed);
     }
 
     /// The next `writes` writes for the owner fail with `Transient` and store nothing.

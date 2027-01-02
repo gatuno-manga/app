@@ -215,6 +215,12 @@ fn home_book(number: usize) -> HomeBook {
     }
 }
 
+/// The book of an id of the fixtures.
+fn numbered(wanted: &BookId) -> HomeBook {
+    let tail = wanted.as_str().rsplit('-').next().expect("tail");
+    home_book(tail.parse().expect("number"))
+}
+
 async fn held(script: Arc<Script>) -> Result<Loaded<Vec<HomeBook>>, ContentError> {
     let number = script
         .calls
@@ -238,13 +244,20 @@ impl Library for Books {
         Box::pin(held(Arc::clone(&self.script)))
     }
 
-    fn book<'port>(&'port self, wanted: &'port BookId) -> PortFuture<'port, Option<HomeBook>> {
-        let number = wanted
-            .as_str()
-            .rsplit('-')
-            .next()
-            .and_then(|tail| tail.parse().ok());
-        Box::pin(std::future::ready(number.map(home_book)))
+    fn saved<'port>(&'port self, _: &'port [BookId]) -> PortFuture<'port, Vec<HomeBook>> {
+        Box::pin(std::future::ready(Vec::new()))
+    }
+
+    fn by_ids<'port>(
+        &'port self,
+        ids: &'port [BookId],
+        _: Ask,
+    ) -> PortFuture<'port, Result<Loaded<Vec<HomeBook>>, ContentError>> {
+        let loaded = self.script.answer().map(|origin| Loaded {
+            value: ids.iter().map(numbered).collect(),
+            origin,
+        });
+        Box::pin(std::future::ready(loaded))
     }
 
     fn watch_sensitive(&self) -> Watcher<SensitiveContent> {
@@ -293,6 +306,25 @@ impl Accounts for Who {
 
     fn watch(&self) -> Watcher<UserKey> {
         self.0.watcher()
+    }
+}
+
+/// A user who changed and whose watchers are not told yet.
+#[derive(Debug)]
+pub struct Untold {
+    /// The user now.
+    pub now: Knob<UserKey>,
+    /// What the watchers see.
+    pub told: Knob<UserKey>,
+}
+
+impl Accounts for Untold {
+    fn current(&self) -> UserKey {
+        self.now.get()
+    }
+
+    fn watch(&self) -> Watcher<UserKey> {
+        self.told.watcher()
     }
 }
 

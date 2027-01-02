@@ -111,7 +111,7 @@ async fn rig_as(auth: TestAuth, prefix: &str) -> Rig {
     let api = HttpMock::start().await;
     let health = format!("{prefix}/health/liveness");
     serve(&api, &health, ResponseTemplate::new(200)).await;
-    let book = json!({"data": book_json(), "meta": null, "links": null});
+    let book = book_json();
     serve(
         &api,
         &format!("{prefix}/books/{AKIRA}"),
@@ -362,10 +362,9 @@ pub fn image_chapter(number: u32, count: u32) -> Value {
                                 "blurHash": "LEHV6n"}})
         })
         .collect();
-    json!({"data": {"id": target.as_str(), "bookId": AKIRA, "title": format!("Chapter {number}"),
-        "index": number, "languageCode": "pt-BR", "contentType": "image",
-        "scrapingStatus": "ready", "pages": pages, "next": chapter(number.saturating_add(1)).as_str()},
-        "meta": null, "links": null})
+    json!({"id": target.as_str(), "bookId": AKIRA, "title": format!("Chapter {number}"),
+        "index": format!("{number}.00000"), "languageCode": "pt-BR", "contentType": "image",
+        "scrapingStatus": "ready", "pages": pages, "next": chapter(number.saturating_add(1)).as_str()})
 }
 
 /// Mounts a chapter body, and the page routes of an image chapter.
@@ -496,20 +495,18 @@ pub const PDF: &[u8] = b"%PDF-1.7\nbody of the document";
 /// A text chapter as `GET /chapters/:id` sends it.
 pub fn text_chapter(number: u32, format: &str, content: &str) -> Value {
     let target = chapter(number);
-    json!({"data": {"id": target.as_str(), "bookId": AKIRA, "title": format!("Chapter {number}"),
-        "index": number, "languageCode": "pt-BR", "contentType": "text",
-        "scrapingStatus": "ready", "content": content, "contentFormat": format},
-        "meta": null, "links": null})
+    json!({"id": target.as_str(), "bookId": AKIRA, "title": format!("Chapter {number}"),
+        "index": format!("{number}.00000"), "languageCode": "pt-BR", "contentType": "text",
+        "scrapingStatus": "ready", "content": content, "contentFormat": format})
 }
 
 /// A document chapter whose file is at `/files/<name>`.
 pub fn document_chapter(number: u32, format: &str, name: &str) -> Value {
     let target = chapter(number);
-    json!({"data": {"id": target.as_str(), "bookId": AKIRA, "title": format!("Chapter {number}"),
-        "index": number, "languageCode": "pt-BR", "contentType": "document",
+    json!({"id": target.as_str(), "bookId": AKIRA, "title": format!("Chapter {number}"),
+        "index": format!("{number}.00000"), "languageCode": "pt-BR", "contentType": "document",
         "scrapingStatus": "ready", "documentPath": format!("/files/{name}"),
-        "documentFormat": format},
-        "meta": null, "links": null})
+        "documentFormat": format})
 }
 
 /// Records chapter `number` as downloaded, the way the engine leaves it, with `files` under

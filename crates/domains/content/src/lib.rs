@@ -19,8 +19,8 @@
 //! takes out of the answer any book known to have a class, because the server ignores that filter
 //! in a search.
 //! [`Content::sensitive_content`] is the watchable value a caller that holds a list reloads on.
-//! A book read by id ([`Content::book`], [`Content::book_details`]), which is how continue
-//! reading reads, is exempt.
+//! A book read by id ([`Content::book`], [`Content::book_details`], and [`Content::books_by_ids`]
+//! for several in one request), which is how continue reading reads, is exempt.
 //!
 //! A book has one cover file, of at most [`COVER_WIDTH`] (#947): a list answer names it, and a
 //! details answer, which names the original only, keeps the one the book has. So the list, the

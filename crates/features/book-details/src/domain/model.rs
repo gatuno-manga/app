@@ -66,6 +66,10 @@ pub struct BookInfo {
     pub authors: Vec<Named>,
     /// The tags. Empty for a book this device saw only in a list.
     pub tags: Vec<Named>,
+    /// The names of the sensitive content the server gives the book, in alphabetical order and
+    /// each once. Empty is none; `None` is not known, as the server or the copy of this device
+    /// did not say.
+    pub sensitive_content: Option<Vec<String>>,
     /// The type, when the server says it.
     pub book_type: Option<BookType>,
     /// The year of publication.
@@ -78,6 +82,10 @@ impl BookInfo {
     /// The fields of `book`.
     #[must_use]
     pub fn of(book: &Book) -> Self {
+        let sensitive_content = book
+            .relations
+            .as_ref()
+            .map(|known| sensitive_names(&known.sensitive_content));
         let relations = book.relations.clone().unwrap_or_default();
         Self {
             book_id: book.book_id.clone(),
@@ -86,11 +94,25 @@ impl BookInfo {
             cover: book.cover.clone(),
             authors: relations.authors,
             tags: relations.tags,
+            sensitive_content,
             book_type: book.book_type,
             publication_year: book.publication,
             chapter_count: book.total_chapters,
         }
     }
+}
+
+/// `names` in one order, whatever gave them: the server sends them in none and the cache by name.
+/// A class without a name has nothing to show.
+fn sensitive_names(names: &[String]) -> Vec<String> {
+    let mut shown: Vec<String> = names
+        .iter()
+        .map(|name| name.trim().to_owned())
+        .filter(|name| !name.is_empty())
+        .collect();
+    shown.sort_by_cached_key(|name| (name.to_lowercase(), name.clone()));
+    shown.dedup();
+    shown
 }
 
 /// Whether a chapter can be opened (`BOOK-C15`).

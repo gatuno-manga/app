@@ -51,16 +51,16 @@ fn mark(rig: &Rig, user: &UserKey, number: u32) -> Option<u64> {
 }
 
 fn text(number: u32) -> serde_json::Value {
-    json!({"data": {"id": chapter(number).as_str(), "bookId": AKIRA, "title": "T",
+    json!({"id": chapter(number).as_str(), "bookId": AKIRA, "title": "T",
         "index": number, "languageCode": "pt-BR", "contentType": "text", "content": "# Hi",
-        "contentFormat": "markdown", "scrapingStatus": "ready"}, "meta": null, "links": null})
+        "contentFormat": "markdown", "scrapingStatus": "ready"})
 }
 
 fn document(number: u32) -> serde_json::Value {
-    json!({"data": {"id": chapter(number).as_str(), "bookId": AKIRA, "title": "D",
+    json!({"id": chapter(number).as_str(), "bookId": AKIRA, "title": "D",
         "index": number, "languageCode": "pt-BR", "contentType": "document",
         "documentPath": "https://cdn.example/v.epub", "documentFormat": "epub",
-        "scrapingStatus": "ready"}, "meta": null, "links": null})
+        "scrapingStatus": "ready"})
 }
 
 #[test]

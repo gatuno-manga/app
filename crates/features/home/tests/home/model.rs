@@ -182,3 +182,30 @@ fn a_book_the_server_sends_twice_is_kept_once_in_its_first_place() {
         .collect();
     assert_eq!(titles, ["Book 2", "Book 1"]);
 }
+
+#[test]
+fn saved_books_stand_in_for_the_skeletons_only() {
+    let saved = || vec![card(1)];
+    let first = Section::loading(None).meanwhile(saved());
+    let none = Section::loading(None).meanwhile(Vec::new());
+    let later = Section::loading(None)
+        .loaded(vec![card(2), card(3)])
+        .meanwhile(saved());
+    let seen = [first, none, later].map(|each| (each.visibility, each.books.len()));
+    let wanted = [
+        (Visibility::Shown, 1),
+        (Visibility::Loading, 0),
+        (Visibility::Shown, 2),
+    ];
+    assert_eq!(seen, wanted);
+}
+
+#[test]
+fn a_server_found_away_excuses_continue_reading_too() {
+    let mut state = first();
+    let late = SectionError::Failed(ErrorCode::Transient);
+    state.put_continue(Section::loading(None).loaded(vec![card(1)]).failed(late));
+    assert!(state.go_offline(), "the state changed");
+    let section = &state.continue_reading;
+    assert_eq!((section.error, section.books.len()), (None, 1));
+}

@@ -246,8 +246,8 @@ fn a_text_chapter_opens_with_no_file() {
     on_runtime(async {
         let api = HttpMock::start().await;
         let mut body = images(1, &book(AKIRA), &[]);
-        body["data"]["contentType"] = "text".into();
-        body["data"]["content"] = "# Hi".into();
+        body["contentType"] = "text".into();
+        body["content"] = "# Hi".into();
         mount(&api, 1, &body).await;
         let shelf = Arc::new(Shelf::default());
         shelf.keep(
@@ -274,9 +274,9 @@ fn a_document_opens_with_its_one_file() {
         let raw = Raw::start();
         raw.serve("/book.epub", vec![raw::whole(b"PK\x03\x04-bytes")]);
         let mut body = images(1, &book(AKIRA), &[]);
-        body["data"]["contentType"] = "document".into();
-        body["data"]["documentPath"] = raw.url("/book.epub").into();
-        body["data"]["documentFormat"] = "epub".into();
+        body["contentType"] = "document".into();
+        body["documentPath"] = raw.url("/book.epub").into();
+        body["documentFormat"] = "epub".into();
         mount(&api, 1, &body).await;
         let shelf = Arc::new(Shelf::default());
         shelf.keep(

@@ -5,6 +5,8 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph
 import androidx.navigation.NavHostController
+import androidx.navigation.compose.ComposeNavigator
+import androidx.navigation.get
 import com.gatuno.featureapi.route.Route
 import com.gatuno.featureapi.route.WelcomeRoute
 
@@ -24,6 +26,9 @@ internal data class ShellStacks(
     val reselections: SnapshotStateList<Int>,
 ) {
     val all: List<NavHostController> get() = listOf(root) + tabs
+
+    /** False under the lock cover: no `NavHost` is composed, which would end the entries [remove] takes. */
+    var hosted: Boolean = true
 
     /** The entries of [controller] without the graph entries, bottom first. */
     fun of(controller: NavHostController): List<NavBackStackEntry> =
@@ -78,8 +83,10 @@ internal data class ShellStacks(
         val gone = entries.drop(1).filter(doomed)
         if (gone.isEmpty()) return emptySet()
         val first = entries.indexOf(gone.first())
-        val survivors = entries.drop(first).filterNot { it in gone }.mapNotNull(::routeOf)
-        repeat(entries.size - first) { controller.popBackStack() }
+        val popped = entries.drop(first)
+        val survivors = popped.filterNot { it in gone }.mapNotNull(::routeOf)
+        repeat(popped.size) { controller.popBackStack() }
+        if (!hosted) popped.forEach(controller.navigatorProvider[ComposeNavigator::class]::onTransitionComplete)
         survivors.forEach { controller.navigate(it) }
         return gone.mapTo(mutableSetOf()) { it.id }
     }

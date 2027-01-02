@@ -19,23 +19,32 @@ private val TagPaddingVertical = 6.dp
 private val StatusPaddingHorizontal = 10.dp
 private val StatusPaddingVertical = 3.dp
 
-/**
- * `Core/Atom/Tag`: a word about the book, such as its type or a tag. It is not a button. The frames
- * draw the sensitive tags in lilac, but the core does not say which ones are, so every tag is neutral.
- */
+/** What a tag says of the book. The colour alone does not tell a person: who draws a sensitive tag says it. */
+internal enum class TagTone { Neutral, Sensitive }
+
+/** `Core/Atom/Tag`: a word about the book, such as its type or a tag. It is not a button. */
 @Composable
 internal fun BookTag(
     text: String,
     modifier: Modifier = Modifier,
+    tone: TagTone = TagTone.Neutral,
 ) {
+    val scheme = MaterialTheme.colorScheme
+    val colors = LocalGatunoColors.current
+    val (fill, border, label) =
+        when (tone) {
+            TagTone.Neutral -> Triple(colors.hover, scheme.outline, scheme.onSurface)
+            TagTone.Sensitive ->
+                Triple(colors.badgeSensitiveBg, colors.badgeSensitiveBorder, colors.badgeSensitiveText)
+        }
     Text(
         text = text,
         modifier =
             modifier
-                .pill(LocalGatunoColors.current.hover, MaterialTheme.colorScheme.outline)
+                .pill(fill, border)
                 .padding(horizontal = GatunoSpacing.md, vertical = TagPaddingVertical),
         style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.onSurface,
+        color = label,
     )
 }
 

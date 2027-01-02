@@ -16,9 +16,8 @@ use gatuno_http::Reachability;
 /// Chapter `number` with the links the server would send; none is left out.
 fn linked(number: u32, previous: Option<u32>, next: Option<u32>) -> Value {
     let mut body = image_chapter(number, 2);
-    let data = body.get_mut("data").expect("data");
-    data["previous"] = previous.map_or(Value::Null, |each| json!(chapter(each).as_str()));
-    data["next"] = next.map_or(Value::Null, |each| json!(chapter(each).as_str()));
+    body["previous"] = previous.map_or(Value::Null, |each| json!(chapter(each).as_str()));
+    body["next"] = next.map_or(Value::Null, |each| json!(chapter(each).as_str()));
     body
 }
 

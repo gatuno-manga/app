@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use gatuno_content::{ContentError, Loaded, Origin};
-use gatuno_core::{Ask, ErrorCode};
+use gatuno_core::{Ask, BookId, ErrorCode};
 use gatuno_progress::UserKey;
 
 use crate::application::board::Board;
@@ -101,7 +101,8 @@ const fn error_of(error: ContentError) -> SectionError {
     }
 }
 
-/// Continue reading: the recent books of `progress`, each read by id from `content`.
+/// Continue reading: the recent books of `progress`, all asked of `content` in one request
+/// (`HOME-C22`).
 #[derive(Debug)]
 pub(super) struct Continuing {
     pub(super) ports: Ports,
@@ -110,8 +111,10 @@ pub(super) struct Continuing {
 
 /// What the read of continue reading found.
 pub(super) struct Found {
-    pub(super) books: Vec<HomeBook>,
-    pub(super) freshness: Freshness,
+    /// The saved ones of the recent books, which stay when the request fails.
+    saved: Vec<HomeBook>,
+    /// The recent books after the request.
+    books: Books,
 }
 
 impl Group for Continuing {
@@ -122,55 +125,68 @@ impl Group for Continuing {
         self.state.change(|state| state.continue_reading.retried())
     }
 
-    async fn read(&self, _: Ask) -> Self::Read {
+    async fn read(&self, ask: Ask) -> Self::Read {
         let user = self.ports.accounts.current();
-        let found = read(&self.ports, &user).await;
+        let found = self.find(&user, ask).await;
         (user, found)
     }
 
     fn publish(&self, (user, found): Self::Read) -> Freshness {
         let freshness = found
             .as_ref()
-            .map_or(Freshness::Stale, |each| each.freshness);
-        let put = |state: &mut State| put_continue(state, (&self.ports, &user), found);
-        self.state.put(put);
+            .map_or(Freshness::Stale, |each| freshness_of(&[&each.books]));
+        let reach = self.ports.server.watch().current();
+        self.put(&user, |section| settled(section, found, reach));
         freshness
     }
 }
 
-/// Puts what the read found in the state, unless the user changed since it started.
-fn put_continue(state: &mut State, who: (&Ports, &UserKey), found: Result<Found, SectionError>) {
-    if who.0.accounts.current() == *who.1 {
-        let section = state.continue_reading.clone();
-        state.put_continue(settled(section, found));
+impl Continuing {
+    /// The books of the most recent progress of `user`, the newest first. The saved ones are shown
+    /// while the request runs.
+    async fn find(&self, user: &UserKey, ask: Ask) -> Result<Found, SectionError> {
+        let recent = self.ports.recents.recent(user).await;
+        let ids = recent.map_err(|_| SectionError::Failed(ErrorCode::Transient))?;
+        let library = &self.ports.library;
+        let saved = library.saved(&ids).await;
+        self.put(user, |section| section.meanwhile(saved.clone()));
+        let asked = library.by_ids(&ids, ask).await;
+        let books = asked.map(|loaded| Loaded {
+            value: in_order(&ids, &[&loaded.value, &saved]),
+            origin: loaded.origin,
+        });
+        Ok(Found { saved, books })
+    }
+
+    /// Changes the section, unless the user is not `user` any more.
+    fn put(&self, user: &UserKey, change: impl FnOnce(Section) -> Section) {
+        self.state
+            .change(|state| self.ports.accounts.current() == *user && replaced(state, change));
     }
 }
 
-fn settled(section: Section, found: Result<Found, SectionError>) -> Section {
+/// Puts what `change` makes of continue reading in the state. Answers whether that is another.
+fn replaced(state: &mut State, change: impl FnOnce(Section) -> Section) -> bool {
+    let next = change(state.continue_reading.clone());
+    let differs = next != state.continue_reading;
+    state.put_continue(next);
+    differs
+}
+
+/// The book of each id from the first of `sources` that has it. One that none has is left out:
+/// the server does not let the user see it and it is not saved (`HOME-O1`). A saved one stays,
+/// because the answer can be 3 minutes old and the book can be read from this device.
+fn in_order(ids: &[BookId], sources: &[&Vec<HomeBook>]) -> Vec<HomeBook> {
+    let find = |wanted: &BookId| {
+        let mut books = sources.iter().copied().flatten();
+        books.find(|book| book.book_id == *wanted).cloned()
+    };
+    ids.iter().filter_map(find).collect()
+}
+
+fn settled(section: Section, found: Result<Found, SectionError>, reach: Reach) -> Section {
     match found {
-        Ok(each) => section.loaded(each.books),
+        Ok(each) => section_of(&section.keeping(each.saved), each.books, reach),
         Err(error) => section.failed(error),
-    }
-}
-
-/// The books of the most recent progress of `user`. A book that is not saved and cannot be had
-/// is left out and does not hide the section (`HOME-O1`).
-async fn read(ports: &Ports, user: &UserKey) -> Result<Found, SectionError> {
-    let recent = ports.recents.recent(user).await;
-    let ids = recent.map_err(|_| SectionError::Failed(ErrorCode::Transient))?;
-    let mut books = Vec::new();
-    for book in &ids {
-        books.extend(ports.library.book(book).await);
-    }
-    let freshness = whole(books.len(), ids.len());
-    Ok(Found { books, freshness })
-}
-
-/// Fresh when every recent book was found.
-const fn whole(found: usize, asked: usize) -> Freshness {
-    if found == asked {
-        Freshness::Fresh
-    } else {
-        Freshness::Stale
     }
 }

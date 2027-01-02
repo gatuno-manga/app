@@ -5,7 +5,7 @@
 //!   `{"data": [book], "metadata": {"total", "page", "lastPage"}}`. `DataEnvelopeInterceptor`
 //!   leaves a body with `data` and `metadata` as it is. The list carries no `limit`: the page
 //!   size is the one asked for.
-//! - `GET /books/:id` answers the book in the envelope `{"data": book, "meta": null, ...}`.
+//! - `GET /books/:id` answers the bare book, with no envelope.
 //! - A book is the `Book` entity (`books/domain/entities/book.ts`) without `covers`, with
 //!   `cover` (a URL) and `coverMetadata` (`ImageMetadata`). `BookQueryService.toListItems` and
 //!   `loadListRelations` give a list item its `authors`, `tags` and `sensitiveContent` too, and
@@ -16,15 +16,11 @@
 use gatuno_core::BookId;
 use serde::{Deserialize, Serialize};
 
+use super::body::value_in;
 use super::renditions::{Answered, Rendition, chosen};
 use crate::domain::{
     Book, BookPage, BookType, CoverMetadata, ListQuery, Named, Relations, Timestamp,
 };
-
-#[derive(Deserialize)]
-struct Details {
-    data: BookWire,
-}
 
 #[derive(Deserialize)]
 struct Listing {
@@ -128,18 +124,13 @@ impl From<&CoverMetadata> for CoverWire {
 
 /// The book of a details answer. `None` when the body is not one.
 pub(super) fn details(body: &[u8]) -> Option<Book> {
-    let parsed: Details = serde_json::from_slice(body).ok()?;
-    book(parsed.data)
+    book(value_in(body)?)
 }
 
 /// The page of a list answer to `query`. `None` when the body is not one.
 pub(super) fn page(body: &[u8], query: &ListQuery) -> Option<BookPage> {
     let parsed: Listing = serde_json::from_slice(body).ok()?;
-    let books = parsed
-        .data
-        .into_iter()
-        .map(book)
-        .collect::<Option<Vec<_>>>()?;
+    let books = all(parsed.data)?;
     let counted = u32::try_from(books.len()).unwrap_or(u32::MAX);
     let meta = parsed.metadata;
     let total = meta
@@ -155,6 +146,16 @@ pub(super) fn page(body: &[u8], query: &ListQuery) -> Option<BookPage> {
         limit: query.effective_limit(),
         total_pages: last.unwrap_or_else(|| total.div_ceil(query.effective_limit())),
     })
+}
+
+/// The books of a list answer, whatever page it is. `None` when the body is not one.
+pub(super) fn listed(body: &[u8]) -> Option<Vec<Book>> {
+    let parsed: Listing = serde_json::from_slice(body).ok()?;
+    all(parsed.data)
+}
+
+fn all(data: Vec<BookWire>) -> Option<Vec<Book>> {
+    data.into_iter().map(book).collect()
 }
 
 fn book(wire: BookWire) -> Option<Book> {

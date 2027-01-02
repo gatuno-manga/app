@@ -216,6 +216,14 @@ impl BookRepository for FakeServer {
         Box::pin(self.serve(query))
     }
 
+    fn by_ids<'port>(
+        &'port self,
+        _ids: &'port [BookId],
+        _: Ask,
+    ) -> PortFuture<'port, Result<Loaded<Vec<Book>>, ContentError>> {
+        Box::pin(std::future::ready(Err(ContentError::Offline)))
+    }
+
     fn details<'port>(
         &'port self,
         _book: &'port BookId,

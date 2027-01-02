@@ -38,7 +38,7 @@ use gatuno_session::{
     SecretStore, Session, TestAuth, TestWiring, Token,
 };
 use gatuno_store::{Database, Migrations};
-use gatuno_testkit::{FakeBiometricPrompt, FakeSecretStore, block_on, in_memory_store};
+use gatuno_testkit::{FakeBiometricPrompt, FakeSecretStore, api_allows, block_on, in_memory_store};
 use http::{HeaderMap, HeaderValue, StatusCode};
 use tempfile::TempDir;
 use tokio::runtime::Handle;
@@ -112,15 +112,17 @@ fn wire(status: u16, body: &str) -> WireResponse {
     }
 }
 
-const TAGS: &str = r#"{"data":[{"id":"5f1c1c52-0000-4000-8000-0000000000a1","name":"Action"}],"meta":null,"links":null}"#;
+const TAGS: &str = r#"[{"id":"5f1c1c52-0000-4000-8000-0000000000a1","name":"Action"}]"#;
 const PROFILE: &str = r#"{"data":{"id":"123e4567-e89b-12d3-a456-426614174000","userName":"ana","name":"Ana Lima","email":"ana@example.com","roles":[{"id":"5f1c1c52-0000-4000-8000-000000000002","name":"user","maxWeightSensitiveContent":0}],"permissions":[],"maxWeightSensitiveContent":0,"profileImageUrl":null,"profileBannerUrl":null,"createdAt":"2024-05-06T07:08:09.000Z","updatedAt":"2025-06-07T08:09:10.000Z"},"meta":null,"links":null}"#;
-const NO_LIST: &str = r#"{"data":[],"meta":null,"links":null}"#;
+const NO_LIST: &str = "[]";
 
 /// How the scripted server behaves, changed by a scenario.
 #[derive(Debug, Default)]
 struct Net {
     offline: AtomicBool,
-    /// What `/auth/logout` answers: 0 is a 204, 1 a 401, 2 a redirect off the server.
+    /// What `/auth/logout` answers: 0 is a 200, 1 a 401 about the session, 2 a redirect off the
+    /// server, 3 a 401 about the access token until it is renewed, 4 the same and
+    /// `/auth/refresh` refuses to renew it.
     logout: AtomicUsize,
 }
 
@@ -129,7 +131,7 @@ const BOOK_B: &str = "123e4567-e89b-12d3-a456-426614174002";
 
 fn book_body(book: &str) -> String {
     format!(
-        r#"{{"data":{{"id":"{book}","title":"T","description":null,"cover":null,"coverMetadata":null,"type":"manga","publication":2000,"totalChapters":1,"createdAt":"2024-05-06T07:08:09.000Z","updatedAt":"2025-06-07T08:09:10.000Z","authors":[],"tags":[],"sensitiveContent":[]}},"meta":null,"links":null}}"#
+        r#"{{"id":"{book}","title":"T","description":null,"cover":null,"coverMetadata":null,"type":"manga","publication":2000,"totalChapters":1,"createdAt":"2024-05-06T07:08:09.000Z","updatedAt":"2025-06-07T08:09:10.000Z","authors":[],"tags":[],"sensitiveContent":[]}}"#
     )
 }
 
@@ -140,21 +142,49 @@ fn redirect_off_server() -> WireResponse {
     reply
 }
 
-fn logout_reply(net: &Net) -> WireResponse {
+/// The refusals of the api v2.7.0: the one of `RefreshTokenGuard` and the one of `JwtAuthGuard`.
+const SESSION_OVER: &str = r#"{"statusCode":401,"error":"Unauthorized","message":"Access Denied. No valid session found.","code":"REFRESH_SESSION_NOT_FOUND"}"#;
+const ACCESS_EXPIRED: &str = r#"{"message":"Unauthorized","statusCode":401}"#;
+const LOGGED_OUT: &str = r#"{"message":"Logged out successfully"}"#;
+const RENEWED: &str =
+    r#"{"accessToken":"renewed-access","refreshToken":"renewed-refresh","sessionId":"s"}"#;
+
+fn logout_reply(net: &Net, request: &SentRequest) -> WireResponse {
+    let renewed = text_of(request, "authorization") == "Bearer renewed-access";
     match net.logout.load(Ordering::SeqCst) {
-        1 => wire(401, ""),
+        1 => wire(401, SESSION_OVER),
         2 => redirect_off_server(),
-        _ => wire(204, ""),
+        3 | 4 if !renewed => wire(401, ACCESS_EXPIRED),
+        _ => wire(200, LOGGED_OUT),
     }
+}
+
+fn refresh_reply(net: &Net) -> WireResponse {
+    if net.logout.load(Ordering::SeqCst) == 4 {
+        wire(401, SESSION_OVER)
+    } else {
+        wire(201, RENEWED)
+    }
+}
+
+fn text_of<'sent>(request: &'sent SentRequest, name: &str) -> &'sent str {
+    let value = request.headers.get(name);
+    value
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("none")
 }
 
 fn answer(net: &Net, request: &SentRequest) -> Reply {
     if net.offline.load(Ordering::SeqCst) {
         return Err(TransportFailure::Offline);
     }
+    if !api_allows(request.method.as_str(), request.url.path()) {
+        return Ok(wire(404, ""));
+    }
     match request.url.path() {
         "/health/liveness" => Ok(wire(200, "")),
-        "/auth/logout" => Ok(logout_reply(net)),
+        "/auth/logout" => Ok(logout_reply(net, request)),
+        "/auth/refresh" => Ok(refresh_reply(net)),
         "/tags" => Ok(wire(200, TAGS)),
         "/authors" => Ok(wire(200, NO_LIST)),
         "/users/me" => Ok(wire(200, PROFILE)),
@@ -1201,34 +1231,34 @@ fn a_guest_sees_no_book_of_the_last_user_while_the_wipe_is_owed_nor_after_it() {
 
 // ---- the logout request ----
 
-fn header_of(world: &World, name: &str) -> String {
+/// The logout requests, each as what the api reads of it.
+fn logouts_of(world: &World) -> Facts {
     let sent = world.requests("/auth/logout");
-    let header = sent.first().and_then(|each| each.headers.get(name));
-    header
-        .and_then(|value| value.to_str().ok())
-        .unwrap_or("none")
-        .to_owned()
+    sent.iter()
+        .map(|each| {
+            let text = |name| text_of(each, name);
+            let (bearer, cookie) = (text("authorization"), text("cookie"));
+            format!("{} {bearer}, {cookie}", each.method)
+        })
+        .collect()
 }
 
-async fn logout_headers() -> Result<Facts, Box<dyn Error>> {
+async fn logout_request() -> Result<(Facts, Facts), Box<dyn Error>> {
     let world = World::new()?;
     world.sign_out.run().await;
-    Ok(facts([
-        format!("cookie {}", header_of(&world, "cookie")),
-        format!("device {}", header_of(&world, "x-device-id")),
-    ]))
+    let sent = world.requests("/auth/logout");
+    let first = sent.first().ok_or("no logout")?;
+    let rest = ["x-client-platform", "x-device-id"].map(|name| text_of(first, name).to_owned());
+    Ok((logouts_of(&world), rest.into()))
 }
 
 #[test]
-fn the_logout_request_carries_the_refresh_token_as_the_cookie_the_api_reads() {
-    let seen = run(logout_headers()).expect("scenario");
-    assert_eq!(
-        seen,
-        [
-            "cookie refreshToken=refresh-ana".to_owned(),
-            format!("device {DEVICE}")
-        ]
-    );
+fn the_logout_request_has_the_method_the_headers_and_the_cookie_the_api_reads() {
+    let (sent, rest) = run(logout_request()).expect("scenario");
+    let expected = format!("GET Bearer {ANA_TOKEN}, refreshToken=refresh-ana");
+    assert_eq!(sent, [expected]);
+    // Without the platform the api takes the app for a browser and asks for a CSRF token.
+    assert_eq!(rest, ["mobile", DEVICE]);
 }
 
 async fn redirected_logout() -> Result<Facts, Box<dyn Error>> {
@@ -1280,21 +1310,55 @@ fn credentials_of_another_server_are_not_sent_and_the_sign_out_still_completes()
     assert_eq!(seen, ["result Cleared", "logouts 0", "entries 0"]);
 }
 
-async fn refused_logout() -> Result<Facts, Box<dyn Error>> {
+/// A sign-out the server answers with `logout`, and what was sent for it.
+async fn refused_logout(logout: usize) -> Result<Facts, Box<dyn Error>> {
     let world = World::new()?;
-    world.net.logout.store(1, Ordering::SeqCst);
+    world.net.logout.store(logout, Ordering::SeqCst);
     let result = world.sign_out.run().await;
-    Ok(facts([
+    let refreshes = world.requests("/auth/refresh");
+    let refreshes = refreshes.iter().map(|each| text_of(each, "cookie"));
+    let mut seen = facts([
         format!("result {result:?}"),
-        format!("logouts {}", world.requests("/auth/logout").len()),
-        format!("refreshes {}", world.requests("/auth/refresh").len()),
-    ]))
+        format!("auth {}", auth_of(&world.session)),
+        format!("entries {}", world.entries()),
+    ]);
+    seen.extend(refreshes.map(|cookie| format!("refresh {cookie}")));
+    seen.extend(logouts_of(&world));
+    Ok(seen)
+}
+
+fn with_ana(rest: &[&str]) -> Facts {
+    let local = ["result Cleared", "auth signed out", "entries 0"];
+    let all = local.iter().chain(rest);
+    all.map(|line| line.replace("ANA", ANA_TOKEN)).collect()
 }
 
 #[test]
-fn a_401_to_the_logout_request_is_not_refreshed_or_retried() {
-    let seen = run(refused_logout()).expect("scenario");
-    assert_eq!(seen, ["result Cleared", "logouts 1", "refreshes 0"]);
+fn a_logout_with_an_expired_access_token_is_sent_again_with_a_renewed_pair_that_is_not_kept() {
+    let seen = run(refused_logout(3)).expect("scenario");
+    let expected = with_ana(&[
+        "refresh refreshToken=refresh-ana",
+        "GET Bearer ANA, refreshToken=refresh-ana",
+        "GET Bearer renewed-access, refreshToken=renewed-refresh",
+    ]);
+    assert_eq!(seen, expected);
+}
+
+#[test]
+fn a_logout_whose_refresh_token_is_refused_too_ends_there() {
+    let seen = run(refused_logout(4)).expect("scenario");
+    let expected = with_ana(&[
+        "refresh refreshToken=refresh-ana",
+        "GET Bearer ANA, refreshToken=refresh-ana",
+    ]);
+    assert_eq!(seen, expected);
+}
+
+#[test]
+fn a_logout_of_a_session_that_is_over_on_the_server_is_not_refreshed_or_repeated() {
+    let seen = run(refused_logout(1)).expect("scenario");
+    let expected = with_ana(&["GET Bearer ANA, refreshToken=refresh-ana"]);
+    assert_eq!(seen, expected);
 }
 
 // ---- the window of "may remain" ----

@@ -23,15 +23,17 @@ fun AppButton(
     modifier: Modifier = Modifier,
     state: ButtonState = ButtonState.Enabled,
 ) {
-    Button(
-        onClick = onClick,
-        modifier = modifier.defaultMinSize(minHeight = ButtonMinHeight).loadingSemantics(state),
-        enabled = state == ButtonState.Enabled,
-        shape = RoundedCornerShape(GatunoRadius.md),
-        colors = filledColors(state),
-        contentPadding = PaddingValues(horizontal = GatunoSpacing.x2l, vertical = GatunoSpacing.lg),
-    ) {
-        ButtonContent(label, state)
+    FilledOverlay {
+        Button(
+            onClick = onClick,
+            modifier = modifier.defaultMinSize(minHeight = ButtonMinHeight).loadingSemantics(state),
+            enabled = state == ButtonState.Enabled,
+            shape = RoundedCornerShape(GatunoRadius.md),
+            colors = filledColors(state),
+            contentPadding = PaddingValues(horizontal = GatunoSpacing.x2l, vertical = GatunoSpacing.lg),
+        ) {
+            ButtonContent(label, state)
+        }
     }
 }
 
@@ -42,14 +44,9 @@ private fun filledColors(state: ButtonState): ButtonColors {
     return ButtonDefaults.buttonColors(
         containerColor = scheme.primary,
         contentColor = scheme.onPrimary,
+        // The indicator of a loading button needs the whole fill: a fainter one is too close to it.
         disabledContainerColor =
-            if (loading) {
-                scheme.primary.copy(
-                    alpha = LOADING_ALPHA,
-                )
-            } else {
-                scheme.onSurface.copy(alpha = DISABLED_CONTAINER_ALPHA)
-            },
+            if (loading) scheme.primary else scheme.onSurface.copy(alpha = DISABLED_CONTAINER_ALPHA),
         disabledContentColor = if (loading) scheme.onPrimary else scheme.onSurface.copy(alpha = DISABLED_ALPHA),
     )
 }
