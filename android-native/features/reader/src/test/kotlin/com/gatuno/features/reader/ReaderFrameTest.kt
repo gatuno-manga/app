@@ -109,11 +109,31 @@ class ReaderFrameTest {
     fun a_failure_shows_the_message_of_its_code_with_retry_and_back() {
         show(ReaderState.Failed(ErrorCode.NotFound()))
 
+        rule.onNodeWithText("This chapter could not be loaded.").assertIsDisplayed()
         rule.onNodeWithText(stringRes(DesignR.string.error_code_not_found)).assertIsDisplayed()
+        val sentence = rule.onNodeWithText("This chapter could not be loaded.").getBoundsInRoot()
+        val reason = rule.onNodeWithText(stringRes(DesignR.string.error_code_not_found)).getBoundsInRoot()
+        assertTrue("the reason is under the sentence", reason.top >= sentence.bottom)
         rule.onNodeWithText(retry).performClick()
         rule.onNodeWithText(back).performClick()
         assertEquals(1, retries)
         assertEquals(1, backs)
+    }
+
+    @Test
+    fun a_failure_that_says_no_more_than_that_something_went_wrong_has_no_reason_under_it() {
+        show(ReaderState.Failed(ErrorCode.Transient()))
+
+        rule.onNodeWithText("This chapter could not be loaded.").assertIsDisplayed()
+        rule.onNodeWithText(stringRes(DesignR.string.error_code_transient)).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "pt")
+    fun the_sentence_of_a_failure_is_the_frame_s_in_portuguese() {
+        show(ReaderState.Failed(ErrorCode.NotFound()))
+
+        rule.onNodeWithText("Não foi possível carregar este capítulo.").assertIsDisplayed()
     }
 
     @Test
@@ -260,7 +280,7 @@ class ReaderFrameTest {
     fun a_change_of_the_reader_theme_changes_the_colour_of_the_error_on_screen() {
         show(ReaderState.Failed(ErrorCode.NotFound()))
 
-        assertFollowsEveryTheme(stringRes(DesignR.string.error_code_not_found))
+        assertFollowsEveryTheme(stringRes(R.string.reader_load_failed))
     }
 
     /** The title takes the content colour, which is also the one the back arrow beside it takes. */

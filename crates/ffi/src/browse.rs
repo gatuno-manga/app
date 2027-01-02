@@ -1391,6 +1391,7 @@ mod tests {
             cover_metadata: None,
             book_type: None,
             publication: None,
+            original_language: None,
             total_chapters: None,
             created_at: None,
             updated_at: None,

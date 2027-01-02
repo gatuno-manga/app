@@ -46,7 +46,7 @@ internal class ShellPhoneTabsTest {
         compose.setContent {
             GatunoTheme(ThemeChoice.Light, false) {
                 val tabs = AppNavState(listOf(AppNavTab("Home", ShellIcons.Home)), 0)
-                PhoneTabs(tabs, BannerVisibility.Visible, {}) {
+                PhoneTabs(tabs, ShellBanner(BannerVisibility.Visible, null), {}) {
                     Text("page")
                     if (asks) HideNavigationBar()
                 }
@@ -75,7 +75,7 @@ internal class ShellPhoneTabsTest {
             GestureNavigation()
             GatunoTheme(ThemeChoice.Light, false) {
                 val tabs = AppNavState(listOf(AppNavTab("Home", ShellIcons.Home)), 0)
-                PhoneTabs(tabs, banner, {}) { said ->
+                PhoneTabs(tabs, ShellBanner(banner, null), {}) { said ->
                     foot = said.getBottom(density)
                     if (asks) HideNavigationBar()
                 }

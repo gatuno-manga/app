@@ -109,7 +109,7 @@ Medium and expanded, page "05 · Telas Tablet (App)", section `1181:6595`:
 | error: invalid URL | Enter a valid server URL, for example https://example.com/api. | Digite uma URL de servidor válida, por exemplo https://example.com/api. |
 | error: unreachable | Could not reach the server. Check the URL and your connection. | Não foi possível acessar o servidor. Verifique a URL e a sua conexão. |
 | error: not a Gatuno server | The server answered, but it is not a Gatuno server. Check the URL. | O servidor respondeu, mas não é um servidor Gatuno. Verifique a URL. |
-| error: TLS (provisional until #434) | The server's certificate is not trusted. If the server uses its own certificate, install it as a CA certificate in this device's security settings, then connect again. | O certificado do servidor não é confiável. Se o servidor usa um certificado próprio, instale-o como certificado de CA nas configurações de segurança deste aparelho e conecte de novo. |
+| error: TLS | The server's certificate is not trusted. If the server uses its own certificate, install it as a CA certificate in this device's security settings first, then restart Gatuno. | O certificado do servidor não é confiável. Se o servidor usa um certificado próprio, instale-o primeiro como certificado de CA nas configurações de segurança deste aparelho e depois reinicie o Gatuno. |
 | error: server too old | This server is too old for this app. Update the Gatuno server, then connect again. | Este servidor é antigo demais para este app. Atualize o servidor Gatuno e conecte de novo. |
 | error: could not save | Could not save the server URL on this device. Try again. | Não foi possível salvar a URL do servidor neste aparelho. Tente de novo. |
 
@@ -126,6 +126,6 @@ The frames draw the Portuguese column, the longer of the two. At 342 dp the titl
 - Touch targets: the field and the button are 48 dp high.
 
 ### Open
-- The TLS text and its frames are provisional until #434 decides; #401 is reopened then.
+- The TLS text is final (#434, ADR 0005). The frames named "TLS (provisório)" still need the restart button and the new name (#1012).
 - The first set-up command also fails with a typed error when a URL is already saved (#402). The welcome screen is shown only when none is saved, so no frame is drawn for it.
 - Component gaps found while drawing are on #386 (see "Welcome states (#401)" in DESIGN.md).

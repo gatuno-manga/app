@@ -12,6 +12,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.gatuno.core.ffi.DownloadsSort
+import com.gatuno.designsystem.components.molecules.OfflineBannerMessage
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.LibraryRoute
 import com.gatuno.featureapi.screen.screenViewModel
@@ -40,6 +41,7 @@ fun LibraryScreen(context: ScreenContext) {
     // The object starts with the default, also after the process was recreated.
     LaunchedEffect(viewModel, sort) { viewModel.send(LibraryCommand.SortBy(sort)) }
     ArrangeOnReturn(actions)
+    OfflineBannerMessage(R.string.library_offline_banner)
     LibraryPage(shown, LibraryFrame(profile, sort, context.tabReselected), actions)
     LibraryOverlays(overlay?.let(OpenOverlay::restored), shown, sort, actions)
 }

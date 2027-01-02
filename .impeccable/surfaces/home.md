@@ -186,7 +186,7 @@ At 358 dp the failed refresh message takes two lines beside its action and one l
 
 ## Folded surface: Latest reads
 
-Facts come from the Gatuno Figma file (file key `QlUrvomONqwfefHCwTg0Hh`). Rules are in DESIGN.md, "Reading history and grouped chapters (#1043)"; the frames are not yet approved.
+Facts come from the Gatuno Figma file (file key `QlUrvomONqwfefHCwTg0Hh`). Rules are in DESIGN.md, "Reading history and grouped chapters (#1043)"; the owner approved the frames on 2027-01-02.
 
 ### Latest reads: Route
 - Figma: /latest-reads — compacto, médio, expandido

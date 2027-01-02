@@ -119,8 +119,6 @@ pub enum Destination {
     MfaSettings,
     /// The profile.
     Profile,
-    /// The certificates page.
-    Certificates,
     /// The about page, with the log export.
     About,
     /// The requests list.
@@ -288,7 +286,6 @@ mod tests {
             Destination::AppLock,
             Destination::MfaSettings,
             Destination::Profile,
-            Destination::Certificates,
             Destination::About,
             Destination::RequestsList,
             Destination::RequestForm,
@@ -321,7 +318,6 @@ mod tests {
         assert_eq!(super::destination_guard(&profile), Guard::SignedInOnly);
         assert!(super::destination_is_settings_detail(&profile));
         assert!(super::destination_can_be_shown(&profile));
-        assert!(!super::destination_can_be_shown(&Destination::Certificates));
         assert_eq!(super::tab_destinations().len(), 3);
     }
 }

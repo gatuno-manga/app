@@ -14,8 +14,9 @@
     <string name="app_shell_tab_home">Home</string>
     <string name="app_shell_tab_library">Library</string>
     <string name="app_shell_tab_browse">Books</string>
-    <string name="app_shell_error_title">Something went wrong</string>
-    <string name="app_shell_error_message">An unexpected error occurred.</string>
+    <string name="app_shell_error_title">Page not found</string>
+    <string name="app_shell_error_heading">We could not find that page</string>
+    <string name="app_shell_error_message">The address you opened does not exist or was moved.</string>
     <string name="app_shell_error_home">Go home</string>
     <string name="app_shell_error_back">Back</string>
     <string name="app_shell_fatal_title">The app cannot continue</string>
@@ -28,6 +29,5 @@
     <string name="app_shell_page_downloads">Download network</string>
     <string name="app_shell_page_app_lock">App lock</string>
     <string name="app_shell_page_mfa">Two-factor authentication</string>
-    <string name="app_shell_page_certificates">Certificates</string>
     <string name="app_shell_page_about">About</string>
 </resources>

@@ -12,7 +12,7 @@ Lines and sections marked archived are old drawings, moved in #1000 to the page 
 - `903:637` /books/:id — compacto · capítulos (archived in #1043)
 - `903:928` /books/:id — Mais opções aberto (mobile): archived in #230 (page "Arquivo · Exploração redesign")
 - `906:1075` /books/:id — compacto · capítulos agrupados (archived in #1043)
-- Grouped chapters and the language filter (#1043, not yet approved): section `3275:97347` (compact) and `3275:115007` (medium, expanded); rules in DESIGN.md, "Reading history and grouped chapters (#1043)".
+- Grouped chapters and the language filter (#1043, approved 2027-01-02): section `3275:97347` (compact) and `3275:115007` (medium, expanded); rules in DESIGN.md, "Reading history and grouped chapters (#1043)".
 - The two old frames above (`903:637`, `906:1075`) carry `App/Organism/Shell/Barra superior` Type=Stacked (back, title "Livro", more) with a transparent fill over the cover, and `App/Organism/Shell/Barra inferior` with Início selected, as opened from Home (#170). Opened from Books the same screen selects Livros.
 - `App/Organism/Livro/Cabeçalho` (#265, `1125:9063`): the cover, title, authors, type, continue button and small actions on every book detail frame (a set without the panel since #448)
 - `1023:5698` /books/:id — Downloads · estados dos capítulos (#165): download summary and one tile per indicator state (archived)
