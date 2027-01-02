@@ -29,6 +29,9 @@ internal class TextPages(
     /** The place the chapter was put at was reported already: a rebuilt screen does not again. */
     var placed = false
 
+    /** The whole text was on the screen and its end was told. */
+    var wholeTold = false
+
     /**
      * The screen shows the text from [first] to [last] (`READ-C30`). [shown] is told the page the
      * object then is at.

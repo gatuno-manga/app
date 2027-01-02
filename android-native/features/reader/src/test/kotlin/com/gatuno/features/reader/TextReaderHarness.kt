@@ -57,7 +57,13 @@ internal class TextScreenFake(
     val images = mutableListOf<String>()
     var imageAnswer: suspend (ImageSource) -> String = { pictureFile(40, 20) }
 
-    override fun currentPage(): UInt = page
+    /** How many reports asked for the page, which those of a scroll do and the first does not. */
+    var pagesAsked = 0
+
+    override fun currentPage(): UInt {
+        pagesAsked++
+        return page
+    }
 
     override suspend fun imageFile(reference: ImageSource): String {
         images += reference.value
@@ -171,9 +177,12 @@ internal class TextReaderHarness(
             rule.waitForIdle()
         }
 
+    /** Puts the content up in place of the rule, for a test of saved state. */
+    var restoration: androidx.compose.ui.test.junit4.StateRestorationTester? = null
+
     fun show() {
         rule.runOnUiThread { open() }
-        rule.setContent {
+        val body: @androidx.compose.runtime.Composable () -> Unit = {
             val holder = rememberSaveableStateHolder()
             val current = viewModel
             val density = LocalDensity.current
@@ -185,6 +194,7 @@ internal class TextReaderHarness(
                 }
             }
         }
+        restoration?.setContent(body) ?: rule.setContent(body)
         rule.waitForIdle()
     }
 

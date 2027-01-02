@@ -86,6 +86,9 @@ internal data class Piece(
 /** The longest text one piece holds, in characters. */
 internal const val PIECE_CHARACTERS = 4_000
 
+/** The most line breaks one piece holds: short lines would else make it too tall to measure. */
+internal const val PIECE_LINES = 100
+
 /** The pieces of [blocks], in reading order. Every block has at least one. */
 internal fun piecesOf(
     blocks: List<TextBlock>,
@@ -158,7 +161,7 @@ private class Flattener(
         text: String,
         decor: List<Decor>,
     ) {
-        val cut = split(listOf(Run(text)), limit).map { runs -> runs.joinToString("") { it.text } }
+        val cut = split(listOf(Run(text)), limit, Cut.Lines).map { runs -> runs.joinToString("") { it.text } }
         cut.forEachIndexed { at, chunk ->
             val content = PieceContent.Code(chunk.removeSuffix("\n"), at == 0, at == cut.lastIndex)
             if (at == 0) part(content, decor, chunk.length) else more(content, decor, chunk.length)
@@ -231,19 +234,30 @@ internal fun runsOf(spans: List<TextSpan>): List<Run> {
     return out
 }
 
+/** Where a group of text may end. */
+internal enum class Cut {
+    /** At a space or a line break in the second half of the group, for prose. */
+    Words,
+
+    /** At a line break, for code, whose lines are not to be broken. */
+    Lines,
+}
+
 /**
- * [runs] cut into groups of at most [limit] characters, at a space or a line break when there is
- * one in the second half of the group.
+ * [runs] cut into groups of at most [limit] characters and [PIECE_LINES] line breaks, at the
+ * places [cut] allows, or at the limit when the group has none.
  */
 internal fun split(
     runs: List<Run>,
     limit: Int,
+    cut: Cut = Cut.Words,
 ): List<List<Run>> {
     val text = runs.joinToString("") { it.text }
-    if (text.length <= limit) return listOf(runs)
+    val ends = cutsOf(text, limit, cut)
+    if (ends.size == 1) return listOf(runs)
     val groups = mutableListOf<List<Run>>()
     var from = 0
-    for (until in cutsOf(text, limit)) {
+    for (until in ends) {
         groups += slice(runs, from, until)
         from = until
     }
@@ -269,18 +283,58 @@ private fun slice(
 private fun cutsOf(
     text: String,
     limit: Int,
+    cut: Cut,
 ): List<Int> {
     val cuts = mutableListOf<Int>()
     var from = 0
-    while (text.length - from > limit) {
-        val hard = from + limit
-        val space = text.lastIndexOfAny(charArrayOf(' ', '\n'), hard - 1)
-        var end = if (space >= from + limit / 2) space + 1 else hard
-        // Never between the two halves of one character.
-        if (end == hard && text[end - 1].isHighSurrogate()) end--
-        cuts += end
-        from = end
+    while (from < text.length) {
+        from = cut.endOf(text, from, limit)
+        cuts += from
     }
-    cuts += text.length
-    return cuts
+    return cuts.ifEmpty { listOf(0) }
+}
+
+/** Where the group of [text] that starts at [from] ends. */
+private fun Cut.endOf(
+    text: String,
+    from: Int,
+    limit: Int,
+): Int {
+    val tall = afterLines(text, from)
+    val hard = minOf(from + limit, tall)
+    return when {
+        hard >= text.length -> text.length
+        hard == tall -> tall
+        else -> before(text, from, hard)
+    }
+}
+
+/** The last place before [hard] where a group that starts at [from] may end, or [hard]. */
+private fun Cut.before(
+    text: String,
+    from: Int,
+    hard: Int,
+): Int {
+    val found =
+        when (this) {
+            Cut.Words ->
+                text.lastIndexOfAny(charArrayOf(' ', '\n'), hard - 1).takeIf { it >= from + (hard - from) / 2 }
+            Cut.Lines -> text.lastIndexOf('\n', hard - 1).takeIf { it >= from }
+        }
+    // Never between the two halves of one character.
+    val halved = if (text[hard - 1].isHighSurrogate()) hard - 1 else hard
+    return found?.let { it + 1 } ?: halved
+}
+
+/** The end of the [PIECE_LINES] lines of [text] that start at [from], or past the text. */
+private fun afterLines(
+    text: String,
+    from: Int,
+): Int {
+    var at = from
+    repeat(PIECE_LINES) {
+        at = text.indexOf('\n', at) + 1
+        if (at == 0) return text.length + 1
+    }
+    return at
 }

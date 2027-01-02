@@ -62,7 +62,7 @@ internal fun textLook(
         body = body,
         title = MaterialTheme.typography.headlineSmall.ofTheReader(values.font, body),
         heading = MaterialTheme.typography.titleLarge.ofTheReader(values.font, body),
-        code = GatunoTextStyles.mono.copy(color = palette.text),
+        code = codeStyle(body),
         palette = palette,
         italics = !values.italicsSuppressed,
         spaceSpacing = if (words > 0) (letters + words) / HUNDREDTHS else null,
@@ -87,6 +87,14 @@ private fun bodyStyle(
         textAlign = values.alignment.align(),
     )
 }
+
+/** The mono of the design, which is 16 beside a body of 19, at any size of the body. */
+private fun codeStyle(body: TextStyle): TextStyle =
+    GatunoTextStyles.mono.copy(
+        color = body.color,
+        fontSize = body.fontSize * (GatunoTextStyles.mono.fontSize.value / DEFAULT_SIZE),
+        lineHeight = body.lineHeight,
+    )
 
 /** With the serif the titles keep the title family of the app; another font draws them too. */
 private fun TextStyle.ofTheReader(

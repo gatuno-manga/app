@@ -10,7 +10,7 @@ private const val ROUNDING = 1e-6
 
 /** A place as a fraction of a block, finer than the thousandths that cross to Rust. */
 @Immutable
-internal data class Spot(
+internal data class TextSpot(
     val block: Int,
     val fraction: Double,
 ) {
@@ -18,9 +18,9 @@ internal data class Spot(
         ReaderPlace(block.toUInt(), (fraction * WHOLE + ROUNDING).toInt().coerceIn(0, WHOLE).toUShort())
 
     companion object {
-        val TOP = Spot(0, 0.0)
+        val TOP = TextSpot(0, 0.0)
 
-        fun of(place: ReaderPlace) = Spot(place.block.toInt(), place.thousandths.toInt().toDouble() / WHOLE)
+        fun of(place: ReaderPlace) = TextSpot(place.block.toInt(), place.thousandths.toInt().toDouble() / WHOLE)
     }
 }
 
@@ -48,16 +48,16 @@ internal class TextMap(
     val isEmpty: Boolean get() = pieces.isEmpty()
 
     /** The end of the text. */
-    val end: Spot get() = Spot(weights.lastIndex.coerceAtLeast(0), 1.0)
+    val end: TextSpot get() = TextSpot(weights.lastIndex.coerceAtLeast(0), 1.0)
 
-    fun spot(place: PiecePlace): Spot {
+    fun spot(place: PiecePlace): TextSpot {
         val piece = pieces[place.piece]
         val characters = piece.start + place.fraction * piece.weight
-        return Spot(piece.block, characters / weights[piece.block])
+        return TextSpot(piece.block, characters / weights[piece.block])
     }
 
     /** The piece of [spot]; one past the end is the end. */
-    fun locate(spot: Spot): PiecePlace {
+    fun locate(spot: TextSpot): PiecePlace {
         if (spot.block > weights.lastIndex) return PiecePlace(pieces.lastIndex, 1.0)
         val block = spot.block.coerceAtLeast(0)
         val characters = spot.fraction.coerceIn(0.0, 1.0) * weights[block]
@@ -95,10 +95,10 @@ internal class TextScreen(
     private val gap: (Int) -> Int,
 ) {
     /** The place at the height [at], for the top edge of a screen or its middle. */
-    fun at(at: Int): Spot? = spot(boxes.firstOrNull { it.offset + it.size > at } ?: boxes.lastOrNull(), at)
+    fun at(at: Int): TextSpot? = spot(boxes.firstOrNull { it.offset + it.size > at } ?: boxes.lastOrNull(), at)
 
     /** The place at the height [at], for the bottom edge: an item that ends there is all above it. */
-    fun until(at: Int): Spot? {
+    fun until(at: Int): TextSpot? {
         val box = boxes.firstOrNull { it.offset + it.size >= at } ?: boxes.lastOrNull()
         return spot(box, at)
     }
@@ -106,11 +106,11 @@ internal class TextScreen(
     private fun spot(
         box: ItemBox?,
         at: Int,
-    ): Spot? {
+    ): TextSpot? {
         if (box == null || map.isEmpty) return null
         val piece = box.index - TITLE_ITEMS
         return when {
-            piece < 0 -> Spot.TOP
+            piece < 0 -> TextSpot.TOP
             piece > map.pieces.lastIndex -> map.end
             else -> {
                 val room = gap(box.index)

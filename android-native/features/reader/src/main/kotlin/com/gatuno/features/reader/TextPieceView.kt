@@ -1,13 +1,11 @@
 package com.gatuno.features.reader
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -186,6 +184,8 @@ private fun CodePiece(
                 bottom = if (code.last) GatunoSpacing.md else 0.dp,
             ),
     ) {
-        Text(code.text, Modifier.horizontalScroll(rememberScrollState()), style = look.code, softWrap = false)
+        // A long line wraps. To scroll it sideways, the items of a long block would have to move
+        // together and be as wide as its longest line, which may be more than an item can measure.
+        Text(code.text, style = look.code)
     }
 }

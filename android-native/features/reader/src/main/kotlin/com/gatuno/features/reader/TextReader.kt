@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -136,7 +137,7 @@ private fun TextColumn(
     val images = remember(map) { Images() }
     val anchor =
         rememberSaveable(chapter.chapterId.value, stateSaver = Anchor.Saver) {
-            mutableStateOf(Anchor.opening(Spot.of(body.start)))
+            mutableStateOf(Anchor.opening(TextSpot.of(body.start)))
         }
     val view = remember(map, anchor) { PlaceView(LazyListState(), map, anchor) }
     KeepPlace(view, drawing, images)
@@ -204,7 +205,7 @@ private fun KeepPlace(
     val pages = drawing.session.pages
     val inputs by rememberUpdatedState(
         Inputs(
-            layout = Layout(drawing.look, density.density, density.fontScale),
+            look = drawing.look,
             gap = { index ->
                 val piece = view.map.pieces.getOrNull(index - TITLE_ITEMS)
                 with(density) { piece?.gap?.height?.roundToPx() ?: 0 }
@@ -215,11 +216,18 @@ private fun KeepPlace(
             },
             report = { first, last, moved ->
                 // The bars follow a scroll, and a text that is all on the screen was read to its end.
-                val all = first == Spot.TOP && last == view.map.end
+                val all = first == TextSpot.TOP && last == view.map.end
                 val shown = events.onPageVisible.takeIf { moved == Moved.Scrolled || all }
                 pages.visible(first.place(), last.place(), shown)
             },
         ),
     )
-    LaunchedEffect(view, pages) { PlaceKeeper(view, pages) { inputs }.keep() }
+    Running(remember(view, pages) { PlaceKeeper(view, pages) { inputs } })
+}
+
+@Composable
+private fun Running(keeper: PlaceKeeper) {
+    LaunchedEffect(keeper) { keeper.keep() }
+    // Not at the end of the effect: that runs later, when the object may be closed already.
+    DisposableEffect(keeper) { onDispose { keeper.leave() } }
 }

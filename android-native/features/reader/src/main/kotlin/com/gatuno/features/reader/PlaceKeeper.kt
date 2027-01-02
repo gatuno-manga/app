@@ -32,27 +32,19 @@ internal enum class Hold {
 @Immutable
 internal data class Anchor(
     val hold: Hold,
-    val spot: Spot,
+    val spot: TextSpot,
 ) {
     companion object {
         /** The one a chapter opens with, at the place its state gives. */
-        fun opening(spot: Spot) = Anchor(if (spot == Spot.TOP) Hold.Start else Hold.Top, spot)
+        fun opening(spot: TextSpot) = Anchor(if (spot == TextSpot.TOP) Hold.Start else Hold.Top, spot)
 
         val Saver =
             listSaver<Anchor, Any>(
                 save = { listOf(it.hold.name, it.spot.block, it.spot.fraction) },
-                restore = { Anchor(Hold.valueOf(it[0] as String), Spot(it[1] as Int, it[2] as Double)) },
+                restore = { Anchor(Hold.valueOf(it[0] as String), TextSpot(it[1] as Int, it[2] as Double)) },
             )
     }
 }
-
-/** What the sizes of the items follow from. A change of it lays the text out again. */
-@Immutable
-internal data class Layout(
-    val look: TextLook,
-    val density: Float,
-    val fontScale: Float,
-)
 
 /** What made a report. */
 internal enum class Moved {
@@ -68,10 +60,11 @@ internal enum class Moved {
  * index, in pixels, whether that item is an image that is not there yet, and what takes a report.
  */
 internal data class Inputs(
-    val layout: Layout,
+    /** What the items are drawn with. A change of it lays the text out again. */
+    val look: TextLook,
     val gap: (Int) -> Int,
     val pending: (Int) -> Boolean,
-    val report: (first: Spot, last: Spot, moved: Moved) -> Unit,
+    val report: (first: TextSpot, last: TextSpot, moved: Moved) -> Unit,
 )
 
 /** The list of one text and the place that is kept in it. */
@@ -84,7 +77,7 @@ internal data class PlaceView(
 private data class Sample(
     val scrolling: Boolean,
     val position: Pair<Int, Int>,
-    val layout: Layout,
+    val look: TextLook,
     val viewport: IntSize,
     val sizes: Map<Int, Int>,
     val pending: Boolean,
@@ -94,7 +87,10 @@ private data class Sample(
 private class Scroll(
     val from: Pair<Int, Int>,
     val ticker: Job,
-)
+) {
+    /** It was away from [from]: it counts also when it comes back there. */
+    var moved = false
+}
 
 /**
  * Keeps the place of a text chapter and reports it. The list is put at the place the chapter opens
@@ -103,6 +99,9 @@ private class Scroll(
  * the kept place and is reported, at most five times a second and once when it ends (#1010). The
  * first time the text is there at the place it opens at, that is reported once: it is where the
  * chapter was put, which the object takes for no move.
+ *
+ * One more report is no move either: a text that a new layout brought whole onto the screen cannot
+ * be scrolled, so that is the only way its end is ever told. The object counts it as read.
  */
 internal class PlaceKeeper(
     private val view: PlaceView,
@@ -124,15 +123,16 @@ internal class PlaceKeeper(
         val items = list.layoutInfo.visibleItemsInfo
         return Sample(
             scrolling = list.isScrollInProgress,
-            position = position(),
-            layout = now.layout,
+            position = position,
+            look = now.look,
             viewport = list.layoutInfo.viewportSize,
             sizes = items.associate { it.index to it.size },
             pending = items.any { now.pending(it.index) },
         )
     }
 
-    private fun position() = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
+    private val position: Pair<Int, Int>
+        get() = list.firstVisibleItemIndex to list.firstVisibleItemScrollOffset
 
     private suspend fun CoroutineScope.take(sample: Sample) {
         // Nothing is measured yet, or there is no text to keep a place in.
@@ -143,8 +143,16 @@ internal class PlaceKeeper(
             running != null -> end(running)
             relaid(previous, sample) -> screen.restore()
         }
-        previous = sample()
-        if (!sample.scrolling && !sample.pending) place()
+        val now = sample()
+        previous = now
+        if (sample.scrolling || now.pending) return
+        place()
+        whole()
+    }
+
+    /** The screen goes while a scroll runs: what it came to is told now or never. */
+    fun leave() {
+        scroll?.let(::end)
     }
 
     private fun relaid(
@@ -152,20 +160,20 @@ internal class PlaceKeeper(
         now: Sample,
     ): Boolean =
         before == null ||
-            before.layout != now.layout ||
+            before.look != now.look ||
             before.viewport != now.viewport ||
             now.sizes.any { (index, size) -> before.sizes[index]?.let { it != size } == true }
 
     private fun CoroutineScope.begin(): Scroll {
         // A scroll before the text was placed: where it began is where the chapter was put.
         place()
-        val from = previous?.position ?: position()
+        val from = previous?.position ?: position
         var reported = from
         val ticker =
             launch {
                 while (isActive) {
                     delay(REPORT_EVERY_MILLIS)
-                    val at = position()
+                    val at = position
                     if (at != reported) {
                         reported = at
                         screen.report(Moved.Scrolled)
@@ -176,13 +184,14 @@ internal class PlaceKeeper(
     }
 
     private fun follow(running: Scroll) {
-        if (position() != running.from) view.anchor.value = screen.middle()
+        if (position != running.from) running.moved = true
+        if (running.moved) view.anchor.value = screen.middle()
     }
 
     private fun end(running: Scroll) {
         running.ticker.cancel()
         scroll = null
-        if (position() == running.from) return
+        if (!running.moved && position == running.from) return
         view.anchor.value = screen.middle()
         screen.report(Moved.Scrolled)
     }
@@ -190,7 +199,14 @@ internal class PlaceKeeper(
     private fun place() {
         if (pages.placed) return
         pages.placed = true
+        pages.wholeTold = screen.fits()
         screen.report(Moved.Placed)
         if (view.anchor.value.hold == Hold.Top) view.anchor.value = screen.middle()
+    }
+
+    private fun whole() {
+        if (pages.wholeTold || !screen.fits()) return
+        pages.wholeTold = true
+        screen.report(Moved.Placed)
     }
 }

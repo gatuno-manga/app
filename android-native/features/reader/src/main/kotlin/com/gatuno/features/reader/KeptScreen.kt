@@ -20,11 +20,14 @@ internal class KeptScreen(
 
     /** What is kept of the screen as it is: its start, or the paragraph in its middle. */
     fun middle(): Anchor {
-        if (!list.canScrollBackward) return Anchor(Hold.Start, Spot.TOP)
+        if (!list.canScrollBackward) return Anchor(Hold.Start, TextSpot.TOP)
         val info = list.layoutInfo
         val spot = screen().at((info.viewportStartOffset + info.viewportEndOffset) / 2)
         return spot?.let { Anchor(Hold.Middle, it) } ?: view.anchor.value
     }
+
+    /** Whether the whole text is on the screen, so that there is nowhere to scroll to. */
+    fun fits() = !list.canScrollBackward && !list.canScrollForward
 
     /** Puts the kept place back where it was. */
     suspend fun restore() {

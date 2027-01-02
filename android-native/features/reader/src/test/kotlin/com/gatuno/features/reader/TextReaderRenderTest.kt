@@ -1,6 +1,7 @@
 package com.gatuno.features.reader
 
 import android.app.Application
+import android.content.ContextWrapper
 import android.content.Intent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
@@ -8,10 +9,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -47,6 +50,7 @@ import com.gatuno.designsystem.theme.GatunoFontFamilies
 import com.gatuno.designsystem.theme.ReaderPalettes
 import com.gatuno.testing.layoutOf
 import com.gatuno.testing.stringRes
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -384,6 +388,109 @@ class TextReaderRenderTest {
                 .any { it.name == "reportImageUndecodable" }
         }
         assertNotEquals(0, harness.screen.images.size)
+    }
+
+    @Test
+    fun a_code_block_follows_the_size_and_the_line_height() {
+        show { it.copy(fontSizeDp = step(19), lineHeightTenths = step(18, StepperUnit.TENTHS_OF_FONT_SIZE)) }
+        val code = { layout("bell --once\n  again").layoutInput.style }
+        assertEquals(16.sp, code().fontSize)
+        assertEquals(1.8.em, code().lineHeight)
+
+        harness.values =
+            harness.values.copy(
+                fontSizeDp = step(28),
+                lineHeightTenths = step(22, StepperUnit.TENTHS_OF_FONT_SIZE),
+            )
+
+        assertEquals(28 * 16 / 19f, code().fontSize.value, 0.01f)
+        assertEquals(2.2.em, code().lineHeight)
+    }
+
+    @Test
+    fun a_small_picture_is_as_wide_as_its_pixels_and_a_wide_one_as_the_column() {
+        show()
+        val picture = { rule.onNodeWithContentDescription("A bell").getBoundsInRoot().width }
+        assertEquals(40.dp, picture())
+
+        harness.prepare = { it.imageAnswer = { pictureFile(2_000, 500) } }
+        rule.runOnUiThread { harness.open() }
+        rule.waitForIdle()
+
+        rule.waitUntil(5_000) { picture() == 680.dp }
+    }
+
+    @Test
+    fun a_second_paragraph_of_an_item_has_no_marker_for_a_screen_reader() {
+        val item = TextListItem(listOf(paragraph("first"), paragraph("second")))
+        val list = TextBlock.ListBlock(TextListKind.Bulleted, listOf(item))
+        val harness = TextReaderHarness(rule, ReaderState.Loaded(textChapter(listOf(list))))
+        harness.show()
+
+        rule.onAllNodesWithText("•", useUnmergedTree = true).assertCountEquals(1)
+    }
+
+    @Test
+    fun each_font_of_the_reader_is_drawn_with_its_own_family() {
+        show()
+        val families =
+            mapOf(
+                ReaderFontFamily.SERIF to GatunoFontFamilies.Literata,
+                ReaderFontFamily.SANS to GatunoFontFamilies.Manrope,
+                ReaderFontFamily.LEXEND to GatunoFontFamilies.Lexend,
+                ReaderFontFamily.ATKINSON to GatunoFontFamilies.AtkinsonHyperlegible,
+                ReaderFontFamily.OPEN_DYSLEXIC to GatunoFontFamilies.OpenDyslexic,
+            )
+        for ((font, family) in families) {
+            harness.values = harness.defaults().copy(fontFamily = font)
+
+            assertEquals(font.name, family, layout("The last words").layoutInput.style.fontFamily)
+        }
+    }
+
+    @Test
+    fun an_image_that_leaves_the_screen_cancels_the_call_for_its_file() {
+        var cancelled = false
+        val harness = TextReaderHarness(rule, ReaderState.Loaded(textChapter(everything)))
+        harness.prepare = {
+            it.imageAnswer = {
+                try {
+                    awaitCancellation()
+                } finally {
+                    cancelled = true
+                }
+            }
+        }
+        // A loading image never lets the clock rest.
+        rule.mainClock.autoAdvance = false
+        harness.width = 900.dp
+        harness.height = 1200.dp
+        harness.show()
+        rule.mainClock.advanceTimeBy(1_000)
+        assertEquals(false, cancelled)
+
+        rule.runOnUiThread { harness.shown = false }
+        rule.mainClock.advanceTimeBy(1_000)
+
+        assertEquals(true, cancelled)
+    }
+
+    @Test
+    fun a_link_starts_in_a_task_of_its_own() {
+        openLink(app, LinkTarget(LINK))
+
+        val flags = shadowOf(app).nextStartedActivity.flags
+        assertEquals(Intent.FLAG_ACTIVITY_NEW_TASK, flags and Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+
+    @Test
+    fun an_app_that_refuses_the_address_leaves_the_reader() {
+        val refusing =
+            object : ContextWrapper(app) {
+                override fun startActivity(intent: Intent) = throw SecurityException("not exported")
+            }
+
+        openLink(refusing, LinkTarget(LINK))
     }
 
     @Test
