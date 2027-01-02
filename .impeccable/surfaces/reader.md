@@ -149,3 +149,9 @@ Differences from the frames, by the decisions of 2027-01-02: the "Padrão" swatc
 Built as `ReaderOverlay` of the `reader` module from the frames of #472: top bar (`3178:7606` page), pill and bottom bar with icon over label, the same bars over every content type. Hidden on open; a single tap of the content toggles them, confirmed after the double-tap timeout where the content takes double taps. A neighbour not downloaded reads "Não baixado".
 
 Not built here: the sync indicator of the top bar (#596), the settings button and the percentage of a text chapter in the top bar (#478), the end panel, and the system bars of the immersive mode (#232/#234).
+
+## Image page list (issue #584)
+
+Built as `ImageReader` of the `reader` module inside the frame: one vertical list with no gap between pages, at most 840 dp wide and centred (the expanded frames draw 834), 50% to 400% zoom. A page that loads shows its blurhash (or the reader text colour at 10%) with the spinner, kept on the screen for a page taller than it; one that failed shows `PageFailedView`, as the error state of `App/Molecule/Leitor/Página` (`3176:7747`). Pages have no label (`READ-G8`).
+
+Not built here: the end panel (#956), the sync indicator, and the system bars of the immersive mode (#232/#234): the status bar icons stay over the top of a page.
