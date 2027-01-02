@@ -18,6 +18,7 @@ private const val SOFT_TEXT_ALPHA = 0xB3 / 255f
 internal fun ResolvedTheme.standardReaderPalette(): ReaderPalette =
     ReaderPalette(
         accent = colorScheme.primary,
+        onAccent = colorScheme.onPrimary,
         border = colorScheme.outline,
         highlight = colorScheme.primary.copy(alpha = HIGHLIGHT_ALPHA),
         background = colorScheme.background,

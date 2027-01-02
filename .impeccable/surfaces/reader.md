@@ -148,4 +148,10 @@ Differences from the frames, by the decisions of 2027-01-02: the "Padrão" swatc
 
 Built as `ReaderOverlay` of the `reader` module from the frames of #472: top bar (`3178:7606` page), pill and bottom bar with icon over label, the same bars over every content type. Hidden on open; a single tap of the content toggles them, confirmed after the double-tap timeout where the content takes double taps. A neighbour not downloaded reads "Não baixado".
 
-Not built here: the sync indicator of the top bar (#596), the settings button and the percentage of a text chapter in the top bar (#478), the end panel, and the system bars of the immersive mode (#232/#234).
+The text reader (#478) adds the one settings button in the middle of the bottom bar, and the percentage and the progress line of a text chapter in the top bar, which has no pill. Not built here: the sync indicator of the top bar (#596), the end panel (#957), and the system bars of the immersive mode (#232/#234).
+
+## Text reader (issue #478)
+
+`TextReader` of the `reader` module, from `App/Organism/Leitor/Texto do capítulo` (`3181:107271`), `App/Template/Leitor/Texto` (`3182:7798`) and `Core/Atom/Leitor/Régua de leitura` (`878:126`). The column is 680 dp wide at most, or the line width chosen, with 24 dp beside it and 20 dp between blocks. With the serif the title and the headings keep the title family; another font draws them too, as the dyslexia frame does. The title and the headings keep their size at every text size, as the frames do. The ruler covers the page outside the band with the reader background at 72% and starts in the middle.
+
+Not built: the "Continuando de onde você parou" message with "Ir ao início" of the frames, which no acceptance criterion of #478 names.

@@ -84,7 +84,7 @@ SET-G1 (#387, provisional until #543): Light `color/primary` is `#b65400` and Li
 **Background gradient (#387).** The paint style `Degradê/Fundo` draws `GatunoColors.backgroundGradient` with three variable-bound stops, `color/app-background` at 0, `color/app-background` at 55% and `color/secondary` at 100%, from right to left. The generator writes the three stops of every theme.
 
 ### Reader themes
-`Gatuno / Leitura (temas)` has four modes (Padrão, Sépia, Creme, Alto contraste) with `leitura/fundo`, `leitura/superficie`, `leitura/texto`, `leitura/texto-suave`, `leitura/acento`, `leitura/destaque`, `leitura/borda`. They apply only inside the reader (frame `882:910` uses Creme with the dyslexia preset). **Padrão follows the app theme** (`READ-C17`, #847): since #1000 the variables of its Figma mode are aliases of the app colours below, so it follows the theme mode in Figma as it does in the app:
+`Gatuno / Leitura (temas)` has four modes (Padrão, Sépia, Creme, Alto contraste) with `leitura/fundo`, `leitura/superficie`, `leitura/texto`, `leitura/texto-suave`, `leitura/acento`, `leitura/sobre-acento`, `leitura/destaque`, `leitura/borda`. They apply only inside the reader (frame `882:910` uses Creme with the dyslexia preset). **Padrão follows the app theme** (`READ-C17`, #847): since #1000 the variables of its Figma mode are aliases of the app colours below, so it follows the theme mode in Figma as it does in the app:
 
 | Token | Padrão |
 | --- | --- |
@@ -93,8 +93,11 @@ SET-G1 (#387, provisional until #543): Light `color/primary` is `#b65400` and Li
 | `leitura/texto` | `color/text` |
 | `leitura/texto-suave` | `color/text-70` (`color/text` at 70%; 62% failed 4.5:1 on Light) |
 | `leitura/acento` | `color/primary` |
+| `leitura/sobre-acento` | `color/on-primary` |
 | `leitura/destaque` | `color/primary-12` |
 | `leitura/borda` | `color/border` |
+
+`leitura/sobre-acento` is the text on the accent, such as the label of the Retry of a reader view (#847): `#ffffff` in Sépia and Creme and `#000000` in Alto contraste, 4.5:1 or more in each. **It is not in the Figma file yet**: the collection needs the variable with these values, and with an alias of `color/on-primary` in the Padrão mode.
 
 Text and soft text reach 4.5:1 on the background and the surface of the five app themes. The accent reaches 3:1, enough for icons and controls; as text on the background it is 4.3:1 in Light, the ratio of `color/primary` on every page of that theme.
 

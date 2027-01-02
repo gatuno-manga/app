@@ -52,6 +52,9 @@ class ReaderViewModel(
             updates = { it.screen.states() },
         )
 
+    /** The images and the place reports of a text chapter, kept while the screen is rebuilt. */
+    internal val text = TextPages(screen, departing = { departing })
+
     /** What the frame shows. */
     val state: StateFlow<ReaderState> = screen.state
 

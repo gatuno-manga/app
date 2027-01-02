@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="reader_load_text_too_large">O texto deste capítulo é grande demais para ser exibido.</string>
+    <string name="reader_reading_ruler_up">Mover a régua uma linha para cima</string>
+    <string name="reader_reading_ruler_down">Mover a régua uma linha para baixo</string>
+    <string name="reader_reading_chapter_percent">%1$d%% · %2$s</string>
+</resources>
