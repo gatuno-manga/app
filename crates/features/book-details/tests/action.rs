@@ -50,7 +50,14 @@ fn saved(number: u32, page: u32) -> ChapterProgress {
         kind: ChapterKind::Image,
         total_pages: Some(10),
     };
-    ChapterProgress::after(None, &Save { target, page })
+    ChapterProgress::after(
+        None,
+        &Save {
+            target,
+            page,
+            furthest: page,
+        },
+    )
 }
 
 fn page(chapters: &[Chapter]) -> ChapterPage {
@@ -294,6 +301,7 @@ fn read_again(page: u32) -> ChapterProgress {
             total_pages: Some(10),
         },
         page,
+        furthest: page,
     };
     ChapterProgress::after(Some(&saved(4, 9)), &save)
 }

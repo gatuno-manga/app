@@ -86,7 +86,14 @@ fn keep(rig: &Rig, number: u32, (page, total): (u32, Option<u32>)) {
         total_pages: total,
     };
     rig.progress
-        .save(&rig.progress.scope(), &Save { target, page })
+        .save(
+            &rig.progress.scope(),
+            &Save {
+                target,
+                page,
+                furthest: page,
+            },
+        )
         .expect("saved");
 }
 

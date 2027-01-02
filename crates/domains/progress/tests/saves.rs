@@ -62,6 +62,22 @@ fn the_newest_save_wins_also_with_a_lower_page() {
 }
 
 #[test]
+fn a_last_page_that_came_and_went_completes_the_chapter_and_the_later_page_is_kept() {
+    let progress = progress();
+    let ada = user(ADA);
+    let scope = progress.as_user(&ada);
+    let burst = |page, furthest| gatuno_progress::Save {
+        furthest,
+        ..image((1, 20, page))
+    };
+    let short = progress.save(&scope, &burst(3, 18)).unwrap();
+    assert_eq!((short.page, short.completion), (3, Completion::Reading));
+    let row = progress.save(&scope, &burst(17, 19)).unwrap();
+    assert_eq!((row.page, row.completion), (17, Completion::Completed));
+    assert!(!row.is_finished(), "it goes on at page 17");
+}
+
+#[test]
 fn an_open_stores_the_first_page_once_and_never_replaces_a_row() {
     let progress = progress();
     let ada = user(ADA);

@@ -245,6 +245,7 @@ impl Rig {
                 total_pages: Some(5),
             },
             page: 1,
+            furthest: 1,
         };
         self.progress
             .save(&self.progress.scope(), &save)

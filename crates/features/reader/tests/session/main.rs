@@ -4,6 +4,7 @@
 #![cfg(test)]
 
 pub mod body;
+pub mod bursts;
 pub mod chapters;
 pub mod common;
 pub mod image_urls;

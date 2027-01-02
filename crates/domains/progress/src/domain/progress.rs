@@ -126,8 +126,20 @@ pub struct ChapterRef {
 pub struct Save {
     /// The chapter.
     pub target: Target,
-    /// The page index reached.
+    /// The page index the reader is on: the one that is kept.
     pub page: u32,
+    /// The furthest page reached since the save before, when pages in between were not saved on
+    /// their own; else the page itself. It completes the chapter when it is the last page, and is
+    /// not kept otherwise.
+    pub furthest: u32,
+}
+
+impl Save {
+    /// The furthest page this save tells of, never below its own page.
+    #[must_use]
+    pub fn reached(&self) -> u32 {
+        self.furthest.max(self.page)
+    }
 }
 
 /// The progress of one chapter for one user.
@@ -164,7 +176,7 @@ impl ChapterProgress {
         let total_pages = target
             .total_pages
             .or_else(|| existing.and_then(|row| row.total_pages));
-        let reached = completion_over(total_pages, save.page);
+        let reached = completion_over(total_pages, save.reached());
         let completion = match (existing.map(|row| row.completion), reached) {
             (Some(Completion::Completed), _) | (_, Completion::Completed) => Completion::Completed,
             _ => Completion::Reading,

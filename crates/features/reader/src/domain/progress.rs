@@ -19,8 +19,11 @@ pub struct Reached {
     pub content_type: ContentType,
     /// The number of pages, when the manifest has them (an image chapter).
     pub total_pages: Option<u32>,
-    /// The page index reached.
+    /// The page index the reader is on.
     pub page: u32,
+    /// The furthest page the reader was on since the save before, which the chapter is judged by:
+    /// pages that came while a save ran are not saved on their own, but they were reached.
+    pub furthest: u32,
 }
 
 /// Whether the chapter counts as read after a save. The rule (completed, or 80% of the pages)
