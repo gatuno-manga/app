@@ -3,13 +3,15 @@
 use std::collections::BTreeSet;
 
 use gatuno_content::{
-    BookType, ChapterContent, ChapterKind, ChapterQuery, ContentError, DocumentFormat, IdFilter,
-    ListQuery, Logic, Manifest, Order, OrderBy, Origin, PageImage, Publication,
-    PublicationOperator, TextFormat, Unfinished,
+    BookType, ChapterContent, ChapterKind, ChapterQuery, Content, ContentError, DocumentFormat,
+    IdFilter, ListQuery, Logic, Manifest, Order, OrderBy, Origin, PageImage, Publication,
+    PublicationOperator, TextFormat, Unfinished, Wiring,
 };
-use gatuno_core::ErrorCode;
+use gatuno_core::{ErrorCode, ServerAddress};
 use gatuno_downloads::{HttpListing, Listing, Readiness};
+use gatuno_http::{Config, Http};
 use gatuno_images::{ImageResource, Pace, PageResource};
+use gatuno_testkit::RefusedPort;
 use std::sync::Arc;
 
 use crate::app::{App, BOOK, CLOSED, book, chapter, run, signed_in};
@@ -172,6 +174,37 @@ fn the_chapters_come_page_by_page_in_their_order() {
         ];
         assert_eq!(listed, wanted);
         assert_eq!(first.available_languages, ["pt-BR"]);
+    });
+}
+
+/// The content of `app` with no server to reach, over the same store.
+fn offline(app: &App) -> Content {
+    let port = RefusedPort::bind().expect("port");
+    let server = ServerAddress::new(&port.uri()).expect("address");
+    let config = Config::new(Arc::clone(&app.session), Some(server), "device-1");
+    Content::build(Wiring {
+        database: Arc::clone(&app.database),
+        session: Arc::clone(&app.session),
+        http: Arc::new(Http::build(config).expect("client")),
+        settings: Arc::clone(&app.settings),
+    })
+}
+
+#[test]
+#[ignore = "needs the api of `just contract-test`"]
+fn the_cursor_the_cache_writes_is_taken_by_the_server() {
+    run(async {
+        let app = guest();
+        app.content.book_details(&book(BOOK)).await.expect("book");
+        let mut query = ChapterQuery::new(book(BOOK));
+        app.content.chapters(&query).await.expect("saved");
+        query.limit = 2;
+        let cached = offline(&app).chapters(&query).await.expect("cached");
+        query.cursor = cached.value.next_cursor;
+        assert!(query.cursor.is_some());
+        let next = app.content.chapters(&query).await.expect("server").value;
+        let listed: Vec<_> = next.chapters.iter().map(|each| each.index).collect();
+        assert_eq!(listed, [3.0, 4.0]);
     });
 }
 

@@ -79,8 +79,9 @@ fun OfflineEmptyView(
 private fun offlineSpec(
     message: String,
     action: EmptyAction,
-): EmptySpec =
-    EmptySpec(
+): EmptySpec {
+    SilenceOfflineBanner()
+    return EmptySpec(
         icon = WifiOffIcon,
         iconSize = OfflineIconSize,
         title = stringResource(R.string.offline_empty_title),
@@ -89,5 +90,6 @@ private fun offlineSpec(
         titleModifier = Announced,
         messageModifier = Announced,
     )
+}
 
 private val Announced = Modifier.semantics { liveRegion = LiveRegionMode.Polite }

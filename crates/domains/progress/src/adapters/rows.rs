@@ -8,7 +8,10 @@ use gatuno_store::rusqlite::types::Type;
 use gatuno_store::rusqlite::{self, Connection, OptionalExtension, Row};
 
 use super::schema::NEXT_SEQUENCE;
-use crate::domain::{ChapterProgress, Completion, ProgressError, ReadMark, SyncState, UserKey};
+use crate::domain::{
+    ChapterProgress, Completion, MAX_REFUSALS, ProgressError, ReadMark, SyncState, Unanswered,
+    UserKey,
+};
 
 const PROGRESS: &str =
     "book_id, chapter_id, page, total_pages, completion, revision, sync_state, server_stamp";
@@ -357,4 +360,146 @@ pub(super) fn put_cursor(
 ) -> rusqlite::Result<()> {
     let sql = "INSERT OR REPLACE INTO progress_cursors (user_key, cursor) VALUES (?1, ?2)";
     connection.execute(sql, (user.as_text(), cursor)).map(drop)
+}
+
+/// Writes the base, the state and the total of a row the server answered for, leaving its place
+/// in the recent order. A row that is synced now was taken after `asked` list requests.
+pub(super) fn acknowledge(
+    connection: &Connection,
+    user: &UserKey,
+    (row, asked): (&ChapterProgress, u64),
+) -> rusqlite::Result<()> {
+    let sql = "UPDATE progress_entries SET server_stamp = ?3, sync_state = ?4, total_pages = ?5, \
+               sent = ?6, completion = ?7 WHERE user_key = ?1 AND chapter_id = ?2";
+    let sent = (row.sync == SyncState::Synced).then(|| signed(asked));
+    let values = (
+        user.as_text(),
+        row.chapter.as_str(),
+        row.server_stamp.as_deref(),
+        row.sync.name(),
+        row.total_pages.map(i64::from),
+        sent,
+        row.completion.name(),
+    );
+    connection.execute(sql, values).map(drop)
+}
+
+/// Notes the content of a push of `row`. `false` when that revision was noted before.
+pub(super) fn note_sent(
+    connection: &Connection,
+    user: &UserKey,
+    row: &ChapterProgress,
+) -> rusqlite::Result<bool> {
+    let push = Unanswered::of(row);
+    let sql = "INSERT OR IGNORE INTO progress_sent \
+               (user_key, chapter_id, revision, page, total_pages, completion) \
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
+    let values = (
+        user.as_text(),
+        row.chapter.as_str(),
+        signed(push.revision),
+        i64::from(push.page),
+        push.total_pages.map(i64::from),
+        push.completion.name(),
+    );
+    Ok(connection.execute(sql, values)? > 0)
+}
+
+/// The pushes of the chapter that got no answer.
+pub(super) fn unanswered(
+    connection: &Connection,
+    user: &UserKey,
+    chapter: &ChapterId,
+) -> rusqlite::Result<Vec<Unanswered>> {
+    let sql = "SELECT page, total_pages, completion, revision FROM progress_sent \
+               WHERE user_key = ?1 AND chapter_id = ?2 ORDER BY revision DESC";
+    let mut statement = connection.prepare(sql)?;
+    let rows = statement.query_map((user.as_text(), chapter.as_str()), |row| {
+        let total: Option<i64> = row.get(1)?;
+        let completion: String = row.get(2)?;
+        Ok(Unanswered {
+            page: number(0, row.get(0)?)?,
+            total_pages: total.map(|value| number(1, value)).transpose()?,
+            completion: Completion::from_name(&completion)
+                .ok_or_else(|| unreadable(2, Type::Text))?,
+            revision: number(3, row.get(3)?)?,
+        })
+    })?;
+    rows.collect()
+}
+
+pub(super) fn forget_sent(
+    connection: &Connection,
+    user: &UserKey,
+    chapter: &ChapterId,
+) -> rusqlite::Result<()> {
+    let sql = "DELETE FROM progress_sent WHERE user_key = ?1 AND chapter_id = ?2";
+    connection
+        .execute(sql, (user.as_text(), chapter.as_str()))
+        .map(drop)
+}
+
+pub(super) fn forget_push(
+    connection: &Connection,
+    user: &UserKey,
+    (chapter, revision): (&ChapterId, u64),
+) -> rusqlite::Result<()> {
+    let sql = "DELETE FROM progress_sent WHERE user_key = ?1 AND chapter_id = ?2 AND revision = ?3";
+    let values = (user.as_text(), chapter.as_str(), signed(revision));
+    connection.execute(sql, values).map(drop)
+}
+
+/// The marks of [`unsynced_marks`] that are still sent.
+pub(super) fn sendable_marks(
+    connection: &Connection,
+    user: &UserKey,
+) -> rusqlite::Result<Vec<ReadMark>> {
+    let sql = format!(
+        "SELECT {MARK} FROM progress_read_marks WHERE user_key = ?1 AND sync_state = 'unsynced' \
+         AND user_key <> ?2 AND refusals < ?3 ORDER BY chapter_id"
+    );
+    let mut statement = connection.prepare(&sql)?;
+    let values = (user.as_text(), UserKey::Guest.as_text(), MAX_REFUSALS);
+    let rows = statement.query_map(values, mark_row)?;
+    rows.collect()
+}
+
+/// The values of a mark that is still as it was sent.
+const AS_SENT: &str =
+    "user_key = ?1 AND chapter_id = ?2 AND revision = ?3 AND sync_state = 'unsynced'";
+
+pub(super) fn mark_sent(
+    connection: &Connection,
+    user: &UserKey,
+    (mark, asked): (&ReadMark, u64),
+) -> rusqlite::Result<usize> {
+    let sql =
+        format!("UPDATE progress_read_marks SET sync_state = 'synced', sent = ?4 WHERE {AS_SENT}");
+    let values = (
+        user.as_text(),
+        mark.chapter.as_str(),
+        signed(mark.revision),
+        signed(asked),
+    );
+    connection.execute(&sql, values)
+}
+
+pub(super) fn mark_refused(
+    connection: &Connection,
+    user: &UserKey,
+    mark: &ReadMark,
+) -> rusqlite::Result<usize> {
+    let sql = format!("UPDATE progress_read_marks SET refusals = refusals + 1 WHERE {AS_SENT}");
+    let values = (user.as_text(), mark.chapter.as_str(), signed(mark.revision));
+    connection.execute(&sql, values)
+}
+
+pub(super) fn mark_dropped(
+    connection: &Connection,
+    user: &UserKey,
+    mark: &ReadMark,
+) -> rusqlite::Result<usize> {
+    let sql = format!("DELETE FROM progress_read_marks WHERE {AS_SENT}");
+    let values = (user.as_text(), mark.chapter.as_str(), signed(mark.revision));
+    connection.execute(&sql, values)
 }

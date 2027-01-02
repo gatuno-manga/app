@@ -87,9 +87,9 @@ impl ServerChapters {
         query: &ChapterQuery,
         ask: Ask,
     ) -> Result<Loaded<ChapterPage>, ContentError> {
-        let (cache, book) = (&self.cache, &query.book);
+        let cache = &self.cache;
         let scope = cache.scope();
-        let store = |page: &ChapterPage| cache.store_page(&scope, &Listing::new(book, page));
+        let store = |page: &ChapterPage| cache.store_page(&scope, &Listing::new(query, page));
         let read = read_through(
             (&*self.http, ask),
             |waiting| self.fetch_page(query, waiting),
@@ -102,7 +102,10 @@ impl ServerChapters {
         )
         .await;
         loaded(read).map(|found| Loaded {
-            value: cache.keeping_read(&scope, (book, cache.keeping_open(&scope, found.value))),
+            value: cache.keeping_read(
+                &scope,
+                (&query.book, cache.keeping_open(&scope, found.value)),
+            ),
             origin: found.origin,
         })
     }

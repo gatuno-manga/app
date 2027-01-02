@@ -35,8 +35,15 @@
 //! chapter stores nothing ([`Progress::open`]); a user who signs in while reading goes on with a
 //! row of their own over it ([`Progress::take_over`]).
 //!
+//! A run ([`Operation::sync`], `SYNC-C2`, `SYNC-C15`) pushes the rows that wait with their
+//! bases, at most [`ROWS_PER_PUSH`] per request, merges what the same answers pull and then sends
+//! the read marks (`READ-G6`). [`settle`] is what each result of the server does to its row. A
+//! reader says which chapter it has open ([`Progress::follow`]): its conflicts are then sent once
+//! more, and it is told of a position of the server before its next move is sent. Nothing here
+//! starts a run (#568).
+//!
 //! Queries: the last-read chapter of a book, all progress of a book and up to 10 most recent
-//! books (`READ-C27`). Only a pull calls the server, so a save succeeds with it unreachable.
+//! books (`READ-C27`). Only a run calls the server, so a save succeeds with it unreachable.
 //! Chapters belong to `content`, which stores no `read`, `completed` or page.
 //!
 //! [`Progress::positions`] says how far a user is in many books at once (#952), for the cards and
@@ -53,12 +60,14 @@ pub mod application;
 pub mod domain;
 
 pub use adapters::{HttpSync, SessionScopes, StoredProgress};
-pub use application::{Cancelled, Changes, Operation, Operations, Progress, Registration};
+pub use application::{Cancelled, Changes, Opening, Operation, Operations, Progress, Registration};
 pub use domain::{
-    BookPosition, ChapterProgress, ChapterRef, Completion, Merge, PositionStore, ProgressError,
-    ProgressStore, Pull, PullAnswer, PullError, PullFuture, PulledRow, RECENT_BOOKS_LIMIT,
-    ReachedChapter, ReadMark, Reading, RowState, Save, Scope, ScopeSource, Stamp, SyncServer,
-    SyncState, Target, UserKey, WriteError, adopted, counts_as_read, merge,
+    Again, Answered, Applied, BatchAnswer, BookPosition, ChapterProgress, ChapterRef, Completion,
+    Elsewhere, MARKS_PER_BATCH, MAX_REFUSALS, MarkOutcome, Merge, Outcome, PositionStore, Prepared,
+    ProgressError, ProgressStore, Pull, PullAnswer, PulledRow, PushAnswer, RECENT_BOOKS_LIMIT,
+    ROWS_PER_PUSH, ReachedChapter, ReadMark, Reading, Resend, RowState, SINGLES_PER_RUN, Save,
+    Scope, ScopeSource, Sent, Settlement, Stamp, SyncError, SyncFuture, SyncServer, SyncState,
+    Target, Unanswered, UserKey, Write, WriteError, adopted, counts_as_read, merge, settle,
 };
 
 use std::sync::Arc;

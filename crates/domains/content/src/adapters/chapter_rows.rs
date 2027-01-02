@@ -57,19 +57,19 @@ pub(super) trait Persist {
 
 /// A fetched page of the list of a book.
 pub(super) struct Listing<'page> {
-    book: &'page BookId,
+    query: &'page ChapterQuery,
     page: &'page ChapterPage,
 }
 
 impl<'page> Listing<'page> {
-    pub(super) const fn new(book: &'page BookId, page: &'page ChapterPage) -> Self {
-        Self { book, page }
+    pub(super) const fn new(query: &'page ChapterQuery, page: &'page ChapterPage) -> Self {
+        Self { query, page }
     }
 }
 
 impl Persist for Listing<'_> {
     fn persist(&self, owned: Shelf<'_>) -> rusqlite::Result<()> {
-        write_page(owned, self.book, self.page)
+        write_page(owned, self.query, self.page)
     }
 }
 
@@ -100,13 +100,15 @@ fn note_skipped(book: &BookId) {
 }
 
 /// Writes a fetched page of the list of a book, and marks the list as opened.
-fn write_page(shelf: Shelf<'_>, book: &BookId, page: &ChapterPage) -> rusqlite::Result<()> {
+fn write_page(shelf: Shelf<'_>, query: &ChapterQuery, page: &ChapterPage) -> rusqlite::Result<()> {
+    let book = &query.book;
     if !book_cached(shelf, book)? {
         return Ok(());
     }
     for chapter in &page.chapters {
         write_item(shelf, chapter)?;
     }
+    forget_unlisted(shelf, query, page)?;
     let languages = serde_json::to_string(&page.available_languages).unwrap_or_default();
     shelf
         .connection
@@ -117,6 +119,61 @@ fn write_page(shelf: Shelf<'_>, book: &BookId, page: &ChapterPage) -> rusqlite::
             (shelf.owner, book.as_str(), languages),
         )
         .map(drop)
+}
+
+/// The indexes a page of the server accounts for: every chapter of the list between them is in
+/// it. `None` on a side is the end of the list on that side.
+fn span(query: &ChapterQuery, page: &ChapterPage) -> Option<(Option<f64>, Option<f64>)> {
+    let indexes = || page.chapters.iter().map(|each| each.index);
+    let (from_start, to_end) = (query.cursor.is_none(), page.next_cursor.is_none());
+    let (open_low, open_high) = match query.order {
+        Order::Asc => (from_start, to_end),
+        Order::Desc => (to_end, from_start),
+    };
+    let bound = |open: bool, found: Option<f64>| match (open, found) {
+        (true, _) => Some(None),
+        (false, found) => found.map(Some),
+    };
+    let low = bound(open_low, indexes().min_by(f64::total_cmp))?;
+    let high = bound(open_high, indexes().max_by(f64::total_cmp))?;
+    Some((low, high))
+}
+
+const FORGET: &str = "DELETE FROM content_chapters WHERE owner = ?1 AND book_id = ?2 \
+     AND (?3 IS NULL OR language_code = ?3) \
+     AND (?4 IS NULL OR chapter_index > ?4) AND (?5 IS NULL OR chapter_index < ?5) \
+     AND id NOT IN (SELECT value FROM json_each(?6)) \
+     AND NOT EXISTS (SELECT 1 FROM content_manifests AS held \
+     WHERE held.owner = content_chapters.owner AND held.chapter_id = content_chapters.id)";
+
+/// Removes the chapters a page of the server shows are gone: kept, within the indexes the page
+/// accounts for, and not in it. One with stored content stays, so what was downloaded or read
+/// still opens. A chapter at the first or last index of a page stays too: another of the same
+/// index can be on the page beside it.
+fn forget_unlisted(
+    shelf: Shelf<'_>,
+    query: &ChapterQuery,
+    page: &ChapterPage,
+) -> rusqlite::Result<()> {
+    let Some((low, high)) = span(query, page) else {
+        return Ok(());
+    };
+    let listed: Vec<&str> = page
+        .chapters
+        .iter()
+        .map(|each| each.chapter_id.as_str())
+        .collect();
+    let listed = serde_json::to_string(&listed).unwrap_or_default();
+    let language = cursor::language_of(query);
+    let values = (
+        shelf.owner,
+        query.book.as_str(),
+        language,
+        low,
+        high,
+        listed,
+    );
+    shelf.connection.execute(FORGET, values).map(drop)
 }
 
 fn write_item(shelf: Shelf<'_>, chapter: &Chapter) -> rusqlite::Result<()> {
@@ -365,12 +422,29 @@ pub(super) fn page(
     let next_cursor = chapters
         .last()
         .filter(|_| has_next_page)
-        .map(|last| cursor::encode(last.index));
+        .map(|last| cursor::encode(query, last));
     Ok(Some(ChapterPage {
         chapters,
         next_cursor,
         available_languages: serde_json::from_str(&languages).unwrap_or_default(),
     }))
+}
+
+/// The values of the statement of [`after_cursor`].
+fn page_values<'data>(
+    shelf: Shelf<'data>,
+    query: &'data ChapterQuery,
+    after: Option<&'data cursor::Position>,
+) -> impl rusqlite::Params + 'data {
+    (
+        shelf.owner,
+        query.book.as_str(),
+        cursor::language_of(query),
+        after.map(|found| found.index),
+        after.map(|found| &found.language_code),
+        after.map(|found| &found.chapter_id),
+        i64::from(query.limit.max(1)).saturating_add(1),
+    )
 }
 
 /// One chapter more than the page holds, past the cursor, in the order asked for.
@@ -380,18 +454,15 @@ fn after_cursor(shelf: Shelf<'_>, query: &ChapterQuery) -> rusqlite::Result<Vec<
         Order::Desc => ("<", "DESC"),
     };
     let after = query.cursor.as_deref().and_then(cursor::decode);
-    let language = query.language_code.as_deref().filter(|code| *code != "all");
     let sql = format!(
         "SELECT {COLUMNS} FROM content_chapters WHERE owner = ?1 AND book_id = ?2 \
          AND (?3 IS NULL OR language_code = ?3) \
-         AND (?4 IS NULL OR chapter_index {compare} ?4) \
-         ORDER BY chapter_index {direction}, language_code, id LIMIT ?5"
+         AND (?4 IS NULL OR (chapter_index, language_code, id) {compare} (?4, ?5, ?6)) \
+         ORDER BY chapter_index {direction}, language_code {direction}, id {direction} LIMIT ?7"
     );
     let mut statement = shelf.connection.prepare(&sql)?;
-    let wanted = i64::from(query.limit.max(1)).saturating_add(1);
-    let values = (shelf.owner, query.book.as_str(), language, after, wanted);
     let found = statement
-        .query_map(values, read_row)?
+        .query_map(page_values(shelf, query, after.as_ref()), read_row)?
         .collect::<rusqlite::Result<Vec<_>>>()?;
     Ok(found.into_iter().flatten().collect())
 }

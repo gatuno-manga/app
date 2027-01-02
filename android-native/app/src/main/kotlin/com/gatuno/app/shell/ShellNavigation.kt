@@ -3,15 +3,9 @@ package com.gatuno.app.shell
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -44,7 +38,8 @@ import com.gatuno.core.ffi.StartDestination
 import com.gatuno.designsystem.book.CoverTransitionLayout
 import com.gatuno.designsystem.components.molecules.AppNavState
 import com.gatuno.designsystem.components.molecules.BannerVisibility
-import com.gatuno.designsystem.components.molecules.OfflineBanner
+import com.gatuno.designsystem.components.molecules.LocalOfflineBannerClaims
+import com.gatuno.designsystem.components.molecules.OfflineBannerClaims
 import com.gatuno.designsystem.components.organisms.AppNavigationRail
 import com.gatuno.designsystem.theme.GatunoSizes
 import com.gatuno.featureapi.PanePlacement
@@ -133,22 +128,23 @@ private fun TabsScreen(
     graphs: TabGraphs,
     offline: Boolean,
 ) {
-    val banner = if (offline) BannerVisibility.Visible else BannerVisibility.Hidden
+    // A page that says nothing is saved takes the banner off: there is no saved data on screen.
+    val claims = remember { OfflineBannerClaims() }
+    val banner = if (offline && !claims.silenced) BannerVisibility.Visible else BannerVisibility.Hidden
     val tabs = AppNavState(deps.table.tabs().map { tabOf(it) }, shell.stacks.selected.intValue)
-    val area = remember(shell, graphs) { movableContentOf { foot: WindowInsets -> TabArea(deps, shell, graphs, foot) } }
+    val area =
+        remember(shell, graphs, claims) {
+            movableContentOf { foot: WindowInsets ->
+                CompositionLocalProvider(LocalOfflineBannerClaims provides claims) {
+                    TabArea(deps, shell, graphs, foot)
+                }
+            }
+        }
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (maxWidth >= GatunoSizes.breakpointMedium) {
             Row(Modifier.fillMaxSize()) {
                 AppNavigationRail(tabs, shell::selectTab)
-                Column(Modifier.weight(1f).tabContent()) {
-                    // The banner is the first item of the column: it clears the status bar and a
-                    // cutout itself, and the screens below no longer see that inset.
-                    val top = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End)
-                    OfflineBanner(banner, if (offline) Modifier.windowInsetsPadding(top) else Modifier)
-                    Box(Modifier.weight(1f).then(if (offline) Modifier.consumeWindowInsets(top) else Modifier)) {
-                        area(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                    }
-                }
+                RailContent(banner, Modifier.weight(1f)) { foot -> area(foot) }
             }
         } else {
             PhoneTabs(tabs, banner, shell::selectTab) { foot -> area(foot) }

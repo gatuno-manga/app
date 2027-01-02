@@ -32,4 +32,4 @@ pub use crate::adapters::covers::StoredCovers;
 pub use crate::adapters::labels::ServerLabels;
 pub use crate::adapters::repository::ServerBooks;
 pub use crate::adapters::saved::{saved_of, saved_text};
-pub use crate::adapters::standing::standings;
+pub use crate::adapters::standing::{list_requests, standings};

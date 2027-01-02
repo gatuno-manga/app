@@ -246,6 +246,10 @@ impl Library for Books {
         Box::pin(held(Arc::clone(&self.script)))
     }
 
+    fn saved_list(&self, _: Sort) -> PortFuture<'_, Vec<HomeBook>> {
+        Box::pin(std::future::ready(Vec::new()))
+    }
+
     fn saved<'port>(&'port self, _: &'port [BookId]) -> PortFuture<'port, Vec<HomeBook>> {
         Box::pin(std::future::ready(Vec::new()))
     }
