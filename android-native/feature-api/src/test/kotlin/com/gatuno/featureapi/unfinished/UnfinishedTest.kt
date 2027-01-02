@@ -76,4 +76,15 @@ class UnfinishedTest {
         scope.launch { Unfinished.settle() }
         assertEquals(listOf("saved", "settled"), done)
     }
+
+    @Test
+    fun `the save registered last runs first, so a screen tells before its object stores`() {
+        val done = mutableListOf<String>()
+        Unfinished.onSettle { done += "store" }
+        Unfinished.onSettle { done += "tell" }
+
+        CoroutineScope(Dispatchers.Unconfined).launch { Unfinished.settle() }
+
+        assertEquals(listOf("tell", "store"), done)
+    }
 }

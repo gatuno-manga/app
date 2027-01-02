@@ -8,6 +8,7 @@ import com.gatuno.core.ffi.NoHandle
 import com.gatuno.core.ffi.Preferences
 import com.gatuno.core.ffi.ReaderFontFamily
 import com.gatuno.core.ffi.ReaderNumber
+import com.gatuno.core.ffi.ReaderPageException
 import com.gatuno.core.ffi.ReaderPlace
 import com.gatuno.core.ffi.ReaderScreen
 import com.gatuno.core.ffi.ReaderState
@@ -28,9 +29,10 @@ import kotlinx.coroutines.Deferred
 /**
  * A [ReaderScreen] with no Rust object behind it, over a [FakeScreenObject] a test reads (#474).
  * Set `script.state` to move the screen to another state; `script.commands` has `retry`,
- * `textVisible`, `markFinished`,
- * `pageVisible`, `flush` and `finish`, and `script.closed` tells the ViewModel closed it.
+ * `textVisible`, `markFinished`, `pageVisible`, `flush` and `finish`, and `script.closed` tells the
+ * ViewModel closed it. The page requests are apart, in [pageRequests], answered by [pageAnswer].
  */
+@Suppress("TooManyFunctions") // one per method of the generated class
 open class FakeReaderScreen(
     first: ReaderState,
 ) : ReaderScreen(NoHandle) {
@@ -60,6 +62,42 @@ open class FakeReaderScreen(
 
     override suspend fun flush() = script.command<Unit>("flush")
 
+    private val requests = mutableListOf<UInt>()
+    private val reports = mutableListOf<Pair<String, UInt>>()
+
+    /**
+     * What `pageFile` answers: the path of the file of a page (see [pictureFile]). It may suspend
+     * for as long as the page should load, and throws a [ReaderPageException] for a page that
+     * has none. A page with no answer is a miss.
+     */
+    @Volatile
+    var pageAnswer: suspend (UInt) -> String = { throw ReaderPageException.Miss() }
+
+    /** The position of every `pageFile` call, in order. */
+    val pageRequests: List<UInt> get() = synchronized(requests) { requests.toList() }
+
+    /** Every report of a page file that was gone or did not decode, as its name and position. */
+    val pageReports: List<Pair<String, UInt>> get() = synchronized(reports) { reports.toList() }
+
+    override suspend fun `pageFile`(`position`: UInt): String {
+        synchronized(requests) { requests += `position` }
+        return pageAnswer(`position`)
+    }
+
+    /** What `mayAskPageAgain` answers; it may suspend for as long as the server is away. */
+    @Volatile
+    var askPageAgain: suspend (UInt) -> Boolean = { false }
+
+    override suspend fun `mayAskPageAgain`(`position`: UInt): Boolean = askPageAgain(`position`)
+
+    override suspend fun `reportPageMissing`(`position`: UInt) {
+        synchronized(reports) { reports += "missing" to `position` }
+    }
+
+    override suspend fun `reportPageUndecodable`(`position`: UInt) {
+        synchronized(reports) { reports += "undecodable" to `position` }
+    }
+
     override fun finish() = script.command<Unit>("finish")
 
     override fun close() = script.close()
@@ -87,13 +125,19 @@ open class FakeReaderObject(
     /** The chapter id and page of each `open`, in order. */
     val opened: List<OpenedReader> get() = synchronized(this) { inputs.toList() }
 
+    /** Told each screen object as it is opened, to script it before the screen uses it. */
+    var onScreen: (FakeReaderScreen) -> Unit = {}
+
     override fun open(
         chapterId: ChapterId,
         page: UInt?,
     ): ReaderScreen =
         synchronized(this) {
             inputs += OpenedReader(chapterId, page)
-            FakeReaderScreen(first).also { created += it }
+            FakeReaderScreen(first).also {
+                created += it
+                onScreen(it)
+            }
         }
 }
 

@@ -174,6 +174,12 @@ impl Session {
         }
     }
 
+    /// Waits until page `position`, which just failed, may be asked for again. False at once for
+    /// a downloaded page, a position the chapter does not have, and a failure that was an answer.
+    pub async fn may_ask_again(&self, position: u32) -> bool {
+        page_again(&self.ports, &self.plan(), position).await
+    }
+
     fn plan(&self) -> Arc<Plan> {
         Arc::clone(&locked(&self.plan))
     }
@@ -240,11 +246,7 @@ impl Session {
 
     async fn online_page(&self, position: u32, urls: &[String]) -> Result<PathBuf, PageError> {
         let url = urls.get(index_of(position)).ok_or(PageError::OutOfRange)?;
-        let request = PageRequest {
-            resource_id: url.clone(),
-            source: url.clone(),
-            pace: Pace::Free,
-        };
+        let request = request_of(url);
         let file = self.fetched(&request).await?;
         let served = Served {
             request,
@@ -390,6 +392,25 @@ fn no_manifest(error: ContentError) {
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether a page the server was asked for may be asked for again.
+async fn page_again(ports: &Ports, plan: &Plan, position: u32) -> bool {
+    let Plan::Online(urls) = plan else {
+        return false;
+    };
+    let Some(url) = urls.get(index_of(position)) else {
+        return false;
+    };
+    ports.pages.may_ask_again(&request_of(url)).await
+}
+
+fn request_of(url: &str) -> PageRequest {
+    PageRequest {
+        resource_id: url.to_owned(),
+        source: url.to_owned(),
+        pace: Pace::Free,
+    }
 }
 
 fn index_of(position: u32) -> usize {

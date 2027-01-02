@@ -14,7 +14,11 @@ import com.gatuno.core.ffi.StepperUnit
 import com.gatuno.core.ffi.StepperValue
 import com.gatuno.core.ffi.TextBlock
 import com.gatuno.core.ids.ImageSource
+import com.gatuno.featureapi.unfinished.Unfinished
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -110,6 +114,26 @@ class TextReaderScrollTest {
         )
         size(harness, 28)
         rule.onNodeWithText("Chapter 1").assertIsDisplayed()
+    }
+
+    /** A restart of the app (#924): a running scroll is told, and only then the place is stored. */
+    @Test
+    fun what_a_running_scroll_came_to_is_told_before_the_reports_are_saved() {
+        Unfinished.forget()
+        val harness = harness()
+        harness.show()
+        hold()
+        move(-3_000f)
+        val told = harness.screen.reports.size
+
+        rule.runOnUiThread { CoroutineScope(Dispatchers.Unconfined).launch { Unfinished.settle() } }
+
+        assertEquals(told + 1, harness.screen.reports.size)
+        val commands =
+            harness.screen.script.commands
+                .map { it.name }
+        assertTrue(commands.lastIndexOf("flush") > commands.lastIndexOf("textVisible"))
+        lift()
     }
 
     @Test

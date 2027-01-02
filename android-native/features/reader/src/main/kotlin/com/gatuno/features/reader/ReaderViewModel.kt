@@ -4,6 +4,7 @@ import androidx.lifecycle.viewModelScope
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.ReaderChapter
+import com.gatuno.core.ffi.ReaderContentType
 import com.gatuno.core.ffi.ReaderNeighbour
 import com.gatuno.core.ffi.ReaderScreen
 import com.gatuno.core.ffi.ReaderState
@@ -11,6 +12,7 @@ import com.gatuno.core.ffi.ReaderValues
 import com.gatuno.core.ids.ChapterId
 import com.gatuno.core.stream.readerValues
 import com.gatuno.designsystem.components.molecules.reading.ReadingChange
+import com.gatuno.designsystem.image.readSize
 import com.gatuno.designsystem.reading.setting
 import com.gatuno.designsystem.setting.SettingWrites
 import com.gatuno.featureapi.route.ReaderRoute
@@ -22,8 +24,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 /** A neighbour the reader goes to: what the screen is asked to open, once. */
 data class Departure(
@@ -60,6 +65,22 @@ class ReaderViewModel(
     val state: StateFlow<ReaderState> = screen.state
 
     /**
+     * The pages of an image chapter: which of them have their files, and the zoom. They are kept
+     * here while the screen is rebuilt, and go with the chapter.
+     */
+    internal val pages =
+        ImagePages(
+            loader =
+                PageLoader(
+                    viewModelScope,
+                    load = { ScreenPage(screen, it).readSize() },
+                    mayAskAgain = { ScreenPage(screen, it).mayAskAgain() },
+                ),
+            zoom = ImageZoom(),
+            source = { ScreenPage(screen, it) },
+        )
+
+    /**
      * The reader values (#483): the theme, which every reader shares (`READ-C17`), and those of the
      * text reader and its sheets (#484). `null` until the first ones arrive, when the frame draws
      * the default theme. A change shows without reopening the chapter. A stream the core refuses
@@ -72,6 +93,17 @@ class ReaderViewModel(
             .map<_, ReaderValues?> { it }
             .catch { refusal -> if (refusal !is ErrorCode) throw refusal }
             .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    // The first page an object is told of is the one its chapter opened at, so that going back
+    // from it is saved (#941). It is told once, by the ViewModel that made the object; the list
+    // reports the moves after it.
+    init {
+        viewModelScope.launch {
+            val chapter = state.filterIsInstance<ReaderState.Loaded>().first().chapter
+            val paged = chapter.contentType == ReaderContentType.IMAGE && chapter.pages.isNotEmpty()
+            if (paged) screen.command { it.screen.pageVisible(chapter.startPage) }
+        }
+    }
 
     /** Loads the chapter again: after "not ready", a failure, or in the offline state. */
     fun retry() = screen.command { it.screen.retry() }
@@ -132,6 +164,7 @@ class ReaderViewModel(
     /** The screen opened [leaving]. */
     fun left() {
         departure.value = null
+        pages.zoom.reset()
     }
 
     /** The screen is shown, at first or again after Back: it takes taps and page reports again. */

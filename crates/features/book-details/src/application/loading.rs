@@ -7,7 +7,7 @@ use gatuno_core::{Ask, ErrorCode};
 
 use crate::application::asking;
 use crate::application::list::List;
-use crate::application::shared::{Data, Inner, Shared, Shown, locked};
+use crate::application::shared::{Data, Inner, Shared, Shown, locked, prune_picked};
 use crate::domain::{BookInfo, Failure, Paging, Source, failure_of, source_of};
 
 /// What a load fetches.
@@ -153,6 +153,7 @@ async fn renew_list(shared: &Shared, generation: u64) {
     data.list = List::empty();
     let _learned = learn_page(data, &query, &page);
     data.list.append(Ok(page));
+    prune_picked(data);
     drop(inner);
     shared.changed.notify_one();
 }
@@ -223,6 +224,7 @@ async fn one_page(
     let held = list.chapters.len();
     list.append(loaded);
     let next = list.beyond_repeats(held, query.cursor.as_deref());
+    prune_picked(&mut inner.data);
     drop(inner);
     shared.changed.notify_one();
     next

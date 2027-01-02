@@ -43,6 +43,7 @@ import com.gatuno.designsystem.components.molecules.reading.ReadingValues
 import com.gatuno.designsystem.components.molecules.reading.readingPalette
 import com.gatuno.designsystem.image.ImagePathsProvider
 import com.gatuno.designsystem.theme.GatunoSpacing
+import com.gatuno.featureapi.unfinished.Unfinished
 import kotlinx.coroutines.launch
 import com.gatuno.designsystem.R as DesignR
 
@@ -229,5 +230,12 @@ private fun KeepPlace(
 private fun Running(keeper: PlaceKeeper) {
     LaunchedEffect(keeper) { keeper.keep() }
     // Not at the end of the effect: that runs later, when the object may be closed already.
-    DisposableEffect(keeper) { onDispose { keeper.leave() } }
+    DisposableEffect(keeper) {
+        // A restart of the app (#924) is told where a running scroll is, before the place is stored.
+        val telling = Unfinished.onSettle { keeper.leave() }
+        onDispose {
+            telling.close()
+            keeper.leave()
+        }
+    }
 }

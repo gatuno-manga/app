@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -45,23 +46,33 @@ private const val PERCENT = 100f
  * `Core/Atom/Capítulo/Download`: the state of the download of [chapter], drawn, in a target of 48 dp of
  * its own beside the one of the row. A screen reader is told the state, the chapter and what [tap]
  * does (`DOWN-A1`). The row says the state in words, so that it does not rest on the drawing.
+ *
+ * With a null [onTap], while chapters are picked, it is only drawn: the row is the one target.
  */
 @Composable
 internal fun DownloadIndicator(
     state: BookDetailsDownload,
     tap: BookDetailsTap,
     chapter: String,
-    onTap: () -> Unit,
+    onTap: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val name = "${state.label()}, $chapter"
+    val hint = stringResource(tap.hint)
+    val target =
+        if (onTap == null) {
+            Modifier.clearAndSetSemantics {}
+        } else {
+            Modifier
+                .clickable(onClickLabel = hint, role = Role.Button, onClick = onTap)
+                .semantics { contentDescription = name }
+        }
     Box(
         modifier =
             modifier
                 .size(DownloadTarget)
                 .clip(CircleShape)
-                .clickable(onClickLabel = stringResource(tap.hint), role = Role.Button, onClick = onTap)
-                .semantics { contentDescription = name },
+                .then(target),
         contentAlignment = Alignment.Center,
     ) {
         val look = state.look()

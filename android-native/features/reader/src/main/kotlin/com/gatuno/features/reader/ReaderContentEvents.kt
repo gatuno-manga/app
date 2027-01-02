@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import com.gatuno.core.ffi.ReaderChapter
 import com.gatuno.core.ffi.ReaderContentType
+import com.gatuno.featureapi.window.HideSystemBars
 
 /**
  * What the content of a chapter is given to plug into the frame (`READ-C9`). The frame already
@@ -40,13 +41,15 @@ internal fun ReaderContent(
 ) {
     var barsShown by rememberSaveable { mutableStateOf(false) }
     // The page the content last said is on screen, which the bars show.
-    var page by rememberSaveable(chapter.chapterId.value) { mutableStateOf<Int?>(null) }
+    var page by rememberSaveable(chapter.chapterId.value, chapter.startPage.toInt()) { mutableStateOf<Int?>(null) }
     val toggle = { barsShown = !barsShown }
     val events =
         ReaderContentEvents(toggle) {
             page = it
             actions.onPageVisible(it)
         }
+    // With no bar of the reader there is none of the system either (the immersive frames of #472).
+    if (!barsShown) HideSystemBars()
     Box(Modifier.fillMaxSize()) {
         ContentBody(chapter, slots, events, barsShown)
         ReaderOverlay(barsShown, chapter, PagePosition.of(chapter, page), actions)
@@ -92,7 +95,7 @@ private fun ContentBody(
 @Composable
 internal fun Modifier.readerTaps(
     onTap: () -> Unit,
-    onDoubleTap: (() -> Unit)? = null,
+    onDoubleTap: ((Offset) -> Unit)? = null,
 ): Modifier {
     val tap by rememberUpdatedState(onTap)
     val doubleTap by rememberUpdatedState(onDoubleTap)
@@ -100,7 +103,7 @@ internal fun Modifier.readerTaps(
     return pointerInput(takesTwo) {
         detectTapGestures(
             onTap = { tap() },
-            onDoubleTap = if (takesTwo) ({ _: Offset -> doubleTap?.invoke() }) else null,
+            onDoubleTap = if (takesTwo) ({ at: Offset -> doubleTap?.invoke(at) }) else null,
         )
     }
 }

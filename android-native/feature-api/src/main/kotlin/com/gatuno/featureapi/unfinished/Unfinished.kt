@@ -4,6 +4,7 @@ import androidx.annotation.VisibleForTesting
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.yield
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -35,7 +36,10 @@ object Unfinished {
         }
     }
 
-    /** Has [save] run by every [settle] until the answer is closed. */
+    /**
+     * Has [save] run by every [settle] until the answer is closed. The last registered runs first:
+     * what a screen holds is told before the object under it is asked to store.
+     */
     fun onSettle(save: suspend () -> Unit): AutoCloseable {
         saves += save
         return AutoCloseable { saves -= save }
@@ -45,7 +49,12 @@ object Unfinished {
     suspend fun settle() {
         do {
             running.first { it == 0 }
-            saves.forEach { it() }
+            saves.asReversed().forEach { save ->
+                save()
+                // A command the save sent from inside a coroutine starts only once this one yields.
+                yield()
+                running.first { it == 0 }
+            }
         } while (!idle)
     }
 }

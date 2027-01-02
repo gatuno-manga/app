@@ -470,6 +470,10 @@ impl Downloads {
 
     /// The plan with names that overwrite no finished file another owner's record has of another
     /// version of the chapter (#983).
+    ///
+    /// The record of the session's user loses the length of each file the plan replaces, so that
+    /// it is fetched again (#951). This comes before the snapshot of the plan is kept: a finished
+    /// file is then always one of the snapshot on its record, also after a stop in between.
     pub(super) fn place(
         &self,
         chapter: &ChapterId,
@@ -482,7 +486,19 @@ impl Downloads {
         let folder = mine.first().map_or(1, |record| folder_of(&record.files));
         let others = others.into_iter().map(|record| self.holder(record));
         let others = others.collect::<Result<Vec<_>, _>>()?;
-        Ok(apart(sources, folder, &others))
+        let placed = apart(sources, folder, &others);
+        mine.into_iter()
+            .try_for_each(|record| self.forget_replaced(record, &placed))?;
+        Ok(placed)
+    }
+
+    /// Forgets the length of each file of `record` that `placed` has another file for.
+    fn forget_replaced(&self, record: Record, placed: &[Source]) -> Result<(), StoreFailure> {
+        let holder = self.holder(record.clone())?;
+        let files = holder.unreplaced(placed);
+        let changed = files != record.files;
+        let saved = changed.then(|| self.ports.records.save(&Record { files, ..record }));
+        saved.unwrap_or(Ok(()))
     }
 
     fn holder(&self, record: Record) -> Result<Holder, StoreFailure> {

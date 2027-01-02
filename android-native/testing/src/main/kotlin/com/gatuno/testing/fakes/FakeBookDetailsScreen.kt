@@ -10,6 +10,7 @@ import com.gatuno.core.ffi.NoHandle
 import com.gatuno.core.ffi.Subscription
 import com.gatuno.core.ids.BookId
 import com.gatuno.core.ids.ChapterId
+import com.gatuno.core.ids.UserId
 
 /**
  * A [BookDetailsScreen] with no Rust object behind it, over a [FakeScreenObject] a test reads (#450). Set
@@ -54,6 +55,16 @@ open class FakeBookDetailsScreen(
     override fun clearSelection() = script.command<Unit>("clearSelection")
 
     override fun dismissNotice() = script.command<Unit>("dismissNotice")
+
+    /** Whose selection the object says it is; null for a guest. */
+    var owner: UserId? = null
+
+    override fun selectionOwner(): UserId? = owner
+
+    override fun restoreSelection(
+        owner: UserId?,
+        chapters: List<ChapterId>,
+    ) = script.command<Unit>("restoreSelection", owner, chapters)
 
     override fun finish() = script.command<Unit>("finish")
 

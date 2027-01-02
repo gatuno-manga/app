@@ -27,19 +27,17 @@
     <string name="book_details_books_select">Select</string>
     <string name="book_details_books_more_options">More options</string>
     <plurals name="book_details_books_downloads_summary_of_total">
-        <item quantity="one">%2$d of %1$d chapter downloaded · %3$s</item>
-        <item quantity="other">%2$d of %1$d chapters downloaded · %3$s</item>
+        <item quantity="one">%2$d of %1$d chapter downloaded</item>
+        <item quantity="other">%2$d of %1$d chapters downloaded</item>
     </plurals>
     <plurals name="book_details_books_downloads_summary">
-        <item quantity="one">%1$d chapter downloaded · %2$s</item>
-        <item quantity="other">%1$d chapters downloaded · %2$s</item>
+        <item quantity="one">%1$d chapter downloaded</item>
+        <item quantity="other">%1$d chapters downloaded</item>
     </plurals>
     <plurals name="book_details_books_downloads_phase_active">
         <item quantity="one">Downloading %1$d chapter</item>
         <item quantity="other">Downloading %1$d chapters</item>
     </plurals>
-    <string name="book_details_books_downloads_phase_waiting_wifi">Waiting for Wi-Fi</string>
-    <string name="book_details_books_downloads_phase_waiting_connection">Waiting for connection</string>
     <plurals name="book_details_books_downloads_phase_paused">
         <item quantity="one">%1$d chapter paused</item>
         <item quantity="other">%1$d chapters paused</item>
@@ -51,7 +49,7 @@
     <string name="book_details_books_downloads_pause_all">Pause all</string>
     <string name="book_details_books_downloads_resume_all">Resume</string>
     <string name="book_details_books_downloads_retry_failed">Try again (%1$d)</string>
-    <string name="book_details_books_selection_count_none">None selected</string>
+    <string name="book_details_books_selection_count_none">0 selected</string>
     <plurals name="book_details_books_selection_count">
         <item quantity="one">%1$d selected</item>
         <item quantity="other">%1$d selected</item>
@@ -65,8 +63,8 @@
     <string name="book_details_books_selection_retry">Retry</string>
     <string name="book_details_books_options_title">Book options</string>
     <string name="book_details_books_options_downloads">Downloads</string>
-    <string name="book_details_books_download_all">Download all</string>
-    <string name="book_details_books_download_all_subtitle">Includes chapters not loaded yet</string>
+    <string name="book_details_books_download_all">Download all chapters</string>
+    <string name="book_details_books_download_all_subtitle">Includes the chapters not loaded yet</string>
     <string name="book_details_books_download_all_offline">Needs a connection to the server</string>
     <string name="book_details_books_delete_all_downloads">Delete all downloads</string>
     <plurals name="book_details_books_delete_all_downloads_subtitle">
@@ -74,19 +72,19 @@
         <item quantity="other">%1$d chapters · %2$s</item>
     </plurals>
     <string name="book_details_books_auto_download">Download new chapters</string>
-    <string name="book_details_books_auto_download_subtitle">Automatically downloads this book\'s new chapters</string>
+    <string name="book_details_books_auto_download_subtitle">Downloads what comes out in this book by itself</string>
     <string name="book_details_books_chapter_download_failed">The download failed</string>
     <string name="book_details_books_chapter_downloaded">Downloaded · %1$s</string>
     <string name="book_details_books_chapter_download_retry">Try again</string>
     <string name="book_details_books_chapter_download_delete">Delete download</string>
     <string name="book_details_chapter_options">Options of the chapter</string>
     <plurals name="book_details_books_delete_chapters_title">
-        <item quantity="one">Delete %1$d chapter?</item>
-        <item quantity="other">Delete %1$d chapters?</item>
+        <item quantity="one">Delete %1$d download?</item>
+        <item quantity="other">Delete %1$d downloads?</item>
     </plurals>
     <plurals name="book_details_books_delete_chapters_body">
-        <item quantity="one">The chapter will be deleted from this device, freeing %2$s. You can download it again later.</item>
-        <item quantity="other">The %1$d chapters will be deleted from this device, freeing %2$s. You can download them again later.</item>
+        <item quantity="one">The chapter leaves this device and frees %2$s. You can download it again later.</item>
+        <item quantity="other">The %1$d chapters leave this device and free %2$s. You can download them again later.</item>
     </plurals>
     <string name="book_details_books_delete_all_title">Delete all downloads of this book?</string>
     <string name="book_details_books_delete_confirm">Delete</string>
@@ -126,4 +124,16 @@
     <string name="book_details_load_failed">Could not load the book.</string>
     <string name="book_details_not_found">The server does not have this book.</string>
     <string name="book_details_not_saved">The server does not answer, and this book is not saved on this device.</string>
+    <string name="book_details_books_downloads_on_device">%1$s on this device</string>
+    <string name="book_details_books_downloads_portion">%1$s · %2$s</string>
+    <plurals name="book_details_books_downloads_phase_waiting_wifi">
+        <item quantity="one">%1$d chapter waiting for Wi-Fi</item>
+        <item quantity="other">%1$d chapters waiting for Wi-Fi</item>
+    </plurals>
+    <plurals name="book_details_books_downloads_phase_waiting_connection">
+        <item quantity="one">%1$d chapter waiting for connection</item>
+        <item quantity="other">%1$d chapters waiting for connection</item>
+    </plurals>
+    <string name="book_details_books_downloads_percent">%1$d%%</string>
+    <string name="book_details_books_downloads_open">see all downloads</string>
 </resources>
