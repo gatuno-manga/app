@@ -120,6 +120,7 @@
         <item quantity="many">%1$d capítulos</item>
         <item quantity="other">%1$d capítulos</item>
     </plurals>
+    <string name="book_details_sensitive_content">Conteúdo sensível: %1$s</string>
     <string name="book_details_tags">Tags: %1$s</string>
     <string name="book_details_no_chapters">Este livro ainda não tem capítulos.</string>
     <string name="book_details_no_saved_chapters">Nenhum capítulo deste livro está salvo neste aparelho.</string>

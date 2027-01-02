@@ -1,6 +1,6 @@
 use std::net::SocketAddr;
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use tokio::io::AsyncWriteExt;
@@ -11,6 +11,8 @@ use tokio::task::unconstrained;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
+use crate::routes::api_allows;
+
 /// The liveness endpoint `gatuno-http` probes at start (`endpoint::HEALTH_LIVENESS`; the testkit
 /// sits below that crate, and a test of the client pins the two together).
 const HEALTH_LIVENESS: &str = "/health/liveness";
@@ -18,6 +20,9 @@ const HEALTH_LIVENESS: &str = "/health/liveness";
 /// The lowest priority of wiremock (a higher number loses), so a test that mounts its own health
 /// stub is answered by that one.
 const DEFAULT_PRIORITY: u8 = u8::MAX;
+
+/// The priority of the stubs that win over those of a test.
+const FIRST_PRIORITY: u8 = 1;
 
 /// The path of the request [`HttpMock::reset`] sends to its own server.
 const GATE: &str = "/gatuno-testkit/reset";
@@ -31,13 +36,19 @@ const STOP_PAUSE: Duration = Duration::from_millis(10);
 /// Mount stubs on [`HttpMock::server`]; unmatched requests get a 404, except `GET
 /// /health/liveness`, which answers 200 at the lowest priority so a client built over the mock
 /// stays reachable (#653). [`HttpMock::start_without_health`] leaves it out, and
-/// [`HttpMock::reset`] is the way to replace the stubs without losing it. The
+/// [`HttpMock::reset`] is the way to replace the stubs without losing it.
+///
+/// A request for a path of the api with a method the api does not have for it
+/// ([`crate::api_methods`]) gets the 404 of the api, whatever the test mounted, and the test fails
+/// when the fixture is dropped: a stub that matches the path alone cannot hide it (#977). The
 /// server stops when the fixture is dropped, and wiremock verifies the
 /// expectations of every mounted stub at that point.
 #[derive(Debug)]
 pub struct HttpMock {
     server: MockServer,
     health: Health,
+    /// After the server, so that nothing is recorded any more when it is checked.
+    wrong_methods: WrongMethods,
 }
 
 /// Whether the server came with the health stub, which a reset then keeps.
@@ -66,8 +77,7 @@ impl HttpMock {
             .listener(port.into_listener()?)
             .start()
             .await;
-        let health = Health::Unanswered;
-        Ok(Self { server, health }.with_health().await)
+        Ok(Self::over(server).await.with_health().await)
     }
 
     /// Stops the server and keeps its port refusing connections, for a server that "goes away"
@@ -80,6 +90,17 @@ impl HttpMock {
         let address = *self.server.address();
         drop(self);
         released(address).await
+    }
+
+    /// The fixture over a new server, with the stub that refuses a wrong method.
+    async fn over(server: MockServer) -> Self {
+        let wrong_methods = WrongMethods::default();
+        server.register(wrong_methods.stub()).await;
+        Self {
+            server,
+            health: Health::Unanswered,
+            wrong_methods,
+        }
     }
 
     async fn with_health(self) -> Self {
@@ -107,19 +128,15 @@ impl HttpMock {
     ///
     /// Returns [`crate::TestkitError::IoFailure`] when the server does not take a connection.
     pub async fn reset(&self) -> Result<(), crate::TestkitError> {
-        match self.health {
-            Health::Answered => unconstrained(self.forget_all_but_health()).await?,
-            Health::Unanswered => self.forget().await,
-        }
-        Ok(())
+        unconstrained(self.forget_all_but_own()).await
     }
 
-    /// Two calls of wiremock, and a request that waits for its lock would get in between them. So
-    /// the server is kept busy until both wait for the lock, which goes by order of arrival.
-    async fn forget_all_but_health(&self) -> Result<(), crate::TestkitError> {
+    /// Calls of wiremock, and a request that waits for its lock would get in between them. So
+    /// the server is kept busy until all wait for the lock, which goes by order of arrival.
+    async fn forget_all_but_own(&self) -> Result<(), crate::TestkitError> {
         let busy = self.busy().await?;
-        let health = self.server.register(health_stub());
-        join!(biased; self.forget(), health, release(busy));
+        let methods = self.server.register(self.wrong_methods.stub());
+        join!(biased; self.forget(), methods, mount_health(&self.server, self.health), release(busy));
         Ok(())
     }
 
@@ -138,7 +155,9 @@ impl HttpMock {
         let (open, opened) = channel();
         let opened = Mutex::new(opened);
         let gate = Mock::given(path(GATE)).respond_with(Gate { entered, opened });
-        self.server.register(gate.with_priority(1)).await;
+        self.server
+            .register(gate.with_priority(FIRST_PRIORITY))
+            .await;
         let mut asking = TcpStream::connect(self.server.address()).await?;
         let request = format!("GET {GATE} HTTP/1.1\r\nhost: mock\r\n\r\n");
         asking.write_all(request.as_bytes()).await?;
@@ -160,10 +179,7 @@ impl HttpMock {
         // samples of gatuno-core do, needs the provider gatuno-http installs for the app. An
         // `Err` means one is installed already.
         drop(tokio_rustls::rustls::crypto::ring::default_provider().install_default());
-        Self {
-            server: MockServer::builder().start().await,
-            health: Health::Unanswered,
-        }
+        Self::over(MockServer::builder().start().await).await
     }
 
     /// Base URI such as `http://127.0.0.1:41234`, without a trailing slash.
@@ -204,6 +220,47 @@ impl HttpMock {
     }
 }
 
+/// The requests with a method the api does not have for their path. Dropping it fails the test that
+/// sent one, also when the code under test took the 404 for an answer like any other.
+#[derive(Debug, Default)]
+struct WrongMethods(Arc<Mutex<Vec<String>>>);
+
+impl WrongMethods {
+    /// Answers such a request before any stub of a test, and records it here.
+    fn stub(&self) -> Mock {
+        Mock::given(|request: &Request| !api_allows(request.method.as_str(), request.url.path()))
+            .respond_with(Refusal(Arc::clone(&self.0)))
+            .with_priority(FIRST_PRIORITY)
+    }
+}
+
+impl Drop for WrongMethods {
+    fn drop(&mut self) {
+        let seen = self
+            .0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        // A second panic would abort the process and hide the first.
+        assert!(
+            seen.is_empty() || std::thread::panicking(),
+            "the api has another method for these paths: {seen:?}"
+        );
+    }
+}
+
+/// The answer of the api to a method it does not have for the path.
+struct Refusal(Arc<Mutex<Vec<String>>>);
+
+impl Respond for Refusal {
+    fn respond(&self, request: &Request) -> ResponseTemplate {
+        let sent = format!("{} {}", request.method, request.url.path());
+        let seen = self.0.lock();
+        seen.unwrap_or_else(PoisonError::into_inner).push(sent);
+        ResponseTemplate::new(404)
+    }
+}
+
 /// The answer that keeps the server busy: see [`HttpMock::busy`].
 struct Gate {
     entered: UnboundedSender<()>,
@@ -240,6 +297,14 @@ fn health_stub() -> Mock {
         .and(path(HEALTH_LIVENESS))
         .respond_with(ResponseTemplate::new(200))
         .with_priority(DEFAULT_PRIORITY)
+}
+
+/// Mounts the health stub again on a server that came with it.
+async fn mount_health(server: &MockServer, health: Health) {
+    match health {
+        Health::Answered => server.register(health_stub()).await,
+        Health::Unanswered => {}
+    }
 }
 
 /// Takes the port of a dropped server, which ends on its own thread: it is free a moment later.

@@ -73,6 +73,7 @@ internal data class BookTexts(
     val kind: BookKind?,
     val chapters: Int?,
     val year: Int?,
+    val sensitive: List<String>,
     val tags: List<String>,
     val synopsis: String?,
 )
@@ -84,6 +85,8 @@ internal fun BookDetailsBook.texts(): BookTexts =
         kind = bookType?.kind(),
         chapters = chapterCount?.toInt(),
         year = publicationYear?.toInt(),
+        // Not known looks like none: the page never says that a book has none.
+        sensitive = sensitiveContent.orEmpty(),
         tags = tags.map { it.name },
         synopsis = description?.trim()?.ifEmpty { null },
     )

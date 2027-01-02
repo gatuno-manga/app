@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -17,10 +16,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
 import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
+import androidx.navigation.NavGraph
+import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.rememberNavController
 import com.gatuno.app.R
 import com.gatuno.core.ffi.Connection
@@ -29,7 +31,6 @@ import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.GlobalState
 import com.gatuno.core.ffi.NavigationState
 import com.gatuno.core.ffi.ServerChange
-import com.gatuno.core.ffi.StartDestination
 import com.gatuno.designsystem.error.errorMessage
 import com.gatuno.designsystem.theme.GatunoSizes
 import com.gatuno.featureapi.route.DestinationCodec
@@ -45,8 +46,10 @@ import com.gatuno.featureapi.route.DestinationCodec
  *   is all that shows.
  * - The offline banner follows the global state of the app crate (#571) and nothing else; while it
  *   reports a fatal error, the error screen covers the stack as a cover does.
- * - While [Cover.LOCKED], the stacks stay composed underneath, back is swallowed, focus and the
- *   keyboard are dropped and the content is out of focus and out of semantics.
+ * - While [Cover.LOCKED], no screen is in composition either, so there is none to see, focus, read or
+ *   tap, and no dialog, sheet or menu of one, which would be a window above the cover (#431). The
+ *   stacks, their ViewModels and the saved state of the screens are kept, as over a rotation; back
+ *   is swallowed.
  */
 @Composable
 internal fun ShellHost(
@@ -54,12 +57,14 @@ internal fun ShellHost(
     modifier: Modifier = Modifier,
     options: ShellOptions = ShellOptions(),
 ) {
-    val state by deps.navigation.collectAsState(initial = null)
+    val gate = deps.gate
+    val state = if (gate == null) deps.navigation.collectAsState(initial = null).value else gate.navigation
     // Until the first value nothing is offline and nothing is fatal.
     val global by deps.globalState.collectAsState(initial = null)
     DiscardingSavedState(options.dropSavedNavigation) {
         state?.let { Shell(deps, options, it, global, modifier) }
     }
+    gate?.ShowWhenApplied()
 }
 
 @Composable
@@ -73,13 +78,15 @@ private fun Shell(
     val shell = rememberShellController(deps)
     val changing = state.serverChange == ServerChange.CHANGING
     val fatal = global?.fatal
-    val covered = changing || state.cover == Cover.LOCKED || fatal != null
+    val locked = state.cover == Cover.LOCKED || deps.gate?.settled == false
+    val covered = changing || locked || fatal != null
     options.onReady(shell)
     shell.accepting = !changing
     shell.covered = covered
+    shell.stacks.hosted = !locked
 
     // Only the fatal error screen is shown alone: the user must be able to leave the app.
-    val fatalAlone = fatal != null && !changing && state.cover != Cover.LOCKED
+    val fatalAlone = fatal != null && !changing && !locked
     ShellBack(shell, covered, fatalAlone)
 
     BoxWithConstraints(modifier.fillMaxSize()) {
@@ -87,34 +94,32 @@ private fun Shell(
         shell.settingsDetail = global?.settingsDetail
         if (!changing) {
             // Only while the hosts are composed: the NavControllers have no graph otherwise.
+            val offline = global?.connection == Connection.OFFLINE
+            val graph = rememberShellGraph(deps, shell, state.start, offline)
             ShellEffects(shell, state)
-            StacksLayer(deps, shell, StacksView(state.start, covered, global?.connection == Connection.OFFLINE))
+            val saved = rememberSaveableStateHolder()
+            // Composed only while the app is not locked; what the screens saved waits for the unlock.
+            if (!locked) saved.SaveableStateProvider(SCREENS_KEY) { StacksLayer(shell, graph, covered) }
         }
-        if (covered) CoverLayer(options, state, changing, fatal)
+        if (covered) CoverLayer(options.covers, deps.gate, state, fatal)
     }
 }
 
 /** The stacks, under a lifecycle that stops at CREATED while a cover is shown. */
 @Composable
 private fun StacksLayer(
-    deps: ShellDeps,
     shell: ShellController,
-    view: StacksView,
+    graph: NavGraph,
+    covered: Boolean,
 ) {
-    LifecycleCap(if (view.covered) Lifecycle.State.CREATED else Lifecycle.State.RESUMED) {
-        Box(Modifier.fillMaxSize().then(if (view.covered) Modifier.hiddenFromUser() else Modifier)) {
-            ShellNavigation(deps, shell, view.start, view.offline)
+    LifecycleCap(if (covered) Lifecycle.State.CREATED else Lifecycle.State.RESUMED) {
+        Box(Modifier.fillMaxSize().then(if (covered) Modifier.hiddenFromUser() else Modifier)) {
+            // One call for both starts: the saved state of every screen is stored under a key made from the
+            // place of this call, and a recreation after the first set-up starts on the other value (#817).
+            NavHost(shell.stacks.root, graph, Modifier.fillMaxSize())
         }
     }
 }
-
-/** What the stacks layer reads from the state of the app crate. */
-@Immutable
-private class StacksView(
-    val start: StartDestination,
-    val covered: Boolean,
-    val offline: Boolean,
-)
 
 @Composable
 private fun rememberShellController(deps: ShellDeps): ShellController {
@@ -163,14 +168,16 @@ private fun FatalErrorScreen(code: ErrorCode) {
 /** The lock and the server change come before the fatal error: they hide the app first. */
 @Composable
 private fun CoverLayer(
-    options: ShellOptions,
+    covers: ShellCovers,
+    gate: ReturnGate?,
     state: NavigationState,
-    changing: Boolean,
     fatal: ErrorCode?,
 ) {
     when {
-        changing -> CoverSlot(options.covers.changingServer)
-        state.cover == Cover.LOCKED -> CoverSlot(options.covers.locked)
+        state.serverChange == ServerChange.CHANGING -> CoverSlot(covers.changingServer)
+        state.cover == Cover.LOCKED -> CoverSlot(covers.locked)
+        // The core has not said yet whether the last return locks: nothing, and the cover when that takes long.
+        gate?.settled == false -> CoverSlot(covers.locked.takeIf { gate.waitedOut })
         fatal != null -> CoverSlot { FatalErrorScreen(fatal) }
     }
 }
@@ -202,3 +209,4 @@ private fun ShellBack(
 }
 
 private const val LOG_TAG = "ShellBack"
+private const val SCREENS_KEY = "screens"

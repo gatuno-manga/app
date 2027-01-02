@@ -29,7 +29,6 @@ private val IconSize = 18.dp
 private val IndicatorSize = 20.dp
 private val IndicatorStroke = 2.dp
 
-internal const val LOADING_ALPHA = 0.6f
 internal const val DISABLED_ALPHA = 0.38f
 internal const val DISABLED_CONTAINER_ALPHA = 0.12f
 

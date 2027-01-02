@@ -4,10 +4,14 @@ import android.net.Uri
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.core.net.toUri
 import com.gatuno.core.ffi.ProfileImageKind
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -19,10 +23,14 @@ internal enum class ImageSource {
     Camera,
 }
 
-/** The image another app was opened for, and the file of the photo when that is the camera. */
+/**
+ * The image another app was opened for, and the file of the photo when that is the camera. [arrived] is
+ * the answer, as text: the URI of the gallery or that file.
+ */
 internal data class PendingPick(
     val kind: ProfileImageKind,
     val capture: String? = null,
+    val arrived: String? = null,
 ) : Serializable {
     private companion object {
         const val serialVersionUID = 1L
@@ -35,8 +43,10 @@ internal data class PendingPick(
  */
 @Stable
 internal class PendingPicks(
-    var current: PendingPick? = null,
+    initial: PendingPick? = null,
 ) {
+    var current: PendingPick? by mutableStateOf(initial)
+
     /** The pick a result answers; a second result finds none. */
     fun take(): PendingPick? = current.also { current = null }
 
@@ -114,15 +124,21 @@ internal class ImagePicker(
         }
     }
 
-    private fun picked(uri: Uri?) {
-        val pick = pending.take() ?: return
-        if (uri != null) intake.upload(pick.kind, PickedImage.Gallery(uri))
+    private fun picked(uri: Uri?) = arrived(uri?.toString())
+
+    private fun photographed() = arrived(pending.current?.capture)
+
+    /** Only keeps the answer: it comes before the app is shown again, and the app may be locked by then. */
+    private fun arrived(image: String?) {
+        pending.current = if (image == null) null else pending.current?.copy(arrived = image)
     }
 
-    private fun photographed() {
-        val pick = pending.take()
-        val photo = pick?.capture ?: return
-        intake.upload(pick.kind, PickedImage.Capture(photo))
+    /** Uploads the image that arrived, once the page is shown. */
+    fun uploadArrived() {
+        val image = pending.current?.arrived ?: return
+        val pick = pending.take() ?: return
+        val picked = if (pick.capture == null) PickedImage.Gallery(image.toUri()) else PickedImage.Capture(image)
+        intake.upload(pick.kind, picked)
     }
 
     /** Some camera apps write the file before the person cancels. */
@@ -142,5 +158,6 @@ internal fun rememberImagePicker(
     picker.launcher = launchers.remembered(picker.results)
     // After the launcher, which hands over at once a result that is there already.
     LaunchedEffect(intake, pending) { pending.current?.capture?.let(intake::awaits) }
+    LaunchedEffect(picker, pending.current?.arrived) { picker.uploadArrived() }
     return picker
 }

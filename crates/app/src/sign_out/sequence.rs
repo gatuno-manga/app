@@ -182,8 +182,8 @@ impl Sequence {
         self.note_wipes((profile, lists, books));
     }
 
-    /// Step 4: logout with the detached tokens, no refresh, best effort. There is nothing to
-    /// send when the session held none.
+    /// Step 4: logout with the detached tokens, best effort. There is nothing to send when the
+    /// session held none.
     async fn logout(&self, taken: Taken) {
         logout(&*self.ports.logout, taken.credentials).await;
     }

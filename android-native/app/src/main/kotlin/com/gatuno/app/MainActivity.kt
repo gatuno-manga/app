@@ -4,35 +4,19 @@ import android.Manifest.permission.POST_NOTIFICATIONS
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
-import com.gatuno.app.background.DownloadsForegroundService
 import com.gatuno.app.background.NotificationPermissionAsk
-import com.gatuno.app.background.queueWork
 import com.gatuno.app.background.renewPeriodicCheck
 import com.gatuno.app.logs.ShareSheetLogExport
-import com.gatuno.app.shell.AppThemeHost
-import com.gatuno.app.shell.ShellCovers
-import com.gatuno.app.shell.ShellDeps
-import com.gatuno.app.shell.ShellHost
-import com.gatuno.app.shell.ShellOptions
 import com.gatuno.app.startup.ProcessCoreStart
 import com.gatuno.app.startup.Startup
-import com.gatuno.app.startup.StartupHost
 import com.gatuno.app.startup.StartupState
 import com.gatuno.app.startup.SystemAppDataCleaner
 import com.gatuno.app.startup.keepSplashWhile
-import com.gatuno.core.ffi.Core
-import com.gatuno.core.ffi.Work
 import com.gatuno.featureapi.FeatureRegistry
-import com.gatuno.featureapi.slot.FeatureSlot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -47,20 +31,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val registry = FeatureRegistry.load()
-        val covers = ShellCovers(locked = registry.slot(FeatureSlot.LockCover))
+        val content = AppContent(this, AppParts(FeatureRegistry.load(), notificationAsk()))
         val startup =
             Startup(ProcessCoreStart(applicationContext), ShareSheetLogExport(this), SystemAppDataCleaner(this))
-        val ask = notificationAsk()
-        setContent {
-            StartupHost(startup) { core ->
-                LaunchedEffect(core) { whileVisible(core, ask) }
-                AppThemeHost(core) {
-                    val deps = remember(core) { ShellDeps(core, registry) }
-                    ShellHost(deps, options = ShellOptions(covers))
-                }
-            }
-        }
+        content.show(startup)
         keepSplashWhile { startup.state == StartupState.Starting }
     }
 
@@ -80,24 +54,5 @@ class MainActivity : ComponentActivity() {
             },
             request = { permission.launch(POST_NOTIFICATIONS) },
         )
-    }
-
-    /**
-     * While this Activity is visible and the queue has work: ask for the notification permission
-     * once per process (`DOWN-C11`) and start the downloads service, which the system allows only
-     * from the foreground. With the app closed the Worker runs the queue.
-     */
-    private suspend fun whileVisible(
-        core: Core,
-        ask: NotificationPermissionAsk,
-    ) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            core.downloads().queueWork().collect { work ->
-                if (work == Work.PENDING) {
-                    ask.onQueueHasWork()
-                    DownloadsForegroundService.start(this@MainActivity)
-                }
-            }
-        }
     }
 }

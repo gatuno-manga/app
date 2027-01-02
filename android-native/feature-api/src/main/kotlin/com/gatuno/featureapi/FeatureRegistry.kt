@@ -1,6 +1,7 @@
 package com.gatuno.featureapi
 
 import androidx.compose.runtime.Composable
+import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.Destination
 import com.gatuno.featureapi.slot.FeatureSlot
 import java.util.ServiceLoader
@@ -29,7 +30,7 @@ class FeatureRegistry(
     fun screen(destination: Destination): FeatureScreen? = single("destination $destination") { it.screen(destination) }
 
     /** The composable of [slot], or `null` when no entry fills it; fails when two do. */
-    fun slot(slot: FeatureSlot): (@Composable () -> Unit)? = single("slot $slot") { it.slot(slot) }
+    fun slot(slot: FeatureSlot): (@Composable (Core) -> Unit)? = single("slot $slot") { it.slot(slot) }
 
     private fun <T : Any> single(
         what: String,

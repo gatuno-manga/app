@@ -45,9 +45,18 @@ pub trait Library: Send + Sync + fmt::Debug {
         ask: Ask,
     ) -> PortFuture<'_, Result<Loaded<Vec<HomeBook>>, ContentError>>;
 
-    /// A book of continue reading, exempt from the sensitive-content rule: the copy on this
-    /// device, else the server. `None` when it is not saved and cannot be had.
-    fn book<'port>(&'port self, book: &'port BookId) -> PortFuture<'port, Option<HomeBook>>;
+    /// The books of `ids` that are saved on this device, in that order, exempt from the
+    /// sensitive-content rule. It asks the server nothing.
+    fn saved<'port>(&'port self, ids: &'port [BookId]) -> PortFuture<'port, Vec<HomeBook>>;
+
+    /// The books of `ids` in that order, in one request and exempt from the sensitive-content
+    /// rule; the saved ones when the server does not answer. With no id nothing is asked. A book
+    /// that an answer of the server leaves out is one the user may not see.
+    fn by_ids<'port>(
+        &'port self,
+        ids: &'port [BookId],
+        ask: Ask,
+    ) -> PortFuture<'port, Result<Loaded<Vec<HomeBook>>, ContentError>>;
 
     /// The sensitive-content setting, which the three lists follow.
     fn watch_sensitive(&self) -> Watcher<SensitiveContent>;

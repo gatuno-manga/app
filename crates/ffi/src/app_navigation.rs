@@ -11,9 +11,11 @@ use std::sync::Arc;
 
 use gatuno_app::destinations::{Destination, ReturnTarget};
 use gatuno_app::navigation::{
-    Cover, NavigationState, ServerChange, SignedInAnswer, Standing, StartDestination, Watch,
+    Cover, CoverBasis, NavigationState, ServerChange, SignedInAnswer, Standing, StartDestination,
+    Watch,
 };
 use gatuno_core::ErrorCode;
+use gatuno_device::Lifecycle;
 
 use crate::app::App;
 use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
@@ -27,6 +29,20 @@ pub enum StartDestination {
     Home,
     /// Home with the sign-in screen above it.
     HomeWithSignIn,
+}
+
+/// Which lifecycle change the cover takes into account.
+#[uniffi::remote(Enum)]
+pub enum CoverBasis {
+    /// The lock is off: no lifecycle change brings the cover.
+    LockOff,
+    /// The lock is on and no lifecycle change was handled yet.
+    Unsettled,
+    /// The lock is on, and this change and all before it were handled.
+    AsOf {
+        /// The change.
+        lifecycle: Lifecycle,
+    },
 }
 
 /// Whether the lock covers every destination.
@@ -66,6 +82,8 @@ pub struct NavigationState {
     pub start: StartDestination,
     /// The cover over every destination.
     pub cover: Cover,
+    /// What the cover takes into account; the two change together.
+    pub cover_basis: CoverBasis,
     /// The auth state, with the landing of a signed-out user.
     pub standing: Standing,
     /// The changing-server redirect.

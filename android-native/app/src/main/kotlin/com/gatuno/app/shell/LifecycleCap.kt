@@ -51,7 +51,11 @@ private class CappedOwner(
 
     fun attach() = parent.lifecycle.addObserver(this)
 
-    fun detach() = parent.lifecycle.removeObserver(this)
+    /** What was drawn under it is gone, but its stacks can live on: nothing of them stays above `CREATED`. */
+    fun detach() {
+        parent.lifecycle.removeObserver(this)
+        cap(minOf(max, Lifecycle.State.CREATED))
+    }
 
     override fun onStateChanged(
         source: LifecycleOwner,

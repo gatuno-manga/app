@@ -182,6 +182,31 @@ impl Section {
         }
     }
 
+    /// The section while its load runs, with the books that are saved: they stand in for the
+    /// skeletons of a first load, and a section that is past it keeps what it shows.
+    #[must_use]
+    pub fn meanwhile(self, saved: Vec<HomeBook>) -> Self {
+        match self.visibility {
+            Visibility::Loading => self.keeping(saved),
+            Visibility::Shown | Visibility::Hidden => self,
+        }
+    }
+
+    /// The section with `saved` as the books that stay if its load fails; as it is when none is
+    /// saved.
+    #[must_use]
+    pub fn keeping(self, saved: Vec<HomeBook>) -> Self {
+        let books = each_once(saved);
+        match books.as_slice() {
+            [] => self,
+            _ => Self {
+                visibility: Visibility::Shown,
+                books,
+                ..self
+            },
+        }
+    }
+
     /// A load starts: a section with an error is being retried, and the error stays until the
     /// load ends. Answers whether that changed the section.
     pub fn retried(&mut self) -> bool {
@@ -278,7 +303,8 @@ impl State {
     pub fn go_offline(&mut self) -> bool {
         let latest = self.latest_updates.go_offline();
         let recent = self.recently_added.go_offline();
-        latest || recent
+        let continuing = self.continue_reading.go_offline();
+        latest || recent || continuing
     }
 
     /// Puts the result of the two list loads in the state, featured with it.

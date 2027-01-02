@@ -11,6 +11,10 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.luminance
@@ -372,6 +376,42 @@ class ProfilePageTest {
     @Test
     fun `the result of the gallery is used after the process ended`() = afterProcessDeath(GALLERY)
 
+    /** The shell takes the page away while the app is locked, and keeps its saved state and its ViewModel. */
+    @Test
+    fun `an image that arrives as the app locks is uploaded after the unlock`() {
+        fixture = ProfileFixture(idleProfile(reader)).also { it.launchers = null }
+        val registry = RecordingRegistry()
+        var locked by mutableStateOf(false)
+        rule.setContent {
+            val kept = rememberSaveableStateHolder()
+            if (!locked) kept.SaveableStateProvider("page") { Launching(registry) { fixture.Content() } }
+        }
+        fixture.acceptUploads()
+        choose(EDIT_BANNER, GALLERY)
+        val image = Intent().setData(uriOf(picture("picked.jpg", width = 100)))
+        rule.runOnIdle {
+            registry.dispatchResult(registry.codes.single(), Activity.RESULT_OK, image)
+            locked = true
+        }
+        rule.waitForIdle()
+        assertTrue(
+            fixture.screen.script.commands
+                .isEmpty(),
+        )
+        assertEquals(0, fixture.sent.size)
+
+        rule.runOnIdle { locked = false }
+        awaitUpload()
+        assertEquals(BANNER, fixture.sent.single().kind)
+    }
+
+    private fun awaitUpload() =
+        rule.waitUntil(WAIT) {
+            // Robolectric makes the provider of the image on this thread, for the one that reads it.
+            ShadowLooper.idleMainLooper()
+            fixture.sent.isNotEmpty()
+        }
+
     /** Over the launchers of the device: the page is built again from its saved state, with new ViewModels. */
     private fun afterProcessDeath(source: Int) {
         fixture.launchers = null
@@ -391,11 +431,7 @@ class ProfilePageTest {
         val data = if (source == GALLERY) Intent().setData(uriOf(picture("picked.jpg", width = 100))) else null
         answer { registry.dispatchResult(registry.codes.single(), Activity.RESULT_OK, data) }
 
-        rule.waitUntil(WAIT) {
-            // Robolectric makes the provider of the image on this thread, for the one that reads it.
-            ShadowLooper.idleMainLooper()
-            fixture.sent.isNotEmpty()
-        }
+        awaitUpload()
         assertEquals(BANNER to (100 to 8), fixture.sent.single().let { it.kind to it.size })
     }
 
