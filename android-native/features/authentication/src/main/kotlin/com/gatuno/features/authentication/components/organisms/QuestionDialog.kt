@@ -92,6 +92,8 @@ private fun ShortQuestionDialog(
         modifier = modifier.safeDrawingPadding().widthIn(max = ShortDialogWidth).fillMaxWidth(),
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        // A panel over the page, not a control: there is no atom for a surface.
+        @Suppress("atoms-location/warning")
         Surface(
             shape = RoundedCornerShape(GatunoRadius.xl),
             color = MaterialTheme.colorScheme.surface,

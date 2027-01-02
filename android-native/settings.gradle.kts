@@ -33,6 +33,14 @@ dependencyResolutionManagement {
     }
 }
 
+// The Compose design lint rules of jaoppb/tools (#939), built from the tag the version catalog names.
+sourceControl {
+    gitRepository(java.net.URI("https://github.com/jaoppb/tools.git")) {
+        producesModule("io.github.jaoppb:design-lints-compose")
+        rootDir = "packages/design-lints-compose"
+    }
+}
+
 // Custom detekt rules, consumed as `com.gatuno:detekt-rules` by gatuno.kotlin.lint.
 includeBuild("detekt-rules")
 

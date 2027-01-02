@@ -1,7 +1,7 @@
 package com.gatuno.detekt
 
-import io.gitlab.arturbosch.detekt.api.Config
-import org.jetbrains.kotlin.com.intellij.psi.PsiElement
+import dev.detekt.api.Config
+import com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 
@@ -14,7 +14,7 @@ import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
  * suppress that case. `@Preview` functions are not exempt.
  */
 class HardcodedColor(config: Config = Config.empty) :
-    DesignSystemRule(config, "HardcodedColor", "A literal Color outside the theme package.") {
+    DesignSystemRule(config, "A literal Color outside the theme package.") {
     override fun visitCallExpression(expression: KtCallExpression) {
         super.visitCallExpression(expression)
         if (expression.calleeExpression?.text == COLOR && applies(expression)) {

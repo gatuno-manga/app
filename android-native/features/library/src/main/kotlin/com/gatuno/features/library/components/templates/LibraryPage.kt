@@ -66,6 +66,8 @@ internal fun LibraryPage(
     actions: LibraryActions,
     modifier: Modifier = Modifier,
 ) {
+    // The background of the page, not a control: there is no atom for a surface.
+    @Suppress("atoms-location/warning")
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         // The bar takes the top inset, and the shell the bottom one of a phone and the side of its rail.
         Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))) {

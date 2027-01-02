@@ -42,10 +42,6 @@ class ThresholdFixturesTest {
         "hardcoded-color-clean,",
         "hardcoded-color-theme,",
         "src/test/kotlin/hardcoded-color-test-source,",
-        "inline-text-style,InlineTextStyle",
-        "inline-text-style-clean,",
-        "inline-text-style-theme,",
-        "src/test/kotlin/inline-text-style-test-source,",
         "vector-ink,InvisibleVectorInk",
         "vector-ink-transparent,InvisibleVectorInk",
         "vector-ink-fq,InvisibleVectorInk",
@@ -148,7 +144,7 @@ class ThresholdFixturesTest {
             setOf("LongParameterList", "LongMethod", "NestedBlockDepth", "ComposableParameterCount", "NoBooleanParameter")
         val GATUNO_RULES =
             setOf(
-                "HardcodedColor", "InlineTextStyle", "InvisibleVectorInk", "RawMaterialWidgetOutsideAtoms",
+                "HardcodedColor", "InvisibleVectorInk", "RawMaterialWidgetOutsideAtoms",
                 "MissingClickSemantics", "SmallTapTarget", "NoGeneratedObjectConstruction", "NoBlockingOnCoreAccessor", "NoDelayInViewModel", "NoTimeoutInViewModel",
                 "NoRetryInViewModel", "NoTimerInViewModel", "NoInfiniteLoopInViewModel", "NoMutableDomainStateInViewModel", "ViewModelBaseClass",
             )

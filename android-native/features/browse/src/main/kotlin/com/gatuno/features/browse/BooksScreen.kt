@@ -87,6 +87,8 @@ private fun BooksPage(
             if (sheet == BooksSheet.Filters) actions.send(BooksCommand.OpenFilters) else chosen = sheet
         }
     val sideSheet = shown == BooksSheet.Filters && currentWindowClass() == WindowClass.Expanded
+    // The background of the page, not a control: there is no atom for a surface.
+    @Suppress("atoms-location/warning")
     Surface(
         // Behind the side sheet the page is not there for a screen reader (`BOOK-A4`).
         modifier = Modifier.fillMaxSize().then(if (sideSheet) Modifier.clearAndSetSemantics {} else Modifier),

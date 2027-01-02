@@ -22,6 +22,7 @@ import org.robolectric.annotation.Config
  * Base of the shell tests: an Activity compose rule, and helpers that act as a screen or the system
  * would. The window is wider than any width a test asks for, so the width a test sets is the one used.
  */
+@Suppress("AbstractClassCanBeConcreteClass") // Only a base of tests.
 @Config(qualifiers = "w1000dp-h900dp")
 internal abstract class ShellTest {
     protected val fixture = ShellFixture()

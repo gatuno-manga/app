@@ -69,6 +69,7 @@ internal class OverState(
  * What is over the page, and the selection, which the saved state keeps too. When the session of the object
  * [ended] what is over the page is forgotten, and the book is opened again.
  */
+@Suppress("StateParam") // Read late on purpose.
 @Composable
 private fun rememberOver(
     shown: State<ShownDetails>,
@@ -100,6 +101,7 @@ internal data class PageOver(
 )
 
 /** What the page draws. It is another one only when more than the downloads changed. */
+@Suppress("StateParam") // Read in derivedStateOf only.
 @Composable
 internal fun rememberPage(
     bookId: BookId,
