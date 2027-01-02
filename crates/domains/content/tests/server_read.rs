@@ -2,9 +2,8 @@
 //! chapter row of the user who asked, a list that does not say it is "not known" and takes
 //! nothing back, and nobody reads the mark of another user.
 //!
-//! The items are what `GET /books/:id/chapters` sends, read from gatuno-manga/api at v2.7.0
-//! (`BookQueryService.getChapters`): `read` is a boolean for a signed-in user and left out for a
-//! guest.
+//! The lists start from the recorded answers of api v2.7.0: `chapters-read` is a user's, where each
+//! item has `read`, and `chapters` a guest's, where none has.
 
 #![cfg(test)]
 
@@ -21,7 +20,9 @@ use gatuno_http::{Config, Http};
 use gatuno_preferences::SensitiveContent;
 use gatuno_session::{Credentials, Session, TestAuth, Token};
 use gatuno_store::{Database, Migration, MigrationSet, Tier};
-use gatuno_testkit::{FakeSecretStore, HttpMock, block_on};
+use gatuno_testkit::{
+    FakeSecretStore, HttpMock, block_on, recorded, recorded_first, recorded_with,
+};
 use serde_json::{Value, json};
 
 use ServerRead::{Read, Unknown, Unread};
@@ -37,18 +38,17 @@ const CHAPTERS: [&str; 3] = [
     "c0000000-0000-4000-8000-000000000003",
 ];
 
-/// What a list says of the three chapters: `read` of each, or none.
+/// What a list says of the three chapters: `read` of each for a user, of none for a guest.
 type Says = [Option<bool>; 3];
 
 const GUEST: Says = [None; 3];
 
+/// A chapter of the list as a user gets it with `read`, and as a guest gets it without.
 fn item((chapter, read): (&str, Option<bool>)) -> Value {
-    let mut item = json!({"id": chapter, "title": "One", "index": 1, "languageCode": "pt-BR",
-                          "contentType": "text", "scrapingStatus": "ready"});
-    if let Some(read) = read {
-        item["read"] = json!(read);
-    }
-    item
+    let guest = json!({"id": chapter, "contentType": "text"});
+    let user = json!({"id": chapter, "contentType": "text", "read": read});
+    let (name, own) = read.map_or(("chapters", guest), |_| ("chapters-read", user));
+    recorded_first(name, &own).expect("recorded")
 }
 
 /// A device and a server whose list changes.
@@ -107,8 +107,8 @@ impl Device {
         let route = format!("/books/{AKIRA}");
         serve(&self.api, get(&route), taken(&details_json(&akira))).await;
         let items: Vec<Value> = CHAPTERS.into_iter().zip(says).map(item).collect();
-        let page = json!({"data": items, "nextCursor": null, "hasNextPage": false,
-                          "availableLanguages": ["pt-BR"]});
+        let all = json!({"data": items, "nextCursor": null, "hasNextPage": false});
+        let page = recorded_with("chapters", &all).expect("recorded");
         let route = format!("/books/{AKIRA}/chapters");
         serve(&self.api, get(&route), taken(&page)).await;
         let content = self.content(&self.api.uri());
@@ -123,9 +123,8 @@ impl Device {
 
     /// Opens the first chapter by itself, whose answer never has the mark.
     async fn opens_the_first(&self) {
-        let body = json!({"id": CHAPTERS[0], "bookId": AKIRA, "title": "One", "index": 1,
-                          "languageCode": "pt-BR", "contentType": "text", "content": "text",
-                          "contentFormat": "markdown", "scrapingStatus": "ready"});
+        let own = json!({"id": CHAPTERS[0], "bookId": AKIRA});
+        let body = recorded_with("chapter-text", &own).expect("recorded");
         let route = format!("/chapters/{}", CHAPTERS[0]);
         serve(&self.api, get(&route), taken(&details_json(&body))).await;
         let content = self.content(&self.api.uri());
@@ -151,13 +150,34 @@ fn run(scenario: impl Future<Output = ()>) {
     block_on(scenario).expect("runtime");
 }
 
+/// The chapters of a recorded list, whose book is given the id of the fixtures.
+async fn recorded_reads(device: &Device, name: &str) -> Vec<ServerRead> {
+    device.lists(GUEST).await;
+    device.api.reset().await.expect("reset");
+    let route = format!("/books/{AKIRA}/chapters");
+    let body = recorded(name).expect("recorded");
+    serve(&device.api, get(&route), taken(&body)).await;
+    reads(&device.content(&device.api.uri()), Origin::Server).await
+}
+
+#[test]
+fn the_recorded_list_of_a_user_has_the_marks_and_the_one_of_a_guest_has_none() {
+    run(async {
+        let device = Device::of(ANA).await;
+        let listed = recorded_reads(&device, "chapters-read").await;
+        assert_eq!(listed, [Read, Unread]);
+        let guest = recorded_reads(&Device::new().await, "chapters-first").await;
+        assert_eq!(guest, [Unknown; 2]);
+    });
+}
+
 #[test]
 fn the_mark_comes_with_the_list_and_is_the_last_known_one_offline() {
     run(async {
         let device = Device::of(ANA).await;
-        let says = [Some(true), Some(false), None];
-        assert_eq!(device.lists(says).await, [Read, Unread, Unknown]);
-        assert_eq!(device.offline().await, [Read, Unread, Unknown]);
+        let says = [Some(true), Some(false), Some(true)];
+        assert_eq!(device.lists(says).await, [Read, Unread, Read]);
+        assert_eq!(device.offline().await, [Read, Unread, Read]);
         let alone = device.content(&closed_port()).chapter(&first());
         assert_eq!(alone.expect("read").expect("row").server_read, Read);
     });
@@ -178,10 +198,10 @@ fn a_later_list_replaces_the_mark_in_both_directions() {
 fn a_list_that_does_not_say_it_takes_nothing_back_and_is_no_unread() {
     run(async {
         let device = Device::of(ANA).await;
-        device.lists([Some(true), Some(false), None]).await;
+        device.lists([Some(true), Some(false), Some(false)]).await;
         // The server took the token for none: what it says is a guest's list.
         assert_eq!(device.lists(GUEST).await, [Read, Unknown, Unknown]);
-        assert_eq!(device.offline().await, [Read, Unread, Unknown]);
+        assert_eq!(device.offline().await, [Read, Unread, Unread]);
     });
 }
 
@@ -189,9 +209,9 @@ fn a_list_that_does_not_say_it_takes_nothing_back_and_is_no_unread() {
 fn the_answer_of_the_chapter_itself_keeps_the_mark_of_the_list() {
     run(async {
         let device = Device::of(ANA).await;
-        device.lists([Some(true), Some(false), None]).await;
+        device.lists([Some(true), Some(false), Some(false)]).await;
         device.opens_the_first().await;
-        assert_eq!(device.offline().await, [Read, Unread, Unknown]);
+        assert_eq!(device.offline().await, [Read, Unread, Unread]);
     });
 }
 

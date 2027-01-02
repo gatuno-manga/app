@@ -249,7 +249,7 @@ impl Rig {
 
 impl Rig {
     /// From now on the server lists chapters 1, 2 and so on in one page, after `delay`, with what
-    /// `read` says of each: a boolean for a signed-in user, left out for a guest.
+    /// `read` says of each: a boolean for a user; none of them has one for a guest.
     pub async fn lists_read(&self, read: &[Option<bool>], delay: Duration) {
         let items: Vec<Value> = (1..).zip(read).map(item_read).collect();
         let page = answer(&page_body(&items, None)).set_delay(delay);
@@ -279,12 +279,15 @@ impl Rig {
     }
 }
 
+/// A chapter of the list as a user gets it with `read`, and as a guest gets it without.
 fn item_read((number, read): (u32, &Option<bool>)) -> Value {
-    let mut listed = item(number, "ready");
-    if let Some(read) = read {
-        listed["read"] = json!(read);
-    }
-    listed
+    let plain = item(number, "ready");
+    let Some(read) = read else {
+        return plain;
+    };
+    let mut changes = plain;
+    changes["read"] = json!(read);
+    recorded_first("chapters-read", &changes).expect("recorded")
 }
 
 /// Serves the manifest of chapter `number` as a text chapter whose next chapter is `next`.

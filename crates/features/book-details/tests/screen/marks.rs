@@ -49,9 +49,9 @@ async fn the_list_is_asked_for(rig: &Rig) {
 fn a_chapter_the_server_has_marked_is_read_and_opens_at_the_top() {
     run(async {
         let rig = rig_signed_in().await;
-        rig.lists_read(&[READ, UNREAD, SILENT], NOW).await;
+        rig.lists_read(&[READ, UNREAD], NOW).await;
         let details = loaded(&rig.details.open(akira())).await;
-        same(readings(&details), vec![Read { page: 0 }, Unread, Unread]);
+        same(readings(&details), vec![Read { page: 0 }, Unread]);
         same(details.chapters.first().map(|each| each.open_at), Some(0));
     });
 }
@@ -62,8 +62,8 @@ fn a_mark_that_waits_to_be_sent_is_read_whatever_the_list_says() {
         let rig = rig_signed_in().await;
         (1..=3).for_each(|number| rig.mark(number));
         let all = vec![Read { page: 0 }; 3];
-        same(listed(&rig, &[UNREAD, SILENT, READ]).await, all.clone());
-        same(listed(&rig, &[UNREAD, SILENT, READ]).await, all);
+        same(listed(&rig, &[UNREAD, UNREAD, READ]).await, all.clone());
+        same(listed(&rig, &[SILENT; 3]).await, all);
         let waiting = rig
             .progress
             .unsynced_read_marks(rig.progress.scope().user());
@@ -77,10 +77,12 @@ fn a_mark_that_was_sent_gives_way_to_the_next_list_that_says_unread() {
         let rig = rig_signed_in().await;
         (1..=3).for_each(|number| rig.mark(number));
         rig.marks_are_sent();
-        let shown = listed(&rig, &[UNREAD, SILENT, READ]).await;
+        // A list that does not say it takes no mark back.
+        same(listed(&rig, &[SILENT; 3]).await, vec![Read { page: 0 }; 3]);
+        let shown = listed(&rig, &[UNREAD, READ, READ]).await;
         same(shown, vec![Unread, Read { page: 0 }, Read { page: 0 }]);
         // Unmarked on the website after the list that had it marked.
-        let shown = listed(&rig, &[UNREAD, SILENT, UNREAD]).await;
+        let shown = listed(&rig, &[UNREAD, READ, UNREAD]).await;
         same(shown, vec![Unread, Read { page: 0 }, Unread]);
         let rig = rig.offline_signed_in();
         same(opened(&rig).await, vec![Unread, Read { page: 0 }, Unread]);
