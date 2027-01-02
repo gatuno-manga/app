@@ -31,6 +31,7 @@ import com.gatuno.designsystem.components.atoms.ButtonLabel
 import com.gatuno.designsystem.components.organisms.AppTopBar
 import com.gatuno.designsystem.components.organisms.BackAction
 import com.gatuno.designsystem.theme.GatunoSpacing
+import com.gatuno.designsystem.theme.LocalGatunoColors
 
 /** The widest the text column gets; narrower windows fill it. */
 private val ColumnMaxWidth = 480.dp
@@ -94,12 +95,22 @@ private fun ErrorColumn(
         Text(
             text = words.title,
             modifier = Modifier.semantics { heading() },
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleLarge,
             textAlign = TextAlign.Center,
         )
-        Text(text = words.message, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+        Message(words.message)
         if (onHome != null) {
             AppButton(ButtonLabel(stringResource(R.string.app_shell_error_home)), onHome)
         }
     }
+}
+
+@Composable
+private fun Message(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyLarge,
+        color = LocalGatunoColors.current.textSecondary,
+        textAlign = TextAlign.Center,
+    )
 }

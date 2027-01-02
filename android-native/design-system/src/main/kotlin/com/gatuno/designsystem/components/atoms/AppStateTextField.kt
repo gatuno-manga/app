@@ -8,10 +8,12 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.gatuno.designsystem.theme.GatunoRadius
+import com.gatuno.designsystem.theme.LocalGatunoColors
 
 /**
  * The field for a caller that holds a [TextFieldState]. The hint of [options] shows whenever the field
@@ -44,8 +46,15 @@ fun AppTextField(
         keyboardOptions = options.keyboardOptions(),
         onKeyboardAction = options.onImeAction?.let { action -> KeyboardActionHandler { action() } },
         shape = RoundedCornerShape(GatunoRadius.md),
-        colors = fieldColors(),
+        colors = exampleColors(),
     )
+}
+
+/** The colours of a field whose example is muted, so that it is not read as something typed. */
+@Composable
+private fun exampleColors(): TextFieldColors {
+    val muted = LocalGatunoColors.current.textMuted
+    return fieldColors().copy(focusedPlaceholderColor = muted, unfocusedPlaceholderColor = muted)
 }
 
 private fun TextFieldOptions.lineLimits(): TextFieldLineLimits =
