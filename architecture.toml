@@ -126,6 +126,12 @@ tier = "feature"
 edges = []
 
 [[crate]]
+package = "gatuno-library"
+dir = "crates/features/library"
+tier = "feature"
+edges = []
+
+[[crate]]
 package = "gatuno-profile"
 dir = "crates/features/profile"
 tier = "feature"

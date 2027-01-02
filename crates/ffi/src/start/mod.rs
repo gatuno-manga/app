@@ -25,8 +25,8 @@ use crate::init_error::InitError;
 use crate::refresh_port::LateRefreshPort;
 use crate::{
     account, app, app_lock, authentication, book_details, book_requests, browse, certificates,
-    content, core, device, downloads, home, http, images, logging, preferences, profile, progress,
-    reader, realtime, session, settings, store,
+    content, core, device, downloads, home, http, images, library, logging, preferences, profile,
+    progress, reader, realtime, session, settings, store,
 };
 
 pub use feature::{Feature, Over};
@@ -91,13 +91,14 @@ fn migration_sets() -> Vec<MigrationSet> {
 
 /// What each feature says of its tables, in its own file. The store sorts the sets by tier and
 /// name, so this order does not matter.
-fn feature_sets() -> [Option<MigrationSet>; 10] {
+fn feature_sets() -> [Option<MigrationSet>; 11] {
     [
         authentication::Authentication::migrations(),
         profile::Profile::migrations(),
         settings::Settings::migrations(),
         app_lock::AppLock::migrations(),
         home::Home::migrations(),
+        library::Library::migrations(),
         browse::Browse::migrations(),
         book_details::BookDetails::migrations(),
         reader::Reader::migrations(),
@@ -166,6 +167,7 @@ tier! {
         settings: settings::Settings,
         app_lock: app_lock::AppLock,
         home: home::Home,
+        library: library::Library,
         browse: browse::Browse,
         book_details: book_details::BookDetails,
         reader: reader::Reader,
@@ -599,6 +601,7 @@ fn features(each: &Order<'_>, over: &Over<'_>) -> Features {
         settings: each.feature("settings", over),
         app_lock: each.feature("app_lock", over),
         home: each.feature("home", over),
+        library: each.feature("library", over),
         browse: each.feature("browse", over),
         book_details: each.feature("book_details", over),
         reader: each.feature("reader", over),

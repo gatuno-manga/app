@@ -12,7 +12,8 @@ use super::cache::Cache;
 use super::request::{ids_target, list_target};
 use super::wire;
 use crate::domain::{
-    Book, BookPage, BookRepository, CacheError, ContentError, ListQuery, Loaded, Origin, PortFuture,
+    Book, BookFace, BookPage, BookRepository, CacheError, ContentError, ListQuery, Loaded, Origin,
+    PortFuture,
 };
 
 /// The book endpoints of the server and the cached books.
@@ -149,6 +150,10 @@ impl BookRepository for ServerBooks {
 
     fn cached(&self, book: &BookId) -> Result<Option<Book>, CacheError> {
         self.cache.read_book(book)
+    }
+
+    fn faces(&self, books: &[BookId]) -> Result<Vec<BookFace>, CacheError> {
+        self.cache.faces(books)
     }
 }
 

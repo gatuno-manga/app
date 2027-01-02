@@ -35,7 +35,7 @@ const CHAPTER: &str = "c0000000-0000-4000-8000-000000000001";
 
 /// Every read of the crate that can answer from the cache: the ones that ask the server first,
 /// then the ones that ask the cache alone.
-const EVERY_READ: [&str; 10] = [
+const EVERY_READ: [&str; 11] = [
     "books",
     "book_details",
     "chapters",
@@ -43,6 +43,7 @@ const EVERY_READ: [&str; 10] = [
     "tags",
     "authors",
     "book",
+    "faces",
     "chapter",
     "book_chapters",
     "stored_manifest",
@@ -193,12 +194,14 @@ async fn read_through(content: &Content, origin: Origin) -> [Option<String>; 6] 
 }
 
 /// The titles of the reads that ask the cache alone, in the order of [`EVERY_READ`].
-fn read_cache(content: &Content) -> [Option<String>; 4] {
+fn read_cache(content: &Content) -> [Option<String>; 5] {
     let (book, chapter) = (book_id(AKIRA), ChapterId::new(CHAPTER).expect("id"));
     let found = content.chapter(&chapter).expect("chapter");
+    let faces = content.faces(std::slice::from_ref(&book)).expect("faces");
     let manifest = content.stored_manifest(&chapter).expect("manifest");
     [
         content.book(&book).expect("book").map(|each| each.title),
+        faces.into_iter().next().map(|each| each.title),
         found.and_then(|each| each.title),
         first_title(&content.book_chapters(&book).expect("chapters")),
         manifest.and_then(|each| each.chapter.title),

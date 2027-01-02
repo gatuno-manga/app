@@ -31,7 +31,7 @@ const SERVER: &str = "https://127.0.0.1:9/api";
 
 const CANDIDATE: &str = "123e4567-e89b-12d3-a456-426614174000";
 
-const TIER_ORDER: [&str; 24] = [
+const TIER_ORDER: [&str; 25] = [
     "core_info",
     "logging",
     "store",
@@ -50,6 +50,7 @@ const TIER_ORDER: [&str; 24] = [
     "settings",
     "app_lock",
     "home",
+    "library",
     "browse",
     "book_details",
     "reader",

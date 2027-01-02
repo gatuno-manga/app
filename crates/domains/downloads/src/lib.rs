@@ -120,6 +120,7 @@ pub use domain::{
     Tracked, Wanted, cut_short, decide,
 };
 pub use domain::{Bearer, Kinds, Policy, PolicyWatch, Terms, Verdict};
+pub use domain::{BookHolding, by_book, fitting};
 pub use domain::{
     ByteCount, Catalog, CatalogError, CatalogPage, Change, Completeness, DownloadError, Event,
     Failure, FileKind, FileName, FileRecord, Files, Finished, Held, Integrity, InvalidFileName,

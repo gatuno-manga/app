@@ -60,12 +60,12 @@ pub mod domain;
 pub use adapters::{ServerBooks, ServerChapters, ServerLabels, StoredCovers};
 pub use application::{Content, Covers, Repositories};
 pub use domain::{
-    BOOK_RETENTION, Book, BookPage, BookRepository, BookType, CHAPTER_PAGE_LIMIT, COVER_WIDTH,
-    CacheError, Chapter, ChapterContent, ChapterKind, ChapterPage, ChapterQuery, ChapterRepository,
-    ContentError, CoverKeeper, CoverMetadata, DocumentFormat, IdFilter, ImageMetadata,
-    LabelRepository, ListQuery, Loaded, Logic, Manifest, ManifestFailure, Named, Neighbours, Order,
-    OrderBy, Origin, PageImage, Publication, PublicationOperator, Relations, ScrapingStatus,
-    TextFormat, Timestamp, Unfinished,
+    BOOK_RETENTION, Book, BookFace, BookPage, BookRepository, BookType, CHAPTER_PAGE_LIMIT,
+    COVER_WIDTH, CacheError, Chapter, ChapterContent, ChapterKind, ChapterPage, ChapterQuery,
+    ChapterRepository, ContentError, CoverKeeper, CoverMetadata, DocumentFormat, IdFilter,
+    ImageMetadata, LabelRepository, ListQuery, Loaded, Logic, Manifest, ManifestFailure, Named,
+    Neighbours, Order, OrderBy, Origin, PageImage, Publication, PublicationOperator, Relations,
+    ScrapingStatus, TextFormat, Timestamp, Unfinished,
 };
 pub use gatuno_preferences::{SensitiveContent, Watch};
 

@@ -10,7 +10,7 @@ use gatuno_store::{Database, Migration};
 
 use super::owner::{OwnedRows, Shelf};
 use super::rows::{self, Answer};
-use crate::domain::{Book, BookPage, CacheError, ListQuery};
+use crate::domain::{Book, BookFace, BookPage, CacheError, ListQuery};
 
 /// The migrations of the crate's set.
 ///
@@ -109,6 +109,12 @@ impl Cache {
     /// The cached book, for a call that asks the cache alone.
     pub(super) fn read_book(&self, book: &BookId) -> Result<Option<Book>, CacheError> {
         let found = self.rows.read(|shelf| rows::read(shelf, book));
+        found.map_err(|cause| failed(&cause))
+    }
+
+    /// What a list shows of the cached ones of `books`, in one query.
+    pub(super) fn faces(&self, books: &[BookId]) -> Result<Vec<BookFace>, CacheError> {
+        let found = self.rows.read(|shelf| rows::faces(shelf, books));
         found.map_err(|cause| failed(&cause))
     }
 
