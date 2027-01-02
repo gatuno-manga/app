@@ -20,10 +20,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.gatuno.designsystem.R
 import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.LocalGatunoColors
@@ -71,15 +74,17 @@ fun AppBottomSheet(
     }
 }
 
-/** The grabber of the frames; the sheet gives it its actions for a screen reader. */
+/** The grabber of the frames; the sheet gives it its actions, and a tap closes it, so it is named for that. */
 @Composable
 private fun Handle() {
+    val close = stringResource(R.string.common_close)
     val shape = RoundedCornerShape(GatunoRadius.pill)
     Box(
         Modifier
             .padding(top = GatunoSpacing.md, bottom = GatunoSpacing.xs)
             .size(HandleSize)
-            .background(LocalGatunoColors.current.textMuted, shape),
+            .background(LocalGatunoColors.current.textMuted, shape)
+            .semantics { contentDescription = close },
     )
 }
 

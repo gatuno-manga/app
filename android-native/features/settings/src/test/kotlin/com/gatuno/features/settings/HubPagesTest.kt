@@ -51,6 +51,9 @@ import com.gatuno.designsystem.components.molecules.reading.ReadingStep
 import com.gatuno.designsystem.components.molecules.reading.ReadingTheme
 import com.gatuno.designsystem.components.molecules.reading.StepPlace
 import com.gatuno.designsystem.components.molecules.reading.SteppedValue
+import com.gatuno.designsystem.reading.shown
+import com.gatuno.designsystem.setting.FailedSetting
+import com.gatuno.designsystem.setting.SettingWrites
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.featureapi.Navigator

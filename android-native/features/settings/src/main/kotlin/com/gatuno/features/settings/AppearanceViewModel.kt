@@ -3,6 +3,7 @@ package com.gatuno.features.settings
 import com.gatuno.core.ffi.AppTheme
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.SettingsHubState
+import com.gatuno.designsystem.setting.SettingWrites
 import com.gatuno.featureapi.route.AppearanceRoute
 import com.gatuno.featureapi.screen.ScreenInputs
 import com.gatuno.featureapi.screen.ScreenViewModel

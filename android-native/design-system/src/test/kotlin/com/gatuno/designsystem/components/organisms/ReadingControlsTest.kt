@@ -292,6 +292,17 @@ class ReadingControlsTest {
     }
 
     @Test
+    @Config(qualifiers = "w800dp-h1200dp")
+    fun in_a_wide_sheet_the_themes_stay_side_by_side() {
+        showSheet()
+        val (first, second) =
+            listOf(R.string.reading_theme_standard, R.string.reading_theme_sepia).map {
+                rule.onNode(radio and hasText(stringRes(it))).getUnclippedBoundsInRoot()
+            }
+        assertEquals(4f, (second.left - first.right).value, 1f)
+    }
+
+    @Test
     fun the_controls_know_no_type_of_the_core_or_of_a_feature() {
         val main = File("src/main/kotlin/com/gatuno/designsystem/components")
         val sources =
