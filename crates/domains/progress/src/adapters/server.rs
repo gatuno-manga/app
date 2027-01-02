@@ -395,3 +395,31 @@ impl SyncServer for HttpSync {
         Box::pin(self.one(scope, chapter))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use gatuno_core::ErrorCode;
+    use gatuno_http::HttpError;
+
+    use super::refusal;
+
+    const fn answered(status: u16) -> HttpError {
+        HttpError::Status {
+            status,
+            code: ErrorCode::Validation,
+            wait: None,
+        }
+    }
+
+    /// `READ-G6`: a 401 that the refresh did not settle never reaches a mock with no refresh, so
+    /// the statuses that count against a mark are said here.
+    #[test]
+    fn only_a_4xx_about_the_marks_refuses_them() {
+        let refusing = [400, 401, 403, 404, 408, 409, 422, 429, 500, 503]
+            .map(|status| refusal(answered(status)).is_some());
+        let expected = [
+            true, false, false, true, false, true, true, false, false, false,
+        ];
+        assert_eq!(refusing, expected);
+    }
+}
