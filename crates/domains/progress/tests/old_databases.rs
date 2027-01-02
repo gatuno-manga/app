@@ -13,8 +13,8 @@ use common::{ADA, chapter, scope_at, user};
 use gatuno_content::Content;
 use gatuno_progress::adapters::{MIGRATIONS, NEXT_SEQUENCE};
 use gatuno_progress::{
-    Answered, ChapterProgress, Completion, ProgressStore, Pull, PullAnswer, PulledRow, RowState,
-    Scope, ScopeSource, Stamp, StoredProgress, SyncState,
+    Answered, ChapterProgress, Completion, HistoryQuery, HistoryStore, ProgressStore, Pull,
+    PullAnswer, PulledRow, RowState, Scope, ScopeSource, Stamp, StoredProgress, SyncState, Zone,
 };
 use gatuno_store::rusqlite::Row;
 use gatuno_store::{Database, Migration, MigrationSet, Migrations, Tier};
@@ -160,6 +160,34 @@ fn first_pull(answer: PullAnswer) -> Answered {
         },
         pushed: Vec::new(),
     }
+}
+
+/// The set before #132: versions 1 to 4.
+const BEFORE_HISTORY: &[Migration] = MIGRATIONS.split_at(4).0;
+
+#[test]
+fn a_row_of_before_the_history_takes_the_time_of_its_stamp_and_one_with_none_is_left_out() {
+    let directory = tempfile::tempdir().unwrap();
+    {
+        let old = database(directory.path(), BEFORE_HISTORY);
+        insert(&old, 1, (4, Some(10), "reading"));
+        insert(&old, 2, (4, Some(10), "reading"));
+        let sql = "UPDATE progress_entries SET server_stamp = '2026-02-03T04:05:06.789Z' \
+                   WHERE sequence = 1";
+        old.connection().execute(sql, []).unwrap();
+    }
+    let scopes = Arc::new(Fixed(scope_at(0, &user(ADA))));
+    let store = StoredProgress::new(Arc::new(database(directory.path(), MIGRATIONS)), scopes);
+    let query = HistoryQuery {
+        before: None,
+        wanted: 10,
+        zone: Zone::Offset { minutes: 0 },
+    };
+    let page = store.history(&user(ADA), query);
+    let found: Vec<_> = page.unwrap().entries;
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].row.chapter, chapter(1));
+    assert_eq!(found[0].read_at_millis, 1_770_091_506_789);
 }
 
 /// How SQLite would run a statement over an upgraded store.

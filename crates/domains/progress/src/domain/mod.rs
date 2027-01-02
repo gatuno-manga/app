@@ -5,6 +5,7 @@
 //! `thiserror` only.
 
 mod error;
+mod history;
 mod marks;
 mod ports;
 mod position;
@@ -16,6 +17,9 @@ mod stamp;
 mod user;
 
 pub use crate::domain::error::{ProgressError, WriteError};
+pub use crate::domain::history::{
+    Days, HistoryCursor, HistoryEntry, HistoryPage, HistoryQuery, HistoryStore, ReadRow, Zone,
+};
 pub use crate::domain::marks::{
     BatchAnswer, MARKS_PER_BATCH, MAX_REFUSALS, MarkOutcome, SINGLES_PER_RUN,
 };

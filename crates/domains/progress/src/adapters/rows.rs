@@ -7,13 +7,13 @@ use gatuno_core::{BookId, ChapterId, InvalidId};
 use gatuno_store::rusqlite::types::Type;
 use gatuno_store::rusqlite::{self, Connection, OptionalExtension, Row};
 
-use super::schema::NEXT_SEQUENCE;
+use super::schema::{NEXT_SEQUENCE, NOW};
 use crate::domain::{
     ChapterProgress, Completion, MAX_REFUSALS, ProgressError, ReadMark, SyncState, Unanswered,
     UserKey,
 };
 
-const PROGRESS: &str =
+pub(super) const PROGRESS: &str =
     "book_id, chapter_id, page, total_pages, completion, revision, sync_state, server_stamp";
 const MARK: &str = "book_id, chapter_id, revision, sync_state, server_stamp";
 
@@ -41,7 +41,7 @@ fn sync_state(row: &Row<'_>, index: usize) -> rusqlite::Result<SyncState> {
     SyncState::from_name(&text).ok_or_else(|| unreadable(index, Type::Text))
 }
 
-fn progress_row(row: &Row<'_>) -> rusqlite::Result<ChapterProgress> {
+pub(super) fn progress_row(row: &Row<'_>) -> rusqlite::Result<ChapterProgress> {
     let completion: String = row.get(4)?;
     let total: Option<i64> = row.get(3)?;
     Ok(ChapterProgress {
@@ -111,18 +111,35 @@ pub(super) fn find_own(
         .optional()
 }
 
+/// Where the read time of a stored row comes from.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum ReadAt {
+    /// A save on this device: the device's time now.
+    Now,
+    /// A row of the server: its stamp.
+    Stamp,
+}
+
+fn insert(read_at: ReadAt) -> String {
+    let read_at = match read_at {
+        ReadAt::Now => NOW,
+        ReadAt::Stamp => "CAST(ROUND((julianday(?9) - 2440587.5) * 86400000) AS INTEGER)",
+    };
+    format!(
+        "INSERT OR REPLACE INTO progress_entries \
+         (user_key, chapter_id, book_id, page, total_pages, completion, revision, sync_state, \
+          server_stamp, sequence, read_at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ({NEXT_SEQUENCE}), {read_at})"
+    )
+}
+
 /// Stores the row and moves it to the front of the recent order.
 pub(super) fn put(
     connection: &Connection,
     user: &UserKey,
-    row: &ChapterProgress,
+    (row, read_at): (&ChapterProgress, ReadAt),
 ) -> rusqlite::Result<()> {
-    let sql = format!(
-        "INSERT OR REPLACE INTO progress_entries \
-         (user_key, chapter_id, book_id, page, total_pages, completion, revision, sync_state, \
-          server_stamp, sequence) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ({NEXT_SEQUENCE}))"
-    );
+    let sql = insert(read_at);
     connection
         .execute(
             &sql,

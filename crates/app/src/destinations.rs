@@ -100,6 +100,7 @@ impl ReturnTarget {
             Destination::Home
             | Destination::Library
             | Destination::Browse { .. }
+            | Destination::LatestReads
             | Destination::Reader { .. }
             | Destination::SignIn { .. }
             | Destination::SignUp { .. }
@@ -133,6 +134,8 @@ pub enum Destination {
         /// The book.
         book_id: BookId,
     },
+    /// The reading history, behind "View all" of continue reading (`/latest-reads`).
+    LatestReads,
     /// The chapter reader.
     Reader {
         /// The chapter.
@@ -229,6 +232,7 @@ impl Destination {
         match self {
             Self::Home | Self::Library | Self::Browse { .. } => Mounting::Tab,
             Self::BookDetails { .. }
+            | Self::LatestReads
             | Self::SettingsHub
             | Self::Appearance
             | Self::Reading
@@ -263,6 +267,7 @@ impl Destination {
             | Self::Library
             | Self::Browse { .. }
             | Self::BookDetails { .. }
+            | Self::LatestReads
             | Self::Reader { .. }
             | Self::SignIn { .. }
             | Self::SignUp { .. }
@@ -293,6 +298,7 @@ impl Destination {
             | Self::Library
             | Self::Browse { .. }
             | Self::BookDetails { .. }
+            | Self::LatestReads
             | Self::Reader { .. }
             | Self::SignIn { .. }
             | Self::SignUp { .. }
@@ -314,6 +320,7 @@ impl Destination {
             | Self::Library
             | Self::Browse { .. }
             | Self::BookDetails { .. }
+            | Self::LatestReads
             | Self::Reader { .. }
             | Self::SignIn { .. }
             | Self::SignUp { .. }

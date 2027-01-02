@@ -160,6 +160,27 @@ pub(super) fn manifest(body: &[u8]) -> Option<Manifest> {
     })
 }
 
+/// The chapters of the answer to `POST /chapters/batch/data`: a bare list of the `Chapter`
+/// entity with its `bookId` (`ChapterService.mapChaptersForSync`, v2.7.0). One that cannot be
+/// read is left out and logged. `None` when the body is not a list.
+pub(super) fn batch(body: &[u8]) -> Option<Vec<Chapter>> {
+    let items: Vec<Value> = value_in(body)?;
+    let listed = items.len();
+    let chapters: Vec<_> = items.into_iter().filter_map(batch_chapter).collect();
+    let skipped = listed.saturating_sub(chapters.len());
+    if skipped > 0 {
+        note_skipped(skipped);
+    }
+    Some(chapters)
+}
+
+fn batch_chapter(item: Value) -> Option<Chapter> {
+    let wire: ChapterWire = serde_json::from_value(item).ok()?;
+    let kind = ChapterKind::from_name(&wire.content_type)?;
+    let status = status_of(wire.scraping_status.as_deref()).ok()?;
+    chapter_of(&wire, kind, status)
+}
+
 /// The chapter of an answer, with its neighbours. `None` when an id is not one.
 fn chapter_of(
     wire: &ChapterWire,

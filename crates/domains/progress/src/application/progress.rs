@@ -14,15 +14,6 @@ use crate::domain::{
     Scope, ScopeSource, UserKey, WriteError,
 };
 
-/// The most recent books a user gets: none for the guest.
-const fn limit_for(user: &UserKey) -> usize {
-    if user.is_guest() {
-        0
-    } else {
-        RECENT_BOOKS_LIMIT
-    }
-}
-
 /// Reading progress and read marks, saved on this device first.
 ///
 /// Only [`Operation::sync`] and [`Operation::pull`] reach the server, so every other call works
@@ -191,13 +182,13 @@ impl Progress {
         self.store.book_progress(user, book)
     }
 
-    /// Up to 10 most recent books for continue reading; as in v0.4.1 a guest has none
-    /// (`READ-C27`).
+    /// Up to 10 most recent books for continue reading (`READ-C27`), a guest's from the rows of
+    /// the device (`HOME-C8`).
     ///
     /// # Errors
     /// [`ProgressError`] when the store failed.
     pub fn recent_books(&self, user: &UserKey) -> Result<Vec<BookId>, ProgressError> {
-        self.store.recent_books(user, limit_for(user))
+        self.store.recent_books(user, RECENT_BOOKS_LIMIT)
     }
 
     /// Records a read mark. A guest's mark is kept under the guest key and never queued for

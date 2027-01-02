@@ -43,6 +43,14 @@ pub trait ChapterRepository: Send + Sync + fmt::Debug {
         receive: Duration,
     ) -> PortFuture<'port, Result<Manifest, ManifestFailure>>;
 
+    /// Asks the server for the chapters of `ids` in one request, `POST /chapters/batch/data`, and
+    /// caches the ones whose book is cached. The server leaves out what the reader may not see and
+    /// what it does not have. There is no fallback to the cache: the caller reads that first.
+    fn fetch_many<'port>(
+        &'port self,
+        ids: &'port [ChapterId],
+    ) -> PortFuture<'port, Result<Vec<Chapter>, ContentError>>;
+
     /// The cached chapter, with no call to the server.
     ///
     /// # Errors

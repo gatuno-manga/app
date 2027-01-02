@@ -7,7 +7,7 @@ use gatuno_testkit::api_methods;
 
 /// Each endpoint with the method the app calls it with. `CHAPTERS` and `S3_PREFIX` are only the
 /// start of a path.
-const CALLS: [(&str, &str); 23] = [
+const CALLS: [(&str, &str); 24] = [
     ("GET", endpoint::HEALTH_LIVENESS),
     ("POST", endpoint::SIGN_IN),
     ("POST", endpoint::SIGN_UP),
@@ -22,6 +22,7 @@ const CALLS: [(&str, &str); 23] = [
     ("GET", endpoint::TAGS),
     ("GET", endpoint::AUTHORS),
     ("POST", endpoint::CHAPTERS_BATCH_READ),
+    ("POST", endpoint::CHAPTERS_BATCH_DATA),
     ("GET", endpoint::USERS_ME),
     ("PATCH", endpoint::USERS_ME_AVATAR),
     ("PATCH", endpoint::USERS_ME_BANNER),

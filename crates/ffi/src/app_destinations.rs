@@ -83,6 +83,8 @@ pub enum Destination {
         /// The book.
         book_id: BookId,
     },
+    /// The reading history.
+    LatestReads,
     /// The chapter reader.
     Reader {
         /// The chapter.
@@ -279,6 +281,7 @@ mod tests {
         destinations.extend([
             Destination::Home,
             Destination::Library,
+            Destination::LatestReads,
             Destination::SettingsHub,
             Destination::Appearance,
             Destination::Reading,

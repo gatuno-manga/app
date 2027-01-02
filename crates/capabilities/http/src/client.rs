@@ -21,7 +21,7 @@ use crate::error::{BaseUrlAlreadySet, BuildError, HttpError};
 use crate::reachability::{Health, Link, Monitor, Reachability, drive};
 use crate::refresh::{HttpRefresh, carries_bearer, is_unauthenticated, renew, retries_after_401};
 use crate::request::{
-    Accepts, Credentials, Downgrade, Reach, Refusal, RequestBuilder, Spec, Target,
+    Accepts, Credentials, Downgrade, Effect, Reach, Refusal, RequestBuilder, Spec, Target,
 };
 use crate::response::{Download, Response};
 use crate::throttle::{Patience, Turn, Turns, is_throttled, server_time, wait_named};
@@ -627,17 +627,18 @@ fn landed(asked: (&Http, &Spec), opened: Opened, bearer: Option<Token>) -> Openi
 /// that may be meant for a guest. The api answers a request whose token has expired as a guest's
 /// on the routes a guest can use, so a 403 is believed only when the token was good (#946).
 ///
-/// Only for a method that changes nothing. The routes of the api that change something take no
+/// Only for a request that changes nothing. The routes of the api that change something take no
 /// guest and answer an expired token with a 401.
 ///
-/// `POST /chapters/batch/data` is a read that takes a guest, and is not covered: its method says
-/// nothing of that. No crate calls it; one that will needs a rule of its own here.
+/// `POST /chapters/batch/data` is a read that takes a guest: its method says nothing of that, so
+/// the caller says it with [`RequestBuilder::reading`](crate::request::RequestBuilder::reading).
 fn refused_token(
     (http, spec): (&Http, &Spec),
     (status, headers): (StatusCode, &HeaderMap),
     token: &Token,
 ) -> bool {
-    let as_guest = status == StatusCode::FORBIDDEN && spec.method.is_safe();
+    let reads = spec.method.is_safe() || spec.effect == Effect::Read;
+    let as_guest = status == StatusCode::FORBIDDEN && reads;
     status == StatusCode::UNAUTHORIZED
         || (as_guest && http.session.is_at_its_end(token, server_secs(headers)))
 }

@@ -143,7 +143,9 @@ impl Drop for Screen {
     }
 }
 
-/// Continue reading before its first load: loading for a signed-in user, hidden for a guest.
+/// Continue reading before its first load: loading for a signed-in user. A guest has it only
+/// with reading on this device (`HOME-C8`), which shows when the load finds it, so that a new
+/// guest sees no skeleton of a row that never comes.
 const fn continue_first(user: &UserKey) -> Section {
     if user.is_guest() {
         Section::hidden(None)
@@ -239,7 +241,7 @@ impl Hooks {
         turned(reach, self);
     }
 
-    /// `HOME-C8`: another user, or none. What continue reading held belongs to the one before,
+    /// `HOME-C8`: another user, or a guest. What continue reading held belongs to the one before,
     /// and so do the lists: `content` asks the server for the books the weight of the user
     /// allows, so they go back to loading too, as for a change of the rule.
     fn signed(&self, user: &UserKey) {

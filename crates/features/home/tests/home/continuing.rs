@@ -38,19 +38,23 @@ fn newest_first(first: u32, last: u32) -> Vec<serde_json::Value> {
 }
 
 #[test]
-fn a_guest_has_no_continue_reading_and_nothing_is_read_for_it() {
-    run(a_guest_has_none());
+fn a_guest_continues_what_this_device_read() {
+    run(a_guest_reads());
 }
 
-async fn a_guest_has_none() {
-    let (_api, rig) = started().await;
-    let state = settled(&rig.home.open()).await;
+async fn a_guest_reads() {
+    let (api, rig) = started().await;
+    let nothing = settled(&rig.home.open()).await.continue_reading.visibility;
+    reads_all(&rig, &api, &[3, 1]).await;
+    let read = |state: &State| !state.continue_reading.books.is_empty();
+    let state = until(&rig.home.open(), read).await;
     assert_eq!(
         (
+            nothing,
             state.continue_reading.visibility,
-            state.continue_reading.books.len()
+            titles(&state.continue_reading)
         ),
-        (Visibility::Hidden, 0)
+        (Visibility::Hidden, Visibility::Shown, named(&[1, 3]))
     );
 }
 

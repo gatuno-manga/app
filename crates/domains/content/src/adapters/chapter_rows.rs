@@ -73,6 +73,26 @@ impl Persist for Listing<'_> {
     }
 }
 
+/// Chapters asked for by their ids. Each is written as a list item is, which keeps what is
+/// known of its neighbours and of its read mark.
+pub(super) struct Several<'page>(pub(super) &'page [Chapter]);
+
+impl Persist for Several<'_> {
+    fn persist(&self, owned: Shelf<'_>) -> rusqlite::Result<()> {
+        self.0
+            .iter()
+            .try_for_each(|chapter| write_listed(owned, chapter))
+    }
+}
+
+/// Writes a chapter as a list item, when its book is cached.
+fn write_listed(shelf: Shelf<'_>, chapter: &Chapter) -> rusqlite::Result<()> {
+    if book_cached(shelf, &chapter.book_id)? {
+        write_item(shelf, chapter)?;
+    }
+    Ok(())
+}
+
 impl Persist for Manifest {
     fn persist(&self, owned: Shelf<'_>) -> rusqlite::Result<()> {
         write_manifest(owned, self)

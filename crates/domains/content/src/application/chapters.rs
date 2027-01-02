@@ -81,6 +81,20 @@ impl Content {
         self.chapters.fetch_manifest(chapter, receive).await
     }
 
+    /// The chapters of `ids`, asked of the server in one request and cached where their book is
+    /// (#132): for a list that shows chapters this device never opened. What the server does not
+    /// have, or does not let the reader see, is not in the answer. With no id nothing is asked.
+    ///
+    /// # Errors
+    /// [`ContentError::Offline`] when the server does not answer; [`ContentError::Failed`] for any
+    /// other failure.
+    pub async fn chapters_by_ids(&self, ids: &[ChapterId]) -> Result<Vec<Chapter>, ContentError> {
+        match ids {
+            [] => Ok(Vec::new()),
+            _ => self.chapters.fetch_many(ids).await,
+        }
+    }
+
     /// The public read API: a chapter by id from the cache, with no network call. Its
     /// `neighbours` are the previous and next chapter once a response of the chapter itself gave
     /// them. `None` when this device never saw the chapter, which includes a chapter of a book

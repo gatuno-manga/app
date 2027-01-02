@@ -74,6 +74,7 @@ fn tabs_and_screens() -> Vec<Marks> {
             Mounting::PushedInTab,
             Guard::Open,
         ),
+        row(Destination::LatestReads, Mounting::PushedInTab, Guard::Open),
         row(
             Destination::Reader {
                 chapter_id,

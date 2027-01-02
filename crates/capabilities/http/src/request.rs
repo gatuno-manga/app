@@ -70,6 +70,17 @@ pub struct Spec {
     pub(crate) waiting: Waiting,
     /// The only session the request may be sent in, when the caller names one.
     pub(crate) scope: Option<RequestScope>,
+    /// Whether the request is a read although its method does not say so.
+    pub(crate) effect: Effect,
+}
+
+/// What a request does on the server, as far as its method does not say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Effect {
+    /// What the method says (the default).
+    OfMethod,
+    /// It changes nothing, as a `POST` that only reads.
+    Read,
 }
 
 /// Which statuses [`RequestBuilder::send`] answers with a response.
@@ -162,8 +173,17 @@ impl<'client> RequestBuilder<'client> {
                 repeats: Repeats::WhenThrottled,
                 waiting: Waiting::Full,
                 scope: None,
+                effect: Effect::OfMethod,
             },
         }
+    }
+
+    /// Says that the request changes nothing, for a `POST` that only reads on a route a guest can
+    /// use: a 403 to a token at its end then refreshes and sends it again, as for a `GET` (#946).
+    #[must_use]
+    pub const fn reading(mut self) -> Self {
+        self.spec.effect = Effect::Read;
+        self
     }
 
     /// Reads an `UNAUTHENTICATED` error in the body of a 2xx answer as a 401.
