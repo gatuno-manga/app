@@ -259,8 +259,8 @@ pub(super) async fn ask(
     }
 }
 
-/// The manifest, with its retries (`DOWN-C12`): a timeout or a busy server (502, 503, 504) is tried again, up to
-/// the limit of retries, with the delay between tries.
+/// The manifest, with its retries (`DOWN-C12`): a timeout or a busy server (502, 503, 504) is
+/// tried again, up to the limit of retries, with the delay between tries.
 async fn plan_with_retries(task: &Task) -> Result<Vec<Source>, Stop> {
     let mut last = PlanFailure::Unknown;
     for tried in 0..=task.limits().manifest_retries {
