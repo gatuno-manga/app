@@ -7,6 +7,7 @@
 //! download actions (#464), which a task carries out one after the other.
 
 mod acting;
+mod asking;
 mod joining;
 mod list;
 mod loading;

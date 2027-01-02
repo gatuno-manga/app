@@ -243,7 +243,10 @@ fn a_chapter_stored_before_the_migration_stays_and_its_mark_is_not_known() {
     ));
     seeded.expect("rows");
     drop(before);
-    let content = common::started(&closed_port(), &Arc::new(opened(root.path(), MIGRATIONS)));
-    let row = content.chapter(&first()).expect("read").expect("row");
-    assert_eq!(row.server_read, Unknown);
+    let database = Arc::new(opened(root.path(), MIGRATIONS));
+    run(async {
+        let content = common::started(&closed_port(), &database);
+        let row = content.chapter(&first()).expect("read").expect("row");
+        assert_eq!(row.server_read, Unknown);
+    });
 }

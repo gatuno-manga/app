@@ -21,10 +21,10 @@ use gatuno_book_details::domain::{
 };
 use gatuno_content::{
     Book, Chapter, ChapterKind, ChapterPage, ChapterQuery, ContentError, Loaded, Neighbours, Order,
-    Origin, ScrapingStatus,
+    Origin, ScrapingStatus, ServerRead,
 };
 use gatuno_core::{Ask, BookId, ChapterId, ErrorCode};
-use gatuno_progress::{ChapterProgress, Save, Scope, Target};
+use gatuno_progress::{ChapterProgress, ReadMark, Save, Scope, Target};
 use gatuno_testkit::block_on_paused;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -243,6 +243,7 @@ pub fn text(number: u32, index: f64, language: &str) -> Chapter {
         kind: ChapterKind::Text,
         status: Some(ScrapingStatus::Ready),
         neighbours: None,
+        server_read: ServerRead::Unknown,
     }
 }
 
@@ -404,6 +405,8 @@ impl Readings for World {
             marks: Vec::new(),
         }
     }
+
+    fn forget(&self, _scope: &Scope, _marks: &[ReadMark]) {}
 }
 
 impl Changes for World {
