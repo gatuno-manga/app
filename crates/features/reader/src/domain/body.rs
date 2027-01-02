@@ -86,7 +86,7 @@ pub enum DocumentError {
     NotADocument,
     /// The object closed while the file was asked for.
     Closed,
-    /// The chapter changed (change chapter or retry) while the file was asked for.
+    /// The chapter was loaded again while the file was asked for.
     Superseded,
     /// The server does not answer, and the document is not downloaded.
     Offline,

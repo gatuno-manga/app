@@ -27,7 +27,7 @@ import kotlinx.coroutines.Deferred
 /**
  * A [ReaderScreen] with no Rust object behind it, over a [FakeScreenObject] a test reads (#474).
  * Set `script.state` to move the screen to another state; `script.commands` has `retry`,
- * `changeChapter`, `markFinished`, `pageVisible` and `finish`, and `script.closed` tells the ViewModel closed it.
+ * `markFinished`, `pageVisible` and `finish`, and `script.closed` tells the ViewModel closed it.
  */
 open class FakeReaderScreen(
     first: ReaderState,
@@ -40,8 +40,6 @@ open class FakeReaderScreen(
         script.subscribe(listener::value, listener::closed)
 
     override fun retry() = script.command<Unit>("retry")
-
-    override fun changeChapter(chapterId: ChapterId) = script.command<Unit>("changeChapter", chapterId)
 
     /** While set and not complete, `markFinished` does not answer: the save is still running. */
     var finishing: Deferred<Unit>? = null

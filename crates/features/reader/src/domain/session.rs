@@ -230,7 +230,7 @@ pub enum PageError {
     NotLoaded,
     /// The object closed while the page was asked for.
     Closed,
-    /// The chapter changed (change chapter or retry) while the page was asked for: the answer
+    /// The chapter was loaded again while the page was asked for: the answer
     /// belongs to a chapter that is no longer open, and the screen asks again for the new one.
     Superseded,
     /// The server does not answer, and the page is not downloaded.

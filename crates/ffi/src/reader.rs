@@ -576,17 +576,6 @@ impl ReaderScreen {
         self.gate.run(command).await
     }
 
-    /// Ends the session and loads `chapter_id` in this object with fresh state, where it was left.
-    ///
-    /// # Errors
-    ///
-    /// The code of the gate, when the core refuses every command.
-    pub fn change_chapter(&self, chapter_id: ChapterId) -> Result<(), ErrorCode> {
-        self.gate.enter()?;
-        self.screen.change_chapter(chapter_id);
-        Ok(())
-    }
-
     /// Loads the chapter again, after a "not ready", a failure or the offline state. In the
     /// offline state the first request of the load is the probe of the server: when it still
     /// does not answer, the state stays offline with `still_offline` one higher, once per
@@ -851,7 +840,7 @@ pub enum ReaderDocumentError {
     /// The object closed.
     #[error("closed")]
     Closed,
-    /// The chapter changed while the file was asked for: ask again for the chapter that is
+    /// The chapter was loaded again while the file was asked for: ask again for the chapter that is
     /// open now.
     #[error("superseded")]
     Superseded,
@@ -981,7 +970,7 @@ pub enum ReaderPageError {
     /// The object closed.
     #[error("closed")]
     Closed,
-    /// The chapter changed (change chapter or retry) while the page was asked for: ask again
+    /// The chapter was loaded again while the page was asked for: ask again
     /// for the chapter that is open now.
     #[error("superseded")]
     Superseded,

@@ -41,7 +41,7 @@ enum Phase {
 /// Why a load started.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Trigger {
-    /// The object was built, or the chapter changed.
+    /// The object was built.
     Open,
     /// The Retry command.
     Retry,
@@ -112,7 +112,7 @@ struct Shared {
     runtime: Handle,
     state: watch::Sender<State>,
     current: Mutex<Current>,
-    /// Changes with every chapter change and with the close, which cancels what waits on it.
+    /// Changes with every reload and with the close, which cancels what waits on it.
     epoch: watch::Sender<u64>,
 }
 
@@ -159,13 +159,6 @@ impl Screen {
     #[must_use]
     pub fn watch(&self) -> watch::Receiver<State> {
         self.shared.state.subscribe()
-    }
-
-    /// The "change chapter" command (`READ-R3`): ends the session and loads `chapter` in this
-    /// object with fresh state, where it was left. After the close it does nothing.
-    pub fn change_chapter(&self, chapter: ChapterId) {
-        let shared = &self.shared;
-        when_open(shared, |current| retarget(shared, current, chapter));
     }
 
     /// The Retry command (`READ-C4`, `READ-O3`): loads the chapter again, unless it is loading.
@@ -232,7 +225,7 @@ impl Screen {
     /// # Errors
     ///
     /// [`PageError`] says why there is none; [`PageError::Closed`] when the object closed and
-    /// [`PageError::Superseded`] when the chapter changed before the answer.
+    /// [`PageError::Superseded`] when the chapter was loaded again before the answer.
     pub async fn page(&self, position: u32) -> Result<PathBuf, PageError> {
         // The session and the epoch are read under one lock, and every change of either happens
         // under it: a request cannot pair an old session with a new epoch.
@@ -247,7 +240,7 @@ impl Screen {
     /// # Errors
     ///
     /// [`DocumentError`] says why there is none; [`DocumentError::Closed`] when the object
-    /// closed and [`DocumentError::Superseded`] when the chapter changed before the answer.
+    /// closed and [`DocumentError::Superseded`] when the chapter was loaded again before the answer.
     pub async fn document(&self) -> Result<PathBuf, DocumentError> {
         let pinned = self.shared.pinned().map_err(document_error)?;
         let shared = Arc::clone(&self.shared);
@@ -366,14 +359,6 @@ fn begin(shared: &Arc<Shared>) {
     when_open(shared, |current| start_load(shared, current, Trigger::Open));
 }
 
-fn retarget(shared: &Arc<Shared>, current: &mut Current, chapter: ChapterId) {
-    current.start = Start {
-        chapter,
-        page: None,
-    };
-    restart(shared, current, Trigger::Open);
-}
-
 fn reload(shared: &Arc<Shared>, current: &mut Current) {
     if current.loading.is_none() {
         restart(shared, current, Trigger::Retry);
@@ -410,7 +395,7 @@ fn start_load(shared: &Arc<Shared>, current: &mut Current, trigger: Trigger) {
 /// Opens the chapter, publishes what it found and, when that is the offline state, waits for
 /// the server to answer again and loads once more (`READ-O4`). The watcher of the server is made
 /// before any I/O, so an answer that comes back while the load runs is not missed. The task ends
-/// with the load it belongs to: a Retry, a chapter change and the close abort it.
+/// with the load it belongs to: a Retry and the close abort it.
 async fn load(shared: Arc<Shared>, (generation, trigger): (u64, Trigger), start: Start) {
     let reach = shared.ports.server.watch();
     let opening = opening_of(&shared.ports, &start).await;
@@ -551,7 +536,7 @@ fn adopt(shared: &Arc<Shared>, current: &mut Current, session: Session) -> State
     State::Loaded(loaded)
 }
 
-/// Puts what the live task found in the state of the chapter, unless the chapter changed.
+/// Puts what the live task found in the state of the chapter, unless the chapter was loaded again.
 fn live_update(shared: &Shared, generation: u64, update: &Update) {
     let target = (generation, update);
     when_open(shared, |current| keep_state(shared, current, target));
@@ -582,7 +567,7 @@ fn moved(loaded: &mut Loaded, update: &Update) -> bool {
     changed
 }
 
-/// The page, unless the chapter changes or the object closes first.
+/// The page, unless the chapter loads again or the object closes first.
 async fn cancellable(shared: &Shared, pinned: Pinned, position: u32) -> Result<PathBuf, PageError> {
     let Pinned {
         session,
@@ -595,7 +580,7 @@ async fn cancellable(shared: &Shared, pinned: Pinned, position: u32) -> Result<P
     }
 }
 
-/// The image, unless the chapter changes or the object closes first.
+/// The image, unless the chapter loads again or the object closes first.
 async fn cancellable_image(
     shared: &Shared,
     pinned: Pinned,
@@ -657,7 +642,7 @@ async fn undecodable(session: Option<Arc<Session>>, position: u32) {
     }
 }
 
-/// Why a request in flight ended: the object closed, or only its chapter changed.
+/// Why a request in flight ended: the object closed, or only its chapter was loaded again.
 fn ended(shared: &Shared) -> PageError {
     if locked(&shared.current).is_open() {
         PageError::Superseded
