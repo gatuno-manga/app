@@ -148,10 +148,18 @@ Differences from the frames, by the decisions of 2027-01-02: the "Padrão" swatc
 
 Built as `ReaderOverlay` of the `reader` module from the frames of #472: top bar (`3178:7606` page), pill and bottom bar with icon over label, the same bars over every content type. Hidden on open; a single tap of the content toggles them, confirmed after the double-tap timeout where the content takes double taps. A neighbour not downloaded reads "Não baixado".
 
-The text reader (#478) adds the one settings button in the middle of the bottom bar, and the percentage and the progress line of a text chapter in the top bar, which has no pill. Not built here: the sync indicator of the top bar (#596), the end panel (#957), and the system bars of the immersive mode (#232/#234).
+The text reader (#478) adds the one settings button in the middle of the bottom bar, and the percentage and the progress line of a text chapter in the top bar, which has no pill. Not built here: the sync indicator of the top bar (#596), and the end panel (#957). With its bars hidden the reader hides the system bars too (#584).
 
 ## Text reader (issue #478)
 
 `TextReader` of the `reader` module, from `App/Organism/Leitor/Texto do capítulo` (`3181:107271`), `App/Template/Leitor/Texto` (`3182:7798`) and `Core/Atom/Leitor/Régua de leitura` (`878:126`). The column is 680 dp wide at most, or the line width chosen, with 24 dp beside it and 20 dp between blocks. With the serif the title and the headings keep the title family; another font draws them too, as the dyslexia frame does. The title and the headings keep their size at every text size, as the frames do. The ruler covers the page outside the band with the reader background at 72% and starts in the middle.
 
 Not built: the "Continuando de onde você parou" message with "Ir ao início" of the frames, which no acceptance criterion of #478 names.
+
+## Image page list (issue #584)
+
+Built as `ImageReader` of the `reader` module inside the frame: one vertical list with no gap between pages, at most 840 dp wide and centred (the expanded frames draw 834), 50% to 400% zoom. A page that loads shows its blurhash (or the reader text colour at 10%) with the spinner, kept on the screen for a page taller than it; one that failed shows `PageFailedView`, as the error state of `App/Molecule/Leitor/Página` (`3176:7747`). Pages have no label (`READ-G8`).
+
+While the bars of the reader are hidden the system bars are hidden too, as the immersive frames draw it; a swipe from the edge shows them for a moment. This holds for every content type.
+
+Not built here: the end panel (#956) and the sync indicator.

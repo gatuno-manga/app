@@ -124,6 +124,10 @@ pub trait PageFiles: Send + Sync + fmt::Debug {
         request: &'port PageRequest,
     ) -> PortFuture<'port, Result<PathBuf, PageFailure>>;
 
+    /// Waits until `request`, whose [`PageFiles::fetch`] just failed, may be fetched again;
+    /// false at once when it may not.
+    fn may_ask_again<'port>(&'port self, request: &'port PageRequest) -> PortFuture<'port, bool>;
+
     /// Reports that the file served for `request` was not there when it was opened.
     fn missing(&self, request: &PageRequest);
 

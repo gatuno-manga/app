@@ -1,6 +1,7 @@
 package com.gatuno.features.bookdetails
 
 import androidx.lifecycle.viewModelScope
+import com.gatuno.core.ffi.AutomaticDownload
 import com.gatuno.core.ffi.BookDetailsAction
 import com.gatuno.core.ffi.BookDetailsFailure
 import com.gatuno.core.ffi.BookDetailsOrder
@@ -12,6 +13,7 @@ import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ids.BookId
 import com.gatuno.core.ids.ChapterId
+import com.gatuno.core.ids.UserId
 import com.gatuno.core.stream.WatchSink
 import com.gatuno.core.stream.globalState
 import com.gatuno.core.stream.watchFlow
@@ -102,6 +104,48 @@ internal sealed class BookDetailsCommand(
         val chapter: ChapterId,
         val action: BookDetailsAction,
     ) : BookDetailsCommand({ actOnChapter(chapter, action) })
+
+    /** Starts to pick chapters, with [first] picked: a long press, or the Select button with none. */
+    class StartSelection(
+        val first: ChapterId?,
+    ) : BookDetailsCommand({ startSelection(first) })
+
+    /** Picks [chapter], or no longer. */
+    class Toggle(
+        val chapter: ChapterId,
+    ) : BookDetailsCommand({ toggleSelected(chapter) })
+
+    /** Every chapter loaded is picked. */
+    data object SelectAll : BookDetailsCommand({ selectAll() })
+
+    /** Leaves the selection. */
+    data object LeaveSelection : BookDetailsCommand({ clearSelection() })
+
+    /** [action] for the chapters picked. */
+    class OnSelection(
+        val action: BookDetailsAction,
+    ) : BookDetailsCommand({ actOnSelection(action) })
+
+    /** [action] for the whole book. */
+    class OnBook(
+        val action: BookDetailsAction,
+    ) : BookDetailsCommand({ actOnBook(action) })
+
+    /** Whether the book downloads its new chapters by itself. */
+    class Automatic(
+        val setting: AutomaticDownload,
+    ) : BookDetailsCommand({ setAutomaticDownload(setting) })
+
+    /** Tells [told] whose selection this is, to save beside it. */
+    class ReadSelectionOwner(
+        val told: (UserId?) -> Unit,
+    ) : BookDetailsCommand({ told(selectionOwner()) })
+
+    /** The chapters saved before the process ended; the object takes them only from their [owner]. */
+    class RestoreSelection(
+        val owner: UserId?,
+        val chapters: List<ChapterId>,
+    ) : BookDetailsCommand({ restoreSelection(owner, chapters) })
 
     /** The notice was shown. */
     data object NoticeTold : BookDetailsCommand({ dismissNotice() })

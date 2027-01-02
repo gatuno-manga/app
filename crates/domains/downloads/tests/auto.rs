@@ -416,6 +416,24 @@ fn a_check_that_runs_out_of_its_budget_asks_for_no_more_books() {
     .expect("runtime");
 }
 
+/// Nobody asked for a check a signal started, so it has a budget of its own, shorter than the
+/// Worker's (#772).
+#[test]
+fn a_check_of_the_foreground_stops_reading_after_two_minutes() {
+    block_on_paused(async {
+        let rig = check();
+        turn_on_many(&rig, 60);
+        once(&rig, slow(&rig, Duration::from_secs(119)));
+        assert_eq!(rig.auto.check_if_stale(STALE_AFTER).await, Outcome::Done(0));
+        assert_eq!(rig.server.asked().len(), 2);
+        tokio::time::advance(STALE_AFTER).await;
+        once(&rig, slow(&rig, Duration::from_secs(121)));
+        assert_eq!(rig.auto.check_if_stale(STALE_AFTER).await, Outcome::Stopped);
+        assert_eq!(rig.server.asked().len(), 3);
+    })
+    .expect("runtime");
+}
+
 #[test]
 fn the_values_and_the_ledger_are_of_the_user_of_the_session() {
     run(async {

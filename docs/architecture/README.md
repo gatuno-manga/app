@@ -2276,6 +2276,15 @@ above (#378).
   (their number, every stated size, the format of a document), else it describes
   the files alone (pages with no metadata). A text chapter has no file, so one
   whose text was replaced by pages before that open is damaged.
+- A resumed or retried download never mixes two versions (#951). It asks for the
+  manifest again, and a finished file keeps its length only when the new plan
+  has the same path of the address under its name, which says its place in the
+  chapter, and states no other size. The path (no host, query or fragment) is
+  read from the addresses the record kept with the plan before; with none kept,
+  the file is fetched again. The length goes before the new addresses are
+  written, so a stop in between leaves no old file under a new address. Files
+  the new plan does not name are removed. A finished chapter is not checked,
+  and a file replaced under the same address is not noticed (#161).
 - A document chapter (PDF or EPUB) gives its file the way a page does, with its
   own port (#753): `ReaderScreen.document_file` answers the downloaded
   `document.<fmt>`, else a copy fetched through the one HTTP client into a
@@ -2302,6 +2311,17 @@ above (#378).
   samples a picture down to 4096 by 4096.
 - The reader loads the pages within about two screens of the one shown, in both
   directions, and not the next chapter (#584).
+- The page list of the image reader (#584) draws a page with the second port of
+  the image pipeline: `PageTileImage` of `:design-system` over
+  `ReaderScreen.page_file`, with the same miss-once rule and a report of a file
+  that does not decode. A page that decodes taller than 3072 px is cut into
+  parts of 2048 rows, each its own item of the list and its own entry of the
+  memory cache. No picture is wider than twice the column, which is what 200%
+  shows, or over 4096 px on a side. A page that failed waits on
+  `ReaderScreen.may_ask_page_again`, as a cover does on `may_ask_again`, so it
+  loads by itself when the server is back. Where the reader is,
+  is kept as a page and a fraction of it, never as a scroll offset, so a late
+  size, a turn or a zoom moves nothing under the reader's eyes.
 - A chapter whose status is `process` or `error` and that has its content is a
   ready chapter (#949): the server scrapes again what could be read before.
 - The page cache is read only while the server answers: while `http` says

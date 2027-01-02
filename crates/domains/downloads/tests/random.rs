@@ -1,9 +1,7 @@
 //! Accounts that share chapters the server keeps replacing (#983), in random orders: download,
 //! cut, resume, retry, delete and a full disk. After every step each finished download opens with
-//! its own bytes, no file is without a record, and the sizes add up.
-//!
-//! A download that has finished files is resumed with the version it has them of: a resumed
-//! download that mixes two versions is #951.
+//! its own bytes, every finished file of any record is of the version the record was last planned
+//! with, no file is without a record, and the sizes add up.
 
 #![cfg(test)]
 
@@ -33,6 +31,9 @@ use common::rig::{Rig, Setup, on_runtime, rig};
 use common::{AKIRA, Users, book, chapter, user};
 
 const SEEDS: u64 = 40;
+/// Seeds past those that found a fault: 67 resumes a replaced chapter into a mix of two versions
+/// (#951).
+const FOUND: [u64; 1] = [67];
 const STEPS: u32 = 40;
 /// Each name a record has, with the length when the file is finished.
 type Named = HashMap<PathBuf, Option<u64>>;
@@ -442,18 +443,6 @@ impl World {
         self.rig.downloads.record(&chapter(number)).expect("record")
     }
 
-    /// The server goes back to the version this owner's record has files of (see #951).
-    fn keep_the_version_of(&self, number: u32) {
-        let record = self.record(number);
-        let begun = record.is_some_and(|each| each.files.iter().any(|file| file.length.is_some()));
-        let mut answers = locked(&self.server.answers);
-        let key = (self.server.owner(), number);
-        let had = answers.planned.get(&key).copied().filter(|_| begun);
-        answers
-            .versions
-            .extend(had.map(|version| (number, version)));
-    }
-
     async fn ask(&self, asked: Request, number: u32) {
         let selection = Selection::Chapters(vec![chapter(number)]);
         let done = self.rig.downloads.apply(asked, &selection).await;
@@ -462,7 +451,6 @@ impl World {
 
     /// Makes the request and runs the queue, with the mishap.
     async fn run(&self, (asked, number): (Request, u32), mishap: Mishap) {
-        self.keep_the_version_of(number);
         self.ask(asked, number).await;
         self.run_with(number, mishap).await;
     }
@@ -700,7 +688,7 @@ async fn play(api: &HttpMock, seed: u64) {
 }
 
 async fn play_all(api: &HttpMock) {
-    for seed in 0..SEEDS {
+    for seed in (0..SEEDS).chain(FOUND) {
         play(api, seed).await;
     }
 }

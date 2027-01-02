@@ -12,7 +12,8 @@ use tokio::task::JoinHandle;
 
 use crate::application::list::List;
 use crate::domain::{
-    Ask, BookInfo, Changes, Desk, Failure, Learned, Library, Notice, Order, Readings, Source, State,
+    Ask, BookInfo, Changes, Desk, Failure, Learned, Library, Notice, Order, Paging, Readings, Run,
+    Source, State,
 };
 
 /// The domains the screen is joined from.
@@ -86,6 +87,24 @@ impl Data {
     }
 }
 
+/// The chapters of `picked` that are in `listed`.
+fn listed_of(picked: &HashSet<ChapterId>, listed: &[Chapter]) -> HashSet<ChapterId> {
+    let ids = listed.iter().map(|each| &each.chapter_id);
+    ids.filter(|each| picked.contains(each)).cloned().collect()
+}
+
+/// A list the server gave whole says which chapters the book has: one picked that is not in it
+/// is gone, and the selection ends when nothing of it is left.
+pub(super) fn prune_picked(data: &mut Data) {
+    let whole = data.list.paging == Paging::End && data.list.run() == Run::Unbroken;
+    let picked = data.picked.as_deref().filter(|_| whole);
+    let pruned = picked.map(|held| (held.len(), listed_of(held, &data.list.chapters)));
+    let Some((_, kept)) = pruned.filter(|(held, kept)| kept.len() < *held) else {
+        return;
+    };
+    data.picked = (!kept.is_empty()).then(|| Arc::new(kept));
+}
+
 fn select(data: &mut Data, change: impl FnOnce(&[Chapter], &mut Option<HashSet<ChapterId>>)) {
     if data.book.is_none() {
         return;
@@ -93,6 +112,7 @@ fn select(data: &mut Data, change: impl FnOnce(&[Chapter], &mut Option<HashSet<C
     let mut picked = data.picked.take().map(Arc::unwrap_or_clone);
     change(&data.list.chapters, &mut picked);
     data.picked = picked.map(Arc::new);
+    prune_picked(data);
 }
 
 /// What the commands and the tasks change, under one lock. The lock is only ever held to read or
