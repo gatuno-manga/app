@@ -19,6 +19,7 @@ mod renditions;
 mod repository;
 mod request;
 mod rows;
+mod scan_groups;
 #[cfg(test)]
 mod scope_fixture;
 mod wire;
