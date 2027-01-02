@@ -48,6 +48,9 @@ internal class ImageReaderState(
         private set
     private var columnWidth = 0
 
+    /** The fling of the list, which a new column does not stop. */
+    val fling = KeptFling()
+
     /** Where the pages are from side to side. */
     val sideways = Sideways(kept.panCentre)
 
@@ -82,6 +85,9 @@ internal class ImageReaderState(
         view: ReaderView,
     ) {
         val old = column
+        // The first column of a screen that was built again is no move of the reader object: the
+        // page it opens at is the one that was saved, and the place inside it is kept here.
+        if (old == null) start = view.opening
         val jumps = view.opening != start
         if (old === next && !jumps && view.screen == sideways.screen) return
         val scrolled = old?.let { scroll(it) }
@@ -101,7 +107,8 @@ internal class ImageReaderState(
         place(next, target)
         seen = target
         userMoved = userMoved || zoomed != null
-        version++
+        // Read and written here, in a composition, which the count must not start again.
+        Snapshot.withoutReadObservation { version++ }
     }
 
     /** The scroll of the new column of [relay] that keeps what the user was looking at. */
@@ -147,7 +154,10 @@ internal class ImageReaderState(
                 val shown = list.layoutInfo.visibleItemsInfo.any { it.index == first && it.key == same?.key }
                 shown && same?.top?.plus(list.firstVisibleItemScrollOffset) == target
             }
-        if (!there) list.requestScrollToItem(index, offset)
+        if (!there) {
+            fling.noteCut()
+            list.requestScrollToItem(index, offset)
+        }
     }
 
     /** What is under [at], to be kept there through the zooms that follow. */

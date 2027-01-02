@@ -66,7 +66,12 @@ class ReaderViewModel(
      */
     internal val pages =
         ImagePages(
-            loader = PageLoader(viewModelScope) { ScreenPage(screen, it).readSize() },
+            loader =
+                PageLoader(
+                    viewModelScope,
+                    load = { ScreenPage(screen, it).readSize() },
+                    mayAskAgain = { ScreenPage(screen, it).mayAskAgain() },
+                ),
             zoom = ImageZoom(),
             source = { ScreenPage(screen, it) },
         )

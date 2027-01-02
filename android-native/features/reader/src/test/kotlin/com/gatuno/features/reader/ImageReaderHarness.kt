@@ -1,6 +1,7 @@
 package com.gatuno.features.reader
 
 import android.graphics.Bitmap
+import android.view.Window
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
@@ -12,6 +13,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasAnyAncestor
@@ -32,6 +34,7 @@ import com.gatuno.designsystem.image.ImagePathsProvider
 import com.gatuno.designsystem.image.readSize
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
+import com.gatuno.featureapi.window.activity
 import com.gatuno.testing.fakes.FakeReaderScreen
 import java.io.File
 import kotlin.coroutines.EmptyCoroutineContext
@@ -61,6 +64,15 @@ internal class ImageReaderHarness(
     /** With the bars of the frame around the list, or the list alone. */
     var framed = false
     var shown by mutableStateOf(true)
+
+    /**
+     * The chapter a screen that is built from now on gets, which the one that is there does not see:
+     * the new reader object of a new process.
+     */
+    var reborn: ReaderChapter? = null
+
+    /** The window the reader is drawn in. */
+    var window: Window? = null
 
     /** The real size of each page's file; [PAGE] for one not named. */
     val sizes = mutableMapOf<Int, Size>()
@@ -100,15 +112,21 @@ internal class ImageReaderHarness(
         val scope = rememberCoroutineScope()
         val source = { page: Int -> FakePage(screen, page) }
         val pages =
-            remember { ImagePages(PageLoader(scope) { source(it).readSize(EmptyCoroutineContext) }, zoom, source) }
-        val none =
-            object : ImagePaths {
-                override suspend fun path(resource: ImageResource): String = error("No cover is drawn")
+            remember {
+                val loader =
+                    PageLoader(
+                        scope,
+                        load = { source(it).readSize(EmptyCoroutineContext) },
+                        mayAskAgain = { source(it).mayAskAgain() },
+                    )
+                ImagePages(loader, zoom, source)
             }
+        val born = remember { reborn }
+        window = LocalContext.current.activity()?.window
         GatunoTheme(ThemeChoice.Light, false) {
-            ImagePathsProvider(none, EmptyCoroutineContext) {
+            ImagePathsProvider(NoCovers, EmptyCoroutineContext) {
                 Box(modifier.requiredSize(width.dp, height.dp)) {
-                    if (shown) Reader(pages)
+                    if (shown) Reader(born ?: chapter, pages)
                 }
             }
         }
@@ -116,6 +134,7 @@ internal class ImageReaderHarness(
 
     @Composable
     private fun Reader(
+        chapter: ReaderChapter,
         pages: ImagePages,
         modifier: Modifier = Modifier,
     ) {
@@ -193,7 +212,13 @@ internal class FakePage(
 ) : com.gatuno.designsystem.image.PageSource {
     override suspend fun file(): String = screen.pageFile(page.toUInt())
 
+    override suspend fun mayAskAgain(): Boolean = screen.mayAskPageAgain(page.toUInt())
+
     override suspend fun missing() = screen.reportPageMissing(page.toUInt())
 
     override suspend fun undecodable() = screen.reportPageUndecodable(page.toUInt())
+}
+
+private object NoCovers : ImagePaths {
+    override suspend fun path(resource: ImageResource): String = error("No cover is drawn")
 }

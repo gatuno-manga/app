@@ -14,7 +14,7 @@ import coil3.fetch.ImageFetchResult
 import coil3.fetch.SourceFetchResult
 import coil3.key.Keyer
 import coil3.request.Options
-import okio.FileSystem
+import coil3.size.Dimension
 import okio.buffer
 import okio.source
 import java.io.FileInputStream
@@ -53,14 +53,16 @@ class PageTile(
  */
 internal class PageTileFetcher(
     private val tile: PageTile,
-    private val fileSystem: FileSystem,
+    private val options: Options,
 ) : Fetcher {
     override suspend fun fetch(): FetchResult {
         val file = tile.source.open()
         if (tile.rows.cut == TileCut.Whole) {
-            return SourceFetchResult(ImageSource(file.source().buffer(), fileSystem), null, DataSource.DISK)
+            return SourceFetchResult(ImageSource(file.source().buffer(), options.fileSystem), null, DataSource.DISK)
         }
-        val bitmap = file.use { region(it) }
+        val bitmap = file.use { region(it) }.scaledTo((options.size.width as? Dimension.Pixels)?.px)
+        // Uploaded now, off the frame that first draws it.
+        bitmap.prepareToDraw()
         return ImageFetchResult(bitmap.asImage(), tile.rows.sample > 1, DataSource.DISK)
     }
 
@@ -75,12 +77,19 @@ internal class PageTileFetcher(
         }
     }
 
+    /** This picture made no wider than [width]: sampling alone stops at a power of 2. */
+    private fun Bitmap.scaledTo(width: Int?): Bitmap {
+        if (width == null || this.width <= width) return this
+        val height = (this.height.toLong() * width / this.width).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(this, width, height, true).also { if (it !== this) recycle() }
+    }
+
     class Factory : Fetcher.Factory<PageTile> {
         override fun create(
             data: PageTile,
             options: Options,
             imageLoader: ImageLoader,
-        ): Fetcher = PageTileFetcher(data, options.fileSystem)
+        ): Fetcher = PageTileFetcher(data, options)
     }
 }
 

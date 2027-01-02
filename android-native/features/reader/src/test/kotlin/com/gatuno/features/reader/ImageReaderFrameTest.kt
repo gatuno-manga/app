@@ -12,8 +12,11 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import com.gatuno.core.ffi.ReaderPageException
+import com.gatuno.featureapi.window.HiddenSystemBars
 import com.gatuno.testing.stringRes
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -85,6 +88,28 @@ class ImageReaderFrameTest {
         pressShowControls()
 
         rule.onNodeWithContentDescription(back).assertIsDisplayed()
+    }
+
+    private val systemBarsHidden get() = HiddenSystemBars.isHidden(checkNotNull(harness.window))
+
+    /** The immersive frames of #472: no bar of the reader, and none of the system over a page. */
+    @Test
+    fun the_system_bars_are_hidden_with_the_bars_of_the_reader_and_come_back_with_them() {
+        opened()
+        assertTrue(systemBarsHidden)
+
+        pressShowControls()
+        assertFalse(systemBarsHidden)
+    }
+
+    @Test
+    fun a_reader_that_leaves_gives_the_system_bars_back() {
+        opened()
+
+        harness.shown = false
+        harness.settle()
+
+        assertFalse(systemBarsHidden)
     }
 
     @Test

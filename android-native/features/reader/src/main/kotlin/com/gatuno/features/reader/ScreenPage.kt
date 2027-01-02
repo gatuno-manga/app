@@ -14,6 +14,8 @@ internal class ScreenPage(
 ) : PageSource {
     override suspend fun file(): String = screen.ask { it.pageFile(page.toUInt()) }
 
+    override suspend fun mayAskAgain(): Boolean = screen.ask { it.mayAskPageAgain(page.toUInt()) }
+
     override suspend fun missing() = screen.ask { it.reportPageMissing(page.toUInt()) }
 
     override suspend fun undecodable() = screen.ask { it.reportPageUndecodable(page.toUInt()) }

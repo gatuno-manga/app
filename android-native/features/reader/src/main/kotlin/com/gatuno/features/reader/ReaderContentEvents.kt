@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import com.gatuno.core.ffi.ReaderChapter
 import com.gatuno.core.ffi.ReaderContentType
+import com.gatuno.featureapi.window.HideSystemBars
 
 /**
  * What the content of a chapter is given to plug into the frame (`READ-C9`). The frame already
@@ -47,6 +48,8 @@ internal fun ReaderContent(
             page = it
             actions.onPageVisible(it)
         }
+    // With no bar of the reader there is none of the system either (the immersive frames of #472).
+    if (!barsShown) HideSystemBars()
     Box(Modifier.fillMaxSize()) {
         ContentBody(chapter, slots, events, barsShown)
         ReaderOverlay(barsShown, chapter, PagePosition.of(chapter, page), actions)

@@ -82,6 +82,12 @@ open class FakeReaderScreen(
         return pageAnswer(`position`)
     }
 
+    /** What `mayAskPageAgain` answers; it may suspend for as long as the server is away. */
+    @Volatile
+    var askPageAgain: suspend (UInt) -> Boolean = { false }
+
+    override suspend fun `mayAskPageAgain`(`position`: UInt): Boolean = askPageAgain(`position`)
+
     override suspend fun `reportPageMissing`(`position`: UInt) {
         synchronized(reports) { reports += "missing" to `position` }
     }
@@ -117,13 +123,19 @@ open class FakeReaderObject(
     /** The chapter id and page of each `open`, in order. */
     val opened: List<OpenedReader> get() = synchronized(this) { inputs.toList() }
 
+    /** Told each screen object as it is opened, to script it before the screen uses it. */
+    var onScreen: (FakeReaderScreen) -> Unit = {}
+
     override fun open(
         chapterId: ChapterId,
         page: UInt?,
     ): ReaderScreen =
         synchronized(this) {
             inputs += OpenedReader(chapterId, page)
-            FakeReaderScreen(first).also { created += it }
+            FakeReaderScreen(first).also {
+                created += it
+                onScreen(it)
+            }
         }
 }
 

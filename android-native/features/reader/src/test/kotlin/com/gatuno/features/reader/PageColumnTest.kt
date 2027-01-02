@@ -36,16 +36,26 @@ class PageColumnTest {
     }
 
     @Test
-    fun no_picture_is_larger_than_a_texture() {
-        val sizes = listOf(800 to 15_000, 10_000 to 1_000, 8_600 to 1_000, 9_000 to 90_000, 1_000 to 4_000)
+    fun no_picture_is_larger_than_a_texture_or_has_an_empty_side() {
+        val sizes = listOf(800 to 15_000, 10_000 to 1_000, 9_000 to 90_000, 1_000 to 4_000, 1_600 to 8_193, 20_000 to 3)
         val all = sizes.flatMap { (width, height) -> listOf(true, false).map { PageSize(width, height, it) } }
 
         all
-            .flatMap { size -> rowsOf(size, COLUMN).map { size.width to it } }
-            .forEach { (width, rows) ->
-                assertTrue(width / rows.sample <= TEXTURE)
-                assertTrue(rows.lines.count() / rows.sample <= TEXTURE)
+            .flatMap { size -> rowsOf(size, COLUMN).map { decodedSize(size, it, COLUMN) } }
+            .forEach {
+                assertTrue(it.width in 1..TEXTURE)
+                assertTrue(it.height in 1..TEXTURE)
             }
+    }
+
+    @Test
+    fun a_picture_is_held_no_wider_than_200_percent_shows() {
+        val size = PageSize(4_000, 6_000, tileable = true)
+        val pictures = rowsOf(size, COLUMN).map { decodedSize(size, it, COLUMN) }
+
+        assertTrue(pictures.all { it.width == 2 * COLUMN })
+        // 3240 rows in all, not the 6000 of the file: 28 MB and not 96.
+        assertTrue(pictures.sumOf { it.height } in 3238..3240)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.gatuno.features.reader
 
+import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.gestures.rememberScrollable2DState
 import androidx.compose.foundation.gestures.scrollable2D
 import androidx.compose.foundation.layout.Box
@@ -22,11 +23,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.scrollBy
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.ReaderChapter
 import com.gatuno.core.ffi.ReaderPage
+import com.gatuno.designsystem.image.PageSize
 import com.gatuno.designsystem.image.PageSource
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** A page is no wider than this at 100%, as the tablet frames of #472 draw it. */
@@ -72,6 +77,7 @@ internal fun ImageReader(
         val shapes = chapter.pages.mapIndexed { index, page -> shapeOf(page, pages.loader.of(index), least) }
         val column = remember(shapes, width, viewport) { PageColumn(shapes, width, viewport) }
         val state = rememberReaderState(chapter, pages.zoom)
+        state.fling.decay = rememberSplineBasedDecay()
         state.lay(column, ReaderView(chapter.startPage.toInt(), screen, base))
         Follow(state, pages.loader, events.onPageVisible)
         val scope = rememberCoroutineScope()
@@ -110,7 +116,12 @@ private fun shapeOf(
     val height = page.height?.toInt() ?: 0
     val told = if (width > 0 && height > 0) PageRatio(width, height) else FallbackRatio
     return when (load) {
-        null -> PageShape(told)
+        // A page whose size was told has its parts already, so that its file changes nothing.
+        null ->
+            PageShape(
+                told,
+                if (told === FallbackRatio) emptyList() else rowsOf(PageSize(width, height, true), least.column),
+            )
         PageLoad.Failed -> PageShape(told, minHeight = least.failed)
         is PageLoad.Loaded ->
             PageShape(PageRatio(load.size.width, load.size.height), rowsOf(load.size, least.column))
@@ -127,11 +138,15 @@ private fun Follow(
     val report by rememberUpdatedState(onPageVisible)
     LaunchedEffect(state, loader) {
         snapshotFlow {
-            Triple(state.version, state.list.firstVisibleItemIndex, state.list.firstVisibleItemScrollOffset)
-        }.collect { (_, index, offset) ->
+            val place = state.list.firstVisibleItemIndex to state.list.firstVisibleItemScrollOffset
+            Triple(state.version, loader.arrivals, place)
+        }.collect { (_, _, place) ->
+            val (index, offset) = place
             val column = state.column ?: return@collect
             loader.want(column.around(column.scrollOf(index, offset)))
             state.observe { at, scroll -> shownAll(at, scroll, loader) }?.let(report)
+            val speed = state.fling.takeCut()
+            if (speed != 0f) launch { state.list.scroll { with(state.fling) { performFling(speed) } } }
         }
     }
     DisposableEffect(loader) { onDispose { loader.want(emptyList()) } }
@@ -198,23 +213,50 @@ private fun Pages(
     LazyColumn(
         state = content.state.list,
         userScrollEnabled = !panned,
-        modifier = Modifier.fillMaxSize().testTag(PAGE_LIST_TAG),
+        flingBehavior = content.state.fling,
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .testTag(PAGE_LIST_TAG)
+                .then(if (panned) Modifier.scrollsBothWays(content.state) else Modifier),
     ) {
         itemsIndexed(column.parts, key = { _, part -> part.key }) { index, part ->
-            PagePart(
-                content.chapter,
-                part,
-                content.pages,
-                PartSize(column.width, part.height, column.viewport),
-                Modifier.layout { measurable, constraints ->
-                    // The size is the one of the column now, not of the one the item was composed with.
-                    val now = content.state.measured ?: column
-                    val height = now.parts.getOrNull(index)?.height ?: part.height
-                    val placed = measurable.measure(Constraints.fixed(now.width, height))
-                    val sideways = content.state.sideways
-                    layout(constraints.maxWidth, height) { placed.place(sideways.xOf(now.width).roundToInt(), 0) }
-                },
-            )
+            val size =
+                PartSize(
+                    column.width,
+                    part.height,
+                    column.viewport,
+                    pageTop = part.top - column.top(part.page),
+                    pageHeight = column.height(part.page),
+                )
+            PagePart(content.chapter, part, content.pages, size, Modifier.sizedWhenMeasured(content, index, size))
         }
     }
 }
+
+/**
+ * The size of item [index], asked of the column there is when it is measured and not of the one the
+ * item was composed with, and its place from side to side.
+ */
+private fun Modifier.sizedWhenMeasured(
+    content: ListContent,
+    index: Int,
+    composed: PartSize,
+): Modifier =
+    layout { measurable, constraints ->
+        val now = content.state.measured ?: content.column
+        val height = now.parts.getOrNull(index)?.height ?: composed.height
+        val placed = measurable.measure(Constraints.fixed(now.width, height))
+        val sideways = content.state.sideways
+        layout(constraints.maxWidth, height) { placed.place(sideways.xOf(now.width).roundToInt(), 0) }
+    }
+
+/** The scroll action of a screen reader while the list itself does not take the scroll. */
+private fun Modifier.scrollsBothWays(state: ImageReaderState): Modifier =
+    semantics {
+        scrollBy { x, y ->
+            state.list.dispatchRawDelta(y)
+            state.sideways.pan(state.column?.width ?: 0, -x)
+            true
+        }
+    }

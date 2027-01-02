@@ -17,6 +17,12 @@ interface PageSource {
     /** The path of the file of the page, downloaded first when it is not stored. */
     suspend fun file(): String
 
+    /**
+     * Waits until the page, whose [file] just failed, may be asked for again, and answers true
+     * then; false when it is not to be asked for again. Cancelling the call ends the wait.
+     */
+    suspend fun mayAskAgain(): Boolean
+
     /** The file [file] answered was gone when it was opened: the next [file] fetches it again. */
     suspend fun missing()
 

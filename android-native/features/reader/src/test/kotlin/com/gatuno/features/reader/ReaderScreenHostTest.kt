@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
@@ -22,6 +23,7 @@ import androidx.navigation.compose.rememberNavController
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ReaderState
 import com.gatuno.core.ffi.ReturnTarget
+import com.gatuno.designsystem.components.atoms.PAGE_PICTURE_TAG
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.featureapi.Navigator
@@ -32,11 +34,14 @@ import com.gatuno.featureapi.route.ReaderRoute
 import com.gatuno.testing.FakeCore
 import com.gatuno.testing.fakes.FakeReaderObject
 import com.gatuno.testing.fakes.FakeReaderPreferences
+import com.gatuno.testing.fakes.pictureFile
 import com.gatuno.testing.stringRes
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
@@ -114,6 +119,29 @@ class ReaderScreenHostTest {
         return saving
     }
 
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    /** The wiring of the feature: the slot, the ViewModel's pages and the reader object. */
+    @Test
+    fun an_image_chapter_shows_its_pages() {
+        val page = pictureFile(folder.root)
+        reader.onScreen = { screen -> screen.pageAnswer = { page.path } }
+
+        show()
+
+        // The size of a file is read off the main thread.
+        rule.waitUntil(TIMEOUT) {
+            rule.onAllNodes(hasTestTag(PAGE_PICTURE_TAG), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+        }
+        assertTrue(
+            reader.screens
+                .single()
+                .pageRequests
+                .contains(11u),
+        )
+    }
+
     @Test
     fun back_during_the_save_of_next_opens_nothing() {
         show()
@@ -189,5 +217,6 @@ class ReaderScreenHostTest {
     private companion object {
         /** Part of the transition of the navigation host, which takes longer. */
         const val SOME_FRAMES = 100L
+        const val TIMEOUT = 10_000L
     }
 }
