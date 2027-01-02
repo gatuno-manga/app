@@ -1,9 +1,18 @@
 //! The number in the button and "N of M read" on an open screen (`BOOK-C22`, `BOOK-C23`): they
 //! follow what is saved and marked, and are those of the user of the session.
 
-use gatuno_book_details::domain::{Details, Primary, ReadCount};
+use std::sync::Arc;
 
-use super::common::{akira, chapter, details_where, loaded, rig, run, same, save};
+use gatuno_book_details::domain::{Details, Primary, ReadCount};
+use gatuno_progress::HttpSync;
+use gatuno_testkit::recorded;
+use gatuno_testkit::wiremock::matchers::{method, path};
+use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
+use serde_json::json;
+
+use super::common::{
+    AKIRA, Rig, akira, chapter, details_where, loaded, rig, rig_signed_in, run, same, save,
+};
 
 fn header(details: &Details) -> (Option<f64>, Option<(u32, u32)>) {
     let read = details.read.map(|ReadCount { read, total }| (read, total));
@@ -71,5 +80,32 @@ fn a_book_whose_chapters_are_all_marked_offers_nothing() {
         (1..=3).for_each(|number| rig.mark(number));
         let details = details_where(&screen, says(None, (3, 3))).await;
         same(details.primary, Primary::Finished);
+    });
+}
+
+/// The server answers a pull with a row of Ada: chapter `number` left at page 4 of 10.
+async fn pulls(rig: &Rig, number: u32) {
+    let mut body = recorded("sync-run").expect("recorded");
+    let mut row = body["readingProgress"]["synced"][0].clone();
+    row["chapterId"] = json!(chapter(number).as_str());
+    row["bookId"] = json!(AKIRA);
+    row["pageIndex"] = json!(4);
+    row["totalPages"] = json!(10);
+    body["readingProgress"]["synced"] = json!([row]);
+    let answer = ResponseTemplate::new(201).set_body_json(body);
+    let sync = Mock::given(method("POST")).and(path("/sync"));
+    sync.respond_with(answer).mount(rig.api.server()).await;
+    let server = HttpSync::new(Arc::clone(&rig.http));
+    rig.progress.begin().pull(&server).await.expect("pulled");
+}
+
+#[test]
+fn a_pull_moves_the_header_of_an_open_screen() {
+    run(async {
+        let rig = rig_signed_in().await;
+        let screen = rig.details.open(akira());
+        details_where(&screen, says(None, (0, 3))).await;
+        pulls(&rig, 2).await;
+        details_where(&screen, says(Some(2.0), (0, 3))).await;
     });
 }
