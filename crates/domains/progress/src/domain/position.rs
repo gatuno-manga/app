@@ -36,6 +36,40 @@ pub struct BookPosition {
     pub read: u32,
 }
 
+/// What a card says of how far the reader is in a book (#954).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Reading {
+    /// The chapter read last: "Ch. N of M", or "Ch. N" with no total.
+    Chapter {
+        /// Its number.
+        number: f64,
+        /// [`ReachedChapter::total`].
+        total: Option<u32>,
+    },
+    /// Every chapter is read.
+    Finished,
+}
+
+impl BookPosition {
+    /// What a card says. `None` when there is nothing to say: only some read marks are known, or
+    /// this device never saw the chapter reached.
+    #[must_use]
+    pub fn reading(&self) -> Option<Reading> {
+        let finished = self.chapters.is_some_and(|all| all > 0 && self.read >= all);
+        finished
+            .then_some(Reading::Finished)
+            .or_else(|| self.chapter_reading())
+    }
+
+    fn chapter_reading(&self) -> Option<Reading> {
+        let chapter = self.chapter.as_ref()?;
+        Some(Reading::Chapter {
+            number: chapter.number?,
+            total: chapter.total,
+        })
+    }
+}
+
 /// The positions of books.
 pub trait PositionStore {
     /// The position of each of `books` that `user` has progress in, all read at the same moment.

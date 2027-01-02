@@ -7,6 +7,7 @@ import com.gatuno.core.ffi.BookDetailsChapter
 import com.gatuno.core.ffi.BookDetailsChapterKind
 import com.gatuno.core.ffi.BookDetailsOpenable
 import com.gatuno.core.ffi.BookDetailsReading
+import com.gatuno.designsystem.book.chapterNumberText
 
 /** What the row of a chapter draws. Equal values draw the same row, whatever its download does. */
 @Immutable
@@ -43,7 +44,7 @@ internal val ChapterMark.opens: Boolean
     get() = this != ChapterMark.Processing && this != ChapterMark.ProcessingFailed
 
 internal fun BookDetailsChapter.line(): ChapterLine =
-    ChapterLine(numberText(index), title?.ifBlank { null }, languageCode, kind, mark())
+    ChapterLine(chapterNumberText(index), title?.ifBlank { null }, languageCode, kind, mark())
 
 private fun BookDetailsChapter.mark(): ChapterMark =
     when (openable) {
@@ -58,12 +59,6 @@ private fun BookDetailsChapter.mark(): ChapterMark =
                 BookDetailsReading.COMPLETED -> ChapterMark.Completed
             }
     }
-
-/** A whole index without decimals, and any other as it is: chapter 10.5 is between 10 and 11. */
-private fun numberText(index: Double): String {
-    val whole = index.toLong()
-    return if (index == whole.toDouble()) whole.toString() else index.toString()
-}
 
 /** "Chapter 12", with the title of the chapter when it has one. */
 @Composable

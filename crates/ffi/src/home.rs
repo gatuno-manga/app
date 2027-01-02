@@ -20,16 +20,19 @@
 //!   own: `latest_updates` says them, for they are one request;
 //! - `latest_updates` and `recently_added` say their `sort`, for "View all".
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use gatuno_content::BookType;
 use gatuno_core::{BookId, ErrorCode};
 use gatuno_home::Screen;
 use gatuno_home::domain::{self as model};
+use gatuno_progress::Reading;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 
 use crate::gate::Gate;
+use crate::progress::CardReading;
 use crate::start::{Feature, Over};
 use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
 
@@ -151,7 +154,7 @@ impl HomeScreen {
 }
 
 /// What a card of the home needs of a book.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct HomeBook {
     /// The id.
     pub book_id: BookId,
@@ -165,6 +168,9 @@ pub struct HomeBook {
     pub book_type: Option<HomeBookType>,
     /// How many chapters the book has.
     pub total_chapters: Option<u32>,
+    /// What the card says of the reading; `None` for a book with no progress (`HOME-C21`).
+    #[uniffi(default = None)]
+    pub reading: Option<CardReading>,
 }
 
 /// The kind of a book.
@@ -194,8 +200,11 @@ impl From<BookType> for HomeBookType {
     }
 }
 
-impl From<&model::HomeBook> for HomeBook {
-    fn from(book: &model::HomeBook) -> Self {
+/// What the cards say of the reading.
+type Readings = HashMap<BookId, Reading>;
+
+impl HomeBook {
+    fn over(book: &model::HomeBook, readings: &Readings) -> Self {
         Self {
             book_id: book.book_id.clone(),
             title: book.title.clone(),
@@ -203,6 +212,7 @@ impl From<&model::HomeBook> for HomeBook {
             cover: book.cover.clone(),
             book_type: book.book_type.map(HomeBookType::from),
             total_chapters: book.total_chapters,
+            reading: readings.get(&book.book_id).copied().map(CardReading::from),
         }
     }
 }
@@ -309,7 +319,7 @@ impl From<model::Retry> for HomeRetry {
 }
 
 /// One section of the home.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct HomeSection {
     /// Whether it is loading, shown or hidden.
     pub visibility: HomeVisibility,
@@ -323,11 +333,12 @@ pub struct HomeSection {
     pub sort: Option<HomeSort>,
 }
 
-impl From<&model::Section> for HomeSection {
-    fn from(section: &model::Section) -> Self {
+impl HomeSection {
+    fn over(section: &model::Section, readings: &Readings) -> Self {
+        let books = section.books.iter();
         Self {
             visibility: section.visibility.into(),
-            books: section.books.iter().map(HomeBook::from).collect(),
+            books: books.map(|book| HomeBook::over(book, readings)).collect(),
             error: section.error.map(HomeSectionError::from),
             retry: section.retry.into(),
             sort: section.sort.map(HomeSort::from),
@@ -366,7 +377,7 @@ impl From<model::Status> for HomeStatus {
 }
 
 /// The state of the home screen.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct HomeState {
     /// The first 5 books of latest updates, for the carousel.
     pub featured: HomeSection,
@@ -383,10 +394,10 @@ pub struct HomeState {
 impl From<&model::State> for HomeState {
     fn from(state: &model::State) -> Self {
         Self {
-            featured: HomeSection::from(&state.featured),
-            latest_updates: HomeSection::from(&state.latest_updates),
-            recently_added: HomeSection::from(&state.recently_added),
-            continue_reading: HomeSection::from(&state.continue_reading),
+            featured: HomeSection::over(&state.featured, &state.readings),
+            latest_updates: HomeSection::over(&state.latest_updates, &state.readings),
+            recently_added: HomeSection::over(&state.recently_added, &state.readings),
+            continue_reading: HomeSection::over(&state.continue_reading, &state.readings),
             status: state.status.into(),
         }
     }

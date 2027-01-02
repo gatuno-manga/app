@@ -6,9 +6,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gatuno_core::ChapterId;
-use rustix::fs::statvfs;
 use tokio::sync::{Mutex as Turn, OwnedMutexGuard};
 
+use crate::adapters::disk::free_at;
 use crate::adapters::partial::{Claimed, Spot};
 use crate::domain::{
     ByteCount, FileName, Partial, PortFuture, Resumed, Saved, Sink, Source, Version, WriteFailure,
@@ -164,11 +164,7 @@ impl Sink for DiskSink {
     }
 
     fn free(&self) -> Option<ByteCount> {
-        let existing = self.root.ancestors().find(|path| path.exists())?;
-        let found = statvfs(existing).ok()?;
-        Some(ByteCount::new(
-            found.f_bavail.saturating_mul(found.f_frsize),
-        ))
+        free_at(&self.root)
     }
 }
 

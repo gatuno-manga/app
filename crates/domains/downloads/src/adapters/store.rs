@@ -9,8 +9,10 @@ use gatuno_store::rusqlite::{self, Connection, Row};
 use gatuno_store::{Database, Migration};
 
 use super::encoding::{Columns, decode, encode};
+use super::holdings;
 use crate::domain::{
-    ByteCount, FileName, FileRecord, Owner, Place, Record, Records, Scopes, State, StoreFailure,
+    BookHolding, ByteCount, FileName, FileRecord, Owner, Place, Record, Records, Request, Scopes,
+    State, StoreFailure,
 };
 
 /// The migrations of the crate's set.
@@ -42,6 +44,11 @@ use crate::domain::{
 ///
 /// Version 6 adds the reason `no_access` (#946). The reasons are in a `CHECK`, which only a rebuild
 /// of the table changes: the rows, their `seq` and their files are kept, as in version 4.
+///
+/// Version 7 puts the bytes of the finished files of a chapter on its row (#986): the page of every
+/// download sums them per book at each change, and a library has hundreds of thousands of files.
+/// Every write of a record writes them with the files ([`upsert`]). The index has the rows in the
+/// order that query groups them.
 pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
@@ -164,6 +171,15 @@ pub const MIGRATIONS: &[Migration] = &[
           CREATE INDEX downloads_chapters_owner ON downloads_chapters (owner); \
           CREATE INDEX downloads_chapters_chapter ON downloads_chapters (chapter_id); \
           CREATE INDEX downloads_chapters_state ON downloads_chapters (owner, state);",
+    },
+    Migration {
+        version: 7,
+        sql: "ALTER TABLE downloads_chapters ADD COLUMN bytes INTEGER NOT NULL DEFAULT 0; \
+              UPDATE downloads_chapters SET bytes = (\
+                  SELECT COALESCE(SUM(f.length), 0) FROM downloads_files f \
+                  WHERE f.record_seq = downloads_chapters.seq); \
+              CREATE INDEX downloads_chapters_shelf \
+                  ON downloads_chapters (owner, book_id, state, waiting, failure);",
     },
 ];
 
@@ -306,10 +322,10 @@ fn write(connection: &mut Connection, record: &Record) -> rusqlite::Result<()> {
 fn upsert(connection: &Connection, record: &Record) -> rusqlite::Result<i64> {
     let columns = encode(record.state);
     let sql = "INSERT INTO downloads_chapters \
-               (chapter_id, book_id, state, waiting, failure, files_finished, files_planned, owner) \
-               VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) \
+               (chapter_id, book_id, state, waiting, failure, files_finished, files_planned, owner, \
+               bytes) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
                ON CONFLICT (owner, chapter_id) DO UPDATE SET book_id = ?2, state = ?3, waiting = ?4, \
-               failure = ?5, files_finished = ?6, files_planned = ?7";
+               failure = ?5, files_finished = ?6, files_planned = ?7, bytes = ?9";
     connection.execute(
         sql,
         (
@@ -321,6 +337,7 @@ fn upsert(connection: &Connection, record: &Record) -> rusqlite::Result<i64> {
             columns.finished,
             columns.planned,
             record.owner.as_text(),
+            stored(record.size()),
         ),
     )?;
     connection.query_row(
@@ -330,15 +347,18 @@ fn upsert(connection: &Connection, record: &Record) -> rusqlite::Result<i64> {
     )
 }
 
+/// A count of bytes as a column holds it.
+fn stored(count: ByteCount) -> i64 {
+    i64::try_from(count.get()).unwrap_or(i64::MAX)
+}
+
 fn insert_files(connection: &Connection, (seq, record): (i64, &Record)) -> rusqlite::Result<()> {
     let sql = "INSERT INTO downloads_files (record_seq, position, name, length) \
                VALUES (?1, ?2, ?3, ?4)";
     let mut statement = connection.prepare_cached(sql)?;
     let positions = (0_u32..).zip(&record.files);
     positions.into_iter().try_for_each(|(position, each)| {
-        let length = each
-            .length
-            .map(|count| i64::try_from(count.get()).unwrap_or(i64::MAX));
+        let length = each.length.map(stored);
         statement
             .execute((seq, position, each.name.as_str(), length))
             .map(drop)
@@ -415,5 +435,23 @@ impl Records for StoredRecords {
             "owner = ?1 AND state IN ('queued', 'running')",
             &[owner.as_text()],
         )
+    }
+
+    fn by_book(&self, owner: &Owner) -> Result<Vec<BookHolding>, StoreFailure> {
+        let connection = self.database.connection();
+        let found = holdings::read(&connection, owner);
+        drop(connection);
+        found.map_err(|cause| failed(&cause))
+    }
+
+    fn fitting(
+        &self,
+        (owner, book): (&Owner, Option<&BookId>),
+        asked: Request,
+    ) -> Result<Vec<ChapterId>, StoreFailure> {
+        let connection = self.database.connection();
+        let found = holdings::fitting(&connection, (owner, book), asked);
+        drop(connection);
+        found.map_err(|cause| failed(&cause))
     }
 }

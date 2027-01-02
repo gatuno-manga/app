@@ -1,6 +1,7 @@
 package com.gatuno.app.shell
 
 import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph
@@ -13,10 +14,14 @@ import com.gatuno.featureapi.route.WelcomeRoute
 /** The route of the root entry that holds the tab area; it is not a destination of the app crate. */
 internal const val TABS_ROUTE = "shell/tabs"
 
+/** No tab to go back to. */
+internal const val NO_TAB = -1
+
 /**
  * The stacks of the shell: the root `NavController`, which holds the tab area and the
- * destinations mounted outside the tabs, and one per tab, plus the selected tab and the "tab
- * reselected" counters. The stacks are those of navigation-compose.
+ * destinations mounted outside the tabs, and one per tab, plus the selected tab, the "tab
+ * reselected" counters and, in [returnTab], the tab that Back returns to from the downloads (#986).
+ * The stacks are those of navigation-compose.
  */
 internal data class ShellStacks(
     val root: NavHostController,
@@ -24,6 +29,7 @@ internal data class ShellStacks(
     val tabRoots: List<Route>,
     val selected: MutableIntState,
     val reselections: SnapshotStateList<Int>,
+    val returnTab: MutableIntState = mutableIntStateOf(NO_TAB),
 ) {
     val all: List<NavHostController> get() = listOf(root) + tabs
 

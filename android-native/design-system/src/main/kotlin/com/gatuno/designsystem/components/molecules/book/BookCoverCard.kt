@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +19,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
 import com.gatuno.designsystem.book.cardCover
 import com.gatuno.designsystem.book.openingFrom
 import com.gatuno.designsystem.components.atoms.ImageCorners
@@ -57,30 +59,38 @@ fun BookCoverCard(
     ) {
         BookCover(book.cover, CellCover, Modifier.cardCover(book.spot).fillMaxSize(), book.blurhash)
         BadgeCorner(book.kind)
-        ScrimTitle(book.title)
+        ScrimTexts(book)
+        ReadingBar(book.reading, Modifier.align(Alignment.BottomCenter))
         InteractionOverlay(interaction, Modifier.fillMaxSize())
     }
 }
 
+/** The title, and the reading under it, over the scrim and above the bar. */
 @Composable
-private fun BoxScope.ScrimTitle(title: String) {
-    val scrim = LocalGatunoColors.current.contextMenuBg
-    Text(
-        text = title,
-        modifier =
-            Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, scrim)), BookCardShape)
-                .padding(
-                    start = GatunoSpacing.sm,
-                    end = GatunoSpacing.sm,
-                    top = GatunoSpacing.x2l,
-                    bottom = GatunoSpacing.sm,
-                ),
-        style = MaterialTheme.typography.labelLarge,
-        color = MaterialTheme.colorScheme.onSurface,
-        maxLines = TITLE_LINES,
-        overflow = TextOverflow.Ellipsis,
-    )
+private fun BoxScope.ScrimTexts(book: BookSummary) {
+    Column(Modifier.align(Alignment.BottomStart).scrim(barred = book.reading != null)) {
+        Text(
+            text = book.title,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = TITLE_LINES,
+            overflow = TextOverflow.Ellipsis,
+        )
+        book.reading?.let { ReadingLine(it) }
+    }
+}
+
+/** The band at the bottom of a cover that the texts lie on, with room for the bar when [barred]. */
+@Composable
+private fun Modifier.scrim(barred: Boolean): Modifier {
+    val shade = LocalGatunoColors.current.contextMenuBg
+    val bar = if (barred) ReadingBarHeight + GatunoSpacing.xs else 0.dp
+    return fillMaxWidth()
+        .background(Brush.verticalGradient(listOf(Color.Transparent, shade)), BookCardShape)
+        .padding(
+            start = GatunoSpacing.sm,
+            end = GatunoSpacing.sm,
+            top = GatunoSpacing.x2l,
+            bottom = GatunoSpacing.sm + bar,
+        )
 }

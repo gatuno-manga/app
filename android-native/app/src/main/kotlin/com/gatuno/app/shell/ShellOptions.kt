@@ -26,7 +26,8 @@ internal class ShellCovers(
  * crate and the navigation state (#551) and the global state (#571) it watches.
  *
  * [gate] holds the app back until the cover takes the last return into account, and tells the navigation
- * state in place of [navigation]; without one the shell waits for nothing.
+ * state in place of [navigation]; without one the shell waits for nothing. [requests] is what the system
+ * asked the app to open, such as a tap on a notification.
  */
 @Immutable
 internal data class ShellDeps(
@@ -36,6 +37,7 @@ internal data class ShellDeps(
     val navigation: Flow<NavigationState> = core.app().navigationState(),
     val globalState: Flow<GlobalState> = core.app().globalState(),
     val gate: ReturnGate? = null,
+    val requests: OpenRequests? = null,
 )
 
 /**

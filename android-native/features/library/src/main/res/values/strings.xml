@@ -1,6 +1,108 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="library_library_title">Library</string>
-    <string name="library_library_coming_soon_title">Coming soon</string>
-    <string name="library_library_coming_soon_body">Your library is coming soon.</string>
+    <string name="library_options">Download options</string>
+    <string name="library_empty">No chapters downloaded. Download them from the page of a book to read without a connection.</string>
+    <string name="library_explore">Explore books</string>
+    <string name="library_load_failed">Couldn\'t read the downloads.</string>
+    <string name="library_space_used">%1$s in downloads</string>
+    <string name="library_space_free">%1$s free on this device</string>
+    <string name="library_space_low">Only %1$s free on this device</string>
+    <string name="library_portion">%1$s · %2$s</string>
+    <plurals name="library_space_others">
+        <item quantity="one">%1$d other book · %2$s</item>
+        <item quantity="other">%1$d other books · %2$s</item>
+    </plurals>
+    <string name="library_now">Now</string>
+    <plurals name="library_now_downloading">
+        <item quantity="one">Downloading %1$d chapter</item>
+        <item quantity="other">Downloading %1$d chapters</item>
+    </plurals>
+    <plurals name="library_now_queued">
+        <item quantity="one">%1$d chapter queued</item>
+        <item quantity="other">%1$d chapters queued</item>
+    </plurals>
+    <plurals name="library_now_waiting">
+        <item quantity="one">%1$d chapter waiting</item>
+        <item quantity="other">%1$d chapters waiting</item>
+    </plurals>
+    <plurals name="library_now_paused">
+        <item quantity="one">%1$d chapter paused</item>
+        <item quantity="other">%1$d chapters paused</item>
+    </plurals>
+    <plurals name="library_of_books">
+        <item quantity="one">From %1$d book</item>
+        <item quantity="other">From %1$d books</item>
+    </plurals>
+    <plurals name="library_behind_of_books">
+        <item quantity="one">%2$d queued, from %1$d book</item>
+        <item quantity="other">%2$d queued, from %1$d books</item>
+    </plurals>
+    <plurals name="library_files">
+        <item quantity="one">%2$d of %1$d file</item>
+        <item quantity="other">%2$d of %1$d files</item>
+    </plurals>
+    <string name="library_percent">%1$d%%</string>
+    <string name="library_waiting_wifi">Waiting for Wi-Fi</string>
+    <string name="library_waiting_connection">Waiting for connection</string>
+    <string name="library_pause_all">Pause all</string>
+    <string name="library_resume_all">Resume</string>
+    <string name="library_attention">Needs attention</string>
+    <plurals name="library_failed_chapters">
+        <item quantity="one">%1$d chapter failed</item>
+        <item quantity="other">%1$d chapters failed</item>
+    </plurals>
+    <string name="library_failed_of">%1$s: %2$s</string>
+    <string name="library_retry_all">Try again (%1$d)</string>
+    <plurals name="library_books">
+        <item quantity="one">%1$d book</item>
+        <item quantity="other">%1$d books</item>
+    </plurals>
+    <string name="library_sort">Sort</string>
+    <string name="library_sort_by">Sort: %1$s</string>
+    <string name="library_sort_largest">Largest first</string>
+    <string name="library_sort_title">Title, A to Z</string>
+    <string name="library_sort_newest">Downloaded last</string>
+    <string name="library_untitled">Untitled book</string>
+    <plurals name="library_chapters_of">
+        <item quantity="one">%2$d of %1$d chapter</item>
+        <item quantity="other">%2$d of %1$d chapters</item>
+    </plurals>
+    <plurals name="library_chapters">
+        <item quantity="one">%1$d chapter</item>
+        <item quantity="other">%1$d chapters</item>
+    </plurals>
+    <string name="library_row_downloading">Downloading %1$d</string>
+    <string name="library_row_queued">%1$d queued</string>
+    <string name="library_row_waiting_wifi">%1$d waiting for Wi-Fi</string>
+    <string name="library_row_waiting_connection">%1$d waiting for connection</string>
+    <plurals name="library_row_failed">
+        <item quantity="one">%1$d failed</item>
+        <item quantity="other">%1$d failed</item>
+    </plurals>
+    <plurals name="library_row_paused">
+        <item quantity="one">%1$d paused</item>
+        <item quantity="other">%1$d paused</item>
+    </plurals>
+    <string name="library_book_options">Downloads of %1$s</string>
+    <string name="library_open_book">Open book</string>
+    <string name="library_book_pause">Pause downloads</string>
+    <string name="library_book_resume">Resume downloads</string>
+    <string name="library_book_retry">Try again</string>
+    <string name="library_book_delete">Delete the downloads of the book</string>
+    <string name="library_downloads">Downloads</string>
+    <string name="library_network">Network for downloads</string>
+    <string name="library_network_note">Choose when to download each type of book</string>
+    <string name="library_delete_all">Delete all downloads</string>
+    <string name="library_delete_all_title">Delete all downloads?</string>
+    <plurals name="library_delete_all_body">
+        <item quantity="one">%1$d chapter leaves this device and frees %2$s. What is downloading stops. Your reading progress stays.</item>
+        <item quantity="other">%1$d chapters leave this device and free %2$s. What is downloading stops. Your reading progress stays.</item>
+    </plurals>
+    <string name="library_delete_book_title">Delete the downloads of %1$s?</string>
+    <plurals name="library_delete_book_body">
+        <item quantity="one">%1$d chapter leaves this device and frees %2$s. You can download it again later.</item>
+        <item quantity="other">%1$d chapters leave this device and free %2$s. You can download them again later.</item>
+    </plurals>
+    <string name="library_delete_confirm">Delete</string>
 </resources>

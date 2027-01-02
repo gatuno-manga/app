@@ -8,9 +8,13 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import androidx.annotation.StringRes
+import com.gatuno.app.MainActivity
 import com.gatuno.app.R
 import com.gatuno.core.ffi.QueueOutcome
 import com.gatuno.core.ffi.QueueSummary
+
+/** Asks [MainActivity] for the page of the downloads. */
+internal const val ACTION_OPEN_DOWNLOADS = "com.gatuno.app.OPEN_DOWNLOADS"
 
 internal const val DOWNLOADS_CHANNEL_ID = "downloads"
 internal const val DOWNLOADS_NOTIFICATION_ID = 0x4447
@@ -154,8 +158,23 @@ internal class DownloadsNotices(
                 .setSmallIcon(android.R.drawable.stat_sys_download)
                 .setContentTitle(context.getString(text.title))
                 .setOnlyAlertOnce(true)
+                .setContentIntent(openIntent())
         text.body(context)?.let(builder::setContentText)
         return builder
+    }
+
+    /** A tap shows the page of the downloads, in the app that is open when there is one (#986). */
+    private fun openIntent(): PendingIntent {
+        val open = Intent(context, MainActivity::class.java).setAction(ACTION_OPEN_DOWNLOADS)
+        open.addFlags(
+            Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+        )
+        return PendingIntent.getActivity(
+            context,
+            0,
+            open,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
     }
 
     private fun cancelIntent(): PendingIntent {

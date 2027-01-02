@@ -35,6 +35,7 @@ import com.gatuno.core.ffi.BookDetailsState
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.ReturnTarget
+import com.gatuno.designsystem.download.message
 import com.gatuno.testing.assertWhole
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -144,7 +145,7 @@ class ChapterDownloadScreenTest {
         val fixture = show(chapter(1).with(full))
         tap("Failed")
         rule.onNode(hasText("Chapter 1 - Part 1") and isHeading()).assertIsDisplayed()
-        rule.onNodeWithText(text(R.string.book_details_books_download_error_storage_full)).assertIsDisplayed()
+        rule.onNodeWithText(text(DesignR.string.downloads_error_storage_full)).assertIsDisplayed()
         assertEquals(emptyList<List<Any?>>(), fixture.asked())
 
         rule.onNodeWithText(retry).performClick()
@@ -265,15 +266,15 @@ class ChapterDownloadScreenTest {
             BookDetailsNotice.ListCutShort(200u, 1200u) to
                 text(DesignR.string.book_actions_download_cut_short, 200, 1200),
             BookDetailsNotice.ServerNeeded to text(DesignR.string.book_actions_download_offline),
-            BookDetailsNotice.Incomplete(1u) to text(R.string.book_details_books_download_action_failed),
-            BookDetailsNotice.Shared(ErrorCode.Transient()) to text(R.string.book_details_books_download_action_failed),
+            BookDetailsNotice.Incomplete(1u) to text(DesignR.string.downloads_action_failed),
+            BookDetailsNotice.Shared(ErrorCode.Transient()) to text(DesignR.string.downloads_action_failed),
         )
 
     @Test
     fun `what an action could not do is said once, and has no action`() {
         rule.mainClock.autoAdvance = false
         val fixture = show()
-        val failed = text(R.string.book_details_books_download_action_failed)
+        val failed = text(DesignR.string.downloads_action_failed)
         said.forEachIndexed { index, (notice, message) ->
             fixture.tell(notice)
             rule.mainClock.advanceTimeBy(1_000)

@@ -28,6 +28,7 @@ internal fun HomeBook.summary(section: String): BookSummary =
         kind = bookType?.kind(),
         cover = coverImage(),
         spot = CoverSpot(bookId, section),
+        reading = reading,
     )
 
 /** The book of a card in [section], as its quick actions need it. */

@@ -10,7 +10,8 @@ use crate::application::downloads::{Asking, Downloads, listed};
 use crate::application::intent::Intent;
 use crate::application::watch::Changes;
 use crate::domain::{
-    Change, CutShort, DownloadError, Listed, Owner, Record, Request, Selection, cut_short,
+    BookHolding, ByteCount, Change, CutShort, DownloadError, Listed, Owner, Record, Request,
+    Selection, cut_short,
 };
 
 /// What [`Downloads::apply_each`] did.
@@ -93,6 +94,45 @@ impl Downloads {
         let _writing = self.writing();
         let found = self.ports.records.of_book(book)?;
         Ok(found.into_iter().map(|record| record.chapter).collect())
+    }
+
+    /// [`Downloads::begin`] for what `owner` asks of every book at once: a pause or a delete of
+    /// everything also stops every whole book that is being listed.
+    #[must_use]
+    pub fn begin_all(&self, asked: Request) -> Intent {
+        self.intents.begin_all(asked)
+    }
+
+    /// The chapters of `owner` that `asked` does something to now, of `book` or of every book,
+    /// those of one book together: the work of a request on all of them goes through no chapter
+    /// it leaves as it is. A write under way is waited for, as in [`Downloads::recorded`].
+    ///
+    /// # Errors
+    /// [`DownloadError::Store`].
+    pub fn fitting(
+        &self,
+        target: (&Owner, Option<&BookId>),
+        asked: Request,
+    ) -> Result<Vec<ChapterId>, DownloadError> {
+        let _writing = self.writing();
+        Ok(self.ports.records.fitting(target, asked)?)
+    }
+
+    /// What `owner` has of each book with a download (#986), the book a chapter was queued for last
+    /// first. It is one query, and it reads the records as they are stored: until the files were
+    /// checked at start (#852), a chapter that lost one still counts as done.
+    ///
+    /// # Errors
+    /// [`DownloadError::Store`].
+    pub fn by_book(&self, owner: &Owner) -> Result<Vec<BookHolding>, DownloadError> {
+        Ok(self.ports.records.by_book(owner)?)
+    }
+
+    /// The free space where the downloads are, `None` when the system does not say. It reads the
+    /// disk.
+    #[must_use]
+    pub fn free_space(&self) -> Option<ByteCount> {
+        self.ports.files.free()
     }
 
     /// Every chapter of `book` the server lists, loaded on a screen or not, and whether it can be

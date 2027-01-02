@@ -3,6 +3,7 @@
 mod catalog;
 mod disk;
 mod encoding;
+mod holdings;
 mod ledger;
 mod listing;
 mod manifests;

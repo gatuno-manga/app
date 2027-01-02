@@ -7,6 +7,10 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
+import com.gatuno.core.ffi.Destination
+import com.gatuno.designsystem.components.ListIcons
+import com.gatuno.designsystem.components.molecules.AppListItem
+import com.gatuno.designsystem.components.molecules.ListItemText
 import com.gatuno.designsystem.components.templates.SubPage
 import com.gatuno.designsystem.components.templates.SubPageBar
 import com.gatuno.designsystem.components.templates.SubPageColumn
@@ -32,6 +36,15 @@ internal fun DownloadRulesPage(context: ScreenContext) {
         SubPageColumn {
             // In a pane the frame draws the heading.
             DownloadRulesForm(state, heading.takeIf { context.pane == PanePlacement.Page }, viewModel::choose)
+            AppListItem(
+                icon = ListIcons.Download,
+                text =
+                    ListItemText(
+                        title = stringResource(R.string.settings_settings_downloads_all),
+                        description = stringResource(R.string.settings_settings_downloads_all_description),
+                    ),
+                onClick = { context.navigator.open(Destination.Library) },
+            )
         }
     }
 }

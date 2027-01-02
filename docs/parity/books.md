@@ -27,7 +27,7 @@ The books feature is the Livros tab (searchable, filterable, sortable catalogue 
 - [ ] **BOOK-C21** Download failures map to messages for sign-in required, storage full, not found, timed out, server error and unknown. Source: `lib/features/books/presentation/views/book_downloads_flows.dart:26-29`
 - [ ] **BOOK-C22** The primary button names the chapter it opens: "Continue, chapter N". New (#955), decided 2027-01-02. Source: none in v0.4.1; website v1.12.0
 - [ ] **BOOK-C23** The book page says "N of M read" with a bar. New (#952, #955), decided 2027-01-02. Source: none in v0.4.1; website v1.12.0
-- [ ] **BOOK-C24** A card of a started book in the list says "Ch. N of M", in the three layouts. New (#952, #954), decided 2027-01-02. Source: none in v0.4.1; website v1.12.0
+- [ ] **BOOK-C24** A card of a started book in the list says "Ch. N of M" ("Ch. N" with no total, "Completed" when every chapter is read), with a bar on the cover, in the three layouts. New (#952, #954), decided 2027-01-02; "Completed" and the bar follow the frames of #953. Source: none in v0.4.1; website v1.12.0
 - [ ] **BOOK-C25** A chapter marked read on the website shows as read in the chapter list. New (#950): the api sends `read` with the list. Source: none in v0.4.1; api v2.7.0
 - [ ] **BOOK-C26** A cover has one file, the rendition of at most 600 px, in the lists and on the book page. New (#947): a list gives the 300 px file and the book page the original, so the way from a list to a book and back downloaded the cover three times. Source: none in v0.4.1; api v2.7.0
 
