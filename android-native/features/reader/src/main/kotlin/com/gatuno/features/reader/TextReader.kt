@@ -206,11 +206,11 @@ private fun KeepPlace(
     images: Images,
 ) {
     val density = LocalDensity.current
-    val events = drawing.session.events
-    val pages = drawing.session.pages
+    val (pages, events) = drawing.session
     val inputs by rememberUpdatedState(
         Inputs(
             look = drawing.look,
+            scrolled = events.onScrolled,
             start = start,
             gap = { index ->
                 val piece = view.map.pieces.getOrNull(index - TITLE_ITEMS)

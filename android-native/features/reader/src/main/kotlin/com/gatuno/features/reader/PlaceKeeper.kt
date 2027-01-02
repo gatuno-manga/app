@@ -57,7 +57,8 @@ internal enum class Moved {
 
 /**
  * What the keeper needs of the screen as it is now: the room above the text of the item of an
- * index, in pixels, whether that item is an image that is not there yet, and what takes a report.
+ * index, in pixels, whether that item is an image that is not there yet, what takes a report, and
+ * what is told at once that the user scrolls.
  */
 internal data class Inputs(
     /** What the items are drawn with. A change of it lays the text out again. */
@@ -67,6 +68,7 @@ internal data class Inputs(
     val gap: (Int) -> Int,
     val pending: (Int) -> Boolean,
     val report: (first: TextSpot, last: TextSpot, moved: Moved) -> Unit,
+    val scrolled: () -> Unit = {},
 )
 
 /** The list of one text and the place that is kept in it. */
@@ -177,6 +179,7 @@ internal class PlaceKeeper(
         place()
         scroll?.ticker?.cancel()
         scroll = null
+        inputs().scrolled()
         list.scrollToItem(0)
         view.anchor.value = Anchor(Hold.Start, TextSpot.TOP)
         screen.report(Moved.Scrolled)
@@ -190,6 +193,9 @@ internal class PlaceKeeper(
     private fun CoroutineScope.begin(): Scroll {
         // A scroll before the text was placed: where it began is where the chapter was put.
         place()
+        // Said at once and not with the first report: nothing is to move the chapter under the
+        // finger (#943).
+        inputs().scrolled()
         val from = previous?.position ?: position
         var reported = from
         val ticker =

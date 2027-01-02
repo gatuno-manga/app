@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use tokio::runtime::Handle;
 use tokio::sync::watch;
-use tokio::task::{AbortHandle, JoinSet};
+use tokio::task::{self, AbortHandle, JoinError, JoinSet};
 use tokio::time::Instant;
 
 use crate::application::progress::Progress;
@@ -36,6 +36,16 @@ impl Asks {
 
     pub(super) const fn open(&mut self) {
         self.opened = self.opened.wrapping_add(1);
+    }
+
+    /// How many sends were asked for.
+    pub(super) const fn sent(&self) -> u64 {
+        self.send
+    }
+
+    /// How many chapters were opened.
+    pub(super) const fn opened(&self) -> u64 {
+        self.opened
     }
 }
 
@@ -127,6 +137,9 @@ struct Triggers {
     seen: Asks,
     shown: Option<Shown>,
     runs: JoinSet<(Scope, Ended)>,
+    /// The task of the run of the schedule, to know its panic from that of an older one, and
+    /// how many sends were asked for when it started.
+    running: Option<(task::Id, u64)>,
 }
 
 /// What woke the task.
@@ -134,7 +147,7 @@ enum Wake {
     Asked,
     Signal,
     Due,
-    Ran(Option<(Scope, Ended)>),
+    Ran(Result<(task::Id, (Scope, Ended)), JoinError>),
     Gone,
 }
 
@@ -150,6 +163,7 @@ impl Triggers {
             seen: Asks::default(),
             shown: None,
             runs: JoinSet::new(),
+            running: None,
         }
     }
 }
@@ -179,7 +193,7 @@ async fn wait(
         changed = asks.changed() => changed.map_or(Wake::Gone, |()| Wake::Asked),
         changed = signals.changed() => changed.map_or(Wake::Gone, |()| Wake::Signal),
         () = sleep(due) => Wake::Due,
-        Some(ran) = triggers.runs.join_next() => Wake::Ran(ran.ok()),
+        Some(ran) = triggers.runs.join_next_with_id() => Wake::Ran(ran),
     }
 }
 
@@ -190,6 +204,7 @@ fn rescope(triggers: &mut Triggers) {
     triggers.scope = scope;
     if !same {
         triggers.schedule = Schedule::default();
+        triggers.running = None;
     }
 }
 
@@ -206,7 +221,7 @@ fn take(triggers: &mut Triggers, wake: Wake, (asks, conditions): (&Asks, Conditi
     saved.then(|| triggers.schedule.saved(now));
     let reached = triggers.schedule.reached(now, link);
     start_if(triggers, reached);
-    let shown = triggers.shown.replace(conditions.app);
+    let shown = shown_now(triggers, now, conditions.app);
     let hidden = shown == Some(Shown::Foreground) && conditions.app == Shown::Background;
     let send = (hidden || before.send != asks.send).then_some(Ask::Send);
     let opened = (before.opened != asks.opened).then_some(Ask::Opened);
@@ -214,12 +229,30 @@ fn take(triggers: &mut Triggers, wake: Wake, (asks, conditions): (&Asks, Conditi
         ask_for(triggers, now, ask);
     }
     woken(triggers, now, wake);
+    // With no run, none is coming for a reader that was left.
+    if !triggers.schedule.is_running() {
+        expire(triggers, triggers.seen.sent());
+    }
+}
+
+/// Forgets the readers that were left up to the ask `asked` of a send.
+fn expire(triggers: &Triggers, asked: u64) {
+    triggers.progress.volatile.openings.expire(asked);
+}
+
+/// Takes where the app is now; where it was before.
+fn shown_now(triggers: &mut Triggers, now: Duration, app: Shown) -> Option<Shown> {
+    triggers.schedule.shown(now, app);
+    triggers.shown.replace(app)
 }
 
 fn woken(triggers: &mut Triggers, now: Duration, wake: Wake) {
     match wake {
         Wake::Due => fire(triggers, now),
-        Wake::Ran(Some((scope, ended))) if scope == triggers.scope => finish(triggers, now, ended),
+        Wake::Ran(Ok((_, (scope, ended)))) if scope == triggers.scope => {
+            finish(triggers, now, ended);
+        }
+        Wake::Ran(Err(fault)) => panicked(triggers, now, &fault),
         _ => (),
     }
 }
@@ -236,7 +269,26 @@ fn fire(triggers: &mut Triggers, now: Duration) {
     start_if(triggers, start);
 }
 
+fn log_panic(fault: &JoinError) {
+    tracing::error!(%fault, "a sync run ended abnormally");
+}
+
+/// A run that panicked failed, or no other would ever start. That of an older session says
+/// nothing.
+fn panicked(triggers: &mut Triggers, now: Duration, fault: &JoinError) {
+    let current = triggers.running.map(|(task, _)| task);
+    if current == Some(fault.id()) {
+        log_panic(fault);
+        finish(triggers, now, Ended::Failed(None));
+    }
+}
+
 fn finish(triggers: &mut Triggers, now: Duration, ended: Ended) {
+    // A run was the one of the readers left before it started. After a failure the server is
+    // away for all of them: also a run that follows is not theirs.
+    let carried = triggers.running.map_or(0, |(_, asked)| asked);
+    let over = matches!(ended, Ended::Failed(_)).then(|| triggers.seen.sent());
+    expire(triggers, over.unwrap_or(carried));
     let waiting = || triggers.progress.waiting(&triggers.scope);
     let start = triggers.schedule.ended((now, ended), waiting);
     start_if(triggers, start);
@@ -246,8 +298,8 @@ fn start_if(triggers: &mut Triggers, start: Start) {
     if start == Start::Run {
         let scope = triggers.scope.clone();
         let server = Arc::clone(&triggers.server);
-        triggers
-            .runs
-            .spawn(run(triggers.progress.clone(), scope, server));
+        let run = run(triggers.progress.clone(), scope, server);
+        let task = triggers.runs.spawn(run).id();
+        triggers.running = Some((task, triggers.seen.sent()));
     }
 }

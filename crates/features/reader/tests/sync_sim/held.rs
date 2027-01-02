@@ -41,7 +41,7 @@ async fn on_the_way(late: u64) -> World {
     death.late.store(late, Ordering::SeqCst);
     world.devices[0].open(0, None);
     a_moment().await;
-    assert!(world.devices[0].death.waiting.load(Ordering::SeqCst));
+    assert_eq!(world.devices[0].death.waiting.load(Ordering::SeqCst), 1);
     world
 }
 

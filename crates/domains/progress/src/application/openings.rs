@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use gatuno_core::ChapterId;
 use tokio::sync::watch;
 
+use crate::application::triggers::Asks;
 use crate::domain::{Elsewhere, Scope};
 
 /// Whether a move of the reader was held back while it had something to see.
@@ -19,6 +20,17 @@ pub enum Held {
     Move,
     /// None was.
     Nothing,
+}
+
+/// Whether anybody is on the screen of an opening.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Presence {
+    /// The reader is read.
+    Reading,
+    /// It was left: it counts for the run this ask of a send starts, and no longer.
+    Left(u64),
+    /// That run is over, or there was none: it is not read from the server's position.
+    Gone,
 }
 
 /// A position to tell a reader, and its number among those of its opening.
@@ -46,6 +58,7 @@ struct Entry {
     told: u64,
     seen: u64,
     held: Held,
+    presence: Presence,
     sender: watch::Sender<Told>,
 }
 
@@ -56,7 +69,8 @@ impl Entry {
 
     /// The chapter, when the reader reads it from the server's position.
     fn if_known(&self) -> Option<ChapterId> {
-        let known = self.knowledge == Knowledge::Answered && !self.is_waiting();
+        let read = self.presence != Presence::Gone && self.knowledge == Knowledge::Answered;
+        let known = read && !self.is_waiting();
         known.then(|| self.chapter.clone())
     }
 
@@ -93,9 +107,11 @@ impl Entry {
         self.knowledge = known.unwrap_or(self.knowledge);
     }
 
-    /// Holds a move of `chapter` back, when this is a reader of it with something to see.
+    /// Holds a move of `chapter` back, when this is a reader of it with something to see. One
+    /// that was left holds nothing: the move is another reader's.
     fn hold(&mut self, chapter: &ChapterId) -> bool {
-        let holds = self.chapter == *chapter && self.is_waiting();
+        let read = self.presence == Presence::Reading && self.chapter == *chapter;
+        let holds = read && self.is_waiting();
         let held = holds.then_some(Held::Move);
         self.held = held.unwrap_or(self.held);
         holds
@@ -113,6 +129,13 @@ impl Entry {
         // With nothing left to see, it has what the server said.
         let seen_all = (number > 0).then_some(Knowledge::Answered);
         self.learn(seen_all.unwrap_or(Knowledge::Nothing));
+    }
+
+    /// Forgets a reader that was left for the asks up to `asked`, which were answered.
+    fn expire(&mut self, asked: u64) {
+        let over = matches!(self.presence, Presence::Left(ask) if ask <= asked);
+        let gone = over.then_some(Presence::Gone);
+        self.presence = gone.unwrap_or(self.presence);
     }
 
     fn tell(&mut self, position: Elsewhere) {
@@ -133,6 +156,19 @@ fn hear(entry: &mut Entry, news: &[(ChapterId, Elsewhere)]) {
     if let Some((_, position)) = latest.find(|(chapter, _)| *chapter == entry.chapter) {
         entry.tell(*position);
     }
+}
+
+fn set_presence(entries: &mut Entries, (number, presence): (u64, Presence)) {
+    let found = entries.open.iter_mut().find(|each| each.number == number);
+    if let Some(entry) = found {
+        entry.presence = presence;
+    }
+}
+
+/// Counts the send that a reader being left asks for, and marks it as the reader's.
+fn ask_as_left(asks: &mut Asks, (openings, number): (&Openings, u64)) {
+    asks.send();
+    openings.present(number, Presence::Left(asks.sent()));
 }
 
 /// The reader of the opening `number` has the position told as `position`.
@@ -161,7 +197,11 @@ impl Openings {
     }
 
     /// Registers a reader of `chapter`.
-    pub(super) fn open(self: &Arc<Self>, scope: Scope, chapter: ChapterId) -> Opening {
+    pub(super) fn open(
+        self: &Arc<Self>,
+        (scope, chapter): (Scope, ChapterId),
+        asks: &Arc<watch::Sender<Asks>>,
+    ) -> Opening {
         let (sender, receiver) = watch::channel(None);
         let mut entries = self.locked();
         entries.next = entries.next.saturating_add(1);
@@ -174,12 +214,14 @@ impl Openings {
             told: 0,
             seen: 0,
             held: Held::Nothing,
+            presence: Presence::Reading,
             sender,
         });
         drop(entries);
         Opening {
             openings: Arc::clone(self),
             receiver,
+            asks: Arc::clone(asks),
             number,
             delivered: 0,
         }
@@ -271,6 +313,18 @@ impl Openings {
         has_seen(&mut self.locked(), (opening, position))
     }
 
+    fn present(&self, opening: u64, presence: Presence) {
+        set_presence(&mut self.locked(), (opening, presence));
+    }
+
+    /// No run is left for the readers that were left up to the ask `asked`.
+    pub(super) fn expire(&self, asked: u64) {
+        self.locked()
+            .open
+            .iter_mut()
+            .for_each(|entry| entry.expire(asked));
+    }
+
     fn close(&self, opening: u64) {
         self.locked().open.retain(|entry| entry.number != opening);
     }
@@ -286,6 +340,7 @@ impl Openings {
 pub struct Opening {
     openings: Arc<Openings>,
     receiver: watch::Receiver<Told>,
+    asks: Arc<watch::Sender<Asks>>,
     number: u64,
     delivered: u64,
 }
@@ -305,6 +360,44 @@ impl Opening {
     /// sent. Says whether a move was held back meanwhile.
     pub fn seen(&mut self) -> Held {
         self.openings.seen(self.number, self.delivered)
+    }
+}
+
+impl Opening {
+    /// What says whether the reader is on the screen.
+    #[must_use]
+    pub fn attendance(&self) -> Attendance {
+        Attendance {
+            openings: Arc::clone(&self.openings),
+            asks: Arc::clone(&self.asks),
+            number: self.number,
+        }
+    }
+}
+
+/// Whether the reader of an [`Opening`] is on the screen. It can outlive the opening, and does
+/// nothing then.
+#[derive(Debug, Clone)]
+pub struct Attendance {
+    openings: Arc<Openings>,
+    asks: Arc<watch::Sender<Asks>>,
+    number: u64,
+}
+
+impl Attendance {
+    /// The reader was left for another screen: what waits is sent now, as by
+    /// [`Progress::send_now`](crate::Progress::send_now), and the reader counts as read from
+    /// the server's position for that run only. With no run to be made now, as while the server
+    /// does not answer, it counts for none: a position saved on another device later is not
+    /// written over by what this reader left.
+    pub fn left(&self) {
+        let reader = (&*self.openings, self.number);
+        self.asks.send_modify(|asks| ask_as_left(asks, reader));
+    }
+
+    /// The user is on it again.
+    pub fn back(&self) {
+        self.openings.present(self.number, Presence::Reading);
     }
 }
 

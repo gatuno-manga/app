@@ -59,6 +59,11 @@ open class FakeReaderScreen(
         finishing?.await()
     }
 
+    /** What `currentPage` answers; `null` is the page the chapter of the state is shown at. */
+    var objectPage: UInt? = null
+
+    override fun currentPage(): UInt = objectPage ?: (script.state as? ReaderState.Loaded)?.chapter?.startPage ?: 0u
+
     override fun pageVisible(page: UInt) = script.command<Unit>("pageVisible", page)
 
     override fun scrolled() = script.command<Unit>("scrolled")

@@ -4,7 +4,6 @@
 use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use gatuno_content::Content;
@@ -24,9 +23,9 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use super::common::chapter;
-use super::model::Server;
+use super::model::{CHAPTERS, Server};
 use super::ports::{Death, ports};
-use super::server::{Api, Line, Position, Reading, User, locked};
+use super::server::{Api, Away, Line, Position, Reading, User, locked};
 
 /// The key of a user of the test: 0 is the guest.
 #[must_use]
@@ -121,9 +120,11 @@ pub enum Seen {
     Moved,
 }
 
-/// The open chapter.
+/// An open chapter.
 #[derive(Debug)]
 pub struct Open {
+    /// Which opening it is.
+    pub opening: u64,
     /// The screen.
     pub screen: Screen,
     /// The chapter.
@@ -183,8 +184,10 @@ pub struct Device {
     pub generation: u64,
     /// Who is signed in, 0 for the guest.
     pub user: usize,
-    /// The open chapter.
+    /// The chapter on the screen.
     pub open: Option<Open>,
+    /// The readers left for another chapter, the last one last: Back returns to them.
+    pub under: Vec<Open>,
     /// The last chapter and page shown, for a screen restored after a death.
     pub left_at: Option<(u32, u32)>,
     /// The death of the process as its reader is told.
@@ -212,7 +215,7 @@ impl Device {
         let line = Arc::new(Line {
             device: number,
             faults: Mutex::new(VecDeque::new()),
-            reading: Mutex::new(None),
+            reading: Mutex::default(),
             died: Mutex::new(false),
             switch: Arc::new(Switch::new(scope(0, &key(1)))),
             database: Arc::new(in_memory_store(&sets).expect("store")),
@@ -223,6 +226,7 @@ impl Device {
             generation: 0,
             user: 1,
             open: None,
+            under: Vec::new(),
             left_at: None,
             death: Arc::default(),
             openings: 0,
@@ -244,13 +248,64 @@ impl Device {
         self.syncing = Some(syncing);
     }
 
-    /// Closes the open chapter.
-    pub fn close(&mut self) {
+    /// Closes the chapter on the screen.
+    fn finish_top(&mut self) {
         if let Some(open) = self.open.take() {
             self.left_at = Some((open.chapter, open.screen.current_page()));
             open.screen.close();
+            locked(&self.line.reading).retain(|each| each.opening != open.opening);
         }
-        *locked(&self.line.reading) = None;
+    }
+
+    /// Back: closes the chapter on the screen and shows the one left under it.
+    pub fn close(&mut self) {
+        self.finish_top();
+        self.open = self.under.pop();
+    }
+
+    /// Closes every open chapter.
+    pub fn close_all(&mut self) {
+        while self.open.is_some() {
+            self.close();
+        }
+    }
+
+    /// Next or Previous: leaves the chapter on the screen, which stays under the one opened.
+    pub fn leave(&mut self, number: u32) {
+        let Some(open) = self.open.take() else {
+            return;
+        };
+        open.screen.leave();
+        self.gone_from(&open);
+        // A neighbour is another chapter.
+        let next = if number == open.chapter {
+            number.saturating_add(1) % CHAPTERS
+        } else {
+            number
+        };
+        self.under.push(open);
+        if self.under.len() > 3 {
+            let oldest = self.under.remove(0);
+            locked(&self.line.reading).retain(|each| each.opening != oldest.opening);
+            oldest.screen.close();
+        }
+        self.start_reading(next, None);
+    }
+
+    /// The model's note that `open` was left.
+    fn gone_from(&self, open: &Open) {
+        let link = self.line.switch.values.borrow().conditions.server;
+        let away = match link {
+            Link::Reachable => Away::Leaving,
+            Link::Unreachable => Away::Gone,
+        };
+        for each in locked(&self.line.reading).iter_mut() {
+            if each.opening == open.opening {
+                each.user = User::Moved;
+                each.away = away;
+            }
+        }
+        locked(&open.seen).push(Seen::Moved);
     }
 
     /// Another user signs in, or the guest. A guest who signs in keeps the chapter open; a
@@ -261,7 +316,7 @@ impl Device {
             return;
         }
         if self.user != 0 {
-            self.close();
+            self.close_all();
             self.left_at = None;
         }
         self.generation = self.generation.saturating_add(1);
@@ -275,23 +330,28 @@ impl Device {
         if let Some(open) = self.open.take() {
             self.left_at = Some((open.chapter, open.screen.current_page()));
         }
-        *locked(&self.line.reading) = None;
+        self.under.clear();
+        locked(&self.line.reading).clear();
         *locked(&self.line.died) = false;
         self.death = Arc::default();
         self.progress = object(&self.line);
         self.start();
     }
 
-    /// Opens `number`, at `page` when the screen kept one.
+    /// Opens `number`, at `page` when the screen kept one, in place of what is on the screen.
     pub fn open(&mut self, number: u32, page: Option<u32>) {
-        self.close();
+        self.finish_top();
+        self.start_reading(number, page);
+    }
+
+    fn start_reading(&mut self, number: u32, page: Option<u32>) {
         self.openings = self.openings.saturating_add(1);
-        self.death.waiting.store(false, Ordering::SeqCst);
-        *locked(&self.line.reading) = Some(Reading {
+        locked(&self.line.reading).push(Reading {
             opening: self.openings,
             chapter: number,
             user: User::Still,
             position: Position::Local,
+            away: Away::Here,
         });
         let start = Start {
             chapter: chapter(number),
@@ -302,6 +362,7 @@ impl Device {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let watcher = tokio::spawn(watching(screen.watch(), Arc::clone(&seen)));
         self.open = Some(Open {
+            opening: self.openings,
             screen,
             chapter: number,
             user: self.user,
@@ -311,13 +372,17 @@ impl Device {
         });
     }
 
-    /// The user did something with the open chapter.
+    /// The user did something with the chapter on the screen: they are on it.
     pub fn moved(&self) {
-        if let Some(open) = &self.open {
-            locked(&open.seen).push(Seen::Moved);
-        }
-        if let Some(reading) = locked(&self.line.reading).as_mut() {
-            reading.user = User::Moved;
+        let Some(open) = &self.open else {
+            return;
+        };
+        locked(&open.seen).push(Seen::Moved);
+        for each in locked(&self.line.reading).iter_mut() {
+            if each.opening == open.opening {
+                each.user = User::Moved;
+                each.away = Away::Here;
+            }
         }
     }
 

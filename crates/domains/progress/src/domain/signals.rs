@@ -14,9 +14,10 @@ pub enum Server {
 }
 
 /// Whether the app is on the screen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Shown {
     /// It is.
+    #[default]
     Foreground,
     /// It is not.
     Background,

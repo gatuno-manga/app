@@ -66,7 +66,8 @@ pub mod domain;
 
 pub use adapters::{AppSignals, HttpSync, SessionScopes, StoredProgress};
 pub use application::{
-    Cancelled, Changes, Held, Opening, Operation, Operations, Progress, Registration, Syncing,
+    Attendance, Cancelled, Changes, Held, Opening, Operation, Operations, Progress, Registration,
+    Syncing,
 };
 pub use domain::{
     Again, Answered, Applied, Ask, BatchAnswer, BookPosition, ChapterProgress, ChapterRef,

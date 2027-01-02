@@ -115,6 +115,55 @@ class TextReaderPlaceTest {
         assertTrue(harness.screen.reports.size > 2)
     }
 
+    /** A finger that drags the text up and stays down, one frame in. */
+    private fun startDrag() {
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag(TEXT_TAG).performTouchInput {
+            down(center)
+            moveBy(Offset(0f, -100f))
+        }
+        rule.mainClock.advanceTimeByFrame()
+        rule.waitForIdle()
+    }
+
+    private fun endDrag() {
+        rule.mainClock.autoAdvance = true
+        rule.onNodeWithTag(TEXT_TAG).performTouchInput {
+            moveBy(Offset(0f, -100f))
+            up()
+        }
+        rule.waitForIdle()
+    }
+
+    /** A position of another device must not take the text from under the finger (#943). */
+    @Test
+    fun a_scroll_is_told_as_it_starts_and_a_move_during_it_keeps_the_place_of_the_finger() {
+        val blocks = paragraphs(40)
+        val harness = harness(blocks)
+        harness.show()
+
+        startDrag()
+        // Before the first report of the scroll, which comes after 200 ms.
+        assertEquals(1, harness.screen.reports.size)
+        assertEquals(
+            1,
+            harness.screen.script.commands
+                .count { it.name == "scrolled" },
+        )
+
+        // A state made before the object heard of it.
+        val moved = textChapter(blocks, place(20)).copy(startPage = 5u)
+        rule.runOnUiThread { harness.screen.script.state = ReaderState.Loaded(moved) }
+        endDrag()
+
+        rule.onNodeWithText("Paragraph 20.", substring = true).assertDoesNotExist()
+        assertTrue(
+            harness.screen.reports
+                .last()
+                .first.block < 20u,
+        )
+    }
+
     @Test
     fun a_chapter_opens_at_the_place_of_the_state() {
         val harness = harness(start = place(20))

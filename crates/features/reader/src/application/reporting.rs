@@ -109,6 +109,15 @@ enum Arrival {
     Arrived,
 }
 
+/// A move of the object the screen of a text chapter did not arrive at yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Jump {
+    /// The chapter was not moved.
+    Not,
+    /// It was, from where this place was at the top; none while the screen reported nothing.
+    From(Option<Place>),
+}
+
 /// Whether the user moved in the chapter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum User {
@@ -181,6 +190,7 @@ struct Queue {
     /// The page the chapter was opened at.
     opened_at: u32,
     arrival: Arrival,
+    jump: Jump,
     /// Whether the user did something with the chapter: nothing moves it from then on.
     user: User,
     ending: Ending,
@@ -222,6 +232,7 @@ impl Queue {
             place: work.reached.page,
             opened_at: work.reached.page,
             arrival: Arrival::Underway,
+            jump: Jump::Not,
             user: User::Still,
             ending: Ending::Not,
             last: None,
@@ -432,7 +443,7 @@ fn arrival_after_a_jump(text: Option<&TextPosition>) -> Arrival {
 const fn move_to(queue: &mut Queue, page: u32, arrival: Arrival) {
     queue.place = page;
     queue.opened_at = page;
-    queue.top = None;
+    queue.jump = Jump::From(queue.top.take());
     queue.told = TextReach::Partly;
     queue.arrival = arrival;
 }
@@ -481,8 +492,8 @@ fn take_in(inner: &Arc<Inner>, seen: Option<(Place, Seen)>) {
 
 /// The screen of a text chapter shows `seen` below `top`; see the module.
 fn glance(inner: &Inner, queue: &mut Queue, (top, seen): (Place, Seen)) -> Option<Work> {
-    if queue.arrival == Arrival::Underway && seen.page.saturating_add(1) < queue.opened_at {
-        return None;
+    if queue.arrival == Arrival::Underway {
+        on_the_way(queue, top, seen.page)?;
     }
     inner.current.store(seen.page, Ordering::Release);
     let before = queue.top.replace(top);
@@ -494,6 +505,32 @@ fn glance(inner: &Inner, queue: &mut Queue, (top, seen): (Place, Seen)) -> Optio
         read_on(queue, seen, scroll)
     };
     told(queue, job, seen).and_then(|job| begin_with(queue, job))
+}
+
+/// A report while the screen is not known to be where the chapter opens: `None` when it is the
+/// screen on its way there. After a move of the object, what the user does wins: a scroll that
+/// was running kept the screen from going, and they read on where they are. It is theirs when
+/// they are known to have scrolled, or when it is from before the new place and its top is
+/// another one than it was.
+fn on_the_way(queue: &mut Queue, top: Place, page: u32) -> Option<()> {
+    if queue.user == User::Moved && queue.jump != Jump::Not {
+        queue.arrival = Arrival::Arrived;
+        return Some(());
+    }
+    if page.saturating_add(1) >= queue.opened_at {
+        return Some(());
+    }
+    let Jump::From(before) = queue.jump else {
+        return None;
+    };
+    if before.is_none_or(|before| before == top) {
+        // The first place reported is where the screen still is.
+        queue.jump = Jump::From(Some(top));
+        return None;
+    }
+    queue.user = User::Moved;
+    queue.arrival = Arrival::Arrived;
+    Some(())
 }
 
 /// The first screen of a text chapter: only a text that is all on it was read.

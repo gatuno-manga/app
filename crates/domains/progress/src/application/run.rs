@@ -67,6 +67,7 @@ impl Operation {
 /// [`Operation::sync`].
 async fn whole_run(operation: &Operation, server: &dyn SyncServer) -> Result<(), SyncError> {
     operation.live()?;
+    let opened = operation.progress().openings_asked();
     let guest = operation.scope().user().is_guest();
     let turn = operation.run(operation.progress().volatile.turn.lock());
     let _turn = turn.await.map_err(|_| WriteError::Cancelled)?;
@@ -75,7 +76,13 @@ async fn whole_run(operation: &Operation, server: &dyn SyncServer) -> Result<(),
         return Ok(());
     };
     send_rows(run).await?;
-    send_marks(operation, server).await
+    send_marks(operation, server, opened).await
+}
+
+/// Whether a chapter was opened since `opened` were: the run that brings its position goes
+/// before the marks that are left, which the run after it sends.
+fn opening_waits(operation: &Operation, opened: u64) -> bool {
+    operation.progress().openings_asked() != opened
 }
 
 /// [`Operation::pull`].
@@ -385,10 +392,11 @@ fn put_off(
 async fn send_each(
     operation: &Operation,
     server: &dyn SyncServer,
-    marks: &[ReadMark],
+    (marks, opened): (&[ReadMark], u64),
 ) -> Result<(), SyncError> {
     let mut failure = Ok(());
-    for mark in marks.iter().take(SINGLES_PER_RUN) {
+    let first = marks.iter().take(SINGLES_PER_RUN);
+    for mark in first.take_while(|_| !opening_waits(operation, opened)) {
         let sent = send_one(operation, server, mark).await;
         let kept = put_off(operation, std::slice::from_ref(mark), sent)?;
         failure = failure.and(kept);
@@ -401,26 +409,30 @@ async fn send_each(
 async fn next_marks<'marks>(
     operation: &Operation,
     server: &dyn SyncServer,
-    left: &'marks [ReadMark],
+    (left, opened): (&'marks [ReadMark], u64),
 ) -> Result<(&'marks [ReadMark], Result<(), SyncError>), SyncError> {
     let (chunk, rest) = left.split_at(left.len().min(MARKS_PER_BATCH));
     let sent = send_batch(operation, server, chunk).await;
     if sent == Ok(false) {
-        let each = send_each(operation, server, left).await;
+        let each = send_each(operation, server, (left, opened)).await;
         return Ok((&[], each));
     }
     let kept = put_off(operation, chunk, sent.map(drop))?;
     Ok((rest, kept))
 }
 
-async fn send_marks(operation: &Operation, server: &dyn SyncServer) -> Result<(), SyncError> {
+async fn send_marks(
+    operation: &Operation,
+    server: &dyn SyncServer,
+    opened: u64,
+) -> Result<(), SyncError> {
     let user = operation.scope().user();
     let mut marks = operation.progress().store.marks_to_send(user)?;
     operation.progress().volatile.failed_last(user, &mut marks);
     let mut failure = Ok(());
     let mut left = marks.as_slice();
-    while !left.is_empty() {
-        let (rest, sent) = next_marks(operation, server, left).await?;
+    while !left.is_empty() && !opening_waits(operation, opened) {
+        let (rest, sent) = next_marks(operation, server, (left, opened)).await?;
         failure = failure.and(sent);
         left = rest;
     }

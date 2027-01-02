@@ -105,6 +105,11 @@ impl Progress {
         }
     }
 
+    /// How many chapters were opened so far.
+    pub(super) fn openings_asked(&self) -> u64 {
+        self.asks.borrow().opened()
+    }
+
     fn stored<T>(&self, written: Result<T, WriteError>) -> Result<T, WriteError> {
         written.inspect(|_| self.wrote())
     }
@@ -155,7 +160,8 @@ impl Progress {
     /// The opening of a guest who signs in meanwhile is the new user's.
     #[must_use]
     pub fn follow(&self, scope: &Scope, chapter: &ChapterId) -> Opening {
-        self.volatile.openings.open(scope.clone(), chapter.clone())
+        let opening = (scope.clone(), chapter.clone());
+        self.volatile.openings.open(opening, &self.asks)
     }
 
     /// Saves the page the reader moved to, for a guest and a signed-in user alike: the newest

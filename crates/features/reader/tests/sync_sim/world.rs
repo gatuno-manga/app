@@ -70,7 +70,7 @@ async fn read(world: &mut World, step: &Step) {
         Step::Move(device, page) => moves(world, *device, *page).await,
         Step::Scroll(device) => scroll(world, *device),
         Step::Finish(device) => finish(world, *device).await,
-        Step::Leave(device) => leave(world, *device),
+        Step::Leave(device, number) => leave(world, *device, *number).await,
         Step::Close(device) => world.devices[*device].close(),
         Step::Mark(device, number) => mark(world, *device, *number),
         Step::Bulk(device) => bulk(world, *device),
@@ -81,7 +81,7 @@ async fn read(world: &mut World, step: &Step) {
 /// What happens to the user.
 async fn happen(world: &mut World, step: &Step) {
     match step {
-        Step::Wait(seconds) => sleep(Duration::from_secs(*seconds)).await,
+        Step::Wait(seconds) => idle(world, *seconds).await,
         Step::Faults(device, faults) => {
             locked(&world.devices[*device].line.faults).extend(faults);
         }
@@ -102,6 +102,16 @@ async fn happen(world: &mut World, step: &Step) {
     }
 }
 
+async fn idle(world: &World, seconds: u64) {
+    sleep(Duration::from_secs(seconds)).await;
+    // Longer than any run: what was left and not sent by now has no run to come.
+    if seconds > 30 {
+        for device in &world.devices {
+            device.line.forget_left();
+        }
+    }
+}
+
 /// Does one operation, then checks what has to hold after each.
 pub async fn apply(world: &mut World, step: &Step) {
     // A session that a request of the last step ended is a guest's before anything is done.
@@ -113,7 +123,7 @@ pub async fn apply(world: &mut World, step: &Step) {
         | Step::Move(..)
         | Step::Scroll(_)
         | Step::Finish(_)
-        | Step::Leave(_)
+        | Step::Leave(..)
         | Step::Close(_)
         | Step::Mark(..)
         | Step::Bulk(_)
@@ -134,6 +144,9 @@ fn shown(world: &World, device: usize, app: Shown) {
 fn reach(world: &World, device: usize, server: Link) {
     let values = &world.devices[device].line.switch.values;
     values.send_modify(|values| values.conditions.server = server);
+    if server == Link::Unreachable {
+        world.devices[device].line.forget_left();
+    }
 }
 
 /// The processes that died start again, and a session that ended is a guest's.
@@ -211,23 +224,33 @@ async fn sign(world: &mut World, device: usize, user: usize) {
     }
 }
 
-/// Opens a chapter, and does what the shell does once it is shown: reports the opening page.
-async fn open(world: &mut World, device: usize, (number, page): (u32, Option<u32>)) {
-    let held = &mut world.devices[device];
-    let user = held.user;
-    let had = held.own(user, chapter_of(number).as_str()).is_some()
-        || held.own(0, chapter_of(number).as_str()).is_some();
-    // The first opening of a chapter saves its first page, a page the user chose by opening.
-    // A session that ends under the opening makes that page a guest's.
+/// The first opening of a chapter saves its first page, a page the user chose by opening. A
+/// session that ends under the opening makes that page a guest's.
+fn chose_first(world: &World, (_, user): (usize, usize), (number, page): (u32, Option<u32>)) {
     let first = page.unwrap_or(0);
     world.server().chosen.insert((user, number, first));
     world.server().chosen.insert((0, number, first));
+}
+
+/// Opens a chapter, and does what the shell does once it is shown.
+async fn open(world: &mut World, device: usize, (number, page): (u32, Option<u32>)) {
+    let user = world.devices[device].user;
+    chose_first(world, (device, user), (number, page));
     world.devices[device].open(number, page);
-    settled().await;
+    shown_once(world, device).await;
+}
+
+/// The shell reports the opening page of the chapter that was just opened.
+async fn shown_once(world: &World, device: usize) {
     let held = &world.devices[device];
     let Some(open) = &held.open else {
         return;
     };
+    let (number, user) = (open.chapter, held.user);
+    // Read before the opening's save can run: the store is asked right after the spawn.
+    let had = held.own(user, chapter_of(number).as_str()).is_some()
+        || held.own(0, chapter_of(number).as_str()).is_some();
+    settled().await;
     open.screen.flush().await;
     open.screen.page_visible(open.screen.current_page());
     let row = held.own(user, chapter_of(number).as_str());
@@ -287,7 +310,7 @@ fn kept(world: &mut World, device: usize, (number, opener, page): (u32, usize, u
     let sent = server.pushed.contains(&(device, user, number, page));
     // Nothing is kept by a process that died as its reader was told.
     let dead = held.death.died.load(Ordering::SeqCst);
-    if !sent && held.death.waiting.load(Ordering::SeqCst) {
+    if !sent && held.death.waiting.load(Ordering::SeqCst) > 0 {
         // Held: the reader saves where it is once it has seen what is on its way.
         server.unsent.remove(&(device, user, number));
         drop(server);
@@ -308,12 +331,17 @@ fn scroll(world: &World, device: usize) {
     }
 }
 
-fn leave(world: &World, device: usize) {
-    let held = &world.devices[device];
-    if let Some(open) = &held.open {
-        held.moved();
-        open.screen.leave();
+/// Next or Previous, and the opening page of the chapter that follows.
+async fn leave(world: &mut World, device: usize, number: u32) {
+    let user = world.devices[device].user;
+    if world.devices[device].open.is_none() {
+        return;
     }
+    chose_first(world, (device, user), (number, None));
+    let next = number.saturating_add(1) % CHAPTERS;
+    chose_first(world, (device, user), (next, None));
+    world.devices[device].leave(number);
+    shown_once(world, device).await;
 }
 
 async fn finish(world: &mut World, device: usize) {
@@ -393,10 +421,9 @@ fn jumps(world: &World, (number, open): (usize, &Open)) -> Vec<String> {
 fn check_jumps(world: &World) {
     let mut found = Vec::new();
     for (number, device) in world.devices.iter().enumerate() {
-        let Some(open) = &device.open else {
-            continue;
-        };
-        found.extend(jumps(world, (number, open)));
+        for open in device.open.iter().chain(&device.under) {
+            found.extend(jumps(world, (number, open)));
+        }
     }
     world.server().violations.extend(found);
 }
@@ -432,7 +459,7 @@ fn check_loss(world: &World, step: &Step) {
 fn check_owed(world: &mut World) {
     for number in 0..world.devices.len() {
         let device = &world.devices[number];
-        let waits = device.death.waiting.load(Ordering::SeqCst);
+        let waits = device.death.waiting.load(Ordering::SeqCst) > 0;
         if let Some(owed) = device.owed.filter(|_| !waits) {
             pay(world, number, owed);
             world.devices[number].owed = None;
@@ -448,7 +475,7 @@ fn owing(device: &Device, owed: Owed) -> Option<&Open> {
     device
         .open
         .as_ref()
-        .filter(|open| same && open.user == owed.user)
+        .filter(|open| same && open.user == owed.user && open.opening == owed.opening)
 }
 
 fn pay(world: &World, number: usize, owed: Owed) {
@@ -498,7 +525,7 @@ async fn calm(world: &mut World) {
         server.refusals.clear();
     }
     for number in 0..world.devices.len() {
-        world.devices[number].close();
+        world.devices[number].close_all();
         locked(&world.devices[number].line.faults).clear();
     }
     // What still runs or waits for its delay ends.

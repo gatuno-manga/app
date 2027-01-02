@@ -128,7 +128,8 @@ class ReaderViewModel(
                 .collect { chapter ->
                     if (!departing) savePage(chapter.startPage.toLong())
                     if (!told && chapter.contentType == ReaderContentType.IMAGE) {
-                        screen.command { it.screen.pageVisible(chapter.startPage) }
+                        // The object's page now: it may have moved since this state was made.
+                        screen.command { it.screen.pageVisible(it.screen.currentPage()) }
                     }
                     told = true
                 }
@@ -136,7 +137,7 @@ class ReaderViewModel(
     }
 
     /**
-     * The user scrolled or zoomed the pages: a position of another device moves the chapter no
+     * The user scrolled or zoomed the chapter: a position of another device moves the chapter no
      * more, also when the page on screen is still the same.
      */
     val scrolled: () -> Unit = {

@@ -11,6 +11,7 @@
 )]
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -48,7 +49,23 @@ pub enum Answer {
     Throttled(u64),
     /// It answers once the sender is used or dropped.
     Held(oneshot::Receiver<()>),
+    /// It fails once the sender is used or dropped.
+    Lost(oneshot::Receiver<()>),
+    /// It refuses every row.
+    Refuses,
+    /// The run panics.
+    Panics,
 }
+
+/// Whether the server refused the rows of a request that it answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Rows {
+    Taken,
+    Refused,
+}
+
+/// What the request of one mark carries in [`Request::pages`].
+pub const MARK: u32 = u32::MAX;
 
 /// One request of a run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,6 +84,8 @@ pub struct Counting {
     began: Instant,
     answers: Mutex<VecDeque<Answer>>,
     requests: Mutex<Vec<Request>>,
+    /// Set for a server with no batch route: each mark is a request, with [`MARK`] as its page.
+    pub no_batch: AtomicBool,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -97,7 +116,7 @@ fn nothing() -> PullAnswer {
 }
 
 impl Counting {
-    async fn request(&self, scope: &Scope, pages: Vec<u32>) -> Result<(), SyncError> {
+    async fn request(&self, scope: &Scope, pages: Vec<u32>) -> Result<Rows, SyncError> {
         let second = self.began.elapsed().as_secs();
         let user = scope.clone();
         locked(&self.requests).push(Request {
@@ -107,13 +126,19 @@ impl Counting {
         });
         let answer = locked(&self.answers).pop_front().unwrap_or(Answer::Fine);
         match answer {
-            Answer::Fine => Ok(()),
+            Answer::Fine => Ok(Rows::Taken),
             Answer::Fails(code) => Err(SyncError::Request(code)),
             Answer::Throttled(wait) => Err(SyncError::Throttled(Some(Duration::from_secs(wait)))),
             Answer::Held(released) => {
                 released.await.ok();
-                Ok(())
+                Ok(Rows::Taken)
             }
+            Answer::Lost(released) => {
+                released.await.ok();
+                Err(SyncError::Request(ErrorCode::ServerError))
+            }
+            Answer::Refuses => Ok(Rows::Refused),
+            Answer::Panics => panic!("the run of a test panics"),
         }
     }
 }
@@ -137,9 +162,13 @@ impl SyncServer for Counting {
     ) -> SyncFuture<'call, PushAnswer> {
         Box::pin(async move {
             let pages = rows.iter().map(|row| row.page).collect();
-            self.request(scope, pages).await?;
+            let taken = self.request(scope, pages).await?;
+            let outcome = |row| match taken {
+                Rows::Taken => accepted(row),
+                Rows::Refused => Outcome::Refused,
+            };
             Ok(PushAnswer {
-                outcomes: rows.iter().map(accepted).collect(),
+                outcomes: rows.iter().map(outcome).collect(),
                 pulled: nothing(),
             })
         })
@@ -154,15 +183,23 @@ impl SyncServer for Counting {
             .iter()
             .map(|each| (each.clone(), MarkOutcome::Sent))
             .collect();
-        Box::pin(std::future::ready(Ok(BatchAnswer::Each(sent))))
+        let answer = if self.no_batch.load(Ordering::SeqCst) {
+            BatchAnswer::NoRoute
+        } else {
+            BatchAnswer::Each(sent)
+        };
+        Box::pin(std::future::ready(Ok(answer)))
     }
 
     fn mark_one<'call>(
         &'call self,
-        _: &'call Scope,
+        scope: &'call Scope,
         _: &'call ChapterId,
     ) -> SyncFuture<'call, MarkOutcome> {
-        Box::pin(std::future::ready(Ok(MarkOutcome::Sent)))
+        Box::pin(async move {
+            self.request(scope, vec![MARK]).await?;
+            Ok(MarkOutcome::Sent)
+        })
     }
 }
 
@@ -246,6 +283,7 @@ impl App {
                 began: Instant::now(),
                 answers: Mutex::default(),
                 requests: Mutex::default(),
+                no_batch: AtomicBool::new(false),
             }),
             session,
             address,

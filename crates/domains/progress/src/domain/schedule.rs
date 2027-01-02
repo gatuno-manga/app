@@ -3,6 +3,8 @@
 
 use std::time::Duration;
 
+use crate::domain::Shown;
+
 /// A run starts this long after the last save; each new save starts it again.
 pub const SAVE_PAUSE: Duration = Duration::from_secs(10);
 
@@ -93,6 +95,8 @@ impl Pause {
 #[derive(Debug, Default)]
 pub struct Schedule {
     link: Link,
+    /// A failed run is not tried again while the app is not on the screen.
+    app: Shown,
     active: Active,
     /// What was asked for while a run was active, for one that follows it.
     next: Option<Ask>,
@@ -128,12 +132,28 @@ impl Schedule {
         reached(self, now, link)
     }
 
+    /// Whether the app is on the screen, said at every change. A failed run is not tried again
+    /// while it is not; the return to it begins the delays again, and tries at once.
+    pub fn shown(&mut self, now: Duration, app: Shown) {
+        shown(self, now, app);
+    }
+
+    /// Whether a run is active.
+    #[must_use]
+    pub fn is_running(&self) -> bool {
+        self.active == Active::Run
+    }
+
+    fn retry_due(&self) -> Option<Duration> {
+        self.retry.filter(|_| self.app == Shown::Foreground)
+    }
+
     /// When [`Schedule::fire`] is due; none while nothing waits for a time.
     #[must_use]
     pub fn due(&self) -> Option<Duration> {
         let waits = self.link == Link::Ready && self.active == Active::Nothing;
         let pause = self.pause.map(Pause::due);
-        let next = pause.into_iter().chain(self.retry).min();
+        let next = pause.into_iter().chain(self.retry_due()).min();
         let next = next.filter(|_| waits)?;
         Some(self.held.map_or(next, |held| next.max(held)))
     }
@@ -153,9 +173,17 @@ impl Schedule {
         let next = self.next.take();
         match ended {
             Ended::Done => done(self, (now, next), waiting),
-            Ended::Failed(wait) => failed(self, now, wait),
+            Ended::Failed(wait) => failed(self, (now, next), wait),
             Ended::Dropped => Start::Wait,
         }
+    }
+}
+
+fn shown(schedule: &mut Schedule, now: Duration, app: Shown) {
+    let was = std::mem::replace(&mut schedule.app, app);
+    if was == Shown::Background && app == Shown::Foreground {
+        schedule.failures = 0;
+        schedule.retry = schedule.retry.map(|_| now);
     }
 }
 
@@ -210,7 +238,7 @@ fn fired(schedule: &mut Schedule, now: Duration, waiting: impl FnOnce() -> Waiti
     if schedule.due().is_none_or(|due| now < due) {
         return Start::Wait;
     }
-    let retried = schedule.retry.is_some_and(|due| due <= now);
+    let retried = schedule.retry_due().is_some_and(|due| due <= now);
     if retried || waiting() == Waiting::Something {
         return start(schedule);
     }
@@ -230,10 +258,21 @@ fn done(
     next.map_or(Start::Wait, |ask| asked(schedule, (now, ask), waiting))
 }
 
-fn failed(schedule: &mut Schedule, now: Duration, wait: Option<Duration>) -> Start {
+fn failed(
+    schedule: &mut Schedule,
+    (now, next): (Duration, Option<Ask>),
+    wait: Option<Duration>,
+) -> Start {
     schedule.failures = schedule.failures.saturating_add(1);
     let delay = backoff(schedule.failures).max(wait.unwrap_or_default());
     schedule.retry = Some(now.saturating_add(delay));
     schedule.held = wait.map(|wait| now.saturating_add(wait));
-    Start::Wait
+    // A chapter opened meanwhile still asks for its position: its run does not wait for the
+    // retry, only for the wait of a 429.
+    let opened = next == Some(Ask::Opened) && wait.is_none();
+    if opened && schedule.link == Link::Ready {
+        start(schedule)
+    } else {
+        Start::Wait
+    }
 }

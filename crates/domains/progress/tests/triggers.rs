@@ -9,6 +9,7 @@
 pub mod common;
 pub mod triggers_support;
 
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use gatuno_core::ErrorCode;
@@ -17,7 +18,7 @@ use gatuno_http::Reachability;
 use gatuno_progress::{RETRY_FIRST, RETRY_LIMIT, SAVE_LIMIT, SAVE_PAUSE, TRANSITION_GAP};
 use gatuno_testkit::block_on_paused;
 use tokio::sync::oneshot;
-use triggers_support::{Answer, App, Who};
+use triggers_support::{Answer, App, MARK, Who};
 
 use common::{ADA, BOB, user};
 
@@ -397,6 +398,128 @@ fn the_same_user_signing_in_again_is_another_key() {
         let requests = app.requests();
         assert_eq!(requests.len(), 2);
         assert_ne!(requests[0].user, requests[1].user);
+    });
+}
+
+#[test]
+fn a_failed_run_is_not_tried_again_in_the_background_and_the_return_begins_again() {
+    run(async {
+        let app = App::running().await;
+        app.next(failing(5));
+        app.save(1).await;
+        app.at(45).await;
+        assert_eq!(app.moments(), [10, 40]);
+        app.shown(AppState::Background).await;
+        app.forget();
+        app.at(5000).await;
+        assert!(app.moments().is_empty(), "no retry in the background");
+        app.shown(AppState::Foreground).await;
+        app.at(5100).await;
+        // At once, and then with the delays from the first.
+        assert_eq!(app.moments(), [5000, 5030, 5090]);
+    });
+}
+
+#[test]
+fn the_send_of_the_background_that_fails_waits_for_the_return() {
+    run(async {
+        let app = App::running().await;
+        app.next(failing(1));
+        app.save(1).await;
+        app.at(2).await;
+        app.shown(AppState::Background).await;
+        app.at(5000).await;
+        assert_eq!(app.moments(), [2]);
+    });
+}
+
+#[test]
+fn a_chapter_opened_during_a_run_that_fails_still_gets_its_run() {
+    run(async {
+        let app = App::running().await;
+        let (release, held) = oneshot::channel();
+        app.next([Answer::Lost(held)]);
+        app.save(1).await;
+        app.at(11).await;
+        app.opened().await;
+        release.send(()).unwrap();
+        app.at(12).await;
+        assert_eq!(app.moments(), [10, 11]);
+    });
+}
+
+#[test]
+fn a_run_that_panics_counts_as_failed() {
+    run(async {
+        let app = App::running().await;
+        app.next([Answer::Panics]);
+        app.save(1).await;
+        app.at(100).await;
+        assert_eq!(app.moments(), [10, 40]);
+        assert!(!app.waits());
+    });
+}
+
+#[test]
+fn what_the_run_of_an_old_session_came_to_says_nothing_of_the_new_one() {
+    run(async {
+        let app = App::running().await;
+        let (release, first) = oneshot::channel();
+        let (answer, second) = oneshot::channel();
+        app.next([Answer::Lost(first), Answer::Held(second)]);
+        app.save(1).await;
+        app.at(10).await;
+        // Nobody cancels the run of the first user, which the one of the second waits for.
+        app.sign_out().await;
+        app.sign_in(BOB).await;
+        release.send(()).unwrap();
+        app.at(11).await;
+        assert_eq!(app.requests().len(), 2, "the run of the second user is out");
+        app.save(2).await;
+        app.send_now().await;
+        app.at(100).await;
+        answer.send(()).unwrap();
+        app.at(101).await;
+        // One that follows it with what was saved, and no retry of the failure of the first.
+        let pages: Vec<Vec<u32>> = app.requests().into_iter().map(|each| each.pages).collect();
+        assert_eq!(pages, [vec![1], vec![], vec![2]]);
+    });
+}
+
+#[test]
+fn a_row_the_server_refused_is_nothing_to_send() {
+    run(async {
+        let app = App::running().await;
+        app.next([Answer::Refuses]);
+        app.save(1).await;
+        app.at(20).await;
+        assert_eq!(app.moments(), [10]);
+        app.send_now().await;
+        assert_eq!(app.moments(), [10], "it waits for a new save");
+    });
+}
+
+#[test]
+fn a_chapter_opened_goes_before_the_marks_that_are_left() {
+    run(async {
+        let app = App::running().await;
+        app.server.no_batch.store(true, Ordering::SeqCst);
+        let (release, held) = oneshot::channel();
+        app.next([Answer::Fine, Answer::Held(held)]);
+        for number in 1..=3 {
+            app.mark(number).await;
+        }
+        app.at(11).await;
+        assert_eq!(app.requests().len(), 2, "the pull and the first mark");
+        app.opened().await;
+        release.send(()).unwrap();
+        app.at(15).await;
+        let marks: Vec<bool> = app
+            .requests()
+            .iter()
+            .map(|each| each.pages == [MARK])
+            .collect();
+        assert_eq!(marks, [false, true, false, true, true]);
     });
 }
 

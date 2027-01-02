@@ -71,6 +71,23 @@ class ReaderViewModelNavigationTest {
         assertEquals(3L, saved.get<Long>("page"))
     }
 
+    /** The object may have moved the chapter since the state that is drawn was made (#943). */
+    @Test
+    fun `the opening report names the page the object is at, not the one of the state`() {
+        val moved = FakeReaderObject(ReaderState.Loaded(between(startPage = 2)))
+        moved.onScreen = { it.objectPage = 6u }
+        core.reader = moved
+
+        ReaderViewModel(core, screenInputsOf(ReaderRoute(CHAPTER)))
+
+        assertEquals(
+            listOf(Command("pageVisible", listOf(6u))),
+            moved.screens
+                .single()
+                .script.commands,
+        )
+    }
+
     @Test
     fun `a chapter with no pages reports none`() {
         val text = FakeReaderObject(ReaderState.Loaded(between(ReaderContentType.TEXT, pages = 0, startPage = 0)))

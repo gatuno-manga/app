@@ -53,7 +53,8 @@ import kotlin.coroutines.EmptyCoroutineContext
 internal class TextScreenFake(
     first: ReaderState,
 ) : FakeReaderScreen(first) {
-    var page = 0u
+    /** The page the object says it is at; `null` is the one the chapter is shown at. */
+    var page: UInt? = null
     val images = mutableListOf<String>()
     var imageAnswer: suspend (ImageSource) -> String = { pictureFile(40, 20) }
 
@@ -62,7 +63,7 @@ internal class TextScreenFake(
 
     override fun currentPage(): UInt {
         pagesAsked++
-        return page
+        return page ?: super.currentPage()
     }
 
     override suspend fun imageFile(reference: ImageSource): String {
@@ -202,14 +203,7 @@ internal class TextReaderHarness(
     private fun Reader(current: ReaderViewModel) {
         val state by current.state.collectAsState()
         val values by current.values.collectAsState()
-        val actions =
-            ReaderActions(
-                onRetry = {},
-                onBack = { backs++ },
-                onOpenSettings = { settings++ },
-                onPageVisible = current::pageVisible,
-                onNext = current::next,
-            )
+        val actions = actionsOf(current)
         val text =
             ReaderSlots(
                 text = { chapter, events ->
@@ -225,6 +219,16 @@ internal class TextReaderHarness(
             )
         Box(Modifier.size(width, height)) { ReaderFrame(state, values?.theme, actions, text) }
     }
+
+    private fun actionsOf(current: ReaderViewModel) =
+        ReaderActions(
+            onRetry = {},
+            onBack = { backs++ },
+            onOpenSettings = { settings++ },
+            onPageVisible = current::pageVisible,
+            onNext = current::next,
+            onScrolled = current.scrolled,
+        )
 
     /** Turns the screen: the composition goes and comes back with its saved state and a new size. */
     fun turn() {

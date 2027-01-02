@@ -125,6 +125,18 @@ pub trait Following: Send + fmt::Debug {
     /// The reader has the position given last, whether it went there or not. Says whether a move
     /// of it was held back meanwhile, which is then the reader's to save again.
     fn seen(&mut self) -> Held;
+
+    /// What says whether the reader is on the screen.
+    fn attendance(&self) -> Box<dyn Attending>;
+}
+
+/// Whether a reader is on the screen, or was left for another one.
+pub trait Attending: Send + Sync + fmt::Debug {
+    /// It was left: what waits is sent now, and the reader counts as read for that send only.
+    fn left(&self);
+
+    /// The user is on it again.
+    fn back(&self);
 }
 
 /// `progress` as the reader uses it. The reader never reads the auth state: the scope comes

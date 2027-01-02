@@ -5,13 +5,13 @@ use std::sync::Arc;
 use gatuno_content::ChapterKind;
 use gatuno_core::ChapterId;
 use gatuno_progress::{
-    ChapterProgress, ChapterRef, Completion, Held, Opening, Operation, Progress, Save, Target,
-    WriteError, counts_as_read,
+    Attendance, ChapterProgress, ChapterRef, Completion, Held, Opening, Operation, Progress, Save,
+    Target, WriteError, counts_as_read,
 };
 
 use crate::domain::{
-    ContentType, Following, News, Opened, ProgressLog, ProgressWriter, Reached, ReadState,
-    ReportFailure, Source, TextReach,
+    Attending, ContentType, Following, News, Opened, ProgressLog, ProgressWriter, Reached,
+    ReadState, ReportFailure, Source, TextReach,
 };
 
 /// Reports to [`Progress`].
@@ -65,6 +65,23 @@ impl Following for Followed {
 
     fn seen(&mut self) -> Held {
         self.0.seen()
+    }
+
+    fn attendance(&self) -> Box<dyn Attending> {
+        Box::new(Attended(self.0.attendance()))
+    }
+}
+
+#[derive(Debug)]
+struct Attended(Attendance);
+
+impl Attending for Attended {
+    fn left(&self) {
+        self.0.left();
+    }
+
+    fn back(&self) {
+        self.0.back();
     }
 }
 

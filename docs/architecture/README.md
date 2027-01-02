@@ -1887,6 +1887,11 @@ the favorites, the collections and the comments too.
     sent over the position if the reader is closed or the process dies then.
     When the reader says it has seen it and did not go there, the place it is at
     now is saved (#943).
+  - A reader left for another chapter (Next, Previous) counts for the one run
+    that leaving asks for, and for none when no run can be made then or it
+    fails: what it left behind is not written over a position saved later on
+    another device. It counts again once the user is back on it. It holds no
+    move of another reader.
   - "The reader started from the server's position" is said of an opened
     chapter when the server answered for it before the reader's first saved
     move, or accepted a save of it.
@@ -1906,7 +1911,11 @@ the favorites, the collections and the comments too.
   before the reader moved, moves the open chapter; a finished row moves it to
   the top. After that nothing moves it, a live message included; its next page
   is then a save on the newest base. A scroll or zoom is a move, also inside one
-  page, and so is leaving the chapter for another. A chapter that opens at a
+  page, and so is leaving the chapter for another. A user who reads on before
+  the server's first answer keeps their place, and the next page they turn
+  wins. The move may reach the screen of a text chapter while a scroll runs,
+  which keeps the screen where it is: what the user reads then wins. A chapter
+  that opens at a
   given page, as one restored after process death does, is never moved. A guest
   who signs in while reading is followed as the new user.
 
@@ -1952,13 +1961,17 @@ reachability and the lifecycle itself; the numbers are constants of the crate.
   at most once per 30 s. A save made while the server was unreachable is not
   held back by that interval.
 - An opened chapter with pages starts one beside it, also with nothing to send.
-  A document chapter asks nothing.
+  A document chapter asks nothing. This run goes before the read marks that an
+  active run has still to send, which the run after it sends.
 - One run is active per (generation, user). What is asked for meanwhile starts
-  one that follows it.
+  one that follows it; an opened chapter gets its run also when the active one
+  fails. A run that ends abnormally counts as failed.
 - A failed run is tried again after 30 s, then 60 s, doubling up to 5 min, or
   after the wait of a 429 when that is longer. Nothing starts a run before the
   wait of a 429 is over. A run that succeeds, and a sign-out, reset the delays.
-  No retry runs while the server is unreachable.
+  No retry runs while the server is unreachable, or while the app is in the
+  background: the next start of the app, or the return to it, begins the
+  delays again.
 - A guest is never synced, and no timer runs for a guest.
 
 **Page numbers that no longer fit.** The server moves the rows itself when an

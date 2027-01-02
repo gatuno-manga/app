@@ -17,10 +17,10 @@ use gatuno_progress::{ChapterProgress, Held as HeldMove, Progress};
 use gatuno_reader::adapters::StoredReports;
 use gatuno_reader::application::Ports;
 use gatuno_reader::domain::{
-    ChapterManifests, Document, DocumentFailure, DocumentFiles, DocumentRequest, DownloadedChapter,
-    DownloadedChapters, Following, Held, ImageAddresses, ImageSource, News, PageFailure, PageFiles,
-    PageRequest, ParseError, PortFuture, ProgressLog, ProgressWriter, Reach, ServerReach,
-    TextFormat, TextParsing, Watcher, Watching,
+    Attending, ChapterManifests, Document, DocumentFailure, DocumentFiles, DocumentRequest,
+    DownloadedChapter, DownloadedChapters, Following, Held, ImageAddresses, ImageSource, News,
+    PageFailure, PageFiles, PageRequest, ParseError, PortFuture, ProgressLog, ProgressWriter,
+    Reach, ServerReach, TextFormat, TextParsing, Watcher, Watching,
 };
 
 use super::common::book;
@@ -161,8 +161,8 @@ pub struct Death {
     pub died: AtomicBool,
     /// How many seconds the next position takes to reach the reader, once the run stored it.
     pub late: AtomicU64,
-    /// A position is on its way to the reader: its moves are held.
-    pub waiting: AtomicBool,
+    /// The positions on their way to readers: the moves of those are held.
+    pub waiting: AtomicU64,
 }
 
 /// The real reports, over a process that can die between the store and `seen()`.
@@ -176,6 +176,25 @@ struct Dying {
 struct Told {
     following: Box<dyn Following>,
     death: Arc<Death>,
+    /// Whether a position is on its way to this reader.
+    late: AtomicBool,
+}
+
+impl Told {
+    fn arrived(&self) {
+        if self.late.swap(false, Ordering::SeqCst) {
+            self.death.waiting.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+}
+
+impl Drop for Told {
+    fn drop(&mut self) {
+        // A reader that dies as it is told keeps its moves held.
+        if !self.death.died.load(Ordering::SeqCst) {
+            self.arrived();
+        }
+    }
 }
 
 impl Following for Told {
@@ -184,7 +203,9 @@ impl Following for Told {
             let news = self.following.news().await;
             let late = self.death.late.swap(0, Ordering::SeqCst);
             if news.is_some() && late > 0 {
-                self.death.waiting.store(true, Ordering::SeqCst);
+                if !self.late.swap(true, Ordering::SeqCst) {
+                    self.death.waiting.fetch_add(1, Ordering::SeqCst);
+                }
                 sleep(Duration::from_secs(late)).await;
             }
             if self.death.armed.swap(false, Ordering::SeqCst) {
@@ -197,8 +218,12 @@ impl Following for Told {
 
     fn seen(&mut self) -> HeldMove {
         let held = self.following.seen();
-        self.death.waiting.store(false, Ordering::SeqCst);
+        self.arrived();
         held
+    }
+
+    fn attendance(&self) -> Box<dyn Attending> {
+        self.following.attendance()
     }
 }
 
@@ -214,7 +239,12 @@ impl ProgressLog for Dying {
     fn follow(&self, chapter: &ChapterId) -> Option<Box<dyn Following>> {
         let following = self.reports.follow(chapter)?;
         let death = Arc::clone(&self.death);
-        Some(Box::new(Told { following, death }))
+        let late = AtomicBool::new(false);
+        Some(Box::new(Told {
+            following,
+            death,
+            late,
+        }))
     }
 
     fn opened(&self) {

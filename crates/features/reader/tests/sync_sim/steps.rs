@@ -20,9 +20,9 @@ pub enum Step {
     Scroll(usize),
     /// The reader reaches the end.
     Finish(usize),
-    /// The reader is left for another chapter.
-    Leave(usize),
-    /// The reader closes.
+    /// The reader goes on to another chapter: Next or Previous.
+    Leave(usize, u32),
+    /// The reader closes, back to the one left under it.
     Close(usize),
     /// Time passes, in seconds.
     Wait(u64),
@@ -140,12 +140,12 @@ fn seconds(rng: &mut Rng) -> u64 {
 fn step(rng: &mut Rng, devices: usize) -> Step {
     let device = rng.index(devices);
     let chapter = rng.small(CHAPTERS);
-    match rng.below(44) {
+    match rng.below(48) {
         0..=5 => Step::Open(device, chapter),
         6..=11 => Step::Move(device, rng.small(10)),
         12 => Step::Finish(device),
-        13 => Step::Close(device),
-        14 => Step::Leave(device),
+        13 | 43 => Step::Close(device),
+        14 | 44 | 45 => Step::Leave(device, chapter),
         15 => Step::Scroll(device),
         16..=24 => Step::Wait(seconds(rng)),
         25..=28 => Step::Faults(device, faults(rng)),

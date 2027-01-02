@@ -19,8 +19,8 @@ use crate::application::live::{Live, Refresh, Update, keep};
 use crate::application::reporting::{Finished, Finishing, Flusher, Reporter};
 use crate::application::session::{Ports, Session, Unopened};
 use crate::domain::{
-    ContentType, DocumentError, Following, ImageSource, Loaded, Offline, PageError, Place,
-    ProgressLog, Reach, Source, StartAt, State, Watcher,
+    Attending, ContentType, DocumentError, Following, ImageSource, Loaded, Offline, PageError,
+    Place, ProgressLog, Reach, Source, StartAt, State, Watcher,
 };
 
 /// What a screen is built from: the chapter and the page of the destination.
@@ -39,6 +39,14 @@ pub struct Start {
 enum Phase {
     Open,
     Closed,
+}
+
+/// Whether the user is on the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reader {
+    Present,
+    /// Left for another chapter, the object kept for the way back.
+    Away,
 }
 
 /// Why a load started.
@@ -66,6 +74,9 @@ struct Current {
     live: Option<JoinHandle<()>>,
     /// What takes the server's position of the open chapter (`follow`).
     follow: Option<JoinHandle<()>>,
+    /// What tells `progress` whether the followed chapter is on the screen.
+    attendance: Option<Box<dyn Attending>>,
+    reader_at: Reader,
     /// Why the load in flight started; none once it published. A load that waits for the server
     /// to answer again is not in flight.
     loading: Option<Trigger>,
@@ -90,6 +101,7 @@ impl Current {
         live.iter().for_each(JoinHandle::abort);
         let follow = self.follow.take();
         follow.iter().for_each(JoinHandle::abort);
+        self.attendance = None;
     }
 
     fn close(&mut self, epoch: &watch::Sender<u64>) {
@@ -142,6 +154,8 @@ impl Screen {
             load: None,
             live: None,
             follow: None,
+            attendance: None,
+            reader_at: Reader::Present,
             loading: None,
             tries: None,
             phase: Phase::Open,
@@ -219,7 +233,7 @@ impl Screen {
     /// The user scrolled or zoomed the open chapter: no position of another device moves it
     /// from now on (`READ-C31`). A page that becomes visible says so by itself.
     pub fn scrolled(&self) {
-        when_open(&self.shared, |current| touch(current));
+        when_open(&self.shared, scrolled);
     }
 
     /// The reader is left for another chapter, with the object kept for the way back: nothing
@@ -364,11 +378,20 @@ fn when_open(shared: &Shared, act: impl FnOnce(&mut Current)) {
     }
 }
 
-fn visible(current: &Current, page: u32) {
+/// The user does something with a chapter that was left: they are back on it.
+fn returned(current: &mut Current) {
+    if std::mem::replace(&mut current.reader_at, Reader::Present) == Reader::Away {
+        current.attendance.iter().for_each(|each| each.back());
+    }
+}
+
+fn visible(current: &mut Current, page: u32) {
+    returned(current);
     current.reporter.iter().for_each(|each| each.visible(page));
 }
 
-fn seen(current: &Current, first: Place, last: Place) {
+fn seen(current: &mut Current, first: Place, last: Place) {
+    returned(current);
     current
         .reporter
         .iter()
@@ -379,9 +402,32 @@ fn touch(current: &Current) {
     current.reporter.iter().for_each(Reporter::touch);
 }
 
-fn left(shared: &Shared, current: &Current) {
+fn scrolled(current: &mut Current) {
+    returned(current);
     touch(current);
-    send_after(shared, current.reporter.as_ref().map(Reporter::flusher));
+}
+
+fn left(shared: &Arc<Shared>, current: &mut Current) {
+    touch(current);
+    current.reader_at = Reader::Away;
+    let flusher = current.reporter.as_ref().map(Reporter::flusher);
+    shared.runtime.spawn(depart(Arc::clone(shared), flusher));
+}
+
+/// Says that the reader was left, once what it reported is saved: the send that asks for takes
+/// it.
+async fn depart(shared: Arc<Shared>, flusher: Option<Flusher>) {
+    waited(flusher).await;
+    departed(&shared);
+}
+
+fn departed(shared: &Shared) {
+    let current = locked(&shared.current);
+    let away = current.reader_at == Reader::Away;
+    match current.attendance.as_ref().filter(|_| away) {
+        Some(attendance) => attendance.left(),
+        None => shared.ports.progress.send_now(),
+    }
 }
 
 /// Asks for a send once what was reported so far is saved.
@@ -404,7 +450,8 @@ async fn open_run(log: Arc<dyn ProgressLog>, flusher: Flusher) {
 
 /// Starts the end of the open chapter, in one step with the handle that waits for it.
 fn finishing(shared: &Shared) -> Option<Finishing> {
-    let current = locked(&shared.current);
+    let mut current = locked(&shared.current);
+    returned(&mut current);
     let reporter = current.reporter.as_ref();
     let finishing = reporter.map(Reporter::finish);
     drop(current);
@@ -646,6 +693,7 @@ fn sync_beside(
         Some(_) => Open::AtGivenPage,
         None => Open::Since(Instant::now()),
     };
+    current.attendance = following.as_ref().map(|each| each.attendance());
     current.follow = following.map(|each| listen(shared, (current.generation, open), each));
     if let Some(flusher) = flusher {
         let log = Arc::clone(&shared.ports.progress);

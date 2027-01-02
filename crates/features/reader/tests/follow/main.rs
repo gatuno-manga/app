@@ -32,12 +32,13 @@ pub mod common {
 use std::sync::Arc;
 use std::time::Duration;
 
+use gatuno_content::ChapterKind;
 use gatuno_device::{
     AppState, CanAuthenticate, Device, ElapsedRealtime, Lifecycle, NetworkKind, StartValues,
 };
 use gatuno_http::Reachability;
 use gatuno_progress::{
-    AppSignals, Completion, HttpSync, SyncServer, SyncSignals, Syncing, UserKey,
+    AppSignals, Completion, HttpSync, Save, SyncServer, SyncSignals, Syncing, Target, UserKey,
 };
 use gatuno_reader::application::Screen;
 use gatuno_reader::domain::{Body, Loaded, Place, State};
@@ -47,9 +48,9 @@ use gatuno_testkit::{FakeBiometricPrompt, block_on};
 use serde_json::json;
 use tokio::runtime::Handle;
 
-use api::Api;
+use api::{Api, Failure};
 use common::chapter;
-use rig::{ADA, Rig, mount, mount_images, rig, rig_signed_in, settled};
+use rig::{ADA, Rig, document_chapter, mount, mount_images, rig, rig_signed_in, settled};
 
 /// A signed-in app of Ada whose triggers run, over the model of the api.
 struct App {
@@ -535,5 +536,187 @@ fn dropping_the_triggers_leaves_the_reader_as_it_was() {
         a_moment().await;
         assert!(api.paths().is_empty());
         assert_eq!(loaded(&screen).start_page, 0);
+    });
+}
+
+/// A report of the screen whose top is the start of `block`.
+fn shows(screen: &Screen, block: u32) {
+    let top_of = |block| Place {
+        block,
+        thousandths: 0,
+    };
+    screen.text_visible(top_of(block), top_of(block.saturating_add(2)));
+}
+
+/// The text of chapter 2, shown at its top and then moved to page 3 of the server.
+async fn moved_text() -> (App, Screen) {
+    let app = App::start().await;
+    mount(&app.rig, 2, &long_text(2)).await;
+    app.api.state().write(2, 3);
+    app.api.state().rewrite(2, |row| row.total = 4);
+    app.slow(500);
+    let screen = app.rig.reader.open(chapter(2), None);
+    settled(&screen).await;
+    shows(&screen, 0);
+    moved_to(&screen, 3).await;
+    (app, screen)
+}
+
+#[test]
+fn a_text_moved_under_a_scroll_saves_where_the_user_reads_on() {
+    run(async {
+        let (app, screen) = moved_text().await;
+        // The list did not jump, as a scroll was running, and nobody said that it was: the
+        // reports are from where the user reads.
+        shows(&screen, 3);
+        screen.leave();
+        until("the page the user reads", || app.api.page(2) == Some(1)).await;
+        assert_eq!(screen.current_page(), 1);
+    });
+}
+
+#[test]
+fn a_scroll_that_was_told_wins_also_where_the_screen_was() {
+    run(async {
+        let (app, screen) = moved_text().await;
+        screen.scrolled();
+        shows(&screen, 0);
+        screen.leave();
+        until("the page the user reads", || app.api.page(2) == Some(0)).await;
+    });
+}
+
+#[test]
+fn a_screen_that_still_shows_the_old_place_after_a_move_saves_nothing() {
+    run(async {
+        let (app, screen) = moved_text().await;
+        // Drawn once more before it has the new state.
+        shows(&screen, 0);
+        shows(&screen, 0);
+        screen.flush().await;
+        assert_eq!(screen.current_page(), 3);
+        // And then it arrives.
+        shows(&screen, 9);
+        screen.leave();
+        a_moment().await;
+        assert_eq!(app.api.page(2), Some(3));
+        assert_eq!(screen.current_page(), 3);
+    });
+}
+
+/// Chapter 1 was read from the server's position, to page 3; the server stops answering, the
+/// user reads to page 4 and goes on to another chapter.
+async fn left_offline() -> (App, Screen) {
+    let app = App::start().await;
+    app.synced_at(3).await;
+    let screen = app.opened().await;
+    app.requests(1).await;
+    a_moment().await;
+    app.rig.http.set_reachability(Reachability::Unreachable);
+    a_moment().await;
+    screen.page_visible(3);
+    screen.page_visible(4);
+    screen.leave();
+    a_moment().await;
+    (app, screen)
+}
+
+#[test]
+fn a_reader_left_while_the_server_is_away_writes_over_nothing_later() {
+    run(async {
+        let (app, _screen) = left_offline().await;
+        // Another device reads on, and then this one finds the server again.
+        app.api.state().write(1, 8);
+        app.rig.http.set_reachability(Reachability::Reachable);
+        until("the row of the server", || app.kept() == Some(8)).await;
+        assert_eq!(app.api.page(1), Some(8));
+    });
+}
+
+#[test]
+fn a_reader_the_user_came_back_to_is_read_again() {
+    run(async {
+        let (app, screen) = left_offline().await;
+        screen.page_visible(5);
+        screen.flush().await;
+        app.api.state().write(1, 8);
+        app.rig.http.set_reachability(Reachability::Reachable);
+        until("the page of this reader", || app.api.page(1) == Some(5)).await;
+    });
+}
+
+#[test]
+fn a_reader_left_for_a_run_that_fails_writes_over_nothing_in_the_one_that_follows() {
+    run(async {
+        let app = App::start().await;
+        app.synced_at(3).await;
+        let screen = app.opened().await;
+        app.requests(1).await;
+        a_moment().await;
+        app.api.forget();
+        mount_images(&app.rig, 2, 10).await;
+        app.slow(1_000);
+        app.api.state().failures.push_back(Failure::Status(500));
+        screen.page_visible(4);
+        screen.leave();
+        app.requests(1).await;
+        // The next chapter is opened while that run is out, and another device reads on.
+        let next = app.rig.reader.open(chapter(2), None);
+        settled(&next).await;
+        app.api.state().write(1, 8);
+        until("the row of the server", || app.kept() == Some(8)).await;
+        assert_eq!(app.api.page(1), Some(8));
+    });
+}
+
+/// A row of chapter 1 that waits, with no reader of it; the pause of a save would send it in
+/// 10 s.
+fn waiting_row(app: &App) {
+    let save = Save {
+        target: Target {
+            book: common::book(1),
+            chapter: chapter(1),
+            kind: ChapterKind::Image,
+            total_pages: Some(10),
+        },
+        page: 5,
+        furthest: 5,
+    };
+    let scope = app.rig.progress.scope();
+    app.rig.progress.save(&scope, &save).expect("save");
+}
+
+async fn sent_before_the_pause(app: &App) {
+    let sent = async {
+        while app.api.page(1) != Some(5) {
+            sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let waited = timeout(Duration::from_secs(3), sent).await;
+    assert!(waited.is_ok(), "the row waits: {:?}", app.api.paths());
+}
+
+#[test]
+fn a_chapter_that_does_not_load_still_sends_what_waits() {
+    run(async {
+        let app = App::start().await;
+        waiting_row(&app);
+        // The api has no chapter 9.
+        let screen = app.rig.reader.open(chapter(9), None);
+        settled(&screen).await;
+        assert!(matches!(screen.state(), State::Failed(_)), "{screen:?}");
+        sent_before_the_pause(&app).await;
+    });
+}
+
+#[test]
+fn a_document_chapter_sends_what_waits() {
+    run(async {
+        let app = App::start().await;
+        mount(&app.rig, 3, &document_chapter(3, "pdf", "a.pdf")).await;
+        waiting_row(&app);
+        let screen = app.rig.reader.open(chapter(3), None);
+        settled(&screen).await;
+        sent_before_the_pause(&app).await;
     });
 }
