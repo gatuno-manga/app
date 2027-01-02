@@ -29,9 +29,7 @@ import com.gatuno.core.ffi.ReturnTarget
 import com.gatuno.core.ids.BookId
 import com.gatuno.core.ids.ChapterId
 import com.gatuno.designsystem.book.LocalCoverTransitions
-import com.gatuno.designsystem.components.molecules.BannerVisibility
 import com.gatuno.designsystem.components.molecules.ErrorView
-import com.gatuno.designsystem.components.molecules.OfflineBanner
 import com.gatuno.designsystem.components.organisms.AppTopBar
 import com.gatuno.designsystem.components.organisms.BackAction
 import com.gatuno.designsystem.components.organisms.TopBarGround
@@ -44,9 +42,11 @@ import com.gatuno.features.bookdetails.BookDetailsCommand
 import com.gatuno.features.bookdetails.DownloadsShown
 import com.gatuno.features.bookdetails.PageContent
 import com.gatuno.features.bookdetails.PageNearTheEnd
+import com.gatuno.features.bookdetails.SavedNote
 import com.gatuno.features.bookdetails.components.organisms.ChapterOptions
 import com.gatuno.features.bookdetails.components.organisms.ChapterOptionsChoices
 import com.gatuno.features.bookdetails.components.organisms.DownloadNotices
+import com.gatuno.features.bookdetails.components.organisms.SavedNoteBanner
 import com.gatuno.features.bookdetails.coverImage
 import com.gatuno.features.bookdetails.message
 import com.gatuno.features.bookdetails.rememberPageScroll
@@ -76,10 +76,9 @@ internal fun BookDetailsPage(
                 }
                 Notices(content, downloads, room, actions)
             }
-            val offline = (content as? PageContent.Book)?.offline ?: BannerVisibility.Hidden
+            val note = (content as? PageContent.Book)?.note ?: SavedNote.None
             // Over the gesture area beside the rail; the bottom bar takes it on a phone.
-            val inset = if (offline == BannerVisibility.Visible) room.bottom() else NoRoom
-            OfflineBanner(offline, Modifier.padding(bottom = inset))
+            SavedNoteBanner(note, room.bottom())
         }
     }
     if (options != null) ChapterOptions(options, details, downloads, choicesOf(options, actions))
@@ -101,7 +100,7 @@ private fun BoxScope.Notices(
     room: PageRoom,
     actions: BookDetailsActions,
 ) {
-    val banner = (content as? PageContent.Book)?.offline == BannerVisibility.Visible
+    val banner = ((content as? PageContent.Book)?.note ?: SavedNote.None) != SavedNote.None
     DownloadNotices(
         downloads = downloads,
         onSignIn = { actions.open(Destination.SignIn(ReturnTarget.BookDetails(content.bookId))) },

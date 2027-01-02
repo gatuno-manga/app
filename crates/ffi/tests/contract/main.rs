@@ -14,5 +14,6 @@ mod account;
 mod downloads;
 mod library;
 mod live;
+mod progress;
 mod sign_out;
 mod throttled;

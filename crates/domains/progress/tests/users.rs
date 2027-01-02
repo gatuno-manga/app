@@ -50,7 +50,9 @@ fn the_guest_has_a_key_of_their_own() {
     progress
         .save(&progress.as_user(&UserKey::Guest), &image((1, 10, 3)))
         .unwrap();
-    assert_eq!(progress.progress(&ada, &chapter(1)).unwrap(), None);
+    // Until a pull adopts or drops it, a user with no row of their own reads the guest's.
+    let read = progress.progress(&ada, &chapter(1)).unwrap();
+    assert_eq!(read.unwrap().page, 3);
     progress
         .save(&progress.as_user(&ada), &image((1, 10, 8)))
         .unwrap();

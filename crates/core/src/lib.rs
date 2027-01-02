@@ -12,7 +12,7 @@ mod operations;
 mod origin;
 
 pub use crate::address::{InvalidAddress, ServerAddress};
-pub use crate::ask::{Ask, ServerPresence};
+pub use crate::ask::{Ask, ServerPresence, Waiting};
 pub use crate::error_code::ErrorCode;
 pub use crate::generation::{Generation, RequestScope};
 pub use crate::identifier::{BookId, ChapterId, DeviceId, InvalidId, UserId};

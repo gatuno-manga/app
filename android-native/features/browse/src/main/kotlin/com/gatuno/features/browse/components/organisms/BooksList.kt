@@ -49,6 +49,7 @@ import com.gatuno.features.browse.components.molecules.BookSkeleton
 import com.gatuno.features.browse.components.molecules.BooksControls
 import com.gatuno.features.browse.components.molecules.BooksEnd
 import com.gatuno.features.browse.components.molecules.SavedBooksNote
+import com.gatuno.features.browse.failureReason
 import com.gatuno.features.browse.listsSavedBooks
 import com.gatuno.features.browse.pressed
 import com.gatuno.features.browse.summary
@@ -145,10 +146,10 @@ private fun LazyGridScope.body(
             items(state.books, key = { it.bookId.value }, contentType = { "book" }) {
                 Book(it, room.layout.mode, actions)
             }
-            wide("end") { BooksEnd(body.footer, actions.send) }
+            wide("end") { BooksEnd(body.footer, actions.send, reason = state.failureReason()) }
         }
         BooksBody.Loading -> skeletons(room.layout)
-        else -> wide("view") { BooksView(body, actions.send, Modifier.height(room.view)) }
+        else -> wide("view") { BooksView(body, actions.send, Modifier.height(room.view), state.failureReason()) }
     }
 }
 

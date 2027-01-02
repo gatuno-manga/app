@@ -10,7 +10,7 @@ pub mod device;
 
 use std::time::Duration;
 
-use gatuno_progress::{BookPosition, Changes, ReachedChapter, UserKey};
+use gatuno_progress::{BookPosition, Changes, ReachedChapter, Reading, UserKey};
 use serde_json::Value;
 
 use device::{ANA, BRUNO, Device, Listed, book, chapter, key, run, server_reading, user_item};
@@ -292,11 +292,16 @@ fn nobody_else_s_rows_marks_or_server_progress_count() {
         assert_eq!(device.position(1), None);
         device.sign_out();
         assert_eq!(device.position(1), None);
-        device.save(1, 6);
-        assert_eq!(at_unseen(&device.position(1).expect("progress")), 6);
-
         let of_ana = device.positions_of(&key(ANA), &[1]);
         assert_eq!(place(&of_ana[&book(1)]), (2, Some(2.0), Some(20)));
+        assert_eq!(of_ana[&book(1)].read, 3);
+
+        device.save(1, 6);
+        assert_eq!(at_unseen(&device.position(1).expect("progress")), 6);
+        // Until a pull adopts it, an account reads the guest's row of a chapter it has none of
+        // (#548); the marks and the count of the server stay its own.
+        let of_ana = device.positions_of(&key(ANA), &[1]);
+        assert_eq!(at_unseen(&of_ana[&book(1)]), 6);
         assert_eq!(of_ana[&book(1)].read, 3);
     });
 }
@@ -400,5 +405,26 @@ fn no_book_asked_is_no_answer() {
         let device = Device::guest().await;
         let found = device.positions_of(&UserKey::Guest, &[]);
         assert!(found.is_empty());
+    });
+}
+
+#[test]
+fn before_a_pull_a_card_says_the_chapter_the_book_page_has_last() {
+    run(async {
+        let device = Device::guest().await;
+        device.save(1, 2);
+        device.sign_in(ANA);
+        let item = user_item((1, 20), None, &server_reading(0, None));
+        device.lists(&[item]).await;
+        device.chapters(1, &[Listed::new(2, 2.0, PORTUGUESE)]).await;
+        let card = device.position(1).and_then(|found| found.reading());
+        let expected = Reading::Chapter {
+            number: 2.0,
+            total: Some(20),
+        };
+        assert_eq!(card, Some(expected));
+        // The book page takes the chapter read last from the rows it lists.
+        let page = device.progress.last_read(&key(ANA), &book(1));
+        assert_eq!(page.expect("store").expect("a row").chapter, chapter(2));
     });
 }

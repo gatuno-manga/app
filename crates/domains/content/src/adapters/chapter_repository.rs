@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gatuno_core::{Ask, BookId, ChapterId};
+use gatuno_core::{Ask, BookId, ChapterId, Waiting};
 use gatuno_http::{Http, HttpError, endpoint};
 use gatuno_session::Session;
 use gatuno_store::{Database, read_through};
@@ -40,15 +40,25 @@ impl ServerChapters {
         }
     }
 
-    async fn fetch_page(&self, query: &ChapterQuery) -> Result<ChapterPage, Failure> {
+    async fn fetch_page(
+        &self,
+        query: &ChapterQuery,
+        waiting: Waiting,
+    ) -> Result<ChapterPage, Failure> {
         let target = list_target(query);
-        let reply = self.http.get(&target).send().await.map_err(Failure)?;
+        let request = self.http.get(&target).waiting(waiting);
+        let reply = request.send().await.map_err(Failure)?;
         wire::page(reply.body(), &query.book).ok_or(Failure(HttpError::Malformed))
     }
 
-    async fn fetch_manifest(&self, chapter: &ChapterId) -> Result<Manifest, Failure> {
+    async fn fetch_manifest(
+        &self,
+        chapter: &ChapterId,
+        waiting: Waiting,
+    ) -> Result<Manifest, Failure> {
         let target = format!("{}/{chapter}", endpoint::CHAPTERS);
-        let reply = self.http.get(&target).send().await.map_err(Failure)?;
+        let request = self.http.get(&target).waiting(waiting);
+        let reply = request.send().await.map_err(Failure)?;
         wire::manifest(reply.body())
             .filter(|found| found.chapter.chapter_id == *chapter)
             .ok_or(Failure(HttpError::Malformed))
@@ -82,7 +92,7 @@ impl ServerChapters {
         let store = |page: &ChapterPage| cache.store_page(&scope, &Listing::new(book, page));
         let read = read_through(
             (&*self.http, ask),
-            || self.fetch_page(query),
+            |waiting| self.fetch_page(query, waiting),
             (
                 // A cache that cannot be read counts as nothing cached.
                 || Ok(cache.page_for(&scope, query).unwrap_or(None)),
@@ -105,7 +115,7 @@ impl ServerChapters {
         let scope = self.cache.scope();
         let read = read_through(
             (&*self.http, ask),
-            || self.fetch_manifest(chapter),
+            |waiting| self.fetch_manifest(chapter, waiting),
             (
                 || Ok(self.cache.manifest_for(&scope, chapter).unwrap_or(None)),
                 |manifest| self.cache.store_manifest(&scope, manifest).or(Ok(())),

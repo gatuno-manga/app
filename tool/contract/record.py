@@ -180,6 +180,8 @@ def account() -> None:
     as_user("progress-sync", "POST /users/me/reading-progress/sync", {"progress": [place]})
     as_user("sync-push", "POST /sync/push", {"readingProgress": [place]})
     as_user("sync-pull", "GET /sync/pull")
+    # The request of a sync run with nothing to send (#548).
+    as_user("sync-run", "POST /sync", {})
     factor()
 
 

@@ -549,3 +549,21 @@ fn a_closed_screen_does_not_follow_the_reachability() {
         assert_eq!(now(&harness), (20, 25, CACHE, Some(Notice::Saved)));
     });
 }
+
+/// A throttled server (#973): the saved books, which are not offline ones, and no loop.
+#[test]
+fn saved_books_of_a_throttled_server_are_said_to_be_saved_and_nothing_asks_again() {
+    run(async {
+        let harness = open_on(Query::default());
+        harness.server.answer_from(Origin::Limited);
+        harness.server.hold(SAVED);
+        idle().await;
+        let saved = Some(Notice::Saved);
+        assert_eq!(now(&harness), (20, SAVED, CACHE, saved));
+        pass(Duration::from_secs(600)).await;
+        assert_eq!(harness.server.pages(), [1]);
+        harness.screen.load_more();
+        idle().await;
+        assert_eq!(now(&harness).0, 25);
+    });
+}

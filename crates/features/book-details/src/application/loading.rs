@@ -91,13 +91,13 @@ fn missing(data: &mut Data) -> Option<Job> {
         return Some(Job::Book(Ask::Saved));
     }
     let page = matches!(data.list.paging, Paging::Failed(failure) if is_silence(failure));
-    let saved = data.list.source == Some(Source::Cache) || is_book_saved(data);
+    let saved = data.list.source.is_some_and(Source::is_saved) || is_book_saved(data);
     (page || saved).then_some(Job::Renew)
 }
 
 pub(super) fn is_book_saved(data: &Data) -> bool {
     let book = data.book.as_ref();
-    book.is_some_and(|book| book.source == Source::Cache)
+    book.is_some_and(|book| book.source.is_saved())
 }
 
 /// The page that got no answer, to ask for it alone: the chapters before it stay.
@@ -127,7 +127,7 @@ async fn renew(shared: &Shared, generation: u64) {
         (data.list.source, unanswered_page(data, Ask::ServerOnly))
     };
     match (source, page) {
-        (Some(Source::Cache), _) => renew_list(shared, generation).await,
+        (Some(Source::Cache | Source::Limited), _) => renew_list(shared, generation).await,
         (_, Some(Job::Page(cursor, ask))) => self::page(shared, generation, (cursor, ask)).await,
         _ => {}
     }

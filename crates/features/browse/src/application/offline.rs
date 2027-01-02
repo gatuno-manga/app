@@ -50,7 +50,7 @@ pub(super) const fn without_server<T>(answer: &Result<Loaded<T>, ContentError>) 
         answer,
         Err(ContentError::Offline | ContentError::Failed(ErrorCode::Transient))
             | Ok(Loaded {
-                origin: Origin::Cache,
+                origin: Origin::Cache | Origin::Limited,
                 ..
             })
     )
@@ -118,7 +118,7 @@ pub(super) const fn found_after(current: Found, listed: usize, failure: Failure)
 pub(super) const fn found_with(current: Found, page: u32, origin: Origin) -> Found {
     match (page, origin) {
         (0 | 1, Origin::Server) => Found::Page(Source::Server),
-        (0 | 1, Origin::Cache) => Found::Page(Source::Cache),
+        (0 | 1, Origin::Cache | Origin::Limited) => Found::Page(Source::Cache),
         _ => current,
     }
 }

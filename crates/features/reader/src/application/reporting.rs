@@ -764,7 +764,8 @@ fn stored(
 ) -> Result<Opened, ReportFailure> {
     match (job, scope) {
         (Job::Finish(None), _) => Ok(Opened::First(ReadState::Read)),
-        (Job::Open(_), _) | (_, WriterScope::Arriving) => writer.open(reached),
+        (_, WriterScope::Arriving) => writer.take_over(reached),
+        (Job::Open(_), _) => writer.open(reached),
         (Job::Show(_), _) => writer.show_only(reached),
         (Job::Move(_) | Job::Finish(Some(_)), _) => writer.save(reached).map(Opened::First),
     }

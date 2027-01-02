@@ -18,6 +18,20 @@ pub enum Source {
     Server,
     /// The server did not, and the copy of this device did.
     Cache,
+    /// The server said "too many requests", and the copy of this device answered (#973). It is
+    /// saved data and the app is not offline.
+    Limited,
+}
+
+impl Source {
+    /// Whether it is the copy of this device.
+    #[must_use]
+    pub const fn is_saved(self) -> bool {
+        match self {
+            Self::Server => false,
+            Self::Cache | Self::Limited => true,
+        }
+    }
 }
 
 /// The source of an answer of `content`.
@@ -26,6 +40,7 @@ pub const fn source_of(origin: Origin) -> Source {
     match origin {
         Origin::Server => Source::Server,
         Origin::Cache => Source::Cache,
+        Origin::Limited => Source::Limited,
     }
 }
 
