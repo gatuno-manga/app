@@ -21,7 +21,7 @@ use gatuno_progress::{
     HistoryPage, HistoryQuery, HistoryStore, MarkOutcome, Outcome, PositionStore, Prepared,
     Progress, ProgressError, ProgressStore, PullAnswer, PulledRow, PushAnswer, ReadMark, RowState,
     Save, Scope, ScopeSource, Stamp, StoredProgress, SyncFuture, SyncServer, SyncState, UserKey,
-    WriteError,
+    WriteError, Zone,
 };
 use gatuno_store::Migrations;
 use gatuno_testkit::{block_on, in_memory_store};
@@ -192,6 +192,64 @@ fn a_reader_that_was_left_holds_no_move_of_another_one() {
         open.seen();
         progress.save(&scope(), &image((1, 1000, 5))).expect("save");
         assert_eq!(row(&progress).page, 5);
+    })
+    .expect("runtime");
+}
+
+/// A server that takes every row.
+#[derive(Debug)]
+struct Accepts;
+
+impl SyncServer for Accepts {
+    fn pull<'c>(&'c self, _: &'c Scope, _: Option<&'c str>) -> SyncFuture<'c, PullAnswer> {
+        Box::pin(pending())
+    }
+
+    fn push<'c>(
+        &'c self,
+        _: &'c Scope,
+        (_, rows): (Option<&'c str>, &'c [ChapterProgress]),
+    ) -> SyncFuture<'c, PushAnswer> {
+        let outcomes = rows
+            .iter()
+            .map(|each| Outcome::Accepted(server_row(each.page, 1)))
+            .collect();
+        let pulled = PullAnswer {
+            rows: Vec::new(),
+            cursor: None,
+        };
+        Box::pin(std::future::ready(Ok(PushAnswer { outcomes, pulled })))
+    }
+
+    fn mark_batch<'c>(&'c self, _: &'c Scope, _: &'c [ChapterId]) -> SyncFuture<'c, BatchAnswer> {
+        Box::pin(pending())
+    }
+
+    fn mark_one<'c>(&'c self, _: &'c Scope, _: &'c ChapterId) -> SyncFuture<'c, MarkOutcome> {
+        Box::pin(pending())
+    }
+}
+
+fn read_at(progress: &Progress) -> i64 {
+    let query = HistoryQuery {
+        before: None,
+        wanted: 10,
+        zone: Zone::Offset { minutes: 0 },
+    };
+    let found = progress.history(scope().user(), query).expect("store");
+    found.entries.first().expect("entry").read_at_millis
+}
+
+#[test]
+fn a_push_the_server_accepts_leaves_the_time_the_row_was_read() {
+    block_on(async {
+        let progress = progress();
+        progress.save(&scope(), &image((1, 1000, 2))).expect("save");
+        let before = read_at(&progress);
+        std::thread::sleep(Duration::from_millis(20));
+        progress.begin().sync(&Accepts).await.expect("run");
+        assert_eq!(row(&progress).sync, SyncState::Synced);
+        assert_eq!(read_at(&progress), before);
     })
     .expect("runtime");
 }
