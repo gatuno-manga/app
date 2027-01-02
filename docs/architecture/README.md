@@ -2261,7 +2261,10 @@ above (#378).
   `ReaderScreen.page_file`, with the same miss-once rule and a report of a file
   that does not decode. A page that decodes taller than 3072 px is cut into
   parts of 2048 rows, each its own item of the list and its own entry of the
-  memory cache, and no picture is over 4096 px on a side. Where the reader is,
+  memory cache. No picture is wider than twice the column, which is what 200%
+  shows, or over 4096 px on a side. A page that failed waits on
+  `ReaderScreen.may_ask_page_again`, as a cover does on `may_ask_again`, so it
+  loads by itself when the server is back. Where the reader is,
   is kept as a page and a fraction of it, never as a scroll offset, so a late
   size, a turn or a zoom moves nothing under the reader's eyes.
 - A chapter whose status is `process` or `error` and that has its content is a
