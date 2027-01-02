@@ -186,46 +186,25 @@ At 358 dp the failed refresh message takes two lines beside its action and one l
 
 ## Folded surface: Latest reads
 
-Anchors a single app surface for `/impeccable critique` and related commands. Facts come from the Gatuno Figma file (page "04 · Telas Mobile (App)", file key `QlUrvomONqwfefHCwTg0Hh`) and the repo; nothing here is new design. Token keys refer to `.impeccable/design.json`.
+Facts come from the Gatuno Figma file (file key `QlUrvomONqwfefHCwTg0Hh`). Rules are in DESIGN.md, "Reading history and grouped chapters (#1043)"; the frames are not yet approved.
 
 ### Latest reads: Route
-- Figma: /latest-reads — compacto
-- Code: no route (`/latest-reads` is not a route of the v0.4.1 release; see `docs/parity/home.md`)
+- Figma: /latest-reads — compacto, médio, expandido
+- Code: not built yet (#132); `/latest-reads` is not a route of the v0.4.1 release.
 
 ### Latest reads: Figma frames
-- `926:7037` /latest-reads — compacto
-- `926:7198` /latest-reads — compacto · vazio
+- Compact: section `3275:93254`: content `3275:93255`, long list `3275:93394`, Light `3275:93593`, loading `3275:93741`, empty `3275:93864`, error `3275:93954`, offline `3275:94046`, guest `3275:94195`, way in from Home `3275:94334`, 200% `3275:94368`.
+- Medium and expanded: section `3275:94683`.
+- The older frames `926:7037`, `926:7198` and `1107:9617` are on the archive page.
 
 ### Latest reads: Figma components used
-- `App/Organism/Shell/Barra superior` Type=Stacked (back, "Últimas leituras", search, more) and `App/Organism/Shell/Barra inferior` with Início selected, since the screen is pushed from "Ver tudo" on Home (#169, #170; code in #251 and #172)
-- `App/Molecule/Página/Cabeçalho` (#265, `1125:8991`): the "Capítulos que você leu recentemente" header with the visibility button; `App/Molecule/Vista vazia` (#265, `1124:9491`): the empty history
-- `Core/Molecule/Histórico/Data` → date group header
-- `Core/Molecule/Histórico/Item` → history entry
-- `Core/Molecule/Histórico/Capítulo`
-- `Core/Atom/Leitor/Botão ícone`
-- `Core/Atom/Botão` → empty-state action
-- `Core/Atom/Ícone/clock` → empty-state icon
+- `App/Template/Histórico` (`3275:67190`), `App/Organism/Histórico/Lista`, `App/Molecule/Histórico/Linha`, `Core/Molecule/Histórico/Data`
+- `App/Organism/Shell/Barra superior` Type=Stacked, `App/Organism/Shell/Barra inferior` or the rail, with Início selected
+- `App/Molecule/Vista vazia`, `App/Molecule/Vista de erro`, `App/Molecule/Aviso/Banner offline`
 
 ### Latest reads: Code
-Kotlin module `android-native/features/home` (its Rust crate, when it has one, is `crates/features/home`). The behaviour to match is `docs/parity/home.md` (rows `HOME-*`); the frames above are the visual source of truth. Shared atoms and molecules come from `android-native/design-system` (once #586 lands).
-
-
-### Latest reads: States in Figma
-- History list grouped by date (3 groups, 4 items).
-- Empty state, frame `926:7198`.
-- Web only: sensitive content visible, loading.
+Kotlin module `android-native/features/home`. The source is the local reading progress; the titles of chapters that are not saved come from one batch request (#132).
 
 ### Latest reads: Accessibility
-- Not audited.
-
-### Latest reads: Tablet frames (issue #171)
-
-Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md (Layout).
-
-- Medium: `1107:10039` and `1107:10399` (vazio). Expanded: `1107:10198` and `1107:10452` (vazio).
-- Components: `App/Organism/Shell/Trilho de navegação` (`1112:9248`, 80 dp, three destinations, replaces the bottom bar from 600 dp up) with Início selected (the screen opens from "Ver tudo" on Home); `App/Organism/Shell/Barra superior` Stacked; `Core/Molecule/Histórico/Item` Layout Mobile in 2 (medium) or 3 (expanded) columns under date headings; `Core/Atom/Botão` and `Core/Atom/Ícone/clock` in the empty state.
-- Reference for #132; no code task in #168 builds it.
-
-### Latest reads: Gaps (Figma vs code)
-- Surface is designed in Figma but has no route.
-- Mobile has no loading or sensitive-visible frame (web does).
+- A row is one TalkBack item ("Lâmina Rubra, capítulo 118, página 12, 21:42, mais 2 capítulos neste dia") and the book button a second one ("Abrir o livro, Lâmina Rubra"). Day headings are headings. The loading list is not read row by row.
+- At 200% text the title and rows wrap and nothing is cut.

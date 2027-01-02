@@ -9,10 +9,11 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 ## Figma frames
 
 Lines and sections marked archived are old drawings, moved in #1000 to the page "Arquivo · Telas do app antes da v1.0.0". Build from the newer frames.
-- `903:637` /books/:id — compacto · capítulos
+- `903:637` /books/:id — compacto · capítulos (archived in #1043)
 - `903:928` /books/:id — Mais opções aberto (mobile): archived in #230 (page "Arquivo · Exploração redesign")
-- `906:1075` /books/:id — compacto · capítulos agrupados
-- The two live frames above (`903:637`, `906:1075`) carry `App/Organism/Shell/Barra superior` Type=Stacked (back, title "Livro", more) with a transparent fill over the cover, and `App/Organism/Shell/Barra inferior` with Início selected, as opened from Home (#170). Opened from Books the same screen selects Livros.
+- `906:1075` /books/:id — compacto · capítulos agrupados (archived in #1043)
+- Grouped chapters and the language filter (#1043, not yet approved): section `3275:97347` (compact) and `3275:115007` (medium, expanded); rules in DESIGN.md, "Reading history and grouped chapters (#1043)".
+- The two old frames above (`903:637`, `906:1075`) carry `App/Organism/Shell/Barra superior` Type=Stacked (back, title "Livro", more) with a transparent fill over the cover, and `App/Organism/Shell/Barra inferior` with Início selected, as opened from Home (#170). Opened from Books the same screen selects Livros.
 - `App/Organism/Livro/Cabeçalho` (#265, `1125:9063`): the cover, title, authors, type, continue button and small actions on every book detail frame (a set without the panel since #448)
 - `1023:5698` /books/:id — Downloads · estados dos capítulos (#165): download summary and one tile per indicator state (archived)
 - `1023:6647` /books/:id — Downloads · resumo (#165): the five summary states (archived)
@@ -54,7 +55,7 @@ The reference for the Compose screen (#450), signed off by the owner on 2026-12-
 - `Core/Atom/Livro/Aba` → tabs
 - `Core/Molecule/Capítulo/Item` (State=Selected for selected tiles in selection mode)
 - `Core/Atom/Ícone/square`, `wifi`, `cloud-off`, `pause`, `play`, `check-check` (issue #165, frame `1019:460`) → indicator and selection glyphs
-- `Core/Molecule/Capítulo/Grupo` → grouped chapters (multi-language)
+- `App/Molecule/Capítulo/Grupo` → grouped chapters (multi-language); `App/Organism/Livro/Folha de idioma` → language filter (#1043)
 - `Core/Atom/Botão`
 - `Core/Atom/Leitor/Botão ícone`
 - `Core/Organism/Menu de contexto/Livro · mais opções` → glass menu in `903:928` (archived in #230 with `903:928`, replaced by the Opções do livro sheet)
@@ -118,10 +119,10 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 
 ## Gaps (Figma vs code)
 - ⋮ is one pattern, the "Opções do livro" sheet (`1025:5929`); the floating menu frame `903:928` was archived in #230. The sheet has no Adicionar à Coleção (#35) or Compartilhar because the app has neither.
-- The tab row (Capítulos, Artes, Informações extras, Páginas) scrolls in `903:637` and `906:1075` (#230). v0.4.1 had no book-detail tab row; the rule is in DESIGN.md ("Book detail options and tabs").
+- The tab row scrolls when it does not fit (`2694:28358`, #230). v0.4.1 had no book-detail tab row; the rule is in DESIGN.md ("Book detail options and tabs").
 - Mobile frames cover only the chapters tab; other tabs (art, info, related, ratings) are web-only.
 - Admin tools and batch selection are web-only in Figma.
 
 ## System bars (issue #232)
 
-Rules in DESIGN.md (Layout, "System bars, edge to edge and immersive reading"). `903:637` draws the blurred cover under the status bar with `App/Atom/Barra de status` Scrim=On (always light icons); the top bar sits below the inset and the bottom bar extends under the gesture inset.
+Rules in DESIGN.md (Layout, "System bars, edge to edge and immersive reading"). `2691:24833` draws the blurred cover under the status bar with `App/Atom/Barra de status` Scrim=On (always light icons); the top bar sits below the inset and the bottom bar extends under the gesture inset.
