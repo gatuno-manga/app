@@ -233,6 +233,7 @@ fn work_of(log: &Arc<dyn ProgressLog>, loaded: &Loaded, total: Option<u32>) -> W
             page: loaded.start_page,
             furthest: loaded.start_page,
             reach: TextReach::Partly,
+            source: loaded.source,
         },
         marked: Marked::Not,
     }

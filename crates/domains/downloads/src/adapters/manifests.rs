@@ -6,7 +6,9 @@ use std::time::Duration;
 use gatuno_content::{ChapterContent, Content, DocumentFormat, Manifest, ManifestFailure};
 use gatuno_core::{ChapterId, ErrorCode};
 
-use crate::domain::{ByteCount, FileName, Manifests, PlanFailure, PortFuture, Source, Unplanned};
+use crate::domain::{
+    ByteCount, FileName, Manifests, PlanFailure, Planned, PortFuture, Snapshot, Source, Unplanned,
+};
 
 /// The manifests of `content`, fetched for a download.
 #[derive(Debug, Clone)]
@@ -21,13 +23,13 @@ impl ContentManifests {
         Self { content }
     }
 
-    async fn fetch(
-        &self,
-        chapter: &ChapterId,
-        receive: Duration,
-    ) -> Result<Vec<Source>, Unplanned> {
+    async fn fetch(&self, chapter: &ChapterId, receive: Duration) -> Result<Planned, Unplanned> {
         let manifest = self.content.fetch_chapter_manifest(chapter, receive).await;
-        Ok(sources_of(&manifest.map_err(refusal)?)?)
+        let manifest = manifest.map_err(refusal)?;
+        Ok(Planned {
+            sources: sources_of(&manifest)?,
+            snapshot: Some(Snapshot::of(&manifest)),
+        })
     }
 }
 
@@ -50,7 +52,7 @@ impl Manifests for ContentManifests {
         &'port self,
         chapter: &'port ChapterId,
         receive: Duration,
-    ) -> PortFuture<'port, Result<Vec<Source>, Unplanned>> {
+    ) -> PortFuture<'port, Result<Planned, Unplanned>> {
         Box::pin(self.fetch(chapter, receive))
     }
 }

@@ -10,6 +10,7 @@ use crate::domain::file::{ByteCount, FileName};
 use crate::domain::limits::Limits;
 use crate::domain::ports::PortFuture;
 use crate::domain::resume::{Head, Saved, Version};
+use crate::domain::snapshot::Planned;
 use crate::domain::state::Failure;
 use crate::domain::throttle::Unplanned;
 
@@ -77,7 +78,7 @@ pub trait Manifests: Send + Sync + fmt::Debug {
         &'port self,
         chapter: &'port ChapterId,
         receive: Duration,
-    ) -> PortFuture<'port, Result<Vec<Source>, Unplanned>>;
+    ) -> PortFuture<'port, Result<Planned, Unplanned>>;
 }
 
 /// Why a try of a file got nothing.

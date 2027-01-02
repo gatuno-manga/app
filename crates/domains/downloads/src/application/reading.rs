@@ -13,9 +13,9 @@ use crate::application::seen::Seen;
 use crate::application::watch::{Reader, Watch};
 use crate::domain::{
     Availability, Damage, DownloadError, Downloaded, DownloadedFile, FileName, FileRecord,
-    Integrity, Opened, Record, State, StoredManifests, reconcile,
+    Integrity, Opened, Record, Snapshot, State, StoredManifests, reconcile,
 };
-use gatuno_content::{ChapterContent, Manifest};
+use gatuno_content::Manifest;
 
 /// The read side of the downloads.
 #[derive(Debug, Clone)]
@@ -34,7 +34,8 @@ impl Reading {
         }
     }
 
-    /// Opens a chapter for reading: its manifest and the file of every page or document.
+    /// Opens a chapter for reading: its manifest and the file of every page or document. What
+    /// the chapter holds is what it held when it was downloaded, whatever the server has now.
     ///
     /// Only a done chapter opens. Before it answers it checks from the file metadata, reading no
     /// file, that every file is under its final name with the length the record stores. A file
@@ -79,13 +80,49 @@ impl Reading {
             .map_or(Ok(Opened::NotDownloaded), |held| self.fitting(held, stored))
     }
 
-    /// Opens the record with the manifest when it fits the files, or pauses it.
+    /// Opens the record with what it was made from, when that fits the files, or pauses it.
     fn fitting(&self, record: Record, stored: Option<Manifest>) -> Result<Opened, DownloadError> {
         let count = record.files.len();
-        match stored.filter(|each| fits(&each.content, count)) {
+        let opened = stored.map(|current| self.with_snapshot(&record, current));
+        let opened = opened.transpose()?.flatten();
+        match opened.filter(|each| Snapshot::of(each).fits(count)) {
             Some(manifest) => Ok(self.ready(&record, manifest)),
             None => self.unreadable(record),
         }
+    }
+
+    /// The stored manifest with what the record was made from, when that is known.
+    fn with_snapshot(
+        &self,
+        record: &Record,
+        current: Manifest,
+    ) -> Result<Option<Manifest>, DownloadError> {
+        let kept = self.snapshot(record, &current)?;
+        Ok(kept.map(|each| each.over(current)))
+    }
+
+    /// What the record was made from. A download finished before that was kept gets it here, on
+    /// its first open, before anything asks the server for the chapter again (#983).
+    fn snapshot(
+        &self,
+        record: &Record,
+        stored: &Manifest,
+    ) -> Result<Option<Snapshot>, DownloadError> {
+        let records = &self.downloads.ports.records;
+        let found = records.kept(&record.owner, &record.chapter)?;
+        found.map_or_else(|| self.adopted(record, stored), |kept| Ok(Some(kept)))
+    }
+
+    fn adopted(
+        &self,
+        record: &Record,
+        stored: &Manifest,
+    ) -> Result<Option<Snapshot>, DownloadError> {
+        let made = Snapshot::of_files(stored, &record.files);
+        let key = (&record.owner, &record.chapter);
+        let records = &self.downloads.ports.records;
+        made.iter().try_for_each(|each| records.keep(key, each))?;
+        Ok(made)
     }
 
     fn ready(&self, record: &Record, manifest: Manifest) -> Opened {
@@ -161,14 +198,4 @@ const fn availability_of(state: Option<State>) -> Availability {
 fn availability_in(records: &Seen, chapter: &ChapterId) -> Option<Availability> {
     let found = records.get(chapter).ok()?;
     Some(availability_of(found.map(|record| record.state)))
-}
-
-/// Whether `count` files are what the manifest says the chapter holds.
-const fn fits(content: &ChapterContent, count: usize) -> bool {
-    match content {
-        ChapterContent::Images { pages } => count == pages.len() && count > 0,
-        ChapterContent::Document { .. } => count == 1,
-        ChapterContent::Text { .. } => count == 0,
-        ChapterContent::NotReady(_) => false,
-    }
 }
