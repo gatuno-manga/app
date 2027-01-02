@@ -3,14 +3,16 @@
 Anchors a single app surface for `/impeccable critique` and related commands. Facts come from the Gatuno Figma file (page "04 · Telas Mobile (App)", file key `QlUrvomONqwfefHCwTg0Hh`) and the repo; frames were drawn in issue #62 from the code as it is today, using the existing components and tokens (Dark theme only). Token keys refer to `.impeccable/design.json`.
 
 ## Route
-- Figma: none in the original file; the code-only route is drawn in section "Boas-vindas — /welcome" (`1059:7742`)
+- Figma: none in the original file; the code-only route is drawn in section "Arquivo · Boas-vindas — /welcome → #401" (`1059:7742`)
 - Code: `/welcome` (module `welcome`, rows `WELC-*`); the first screen of a fresh install, where the person types the server API URL. The app opens it as the initial location while no server URL is saved.
 
 ## Figma frames
+
+Lines and sections marked archived are old drawings, moved in #1000 to the page "Arquivo · Telas do app antes da v1.0.0". Build from the newer frames.
 The frames #403 builds from are the ones of issue #401, listed under "Compose frames (issue #401)" below. The three frames here are the older drawing of the v0.4.1 screen and are kept for reference.
-- `1059:7743` /welcome — mobile (logo, title, instructions, URL field with the default `http://localhost:3000/api`, Conectar)
-- `1059:7772` /welcome — mobile · erro (`App/Atom/Campo/Texto` State=Error with the connection message under the field)
-- `1059:7801` /welcome — mobile · carregando (`Core/Atom/Botão` in the disabled look with `App/Atom/Indicador de carregamento`)
+- `1059:7743` /welcome — mobile (logo, title, instructions, URL field with the default `http://localhost:3000/api`, Conectar) (archived)
+- `1059:7772` /welcome — mobile · erro (`App/Atom/Campo/Texto` State=Error with the connection message under the field) (archived)
+- `1059:7801` /welcome — mobile · carregando (`Core/Atom/Botão` in the disabled look with `App/Atom/Indicador de carregamento`) (archived)
 
 ## Figma components used
 - `Core/Atom/Marca/Logo` (80 dp instance)
@@ -68,7 +70,7 @@ Rules in DESIGN.md (Layout, "System bars, edge to edge and immersive reading"). 
 
 ## Compose frames (issue #401)
 
-Every state the Compose screen (#403) shows, in two sections named "Boas-vindas — /welcome · estados (#401)". Rules and the error table are in DESIGN.md ("Welcome states (#401)"). Frames only: built from existing components, every fill, stroke and text style bound; no token or component was added or changed. Layer names and the copy in the frames are Portuguese, like the rest of the file; the table under "Copy" has both languages.
+Every state the Compose screen (#403) shows, in two sections named "Boas-vindas · estados — /welcome (#401)". Rules and the error table are in DESIGN.md ("Welcome states (#401)"). Frames only: built from existing components, every fill, stroke and text style bound; no token or component was added or changed. Layer names and the copy in the frames are Portuguese, like the rest of the file; the table under "Copy" has both languages.
 
 Compact, page "04 · Telas Mobile (App)", section `1179:12347` (390×844):
 

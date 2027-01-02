@@ -3,19 +3,21 @@
 Anchors a single app surface for `/impeccable critique` and related commands. Facts come from the Gatuno Figma file (page "04 · Telas Mobile (App)", file key `QlUrvomONqwfefHCwTg0Hh`) and the repo; nothing here is new design. Token keys refer to `.impeccable/design.json`.
 
 ## Route
-- Figma: /books — mobile (grade, filtros avançados, lista)
+- Figma: /books — compacto (grade, filtros avançados, lista); current frames in the section "Livros · estados — /books (#444)"
 - Code: `/books` (module `books`, rows `BOOK-*`)
 
 ## Figma frames
-- `922:1714` /books — mobile · grade (control row, loading footer; no pagination)
-- `922:1888` /books — mobile · filtros avançados (folha · com seleções)
-- `922:2215` /books — mobile · lista (control row, load-more error footer with retry)
-- `1150:13198` /books — mobile · filtros avançados (folha · vazio)
-- `1150:13441` /books — mobile · filtros avançados (folha · rolada): the tag list scrolled, header and "Aplicar" stay
-- `1150:13048` /books — mobile · filtros ativos: filter button with the count badge, removable chips under the row
-- `1150:13697` /books — mobile · ordenação (folha)
-- `1150:13921` /books — mobile · opções de visualização (folha)
-- `1112:8121` /books — mobile · barra recolhida (the Root bar with the search row scrolled away; since #266 the bar is the same 64 dp row as every Root)
+
+Lines and sections marked archived are old drawings, moved in #1000 to the page "Arquivo · Telas do app antes da v1.0.0". Build from the newer frames.
+- `922:1714` /books — mobile · grade (control row, loading footer; no pagination) (archived)
+- `922:1888` /books — mobile · filtros avançados (folha · com seleções) (archived)
+- `922:2215` /books — mobile · lista (control row, load-more error footer with retry) (archived)
+- `1150:13198` /books — mobile · filtros avançados (folha · vazio) (archived)
+- `1150:13441` /books — mobile · filtros avançados (folha · rolada): the tag list scrolled, header and "Aplicar" stay (archived)
+- `1150:13048` /books — mobile · filtros ativos: filter button with the count badge, removable chips under the row (archived)
+- `1150:13697` /books — mobile · ordenação (folha) (archived)
+- `1150:13921` /books — mobile · opções de visualização (folha) (archived)
+- `1112:8121` /books — compacto · barra recolhida (the Root bar with the search row scrolled away; since #266 the bar is the same 64 dp row as every Root)
 
 - These are the older drawings (#228), kept. The frames of issue #444 below ("Compose frames") are the reference for the Compose screen (#446) where they differ: one action in the top bar, the current sort as a label in the control row in place of the source selector, 2:3 covers, an authors group in the filters, and every state.
 
@@ -95,11 +97,11 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 - Cover view mode is drawn on web only; the mobile implementation (issue #6) reuses the web card.
 - The phone frames no longer draw the random-book actions as a body row: shuffle and dice stay in the Root top bar.
 
-- #437 state frames (section "Livros — card, capa e linha (#437)", phone `1165:15868`, tablets `1165:18030`): see "Book card, cover and list row (#437)" in DESIGN.md. Phone grade `1165:15869` default, `1165:15944` carregando, `1165:16080` capa com erro, `1165:16216` erro, `1165:16299` atualizando, `1165:16378` folha de ações; lista `1165:16485` default and `1165:16561` carregando. Tablet médio grade `1165:18031`, `1165:18106`, `1165:18271`, `1165:18354`, `1165:18433`, lista `1165:18540`, `1165:18615`; expandido grade `1165:18789`, `1165:18863`, `1165:19027`, lista `1165:19109`, `1165:19181`.
+- #437 state frames (section "Livros · card, capa e linha (#437)", phone `1165:15868`, tablets `1165:18030`): see "Book card, cover and list row (#437)" in DESIGN.md. Phone grade `1165:15869` default, `1165:15944` carregando, `1165:16080` capa com erro, `1165:16216` erro, `1165:16299` atualizando, `1165:16378` folha de ações; lista `1165:16485` default and `1165:16561` carregando. Tablet médio grade `1165:18031`, `1165:18106`, `1165:18271`, `1165:18354`, `1165:18433`, lista `1165:18540`, `1165:18615`; expandido grade `1165:18789`, `1165:18863`, `1165:19027`, lista `1165:19109`, `1165:19181`.
 
 ## Compose frames (issue #444)
 
-Every state the Compose books list (#446) shows, over the books list object of #445 (query, paging, sort), #577 (filters, layout, launch intent) and #578 (offline), in two sections named "Livros — /books · estados (#444)". Rules and the state table are in DESIGN.md ("Books list states (#444)"). Frames only: built from existing components, every fill, stroke, text style and effect that the frames add is bound; no token or component was added or changed. Each frame is the whole window at one scroll position; the layer `página (rolagem vertical)` holds the whole page. Every frame sets the Dark mode itself (the phone page defaults to True-dark), except the Light sample. Layer names and the copy in the frames are Portuguese; the table under "Copy" has both languages.
+Every state the Compose books list (#446) shows, over the books list object of #445 (query, paging, sort), #577 (filters, layout, launch intent) and #578 (offline), in two sections named "Livros · estados — /books (#444)". Rules and the state table are in DESIGN.md ("Books list states (#444)"). Frames only: built from existing components, every fill, stroke, text style and effect that the frames add is bound; no token or component was added or changed. Each frame is the whole window at one scroll position; the layer `página (rolagem vertical)` holds the whole page. Every frame sets the Dark mode itself (the phone page defaults to True-dark), except the Light sample. Layer names and the copy in the frames are Portuguese; the table under "Copy" has both languages.
 
 Compact, page "04 · Telas Mobile (App)", section `2386:21820` (390×844):
 

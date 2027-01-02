@@ -26,8 +26,17 @@ Self-hosted: the user supplies their own server URL on first launch (`/welcome`)
 - Design source of truth: the Gatuno Figma file (see `DESIGN.md`). Library, profile, auth and settings have mobile frames (Dark theme only); web frames for them and the welcome and certificates screens are still missing.
 
 ## Brand Commitments
-- Name: Gatuno. Brand orange `#F18522`.
-- Title typeface: Inknut Antiqua.
+How to use each of these is in `docs/figma.md`, "Brand".
+
+- Name: Gatuno, capital G, no article in titles. "Gatuno Manga" is the GitHub organisation, not a name in the interface.
+- Mark: the black cat with orange eyes (`Core/Atom/Marca/Logo`): body `#000212`, inner ears `#20142a` at 30%, eyes `#F18522`. It never follows the theme, and is never recoloured, outlined, stretched, cropped, put on a cover or used as an icon or loader. On a dark ground inside the product only the eyes read, and that is intended; outside the product it sits on the beige circle of the cover.
+- Colour: one accent per theme (`color/primary`) for the main action, the current place and progress. Brand orange `#F18522` wherever no theme applies.
+- Type: Inknut Antiqua for titles, Manrope for text, Plus Jakarta Sans for controls; Literata and Lexend only in the reader.
+- Icons: Lucide, one family, no emoji.
+- Pictures: the covers are the colour of the product. Surfaces are solid; blur only over pictures.
+- Voice: plain, short, calm, "você"; what happened, then what to do. No exclamation marks, no jokes in errors, no blame.
+- Words: aparelho, Tentar novamente / Try again, Entrar, Pedido, Excluir (data), Remover (from a list).
+- Cats of the services: one coat per service on the same silhouette, for READMEs, documentation and the cover. Inside the products only the black cat appears.
 
 ## Evidence on Hand
 - Figma file `QlUrvomONqwfefHCwTg0Hh` (tokens in `.impeccable/design.json`).

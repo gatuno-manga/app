@@ -3,20 +3,22 @@
 Anchors a single app surface for `/impeccable critique` and related commands. Facts come from the Gatuno Figma file (page "04 · Telas Mobile (App)", file key `QlUrvomONqwfefHCwTg0Hh`) and the repo; frames were drawn in issue #129 (Dark theme only). Token keys refer to `.impeccable/design.json`.
 
 ## Route
-- Figma: frames in the section "Solicitações — /requests e /requests/create (#129)" (`1052:38112`); the Figma route map has no entry for these routes
+- Figma: frames in the section "Arquivo · Solicitações — /requests (#129) → #456" (`1052:38112`, on the archive page; the current frames are in "Pedidos de livros · estados — /requests (#456)", `3191:44727`); the Figma route map has no entry for these routes
 - Code: `/requests` (list) and `/requests/create` (form), module `book-requests`, rows `REQ-*`; home links to `/requests` for signed-in users and to `/auth/signin?redirect=/requests` for guests
 
 ## Figma frames
-- `1052:38263` /requests — mobile (three cards, one per status)
-- `1052:38389` /requests — mobile · carregando mais (cards plus the pagination `App/Atom/Indicador de carregamento`)
-- `1052:38518` /requests — mobile · primeira carga (four skeleton cards from `App/Atom/Esqueleto`, intended look)
-- `1052:38593` /requests — mobile · erro (`App/Molecule/Vista de erro`, intended look)
-- `1052:38640` /requests — mobile · vazio (`App/Molecule/Cartão de chamada` look, intended)
-- `1052:39703` /requests/create — mobile · vazio (submit disabled)
-- `1052:39757` /requests/create — mobile · preenchido
-- `1052:39811` /requests/create — mobile · erro de campo (invalid URL, submit disabled)
-- `1052:39865` /requests/create — mobile · enviando (button shows the spinner)
-- `1052:39920` /requests/create — mobile · erro do servidor (form-level message in `color/danger`)
+
+Lines and sections marked archived are old drawings, moved in #1000 to the page "Arquivo · Telas do app antes da v1.0.0". Build from the newer frames.
+- `1052:38263` /requests — mobile (three cards, one per status) (archived)
+- `1052:38389` /requests — mobile · carregando mais (cards plus the pagination `App/Atom/Indicador de carregamento`) (archived)
+- `1052:38518` /requests — mobile · primeira carga (four skeleton cards from `App/Atom/Esqueleto`, intended look) (archived)
+- `1052:38593` /requests — mobile · erro (`App/Molecule/Vista de erro`, intended look) (archived)
+- `1052:38640` /requests — mobile · vazio (`App/Molecule/Cartão de chamada` look, intended) (archived)
+- `1052:39703` /requests/create — mobile · vazio (submit disabled) (archived)
+- `1052:39757` /requests/create — mobile · preenchido (archived)
+- `1052:39811` /requests/create — mobile · erro de campo (invalid URL, submit disabled) (archived)
+- `1052:39865` /requests/create — mobile · enviando (button shows the spinner) (archived)
+- `1052:39920` /requests/create — mobile · erro do servidor (form-level message in `color/danger`) (archived)
 
 ## Figma components used
 - `App/Molecule/Solicitação/Cartão` (new local component set, `1052:38038`; Status=Pending/Approved/Rejected, text properties Title/URL/Reason/Rejection/Date, booleans Show reason/Show rejection) → `BookRequestCard`
