@@ -155,7 +155,8 @@ private fun rememberSettingsScreens(
             list =
                 movableContentOf { pane ->
                     saved.SaveableStateProvider(LIST_PANE_TAG) {
-                        hub?.invoke(ScreenContext(deps.core, TabReselected.None, shell, pane, pages.holds))
+                        val held = pages.holds
+                        hub?.invoke(ScreenContext(deps.core, TabReselected.None, shell, pane, held, deps.relaunch))
                     }
                 },
             detail =
@@ -193,7 +194,9 @@ internal fun PaneScreen(
     val route = DestinationCodec.toRoute(spot.destination)
     val first = remember { route }
     val context =
-        remember(deps, shell) { { ScreenContext(deps.core, TabReselected.None, shell, shown.placement, shown.holds) } }
+        remember(deps, shell) {
+            { ScreenContext(deps.core, TabReselected.None, shell, shown.placement, shown.holds, deps.relaunch) }
+        }
     val graph: NavGraphBuilder.() -> Unit = remember(context) { { paneScreens(deps, context) } }
     NavHost(
         navController = controller,

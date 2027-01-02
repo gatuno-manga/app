@@ -226,29 +226,29 @@ private fun DestinationScreen(
     shell: ShellController,
     shown: ShownScreen,
 ) {
-    val destination = shown.destination
     val signal = signalOf(shell, shown)
     val saved = rememberSaveableStateHolder() // the list, while the window is too narrow for it
-    val content = rememberMovableScreen(deps, destination)
+    val content = rememberMovableScreen(deps, shown.destination)
     val holds = shell.holds.of(shown.entryId)
-    if (shown.site.tabIndex != null && shell.expanded && deps.table.isSettingsDetail(destination)) {
+    val context = ScreenContext(deps.core, signal, shell, holds = holds, relaunch = deps.relaunch)
+    if (shown.site.tabIndex != null && shell.expanded && deps.table.isSettingsDetail(shown.destination)) {
         // A sub-page with an entry of its own: it was pushed below 840 dp.
         ListDetailPanes(
             shell = shell,
-            shown = ShownDetail(shown.entryId, destination),
+            shown = ShownDetail(shown.entryId, shown.destination),
             list = {
                 saved.SaveableStateProvider(LIST_PANE_TAG) {
                     PaneScreen(
                         deps,
                         shell,
-                        PaneSpot(Destination.SettingsHub, PanePlacement.ListPane(destination), holds),
+                        PaneSpot(Destination.SettingsHub, PanePlacement.ListPane(shown.destination), holds),
                     )
                 }
             },
-            detail = { content(ScreenContext(deps.core, signal, shell, PanePlacement.DetailPane, holds)) },
+            detail = { content(context.copy(pane = PanePlacement.DetailPane)) },
         )
     } else {
-        content(ScreenContext(deps.core, signal, shell, holds = holds))
+        content(context)
     }
 }
 

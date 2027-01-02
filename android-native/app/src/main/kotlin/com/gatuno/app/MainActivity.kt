@@ -21,6 +21,7 @@ import com.gatuno.app.startup.SystemAppDataCleaner
 import com.gatuno.app.startup.keepSplashWhile
 import com.gatuno.core.ffi.Destination
 import com.gatuno.featureapi.FeatureRegistry
+import com.gatuno.featureapi.Relaunch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
@@ -35,18 +36,25 @@ class MainActivity : ComponentActivity() {
     internal val requests = OpenRequests()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        // A process the user restarted (#924) was given the state the system would have kept.
+        val saved = savedInstanceState ?: carriedState()
+        super.onCreate(saved)
         enableEdgeToEdge()
-        val content = AppContent(this, AppParts(FeatureRegistry.load(), notificationAsk(), requests = requests))
+        val content = AppContent(this, parts())
         val startup =
             Startup(ProcessCoreStart(applicationContext), ShareSheetLogExport(this), SystemAppDataCleaner(this))
         content.show(startup)
         keepSplashWhile { startup.state == StartupState.Starting }
         // One that is created again was given the intent before, and so was one that comes from the recent apps.
-        val isNew = savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+        val isNew = saved == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
         if (isNew) follow(intent)
-        savedInstanceState?.let(requests::restore)
+        saved?.let(requests::restore)
     }
+
+    private fun parts() = AppParts(FeatureRegistry.load(), notificationAsk(), requests = requests, relaunch = ::restart)
+
+    private fun restart(how: Relaunch) =
+        relaunch(if (how == Relaunch.SAME_PLACE) Bundle().also(::onSaveInstanceState) else null)
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)

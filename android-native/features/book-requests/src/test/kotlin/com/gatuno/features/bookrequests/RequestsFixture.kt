@@ -26,6 +26,7 @@ import com.gatuno.core.ffi.ReturnTarget
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.featureapi.Navigator
+import com.gatuno.featureapi.Relaunch
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.RequestFormRoute
 import com.gatuno.featureapi.route.RequestsListRoute
@@ -100,6 +101,7 @@ internal class RequestsFixture(
     val requests = FakeBookRequestsObject(list, form)
     val core = FakeCore().also { it.bookRequests = requests }
     val opened = mutableListOf<Destination>()
+    val relaunches = mutableListOf<Relaunch>()
     var backs = 0
     val feature = BookRequestsFeature()
     lateinit var controller: NavHostController
@@ -151,7 +153,8 @@ internal class RequestsFixture(
 
     @Composable
     private fun Screen(destination: Destination) {
-        checkNotNull(feature.screen(destination))(ScreenContext(core, navigator = navigator))
+        val context = ScreenContext(core, navigator = navigator, relaunch = { relaunches += it })
+        checkNotNull(feature.screen(destination))(context)
     }
 }
 

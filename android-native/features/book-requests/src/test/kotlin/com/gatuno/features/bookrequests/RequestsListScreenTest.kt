@@ -32,6 +32,7 @@ import com.gatuno.core.ffi.BookRequestSource
 import com.gatuno.core.ffi.BookRequestStatus
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ErrorCode
+import com.gatuno.featureapi.Relaunch
 import com.gatuno.testing.fakes.LoadingBookRequests
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -193,6 +194,19 @@ class RequestsListScreenTest {
     }
 
     @Test
+    fun `only an untrusted certificate offers to restart the app`() {
+        val restart = text(DesignR.string.error_restart)
+        show(listOfRequests(load = BookRequestLoad.Failed(Broken)))
+        rule.onNodeWithText(restart).assertDoesNotExist()
+
+        become(listOfRequests(load = BookRequestLoad.Failed(BookRequestFailure.Other(ErrorCode.Tls()))))
+        rule.onNodeWithText(text(DesignR.string.error_tls_install), substring = true).assertIsDisplayed()
+        rule.onNodeWithText(restart).performClick()
+
+        assertEquals(listOf(Relaunch.SAME_PLACE), fixture.relaunches)
+    }
+
+    @Test
     fun `each failure has its own sentence`() {
         show(LoadingBookRequests)
         val sentences =
@@ -204,7 +218,7 @@ class RequestsListScreenTest {
             )
         sentences.forEach { (failure, sentence) ->
             become(listOfRequests(load = BookRequestLoad.Failed(failure)))
-            rule.onNodeWithText(text(sentence)).assertIsDisplayed()
+            rule.onNodeWithText(text(sentence), substring = true).assertIsDisplayed()
         }
     }
 
