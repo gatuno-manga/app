@@ -81,11 +81,14 @@ internal data class RowLook(
     val pick: RowPick,
 )
 
-/** What a row does: opens its chapter, starts the selection with it (null when it cannot) or picks it. */
+/**
+ * What a row does: opens its chapter, starts the selection with it or picks it. Only a chapter that opens
+ * takes the long press, and one of those can always be picked.
+ */
 @Immutable
 internal class RowTaps(
     val open: () -> Unit,
-    val select: (() -> Unit)?,
+    val select: () -> Unit,
     val toggle: () -> Unit,
 )
 
@@ -190,7 +193,7 @@ private fun Modifier.opening(
             else ->
                 return combinedClickable(
                     role = Role.Button,
-                    onLongClickLabel = taps.select?.let { stringResource(R.string.book_details_books_select) },
+                    onLongClickLabel = stringResource(R.string.book_details_books_select),
                     onLongClick = taps.select,
                     onClick = taps.open,
                 )

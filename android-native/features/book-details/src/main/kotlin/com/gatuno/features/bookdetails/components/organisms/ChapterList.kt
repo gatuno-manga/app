@@ -177,12 +177,11 @@ private fun Chapter(
         remember(now, actions) { RowDownload(now::value) { actions.tap(chapter.chapterId, it) } }
     val pick = if (chapters.rows.selecting) chapter.pick.inSelection() else RowPick.Reading
     val id = chapter.chapterId
-    val selectable = chapter.pick != BookDetailsPick.UNAVAILABLE
     val taps =
-        remember(id, reader, selectable, actions) {
+        remember(id, reader, actions) {
             RowTaps(
                 open = { actions.open(reader) },
-                select = { actions.send(BookDetailsCommand.StartSelection(id)) }.takeIf { selectable },
+                select = { actions.send(BookDetailsCommand.StartSelection(id)) },
                 toggle = { actions.send(BookDetailsCommand.Toggle(id)) },
             )
         }
