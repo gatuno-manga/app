@@ -8,7 +8,7 @@ use std::pin::Pin;
 use gatuno_content::{ContentError, DocumentFormat, Loaded, Manifest};
 use gatuno_core::{Ask, BookId, ChapterId, ErrorCode};
 
-use crate::domain::{Document, ImageSource, ParseError, TextFormat};
+use crate::domain::{ChapterName, Document, ImageSource, ParseError, TextFormat};
 
 use crate::domain::offline::{Held, Reach};
 
@@ -71,6 +71,12 @@ pub trait ChapterManifests: Send + Sync + fmt::Debug {
     /// The saved title of a book; `None` when this device has none. It reads the store and
     /// asks the server nothing.
     fn book_title(&self, _book: &BookId) -> Option<String> {
+        None
+    }
+
+    /// The saved names of a chapter; `None` when this device has no row of it. It reads the
+    /// store and asks the server nothing.
+    fn chapter_name(&self, _chapter: &ChapterId) -> Option<ChapterName> {
         None
     }
 }

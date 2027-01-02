@@ -98,6 +98,20 @@ pub struct Names {
     /// The position of the chapter in the book as text, such as `10` or `10.5`: a screen names a
     /// chapter with no title by it.
     pub number: String,
+    /// What this device has saved of the next chapter, for the panel at the end (#1038); `None`
+    /// when it has no row of it.
+    pub next: Option<ChapterName>,
+}
+
+/// The names of another chapter, from the saved chapter list of the book.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChapterName {
+    /// The chapter the names are of.
+    pub chapter_id: ChapterId,
+    /// Its title, when the server has one.
+    pub title: Option<String>,
+    /// Its position in the book as text.
+    pub number: String,
 }
 
 /// A group the chapter is credited to (`READ-C32`).
@@ -187,6 +201,7 @@ impl Loaded {
             names: Box::new(Names {
                 book_title: None,
                 number: manifest.chapter.index.to_string(),
+                next: None,
             }),
             content_type: manifest.chapter.kind.into(),
             source,

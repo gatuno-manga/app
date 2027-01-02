@@ -273,4 +273,38 @@ class ResumeNoticeTest {
         assertTrue("$notice over $pill", notice.bottom <= pill.top)
         assertTrue("$notice over $next", notice.bottom <= next.top)
     }
+
+    /** The place of another device is no reason to say it: #1020 leaves the move of #943 out. */
+    @Test
+    fun a_chapter_the_object_moves_from_its_start_says_nothing() {
+        reader.first = ReaderState.Loaded(image(startPage = 0))
+        show()
+
+        rule.runOnUiThread {
+            reader.screens
+                .last()
+                .script.state = ReaderState.Loaded(image(startPage = 9))
+        }
+        rule.waitForIdle()
+
+        messages().assertCountEquals(0)
+    }
+
+    @Test
+    fun a_move_of_the_object_does_not_say_it_a_second_time() {
+        show()
+        messages().assertCountEquals(1)
+        rule.mainClock.advanceTimeBy(60_000)
+        rule.waitForIdle()
+        messages().assertCountEquals(0)
+
+        rule.runOnUiThread {
+            reader.screens
+                .last()
+                .script.state = ReaderState.Loaded(image(startPage = 9))
+        }
+        rule.waitForIdle()
+
+        messages().assertCountEquals(0)
+    }
 }

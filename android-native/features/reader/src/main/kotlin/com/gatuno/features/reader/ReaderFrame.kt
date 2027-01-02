@@ -25,6 +25,7 @@ import com.gatuno.core.ffi.ReaderChapter
 import com.gatuno.core.ffi.ReaderNotReady
 import com.gatuno.core.ffi.ReaderState
 import com.gatuno.core.ffi.ReaderTheme
+import com.gatuno.core.ids.BookId
 import com.gatuno.designsystem.components.atoms.LoadingIndicator
 import com.gatuno.designsystem.components.atoms.LoadingSize
 import com.gatuno.designsystem.components.molecules.ErrorView
@@ -56,6 +57,7 @@ internal data class ReaderActions(
     val onPageVisible: (Int) -> Unit = {},
     val onScrolled: () -> Unit = {},
     val opensWhereLeft: Boolean = false,
+    val onBackToBook: (BookId) -> Unit = {},
 )
 
 /**

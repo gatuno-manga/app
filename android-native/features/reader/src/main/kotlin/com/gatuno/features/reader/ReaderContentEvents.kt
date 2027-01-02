@@ -32,7 +32,8 @@ import kotlinx.coroutines.channels.ReceiveChannel
  * double taps uses `Modifier.readerTaps(onTap, onDoubleTap)` where it takes them, so the single
  * tap waits for the double-tap timeout. [onPageVisible] says which page is on screen, and
  * [onScrolled] that the user moved the content, also when the page stays the same. The content
- * goes to the start of the chapter, as a move of the user, each time [starts] gives something.
+ * goes to the start of the chapter, as a move of the user, each time [starts] gives something. It
+ * draws [end] after what ends the chapter, and says [onEnd] when the user gets there.
  */
 @Immutable
 internal data class ReaderContentEvents(
@@ -40,6 +41,8 @@ internal data class ReaderContentEvents(
     val onPageVisible: (Int) -> Unit,
     val onScrolled: () -> Unit = {},
     val starts: ReceiveChannel<Unit> = NoStarts,
+    val end: (@Composable () -> Unit)? = null,
+    val onEnd: () -> Unit = {},
 )
 
 private val NoStarts: ReceiveChannel<Unit> = Channel()
@@ -53,18 +56,21 @@ internal fun ReaderContent(
     var barsShown by rememberSaveable { mutableStateOf(false) }
     // The page the content last said is on screen, which the bars show.
     var page by rememberSaveable(chapter.chapterId.value, chapter.startPage.toInt()) { mutableStateOf<Int?>(null) }
-    val toggle = { barsShown = !barsShown }
     val notice = remember { SnackbarHostState() }
     val starts = remember { Channel<Unit>(Channel.CONFLATED) }
+    // The bars come back once at the end of the chapter (DESIGN.md, immersive reading).
+    var endReached by rememberSaveable(chapter.chapterId.value) { mutableStateOf(false) }
     val events =
         ReaderContentEvents(
-            onTap = toggle,
+            onTap = { barsShown = !barsShown },
             onPageVisible = {
                 page = it
                 actions.onPageVisible(it)
             },
             onScrolled = actions.onScrolled,
             starts = starts,
+            end = { EndPanel(chapter, actions) },
+            onEnd = { barsShown = (barsShown || !endReached).also { endReached = true } },
         )
     // With no bar of the reader there is none of the system either (the immersive frames of #472).
     if (!barsShown) HideSystemBars()

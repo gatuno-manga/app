@@ -810,6 +810,30 @@ pub struct ReaderChapter {
     pub body: ReaderBody,
     /// The groups the chapter is credited to, in order; none when the server names none.
     pub scan_groups: Vec<ReaderScanGroup>,
+    /// What this device has saved of the next chapter; none without a row of it. Live with
+    /// `next`.
+    pub next_name: Option<ReaderChapterName>,
+}
+
+/// The names of another chapter of the book.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ReaderChapterName {
+    /// The chapter they are of.
+    pub chapter_id: ChapterId,
+    /// Its title, when the server has one.
+    pub title: Option<String>,
+    /// Its position in the book, such as `10` or `10.5`.
+    pub number: String,
+}
+
+impl From<&model::ChapterName> for ReaderChapterName {
+    fn from(name: &model::ChapterName) -> Self {
+        Self {
+            chapter_id: name.chapter_id.clone(),
+            title: name.title.clone(),
+            number: name.number.clone(),
+        }
+    }
 }
 
 /// A group a chapter is credited to.
@@ -1174,6 +1198,7 @@ impl From<&model::Loaded> for ReaderChapter {
                 .iter()
                 .map(ReaderScanGroup::from)
                 .collect(),
+            next_name: loaded.names.next.as_ref().map(ReaderChapterName::from),
         }
     }
 }

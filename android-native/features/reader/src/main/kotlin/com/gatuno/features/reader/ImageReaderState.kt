@@ -69,6 +69,9 @@ internal class ImageReaderState(
     /** The height of the credits under the pages, as it was measured; 0 until it was. */
     var tail by mutableIntStateOf(kept.tail)
 
+    /** Whether a drag or a fling moves zoomed pages, which the list is not told of. */
+    var panning: () -> Boolean = { false }
+
     private var focal: Focal? = null
     private var seen: Int? = null
     private var movedUnseen = false
@@ -242,7 +245,7 @@ private fun LazyListState.place(
     val there =
         Snapshot.withoutReadObservation {
             val first = firstVisibleItemIndex
-            val key = next.parts.getOrNull(first)?.key ?: CREDITS_KEY
+            val key = next.parts.getOrNull(first)?.key ?: END_KEY
             val shown = layoutInfo.visibleItemsInfo.any { it.index == first && it.key == key }
             shown && next.scrollOf(first, firstVisibleItemScrollOffset) == target
         }
