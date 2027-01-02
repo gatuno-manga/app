@@ -13,6 +13,7 @@ use std::time::Duration;
 use gatuno_core::UserId;
 use gatuno_progress::{Completion, SyncState, UserKey};
 use gatuno_reader::domain::{ContentType, State as Shown};
+use gatuno_testkit::recorded_with;
 use gatuno_testkit::wiremock::matchers::{method, path};
 use gatuno_testkit::wiremock::{Mock, Request, ResponseTemplate};
 use serde_json::json;
@@ -49,16 +50,20 @@ fn mark(rig: &Rig, user: &UserKey, number: u32) -> Option<u64> {
 }
 
 fn text(number: u32) -> serde_json::Value {
-    json!({"id": chapter(number).as_str(), "bookId": AKIRA, "title": "T",
-        "index": number, "languageCode": "pt-BR", "contentType": "text", "content": "# Hi",
-        "contentFormat": "markdown", "scrapingStatus": "ready"})
+    recorded_with("chapter-text", &json!({"id": chapter(number).as_str(), "bookId": AKIRA, "title": "T",
+        "index": format!("{number}.00000"), "languageCode": "pt-BR", "contentType": "text", "content": "# Hi",
+        "contentFormat": "markdown", "scrapingStatus": "ready"})).expect("recorded")
 }
 
 fn document(number: u32) -> serde_json::Value {
-    json!({"id": chapter(number).as_str(), "bookId": AKIRA, "title": "D",
-        "index": number, "languageCode": "pt-BR", "contentType": "document",
+    recorded_with(
+        "chapter-pdf",
+        &json!({"id": chapter(number).as_str(), "bookId": AKIRA, "title": "D",
+        "index": format!("{number}.00000"), "languageCode": "pt-BR", "contentType": "document",
         "documentPath": "https://cdn.example/v.epub", "documentFormat": "epub",
-        "scrapingStatus": "ready"})
+        "scrapingStatus": "ready"}),
+    )
+    .expect("recorded")
 }
 
 #[test]

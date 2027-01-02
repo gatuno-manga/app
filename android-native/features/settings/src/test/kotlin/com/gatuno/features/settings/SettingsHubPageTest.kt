@@ -141,7 +141,7 @@ class SettingsHubPageTest {
     @Test
     fun `only the entries with a page are drawn, and nothing else is in the list`() {
         show { opens = ::destinationOf }
-        val built = listOf(APPEARANCE, READING, DOWNLOADS, ABOUT).map { stringRes(it) }
+        val built = listOf(APPEARANCE, READING, APP_LOCK, DOWNLOADS, ABOUT).map { stringRes(it) }
         val account = listOf(TWO_FACTOR, REQUESTS).map { stringRes(it) }
         assertEquals(listOf("Ana Reader") + account + built, rows().map { it.first() })
 
@@ -163,6 +163,7 @@ class SettingsHubPageTest {
                 Destination.RequestsList,
                 Destination.Appearance,
                 Destination.Reading,
+                Destination.AppLock,
                 Destination.DownloadRules,
                 Destination.About,
             )

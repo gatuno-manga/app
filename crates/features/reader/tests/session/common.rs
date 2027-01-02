@@ -31,7 +31,9 @@ use gatuno_session::{Session, TestAuth};
 use gatuno_store::Migrations;
 use gatuno_testkit::wiremock::matchers::{method, path};
 use gatuno_testkit::wiremock::{Mock, Request, Respond, ResponseTemplate};
-use gatuno_testkit::{FakeSecretStore, HttpMock, RefusedPort, block_on, in_memory_store};
+use gatuno_testkit::{
+    FakeSecretStore, HttpMock, RefusedPort, block_on, in_memory_store, recorded_with,
+};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::runtime::Handle;
@@ -238,14 +240,18 @@ fn settings() -> Arc<Settings> {
 }
 
 fn book_json() -> Value {
-    json!({
-        "id": AKIRA, "title": "Akira", "description": "About Akira",
-        "cover": "https://cdn.example/akira.webp",
-        "coverMetadata": {"width": 300, "height": 450, "sizeBytes": 1234},
-        "type": "manga", "publication": 1988, "totalChapters": 12,
-        "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
-        "authors": [], "tags": [], "sensitiveContent": [],
-    })
+    recorded_with(
+        "book",
+        &json!({
+            "id": AKIRA, "title": "Akira", "description": "About Akira",
+            "cover": "https://cdn.example/akira.webp",
+            "coverMetadata": {"width": 300, "height": 450, "sizeBytes": 1234},
+            "type": "manga", "publication": 1988, "totalChapters": 12,
+            "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
+            "authors": [], "tags": [], "sensitiveContent": [],
+        }),
+    )
+    .expect("recorded")
 }
 
 /// `answer` on a connection the client does not keep. A kept connection is a task that lives on,
@@ -362,9 +368,9 @@ pub fn image_chapter(number: u32, count: u32) -> Value {
                                 "blurHash": "LEHV6n"}})
         })
         .collect();
-    json!({"id": target.as_str(), "bookId": AKIRA, "title": format!("Chapter {number}"),
+    recorded_with("chapter-images", &json!({"id": target.as_str(), "bookId": AKIRA, "title": format!("Chapter {number}"),
         "index": format!("{number}.00000"), "languageCode": "pt-BR", "contentType": "image",
-        "scrapingStatus": "ready", "pages": pages, "next": chapter(number.saturating_add(1)).as_str()})
+        "scrapingStatus": "ready", "pages": pages, "next": chapter(number.saturating_add(1)).as_str()})).expect("recorded")
 }
 
 /// Mounts a chapter body, and the page routes of an image chapter.
@@ -495,18 +501,26 @@ pub const PDF: &[u8] = b"%PDF-1.7\nbody of the document";
 /// A text chapter as `GET /chapters/:id` sends it.
 pub fn text_chapter(number: u32, format: &str, content: &str) -> Value {
     let target = chapter(number);
-    json!({"id": target.as_str(), "bookId": AKIRA, "title": format!("Chapter {number}"),
+    recorded_with(
+        "chapter-text",
+        &json!({"id": target.as_str(), "bookId": AKIRA, "title": format!("Chapter {number}"),
         "index": format!("{number}.00000"), "languageCode": "pt-BR", "contentType": "text",
-        "scrapingStatus": "ready", "content": content, "contentFormat": format})
+        "scrapingStatus": "ready", "content": content, "contentFormat": format}),
+    )
+    .expect("recorded")
 }
 
 /// A document chapter whose file is at `/files/<name>`.
 pub fn document_chapter(number: u32, format: &str, name: &str) -> Value {
     let target = chapter(number);
-    json!({"id": target.as_str(), "bookId": AKIRA, "title": format!("Chapter {number}"),
+    recorded_with(
+        "chapter-pdf",
+        &json!({"id": target.as_str(), "bookId": AKIRA, "title": format!("Chapter {number}"),
         "index": format!("{number}.00000"), "languageCode": "pt-BR", "contentType": "document",
         "scrapingStatus": "ready", "documentPath": format!("/files/{name}"),
-        "documentFormat": format})
+        "documentFormat": format}),
+    )
+    .expect("recorded")
 }
 
 /// Records chapter `number` as downloaded, the way the engine leaves it, with `files` under

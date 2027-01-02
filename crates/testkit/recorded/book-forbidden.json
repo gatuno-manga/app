@@ -1,0 +1,15 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "GET /books/0199aaaa-0000-7000-8000-000000000002",
+  "as": "guest",
+  "status": 403,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "message": "Book with id 0199aaaa-0000-7000-8000-000000000002 is blocked by access policy",
+    "error": "Forbidden",
+    "statusCode": 403
+  }
+}

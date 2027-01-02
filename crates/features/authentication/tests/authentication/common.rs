@@ -22,7 +22,7 @@ use gatuno_http::{Config, Http, Reachability, Reply, SentRequest, WireResponse, 
 use gatuno_session::{AuthState, Credentials, Owner, SecretStore, Session, TestAuth, Token};
 use gatuno_testkit::wiremock::matchers::{method, path};
 use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
-use gatuno_testkit::{FakeSecretStore, HttpMock, block_on, block_on_paused};
+use gatuno_testkit::{FakeSecretStore, HttpMock, block_on, block_on_paused, recorded_with};
 use http::{HeaderMap, StatusCode};
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
@@ -64,11 +64,15 @@ pub fn tokens(user: &str) -> Value {
         "iss": "login", "sub": user, "email": EMAIL, "roles": ["user"],
         "sessionId": "0199", "iat": 1_760_000_000, "exp": 4_000_000_000_u32, "aud": "gatuno",
     });
-    json!({
-        "accessToken": jwt(&access),
-        "refreshToken": jwt(&json!({"sub": user, "jti": "0198", "familyId": "0197"})),
-        "sessionId": "0199",
-    })
+    recorded_with(
+        "sign-in",
+        &json!({
+            "accessToken": jwt(&access),
+            "refreshToken": jwt(&json!({"sub": user, "jti": "0198", "familyId": "0197"})),
+            "sessionId": "0199",
+        }),
+    )
+    .expect("recorded")
 }
 
 /// A challenge token named by `label`, that lasts 5 minutes.
@@ -82,7 +86,11 @@ pub fn challenge_token(label: &str) -> String {
 
 /// What the api answers when it asks for a second factor.
 pub fn mfa(token: &str) -> Value {
-    json!({"mfaRequired": true, "mfaType": "totp", "mfaToken": token})
+    recorded_with(
+        "sign-in-mfa",
+        &json!({"mfaRequired": true, "mfaType": "totp", "mfaToken": token}),
+    )
+    .expect("recorded")
 }
 
 /// The pending challenge that holds `token`.
@@ -360,7 +368,11 @@ pub fn sign_in_to(rig: &Rig, user: &str, server: &str) {
 pub fn refused(status: u16, message: &str) -> (u16, Value) {
     (
         status,
-        json!({"message": message, "error": "x", "statusCode": status}),
+        recorded_with(
+            "mfa-wrong",
+            &json!({"message": message, "statusCode": status}),
+        )
+        .expect("recorded"),
     )
 }
 
@@ -374,10 +386,16 @@ pub const DISABLED: TotpStatus = TotpStatus::Disabled;
 /// What `status` answers.
 pub fn status(now: &TotpStatus) -> Value {
     match now {
-        TotpStatus::Disabled => json!({"totpEnabled": false, "backupCodesRemaining": 0}),
-        TotpStatus::Enabled { backup_codes } => {
-            json!({"totpEnabled": true, "backupCodesRemaining": backup_codes})
-        }
+        TotpStatus::Disabled => recorded_with(
+            "mfa-status-off",
+            &json!({"totpEnabled": false, "backupCodesRemaining": 0}),
+        )
+        .expect("recorded"),
+        TotpStatus::Enabled { backup_codes } => recorded_with(
+            "mfa-status-on",
+            &json!({"totpEnabled": true, "backupCodesRemaining": backup_codes}),
+        )
+        .expect("recorded"),
     }
 }
 
@@ -390,12 +408,20 @@ pub fn link() -> String {
 
 /// What `setup` answers.
 pub fn key() -> Value {
-    json!({"secret": SECRET, "otpauthUri": link()})
+    recorded_with(
+        "mfa-setup",
+        &json!({"secret": SECRET, "otpauthUri": link()}),
+    )
+    .expect("recorded")
 }
 
 /// What `verify-setup` answers.
 pub fn codes() -> Value {
-    json!({"enabled": true, "backupCodes": ["0A1B2-C3D4E", "5F607-18293"]})
+    recorded_with(
+        "mfa-on",
+        &json!({"enabled": true, "backupCodes": ["0A1B2-C3D4E", "5F607-18293"]}),
+    )
+    .expect("recorded")
 }
 
 /// The next request is for `route` and is answered with `status` and `body`.

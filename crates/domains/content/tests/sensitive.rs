@@ -12,7 +12,7 @@ pub mod common;
 use std::time::Duration;
 
 use gatuno_content::{ListQuery, Origin, SensitiveContent};
-use gatuno_testkit::block_on;
+use gatuno_testkit::{block_on, recorded_with};
 use serde_json::{Value, json};
 
 use common::{
@@ -241,7 +241,11 @@ fn a_page_the_rule_empties_says_how_many_it_hid() {
             fixture(BERSERK, "Berserk", ("manga", 1989, &["Gore"])),
             fixture(CLAYMORE, "Claymore", ("manga", 2001, &["Ecchi"])),
         ];
-        let body = json!({"data": gore, "metadata": {"total": 60, "page": 1, "lastPage": 3}});
+        let body = recorded_with(
+            "books",
+            &json!({"data": gore, "metadata": {"total": 60, "page": 1, "lastPage": 3}}),
+        )
+        .expect("recorded");
         serve(&api, get("/books"), taken(&body)).await;
         let content = started_with(&api.uri(), &store(), &settings(SensitiveContent::Hidden));
         content.books(&searching("e")).await.expect("page").value

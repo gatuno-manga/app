@@ -1,0 +1,24 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "GET /health/liveness",
+  "as": "guest",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "status": "ok",
+    "info": {
+      "liveness": {
+        "status": "up"
+      }
+    },
+    "error": {},
+    "details": {
+      "liveness": {
+        "status": "up"
+      }
+    }
+  }
+}
