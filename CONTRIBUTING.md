@@ -323,16 +323,33 @@ directories only. The rules (paused time, no fixture under paused time, fakes, t
 
 `just contract-test` runs the crates of the app against a real api, with no mock:
 `crates/ffi/tests/contract/`. It needs docker and nothing else. The api is built
-from its source at a tag (`v2.7.0`, or the one you name) the first time, which
-takes about ten minutes, and runs with its database, queue, search, storage and
-broker in containers named for the run, on free ports of loopback, with test data
-only. They are removed at the end, after a failure and an interrupt too; the image
-of the api stays for the next run (`docker image rm gatuno-contract-api:<tag>`).
-No `.env` file is read.
+from its source at a tag (the one in `tool/contract/api-version`, or the one you
+name) the first time, which takes several minutes, and runs with its database,
+queue, search, storage and broker in containers named for the run, on free ports
+of loopback, with test data only. They are removed at the end, after a failure and
+an interrupt too; the image of the api stays for the next run
+(`docker image rm gatuno-contract-api:<tag>`). No `.env` file is read.
 
 Run it when you add or change a call, and when the minimum api changes. A test
 that fails names the call whose answer is not what the crate reads; the log of
 the api is in `target/contract/`. In `just rust-test` these tests are ignored.
+
+CI runs it (`.github/workflows/contract.yml`, not a required check) every week, by
+hand ("Run workflow" in the Actions tab) and on a pull request that changes the
+workflow, `tool/contract/`, the contract tests or the recorded answers. A change to
+a crate alone does not start it. The image of the api is kept as the workflow
+artifact `contract-api-image-<tag>` for 90 days, so only the first run of a version
+builds it; delete the artifacts of that name to build it again.
+
+To raise the api version the test runs against:
+
+1. Write the new tag in `tool/contract/api-version`, the one place that names it.
+2. Run `just contract-record`, then `just contract-test`, and fix what no longer fits.
+3. Commit the file, the recorded answers and the fixes in one pull request. Its
+   contract run builds the image of the new version once.
+
+The minimum api the app accepts is a separate constant (`MINIMUM_API` in
+`crates/app/src/bootstrap/mod.rs`); raising the tag does not change it.
 
 The fixtures of the other tests start from `crates/testkit/recorded/`, the answers
 of the same api (`gatuno_testkit::recorded`). `just contract-record` writes them

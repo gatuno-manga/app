@@ -1,0 +1,121 @@
+name: Contract
+
+# The crates of the app against a real api (`just contract-test`; "The contract with the api" in
+# CONTRIBUTING.md). Weekly, by hand, and on a pull request that changes the files of the test.
+# Not a required check: a required check must report on every pull request.
+on:
+  schedule:
+    - cron: '30 5 * * 1'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/contract.yml
+      - tool/contract/**
+      - crates/ffi/tests/contract/**
+      - crates/testkit/recorded/**
+      - crates/testkit/src/recorded.rs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contract-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  contract:
+    name: contract / test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # actions: read is to find and download the image an earlier run built.
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@v32
+        with:
+          extra_nix_config: access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cut the debug info of the Rust dev profile
+        run: echo 'CARGO_PROFILE_DEV_DEBUG=line-tables-only' >> "$GITHUB_ENV"
+
+      # The cache of `ci / native-check-rust-test` of main, which builds the same tests. Read
+      # only: the repository has no room for one more.
+      - name: Restore the Rust build cache
+        uses: Swatinem/rust-cache@v2
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        with:
+          workspaces: .
+          shared-key: native-check-rust-test
+          save-if: false
+
+      # The image of the api is kept as an artifact, one per version, and not in the Actions cache:
+      # the repository is over its 10 GB, and cache-cleanup.yml removes what three days did not
+      # read. An artifact of a fork's run is never loaded: a fork can upload one with any name.
+      - name: Load the image of the api an earlier run built
+        id: image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(cat tool/contract/api-version)"
+          name="contract-api-image-$version"
+          {
+            echo "name=$name"
+            echo "tag=gatuno-contract-api:$version"
+          } >> "$GITHUB_OUTPUT"
+          run_id="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" --jq '
+            [.artifacts[]
+              | select(.expired | not)
+              | select(.workflow_run.head_repository_id == .workflow_run.repository_id)]
+            | max_by(.created_at) | .workflow_run.id // empty')"
+          loaded=false
+          if [ -n "$run_id" ] && gh run download "$run_id" -n "$name" -D "$RUNNER_TEMP/image" \
+            && zstd -dc "$RUNNER_TEMP/image/image.tar.zst" | docker load; then
+            loaded=true
+            echo "Loaded the image of run $run_id."
+          else
+            echo "No image of $version to load: the test builds it."
+          fi
+          rm -rf "$RUNNER_TEMP/image"
+          echo "loaded=$loaded" >> "$GITHUB_OUTPUT"
+
+      - name: Run the contract test
+        run: nix develop .#ci-native-rust-test --command just contract-test
+
+      # Also after a failed test, when the build itself worked.
+      - name: Save the image of the api
+        id: save
+        if: ${{ !cancelled() && steps.image.outputs.loaded == 'false' }}
+        env:
+          TAG: ${{ steps.image.outputs.tag }}
+        run: |
+          built=false
+          if docker image inspect "$TAG" >/dev/null 2>&1; then
+            docker save "$TAG" | zstd -T0 -q -o "$RUNNER_TEMP/image.tar.zst"
+            built=true
+          fi
+          echo "built=$built" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the image of the api
+        if: ${{ !cancelled() && steps.save.outputs.built == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.image.outputs.name }}
+          path: ${{ runner.temp }}/image.tar.zst
+          compression-level: 0
+          retention-days: 90
+          overwrite: true
+
+      # Of containers with test data only, removed by now.
+      - name: Upload the log of the api
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: contract-api-log
+          path: target/contract/
+          retention-days: 7
+          if-no-files-found: ignore
