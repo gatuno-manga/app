@@ -1868,10 +1868,11 @@ the favorites, the collections and the comments too.
   - Only a live row of the server can be the app's own save, so that a delete
     stands. A move made after a delete this device had not heard of is removed
     with the row, also when the push before it was the one that was lost.
-  - The push of an opening (a first page with no base) is not remembered: every
-    device writes that same row. When its answer is lost and the reader moves on
-    before the next one, the conflict takes the server's row, and that reading
-    goes back to the first page.
+  - While a row never had a stamp, the push of its opening (a first page, not
+    completed) matches only a live first page of the server that is not
+    completed, of the total sent or none. A lost answer is then no lost
+    reading. The first page another device wrote by opening the same chapter
+    can be taken for ours and written over, which loses nobody a place.
   - A row that has no base is never sent again on the stamp of a conflict: it
     is a chapter opened before the first pull, and its page 0 would replace the
     real position.

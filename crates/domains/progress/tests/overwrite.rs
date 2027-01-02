@@ -155,6 +155,19 @@ async fn another_end_is_not_the_apps_own() {
     assert_eq!(world.kept(1).unwrap().completion, Completion::Reading);
 }
 
+/// A push refused as invalid wrote nothing: the same page in a row of the server is another
+/// device's.
+async fn a_refused_row_is_not_taken_for_the_apps_own() {
+    let (world, api) = saved_over_a_synced_row().await;
+    api.state().refused.insert(api::text_of(1), "invalid");
+    synced(&world).await;
+    api.state().refused.clear();
+    api.state().write(1, 4);
+    drop(world.save(1, 2));
+    synced(&world).await;
+    assert_eq!((kept(&world, 1), api.page(1)), (sent_as(4, 2), Some(4)));
+}
+
 /// A push that did not arrive; another device is at the same page of another number of pages.
 async fn another_total_is_not_the_apps_own() {
     let (world, api) = saved_over_a_synced_row().await;
@@ -411,6 +424,7 @@ scenario!(
 );
 scenario!(own_end, another_end_is_not_the_apps_own);
 scenario!(own_total, another_total_is_not_the_apps_own);
+scenario!(own_refused, a_refused_row_is_not_taken_for_the_apps_own);
 scenario!(
     broken_connection,
     a_push_of_a_broken_connection_is_remembered

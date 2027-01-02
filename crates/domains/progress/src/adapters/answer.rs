@@ -97,9 +97,11 @@ fn settle_row(
         .changed
         .saturating_add(usize::from(settled.write != Write::Keep));
     write((connection, user, asked), chapter, &settled.write)?;
-    // A refused row says nothing of what the server has.
-    if *outcome != Outcome::Refused {
-        rows::forget_sent(connection, user, chapter)?;
+    // A refused row says nothing of what the server has, so the earlier notes stay; the push that
+    // was refused wrote nothing, so its own note goes.
+    match outcome {
+        Outcome::Refused => rows::forget_push(connection, user, (chapter, sent.row.revision))?,
+        _ => rows::forget_sent(connection, user, chapter)?,
     }
     if matches!(outcome, Outcome::Accepted(_) | Outcome::Conflict(_)) {
         applied.answered.insert(chapter.clone());

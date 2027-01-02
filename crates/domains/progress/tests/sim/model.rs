@@ -147,7 +147,7 @@ pub struct Server {
     pub readers: Readers,
     /// The stamps each device stored as the server's position.
     pub had: BTreeSet<(usize, String)>,
-    /// Every page pushed.
+    /// Every page pushed that may have arrived.
     pub pushed: BTreeSet<Pushed>,
     /// Those pushed with an end or a base.
     pub firm: BTreeSet<Pushed>,
@@ -232,7 +232,9 @@ fn may_write(server: &Server, (device, user): (usize, usize), (number, over): (u
     let place = (device, user, number, over.page);
     let opening = over.page == 0 && over.completion == Completion::Reading;
     let reading = over.completion == Completion::Reading;
-    let own = server.firm.contains(&place) || (reading && server.pushed.contains(&place));
+    // A push that did not say `completed` left whatever the server had, but for the opening one.
+    let any_end = reading || over.page > 0;
+    let own = server.firm.contains(&place) || (any_end && server.pushed.contains(&place));
     let had = (device, stamp(over.written).as_str().to_owned());
     let followed = server.readers == Readers::Follow;
     let deleted = over.state == RowState::Deleted;
@@ -273,6 +275,18 @@ fn accept(server: &mut Server, who: (usize, usize), pushed: &ChapterProgress) ->
     Outcome::Accepted(row.wire(number))
 }
 
+/// Notes the rows a device pushes and keeps notes of, delivered or not: a row of the server equal
+/// to it is its own save from then on (`SYNC-C15`).
+pub fn keeps_notes(server: &mut Server, (device, user): (usize, usize), rows: &[ChapterProgress]) {
+    for row in rows {
+        let place = (device, user, number_of(&row.chapter), row.page);
+        server.pushed.insert(place);
+        let ended = row.completion == Completion::Completed;
+        let firm = ended || row.server_stamp.is_some();
+        server.firm.extend(firm.then_some(place));
+    }
+}
+
 /// The outcome of one pushed row, with what the test notes of it.
 fn outcome(server: &mut Server, who: (usize, usize), row: &ChapterProgress) -> Outcome {
     let number = number_of(&row.chapter);
@@ -297,11 +311,6 @@ fn note(server: &mut Server, (device, user): (usize, usize), row: &ChapterProgre
         row.page
     );
     server.violations.extend((!chosen).then_some(found));
-    let place = (device, user, number, row.page);
-    server.pushed.insert(place);
-    let ended = row.completion == Completion::Completed;
-    let firm = ended || row.server_stamp.is_some();
-    server.firm.extend(firm.then_some(place));
     let key = (device, user, number);
     if server.unsent.get(&key) == Some(&row.page) {
         server.unsent.remove(&key);

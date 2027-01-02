@@ -13,7 +13,7 @@ use tokio::task::yield_now;
 
 use super::common::{ADA, BOB, image, scope_at, user};
 use super::device::{Switch, stamps};
-use super::model::{CHAPTERS, Server, batch, delete, mark};
+use super::model::{CHAPTERS, Server, batch, delete, keeps_notes, mark};
 
 /// What goes wrong with one request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -116,6 +116,13 @@ impl Api {
             .extend(had.into_iter().map(|stamp| (device, stamp)));
     }
 
+    /// The device keeps a note of the rows of a request, unless it is never delivered.
+    fn noted(&self, who: (usize, usize), rows: &[ChapterProgress]) {
+        let next = self.faults.lock().expect("lock").front().copied();
+        let sent = (next != Some(Fault::Offline)).then_some(rows);
+        keeps_notes(&mut locked(&self.server), who, sent.unwrap_or_default());
+    }
+
     /// What happens before the server looks at the request.
     fn before(&self, fault: Fault) -> Result<(), SyncError> {
         match fault {
@@ -152,6 +159,8 @@ impl Api {
     }
 
     fn moves(&self, number: u32, page: u32) {
+        // What the store has of the server's rows is noted before the move is saved over one.
+        self.has();
         let scope = self.progress.scope();
         let who = number_of(scope.user());
         let saved = self.progress.save(&scope, &image((number, 10, page)));
@@ -178,6 +187,7 @@ impl Api {
         (since, rows): (Option<&str>, &[ChapterProgress]),
     ) -> Result<PushAnswer, SyncError> {
         let who = (self.device, number_of(scope.user()));
+        self.noted(who, rows);
         self.request(move |server, fault| server.push(who, (since, written(fault, rows))))
             .await
     }
