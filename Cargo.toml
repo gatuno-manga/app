@@ -23,7 +23,6 @@ members = [
     "crates/features/book-details",
     "crates/features/book-requests",
     "crates/features/browse",
-    "crates/features/certificates",
     "crates/features/home",
     "crates/features/library",
     "crates/features/profile",

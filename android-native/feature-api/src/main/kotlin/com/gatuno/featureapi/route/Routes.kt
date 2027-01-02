@@ -118,10 +118,6 @@ data object MfaSettingsRoute : Route
 @Serializable
 data object ProfileRoute : Route
 
-/** The certificates page. */
-@Serializable
-data object CertificatesRoute : Route
-
 /** The about page. */
 @Serializable
 data object AboutRoute : Route

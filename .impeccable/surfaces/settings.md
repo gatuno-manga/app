@@ -4,7 +4,7 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 
 ## Route
 - Figma: current frames in "Configurações · estados — /settings (#419)"; the download frames in "Configurações · downloads — /settings/download" (`859:38`); the older `/user` drawings (`997:5052`, `1010:5184`, `1010:5288`, `1112:8331`) are on the archive page; app lock frames in the section "Arquivo · Bloqueio do app (/settings/app-lock) → #428" (`1052:38698`)
-- Code: `/settings` (module `settings`, rows `SET-*`), certificates under `/settings/certificates`, download network rules under `/settings/download` (issue #95), app lock under `/settings/app-lock` plus the lock cover (issue #127, module `app-lock`, rows `LOCK-*`)
+- Code: `/settings` (module `settings`, rows `SET-*`), download network rules under `/settings/download` (issue #95), app lock under `/settings/app-lock` plus the lock cover (issue #127, module `app-lock`, rows `LOCK-*`)
 
 ## Figma frames
 
@@ -32,7 +32,7 @@ Lines and sections marked archived are old drawings, moved in #1000 to the page 
 - `Core/Atom/Avatar/Perfil` (`1128:12503`, State=Image, 56 dp in the profile card) → profile card
 - `Core/Molecule/Interruptor/Item` → sensitive-content switch (`AppSwitchRow`; Figma component added in #126, replacing the reuse of the reader's `Core/Molecule/Leitor/Item de ajuste`)
 - `App/Atom/Campo/Texto` (new local component, `951:869`) → API base URL
-- `App/Molecule/Lista/Item` (new local component, `951:872`) → downloads, certificates, export logs, open logs
+- `App/Molecule/Lista/Item` (new local component, `951:872`) → downloads, export logs, open logs
 - `App/Molecule/Seletor segmentado` (issue #162, `996:5077`) → per-type download network (`AppLabeledSegmentedButton`)
 - `App/Molecule/Aviso/Snackbar` (issue #162, `997:1294`) → failed save on /settings/download
 - `Core/Organism/Diálogo/Confirmação` (issue #165, `1010:1327`) → server-change confirmation (#147)
@@ -96,7 +96,7 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 - Components: `App/Organism/Shell/Trilho de navegação` (`1112:9248`, 80 dp, three destinations, replaces the bottom bar from 600 dp up) with Início selected (the tab the screen was opened from; there is no Settings tab); `App/Organism/Shell/Barra superior` Stacked with the title "Perfil e configurações", since profile and settings are one pushed screen opened from the avatar action of the tab-root top bars; `App/Atom/Avatar/Perfil`, `Core/Molecule/Interruptor/Item`, `App/Molecule/Lista/Item` (including the new "Solicitar livro" row for `/requests`), `App/Atom/Campo/Texto`, `App/Molecule/Seletor segmentado`, `Core/Atom/Botão`. The selected list row has a `color/primary-15` fill.
 - Layout rules: list pane 400 dp, detail pane fills the rest with content 720 dp at most; the first entry is selected on open (profile for signed-in users, Downloads for guests).
 - Remaining tablet gap: the v0.4.1 expanded list kept the phone's inline content (theme picker, reading controls, server address) where Figma lists only sub-page rows, and the detail pane has no bordered card (#315).
-- Not drawn: the API URL field and the diagnostics rows beyond "Exportar Logs", the server-change dialogs, and the app lock, MFA and certificates sub-pages in the detail pane (they follow the same pane rules).
+- Not drawn: the API URL field and the diagnostics rows beyond "Exportar Logs", the server-change dialogs, and the app lock and MFA sub-pages in the detail pane (they follow the same pane rules).
 
 ## Gaps (Figma vs code)
 - Figma `997:5052` has no Leitura section; v0.4.1 ordered Geral, Leitura, Downloads, API, Certificados, Diagnósticos.
@@ -105,7 +105,7 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 - The page header has no subtitle, unlike library and profile; v0.4.1 did not show one either.
 - Section label "Configuração da API" and field label "URL Base da API" both come from string resources and overlap in meaning.
 - Figma route /user differs from the `/settings` route.
-- `/settings/certificates` is drawn in issue #62; see `certificates.md`.
+- `/settings/certificates` was drawn in issue #62 (`1060:8393`). v1.0.0 has no certificates page (ADR 0005); the section goes to the archive (#1012).
 - `/settings/app-lock` and the lock cover are drawn (issue #127); the differences from v0.4.1 are listed in `app-lock-code-differences` in DESIGN.md. The entry row is drawn on `997:5052` with a description cut to one line.
 - No web frame exists (web section `859:28` is empty).
 - Allowed-URLs list from `settingsAllowedUrlsSection` is not drawn on this screen.
@@ -168,7 +168,7 @@ Existing strings of `android-native/features/settings/src/main/res/values*/strin
 | Switch row (sentence case of the v0.4.1 text) | Sensitive content; Show books with sensitive content | Conteúdo sensível; Mostrar livros com conteúdo sensível |
 | Row and page: Servidor (the description is the host) | Server | Servidor |
 | Row and page: Sobre; its description | About; Version, licenses and app logs | Sobre; Versão, licenças e logs do app |
-| Rows that exist: two-factor (`settings_settings_mfa_desc`), book requests (`settings_settings_book_requests*`), app lock (`settings_settings_app_lock_desc`), downloads (`settings_settings_download_network*`), certificates (`settings_settings_certificates_*`) | as in the resources | as in the resources |
+| Rows that exist: two-factor (`settings_settings_mfa_desc`), book requests (`settings_settings_book_requests*`), app lock (`settings_settings_app_lock_desc`), downloads (`settings_settings_download_network*`) | as in the resources | as in the resources |
 | Appearance heading (`settings_settings_theme_title`) and the six names (`settings_settings_theme_*`) | Theme; System, Light, Dark, True dark, Dracula, Slate | Tema; Sistema, Claro, Escuro, Preto absoluto, Dracula, Ardósia |
 | Appearance note | System follows the light or dark theme of the device. | Sistema segue o tema claro ou escuro do aparelho. |
 | Theme write failed (`SET-G3`) | Could not save the theme. The previous theme was kept. | Não foi possível salvar o tema. O tema anterior foi mantido. |
@@ -209,7 +209,7 @@ A number and its unit are joined by a no-break space ("34 capítulos", "1,2 GB")
 - Descriptions are `color/text-secondary` on `color/app-background`: the pairs of `figma-contrast` (3.0:1 in Dracula, 3.6:1 in True-dark, 4.3:1 in Light).
 
 ### Open
-- The Certificados row and the TLS text wait for #434; the row is drawn as kept.
+- The frames still draw the Certificados row, which v1.0.0 does not have (ADR 0005).
 - The page of open-source licences is not drawn (the list comes from the build); it follows the sub-page layout with one `App/Molecule/Lista/Item` per library.
 - The server version is not on Sobre: no command returns it. If one does, it is a second line under the app version.
 - Reading is drawn once per size as a slot for the shared controls of #484; their states (limits reached, the dyslexia preset) belong to the reader frames. The accessibility row is an `App/Molecule/Lista/Item`, so its icon does not sit in a 40 dp tile like the rows above it.

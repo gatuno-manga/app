@@ -73,9 +73,8 @@ pass, whatever tier the task is in. The tick is not device verification, see
 "Device verification". IDs are never renumbered or reused, so issues and
 #488 can cite them. All checkboxes start unticked: the release soak (#331
 decision 15a) needs every checkbox ticked, except a row that is not a
-checkbox (it records behaviour v1 drops, such as `CERT-C10`) and rows marked
-conditional on a spike (the certificates rows and `SET-C13`, conditional on
-`CERT-G2`), which are waived if spikes #433 and #434 drop the feature.
+checkbox (it records behaviour v1 drops, such as `CERT-C10`, every other
+certificates row and `SET-C13`).
 
 ## Device verification
 
@@ -141,9 +140,9 @@ The **v1 decision** column follows one policy:
 - security behaviour such as blocking screenshots defaults to
   `keep as v0.4.1`;
 - iOS-only behaviour is `drop (iOS dropped)`;
-- a behaviour #331 already settled uses its own value
-  (`keep placeholder (non-goal, #331)`, `drop (decision #331 9)`), and one that
-  waits on a spike is `open (spikes #433, #434)`.
+- a behaviour #331 or a later decision already settled uses its own value
+  (`keep placeholder (non-goal, #331)`, `drop (decision #331 9)`,
+  `drop (#434, ADR 0005)`).
 
 After the triage (#543) no gap row of the per-feature tables reads `fix in v1`
 with status `default`: each is one of three values, set by the author, with
@@ -158,8 +157,9 @@ status `confirmed`:
 - `defer to v1.1.0`: the row is outside v1.0.0. The Notes cell gives the
   reason. The story's "Done when" needs only `confirmed`.
 
-The certificates rows (`CERT-G3` to `CERT-G5`) are `fix` conditional on
-`CERT-G2`: they are waived if spikes #433 and #434 drop the feature.
+The certificates feature is dropped
+([ADR 0005](../decisions/0005-server-certificate-trust.md)), so `CERT-G2` to
+`CERT-G5` read `drop` and are `done`.
 
 The **Status** column moves `default` (a proposal), then `confirmed` (the
 author settled the replicate-or-fix question for the row, the open question in
