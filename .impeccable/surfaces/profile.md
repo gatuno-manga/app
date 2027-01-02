@@ -3,11 +3,13 @@
 Anchors a single app surface for `/impeccable critique` and related commands. Facts come from the Gatuno Figma file (page "04 · Telas Mobile (App)", file key `QlUrvomONqwfefHCwTg0Hh`) and the repo; frames were drawn in issue #52 from the existing mobile frames, using only existing components and tokens (Dark theme only). Token keys refer to `.impeccable/design.json`.
 
 ## Route
-- Figma: `/users/:userId` (mobile section `859:36`, "Biblioteca e Perfil — /library, /users/:userId")
+- Figma: `/users/:userId` (`953:2544`, on the archive page; current frames in "Perfil · estados — /settings/profile (#414)")
 - Code: `/settings/profile` (module `users`, rows `USER-*`)
 
 ## Figma frames
-- `953:2544` /users/:userId — mobile · Meu Perfil (avatar, name, email, logout)
+
+Lines and sections marked archived are old drawings, moved in #1000 to the page "Arquivo · Telas do app antes da v1.0.0". Build from the newer frames.
+- `953:2544` /users/:userId — mobile · Meu Perfil (avatar, name, email, logout) (archived)
 
 ## Figma components used
 - `App/Organism/Shell/Barra superior` Type=Stacked (back, "Perfil", no actions) and `App/Organism/Shell/Barra inferior` with Início selected: the screen is pushed above the merged profile and settings screen, from whichever tab opened it (#169, #170; code in #251 and #172)
@@ -53,7 +55,7 @@ Page "05 · Telas Tablet (App)" (`1100:8297`), window size classes in DESIGN.md 
 
 ## Compose frames (issue #414)
 
-Every state the Compose profile page (#574) shows, in two sections named "Perfil — /settings/profile · estados (#414)". Rules and the failure table are in DESIGN.md ("Profile states (#414)"). Frames only: built from existing components, every fill, stroke, text style and effect bound; no token or component was added or changed. These frames are the reference for #574; `953:2544` and the detail pane of `1105:9489` above are the older drawing and are kept. Layer names and the copy in the frames are Portuguese; the table under "Copy" has both languages. The page is in the `profile` module (`android-native/features/profile`), over the state of #416.
+Every state the Compose profile page (#574) shows, in two sections named "Perfil · estados — /settings/profile (#414)". Rules and the failure table are in DESIGN.md ("Profile states (#414)"). Frames only: built from existing components, every fill, stroke, text style and effect bound; no token or component was added or changed. These frames are the reference for #574; `953:2544` and the detail pane of `1105:9489` above are the older drawing and are kept. Layer names and the copy in the frames are Portuguese; the table under "Copy" has both languages. The page is in the `profile` module (`android-native/features/profile`), over the state of #416.
 
 Compact, page "04 · Telas Mobile (App)", section `1484:15191` (390×844):
 
