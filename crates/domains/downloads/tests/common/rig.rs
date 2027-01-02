@@ -32,6 +32,7 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 use super::fakes::{Meddled, Mode, Observed, Writing};
+use super::refusing::{Refusals, Refusing};
 use super::{AKIRA, Library, Pins, Users, book, chapter, store};
 
 /// The limits of a test: no wait between tries, a short one after
@@ -98,6 +99,8 @@ pub struct Setup {
     pub network_kind: NetworkKind,
     /// The user of the session, which the test changes; the session of the app when `None`.
     pub users: Option<Arc<Users>>,
+    /// What the store refuses.
+    pub refusals: Option<Arc<Refusals>>,
 }
 
 impl Setup {
@@ -117,6 +120,7 @@ impl Setup {
             kinds: None,
             network_kind: NetworkKind::Unmetered,
             users: None,
+            refusals: None,
         }
     }
 }
@@ -288,11 +292,15 @@ fn gear_over(setup: &mut Setup, database: &Arc<Database>, root: &Path) -> Built 
 fn downloads_over(
     database: &Arc<Database>,
     library: &Arc<Library>,
-    (root, scopes): (&Path, &Arc<dyn Scopes>),
+    (root, scopes, refusals): (&Path, &Arc<dyn Scopes>, Option<Arc<Refusals>>),
 ) -> (Arc<Downloads>, Arc<Pins>) {
     let pins = Arc::new(Pins::default());
+    let stored = Arc::new(StoredRecords::new(Arc::clone(database), Arc::clone(scopes)));
     let downloads = Downloads::new(Ports {
-        records: Arc::new(StoredRecords::new(Arc::clone(database), Arc::clone(scopes))),
+        records: Arc::new(Refusing {
+            inner: stored,
+            refusals: refusals.unwrap_or_default(),
+        }),
         catalog: Arc::<Library>::clone(library),
         files: Arc::new(DiskFiles::new(root.to_path_buf())),
         covers: Arc::<Pins>::clone(&pins),
@@ -320,8 +328,8 @@ pub fn rig(mut setup: Setup) -> Rig {
         directory,
     } = setup.before.take().unwrap_or_else(nothing_before);
     let built = gear_over(&mut setup, &database, directory.path());
-    let (downloads, pins) =
-        downloads_over(&database, &library, (directory.path(), &built.gear.scopes));
+    let stores = (directory.path(), &built.gear.scopes, setup.refusals.take());
+    let (downloads, pins) = downloads_over(&database, &library, stores);
     let engine = Engine::new(Arc::clone(&downloads), built.gear, setup.limits);
     Rig {
         downloads,

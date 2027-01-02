@@ -11,6 +11,7 @@ use crate::application::ended::{Counting, Ended};
 use crate::application::intent::{Intent, Intents, Wish};
 use crate::application::pauses::Pauses;
 use crate::application::seen::Seen;
+use crate::application::unsaved::Unsaved;
 use crate::application::watch::{Reader, Watch};
 use crate::domain::{
     Catalog, CatalogPage, Change, DownloadError, Event, FileName, FileRecord, Files, Finished,
@@ -101,6 +102,8 @@ pub struct Downloads {
     pub(super) intents: Intents,
     /// The chapters whose host could not be reached (#864); a delete ends the pause of its chapter.
     pub(super) pauses: Pauses,
+    /// The chapters whose state the store refused to save (#997).
+    pub(super) unsaved: Unsaved,
 }
 
 impl Downloads {
@@ -117,6 +120,7 @@ impl Downloads {
             counting: Counting::default(),
             intents: Intents::default(),
             pauses: Pauses::default(),
+            unsaved: Unsaved::default(),
         }
     }
 
@@ -300,6 +304,9 @@ impl Downloads {
             .into_iter()
             .for_each(drop);
         saved?;
+        // What the user asks for starts at once.
+        self.unsaved
+            .forget(&(record.owner.clone(), record.chapter.clone()));
         self.counting.note(&record.chapter, state);
         Ok(())
     }
