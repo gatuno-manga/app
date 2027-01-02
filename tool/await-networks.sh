@@ -8,7 +8,7 @@
 #   for the first time, and then never connects (#913). It reads them again after airplane mode;
 #   `svc data disable` and `enable` change nothing.
 # Without this each test that needs the network waits on its own and fails late in the run.
-# Called by `just native-instrumented` and by the emulator jobs of CI.
+# Called by `just native-instrumented` and, in the emulator jobs of CI, by tool/boot-emulator.sh.
 set -uo pipefail
 
 first_wait=30
@@ -59,7 +59,7 @@ await() {
 # fail <what is missing> <what was tried>
 fail() {
     {
-        [ -z "${GITHUB_ACTIONS:-}" ] || echo "::error::The emulator has no $1: no test ran."
+        [ -z "${GITHUB_ACTIONS:-}" ] || echo "::warning::The emulator has no $1."
         echo "$serial has no $1 after $((SECONDS - start)) s, also after switching $2 off and on."
         echo "The download tests need it, so no test ran."
         echo "Networks found:"
@@ -68,7 +68,7 @@ fail() {
         on_device cmd wifi status | cut -c1-200 | head -n 5 | sed 's/^/  /'
         echo "SIM: $(on_device getprop gsm.sim.state), operator: $(on_device getprop gsm.operator.alpha)," \
             "mobile_data=$(on_device settings get global mobile_data)"
-        echo "Restart the emulator (in CI: re-run the job)."
+        echo "Restart the emulator (in CI, tool/boot-emulator.sh does, a limited number of times)."
     } >&2
     exit 1
 }
