@@ -30,6 +30,11 @@ impl Board {
         self.state.borrow().clone()
     }
 
+    /// What `look` finds in the state, without a copy of the whole.
+    pub(super) fn read<T>(&self, look: impl FnOnce(&State) -> T) -> T {
+        look(&self.state.borrow())
+    }
+
     pub(super) fn watch(&self) -> watch::Receiver<State> {
         self.state.subscribe()
     }

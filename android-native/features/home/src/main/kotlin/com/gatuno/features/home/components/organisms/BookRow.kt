@@ -19,6 +19,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.HomeBook
 import com.gatuno.core.ffi.HomeSection
 import com.gatuno.core.ffi.HomeVisibility
 import com.gatuno.core.ids.BookId
@@ -86,15 +87,26 @@ private fun Cards(
         horizontalArrangement = Arrangement.spacedBy(layout.cardGap),
     ) {
         // A refresh moves the card of a book with its book, so it never changes under a finger.
-        items(section.books, key = { it.bookId.value }) { book ->
-            BookGridCard(
-                book = book.summary(name),
-                onClick = { actions.open(Destination.BookDetails(book.bookId)) },
-                modifier = Modifier.width(layout.cardWidth),
-                onLongPress = { actions.showActions(book.pressed(name)) },
-            )
-        }
+        items(section.books, key = { it.bookId.value }) { book -> Card(name, book, layout, actions) }
     }
+}
+
+/** A new state brings new records, so a card that is equal to the last one is not drawn again. */
+@Composable
+private fun Card(
+    name: String,
+    book: HomeBook,
+    layout: HomeLayout,
+    actions: HomeActions,
+) {
+    val open = remember(book, actions) { { actions.open(Destination.BookDetails(book.bookId)) } }
+    val press = remember(book, actions) { { actions.showActions(book.pressed(name)) } }
+    BookGridCard(
+        book = book.summary(name),
+        onClick = open,
+        modifier = Modifier.width(layout.cardWidth),
+        onLongPress = press,
+    )
 }
 
 /**

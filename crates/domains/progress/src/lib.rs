@@ -57,8 +57,8 @@ pub use application::{Cancelled, Changes, Operation, Operations, Progress, Regis
 pub use domain::{
     BookPosition, ChapterProgress, ChapterRef, Completion, Merge, PositionStore, ProgressError,
     ProgressStore, Pull, PullAnswer, PullError, PullFuture, PulledRow, RECENT_BOOKS_LIMIT,
-    ReachedChapter, ReadMark, RowState, Save, Scope, ScopeSource, Stamp, SyncServer, SyncState,
-    Target, UserKey, WriteError, adopted, counts_as_read, merge,
+    ReachedChapter, ReadMark, Reading, RowState, Save, Scope, ScopeSource, Stamp, SyncServer,
+    SyncState, Target, UserKey, WriteError, adopted, counts_as_read, merge,
 };
 
 use std::sync::Arc;

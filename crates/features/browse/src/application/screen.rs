@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use gatuno_content::{Book, BookPage, ContentError, Loaded, SensitiveContent};
 use gatuno_core::{Ask, ErrorCode, RequestScope, UserId};
 use tokio::runtime::Handle;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
 use super::layouts::{self, LayoutEdit, Layouts, change};
@@ -33,11 +33,11 @@ use super::offline::{
     Found, Since, Verdict, found_after, found_with, judge, mark, turned, without_server,
 };
 use super::options::Shelves;
-use super::{filters, options};
+use super::{filters, options, readings};
 use crate::domain::{
     ActiveFilter, Books, Columns, DEBOUNCE, Draft, Failure, FilterEdit, FocusRequest, HIDDEN_RUN,
-    Labels, Launch, Layout, LayoutMode, Load, More, Notice, Opening, Query, Reach, Scope,
-    ServerReach, Sort, Source, State, Watcher,
+    Labels, Launch, Layout, LayoutMode, Load, More, Notice, Opening, Positions, Query, Reach,
+    Scope, ServerReach, Sort, Source, State, Watcher,
 };
 
 /// What a screen is built over.
@@ -49,6 +49,8 @@ pub struct Ports {
     pub labels: Arc<dyn Labels>,
     /// The layout choice of the device.
     pub layouts: Arc<Layouts>,
+    /// How far the user is in the listed books.
+    pub positions: Arc<dyn Positions>,
     /// The scope of the session.
     pub scope: Arc<dyn Scope>,
     /// Whether the server answers.
@@ -116,7 +118,8 @@ pub(super) struct Current {
     hidden_run: u32,
     load: Option<JoinHandle<()>>,
     debounce: Option<JoinHandle<()>>,
-    watches: Option<JoinHandle<()>>,
+    /// The watchers' task and the one of the readings.
+    watches: Vec<JoinHandle<()>>,
     phase: Phase,
 }
 
@@ -137,7 +140,7 @@ impl Current {
         self.phase = Phase::Closed;
         self.cancel_work();
         self.shelves.cancel();
-        let watches = self.watches.take();
+        let watches = std::mem::take(&mut self.watches);
         watches.iter().for_each(JoinHandle::abort);
     }
 }
@@ -147,6 +150,8 @@ pub(super) struct Shared {
     pub(super) ports: Ports,
     pub(super) runtime: Handle,
     pub(super) state: watch::Sender<State>,
+    /// Told when a page of books was published.
+    pub(super) listed: Notify,
     current: Mutex<Current>,
 }
 
@@ -163,23 +168,13 @@ impl Screen {
     #[must_use]
     pub fn open(ports: Ports, runtime: &Handle, opening: Opening) -> Self {
         // The watchers come before the first load, so a change during it is not missed.
-        let watchers = Watchers {
-            sensitive: ports.books.sensitive_content(),
-            session: ports.scope.watch(),
-            layout: ports.layouts.watch(),
-            reach: ports.server.watch(),
-        };
+        let watchers = Watchers::of(&ports);
         let now = (ports.books.sensitive_content_now(), ports.server.current());
         let current = opened(opening, now);
         let mut state = State::opening(current.query.clone());
         state.layout = ports.layouts.current();
         filters::show(&mut state, &current);
-        let shared = Arc::new(Shared {
-            ports,
-            runtime: runtime.clone(),
-            state: watch::Sender::new(state),
-            current: Mutex::new(current),
-        });
+        let shared = shared_over(ports, runtime, (state, current));
         begin(&shared, watchers);
         Self { shared }
     }
@@ -322,6 +317,17 @@ impl Drop for Screen {
     }
 }
 
+/// The screen as its tasks share it.
+fn shared_over(ports: Ports, runtime: &Handle, (state, current): (State, Current)) -> Arc<Shared> {
+    Arc::new(Shared {
+        ports,
+        runtime: runtime.clone(),
+        state: watch::Sender::new(state),
+        listed: Notify::new(),
+        current: Mutex::new(current),
+    })
+}
+
 /// What the screen holds before its first load.
 fn opened(opening: Opening, (rule, reach): (SensitiveContent, Reach)) -> Current {
     let launch = opening.fresh();
@@ -344,7 +350,7 @@ fn opened(opening: Opening, (rule, reach): (SensitiveContent, Reach)) -> Current
         hidden_run: 0,
         load: None,
         debounce: None,
-        watches: None,
+        watches: Vec::new(),
         phase: Phase::Open,
     };
     filters::follow_rule(&mut current, rule);
@@ -374,13 +380,36 @@ struct Watchers {
     session: Watcher<Option<UserId>>,
     layout: watch::Receiver<Option<Layout>>,
     reach: Watcher<Reach>,
+    /// The saves, which the task of the readings takes.
+    saved: Option<Watcher<()>>,
 }
 
-fn begin(shared: &Arc<Shared>, watchers: Watchers) {
+impl Watchers {
+    fn of(ports: &Ports) -> Self {
+        Self {
+            sensitive: ports.books.sensitive_content(),
+            session: ports.scope.watch(),
+            layout: ports.layouts.watch(),
+            reach: ports.server.watch(),
+            saved: Some(ports.positions.watch()),
+        }
+    }
+}
+
+fn spawn_readings(shared: &Arc<Shared>, saved: Watcher<()>) -> JoinHandle<()> {
+    let following = readings::follow(Arc::clone(shared), saved);
+    shared.runtime.spawn(following)
+}
+
+fn begin(shared: &Arc<Shared>, mut watchers: Watchers) {
     layouts::begin(&shared.ports.layouts);
     when_open(shared, |current| {
+        let saved = watchers.saved.take();
         let following = follow(Arc::clone(shared), watchers);
-        current.watches = Some(shared.runtime.spawn(following));
+        current.watches.push(shared.runtime.spawn(following));
+        current
+            .watches
+            .extend(saved.map(|saved| spawn_readings(shared, saved)));
         spawn_load(shared, current, 1);
     });
 }
@@ -524,6 +553,7 @@ fn prepare(shared: &Shared, current: &mut Current, keep: Keep) {
 fn restarted(state: &mut State, keep: Keep) {
     if keep == Keep::Nothing || state.books.is_empty() {
         state.books.clear();
+        state.readings.clear();
         state.total = 0;
         state.load = Load::Loading;
     } else {
@@ -691,6 +721,7 @@ fn accept(shared: &Arc<Shared>, current: &mut Current, (page, found): (u32, &Boo
         state.load = load_after(state, step);
         mark(state, current);
     });
+    shared.listed.notify_one();
     if step == Step::GoOn {
         let next = current.next;
         spawn_load(shared, current, next);
@@ -812,7 +843,7 @@ async fn layout_changed(layout: &mut watch::Receiver<Option<Layout>>) {
 
 /// The next value of a watcher; when its source is gone it waits for ever, so the task is ended
 /// by the screen and does not spin.
-async fn never_ends<T: Send>(watcher: &mut Watcher<T>) -> T {
+pub(super) async fn never_ends<T: Send>(watcher: &mut Watcher<T>) -> T {
     match watcher.changed().await {
         Some(value) => value,
         None => pending().await,

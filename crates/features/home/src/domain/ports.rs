@@ -1,13 +1,14 @@
 //! The ports of the screen. `adapters` implements them over `content`, `progress`, `session`
 //! and `http`; the crate keeps no copy of what they read.
 
+use std::collections::HashMap;
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
 
 use gatuno_content::{ContentError, Loaded, SensitiveContent};
 use gatuno_core::{Ask, BookId};
-use gatuno_progress::{ProgressError, UserKey};
+use gatuno_progress::{ProgressError, Reading, UserKey};
 
 use crate::domain::{HomeBook, Sort};
 
@@ -70,6 +71,20 @@ pub trait Recents: Send + Sync + fmt::Debug {
         &'port self,
         user: &'port UserKey,
     ) -> PortFuture<'port, Result<Vec<BookId>, ProgressError>>;
+}
+
+/// How far the users are in books, as `progress` knows it.
+pub trait Positions: Send + Sync + fmt::Debug {
+    /// What the card of each of `books` says for `user`, all read at once; a book with nothing to
+    /// say is not in the answer. `None` when the store could not be read.
+    fn readings<'port>(
+        &'port self,
+        user: &'port UserKey,
+        books: Vec<BookId>,
+    ) -> PortFuture<'port, Option<HashMap<BookId, Reading>>>;
+
+    /// A watcher of the saves and read marks. One made after it is made is seen by it.
+    fn watch(&self) -> Watcher<()>;
 }
 
 /// Who is signed in, as `session` knows it.

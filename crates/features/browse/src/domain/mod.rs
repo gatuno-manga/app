@@ -19,8 +19,8 @@ pub use crate::domain::labels::{Label, LabelKind, Names, Options};
 pub use crate::domain::launch::{FocusRequest, Launch, LaunchFocus, Opening};
 pub use crate::domain::layout::{Columns, Layout, LayoutMode};
 pub use crate::domain::ports::{
-    Books, Labels, LayoutError, LayoutStore, PortFuture, Reach, Scope, ServerReach, Watcher,
-    Watching,
+    Books, Labels, LayoutError, LayoutStore, PortFuture, Positions, Reach, Scope, ServerReach,
+    Watcher, Watching,
 };
 pub use crate::domain::query::{DEBOUNCE, PAGE_SIZE, Query};
 pub use crate::domain::sort::Sort;

@@ -19,6 +19,7 @@ mod layout;
 mod offline;
 mod options;
 mod paging;
+mod readings;
 mod reload;
 pub mod rig;
 mod scope;
