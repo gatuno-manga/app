@@ -69,29 +69,46 @@ pub struct Target {
     pub book: BookId,
     /// The chapter.
     pub chapter: ChapterId,
-    /// How the chapter is delivered: a text chapter is completed on open.
+    /// How the chapter is delivered. No save rule depends on it: the reader decides which kinds
+    /// report a page, and a page of any kind is stored the same way.
     pub kind: ChapterKind,
-    /// The number of pages, when known. The last page of an image chapter completes it.
+    /// The number of pages, when known. The last page completes the chapter.
     pub total_pages: Option<u32>,
 }
 
 impl Target {
-    /// What reaching `page` means for this chapter: a text chapter is completed on open, and the
-    /// last page of a paged chapter completes it. Only the total of this target counts; a save
-    /// that omits it is judged over the stored row's total by [`ChapterProgress::after`].
+    /// What reaching `page` means for this chapter: its last page completes it. Only the total
+    /// of this target counts; a save that omits it is judged over the stored row's total by
+    /// [`ChapterProgress::after`].
     #[must_use]
     pub fn completion_at(&self, page: u32) -> Completion {
-        completion_over(self.kind, self.total_pages, page)
+        completion_over(self.total_pages, page)
     }
 }
 
-fn completion_over(kind: ChapterKind, total_pages: Option<u32>, page: u32) -> Completion {
-    let last = total_pages.is_some_and(|total| total > 0 && page.saturating_add(1) >= total);
-    let done = kind == ChapterKind::Text || last;
-    [Completion::Reading, Completion::Completed]
-        .get(usize::from(done))
-        .copied()
-        .unwrap_or(Completion::Reading)
+/// Where a page is in its chapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Before,
+    Last,
+    /// The total is not known.
+    Unknown,
+}
+
+/// The place of `page` in a chapter of `total_pages`; a total of 0 says nothing.
+fn place_of(page: u32, total_pages: Option<u32>) -> Place {
+    match total_pages.filter(|total| *total > 0) {
+        None => Place::Unknown,
+        Some(total) if page.saturating_add(1) >= total => Place::Last,
+        Some(_) => Place::Before,
+    }
+}
+
+fn completion_over(total_pages: Option<u32>, page: u32) -> Completion {
+    match place_of(page, total_pages) {
+        Place::Last => Completion::Completed,
+        Place::Before | Place::Unknown => Completion::Reading,
+    }
 }
 
 /// A chapter named by its book and its id.
@@ -120,7 +137,7 @@ pub struct ChapterProgress {
     pub book: BookId,
     /// The chapter.
     pub chapter: ChapterId,
-    /// The highest page index reached.
+    /// The page index saved last, which going back lowers.
     pub page: u32,
     /// The number of pages, when it was ever known.
     pub total_pages: Option<u32>,
@@ -137,16 +154,17 @@ pub struct ChapterProgress {
 }
 
 impl ChapterProgress {
-    /// The row after `save`, over the `existing` one (`None` for a first save). The highest page
-    /// wins and completed never goes back to reading; the revision rises and the row is
-    /// unsynced. The server stamp the row already has is kept.
+    /// The row after `save`, over the `existing` one (`None` for a first save). The newest save
+    /// wins: its page is stored, also a lower one. Completed never goes back to reading, the
+    /// revision rises and the row is unsynced. The server stamp the row already has is kept. No
+    /// clock takes part: the newest save is the one that is applied last.
     #[must_use]
     pub fn after(existing: Option<&Self>, save: &Save) -> Self {
         let target = &save.target;
         let total_pages = target
             .total_pages
             .or_else(|| existing.and_then(|row| row.total_pages));
-        let reached = completion_over(target.kind, total_pages, save.page);
+        let reached = completion_over(total_pages, save.page);
         let completion = match (existing.map(|row| row.completion), reached) {
             (Some(Completion::Completed), _) | (_, Completion::Completed) => Completion::Completed,
             _ => Completion::Reading,
@@ -154,7 +172,7 @@ impl ChapterProgress {
         Self {
             book: target.book.clone(),
             chapter: target.chapter.clone(),
-            page: existing.map_or(save.page, |row| row.page.max(save.page)),
+            page: save.page,
             total_pages,
             completion,
             revision: existing.map_or(1, |row| row.revision.saturating_add(1)),
@@ -163,11 +181,33 @@ impl ChapterProgress {
         }
     }
 
+    /// Whether the chapter is finished (`BOOK-C13`, `BOOK-C15`): its kept page is the last one,
+    /// or it is completed and its total is not known. A completed chapter that is read again is
+    /// not finished until it reaches its last page again.
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        match place_of(self.page, self.total_pages) {
+            Place::Last => true,
+            Place::Before => false,
+            Place::Unknown => self.completion == Completion::Completed,
+        }
+    }
+
+    /// The page the chapter opens at (`BOOK-C15`): the kept page, or the top of a finished one.
+    #[must_use]
+    pub fn resume_page(&self) -> u32 {
+        resume_page_of(self)
+    }
+
     /// Whether this chapter counts as read (`READ-C25`).
     #[must_use]
     pub fn counts_as_read(&self) -> bool {
         counts_as_read(self.page, self.total_pages.unwrap_or(0), self.completion)
     }
+}
+
+fn resume_page_of(row: &ChapterProgress) -> u32 {
+    if row.is_finished() { 0 } else { row.page }
 }
 
 /// The read rule (`READ-C25`): a chapter is read when completed or at 80% of its pages.

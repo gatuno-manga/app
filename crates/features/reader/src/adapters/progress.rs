@@ -6,7 +6,9 @@ use gatuno_content::ChapterKind;
 use gatuno_core::ChapterId;
 use gatuno_progress::{ChapterProgress, ChapterRef, Operation, Progress, Save, Target, WriteError};
 
-use crate::domain::{ContentType, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure};
+use crate::domain::{
+    ContentType, Opened, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure,
+};
 
 /// Reports to [`Progress`].
 #[derive(Debug, Clone)]
@@ -29,10 +31,10 @@ impl ProgressLog for StoredReports {
         })
     }
 
-    fn kept_page(&self, chapter: &ChapterId) -> Option<u32> {
+    fn resume_page(&self, chapter: &ChapterId) -> Option<u32> {
         let scope = self.progress.scope();
         let row = self.progress.progress(scope.user(), chapter).ok()??;
-        Some(row.page)
+        Some(row.resume_page())
     }
 }
 
@@ -42,17 +44,13 @@ struct Writer {
 }
 
 impl ProgressWriter for Writer {
+    fn open(&self, reached: &Reached) -> Result<Opened, ReportFailure> {
+        let first = self.operation.open(&save_of(reached)).map_err(failure)?;
+        Ok(first.map_or(Opened::Again, |row| Opened::First(read_state(&row))))
+    }
+
     fn save(&self, reached: &Reached) -> Result<ReadState, ReportFailure> {
-        let save = Save {
-            target: Target {
-                book: reached.book.clone(),
-                chapter: reached.chapter.clone(),
-                kind: kind_of(reached.content_type),
-                total_pages: reached.total_pages,
-            },
-            page: reached.page,
-        };
-        let row = self.operation.save(&save).map_err(failure)?;
+        let row = self.operation.save(&save_of(reached)).map_err(failure)?;
         Ok(read_state(&row))
     }
 
@@ -65,6 +63,18 @@ impl ProgressWriter for Writer {
             .mark_read(&chapter)
             .map(|_| ())
             .map_err(failure)
+    }
+}
+
+fn save_of(reached: &Reached) -> Save {
+    Save {
+        target: Target {
+            book: reached.book.clone(),
+            chapter: reached.chapter.clone(),
+            kind: kind_of(reached.content_type),
+            total_pages: reached.total_pages,
+        },
+        page: reached.page,
     }
 }
 

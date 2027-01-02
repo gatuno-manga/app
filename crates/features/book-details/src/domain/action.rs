@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use gatuno_content::{Chapter, ChapterPage};
 use gatuno_core::ChapterId;
-use gatuno_progress::{ChapterProgress, Completion};
+use gatuno_progress::ChapterProgress;
 
 use crate::domain::model::{Openable, Primary};
 
@@ -166,15 +166,16 @@ impl Decision {
 /// The primary action.
 ///
 /// With no progress it starts at the real first chapter, which only the server says, whatever
-/// order or pages are listed. A chapter being read is continued at its saved page. A completed
-/// chapter is never offered again: the action is the next chapter in its language, or
-/// [`Primary::Finished`] when the server says there is none. A chapter that cannot be opened is
+/// order or pages are listed. A chapter being read is continued at its saved page, also
+/// a completed one that is read again. A finished chapter (its saved page is the last) is never
+/// offered again: the action is the next chapter in its language, or [`Primary::Finished`] when
+/// the server says there is none. A chapter that cannot be opened is
 /// never offered, and another is never offered in its place.
 #[must_use]
 pub fn decide(evidence: &Evidence<'_>) -> Decision {
     match evidence.last {
         None => start(evidence),
-        Some(row) if row.completion == Completion::Completed => after(evidence, &row.chapter),
+        Some(row) if row.is_finished() => after(evidence, &row.chapter),
         Some(row) => resume(evidence, row),
     }
 }

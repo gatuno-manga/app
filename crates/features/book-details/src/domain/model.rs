@@ -153,7 +153,7 @@ pub struct ChapterRow {
     pub openable: Openable,
     /// Read state, from `progress`.
     pub reading: Reading,
-    /// The page to open it at: the saved one, else 0.
+    /// The page to open it at: the saved one, or 0 for a finished chapter and for one with none.
     pub open_at: u32,
     /// The state of its download, from `downloads`; none when it has no record.
     pub download: Option<DownloadState>,

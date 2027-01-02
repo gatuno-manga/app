@@ -29,5 +29,6 @@ gatuno-http = { path = "../../capabilities/http", version = "0.1.0", features = 
 gatuno-session = { path = "../../capabilities/session", version = "0.1.0", features = ["test-support"] }
 gatuno-store = { path = "../../capabilities/store", version = "0.1.0", features = ["test-support"] }
 gatuno-testkit = { path = "../../testkit", version = "0.1.0" }
+proptest.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
