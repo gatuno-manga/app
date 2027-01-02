@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -42,11 +43,18 @@ import com.gatuno.designsystem.theme.HeroColors
 private val BarMinHeight = 64.dp
 private val LogoSize = 32.dp
 
-/** The back action of a top bar: what a screen reader says, and what a tap does. */
+/**
+ * The back action of a top bar: what a screen reader says, and what a tap does. [icon] is another one
+ * for a bar that is left as a whole, such as the bar of a selection.
+ */
 data class BackAction(
     val contentDescription: String,
+    val icon: ImageVector,
     val onClick: () -> Unit,
-)
+) {
+    /** The arrow of a back action. */
+    constructor(contentDescription: String, onClick: () -> Unit) : this(contentDescription, ShellIcons.Back, onClick)
+}
 
 /** What a top bar is drawn on. */
 enum class TopBarGround {
@@ -84,7 +92,7 @@ fun AppTopBar(
         horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.xs),
     ) {
         CompositionLocalProvider(LocalContentColor provides ink) {
-            if (back != null) AppIconButton(ShellIcons.Back, back.contentDescription, back.onClick)
+            if (back != null) AppIconButton(back.icon, back.contentDescription, back.onClick)
             if (title == null) Spacer(Modifier.weight(1f)) else BarTitle(title, Modifier.weight(1f))
             actions()
         }

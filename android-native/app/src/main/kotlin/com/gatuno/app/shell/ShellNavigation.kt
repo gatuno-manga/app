@@ -45,7 +45,6 @@ import com.gatuno.designsystem.book.CoverTransitionLayout
 import com.gatuno.designsystem.components.molecules.AppNavState
 import com.gatuno.designsystem.components.molecules.BannerVisibility
 import com.gatuno.designsystem.components.molecules.OfflineBanner
-import com.gatuno.designsystem.components.organisms.AppBottomNavigationBar
 import com.gatuno.designsystem.components.organisms.AppNavigationRail
 import com.gatuno.designsystem.theme.GatunoSizes
 import com.gatuno.featureapi.PanePlacement
@@ -152,11 +151,7 @@ private fun TabsScreen(
                 }
             }
         } else {
-            Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).tabContent()) { area(WindowInsets(0)) }
-                OfflineBanner(banner)
-                AppBottomNavigationBar(tabs, shell::selectTab)
-            }
+            PhoneTabs(tabs, banner, shell::selectTab) { foot -> area(foot) }
         }
     }
 }
@@ -194,7 +189,7 @@ private fun TabArea(
  * What the bar or the rail stands beside, read as one group: without it a screen reader goes by
  * position alone and reads the rail between two rows of the screen.
  */
-private fun Modifier.tabContent(): Modifier = semantics { isTraversalGroup = true }.testTag(TAB_CONTENT_TAG)
+internal fun Modifier.tabContent(): Modifier = semantics { isTraversalGroup = true }.testTag(TAB_CONTENT_TAG)
 
 /** Test tag of what the bar or the rail stands beside. */
 internal const val TAB_CONTENT_TAG = "shell-tab-content"

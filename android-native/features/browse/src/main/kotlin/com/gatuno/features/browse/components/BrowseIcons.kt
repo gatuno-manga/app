@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
+import com.gatuno.designsystem.components.ShellIcons
 
 private const val VIEWPORT = 24f
 private const val STROKE = 2f
@@ -36,7 +37,7 @@ private fun lucide(
 /** The Lucide glyphs (ISC) of the books list that the design system does not have. */
 internal object BrowseIcons {
     val Search = lucide("Search", "M19 11a8 8 0 1 1-16 0a8 8 0 0 1 16 0z", "m21 21-4.34-4.34")
-    val Close = lucide("X", "M18 6 6 18", "m6 6 12 12")
+    val Close = ShellIcons.Close
     val Sort = lucide("ArrowUpDown", "m21 16-4 4-4-4", "M17 20V4", "m3 8 4-4 4 4", "M7 4v16")
     val Filter = lucide("ListFilter", "M3 6h18", "M7 12h10", "M10 18h4")
     val ChevronDown = lucide("ChevronDown", "m6 9 6 6 6-6")

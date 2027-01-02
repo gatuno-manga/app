@@ -58,6 +58,7 @@ private fun slotsOf(
     values: ReaderValues?,
     onBack: () -> Unit,
 ) = ReaderSlots(
+    image = { chapter, events -> ImageReader(chapter, viewModel.pages, events) },
     text = { chapter, events ->
         if (chapter.body is ReaderBody.TextRefused) {
             TextTooLarge(onBack)

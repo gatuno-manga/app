@@ -11,7 +11,7 @@ use std::sync::Arc;
 use gatuno_book_details::application::Screen;
 use gatuno_book_details::domain as model;
 use gatuno_content::{BookType, ChapterKind, Named, Order, Unfinished};
-use gatuno_core::{BookId, ChapterId, ErrorCode};
+use gatuno_core::{BookId, ChapterId, ErrorCode, UserId};
 use gatuno_downloads::{Failure, Queued, Request, State as DownloadState, Waiting};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -217,6 +217,37 @@ impl BookDetailsScreen {
     pub fn toggle_selected(&self, chapter_id: ChapterId) -> Result<(), ErrorCode> {
         self.gate.enter()?;
         self.screen.toggle_selected(&chapter_id);
+        Ok(())
+    }
+
+    /// Whose selection it is: the user of the session the screen was opened in, none for a
+    /// guest. The host keeps it beside the chapters it saves for [`Self::restore_selection`].
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn selection_owner(&self) -> Result<Option<UserId>, ErrorCode> {
+        self.gate.enter()?;
+        Ok(self.screen.selection_owner())
+    }
+
+    /// Picks again the chapters the host saved before its process ended. It does nothing when
+    /// `owner` is not the user of this screen.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an exported method takes its arguments by value"
+    )]
+    pub fn restore_selection(
+        &self,
+        owner: Option<UserId>,
+        chapters: Vec<ChapterId>,
+    ) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.restore_selection(owner.as_ref(), chapters);
         Ok(())
     }
 
@@ -744,9 +775,15 @@ pub enum BookDetailsPhase {
         chapters: u32,
     },
     /// Every active chapter waits for the unmetered network its rule asks for.
-    WaitingForUnmeteredNetwork,
+    WaitingForUnmeteredNetwork {
+        /// How many.
+        chapters: u32,
+    },
     /// Every active chapter waits, one at least for the connection.
-    WaitingForConnection,
+    WaitingForConnection {
+        /// How many.
+        chapters: u32,
+    },
     /// Nothing is active and some are paused.
     Paused {
         /// How many.
@@ -762,11 +799,19 @@ pub enum BookDetailsPhase {
 }
 
 impl From<model::Phase> for BookDetailsPhase {
+    #[expect(
+        clippy::excessive_nesting,
+        reason = "the braces are of rustfmt, around a name that does not fit its line"
+    )]
     fn from(phase: model::Phase) -> Self {
         match phase {
             model::Phase::Downloading { chapters } => Self::Downloading { chapters },
-            model::Phase::WaitingForUnmeteredNetwork => Self::WaitingForUnmeteredNetwork,
-            model::Phase::WaitingForConnection => Self::WaitingForConnection,
+            model::Phase::WaitingForUnmeteredNetwork { chapters } => {
+                Self::WaitingForUnmeteredNetwork { chapters }
+            }
+            model::Phase::WaitingForConnection { chapters } => {
+                Self::WaitingForConnection { chapters }
+            }
             model::Phase::Paused { chapters } => Self::Paused { chapters },
             model::Phase::Failed { chapters } => Self::Failed { chapters },
             model::Phase::Done => Self::Done,
