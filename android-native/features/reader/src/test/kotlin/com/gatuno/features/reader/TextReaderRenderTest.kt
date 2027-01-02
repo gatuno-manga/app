@@ -103,6 +103,8 @@ class TextReaderRenderTest {
     private val harness by lazy { TextReaderHarness(rule, ReaderState.Loaded(textChapter(everything))) }
 
     private fun show(change: (ReaderValues) -> ReaderValues = { it }) {
+        // The panel under the text is not part of the document.
+        harness.footer = {}
         harness.preferences.script.state = change(harness.defaults())
         harness.width = 900.dp
         harness.height = 1200.dp

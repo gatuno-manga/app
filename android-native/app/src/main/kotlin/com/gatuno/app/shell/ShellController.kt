@@ -138,7 +138,7 @@ internal class ShellController(
                 if (expanded && table.isSettingsDetail(destination)) {
                     chooseSettingsPage(route)
                 } else {
-                    stacks.current().navigate(route)
+                    stacks.pushInTab(route)
                 }
             }
             Mounting.OUTSIDE_TABS -> stacks.showOutsideTabs(route)
@@ -164,6 +164,14 @@ internal class ShellController(
             stacks.popToRoot(index)
         }
     }
+}
+
+/**
+ * Pushes [route] on the selected tab, unless that very page is on top of it already: the reader goes
+ * back to the page of its book, which is most often the page it was opened from.
+ */
+private fun ShellStacks.pushInTab(route: Route) {
+    if (of(current()).lastOrNull()?.let(::routeOf) != route) current().navigate(route)
 }
 
 /**

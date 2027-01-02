@@ -26,6 +26,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ReaderBody
+import com.gatuno.core.ffi.ReaderChapter
 import com.gatuno.core.ffi.ReaderContentType
 import com.gatuno.core.ffi.ReaderState
 import com.gatuno.core.ffi.ReaderTextRefusal
@@ -69,9 +70,17 @@ class ReaderScreenHostTest {
     /** What was opened, with the commands the first reader object had received by then. */
     private val opened = mutableListOf<Pair<Destination, List<String>>>()
 
+    private val asked = mutableListOf<Destination>()
+
+    private fun ReaderChapter.asText() = copy(body = textChapter(paragraphs(1)).body)
+
     private val navigator =
         object : Navigator {
             override fun open(destination: Destination) {
+                if (destination is Destination.BookDetails) {
+                    asked += destination
+                    return
+                }
                 opened += destination to commandsOfTheFirst()
                 controller.navigate(DestinationCodec.toRoute(destination))
             }
@@ -180,6 +189,39 @@ class ReaderScreenHostTest {
         rule.waitForIdle()
 
         assertEquals(listOf<Destination>(Destination.Reader(NEXT, null)), opened.map { it.first })
+    }
+
+    @Test
+    fun next_of_the_panel_marks_first_and_opens_one_chapter_on_a_double_tap() {
+        reader.first = ReaderState.Loaded(between(ReaderContentType.TEXT, pages = 1, startPage = 0).asText())
+        show()
+        val saving = CompletableDeferred<Unit>()
+        reader.screens
+            .single()
+            .finishing = saving
+        val next = rule.onNodeWithText(stringRes(R.string.reader_end_next))
+
+        next.performClick()
+        next.performClick()
+        rule.waitForIdle()
+        assertEquals(emptyList<Pair<Destination, List<String>>>(), opened)
+        rule.runOnUiThread { saving.complete(Unit) }
+        rule.waitForIdle()
+
+        assertEquals(listOf<Destination>(Destination.Reader(NEXT, null)), opened.map { it.first })
+        assertEquals(1, opened.single().second.count { it == "markFinished" })
+    }
+
+    @Test
+    fun back_to_the_book_of_the_panel_asks_for_the_page_of_the_book() {
+        val chapter = between(ReaderContentType.TEXT, pages = 1, startPage = 0).asText()
+        reader.first = ReaderState.Loaded(chapter)
+        show()
+
+        rule.onNodeWithText(stringRes(R.string.reader_end_back)).performClick()
+        rule.waitForIdle()
+
+        assertEquals(listOf<Destination>(Destination.BookDetails(chapter.bookId)), asked)
     }
 
     @Test

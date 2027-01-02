@@ -31,5 +31,11 @@
     <string name="reader_credits_link">%1$s, opens outside the app</string>
     <string name="reader_reading_resumed">Picking up where you left off</string>
     <string name="reader_reading_go_to_start">Go to the start</string>
+    <string name="reader_end_title">End of the chapter</string>
+    <string name="reader_end_up_next">Up next</string>
+    <string name="reader_end_next">Next chapter</string>
+    <string name="reader_end_back">Back to the book</string>
+    <string name="reader_end_not_downloaded">Not downloaded. Connect to the server to continue.</string>
+    <string name="reader_end_last">You reached the last chapter.</string>
     <string name="reader_load_failed">This chapter could not be loaded.</string>
 </resources>
