@@ -1,6 +1,7 @@
 //! The answer to a request: status, headers and the body bytes as sent.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use bytes::Bytes;
 use gatuno_core::RequestScope;
@@ -8,6 +9,7 @@ use gatuno_session::Session;
 use http::{HeaderMap, StatusCode};
 
 use crate::error::HttpError;
+use crate::throttle::wait_named;
 use crate::transport::{Opened, WireResponse};
 
 /// A 2xx response, or one of any status for [`crate::RequestBuilder::any_status`].
@@ -40,6 +42,13 @@ impl Response {
     #[must_use]
     pub const fn headers(&self) -> &HeaderMap {
         &self.headers
+    }
+
+    /// The longest wait the `Retry-After` headers name, the ones of the api's named limits
+    /// included, in seconds or as a date.
+    #[must_use]
+    pub fn retry_after(&self) -> Option<Duration> {
+        wait_named(&self.headers)
     }
 
     /// The body bytes.

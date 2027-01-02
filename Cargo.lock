@@ -1419,6 +1419,7 @@ dependencies = [
  "gatuno-session",
  "gatuno-testkit",
  "http 1.6.0",
+ "httpdate",
  "reqwest",
  "rustls 0.23.47",
  "serde",

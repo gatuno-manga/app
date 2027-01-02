@@ -264,10 +264,10 @@ fn saved(written: Result<(), PreferencesError>) -> Outcome {
     })
 }
 
-/// Turns the lock off. With the key of the values gone, no value can be written before all of
-/// them are deleted, and deleted values read as "off": only this change, whose proof passed and
-/// which wants that, may do it. Any other fails and leaves the app to lock, and the next unlock
-/// writes the values again (#429).
+/// Turns the lock off. With the key of the values gone, or a replacement of them that did not end,
+/// no value can be written alone, only all of them anew. This change does that, because its proof
+/// passed and it needs none of the old values. Any other fails and leaves the app to lock, and the
+/// next unlock writes the values again (#429).
 fn switch_off(settings: &Settings, turn: &LockTurn<'_>) -> Result<(), PreferencesError> {
     match turn.set_mode(LockMode::Disabled) {
         Err(PreferencesError::ProtectedKeyGone) => turn.recover(turned_off(settings)),

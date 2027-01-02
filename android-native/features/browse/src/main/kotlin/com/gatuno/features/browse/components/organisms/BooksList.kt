@@ -30,6 +30,7 @@ import com.gatuno.core.ffi.BrowseLayoutMode
 import com.gatuno.core.ffi.BrowseState
 import com.gatuno.core.ffi.Destination
 import com.gatuno.designsystem.theme.GatunoSpacing
+import com.gatuno.designsystem.window.currentWindowClass
 import com.gatuno.featureapi.TabReselected
 import com.gatuno.features.browse.BackToTheTop
 import com.gatuno.features.browse.BooksActions
@@ -48,8 +49,6 @@ import com.gatuno.features.browse.components.molecules.BookSkeleton
 import com.gatuno.features.browse.components.molecules.BooksControls
 import com.gatuno.features.browse.components.molecules.BooksEnd
 import com.gatuno.features.browse.components.molecules.SavedBooksNote
-import com.gatuno.features.browse.currentWindowClass
-import com.gatuno.features.browse.edge
 import com.gatuno.features.browse.listsSavedBooks
 import com.gatuno.features.browse.pressed
 import com.gatuno.features.browse.summary

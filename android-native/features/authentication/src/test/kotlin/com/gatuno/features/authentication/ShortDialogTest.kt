@@ -1,5 +1,6 @@
 package com.gatuno.features.authentication
 
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -8,9 +9,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -28,6 +32,7 @@ import com.gatuno.features.authentication.components.molecules.CodeInput
 import com.gatuno.features.authentication.components.organisms.DisableQuestion
 import com.gatuno.features.authentication.components.organisms.FormAction
 import com.gatuno.features.authentication.components.organisms.Question
+import com.gatuno.features.authentication.components.organisms.ReconfigureQuestion
 import com.gatuno.features.authentication.components.organisms.ShortQuestionBody
 import com.gatuno.features.authentication.components.templates.FormParts
 import com.gatuno.testing.fakes.mfaSettings
@@ -41,7 +46,7 @@ import org.robolectric.annotation.Config
 import com.gatuno.designsystem.R as DesignR
 
 /**
- * The disable dialog in the height a keyboard leaves it in landscape. Its body is shown without the
+ * The two dialogs with a code in the height a keyboard leaves it in landscape. Its body is shown without the
  * window of a dialog: under Robolectric a text field in one never gets idle on a screen of this size.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -54,20 +59,42 @@ class ShortDialogTest {
     private var page by mutableStateOf(MfaPage(mfaSettings(MfaSettingsPhase.Enabled(7u))))
     private var sent = 0
     private var cancelled = 0
+    private val elsewhere = FocusRequester()
 
     @Composable
-    private fun Dialog() {
+    private fun Dialog(question: MfaQuestion) {
         val parts = remember { FormParts() }
-        val confirm = FormAction(stringRes(R.string.authentication_mfa_disable_button)) { sent++ }
+        val input = CodeInput(TypedCode(), { sent++ }, {})
+        val confirm = FormAction(stringRes(question.action()), input.onSubmit)
         ShortQuestionBody(Question(confirm, AppTextButtonTone.Danger, { cancelled++ }, parts)) {
-            DisableQuestion(page, CodeInput(TypedCode(), { sent++ }, {}), parts)
+            when (question) {
+                MfaQuestion.Reconfigure -> ReconfigureQuestion(page, input, parts)
+                MfaQuestion.Disable -> DisableQuestion(page, input, parts)
+            }
         }
     }
 
+    private fun MfaQuestion.action() =
+        when (this) {
+            MfaQuestion.Reconfigure -> R.string.authentication_mfa_reconfigure_button
+            MfaQuestion.Disable -> R.string.authentication_mfa_disable_button
+        }
+
     @Test
-    fun `the field shows when the keyboard opens, and its error and the buttons are scrolled to`() {
+    fun `the field shows when the keyboard opens, and its error and the buttons are scrolled to`() =
+        assertReached(MfaQuestion.Disable)
+
+    @Test
+    fun `the field shows under the longer text of a reconfigure too`() = assertReached(MfaQuestion.Reconfigure)
+
+    private fun assertReached(question: MfaQuestion) {
         rule.setContent {
-            GatunoTheme(ThemeChoice.Light, false) { Box(Modifier.size(560.dp, height)) { Dialog() } }
+            GatunoTheme(ThemeChoice.Light, false) {
+                Box(Modifier.size(560.dp, height)) {
+                    Box(Modifier.size(1.dp).focusRequester(elsewhere).focusable())
+                    Dialog(question)
+                }
+            }
         }
         rule.runOnIdle { height = 116.dp }
         rule.waitForIdle()
@@ -75,17 +102,25 @@ class ShortDialogTest {
         assertFieldInView()
         rule.onNodeWithText(stringRes(DesignR.string.common_cancel)).assertIsNotDisplayed()
 
-        rule.runOnIdle {
-            page = page.copy(submit = 1, state = page.state.copy(codeError = MfaCodeFieldError.MISSING))
-        }
-        rule.waitForIdle()
+        assertErrorTakesFocus()
         rule
             .onNodeWithText(stringRes(R.string.authentication_mfa_code_required), useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
-        rule.onNode(button(R.string.authentication_mfa_disable_button)).performScrollTo().performClick()
+        rule.onNode(button(question.action())).performScrollTo().performClick()
         rule.onNode(button(DesignR.string.common_cancel)).performScrollTo().performClick()
         assertEquals(1 to 1, sent to cancelled)
+    }
+
+    /** An error takes the user back to the field from wherever the focus is. */
+    private fun assertErrorTakesFocus() {
+        rule.runOnIdle { elsewhere.requestFocus() }
+        rule.onNode(field(CODE_LABEL)).assertIsNotFocused()
+        rule.runOnIdle {
+            page = page.copy(submit = 1, state = page.state.copy(codeError = MfaCodeFieldError.MISSING))
+        }
+        rule.waitForIdle()
+        rule.onNode(field(CODE_LABEL)).assertIsFocused()
     }
 
     /** The whole field shows, with the line the code is typed on: nothing of it is cut. */

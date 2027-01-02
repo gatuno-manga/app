@@ -341,3 +341,29 @@ internal val LucideEyeOffIcon: ImageVector =
         "M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61",
         "M2 2l20 20",
     )
+
+/** The Lucide glyphs (ISC) of the chapters of a book: how one is delivered and how far it was read. */
+object ChapterIcons {
+    val Pictures: ImageVector get() = ImageIcon
+    val Document: ImageVector get() = FileTextIcon
+    val Text: ImageVector get() = AlignLeftIcon
+    val Started: ImageVector get() = BookOpenIcon
+    val Read: ImageVector get() = LucideEyeIcon
+
+    /** Lucide `eye-closed`. */
+    val Unread: ImageVector =
+        lucide(
+            "EyeClosed",
+            "m15 18-.722-3.25",
+            "M2 8a10.645 10.645 0 0 0 20 0",
+            "m20 15-1.726-2.05",
+            "m4 15 1.726-2.05",
+            "m9 18 .722-3.25",
+        )
+
+    /** Lucide `check-check`. */
+    val Completed: ImageVector = lucide("CheckCheck", "M18 6 7 17l-5-5", "m22 10-7.5 7.5L13 16")
+
+    /** Lucide `arrow-up-down`, the order of the list. */
+    val Order: ImageVector = lucide("ArrowUpDown", "m21 16-4 4-4-4", "M17 20V4", "m3 8 4-4 4 4", "M7 4v16")
+}

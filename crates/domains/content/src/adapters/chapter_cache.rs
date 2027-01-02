@@ -116,6 +116,22 @@ impl ChapterCache {
         found.map_err(|cause| failed(&cause))
     }
 
+    /// A fetched page of the list, asked for in `scope`, with the chapters this device has the
+    /// content of kept ready: the list says `process` while the server scrapes one again.
+    pub(super) fn keeping_open(&self, scope: &RequestScope, page: ChapterPage) -> ChapterPage {
+        let keep = |chapter| keeping_row(self, scope, chapter);
+        let chapters = page.chapters.into_iter().map(keep).collect();
+        ChapterPage { chapters, ..page }
+    }
+
+    /// A cache that cannot be read counts as nothing stored.
+    fn holds_content(&self, scope: &RequestScope, chapter: &ChapterId) -> bool {
+        let read = |shelf: Shelf<'_>| rows::holds_content(shelf, chapter).map(Some);
+        let found = self.rows.read_for(scope, read);
+        let held = found.map_err(|cause| failed(&cause));
+        held.ok().flatten().unwrap_or(false)
+    }
+
     /// Writes a fetched page of the list of a book, while `scope` is the session's.
     pub(super) fn store_page(
         &self,
@@ -137,6 +153,14 @@ impl ChapterCache {
     fn write(&self, scope: &RequestScope, value: &impl Persist) -> Result<(), CacheError> {
         let written = self.rows.write(scope, |shelf| value.persist(shelf));
         written.map_err(|cause| failed(&cause))
+    }
+}
+
+fn keeping_row(cache: &ChapterCache, scope: &RequestScope, chapter: Chapter) -> Chapter {
+    if chapter.is_unfinished() && cache.holds_content(scope, &chapter.chapter_id) {
+        chapter.with_content()
+    } else {
+        chapter
     }
 }
 

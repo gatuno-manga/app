@@ -191,6 +191,30 @@ class AuthenticationViewModelTest {
     }
 
     @Test
+    fun `a sent reconfigure drops the typed code at once, and nothing else is sent meanwhile`() {
+        val model = settings()
+        val script = fixture.settings.script
+        script.state = mfaSettings(MfaSettingsPhase.Enabled(8u))
+        script.answer("reconfigure") {
+            script.state = mfaSettings(MfaSettingsPhase.Enabled(8u), MfaSettingsActivity.STARTING_SETUP)
+        }
+        ShadowLooper.idleMainLooper()
+        model.askToReconfigure()
+        model.code = TypedCode(TextFieldValue("4F7A0-92CD1"))
+        model.reconfigure()
+        // Before the main thread runs anything else.
+        assertEquals("", model.code.text)
+        assertNull(model.page.value.question)
+
+        model.reconfigure()
+        model.disable()
+        model.askToReconfigure()
+        ShadowLooper.idleMainLooper()
+        assertEquals(listOf("reconfigure"), script.commands.map { it.name })
+        assertNull(model.page.value.question)
+    }
+
+    @Test
     fun `a password is not printed`() {
         val model = signIn()
         model.password = Password(SECRET)

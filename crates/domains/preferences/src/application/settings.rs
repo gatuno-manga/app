@@ -10,8 +10,8 @@ use crate::domain::{
     BookType, DeviceCredential, DownloadNetwork, DownloadRules, DyslexiaPreset, FileState,
     FontFamily, Italics, LockMode, LockSnapshot, LockValues, PreferencesError, ProtectedFailure,
     ProtectedKey, ProtectedRead, ProtectedValues, ReaderNumber, ReaderStyle, ReaderTheme,
-    ReaderValues, ReadingRuler, SensitiveContent, SettingsText, SettingsTextError, StepDirection,
-    TextAlignment, Theme,
+    ReaderValues, ReadingRuler, Replacing, SensitiveContent, SettingsText, SettingsTextError,
+    StepDirection, TextAlignment, Theme,
 };
 
 /// The grace period when none is stored, in whole seconds.
@@ -354,12 +354,15 @@ impl Settings {
         snapshot
     }
 
-    /// Stores and publishes, for a caller that holds the turn.
+    /// Stores one entry. While a replacement of all of them is not complete one alone cannot be
+    /// trusted, so the write is refused as with a lost key: only recover starts over. For a caller
+    /// that holds the turn.
     pub(super) fn write_in_turn(
         &self,
         key: ProtectedKey,
         text: &str,
     ) -> Result<(), PreferencesError> {
+        whole(self.protected.as_ref())?;
         self.protected.write(key, text)?;
         self.publish_lock();
         Ok(())
@@ -392,24 +395,53 @@ impl Settings {
         self.lock_turn().set_device_credential(credential)
     }
 
-    /// Replaces the three protected values with the values the caller gives, under a fresh key.
-    /// The crate never calls it by itself and holds no rule for the values.
+    /// Replaces the three protected values with the values the caller gives, under a fresh key
+    /// when the old one is gone. The crate never calls it by itself and holds no rule for the
+    /// values.
+    ///
+    /// It is all or nothing for whoever reads: from before the first entry is touched to after the
+    /// last one is stored the switch reads as lost, so the app stays locked, also in a process
+    /// that starts after this one was stopped in between.
+    ///
+    /// The entries are written over first, so a failure that passes takes no value that could be
+    /// read. They are deleted, with their key, when that does not work and it may not pass: the key
+    /// is gone, a replacement before this one did not end either, or the lock is turned off, which
+    /// needs none of the old values. A key that fails at every use in a way the store takes for a
+    /// passing one is replaced like this, at the latest by the second call.
     ///
     /// # Errors
-    /// [`PreferencesError`] when the store failed; the call can be repeated with the same values.
+    /// [`PreferencesError`] when a store failed; the call can be repeated with the same values.
     pub fn recover(&self, values: LockValues) -> Result<(), PreferencesError> {
         self.lock_turn().recover(values)
     }
 
-    /// Replaces the values and publishes, for a caller that holds the turn.
+    /// [`Settings::recover`] for a caller that holds the turn.
     pub(super) fn recover_in_turn(&self, values: LockValues) -> Result<(), PreferencesError> {
-        let written = self.write_all(values);
+        let written = self.replace_all(values);
         self.publish_lock();
         written
     }
 
-    fn write_all(&self, values: LockValues) -> Result<(), PreferencesError> {
+    fn replace_all(&self, values: LockValues) -> Result<(), PreferencesError> {
+        let repeated = self.protected.replacing() == Replacing::Begun;
+        self.protected.begin_replacing()?;
+        match (self.write_all(values), repeated, values.mode) {
+            (Ok(()), ..) => Ok(()),
+            (Err(PreferencesError::ProtectedKeyGone), ..)
+            | (Err(_), true, _)
+            | (Err(_), _, LockMode::Disabled) => self.write_anew(values),
+            (Err(passing), false, LockMode::Enabled) => Err(passing),
+        }?;
+        self.protected.end_replacing()?;
+        Ok(())
+    }
+
+    fn write_anew(&self, values: LockValues) -> Result<(), PreferencesError> {
         self.protected.clear()?;
+        self.write_all(values)
+    }
+
+    fn write_all(&self, values: LockValues) -> Result<(), PreferencesError> {
         self.protected
             .write(ProtectedKey::LockMode, values.mode.as_wire())?;
         self.protected.write(
@@ -481,7 +513,22 @@ fn parse_seconds(text: &str) -> Option<u32> {
     text.parse().ok()
 }
 
+fn whole(protected: &dyn ProtectedValues) -> Result<(), PreferencesError> {
+    match protected.replacing() {
+        Replacing::Whole => Ok(()),
+        Replacing::Begun => Err(PreferencesError::ProtectedKeyGone),
+    }
+}
+
 fn read_lock(protected: &dyn ProtectedValues) -> LockSnapshot {
+    let stored = read_entries(protected);
+    match protected.replacing() {
+        Replacing::Whole => stored,
+        Replacing::Begun => stored.while_replacing(),
+    }
+}
+
+fn read_entries(protected: &dyn ProtectedValues) -> LockSnapshot {
     LockSnapshot {
         mode: Entry {
             key: ProtectedKey::LockMode,

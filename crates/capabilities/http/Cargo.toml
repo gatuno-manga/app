@@ -26,6 +26,8 @@ gatuno-session = { path = "../session", version = "0.1.0" }
 async-trait.workspace = true
 bytes = "=1.12.2"
 http = "=1.6.0"
+# The date form of `Retry-After` (#944).
+httpdate = "=1.0.3"
 reqwest = { workspace = true, features = ["rustls-no-provider"] }
 rustls.workspace = true
 serde.workspace = true

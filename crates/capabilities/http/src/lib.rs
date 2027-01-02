@@ -24,6 +24,11 @@
 //! A 401 to the session's access token is refreshed once through the session and the request is
 //! retried once. The refresh call itself is [`Http::refresh_port`].
 //!
+//! A request the server refuses with "too many requests" waits and is sent again, three times at
+//! most, by the one rule of the `throttle` module (#944). Sign-in, sign-up, the MFA routes, the
+//! token refresh, a GraphQL mutation and [`RequestBuilder::send_stream`] are sent once. The
+//! failure carries the wait the server asked for.
+//!
 //! A GraphQL operation is [`Http::graphql`]: the same request path, with typed variables and a
 //! typed answer. [`Http::graphql_partial`] also accepts the data beside the errors of an answer.
 
@@ -38,6 +43,8 @@ pub mod refresh;
 #[doc(hidden)]
 pub mod request;
 mod response;
+#[doc(hidden)]
+pub mod throttle;
 #[doc(hidden)]
 pub mod transport;
 mod watch;

@@ -51,7 +51,7 @@
     <string name="authentication_mfa_reconfigure_title">Reconfigure two-factor authentication?</string>
     <string name="authentication_mfa_reconfigure_warning">Your current authenticator and all backup codes will stop working immediately. Two-factor authentication stays off until you confirm a code from the new set-up.</string>
     <string name="authentication_mfa_disable_title">Disable two-factor authentication</string>
-    <string name="authentication_mfa_disable_description">Enter a code from your authenticator app or a backup code.</string>
+    <string name="authentication_mfa_code_needed">Enter a code from your authenticator app or a backup code.</string>
     <string name="authentication_mfa_setup_instructions">Add this secret to your authenticator app (or password manager), then enter the 6-digit code it shows.</string>
     <string name="authentication_mfa_copy_secret">Copy secret</string>
     <string name="authentication_mfa_open_authenticator">Open in authenticator app</string>
@@ -60,6 +60,7 @@
     <string name="authentication_mfa_confirming">The server is checking your code. Wait for its answer.</string>
     <string name="authentication_mfa_setup_in_doubt">The server gave no usable answer, so two-factor authentication may already be on. Enter a new code to get your backup codes.</string>
     <string name="authentication_mfa_codes_not_seen">Two-factor authentication was turned on, but its backup codes never reached this device. Reconfigure it to get new ones.</string>
+    <string name="authentication_mfa_already_on">Two-factor authentication was turned on in the meantime, so no new set-up was started. Reconfigure it to change the authenticator.</string>
     <string name="authentication_mfa_backup_codes_title">Save your backup codes</string>
     <string name="authentication_mfa_backup_codes_warning">Each code works once if you lose access to your authenticator. They will not be shown again.</string>
     <string name="authentication_mfa_backup_code_hyphen">hyphen</string>

@@ -13,7 +13,9 @@ pub mod common;
 use std::path::Path;
 use std::sync::Arc;
 
-use gatuno_content::{ChapterQuery, Content, ContentError, ListQuery, Origin, Wiring};
+use gatuno_content::{
+    ChapterQuery, Content, ContentError, ListQuery, Origin, ScrapingStatus, Wiring,
+};
 use gatuno_core::{ChapterId, ServerAddress};
 use gatuno_http::{Config, Http};
 use gatuno_preferences::SensitiveContent;
@@ -515,4 +517,47 @@ fn a_read_does_not_mark_the_copy_of_another_user_as_read() {
         assert_eq!(run.read_since("content_chapters"), [0, 1]);
     })
     .expect("runtime");
+}
+
+/// The list of the book while the server scrapes its chapter again.
+async fn scraping_again() -> HttpMock {
+    let api = server().await;
+    let book = common::fixture(AKIRA, "Akira", ("manga", 1988, &[]));
+    let mut list = chapter_list("Akira");
+    list["data"][0]["scrapingStatus"] = json!("process");
+    serve(
+        &api,
+        get(&format!("/books/{AKIRA}")),
+        taken(&enveloped(&book)),
+    )
+    .await;
+    serve(&api, get(&format!("/books/{AKIRA}/chapters")), taken(&list)).await;
+    api
+}
+
+/// The status of the chapter in a fetched list, then in the cached one.
+async fn statuses(content: &Content) -> [Option<ScrapingStatus>; 2] {
+    content.book_details(&book_id(AKIRA)).await.expect("book");
+    let list = content.chapters(&ChapterQuery::new(book_id(AKIRA))).await;
+    let listed = list.expect("list").value.chapters[0].status;
+    let cached = content.book_chapters(&book_id(AKIRA)).expect("read")[0].status;
+    [listed, cached]
+}
+
+#[test]
+fn a_chapter_one_user_read_is_not_kept_ready_for_another() {
+    let (ana, bruno) = block_on(async {
+        let (root, secrets) = device();
+        let run = Run::start(root.path(), &secrets);
+        run.sign_in(ANA);
+        run.load_all("Ana's").await;
+        let api = scraping_again().await;
+        let content = run.content(&api.uri());
+        let ana = statuses(&content).await;
+        run.sign_in(BRUNO);
+        (ana, statuses(&content).await)
+    })
+    .expect("runtime");
+    assert_eq!(ana, [Some(ScrapingStatus::Ready); 2]);
+    assert_eq!(bruno, [Some(ScrapingStatus::Processing); 2]);
 }

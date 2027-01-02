@@ -12,6 +12,11 @@
 //!   metadata}` with `path` a full URL and `metadata` an `ImageMetadata` with `sizeBytes`),
 //!   `documentPath` and `documentFormat` (document), or `content` and `contentFormat` (text).
 //!   The api gives no size for a document file.
+//!
+//! Since v2.6.0 a repeated scrape sets `scrapingStatus` to `process`, and to `error` when it
+//! fails, and the chapter keeps its content until the new one replaces it
+//! (`ChapterService.resetChapter`, `ChapterScrapingSharedService.failChapterScraping`). The
+//! chapter itself is answered with that content; a list item has none to tell by.
 
 use gatuno_core::{BookId, ChapterId};
 use serde::Deserialize;
@@ -151,8 +156,34 @@ pub(super) fn manifest(body: &[u8]) -> Option<Manifest> {
         status,
         neighbours: Some(neighbours),
     };
-    let content = content_of(wire, kind, status)?;
-    Some(Manifest { chapter, content })
+    let content = content_of(wire, kind);
+    match unfinished_of(status) {
+        Some(state) => Some(scraped_again(chapter, content, state)),
+        None => content.map(|content| Manifest { chapter, content }),
+    }
+}
+
+const fn unfinished_of(status: Option<ScrapingStatus>) -> Option<Unfinished> {
+    match status {
+        Some(ScrapingStatus::Processing) => Some(Unfinished::Processing),
+        Some(ScrapingStatus::Failed) => Some(Unfinished::Failed),
+        Some(ScrapingStatus::Ready) | None => None,
+    }
+}
+
+/// The manifest of a chapter the server is scraping or failed to scrape: ready when the answer
+/// has its content, which is then what an earlier scrape left.
+fn scraped_again(chapter: Chapter, content: Option<ChapterContent>, state: Unfinished) -> Manifest {
+    match content.filter(ChapterContent::has_some) {
+        Some(content) => Manifest {
+            chapter: chapter.with_content(),
+            content,
+        },
+        None => Manifest {
+            chapter,
+            content: ChapterContent::NotReady(state),
+        },
+    }
 }
 
 fn optional_id(text: Option<&str>) -> Result<Option<ChapterId>, Unknown> {
@@ -160,18 +191,8 @@ fn optional_id(text: Option<&str>) -> Result<Option<ChapterId>, Unknown> {
         .transpose()
 }
 
-fn content_of(
-    wire: ChapterWire,
-    kind: ChapterKind,
-    status: Option<ScrapingStatus>,
-) -> Option<ChapterContent> {
-    match status {
-        Some(ScrapingStatus::Processing) => {
-            return Some(ChapterContent::NotReady(Unfinished::Processing));
-        }
-        Some(ScrapingStatus::Failed) => return Some(ChapterContent::NotReady(Unfinished::Failed)),
-        Some(ScrapingStatus::Ready) | None => {}
-    }
+/// What the answer holds. `None` when it lacks what its kind needs.
+fn content_of(wire: ChapterWire, kind: ChapterKind) -> Option<ChapterContent> {
     match kind {
         ChapterKind::Image => Some(ChapterContent::Images {
             pages: pages_of(wire.pages.unwrap_or_default()),

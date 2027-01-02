@@ -27,8 +27,7 @@ use gatuno_session::SecretStore;
 /// Opens the settings over the file at `path` and the secret store.
 #[must_use]
 pub fn open(path: PathBuf, secrets: Arc<dyn SecretStore>) -> Settings {
-    Settings::new(
-        Arc::new(SettingsFile::new(path)),
-        Arc::new(SecretProtected::new(secrets)),
-    )
+    let file = SettingsFile::new(path);
+    let protected = SecretProtected::new(secrets, file.lock_rewrite_path());
+    Settings::new(Arc::new(file), Arc::new(protected))
 }
