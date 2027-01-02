@@ -7,4 +7,9 @@
     <string name="book_actions_download_offline">Não foi possível baixar: é preciso conexão com o servidor.</string>
     <string name="book_actions_download_incomplete">Nem todos os capítulos entraram na fila. Tente novamente.</string>
     <string name="book_actions_download_cut_short">O servidor listou %1$d de %2$d capítulos, e esses estão na fila.</string>
+    <string name="book_reading_chapter_of">Cap. %1$s de %2$d</string>
+    <string name="book_reading_chapter">Cap. %1$s</string>
+    <string name="book_reading_finished">Concluído</string>
+    <string name="book_reading_spoken_chapter_of">Capítulo %1$s de %2$d</string>
+    <string name="book_reading_spoken_chapter">Capítulo %1$s</string>
 </resources>

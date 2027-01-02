@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use gatuno_content::{ContentError, Loaded, Origin};
 use gatuno_core::{Ask, BookId, ErrorCode};
 use gatuno_progress::UserKey;
+use tokio::sync::Notify;
 
 use crate::application::board::Board;
 use crate::application::feed::{Freshness, Group};
@@ -27,6 +28,8 @@ pub(super) struct Lists {
     /// Counts the changes of the sensitive-content setting. A read that started under another
     /// count was filtered by another rule, so it is dropped.
     pub(super) rules: Arc<AtomicU64>,
+    /// Told when the books are published.
+    pub(super) listed: Arc<Notify>,
 }
 
 impl Group for Lists {
@@ -53,6 +56,7 @@ impl Group for Lists {
         // put here.
         self.state
             .put(|state| put_lists(state, (self, rules), (latest, recent)));
+        self.listed.notify_one();
         freshness
     }
 }
@@ -107,6 +111,8 @@ const fn error_of(error: ContentError) -> SectionError {
 pub(super) struct Continuing {
     pub(super) ports: Ports,
     pub(super) state: Shared,
+    /// Told when the books are published.
+    pub(super) listed: Arc<Notify>,
 }
 
 /// What the read of continue reading found.
@@ -162,6 +168,8 @@ impl Continuing {
     fn put(&self, user: &UserKey, change: impl FnOnce(Section) -> Section) {
         self.state
             .change(|state| self.ports.accounts.current() == *user && replaced(state, change));
+        // Also when the books are the same: the answer can say more of how far the user is.
+        self.listed.notify_one();
     }
 }
 

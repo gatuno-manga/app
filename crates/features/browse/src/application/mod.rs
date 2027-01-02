@@ -8,6 +8,7 @@ mod filters;
 mod layouts;
 mod offline;
 mod options;
+mod readings;
 mod screen;
 
 pub use crate::application::layouts::{LayoutEdit, Layouts};

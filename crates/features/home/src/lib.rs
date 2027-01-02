@@ -21,6 +21,9 @@
 //!   filter them by the weight of the user, and the sign-out sequence clears only the tag and
 //!   author lists, not the books.
 //! - The page status stays loading while both lists are empty and continue reading is loading.
+//! - Each book of a section says how far the user is in it ([`domain::State::readings`],
+//!   `HOME-C21`). The books of all the sections are asked of `progress` at once, after a section is
+//!   published and after every save, which reloads no list. A user never sees another's.
 //! - A write of a load is dropped when the user or the rule it read under changed since.
 //!
 //! Other features never depend on this crate; `gatuno-ffi` wires it.
@@ -37,7 +40,7 @@ use gatuno_progress::Progress;
 use gatuno_session::Session;
 use tokio::runtime::Handle;
 
-use crate::adapters::{ContentLibrary, HttpReach, SessionAccounts, StoredRecents};
+use crate::adapters::{ContentLibrary, HttpReach, SessionAccounts, StoredPositions, StoredRecents};
 pub use crate::application::{Ports, Screen};
 
 /// What the home object is built over.
@@ -69,7 +72,8 @@ impl Home {
     pub fn build(wiring: Wiring) -> Self {
         let ports = Ports {
             library: Arc::new(ContentLibrary::new(wiring.content)),
-            recents: Arc::new(StoredRecents::new(wiring.progress)),
+            recents: Arc::new(StoredRecents::new(Arc::clone(&wiring.progress))),
+            positions: Arc::new(StoredPositions::new(wiring.progress)),
             accounts: Arc::new(SessionAccounts::new(wiring.session)),
             server: Arc::new(HttpReach::new(wiring.http)),
         };

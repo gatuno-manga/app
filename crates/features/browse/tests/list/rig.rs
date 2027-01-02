@@ -20,6 +20,7 @@ use gatuno_content::{Content, Wiring as ContentWiring};
 use gatuno_core::ServerAddress;
 use gatuno_http::{Config, Http};
 use gatuno_preferences::Settings;
+use gatuno_progress::Progress;
 use gatuno_session::{Credentials, SecretStore, Session, TestAuth, Token};
 use gatuno_store::{Database, Migrations};
 use gatuno_testkit::wiremock::matchers::{header, method, path, query_param};
@@ -129,10 +130,24 @@ impl Kept {
     /// A fresh device.
     pub fn new() -> Self {
         Self {
-            database: Arc::new(in_memory_store(&[Content::set(), Browse::set()]).expect("store")),
+            database: Arc::new(
+                in_memory_store(&[Content::set(), Progress::set(), Browse::set()]).expect("store"),
+            ),
             settings: crate::common::settings(),
         }
     }
+}
+
+/// The books and the reading progress over what the device `kept`.
+fn domains(kept: &Kept, session: &Arc<Session>, http: &Arc<Http>) -> (Content, Arc<Progress>) {
+    let content = Content::build(ContentWiring {
+        database: Arc::clone(&kept.database),
+        session: Arc::clone(session),
+        http: Arc::clone(http),
+        settings: Arc::clone(&kept.settings),
+    });
+    let progress = Progress::build(Arc::clone(&kept.database), Arc::clone(session));
+    (content, Arc::new(progress))
 }
 
 /// A start of the app.
@@ -140,6 +155,8 @@ impl Kept {
 pub struct Rig {
     /// The session.
     pub session: Arc<Session>,
+    /// Reading progress, over the same store and session.
+    pub progress: Arc<Progress>,
     /// The object under test.
     pub browse: Browse,
     /// The client.
@@ -161,21 +178,18 @@ impl Rig {
         let session = Arc::new(session.expect("session"));
         let config = Config::new(Arc::clone(&session), Some(server.clone()), "device-1");
         let http = Arc::new(Http::build(config).expect("client"));
-        let content = Content::build(ContentWiring {
-            database: Arc::clone(&kept.database),
-            session: Arc::clone(&session),
-            http: Arc::clone(&http),
-            settings: Arc::clone(&kept.settings),
-        });
+        let (content, progress) = domains(kept, &session, &http);
         let browse = Browse::build(Wiring {
             database: Arc::clone(&kept.database),
             content: Arc::new(content),
+            progress: Arc::clone(&progress),
             session: Arc::clone(&session),
             http: Arc::clone(&http),
             runtime: Handle::current(),
         });
         Self {
             session,
+            progress,
             browse,
             http,
             server,

@@ -1,5 +1,6 @@
 //! What the tests share: the screen over the real content object, on a fake book repository.
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::ops::RangeInclusive;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -9,8 +10,8 @@ use gatuno_browse::Browse;
 use gatuno_browse::adapters::{ContentBooks, ContentLabels, StoredLayout};
 use gatuno_browse::application::{Layouts, Ports, Screen};
 use gatuno_browse::domain::{
-    LabelKind, LayoutStore, Load, Opening, Query, Reach, Scope, ServerReach, Sheet, State, Watcher,
-    Watching,
+    LabelKind, LayoutStore, Load, Opening, Positions, Query, Reach, Scope, ServerReach, Sheet,
+    State, Watcher, Watching,
 };
 use gatuno_content::domain::PortFuture;
 use gatuno_content::{
@@ -20,11 +21,12 @@ use gatuno_content::{
 };
 use gatuno_core::{Ask, BookId, Generation, RequestScope, UserId};
 use gatuno_preferences::Settings;
+use gatuno_progress::{Reading, UserKey};
 use gatuno_store::Migrations;
 use gatuno_testkit::time::advance;
 use gatuno_testkit::{FakeSecretStore, block_on_paused, in_memory_store};
 use tokio::runtime::Handle;
-use tokio::sync::watch;
+use tokio::sync::{Semaphore, watch};
 
 /// How many books the fake server holds, titled "Book 01" and on.
 pub const CATALOGUE: u32 = 45;
@@ -33,10 +35,19 @@ fn locked<T>(value: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The id of the book `number` of the catalogue.
+///
+/// # Panics
+/// When the text is no id, which fails the test.
+#[must_use]
+pub fn book_id(number: u32) -> BookId {
+    BookId::new(&format!("123e4567-e89b-12d3-a456-{number:012}")).expect("id")
+}
+
 /// The book `number` of the catalogue, with the sensitive-content `classes`.
 fn book(number: u32, classes: &[&str]) -> Book {
     Book {
-        book_id: BookId::new(&format!("123e4567-e89b-12d3-a456-{number:012}")).expect("id"),
+        book_id: book_id(number),
         title: format!("Book {number:02}"),
         description: None,
         cover: None,
@@ -388,6 +399,120 @@ impl LabelRepository for FakeLabels {
     }
 }
 
+/// The readings of `progress`, and the reads asked for.
+#[derive(Debug)]
+pub struct Marks {
+    /// What a read finds.
+    kept: Mutex<HashMap<(UserKey, BookId), Reading>>,
+    /// Each read: the user and all the books asked for at once.
+    asked: Mutex<Vec<(UserKey, Vec<BookId>)>>,
+    /// A read waits for a permit; there are many until a test takes them.
+    pub hold: Semaphore,
+    saves: watch::Sender<u32>,
+    scope: Arc<FakeScope>,
+}
+
+impl Marks {
+    fn new(scope: Arc<FakeScope>) -> Self {
+        Self {
+            kept: Mutex::new(HashMap::new()),
+            asked: Mutex::new(Vec::new()),
+            hold: Semaphore::new(1000),
+            saves: watch::Sender::new(0),
+            scope,
+        }
+    }
+
+    /// `user` is at `chapter` of the book `number`.
+    ///
+    /// # Panics
+    /// When `user` is no id, which fails the test.
+    pub fn keep(&self, user: &str, (number, chapter): (u32, f64)) {
+        let reading = Reading::Chapter {
+            number: chapter,
+            total: None,
+        };
+        let who = UserKey::User(UserId::new(user).expect("user"));
+        locked(&self.kept).insert((who, book_id(number)), reading);
+    }
+
+    /// A save in the reader.
+    pub fn save(&self) {
+        self.saves
+            .send_modify(|count| *count = count.wrapping_add(1));
+    }
+
+    /// The reads so far.
+    pub fn reads(&self) -> Vec<(UserKey, Vec<BookId>)> {
+        locked(&self.asked).clone()
+    }
+
+    fn note_read(&self, who: &UserKey, books: &[BookId]) {
+        locked(&self.asked).push((who.clone(), books.to_vec()));
+    }
+
+    fn find(&self, who: &UserKey, books: Vec<BookId>) -> HashMap<BookId, Reading> {
+        let kept = locked(&self.kept);
+        let one = |book| found(&kept, who, book);
+        books.into_iter().filter_map(one).collect()
+    }
+}
+
+fn found(
+    kept: &HashMap<(UserKey, BookId), Reading>,
+    who: &UserKey,
+    book: BookId,
+) -> Option<(BookId, Reading)> {
+    let reading = kept.get(&(who.clone(), book.clone())).copied()?;
+    Some((book, reading))
+}
+
+async fn read_held(
+    marks: &Marks,
+    who: &UserKey,
+    books: Vec<BookId>,
+) -> Option<HashMap<BookId, Reading>> {
+    marks.note_read(who, &books);
+    // Read before the hold: a held read answers what there was when it was asked.
+    let answer = marks.find(who, books);
+    marks.hold.acquire().await.expect("open").forget();
+    Some(answer)
+}
+
+#[derive(Debug)]
+struct Saved(watch::Receiver<u32>);
+
+impl Watching<()> for Saved {
+    fn changed(&mut self) -> PortFuture<'_, Option<()>> {
+        Box::pin(next_save(&mut self.0))
+    }
+}
+
+async fn next_save(saves: &mut watch::Receiver<u32>) -> Option<()> {
+    saves.changed().await.ok()
+}
+
+#[derive(Debug)]
+struct Shelf(Arc<Marks>);
+
+impl Positions for Shelf {
+    fn user(&self) -> UserKey {
+        UserKey::of(self.0.scope.value.borrow().user_id())
+    }
+
+    fn readings<'port>(
+        &'port self,
+        who: &'port UserKey,
+        books: Vec<BookId>,
+    ) -> PortFuture<'port, Option<HashMap<BookId, Reading>>> {
+        Box::pin(read_held(&self.0, who, books))
+    }
+
+    fn watch(&self) -> Watcher<()> {
+        Box::new(Saved(self.0.saves.subscribe()))
+    }
+}
+
 /// The scope of a session the test moves: a sign-out or a change of user is [`Self::move_to`].
 #[derive(Debug)]
 pub struct FakeScope {
@@ -534,6 +659,8 @@ pub struct Harness {
     pub labels: Arc<FakeLabels>,
     /// The scope of the session.
     pub scope: Arc<FakeScope>,
+    /// The readings of the cards.
+    pub marks: Arc<Marks>,
     /// Whether the server answers, as `http` says.
     pub reach: Arc<FakeReach>,
     /// The settings `content` follows.
@@ -616,26 +743,40 @@ pub fn open_stored(opening: Opening, told: Told, layout: Arc<dyn LayoutStore>) -
     let labels = Arc::new(FakeLabels::new());
     let content = Arc::new(content_over(&server, &labels, &settings));
     let scope = Arc::new(FakeScope::new(told));
-    let fake_scope: Arc<dyn Scope> = scope.clone();
     let reach = Arc::new(FakeReach::new());
-    let fake_reach: Arc<dyn ServerReach> = reach.clone();
+    let (marks, positions) = kept_for(&scope);
     let ports = Ports {
+        positions,
         books: Arc::new(ContentBooks::new(Arc::clone(&content))),
         labels: Arc::new(ContentLabels::new(content)),
         layouts: Arc::new(Layouts::new(layout, Handle::current())),
-        scope: fake_scope,
-        server: fake_reach,
+        scope: fake_scope(&scope),
+        server: fake_reach(&reach),
     };
-    let screen = Screen::open(ports.clone(), &Handle::current(), opening);
     Harness {
-        screen,
+        screen: Screen::open(ports.clone(), &Handle::current(), opening),
         server,
         labels,
         scope,
+        marks,
         reach,
         settings,
         ports,
     }
+}
+
+fn kept_for(scope: &Arc<FakeScope>) -> (Arc<Marks>, Arc<dyn Positions>) {
+    let marks = Arc::new(Marks::new(Arc::clone(scope)));
+    let shelf = Shelf(Arc::clone(&marks));
+    (marks, Arc::new(shelf))
+}
+
+fn fake_scope(scope: &Arc<FakeScope>) -> Arc<dyn Scope> {
+    scope.clone()
+}
+
+fn fake_reach(reach: &Arc<FakeReach>) -> Arc<dyn ServerReach> {
+    reach.clone()
 }
 
 /// Opens a screen on the default query.

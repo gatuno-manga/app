@@ -11,6 +11,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import com.gatuno.designsystem.book.cardCover
@@ -50,13 +51,22 @@ fun BookListRow(
                 ),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.md)) {
-            Box {
-                BookCover(book.cover, ImageStyle.RowCover, Modifier.cardCover(book.spot), book.blurhash)
-                BadgeCorner(book.kind, Modifier.matchParentSize())
-            }
+            RowArt(book)
             RowTexts(book, Modifier.weight(1f))
         }
         InteractionOverlay(interaction, Modifier.matchParentSize())
+    }
+}
+
+/** The cover of the row, with its badge and its bar. */
+@Composable
+private fun RowArt(book: BookSummary) {
+    Box {
+        BookCover(book.cover, ImageStyle.RowCover, Modifier.cardCover(book.spot), book.blurhash)
+        BadgeCorner(book.kind, Modifier.matchParentSize())
+        Box(Modifier.matchParentSize(), contentAlignment = Alignment.BottomCenter) {
+            ReadingBar(book.reading)
+        }
     }
 }
 
@@ -73,6 +83,7 @@ private fun RowTexts(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        book.reading?.let { ReadingLine(it) }
         if (!book.description.isNullOrBlank()) {
             Text(
                 text = book.description,
