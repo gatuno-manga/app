@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use gatuno_content::{
     Chapter, ChapterContent, ChapterKind, DocumentFormat, ImageMetadata, Manifest, PageImage,
-    TextFormat, Unfinished,
+    ServerRead, TextFormat, Unfinished,
 };
 use gatuno_downloads::{
     ByteCount, Coding, DiskSink, Event, Head, Limits, MIN_FREE, Partial, PlanFailure, Portion,
@@ -152,6 +152,7 @@ fn chapter_of(content: ChapterContent) -> Manifest {
             kind: ChapterKind::Image,
             status: None,
             neighbours,
+            server_read: ServerRead::Unknown,
         },
         content,
     }

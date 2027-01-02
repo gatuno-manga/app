@@ -207,6 +207,7 @@ fn other_failures_are_returned_and_never_replaced_by_the_cache() {
     for code in [
         ErrorCode::Validation,
         ErrorCode::Unauthorized,
+        ErrorCode::NoAccess,
         ErrorCode::ServerError,
     ] {
         let answer = run(&store, Err(code), &writes).unwrap();

@@ -274,15 +274,31 @@ Notes on the table:
   request is not made either. Behind a redirect only the refused hop is sent again. A 429 changes nothing in the
   reachability, also as the answer to a probe. The numbers are
   `THROTTLE_BACKOFF`, `THROTTLE_BUDGET`, `THROTTLE_GAP`, `THROTTLE_PLACES` and
-  `MAX_NAMED_WAIT` in `constants.rs`. A write that waits can be overtaken by a newer one. Whoever sends saves of one
+  `MAX_NAMED_WAIT` in `constants.rs`. A caller that waits for all of its requests
+  together asks for one send (`RequestBuilder::once`): the manifests of `downloads`
+  do, since three repeats in `http` and the tries of the engine would multiply. A write that waits can be overtaken by a newer one. Whoever sends saves of one
   thing, such as the flush of the progress (#487), sends them one at a time or
   drops the older one.
 - **`http`** tells "no access" apart (#946): a 403 is an `ErrorCode` of its own
   and not "validation". The api lets a guest use the book and chapter routes,
   so an expired token is answered there as a guest's, with a 403 and not a 401.
   A 403 to a request whose token has expired, or expires within 60 s, therefore
-  refreshes once and sends the request again. A 403 never falls back to the
-  cache; a downloaded chapter still opens.
+  refreshes once and sends the request again; a second 403 is "no access". The
+  time is the `Date` of the answer, since the clock of the device may be the
+  reason the token was old, and the device's when the answer has none. Only a
+  request that changes nothing (`GET`, `HEAD`) does this: the routes that change
+  something take no guest, so they answer an expired token with a 401. The one
+  read by `POST` that takes a guest, `/chapters/batch/data`, has no caller here
+  and would need a rule of its own. A
+  refresh that is refused ends the session as after a 401, and one without an
+  answer is the transient failure. Every other 403 is believed at once, one of
+  a proxy included. A GraphQL answer that says `FORBIDDEN` in its errors stays
+  a "server error". A 403 that is believed never falls back to the cache. One
+  that could not be checked, because its refresh got no answer, counts as no
+  answer, as a 401 does: a read then shows what the device already has. A
+  downloaded chapter still opens. In `downloads` a 403 of the manifest is a reason of its own
+  (`no_access`), which only the user tries again; a 403 of a file is not, since
+  the files are in public storage.
 - **There is no `sync` feature and no `downloads` feature.** Sync lives in
   `progress` (d61). v0.4.1 has no downloads screen: the download UI is part of
   `book-details` and the rules are edited in `settings` (d71).
@@ -1090,6 +1106,35 @@ the broker fields) and has no path for a server without them.
     all, so a chapter that waited for its own server goes on as soon as that is
     back. A chapter the user resumes starts at once. With the process gone the
     held work above does the same with its waits.
+  - *A hold after "too many requests"* (`DOWN-C22`, #945). A limit counts all
+    requests of the device, so one that is refused, of a manifest or of a file,
+    holds the whole engine (`application/hold.rs`): nothing is asked for until
+    the wait the server named is over, or 10 s, and what is in transfer goes on.
+    Requests that were on their way together count as one refusal, with the
+    longest of their waits. A wait that follows another with nothing let through
+    in between is twice as long at least. None is over 60 s, whatever the server
+    names (`Limits::hold`). An answer that is no 429, also an error, ends the
+    growth; no answer says nothing. Neither does a wait that ended more than a
+    minute ago. The request then goes out again inside the
+    same try, after the session and the network rule were asked again, so no try
+    is spent and no chapter fails for it.
+  - *What a hold shows.* No state and no reason is added. A chapter that did not
+    start stays queued, and one that did stays running with its percent. They are
+    not held by the connection: that would end the run and its foreground service,
+    which the system may not let start again from the background, for a wait of a
+    minute at most. A pause, a delete, a cancel and a sign-out act at once.
+  - *A server that never lets through* is given up after 10 waits in a row
+    (`Limits::hold_waits`), which is about 8 minutes. At the next refusal the
+    whole queue, not only the four chapters that asked, waits for the connection
+    with the pauses of a host that is away (30 seconds, doubling up to one hour,
+    and never shorter than the wait). The run and the service end, and no chapter
+    fails. Each later run asks with four chapters at most and ends again at the
+    first refusal, until an answer is no 429. The count of the waits is forgotten
+    two hours after the last one.
+  - *Where a hold lives.* In memory, with the engine and not with a run: the next
+    run sits the rest out. A new process finds the limit out with its first
+    requests. The list of a check of new chapters or of a whole book is not of the
+    engine and keeps the rule of `http`.
   - *Lost files* (`DOWN-C21`). `Downloads::check_files` compares every done record
     of every owner with the disk at each start, on a blocking thread, in pages of
     50 records; it holds no lock while it reads the files, deletes nothing, and
@@ -1818,6 +1863,15 @@ the answer says per id that it worked or not, and why only as a text, so an
 unknown chapter and a failure of the database look alike. A mark that failed is
 kept and sent with the next run. After 5 answers that refused it, it stays on
 the device and is not sent any more.
+
+The chapter list of a book says `read` per chapter to a signed-in user, and
+`content` keeps it with the chapter row (#950). A chapter shows as read when its
+progress says so, when this device has a mark of it, or when the last list that
+said anything said so. A mark that waits to be sent wins over the list. A mark
+that was sent gives way to it: when the book page asked for a list after the
+mark was sent and the list says "unread", the mark is removed. A list asked for
+before, a saved one, and one without `read` (a guest's) remove nothing. So a push
+only sets the mark to synced, and needs no order of its own with the lists.
 
 **When a run starts** (#568).
 

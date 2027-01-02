@@ -353,3 +353,16 @@ fn a_refresh_that_answers_after_another_user_signed_in_is_dropped() {
 fn a_refresh_that_answers_after_the_same_user_signed_in_again_is_dropped() {
     assert_the_sign_in_stands(NEW_ACCESS);
 }
+
+#[test]
+fn a_token_that_does_not_say_when_it_ends_is_never_at_its_end() {
+    let origin = ServerOrigin::new("https://gatuno.example").expect("origin");
+    let store = Arc::new(FakeSecretStore::new());
+    let session = Session::with_auth_state(store, origin, &TestAuth::SignedOut).expect("session");
+    // `NEW_ACCESS` has no `exp`; the other is no token of the api at all.
+    for text in [NEW_ACCESS, "opaque"] {
+        let token = Token::new(text);
+        assert!(!session.is_at_its_end(&token, None), "{text}");
+        assert!(!session.is_at_its_end(&token, Some(u64::MAX)), "{text}");
+    }
+}

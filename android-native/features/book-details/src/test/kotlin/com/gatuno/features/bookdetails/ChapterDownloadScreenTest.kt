@@ -160,6 +160,17 @@ class ChapterDownloadScreenTest {
     }
 
     @Test
+    fun `a chapter the account may not open says so and can be tried again`() {
+        val fixture = show(chapter(1).with(BookDetailsDownload.Failed(BookDetailsDownloadFailure.NO_ACCESS)))
+
+        tap("Failed")
+        rule.onNodeWithText("You don't have access to this chapter.").assertIsDisplayed()
+        rule.onNodeWithText(retry).performClick()
+        rule.waitForIdle()
+        assertEquals(listOf(listOf<Any?>(chapterId(1), BookDetailsAction.RETRY)), fixture.asked())
+    }
+
+    @Test
     fun `every reason has a text of its own in both languages`() {
         for (language in listOf("en", "pt")) {
             RuntimeEnvironment.setQualifiers("+$language")

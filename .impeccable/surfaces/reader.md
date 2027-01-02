@@ -131,3 +131,13 @@ Rules in DESIGN.md (Layout, "System bars, edge to edge and immersive reading"); 
 - Toggle: tap on the central third shows or hides all chrome (the reader opens with it shown); scroll never does; bars overlay without reflow, so content does not read the live inset.
 - Bars return on the centre tap, at the end of the chapter and when the settings sheet opens (closing restores the previous state).
 - Status bar icons follow the resolved reader background (the resolved reader background) by luminance: Padrão follows the app theme, Sépia and Creme are light (dark icons), Alto contraste is black (light icons). No scrim in readers. Code gaps for #234: the bars take the reader palette fill only inside a `ReaderThemeScope` (today `TextReader` alone), so the scope goes around the whole `ReaderOverlayWrapper` in the image, PDF and EPUB readers, which use Padrão until they get a palette.
+
+## Settings and accessibility sheets (issues #482 and #484)
+
+`App/Organism/Leitor/Folha de ajustes` (`3186:12235`) in both types; compact frames `3187:74746`, tablet `3187:77206`, 200% text `3187:79430` and `3187:79607`. Built as `ReaderSheets` of the `reader` module over `ReadingSheet`, `ReadingControls` and `ReadingAccessibilitySheet` of `:design-system`, which the Reading page of the settings shares.
+
+- The handle and the title stay while the values scroll. The sheets have the colours of the app theme, also over a Sépia or Creme page.
+- The accessibility sheet takes the place of the settings sheet, and closing it goes back to that one, as in v0.4.1.
+- A failed write says "Não foi possível salvar. O valor anterior voltou." inside the open sheet, or over the page when it was closed meanwhile.
+
+Differences from the frames, by the decisions of 2027-01-02: the "Padrão" swatch takes the colours of the app theme, so under Light it is light (`READ-C17`); the text reader has one settings button, in the bottom bar, and the gear of the top bar in the frames is not built. As on the settings page (#576): a step button has a 48 dp target, so the two tiles are 16 dp apart and the row is 72 dp, and from a font scale of 1.2 up every control goes under its texts.

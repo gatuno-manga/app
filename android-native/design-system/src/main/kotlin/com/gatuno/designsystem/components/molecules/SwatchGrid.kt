@@ -54,7 +54,7 @@ internal fun SwatchGrid(
         val shown = if (fits) layout else layout.fewer(maxWidth, word)
         Column(verticalArrangement = Arrangement.spacedBy(GatunoSpacing.lg)) {
             texts.labels.indices.chunked(shown.columns).forEach { places ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(horizontalArrangement = Arrangement.spacedBy(shown.gap)) {
                     places.forEach { swatch(it, Modifier.width(shown.widthIn(this@BoxWithConstraints.maxWidth))) }
                 }
             }

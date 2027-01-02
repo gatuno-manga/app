@@ -3,10 +3,10 @@
 
 use std::collections::{HashMap, HashSet};
 
-use gatuno_content::Chapter;
+use gatuno_content::{Chapter, ChapterPage, ServerRead};
 use gatuno_core::ChapterId;
 use gatuno_downloads::ByteCount;
-use gatuno_progress::{ChapterProgress, Completion};
+use gatuno_progress::{ChapterProgress, Completion, ReadMark, SyncState};
 
 use crate::domain::model::{ChapterRow, Openable, Reading};
 use crate::domain::ports::Reads;
@@ -45,11 +45,44 @@ pub fn rows(inputs: &Inputs<'_>) -> Vec<ChapterRow> {
         .collect();
     let joined = |chapter: &Chapter| {
         let key = &chapter.chapter_id;
-        let mark = marks.get(key).copied();
+        let mark = Mark::of(chapter.server_read, marks.get(key).copied());
         let place = Place::of(progress.get(key).copied(), mark);
         row(chapter, place, downloads.get(key).copied())
     };
     inputs.chapters.iter().map(joined).collect()
+}
+
+/// The marks the server had and took back (`BOOK-C25`): `page` lists their chapters as not read.
+///
+/// `sent` are the marks as they were before the request: one sent
+/// while the request ran can be newer than the answer, so it is not among them.
+#[must_use]
+pub fn taken_back(sent: &[ReadMark], page: &ChapterPage) -> Vec<ReadMark> {
+    let listed = page.chapters.iter();
+    let unread: HashSet<&ChapterId> = listed
+        .filter(|each| each.server_read == ServerRead::Unread)
+        .map(|each| &each.chapter_id)
+        .collect();
+    let gone = |mark: &&ReadMark| mark.sync == SyncState::Synced && unread.contains(&mark.chapter);
+    sent.iter().filter(gone).cloned().collect()
+}
+
+/// Whether a chapter is marked read, here or on the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mark {
+    None,
+    Marked,
+}
+
+impl Mark {
+    /// A mark of this device counts whatever the list says: it waits to be sent, or no list asked
+    /// for after it was sent took it back.
+    const fn of(server: ServerRead, local: Option<&ChapterId>) -> Self {
+        match (server, local) {
+            (ServerRead::Read, _) | (_, Some(_)) => Self::Marked,
+            (ServerRead::Unread | ServerRead::Unknown, None) => Self::None,
+        }
+    }
 }
 
 /// What a row says of the progress of its chapter, and the page it opens at.
@@ -60,7 +93,7 @@ struct Place {
 }
 
 impl Place {
-    fn of(kept: Option<&ChapterProgress>, mark: Option<&ChapterId>) -> Self {
+    fn of(kept: Option<&ChapterProgress>, mark: Mark) -> Self {
         Self {
             reading: reading_of(kept, mark),
             open_at: kept.map_or(0, ChapterProgress::resume_page),
@@ -89,12 +122,12 @@ fn row(chapter: &Chapter, place: Place, saved: Option<&Saved>) -> ChapterRow {
 
 /// What a row says of the progress of its chapter and its read mark (`BOOK-C15`): completed
 /// wins, then read (far enough, or marked), then started.
-fn reading_of(kept: Option<&ChapterProgress>, mark: Option<&ChapterId>) -> Reading {
+fn reading_of(kept: Option<&ChapterProgress>, mark: Mark) -> Reading {
     let page = kept.map_or(0, |row| row.page);
     match kept {
         Some(row) if row.completion == Completion::Completed => Reading::Completed { page },
         Some(row) if row.counts_as_read() => Reading::Read { page },
-        _ if mark.is_some() => Reading::Read { page },
+        _ if mark == Mark::Marked => Reading::Read { page },
         Some(_) => Reading::Started { page },
         None => Reading::Unread,
     }

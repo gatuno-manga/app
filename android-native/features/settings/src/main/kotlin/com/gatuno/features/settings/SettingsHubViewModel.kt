@@ -7,6 +7,7 @@ import com.gatuno.core.ffi.SettingsHubState
 import com.gatuno.core.ffi.SettingsHubStateListener
 import com.gatuno.core.stream.WatchSink
 import com.gatuno.core.stream.watchFlow
+import com.gatuno.designsystem.setting.SettingWrites
 import com.gatuno.featureapi.route.SettingsHubRoute
 import com.gatuno.featureapi.screen.ScreenInputs
 import com.gatuno.featureapi.screen.ScreenViewModel

@@ -33,8 +33,9 @@
 //! typed by the three chapter kinds (image pages, a document file, text) plus the state of a
 //! chapter the server has not finished, and records the size in bytes of each page image the api
 //! gives. [`Content::chapter`], [`Content::book_chapters`] and [`Content::stored_manifest`] are the
-//! read API for chapters, with no network call. `read`, `completed` and the last page belong to
-//! `progress`, not here.
+//! read API for chapters, with no network call. `completed` and the last page belong to `progress`,
+//! not here. The read mark the server sends with the list is kept with the chapter
+//! ([`ServerRead`], `BOOK-C25`); a list that does not say it leaves the last known one.
 //!
 //! [`Content::fetch_chapter_manifest`] is the one attempt a download makes: the server only, with
 //! the receive timeout the caller gives, a typed [`ManifestFailure`], and the manifest cached
@@ -65,7 +66,7 @@ pub use domain::{
     ContentError, CoverKeeper, CoverMetadata, DocumentFormat, IdFilter, ImageMetadata,
     LabelRepository, ListQuery, Loaded, Logic, Manifest, ManifestFailure, Named, Neighbours, Order,
     OrderBy, Origin, PageImage, Publication, PublicationOperator, Relations, ScrapingStatus,
-    TextFormat, Timestamp, Unfinished,
+    ServerRead, TextFormat, Timestamp, Unfinished,
 };
 pub use gatuno_preferences::{SensitiveContent, Watch};
 

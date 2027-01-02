@@ -5,9 +5,12 @@ import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.ReaderScreen
 import com.gatuno.core.ffi.ReaderState
-import com.gatuno.core.ffi.ReaderTheme
+import com.gatuno.core.ffi.ReaderValues
 import com.gatuno.core.ids.ChapterId
 import com.gatuno.core.stream.readerValues
+import com.gatuno.designsystem.components.molecules.reading.ReadingChange
+import com.gatuno.designsystem.reading.setting
+import com.gatuno.designsystem.setting.SettingWrites
 import com.gatuno.featureapi.route.ReaderRoute
 import com.gatuno.featureapi.screen.ScreenInputs
 import com.gatuno.featureapi.screen.ScreenViewModel
@@ -41,20 +44,27 @@ class ReaderViewModel(
     val state: StateFlow<ReaderState> = screen.state
 
     /**
-     * The reader theme, which every reader shares (`READ-C17`, #483); `null` until the first
-     * value arrives, when the frame draws the default one. A change shows without reopening
-     * the chapter. A stream the core refuses (its gate is closed) leaves it as it is.
+     * The reader values (#483): the theme, which every reader shares (`READ-C17`), and those of the
+     * text reader and its sheets (#484). `null` until the first ones arrive, when the frame draws
+     * the default theme. A change shows without reopening the chapter. A stream the core refuses
+     * (its gate is closed) leaves them as they are.
      */
-    val theme: StateFlow<ReaderTheme?> =
+    val values: StateFlow<ReaderValues?> =
         core
             .preferences()
             .readerValues()
-            .map<_, ReaderTheme?> { it.theme }
+            .map<_, ReaderValues?> { it }
             .catch { refusal -> if (refusal !is ErrorCode) throw refusal }
             .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** Loads the chapter again: after "not ready", a failure, or in the offline state. */
     fun retry() = screen.command { it.screen.retry() }
+
+    /** The writes of the sheets, and the failure they have to tell. */
+    val writes = SettingWrites()
+
+    /** Stores [change]. Taps are stored in their order, so each tap on a step button is one step. */
+    fun change(change: ReadingChange) = command { writes.run(change.setting) { core.preferences().store(change) } }
 
     /** Saves the page the user is on, so a rebuilt screen opens there. It creates no object. */
     fun savePage(page: Int) = replaceInputs(route.copy(page = page.coerceAtLeast(0).toLong()))

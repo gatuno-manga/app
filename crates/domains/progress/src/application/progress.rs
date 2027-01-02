@@ -195,6 +195,20 @@ impl Progress {
         self.stored(self.store.mark_read(scope, chapter))
     }
 
+    /// Removes the marks a later list of the server took back (`BOOK-C25`): `marks` are ones the
+    /// server had when the list was asked for, as they were read then. One that waits to be sent,
+    /// or that was made again meanwhile, stays.
+    ///
+    /// # Errors
+    /// As [`Progress::mark_read`].
+    pub fn drop_sent_marks(&self, scope: &Scope, marks: &[ReadMark]) -> Result<(), WriteError> {
+        match self.store.drop_sent_marks(scope, marks)? {
+            0 => (),
+            _ => self.touched(),
+        }
+        Ok(())
+    }
+
     /// The read mark of one chapter.
     ///
     /// # Errors

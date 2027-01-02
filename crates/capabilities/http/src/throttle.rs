@@ -41,7 +41,7 @@ const SENT_ONCE: [&str; 3] = [endpoint::SIGN_IN, endpoint::SIGN_UP, endpoint::AU
 pub enum Repeats {
     /// By the rule of this module (the default).
     WhenThrottled,
-    /// Never: the server may have run a part of it.
+    /// Never: the server may have run a part of it, or the caller waits by itself.
     Never,
 }
 
@@ -78,11 +78,14 @@ fn seconds_in(text: &str) -> Option<Duration> {
 /// the device can be wrong.
 fn wait_until(text: &str, headers: &HeaderMap) -> Option<Duration> {
     let end = httpdate::parse_http_date(text).ok()?;
-    let now = headers
-        .get(DATE)
-        .and_then(|value| httpdate::parse_http_date(value.to_str().ok()?).ok())
-        .unwrap_or_else(SystemTime::now);
+    let now = server_time(headers).unwrap_or_else(SystemTime::now);
     end.duration_since(now).ok()
+}
+
+/// The time of the server when it answered: the `Date` of the answer.
+#[must_use]
+pub fn server_time(headers: &HeaderMap) -> Option<SystemTime> {
+    httpdate::parse_http_date(headers.get(DATE)?.to_str().ok()?).ok()
 }
 
 #[derive(Debug, Deserialize)]

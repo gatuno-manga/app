@@ -1,5 +1,7 @@
 //! The typed failures of the crate. No message crosses the FFI: a caller maps each variant.
 
+use std::time::Duration;
+
 use gatuno_core::ErrorCode;
 
 /// Why books were not returned.
@@ -30,7 +32,11 @@ pub enum ManifestFailure {
     /// The request timed out, or the connection broke after it opened.
     #[error("the request timed out")]
     TimedOut,
-    /// The server said to come back later (429, 502, 503, 504).
+    /// The server answered "too many requests" (429), with the wait it named. The request was sent
+    /// once.
+    #[error("too many requests")]
+    TooMany(Option<Duration>),
+    /// The server said to come back later (502, 503, 504).
     #[error("the server is busy")]
     Busy,
     /// The server has no such chapter.

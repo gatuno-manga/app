@@ -70,6 +70,7 @@ internal val BookDetailsDownloadFailure.message: Int
             BookDetailsDownloadFailure.SIGN_IN_AGAIN -> R.string.book_details_books_download_error_sign_in
             BookDetailsDownloadFailure.STORAGE_FULL -> R.string.book_details_books_download_error_storage_full
             BookDetailsDownloadFailure.NOT_FOUND -> R.string.book_details_books_download_error_not_found
+            BookDetailsDownloadFailure.NO_ACCESS -> R.string.book_details_books_download_error_no_access
             BookDetailsDownloadFailure.TIMED_OUT -> R.string.book_details_books_download_error_timed_out
             BookDetailsDownloadFailure.SERVER -> R.string.book_details_books_download_error_server
             BookDetailsDownloadFailure.UNKNOWN -> R.string.book_details_books_download_error_unknown

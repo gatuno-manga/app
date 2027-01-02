@@ -215,6 +215,19 @@ pub(super) fn put_mark(
         .map(drop)
 }
 
+/// Deletes the mark when it is the one given and waits for no push. How many rows that is.
+pub(super) fn delete_sent_mark(
+    connection: &Connection,
+    user: &UserKey,
+    mark: &ReadMark,
+) -> rusqlite::Result<usize> {
+    connection.execute(
+        "DELETE FROM progress_read_marks WHERE user_key = ?1 AND chapter_id = ?2 \
+         AND revision = ?3 AND sync_state = 'synced'",
+        (user.as_text(), mark.chapter.as_str(), signed(mark.revision)),
+    )
+}
+
 pub(super) fn marks_of_book(
     connection: &Connection,
     user: &UserKey,

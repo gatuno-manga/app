@@ -8,7 +8,7 @@ use std::cmp::Ordering::Less;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::application::task::{Stop, Task, pause};
+use crate::application::task::{Stop, Task, ask, pause};
 use crate::domain::{
     Asked, Body, ByteCount, Failure, FetchFailure, FileKind, FileName, Incoming, Partial,
     PortFuture, Portion, RESUMABLE, Reply, Resumed, Source, Version, WriteFailure, has_room,
@@ -228,11 +228,11 @@ impl Transfer {
 async fn open(
     task: &Task,
     source: &Source,
-    (ask, trace): (Ask, &mut Trace),
+    (wanted, trace): (Ask, &mut Trace),
 ) -> Result<Transfer, Try> {
     let sink = &task.shared.gear.sink;
     let resumed = sink.saved(&task.chapter, source).await;
-    let opened = match (resumed, ask) {
+    let opened = match (resumed, wanted) {
         (Some(resumed), Ask::Rest) => open_rest(task, source, (resumed, trace)).await?,
         (Some(resumed), Ask::Whole) => Some(open_beside(task, source, (resumed, trace)).await?),
         (None, _) => None,
@@ -264,13 +264,12 @@ async fn open_whole(task: &Task, source: &Source) -> Result<Transfer, Try> {
 }
 
 async fn ask_whole(task: &Task, source: &Source) -> Result<Incoming, Try> {
-    let network = &task.shared.gear.network;
-    let receive = task.limits().file_receive;
     let asked = Asked {
         url: &source.url,
         saved: None,
     };
-    network.open(asked, receive).await.map_err(Try::of)
+    let answer = ask(task, asked).await.map_err(Try::Final)?;
+    answer.map_err(Try::of)
 }
 
 /// The whole file in the place of the saved bytes. Another version of the server makes them useless at
@@ -366,13 +365,11 @@ async fn open_rest(
 ) -> Result<Option<Transfer>, Try> {
     trace.from = resumed.saved.length;
     trace.reached = trace.from;
-    let network = &task.shared.gear.network;
-    let receive = task.limits().file_receive;
     let asked = Asked {
         url: &source.url,
         saved: Some(&resumed.saved),
     };
-    match network.open(asked, receive).await {
+    match ask(task, asked).await.map_err(Try::Final)? {
         Ok(incoming) => {
             let transfer = continued(source, resumed, incoming).await?;
             trace.ranges = Ranges::Fine;
