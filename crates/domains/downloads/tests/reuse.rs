@@ -14,7 +14,7 @@ use gatuno_testkit::HttpMock;
 use gatuno_testkit::wiremock::ResponseTemplate;
 
 use common::fakes::Switch;
-use common::raw::{Raw, whole};
+use common::raw::{self, Raw, whole};
 use common::rig::{Rig, Setup, images, mount, on_runtime, rig, route};
 use common::{AKIRA, Users, book, chapter, user};
 
@@ -62,11 +62,10 @@ impl Case {
     }
 }
 
-async fn finished_by_the_first(sizes: [Option<u64>; 2]) -> Case {
+/// User 1 signed in, and no chapter yet.
+async fn case() -> Case {
     let api = HttpMock::start().await;
     let raw = Raw::start();
-    raw.serve("/p1.webp", vec![whole(b"one")]);
-    raw.serve("/p2.webp", vec![whole(b"two!")]);
     let users = Users::guest();
     users.sign_in(&user('1'));
     let rig = rig(Setup {
@@ -76,12 +75,18 @@ async fn finished_by_the_first(sizes: [Option<u64>; 2]) -> Case {
         reach: Some(Switch::new(Link::Reachable)),
         ..Setup::on(&api.uri())
     });
-    let case = Case {
+    Case {
         api,
         raw,
         rig,
         users,
-    };
+    }
+}
+
+async fn finished_by_the_first(sizes: [Option<u64>; 2]) -> Case {
+    let case = case().await;
+    case.raw.serve("/p1.webp", vec![whole(b"one")]);
+    case.raw.serve("/p2.webp", vec![whole(b"two!")]);
     case.manifest(sizes).await;
     case.drain().await;
     assert_eq!(case.rig.state(1), Some(State::Done));
@@ -191,4 +196,109 @@ fn a_replaced_page_of_the_same_size_does_not_overwrite_the_first_owners_file() {
         assert_eq!(case.read("v2/pages/0001.webp"), b"new");
         assert_eq!(case.read(FIRST), b"one");
     });
+}
+
+/// A document of the second owner, with another file under the same name, goes into `v2/` and is
+/// still taken for a document: its type and its first bytes are judged as one.
+#[test]
+fn a_second_owners_document_in_its_own_folder_is_still_a_document() {
+    let kinds = [
+        ("pdf", "application/pdf", b"%PDF-1.7 two".as_slice()),
+        (
+            "pdf",
+            "application/octet-stream",
+            b"%PDF-1.7 two".as_slice(),
+        ),
+        ("epub", "application/epub+zip", b"PK\x03\x04 two".as_slice()),
+        (
+            "epub",
+            "application/octet-stream",
+            b"PK\x03\x04 two".as_slice(),
+        ),
+    ];
+    for kind in kinds {
+        with_and_without_snapshot(kind);
+    }
+}
+
+fn with_and_without_snapshot(kind: (&str, &str, &[u8])) {
+    on_runtime(second_document(kind, Kept::Yes));
+    on_runtime(second_document(kind, Kept::Never));
+}
+
+#[test]
+fn a_captive_page_is_not_taken_for_a_document_in_a_folder() {
+    on_runtime(async {
+        let case = first_document("pdf").await;
+        let address = serve_document(&case, "pdf", ("application/octet-stream", b"<html>"));
+        mount_document(&case, "pdf", &address).await;
+        case.drain().await;
+        assert!(!case.rig.is(1, State::Done));
+    });
+}
+
+/// Whether the first owner's record has a snapshot, or is from before they were kept.
+#[derive(Debug, Clone, Copy)]
+enum Kept {
+    Yes,
+    Never,
+}
+
+async fn mount_document(case: &Case, format: &str, address: &str) {
+    case.api.reset().await.expect("reset");
+    let mut body = images(1, &book(AKIRA), &[]);
+    body["contentType"] = "document".into();
+    body["documentPath"] = address.into();
+    body["documentFormat"] = format.into();
+    mount(&case.api, 1, &body).await;
+}
+
+fn serve_document(case: &Case, format: &str, (media, bytes): (&str, &[u8])) -> String {
+    let path = format!("/second.{format}");
+    let head = raw::head(bytes.len(), &format!("Content-Type: {media}\r\n"));
+    let answer = vec![raw::Step::Send([head, bytes.to_vec()].concat())];
+    case.raw.serve(&path, vec![answer]);
+    case.raw.url(&path)
+}
+
+/// Chapter 1 as a document, done for user 1; user 2 is signed in.
+async fn first_document(format: &str) -> Case {
+    let case = case().await;
+    let path = format!("/first.{format}");
+    let bytes: &[u8] = if format == "pdf" {
+        b"%PDF-1.7 one"
+    } else {
+        b"PK\x03\x04 one"
+    };
+    case.raw.serve(&path, vec![whole(bytes)]);
+    mount_document(&case, format, &case.raw.url(&path)).await;
+    case.drain().await;
+    assert!(case.rig.is(1, State::Done));
+    case.users.sign_in(&user('2'));
+    case
+}
+
+async fn second_document((format, media, bytes): (&str, &str, &[u8]), kept: Kept) {
+    let case = first_document(format).await;
+    forget_when(&case, kept);
+    let address = serve_document(&case, format, (media, bytes));
+    mount_document(&case, format, &address).await;
+    case.drain().await;
+    assert!(case.rig.is(1, State::Done), "{format} as {media}");
+    assert_both_documents(&case, format, bytes);
+}
+
+fn forget_when(case: &Case, kept: Kept) {
+    if matches!(kept, Kept::Never) {
+        let connection = case.rig.database.connection();
+        let changed = connection.execute("UPDATE downloads_chapters SET snapshot = NULL", []);
+        drop(connection);
+        changed.expect("update");
+    }
+}
+
+fn assert_both_documents(case: &Case, format: &str, second: &[u8]) {
+    assert_eq!(case.read(&format!("v2/document.{format}")), second);
+    let first = case.read(&format!("document.{format}"));
+    assert!(first.ends_with(b"one"));
 }

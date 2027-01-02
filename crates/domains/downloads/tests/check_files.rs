@@ -73,6 +73,10 @@ impl Files for Meddling {
         self.inner.remove_chapter(chapter);
     }
 
+    fn names(&self, chapter: &ChapterId) -> Vec<FileName> {
+        self.inner.names(chapter)
+    }
+
     fn remove_file(&self, chapter: &ChapterId, name: &FileName) {
         self.inner.remove_file(chapter, name);
     }

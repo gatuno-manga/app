@@ -275,6 +275,9 @@ pub trait Files: Send + Sync + fmt::Debug {
     /// off.
     fn remove_chapter(&self, chapter: &ChapterId);
 
+    /// The names of the files a chapter has on the disk, in any folder of it.
+    fn names(&self, chapter: &ChapterId) -> Vec<FileName>;
+
     /// Deletes one file of a chapter, for one no record names any more while others of the
     /// chapter stay.
     fn remove_file(&self, chapter: &ChapterId, name: &FileName);

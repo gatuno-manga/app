@@ -779,3 +779,41 @@ fn a_copy_of_one_page_does_not_take_the_position_of_a_longer_chapter() {
         assert_eq!(row(&rig, 1), before);
     });
 }
+
+#[test]
+fn a_copy_of_one_page_leaves_the_first_page_of_a_longer_chapter() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 1).await;
+        download(&rig, 1, 1).await;
+        keep(&rig, 1, (0, Some(5)));
+        let before = row(&rig, 1);
+        assert_eq!(glance_at_the_copy(&rig).await, Some(0));
+        assert_eq!(row(&rig, 1), before);
+    });
+}
+
+/// With no total on the row, its page alone says the row is past the copy.
+#[test]
+fn a_copy_of_one_page_leaves_a_row_on_the_page_after_it() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 1).await;
+        download(&rig, 1, 1).await;
+        keep(&rig, 1, (1, None));
+        let before = row(&rig, 1);
+        glance_at_the_copy(&rig).await;
+        assert_eq!(row(&rig, 1), before);
+    });
+}
+
+#[test]
+fn a_chapter_read_online_that_shrank_to_one_page_is_read_by_showing_it() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 1).await;
+        keep(&rig, 1, (3, Some(5)));
+        assert_eq!(glance_at_the_copy(&rig).await, Some(0));
+        assert_eq!(saved(&rig, &guest(), 1), Some((0, Completion::Completed)));
+    });
+}

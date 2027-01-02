@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gatuno_content::{Chapter, ChapterContent, ChapterKind, DocumentFormat, Manifest, PageImage};
-use gatuno_content::{ImageMetadata, ServerRead, TextFormat, Unfinished};
+use gatuno_content::{ImageMetadata, ScanGroup, ServerRead, TextFormat, Unfinished};
 use gatuno_core::ChapterId;
 use gatuno_downloads::{
     Availability, ByteCount, Damage, Downloaded, DownloadedFile, Downloads, Event, Opened, Reading,
@@ -325,12 +325,66 @@ fn an_older_download_takes_the_stored_manifest_on_its_first_open_and_keeps_it() 
     on_runtime(async {
         let (_api, rig, _reading) = two_pages().await;
         forget_the_snapshot(&rig);
-        let first = opened_over(&rig, replaced(other_pages(2)));
+        // The pages of the files are six bytes each.
+        let first = opened_over(&rig, replaced(sized(other_pages(2), [Some(6), Some(6)])));
         let adopted = addresses(&first.manifest().content);
         assert_eq!(adopted, addresses(&other_pages(2)));
         let later = opened_over(&rig, replaced(other_pages(5)));
         assert_eq!(addresses(&later.manifest().content), adopted);
     });
+}
+
+#[test]
+fn an_older_download_takes_no_address_unless_every_size_proves_it() {
+    unproven_sizes_give_no_address([None, None]);
+    unproven_sizes_give_no_address([Some(6), None]);
+}
+
+fn unproven_sizes_give_no_address(sizes: [Option<u64>; 2]) {
+    on_runtime(async {
+        let (_api, rig, _reading) = two_pages().await;
+        forget_the_snapshot(&rig);
+        let found = opened_over(&rig, replaced(sized(other_pages(2), sizes)));
+        let content = &found.manifest().content;
+        assert_eq!(addresses(content), ["", ""]);
+        // The rest of the stored manifest is kept.
+        assert_eq!(content, &unaddressed(sized(other_pages(2), sizes)));
+    });
+}
+
+fn unaddressed(mut content: ChapterContent) -> ChapterContent {
+    let ChapterContent::Images { pages } = &mut content else {
+        panic!("not images: {content:?}");
+    };
+    for page in pages {
+        page.url.clear();
+    }
+    content
+}
+
+/// `content` with these sizes stated for its pages.
+fn sized(mut content: ChapterContent, sizes: [Option<u64>; 2]) -> ChapterContent {
+    let ChapterContent::Images { pages } = &mut content else {
+        panic!("not images: {content:?}");
+    };
+    for (page, size) in pages.iter_mut().zip(sizes) {
+        page.metadata = size.map(metadata);
+    }
+    content
+}
+
+fn metadata(size: u64) -> ImageMetadata {
+    ImageMetadata {
+        width: 1,
+        height: 1,
+        size_bytes: Some(size),
+        mime_type: None,
+        blur_hash: None,
+        dominant_color: None,
+        p_hash: None,
+        entropy: None,
+        format_origin: None,
+    }
 }
 
 #[test]
@@ -345,30 +399,12 @@ fn an_older_download_whose_manifest_was_replaced_opens_from_its_files() {
     });
 }
 
-fn state_a_size_of_the_second(content: &mut ChapterContent, size: u64) {
-    let ChapterContent::Images { pages } = content else {
-        panic!("not images: {content:?}");
-    };
-    pages[1].metadata = Some(ImageMetadata {
-        width: 1,
-        height: 1,
-        size_bytes: Some(size),
-        mime_type: None,
-        blur_hash: None,
-        dominant_color: None,
-        p_hash: None,
-        entropy: None,
-        format_origin: None,
-    });
-}
-
 #[test]
 fn an_older_download_takes_no_metadata_of_a_page_of_another_size() {
     on_runtime(async {
         let (_api, rig, _reading) = two_pages().await;
         forget_the_snapshot(&rig);
-        let mut content = other_pages(2);
-        state_a_size_of_the_second(&mut content, 999);
+        let content = sized(other_pages(2), [None, Some(999)]);
         let found = opened_over(&rig, replaced(content));
         assert_eq!(addresses(&found.manifest().content), ["", ""]);
     });
@@ -573,5 +609,85 @@ fn a_change_of_user_while_the_manifest_is_read_neither_opens_nor_pauses_the_down
 
         users.sign_in(&user('1'));
         assert_eq!(downloads.state(&chapter(1)), Ok(Some(State::Done)));
+    }
+}
+
+/// A resumed download plans again over its own finished files: they are no other record's, so
+/// the new version takes their place and does not go into a folder of its own.
+#[test]
+fn a_resume_with_a_new_version_stays_in_its_own_folder() {
+    on_runtime(async {
+        let (api, rig, reading) = two_pages().await;
+        std::fs::remove_file(rig.file(1, "pages/0001.webp")).expect("removed");
+        assert!(matches!(
+            opened(&reading, 1),
+            Opened::Damaged(Damage::Files(_))
+        ));
+        let raw = Raw::start();
+        let urls = pages(&raw, 7, 2);
+        api.reset().await.expect("reset");
+        mount(&api, 1, &images(1, &book(AKIRA), &urls)).await;
+        resume_and_finish(&rig).await;
+        let record = rig.downloads.record(&chapter(1)).expect("record");
+        let names: Vec<_> = record
+            .expect("held")
+            .files
+            .into_iter()
+            .map(|each| each.name)
+            .collect();
+        assert_eq!(names, [name("pages/0001.webp"), name("pages/0002.webp")]);
+    });
+}
+
+async fn resume_and_finish(rig: &Rig) {
+    let selection = Selection::Chapters(vec![chapter(1)]);
+    let resumed = rig.downloads.apply(Request::Resume, &selection).await;
+    resumed.expect("resume");
+    until("the chapter is done", || rig.is(1, State::Done)).await;
+}
+
+/// The credits and the kind of the copy, over a stored manifest of another kind and other
+/// credits.
+#[test]
+fn the_copy_keeps_its_credits_and_its_kind() {
+    on_runtime(async {
+        let (api, rig, _reading) = two_pages().await;
+        serve_credited_chapter_two(&api).await;
+        rig.queue(&[2]).await;
+        let _engine = rig.start();
+        until("the chapter is done", || rig.is(2, State::Done)).await;
+        let stored = Arc::new(Shelf::default());
+        stored.keep(
+            2,
+            ChapterContent::Text {
+                format: TextFormat::Plain,
+                content: "x".to_owned(),
+            },
+        );
+        let found = opened_chapter_two(&rig, stored);
+        let manifest = found.manifest();
+        let credited: Vec<_> = manifest.scan_groups.iter().map(ScanGroup::name).collect();
+        assert_eq!(credited, ["First"]);
+        assert_eq!(manifest.chapter.kind, ChapterKind::Image);
+    });
+}
+
+/// Chapter 2, of one page, credited to a group.
+async fn serve_credited_chapter_two(api: &HttpMock) {
+    let raw = Raw::start();
+    let path = pages(&raw, 8, 1);
+    let mut body = images(2, &book(AKIRA), &path);
+    body["scanGroups"] = serde_json::json!([{"id": "1", "name": "First", "url": null}]);
+    api.reset().await.expect("reset");
+    mount(api, 2, &body).await;
+    // The raw server stays for the transfer.
+    std::mem::forget(raw);
+}
+
+fn opened_chapter_two(rig: &Rig, stored: Arc<Shelf>) -> Box<Downloaded> {
+    let reading = Reading::new(Arc::clone(&rig.downloads), stored);
+    match reading.open(&chapter(2)).expect("open") {
+        Opened::Ready(found) => found,
+        other => panic!("not opened: {other:?}"),
     }
 }

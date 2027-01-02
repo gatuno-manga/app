@@ -8,7 +8,7 @@ use gatuno_content::{
     Chapter, ChapterContent, ChapterKind, DocumentFormat, Manifest, PageImage, ScanGroup,
 };
 
-use crate::domain::file::{FileName, FileRecord};
+use crate::domain::file::{ByteCount, FileName, FileRecord};
 use crate::domain::transfer::Source;
 
 /// The content and the credits of a chapter as a plan saw them.
@@ -66,19 +66,40 @@ impl Snapshot {
         }
     }
 
-    /// Whether the file at `position` was fetched from the path of `url`.
+    /// Whether the file at `position` was fetched from the path of `url`. An address that is not
+    /// known is of no path.
     fn is_at(&self, position: usize, url: &str) -> bool {
-        self.address(position).map(path_of) == Some(path_of(url))
+        let address = self.address(position).filter(|known| !known.is_empty());
+        address.map(path_of) == Some(path_of(url))
     }
 
     /// The snapshot of a download finished before snapshots were kept. The stored manifest is
-    /// it when it agrees with the files. When it does not, the server replaced the chapter since,
+    /// it when it agrees with the files, without its addresses unless the size of every file says
+    /// they are of these files and not of others that replaced them. When it does not agree, the server replaced the chapter since,
     /// and the files, which are whole, are described by themselves: pages with no metadata, or
     /// the document. `None` when neither can be said, as for a text chapter whose text is gone.
     #[must_use]
     pub fn of_files(stored: &Manifest, files: &[FileRecord]) -> Option<Self> {
         let cached = Some(Self::of(stored)).filter(|each| each.agrees(files));
+        let cached = cached.map(|each| addressed(each, files));
         cached.or_else(|| described(files).map(Self::uncredited))
+    }
+
+    /// Whether every file has the size the content states for it.
+    fn is_proven_by(&self, files: &[FileRecord]) -> bool {
+        match &self.content {
+            ChapterContent::Images { pages } => pages.iter().zip(files).all(proven_page),
+            ChapterContent::Document { size_bytes, .. } => proven(*size_bytes, files.first()),
+            ChapterContent::Text { .. } | ChapterContent::NotReady(_) => true,
+        }
+    }
+
+    fn forget_addresses(&mut self) {
+        match &mut self.content {
+            ChapterContent::Images { pages } => pages.iter_mut().for_each(|page| page.url.clear()),
+            ChapterContent::Document { url, .. } => url.clear(),
+            ChapterContent::Text { .. } | ChapterContent::NotReady(_) => (),
+        }
     }
 
     /// A content nobody is credited for: the credits of the stored manifest are of other pages.
@@ -94,11 +115,21 @@ impl Snapshot {
     fn agrees(&self, files: &[FileRecord]) -> bool {
         let sized = match &self.content {
             ChapterContent::Images { pages } => pages.iter().zip(files).all(same_size),
-            ChapterContent::Document { format, .. } => all_of(*format, files),
+            ChapterContent::Document {
+                format, size_bytes, ..
+            } => all_of(*format, files) && files.iter().all(|file| of_size(*size_bytes, file)),
             ChapterContent::Text { .. } | ChapterContent::NotReady(_) => true,
         };
         self.fits(files.len()) && sized
     }
+}
+
+/// `snapshot`, with no address when a file could be another than the one at its address.
+fn addressed(mut snapshot: Snapshot, files: &[FileRecord]) -> Snapshot {
+    if !snapshot.is_proven_by(files) {
+        snapshot.forget_addresses();
+    }
+    snapshot
 }
 
 fn all_of(format: DocumentFormat, files: &[FileRecord]) -> bool {
@@ -107,9 +138,27 @@ fn all_of(format: DocumentFormat, files: &[FileRecord]) -> bool {
         .all(|file| format_of(&file.name) == Some(format))
 }
 
-fn same_size((page, file): (&PageImage, &FileRecord)) -> bool {
-    let stated = page.metadata.as_ref().and_then(|each| each.size_bytes);
+fn stated_size(page: &PageImage) -> Option<u64> {
+    page.metadata.as_ref().and_then(|each| each.size_bytes)
+}
+
+/// Whether `file` is not of another size than the one stated.
+fn of_size(stated: Option<u64>, file: &FileRecord) -> bool {
     stated.is_none_or(|size| file.length.is_some_and(|length| length.get() == size))
+}
+
+fn same_size((page, file): (&PageImage, &FileRecord)) -> bool {
+    of_size(stated_size(page), file)
+}
+
+/// Whether a size is stated and `file` has it.
+fn proven(stated: Option<u64>, file: Option<&FileRecord>) -> bool {
+    let length = file.and_then(|each| each.length);
+    stated.is_some() && stated == length.map(ByteCount::get)
+}
+
+fn proven_page((page, file): (&PageImage, &FileRecord)) -> bool {
+    proven(stated_size(page), Some(file))
 }
 
 const fn kind_of(content: &ChapterContent, otherwise: ChapterKind) -> ChapterKind {
@@ -143,7 +192,7 @@ fn described(files: &[FileRecord]) -> Option<ChapterContent> {
     Some(ChapterContent::Document {
         format: format_of(&first.name)?,
         url: String::new(),
-        size_bytes: first.length.map(crate::domain::file::ByteCount::get),
+        size_bytes: first.length.map(ByteCount::get),
     })
 }
 
@@ -206,15 +255,27 @@ pub fn path_of(address: &str) -> &str {
     }
 }
 
+/// The folder the files of a record are in: 1 for the root of the chapter, and for a record with
+/// no file.
+#[must_use]
+pub fn folder_of(files: &[FileRecord]) -> usize {
+    let first = files
+        .first()
+        .and_then(|file| file.name.as_str().split_once('/'));
+    let number = first.and_then(|(head, _)| head.strip_prefix('v')?.parse().ok());
+    number.unwrap_or(1)
+}
+
 /// `sources` under names no other record would lose a file to.
 ///
 /// The files of a chapter are shared by the records of every owner (#765), so a download of
 /// another version of it goes into a folder of its own (`v2/`, `v3/`, ...). The names stay as
-/// they are when nothing differs.
+/// they are when nothing differs. The folder `own`, where the record being planned has its files,
+/// is tried first, so that what it finished is kept.
 #[must_use]
-pub fn apart(sources: Vec<Source>, holders: &[Holder]) -> Vec<Source> {
+pub fn apart(sources: Vec<Source>, own: usize, holders: &[Holder]) -> Vec<Source> {
     // Each holder keeps its files in one folder, so one of these is free.
-    let folders = 1..=holders.len().saturating_add(1);
+    let folders = std::iter::once(own).chain(1..=holders.len().saturating_add(1));
     let free = |folder: usize| clear_in(folder, (&sources, holders));
     folders.into_iter().find_map(free).unwrap_or(sources)
 }
@@ -243,10 +304,13 @@ fn under(folder: usize, source: &Source) -> Option<Source> {
 
 #[cfg(test)]
 mod tests {
-    use gatuno_content::{ChapterContent, PageImage};
+    use gatuno_content::{
+        Chapter, ChapterContent, ChapterKind, DocumentFormat, Manifest, PageImage, ServerRead,
+    };
+    use gatuno_core::{BookId, ChapterId};
 
     use crate::domain::file::{ByteCount, FileName, FileRecord};
-    use crate::domain::snapshot::{Holder, Snapshot, apart, path_of};
+    use crate::domain::snapshot::{Holder, Snapshot, apart, folder_of, path_of};
     use crate::domain::transfer::Source;
 
     const NAME: &str = "pages/0001.webp";
@@ -281,7 +345,7 @@ mod tests {
     }
 
     fn placed(new: Source, holders: &[Holder]) -> String {
-        let placed = apart(vec![new], holders);
+        let placed = apart(vec![new], 1, holders);
         placed[0].name.as_str().to_owned()
     }
 
@@ -326,6 +390,75 @@ mod tests {
             placed(source("/s3/p.webp", None), &old),
             "v2/pages/0001.webp"
         );
+    }
+
+    fn stored(content: ChapterContent) -> Manifest {
+        Manifest {
+            chapter: Chapter {
+                chapter_id: ChapterId::new("c0000000-0000-4000-8000-000000000001").expect("id"),
+                book_id: BookId::new("b0000000-0000-4000-8000-000000000001").expect("id"),
+                title: None,
+                index: 1.0,
+                language_code: "en".to_owned(),
+                kind: ChapterKind::Document,
+                status: None,
+                neighbours: None,
+                server_read: ServerRead::Unknown,
+            },
+            content,
+            scan_groups: Vec::new(),
+        }
+    }
+
+    fn document(format: DocumentFormat, size_bytes: Option<u64>) -> ChapterContent {
+        ChapterContent::Document {
+            format,
+            url: "/s3/new".to_owned(),
+            size_bytes,
+        }
+    }
+
+    fn adopted(content: ChapterContent) -> ChapterContent {
+        let files = [FileRecord {
+            name: FileName::new("document.pdf").expect("name"),
+            length: Some(ByteCount::new(3)),
+        }];
+        let made = Snapshot::of_files(&stored(content), &files);
+        made.expect("a snapshot").content
+    }
+
+    #[test]
+    fn a_stored_document_of_another_format_is_not_adopted() {
+        let found = adopted(document(DocumentFormat::Epub, None));
+        assert_eq!(described_as(found), (DocumentFormat::Pdf, String::new()));
+    }
+
+    fn described_as(content: ChapterContent) -> (DocumentFormat, String) {
+        match content {
+            ChapterContent::Document { format, url, .. } => (format, url),
+            other => panic!("not a document: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_stored_document_has_its_address_only_when_its_size_proves_it() {
+        let address = |size| described_as(adopted(document(DocumentFormat::Pdf, size))).1;
+        assert_eq!(address(Some(3)), "/s3/new");
+        assert_eq!(address(None), "");
+        assert_eq!(address(Some(4)), "");
+    }
+
+    #[test]
+    fn the_own_folder_of_a_record_is_the_one_of_its_files() {
+        let file = |name: &str| FileRecord {
+            name: FileName::new(name).expect("name"),
+            length: None,
+        };
+        assert_eq!(folder_of(&[]), 1);
+        assert_eq!(folder_of(&[file("pages/0001.webp")]), 1);
+        assert_eq!(folder_of(&[file("v3/pages/0001.webp")]), 3);
+        let placed = apart(vec![source("/s3/p.webp", None)], 2, &[]);
+        assert_eq!(placed[0].name.as_str(), "v2/pages/0001.webp");
     }
 
     #[test]

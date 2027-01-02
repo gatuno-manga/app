@@ -10,7 +10,8 @@ use gatuno_progress::{
 };
 
 use crate::domain::{
-    ContentType, Opened, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure, TextReach,
+    ContentType, Opened, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure, Source,
+    TextReach,
 };
 
 /// Reports to [`Progress`].
@@ -87,12 +88,13 @@ impl ProgressWriter for Writer {
     }
 }
 
-/// Whether showing a chapter leaves its row: a completed one, and one kept on a page this copy
-/// does not have. That row was made on other pages (a downloaded copy of an older version of the
-/// chapter, #983), and showing all of this one is not a move from there.
+/// Whether showing a chapter leaves its row: a completed one, and, for a downloaded copy, one
+/// made on a longer chapter, whose pages replaced those of the copy (#983): showing all of the
+/// copy is not a move from there.
 fn stays(row: &ChapterProgress, reached: &Reached) -> bool {
-    let past = reached.total_pages.is_some_and(|total| row.page >= total);
-    row.completion == Completion::Completed || past
+    let longer = |total| row.page >= total || row.total_pages.is_some_and(|kept| kept > total);
+    let older = reached.source == Source::Downloaded && reached.total_pages.is_some_and(longer);
+    row.completion == Completion::Completed || older
 }
 
 fn save_of(reached: &Reached) -> Save {
