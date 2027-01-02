@@ -2,9 +2,11 @@ package com.gatuno.features.bookdetails
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import com.gatuno.core.ffi.BookDetailsChapter
 import com.gatuno.core.ffi.BookDetailsChapterKind
+import com.gatuno.core.ffi.BookDetailsGroup
 import com.gatuno.core.ffi.BookDetailsOpenable
 import com.gatuno.core.ffi.BookDetailsReading
 import com.gatuno.designsystem.book.chapterNumberText
@@ -17,6 +19,8 @@ internal data class ChapterLine(
     val language: String,
     val kind: BookDetailsChapterKind,
     val mark: ChapterMark,
+    /** Whether it is one of a group, whose heading says the number. */
+    val grouped: Boolean = false,
 )
 
 /** How far a chapter was read, or why it cannot be. */
@@ -44,7 +48,7 @@ internal val ChapterMark.opens: Boolean
     get() = this != ChapterMark.Processing && this != ChapterMark.ProcessingFailed
 
 internal fun BookDetailsChapter.line(): ChapterLine =
-    ChapterLine(index, title?.ifBlank { null }, languageCode, kind, mark())
+    ChapterLine(index, title?.ifBlank { null }, languageCode, kind, mark(), group != BookDetailsGroup.Single)
 
 private fun BookDetailsChapter.mark(): ChapterMark =
     when (openable) {
@@ -60,9 +64,13 @@ private fun BookDetailsChapter.mark(): ChapterMark =
             }
     }
 
-/** "Chapter 12", with the title of the chapter when it has one. */
+/**
+ * "Chapter 12", with the title of the chapter when it has one. In a group the heading says the number,
+ * so the row says its title, or the language when it has none.
+ */
 @Composable
 internal fun ChapterLine.heading(): String {
+    if (grouped) return title ?: languageTitle(language, LocalConfiguration.current.locales[0])
     val label = stringResource(R.string.book_details_books_chapter_label, chapterNumberText(index))
     return if (title == null) label else "$label - $title"
 }

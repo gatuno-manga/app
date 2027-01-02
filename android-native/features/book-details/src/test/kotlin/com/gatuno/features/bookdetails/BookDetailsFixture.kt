@@ -19,6 +19,7 @@ import com.gatuno.core.ffi.BookDetailsDownload
 import com.gatuno.core.ffi.BookDetailsDownloadAll
 import com.gatuno.core.ffi.BookDetailsDownloads
 import com.gatuno.core.ffi.BookDetailsFailure
+import com.gatuno.core.ffi.BookDetailsGroup
 import com.gatuno.core.ffi.BookDetailsLabel
 import com.gatuno.core.ffi.BookDetailsOpenable
 import com.gatuno.core.ffi.BookDetailsOrder
@@ -74,6 +75,7 @@ internal fun chapter(
     download = BookDetailsDownload.NotDownloaded,
     tap = BookDetailsTap.Ask(BookDetailsAction.DOWNLOAD),
     pick = BookDetailsPick.UNPICKED,
+    group = BookDetailsGroup.Single,
 )
 
 internal val Book =
@@ -126,6 +128,9 @@ internal fun details(
     book = Book,
     bookSource = BookDetailsSource.SERVER,
     order = BookDetailsOrder.DESCENDING,
+    languages = emptyList(),
+    language = null,
+    readLanguage = null,
     chapters = chapters,
     chaptersSource = BookDetailsSource.SERVER,
     paging = paging,

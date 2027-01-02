@@ -371,6 +371,9 @@ internal val LucideEyeOffIcon: ImageVector =
 
 /** The Lucide glyphs (ISC) of the chapters of a book: how one is delivered and how far it was read. */
 object ChapterIcons {
+    /** The language filter of the chapter list. */
+    val Language: ImageVector get() = GlobeIcon
+
     val Pictures: ImageVector get() = ImageIcon
     val Document: ImageVector get() = FileTextIcon
     val Text: ImageVector get() = AlignLeftIcon

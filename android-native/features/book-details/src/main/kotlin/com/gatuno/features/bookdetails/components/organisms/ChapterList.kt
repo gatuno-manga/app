@@ -2,6 +2,7 @@ package com.gatuno.features.bookdetails.components.organisms
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -13,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -31,16 +33,20 @@ import com.gatuno.designsystem.components.molecules.LoadMoreState
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.features.bookdetails.BookDetailsActions
 import com.gatuno.features.bookdetails.BookDetailsCommand
+import com.gatuno.features.bookdetails.BookOverlay
+import com.gatuno.features.bookdetails.ChapterItem
 import com.gatuno.features.bookdetails.ChaptersBody
 import com.gatuno.features.bookdetails.ChaptersFooter
 import com.gatuno.features.bookdetails.DownloadsShown
 import com.gatuno.features.bookdetails.R
+import com.gatuno.features.bookdetails.chapterItems
 import com.gatuno.features.bookdetails.chaptersBodyOf
 import com.gatuno.features.bookdetails.components.atoms.ChaptersTab
 import com.gatuno.features.bookdetails.components.molecules.ChapterControls
 import com.gatuno.features.bookdetails.components.molecules.ChapterRow
 import com.gatuno.features.bookdetails.components.molecules.ChapterRowMinHeight
 import com.gatuno.features.bookdetails.components.molecules.ChapterRowShape
+import com.gatuno.features.bookdetails.components.molecules.LanguageButton
 import com.gatuno.features.bookdetails.components.molecules.NoChapters
 import com.gatuno.features.bookdetails.components.molecules.RowDownload
 import com.gatuno.features.bookdetails.components.molecules.RowLook
@@ -48,6 +54,7 @@ import com.gatuno.features.bookdetails.components.molecules.RowPick
 import com.gatuno.features.bookdetails.components.molecules.RowTaps
 import com.gatuno.features.bookdetails.components.molecules.SpokenLanguage
 import com.gatuno.features.bookdetails.line
+import com.gatuno.features.bookdetails.listedLanguage
 import com.gatuno.features.bookdetails.reader
 import com.gatuno.features.bookdetails.rememberDownload
 import com.gatuno.designsystem.R as DesignR
@@ -61,13 +68,17 @@ internal class ChaptersContent(
     val details: BookDetailsContent?,
     val downloads: DownloadsShown,
     val rows: RowsMode,
-)
+) {
+    val items: List<ChapterItem> = chapterItems(details?.chapters.orEmpty())
+}
 
 /** What the rows have in common: what they say of their language, and whether chapters are picked. */
 @Immutable
 internal data class RowsMode(
     val spoken: SpokenLanguage,
     val selecting: Boolean,
+    /** The one language listed, as a sentence names it; null when every one is. */
+    val language: String?,
 )
 
 @Composable
@@ -75,8 +86,9 @@ internal fun rememberChapters(
     details: BookDetailsContent?,
     downloads: DownloadsShown,
     selecting: Boolean,
-): ChaptersContent =
-    remember(details, downloads, selecting) {
+): ChaptersContent {
+    val locale = LocalConfiguration.current.locales[0]
+    return remember(details, downloads, selecting, locale) {
         val several =
             details
                 ?.chapters
@@ -84,8 +96,13 @@ internal fun rememberChapters(
                 .distinctBy { it.languageCode }
                 .size > 1
         val spoken = if (several) SpokenLanguage.Said else SpokenLanguage.Left
-        ChaptersContent(details, downloads, RowsMode(spoken, selecting))
+        ChaptersContent(
+            details = details,
+            downloads = downloads,
+            rows = RowsMode(spoken, selecting, details?.listedLanguage(locale)),
+        )
     }
+}
 
 /**
  * `App/Organism/Capítulos/Lista`, as items of the list of the page: the tab, the summary of the downloads,
@@ -98,20 +115,14 @@ internal fun LazyListScope.chapterList(
 ) {
     val body = chaptersBodyOf(chapters.details)
     item(key = "tab", contentType = "tab") { ChaptersTab(Modifier.padding(bottom = GatunoSpacing.sm)) }
-    item(key = "downloads", contentType = "downloads") { Summary(chapters.downloads, actions, RowGap) }
+    item(key = "downloads", contentType = "downloads") {
+        Summary(chapters.downloads, chapters.rows.language, actions, RowGap)
+    }
     item(key = "controls", contentType = "controls") {
-        if (chapters.details != null && body != ChaptersBody.NoChapters) {
-            val order = { next: BookDetailsOrder -> actions.send(BookDetailsCommand.OrderBy(next)) }
-            ChapterControls(chapters.details.order, order, RowGap) {
-                if (!chapters.rows.selecting) Select { actions.send(BookDetailsCommand.StartSelection(first = null)) }
-            }
-        }
+        if (chapters.details != null && body != ChaptersBody.NoChapters) Controls(chapters, chapters.details, actions)
     }
     when (body) {
-        is ChaptersBody.Listed ->
-            items(chapters.details?.chapters.orEmpty(), key = { it.chapterId.value }, contentType = { "chapter" }) {
-                Chapter(it, chapters, actions, RowGap)
-            }
+        is ChaptersBody.Listed -> listed(chapters, actions)
         ChaptersBody.Loading ->
             items(SKELETONS, contentType = { "skeleton" }) {
                 // While the book loads too, its header says it.
@@ -124,10 +135,44 @@ internal fun LazyListScope.chapterList(
 
 private val RowGap = Modifier.padding(bottom = GatunoSpacing.sm)
 
+/** The rows, with a heading over those of a group. */
+private fun LazyListScope.listed(
+    chapters: ChaptersContent,
+    actions: BookDetailsActions,
+) {
+    items(chapters.items, key = { it.key }, contentType = { it::class }) { item ->
+        when (item) {
+            is ChapterItem.Heading -> Heading(item, chapters.rows.selecting, actions, RowGap)
+            is ChapterItem.Row -> Chapter(item.chapter, chapters, actions, Modifier.grouped(item.place).then(RowGap))
+        }
+    }
+}
+
+/** "Select" and the order, and under them the language of a book in several. */
+@Composable
+private fun Controls(
+    chapters: ChaptersContent,
+    details: BookDetailsContent,
+    actions: BookDetailsActions,
+) {
+    val selecting = chapters.rows.selecting
+    val order = { next: BookDetailsOrder -> actions.send(BookDetailsCommand.OrderBy(next)) }
+    Column {
+        ChapterControls(details.order, order, RowGap) {
+            if (!selecting) Select { actions.send(BookDetailsCommand.StartSelection(first = null)) }
+        }
+        // Hidden while chapters are picked, and for a book in one language.
+        if (details.languages.isNotEmpty() && !selecting) {
+            LanguageButton(chapters.rows.language, { actions.overlay(BookOverlay.Language) }, RowGap)
+        }
+    }
+}
+
 /** The summary of the downloads of the book, when it has any. It alone is drawn again for each file. */
 @Composable
 private fun Summary(
     downloads: DownloadsShown,
+    language: String?,
     actions: BookDetailsActions,
     modifier: Modifier = Modifier,
 ) {
@@ -138,6 +183,7 @@ private fun Summary(
             onOpen = { actions.open(Destination.Library) },
             onAction = { action -> actions.send(BookDetailsCommand.OnBook(action)) },
             modifier = modifier,
+            language = language,
         )
     }
 }

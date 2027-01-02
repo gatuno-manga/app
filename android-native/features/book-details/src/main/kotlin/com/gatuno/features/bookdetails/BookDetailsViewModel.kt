@@ -99,6 +99,16 @@ internal sealed class BookDetailsCommand(
         val order: BookDetailsOrder,
     ) : BookDetailsCommand({ setOrder(order) })
 
+    /** The chapters of one language alone, or of every one with null. */
+    class SetLanguage(
+        val language: String?,
+    ) : BookDetailsCommand({ setLanguage(language) })
+
+    /** Picks every chapter of the number of [first], or none of them when all are picked. */
+    class ToggleGroup(
+        val first: ChapterId,
+    ) : BookDetailsCommand({ toggleGroup(first) })
+
     /** [action] for the download of one chapter: the one that was shown, so a second tap changes nothing. */
     class Act(
         val chapter: ChapterId,
