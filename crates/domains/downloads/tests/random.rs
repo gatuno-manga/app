@@ -31,6 +31,9 @@ use common::rig::{Rig, Setup, on_runtime, rig};
 use common::{AKIRA, Users, book, chapter, user};
 
 const SEEDS: u64 = 40;
+/// Seeds past those that found a fault: 67 resumes a replaced chapter into a mix of two versions
+/// (#951).
+const FOUND: [u64; 1] = [67];
 const STEPS: u32 = 40;
 /// Each name a record has, with the length when the file is finished.
 type Named = HashMap<PathBuf, Option<u64>>;
@@ -685,7 +688,7 @@ async fn play(api: &HttpMock, seed: u64) {
 }
 
 async fn play_all(api: &HttpMock) {
-    for seed in 0..SEEDS {
+    for seed in (0..SEEDS).chain(FOUND) {
         play(api, seed).await;
     }
 }
