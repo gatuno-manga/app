@@ -50,6 +50,10 @@ open class FakeBookDetailsScreen(
 
     override fun toggleSelected(chapterId: ChapterId) = script.command<Unit>("toggleSelected", chapterId)
 
+    override fun setLanguage(language: String?) = script.command<Unit>("setLanguage", language)
+
+    override fun toggleGroup(chapterId: ChapterId) = script.command<Unit>("toggleGroup", chapterId)
+
     override fun selectAll() = script.command<Unit>("selectAll")
 
     override fun clearSelection() = script.command<Unit>("clearSelection")

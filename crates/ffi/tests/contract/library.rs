@@ -318,6 +318,12 @@ fn the_chapters_of_many_books_come_in_one_graphql_answer() {
         assert_eq!(chapters.len(), 5);
         let waiting = chapters.iter().find(|each| each.chapter == chapter(5));
         assert_eq!(waiting.expect("listed").readiness, Readiness::Pending);
+        // What the automatic download of one language reads (#1044).
+        assert!(
+            chapters
+                .iter()
+                .all(|each| each.language.as_deref() == Some("pt-BR"))
+        );
     });
 }
 

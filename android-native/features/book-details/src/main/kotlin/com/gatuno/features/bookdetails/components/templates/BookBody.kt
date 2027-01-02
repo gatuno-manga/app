@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -31,6 +32,7 @@ import com.gatuno.features.bookdetails.components.organisms.CoverBackdrop
 import com.gatuno.features.bookdetails.components.organisms.HeaderContent
 import com.gatuno.features.bookdetails.components.organisms.chapterList
 import com.gatuno.features.bookdetails.components.organisms.rememberChapters
+import com.gatuno.features.bookdetails.countedLanguage
 import com.gatuno.features.bookdetails.texts
 
 /** The info pane from 840 dp; the chapters take the rest. */
@@ -91,7 +93,15 @@ private fun partsOf(
     val inset = if (place.content.note != SavedNote.None || place.selecting) NoRoom else room.bottom()
     val edge = place.window.edge
     return BodyParts(
-        header = HeaderContent(place.content.bookId, place.cover, texts, place.content.read, details?.read),
+        header =
+            HeaderContent(
+                bookId = place.content.bookId,
+                cover = place.cover,
+                texts = texts,
+                read = place.content.read,
+                count = details?.read,
+                countLanguage = details?.countedLanguage(LocalConfiguration.current.locales[0]),
+            ),
         chapters = rememberChapters(details, place.downloads, place.selecting),
         padding = PaddingValues(edge, room.bar() + GatunoSpacing.sm, edge, PageEnd + inset),
     )

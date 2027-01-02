@@ -43,6 +43,7 @@ import com.gatuno.features.bookdetails.R
 import com.gatuno.features.bookdetails.components.molecules.QUIET_ALPHA
 import com.gatuno.features.bookdetails.heading
 import com.gatuno.features.bookdetails.line
+import com.gatuno.features.bookdetails.numberName
 import com.gatuno.features.bookdetails.rememberDownload
 
 private val StateIcon = 24.dp
@@ -74,7 +75,9 @@ internal fun ChapterOptions(
     val tap = download.tap?.takeIf { it !is BookDetailsTap.Ask }
     val isListed = !details?.chapters.isNullOrEmpty()
     if (line != null && tap != null) {
-        if (lifecycle.isAtLeast(Lifecycle.State.STARTED)) ChapterOptionsSheet(line.heading(), tap, choices)
+        // A row of a group says its title alone, which does not say what is deleted.
+        val title = if (line.grouped) line.numberName() else line.heading()
+        if (lifecycle.isAtLeast(Lifecycle.State.STARTED)) ChapterOptionsSheet(title, tap, choices)
     } else if (isListed) {
         LaunchedEffect(chapter) { choices.close() }
     }

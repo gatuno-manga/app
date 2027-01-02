@@ -306,6 +306,14 @@ impl Catalog for Failing {
         (*seen == 1).then(|| Some(book(AKIRA))).ok_or(StoreFailure)
     }
 
+    fn chosen_language(&self, _: &BookId) -> Result<Option<String>, StoreFailure> {
+        Ok(None)
+    }
+
+    fn language_of(&self, _: &ChapterId) -> Result<Option<String>, StoreFailure> {
+        Ok(None)
+    }
+
     fn knows_book(&self, _: &BookId) -> Result<bool, StoreFailure> {
         Ok(false)
     }

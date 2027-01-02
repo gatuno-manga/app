@@ -14,7 +14,7 @@ const MIN_LIMIT: usize = 5;
 /// Only ids and scraping states are asked for. `Book.chapters` without a filter loads the chapters
 /// of every listed book in one query on the server, in every language, with no paging.
 const QUERY: &str = "query NewChapters($filter: BookFilterInput) { books(filter: $filter) { \
-                     data { id chapters { data { id scrapingStatus } } } } }";
+                     data { id chapters { data { id scrapingStatus languageCode } } } } }";
 
 #[derive(Debug, Serialize)]
 struct Variables<'ids> {
@@ -50,6 +50,8 @@ struct ChapterRow {
     ident: String,
     #[serde(rename = "scrapingStatus")]
     status: Option<String>,
+    #[serde(rename = "languageCode")]
+    language: Option<String>,
 }
 
 /// The listing over the client.
@@ -113,9 +115,11 @@ fn listed(row: BookRow) -> Option<(BookId, Vec<Listed>)> {
         .into_iter()
         .filter_map(|each| {
             let readiness = readiness_of(each.status.as_deref());
-            ChapterId::new(&each.ident)
-                .ok()
-                .map(|chapter| Listed { chapter, readiness })
+            ChapterId::new(&each.ident).ok().map(|chapter| Listed {
+                chapter,
+                readiness,
+                language: each.language,
+            })
         })
         .collect();
     Some((book, found))

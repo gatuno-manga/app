@@ -63,6 +63,8 @@ internal data class HeaderContent(
     val texts: BookTexts?,
     val read: ReadAction,
     val count: BookDetailsReadCount?,
+    /** The language [count] is of, when it is named. */
+    val countLanguage: String? = null,
 )
 
 /** What the header reports: a tap on its button, and where its title was placed. */
@@ -143,7 +145,7 @@ private fun Texts(
         }
         val width = if (align == TextAlign.Center) Modifier else Modifier.widthIn(max = WideButton)
         ReadButton(header.read, events.onRead, Skeleton, width.fillMaxWidth())
-        if (header.count != null) ReadCountBar(header.count, width.fillMaxWidth())
+        if (header.count != null) ReadCountBar(header.count, width.fillMaxWidth(), header.countLanguage)
     }
 }
 

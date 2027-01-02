@@ -200,7 +200,9 @@ fn write_list(shelf: Shelf<'_>, whole: (List, &[Named])) -> rusqlite::Result<()>
         .map(drop)
 }
 
-/// Deletes both lists and their load records of every owner but the one of `spared`.
+/// Deletes both lists and their load records of every owner but the one of `spared`. The
+/// language chosen per book (#1044) stays, each owner's under its own name: the automatic
+/// download of the book outlives a sign-out too, and would otherwise take every language.
 fn clear_lists(spared: Shelf<'_>) -> rusqlite::Result<()> {
     for table in [
         List::Tags.table(),
@@ -234,6 +236,7 @@ mod tests {
     use super::super::scope_fixture::parts;
     use super::{List, read_list, write_list};
     use crate::domain::Named;
+    use gatuno_store::rusqlite;
 
     fn rows() -> OwnedRows {
         let (database, session) = parts();
@@ -265,5 +268,25 @@ mod tests {
             .expect("skipped, not failed");
         let stored = rows.read(|shelf| read_list(shelf, List::Tags));
         assert_eq!(stored.expect("read"), None);
+    }
+
+    fn seed_choices(shelf: super::Shelf<'_>) -> rusqlite::Result<()> {
+        let sql = "INSERT INTO content_book_languages (owner, book_id, language_code) \
+                   VALUES (?1, 'kept', 'en'), ('another', 'dropped', 'en')";
+        shelf.connection.execute(sql, [shelf.owner]).map(drop)
+    }
+
+    fn books_with_a_choice(shelf: super::Shelf<'_>) -> rusqlite::Result<String> {
+        let sql = "SELECT GROUP_CONCAT(book_id) FROM content_book_languages";
+        shelf.connection.query_row(sql, [], |row| row.get(0))
+    }
+
+    #[test]
+    fn a_wipe_keeps_the_language_chosen_by_every_user() {
+        let rows = rows();
+        rows.write(&rows.scope(), seed_choices).expect("seeded");
+        rows.wipe(super::clear_lists).expect("wiped");
+        let left = rows.read(books_with_a_choice);
+        assert_eq!(left.expect("read"), "dropped,kept");
     }
 }

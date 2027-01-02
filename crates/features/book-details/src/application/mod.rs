@@ -8,6 +8,7 @@
 
 mod acting;
 mod asking;
+mod choosing;
 mod joining;
 mod list;
 mod loading;

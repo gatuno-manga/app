@@ -137,4 +137,42 @@
     <string name="book_details_books_downloads_percent">%1$d%%</string>
     <string name="book_details_books_downloads_open">see all downloads</string>
     <string name="book_details_original_language">Original language: %1$s</string>
+    <string name="book_details_language_all">Language: all</string>
+    <string name="book_details_language_one">Language: %1$s</string>
+    <string name="book_details_language_sheet_title">Chapter language</string>
+    <string name="book_details_language_sheet_subtitle">Applies to this book on this device</string>
+    <string name="book_details_language_every">All languages</string>
+    <plurals name="book_details_language_option">
+        <item quantity="one">%1$s · %2$d chapter</item>
+        <item quantity="other">%1$s · %2$d chapters</item>
+    </plurals>
+    <plurals name="book_details_group_languages">
+        <item quantity="one">%1$d language</item>
+        <item quantity="other">%1$d languages</item>
+    </plurals>
+    <string name="book_details_group_spoken">%1$s, %2$s: %3$s</string>
+    <string name="book_details_chapter_of_language">%1$s, %2$s</string>
+    <plurals name="book_details_read_count_in">
+        <item quantity="one">%2$d of %1$d read in %3$s</item>
+        <item quantity="other">%2$d of %1$d read in %3$s</item>
+    </plurals>
+    <plurals name="book_details_read_count_in_spoken">
+        <item quantity="one">%2$d of %1$d chapter read in %3$s</item>
+        <item quantity="other">%2$d of %1$d chapters read in %3$s</item>
+    </plurals>
+    <plurals name="book_details_books_downloads_summary_of_total_in">
+        <item quantity="one">%2$d of %1$d chapter in %3$s downloaded</item>
+        <item quantity="other">%2$d of %1$d chapters in %3$s downloaded</item>
+    </plurals>
+    <plurals name="book_details_books_downloads_summary_in">
+        <item quantity="one">%1$d chapter in %2$s downloaded</item>
+        <item quantity="other">%1$d chapters in %2$s downloaded</item>
+    </plurals>
+    <string name="book_details_books_download_all_in">Download all in %1$s</string>
+    <plurals name="book_details_books_download_all_in_subtitle">
+        <item quantity="one">Only the %1$d chapter of the chosen language</item>
+        <item quantity="other">Only the %1$d chapters of the chosen language</item>
+    </plurals>
+    <string name="book_details_books_download_all_in_subtitle_uncounted">Only the chapters of the chosen language</string>
+    <string name="book_details_books_auto_download_in_subtitle">Only what comes out in %1$s</string>
 </resources>

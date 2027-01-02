@@ -31,16 +31,16 @@ internal object ReadCountTags {
     const val FILLED = "read-count-filled"
 }
 
-/** "117 of 120 read" under the bar of how much that is (`BOOK-C23`), said as one sentence. */
+/** "117 of 120 read", or "read in [language]", under the bar of how much that is (`BOOK-C23`), said as one sentence. */
 @Composable
 internal fun ReadCountBar(
     count: BookDetailsReadCount,
     modifier: Modifier = Modifier,
+    language: String? = null,
 ) {
     val read = count.read.toInt()
     val total = count.total.toInt()
-    val shown = pluralStringResource(R.plurals.book_details_read_count, total, total, read)
-    val spoken = pluralStringResource(R.plurals.book_details_read_count_spoken, total, total, read)
+    val (shown, spoken) = countTexts(read, total, language)
     Column(
         modifier.clearAndSetSemantics { contentDescription = spoken },
         verticalArrangement = Arrangement.spacedBy(GatunoSpacing.sm),
@@ -55,6 +55,21 @@ internal fun ReadCountBar(
         )
     }
 }
+
+/** What is drawn and what a screen reader hears of [read] of [total], of [language] when it is named. */
+@Composable
+private fun countTexts(
+    read: Int,
+    total: Int,
+    language: String?,
+): Pair<String, String> =
+    if (language == null) {
+        pluralStringResource(R.plurals.book_details_read_count, total, total, read) to
+            pluralStringResource(R.plurals.book_details_read_count_spoken, total, total, read)
+    } else {
+        pluralStringResource(R.plurals.book_details_read_count_in, total, total, read, language) to
+            pluralStringResource(R.plurals.book_details_read_count_in_spoken, total, total, read, language)
+    }
 
 @Composable
 private fun Bar(

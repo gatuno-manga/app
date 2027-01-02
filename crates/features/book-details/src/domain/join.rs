@@ -8,6 +8,7 @@ use gatuno_core::ChapterId;
 use gatuno_downloads::ByteCount;
 use gatuno_progress::{ChapterProgress, Completion, ReadMark, SyncState};
 
+use crate::domain::group::Group;
 use crate::domain::model::{ChapterRow, Openable, Reading};
 use crate::domain::ports::Reads;
 use crate::domain::shelf::{Pick, Saved, tap_of};
@@ -117,6 +118,7 @@ fn row(chapter: &Chapter, place: Place, saved: Option<&Saved>) -> ChapterRow {
         size: saved.map_or_else(ByteCount::default, |each| each.size),
         tap,
         pick: tap.map_or(Pick::Unavailable, |_| Pick::Unpicked),
+        group: Group::default(),
     }
 }
 

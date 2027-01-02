@@ -56,6 +56,8 @@ pub enum Resolver {
 #[derive(Debug, Default)]
 struct Shelf {
     chapters: HashMap<String, Vec<(ChapterId, Scraping)>>,
+    /// The language of a chapter, English when it is not listed here.
+    languages: HashMap<String, &'static str>,
     broken: Vec<String>,
     holes: Vec<String>,
     asked: Vec<Vec<String>>,
@@ -88,6 +90,13 @@ impl Server {
         self.held()
             .chapters
             .insert(book.as_str().to_owned(), listed);
+    }
+
+    /// Says that chapter `number` is in `language`.
+    pub fn speak(&self, number: u32, language: &'static str) {
+        self.held()
+            .languages
+            .insert(chapter(number).as_str().to_owned(), language);
     }
 
     /// Makes the chapters resolver of a book work or fail.
@@ -184,7 +193,8 @@ fn row(shelf: &Shelf, ident: &str) -> Option<Value> {
                 Scraping::Ready => "READY",
                 Scraping::Running => "PROCESS",
             };
-            json!({"id": each.as_str(), "scrapingStatus": status})
+            let language = shelf.languages.get(each.as_str()).copied().unwrap_or("en");
+            json!({"id": each.as_str(), "scrapingStatus": status, "languageCode": language})
         }))
         .collect();
     Some(json!({"id": ident, "chapters": {"data": data}}))
