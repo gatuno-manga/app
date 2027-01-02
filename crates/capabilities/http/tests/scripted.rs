@@ -167,6 +167,11 @@ fn status_400_is_validation() {
 }
 
 #[test]
+fn status_403_is_no_access() {
+    status_maps_to!(403, ErrorCode::NoAccess);
+}
+
+#[test]
 fn status_422_is_validation() {
     status_maps_to!(422, ErrorCode::Validation);
 }

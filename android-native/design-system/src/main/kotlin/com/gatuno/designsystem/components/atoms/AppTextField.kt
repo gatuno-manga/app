@@ -64,9 +64,11 @@ data class TextFieldOptions(
     val onImeAction: (() -> Unit)? = null,
     val autofillType: ContentType? = null,
     val mode: FieldMode = FieldMode.Enabled,
+    /** How many lines the field grows to before its text scrolls; with 1 it takes no line break. */
+    val maxLines: Int = 1,
 )
 
-/** A single-line text field. The caller owns [value]. */
+/** A text field, of one line unless the options say more. The caller owns [value]. */
 @Composable
 fun AppTextField(
     value: String,
@@ -88,7 +90,8 @@ fun AppTextField(
         trailingIcon = options.mode.passwordToggle(masked) { revealed = !revealed },
         supportingText = options.supportingText(),
         isError = options.errorText != null,
-        singleLine = true,
+        singleLine = options.maxLines == 1,
+        maxLines = options.maxLines,
         visualTransformation = if (masked) PasswordVisualTransformation() else VisualTransformation.None,
         keyboardOptions = options.keyboardOptions(),
         keyboardActions = KeyboardActions(onAny = { options.onImeAction?.invoke() }),
@@ -119,7 +122,8 @@ fun AppTextField(
         leadingIcon = options.leadingIcon?.let { { Icon(it, contentDescription = null) } },
         supportingText = options.supportingText(),
         isError = options.errorText != null,
-        singleLine = true,
+        singleLine = options.maxLines == 1,
+        maxLines = options.maxLines,
         keyboardOptions = options.keyboardOptions(),
         keyboardActions = KeyboardActions(onAny = { options.onImeAction?.invoke() }),
         shape = RoundedCornerShape(GatunoRadius.md),

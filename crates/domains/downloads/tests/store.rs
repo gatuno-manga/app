@@ -51,6 +51,7 @@ fn every_state_is_stored_and_read_back() {
         State::Failed(Failure::SignInAgain),
         State::Failed(Failure::StorageFull),
         State::Failed(Failure::NotFound),
+        State::Failed(Failure::NoAccess),
         State::Failed(Failure::TimedOut),
         State::Failed(Failure::Server),
         State::Failed(Failure::Unknown),

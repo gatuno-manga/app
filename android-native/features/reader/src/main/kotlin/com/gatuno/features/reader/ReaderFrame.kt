@@ -38,11 +38,16 @@ import com.gatuno.designsystem.theme.ReaderPalette
 import com.gatuno.designsystem.theme.gatunoColors
 import com.gatuno.featureapi.window.SystemBarBackground
 
-/** What the views of the frame send up: Retry is the command of the reader object, Back is the shell's. */
+/**
+ * What the views of the frame send up: Retry is the command of the reader object, Back is the shell's,
+ * and [onOpenSettings] opens the settings sheet, for the one settings button of the text reader, in its
+ * bottom bar (#478). The image reader has none (`READ-G2`).
+ */
 @Immutable
 internal data class ReaderActions(
     val onRetry: () -> Unit,
     val onBack: () -> Unit,
+    val onOpenSettings: () -> Unit = {},
 )
 
 /**

@@ -21,6 +21,7 @@ import com.gatuno.core.ffi.SettingsEntry
 import com.gatuno.designsystem.components.molecules.Notices
 import com.gatuno.designsystem.components.organisms.AppTopBar
 import com.gatuno.designsystem.components.organisms.BackAction
+import com.gatuno.designsystem.setting.FailedWrite
 import com.gatuno.featureapi.PanePlacement
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.SettingsHubRoute

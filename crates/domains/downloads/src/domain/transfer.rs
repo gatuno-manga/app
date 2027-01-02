@@ -39,6 +39,8 @@ pub enum PlanFailure {
     NotFound,
     /// The session ended.
     SessionEnded,
+    /// The account may not open the chapter.
+    NoAccess,
     /// The server answered with an error that coming back will not mend.
     Server,
     /// Anything else.
@@ -60,6 +62,7 @@ impl PlanFailure {
             Self::Busy | Self::Server => Failure::Server,
             Self::NotFound => Failure::NotFound,
             Self::SessionEnded => Failure::SignInAgain,
+            Self::NoAccess => Failure::NoAccess,
             Self::Offline | Self::Unknown => Failure::Unknown,
         }
     }

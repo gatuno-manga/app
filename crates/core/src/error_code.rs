@@ -16,6 +16,9 @@ pub enum ErrorCode {
     /// The request needs a signed-in user.
     #[error("unauthorized")]
     Unauthorized,
+    /// The server knows what was asked for and does not let this account, or a guest, have it.
+    #[error("no access")]
+    NoAccess,
     /// The session ended and the user must sign in again.
     #[error("session ended")]
     SessionEnded,
