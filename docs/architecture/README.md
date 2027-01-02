@@ -518,7 +518,7 @@ says that the lock is off and the app unlocked, through `SecureWindows` of
 The navigation state carries, in the same value as the cover, which lifecycle
 change that cover takes into account (`CoverBasis`): the lock state machine
 publishes both after it handled the change. While the lock is on, the shell
-(`ReturnGate`) hides the content and every other window when the Activity
+(`ReturnGate`) hides the content and the other windows of the Activity when it
 stops, and holds the frames of the composition. It goes on when the state is
 as of the return, and shows the windows once that state is applied. Without an
 answer for one second it shows the lock cover, which a later answer replaces.
@@ -1365,8 +1365,12 @@ calls it by itself and holds no rule for the values. It is all or nothing for
 whoever reads: a mark file beside the settings file is made before the first
 entry is touched and removed after the last one is stored, and while it is
 there the switch reads as "key gone", in a later process too. The values are
-written over; the entries are deleted only when their key is gone. While the
-mark is there a write of one value is refused as with a lost key.
+written over; the entries are deleted, with their key, only when that fails and
+the key is gone, the replacement before did not end either, or the lock is
+turned off. So one failure that passes costs an unlock nothing that could be
+read, and a key that never works again holds up neither the unlock nor the
+reset. While the mark is there a write of one value is refused as with a lost
+key.
 
 Still open, in [Open questions](#open-questions): whether the certificate
 trust list (if the feature is kept) survives a server change as it does in

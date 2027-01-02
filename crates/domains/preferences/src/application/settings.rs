@@ -399,6 +399,12 @@ impl Settings {
     /// last one is stored the switch reads as lost, so the app stays locked, also in a process
     /// that starts after this one was stopped in between.
     ///
+    /// The entries are written over first, so a failure that passes takes no value that could be
+    /// read. They are deleted, with their key, when that does not work and it may not pass: the key
+    /// is gone, a replacement before this one did not end either, or the lock is turned off, which
+    /// needs none of the old values. A key that fails at every use in a way the store takes for a
+    /// passing one is replaced like this, at the latest by the second call.
+    ///
     /// # Errors
     /// [`PreferencesError`] when a store failed; the call can be repeated with the same values.
     pub fn recover(&self, values: LockValues) -> Result<(), PreferencesError> {
@@ -409,19 +415,17 @@ impl Settings {
     }
 
     fn replace_all(&self, values: LockValues) -> Result<(), PreferencesError> {
+        let repeated = self.protected.replacing() == Replacing::Begun;
         self.protected.begin_replacing()?;
-        self.write_each(values)?;
+        match (self.write_all(values), repeated, values.mode) {
+            (Ok(()), ..) => Ok(()),
+            (Err(PreferencesError::ProtectedKeyGone), ..)
+            | (Err(_), true, _)
+            | (Err(_), _, LockMode::Disabled) => self.write_anew(values),
+            (Err(passing), false, LockMode::Enabled) => Err(passing),
+        }?;
         self.protected.end_replacing()?;
         Ok(())
-    }
-
-    /// Writes over the entries, so a value that can be read is not deleted first. Only a lost key
-    /// takes the entries with it.
-    fn write_each(&self, values: LockValues) -> Result<(), PreferencesError> {
-        match self.write_all(values) {
-            Err(PreferencesError::ProtectedKeyGone) => self.write_anew(values),
-            written => written,
-        }
     }
 
     fn write_anew(&self, values: LockValues) -> Result<(), PreferencesError> {

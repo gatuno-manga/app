@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gatuno_preferences::{
-    DeviceCredential, LockMode, LockState, LockValues, PreferencesError, ProtectedRead, Settings,
-    Unreadable, open,
+    DeviceCredential, LockMode, LockState, LockValues, PreferencesError, ProtectedRead,
+    SecretProtected, Settings, SettingsFile, Unreadable, open,
 };
 use gatuno_session::{Owner, Secret, SecretId, SecretStore, SecretStoreError};
 use gatuno_testkit::FakeSecretStore;
@@ -66,12 +66,15 @@ struct Rig {
 enum Key {
     Kept,
     Lost,
+    /// It fails at every use, and the store takes that for a failure that passes.
+    Jammed,
 }
 
 fn lose(store: &Stopping, key: Key) {
     match key {
         Key::Kept => {}
         Key::Lost => store.inner.invalidate(Owner::Preferences),
+        Key::Jammed => store.inner.jam(Owner::Preferences),
     }
 }
 
@@ -185,4 +188,77 @@ fn a_replacement_that_fails_before_a_readable_value_keeps_it() {
         read.credential,
         ProtectedRead::Value(DeviceCredential::Denied)
     );
+}
+
+#[test]
+fn a_key_that_fails_at_every_use_is_replaced_at_once_when_the_lock_is_turned_off() {
+    let rig = Rig::new(Key::Jammed);
+    rig.process()
+        .recover(values(LockMode::Disabled))
+        .expect("off");
+    assert_eq!(rig.process().lock().get().state(), LockState::Disabled);
+}
+
+#[test]
+fn a_key_that_fails_at_every_use_is_replaced_by_the_second_rewrite_that_keeps_the_lock_on() {
+    let rig = Rig::new(Key::Jammed);
+    let first = rig.process().recover(values(LockMode::Enabled));
+    assert_eq!(first, Err(PreferencesError::ProtectedTransient));
+    assert_eq!(rig.process().lock().get().state(), LOCKED);
+    rig.process()
+        .recover(values(LockMode::Enabled))
+        .expect("the second starts anew");
+    assert_eq!(rig.process().lock().get().state(), LockState::Enabled);
+}
+
+const MODES: [LockMode; 2] = [LockMode::Enabled, LockMode::Disabled];
+
+/// The most changes of the store one replacement makes: the first write, the deletion, three more.
+const STEPS: usize = 5;
+
+/// A process that stops its replacement after `steps` changes of the store.
+fn stop_one(rig: &Rig, (steps, mode): (usize, LockMode)) {
+    rig.store.stop_after(steps);
+    // How it ended does not matter here.
+    rig.process().recover(values(mode)).unwrap_or_default();
+    rig.store.stop_after(usize::MAX);
+}
+
+/// After `attempts` that stopped, a store that works under a new key lets both ways out through.
+fn has_a_way_out(key: Key, attempts: &[(usize, LockMode)], wanted: LockMode) {
+    let rig = Rig::new(key);
+    for attempt in attempts {
+        stop_one(&rig, *attempt);
+    }
+    let again = || rig.process().recover(values(wanted));
+    let done = again().or_else(|_| again());
+    assert_eq!(done, Ok(()), "{key:?} {attempts:?} {wanted:?}");
+    let read = rig.process().lock().get();
+    assert_eq!(read.mode, ProtectedRead::Value(wanted));
+}
+
+#[test]
+fn no_order_of_failures_takes_the_way_out() {
+    let attempts = MODES.map(|mode| (0..=STEPS).map(move |steps| (steps, mode)));
+    let attempts: Vec<_> = attempts.into_iter().flatten().collect();
+    let pairs = attempts
+        .iter()
+        .flat_map(|first| attempts.iter().map(move |second| [*first, *second]));
+    let keys = [Key::Kept, Key::Lost, Key::Jammed];
+    let cases = pairs.flat_map(|pair| keys.map(|key| (key, pair)));
+    for (key, pair) in cases {
+        has_a_way_out(key, &pair, LockMode::Enabled);
+        has_a_way_out(key, &pair, LockMode::Disabled);
+    }
+}
+
+/// A mark nobody can look at: the directory it is in leads to itself.
+#[test]
+fn a_mark_that_cannot_be_looked_at_counts_as_a_replacement_that_did_not_end() {
+    let rig = Rig::new(Key::Kept);
+    let circle = rig.dir.path().join("circle");
+    std::os::unix::fs::symlink(&circle, &circle).expect("link");
+    let protected = SecretProtected::new(rig.store.clone(), circle.join("mark"));
+    let settings = Settings::new(Arc::new(SettingsFile::new(rig.file())), Arc::new(protected));
+    assert_eq!(settings.lock().get().state(), LOCKED);
 }

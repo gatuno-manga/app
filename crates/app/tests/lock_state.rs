@@ -7,7 +7,7 @@
 
 use std::collections::VecDeque;
 use std::future::Future;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -15,7 +15,7 @@ use gatuno_app::bootstrap::Landing;
 use gatuno_app::lock_state::{
     LockEnabled, LockMachine, LockStatus, Parts, ResetError, SignOutRun, UnlockAccepts, UnlockError,
 };
-use gatuno_app::navigation::{Cover, CoverBasis, Navigation, StartInputs, Watch};
+use gatuno_app::navigation::{Cover, CoverBasis, Navigation, NavigationState, StartInputs, Watch};
 use gatuno_app::sign_out::{Boxed, SignOutResult};
 use gatuno_core::ServerOrigin;
 use gatuno_device::{
@@ -763,7 +763,8 @@ fn a_failed_write_of_the_lock_values_keeps_the_state() {
     run(async {
         let rig = rig(armed(60), AppState::Background);
         rig.cannot_prompt().await;
-        rig.secrets.fail_next_writes(Owner::Preferences, 1);
+        // Over the old values, and then under a new key.
+        rig.secrets.fail_next_writes(Owner::Preferences, 2);
         assert_eq!(rig.reset().await, Err(ResetError::ValuesNotWritten));
         stays_on(&rig);
         assert_eq!(rig.status(), LockStatus::LockedCannotPrompt);
@@ -791,6 +792,89 @@ fn values_that_could_not_be_written_again_keep_the_lock_on_until_a_prompt_writes
         stays_on(&rig);
         assert_eq!(rig.unlock_with(PromptOutcome::Success).await, Ok(()));
         assert_eq!(cold_start_state(&rig), LockState::Enabled);
+    });
+}
+
+/// The key fails at every use, in a way the store takes for a failure that passes.
+#[test]
+fn a_key_that_never_works_again_does_not_hold_up_the_reset() {
+    run(async {
+        let rig = rig(armed(60), AppState::Background);
+        rig.secrets.jam(Owner::Preferences);
+        rig.cannot_prompt().await;
+        assert_eq!(rig.reset().await, Ok(()));
+        assert_eq!(rig.status(), LockStatus::Unlocked);
+        assert_eq!(cold_start_state(&rig), LockState::Disabled);
+    });
+}
+
+#[test]
+fn a_key_that_never_works_again_does_not_hold_up_an_unlock_after_a_rewrite_that_stopped() {
+    run(async {
+        // What a process that ended in the middle of a rewrite left.
+        let rig = rig(armed(60), AppState::Background);
+        rig.secrets.jam(Owner::Preferences);
+        let mark = rig.dir.path().join("settings.json.lock-rewrite");
+        std::fs::write(mark, "").expect("mark");
+        assert_eq!(rig.unlock_with(PromptOutcome::Success).await, Ok(()));
+        assert_eq!(rig.status(), LockStatus::Unlocked);
+        assert_eq!(cold_start_state(&rig), LockState::Enabled);
+    });
+}
+
+/// Whether `state` shows an app without its cover as of the return at `millis`.
+fn open_as_of(state: &NavigationState, millis: u64) -> bool {
+    let elapsed = ElapsedRealtime::from_millis(millis);
+    let as_of_return = matches!(
+        state.cover_basis,
+        CoverBasis::AsOf { lifecycle } if lifecycle.elapsed == elapsed
+    );
+    as_of_return && state.cover == Cover::Clear
+}
+
+/// Reads every state there is, without waiting for a change: a watch gives only the last of several.
+fn watch_for_open(state: &Watch<NavigationState>, millis: u64, stop: &AtomicBool) -> bool {
+    let mut seen = false;
+    while !stop.load(Ordering::SeqCst) {
+        seen |= open_as_of(&state.current(), millis);
+    }
+    seen
+}
+
+/// A return that locks, read by another thread all the time it is handled.
+async fn a_return_that_locks_shows_open() -> bool {
+    let rig = rig(armed(30), AppState::Background);
+    let unlocked = rig.unlock_with(PromptOutcome::Success).await;
+    unlocked.expect("unlocked");
+    rig.lifecycle(AppState::Background, 1_000).await;
+    let (state, stop) = (rig.navigation.state(), Arc::new(AtomicBool::new(false)));
+    let (ready, begun) = std::sync::mpsc::channel();
+    let ended = Arc::clone(&stop);
+    let reader = std::thread::spawn(move || {
+        ready.send(()).expect("told");
+        watch_for_open(&state, 60_000, &ended)
+    });
+    begun.recv().expect("reading");
+    rig.device
+        .set_lifecycle(AppState::Foreground, ElapsedRealtime::from_millis(60_000));
+    assert_eq!(cover_as_of(&rig, 60_000).await, Cover::Locked);
+    stop.store(true, Ordering::SeqCst);
+    reader.join().expect("read")
+}
+
+async fn rounds_that_showed_open(rounds: usize) -> usize {
+    let mut seen = 0_usize;
+    for _round in 0..rounds {
+        seen = seen.saturating_add(usize::from(a_return_that_locks_shows_open().await));
+    }
+    seen
+}
+
+/// Many rounds: a state that is there for a moment only is not read each time.
+#[test]
+fn no_state_says_that_a_return_that_locks_was_handled_with_the_app_open() {
+    run(async {
+        assert_eq!(rounds_that_showed_open(200).await, 0);
     });
 }
 
