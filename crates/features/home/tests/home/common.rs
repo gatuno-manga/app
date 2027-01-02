@@ -153,9 +153,11 @@ pub async fn serve_by_ids_after(api: &HttpMock, books: &[Value], delay: Duration
     by_ids_answer(api, answer).await;
 }
 
-/// Makes the request by ids fail with `status`.
+/// Makes the request by ids fail with `status`. A 429 asks for a wait longer than the client
+/// takes, so it is not sent again.
 pub async fn fail_by_ids(api: &HttpMock, status: u16) {
-    by_ids_answer(api, ResponseTemplate::new(status)).await;
+    let answer = ResponseTemplate::new(status).insert_header("Retry-After", "60");
+    by_ids_answer(api, answer).await;
 }
 
 async fn by_ids_answer(api: &HttpMock, answer: impl Respond + 'static) {
