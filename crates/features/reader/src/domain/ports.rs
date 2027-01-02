@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
 use gatuno_content::{ContentError, DocumentFormat, Loaded, Manifest};
-use gatuno_core::{Ask, ChapterId, ErrorCode};
+use gatuno_core::{Ask, BookId, ChapterId, ErrorCode};
 
 use crate::domain::{Document, ImageSource, ParseError, TextFormat};
 
@@ -67,6 +67,12 @@ pub trait ChapterManifests: Send + Sync + fmt::Debug {
         chapter: &'port ChapterId,
         ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<Manifest>, ContentError>>;
+
+    /// The saved title of a book; `None` when this device has none. It reads the store and
+    /// asks the server nothing.
+    fn book_title(&self, _book: &BookId) -> Option<String> {
+        None
+    }
 }
 
 /// How the download of a page shares the client with the others.

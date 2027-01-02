@@ -112,11 +112,11 @@ class BookDetailsScreenTest {
     fun `the button opens the reader at the chapter and page of the core`() {
         val fixture = show(loaded(details(primary = BookDetailsPrimary.Start(chapterId(1)))))
         rule.onNodeWithText(text(R.string.book_details_books_start_reading)).performClick()
-        assertEquals(listOf<Destination>(Destination.Reader(chapterId(1), 0u)), fixture.navigator.opened)
+        assertEquals(listOf<Destination>(Destination.Reader(chapterId(1), null)), fixture.navigator.opened)
 
         fixture.state = loaded(details(primary = BookDetailsPrimary.Continue(chapterId(2), 11u)))
         rule.onNodeWithText(text(R.string.book_details_books_continue_reading)).performClick()
-        assertEquals(Destination.Reader(chapterId(2), 11u), fixture.navigator.opened.last())
+        assertEquals(Destination.Reader(chapterId(2), null), fixture.navigator.opened.last())
 
         fixture.state = loaded(details(primary = BookDetailsPrimary.Finished))
         rule.onNodeWithText(text(R.string.book_details_books_continue_reading)).assertDoesNotExist()
@@ -146,7 +146,7 @@ class BookDetailsScreenTest {
         }
         row(3).performScrollTo().performClick()
 
-        assertEquals(listOf<Destination>(Destination.Reader(chapterId(3), 11u)), fixture.navigator.opened)
+        assertEquals(listOf<Destination>(Destination.Reader(chapterId(3), null)), fixture.navigator.opened)
     }
 
     @Test

@@ -116,6 +116,7 @@ impl Session {
     ) -> Result<Self, Unopened> {
         let opened = (Source::Downloaded, opening);
         let loaded = loaded_of(&ports.texts, &found.manifest, opened).await?;
+        let loaded = titled(&ports, loaded).await;
         let links = Links::of(&found.manifest);
         Ok(Self::new(
             ports,
@@ -327,6 +328,7 @@ async fn online(ports: Ports, chapter: &ChapterId, opening: StartAt) -> Result<S
     let fetched = usable(&ports, chapter).await.map_err(failed)?;
     openable(&fetched.value)?;
     let loaded = loaded_of(&ports.texts, &fetched.value, (Source::Online, opening)).await?;
+    let loaded = titled(&ports, loaded).await;
     let links = Links::of(&fetched.value);
     let plan = Plan::Online(urls_of(&fetched.value.content));
     Ok(Session::new(ports, (loaded, links), plan))
@@ -357,6 +359,14 @@ async fn loaded_of(
         tokio::task::spawn_blocking(move || Loaded::of(&manifest, (source, &opening), &*texts))
             .await;
     parsed.map_err(|_| Unopened::Failed(ErrorCode::Transient))
+}
+
+/// `loaded` with the saved title of its book, read off the async threads.
+async fn titled(ports: &Ports, mut loaded: Loaded) -> Loaded {
+    let (manifests, book) = (Arc::clone(&ports.manifests), loaded.book_id.clone());
+    let found = tokio::task::spawn_blocking(move || manifests.book_title(&book)).await;
+    loaded.names.book_title = found.ok().flatten();
+    loaded
 }
 
 /// Whether the server has finished the chapter.

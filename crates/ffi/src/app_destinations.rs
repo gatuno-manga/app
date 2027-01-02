@@ -87,8 +87,8 @@ pub enum Destination {
     Reader {
         /// The chapter.
         chapter_id: ChapterId,
-        /// The page to start on; 0 when none is given.
-        page: u32,
+        /// The page to start on. With none the chapter opens where it was left (`READ-R1`).
+        page: Option<u32>,
     },
     /// The sign-in screen.
     SignIn {
@@ -267,11 +267,11 @@ mod tests {
             },
             Destination::Reader {
                 chapter_id: chapter_id.clone(),
-                page: 0,
+                page: None,
             },
             Destination::Reader {
                 chapter_id,
-                page: u32::MAX,
+                page: Some(u32::MAX),
             },
         ]
     }

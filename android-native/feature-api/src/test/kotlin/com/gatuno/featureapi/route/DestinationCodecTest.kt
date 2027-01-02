@@ -37,6 +37,7 @@ class DestinationCodecTest {
             Destination.Browse(LaunchIntent(LaunchFocus.SEARCH, BrowseSort.PUBLISHED_OLDEST)) to
                 BrowseRoute(LaunchFocusRoute.SEARCH, BrowseSortRoute.PUBLISHED_OLDEST),
             Destination.BookDetails(BookId(ID)) to BookDetailsRoute(ID),
+            Destination.Reader(ChapterId(ID), null) to ReaderRoute(ID),
             Destination.Reader(ChapterId(ID), 0u) to ReaderRoute(ID, 0),
             Destination.Reader(ChapterId(ID), UInt.MAX_VALUE) to ReaderRoute(ID, UInt.MAX_VALUE.toLong()),
             Destination.SettingsHub to SettingsHubRoute,

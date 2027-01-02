@@ -102,8 +102,11 @@ private fun BookDetailsBookType.kind(): BookKind =
         BookDetailsBookType.OTHER -> BookKind.Other
     }
 
-/** What a tap on a ready chapter opens: its saved page (`BOOK-C15`). */
-internal fun BookDetailsChapter.reader(): Destination = Destination.Reader(chapterId, openAt)
+/**
+ * What a tap on a ready chapter opens. With no page the reader opens at the saved one, and a finished
+ * chapter at the top, by the number of pages it has now (`BOOK-C15`, `READ-R1`).
+ */
+internal fun BookDetailsChapter.reader(): Destination = Destination.Reader(chapterId, null)
 
 /** What the list of chapters shows. */
 internal sealed interface ChaptersBody {
