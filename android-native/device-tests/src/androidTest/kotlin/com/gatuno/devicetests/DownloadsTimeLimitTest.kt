@@ -12,6 +12,10 @@ import org.junit.runner.RunWith
  * The time limit the system gives a `dataSync` service from API 35 (#762), six hours a day,
  * shortened here to seconds. The system calls `onTimeout` itself, and ends an app whose service
  * is still up a few seconds later.
+ *
+ * The values are set as local overrides, which a sync of the device's flags does not write over. Google
+ * Play services syncs them at times of its own, and one during the test put the limit of six hours
+ * back under a service whose six seconds were running: it was never stopped (#1017).
  */
 @RunWith(AndroidJUnit4::class)
 class DownloadsTimeLimitTest {
@@ -21,8 +25,11 @@ class DownloadsTimeLimitTest {
 
     @Before
     fun shortenTheLimit() {
-        app.shell("device_config put $LIMIT $LIMIT_MILLIS")
-        app.shell("device_config put $GRACE $GRACE_MILLIS")
+        // An override tells nobody of itself: the system reads it at the next change of the value.
+        for ((name, millis) in listOf(LIMIT to LIMIT_MILLIS, GRACE to GRACE_MILLIS)) {
+            app.shell("device_config override $name $millis")
+            app.shell("device_config put $name $millis")
+        }
         // The system takes the values over on a thread of its own, and a service that starts before
         // that keeps the limit of six hours (#852).
         device.await(true) {
@@ -35,8 +42,13 @@ class DownloadsTimeLimitTest {
 
     @After
     fun restoreTheLimit() {
-        app.shell("device_config delete $LIMIT")
-        app.shell("device_config delete $GRACE")
+        // The delete is what has the system go back to its own value, and one of a value a sync took
+        // away tells it of nothing: so there is a value to delete.
+        for (name in listOf(LIMIT, GRACE)) {
+            app.shell("device_config clear_override $name")
+            app.shell("device_config put $name $LIMIT_MILLIS")
+            app.shell("device_config delete $name")
+        }
     }
 
     @Test

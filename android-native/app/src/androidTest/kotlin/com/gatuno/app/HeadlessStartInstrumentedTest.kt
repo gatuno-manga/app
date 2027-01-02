@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.view.ViewGroup
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.compose.ui.node.RootForTest
@@ -11,9 +12,11 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.core.view.children
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.work.ListenableWorker
 import androidx.work.ListenableWorker.Result
 import androidx.work.WorkerFactory
@@ -41,6 +44,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
@@ -80,10 +84,16 @@ internal class AskingWorker(
  * process, so a second test that did either could run first and build `Core` from an Activity.
  *
  * It uses no Compose test rule. The rule drives composition from the test's own clock, so the
- * Activity's start would wait for the test while `ActivityScenario.launch` waits for the
- * Activity's first frame, which the splash gate holds until the start has answered: neither
- * moves. Without the rule the Activity runs as it does on a device, and the screen is read
- * from its semantics. Every wait here is bounded and says what it waited for.
+ * Activity's start would wait for the test while the test waits for the Activity's first
+ * frame, which the splash gate holds until the start has answered: neither moves. Without the
+ * rule the Activity runs as it does on a device, and the screen is read from its semantics.
+ * Every wait here is bounded and says what it waited for.
+ *
+ * It uses no `ActivityScenario` either, which waits for the main thread to be idle before and
+ * after each thing it does (#1017). The indicator of the cover's button turns for as long as
+ * the prompt is open, and on a busy machine each of its frames is due before the last one is
+ * done: the main thread is never idle, and such a wait does not end. [onMain] only needs its
+ * turn on that thread.
  */
 @RunWith(AndroidJUnit4::class)
 class HeadlessStartInstrumentedTest {
@@ -120,7 +130,7 @@ class HeadlessStartInstrumentedTest {
         } catch (_: TimeoutException) {
             throw AssertionError(
                 "Gave up after $WAIT_SECONDS s waiting for $waitingFor. " +
-                    "Windows on screen, front first: ${windowsOnScreen()}",
+                    "Windows on screen, front first: ${prompt.windowsOnScreen()}",
             )
         } finally {
             executor.shutdownNow()
@@ -150,22 +160,52 @@ class HeadlessStartInstrumentedTest {
             .orEmpty()
             .map { it.text } + node.children.flatMap(::textsUnder)
 
-    /** Every window on screen, the front one first, for the message of a wait that gave up. */
-    private fun windowsOnScreen(): String =
-        instrumentation.uiAutomation.windows
-            .joinToString { window ->
-                val owner = window.root?.packageName ?: "no readable content"
-                "'${window.title}' ($owner${if (window.isActive) ", active" else ""})"
-            }.ifEmpty { "none" }
+    /** What [block] returns on the main thread. It does not wait for that thread to be idle. */
+    private fun <T> onMain(block: () -> T): T {
+        var value: kotlin.Result<T>? = null
+        instrumentation.runOnMainSync { value = runCatching(block) }
+        return requireNotNull(value).getOrThrow()
+    }
+
+    /**
+     * Starts the Activity as a tap on the icon of the app does, in a new task, and returns it once
+     * it is resumed.
+     */
+    private fun startTheActivity(): Activity {
+        val resumed = CompletableFuture<Activity>()
+        val monitor = ActivityLifecycleMonitorRegistry.getInstance()
+        val callback =
+            ActivityLifecycleCallback { activity, stage ->
+                if (activity is MainActivity && stage == Stage.RESUMED) resumed.complete(activity)
+            }
+        onMain { monitor.addLifecycleCallback(callback) }
+        try {
+            context.startActivity(
+                Intent
+                    .makeRestartActivityTask(ComponentName(context, MainActivity::class.java))
+                    .addCategory(Intent.CATEGORY_LAUNCHER),
+            )
+            return bounded("the Activity to be resumed") { resumed.get() }
+        } finally {
+            onMain { monitor.removeLifecycleCallback(callback) }
+        }
+    }
+
+    /** Finishes [activity] and waits until it is destroyed. */
+    private fun close(activity: Activity) {
+        onMain { activity.finishAndRemoveTask() }
+        bounded("the Activity to be destroyed") {
+            while (!onMain { activity.isDestroyed }) Thread.sleep(POLL_MS)
+        }
+    }
 
     /** The texts of the Activity once it shows any and [gone] is not among them, polled up to the bound. */
-    private fun ActivityScenario<MainActivity>.textsWithout(gone: String): List<String> =
+    private fun Activity.textsWithout(gone: String): List<String> =
         bounded("the Activity to show a text, and '$gone' no more") {
-            var texts = emptyList<String>()
-            onActivity { texts = textsOf(it) }
+            var texts = onMain { textsOf(this) }
             while (texts.isEmpty() || gone in texts) {
                 Thread.sleep(POLL_MS)
-                onActivity { texts = textsOf(it) }
+                texts = onMain { textsOf(this) }
             }
             texts
         }
@@ -192,78 +232,68 @@ class HeadlessStartInstrumentedTest {
 
         prompt.withScreenLock {
             fromWorker.preferences().probeTurnLockOn()
-            // The launch returns once the first frame is drawn, which the splash gate allows only
-            // after the accessor answered the Activity.
-            bounded("the Activity to draw its first frame (the splash gate never opened)") {
-                ActivityScenario.launch(MainActivity::class.java)
-            }.use { scenario ->
-                theActivityHasTheCoreOfTheWorker(scenario, fromWorker)
-                theCoverIsAllThatShows(scenario)
+            val activity = startTheActivity()
+            try {
+                theActivityHasTheCoreOfTheWorker(activity, fromWorker)
+                // The cover is drawn only once the splash gate opened, so after the accessor answered.
+                theCoverIsAllThatShows(activity)
                 anUnlockRequestShowsThePrompt(fromWorker)
-                theAppIsShown(scenario)
-                assertTrue("the window is open while the lock is on", scenario.isSecure())
-                aReturnLocksTheAppAgain(scenario, fromWorker)
-                aDeviceWithNoScreenLockOffersTheReset(scenario, fromWorker)
+                theAppIsShown(activity)
+                assertTrue("the window is open while the lock is on", activity.isSecure())
+                aReturnLocksTheAppAgain(activity, fromWorker)
+                aDeviceWithNoScreenLockOffersTheReset(activity, fromWorker)
+            } finally {
+                close(activity)
             }
         }
-        assertNull(ResumedActivityHolder.current())
+        assertNull(onMain { ResumedActivityHolder.current() })
         awaitBackground(fromWorker.device())
     }
 
     private fun theActivityHasTheCoreOfTheWorker(
-        scenario: ActivityScenario<MainActivity>,
+        activity: Activity,
         fromWorker: Core,
     ) {
-        var activity: Activity? = null
-        var held: Activity? = null
-        scenario.onActivity {
-            activity = it
-            held = ResumedActivityHolder.current()
-        }
-        assertSame(activity, held)
+        assertSame(activity, onMain { ResumedActivityHolder.current() })
         assertEquals("the Activity is started", AppState.FOREGROUND, fromWorker.device().probeLifecycle().state)
 
-        val fromActivity = bounded("the accessor to answer") { runBlocking { awaitCore(requireNotNull(activity)) } }
+        val fromActivity = bounded("the accessor to answer") { runBlocking { awaitCore(activity) } }
         assertSame(fromWorker, (fromActivity as CoreInit.Ready).core)
     }
 
     /** The lock cover (#431): its texts and none of the app, in a window that is secure. */
-    private fun theCoverIsAllThatShows(scenario: ActivityScenario<MainActivity>) {
+    private fun theCoverIsAllThatShows(activity: Activity) {
         val cover = CoverTexts(context)
-        val texts = scenario.textsWith(cover.title)
+        val texts = activity.textsWith(cover.title)
         assertEquals("something shows beside the cover", emptyList<String>(), texts - cover.all)
-        assertTrue("the window is not secure under the cover", scenario.isSecure())
+        assertTrue("the window is not secure under the cover", activity.isSecure())
     }
 
-    private fun ActivityScenario<MainActivity>.isSecure(): Boolean {
-        var flags = 0
-        onActivity { flags = it.window.attributes.flags }
-        return flags and FLAG_SECURE != 0
-    }
+    private fun Activity.isSecure(): Boolean = onMain { window.attributes.flags } and FLAG_SECURE != 0
 
     /** The texts of the Activity once [wanted] is among them, polled up to the bound. */
-    private fun ActivityScenario<MainActivity>.textsWith(wanted: String): List<String> =
+    private fun Activity.textsWith(wanted: String): List<String> =
         bounded("the text '$wanted'") {
             var texts = emptyList<String>()
             while (wanted !in texts) {
                 Thread.sleep(POLL_MS)
-                onActivity { texts = textsOf(it) }
+                texts = onMain { textsOf(this) }
             }
             texts
         }
 
     /** The lock of the probe has no grace period: leaving and coming back locks, and asks once. */
     private fun aReturnLocksTheAppAgain(
-        scenario: ActivityScenario<MainActivity>,
+        activity: Activity,
         core: Core,
     ) {
         prompt.goHome()
         awaitBackground(core.device())
         prompt.bringToFront(ComponentName(context, MainActivity::class.java))
         awaitPrompt()
-        theCoverIsAllThatShows(scenario)
+        theCoverIsAllThatShows(activity)
         closePrompt()
-        scenario.textsWith(CoverTexts(context).cancelled)
+        activity.textsWith(CoverTexts(context).cancelled)
         // Neither the lock state nor the cover asks again by itself.
         Thread.sleep(QUIET_MS)
         assertFalse("a prompt the user closed came back", prompt.isShown())
@@ -271,22 +301,22 @@ class HeadlessStartInstrumentedTest {
 
     /** With the screen lock gone the prompt cannot run: the cover offers the reset, which ends the lock. */
     private fun aDeviceWithNoScreenLockOffersTheReset(
-        scenario: ActivityScenario<MainActivity>,
+        activity: Activity,
         core: Core,
     ) {
         val cover = CoverTexts(context)
-        assertFalse("the reset is offered while the prompt can run", cover.reset in scenario.textsWith(cover.title))
+        assertFalse("the reset is offered while the prompt can run", cover.reset in activity.textsWith(cover.title))
         prompt.removeScreenLock()
         val refused = bounded("the request to end with no prompt") { runBlocking { unlocking(core).await() } }
         assertTrue("no screen lock ended as $refused", refused.exceptionOrNull() is UnlockException.NoScreenLock)
         // The request was not the cover's, so the cover asks for the reason itself.
-        assertTrue("the reset is not offered", cover.reset in scenario.textsWith(cover.noScreenLock))
+        assertTrue("the reset is not offered", cover.reset in activity.textsWith(cover.noScreenLock))
 
         prompt.tap(cover.reset)
         prompt.tap(cover.confirm)
 
-        bounded("the window to be open again") { while (scenario.isSecure()) Thread.sleep(POLL_MS) }
-        theAppIsShown(scenario)
+        bounded("the window to be open again") { while (activity.isSecure()) Thread.sleep(POLL_MS) }
+        theAppIsShown(activity)
     }
 
     /** The texts of the lock cover, as the app shows them. */
@@ -342,20 +372,15 @@ class HeadlessStartInstrumentedTest {
         bounded("the authentication sheet of the system") { while (!prompt.isShown()) Thread.sleep(POLL_MS) }
 
     /** The Activity went on to the app: the cover is gone, and it is not on the init-error screen. */
-    private fun theAppIsShown(scenario: ActivityScenario<MainActivity>) {
-        val texts = scenario.textsWithout(CoverTexts(context).title)
+    private fun theAppIsShown(activity: Activity) {
+        val texts = activity.textsWithout(CoverTexts(context).title)
         assertFalse(
             "the init-error screen is shown: $texts",
             context.getString(R.string.app_init_error_title) in texts,
         )
     }
 
-    /**
-     * Waits, up to the bound, for the lifecycle value to be "background". The scenario is
-     * closed, so the Activity has stopped. The value can still say "foreground" for a moment:
-     * to close, the scenario starts an empty Activity of its own in this process, which counts
-     * as any started Activity does, and finishes it without waiting.
-     */
+    /** Waits, up to the bound, for the lifecycle value to be "background", which follows the stop of the Activity. */
     private fun awaitBackground(device: Device) =
         bounded("the lifecycle value to be background after the Activity stopped") {
             while (device.probeLifecycle().state != AppState.BACKGROUND) Thread.sleep(POLL_MS)
