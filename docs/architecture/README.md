@@ -2249,6 +2249,15 @@ above (#378).
   (their number, every stated size, the format of a document), else it describes
   the files alone (pages with no metadata). A text chapter has no file, so one
   whose text was replaced by pages before that open is damaged.
+- A resumed or retried download never mixes two versions (#951). It asks for the
+  manifest again, and a finished file keeps its length only when the new plan
+  has the same path of the address under its name, which says its place in the
+  chapter, and states no other size. The path (no host, query or fragment) is
+  read from the addresses the record kept with the plan before; with none kept,
+  the file is fetched again. The length goes before the new addresses are
+  written, so a stop in between leaves no old file under a new address. Files
+  the new plan does not name are removed. A finished chapter is not checked,
+  and a file replaced under the same address is not noticed (#161).
 - A document chapter (PDF or EPUB) gives its file the way a page does, with its
   own port (#753): `ReaderScreen.document_file` answers the downloaded
   `document.<fmt>`, else a copy fetched through the one HTTP client into a
