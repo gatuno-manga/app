@@ -112,9 +112,12 @@ pub struct Book {
     pub title: String,
     /// The description.
     pub description: Option<String>,
-    /// The URL of the cover.
+    /// The URL of the one cover file of the book, at most [`COVER_WIDTH`] wide when the server
+    /// has such a rendition. `None` when the book has no cover.
+    ///
+    /// [`COVER_WIDTH`]: crate::domain::COVER_WIDTH
     pub cover: Option<String>,
-    /// What the server says about the cover.
+    /// What the server says about that file.
     pub cover_metadata: Option<CoverMetadata>,
     /// The kind of book.
     pub book_type: Option<BookType>,
