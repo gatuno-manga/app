@@ -266,7 +266,13 @@ Notes on the table:
   10 s is not made: the request fails at once and the failure carries the wait,
   for a caller that can hold (`downloads`, #945). Sign-in, sign-up, MFA and the
   token refresh keep their own rule, and a GraphQL mutation and a streamed body
-  are not repeated.
+  (`send_stream`) are not repeated. Requests refused together come back 350 ms
+  apart, in 10 places, which adds 3.15 s to a wait at most. A wait that would
+  end after the deadline of the request is not made either. Behind a redirect
+  only the refused hop is sent again. A 429 changes nothing in the
+  reachability, also as the answer to a probe. The numbers are
+  `THROTTLE_BACKOFF`, `MAX_THROTTLE_WAIT`, `THROTTLE_GAP` and
+  `THROTTLE_PLACES` in `constants.rs`.
 - **`http`** tells "no access" apart (#946): a 403 is an `ErrorCode` of its own
   and not "validation". The api lets a guest use the book and chapter routes,
   so an expired token is answered there as a guest's, with a 403 and not a 401.
