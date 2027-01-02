@@ -33,6 +33,8 @@ use crate::domain::{Book, BookFace, BookPage, CacheError, ListQuery};
 ///
 /// Version 9 keeps which request said it (#487).
 ///
+/// Version 10 keeps the original language of a book (#1040).
+///
 /// A book keeps `relations_known` as 0 until a response
 /// carried its authors, tags and sensitive content; `last_accessed_at` is what the eviction of
 /// #547 reads.
@@ -98,6 +100,10 @@ pub const MIGRATIONS: &[Migration] = &[
     super::scan_groups::MIGRATION,
     super::standing::MIGRATION,
     super::standing::ASKED_MIGRATION,
+    Migration {
+        version: 10,
+        sql: "ALTER TABLE content_books ADD COLUMN original_language TEXT;",
+    },
 ];
 
 /// A request for books that is about to be sent.
@@ -265,6 +271,7 @@ mod tests {
             cover_metadata: None,
             book_type: None,
             publication: None,
+            original_language: None,
             total_chapters: None,
             created_at: None,
             updated_at: None,

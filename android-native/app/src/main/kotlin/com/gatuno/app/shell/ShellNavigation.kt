@@ -129,7 +129,8 @@ private fun TabsScreen(
 ) {
     // A page that says nothing is saved takes the banner off: there is no saved data on screen.
     val claims = remember { OfflineBannerClaims() }
-    val banner = if (offline && !claims.silenced) BannerVisibility.Visible else BannerVisibility.Hidden
+    val visibility = if (offline && !claims.silenced) BannerVisibility.Visible else BannerVisibility.Hidden
+    val banner = ShellBanner(visibility, claims.message)
     val tabs = AppNavState(deps.table.tabs().map { tabOf(it) }, shell.stacks.selected.intValue)
     val area =
         remember(shell, graphs, claims) {
@@ -282,8 +283,12 @@ private fun signalOf(
 @Composable
 private fun ErrorDestination(shell: ShellController) {
     ShellErrorScreen(
-        title = stringResource(R.string.app_shell_error_title),
-        message = stringResource(R.string.app_shell_error_message),
+        words =
+            ShellErrorWords(
+                title = stringResource(R.string.app_shell_error_heading),
+                message = stringResource(R.string.app_shell_error_message),
+                barTitle = stringResource(R.string.app_shell_error_title),
+            ),
         onBack = shell::back,
         onHome = { shell.open(Destination.Home) },
     )

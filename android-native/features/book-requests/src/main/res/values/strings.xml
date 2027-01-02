@@ -38,4 +38,5 @@
     <string name="book_requests_form_refused">The server did not accept the request. Check the fields.</string>
     <string name="book_requests_form_forbidden">Your account cannot request books.</string>
     <string name="book_requests_form_unconfirmed">The server did not confirm the request, which may have been sent. Check your requests before you send it again.</string>
+    <string name="book_requests_offline_banner">Offline: showing saved requests</string>
 </resources>

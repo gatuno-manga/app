@@ -2,6 +2,7 @@ package com.gatuno.features.bookrequests
 
 import android.app.Application
 import android.content.Intent
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -32,7 +33,11 @@ import com.gatuno.core.ffi.BookRequestSource
 import com.gatuno.core.ffi.BookRequestStatus
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ErrorCode
+import com.gatuno.designsystem.components.molecules.LocalOfflineBannerClaims
+import com.gatuno.designsystem.components.molecules.OfflineBannerClaims
+import com.gatuno.featureapi.route.RequestsListRoute
 import com.gatuno.testing.fakes.LoadingBookRequests
+import com.gatuno.testing.stringRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -206,6 +211,24 @@ class RequestsListScreenTest {
             become(listOfRequests(load = BookRequestLoad.Failed(failure)))
             rule.onNodeWithText(text(sentence)).assertIsDisplayed()
         }
+    }
+
+    @Test
+    fun `offline, the strip says that the saved requests show`() {
+        val claims = OfflineBannerClaims()
+        val fixture = RequestsFixture()
+        rule.setContent {
+            CompositionLocalProvider(LocalOfflineBannerClaims provides claims) { fixture.Content(RequestsListRoute) }
+        }
+        rule.waitForIdle()
+
+        assertEquals("Offline: showing saved requests", claims.message?.let(::stringRes))
+    }
+
+    @Test
+    @Config(qualifiers = "pt")
+    fun `the words of the strip are the frame's in Portuguese`() {
+        assertEquals("Offline: mostrando pedidos salvos", stringRes(R.string.book_requests_offline_banner))
     }
 
     @Test

@@ -21,6 +21,7 @@ import com.gatuno.core.ffi.BookRequestLoad
 import com.gatuno.core.ffi.Destination
 import com.gatuno.designsystem.components.ActionIcons
 import com.gatuno.designsystem.components.atoms.AppIconButton
+import com.gatuno.designsystem.components.molecules.OfflineBannerMessage
 import com.gatuno.designsystem.components.organisms.PullToRefresh
 import com.gatuno.designsystem.components.organisms.RefreshPhase
 import com.gatuno.featureapi.ScreenContext
@@ -67,6 +68,7 @@ internal fun RequestsListScreen(
     val list = rememberLazyListState()
     val notices = remember { SnackbarHostState() }
     SayWhenSent(sent, list, notices)
+    OfflineBannerMessage(R.string.book_requests_offline_banner)
     RequestsListPage(ListContent(state, list, notices), actions, context.navigator::back)
 }
 

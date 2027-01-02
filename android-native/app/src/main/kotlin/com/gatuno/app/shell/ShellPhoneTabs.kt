@@ -26,13 +26,13 @@ import com.gatuno.featureapi.window.activity
 @Composable
 internal fun PhoneTabs(
     tabs: AppNavState,
-    banner: BannerVisibility,
+    banner: ShellBanner,
     onSelect: (Int) -> Unit,
     area: @Composable () -> Unit,
 ) {
     val window = LocalContext.current.activity()?.window
     val bar = window == null || !NavigationBarClaims.hidden(window)
-    val underBanner = !bar && banner == BannerVisibility.Visible
+    val underBanner = !bar && banner.visibility == BannerVisibility.Visible
     val gestures = WindowInsets.navigationBars.only(WindowInsetsSides.Bottom)
     Column(Modifier.fillMaxSize()) {
         Box(
@@ -40,7 +40,17 @@ internal fun PhoneTabs(
                 if (underBanner) Modifier.consumeWindowInsets(gestures) else Modifier,
             ),
         ) { area() }
-        OfflineBanner(banner, if (underBanner) Modifier.windowInsetsPadding(gestures) else Modifier)
+        OfflineBanner(
+            banner.visibility,
+            if (underBanner) Modifier.windowInsetsPadding(gestures) else Modifier,
+            banner.message,
+        )
         if (bar) AppBottomNavigationBar(tabs, onSelect)
     }
 }
+
+/** The offline strip of the tabs: whether it shows, and the words of the page, if it has its own. */
+internal data class ShellBanner(
+    val visibility: BannerVisibility,
+    val message: Int?,
+)

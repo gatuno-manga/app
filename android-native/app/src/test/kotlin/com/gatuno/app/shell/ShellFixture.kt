@@ -64,6 +64,7 @@ import com.gatuno.designsystem.book.CoverTransitions
 import com.gatuno.designsystem.book.LocalCoverTransitions
 import com.gatuno.designsystem.book.cardCover
 import com.gatuno.designsystem.book.detailsCover
+import com.gatuno.designsystem.components.molecules.OfflineBannerMessage
 import com.gatuno.designsystem.components.molecules.OfflineEmptyView
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.HeroColors
@@ -273,6 +274,9 @@ internal class StandIns : FeatureEntry {
     /** The screens that say nothing is saved, in place of what they draw. */
     val nothingSaved = mutableStateListOf<String>()
 
+    /** The screens that give the offline banner words of their own, and those words. */
+    val bannerWords = mutableStateMapOf<String, Int>()
+
     /** The screens with a picture behind the status bar, as the page of a book has. */
     val pictures = mutableStateListOf<String>()
 
@@ -294,6 +298,7 @@ internal class StandIns : FeatureEntry {
             barBackgrounds[nameOf(destination)]?.let { SystemBarBackground(it) }
             if (nameOf(destination) in pictures) StatusBarBackground(HeroColors.scrim)
             SharedCover(destination)
+            bannerWords[nameOf(destination)]?.let { OfflineBannerMessage(it) }
             if (nameOf(destination) in nothingSaved) {
                 OfflineEmptyView(onRetry = {})
             } else {

@@ -21,6 +21,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.ReaderChapter
 import com.gatuno.core.ffi.ReaderNotReady
 import com.gatuno.core.ffi.ReaderState
@@ -28,6 +29,7 @@ import com.gatuno.core.ffi.ReaderTheme
 import com.gatuno.designsystem.components.atoms.LoadingIndicator
 import com.gatuno.designsystem.components.atoms.LoadingSize
 import com.gatuno.designsystem.components.molecules.ErrorView
+import com.gatuno.designsystem.components.molecules.FailureText
 import com.gatuno.designsystem.components.molecules.OfflineEmptyView
 import com.gatuno.designsystem.components.molecules.reading.ReadingTheme
 import com.gatuno.designsystem.components.molecules.reading.readingPalette
@@ -121,19 +123,23 @@ private fun ReaderStateContent(
     when (state) {
         is ReaderState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { LoadingIndicator(LoadingSize.Large) }
         is ReaderState.Loaded -> ReaderContent(state.chapter, actions, slots)
-        is ReaderState.NotReady -> ReaderError(stringResource(state.reason.messageRes()), actions)
-        is ReaderState.Failed -> ReaderError(errorMessage(state.code), actions)
+        is ReaderState.NotReady -> ReaderError(FailureText(stringResource(state.reason.messageRes())), actions)
+        is ReaderState.Failed -> {
+            // Why, where the code says more than that something went wrong.
+            val why = state.code.takeUnless { it is ErrorCode.Transient }?.let { errorMessage(it) }
+            ReaderError(FailureText(stringResource(R.string.reader_load_failed), why), actions)
+        }
         is ReaderState.Offline -> ReaderOffline(state.stillOffline, actions)
     }
 }
 
 @Composable
 private fun ReaderError(
-    message: String,
+    text: FailureText,
     actions: ReaderActions,
 ) {
     ErrorView(
-        message = message,
+        text = text,
         onRetry = actions.onRetry,
         modifier = Modifier.clearOfSystemBars(),
         onBack = actions.onBack,

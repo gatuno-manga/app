@@ -143,7 +143,7 @@ fun AppTextField(
     )
 }
 
-private fun TextFieldOptions.supportingText(): (@Composable () -> Unit)? =
+internal fun TextFieldOptions.supportingText(): (@Composable () -> Unit)? =
     when {
         errorText != null -> ({ ErrorText(errorText) })
         helpText != null -> ({ Text(helpText) })
@@ -177,14 +177,14 @@ private fun ErrorText(text: String) {
  */
 internal fun fieldErrorInk(scheme: ColorScheme): Color = scheme.onBackground
 
-private fun TextFieldOptions.keyboardOptions(): KeyboardOptions =
+internal fun TextFieldOptions.keyboardOptions(): KeyboardOptions =
     KeyboardOptions(
         keyboardType =
             if (mode.isPassword) KeyboardType.Password else keyboardType,
         imeAction = imeAction,
     )
 
-private fun Modifier.fieldSemantics(options: TextFieldOptions): Modifier =
+internal fun Modifier.fieldSemantics(options: TextFieldOptions): Modifier =
     semantics {
         options.autofillType?.let { contentType = it }
         options.errorText?.let { error(it) }
@@ -208,7 +208,7 @@ private fun PasswordToggle(
 }
 
 @Composable
-private fun fieldColors(): TextFieldColors {
+internal fun fieldColors(): TextFieldColors {
     val container = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = CONTAINER_ALPHA)
     return OutlinedTextFieldDefaults.colors(
         focusedContainerColor = container,

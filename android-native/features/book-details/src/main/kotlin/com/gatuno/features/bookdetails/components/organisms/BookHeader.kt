@@ -1,10 +1,12 @@
 package com.gatuno.features.bookdetails.components.organisms
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -41,6 +43,7 @@ import com.gatuno.features.bookdetails.BookTexts
 import com.gatuno.features.bookdetails.R
 import com.gatuno.features.bookdetails.ReadAction
 import com.gatuno.features.bookdetails.components.atoms.BookTag
+import com.gatuno.features.bookdetails.components.atoms.OriginFlag
 import com.gatuno.features.bookdetails.components.molecules.QUIET_ALPHA
 import com.gatuno.features.bookdetails.components.molecules.ReadButton
 import com.gatuno.features.bookdetails.components.molecules.ReadCountBar
@@ -48,6 +51,7 @@ import com.gatuno.designsystem.R as DesignR
 
 private val WideCover = ImageStyle.sized(DpSize(160.dp, 240.dp), ImageCorners.Large)
 private val WideButton = 320.dp
+private val FlagInset = 10.dp
 private val Skeleton = DpSize(WideButton, 48.dp)
 private val TextSkeletons = listOf(DpSize(220.dp, 32.dp), DpSize(160.dp, 20.dp), DpSize(200.dp, 20.dp))
 
@@ -110,7 +114,12 @@ private fun Cover(
     if (header.cover == null && header.texts == null) {
         SkeletonBlock(style.size.width, style.size.height, place.clip(RoundedCornerShape(GatunoRadius.lg)))
     } else {
-        BookCover(header.cover, style, place)
+        Box {
+            BookCover(header.cover, style, place)
+            header.texts?.originalLanguage?.let { code ->
+                OriginFlag(code, Modifier.align(Alignment.BottomStart).padding(FlagInset))
+            }
+        }
     }
 }
 

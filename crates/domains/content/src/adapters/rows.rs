@@ -14,10 +14,10 @@ use crate::domain::{
 };
 
 const UPSERT: &str = "INSERT INTO content_books (owner, id, title, description, cover, cover_metadata, \
-     type, publication, total_chapters, created_at, updated_at, cached_at, last_accessed_at, \
+     type, publication, original_language, total_chapters, created_at, updated_at, cached_at, last_accessed_at, \
      title_folded) \
      VALUES (:owner, :id, :title, :description, :cover, :cover_metadata, :type, :publication, \
-     :total_chapters, :created_at, :updated_at, unixepoch(), unixepoch(), :title_folded) \
+     :original_language, :total_chapters, :created_at, :updated_at, unixepoch(), unixepoch(), :title_folded) \
      ON CONFLICT (owner, id) DO UPDATE SET title = excluded.title, description = excluded.description, \
      title_folded = excluded.title_folded, \
      cover = CASE WHEN :keep_cover AND excluded.cover IS NOT NULL AND content_books.cover <> '' \
@@ -25,7 +25,8 @@ const UPSERT: &str = "INSERT INTO content_books (owner, id, title, description, 
      cover_metadata = CASE WHEN :keep_cover AND excluded.cover IS NOT NULL \
          AND content_books.cover <> '' \
          THEN content_books.cover_metadata ELSE excluded.cover_metadata END, type = excluded.type, \
-     publication = excluded.publication, total_chapters = excluded.total_chapters, \
+     publication = excluded.publication, original_language = excluded.original_language, \
+     total_chapters = excluded.total_chapters, \
      created_at = excluded.created_at, updated_at = excluded.updated_at, \
      cached_at = excluded.cached_at, last_accessed_at = excluded.last_accessed_at";
 
@@ -54,7 +55,7 @@ fn face(row: &Row<'_>) -> rusqlite::Result<Option<BookFace>> {
 }
 
 const COLUMNS: &str = "id, title, description, cover, cover_metadata, type, publication, \
-     total_chapters, created_at, updated_at, relations_known, chapters_per_language, \
+     original_language, total_chapters, created_at, updated_at, relations_known, chapters_per_language, \
      reading_progress";
 
 /// Which request a book came from, which says what its cover is.
@@ -85,6 +86,7 @@ pub(super) fn write(
         ":keep_cover": answer == Answer::Details,
         ":type": book.book_type.map(BookType::name),
         ":publication": book.publication,
+        ":original_language": book.original_language,
         ":total_chapters": book.total_chapters,
         ":created_at": book.created_at.as_ref().map(Timestamp::as_str),
         ":updated_at": book.updated_at.as_ref().map(Timestamp::as_str),
@@ -198,17 +200,19 @@ fn read_row(row: &Row<'_>) -> rusqlite::Result<Option<(Book, bool)>> {
         cover_metadata: cover.as_deref().and_then(cover_of),
         book_type: kind.as_deref().map(BookType::from_name),
         publication: row.get("publication")?,
+        original_language: row.get("original_language")?,
         total_chapters: row.get("total_chapters")?,
-        created_at: row
-            .get::<_, Option<String>>("created_at")?
-            .map(Timestamp::new),
-        updated_at: row
-            .get::<_, Option<String>>("updated_at")?
-            .map(Timestamp::new),
+        created_at: stamp(row, "created_at")?,
+        updated_at: stamp(row, "updated_at")?,
         relations: None,
         list_progress: of_row(row)?,
     };
     Ok(Some((book, row.get::<_, i64>("relations_known")? != 0)))
+}
+
+fn stamp(row: &Row<'_>, column: &str) -> rusqlite::Result<Option<Timestamp>> {
+    let text: Option<String> = row.get(column)?;
+    Ok(text.map(Timestamp::new))
 }
 
 /// The address of the stored cover and what is known of the file. `None` when the book has none.
