@@ -1,5 +1,7 @@
 //! The rows of the cached chapters and manifests of one owner.
 
+use std::collections::HashSet;
+
 use gatuno_core::{BookId, ChapterId};
 use gatuno_store::rusqlite::{self, OptionalExtension, Row, named_params};
 
@@ -8,28 +10,30 @@ use super::owner::Shelf;
 use super::wire::{cover_of, cover_text};
 use crate::domain::{
     Chapter, ChapterContent, ChapterKind, ChapterPage, ChapterQuery, DocumentFormat, Manifest,
-    Neighbours, Order, PageImage, ScrapingStatus, TextFormat, Unfinished,
+    Neighbours, Order, PageImage, ScrapingStatus, ServerRead, TextFormat, Unfinished,
 };
 
 /// The columns of a chapter. `scraping_status` is the word of the server as it came, and
 /// `has_content` whether the stored manifest has something to open (`ChapterContent::has_some`):
 /// together they are the status of the chapter.
 const COLUMNS: &str = "id, book_id, title, chapter_index, language_code, content_type, \
-     scraping_status, neighbours_known, previous_id, next_id, \
+     scraping_status, neighbours_known, previous_id, next_id, server_read, \
      EXISTS (SELECT 1 FROM content_manifests AS held \
      WHERE held.owner = content_chapters.owner AND held.chapter_id = content_chapters.id \
      AND (held.text_content <> '' OR held.document_url <> '' OR EXISTS (\
      SELECT 1 FROM content_manifest_pages AS page \
      WHERE page.owner = held.owner AND page.chapter_id = held.chapter_id))) AS has_content";
 
-/// A list item keeps the neighbours a response of the chapter itself gave.
+/// A list item keeps the neighbours a response of the chapter itself gave, and the last known read
+/// mark when the list does not say it.
 const UPSERT_ITEM: &str = "INSERT INTO content_chapters (owner, id, book_id, title, chapter_index, \
-     language_code, content_type, scraping_status, cached_at, last_accessed_at) \
-     VALUES (:owner, :id, :book_id, :title, :index, :language, :type, :status, unixepoch(), \
-     unixepoch()) \
+     language_code, content_type, scraping_status, server_read, cached_at, last_accessed_at) \
+     VALUES (:owner, :id, :book_id, :title, :index, :language, :type, :status, :read, \
+     unixepoch(), unixepoch()) \
      ON CONFLICT (owner, id) DO UPDATE SET book_id = excluded.book_id, title = excluded.title, \
      chapter_index = excluded.chapter_index, language_code = excluded.language_code, \
      content_type = excluded.content_type, scraping_status = excluded.scraping_status, \
+     server_read = COALESCE(excluded.server_read, content_chapters.server_read), \
      cached_at = excluded.cached_at, last_accessed_at = excluded.last_accessed_at";
 
 const UPSERT_FULL: &str = "INSERT INTO content_chapters (owner, id, book_id, title, chapter_index, \
@@ -128,6 +132,7 @@ fn write_item(shelf: Shelf<'_>, chapter: &Chapter) -> rusqlite::Result<()> {
                 ":language": chapter.language_code,
                 ":type": chapter.kind.name(),
                 ":status": chapter.status.map(ScrapingStatus::name),
+                ":read": chapter.server_read.known(),
             },
         )
         .map(drop)
@@ -268,6 +273,7 @@ fn as_listed(row: &Row<'_>) -> rusqlite::Result<Option<Chapter>> {
         kind,
         status: status.as_deref().and_then(ScrapingStatus::from_name),
         neighbours,
+        server_read: ServerRead::of(row.get("server_read")?),
     }))
 }
 
@@ -281,6 +287,15 @@ pub(super) fn holds_content(shelf: Shelf<'_>, chapter: &ChapterId) -> rusqlite::
         })
         .optional()?;
     Ok(found.unwrap_or(false))
+}
+
+/// The ids of the chapters of a book the server last said are read.
+pub(super) fn marked_read(shelf: Shelf<'_>, book: &BookId) -> rusqlite::Result<HashSet<String>> {
+    let mut statement = shelf.connection.prepare_cached(
+        "SELECT id FROM content_chapters WHERE owner = ?1 AND book_id = ?2 AND server_read = 1",
+    )?;
+    let found = statement.query_map([shelf.owner, book.as_str()], |row| row.get(0))?;
+    found.collect()
 }
 
 /// The cached chapter, `None` when the owner never saw it on this device.
