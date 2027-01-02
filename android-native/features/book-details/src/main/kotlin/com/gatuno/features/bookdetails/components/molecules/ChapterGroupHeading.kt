@@ -66,7 +66,7 @@ internal fun ChapterGroupHeading(
                 .semantics(mergeDescendants = true) {
                     heading()
                     contentDescription = said.spoken
-                }.padding(horizontal = GatunoSpacing.sm),
+                }.padding(horizontal = GatunoSpacing.sm, vertical = GatunoSpacing.sm),
         horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
