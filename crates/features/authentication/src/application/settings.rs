@@ -87,9 +87,8 @@ impl MfaSettings {
         self.page.command(again);
     }
 
-    /// Starts a set-up from the status page: enables the second factor, or replaces the
-    /// authenticator and the backup codes when it is on. The api asks for no code or password,
-    /// and turns the second factor off until the new set-up is confirmed: the screen asks first.
+    /// Starts a set-up from the status page, to enable the second factor. While it is on this does
+    /// nothing: [`MfaSettings::reconfigure`] is for that.
     pub fn begin_setup(&self) {
         self.page.command(set_up);
     }
@@ -125,6 +124,16 @@ impl MfaSettings {
             .command(|visit, state| disable(visit, state, &typed));
     }
 
+    /// Replaces the authenticator and the backup codes: turns the second factor off with a TOTP or
+    /// backup code, then starts a set-up. It stays off until the new set-up is confirmed, also
+    /// when the set-up cannot start or the page is closed in between: the screen says so first.
+    /// An empty or malformed code is a field error and is not sent.
+    pub fn reconfigure(&self, typed: String) {
+        let typed = Zeroizing::new(typed);
+        self.page
+            .command(|visit, state| reconfigure(visit, state, &typed));
+    }
+
     /// Closes the object: ends the request that runs and wipes the secret and the codes. The
     /// server may still do what it was asked.
     pub fn close(&self) {
@@ -150,7 +159,7 @@ fn again(visit: Arc<dyn Visit>, state: MfaSettingsState) -> Plan<impl Job> {
 fn set_up(visit: Arc<dyn Visit>, state: MfaSettingsState) -> Plan<impl Job> {
     let busy = MfaSettingsState::at(state.phase).doing(MfaActivity::StartingSetup);
     match state.phase {
-        MfaPhase::Status(known) => Plan::Run(busy, jobs::begin(visit, known)),
+        MfaPhase::Status(TotpStatus::Disabled) => Plan::Run(busy, jobs::begin(visit)),
         _ => Plan::Ignore,
     }
 }
@@ -176,14 +185,31 @@ fn confirm(visit: Arc<dyn Visit>, state: MfaSettingsState, typed: &str) -> Plan<
 }
 
 fn disable(visit: Arc<dyn Visit>, state: MfaSettingsState, typed: &str) -> Plan<impl Job> {
-    let page = MfaSettingsState::at(state.phase);
-    let busy = page.doing(MfaActivity::Disabling);
+    let busy = MfaSettingsState::at(state.phase).doing(MfaActivity::Disabling);
+    while_on(state, typed, |asked| {
+        Plan::Run(busy, jobs::disable(visit, asked))
+    })
+}
+
+fn reconfigure(visit: Arc<dyn Visit>, state: MfaSettingsState, typed: &str) -> Plan<impl Job> {
+    let busy = MfaSettingsState::at(state.phase).doing(MfaActivity::StartingSetup);
+    while_on(state, typed, |asked| {
+        Plan::Run(busy, jobs::reconfigure(visit, asked))
+    })
+}
+
+/// What `run` plans with a code that turns the second factor off, while it is on.
+fn while_on<J>(
+    state: MfaSettingsState,
+    typed: &str,
+    run: impl FnOnce((TotpStatus, Sealed<Code>)) -> Plan<J>,
+) -> Plan<J> {
     let MfaPhase::Status(known @ TotpStatus::Enabled { .. }) = state.phase else {
         return Plan::Ignore;
     };
     match Code::check(typed).map(Sealed::new) {
-        Ok(code) => Plan::Run(busy, jobs::disable(visit, (known, code))),
-        Err(error) => Plan::Refuse(page.refused(error)),
+        Ok(code) => run((known, code)),
+        Err(error) => Plan::Refuse(MfaSettingsState::at(state.phase).refused(error)),
     }
 }
 

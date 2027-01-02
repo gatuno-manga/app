@@ -56,7 +56,11 @@ fun MfaSettingsScreen(
 
 /** What the keyboard of the one code field that shows sends. */
 private fun MfaQuestion?.submit(actions: MfaActions): () -> Unit =
-    if (this == MfaQuestion.Disable) actions.disable else actions.confirm
+    when (this) {
+        MfaQuestion.Reconfigure -> actions.reconfigure
+        MfaQuestion.Disable -> actions.disable
+        null -> actions.confirm
+    }
 
 /** With the backup codes there is no arrow, and their title is the one heading of the pane. */
 @Composable
@@ -99,7 +103,7 @@ private fun MfaQuestions(
     actions: MfaActions,
 ) {
     when (page.question) {
-        MfaQuestion.Reconfigure -> ReconfigureDialog(actions.setUp, actions.dismiss)
+        MfaQuestion.Reconfigure -> ReconfigureDialog(page, input, actions.dismiss)
         MfaQuestion.Disable -> DisableDialog(page, input, actions.dismiss)
         null -> Unit
     }

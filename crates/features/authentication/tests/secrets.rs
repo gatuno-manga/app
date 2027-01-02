@@ -68,7 +68,7 @@ fn built(api: &HttpMock, auth: &TestAuth) -> Authentication {
     })
 }
 
-fn answers() -> [(&'static str, &'static str, Value); 4] {
+fn answers() -> [(&'static str, &'static str, Value); 5] {
     let body = json!({"mfaRequired": true, "mfaType": "totp", "mfaToken": TOKEN});
     let link = format!("otpauth://totp/Gatuno:{EMAIL}?secret={TOTP}");
     [
@@ -87,6 +87,11 @@ fn answers() -> [(&'static str, &'static str, Value); 4] {
             "POST",
             endpoint::MFA_TOTP_VERIFY_SETUP,
             json!({"enabled": true, "backupCodes": [BACKUP]}),
+        ),
+        (
+            "POST",
+            endpoint::MFA_TOTP_DISABLE,
+            json!({"enabled": false}),
         ),
     ]
 }
@@ -166,7 +171,8 @@ async fn set_up() {
     let api = server().await;
     let page = built(&api, &user()).open_mfa_settings();
     status(&page).await;
-    page.begin_setup();
+    page.reconfigure(CODE.to_owned());
+    assert_clean(&format!("{page:?} {:?}", page.state()));
     until(&page, |phase| *phase == MfaPhase::Setup).await;
     assert_eq!(page.setup_secret().as_deref(), Some(TOTP));
     page.confirm_setup(CODE.to_owned());
