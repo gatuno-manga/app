@@ -8,6 +8,7 @@
 
 #![cfg(test)]
 
+pub mod cards;
 pub mod closing;
 pub mod common;
 pub mod continuing;

@@ -46,7 +46,7 @@ pub use adapters::{SessionScopes, StoredProgress};
 pub use application::{Cancelled, Changes, Operation, Operations, Progress, Registration};
 pub use domain::{
     BookPosition, ChapterProgress, ChapterRef, Completion, PositionStore, ProgressError,
-    ProgressStore, RECENT_BOOKS_LIMIT, ReachedChapter, ReadMark, Save, Scope, ScopeSource,
+    ProgressStore, RECENT_BOOKS_LIMIT, ReachedChapter, ReadMark, Reading, Save, Scope, ScopeSource,
     SyncState, Target, UserKey, WriteError, counts_as_read,
 };
 

@@ -44,6 +44,12 @@
 //!   applied last. The caller saves [`domain::State::applied_launch`] and gives it back after
 //!   process death. The focus it asks for stays in the state until the screen took it.
 //!
+//! # The reading position (#954)
+//!
+//! Each listed book says how far the user is in it ([`domain::State::readings`], `BOOK-C24`). The
+//! books of the list are asked of `progress` all at once, after a page is published and after every
+//! save, which loads no page. The values go with the books, so a user never sees another's.
+//!
 //! # Offline (#578)
 //!
 //! - The crate watches the reachability of `http` itself. [`domain::State::source`] says where the
@@ -73,12 +79,13 @@ use std::sync::Arc;
 
 use gatuno_content::Content;
 use gatuno_http::Http;
+use gatuno_progress::Progress;
 use gatuno_session::Session;
 use gatuno_store::{Database, MigrationSet, Migrations, Tier};
 use tokio::runtime::Handle;
 
 use crate::adapters::{
-    ContentBooks, ContentLabels, HttpReach, MIGRATIONS, SessionScope, StoredLayout,
+    ContentBooks, ContentLabels, HttpReach, MIGRATIONS, SessionScope, StoredLayout, StoredPositions,
 };
 use crate::application::{Layouts, Ports, Screen};
 use crate::domain::Opening;
@@ -90,6 +97,8 @@ pub struct Wiring {
     pub database: Arc<Database>,
     /// The books, the tags and the authors.
     pub content: Arc<Content>,
+    /// The reading progress.
+    pub progress: Arc<Progress>,
     /// The session whose scope the list is held under.
     pub session: Arc<Session>,
     /// The client whose reachability the list follows.
@@ -115,6 +124,10 @@ impl Browse {
             books: Arc::new(ContentBooks::new(Arc::clone(&wiring.content))),
             labels: Arc::new(ContentLabels::new(wiring.content)),
             layouts: Arc::new(Layouts::new(layout, wiring.runtime.clone())),
+            positions: Arc::new(StoredPositions::new(
+                wiring.progress,
+                Arc::clone(&wiring.session),
+            )),
             scope: Arc::new(SessionScope::new(wiring.session)),
             server: Arc::new(HttpReach::new(wiring.http)),
         };

@@ -8,13 +8,16 @@ use gatuno_content::SensitiveContent;
 use gatuno_core::Ask;
 use gatuno_progress::UserKey;
 use tokio::runtime::Handle;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::application::board::Board;
 use crate::application::feed::{Feed, Trigger, keep};
 use crate::application::groups::{Continuing, Lists, Shared};
-use crate::domain::{Accounts, Library, Reach, Recents, Section, ServerReach, State, Watcher};
+use crate::application::readings;
+use crate::domain::{
+    Accounts, Library, Positions, Reach, Recents, Section, ServerReach, State, Watcher,
+};
 
 /// What the screen reads through.
 #[derive(Debug, Clone)]
@@ -23,6 +26,8 @@ pub struct Ports {
     pub library: Arc<dyn Library>,
     /// The recent progress.
     pub recents: Arc<dyn Recents>,
+    /// How far the user is in the books of the cards.
+    pub positions: Arc<dyn Positions>,
     /// Who is signed in.
     pub accounts: Arc<dyn Accounts>,
     /// Whether the server answers.
@@ -162,20 +167,25 @@ struct Parts {
     continuing: Continuing,
     watches: Watches,
     hooks: Hooks,
+    readings: readings::Follower,
 }
 
 impl Parts {
     fn of(ports: &Ports, state: &Shared, feeds: &Feeds) -> Self {
         let rules = Arc::new(AtomicU64::new(0));
+        let listed = Arc::new(Notify::new());
         Self {
+            readings: readings::Follower::new(ports, state, &listed),
             lists: Lists {
                 ports: ports.clone(),
                 state: Arc::clone(state),
                 rules: Arc::clone(&rules),
+                listed: Arc::clone(&listed),
             },
             continuing: Continuing {
                 ports: ports.clone(),
                 state: Arc::clone(state),
+                listed,
             },
             watches: Watches::of(ports),
             hooks: Hooks {
@@ -186,12 +196,13 @@ impl Parts {
         }
     }
 
-    /// Starts the two group tasks and the watch task.
+    /// Starts the two group tasks, the watch task and the task of the readings.
     fn spawn(self, runtime: &Handle, inboxes: Inboxes) -> Vec<JoinHandle<()>> {
         vec![
             runtime.spawn(keep(self.lists, inboxes.lists)),
             runtime.spawn(keep(self.continuing, inboxes.continuing)),
             runtime.spawn(watch_all(self.watches, self.hooks)),
+            runtime.spawn(self.readings.follow()),
         ]
     }
 }
@@ -256,6 +267,8 @@ fn turned(reach: Reach, hooks: &Hooks) {
 }
 
 fn restart_for(state: &mut State, continue_reading: Section) {
+    // What the cards said was the one before's.
+    state.readings.clear();
     state.restart_lists();
     state.put_continue(continue_reading);
 }
@@ -273,7 +286,7 @@ async fn watch_all(mut watches: Watches, hooks: Hooks) {
 
 /// The next value of a watcher; when its source is gone it waits for ever, so the task is ended
 /// by the screen and does not spin.
-async fn never_ends<T: Send>(watcher: &mut Watcher<T>) -> T {
+pub(super) async fn never_ends<T: Send>(watcher: &mut Watcher<T>) -> T {
     match watcher.changed().await {
         Some(value) => value,
         None => std::future::pending().await,
