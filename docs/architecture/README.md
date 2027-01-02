@@ -1777,7 +1777,8 @@ the device and is not sent any more.
 
 **When a run starts** (#568).
 
-- A save starts one 10 s after the last change of a page. Changing the chapter,
+- A save starts one 10 s after the last change of a page, and reading on
+  without a pause still sends once per minute. Changing the chapter,
   closing the reader and the app going to the background start it at once. One
   request per page would meet the limit of the api, 3 per second.
 - **Proposed:** a transition into "signed in and reachable", including at
@@ -2467,7 +2468,7 @@ from a numbered decision of #331 or from the list above, they are current.
 Defaults of this list that the author may change: a deleted row of the account
 counts as a row for a guest's progress; the cover width; 5 refusals of a read
 mark; 100 marks per request; 5 s for the position of another device; no wait
-over 10 s for a 429.
+over 10 s for a 429; a push at least once per minute of reading without a pause.
 
 ## Open questions
 
