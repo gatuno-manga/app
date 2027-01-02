@@ -184,6 +184,8 @@ struct Queue {
     /// Whether the user did something with the chapter: nothing moves it from then on.
     user: User,
     ending: Ending,
+    /// The last save of a move, which is made again when it was held back.
+    last: Option<Task>,
     /// What the store refused last, until something else is to be stored.
     missed: Option<Job>,
     retry: Retry,
@@ -222,6 +224,7 @@ impl Queue {
             arrival: Arrival::Underway,
             user: User::Still,
             ending: Ending::Not,
+            last: None,
             missed: None,
             retry: Retry::Not,
             saving: Saving::Idle,
@@ -322,6 +325,13 @@ impl Reporter {
         let arrival = arrival_after_a_jump(self.inner.text.as_deref());
         move_to(&mut locked(&self.inner.queue), page, arrival);
         self.inner.current.store(page, Ordering::Release);
+    }
+
+    /// A move was held back while the reader had a position of the server to see, and it has
+    /// seen it now: where the user is then is saved. Nothing for a user who did not move, as one
+    /// the chapter was just moved.
+    pub fn save_held(&self) {
+        start(&self.inner, make_again);
     }
 
     /// The page the reader is on.
@@ -618,6 +628,16 @@ enum Claim {
     Done,
 }
 
+/// Queues the last save of a move once more, unless a newer one waits, which is made after the
+/// reader saw the server's position anyway.
+fn make_again(queue: &mut Queue) -> Option<Work> {
+    let moved = queue.user == User::Moved && queue.saving != Saving::Stopped;
+    let last = queue.last.filter(|_| moved && queue.pending.is_none())?;
+    queue.furthest = queue.furthest.max(last.furthest);
+    queue.reach = queue.reach.max(last.reach);
+    begin_with(queue, last.job)
+}
+
 /// Takes what is pending, or, when there is none, hands the work back and goes idle in the
 /// same step, so a page reported meanwhile finds the queue idle and starts a task of its own.
 fn claim(inner: &Inner, work: Work) -> Claim {
@@ -631,10 +651,18 @@ fn claim_from(queue: &mut Queue, work: Work) -> Claim {
             furthest: queue.furthest.take(),
             reach: std::mem::take(&mut queue.reach),
         };
+        remember(queue, task);
         return Claim::Save(task, work);
     }
     retire(queue, work, Saving::Idle);
     Claim::Done
+}
+
+/// Keeps a save of a move: the opening page is none.
+const fn remember(queue: &mut Queue, task: Task) {
+    if !matches!(task.job, Job::Open(_)) {
+        queue.last = Some(task);
+    }
 }
 
 /// What the store refused, when it is to be tried once more.

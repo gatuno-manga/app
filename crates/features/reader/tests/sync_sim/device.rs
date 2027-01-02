@@ -4,6 +4,7 @@
 use std::collections::VecDeque;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use gatuno_content::Content;
@@ -160,6 +161,17 @@ async fn watching(mut states: watch::Receiver<State>, seen: Arc<Mutex<Vec<Seen>>
     }
 }
 
+/// A held move: the opening it is of, who reads, and the chapter.
+#[derive(Debug, Clone, Copy)]
+pub struct Owed {
+    /// The opening.
+    pub opening: u64,
+    /// The user.
+    pub user: usize,
+    /// The chapter.
+    pub chapter: u32,
+}
+
 /// A device.
 #[derive(Debug)]
 pub struct Device {
@@ -179,6 +191,9 @@ pub struct Device {
     pub death: Arc<Death>,
     /// The openings made.
     pub openings: u64,
+    /// A move that was held while a position was on its way to the reader, which the reader has
+    /// to save once it has seen it.
+    pub owed: Option<Owed>,
     server: Arc<Mutex<Server>>,
     syncing: Option<Syncing>,
 }
@@ -211,6 +226,7 @@ impl Device {
             left_at: None,
             death: Arc::default(),
             openings: 0,
+            owed: None,
             server,
             syncing: None,
         };
@@ -270,6 +286,7 @@ impl Device {
     pub fn open(&mut self, number: u32, page: Option<u32>) {
         self.close();
         self.openings = self.openings.saturating_add(1);
+        self.death.waiting.store(false, Ordering::SeqCst);
         *locked(&self.line.reading) = Some(Reading {
             opening: self.openings,
             chapter: number,

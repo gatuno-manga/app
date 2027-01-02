@@ -11,6 +11,16 @@ use tokio::sync::watch;
 
 use crate::domain::{Elsewhere, Scope};
 
+/// Whether a move of the reader was held back while it had something to see.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Held {
+    /// One was: it is not stored. A reader that did not go to the server's position saves the
+    /// place it is at now.
+    Move,
+    /// None was.
+    Nothing,
+}
+
 /// A position to tell a reader, and its number among those of its opening.
 type Told = Option<(u64, Elsewhere)>;
 
@@ -35,6 +45,7 @@ struct Entry {
     /// The number of the last position told, and of the last the reader has.
     told: u64,
     seen: u64,
+    held: Held,
     sender: watch::Sender<Told>,
 }
 
@@ -82,6 +93,20 @@ impl Entry {
         self.knowledge = known.unwrap_or(self.knowledge);
     }
 
+    /// Holds a move of `chapter` back, when this is a reader of it with something to see.
+    fn hold(&mut self, chapter: &ChapterId) -> bool {
+        let holds = self.chapter == *chapter && self.is_waiting();
+        let held = holds.then_some(Held::Move);
+        self.held = held.unwrap_or(self.held);
+        holds
+    }
+
+    /// What was held back, once there is nothing left to see.
+    fn release(&mut self) -> Held {
+        let done = (!self.is_waiting()).then(|| std::mem::replace(&mut self.held, Held::Nothing));
+        done.unwrap_or(Held::Nothing)
+    }
+
     /// The reader has the position of this number.
     fn has(&mut self, number: u64) {
         self.seen = self.seen.max(number);
@@ -111,10 +136,12 @@ fn hear(entry: &mut Entry, news: &[(ChapterId, Elsewhere)]) {
 }
 
 /// The reader of the opening `number` has the position told as `position`.
-fn has_seen(entries: &mut Entries, (number, position): (u64, u64)) {
-    if let Some(entry) = entries.open.iter_mut().find(|each| each.number == number) {
+fn has_seen(entries: &mut Entries, (number, position): (u64, u64)) -> Held {
+    let found = entries.open.iter_mut().find(|each| each.number == number);
+    found.map_or(Held::Nothing, |entry| {
         entry.has(position);
-    }
+        entry.release()
+    })
 }
 
 #[derive(Debug, Default)]
@@ -146,6 +173,7 @@ impl Openings {
             knowledge: Knowledge::Nothing,
             told: 0,
             seen: 0,
+            held: Held::Nothing,
             sender,
         });
         drop(entries);
@@ -169,9 +197,12 @@ impl Openings {
         drop(entries);
     }
 
-    /// Whether a reader of `chapter` has something to see.
-    pub(super) fn is_waiting(&self, scope: &Scope, chapter: &ChapterId) -> bool {
-        self.held(scope).contains(chapter)
+    /// Holds a move of `chapter` back when a reader of it has something to see, and says so. One
+    /// step, so that no reader says it has seen between the look and the note.
+    pub(super) fn hold(&self, scope: &Scope, chapter: &ChapterId) -> bool {
+        let mut held = false;
+        self.each(scope, |entry| held |= entry.hold(chapter));
+        held
     }
 
     /// A move of `chapter` was saved.
@@ -236,8 +267,8 @@ impl Openings {
         self.each(scope, |entry| entry.learn_of(before, &answered));
     }
 
-    fn seen(&self, opening: u64, position: u64) {
-        has_seen(&mut self.locked(), (opening, position));
+    fn seen(&self, opening: u64, position: u64) -> Held {
+        has_seen(&mut self.locked(), (opening, position))
     }
 
     fn close(&self, opening: u64) {
@@ -249,8 +280,8 @@ impl Openings {
 /// dropped.
 ///
 /// A run tells it every position of the server that it does not have ([`Opening::news`]), and
-/// sends nothing of the chapter until the reader says it has it ([`Opening::seen`]), whether it
-/// moved there or not.
+/// sends nothing of the chapter and keeps no move of it until the reader says it has it
+/// ([`Opening::seen`]), whether it moved there or not.
 #[derive(Debug)]
 pub struct Opening {
     openings: Arc<Openings>,
@@ -270,9 +301,10 @@ impl Opening {
         Some(position)
     }
 
-    /// The reader has the position [`Opening::news`] gave last: its next move may be sent.
-    pub fn seen(&mut self) {
-        self.openings.seen(self.number, self.delivered);
+    /// The reader has the position [`Opening::news`] gave last: its next move is kept and may be
+    /// sent. Says whether a move was held back meanwhile.
+    pub fn seen(&mut self) -> Held {
+        self.openings.seen(self.number, self.delivered)
     }
 }
 

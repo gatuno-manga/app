@@ -10,7 +10,7 @@ use gatuno_reader::domain::FOLLOW_WINDOW;
 use gatuno_testkit::time::sleep;
 
 use super::common::{book, chapter};
-use super::device::{Device, Open, Seen, Stored, key};
+use super::device::{Device, Open, Owed, Seen, Stored, key};
 use super::model::{CHAPTERS, FILLERS, Row, Server, chapter_of, delete};
 use super::ports::PAGES;
 use super::server::locked;
@@ -94,6 +94,10 @@ async fn happen(world: &mut World, step: &Step) {
         Step::Foreground(device) => shown(world, *device, Shown::Foreground),
         Step::Reach(device, link) => reach(world, *device, *link),
         Step::Server(what) => change(world, *what),
+        Step::LateReader(device, seconds) => {
+            let death = &world.devices[*device].death;
+            death.late.store(*seconds, Ordering::SeqCst);
+        }
         _ => (),
     }
 }
@@ -241,7 +245,7 @@ async fn restore(world: &mut World, device: usize) {
 }
 
 /// The reader turns to `page`.
-async fn moves(world: &World, device: usize, page: u32) {
+async fn moves(world: &mut World, device: usize, page: u32) {
     let held = &world.devices[device];
     let Some(open) = &held.open else {
         return;
@@ -256,8 +260,17 @@ async fn moves(world: &World, device: usize, page: u32) {
     kept(world, device, (number, opener, page));
 }
 
+fn owe(world: &mut World, number: usize, chapter: u32) {
+    let device = &mut world.devices[number];
+    device.owed = Some(Owed {
+        opening: device.openings,
+        user: device.user,
+        chapter,
+    });
+}
+
 /// The move of `device` to `page` is stored, or was sent.
-fn kept(world: &World, device: usize, (number, opener, page): (u32, usize, u32)) {
+fn kept(world: &mut World, device: usize, (number, opener, page): (u32, usize, u32)) {
     let held = &world.devices[device];
     let user = held.user;
     let row = held.own(user, chapter_of(number).as_str());
@@ -274,6 +287,13 @@ fn kept(world: &World, device: usize, (number, opener, page): (u32, usize, u32))
     let sent = server.pushed.contains(&(device, user, number, page));
     // Nothing is kept by a process that died as its reader was told.
     let dead = held.death.died.load(Ordering::SeqCst);
+    if !sent && held.death.waiting.load(Ordering::SeqCst) {
+        // Held: the reader saves where it is once it has seen what is on its way.
+        server.unsent.remove(&(device, user, number));
+        drop(server);
+        owe(world, device, number);
+        return;
+    }
     if !sent && !dead && opener == user && !server.missing.contains(&number) {
         let found = format!("a move was not kept: device {device} chapter {number} page {page}");
         server.violations.insert(found);
@@ -407,7 +427,49 @@ fn check_loss(world: &World, step: &Step) {
     }
 }
 
-fn check(world: &World, step: &Step) {
+/// A held move: once the reader has seen what was on its way, the page on the screen is kept, to
+/// be sent.
+fn check_owed(world: &mut World) {
+    for number in 0..world.devices.len() {
+        let device = &world.devices[number];
+        let waits = device.death.waiting.load(Ordering::SeqCst);
+        if let Some(owed) = device.owed.filter(|_| !waits) {
+            pay(world, number, owed);
+            world.devices[number].owed = None;
+        }
+    }
+}
+
+fn pay(world: &World, number: usize, owed: Owed) {
+    let device = &world.devices[number];
+    let now = (device.openings, device.user);
+    let same = now == (owed.opening, owed.user);
+    let Some(open) = device.open.as_ref().filter(|_| same) else {
+        return;
+    };
+    let page = open.screen.current_page();
+    let row = device.own(owed.user, chapter_of(owed.chapter).as_str());
+    let stored = row.is_some_and(|(kept, sync, _)| kept == page && sync == "unsynced");
+    let mut server = world.server();
+    server.chosen.insert((owed.user, owed.chapter, page));
+    server.chosen.insert((0, owed.chapter, page));
+    let place = (number, owed.user, owed.chapter);
+    if stored {
+        server
+            .unsent
+            .insert((number, owed.user, owed.chapter), page);
+    } else if !server
+        .pushed
+        .contains(&(number, owed.user, owed.chapter, page))
+        && !server.missing.contains(&owed.chapter)
+    {
+        let found = format!("a held move was not saved after seen: {place:?} page {page}");
+        server.violations.insert(found);
+    }
+}
+
+fn check(world: &mut World, step: &Step) {
+    check_owed(world);
     check_jumps(world);
     check_loss(world, step);
 }
@@ -458,7 +520,8 @@ pub async fn settle(world: &mut World) {
     // With nothing new, an hour sends nothing at all.
     let written = world.server().clock;
     wait(world, 3600).await;
-    let after = (world.server().carried, world.server().clock);
+    let sent = world.server().carried;
+    let after = (sent, world.server().clock);
     if after != (carried, written) {
         world.violation("something is sent for ever".to_owned());
     }

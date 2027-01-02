@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gatuno_core::{BookId, ChapterId};
-use gatuno_progress::{ChapterProgress, Elsewhere};
+use gatuno_progress::{ChapterProgress, Elsewhere, Held};
 
 use crate::domain::{ContentType, Source, TextReach};
 
@@ -122,8 +122,9 @@ pub trait Following: Send + fmt::Debug {
     /// Waits for such a position; `None` when there can be none any more.
     fn news(&mut self) -> News<'_>;
 
-    /// The reader has the position given last, whether it went there or not.
-    fn seen(&mut self);
+    /// The reader has the position given last, whether it went there or not. Says whether a move
+    /// of it was held back meanwhile, which is then the reader's to save again.
+    fn seen(&mut self) -> Held;
 }
 
 /// `progress` as the reader uses it. The reader never reads the auth state: the scope comes

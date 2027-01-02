@@ -5,7 +5,7 @@ use std::sync::Arc;
 use gatuno_content::ChapterKind;
 use gatuno_core::ChapterId;
 use gatuno_progress::{
-    ChapterProgress, ChapterRef, Completion, Opening, Operation, Progress, Save, Target,
+    ChapterProgress, ChapterRef, Completion, Held, Opening, Operation, Progress, Save, Target,
     WriteError, counts_as_read,
 };
 
@@ -63,8 +63,8 @@ impl Following for Followed {
         Box::pin(self.0.news())
     }
 
-    fn seen(&mut self) {
-        self.0.seen();
+    fn seen(&mut self) -> Held {
+        self.0.seen()
     }
 }
 

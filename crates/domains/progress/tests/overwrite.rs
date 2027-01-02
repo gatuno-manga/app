@@ -20,7 +20,7 @@ use api::{Api, Failure, Row};
 use common::{ADA, BOB, chapter, image, user};
 use gatuno_core::{ChapterId, ErrorCode};
 use gatuno_progress::{
-    BatchAnswer, ChapterProgress, Completion, Elsewhere, HttpSync, MarkOutcome, Opening,
+    BatchAnswer, ChapterProgress, Completion, Elsewhere, Held, HttpSync, MarkOutcome, Opening,
     PullAnswer, PushAnswer, Scope, SyncError, SyncFuture, SyncServer,
 };
 use gatuno_testkit::block_on;
@@ -323,19 +323,28 @@ async fn told_once_and_not_seen() -> (World, Api, Opening) {
     (world, api, reader)
 }
 
+/// The move made while there was more to see is said once all of it is seen, and once only.
+fn said_once(reader: &mut Opening) {
+    assert_eq!((reader.seen(), reader.seen()), (Held::Move, Held::Nothing));
+}
+
 /// Seeing releases what was given, not what came since.
 async fn seen_releases_only_what_was_given() {
     let (world, api, mut reader) = told_once_and_not_seen().await;
-    reader.seen();
+    assert_eq!(reader.seen(), Held::Nothing);
     drop(world.save(1, 5));
     nothing_of_it_is_sent(&world, &api).await;
     told(&mut reader, 8).await;
-    reader.seen();
-    // The move made while the reader had something to see was not kept.
-    synced(&world).await;
+    said_once(&mut reader);
+    the_held_move_was_not_kept(&world, &api).await;
+}
+
+/// The move made while the reader had something to see is not there; the next one is sent.
+async fn the_held_move_was_not_kept(world: &World, api: &Api) {
+    synced(world).await;
     assert_eq!(api.page(1), Some(8));
     drop(world.save(1, 6));
-    synced(&world).await;
+    synced(world).await;
     assert_eq!(api.page(1), Some(6));
 }
 

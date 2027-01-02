@@ -32,6 +32,8 @@ pub enum Step {
     Restart(usize),
     /// The process dies as its reader is next told something.
     DiesOnNews(usize),
+    /// The next position takes this many seconds to reach the reader, once stored.
+    LateReader(usize, u64),
     /// The app goes to the background.
     Background(usize),
     /// And comes back.
@@ -138,7 +140,7 @@ fn seconds(rng: &mut Rng) -> u64 {
 fn step(rng: &mut Rng, devices: usize) -> Step {
     let device = rng.index(devices);
     let chapter = rng.small(CHAPTERS);
-    match rng.below(40) {
+    match rng.below(44) {
         0..=5 => Step::Open(device, chapter),
         6..=11 => Step::Move(device, rng.small(10)),
         12 => Step::Finish(device),
@@ -156,6 +158,7 @@ fn step(rng: &mut Rng, devices: usize) -> Step {
         35 => Step::Reach(device, link(rng)),
         36 | 37 => Step::Server(change(rng)),
         38 => Step::Mark(device, chapter),
+        39..=42 => Step::LateReader(device, rng.below(8).saturating_add(1)),
         _ => Step::Reach(device, Link::Reachable),
     }
 }

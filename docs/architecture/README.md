@@ -1888,9 +1888,10 @@ the favorites, the collections and the comments too.
     real position.
   - A reader registers the chapter it has open. It is told of every position of
     the server it does not have. Until it says it has seen it, nothing of that
-    chapter is sent and no move of it is kept, so a move made in that moment is
-    not sent over the position later, also when the reader is closed or the
-    process dies (#943).
+    chapter is sent and a move of it is held, not stored, so nothing of it is
+    sent over the position if the reader is closed or the process dies then.
+    When the reader says it has seen it and did not go there, the place it is at
+    now is saved (#943).
   - "The reader started from the server's position" is said of an opened
     chapter when the server answered for it before the reader's first saved
     move, or accepted a save of it.

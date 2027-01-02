@@ -660,7 +660,22 @@ fn listen(
 ) -> JoinHandle<()> {
     let sink = Arc::clone(shared);
     let take = move |news| server_position(&sink, chapter, news);
-    shared.runtime.spawn(follow::follow(following, take))
+    let sink = Arc::clone(shared);
+    let save = move || save_held(&sink, chapter.0);
+    shared
+        .runtime
+        .spawn(follow::follow(following, (take, save)))
+}
+
+/// Saves where the user of the load `generation` is, after a move that was held back.
+fn save_held(shared: &Shared, generation: u64) {
+    when_open(shared, |current| save_of_load(current, generation));
+}
+
+fn save_of_load(current: &Current, generation: u64) {
+    let reporter = current.reporter.as_ref();
+    let reporter = reporter.filter(|_| current.generation == generation);
+    reporter.map(Reporter::save_held).unwrap_or_default();
 }
 
 /// A position of the server for the chapter of the load `chapter`. Under the lock the moves are

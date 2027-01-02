@@ -4,13 +4,16 @@
 use std::future::{pending, ready};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
+
+use gatuno_testkit::time::sleep;
 
 use gatuno_content::{
     Chapter, ChapterContent, ChapterKind, ContentError, Loaded, Manifest, Origin, PageImage,
 };
 use gatuno_core::{Ask, ChapterId};
-use gatuno_progress::{ChapterProgress, Progress};
+use gatuno_progress::{ChapterProgress, Held as HeldMove, Progress};
 use gatuno_reader::adapters::StoredReports;
 use gatuno_reader::application::Ports;
 use gatuno_reader::domain::{
@@ -156,6 +159,10 @@ pub struct Death {
     pub armed: AtomicBool,
     /// It died: the run stored the server's row and the reader never said it saw it.
     pub died: AtomicBool,
+    /// How many seconds the next position takes to reach the reader, once the run stored it.
+    pub late: AtomicU64,
+    /// A position is on its way to the reader: its moves are held.
+    pub waiting: AtomicBool,
 }
 
 /// The real reports, over a process that can die between the store and `seen()`.
@@ -175,6 +182,11 @@ impl Following for Told {
     fn news(&mut self) -> News<'_> {
         Box::pin(async move {
             let news = self.following.news().await;
+            let late = self.death.late.swap(0, Ordering::SeqCst);
+            if news.is_some() && late > 0 {
+                self.death.waiting.store(true, Ordering::SeqCst);
+                sleep(Duration::from_secs(late)).await;
+            }
             if self.death.armed.swap(false, Ordering::SeqCst) {
                 self.death.died.store(true, Ordering::SeqCst);
                 pending::<()>().await;
@@ -183,8 +195,10 @@ impl Following for Told {
         })
     }
 
-    fn seen(&mut self) {
-        self.following.seen();
+    fn seen(&mut self) -> HeldMove {
+        let held = self.following.seen();
+        self.death.waiting.store(false, Ordering::SeqCst);
+        held
     }
 }
 

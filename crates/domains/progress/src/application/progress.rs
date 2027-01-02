@@ -35,7 +35,7 @@ fn save_move(
     let _telling = progress.volatile.telling();
     let openings = &progress.volatile.openings;
     let chapter = &save.target.chapter;
-    let held = openings.is_waiting(scope, chapter);
+    let held = openings.hold(scope, chapter);
     let kept = held.then(|| progress.store.progress(scope.user(), chapter));
     if let Some(kept) = kept {
         // With no row, a delete being the news, what is answered waits for nothing: it is not
@@ -163,7 +163,8 @@ impl Progress {
     /// page completes the chapter. The row is unsynced and its revision rises.
     ///
     /// While a reader of the chapter has a position of the server to see ([`Progress::follow`]),
-    /// nothing is kept and the row there is is answered as it is (`READ-C31`).
+    /// the move is held: nothing is stored, the row there is is answered as it is, and
+    /// [`Opening::seen`] says so, for the reader to save where it is then (`READ-C31`).
     ///
     /// # Errors
     /// [`WriteError::Stale`] when `scope` is older than the session's, with nothing stored;

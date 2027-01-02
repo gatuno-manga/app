@@ -6,7 +6,7 @@
 //! the page, as one restored after process death does, stays where it is.
 
 use gatuno_content::ChapterKind;
-use gatuno_progress::Elsewhere;
+use gatuno_progress::{Elsewhere, Held};
 use tokio::time::Instant;
 
 use crate::application::reporting::{Reporter, User};
@@ -62,10 +62,20 @@ fn page_of(loaded: &Loaded, news: Elsewhere) -> Option<u32> {
 }
 
 /// Hands each position of the server to `take`, and then says it was seen: whatever `take` did
-/// with it, the next move of the chapter is on the server's position.
-pub(super) async fn follow(mut following: Box<dyn Following>, take: impl Fn(Elsewhere) + Send) {
+/// with it, the next move of the chapter is on the server's position. A move that was held back
+/// meanwhile is then saved by `save_held`, so that a reader who stops there loses no page.
+pub(super) async fn follow(
+    mut following: Box<dyn Following>,
+    (take, save_held): (impl Fn(Elsewhere) + Send, impl Fn() + Send),
+) {
     while let Some(news) = following.news().await {
         take(news);
-        following.seen();
+        say_seen(&mut *following, &save_held);
+    }
+}
+
+fn say_seen(following: &mut dyn Following, save_held: &impl Fn()) {
+    if following.seen() == Held::Move {
+        save_held();
     }
 }
