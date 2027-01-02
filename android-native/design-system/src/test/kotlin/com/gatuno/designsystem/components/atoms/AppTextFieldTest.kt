@@ -1,13 +1,19 @@
 package com.gatuno.designsystem.components.atoms
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -19,10 +25,13 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.gatuno.designsystem.R
 import com.gatuno.designsystem.components.drawn
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
+import com.gatuno.testing.layoutOf
 import com.gatuno.testing.stringRes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -170,5 +179,38 @@ class AppTextFieldTest {
         // The icon is before the text, and the border is over both.
         assertTrue("no error icon", scheme.error in inks(Rect(0f, error.top, error.left, error.bottom)))
         assertTrue("no error border", scheme.error in inks(Rect(0f, 0f, error.right, error.top)))
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real text sizes
+    fun a_floating_label_that_wraps_stays_under_what_is_above_the_field() {
+        val label = "Address of the page of the book"
+        var value by mutableStateOf("abc")
+        rule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 2f)) {
+                GatunoTheme(ThemeChoice.Light, false) {
+                    Column(Modifier.requiredWidth(260.dp)) {
+                        Text("Above")
+                        AppTextField(value, { value = it }, label)
+                    }
+                }
+            }
+        }
+
+        fun node(text: String) = rule.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode()
+
+        fun assertUnderWhatIsAbove() {
+            rule.waitForIdle()
+            assertTrue("the label does not wrap", rule.layoutOf(label).lineCount > 1)
+            val top = node(label).boundsInRoot.top
+            val above = node("Above").boundsInRoot.bottom
+            assertTrue("$top is over $above", top >= above)
+        }
+
+        // The label floats over the border with a text in the field, and in an empty one with the focus.
+        assertUnderWhatIsAbove()
+        value = ""
+        rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)).performClick()
+        assertUnderWhatIsAbove()
     }
 }

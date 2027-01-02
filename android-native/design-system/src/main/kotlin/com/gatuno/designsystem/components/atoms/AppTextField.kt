@@ -89,12 +89,13 @@ fun AppTextField(
 ) {
     var revealed by rememberSaveable { mutableStateOf(false) }
     val masked = options.mode.isPassword && !(revealed && options.mode.isEnabled)
+    val floating = floatingLabel(label, value.isEmpty())
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.fieldSemantics(options),
+        modifier = modifier.then(floating.room).fieldSemantics(options),
         enabled = options.mode.isEnabled,
-        label = { Text(label) },
+        label = floating.label,
         placeholder = options.hint?.let { { Text(it) } },
         leadingIcon = options.leadingIcon?.let { { Icon(it, contentDescription = null) } },
         trailingIcon = options.mode.passwordToggle(masked) { revealed = !revealed },
@@ -122,12 +123,13 @@ fun AppTextField(
     modifier: Modifier = Modifier,
     options: TextFieldOptions = TextFieldOptions(),
 ) {
+    val floating = floatingLabel(label, value.text.isEmpty())
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.fieldSemantics(options),
+        modifier = modifier.then(floating.room).fieldSemantics(options),
         enabled = options.mode.isEnabled,
-        label = { Text(label) },
+        label = floating.label,
         placeholder = options.hint?.let { { Text(it) } },
         leadingIcon = options.leadingIcon?.let { { Icon(it, contentDescription = null) } },
         supportingText = options.supportingText(),
