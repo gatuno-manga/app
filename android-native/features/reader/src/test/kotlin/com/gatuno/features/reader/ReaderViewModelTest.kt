@@ -43,10 +43,10 @@ class ReaderViewModelTest {
     }
 
     @Test
-    fun `a route with no page opens at page 0`() {
+    fun `a route with no page gives the object none, so it opens where the chapter was left`() {
         viewModel(ReaderRoute(CHAPTER))
 
-        assertEquals(0u, reader.opened.single().page)
+        assertNull(reader.opened.single().page)
     }
 
     @Test
@@ -116,7 +116,7 @@ class ReaderViewModelTest {
     @Test
     fun `the page the user is on is saved and a rebuilt ViewModel opens there`() {
         val saved = SavedStateHandle(mapOf("chapterId" to CHAPTER, "page" to 4L))
-        ReaderViewModel(core, saved.screenInputs<ReaderRoute>()).savePage(9)
+        ReaderViewModel(core, saved.screenInputs<ReaderRoute>()).pageVisible(9)
 
         // Process death keeps the saved values and nothing of the first ViewModel.
         val restored =

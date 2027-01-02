@@ -77,9 +77,9 @@ class ReaderFrameTest {
 
     private val slots =
         ReaderSlots(
-            image = { Text("image", Modifier.testTag("slot-image")) },
-            text = { Text("text", Modifier.testTag("slot-text")) },
-            document = { Text("document", Modifier.testTag("slot-document")) },
+            image = { _, _ -> Text("image", Modifier.testTag("slot-image")) },
+            text = { _, _ -> Text("text", Modifier.testTag("slot-text")) },
+            document = { _, _ -> Text("document", Modifier.testTag("slot-document")) },
         )
 
     private fun show(first: ReaderState) {
@@ -285,7 +285,7 @@ class ReaderFrameTest {
         var shapes: Shapes? = null
         var typography: Typography? = null
         val probe =
-            ReaderSlots(image = {
+            ReaderSlots(image = { _, _ ->
                 shapes = MaterialTheme.shapes
                 typography = MaterialTheme.typography
             })
@@ -329,7 +329,7 @@ class ReaderFrameTest {
         rule.setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(insets)) {
                 GatunoTheme(ThemeChoice.Light, false) {
-                    val real = ReaderSlots(document = { DocumentPlaceholder(it, { backs++ }) })
+                    val real = ReaderSlots(document = { shown, _ -> DocumentPlaceholder(shown, { backs++ }) })
                     ReaderFrame(state, theme, ReaderActions({ retries++ }, { backs++ }), real)
                 }
             }

@@ -116,7 +116,7 @@ class DocumentPlaceholderTest {
                     state = ReaderState.Loaded(document(ReaderDocumentFormat.EPUB)),
                     theme = null,
                     actions = ReaderActions({}, { backs++ }),
-                    slots = ReaderSlots(document = { DocumentPlaceholder(it) { backs++ } }),
+                    slots = ReaderSlots(document = { shown, _ -> DocumentPlaceholder(shown) { backs++ } }),
                 )
             }
         }

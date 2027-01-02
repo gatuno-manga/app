@@ -82,7 +82,7 @@ class ReaderIconContrastTest {
             key(appTheme) {
                 GatunoTheme(appTheme, false) {
                     expectedBackground = readerTheme.palette().background
-                    val slots = ReaderSlots(document = { DocumentPlaceholder(it) {} })
+                    val slots = ReaderSlots(document = { shown, _ -> DocumentPlaceholder(shown) {} })
                     ReaderFrame(state, readerTheme, ReaderActions({}, {}), slots)
                 }
             }
