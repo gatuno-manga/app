@@ -139,7 +139,8 @@ macro_rules! status_maps_to {
             error,
             HttpError::Status {
                 status: $status,
-                code: $code
+                code: $code,
+                wait: None,
             }
         );
     }};

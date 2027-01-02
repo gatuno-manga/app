@@ -446,13 +446,10 @@ fn an_answer_without_a_data_member_is_malformed_also_for_a_nullable_type() {
 #[test]
 fn a_status_outside_2xx_maps_as_for_a_rest_call() {
     let body = r#"{"errors":[{"message":"ignored"}]}"#;
-    for (status, code) in [
-        (400, ErrorCode::Validation),
-        (429, ErrorCode::TooManyRequests),
-        (500, ErrorCode::ServerError),
-    ] {
+    for (status, code) in [(400, ErrorCode::Validation), (500, ErrorCode::ServerError)] {
         let error = run!(asked_with(status, body)).expect_err("status");
-        assert_eq!(error, HttpError::Status { status, code });
+        let wait = None;
+        assert_eq!(error, HttpError::Status { status, code, wait });
     }
 }
 

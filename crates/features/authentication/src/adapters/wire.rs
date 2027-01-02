@@ -14,15 +14,6 @@ use zeroize::Zeroizing;
 use crate::adapters::desk::Answer;
 use crate::domain::{Account, Failure};
 
-/// Where the wait of a 429 is. The throttler of the api names its limits, and puts the name of
-/// the one that was passed in the header; a proxy in front of it uses the plain one.
-const WAIT_HEADERS: [&str; 4] = [
-    "retry-after",
-    "retry-after-short",
-    "retry-after-medium",
-    "retry-after-long",
-];
-
 /// The longest wait reported. The api blocks for a minute; a larger value comes from a proxy or
 /// is wrong, and the screen must not count down for days.
 const MAX_WAIT: Duration = Duration::from_secs(3600);
@@ -110,25 +101,12 @@ pub(super) fn accepted(response: Response, refused: Failure) -> Result<Response,
         401 => Err(refused),
         400 | 422 => Err(Failure::Rejected),
         429 => Err(Failure::RateLimited {
-            wait: wait_of(&response),
+            wait: response.retry_after().map(|wait| wait.min(MAX_WAIT)),
         }),
         502 | 504 => Err(Failure::NoAnswer),
         500..=599 => Err(Failure::Failed(ErrorCode::ServerError)),
         _ => Err(Failure::Unexpected),
     }
-}
-
-/// The longest wait the answer names, in whole seconds and at most [`MAX_WAIT`].
-fn wait_of(response: &Response) -> Option<Duration> {
-    let seconds = |name: &&str| {
-        let value = response.headers().get(*name)?.to_str().ok()?;
-        value.trim().parse().ok().map(Duration::from_secs)
-    };
-    WAIT_HEADERS
-        .iter()
-        .filter_map(seconds)
-        .max()
-        .map(|wait| wait.min(MAX_WAIT))
 }
 
 /// What a request with no answer says.
