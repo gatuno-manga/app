@@ -12,8 +12,10 @@ use tokio::time::{Instant, timeout_at};
 
 use crate::refresh::RefreshError;
 use crate::session::{Session, State};
+use crate::token::Token;
 
-/// How long before the expiry the token is refreshed, in seconds.
+/// How long before the expiry the token is refreshed, in seconds. A token this near its end is
+/// also the one a 403 is not believed for ([`Session::is_at_its_end`]).
 const LEAD_SECS: u64 = 60;
 /// The wait after the first failed refresh. It doubles with each further failure.
 const FIRST_BACKOFF: Duration = Duration::from_secs(30);
@@ -214,6 +216,18 @@ impl Session {
     pub(super) fn start_schedule(&self, runtime: &Handle) {
         let state = Arc::downgrade(self.state());
         runtime.spawn(run(state, self.state().events.subscribe()));
+    }
+
+    /// Whether `token` has expired or expires within 1 minute, at `server_now` (seconds since the
+    /// Unix epoch) when the server told its time, else by the clock of the device. `false` for a
+    /// token that does not say when it expires.
+    #[must_use]
+    pub fn is_at_its_end(&self, token: &Token, server_now: Option<u64>) -> bool {
+        let now = server_now.unwrap_or_else(|| self.state().clock.now_secs());
+        token
+            .claims()
+            .and_then(|(_, expires_at)| expires_at)
+            .is_some_and(|end| end.saturating_sub(now) <= LEAD_SECS)
     }
 
     /// Stops the scheduled refresh, for an app that goes to the background. A refresh already

@@ -1,7 +1,7 @@
 //! The downloads domain crate: the records and the state machine of chapter downloads.
 //!
 //! A chapter has no record, or one state: queued (ready, or waiting for the unmetered network or
-//! the connection), running with its progress, paused, failed with one of six reasons, or done
+//! the connection), running with its progress, paused, failed with one of seven reasons, or done
 //! (`DOWN-C2`). [`request`] and [`event`] are the pure rules: download, pause, resume, retry and
 //! delete for one chapter, a selection or a whole book ([`Downloads::apply`], which pages the
 //! chapter list of `content` for a book, `DOWN-C3`), and what the engine of the file transfer

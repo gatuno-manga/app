@@ -114,6 +114,17 @@ fn a_failed_chapter_opens_its_reason_and_is_tried_again() {
     run(failed_run());
 }
 
+/// Every reason a download fails for.
+const REASONS: [Failure; 7] = [
+    Failure::SignInAgain,
+    Failure::StorageFull,
+    Failure::NotFound,
+    Failure::NoAccess,
+    Failure::TimedOut,
+    Failure::Server,
+    Failure::Unknown,
+];
+
 async fn failed_run() {
     let rig = rig().await;
     let screen = rig.details.open(akira());
@@ -124,14 +135,7 @@ async fn failed_run() {
     let failed = Some(DownloadState::Failed(Failure::Unknown));
     details_where(&screen, downloading(0, failed)).await;
     // One request a round: a second one could be carried out after the chapter failed again.
-    for reason in [
-        Failure::SignInAgain,
-        Failure::StorageFull,
-        Failure::NotFound,
-        Failure::TimedOut,
-        Failure::Server,
-        Failure::Unknown,
-    ] {
+    for reason in REASONS {
         screen.act_on_chapter(chapter(1), Request::Retry);
         details_where(&screen, downloading(0, Some(DownloadState::QUEUED))).await;
         fail(&rig, 1, reason);

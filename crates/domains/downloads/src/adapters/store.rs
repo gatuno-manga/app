@@ -39,6 +39,9 @@ use crate::domain::{
 ///
 /// Version 5 adds the indexes of what is asked once for each chapter of a long request (#464):
 /// whether any owner holds the chapter, and whether an owner has one that is active.
+///
+/// Version 6 adds the reason `no_access` (#946). The reasons are in a `CHECK`, which only a rebuild
+/// of the table changes: the rows, their `seq` and their files are kept, as in version 4.
 pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
@@ -123,6 +126,44 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 5,
         sql: "CREATE INDEX downloads_chapters_chapter ON downloads_chapters (chapter_id); \
               CREATE INDEX downloads_chapters_state ON downloads_chapters (owner, state);",
+    },
+    Migration {
+        version: 6,
+        sql: "CREATE TABLE downloads_chapters_next (\
+              seq INTEGER PRIMARY KEY AUTOINCREMENT, \
+              chapter_id TEXT NOT NULL, \
+              book_id TEXT NOT NULL, \
+              state TEXT NOT NULL CHECK (state IN \
+                  ('queued', 'running', 'paused', 'failed', 'done')), \
+              waiting TEXT CHECK (waiting IN ('unmetered_network', 'connection')), \
+              failure TEXT CHECK (failure IN \
+                  ('sign_in_again', 'storage_full', 'not_found', 'no_access', 'timed_out', 'server', 'unknown')), \
+              files_finished INTEGER NOT NULL DEFAULT 0, \
+              files_planned INTEGER NOT NULL DEFAULT 0, \
+              owner TEXT NOT NULL DEFAULT 'guest', \
+              UNIQUE (owner, chapter_id), \
+              CHECK (waiting IS NULL OR state = 'queued'), \
+              CHECK ((state = 'failed') = (failure IS NOT NULL))); \
+          INSERT INTO downloads_chapters_next \
+              (seq, chapter_id, book_id, state, waiting, failure, files_finished, files_planned, owner) \
+              SELECT seq, chapter_id, book_id, state, waiting, failure, files_finished, \
+                     files_planned, owner FROM downloads_chapters; \
+          CREATE TABLE downloads_files_next (\
+              record_seq INTEGER NOT NULL REFERENCES downloads_chapters_next (seq) ON DELETE CASCADE, \
+              position INTEGER NOT NULL, \
+              name TEXT NOT NULL, \
+              length INTEGER CHECK (length IS NULL OR length >= 0), \
+              PRIMARY KEY (record_seq, name)); \
+          INSERT INTO downloads_files_next (record_seq, position, name, length) \
+              SELECT record_seq, position, name, length FROM downloads_files; \
+          DROP TABLE downloads_files; \
+          DROP TABLE downloads_chapters; \
+          ALTER TABLE downloads_chapters_next RENAME TO downloads_chapters; \
+          ALTER TABLE downloads_files_next RENAME TO downloads_files; \
+          CREATE INDEX downloads_chapters_book ON downloads_chapters (book_id); \
+          CREATE INDEX downloads_chapters_owner ON downloads_chapters (owner); \
+          CREATE INDEX downloads_chapters_chapter ON downloads_chapters (chapter_id); \
+          CREATE INDEX downloads_chapters_state ON downloads_chapters (owner, state);",
     },
 ];
 

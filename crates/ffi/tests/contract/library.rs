@@ -18,8 +18,8 @@ const ACTION: &str = "0199bbbb-0000-7000-8000-000000000001";
 const DRAMA: &str = "0199bbbb-0000-7000-8000-000000000002";
 const ANN: &str = "0199cccc-0000-7000-8000-000000000001";
 
-/// What a 403 is to the app: no shared code says "forbidden".
-const REFUSED: ErrorCode = ErrorCode::Validation;
+/// What a 403 is to the app (#946). A guest has no token, so it is believed at once.
+const REFUSED: ErrorCode = ErrorCode::NoAccess;
 
 fn guest() -> App {
     App::on("contract-guest")

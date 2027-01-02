@@ -114,6 +114,12 @@ fn another_status_is_not_busy() {
 }
 
 #[test]
+fn a_chapter_the_account_may_not_open_is_no_access() {
+    let hidden = block_on(failure_for(403)).expect("runtime");
+    assert_eq!(hidden, Some(ManifestFailure::Failed(ErrorCode::NoAccess)));
+}
+
+#[test]
 fn a_server_that_cannot_be_reached_is_offline_and_the_cache_is_not_used() {
     let failed = block_on(async {
         let api = server().await;

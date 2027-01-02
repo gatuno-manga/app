@@ -19,6 +19,7 @@ class ErrorCodeMessagesTest {
             ErrorCode.Offline(),
             ErrorCode.Transient(),
             ErrorCode.Unauthorized(),
+            ErrorCode.NoAccess(),
             ErrorCode.SessionEnded(),
             ErrorCode.Validation(),
             ErrorCode.TooManyRequests(),
@@ -36,7 +37,7 @@ class ErrorCodeMessagesTest {
 
     @Test
     fun there_is_one_code_per_variant_of_the_shared_set() {
-        assertEquals(11, codes.map { it::class }.toSet().size)
+        assertEquals(12, codes.map { it::class }.toSet().size)
     }
 
     @Test

@@ -2,7 +2,7 @@
 
 use std::future::Future;
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use bytes::Bytes;
 use gatuno_core::{RequestScope, ServerAddress, ServerOrigin, ServerPresence};
@@ -24,7 +24,7 @@ use crate::request::{
     Accepts, Credentials, Downgrade, Reach, Refusal, RequestBuilder, Spec, Target,
 };
 use crate::response::{Download, Response};
-use crate::throttle::{Patience, Turn, Turns, is_throttled, wait_named};
+use crate::throttle::{Patience, Turn, Turns, is_throttled, server_time, wait_named};
 use crate::transport::{
     Limits, Opened, Reply, SentRequest, Transport, TransportFailure, WireResponse,
 };
@@ -70,8 +70,8 @@ pub struct Http {
 #[derive(Debug)]
 struct Landed {
     wire: WireResponse,
-    /// The session's access token the server answered 401 to, when a refresh and one retry
-    /// may help.
+    /// The session's access token the server refused, when a refresh and one retry may help: see
+    /// [`refused_token`].
     expired: Option<Token>,
 }
 
@@ -539,8 +539,8 @@ fn health_of(wire: &WireResponse) -> Health {
     }
 }
 
-/// The request, and after a 401 to the session's token one refresh and one retry of the whole
-/// request, body included: the server did not act on the refused one.
+/// The request, and after an answer that refuses the session's token ([`refused_token`]) one refresh
+/// and one retry of the whole request, body included: the server did not act on the refused one.
 async fn exchange(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<Response, HttpError> {
     let mut run = Run::new(http, spec, scope)?;
     let first = follow(&mut run).await?;
@@ -562,15 +562,16 @@ async fn exchange(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<Resp
     finish(second.wire, spec)
 }
 
-/// A 401 whose token was not renewed. A caller that takes any status gets the 401 itself when the
+/// A refusal whose token was not renewed. A caller that takes any status gets a 401 itself when the
 /// renewal may work later: the server refused the request, which a transient failure of the
-/// request would not say.
+/// request would not say. It does not get a 403: with a newer token the answer may be another.
 fn not_renewed(
     wire: WireResponse,
     accepts: Accepts,
     error: HttpError,
 ) -> Result<Response, HttpError> {
-    if accepts == Accepts::Any && error == HttpError::Transient {
+    let believed = wire.status != StatusCode::FORBIDDEN;
+    if believed && accepts == Accepts::Any && error == HttpError::Transient {
         Ok(Response::new(wire))
     } else {
         Err(error)
@@ -610,18 +611,41 @@ async fn follow_open(http: &Http, spec: &Spec, scope: &RequestScope) -> Result<O
         let opened = reply?;
         match redirect(&hop, opened.status, &opened.headers) {
             Some(next) => hop = permitted(spec, &hop, next)?,
-            None => return Ok(landed(opened, bearer)),
+            None => return Ok(landed((http, spec), opened, bearer)),
         }
     }
     Err(HttpError::TooManyRedirects)
 }
 
-fn landed(opened: Opened, bearer: Option<Token>) -> Opening {
-    let refused = opened.status == StatusCode::UNAUTHORIZED;
-    Opening {
-        opened,
-        expired: bearer.filter(|_| refused),
-    }
+fn landed(asked: (&Http, &Spec), opened: Opened, bearer: Option<Token>) -> Opening {
+    let answer = (opened.status, &opened.headers);
+    let expired = bearer.filter(|token| refused_token(asked, answer, token));
+    Opening { opened, expired }
+}
+
+/// Whether an answer refuses `token` itself, so that a newer one may get another: a 401, or a 403
+/// that may be meant for a guest. The api answers a request whose token has expired as a guest's
+/// on the routes a guest can use, so a 403 is believed only when the token was good (#946).
+///
+/// Only for a method that changes nothing. The routes of the api that change something take no
+/// guest and answer an expired token with a 401.
+///
+/// `POST /chapters/batch/data` is a read that takes a guest, and is not covered: its method says
+/// nothing of that. No crate calls it; one that will needs a rule of its own here.
+fn refused_token(
+    (http, spec): (&Http, &Spec),
+    (status, headers): (StatusCode, &HeaderMap),
+    token: &Token,
+) -> bool {
+    let as_guest = status == StatusCode::FORBIDDEN && spec.method.is_safe();
+    status == StatusCode::UNAUTHORIZED
+        || (as_guest && http.session.is_at_its_end(token, server_secs(headers)))
+}
+
+/// The time of the server when it answered, in seconds since the Unix epoch.
+fn server_secs(headers: &HeaderMap) -> Option<u64> {
+    let since = server_time(headers)?.duration_since(UNIX_EPOCH).ok()?;
+    Some(since.as_secs())
 }
 
 fn first_hop(http: &Http, spec: &Spec) -> Result<Hop, HttpError> {
@@ -671,7 +695,7 @@ impl<'run> Run<'run> {
         self.patience.next_turn(named, &self.http.turns)
     }
 
-    /// Sends one hop. The token it carries is returned when a 401 is worth a refresh.
+    /// Sends one hop. The token it carries is returned when a refusal may be worth a refresh.
     async fn send(&self, hop: &Hop) -> Result<(WireResponse, Option<Token>), HttpError> {
         let http = self.http;
         let (sent, bearer) = http.sent_by(hop, self.spec.credentials)?;
@@ -711,7 +735,7 @@ async fn follow(run: &mut Run<'_>) -> Result<Landed, HttpError> {
         let (wire, bearer) = answer_to(run, &hop).await?;
         match redirect(&hop, wire.status, &wire.headers) {
             Some(next) => hop = permitted(run.spec, &hop, next)?,
-            None => return Ok(land(wire, bearer, run.spec)),
+            None => return Ok(land(run, wire, bearer)),
         }
     }
     Err(HttpError::TooManyRedirects)
@@ -759,12 +783,12 @@ fn body_refused(spec: &Spec, wire: &WireResponse) -> bool {
         && is_unauthenticated(&wire.body)
 }
 
-fn land(wire: WireResponse, bearer: Option<Token>, spec: &Spec) -> Landed {
-    let refused = wire.status == StatusCode::UNAUTHORIZED || body_refused(spec, &wire);
-    Landed {
-        wire,
-        expired: bearer.filter(|_| refused),
-    }
+fn land(run: &Run<'_>, wire: WireResponse, bearer: Option<Token>) -> Landed {
+    let answer = (wire.status, &wire.headers);
+    let expired = bearer.filter(|token| {
+        body_refused(run.spec, &wire) || refused_token((run.http, run.spec), answer, token)
+    });
+    Landed { wire, expired }
 }
 
 fn parse_http(text: &str) -> Result<Url, HttpError> {
