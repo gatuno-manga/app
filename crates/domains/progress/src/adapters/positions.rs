@@ -16,10 +16,20 @@ fn local_row(row: &Row<'_>) -> rusqlite::Result<Option<(String, Local)>> {
     let book = row.get(0)?;
     let chapter: String = row.get(1)?;
     let sync: String = row.get(2)?;
+    let sent: Option<u64> = row
+        .get::<_, Option<i64>>(3)?
+        .and_then(|number| number.try_into().ok());
     let read = ChapterId::new(&chapter)
         .ok()
         .zip(SyncState::from_name(&sync));
-    Ok(read.map(|(chapter, sync)| (book, Local { chapter, sync })))
+    Ok(read.map(|(chapter, sync)| {
+        let local = Local {
+            chapter,
+            sync,
+            sent,
+        };
+        (book, local)
+    }))
 }
 
 /// The rows of one table that the user `?1` reads, by book, in the order of `order`.
@@ -30,7 +40,7 @@ fn local(
 ) -> rusqlite::Result<HashMap<String, Vec<Local>>> {
     let marks = vec!["?"; books.len()].join(", ");
     let sql = format!(
-        "SELECT book_id, chapter_id, sync_state FROM {table} \
+        "SELECT book_id, chapter_id, sync_state, sent FROM {table} \
          WHERE {owned} AND book_id IN ({marks}) ORDER BY {order}"
     );
     let ids = books.iter().map(BookId::as_str);

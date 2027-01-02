@@ -6,19 +6,24 @@ import com.gatuno.core.ffi.AppLockPageState
 import com.gatuno.core.ffi.AppLockPageStateListener
 import com.gatuno.core.ffi.DeviceCredential
 import com.gatuno.core.ffi.DeviceScreenLock
+import com.gatuno.core.ffi.LockChoices
 import com.gatuno.core.ffi.LockMode
 import com.gatuno.core.ffi.NoHandle
 import com.gatuno.core.ffi.PromptOpen
 import com.gatuno.core.ffi.Subscription
 
 /** The state of an app lock page on a device with a screen lock, with the default values. */
-fun appLockPage(lock: LockMode = LockMode.DISABLED): AppLockPageState =
+fun appLockPage(
+    lock: LockMode = LockMode.DISABLED,
+    choices: LockChoices = LockChoices.KEPT,
+): AppLockPageState =
     AppLockPageState(
         lock = lock,
         credential = DeviceCredential.ALLOWED,
         grace = AppLockGrace.ONE_MINUTE,
         screenLock = DeviceScreenLock.PRESENT,
         prompt = PromptOpen.NOT_SHOWING,
+        choices = choices,
     )
 
 /** An [AppLockPage] with no Rust object behind it, over a [FakeScreenObject] a test reads (#595). */
@@ -40,6 +45,8 @@ open class FakeAppLockPage(
     override suspend fun setGrace(grace: AppLockGrace) = script.command<Unit>("setGrace", grace)
 
     override fun leave() = script.command<Unit>("leave")
+
+    override fun toldChoices() = script.command<Unit>("toldChoices")
 
     override fun close() = script.close()
 }

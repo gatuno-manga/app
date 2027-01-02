@@ -1,0 +1,233 @@
+//! The chapters being read, as the readers say them: what a run may do with a conflict of one,
+//! and what a reader has to be told before its next move is sent (`SYNC-C15`). They live as long
+//! as the process; nothing of them is stored.
+
+use std::collections::HashSet;
+use std::hash::Hash;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use gatuno_core::ChapterId;
+use tokio::sync::watch;
+
+use crate::domain::{Elsewhere, Scope};
+
+/// A position to tell a reader, and its number among those of its opening.
+type Told = Option<(u64, Elsewhere)>;
+
+/// What is known of the server for one open chapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Knowledge {
+    /// Nothing: the server did not answer for the chapter yet.
+    Nothing,
+    /// The server answered for it, and what it said was told.
+    Answered,
+}
+
+#[derive(Debug)]
+struct Entry {
+    number: u64,
+    scope: Scope,
+    chapter: ChapterId,
+    knowledge: Knowledge,
+    /// The number of the last position told, and of the last the reader has.
+    told: u64,
+    seen: u64,
+    sender: watch::Sender<Told>,
+}
+
+impl Entry {
+    const fn is_waiting(&self) -> bool {
+        self.told > self.seen
+    }
+
+    /// The chapter, when the reader reads it from the server's position.
+    fn if_known(&self) -> Option<ChapterId> {
+        let known = self.knowledge == Knowledge::Answered && !self.is_waiting();
+        known.then(|| self.chapter.clone())
+    }
+
+    /// The chapter, when its reader has something to see.
+    fn if_waiting(&self) -> Option<ChapterId> {
+        self.is_waiting().then(|| self.chapter.clone())
+    }
+
+    /// The server answered for the chapters `answered` accepts, to a request sent while the
+    /// openings `before` were there.
+    fn learn_of(&mut self, before: &HashSet<u64>, answered: &impl Fn(&ChapterId) -> bool) {
+        let asked = before.contains(&self.number) && answered(&self.chapter);
+        let learned = asked.then_some(Knowledge::Answered);
+        self.learn(learned.unwrap_or(Knowledge::Nothing));
+    }
+
+    /// Takes what is newer of what was known and `knowledge`.
+    fn learn(&mut self, knowledge: Knowledge) {
+        let answered = [self.knowledge, knowledge].contains(&Knowledge::Answered);
+        let learned = answered.then_some(Knowledge::Answered);
+        self.knowledge = learned.unwrap_or(Knowledge::Nothing);
+    }
+
+    /// The reader has the position of this number.
+    fn has(&mut self, number: u64) {
+        self.seen = self.seen.max(number);
+        // With nothing left to see, it has what the server said.
+        let seen_all = (number > 0).then_some(Knowledge::Answered);
+        self.learn(seen_all.unwrap_or(Knowledge::Nothing));
+    }
+
+    fn tell(&mut self, position: Elsewhere) {
+        self.told = self.told.saturating_add(1);
+        self.sender.send_replace(Some((self.told, position)));
+    }
+}
+
+/// Takes the newest position of its chapter in `news`.
+fn hear(entry: &mut Entry, news: &[(ChapterId, Elsewhere)]) {
+    let mut latest = news.iter().rev();
+    if let Some((_, position)) = latest.find(|(chapter, _)| *chapter == entry.chapter) {
+        entry.tell(*position);
+    }
+}
+
+/// The reader of the opening `number` has the position told as `position`.
+fn has_seen(entries: &mut Entries, (number, position): (u64, u64)) {
+    if let Some(entry) = entries.open.iter_mut().find(|each| each.number == number) {
+        entry.has(position);
+    }
+}
+
+#[derive(Debug, Default)]
+struct Entries {
+    next: u64,
+    open: Vec<Entry>,
+}
+
+/// The open chapters of every reader. The lock is held for no longer than a walk over them, so a
+/// reader may call from the main thread.
+#[derive(Debug, Default)]
+pub(super) struct Openings(Mutex<Entries>);
+
+impl Openings {
+    fn locked(&self) -> MutexGuard<'_, Entries> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Registers a reader of `chapter`.
+    pub(super) fn open(self: &Arc<Self>, scope: Scope, chapter: ChapterId) -> Opening {
+        let (sender, receiver) = watch::channel(None);
+        let mut entries = self.locked();
+        entries.next = entries.next.saturating_add(1);
+        let number = entries.next;
+        entries.open.push(Entry {
+            number,
+            scope,
+            chapter,
+            knowledge: Knowledge::Nothing,
+            told: 0,
+            seen: 0,
+            sender,
+        });
+        drop(entries);
+        Opening {
+            openings: Arc::clone(self),
+            receiver,
+            number,
+            delivered: 0,
+        }
+    }
+
+    /// Runs `work` over the openings of the scope, under the lock.
+    fn each(&self, scope: &Scope, work: impl FnMut(&mut Entry)) {
+        let mut entries = self.locked();
+        let of_scope = entries.open.iter_mut().filter(|each| each.scope == *scope);
+        of_scope.for_each(work);
+        drop(entries);
+    }
+
+    /// What `pick` takes of the openings of the scope.
+    fn collect<T: Eq + Hash>(
+        &self,
+        scope: &Scope,
+        pick: impl Fn(&Entry) -> Option<T>,
+    ) -> HashSet<T> {
+        let entries = self.locked();
+        let of_scope = entries.open.iter().filter(|entry| entry.scope == *scope);
+        let found = of_scope.filter_map(pick).collect();
+        drop(entries);
+        found
+    }
+
+    /// The chapters a reader reads from the server's position.
+    pub(super) fn known(&self, scope: &Scope) -> HashSet<ChapterId> {
+        self.collect(scope, Entry::if_known)
+    }
+
+    /// The chapters whose reader has not seen what it was told: nothing of them is sent.
+    pub(super) fn held(&self, scope: &Scope) -> HashSet<ChapterId> {
+        self.collect(scope, Entry::if_waiting)
+    }
+
+    /// The openings there are now: those a request that is about to be sent can answer for.
+    pub(super) fn numbers(&self, scope: &Scope) -> HashSet<u64> {
+        self.collect(scope, |entry| Some(entry.number))
+    }
+
+    /// Tells the readers of each chapter of `news`.
+    pub(super) fn tell(&self, scope: &Scope, news: &[(ChapterId, Elsewhere)]) {
+        self.each(scope, |entry| hear(entry, news));
+    }
+
+    /// The server answered for the chapters that `answered` accepts, to a request sent while the
+    /// openings `before` were there. One with something to see is known once it is seen.
+    pub(super) fn answered(
+        &self,
+        scope: &Scope,
+        (before, answered): (&HashSet<u64>, impl Fn(&ChapterId) -> bool),
+    ) {
+        self.each(scope, |entry| entry.learn_of(before, &answered));
+    }
+
+    fn seen(&self, opening: u64, position: u64) {
+        has_seen(&mut self.locked(), (opening, position));
+    }
+
+    fn close(&self, opening: u64) {
+        self.locked().open.retain(|entry| entry.number != opening);
+    }
+}
+
+/// One reader of one chapter, from [`Progress::follow`](crate::Progress::follow) until it is
+/// dropped.
+///
+/// A run tells it every position of the server that it does not have ([`Opening::news`]), and
+/// sends nothing of the chapter until the reader says it has it ([`Opening::seen`]), whether it
+/// moved there or not.
+#[derive(Debug)]
+pub struct Opening {
+    openings: Arc<Openings>,
+    receiver: watch::Receiver<Told>,
+    number: u64,
+    delivered: u64,
+}
+
+impl Opening {
+    /// Waits for a position the reader does not have yet, the newest one when several came.
+    /// `None` when there can be none any more.
+    pub async fn news(&mut self) -> Option<Elsewhere> {
+        // The first value, before anything was told, is never waited for: it is not a change.
+        self.receiver.changed().await.ok()?;
+        let (number, position) = (*self.receiver.borrow_and_update())?;
+        self.delivered = number;
+        Some(position)
+    }
+
+    /// The reader has the position [`Opening::news`] gave last: its next move may be sent.
+    pub fn seen(&mut self) {
+        self.openings.seen(self.number, self.delivered);
+    }
+}
+
+impl Drop for Opening {
+    fn drop(&mut self) {
+        self.openings.close(self.number);
+    }
+}

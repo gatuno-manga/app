@@ -7,10 +7,10 @@
     <string name="book_type_other">Other</string>
     <string name="book_type_unknown">Unknown</string>
     <string name="books_no_chapters_found">No chapters found</string>
-    <string name="settings_api_url_label">API Base URL</string>
+    <string name="settings_api_url_label">API base URL</string>
     <string name="settings_api_url_hint">http://your-api.com/api</string>
     <string name="welcome_connect">Connect</string>
-    <string name="common_logout">Sign Out</string>
+    <string name="common_logout">Sign out</string>
     <string name="common_logo_label">Gatuno</string>
     <string name="common_guest">Guest</string>
     <string name="common_delete">Delete</string>

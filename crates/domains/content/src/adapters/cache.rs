@@ -31,6 +31,8 @@ use crate::domain::{Book, BookFace, BookPage, CacheError, ListQuery};
 ///
 /// Version 8 keeps what the list says of reading a book (#952).
 ///
+/// Version 9 keeps which request said it (#487).
+///
 /// A book keeps `relations_known` as 0 until a response
 /// carried its authors, tags and sensitive content; `last_accessed_at` is what the eviction of
 /// #547 reads.
@@ -95,7 +97,17 @@ pub const MIGRATIONS: &[Migration] = &[
     super::chapter_cache::READ_MIGRATION,
     super::scan_groups::MIGRATION,
     super::standing::MIGRATION,
+    super::standing::ASKED_MIGRATION,
 ];
+
+/// A request for books that is about to be sent.
+#[derive(Debug, Clone)]
+pub(super) struct Request {
+    /// The session it starts in.
+    pub(super) scope: RequestScope,
+    /// Its place among the requests for books, see `list_requests`.
+    number: u64,
+}
 
 /// The cached books of the user of the session.
 #[derive(Debug, Clone)]
@@ -113,6 +125,16 @@ impl Cache {
     /// The scope of the session now, read when a request starts.
     pub(super) fn scope(&self) -> RequestScope {
         self.rows.scope()
+    }
+
+    /// The scope and the number of a request, taken before it is sent. A number that cannot be
+    /// counted is 0, which is older than anything.
+    pub(super) fn request(&self) -> Request {
+        let numbered = self.rows.number_request();
+        Request {
+            scope: self.scope(),
+            number: numbered.map_err(|cause| failed(&cause)).unwrap_or(0),
+        }
     }
 
     /// The cached book, for a call that asks the cache alone.
@@ -158,27 +180,20 @@ impl Cache {
         found.map_err(|cause| failed(&cause))
     }
 
-    /// Writes the books of a page in one transaction, while `scope` is the session's.
-    pub(super) fn store_page(
-        &self,
-        scope: &RequestScope,
-        page: &BookPage,
-    ) -> Result<(), CacheError> {
-        self.store_listed(scope, &page.books)
+    /// Writes the books of a page in one transaction, while the scope of `request` is the
+    /// session's.
+    pub(super) fn store_page(&self, request: &Request, page: &BookPage) -> Result<(), CacheError> {
+        self.store_listed(request, &page.books)
     }
 
-    /// Writes the books of a list answer in one transaction, while `scope` is the session's.
-    pub(super) fn store_listed(
-        &self,
-        scope: &RequestScope,
-        books: &[Book],
-    ) -> Result<(), CacheError> {
-        self.store(scope, (books, Answer::List))
+    /// Writes the books of a list answer in one transaction, as [`Cache::store_page`] does.
+    pub(super) fn store_listed(&self, request: &Request, books: &[Book]) -> Result<(), CacheError> {
+        self.store(request, (books, Answer::List))
     }
 
-    /// Writes the book of a details answer, while `scope` is the session's.
-    pub(super) fn store_book(&self, scope: &RequestScope, book: &Book) -> Result<(), CacheError> {
-        self.store(scope, (std::slice::from_ref(book), Answer::Details))
+    /// Writes the book of a details answer, as [`Cache::store_page`] does.
+    pub(super) fn store_book(&self, request: &Request, book: &Book) -> Result<(), CacheError> {
+        self.store(request, (std::slice::from_ref(book), Answer::Details))
     }
 
     /// `book`, answered by the details, with the cover the row has: the same file the lists show. A book whose row has no cover, or that has no row, stays as it is.
@@ -197,8 +212,11 @@ impl Cache {
         }
     }
 
-    fn store(&self, scope: &RequestScope, answered: (&[Book], Answer)) -> Result<(), CacheError> {
-        let written = self.rows.write(scope, |shelf| write_all(shelf, answered));
+    fn store(&self, request: &Request, answered: (&[Book], Answer)) -> Result<(), CacheError> {
+        let number = request.number;
+        let written = self
+            .rows
+            .write(&request.scope, |shelf| write_all(shelf, answered, number));
         written.map_err(|cause| failed(&cause))
     }
 }
@@ -210,10 +228,14 @@ fn read_all(shelf: Shelf<'_>, books: &[BookId]) -> rusqlite::Result<Option<Vec<B
     Ok((!saved.is_empty()).then_some(saved))
 }
 
-fn write_all(shelf: Shelf<'_>, (books, answer): (&[Book], Answer)) -> rusqlite::Result<()> {
+fn write_all(
+    shelf: Shelf<'_>,
+    (books, answer): (&[Book], Answer),
+    asked: u64,
+) -> rusqlite::Result<()> {
     books
         .iter()
-        .try_for_each(|book| rows::write(shelf, (book, answer)))
+        .try_for_each(|book| rows::write(shelf, (book, answer, asked)))
 }
 
 fn failed(cause: &rusqlite::Error) -> CacheError {
@@ -267,15 +289,16 @@ mod tests {
     #[test]
     fn a_write_under_the_scope_the_request_started_in_is_stored() {
         let (cache, database) = cache();
-        cache.store_book(&cache.scope(), &book()).expect("write");
+        cache.store_book(&cache.request(), &book()).expect("write");
         assert_eq!(cached(&database), 1);
     }
 
     #[test]
     fn a_page_or_a_book_of_a_scope_that_moved_on_is_skipped_without_an_error() {
         let (cache, database) = cache();
-        let stale = RequestScope::new(Generation::new(u64::MAX), None);
-        assert!(!stale.is_current(&cache.scope()));
+        let scope = RequestScope::new(Generation::new(u64::MAX), None);
+        assert!(!scope.is_current(&cache.scope()));
+        let stale = super::Request { scope, number: 0 };
         let page = BookPage {
             books: vec![book()],
             hidden: 0,

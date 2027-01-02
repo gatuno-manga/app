@@ -15,18 +15,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import coil3.compose.AsyncImagePainter
 import com.gatuno.core.ffi.ImageResource
 import com.gatuno.designsystem.R
 import com.gatuno.designsystem.image.CoreImage
 import com.gatuno.designsystem.image.currentImageLoader
-
-/** Where the request of an image is. */
-private enum class ImagePhase {
-    Loading,
-    Loaded,
-    Failed,
-}
 
 /**
  * An image of the server: a cover, an avatar, a banner. The Rust core downloads and stores it,
@@ -68,23 +60,12 @@ fun AppImage(
     }
 }
 
-/** The phase after [state]. A failed image that is asked for again stays failed until it loads. */
-private fun ImagePhase.next(state: AsyncImagePainter.State): ImagePhase =
-    when (state) {
-        is AsyncImagePainter.State.Success -> ImagePhase.Loaded
-        is AsyncImagePainter.State.Error -> ImagePhase.Failed
-
-        is AsyncImagePainter.State.Empty, is AsyncImagePainter.State.Loading -> {
-            if (this == ImagePhase.Failed) this else ImagePhase.Loading
-        }
-    }
-
 /**
  * The semantics of the slot: an image named [description], with [state] as its state while there
  * is no picture. Without a description the slot adds nothing, and since every child of it is
  * left out too, the image is not in the semantics tree at all.
  */
-private fun Modifier.described(
+internal fun Modifier.described(
     description: String?,
     state: String?,
 ): Modifier =
@@ -100,7 +81,7 @@ private fun Modifier.described(
 
 /** What a screen reader says after the description while there is no picture. */
 @Composable
-private fun stateOf(phase: ImagePhase): String? =
+internal fun stateOf(phase: ImagePhase): String? =
     when (phase) {
         ImagePhase.Loading -> stringResource(R.string.common_loading)
         ImagePhase.Failed -> stringResource(R.string.common_image_unavailable)

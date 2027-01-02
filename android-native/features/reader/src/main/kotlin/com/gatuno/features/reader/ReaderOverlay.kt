@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -87,44 +85,59 @@ internal data class PagePosition(
     }
 }
 
+/** Whether the bars show, and where they say the reader is. */
+internal data class Bars(
+    val visible: Boolean,
+    val position: PagePosition?,
+)
+
 /**
  * The bars over every reader (`READ-C9` to `READ-C11`). While not [visible] they are not composed,
  * so a screen reader does not find them (`READ-A6`). They draw plain state and call [actions].
+ * [notice] is over the bottom bar, or at the bottom of the screen while there is none, so that it
+ * covers no control of theirs.
  */
 @Composable
 internal fun ReaderOverlay(
-    visible: Boolean,
+    bars: Bars,
     chapter: ReaderChapter,
-    position: PagePosition?,
     actions: ReaderActions,
+    notice: @Composable () -> Unit = {},
 ) {
+    val (visible, position) = bars
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(visible, Modifier.align(Alignment.TopCenter), fadeIn(), fadeOut()) {
             ReaderTopBar(chapter, position, actions.onBack)
         }
-        AnimatedVisibility(visible, Modifier.align(Alignment.BottomCenter), fadeIn(), fadeOut()) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (position != null) PagePill(position)
-                ReaderBottomBar(chapter, actions)
+        Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+            val bottom = barInsets().only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+            Box(if (visible) Modifier else Modifier.windowInsetsPadding(bottom)) { notice() }
+            AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut()) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (position != null && chapter.contentType == ReaderContentType.IMAGE) PagePill(position)
+                    ReaderBottomBar(chapter, actions)
+                }
             }
         }
     }
 }
 
-/** Back, the book and chapter titles and, for an image chapter, the progress line (`READ-C10`). */
+/**
+ * Back, the book and chapter titles and the progress line (`READ-C10`). A text chapter says how much
+ * was read before its title, in place of the pill of an image chapter (#476).
+ */
 @Composable
 private fun ReaderTopBar(
     chapter: ReaderChapter,
     position: PagePosition?,
     onBack: () -> Unit,
 ) {
-    val fallback = stringResource(R.string.reader_reading_chapter_number, chapter.number)
-    val title = chapter.title?.takeIf { it.isNotBlank() } ?: fallback
+    val title = chapterLine(chapter, position)
     val book = chapter.bookTitle?.takeIf { it.isNotBlank() }
     Surface(color = MaterialTheme.colorScheme.background, contentColor = MaterialTheme.colorScheme.onBackground) {
         Column(
             Modifier.fillMaxWidth().windowInsetsPadding(
-                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                barInsets().only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
             ),
         ) {
             Row(
@@ -137,7 +150,7 @@ private fun ReaderTopBar(
                     if (book != null) BarLine(title, primary = false)
                 }
             }
-            if (position != null && chapter.contentType == ReaderContentType.IMAGE) ProgressLine(position)
+            if (position != null) ProgressLine(position)
         }
     }
 }
@@ -192,7 +205,7 @@ private fun PagePill(position: PagePosition) {
     }
 }
 
-/** Previous and Next chapter (`READ-C11`); the text reader adds its settings between them (#478). */
+/** Previous and Next chapter (`READ-C11`), with the settings of a text chapter between them. */
 @Composable
 private fun ReaderBottomBar(
     chapter: ReaderChapter,
@@ -205,13 +218,14 @@ private fun ReaderBottomBar(
                 Modifier
                     .fillMaxWidth()
                     .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                        barInsets().only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
                     ).heightIn(min = BottomBarMin)
                     .padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PreviousItem(chapter.previous, actions.onPrevious)
+                if (chapter.contentType == ReaderContentType.TEXT) SettingsItem(actions.onOpenSettings)
                 NextItem(chapter.next, actions.onNext)
             }
         }
@@ -251,7 +265,7 @@ private fun NextItem(
 }
 
 /** What an item shows under its icon, and what a screen reader says of it. */
-private data class BarLabel(
+internal data class BarLabel(
     val shown: String,
     val spoken: String,
 )
@@ -271,7 +285,7 @@ private fun barLabel(
 
 /** An icon over its label, one button with the spoken label; a null [onClick] disables it (`READ-A1`). */
 @Composable
-private fun BarItem(
+internal fun BarItem(
     icon: ImageVector,
     label: BarLabel,
     iconColor: Color,

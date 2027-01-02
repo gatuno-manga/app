@@ -4,10 +4,11 @@ use gatuno_core::ErrorCode;
 use gatuno_downloads::{Availability, Reading};
 use gatuno_reader::domain::{ContentType, PageError, Source, State as Shown};
 use gatuno_testkit::wiremock::ResponseTemplate;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::common::{
-    AKIRA, PNG, chapter, download, mount_images, page_requests, rig, run, serve, settled,
+    AKIRA, PNG, Rig, chapter, download, mount_images, page_requests, rig, run, serve, settled,
     unreachable,
 };
 
@@ -164,6 +165,39 @@ fn a_chapter_that_is_not_downloaded_is_read_online_even_when_the_server_is_slow_
         let state = settled(&screen).await;
         assert_eq!(loaded(&state).source, Source::Online);
         assert_eq!(screen.page(1).await, Err(PageError::OutOfRange));
+    });
+}
+
+/// The server replaces the pages of chapter 1, and the cache has its answer.
+async fn replaced(rig: &Rig, count: u32) {
+    rig.api.reset().await.expect("reset");
+    mount_images(rig, 1, count).await;
+    let fetched = rig.content.chapter_manifest(&chapter(1)).await;
+    fetched.expect("the server's answer");
+}
+
+/// The chapter opens as the two downloaded pages.
+async fn opens_the_copy(rig: &Rig, files: &[PathBuf]) {
+    let screen = rig.reader.open(chapter(1), None);
+    let state = settled(&screen).await;
+    assert_eq!(loaded(&state).source, Source::Downloaded);
+    assert_eq!(loaded(&state).pages.len(), 2);
+    assert_eq!(screen.page(1).await.ok().as_ref(), files.get(1));
+    assert_eq!(screen.page(2).await, Err(PageError::OutOfRange));
+}
+
+#[test]
+fn a_downloaded_copy_keeps_its_pages_online_and_offline_after_a_replacement() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 2).await;
+        let files = download(&rig, 1, 2).await;
+        settled(&rig.reader.open(chapter(1), None)).await;
+        replaced(&rig, 5).await;
+        opens_the_copy(&rig, &files).await;
+        unreachable(&rig);
+        opens_the_copy(&rig, &files).await;
+        assert_eq!(page_requests(&rig.api).await, 0);
     });
 }
 

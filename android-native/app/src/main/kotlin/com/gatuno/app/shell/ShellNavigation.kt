@@ -3,15 +3,9 @@ package com.gatuno.app.shell
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -44,8 +38,8 @@ import com.gatuno.core.ffi.StartDestination
 import com.gatuno.designsystem.book.CoverTransitionLayout
 import com.gatuno.designsystem.components.molecules.AppNavState
 import com.gatuno.designsystem.components.molecules.BannerVisibility
-import com.gatuno.designsystem.components.molecules.OfflineBanner
-import com.gatuno.designsystem.components.organisms.AppBottomNavigationBar
+import com.gatuno.designsystem.components.molecules.LocalOfflineBannerClaims
+import com.gatuno.designsystem.components.molecules.OfflineBannerClaims
 import com.gatuno.designsystem.components.organisms.AppNavigationRail
 import com.gatuno.designsystem.theme.GatunoSizes
 import com.gatuno.featureapi.PanePlacement
@@ -134,38 +128,40 @@ private fun TabsScreen(
     graphs: TabGraphs,
     offline: Boolean,
 ) {
-    val banner = if (offline) BannerVisibility.Visible else BannerVisibility.Hidden
+    // A page that says nothing is saved takes the banner off: there is no saved data on screen.
+    val claims = remember { OfflineBannerClaims() }
+    val banner = if (offline && !claims.silenced) BannerVisibility.Visible else BannerVisibility.Hidden
     val tabs = AppNavState(deps.table.tabs().map { tabOf(it) }, shell.stacks.selected.intValue)
-    val area = remember(shell, graphs) { movableContentOf { TabArea(shell, graphs) } }
+    val area =
+        remember(shell, graphs, claims) {
+            movableContentOf { foot: WindowInsets ->
+                CompositionLocalProvider(LocalOfflineBannerClaims provides claims) {
+                    TabArea(deps, shell, graphs, foot)
+                }
+            }
+        }
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (maxWidth >= GatunoSizes.breakpointMedium) {
             Row(Modifier.fillMaxSize()) {
                 AppNavigationRail(tabs, shell::selectTab)
-                Column(Modifier.weight(1f).tabContent()) {
-                    // The banner is the first item of the column: it clears the status bar and a
-                    // cutout itself, and the screens below no longer see that inset.
-                    val top = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End)
-                    OfflineBanner(banner, if (offline) Modifier.windowInsetsPadding(top) else Modifier)
-                    Box(Modifier.weight(1f).then(if (offline) Modifier.consumeWindowInsets(top) else Modifier)) {
-                        area()
-                    }
-                }
+                RailContent(banner, Modifier.weight(1f)) { foot -> area(foot) }
             }
         } else {
-            Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).tabContent()) { area() }
-                OfflineBanner(banner)
-                AppBottomNavigationBar(tabs, shell::selectTab)
-            }
+            PhoneTabs(tabs, banner, shell::selectTab) { foot -> area(foot) }
         }
     }
 }
 
-/** Every tab's host stays composed, so its stack and the state of its screens stay alive (`HOME-C14`). */
+/**
+ * Every tab's host stays composed, so its stack and the state of its screens stay alive (`HOME-C14`).
+ * What is said over whichever tab is shown keeps clear of [foot].
+ */
 @Composable
 private fun TabArea(
+    deps: ShellDeps,
     shell: ShellController,
     graphs: TabGraphs,
+    foot: WindowInsets,
 ) {
     Box(Modifier.fillMaxSize()) {
         shell.stacks.tabs.forEachIndexed { index, controller ->
@@ -181,6 +177,7 @@ private fun TabArea(
                 }
             }
         }
+        TabNotice(deps, foot)
     }
 }
 
@@ -188,7 +185,7 @@ private fun TabArea(
  * What the bar or the rail stands beside, read as one group: without it a screen reader goes by
  * position alone and reads the rail between two rows of the screen.
  */
-private fun Modifier.tabContent(): Modifier = semantics { isTraversalGroup = true }.testTag(TAB_CONTENT_TAG)
+internal fun Modifier.tabContent(): Modifier = semantics { isTraversalGroup = true }.testTag(TAB_CONTENT_TAG)
 
 /** Test tag of what the bar or the rail stands beside. */
 internal const val TAB_CONTENT_TAG = "shell-tab-content"
@@ -238,29 +235,29 @@ private fun DestinationScreen(
     shell: ShellController,
     shown: ShownScreen,
 ) {
-    val destination = shown.destination
     val signal = signalOf(shell, shown)
     val saved = rememberSaveableStateHolder() // the list, while the window is too narrow for it
-    val content = rememberMovableScreen(deps, destination)
+    val content = rememberMovableScreen(deps, shown.destination)
     val holds = shell.holds.of(shown.entryId)
-    if (shown.site.tabIndex != null && shell.expanded && deps.table.isSettingsDetail(destination)) {
+    val context = ScreenContext(deps.core, signal, shell, holds = holds, relaunch = deps.relaunch)
+    if (shown.site.tabIndex != null && shell.expanded && deps.table.isSettingsDetail(shown.destination)) {
         // A sub-page with an entry of its own: it was pushed below 840 dp.
         ListDetailPanes(
             shell = shell,
-            shown = ShownDetail(shown.entryId, destination),
+            shown = ShownDetail(shown.entryId, shown.destination),
             list = {
                 saved.SaveableStateProvider(LIST_PANE_TAG) {
                     PaneScreen(
                         deps,
                         shell,
-                        PaneSpot(Destination.SettingsHub, PanePlacement.ListPane(destination), holds),
+                        PaneSpot(Destination.SettingsHub, PanePlacement.ListPane(shown.destination), holds),
                     )
                 }
             },
-            detail = { content(ScreenContext(deps.core, signal, shell, PanePlacement.DetailPane, holds)) },
+            detail = { content(context.copy(pane = PanePlacement.DetailPane)) },
         )
     } else {
-        content(ScreenContext(deps.core, signal, shell, holds = holds))
+        content(context)
     }
 }
 

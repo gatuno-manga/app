@@ -64,6 +64,7 @@ import com.gatuno.designsystem.book.CoverTransitions
 import com.gatuno.designsystem.book.LocalCoverTransitions
 import com.gatuno.designsystem.book.cardCover
 import com.gatuno.designsystem.book.detailsCover
+import com.gatuno.designsystem.components.molecules.OfflineEmptyView
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.HeroColors
 import com.gatuno.designsystem.theme.ThemeChoice
@@ -130,6 +131,8 @@ internal class WatchedApp(
     val signedIns = mutableListOf<ReturnTarget?>()
     private val globalListeners = mutableListOf<GlobalStateListener>()
     var globalCurrent: GlobalState = GLOBAL
+    var lockEnabled = LockEnabled.ENABLED
+    private val enabledListeners = mutableListOf<LockEnabledListener>()
     var popFallbackReads = 0
         private set
     var signInClosedCalls = 0
@@ -156,10 +159,16 @@ internal class WatchedApp(
         return FakeSubscription()
     }
 
-    /** The lock streams of the shell: on, and open or locked as the cover of [current] says. */
+    /** The lock streams of the shell: [lockEnabled], and open or locked as the cover of [current] says. */
     override fun subscribeLockEnabled(listener: LockEnabledListener): Subscription {
-        listener.value(LockEnabled.ENABLED)
+        enabledListeners += listener
+        listener.value(lockEnabled)
         return FakeSubscription()
+    }
+
+    fun tellLockEnabled(next: LockEnabled) {
+        lockEnabled = next
+        enabledListeners.forEach { it.value(next) }
     }
 
     override fun subscribeLockStatus(listener: LockStatusListener): Subscription {
@@ -269,6 +278,9 @@ internal class StandIns : FeatureEntry {
     /** Whether the home has a sheet open that it draws only while it is started, as `BookActionsHost` does. */
     var sheet by mutableStateOf(false)
 
+    /** The screens that say nothing is saved, in place of what they draw. */
+    val nothingSaved = mutableStateListOf<String>()
+
     /** The screens with a picture behind the status bar, as the page of a book has. */
     val pictures = mutableStateListOf<String>()
 
@@ -290,7 +302,11 @@ internal class StandIns : FeatureEntry {
             barBackgrounds[nameOf(destination)]?.let { SystemBarBackground(it) }
             if (nameOf(destination) in pictures) StatusBarBackground(HeroColors.scrim)
             SharedCover(destination)
-            StandIn(destination, nameOf(destination), context)
+            if (nameOf(destination) in nothingSaved) {
+                OfflineEmptyView(onRetry = {})
+            } else {
+                StandIn(destination, nameOf(destination), context)
+            }
             if (destination == Destination.Home) {
                 if (dialog) Dialog(onDismissRequest = {}) { Text("dialog Home") }
                 if (menu) Popup { Text("popup Home") }

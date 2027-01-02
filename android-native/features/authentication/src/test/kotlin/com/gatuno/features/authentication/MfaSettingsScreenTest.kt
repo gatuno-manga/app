@@ -44,6 +44,7 @@ import com.gatuno.core.ffi.MfaSettingsPhase
 import com.gatuno.core.ffi.MfaSettingsState
 import com.gatuno.core.ffi.SignInFailure
 import com.gatuno.featureapi.PanePlacement
+import com.gatuno.featureapi.Relaunch
 import com.gatuno.testing.fakes.mfaSettings
 import com.gatuno.testing.stringRes
 import org.junit.Assert.assertEquals
@@ -128,6 +129,18 @@ class MfaSettingsScreenTest {
         assertEquals(listOf("retry"), sent)
         rule.onNode(button(RETRY)).assertIsNotEnabled()
         assertLive(R.string.authentication_form_error_no_answer)
+    }
+
+    @Test
+    fun `only an untrusted certificate offers to restart the app`() {
+        val unavailable = mfaSettings(MfaSettingsPhase.Unavailable)
+        show(unavailable.failed(SignInFailure.NoAnswer))
+        assertGone(DesignR.string.error_restart)
+
+        become(unavailable.failed(SignInFailure.Failed(ErrorCode.Tls())))
+        rule.tap(DesignR.string.error_restart)
+
+        assertEquals(listOf(Relaunch.SAME_PLACE), fixture.relaunches)
     }
 
     @Test

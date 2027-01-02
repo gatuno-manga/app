@@ -10,8 +10,8 @@ use gatuno_progress::{ChapterProgress, Completion, UserKey};
 use gatuno_reader::adapters::StoredReports;
 use gatuno_reader::application::Reporter;
 use gatuno_reader::domain::{
-    Body, ContentType, Loaded, Names, Neighbour, Neighbours, Opened, PageInfo, ProgressLog,
-    ProgressWriter, Reached, ReadState, ReportFailure, Source,
+    Body, ContentType, Loaded, Names, Neighbours, Opened, PageInfo, ProgressLog, ProgressWriter,
+    Reached, ReadState, ReportFailure, Source,
 };
 use tokio::runtime::Handle;
 
@@ -94,6 +94,7 @@ fn twenty_pages() -> Loaded {
         title: None,
         names: Box::new(Names {
             book_title: None,
+            next: None,
             number: "1".to_owned(),
         }),
         content_type: ContentType::Image,
@@ -101,10 +102,7 @@ fn twenty_pages() -> Loaded {
         pages: (0..20).map(page).collect(),
         start_page: 0,
         body: Body::Pages,
-        neighbours: Neighbours {
-            previous: Neighbour::None,
-            next: Neighbour::None,
-        },
+        neighbours: Neighbours::none(),
     }
 }
 

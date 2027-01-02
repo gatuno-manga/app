@@ -561,6 +561,16 @@ caches, progress rows and settings stay. No path opens a signed-in session
 without a passed device authentication: Reset is the only one that writes the
 lock as off without it, and it signs out. This amends `LOCK-C6` and `LOCK-C9`.
 
+**Choices that went back to their defaults** are said (#980). Recover of
+`preferences` keeps a mark of its own beside the settings file before it
+touches a value, when it puts the grace period or the fallback back to the
+default over one it could not read or a different one. The mark outlives the
+values, their key and the process. The app lock page says so and ends the
+mark, once the choices are on it: with the lock on and a screen lock. The tab
+area says it after an unlock, while the lock is on, and leads to that page;
+answering it ends only the notice, in memory, until a choice is lost again.
+The values recover writes are the same as before.
+
 **Under the lock cover** the shell composes no screen (#431): a dialog, a
 sheet or a menu is a window of its own and would lie above the cover, and a
 screen that is not composed cannot be seen, focused, read or tapped. The
@@ -1299,7 +1309,12 @@ the broker fields) and has no path for a server without them.
   left. An owner who queues a chapter another one finished takes those files
   when the manifest the server gives them now names the same files and states
   the same size for each, and the disk still has them (#776); with a size
-  missing or different every file is fetched. The manifest is always asked for
+  missing or different every file is fetched. When a record of another owner has
+  a finished file under a name of the plan that is not the same file (another
+  path of the address, or another stated size), the whole plan goes into a folder
+  of its own (`v2/`, `v3/`) inside the directory of the chapter, so that no
+  download overwrites another's, and a delete removes the files only its record
+  named (#983). The manifest is always asked for
   under the session of the owner of the record, so a chapter the server refuses
   to one user is not given to them from the files of another. The cover of a
   book is pinned with the key `download:<owner>` (#766), and the reconcile lets
@@ -1858,12 +1873,30 @@ the favorites, the collections and the comments too.
     sent once more on the new stamp. In every other case the server's row is
     stored and the local one is gone; so an old queued save gives way to what
     another device saved later.
+  - A push says `completed` only when the row is: `false` would take back an
+    end another device reached. An accepted row takes the end the server has.
+  - Only a live row of the server can be the app's own save, so that a delete
+    stands. A move made after a delete this device had not heard of is removed
+    with the row, also when the push before it was the one that was lost.
+  - While a row never had a stamp, the push of its opening (a first page, not
+    completed) matches only a live first page of the server that is not
+    completed, of the total sent or none. A lost answer is then no lost
+    reading. The first page another device wrote by opening the same chapter
+    can be taken for ours and written over, which loses nobody a place.
+  - A row that has no base is never sent again on the stamp of a conflict: it
+    is a chapter opened before the first pull, and its page 0 would replace the
+    real position.
+  - A reader registers the chapter it has open. It is told of every position of
+    the server it does not have, and nothing of that chapter is sent until it
+    says it has seen it (#943).
   - `rejected` with `chapter_not_found` (a 404 for the row): the row is dropped
     if its revision is unchanged. `rejected` with `invalid`: the row is kept and
     is not sent again until it changes or the app starts again.
 - A failure of the whole request drops no row. A 401 takes the path of a
   refresh; any other ends the run as failed, and every row stays unsynced. An
   answer with no result for a row it was sent fails the run with a typed error.
+  The content of a push that got no answer is kept; that of a push that never
+  left, or that was refused whole with a 4xx, is not.
 - **Deleted rows.** A pulled row with `deleted: true` removes the synced local
   row and leaves its stamp as the base for writing again. In conflicts it is a
   row like any other. A guest row does not replace it (default).
@@ -1878,11 +1911,20 @@ replaces the account's. The read marks of a guest are adopted too (`READ-G5`):
 a mark says nothing but "read", and sending one twice is harmless.
 
 **Read marks** go as a batch of ids after a run that succeeded
-(`POST /chapters/batch/read`, 100 at a time). They have no stamp and no code:
-the answer says per id that it worked or not, and why only as a text, so an
-unknown chapter and a failure of the database look alike. A mark that failed is
-kept and sent with the next run. After 5 answers that refused it, it stays on
-the device and is not sent any more.
+(`POST /chapters/batch/read`, 100 at a time). They have no stamp. With
+gatuno-manga/api#256 the answer gives a refused id a `reason`:
+`chapter_not_found`, `chapter_forbidden` and `invalid` drop the mark. A mark
+refused with `temporary_failure`, with no reason or with an unknown one is kept
+and sent with the next run, and so is every mark of a batch refused with a 4xx
+other than 401, 403, 408 and 429; a 403 says the account lacks the permission,
+so it ends the run and counts against no mark. After 5 refusals a mark stays on
+the device and is not sent until the chapter is marked again. A mark, or a
+batch, that the server fails on with a 5xx does not stop the others and is sent
+after them from then on. Up to api v2.7.0 the batch route
+answers 404, because the single-chapter route takes "batch" for an id: that
+says nothing of any mark, costs no refusal, and the run sends each mark on
+`POST /chapters/:id/read` instead, 400 ms apart to stay under the limits of the
+api, at most 50 in a run.
 
 The chapter list of a book says `read` per chapter to a signed-in user, and
 `content` keeps it with the chapter row (#950). A chapter shows as read when its
@@ -1981,7 +2023,9 @@ them.
   (`SYNC-G8`). No log line holds the token.
 - TLS trust is the platform verifier, for HTTP and MQTT alike. On Android it
   reads the CAs of the device once per process, so a CA the user installs or
-  removes counts after a restart of the app (#921). Whether that
+  removes counts after a restart of the app (#921): the error for an untrusted
+  certificate offers that restart (#924), and a CA that was removed counts from
+  the next start of the app. Whether that
   alone covers self-hosted servers is the #433/#434 spike (d9, d28).
 - When live sync cannot run, progress still syncs over HTTP. After a refusal
   the client tries again on the next foreground or reconnect (d9a).
@@ -2212,8 +2256,8 @@ above (#378).
   needed either way. A file of the right length with the wrong bytes is not
   detected (#663).
 - A downloaded page reaches the image pipeline by identity and not by path
-  (#469). `downloads` opens a done chapter (`Reading::open`): the stored
-  manifest and a typed file for every page or document, each built from the
+  (#469). `downloads` opens a done chapter (`Reading::open`): the manifest
+  and a typed file for every page or document, each built from the
   download directory, the chapter id and a validated `FileName`, after a
   metadata check of every stored length. A damaged chapter is paused and the
   reader falls back to the online path. The `reader` crate holds that handle
@@ -2230,6 +2274,29 @@ above (#378).
   cover pin of the owner `download:<owner>`, which keeps the book row past the 90 days;
   without that pin the eviction takes the manifest too (tested against the real
   cache).
+- A finished download keeps its own content (#983). The cache of `content` has
+  one manifest per chapter and replaces it when the server answers with other
+  pages, so the plan of a download writes what the chapter holds and its credits
+  on the record (`downloads` migration 8), and a delete takes it with the row.
+  The copy opens with that; the title and the neighbours are those of the cached
+  manifest. **The reader shows a finished download online and offline, whatever
+  the server has now.** The new pages are read once the download is deleted;
+  telling the user that there are newer ones is #161. So a position that the
+  sync brings may belong to other pages: the copy opens at it as far as it has
+  pages, and showing it saves no move. A download from before has nothing on its
+  record: its first open takes the cached manifest when it agrees with the files
+  (their number, every stated size, the format of a document), else it describes
+  the files alone (pages with no metadata). A text chapter has no file, so one
+  whose text was replaced by pages before that open is damaged.
+- A resumed or retried download never mixes two versions (#951). It asks for the
+  manifest again, and a finished file keeps its length only when the new plan
+  has the same path of the address under its name, which says its place in the
+  chapter, and states no other size. The path (no host, query or fragment) is
+  read from the addresses the record kept with the plan before; with none kept,
+  the file is fetched again. The length goes before the new addresses are
+  written, so a stop in between leaves no old file under a new address. Files
+  the new plan does not name are removed. A finished chapter is not checked,
+  and a file replaced under the same address is not noticed (#161).
 - A document chapter (PDF or EPUB) gives its file the way a page does, with its
   own port (#753): `ReaderScreen.document_file` answers the downloaded
   `document.<fmt>`, else a copy fetched through the one HTTP client into a
@@ -2256,6 +2323,17 @@ above (#378).
   samples a picture down to 4096 by 4096.
 - The reader loads the pages within about two screens of the one shown, in both
   directions, and not the next chapter (#584).
+- The page list of the image reader (#584) draws a page with the second port of
+  the image pipeline: `PageTileImage` of `:design-system` over
+  `ReaderScreen.page_file`, with the same miss-once rule and a report of a file
+  that does not decode. A page that decodes taller than 3072 px is cut into
+  parts of 2048 rows, each its own item of the list and its own entry of the
+  memory cache. No picture is wider than twice the column, which is what 200%
+  shows, or over 4096 px on a side. A page that failed waits on
+  `ReaderScreen.may_ask_page_again`, as a cover does on `may_ask_again`, so it
+  loads by itself when the server is back. Where the reader is,
+  is kept as a page and a fraction of it, never as a scroll offset, so a late
+  size, a turn or a zoom moves nothing under the reader's eyes.
 - A chapter whose status is `process` or `error` and that has its content is a
   ready chapter (#949): the server scrapes again what could be read before.
 - The page cache is read only while the server answers: while `http` says

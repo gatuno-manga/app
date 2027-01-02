@@ -3,12 +3,11 @@
 use std::sync::{Arc, Mutex};
 
 use gatuno_content::Order;
-use gatuno_core::{Ask, BookId, ChapterId};
+use gatuno_core::{Ask, BookId, ChapterId, UserId};
 use gatuno_downloads::{Request, Setting};
 use tokio::runtime::Handle;
 use tokio::sync::{Notify, mpsc, watch};
 
-use crate::application::list::List;
 use crate::application::loading::{self, Job};
 use crate::application::shared::{Inner, Ports, Shared, Wanted, locked};
 use crate::application::{acting, joining, resolving};
@@ -126,6 +125,24 @@ impl Screen {
         acting::toggle(&self.shared, chapter);
     }
 
+    /// Whose selection it is: the user of the session of the screen; none for a guest, and until
+    /// the screen read its session.
+    #[must_use]
+    pub fn selection_owner(&self) -> Option<UserId> {
+        let inner = locked(&self.shared.inner);
+        inner
+            .scope
+            .as_ref()
+            .and_then(|each| each.user_id().cloned())
+    }
+
+    /// Starts to pick chapters with `chapters` picked, which the host kept from before its
+    /// process ended. It does nothing when `owner`, the user they were picked by, is not the
+    /// user of this screen. A chapter not loaded yet is picked when its page arrives.
+    pub fn restore_selection(&self, owner: Option<&UserId>, chapters: Vec<ChapterId>) {
+        acting::restore_selection(&self.shared, owner, chapters);
+    }
+
     /// Picks every chapter loaded now; one that is loaded later is not picked.
     pub fn select_all(&self) {
         acting::select_all(&self.shared);
@@ -160,7 +177,7 @@ impl Drop for Screen {
 
 /// Fetches the list again from the start.
 fn restart_list(shared: &Arc<Shared>, inner: &mut Inner, ask: Ask) {
-    inner.data.list = List::empty();
+    inner.data.drop_list();
     loading::launch(shared, inner, Job::Page(None, ask));
 }
 

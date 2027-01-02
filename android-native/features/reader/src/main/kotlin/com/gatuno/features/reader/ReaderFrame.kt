@@ -25,6 +25,7 @@ import com.gatuno.core.ffi.ReaderChapter
 import com.gatuno.core.ffi.ReaderNotReady
 import com.gatuno.core.ffi.ReaderState
 import com.gatuno.core.ffi.ReaderTheme
+import com.gatuno.core.ids.BookId
 import com.gatuno.designsystem.components.atoms.LoadingIndicator
 import com.gatuno.designsystem.components.atoms.LoadingSize
 import com.gatuno.designsystem.components.molecules.ErrorView
@@ -32,13 +33,17 @@ import com.gatuno.designsystem.components.molecules.OfflineEmptyView
 import com.gatuno.designsystem.components.molecules.reading.ReadingTheme
 import com.gatuno.designsystem.components.molecules.reading.readingPalette
 import com.gatuno.designsystem.error.errorMessage
+import com.gatuno.designsystem.theme.GatunoColors
 import com.gatuno.designsystem.theme.LocalGatunoColors
 import com.gatuno.designsystem.theme.ReaderPalette
 import com.gatuno.designsystem.theme.gatunoColors
 import com.gatuno.featureapi.window.SystemBarBackground
 
+private const val PLACEHOLDER_ALPHA = 0.1f
+
 /**
- * What the views of the frame send up: Back is the shell's, [onOpenSettings] opens the settings
+ * [opensWhereLeft] says that the destination named no page, so the chapter opens where it was left.
+ * The rest is what the views of the frame send up: Back is the shell's, [onOpenSettings] opens the settings
  * sheet, for the one settings button of the text reader, in its bottom bar (#478; the image reader has
  * none, `READ-G2`), and the rest go to the ViewModel.
  */
@@ -50,6 +55,8 @@ internal data class ReaderActions(
     val onPrevious: () -> Unit = {},
     val onNext: () -> Unit = {},
     val onPageVisible: (Int) -> Unit = {},
+    val opensWhereLeft: Boolean = false,
+    val onBackToBook: (BookId) -> Unit = {},
 )
 
 /**
@@ -196,6 +203,7 @@ private fun ReaderThemed(
     val colors =
         base.copy(
             primary = palette.accent,
+            onPrimary = palette.onAccent,
             background = palette.background,
             surface = palette.surface,
             onBackground = palette.text,
@@ -203,7 +211,7 @@ private fun ReaderThemed(
             onSurfaceVariant = palette.textSoft,
             outlineVariant = palette.border,
         )
-    val gatuno = gatunoColors().copy(textMuted = palette.textSoft, textSecondary = palette.textSoft)
+    val gatuno = gatunoColors().reading(palette)
     MaterialTheme(colorScheme = colors) {
         CompositionLocalProvider(
             LocalGatunoColors provides gatuno,
@@ -213,3 +221,14 @@ private fun ReaderThemed(
         )
     }
 }
+
+/**
+ * The colours of the app theme as the reader [palette] has them. `text10` is the ground of a page
+ * that loads, which the reader palettes have no value for.
+ */
+private fun GatunoColors.reading(palette: ReaderPalette): GatunoColors =
+    copy(
+        textMuted = palette.textSoft,
+        textSecondary = palette.textSoft,
+        text10 = palette.text.copy(alpha = PLACEHOLDER_ALPHA),
+    )

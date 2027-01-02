@@ -9,7 +9,7 @@ use gatuno_progress::ChapterProgress;
 use gatuno_reader::adapters::ParsedText;
 use gatuno_reader::application::{Finished, Reporter};
 use gatuno_reader::domain::{
-    Body, ContentType, Loaded, Names, Neighbour, Neighbours, Opened, PageInfo, Place, ProgressLog,
+    Body, ContentType, Loaded, Names, Neighbours, Opened, PageInfo, Place, ProgressLog,
     ProgressWriter, Reached, ReadState, ReportFailure, Source, TextBody, TextFormat, TextReach,
 };
 use tokio::runtime::Handle;
@@ -173,6 +173,7 @@ fn pages(count: u32, start_page: u32) -> Loaded {
         title: None,
         names: Box::new(Names {
             book_title: None,
+            next: None,
             number: "1".to_owned(),
         }),
         content_type: ContentType::Image,
@@ -180,10 +181,7 @@ fn pages(count: u32, start_page: u32) -> Loaded {
         pages: (0..count).map(page).collect(),
         start_page,
         body: Body::Pages,
-        neighbours: Neighbours {
-            previous: Neighbour::None,
-            next: Neighbour::None,
-        },
+        neighbours: Neighbours::none(),
     }
 }
 

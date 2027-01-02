@@ -148,4 +148,22 @@ Differences from the frames, by the decisions of 2027-01-02: the "Padrão" swatc
 
 Built as `ReaderOverlay` of the `reader` module from the frames of #472: top bar (`3178:7606` page), pill and bottom bar with icon over label, the same bars over every content type. Hidden on open; a single tap of the content toggles them, confirmed after the double-tap timeout where the content takes double taps. A neighbour not downloaded reads "Não baixado".
 
-Not built here: the sync indicator of the top bar (#596), the settings button and the percentage of a text chapter in the top bar (#478), the end panel, and the system bars of the immersive mode (#232/#234).
+The text reader (#478) adds the one settings button in the middle of the bottom bar, and the percentage and the progress line of a text chapter in the top bar, which has no pill. Not built here: and the sync indicator of the top bar (#596). With its bars hidden the reader hides the system bars too (#584).
+
+## Text reader (issue #478)
+
+`TextReader` of the `reader` module, from `App/Organism/Leitor/Texto do capítulo` (`3181:107271`), `App/Template/Leitor/Texto` (`3182:7798`) and `Core/Atom/Leitor/Régua de leitura` (`878:126`). The column is 680 dp wide at most, or the line width chosen, with 24 dp beside it and 20 dp between blocks. With the serif the title and the headings keep the title family; another font draws them too, as the dyslexia frame does. The title and the headings keep their size at every text size, as the frames do. The ruler covers the page outside the band with the reader background at 72% and starts in the middle.
+
+## Image page list (issue #584)
+
+Built as `ImageReader` of the `reader` module inside the frame: one vertical list with no gap between pages, at most 840 dp wide and centred (the expanded frames draw 834), 50% to 400% zoom. A page that loads shows its blurhash (or the reader text colour at 10%) with the spinner, kept on the screen for a page taller than it; one that failed shows `PageFailedView`, as the error state of `App/Molecule/Leitor/Página` (`3176:7747`). Pages have no label (`READ-G8`).
+
+While the bars of the reader are hidden the system bars are hidden too, as the immersive frames draw it; a swipe from the edge shows them for a moment. This holds for every content type.
+
+Not built here: the sync indicator.
+
+## End panel and resume message (issues #957, #1020 and #1038)
+
+`App/Organism/Leitor/Fim do capítulo` (`3177:7431`) is `EndPanel` of the `reader` module: "Fim do capítulo" and the title; "Tradução" and one `App/Atom/Leitor/Grupo de tradução` (`3177:7316`) per group, a pill in a 48 dp target, with the link icon when it opens an address, or nothing with no group; then the next chapter: "A seguir" with its saved name (left out when the device has none), "Próximo capítulo" and "Voltar ao livro"; not downloaded with the server away, the note and the disabled button; with no next chapter, "Você chegou ao último capítulo." and "Voltar ao livro" filled. It is under the last page or block, as wide as the screen allows up to 512 dp whatever the zoom, and no part of the chapter: the page count, the percentage and the end of a text do not see it. The bars come back once when a scroll brings it onto the screen. "Voltar ao livro" goes to the page of the book, however many chapters were read in a row.
+
+"Continuando de onde você parou" with "Ir ao início" is the lilac notice (`Notices` of `:design-system`, now with an action), over the bottom bar, or over the navigation inset while the bars are hidden. It shows once, when a chapter opened with no page is past its start, and leaves by itself after the long time of Android for a message with an action.

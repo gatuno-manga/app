@@ -243,6 +243,13 @@ impl Screen {
         cancellable(&shared, pinned, position).await
     }
 
+    /// Waits until page `position`, whose [`Screen::page`] just failed, may be asked for again
+    /// (#865). False at once when it may not, and when the chapter is loaded again or the object
+    /// closes.
+    pub async fn may_ask_again(&self, position: u32) -> bool {
+        asked_again(self.shared.pinned().ok(), position).await
+    }
+
     /// The file of the document of the open chapter (PDF or EPUB): the download, else the
     /// server through the document cache.
     ///
@@ -543,6 +550,7 @@ fn adopt(shared: &Arc<Shared>, current: &mut Current, session: Session) -> State
         links: session.links().clone(),
         refresh,
         source: session.watch_source(),
+        next: loaded.names.next.clone(),
     };
     let sink = Arc::clone(shared);
     let generation = current.generation;
@@ -575,10 +583,13 @@ fn refreshed(state: &mut State, update: &Update) -> bool {
 
 /// Puts the update in the chapter; whether it changed anything.
 fn moved(loaded: &mut Loaded, update: &Update) -> bool {
-    let changed = loaded.source != update.source || loaded.neighbours != update.neighbours;
+    let changed = loaded.source != update.source
+        || loaded.neighbours != update.neighbours
+        || loaded.names.next != update.next;
     if changed {
         loaded.source = update.source;
         loaded.neighbours.clone_from(&update.neighbours);
+        loaded.names.next.clone_from(&update.next);
     }
     changed
 }
@@ -593,6 +604,23 @@ async fn cancellable(shared: &Shared, pinned: Pinned, position: u32) -> Result<P
     tokio::select! {
         answer = session.page(position) => answer,
         _ = changes.wait_for(|now| *now != epoch) => Err(ended(shared)),
+    }
+}
+
+/// Whether the page may be asked again, unless the chapter loads again or the object closes
+/// first.
+async fn asked_again(pinned: Option<Pinned>, position: u32) -> bool {
+    let Some(Pinned {
+        session,
+        epoch,
+        mut changes,
+    }) = pinned
+    else {
+        return false;
+    };
+    tokio::select! {
+        answer = session.may_ask_again(position) => answer,
+        _ = changes.wait_for(|now| *now != epoch) => false,
     }
 }
 

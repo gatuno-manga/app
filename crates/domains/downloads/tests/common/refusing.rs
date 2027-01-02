@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use gatuno_core::{BookId, ChapterId};
-use gatuno_downloads::{Owner, Place, Record, Records, State, StoreFailure};
+use gatuno_downloads::{Owner, Place, Record, Records, Snapshot, State, StoreFailure};
 
 /// What the test wants refused.
 #[derive(Debug, Default)]
@@ -97,6 +97,14 @@ impl Records for Refusing {
         let refused = self.refusals.take(record.state);
         let written = (!refused).then(|| self.inner.save(record));
         written.unwrap_or(Err(StoreFailure))
+    }
+
+    fn keep(&self, key: (&Owner, &ChapterId), snapshot: &Snapshot) -> Result<(), StoreFailure> {
+        self.inner.keep(key, snapshot)
+    }
+
+    fn kept(&self, owner: &Owner, chapter: &ChapterId) -> Result<Option<Snapshot>, StoreFailure> {
+        self.inner.kept(owner, chapter)
     }
 
     fn remove_of(&self, owner: &Owner, chapter: &ChapterId) -> Result<(), StoreFailure> {

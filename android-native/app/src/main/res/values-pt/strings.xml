@@ -9,6 +9,8 @@
     <string name="app_downloads_notification_complete_body">%1$s capítulos baixados</string>
     <string name="app_downloads_notification_error_title">Alguns downloads falharam</string>
     <string name="app_downloads_notification_error_body">%1$s de %2$s capítulos falharam</string>
+    <string name="app_shell_lock_choices_replaced">Algumas escolhas do bloqueio do app voltaram ao padrão</string>
+    <string name="app_shell_lock_choices_review">Conferir</string>
     <string name="app_shell_tab_home">Início</string>
     <string name="app_shell_tab_library">Biblioteca</string>
     <string name="app_shell_tab_browse">Livros</string>
@@ -20,7 +22,7 @@
     <string name="app_shell_settings_title">Perfil e configurações</string>
     <string name="app_shell_back">Voltar</string>
     <string name="app_shell_detail_pane">Detalhes</string>
-    <string name="app_shell_page_profile">Meu Perfil</string>
+    <string name="app_shell_page_profile">Meu perfil</string>
     <string name="app_shell_page_appearance">Aparência</string>
     <string name="app_shell_page_reading">Leitura</string>
     <string name="app_shell_page_downloads">Rede para downloads</string>

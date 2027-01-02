@@ -96,6 +96,19 @@ impl Content {
         })
     }
 
+    /// The books this device has seen that match the query, under the sensitive-content rule,
+    /// with no call to the server: for a page that shows them although the server answered with
+    /// an error.
+    ///
+    /// # Errors
+    /// [`CacheError`] when the store could not answer.
+    pub fn saved_books(&self, query: &ListQuery) -> Result<Vec<Book>, CacheError> {
+        let value = self.settings.sensitive_content().get();
+        let ruled = rule::apply(query, value);
+        let found = self.books.saved(&ruled)?;
+        Ok(found.map_or_else(Vec::new, |page| rule::guard(page, &ruled, value).books))
+    }
+
     /// The books of `ids` in that order, asked for in one request and cached (#948); when the server
     /// does not answer, the ones this device has seen. Exempt from the sensitive-content rule, as
     /// every read by id. With no id nothing is asked.

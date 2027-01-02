@@ -12,7 +12,7 @@ import com.gatuno.designsystem.book.chapterNumberText
 /** What the row of a chapter draws. Equal values draw the same row, whatever its download does. */
 @Immutable
 internal data class ChapterLine(
-    val number: String,
+    val index: Double,
     val title: String?,
     val language: String,
     val kind: BookDetailsChapterKind,
@@ -44,7 +44,7 @@ internal val ChapterMark.opens: Boolean
     get() = this != ChapterMark.Processing && this != ChapterMark.ProcessingFailed
 
 internal fun BookDetailsChapter.line(): ChapterLine =
-    ChapterLine(chapterNumberText(index), title?.ifBlank { null }, languageCode, kind, mark())
+    ChapterLine(index, title?.ifBlank { null }, languageCode, kind, mark())
 
 private fun BookDetailsChapter.mark(): ChapterMark =
     when (openable) {
@@ -63,6 +63,6 @@ private fun BookDetailsChapter.mark(): ChapterMark =
 /** "Chapter 12", with the title of the chapter when it has one. */
 @Composable
 internal fun ChapterLine.heading(): String {
-    val label = stringResource(R.string.book_details_books_chapter_label, number)
+    val label = stringResource(R.string.book_details_books_chapter_label, chapterNumberText(index))
     return if (title == null) label else "$label - $title"
 }

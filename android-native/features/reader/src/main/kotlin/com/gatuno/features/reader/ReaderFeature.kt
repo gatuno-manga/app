@@ -6,6 +6,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.ReaderBody
+import com.gatuno.core.ffi.ReaderValues
 import com.gatuno.designsystem.reading.shown
 import com.gatuno.featureapi.FeatureEntry
 import com.gatuno.featureapi.FeatureScreen
@@ -45,10 +47,27 @@ private fun ReaderScreenHost(context: ScreenContext) {
             state = state,
             theme = values?.theme,
             actions = actions,
-            slots = ReaderSlots(document = { chapter, _ -> DocumentPlaceholder(chapter, actions.onBack) }),
+            slots = slotsOf(viewModel, values, actions.onBack),
         )
     }
 }
+
+/** What draws the content of each type of chapter. */
+private fun slotsOf(
+    viewModel: ReaderViewModel,
+    values: ReaderValues?,
+    onBack: () -> Unit,
+) = ReaderSlots(
+    image = { chapter, events -> ImageReader(chapter, viewModel.pages, events) },
+    text = { chapter, events ->
+        if (chapter.body is ReaderBody.TextRefused) {
+            TextTooLarge(onBack)
+        } else {
+            TextReader(chapter, values?.shown(), TextSession(viewModel.text, events))
+        }
+    },
+    document = { chapter, _ -> DocumentPlaceholder(chapter, onBack) },
+)
 
 /** Back is the shell's, the settings sheet is the screen's, and the rest are commands of the ViewModel. */
 private fun actionsOf(
@@ -62,6 +81,8 @@ private fun actionsOf(
     onPrevious = viewModel::previous,
     onNext = viewModel::next,
     onPageVisible = viewModel::pageVisible,
+    opensWhereLeft = viewModel.opensWhereLeft,
+    onBackToBook = { navigator.open(Destination.BookDetails(it)) },
 )
 
 /**

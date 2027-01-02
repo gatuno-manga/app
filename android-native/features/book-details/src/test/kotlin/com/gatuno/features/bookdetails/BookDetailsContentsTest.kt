@@ -43,11 +43,11 @@ class BookDetailsContentsTest {
         ) = readActionOf(details(emptyList(), paging, primary))
 
         assertEquals(
-            ReadAction.Read(R.string.book_details_books_start_reading, Destination.Reader(chapterId(1), null)),
+            ReadAction.Read(ReadLabel.Start(null), Destination.Reader(chapterId(1), null)),
             read(BookDetailsPrimary.Start(chapterId(1))),
         )
         assertEquals(
-            ReadAction.Read(R.string.book_details_books_continue_reading, Destination.Reader(chapterId(7), null)),
+            ReadAction.Read(ReadLabel.Continue(null), Destination.Reader(chapterId(7), null)),
             read(BookDetailsPrimary.Continue(chapterId(7), 11u)),
         )
         assertEquals(ReadAction.None, read(BookDetailsPrimary.Finished))
@@ -65,7 +65,6 @@ class BookDetailsContentsTest {
 
     @Test
     fun `a chapter between two others keeps its decimals`() {
-        assertEquals("10.5", chapter(1).copy(index = 10.5).line().number)
-        assertEquals("10", chapter(1).copy(index = 10.0).line().number)
+        assertEquals(10.5, chapter(1).copy(index = 10.5).line().index, 0.0)
     }
 }

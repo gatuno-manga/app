@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_lock_page_grace_needs_biometric">Allow the device PIN above, or enroll a fingerprint or face in the system settings.</string>
+    <string name="app_lock_page_choices_replaced">Some app lock choices went back to their defaults. Check how soon the app locks and whether the device PIN, pattern or password is allowed.</string>
 </resources>

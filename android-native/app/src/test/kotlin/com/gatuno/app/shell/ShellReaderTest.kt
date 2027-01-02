@@ -6,7 +6,10 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithText
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ids.ChapterId
+import com.gatuno.featureapi.route.BookDetailsRoute
+import com.gatuno.featureapi.route.HomeRoute
 import com.gatuno.featureapi.route.ReaderRoute
+import com.gatuno.featureapi.route.Route
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -53,6 +56,42 @@ internal class ShellReaderTest : ShellTest() {
         assertEquals(listOf("01"), chapters())
         back()
         screen("Home").assertIsDisplayed()
+    }
+
+    /** The routes of the selected tab, from the bottom. */
+    private fun pages(): List<Route> {
+        var found = emptyList<Route>()
+        compose.runOnUiThread {
+            found =
+                fixture.shell.stacks
+                    .let { it.of(it.current()) }
+                    .mapNotNull(::routeOf)
+        }
+        return found
+    }
+
+    @Test
+    fun the_book_page_asked_from_a_run_of_chapters_leaves_the_run_and_is_there_once() {
+        show()
+        open("Home", Destination.BookDetails(BOOK))
+        open("BookDetails ${BOOK.value.takeLast(1)}", chapter(1))
+        open("Reader", chapter(2))
+
+        open("Reader", Destination.BookDetails(BOOK))
+
+        assertEquals(emptyList<String>(), chapters())
+        assertEquals(listOf(HomeRoute, BookDetailsRoute(BOOK.value)), pages())
+    }
+
+    @Test
+    fun the_book_page_asked_from_a_chapter_opened_without_it_goes_over_the_page_that_opened_it() {
+        show()
+        open("Home", chapter(1))
+
+        open("Reader", Destination.BookDetails(BOOK))
+
+        assertEquals(emptyList<String>(), chapters())
+        assertEquals(listOf(HomeRoute, BookDetailsRoute(BOOK.value)), pages())
     }
 
     @Test

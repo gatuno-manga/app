@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.semantics
 import com.gatuno.core.ffi.DownloadsAction
 import com.gatuno.core.ffi.DownloadsNow
 import com.gatuno.core.ffi.DownloadsPhase
+import com.gatuno.designsystem.components.atoms.ProgressBar
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.LocalGatunoColors
 import com.gatuno.features.library.AttentionLine
@@ -21,7 +22,6 @@ import com.gatuno.features.library.LibraryCommand
 import com.gatuno.features.library.NowLine
 import com.gatuno.features.library.R
 import com.gatuno.features.library.booksText
-import com.gatuno.features.library.components.atoms.ProgressBar
 import com.gatuno.features.library.percent
 import com.gatuno.features.library.progressText
 import com.gatuno.features.library.titleText

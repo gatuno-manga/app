@@ -8,7 +8,7 @@ use std::pin::Pin;
 use gatuno_content::{ContentError, DocumentFormat, Loaded, Manifest};
 use gatuno_core::{Ask, BookId, ChapterId, ErrorCode};
 
-use crate::domain::{Document, ImageSource, ParseError, TextFormat};
+use crate::domain::{ChapterName, Document, ImageSource, ParseError, TextFormat};
 
 use crate::domain::offline::{Held, Reach};
 
@@ -73,6 +73,12 @@ pub trait ChapterManifests: Send + Sync + fmt::Debug {
     fn book_title(&self, _book: &BookId) -> Option<String> {
         None
     }
+
+    /// The saved names of a chapter; `None` when this device has no row of it. It reads the
+    /// store and asks the server nothing.
+    fn chapter_name(&self, _chapter: &ChapterId) -> Option<ChapterName> {
+        None
+    }
 }
 
 /// How the download of a page shares the client with the others.
@@ -123,6 +129,10 @@ pub trait PageFiles: Send + Sync + fmt::Debug {
         &'port self,
         request: &'port PageRequest,
     ) -> PortFuture<'port, Result<PathBuf, PageFailure>>;
+
+    /// Waits until `request`, whose [`PageFiles::fetch`] just failed, may be fetched again;
+    /// false at once when it may not.
+    fn may_ask_again<'port>(&'port self, request: &'port PageRequest) -> PortFuture<'port, bool>;
 
     /// Reports that the file served for `request` was not there when it was opened.
     fn missing(&self, request: &PageRequest);

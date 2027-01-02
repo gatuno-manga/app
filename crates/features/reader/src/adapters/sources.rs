@@ -10,8 +10,8 @@ use gatuno_http::{Http, Reachability};
 use gatuno_images::{ImageError, Images, PageResource};
 
 use crate::domain::{
-    ChapterManifests, DownloadedChapter, DownloadedChapters, Held, Pace, PageFailure, PageFiles,
-    PageRequest, PortFuture, Reach, ServerReach, Watcher, Watching,
+    ChapterManifests, ChapterName, DownloadedChapter, DownloadedChapters, Held, Pace, PageFailure,
+    PageFiles, PageRequest, PortFuture, Reach, ServerReach, Watcher, Watching,
 };
 
 /// The downloaded copies, opened through [`Reading`].
@@ -186,6 +186,15 @@ impl ChapterManifests for ContentManifests {
         let saved = self.content.book(book).ok()??;
         Some(saved.title)
     }
+
+    fn chapter_name(&self, chapter: &ChapterId) -> Option<ChapterName> {
+        let saved = self.content.chapter(chapter).ok()??;
+        Some(ChapterName {
+            chapter_id: saved.chapter_id,
+            title: saved.title,
+            number: saved.index.to_string(),
+        })
+    }
 }
 
 /// The page cache of `images`.
@@ -219,6 +228,10 @@ impl PageFiles for DiskPages {
         request: &'port PageRequest,
     ) -> PortFuture<'port, Result<PathBuf, PageFailure>> {
         Box::pin(page_file(&self.images, request))
+    }
+
+    fn may_ask_again<'port>(&'port self, request: &'port PageRequest) -> PortFuture<'port, bool> {
+        Box::pin(self.images.may_ask_page_again(resource_of(request)))
     }
 
     fn missing(&self, request: &PageRequest) {

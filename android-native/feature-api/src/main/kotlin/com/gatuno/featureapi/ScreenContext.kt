@@ -13,6 +13,7 @@ import com.gatuno.core.ffi.Core
  * @property pane where the host draws the screen (#594); [PanePlacement.Page] where there is no
  * list-detail layout.
  * @property holds where the page says that it holds the ways out of it, with [HoldPage] (#866).
+ * @property relaunch how the screen restarts the app, when only a new process can do what it asks.
  */
 data class ScreenContext(
     val core: Core,
@@ -20,4 +21,5 @@ data class ScreenContext(
     val navigator: Navigator = Navigator.None,
     val pane: PanePlacement = PanePlacement.Page,
     val holds: PageHolds = PageHolds.None,
+    val relaunch: AppRelaunch = AppRelaunch.None,
 )

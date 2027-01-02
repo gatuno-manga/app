@@ -10,27 +10,39 @@
     <string name="book_details_scraping_status_error_warning">Este capítulo encontrou um erro durante o processamento e não pode ser lido.</string>
     <string name="book_details_books_start_reading">Começar a ler</string>
     <string name="book_details_books_continue_reading">Continuar a ler</string>
+    <string name="book_details_books_continue_chapter">Continuar · Capítulo %1$s</string>
+    <string name="book_details_books_continue_chapter_spoken">Continuar, capítulo %1$s</string>
+    <string name="book_details_books_start_chapter">Começar · Capítulo %1$s</string>
+    <string name="book_details_books_start_chapter_spoken">Começar, capítulo %1$s</string>
+    <plurals name="book_details_read_count">
+        <item quantity="one">%2$d de %1$d lido</item>
+        <item quantity="many">%2$d de %1$d lidos</item>
+        <item quantity="other">%2$d de %1$d lidos</item>
+    </plurals>
+    <plurals name="book_details_read_count_spoken">
+        <item quantity="one">%2$d de %1$d capítulo lido</item>
+        <item quantity="many">%2$d de %1$d capítulos lidos</item>
+        <item quantity="other">%2$d de %1$d capítulos lidos</item>
+    </plurals>
     <string name="book_details_books_document_format">Formato: %1$s</string>
     <string name="book_details_books_unknown_format">Desconhecido</string>
     <string name="book_details_books_select">Selecionar</string>
     <string name="book_details_books_more_options">Mais opções</string>
     <plurals name="book_details_books_downloads_summary_of_total">
-        <item quantity="one">%2$d de %1$d capítulo baixado · %3$s</item>
-        <item quantity="many">%2$d de %1$d capítulos baixados · %3$s</item>
-        <item quantity="other">%2$d de %1$d capítulos baixados · %3$s</item>
+        <item quantity="one">%2$d de %1$d capítulo baixado</item>
+        <item quantity="many">%2$d de %1$d capítulos baixados</item>
+        <item quantity="other">%2$d de %1$d capítulos baixados</item>
     </plurals>
     <plurals name="book_details_books_downloads_summary">
-        <item quantity="one">%1$d capítulo baixado · %2$s</item>
-        <item quantity="many">%1$d capítulos baixados · %2$s</item>
-        <item quantity="other">%1$d capítulos baixados · %2$s</item>
+        <item quantity="one">%1$d capítulo baixado</item>
+        <item quantity="many">%1$d capítulos baixados</item>
+        <item quantity="other">%1$d capítulos baixados</item>
     </plurals>
     <plurals name="book_details_books_downloads_phase_active">
         <item quantity="one">Baixando %1$d capítulo</item>
         <item quantity="many">Baixando %1$d capítulos</item>
         <item quantity="other">Baixando %1$d capítulos</item>
     </plurals>
-    <string name="book_details_books_downloads_phase_waiting_wifi">Aguardando Wi-Fi</string>
-    <string name="book_details_books_downloads_phase_waiting_connection">Aguardando conexão</string>
     <plurals name="book_details_books_downloads_phase_paused">
         <item quantity="one">%1$d capítulo pausado</item>
         <item quantity="many">%1$d capítulos pausados</item>
@@ -43,8 +55,8 @@
     </plurals>
     <string name="book_details_books_downloads_pause_all">Pausar tudo</string>
     <string name="book_details_books_downloads_resume_all">Retomar</string>
-    <string name="book_details_books_downloads_retry_failed">Tentar de novo (%1$d)</string>
-    <string name="book_details_books_selection_count_none">Nenhum selecionado</string>
+    <string name="book_details_books_downloads_retry_failed">Tentar novamente (%1$d)</string>
+    <string name="book_details_books_selection_count_none">0 selecionados</string>
     <plurals name="book_details_books_selection_count">
         <item quantity="one">%1$d selecionado</item>
         <item quantity="many">%1$d selecionados</item>
@@ -56,11 +68,11 @@
     <string name="book_details_books_selection_delete">Excluir</string>
     <string name="book_details_books_selection_pause">Pausar</string>
     <string name="book_details_books_selection_resume">Retomar</string>
-    <string name="book_details_books_selection_retry">Tentar</string>
+    <string name="book_details_books_selection_retry">Tentar novamente</string>
     <string name="book_details_books_options_title">Opções do livro</string>
     <string name="book_details_books_options_downloads">Downloads</string>
-    <string name="book_details_books_download_all">Baixar todos</string>
-    <string name="book_details_books_download_all_subtitle">Inclui capítulos ainda não carregados</string>
+    <string name="book_details_books_download_all">Baixar todos os capítulos</string>
+    <string name="book_details_books_download_all_subtitle">Inclui os capítulos ainda não carregados</string>
     <string name="book_details_books_download_all_offline">Precisa de conexão com o servidor</string>
     <string name="book_details_books_delete_all_downloads">Excluir todos os downloads</string>
     <plurals name="book_details_books_delete_all_downloads_subtitle">
@@ -68,22 +80,22 @@
         <item quantity="many">%1$d capítulos · %2$s</item>
         <item quantity="other">%1$d capítulos · %2$s</item>
     </plurals>
-    <string name="book_details_books_auto_download">Baixar novos capítulos</string>
-    <string name="book_details_books_auto_download_subtitle">Baixa automaticamente os capítulos novos deste livro</string>
+    <string name="book_details_books_auto_download">Baixar capítulos novos</string>
+    <string name="book_details_books_auto_download_subtitle">Baixa sozinho o que sair neste livro</string>
     <string name="book_details_books_chapter_download_failed">O download falhou</string>
     <string name="book_details_books_chapter_downloaded">Baixado · %1$s</string>
     <string name="book_details_books_chapter_download_retry">Tentar novamente</string>
     <string name="book_details_books_chapter_download_delete">Excluir download</string>
     <string name="book_details_chapter_options">Opções do capítulo</string>
     <plurals name="book_details_books_delete_chapters_title">
-        <item quantity="one">Excluir %1$d capítulo?</item>
-        <item quantity="many">Excluir %1$d capítulos?</item>
-        <item quantity="other">Excluir %1$d capítulos?</item>
+        <item quantity="one">Excluir %1$d download?</item>
+        <item quantity="many">Excluir %1$d downloads?</item>
+        <item quantity="other">Excluir %1$d downloads?</item>
     </plurals>
     <plurals name="book_details_books_delete_chapters_body">
-        <item quantity="one">O capítulo será excluído deste aparelho e liberará %2$s. Você pode baixá-lo de novo depois.</item>
-        <item quantity="many">Os %1$d capítulos serão excluídos deste aparelho e liberarão %2$s. Você pode baixá-los de novo depois.</item>
-        <item quantity="other">Os %1$d capítulos serão excluídos deste aparelho e liberarão %2$s. Você pode baixá-los de novo depois.</item>
+        <item quantity="one">O capítulo sai deste aparelho e libera %2$s. Você pode baixá-lo de novo depois.</item>
+        <item quantity="many">Os %1$d capítulos saem deste aparelho e liberam %2$s. Você pode baixá-los de novo depois.</item>
+        <item quantity="other">Os %1$d capítulos saem deste aparelho e liberam %2$s. Você pode baixá-los de novo depois.</item>
     </plurals>
     <string name="book_details_books_delete_all_title">Excluir todos os downloads deste livro?</string>
     <string name="book_details_books_delete_confirm">Excluir</string>
@@ -124,4 +136,18 @@
     <string name="book_details_load_failed">Não foi possível carregar o livro.</string>
     <string name="book_details_not_found">O servidor não tem este livro.</string>
     <string name="book_details_not_saved">O servidor não responde, e este livro não está salvo neste aparelho.</string>
+    <string name="book_details_books_downloads_on_device">%1$s neste aparelho</string>
+    <string name="book_details_books_downloads_portion">%1$s · %2$s</string>
+    <plurals name="book_details_books_downloads_phase_waiting_wifi">
+        <item quantity="one">%1$d capítulo aguardando Wi-Fi</item>
+        <item quantity="many">%1$d capítulos aguardando Wi-Fi</item>
+        <item quantity="other">%1$d capítulos aguardando Wi-Fi</item>
+    </plurals>
+    <plurals name="book_details_books_downloads_phase_waiting_connection">
+        <item quantity="one">%1$d capítulo aguardando conexão</item>
+        <item quantity="many">%1$d capítulos aguardando conexão</item>
+        <item quantity="other">%1$d capítulos aguardando conexão</item>
+    </plurals>
+    <string name="book_details_books_downloads_percent">%1$d%%</string>
+    <string name="book_details_books_downloads_open">ver todos os downloads</string>
 </resources>

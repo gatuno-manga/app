@@ -22,8 +22,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -34,7 +38,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.designsystem.components.atoms.AppButton
+import com.gatuno.designsystem.components.atoms.AppOutlinedButton
 import com.gatuno.designsystem.components.atoms.AppTextField
 import com.gatuno.designsystem.components.atoms.ButtonLabel
 import com.gatuno.designsystem.components.atoms.ButtonState
@@ -42,6 +48,7 @@ import com.gatuno.designsystem.components.atoms.FieldMode
 import com.gatuno.designsystem.components.atoms.TextFieldOptions
 import com.gatuno.designsystem.error.messageRes
 import com.gatuno.designsystem.theme.GatunoSpacing
+import com.gatuno.featureapi.Relaunch
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.WelcomeRoute
 import com.gatuno.featureapi.screen.screenViewModel
@@ -56,7 +63,17 @@ private val LogoSize = 80.dp
 fun WelcomeScreen(context: ScreenContext) {
     val viewModel = screenViewModel<WelcomeRoute, WelcomeViewModel>(context.core, ::WelcomeViewModel)
     val state by viewModel.state.collectAsState()
-    WelcomeForm(state = state, onUrlChange = viewModel::urlChanged, onConnect = viewModel::connect)
+    var typed by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(viewModel) { viewModel.restore(typed) }
+    WelcomeForm(
+        state = state,
+        onUrlChange = {
+            typed = it
+            viewModel.urlChanged(it)
+        },
+        onConnect = viewModel::connect,
+        onRestart = { context.relaunch.relaunch(Relaunch.SAME_PLACE) },
+    )
 }
 
 /** The form, over plain state and callbacks. */
@@ -65,6 +82,7 @@ internal fun WelcomeForm(
     state: WelcomeState,
     onUrlChange: (String) -> Unit,
     onConnect: () -> Unit,
+    onRestart: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -84,9 +102,18 @@ internal fun WelcomeForm(
                 modifier = Modifier.fillMaxWidth(),
                 state = if (state.connecting) ButtonState.Loading else ButtonState.Enabled,
             )
+            if (state.failure.isUntrustedCertificate()) RestartButton(onRestart)
         }
     }
 }
+
+@Composable
+private fun RestartButton(onClick: () -> Unit) =
+    AppOutlinedButton(
+        label = ButtonLabel(stringResource(DesignR.string.error_restart)),
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+    )
 
 /** The centred, scrollable column of at most [FormMaxWidth] that holds the form. */
 @Composable
@@ -153,6 +180,9 @@ private fun UrlField(
             ),
     )
 }
+
+private fun WelcomeFailure?.isUntrustedCertificate(): Boolean =
+    this == WelcomeFailure.Tls || (this as? WelcomeFailure.Shared)?.code is ErrorCode.Tls
 
 /** The string of a failure. The `when` is exhaustive: a new case does not compile without one. */
 @StringRes

@@ -68,8 +68,11 @@ pub(super) enum Answer {
 }
 
 /// Writes `book`. Its relations replace the stored ones only when it has them, and its cover as
-/// `answer` says.
-pub(super) fn write(shelf: Shelf<'_>, (book, answer): (&Book, Answer)) -> rusqlite::Result<()> {
+/// `answer` says. `asked` is the number of the request that brought it.
+pub(super) fn write(
+    shelf: Shelf<'_>,
+    (book, answer, asked): (&Book, Answer, u64),
+) -> rusqlite::Result<()> {
     let cover = book.cover_metadata.as_ref().and_then(cover_text);
     let values = named_params! {
         ":owner": shelf.owner,
@@ -87,7 +90,7 @@ pub(super) fn write(shelf: Shelf<'_>, (book, answer): (&Book, Answer)) -> rusqli
         ":updated_at": book.updated_at.as_ref().map(Timestamp::as_str),
     };
     shelf.connection.execute(UPSERT, values)?;
-    keep_list_progress(shelf, book)?;
+    keep_list_progress(shelf, (book, asked))?;
     book.relations.as_ref().map_or(Ok(()), |relations| {
         write_relations(shelf, &book.book_id, relations)
     })

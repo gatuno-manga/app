@@ -12,9 +12,10 @@ use gatuno_core::{Ask, ChapterId, ErrorCode};
 use tokio::sync::watch;
 
 use crate::domain::{
-    ChapterManifests, DocumentFiles, DocumentRequest, DownloadedChapter, DownloadedChapters, Held,
-    ImageAddresses, ImageSource, Links, Loaded, Neighbours, NotReady, Pace, PageError, PageFailure,
-    PageFiles, PageRequest, ProgressLog, Reach, ServerReach, Source, StartAt, TextParsing,
+    ChapterManifests, ChapterName, DocumentFiles, DocumentRequest, DownloadedChapter,
+    DownloadedChapters, Held, ImageAddresses, ImageSource, Links, Loaded, Neighbours, NotReady,
+    Pace, PageError, PageFailure, PageFiles, PageRequest, ProgressLog, Reach, ServerReach, Source,
+    StartAt, TextParsing,
 };
 
 mod document;
@@ -174,6 +175,12 @@ impl Session {
         }
     }
 
+    /// Waits until page `position`, which just failed, may be asked for again. False at once for
+    /// a downloaded page, a position the chapter does not have, and a failure that was an answer.
+    pub async fn may_ask_again(&self, position: u32) -> bool {
+        page_again(&self.ports, &self.plan(), position).await
+    }
+
     fn plan(&self) -> Arc<Plan> {
         Arc::clone(&locked(&self.plan))
     }
@@ -240,11 +247,7 @@ impl Session {
 
     async fn online_page(&self, position: u32, urls: &[String]) -> Result<PathBuf, PageError> {
         let url = urls.get(index_of(position)).ok_or(PageError::OutOfRange)?;
-        let request = PageRequest {
-            resource_id: url.clone(),
-            source: url.clone(),
-            pace: Pace::Free,
-        };
+        let request = request_of(url);
         let file = self.fetched(&request).await?;
         let served = Served {
             request,
@@ -362,12 +365,21 @@ async fn loaded_of(
     parsed.map_err(|_| Unopened::Failed(ErrorCode::Transient))
 }
 
-/// `loaded` with the saved title of its book, read off the async threads.
+/// `loaded` with the saved title of its book and the saved names of its next chapter, read off
+/// the async threads.
 async fn titled(ports: &Ports, mut loaded: Loaded) -> Loaded {
     let (manifests, book) = (Arc::clone(&ports.manifests), loaded.book_id.clone());
     let found = tokio::task::spawn_blocking(move || manifests.book_title(&book)).await;
     loaded.names.book_title = found.ok().flatten();
+    loaded.names.next = named(ports, loaded.neighbours.next.chapter().cloned()).await;
     loaded
+}
+
+/// The saved names of `chapter`, read off the async threads.
+pub(super) async fn named(ports: &Ports, chapter: Option<ChapterId>) -> Option<ChapterName> {
+    let (manifests, chapter) = (Arc::clone(&ports.manifests), chapter?);
+    let found = tokio::task::spawn_blocking(move || manifests.chapter_name(&chapter)).await;
+    found.ok().flatten()
 }
 
 /// Whether the server has finished the chapter.
@@ -390,6 +402,25 @@ fn no_manifest(error: ContentError) {
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether a page the server was asked for may be asked for again.
+async fn page_again(ports: &Ports, plan: &Plan, position: u32) -> bool {
+    let Plan::Online(urls) = plan else {
+        return false;
+    };
+    let Some(url) = urls.get(index_of(position)) else {
+        return false;
+    };
+    ports.pages.may_ask_again(&request_of(url)).await
+}
+
+fn request_of(url: &str) -> PageRequest {
+    PageRequest {
+        resource_id: url.to_owned(),
+        source: url.to_owned(),
+        pace: Pace::Free,
+    }
 }
 
 fn index_of(position: u32) -> usize {

@@ -360,7 +360,7 @@ internal class ShellListDetailTest : ShellTest() {
 
         tapRow("Profile")
 
-        compose.onNode(hasPaneTitle("My Profile")).assertExists()
+        compose.onNode(hasPaneTitle("My profile")).assertExists()
         compose.onNodeWithText("Profile and settings").assertIsDisplayed()
     }
 

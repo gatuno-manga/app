@@ -110,12 +110,28 @@ internal val ArrowLeftIcon: ImageVector =
         "M19 12H5",
     )
 
+/** Lucide `settings` (ISC), for the settings of the text reader. */
+internal val SettingsIcon: ImageVector =
+    lucide(
+        "Settings",
+        "M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73" +
+            "l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73" +
+            "l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44" +
+            "a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39" +
+            "a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73" +
+            "l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z",
+        "M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0z",
+    )
+
 /** The Lucide glyphs the shell draws, for a host that builds its tabs and its back action. */
 object ShellIcons {
     val Home: ImageVector get() = HouseIcon
     val Library: ImageVector get() = LibraryIcon
     val Browse: ImageVector get() = BookOpenIcon
     val Back: ImageVector get() = ArrowLeftIcon
+
+    /** Lucide `x`, for what is left as a whole, such as a selection. */
+    val Close: ImageVector = lucide("X", "M18 6 6 18", "m6 6 12 12")
 }
 
 /** Lucide `file-text` (ISC), for a document the app does not open. */
@@ -253,6 +269,7 @@ object ListIcons {
     val Server: ImageVector get() = GlobeIcon
     val Hidden: ImageVector get() = LucideEyeOffIcon
     val Source: ImageVector get() = LinkIcon
+    val Settings: ImageVector get() = SettingsIcon
 }
 
 /** The Lucide glyphs a feature gives to a button of the design system. */
@@ -376,6 +393,9 @@ object ChapterIcons {
 
     /** Lucide `check-check`. */
     val Completed: ImageVector = lucide("CheckCheck", "M18 6 7 17l-5-5", "m22 10-7.5 7.5L13 16")
+
+    /** Lucide `circle-check`, to pick chapters. */
+    val Select: ImageVector = lucide("CircleCheck", "M22 12a10 10 0 1 1-20 0a10 10 0 0 1 20 0z", "m9 12 2 2 4-4")
 
     /** Lucide `arrow-up-down`, the order of the list. */
     val Order: ImageVector = lucide("ArrowUpDown", "m21 16-4 4-4-4", "M17 20V4", "m3 8 4-4 4 4", "M7 4v16")

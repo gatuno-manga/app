@@ -2,7 +2,7 @@ package com.gatuno.features.bookdetails.components.molecules
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.BookDetailsChapterKind
 import com.gatuno.core.ffi.BookDetailsTap
+import com.gatuno.designsystem.book.chapterNumberText
 import com.gatuno.designsystem.components.ChapterIcons
 import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
@@ -45,6 +47,7 @@ import com.gatuno.features.bookdetails.R
 import com.gatuno.features.bookdetails.components.atoms.DownloadIndicator
 import com.gatuno.features.bookdetails.components.atoms.DownloadTarget
 import com.gatuno.features.bookdetails.components.atoms.LanguageFlag
+import com.gatuno.features.bookdetails.components.atoms.PickMark
 import com.gatuno.features.bookdetails.heading
 import com.gatuno.features.bookdetails.opens
 import java.util.Locale
@@ -54,6 +57,7 @@ internal val ChapterRowShape = RoundedCornerShape(GatunoRadius.lg)
 private val RowPadding =
     PaddingValues(start = 14.dp, end = GatunoSpacing.xs, top = GatunoSpacing.sm, bottom = GatunoSpacing.sm)
 private val KindIconSize = 16.dp
+private val PickedBorder = 2.dp
 private const val TITLE_LINES = 2
 
 /** `color/text` at 72%: what matters less, legible in every theme. */
@@ -64,33 +68,56 @@ private const val UNAVAILABLE_ALPHA = 0.38f
 internal enum class SpokenLanguage { Said, Left }
 
 /**
+ * How a row stands while chapters are picked: [Reading] outside the selection, and in it [Picked],
+ * [Unpicked] or [Unpickable], as a chapter with no download that the server has not ready.
+ */
+internal enum class RowPick { Reading, Picked, Unpicked, Unpickable }
+
+/** How a row looks: whether it says the language of its chapter, and where it stands in the selection. */
+@Immutable
+internal data class RowLook(
+    val spoken: SpokenLanguage,
+    val pick: RowPick,
+)
+
+/**
+ * What a row does: opens its chapter, starts the selection with it or picks it. Only a chapter that opens
+ * takes the long press, and one of those can always be picked.
+ */
+@Immutable
+internal class RowTaps(
+    val open: () -> Unit,
+    val select: () -> Unit,
+    val toggle: () -> Unit,
+)
+
+/**
  * `Core/Molecule/Capítulo/Item`: a chapter, how far it was read and what opens it. The row is one item
  * for a screen reader. A chapter the server has not processed is disabled, and says why (`BOOK-C15`).
  * The indicator of its [download] is an item of its own, and its state is beside the reading state in words.
+ *
+ * A long press starts the selection (`BOOK-C17`). While chapters are picked the row is a checkbox and the
+ * indicator is only drawn.
  */
 @Composable
 internal fun ChapterRow(
     chapter: ChapterLine,
-    spoken: SpokenLanguage,
-    onOpen: () -> Unit,
+    look: RowLook,
+    taps: RowTaps,
     download: RowDownload,
     modifier: Modifier = Modifier,
 ) {
+    val pick = look.pick
     Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .rowSurface()
-                .opening(chapter.mark, onOpen)
-                .padding(RowPadding),
+        modifier = modifier.fillMaxWidth().rowSurface(pick == RowPick.Picked).tapping(chapter, pick, taps),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.xs),
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(GatunoSpacing.xs)) {
-            TitleLine(chapter, spoken)
+            TitleLine(chapter, look)
             ChapterStateLine(chapter.mark, download.now)
         }
-        Indicator(chapter, download)
+        Indicator(chapter, download, tappable = pick == RowPick.Reading)
     }
 }
 
@@ -106,33 +133,58 @@ internal class RowDownload(
 private fun Indicator(
     chapter: ChapterLine,
     download: RowDownload,
+    tappable: Boolean,
 ) {
     val (state, tap) = download.now()
-    val name = stringResource(R.string.book_details_books_chapter_label, chapter.number)
+    val name = stringResource(R.string.book_details_books_chapter_label, chapterNumberText(chapter.index))
     when {
-        tap != null -> DownloadIndicator(state, tap, name, onTap = { download.onTap(tap) })
+        tap != null -> {
+            val onTap = { download.onTap(tap) }
+            DownloadIndicator(state, tap, name, onTap.takeIf { tappable })
+        }
         chapter.mark.opens -> Spacer(Modifier.size(DownloadTarget))
     }
 }
 
 @Composable
-private fun Modifier.rowSurface(): Modifier =
-    heightIn(min = ChapterRowMinHeight)
+private fun Modifier.rowSurface(picked: Boolean): Modifier {
+    val colors = LocalGatunoColors.current
+    val fill = if (picked) Modifier.background(colors.primary15) else Modifier
+    val border = if (picked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+    return heightIn(min = ChapterRowMinHeight)
         .clip(ChapterRowShape)
-        .background(LocalGatunoColors.current.secondary60)
-        .border(1.dp, MaterialTheme.colorScheme.outline, ChapterRowShape)
+        .background(colors.secondary60)
+        .then(fill)
+        .border(if (picked) PickedBorder else 1.dp, border, ChapterRowShape)
+}
+
+@Composable
+private fun Modifier.tapping(
+    chapter: ChapterLine,
+    pick: RowPick,
+    taps: RowTaps,
+): Modifier {
+    val target = if (pick == RowPick.Reading) opening(chapter.mark, taps) else picking(pick, taps)
+    return target.padding(RowPadding)
+}
 
 /** A button, or a disabled item with the reason as its state. */
 @Composable
 private fun Modifier.opening(
     mark: ChapterMark,
-    onOpen: () -> Unit,
+    taps: RowTaps,
 ): Modifier {
     val reason =
         when (mark) {
             ChapterMark.Processing -> R.string.book_details_scraping_status_process_warning
             ChapterMark.ProcessingFailed -> R.string.book_details_scraping_status_error_warning
-            else -> return clickable(role = Role.Button, onClick = onOpen)
+            else ->
+                return combinedClickable(
+                    role = Role.Button,
+                    onLongClickLabel = stringResource(R.string.book_details_books_select),
+                    onLongClick = taps.select,
+                    onClick = taps.open,
+                )
         }
     val text = stringResource(reason)
     return semantics(mergeDescendants = true) {
@@ -141,10 +193,21 @@ private fun Modifier.opening(
     }
 }
 
+/** A checkbox, or a disabled item when no action fits the chapter. */
+private fun Modifier.picking(
+    pick: RowPick,
+    taps: RowTaps,
+): Modifier =
+    if (pick == RowPick.Unpickable) {
+        semantics(mergeDescendants = true) { disabled() }
+    } else {
+        toggleable(value = pick == RowPick.Picked, role = Role.Checkbox, onValueChange = { taps.toggle() })
+    }
+
 @Composable
 private fun TitleLine(
     chapter: ChapterLine,
-    spoken: SpokenLanguage,
+    look: RowLook,
     modifier: Modifier = Modifier,
 ) {
     val title = chapter.heading()
@@ -153,11 +216,13 @@ private fun TitleLine(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.sm),
     ) {
+        // `App/Molecule/Capítulo/Item`, State=Selected: the box leads the title; one that cannot be picked has none.
+        if (look.pick == RowPick.Picked || look.pick == RowPick.Unpicked) PickMark(look.pick == RowPick.Picked)
         LanguageFlag(chapter.language)
         Icon(chapter.kind.icon, null, Modifier.size(KindIconSize), LocalGatunoColors.current.textSecondary)
         Text(
             text = title,
-            modifier = Modifier.weight(1f).then(spokenTitle(title, chapter.language, spoken)),
+            modifier = Modifier.weight(1f).then(spokenTitle(title, chapter.language, look.spoken)),
             style = MaterialTheme.typography.bodyMedium,
             color = titleColor(chapter.mark),
             maxLines = TITLE_LINES,
@@ -173,7 +238,11 @@ private fun spokenTitle(
     spoken: SpokenLanguage,
 ): Modifier =
     when (spoken) {
-        SpokenLanguage.Said -> Modifier.semantics { contentDescription = "$title, ${languageName(language)}" }
+        SpokenLanguage.Said ->
+            Modifier.semantics {
+                contentDescription =
+                    "$title, ${Locale.forLanguageTag(language).displayName}"
+            }
         SpokenLanguage.Left -> Modifier
     }
 
@@ -184,8 +253,6 @@ private fun titleColor(mark: ChapterMark): Color {
     val text = MaterialTheme.colorScheme.onSurface
     return if (done) text.copy(alpha = QUIET_ALPHA) else text
 }
-
-private fun languageName(code: String): String = Locale.forLanguageTag(code).displayName
 
 private val BookDetailsChapterKind.icon: ImageVector
     get() =

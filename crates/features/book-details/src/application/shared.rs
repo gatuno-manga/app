@@ -12,7 +12,8 @@ use tokio::task::JoinHandle;
 
 use crate::application::list::List;
 use crate::domain::{
-    Ask, BookInfo, Changes, Desk, Failure, Learned, Library, Notice, Order, Readings, Source, State,
+    Ask, BookInfo, Changes, Desk, Failure, Learned, Library, Notice, Order, Paging, Readings, Run,
+    Source, State,
 };
 
 /// The domains the screen is joined from.
@@ -49,6 +50,8 @@ pub(super) struct Data {
     pub(super) book: Option<Shown>,
     pub(super) failure: Option<Failure>,
     pub(super) list: List,
+    /// The chapters of the last list without a gap that was put away.
+    pub(super) before: Arc<Vec<Chapter>>,
     pub(super) learned: Arc<Learned>,
     /// The lookups that failed, and why: not asked again until a Retry or a reconnection lets
     /// them, so that a server that fails is not asked at every change of the state.
@@ -77,6 +80,14 @@ impl Data {
         self.missed.clear();
     }
 
+    /// Puts the list away to load another one. What follows from its places stays known, so that
+    /// the primary action stands meanwhile.
+    pub(super) fn drop_list(&mut self) {
+        let dropped = std::mem::replace(&mut self.list, List::empty());
+        let whole = (dropped.run() == Run::Unbroken).then_some(dropped.chapters);
+        self.before = whole.unwrap_or_else(|| Arc::clone(&self.before));
+    }
+
     /// The server answers again: what got no answer can be asked again, once, and nothing else.
     /// A lookup that times out on a server that is there causes no reconnection (#814), so asking
     /// again here ends.
@@ -86,6 +97,24 @@ impl Data {
     }
 }
 
+/// The chapters of `picked` that are in `listed`.
+fn listed_of(picked: &HashSet<ChapterId>, listed: &[Chapter]) -> HashSet<ChapterId> {
+    let ids = listed.iter().map(|each| &each.chapter_id);
+    ids.filter(|each| picked.contains(each)).cloned().collect()
+}
+
+/// A list the server gave whole says which chapters the book has: one picked that is not in it
+/// is gone, and the selection ends when nothing of it is left.
+pub(super) fn prune_picked(data: &mut Data) {
+    let whole = data.list.paging == Paging::End && data.list.run() == Run::Unbroken;
+    let picked = data.picked.as_deref().filter(|_| whole);
+    let pruned = picked.map(|held| (held.len(), listed_of(held, &data.list.chapters)));
+    let Some((_, kept)) = pruned.filter(|(held, kept)| kept.len() < *held) else {
+        return;
+    };
+    data.picked = (!kept.is_empty()).then(|| Arc::new(kept));
+}
+
 fn select(data: &mut Data, change: impl FnOnce(&[Chapter], &mut Option<HashSet<ChapterId>>)) {
     if data.book.is_none() {
         return;
@@ -93,6 +122,7 @@ fn select(data: &mut Data, change: impl FnOnce(&[Chapter], &mut Option<HashSet<C
     let mut picked = data.picked.take().map(Arc::unwrap_or_clone);
     change(&data.list.chapters, &mut picked);
     data.picked = picked.map(Arc::new);
+    prune_picked(data);
 }
 
 /// What the commands and the tasks change, under one lock. The lock is only ever held to read or
@@ -141,6 +171,7 @@ impl Inner {
                 book: None,
                 failure: None,
                 list: List::empty(),
+                before: Arc::default(),
                 learned: Arc::default(),
                 missed: HashMap::new(),
                 round: 0,

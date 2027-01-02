@@ -10,13 +10,14 @@ use std::path::Path;
 use std::sync::Arc;
 
 use common::{ADA, chapter, scope_at, user};
+use gatuno_content::Content;
 use gatuno_progress::adapters::{MIGRATIONS, NEXT_SEQUENCE};
 use gatuno_progress::{
-    ChapterProgress, Completion, ProgressStore, Pull, PullAnswer, PulledRow, RowState, Scope,
-    ScopeSource, Stamp, StoredProgress, SyncState,
+    Answered, ChapterProgress, Completion, ProgressStore, Pull, PullAnswer, PulledRow, RowState,
+    Scope, ScopeSource, Stamp, StoredProgress, SyncState,
 };
 use gatuno_store::rusqlite::Row;
-use gatuno_store::{Database, Migration, MigrationSet, Tier};
+use gatuno_store::{Database, Migration, MigrationSet, Migrations, Tier};
 
 /// The set before #941: version 1 alone.
 const BEFORE: &[Migration] = MIGRATIONS.split_at(1).0;
@@ -39,7 +40,8 @@ impl ScopeSource for Fixed {
 
 fn database(path: &Path, migrations: &'static [Migration]) -> Database {
     let set = MigrationSet::new("gatuno-progress", Tier::Domain, migrations);
-    Database::open(path, &[set]).unwrap()
+    // What a run reads of the content crate is beside it, as on a device.
+    Database::open(path, &[Content::set(), set]).unwrap()
 }
 
 /// An unsynced row of the old build.
@@ -143,14 +145,21 @@ fn a_store_of_the_version_before_takes_a_pull() {
         rows: vec![pulled(1), pulled(2)],
         cursor: Some(CURSOR.to_owned()),
     };
-    let pulled = Pull {
-        since: None,
-        answer,
-    };
-    store.store_pull(&scope, &pulled).unwrap();
+    store.store_answer(&scope, &first_pull(answer)).unwrap();
     // A synced row with no stamp is older than any row of the server; the unsynced one waits.
     assert_eq!((row(&store, 1).page, row(&store, 2).page), (8, 4));
     assert_eq!(store.cursor(&user(ADA)).unwrap().as_deref(), Some(CURSOR));
+}
+
+/// A first pull that brought `answer`, as the store takes it.
+fn first_pull(answer: PullAnswer) -> Answered {
+    Answered {
+        pull: Pull {
+            since: None,
+            answer,
+        },
+        pushed: Vec::new(),
+    }
 }
 
 /// How SQLite would run a statement over an upgraded store.

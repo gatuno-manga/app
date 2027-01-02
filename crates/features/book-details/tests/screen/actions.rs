@@ -343,9 +343,17 @@ async fn held_run() {
     block(1, Waiting::UnmeteredNetwork);
     details_where(&screen, in_phase(Phase::Downloading { chapters: 2 })).await;
     block(2, Waiting::UnmeteredNetwork);
-    details_where(&screen, in_phase(Phase::WaitingForUnmeteredNetwork)).await;
+    details_where(
+        &screen,
+        in_phase(Phase::WaitingForUnmeteredNetwork { chapters: 2 }),
+    )
+    .await;
     block(2, Waiting::Connection);
-    let held = details_where(&screen, in_phase(Phase::WaitingForConnection)).await;
+    let held = details_where(
+        &screen,
+        in_phase(Phase::WaitingForConnection { chapters: 2 }),
+    )
+    .await;
     same(action(&held), Some(Request::Pause));
 }
 
@@ -471,7 +479,7 @@ async fn offline_run() {
     let waiting = details_where(&screen, downloading(0, Some(held))).await;
     same(
         waiting.shelf.strip.map(|strip| strip.phase),
-        Some(Phase::WaitingForConnection),
+        Some(Phase::WaitingForConnection { chapters: 1 }),
     );
     refused_and_deleted(&rig, &screen).await;
 }

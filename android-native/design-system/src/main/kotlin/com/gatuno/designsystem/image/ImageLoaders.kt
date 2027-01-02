@@ -13,10 +13,11 @@ internal val ImageLoader.paths: ImagePaths?
     get() = defaults.extras[PathsKey]
 
 /**
- * The builder of the image loader of the atom over [paths]. Its only fetcher is
- * [RustImageFetcher], and Coil's network artifact is not a dependency, so it cannot open a
- * connection. Coil's disk cache is off: the Rust cache is the only one on disk, so the wipe of a
- * server change leaves no image behind. See [ImageResourceKeyer] for the memory cache.
+ * The builder of the image loader of the atom over [paths]. Its only fetchers are
+ * [RustImageFetcher] and [PageTileFetcher], which read files the core stored, and Coil's network
+ * artifact is not a dependency, so it cannot open a connection. Coil's disk cache is off: the
+ * cache of the core is the only one on disk, so the wipe of a server change leaves no image
+ * behind. See [ImageResourceKeyer] for the memory cache.
  */
 internal fun imageLoaderBuilder(
     context: Context,
@@ -28,6 +29,8 @@ internal fun imageLoaderBuilder(
         .components {
             add(RustImageFetcher.Factory(paths))
             add(ImageResourceKeyer)
+            add(PageTileFetcher.Factory())
+            add(PageTileKeyer)
         }.apply { extras[PathsKey] = paths }
 
 /**

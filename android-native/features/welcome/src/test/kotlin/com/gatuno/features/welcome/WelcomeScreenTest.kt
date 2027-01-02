@@ -3,6 +3,7 @@ package com.gatuno.features.welcome
 import android.text.InputType
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -21,6 +23,9 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.width
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -28,6 +33,7 @@ import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.FirstSetupException
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
+import com.gatuno.featureapi.Relaunch
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.WelcomeRoute
 import com.gatuno.testing.FakeCore
@@ -62,6 +68,10 @@ private class ScriptedApp(
     }
 }
 
+private class Owner : ViewModelStoreOwner {
+    override val viewModelStore = ViewModelStore()
+}
+
 /** The welcome screen over the fake core: one test per state, asserted on semantics. */
 @RunWith(RobolectricTestRunner::class)
 class WelcomeScreenTest {
@@ -70,6 +80,8 @@ class WelcomeScreenTest {
 
     private lateinit var view: View
 
+    private val relaunches = mutableListOf<Relaunch>()
+
     private fun show(app: ScriptedApp) {
         val core = FakeCore().apply { this.app = app }
         rule.setContent {
@@ -77,7 +89,7 @@ class WelcomeScreenTest {
             GatunoTheme(ThemeChoice.Light, false) {
                 val controller = rememberNavController()
                 NavHost(navController = controller, startDestination = WelcomeRoute) {
-                    composable<WelcomeRoute> { WelcomeScreen(ScreenContext(core)) }
+                    composable<WelcomeRoute> { WelcomeScreen(ScreenContext(core, relaunch = { relaunches += it })) }
                 }
             }
         }
@@ -114,6 +126,44 @@ class WelcomeScreenTest {
         rule.onNode(field).assertTextContains("", substring = false)
         rule.onNodeWithText(stringRes(R.string.welcome_url_label)).assertExists()
         rule.onNode(connectButton(stringRes(R.string.welcome_connect_button))).assertIsEnabled()
+    }
+
+    @Test
+    fun `the typed address is there again after a restart of the app`() {
+        val restoration = StateRestorationTester(rule)
+        // A new owner of the ViewModels each time, as a new process has: only saved state comes back.
+        var owner = Owner()
+        restoration.setContent {
+            CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                GatunoTheme(ThemeChoice.Light, false) {
+                    NavHost(navController = rememberNavController(), startDestination = WelcomeRoute) {
+                        composable<WelcomeRoute> {
+                            WelcomeScreen(ScreenContext(FakeCore().apply { app = ScriptedApp() }))
+                        }
+                    }
+                }
+            }
+        }
+        rule.onNode(field).performTextInput("https://example.com/api")
+
+        owner = Owner()
+        restoration.emulateSavedInstanceStateRestore()
+
+        rule.onNode(field).assertTextContains("https://example.com/api")
+    }
+
+    @Test
+    fun `an untrusted certificate offers to restart the app, and no other failure does`() {
+        var failure: FirstSetupException = FirstSetupException.Unreachable()
+        connect(ScriptedApp { throw failure })
+        val restart = stringRes(DesignR.string.error_restart)
+        rule.onNodeWithText(restart).assertDoesNotExist()
+
+        failure = FirstSetupException.Tls()
+        rule.onNode(connectButton(stringRes(R.string.welcome_connect_button))).performClick()
+        rule.onNodeWithText(restart).performClick()
+
+        assertEquals(listOf(Relaunch.SAME_PLACE), relaunches)
     }
 
     @Test

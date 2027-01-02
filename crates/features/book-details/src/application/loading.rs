@@ -6,8 +6,7 @@ use gatuno_content::{Book, ChapterPage, ChapterQuery, ContentError, Loaded, Orde
 use gatuno_core::{Ask, ErrorCode};
 
 use crate::application::asking;
-use crate::application::list::List;
-use crate::application::shared::{Data, Inner, Shared, Shown, locked};
+use crate::application::shared::{Data, Inner, Shared, Shown, locked, prune_picked};
 use crate::domain::{BookInfo, Failure, Paging, Source, failure_of, source_of};
 
 /// What a load fetches.
@@ -150,9 +149,10 @@ async fn renew_list(shared: &Shared, generation: u64) {
         return;
     };
     let data = &mut inner.data;
-    data.list = List::empty();
+    data.drop_list();
     let _learned = learn_page(data, &query, &page);
     data.list.append(Ok(page));
+    prune_picked(data);
     drop(inner);
     shared.changed.notify_one();
 }
@@ -184,7 +184,7 @@ fn took_book(shared: &Shared, generation: u64, loaded: Result<Loaded<Book>, Cont
 }
 
 fn keep(data: &mut Data, found: Result<Shown, ContentError>) -> bool {
-    data.list = List::empty();
+    data.drop_list();
     data.failure = found.as_ref().err().copied().map(failure_of);
     data.book = found.ok();
     data.book.is_some()
@@ -223,6 +223,7 @@ async fn one_page(
     let held = list.chapters.len();
     list.append(loaded);
     let next = list.beyond_repeats(held, query.cursor.as_deref());
+    prune_picked(&mut inner.data);
     drop(inner);
     shared.changed.notify_one();
     next

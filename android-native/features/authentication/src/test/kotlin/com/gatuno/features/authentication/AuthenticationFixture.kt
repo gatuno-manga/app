@@ -26,6 +26,7 @@ import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.featureapi.Navigator
 import com.gatuno.featureapi.PageHolds
 import com.gatuno.featureapi.PanePlacement
+import com.gatuno.featureapi.Relaunch
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.DestinationCodec
 import com.gatuno.featureapi.route.MfaChallengeRoute
@@ -105,6 +106,7 @@ internal class AuthenticationFixture(
     private val theme: ThemeChoice = ThemeChoice.Light,
 ) {
     val authentication = FakeAuthenticationObject()
+    val relaunches = mutableListOf<Relaunch>()
     val navigator = RecordingNavigator()
     val core = FakeCore().also { it.authentication = authentication }
     val signIn: FakeSignInScreen get() = authentication.signInScreens.last()
@@ -128,7 +130,8 @@ internal class AuthenticationFixture(
                 composable<MfaChallengeRoute> { screen(ScreenContext(core, navigator = navigator)) }
                 composable<MfaSettingsRoute> {
                     // Not through the entry: the test reads what the page gives to other apps.
-                    MfaSettingsScreen(ScreenContext(core, navigator = navigator, pane = pane, holds = holds), apps)
+                    val context = ScreenContext(core, navigator = navigator, pane = pane, holds = holds)
+                    MfaSettingsScreen(context.copy(relaunch = { relaunches += it }), apps)
                 }
             }
         }
