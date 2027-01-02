@@ -13,7 +13,7 @@ use tokio::task::JoinHandle;
 use crate::application::list::List;
 use crate::domain::{
     Ask, BookInfo, Changes, Desk, Failure, Learned, Library, Notice, Order, Paging, Readings, Run,
-    Source, State,
+    Source, State, Tongues,
 };
 
 /// The domains the screen is joined from.
@@ -34,6 +34,15 @@ pub struct Ports {
 pub(super) enum Phase {
     Open,
     Closed,
+}
+
+/// Whether the language chosen on this device was read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Choice {
+    /// Not yet.
+    Unread,
+    /// It was.
+    Read,
 }
 
 /// The book as it was read.
@@ -62,6 +71,14 @@ pub(super) struct Data {
     pub(super) picked: Option<Arc<HashSet<ChapterId>>>,
     /// What the last action could not do.
     pub(super) notice: Option<Notice>,
+    /// The one language listed (#1044); none is every language.
+    pub(super) language: Option<String>,
+    /// Whether the choice of this device was read.
+    pub(super) choice: Choice,
+    /// The languages of the book, as the last page of the list says them.
+    pub(super) available: Arc<Vec<String>>,
+    /// The language of each chapter seen.
+    pub(super) tongues: Arc<Tongues>,
 }
 
 /// Why a lookup gave nothing.
@@ -74,6 +91,26 @@ pub(super) enum Miss {
 }
 
 impl Data {
+    /// Nothing loaded yet.
+    fn empty() -> Self {
+        Self {
+            order: Direction::Asc,
+            book: None,
+            failure: None,
+            list: List::empty(),
+            before: Arc::default(),
+            learned: Arc::default(),
+            missed: HashMap::new(),
+            round: 0,
+            picked: None,
+            notice: None,
+            language: None,
+            choice: Choice::Unread,
+            available: Arc::default(),
+            tongues: Arc::default(),
+        }
+    }
+
     /// Retry: every lookup that failed can be asked again.
     pub(super) fn rearm(&mut self) {
         self.round = self.round.saturating_add(1);
@@ -147,6 +184,8 @@ pub(super) struct Inner {
     pub(super) orders: Option<UnboundedSender<Order>>,
     /// The whole book being listed.
     pub(super) listing: Option<Listing>,
+    /// The chapters the summary counts while one language is listed: what its action is for.
+    pub(super) counted: Vec<ChapterId>,
     /// Counts the lists of the whole book, so that one that was stopped queues nothing.
     listings: u64,
     /// The change of the automatic download asked for last.
@@ -166,24 +205,14 @@ impl Inner {
         Self {
             phase: Phase::Open,
             generation: 0,
-            data: Data {
-                order: Direction::Asc,
-                book: None,
-                failure: None,
-                list: List::empty(),
-                before: Arc::default(),
-                learned: Arc::default(),
-                missed: HashMap::new(),
-                round: 0,
-                picked: None,
-                notice: None,
-            },
+            data: Data::empty(),
             loader: None,
             joiner: None,
             resolver: None,
             scope: None,
             orders: Some(orders),
             listing: None,
+            counted: Vec::new(),
             listings: 0,
             turning: None,
         }
@@ -250,6 +279,8 @@ pub(super) struct Shared {
     pub(super) wanted: watch::Sender<Wanted>,
     /// Held by the change of the automatic download that is being made.
     pub(super) turn: tokio::sync::Mutex<()>,
+    /// Held while the chosen language is written, so that the last choice is the one kept.
+    pub(super) choosing: tokio::sync::Mutex<()>,
 }
 
 /// Locks, ignoring a poisoned lock: nothing under it is left half written.
@@ -262,7 +293,9 @@ impl Shared {
     pub(super) fn query(&self, cursor: Option<String>) -> ChapterQuery {
         let mut query = ChapterQuery::new(self.book.clone());
         query.cursor = cursor;
-        query.order = locked(&self.inner).data.order;
+        let data = &locked(&self.inner).data;
+        query.order = data.order;
+        query.language_code.clone_from(&data.language);
         query
     }
 

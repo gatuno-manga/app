@@ -3,7 +3,7 @@
 use std::fmt;
 use std::time::Duration;
 
-use gatuno_core::{Ask, BookId, ChapterId};
+use gatuno_core::{Ask, BookId, ChapterId, RequestScope};
 
 use crate::domain::chapter::{Chapter, ChapterPage, ChapterQuery, Manifest};
 use crate::domain::error::{CacheError, ContentError, ManifestFailure};
@@ -54,6 +54,24 @@ pub trait ChapterRepository: Send + Sync + fmt::Debug {
     /// # Errors
     /// [`CacheError`] when the store could not answer.
     fn cached_of_book(&self, book: &BookId) -> Result<Vec<Chapter>, CacheError>;
+
+    /// The language the user of the session chose to see of `book` (#1044); none is every
+    /// language.
+    ///
+    /// # Errors
+    /// [`CacheError`] when the store could not answer.
+    fn language(&self, book: &BookId) -> Result<Option<String>, CacheError>;
+
+    /// Keeps the choice of `scope`'s user for a book, none for every language. It does nothing
+    /// when the session has moved on from `scope`.
+    ///
+    /// # Errors
+    /// [`CacheError`] when the store could not answer.
+    fn keep_language(
+        &self,
+        scope: &RequestScope,
+        choice: (&BookId, Option<&str>),
+    ) -> Result<(), CacheError>;
 
     /// The cached manifest of a chapter.
     ///

@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use gatuno_core::{Ask, BookId, ChapterId};
+use gatuno_core::{Ask, BookId, ChapterId, RequestScope};
 
 use super::Content;
 use crate::domain::{
@@ -109,5 +109,26 @@ impl Content {
     /// [`CacheError`] when the store could not answer.
     pub fn stored_manifest(&self, chapter: &ChapterId) -> Result<Option<Manifest>, CacheError> {
         self.chapters.cached_manifest(chapter)
+    }
+
+    /// The language the user of the session chose to see of `book` (#1044); none is every
+    /// language. It is kept on this device per user.
+    ///
+    /// # Errors
+    /// [`CacheError`] when the store could not answer.
+    pub fn chosen_language(&self, book: &BookId) -> Result<Option<String>, CacheError> {
+        self.chapters.language(book)
+    }
+
+    /// Keeps that choice for the user of `scope`; none is every language.
+    ///
+    /// # Errors
+    /// [`CacheError`] when the store could not answer.
+    pub fn choose_language(
+        &self,
+        scope: &RequestScope,
+        choice: (&BookId, Option<&str>),
+    ) -> Result<(), CacheError> {
+        self.chapters.keep_language(scope, choice)
     }
 }

@@ -72,6 +72,7 @@ struct Shelf {
     lists: HashMap<BookId, Vec<ChapterId>>,
     pending: HashSet<ChapterId>,
     stated: Option<u32>,
+    chosen: Option<String>,
     server: Server,
 }
 
@@ -108,6 +109,11 @@ impl Library {
     /// The server has not `chapter` ready.
     pub fn unready(&self, chapter: ChapterId) {
         locked(&self.shelf).pending.insert(chapter);
+    }
+
+    /// The user chose to see `language` of every book, none for all of them.
+    pub fn choose(&self, language: Option<&str>) {
+        locked(&self.shelf).chosen = language.map(str::to_owned);
     }
 
     /// The server says every book has `total` chapters.
@@ -149,12 +155,17 @@ fn entry(pending: &HashSet<ChapterId>, chapter: &ChapterId) -> Listed {
     Listed {
         chapter: chapter.clone(),
         readiness,
+        language: None,
     }
 }
 
 impl Catalog for Library {
     fn book_of(&self, chapter: &ChapterId) -> Result<Option<BookId>, StoreFailure> {
         Ok(locked(&self.shelf).books.get(chapter).cloned())
+    }
+
+    fn chosen_language(&self, _: &BookId) -> Result<Option<String>, StoreFailure> {
+        Ok(locked(&self.shelf).chosen.clone())
     }
 
     fn knows_book(&self, book: &BookId) -> Result<bool, StoreFailure> {

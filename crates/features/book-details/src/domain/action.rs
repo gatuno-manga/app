@@ -71,6 +71,11 @@ impl Learned {
             .extend(follow.map(|each| (chapter.chapter_id.clone(), each)));
     }
 
+    /// Forgets which chapter is the first, which is of the languages listed (#1044).
+    pub fn forget_first(&mut self) {
+        self.first = First::Unknown;
+    }
+
     /// Forgets what may have changed since, for a user who asks again: which chapter follows,
     /// that the book is empty and that a chapter is not ready.
     pub fn refresh(&mut self) {

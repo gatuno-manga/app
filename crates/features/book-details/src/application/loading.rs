@@ -5,8 +5,8 @@ use std::sync::{Arc, MutexGuard};
 use gatuno_content::{Book, ChapterPage, ChapterQuery, ContentError, Loaded, Order};
 use gatuno_core::{Ask, ErrorCode};
 
-use crate::application::asking;
-use crate::application::shared::{Data, Inner, Shared, Shown, locked, prune_picked};
+use crate::application::shared::{Choice, Data, Inner, Shared, Shown, locked, prune_picked};
+use crate::application::{asking, choosing};
 use crate::domain::{BookInfo, Failure, Paging, Source, failure_of, source_of};
 
 /// What a load fetches.
@@ -117,7 +117,7 @@ const fn is_silence(failure: Failure) -> bool {
     )
 }
 
-async fn renew(shared: &Shared, generation: u64) {
+async fn renew(shared: &Arc<Shared>, generation: u64) {
     if is_book_saved(&locked(&shared.inner).data) {
         renew_book(shared, generation).await;
     }
@@ -150,6 +150,7 @@ async fn renew_list(shared: &Shared, generation: u64) {
     };
     let data = &mut inner.data;
     data.drop_list();
+    take_languages(data, &page);
     let _learned = learn_page(data, &query, &page);
     data.list.append(Ok(page));
     prune_picked(data);
@@ -164,14 +165,52 @@ fn shown(book: &Loaded<Book>) -> Shown {
     }
 }
 
-async fn book(shared: &Shared, generation: u64, ask: Ask) {
+async fn book(shared: &Arc<Shared>, generation: u64, ask: Ask) {
     let loaded = shared.ports.library.book(&shared.book, ask).await;
     if took_book(shared, generation, loaded) {
+        recall(shared, generation);
         page(shared, generation, (None, ask)).await;
     }
 }
 
 /// Keeps the book that was read, or its failure. Whether the first page follows.
+/// Reads the choice of this device and the languages of the chapters it saved, once, before the
+/// first page is asked for.
+fn recall(shared: &Shared, generation: u64) {
+    if locked(&shared.inner).data.choice == Choice::Read {
+        return;
+    }
+    let library = &shared.ports.library;
+    let chosen = library.chosen_language(&shared.book);
+    let cached = library.cached_chapters(&shared.book);
+    let Some(mut inner) = current(shared, generation) else {
+        return;
+    };
+    inner.data.language = chosen;
+    inner.data.choice = Choice::Read;
+    Arc::make_mut(&mut inner.data.tongues).learn(&cached);
+}
+
+/// Takes what a page says of the languages of the book, and answers whether the server says
+/// the book no longer has the language chosen.
+fn take_languages(data: &mut Data, found: &Loaded<ChapterPage>) -> bool {
+    let page = &found.value;
+    Arc::make_mut(&mut data.tongues).learn(&page.chapters);
+    if !page.available_languages.is_empty() && *data.available != page.available_languages {
+        data.available = Arc::new(page.available_languages.clone());
+    }
+    is_gone(data, found)
+}
+
+/// Whether the server says the book no longer has the language chosen.
+fn is_gone(data: &Data, found: &Loaded<ChapterPage>) -> bool {
+    let chosen = data.language.as_ref();
+    let listed = served(found).map(|page| &page.available_languages);
+    chosen
+        .zip(listed)
+        .is_some_and(|(chosen, languages)| !languages.is_empty() && !languages.contains(chosen))
+}
+
 fn took_book(shared: &Shared, generation: u64, loaded: Result<Loaded<Book>, ContentError>) -> bool {
     let found = loaded.map(|book| shown(&book));
     let Some(mut inner) = current(shared, generation) else {
@@ -196,7 +235,7 @@ fn is_of_server(shared: &Shared) -> bool {
     locked(&shared.inner).data.list.source == Some(Source::Server)
 }
 
-async fn page(shared: &Shared, generation: u64, (cursor, ask): (Option<String>, Ask)) {
+async fn page(shared: &Arc<Shared>, generation: u64, (cursor, ask): (Option<String>, Ask)) {
     let mut wanted = Some(cursor);
     while let Some(cursor) = wanted {
         wanted = one_page(shared, generation, (cursor, ask)).await.map(Some);
@@ -206,7 +245,7 @@ async fn page(shared: &Shared, generation: u64, (cursor, ask): (Option<String>, 
 /// Loads a page into the list. The cursor of the page to load at once, when this one brought no
 /// chapter that is not listed.
 async fn one_page(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     generation: u64,
     (cursor, ask): (Option<String>, Ask),
 ) -> Option<String> {
@@ -215,17 +254,35 @@ async fn one_page(
     let ask = if continues { Ask::ServerOnly } else { ask };
     let loaded = asking::chapters(shared, &query, ask).await;
     let mut inner = current(shared, generation)?;
+    let next = take_page(shared, &mut inner, (&query, loaded));
+    drop(inner);
+    shared.changed.notify_one();
+    next
+}
+
+/// Adds the answer to a page to the list, and gives the cursor to go on to when it brought
+/// nothing.
+fn take_page(
+    shared: &Arc<Shared>,
+    inner: &mut Inner,
+    (query, loaded): (&ChapterQuery, Result<Loaded<ChapterPage>, ContentError>),
+) -> Option<String> {
+    let gone = loaded
+        .as_ref()
+        .is_ok_and(|found| take_languages(&mut inner.data, found));
+    if gone {
+        choosing::choose(shared, inner, None);
+        return None;
+    }
     let _learned = loaded
         .as_ref()
         .ok()
-        .and_then(|found| learn_page(&mut inner.data, &query, found));
+        .and_then(|found| learn_page(&mut inner.data, query, found));
     let list = &mut inner.data.list;
     let held = list.chapters.len();
     list.append(loaded);
     let next = list.beyond_repeats(held, query.cursor.as_deref());
     prune_picked(&mut inner.data);
-    drop(inner);
-    shared.changed.notify_one();
     next
 }
 

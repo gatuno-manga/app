@@ -4,20 +4,18 @@
 use std::sync::Arc;
 
 use gatuno_content::Chapter;
-use gatuno_core::{Ask as Attempt, ErrorCode, RequestScope};
+use gatuno_core::{Ask as Attempt, ChapterId, ErrorCode, RequestScope};
 use gatuno_downloads::Setting;
-use gatuno_progress::{ChapterProgress, Scope};
+use gatuno_progress::{BookPosition, ChapterProgress, Scope};
 
 use crate::application::loading::{self, Job};
 use crate::application::shared::{Data, Shared, Shown, Wanted, locked};
 use crate::domain::{
     Ask, Cause, ChapterRow, Decision, Details, DownloadAll, Evidence, Failure, Heading, Holding,
-    Inputs, Link, Mode, Paging, Reads, Said, Shelf, State, Watcher, decide, heading, marked, rows,
-    shown,
+    Inputs, Link, Mode, Paging, Reads, Run, Said, Saved, Shelf, State, Tongues, Watcher, count_of,
+    decide, grouped, heading, marked, offered, rows, shown,
 };
 
-/// Starts the first load, then joins again at every change, until the session is not the one the
-/// screen was opened in.
 pub(super) async fn keep(shared: Arc<Shared>) {
     // Both may wait for a store, so they are not read by the caller of `open`. The watcher is
     // made before the first load reads, so no change falls between the two.
@@ -60,7 +58,7 @@ async fn next_cause(shared: &Shared, wake: &mut Watcher) -> Cause {
 /// Whether it goes on.
 fn join(shared: &Shared, scope: &Scope) -> bool {
     let copy = copied(shared);
-    let (state, ask) = view(shared, scope, &copy);
+    let (state, ask, counted) = view(shared, scope, &copy);
     // Checked after the reads: what was read for another session is not published.
     let standing = scope.is_current(&shared.ports.readings.scope());
     let mut inner = locked(&shared.inner);
@@ -68,6 +66,7 @@ fn join(shared: &Shared, scope: &Scope) -> bool {
         return false;
     }
     if standing {
+        inner.counted = counted;
         publish(shared, state);
         want(shared, ask, copy.data.round);
     } else {
@@ -113,40 +112,152 @@ fn copied(shared: &Shared) -> Copy {
     }
 }
 
-fn view(shared: &Shared, scope: &Scope, copy: &Copy) -> (State, Ask) {
+/// The state, what is to be looked up, and the chapters the summary counts.
+fn view(shared: &Shared, scope: &Scope, copy: &Copy) -> (State, Ask, Vec<ChapterId>) {
     match (&copy.data.book, copy.data.failure) {
         (Some(book), _) => {
-            let (details, ask) = details(shared, scope, (copy, book));
-            (State::Loaded(Box::new(details)), ask)
+            let (details, ask, counted) = details(shared, scope, (copy, book));
+            (State::Loaded(Box::new(details)), ask, counted)
         }
-        (None, Some(failure)) => (State::Failed(failure), Ask::Nothing),
-        (None, None) => (State::Loading, Ask::Nothing),
+        (None, Some(failure)) => (State::Failed(failure), Ask::Nothing, Vec::new()),
+        (None, None) => (State::Loading, Ask::Nothing, Vec::new()),
     }
 }
 
-fn details(shared: &Shared, scope: &Scope, (copy, book): (&Copy, &Shown)) -> (Details, Ask) {
+/// The languages of the chapters, with those of `chapters` it lacks, which are read from the
+/// cache once and kept.
+fn tongues_of<'data>(
+    shared: &Shared,
+    data: &Data,
+    chapters: impl Iterator<Item = &'data ChapterId>,
+) -> Arc<Tongues> {
+    let library = &shared.ports.library;
+    let found: Vec<Chapter> = chapters
+        .filter(|each| !data.tongues.knows(each))
+        .filter_map(|each| library.cached_chapter(each))
+        .collect();
+    if found.is_empty() {
+        return Arc::clone(&data.tongues);
+    }
+    let mut inner = locked(&shared.inner);
+    Arc::make_mut(&mut inner.data.tongues).learn(&found);
+    Arc::clone(&inner.data.tongues)
+}
+
+/// What is read and counted in the one language listed: its progress alone, and the count of
+/// its chapters in place of the one of the language read last.
+fn in_language(reads: Reads, tongues: &Tongues, (language, total): (&str, Option<u32>)) -> Reads {
+    let read = total.map(|_| tongues.read_in(language, &reads));
+    let chapter = reads.position.and_then(|each| each.chapter);
+    let position = read.zip(total).map(|(read, all)| BookPosition {
+        chapter,
+        chapters: Some(all),
+        read: read.min(all),
+    });
+    let mut progress = reads.progress;
+    progress.retain(|row| tongues.is_of(&row.chapter, language));
+    Reads {
+        progress,
+        position,
+        marks: reads.marks,
+    }
+}
+
+/// The chapters of one language: as the server counts them, else those of a list that is whole.
+fn total_in(data: &Data, book: &Shown, language: &str) -> Option<u32> {
+    let whole = data.list.paging == Paging::End && data.list.run() == Run::Unbroken;
+    let listed = || u32::try_from(data.list.chapters.len()).ok();
+    count_of(&book.info.per_language, language).or_else(|| whole.then(listed).flatten())
+}
+
+/// The language the count is of, when it is named: the one listed, else the one read last of a
+/// book in several, when its chapters are counted.
+fn named(data: &Data, book: &Shown, reads: &Reads) -> Option<String> {
+    let reached = || {
+        let language = reads
+            .position
+            .as_ref()?
+            .chapter
+            .as_ref()?
+            .language
+            .as_ref()?;
+        let counted = count_of(&book.info.per_language, language).is_some();
+        (data.available.len() > 1 && counted).then(|| language.clone())
+    };
+    data.language.clone().or_else(reached)
+}
+
+/// What is read, downloaded and counted, of the languages listed.
+struct Listed {
+    reads: Reads,
+    /// The downloads the summary counts.
+    counted: Vec<Saved>,
+    total: Option<u32>,
+}
+
+fn listed(
+    shared: &Shared,
+    data: &Data,
+    (book, all, downloads): (&Shown, Reads, &[Saved]),
+) -> Listed {
+    let Some(language) = data.language.as_deref() else {
+        return Listed {
+            reads: all,
+            counted: downloads.to_vec(),
+            total: book.info.chapter_count,
+        };
+    };
+    let recorded = downloads.iter().map(|each| &each.chapter);
+    let saved = all.progress.iter().map(|each| &each.chapter);
+    let tongues = tongues_of(shared, data, recorded.chain(saved));
+    let total = total_in(data, book, language);
+    let of_language = downloads
+        .iter()
+        .filter(|each| tongues.is_of(&each.chapter, language));
+    Listed {
+        counted: of_language.cloned().collect(),
+        reads: in_language(all, &tongues, (language, total)),
+        total,
+    }
+}
+
+fn details(
+    shared: &Shared,
+    scope: &Scope,
+    (copy, book): (&Copy, &Shown),
+) -> (Details, Ask, Vec<ChapterId>) {
     let data = &copy.data;
-    let reads = shared.ports.readings.of_book(scope, &shared.book);
+    let all = shared.ports.readings.of_book(scope, &shared.book);
     let link = shared.ports.desk.link();
     let downloads = shown(shared.ports.desk.records(&shared.book), link);
-    let decided = decision(shared, data, (&reads, book.info.chapter_count));
+    let listed = listed(shared, data, (book, all, &downloads));
+    let decided = decision(shared, data, (&listed.reads, listed.total));
+    let holding = Holding {
+        records: &downloads,
+        counted: &listed.counted,
+        total: listed.total,
+        said: said(copy, link, shared.ports.desk.automatic(&shared.book)),
+    };
+    let chapters = joined(data, &listed.reads, &downloads);
+    let shelf = Shelf::of(&chapters, &holding);
+    let mut details = detailed((data, book), (chapters, shelf), decided.0);
+    details.read_language = named(data, book, &listed.reads);
+    let counted = listed.counted.into_iter().map(|each| each.chapter);
+    (details, decided.1, counted.collect())
+}
+
+/// The rows of the list, with the picked ones marked and the groups of the numbers.
+fn joined(data: &Data, reads: &Reads, downloads: &[Saved]) -> Vec<ChapterRow> {
     let chapters = rows(&Inputs {
         chapters: &data.list.chapters,
-        reads: &reads,
-        downloads: &downloads,
+        reads,
+        downloads,
     });
     let chapters = match &data.picked {
         Some(picked) => marked(chapters, |each| picked.contains(each)),
         None => chapters,
     };
-    let holding = Holding {
-        records: &downloads,
-        total: book.info.chapter_count,
-        said: said(copy, link, shared.ports.desk.automatic(&shared.book)),
-    };
-    let shelf = Shelf::of(&chapters, &holding);
-    let details = detailed((data, book), (chapters, shelf), decided.0);
-    (details, decided.1)
+    grouped(chapters)
 }
 
 fn detailed(
@@ -158,6 +269,10 @@ fn detailed(
         book: book.info.clone(),
         book_source: book.source,
         order: data.order,
+        languages: offered(&data.available, &book.info.per_language),
+        language: data.language.clone(),
+        // Set once what was read is known.
+        read_language: None,
         chapters,
         chapters_source: data.list.source,
         paging: data.list.paging,

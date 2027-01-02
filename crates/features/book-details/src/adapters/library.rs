@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use gatuno_content::{Book, Chapter, ChapterPage, ChapterQuery, Content, ContentError, Loaded};
-use gatuno_core::{Ask, BookId, ChapterId};
+use gatuno_core::{Ask, BookId, ChapterId, RequestScope};
 
 use crate::domain::{Library, PortFuture};
 
@@ -48,6 +48,21 @@ impl Library for ContentLibrary {
     fn cached_chapter(&self, chapter: &ChapterId) -> Option<Chapter> {
         // A cache that cannot be read counts as nothing cached.
         self.content.chapter(chapter).unwrap_or(None)
+    }
+
+    fn cached_chapters(&self, book: &BookId) -> Vec<Chapter> {
+        self.content.book_chapters(book).unwrap_or_default()
+    }
+
+    fn chosen_language(&self, book: &BookId) -> Option<String> {
+        self.content.chosen_language(book).unwrap_or_default()
+    }
+
+    fn choose_language(&self, scope: &RequestScope, choice: (&BookId, Option<&str>)) {
+        // The cache logs why; the screen shows what was chosen until it is left.
+        self.content
+            .choose_language(scope, choice)
+            .unwrap_or_default();
     }
 }
 

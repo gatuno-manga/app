@@ -146,6 +146,14 @@ impl Downloads {
         listed(&*self.ports.catalog, book).await
     }
 
+    /// The one language the user chose to see of `book` (#1044); none is every language.
+    ///
+    /// # Errors
+    /// [`DownloadError::Store`].
+    pub fn chosen_language(&self, book: &BookId) -> Result<Option<String>, DownloadError> {
+        Ok(self.ports.catalog.chosen_language(book)?)
+    }
+
     /// Whether `listed` is shorter than the server says `book` is, asked for now.
     pub(super) async fn shortage(&self, book: &BookId, listed: &[Listed]) -> Option<CutShort> {
         cut_short(listed, self.ports.catalog.stated(book).await)

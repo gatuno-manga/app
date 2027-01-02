@@ -95,6 +95,28 @@ fn a_new_ready_chapter_is_queued_and_one_still_scraping_waits_for_the_next_check
 }
 
 #[test]
+fn with_a_language_chosen_only_its_new_chapters_are_queued() {
+    run(async {
+        let rig = check();
+        let akira = numbered(1);
+        rig.publish(&akira, &[(1, READY)]);
+        rig.auto.set(&akira, Setting::Enabled).await.expect("set");
+        rig.library.choose(Some("pt-BR"));
+        rig.server.speak(2, "pt-BR");
+        rig.server.speak(4, "pt-BR");
+        rig.publish(&akira, &[(1, READY), (2, READY), (3, READY)]);
+        assert_eq!(rig.auto.check_within(WORKER_BUDGET).await, Outcome::Done(1));
+        assert_eq!(queued(&rig), vec![2]);
+        // What came out in another language meanwhile was seen: choosing all of them again
+        // queues what comes out from now on, not that.
+        rig.library.choose(None);
+        rig.publish(&akira, &[(1, READY), (2, READY), (3, READY), (4, READY)]);
+        assert_eq!(rig.auto.check_within(WORKER_BUDGET).await, Outcome::Done(1));
+        assert_eq!(queued(&rig), vec![2, 4]);
+    });
+}
+
+#[test]
 fn a_new_chapter_that_already_has_a_download_is_only_recorded_never_resumed() {
     run(async {
         let rig = check();
@@ -640,6 +662,7 @@ fn listed(number: u32, readiness: Readiness) -> Listed {
     Listed {
         chapter: chapter(number),
         readiness,
+        language: None,
     }
 }
 

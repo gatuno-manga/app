@@ -120,6 +120,10 @@ impl Catalog for Wiped {
         Ok((seen == 0).then(|| book(AKIRA)))
     }
 
+    fn chosen_language(&self, _: &BookId) -> Result<Option<String>, StoreFailure> {
+        Ok(None)
+    }
+
     fn knows_book(&self, _: &BookId) -> Result<bool, StoreFailure> {
         Ok(false)
     }

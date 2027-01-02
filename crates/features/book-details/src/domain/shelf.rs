@@ -356,7 +356,9 @@ pub struct Shelf {
 pub struct Holding<'data> {
     /// The records of the book, as they are shown.
     pub records: &'data [Saved],
-    /// The chapter count the server states.
+    /// Those the strip counts: every one, or those of the chosen language (#1044).
+    pub counted: &'data [Saved],
+    /// The chapter count the server states, for the language counted.
     pub total: Option<u32>,
     /// The other values, which are shown as they are.
     pub said: Said,
@@ -391,7 +393,7 @@ impl Shelf {
         let said = holding.said;
         let sizes = holding.records.iter().map(|each| each.size);
         Self {
-            strip: Strip::of(holding.records, holding.total),
+            strip: Strip::of(holding.counted, holding.total),
             selected: (said.mode == Mode::Selecting).then(|| Selected::of(rows)),
             download_all: said.download_all,
             removal: Removal::of(sizes),

@@ -296,6 +296,18 @@ impl ChapterRepository for Unused {
         Ok(Vec::new())
     }
 
+    fn language(&self, _book: &BookId) -> Result<Option<String>, CacheError> {
+        Ok(None)
+    }
+
+    fn keep_language(
+        &self,
+        _scope: &gatuno_core::RequestScope,
+        _choice: (&BookId, Option<&str>),
+    ) -> Result<(), CacheError> {
+        Ok(())
+    }
+
     fn cached_manifest(
         &self,
         _chapter: &gatuno_core::ChapterId,

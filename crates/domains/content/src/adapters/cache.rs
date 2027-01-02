@@ -104,6 +104,7 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 10,
         sql: "ALTER TABLE content_books ADD COLUMN original_language TEXT;",
     },
+    super::chapter_cache::LANGUAGE_MIGRATION,
 ];
 
 /// A request for books that is about to be sent.

@@ -39,6 +39,17 @@ pub trait Library: Send + Sync + fmt::Debug {
 
     /// A chapter from the cache alone, with its neighbours when a response gave them.
     fn cached_chapter(&self, chapter: &ChapterId) -> Option<Chapter>;
+
+    /// Every chapter of `book` in the cache, in every language.
+    fn cached_chapters(&self, book: &BookId) -> Vec<Chapter>;
+
+    /// The one language the user of the session chose to see of `book`; a store that cannot
+    /// answer gives none.
+    fn chosen_language(&self, book: &BookId) -> Option<String>;
+
+    /// Keeps that choice for the user of `scope`, none for every language. A store that cannot
+    /// answer keeps the one it had.
+    fn choose_language(&self, scope: &RequestScope, choice: (&BookId, Option<&str>));
 }
 
 /// What `progress` holds of one book for one user.

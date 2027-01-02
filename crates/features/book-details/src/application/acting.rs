@@ -16,7 +16,9 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinHandle;
 
 use crate::application::shared::{Data, Inner, Listing, Shared, locked};
-use crate::domain::{ChapterRow, Link, Notice, Order, Source, State, Turn, fits};
+use crate::domain::{
+    ChapterRow, Link, Notice, Order, Pick, Source, State, Turn, fits, same_number,
+};
 
 /// Carries the orders out until the last sender is gone: the screen closed or its session ended,
 /// and no list of a whole book is on its way.
@@ -114,11 +116,19 @@ pub(super) fn on_book(shared: &Arc<Shared>, asked: Request) {
 
 /// Acts on every chapter of the book that has a download. To pause or delete all is also to stop
 /// asking for all.
+/// The action of the summary is for what the summary counts, so with one language listed it is
+/// for its chapters alone. Delete all removes the whole book, always.
 fn for_all(shared: &Shared, inner: &mut Inner, asked: Request) {
     if matches!(asked, Request::Pause | Request::Delete) {
         inner.stop_listing();
     }
-    give(shared, inner, (asked, Selection::Book(shared.book.clone())));
+    let one_language = inner.data.language.is_some() && asked != Request::Delete;
+    let target = if one_language {
+        Selection::Chapters(inner.counted.clone())
+    } else {
+        Selection::Book(shared.book.clone())
+    };
+    give(shared, inner, (asked, target));
 }
 
 /// Reads the whole chapter list and then queues it; nothing while one is being read.
@@ -139,7 +149,8 @@ fn list(shared: &Arc<Shared>, inner: &mut Inner) {
         target: whole,
         intent,
     };
-    let task = queue_all(Arc::clone(shared), number, (order, orders));
+    let wanted = inner.data.language.clone();
+    let task = queue_all(Arc::clone(shared), number, (order, orders, wanted));
     inner.listing = Some(Listing {
         number,
         task: shared.runtime.spawn(task),
@@ -151,7 +162,7 @@ fn list(shared: &Arc<Shared>, inner: &mut Inner) {
 async fn queue_all(
     shared: Arc<Shared>,
     number: u64,
-    (order, orders): (Order, UnboundedSender<Order>),
+    (order, orders, wanted): (Order, UnboundedSender<Order>, Option<String>),
 ) {
     let found = match shared.ports.desk.link() {
         Link::Online => shared.ports.desk.listed(&shared.book).await,
@@ -169,7 +180,7 @@ async fn queue_all(
     // One that another screen or the notification stopped has nothing left to say.
     if !order.intent.is_stopped() {
         inner.data.notice = match found {
-            Ok(listed) => queued(&inner.data, listed, (order, orders)),
+            Ok(listed) => queued(&inner.data, (listed, wanted), (order, orders)),
             Err(error) => Some(notice_of(error)),
         };
     }
@@ -181,13 +192,15 @@ async fn queue_all(
 /// the server gave fewer chapters than it states.
 fn queued(
     data: &Data,
-    listed: Vec<Listed>,
+    (listed, wanted): (Vec<Listed>, Option<String>),
     (order, orders): (Order, UnboundedSender<Order>),
 ) -> Option<Notice> {
+    // The count of the book is of every language, so the whole list is held to it.
     let notice = cut_short(data, &listed);
-    let ready = listed
-        .into_iter()
-        .filter(|each| each.readiness == Readiness::Ready);
+    let ready = listed.into_iter().filter(|each| {
+        let of_language = wanted.is_none() || each.language == wanted;
+        of_language && each.readiness == Readiness::Ready
+    });
     let _sent = orders.send(Order {
         target: Selection::Chapters(ready.map(|each| each.chapter).collect()),
         ..order
@@ -280,6 +293,36 @@ fn flip(picked: &mut HashSet<ChapterId>, chapter: &ChapterId) {
 }
 
 /// Picks every chapter loaded, whether a selection was started or not.
+pub(super) fn toggle_group(shared: &Shared, chapter: &ChapterId) {
+    let chapters = group_of(&shared.state.borrow(), chapter);
+    shared.select(|_, held| {
+        let _done = held.as_mut().map(|picked| flip_group(picked, &chapters));
+    });
+}
+
+/// Picks all of `chapters`, or none of them when all are picked.
+fn flip_group(picked: &mut HashSet<ChapterId>, chapters: &[ChapterId]) {
+    let all = chapters.iter().all(|each| picked.contains(each));
+    picked.retain(|each| !chapters.contains(each));
+    picked.extend(chapters.iter().filter(|_| !all).cloned());
+}
+
+/// The chapters of the number of `chapter` that can be picked, as they are shown.
+fn group_of(state: &State, chapter: &ChapterId) -> Vec<ChapterId> {
+    let State::Loaded(details) = state else {
+        return Vec::new();
+    };
+    let mut rows = details.chapters.iter();
+    let Some(asked) = rows.find(|row| row.chapter_id == *chapter) else {
+        return Vec::new();
+    };
+    let numbered = details
+        .chapters
+        .iter()
+        .filter(|row| same_number(row.index, asked.index) && row.pick != Pick::Unavailable);
+    numbered.map(|row| row.chapter_id.clone()).collect()
+}
+
 pub(super) fn select_all(shared: &Shared) {
     shared.select(|loaded, held| {
         let mut picked = held.take().unwrap_or_default();

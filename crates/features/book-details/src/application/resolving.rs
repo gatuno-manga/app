@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use gatuno_content::{Chapter, ChapterQuery, ContentError, Loaded};
+use gatuno_content::{Chapter, ChapterPage, ChapterQuery, ContentError, Loaded, Order};
 use gatuno_core::{Ask as Attempt, ChapterId, ErrorCode};
 use tokio::sync::watch;
 
@@ -49,12 +49,24 @@ async fn look(shared: &Shared, wanted: &Wanted) {
 }
 
 async fn look_for_first(shared: &Shared, wanted: &Wanted) {
-    let query = ChapterQuery::new(shared.book.clone());
+    // Of the languages listed, ascending whatever the order shown.
+    let mut query = shared.query(None);
+    query.order = Order::Asc;
     let loaded = asking::chapters(shared, &query, Attempt::Saved).await;
-    shared.update(|data| {
+    shared.update(|data| take_first(data, wanted, (query, loaded)));
+}
+
+/// Learns the first chapter of the languages listed; a lookup of those listed before says
+/// nothing of these.
+fn take_first(
+    data: &mut Data,
+    wanted: &Wanted,
+    (query, loaded): (ChapterQuery, Result<Loaded<ChapterPage>, ContentError>),
+) {
+    if data.language == query.language_code {
         let learned = loaded.map(|found| learn_page(data, &query, &found));
         settle(data, wanted, learned);
-    });
+    }
 }
 
 async fn look_at(shared: &Shared, wanted: &Wanted, chapter: &ChapterId) {

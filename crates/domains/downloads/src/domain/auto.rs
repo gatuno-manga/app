@@ -46,6 +46,8 @@ pub struct Listed {
     pub chapter: ChapterId,
     /// Whether it can be downloaded yet.
     pub readiness: Readiness,
+    /// The language of the chapter, when the list says it (#1044).
+    pub language: Option<String>,
 }
 
 /// A chapter list of a whole book that is shorter than the book.
@@ -115,6 +117,17 @@ pub struct Known {
     pub seen: HashSet<ChapterId>,
     /// Chapters that have a record of the user, queued by hand or paused: only recorded.
     pub held: HashSet<ChapterId>,
+    /// The one language the user chose to see of the book (#1044); none is every language.
+    pub language: Option<String>,
+}
+
+impl Known {
+    /// Whether `listed` is of a language that is downloaded.
+    fn wants(&self, listed: &Listed) -> bool {
+        self.language
+            .as_ref()
+            .is_none_or(|chosen| listed.language.as_ref() == Some(chosen))
+    }
 }
 
 /// What one book's check does with the chapters the server listed.
@@ -148,7 +161,9 @@ pub fn decide(tracked: &Tracked, listed: &[Listed], known: &Known) -> Decision {
 }
 
 fn take(mut decision: Decision, each: &Listed, known: &Known) -> Decision {
-    if known.held.contains(&each.chapter) {
+    if known.held.contains(&each.chapter) || !known.wants(each) {
+        // Of another language than the chosen one: seen, so that choosing all of them later
+        // does not queue what came out meanwhile.
         decision.record.insert(each.chapter.clone());
     } else if each.readiness == Readiness::Ready && decision.record.insert(each.chapter.clone()) {
         decision.queue.push(each.chapter.clone());

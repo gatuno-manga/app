@@ -20,10 +20,10 @@ use gatuno_book_details::domain::{
     Watcher,
 };
 use gatuno_content::{
-    Book, Chapter, ChapterKind, ChapterPage, ChapterQuery, ContentError, Loaded, Neighbours, Order,
-    Origin, ScrapingStatus, ServerRead,
+    Book, Chapter, ChapterKind, ChapterPage, ChapterQuery, ContentError, LanguageCount, Loaded,
+    Neighbours, Order, Origin, ScrapingStatus, ServerRead,
 };
-use gatuno_core::{Ask, BookId, ChapterId, ErrorCode};
+use gatuno_core::{Ask, BookId, ChapterId, ErrorCode, RequestScope};
 use gatuno_progress::{ChapterProgress, ReadMark, Save, Scope, Target};
 use gatuno_testkit::block_on_paused;
 use tokio::runtime::Handle;
@@ -75,6 +75,15 @@ struct Script {
     replies: HashMap<ChapterId, Reply>,
     cached: HashMap<ChapterId, Chapter>,
     calls: Vec<Call>,
+    /// The choice of this device, and every one kept since it was last asked.
+    chosen: Option<String>,
+    kept: Vec<Option<String>>,
+    /// The chapters per language the details of the book count.
+    counts: Vec<(String, u32)>,
+    /// The languages the list says the book has, in place of those of its chapters.
+    available: Option<Vec<String>>,
+    /// The language of each page asked for.
+    listed: Vec<Option<String>>,
 }
 
 /// The library, the progress and the wakes of one screen.
@@ -125,6 +134,11 @@ impl Stage {
             replies: HashMap::new(),
             cached: HashMap::new(),
             calls: Vec::new(),
+            chosen: None,
+            kept: Vec::new(),
+            counts: Vec::new(),
+            available: None,
+            listed: Vec::new(),
         };
         let world = Arc::new(World {
             desk: Arc::clone(&desk),
@@ -153,6 +167,35 @@ impl Stage {
     /// How far the reads of the book and of the pages went for the server, since the last call.
     pub fn asks(&self) -> Vec<Ask> {
         std::mem::take(&mut held(&self.world.script).asks)
+    }
+
+    /// The device already has `language` chosen.
+    pub fn choose(&self, language: &str) {
+        held(&self.world.script).chosen = Some(language.to_owned());
+    }
+
+    /// The choices kept since the last call.
+    pub fn kept(&self) -> Vec<Option<String>> {
+        std::mem::take(&mut held(&self.world.script).kept)
+    }
+
+    /// The details of the book count these chapters per language.
+    pub fn counts(&self, counts: &[(&str, u32)]) {
+        let owned = counts
+            .iter()
+            .map(|(code, many)| ((*code).to_owned(), *many));
+        held(&self.world.script).counts = owned.collect();
+    }
+
+    /// The list says the book has these languages from now on.
+    pub fn available(&self, languages: &[&str]) {
+        let owned = languages.iter().map(|each| (*each).to_owned());
+        held(&self.world.script).available = Some(owned.collect());
+    }
+
+    /// The language of each page asked for since the last call.
+    pub fn languages_asked(&self) -> Vec<Option<String>> {
+        std::mem::take(&mut held(&self.world.script).listed)
     }
 
     /// Opens the screen.
@@ -298,13 +341,19 @@ impl World {
         script.asks.push(ask);
         let asked = query.cursor.as_ref().and_then(|cursor| cursor.parse().ok());
         let number: usize = asked.unwrap_or(0);
-        let (list, origin, error) = page_of(&script, number);
+        let (mut list, origin, error) = page_of(&script, number);
         let more = number < script.later.len();
+        script.listed.push(query.language_code.clone());
+        let available = script
+            .available
+            .clone()
+            .unwrap_or_else(|| languages_of(&script));
         drop(script);
+        of_language(&mut list, query);
         let useful = ask != Ask::ServerOnly || origin == Origin::Server;
         let chapters = ordered(&list, query.order);
         let value = ChapterPage {
-            available_languages: languages(&chapters),
+            available_languages: available,
             chapters,
             next_cursor: more.then(|| number.saturating_add(1).to_string()),
         };
@@ -331,6 +380,18 @@ impl World {
     }
 }
 
+/// The languages of every chapter the server has.
+fn languages_of(script: &Script) -> Vec<String> {
+    let every = script.list.iter().chain(script.later.iter().flatten());
+    languages(&every.cloned().collect::<Vec<_>>())
+}
+
+/// Keeps the chapters the query asks for.
+fn of_language(list: &mut Vec<Chapter>, query: &ChapterQuery) {
+    let wanted = query.language_code.as_ref();
+    list.retain(|each| wanted.is_none_or(|code| each.language_code == *code));
+}
+
 /// The chapters of page `number` from 0, where they come from, and why not from the server.
 fn page_of(script: &Script, number: usize) -> (Vec<Chapter>, Origin, ContentError) {
     if number == 0 {
@@ -342,7 +403,18 @@ fn page_of(script: &Script, number: usize) -> (Vec<Chapter>, Origin, ContentErro
     (page.cloned().unwrap_or_default(), origin, error)
 }
 
-fn details_of(book: &BookId, origin: Origin) -> Loaded<Book> {
+fn reading_of(counts: &[(String, u32)]) -> gatuno_content::ListProgress {
+    let counted = counts.iter().map(|(language, count)| LanguageCount {
+        language: language.clone(),
+        count: *count,
+    });
+    gatuno_content::ListProgress {
+        chapters_per_language: Some(counted.collect()),
+        reading: None,
+    }
+}
+
+fn details_of(book: &BookId, origin: Origin, counts: &[(String, u32)]) -> Loaded<Book> {
     let value = Book {
         book_id: book.clone(),
         title: "Akira".to_owned(),
@@ -356,7 +428,7 @@ fn details_of(book: &BookId, origin: Origin) -> Loaded<Book> {
         created_at: None,
         updated_at: None,
         relations: None,
-        list_progress: gatuno_content::ListProgress::default(),
+        list_progress: reading_of(counts),
     };
     Loaded { value, origin }
 }
@@ -370,9 +442,10 @@ impl Library for World {
         let mut script = held(&self.script);
         script.asks.push(ask);
         let origin = script.book;
+        let counts = script.counts.clone();
         drop(script);
         let useful = ask != Ask::ServerOnly || origin == Origin::Server;
-        let found = useful.then(|| details_of(book, origin));
+        let found = useful.then(|| details_of(book, origin, &counts));
         Box::pin(ready(found.ok_or(ContentError::Offline)))
     }
 
@@ -393,6 +466,21 @@ impl Library for World {
 
     fn cached_chapter(&self, asked: &ChapterId) -> Option<Chapter> {
         held(&self.script).cached.get(asked).cloned()
+    }
+
+    fn cached_chapters(&self, _book: &BookId) -> Vec<Chapter> {
+        held(&self.script).cached.values().cloned().collect()
+    }
+
+    fn chosen_language(&self, _book: &BookId) -> Option<String> {
+        held(&self.script).chosen.clone()
+    }
+
+    fn choose_language(&self, _scope: &RequestScope, choice: (&BookId, Option<&str>)) {
+        let (_, language) = choice;
+        let mut script = held(&self.script);
+        script.chosen = language.map(str::to_owned);
+        script.kept.push(language.map(str::to_owned));
     }
 }
 

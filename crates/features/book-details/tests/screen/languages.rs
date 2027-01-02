@@ -213,3 +213,46 @@ async fn changed_run() {
     same(whole.shelf.selected.map(|all| all.chapters), Some(1));
     details_where(&screen, acting(next(portuguese(3)))).await;
 }
+
+/// The server with the book in two languages, which answers Portuguese alone by its query.
+async fn filtered_server() -> Rig {
+    let rig = rig_signed_in().await;
+    let only = Mock::given(method("GET"))
+        .and(path(format!("/books/{AKIRA}/chapters")))
+        .and(query_param("languageCode", "pt-BR"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header("connection", "close")
+                .set_body_json(page_body(&[portuguese(1)], None)),
+        )
+        .with_priority(1);
+    // Mounted first, so it wins over the pages of every language.
+    only.mount(rig.api.server()).await;
+    serve_pages(&rig, "ASC", &[&[english(1), portuguese(1)]]).await;
+    rig
+}
+
+#[test]
+fn the_server_is_asked_for_the_chosen_language_and_the_choice_is_kept_offline() {
+    run(chosen_run());
+}
+
+async fn chosen_run() {
+    let rig = filtered_server().await;
+    let screen = rig.details.open(akira());
+    let both = loaded(&screen).await;
+    same(ids(&both), chapters(&[english(1), portuguese(1)]));
+    screen.set_language(Some("pt-BR".to_owned()));
+    let one = details_where(&screen, |details| details.chapters.len() == 1).await;
+    same(ids(&one), chapters(&[portuguese(1)]));
+    // Another screen has it from the start, and so does one with the server gone.
+    let again = rig.details.open(akira());
+    let kept = loaded(&again).await;
+    same(kept.language.as_deref(), Some("pt-BR"));
+    drop((screen, again));
+    let offline = rig.offline_signed_in();
+    let away = offline.details.open(akira());
+    let saved = loaded(&away).await;
+    same(saved.language.as_deref(), Some("pt-BR"));
+    same(ids(&saved), chapters(&[portuguese(1)]));
+}

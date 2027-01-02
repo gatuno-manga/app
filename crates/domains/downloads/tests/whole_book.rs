@@ -60,6 +60,10 @@ impl Catalog for Slow {
         self.library.book_of(chapter)
     }
 
+    fn chosen_language(&self, _: &BookId) -> Result<Option<String>, StoreFailure> {
+        Ok(None)
+    }
+
     fn knows_book(&self, book: &BookId) -> Result<bool, StoreFailure> {
         self.library.knows_book(book)
     }

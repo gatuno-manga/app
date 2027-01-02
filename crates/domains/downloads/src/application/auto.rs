@@ -461,7 +461,12 @@ fn known(auto: &AutoDownload, tracked: &Tracked) -> Result<Known, DownloadError>
     };
     let records = auto.downloads.records().of_book(&tracked.book)?;
     let held = records.into_iter().map(|record| record.chapter).collect();
-    Ok(Known { seen, held })
+    let language = auto.downloads.chosen_language(&tracked.book)?;
+    Ok(Known {
+        seen,
+        held,
+        language,
+    })
 }
 
 fn take_back(auto: &AutoDownload, chapters: &[ChapterId]) -> Result<u32, DownloadError> {

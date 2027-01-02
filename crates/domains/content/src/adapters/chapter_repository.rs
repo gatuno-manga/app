@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use gatuno_core::{Ask, BookId, ChapterId, Waiting};
+use gatuno_core::{Ask, BookId, ChapterId, RequestScope, Waiting};
 use gatuno_http::{Http, HttpError, endpoint};
 use gatuno_session::Session;
 use gatuno_store::{Database, read_through};
@@ -197,6 +197,18 @@ impl ChapterRepository for ServerChapters {
 
     fn cached_of_book(&self, book: &BookId) -> Result<Vec<Chapter>, CacheError> {
         self.cache.read_book(book)
+    }
+
+    fn language(&self, book: &BookId) -> Result<Option<String>, CacheError> {
+        self.cache.language(book)
+    }
+
+    fn keep_language(
+        &self,
+        scope: &RequestScope,
+        choice: (&BookId, Option<&str>),
+    ) -> Result<(), CacheError> {
+        self.cache.keep_language(scope, choice)
     }
 
     fn cached_manifest(&self, chapter: &ChapterId) -> Result<Option<Manifest>, CacheError> {
