@@ -1517,9 +1517,14 @@ bump is already the new one, and a cancel with it stops nothing.
    time, sets the wipe-pending marker (a file beside the bootstrap file), and
    the next start runs the three wipes again, once the stores are open and
    before anything reads them. The marker is best effort: it is a plain file, and if it cannot be written the next start has nothing to honour. The start order is recovery, then the sign-out start step (which clears the session entries a pending field names, whatever recovery did), then the wipes the marker names.
-4. Call logout with the detached token, no refresh, 5 s at most, best effort.
-   Only the access token and the refresh token the session held are sent, and
-   only to the server that issued them.
+4. Call logout (`GET /auth/logout`) with the detached tokens, 5 s at most, best
+   effort. Only the access token and the refresh token the session held are sent,
+   and only to the server that issued them. The api refuses an expired access
+   token here (gatuno-manga/api#168), which most sign-outs after a pause would
+   have, so on that 401 the detached refresh token is exchanged once and logout
+   is sent with the new pair, which is stored nowhere. All of it is inside the
+   5 s (#977; before it, nothing was refreshed and the session stayed open on the
+   server).
 
 The sequence runs from any auth state, because the lock reset of #429 can run
 it for a guest and again after a reset that failed. On a session already

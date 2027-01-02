@@ -39,7 +39,7 @@ pub mod endpoint {
     pub const SIGN_UP: &str = "/auth/signup";
     /// Token refresh.
     pub const AUTH_REFRESH: &str = "/auth/refresh";
-    /// Logout.
+    /// Logout. The api has it as a `GET` only.
     pub const LOGOUT: &str = "/auth/logout";
     /// MFA: verify a login.
     pub const MFA_VERIFY_LOGIN: &str = "/auth/mfa/verify-login";
@@ -59,7 +59,8 @@ pub mod endpoint {
     pub const AUTHORS: &str = "/authors";
     /// Chapters.
     pub const CHAPTERS: &str = "/chapters";
-    /// Mark many chapters read.
+    /// Mark many chapters read. Up to v2.7.0 the api answers it with a 404: an earlier route takes
+    /// `batch` as the id of a chapter (gatuno-manga/api PR #256).
     pub const CHAPTERS_BATCH_READ: &str = "/chapters/batch/read";
     /// The profile of the signed-in user.
     pub const USERS_ME: &str = "/users/me";
