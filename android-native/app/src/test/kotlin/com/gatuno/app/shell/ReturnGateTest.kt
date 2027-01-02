@@ -361,6 +361,46 @@ internal class ReturnGateTest {
         assertTrue("screen BookDetails 0" in shownTexts())
     }
 
+    /** The app lock page is open when its switch turns the lock on, so the cover waits for a return. */
+    @Test
+    fun a_lock_that_is_turned_on_covers_nothing_until_a_return() {
+        fixture.app.current = NAV
+        show()
+        openDialog()
+        frames.clear()
+        tell(Cover.CLEAR)
+        assertTrue(SCREEN in shownTexts())
+        assertTrue(DIALOG in shownTexts())
+        assertTrue("something was hidden", frames.all { SCREEN in it && COVER !in it })
+        assertTrue(gate.clear)
+
+        leave()
+        comeBack()
+        assertNothingOfTheApp()
+        tell(Cover.LOCKED)
+        assertEquals(listOf(COVER), shownTexts())
+    }
+
+    /** The prompt of a change on the app lock page at most pauses the Activity under it. */
+    @Test
+    fun a_system_prompt_over_the_app_is_no_leaving() {
+        open()
+        openDialog()
+        val composed = fixture.screens.entered.toList()
+        frames.clear()
+        controller.pause()
+        settle()
+        assertTrue(SCREEN in shownTexts())
+        // The change that turned the lock off.
+        tell(Cover.CLEAR, CoverBasis.LockOff)
+        controller.resume()
+        settle()
+
+        assertTrue(DIALOG in shownTexts())
+        assertTrue("something was hidden", frames.all { SCREEN in it && COVER !in it })
+        assertEquals("nothing was composed anew", composed, fixture.screens.entered)
+    }
+
     private companion object {
         const val COVER = "lock cover"
         const val SHEET = "sheet Home"

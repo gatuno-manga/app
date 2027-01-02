@@ -223,7 +223,30 @@ async fn still_locked_after(change: Change) {
     assert!(matches!(rig.stored().state(), LockState::StillLocked(_)));
 }
 
-/// Writing them would first delete all three, and a missing switch reads as off.
+/// An unlock that rewrote lost values and was stopped, or failed, in between: the switch reads as
+/// lost and the app stays set to lock, and the page still turns it off.
+#[test]
+fn a_replacement_that_did_not_end_locks_and_can_be_turned_off() {
+    run(async {
+        let rig = Rig::with(BIOMETRIC_ONLY);
+        rig.secrets.fail_next_writes(Owner::Preferences, 1);
+        let stopped = rig.settings.recover(BIOMETRIC_ONLY);
+        stopped.expect_err("a write failed");
+        let page = rig.lock.open_page();
+        assert_eq!(page.state().lock, LOCK_ON);
+        rig.port.answer(PromptOutcome::Success);
+        let allowed = page
+            .change(Change::Credential(DeviceCredential::Allowed))
+            .await;
+        assert_eq!(allowed, Err(ChangeError::NotSaved));
+        assert!(matches!(rig.stored().state(), LockState::StillLocked(_)));
+        rig.port.answer(PromptOutcome::Success);
+        page.change(Change::Lock(LOCK_OFF)).await.expect("off");
+        assert_eq!(rig.stored().state(), LockState::Disabled);
+    });
+}
+
+/// Only the change that wants the lock off needs none of the lost values.
 #[test]
 fn no_other_change_starts_over_when_the_key_is_gone() {
     run(still_locked_after(NO_FALLBACK));

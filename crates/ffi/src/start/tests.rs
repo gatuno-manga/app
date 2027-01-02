@@ -557,3 +557,6 @@ fn the_start_evicts_books_not_read_for_90_days_and_keeps_the_others() {
     assert!(!holds_book(&directory, old));
     assert!(holds_book(&directory, fresh));
 }
+
+#[path = "lock_tests.rs"]
+mod lock_tests;
