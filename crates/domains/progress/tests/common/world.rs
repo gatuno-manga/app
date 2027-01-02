@@ -86,8 +86,10 @@ pub struct World {
     pub database: Arc<Database>,
     /// The object under test.
     pub progress: Progress,
-    /// The server's half of the sync.
+    /// The server's half of the sync, with no pause between single marks.
     pub sync: HttpSync,
+    /// The same as the app has it.
+    pub paced: HttpSync,
     address: ServerAddress,
 }
 
@@ -111,7 +113,8 @@ impl World {
             Arc::new(in_memory_store(&[Content::set(), Progress::set()]).expect("store"));
         Self {
             progress: Progress::build(Arc::clone(&database), Arc::clone(&session)),
-            sync: HttpSync::new(http),
+            sync: HttpSync::new(Arc::clone(&http)).paced(Duration::ZERO),
+            paced: HttpSync::new(http),
             server,
             session,
             database,

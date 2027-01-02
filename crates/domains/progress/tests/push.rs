@@ -9,6 +9,8 @@ pub mod common;
 
 #[path = "common/api.rs"]
 pub mod api;
+#[path = "common/steps.rs"]
+pub mod steps;
 #[path = "common/world.rs"]
 pub mod world;
 
@@ -19,12 +21,14 @@ use api::{Api, Failure, nothing, stamp, text_of};
 use common::{ADA, BOB, Spec, chapter, image, save, user};
 use gatuno_content::ChapterKind;
 use gatuno_core::ErrorCode;
-use gatuno_progress::{
-    Completion, Elsewhere, Opening, Progress, SyncError, SyncState, UserKey, WriteError,
-};
+use gatuno_progress::{Elsewhere, Opening, Progress, SyncError, UserKey, WriteError};
 use gatuno_testkit::block_on;
 use gatuno_testkit::time::timeout;
 use serde_json::{Value, json};
+use steps::{
+    kept, nothing_of_it_is_sent, pushed, reading, saved_over_a_synced_row, saves_during, sent_as,
+    started, sync, synced, told, waits_on,
+};
 use world::World;
 
 macro_rules! scenario {
@@ -34,71 +38,6 @@ macro_rules! scenario {
             block_on($body()).unwrap();
         }
     };
-}
-
-async fn started() -> (World, Api) {
-    let world = World::start().await;
-    let api = Api::on(&world.server).await;
-    (world, api)
-}
-
-async fn sync(world: &World) -> Result<(), SyncError> {
-    world.progress.begin().sync(&world.sync).await
-}
-
-async fn synced(world: &World) {
-    sync(world).await.expect("sync");
-}
-
-/// The page, whether it waits and the base of a row.
-type Kept = (u32, SyncState, Option<String>);
-
-/// What Ada keeps of a chapter.
-fn kept(world: &World, number: u32) -> Kept {
-    let row = world.kept(number).expect("a row");
-    (row.page, row.sync, row.server_stamp)
-}
-
-fn sent_as(page: u32, second: u32) -> Kept {
-    (page, SyncState::Synced, Some(stamp(second)))
-}
-
-fn waits_on(page: u32, second: u32) -> Kept {
-    (page, SyncState::Unsynced, Some(stamp(second)))
-}
-
-/// `(pageIndex, baseUpdatedAt)` of every row of every push.
-fn pushed(api: &Api) -> Vec<Vec<(u64, Value)>> {
-    let of_row = |row: &Value| {
-        (
-            row["pageIndex"].as_u64().unwrap(),
-            row["baseUpdatedAt"].clone(),
-        )
-    };
-    let pushes = api.pushes();
-    pushes
-        .iter()
-        .map(|rows| rows.iter().map(of_row).collect())
-        .collect()
-}
-
-/// A save of Ada's made while the next request is on its way.
-fn saves_during(world: &World, api: &Api, (number, page): (u32, u32)) {
-    let progress = world.progress.clone();
-    api.state().during.push_back(Box::new(move |_| {
-        let scope = progress.scope();
-        progress.save(&scope, &image((number, 10, page))).unwrap();
-    }));
-}
-
-/// Chapter 1 synced at page 3 on both sides (write 1), then saved at page 4.
-async fn saved_over_a_synced_row() -> (World, Api) {
-    let (world, api) = started().await;
-    drop(world.save(1, 3));
-    synced(&world).await;
-    drop(world.save(1, 4));
-    api.forget();
-    (world, api)
 }
 
 // What is sent.
@@ -135,13 +74,12 @@ fn assert_rows_sent(rows: &[Value]) {
     assert_eq!(
         rows[0],
         json!({"chapterId": text_of(1), "bookId": book.as_str(), "pageIndex": 4,
-               "totalPages": 10, "completed": false, "baseUpdatedAt": stamp(1)})
+               "totalPages": 10, "baseUpdatedAt": stamp(1)})
     );
-    // No total and no base: neither field is sent.
+    // No total, no base and not at the end: none of the three is sent.
     assert_eq!(
         rows[1],
-        json!({"chapterId": text_of(2), "bookId": book.as_str(), "pageIndex": 7,
-               "completed": false})
+        json!({"chapterId": text_of(2), "bookId": book.as_str(), "pageIndex": 7})
     );
 }
 
@@ -282,17 +220,6 @@ async fn opened_before_the_first_pull() -> (World, Api, Opening) {
     (world, api, reader)
 }
 
-/// The reader is told of page `page`.
-async fn told(reader: &mut Opening, page: u32) {
-    let expected = Elsewhere::Row {
-        page,
-        total_pages: Some(10),
-        completion: Completion::Reading,
-    };
-    let news = timeout(Duration::from_secs(1), reader.news()).await;
-    assert_eq!(news.ok().flatten(), Some(expected));
-}
-
 /// The case of the review of #1009: the reader is told of the server's row before the next move
 /// is sent.
 async fn a_reader_is_told_before_its_next_move_is_sent() {
@@ -315,13 +242,6 @@ async fn moved_before_it_was_told() -> (World, Api, Opening) {
     (world, api, reader)
 }
 
-/// A run that is a pull only.
-async fn nothing_of_it_is_sent(world: &World, api: &Api) {
-    api.forget();
-    synced(world).await;
-    assert_eq!(api.paths(), ["/sync"]);
-}
-
 /// A reader that was dropped holds nothing back.
 async fn a_closed_chapter_is_sent() {
     let (world, api) = started().await;
@@ -334,21 +254,6 @@ async fn a_closed_chapter_is_sent() {
     drop(reader);
     synced(&world).await;
     assert_eq!(api.page(1), Some(3));
-}
-
-// While reading.
-
-/// Ada reads chapter 1 from the server's position: synced at page 3, the reader registered and a
-/// run that answered for it.
-async fn reading() -> (World, Api, Opening) {
-    let (world, api) = started().await;
-    drop(world.save(1, 3));
-    synced(&world).await;
-    let scope = world.progress.scope();
-    let opening = world.progress.follow(&scope, &chapter(1));
-    synced(&world).await;
-    api.forget();
-    (world, api, opening)
 }
 
 async fn a_conflict_while_reading_is_sent_once_more() {

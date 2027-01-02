@@ -40,25 +40,30 @@ pub struct Unanswered {
 }
 
 impl Unanswered {
-    /// What a push of `row` sends.
+    /// What is noted of a push of `row`: nothing for the opening of a chapter, a first page with
+    /// no base. Every device writes that same row when it opens a chapter, so a row of the
+    /// server that looks like it says nothing of who wrote it.
     #[must_use]
-    pub fn of(row: &ChapterProgress) -> Self {
-        Self {
+    pub fn of(row: &ChapterProgress) -> Option<Self> {
+        let opening =
+            row.server_stamp.is_none() && row.page == 0 && row.completion == Completion::Reading;
+        (!opening).then(|| Self {
             page: row.page,
             total_pages: row.total_pages.filter(|total| *total > 0),
             completion: row.completion,
             revision: row.revision,
-        }
+        })
     }
 
-    /// Whether `server` is the row this push would have left: the same page, completion and,
-    /// when one was sent, total.
+    /// Whether `server` is the row this push would have left: a live one with the same page and,
+    /// when they were sent, the total and the end of the chapter. A push that did not say
+    /// `completed` left whatever the server had.
     fn wrote(&self, server: &PulledRow) -> bool {
-        self.page == server.page
-            && self.completion == server.completion
-            && self
-                .total_pages
-                .is_none_or(|total| server.total_pages == Some(total))
+        let counted = self
+            .total_pages
+            .is_none_or(|total| server.total_pages == Some(total));
+        let ended = self.completion == Completion::Reading || server.completion == self.completion;
+        server.state == RowState::Live && self.page == server.page && counted && ended
     }
 }
 
@@ -180,20 +185,15 @@ impl Settlement {
 }
 
 /// The server wrote `revision` of the row as `server`: the stamp is the new base, and the row is
-/// synced only when that revision is the one it still has (d52). A server that deleted the row
-/// since removes it, unless a newer save waits.
+/// synced only when that revision is the one it still has (d52). A chapter the server has as
+/// completed is completed here too.
 fn accepted(current: &ChapterProgress, revision: u64, server: &PulledRow) -> Write {
-    let unchanged = current.revision == revision;
-    if unchanged && server.state == RowState::Deleted {
-        return Write::Remove(server.stamp.clone());
-    }
+    let synced = (current.revision == revision).then_some(SyncState::Synced);
+    let completed = (server.completion == Completion::Completed).then_some(server.completion);
     Write::Update(ChapterProgress {
         total_pages: current.total_pages.or(server.total_pages),
-        sync: if unchanged {
-            SyncState::Synced
-        } else {
-            SyncState::Unsynced
-        },
+        completion: completed.unwrap_or(current.completion),
+        sync: synced.unwrap_or(SyncState::Unsynced),
         server_stamp: Some(server.stamp.as_str().to_owned()),
         ..current.clone()
     })
@@ -208,9 +208,7 @@ fn conflicted(
     server: &PulledRow,
 ) -> Settlement {
     let this = Unanswered::of(&sent.row);
-    let own = std::iter::once(&this)
-        .chain(earlier)
-        .find(|push| push.wrote(server));
+    let own = this.iter().chain(earlier).find(|push| push.wrote(server));
     if let Some(push) = own {
         return Settlement::quiet(accepted(current, push.revision, server));
     }

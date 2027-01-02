@@ -9,15 +9,9 @@ use gatuno_core::{ChapterId, ErrorCode};
 use crate::application::progress::{Operation, Progress};
 use crate::domain::{
     Answered, Applied, BatchAnswer, ChapterProgress, MARKS_PER_BATCH, MarkOutcome, Prepared, Pull,
-    PushAnswer, ROWS_PER_PUSH, ReadMark, Resend, Scope, Sent, SyncError, SyncServer, WriteError,
+    PushAnswer, ROWS_PER_PUSH, ReadMark, Resend, SINGLES_PER_RUN, Scope, Sent, SyncError,
+    SyncServer, WriteError,
 };
-
-/// How the marks are sent: in batches, until the server turns out to have no such route.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Route {
-    Batch,
-    Single,
-}
 
 /// A chapter to send, and whether it is sent for the second time in this run.
 #[derive(Debug, Clone)]
@@ -36,8 +30,6 @@ enum Time {
 struct Run<'run> {
     operation: &'run Operation,
     server: &'run dyn SyncServer,
-    /// The chapters that were being read from the server's position when the run started.
-    known: HashSet<ChapterId>,
     queue: VecDeque<Queued>,
     /// The requests made.
     requests: usize,
@@ -92,7 +84,6 @@ async fn pull_only(operation: &Operation, server: &dyn SyncServer) -> Result<(),
     let run = (!scope.user().is_guest()).then(|| Run {
         operation,
         server,
-        known: HashSet::new(),
         queue: VecDeque::new(),
         requests: 0,
     });
@@ -133,7 +124,6 @@ impl<'run> Run<'run> {
         Ok(Self {
             operation,
             server,
-            known: progress.volatile.openings.known(scope),
             queue: waiting.map(|row| first_time(row.chapter)).collect(),
             requests: 0,
         })
@@ -161,13 +151,16 @@ impl<'run> Run<'run> {
         first: &HashSet<ChapterId>,
     ) -> Result<(), SyncError> {
         let scope = self.operation.scope();
-        let before = self.operation.progress().volatile.openings.numbers(scope);
+        let openings = &self.operation.progress().volatile.openings;
+        let before = openings.numbers(scope);
+        // What was being read from the server's position when the rows went out.
+        let known = openings.known(scope);
         let sent = self.send(&prepared).await;
         let answer = sent.or_else(|error| forget(self.operation, &prepared, error))?;
         self.operation.live()?;
         self.requests = self.requests.saturating_add(1);
         let waiting = prepared.waiting.clone();
-        let answered = self.answered((prepared, first), answer)?;
+        let answered = self.answered((prepared, first), (&known, answer))?;
         let applied = self
             .operation
             .progress()
@@ -181,13 +174,14 @@ impl<'run> Run<'run> {
     fn answered(
         &self,
         (prepared, first): (Prepared, &HashSet<ChapterId>),
-        answer: PushAnswer,
+        (known, answer): (&HashSet<ChapterId>, PushAnswer),
     ) -> Result<Answered, SyncError> {
         let complete = answer.outcomes.len() == prepared.rows.len();
         complete.then_some(()).ok_or(SyncError::Incomplete)?;
         let openings = &self.operation.progress().volatile.openings;
         let reading = openings.known(self.operation.scope());
-        let read = self.known.intersection(&reading);
+        // And still is: its reader neither left nor has something new to see.
+        let read = known.intersection(&reading);
         let again: HashSet<&ChapterId> = read.filter(|each| first.contains(*each)).collect();
         let pushed = prepared.rows.into_iter().map(|row| sent_of(&again, row));
         Ok(Answered {
@@ -349,10 +343,29 @@ async fn send_one(
     server: &dyn SyncServer,
     mark: &ReadMark,
 ) -> Result<(), SyncError> {
+    let pace = operation.progress().volatile.pace(server.mark_gap());
+    let waited = operation.run(pace).await;
+    waited.map_err(|_| WriteError::Cancelled)?;
     let sent = server.mark_one(operation.scope(), &mark.chapter);
     let answer = operation.run(sent).await;
     let outcome = answer.map_err(|_| WriteError::Cancelled)??;
     store_marks(operation, &[(mark.clone(), outcome)])
+}
+
+/// A failure of the server on some marks is kept for the end of the run, and they go after the
+/// others next time; any other failure ends the run here.
+fn put_off(
+    operation: &Operation,
+    marks: &[ReadMark],
+    sent: Result<(), SyncError>,
+) -> Result<Result<(), SyncError>, SyncError> {
+    let failed = sent == Err(SyncError::Request(ErrorCode::ServerError));
+    if !failed {
+        return sent.map(Ok);
+    }
+    let user = operation.scope().user();
+    operation.progress().volatile.fail(user, marks);
+    Ok(sent)
 }
 
 /// Sends each mark on its own, storing each answer as it comes, so a limit of the server that
@@ -362,35 +375,42 @@ async fn send_each(
     server: &dyn SyncServer,
     marks: &[ReadMark],
 ) -> Result<(), SyncError> {
-    for mark in marks {
-        send_one(operation, server, mark).await?;
+    let mut failure = Ok(());
+    for mark in marks.iter().take(SINGLES_PER_RUN) {
+        let sent = send_one(operation, server, mark).await;
+        let kept = put_off(operation, std::slice::from_ref(mark), sent)?;
+        failure = failure.and(kept);
     }
-    Ok(())
+    failure
 }
 
-/// Sends a batch of marks by `route`; the route the next one takes.
-async fn send_chunk(
+/// Sends the next batch of `left`, or every mark of it on its own when the server turns out to
+/// have no batch. What is left to send then, and how the ones sent went.
+async fn next_marks<'marks>(
     operation: &Operation,
     server: &dyn SyncServer,
-    (marks, route): (&[ReadMark], Route),
-) -> Result<Route, SyncError> {
-    let batched = match route {
-        Route::Batch => send_batch(operation, server, marks).await?,
-        Route::Single => false,
-    };
-    if !batched {
-        send_each(operation, server, marks).await?;
-        return Ok(Route::Single);
+    left: &'marks [ReadMark],
+) -> Result<(&'marks [ReadMark], Result<(), SyncError>), SyncError> {
+    let (chunk, rest) = left.split_at(left.len().min(MARKS_PER_BATCH));
+    let sent = send_batch(operation, server, chunk).await;
+    if sent == Ok(false) {
+        let each = send_each(operation, server, left).await;
+        return Ok((&[], each));
     }
-    Ok(Route::Batch)
+    let kept = put_off(operation, chunk, sent.map(drop))?;
+    Ok((rest, kept))
 }
 
 async fn send_marks(operation: &Operation, server: &dyn SyncServer) -> Result<(), SyncError> {
     let user = operation.scope().user();
-    let marks = operation.progress().store.marks_to_send(user)?;
-    let mut route = Route::Batch;
-    for chunk in marks.chunks(MARKS_PER_BATCH) {
-        route = send_chunk(operation, server, (chunk, route)).await?;
+    let mut marks = operation.progress().store.marks_to_send(user)?;
+    operation.progress().volatile.failed_last(user, &mut marks);
+    let mut failure = Ok(());
+    let mut left = marks.as_slice();
+    while !left.is_empty() {
+        let (rest, sent) = next_marks(operation, server, left).await?;
+        failure = failure.and(sent);
+        left = rest;
     }
-    Ok(())
+    failure
 }

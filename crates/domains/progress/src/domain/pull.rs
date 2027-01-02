@@ -4,6 +4,7 @@
 use std::fmt;
 use std::future::Future;
 use std::pin::Pin;
+use std::time::Duration;
 
 use gatuno_core::{BookId, ChapterId, ErrorCode};
 
@@ -146,6 +147,12 @@ pub type SyncFuture<'call, T> = Pin<Box<dyn Future<Output = Result<T, SyncError>
 /// The server's half of the sync. A request is sent only while the session is the one of
 /// `scope`.
 pub trait SyncServer: Send + Sync + fmt::Debug {
+    /// The time to leave between two calls of [`SyncServer::mark_one`], for the limits of the
+    /// server.
+    fn mark_gap(&self) -> Duration {
+        Duration::ZERO
+    }
+
     /// The rows of the scope's user that changed since `since`, all of them for `None`.
     fn pull<'call>(
         &'call self,

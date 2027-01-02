@@ -16,7 +16,9 @@ mod stamp;
 mod user;
 
 pub use crate::domain::error::{ProgressError, WriteError};
-pub use crate::domain::marks::{BatchAnswer, MARKS_PER_BATCH, MAX_REFUSALS, MarkOutcome};
+pub use crate::domain::marks::{
+    BatchAnswer, MARKS_PER_BATCH, MAX_REFUSALS, MarkOutcome, SINGLES_PER_RUN,
+};
 pub use crate::domain::ports::{Answered, Applied, Prepared, ProgressStore};
 pub use crate::domain::position::{
     BookPosition, Known, Local, PositionStore, ReachedChapter, Reading,

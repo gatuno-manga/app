@@ -12,6 +12,7 @@
 //! and `POST /chapters/:id/read`. Recorded answers are in `crates/testkit/recorded/`.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use gatuno_core::{BookId, ChapterId, RequestScope, UserId};
 use gatuno_http::{Http, HttpError, Response};
@@ -26,6 +27,10 @@ use crate::domain::{
 const SYNC: &str = "/sync";
 const PUSH: &str = "/users/me/reading-progress/sync";
 const MARKS: &str = "/chapters/batch/read";
+
+/// The time between two marks sent on their own. The route takes 50 a minute, three times that
+/// when signed in, and every route together 3 a second: 400 ms keeps under both.
+const MARK_GAP: Duration = Duration::from_millis(400);
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -173,17 +178,18 @@ fn push_answer(body: &[u8], rows: &[ChapterProgress]) -> Result<PushAnswer, Sync
     })
 }
 
-/// A row as a push sends it: its base when it has one, its total when known, `completed` always.
+/// A row as a push sends it: its base when it has one, its total when known, and `completed`
+/// when it is.
 fn row_of(row: &ChapterProgress) -> Value {
     let mut fields = Map::new();
     let mut set = |name: &str, value: Value| fields.insert(name.to_owned(), value);
     set("chapterId", row.chapter.as_str().into());
     set("bookId", row.book.as_str().into());
     set("pageIndex", row.page.into());
-    set(
-        "completed",
-        (row.completion == Completion::Completed).into(),
-    );
+    // Only the end is said: `false` would take back an end another device reached.
+    if row.completion == Completion::Completed {
+        set("completed", true.into());
+    }
     if let Some(total) = row.total_pages.filter(|total| *total > 0) {
         set("totalPages", total.into());
     }
@@ -236,11 +242,11 @@ fn marks(body: &[u8]) -> Result<BatchAnswer, SyncError> {
 }
 
 /// The status of an answer that refuses the marks: a 4xx that says nothing of the session, of
-/// time or of a limit of requests.
+/// the permissions of the account, of time or of a limit of requests.
 const fn refusal(error: HttpError) -> Option<u16> {
     match error {
         HttpError::Status { status, .. }
-            if status >= 400 && status < 500 && !matches!(status, 401 | 408 | 429) =>
+            if status >= 400 && status < 500 && !matches!(status, 401 | 403 | 408 | 429) =>
         {
             Some(status)
         }
@@ -268,13 +274,24 @@ fn request_scope(scope: &Scope) -> RequestScope {
 #[derive(Debug, Clone)]
 pub struct HttpSync {
     http: Arc<Http>,
+    gap: Duration,
 }
 
 impl HttpSync {
     /// The server over the client.
     #[must_use]
     pub const fn new(http: Arc<Http>) -> Self {
-        Self { http }
+        Self {
+            http,
+            gap: MARK_GAP,
+        }
+    }
+
+    /// The same with another time between two single marks.
+    #[must_use]
+    pub const fn paced(mut self, gap: Duration) -> Self {
+        self.gap = gap;
+        self
     }
 
     /// A `POST` of the scope's session.
@@ -342,6 +359,10 @@ fn cursor(since: Option<&str>) -> Map<String, Value> {
 }
 
 impl SyncServer for HttpSync {
+    fn mark_gap(&self) -> Duration {
+        self.gap
+    }
+
     fn pull<'call>(
         &'call self,
         scope: &'call Scope,

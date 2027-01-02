@@ -65,9 +65,9 @@ pub use domain::{
     Again, Answered, Applied, BatchAnswer, BookPosition, ChapterProgress, ChapterRef, Completion,
     Elsewhere, MARKS_PER_BATCH, MAX_REFUSALS, MarkOutcome, Merge, Outcome, PositionStore, Prepared,
     ProgressError, ProgressStore, Pull, PullAnswer, PulledRow, PushAnswer, RECENT_BOOKS_LIMIT,
-    ROWS_PER_PUSH, ReachedChapter, ReadMark, Reading, Resend, RowState, Save, Scope, ScopeSource,
-    Sent, Settlement, Stamp, SyncError, SyncFuture, SyncServer, SyncState, Target, Unanswered,
-    UserKey, Write, WriteError, adopted, counts_as_read, merge, settle,
+    ROWS_PER_PUSH, ReachedChapter, ReadMark, Reading, Resend, RowState, SINGLES_PER_RUN, Save,
+    Scope, ScopeSource, Sent, Settlement, Stamp, SyncError, SyncFuture, SyncServer, SyncState,
+    Target, Unanswered, UserKey, Write, WriteError, adopted, counts_as_read, merge, settle,
 };
 
 use std::sync::Arc;

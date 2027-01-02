@@ -87,6 +87,8 @@ pub struct State {
     pub marked: BTreeSet<String>,
     /// The reason a mark of a chapter is refused with; `None` for a server without codes.
     pub mark_reasons: BTreeMap<String, Option<&'static str>>,
+    /// Chapters on whose marks the server always fails.
+    pub broken: BTreeSet<String>,
     /// Whether the server has the batch route (gatuno-manga/api#256).
     pub batch: Batch,
 }
@@ -109,6 +111,17 @@ impl State {
             state: RowState::Live,
         };
         self.rows.insert(text_of(number), row);
+    }
+
+    /// Another device writes the row it has changed by `change`.
+    ///
+    /// # Panics
+    /// When the server has no row of the chapter.
+    pub fn rewrite(&mut self, number: u32, change: impl FnOnce(&mut Row)) {
+        self.clock = self.clock.saturating_add(1);
+        let row = self.rows.get_mut(&text_of(number)).expect("row");
+        change(row);
+        row.written = self.clock;
     }
 
     /// Another device deletes the progress of the chapter.
@@ -270,12 +283,24 @@ fn pushed(state: &mut State, body: &Value) -> ResponseTemplate {
     reply(&whole)
 }
 
+/// Whether the server fails on one of the marks of `ids`.
+fn fails_on(state: &State, ids: &[Value]) -> bool {
+    let broken = |each: &Value| {
+        each.as_str()
+            .is_some_and(|text| state.broken.contains(text))
+    };
+    ids.iter().any(broken)
+}
+
 fn batch(state: &mut State, body: &Value) -> ResponseTemplate {
     if state.batch == Batch::Missing {
         let refused = recorded("read-batch").expect("recorded");
         return ResponseTemplate::new(404).set_body_json(refused);
     }
     let ids = body.as_array().expect("ids");
+    if fails_on(state, ids) {
+        return ResponseTemplate::new(500);
+    }
     let each = ids
         .iter()
         .map(|each| mark(state, each.as_str().expect("id")));
@@ -284,6 +309,9 @@ fn batch(state: &mut State, body: &Value) -> ResponseTemplate {
 
 fn single(state: &mut State, path: &str) -> ResponseTemplate {
     let chapter_id = path.split('/').nth(2).expect("chapter").to_owned();
+    if state.broken.contains(&chapter_id) {
+        return ResponseTemplate::new(500);
+    }
     if state.mark_reasons.contains_key(&chapter_id) {
         return ResponseTemplate::new(404);
     }

@@ -370,7 +370,7 @@ pub(super) fn acknowledge(
     (row, asked): (&ChapterProgress, u64),
 ) -> rusqlite::Result<()> {
     let sql = "UPDATE progress_entries SET server_stamp = ?3, sync_state = ?4, total_pages = ?5, \
-               sent = ?6 WHERE user_key = ?1 AND chapter_id = ?2";
+               sent = ?6, completion = ?7 WHERE user_key = ?1 AND chapter_id = ?2";
     let sent = (row.sync == SyncState::Synced).then(|| signed(asked));
     let values = (
         user.as_text(),
@@ -379,6 +379,7 @@ pub(super) fn acknowledge(
         row.sync.name(),
         row.total_pages.map(i64::from),
         sent,
+        row.completion.name(),
     );
     connection.execute(sql, values).map(drop)
 }
@@ -389,7 +390,9 @@ pub(super) fn note_sent(
     user: &UserKey,
     row: &ChapterProgress,
 ) -> rusqlite::Result<bool> {
-    let push = Unanswered::of(row);
+    let Some(push) = Unanswered::of(row) else {
+        return Ok(false);
+    };
     let sql = "INSERT OR IGNORE INTO progress_sent \
                (user_key, chapter_id, revision, page, total_pages, completion) \
                VALUES (?1, ?2, ?3, ?4, ?5, ?6)";

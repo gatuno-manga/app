@@ -3,6 +3,9 @@
 /// The most marks of one batch.
 pub const MARKS_PER_BATCH: usize = 100;
 
+/// The most marks a run sends one at a time, so a backlog does not keep the turn for minutes.
+pub const SINGLES_PER_RUN: usize = 50;
+
 /// After this many refusals a mark stays on the device and is not sent, until the chapter is
 /// marked again.
 pub const MAX_REFUSALS: u32 = 5;

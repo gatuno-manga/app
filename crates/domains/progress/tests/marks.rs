@@ -18,6 +18,7 @@ use common::{ADA, chapter, chapter_ref, image, user};
 use gatuno_core::{ChapterId, ErrorCode};
 use gatuno_progress::{ChapterRef, SyncError, SyncState};
 use gatuno_testkit::block_on;
+use gatuno_testkit::time::Instant;
 use world::World;
 
 const BATCH: &str = "/chapters/batch/read";
@@ -183,7 +184,7 @@ async fn still_sent_after(failure: Failure) -> bool {
 }
 
 async fn a_refused_batch_counts_against_each_mark() {
-    for status in [400, 403, 422] {
+    for status in [400, 422] {
         let failure = Failure::Status(status);
         assert!(!Box::pin(still_sent_after(failure)).await, "{status}");
     }
@@ -192,7 +193,7 @@ async fn a_refused_batch_counts_against_each_mark() {
 async fn a_failure_that_says_nothing_of_a_mark_counts_nothing() {
     // A wait longer than a request waits by itself fails it at once.
     let throttled = Failure::Throttled(60);
-    let others = [408, 500, 503].map(Failure::Status);
+    let others = [401, 403, 408, 500, 503].map(Failure::Status);
     for failure in std::iter::once(throttled).chain(others) {
         assert!(Box::pin(still_sent_after(failure)).await, "{failure:?}");
     }
@@ -260,6 +261,141 @@ async fn a_change_of_user_during_a_batch_stores_nothing() {
     assert_eq!(state(&world, 1), Some(SyncState::Unsynced));
 }
 
+/// Marks `count` chapters of the numbers from 1.
+fn mark_many(world: &World, count: u32) {
+    for number in 1..=count {
+        mark(world, number);
+    }
+}
+
+/// A chapter that sorts after those of the fixtures.
+const LAST: &str = "123e4567-e89b-12d3-a456-426614189999";
+
+/// Marks the chapter that is sent after the others.
+fn mark_last(world: &World) {
+    let marked = ChapterRef {
+        book: common::book(1),
+        chapter: ChapterId::new(LAST).unwrap(),
+    };
+    let scope = world.progress.scope();
+    world.progress.mark_read(&scope, &marked).unwrap();
+}
+
+/// How many marks wait.
+fn waiting(world: &World) -> usize {
+    let marks = world.progress.unsynced_read_marks(&user(ADA));
+    marks.unwrap().len()
+}
+
+/// A 403 is of the account: the run fails, and no mark counts it, on either route.
+async fn a_missing_permission_counts_against_no_mark() {
+    for route in [Batch::Served, Batch::Missing] {
+        Box::pin(refused_six_times(route)).await;
+    }
+}
+
+async fn refused_six_times(route: Batch) {
+    let (world, api) = started().await;
+    api.state().batch = route;
+    mark(&world, 1);
+    for failed in refused_runs(&world, &api, route).await {
+        assert_eq!(failed, Err(SyncError::Request(ErrorCode::NoAccess)));
+    }
+    api.state().during.clear();
+    sync(&world).await.unwrap();
+    assert_eq!(state(&world, 1), Some(SyncState::Synced));
+}
+
+async fn refused_runs(world: &World, api: &Api, route: Batch) -> Vec<Result<(), SyncError>> {
+    let mut each = Vec::new();
+    for _ in 0..6 {
+        refuse_the_marks(api, route);
+        each.push(sync(world).await);
+    }
+    each
+}
+
+/// A 403 for the first request of marks of the next run: the batch, or the mark that follows its
+/// 404.
+fn refuse_the_marks(api: &Api, route: Batch) {
+    let mut state = api.state();
+    let quiet = if route == Batch::Served { 1 } else { 2 };
+    for _ in 0..quiet {
+        state.during.push_back(Box::new(nothing));
+    }
+    state.during.push_back(failing(Failure::Status(403)));
+    drop(state);
+}
+
+/// The app paces the single route: 400 ms between two marks, across runs too.
+async fn single_marks_are_paced() {
+    let (world, api) = started().await;
+    api.state().batch = Batch::Missing;
+    mark_many(&world, 2);
+    let started = Instant::now();
+    world.progress.begin().sync(&world.paced).await.unwrap();
+    mark(&world, 3);
+    world.progress.begin().sync(&world.paced).await.unwrap();
+    assert!(started.elapsed() >= Duration::from_millis(800));
+    assert_eq!(waiting(&world), 0);
+}
+
+/// A run sends 50 single marks at most; it asks for the batch once, and again in the next run.
+async fn a_backlog_goes_over_several_runs() {
+    let (world, api) = started().await;
+    api.state().batch = Batch::Missing;
+    mark_many(&world, 99);
+    assert_eq!(run(&world, &api).await, 51);
+    assert_eq!(waiting(&world), 49);
+    assert_eq!(run(&world, &api).await, 50);
+    assert_eq!(waiting(&world), 0);
+}
+
+async fn a_missing_batch_is_asked_once_a_run() {
+    let (world, api) = started().await;
+    api.state().batch = Batch::Missing;
+    mark_many(&world, 99);
+    mark(&world, 0);
+    mark_last(&world);
+    assert_eq!(run(&world, &api).await, 51);
+}
+
+/// The marks the server fails on every time go after the others: they hold none back.
+async fn a_mark_the_server_fails_on_blocks_no_other() {
+    let (world, api) = started().await;
+    api.state().batch = Batch::Missing;
+    mark_many(&world, 61);
+    let broken = (1..=60).map(text_of);
+    api.state().broken.extend(broken);
+    let failed = Err(SyncError::Request(ErrorCode::ServerError));
+    assert_eq!(sync(&world).await, failed);
+    assert_eq!(waiting(&world), 61);
+    assert_eq!(sync(&world).await, failed);
+    assert_eq!(
+        (state(&world, 61), waiting(&world)),
+        (Some(SyncState::Synced), 60)
+    );
+}
+
+/// A batch the server fails on does not stop the next one, and goes last after that.
+async fn a_batch_the_server_fails_on_blocks_no_other() {
+    let (world, api) = started().await;
+    mark_many(&world, 99);
+    mark(&world, 0);
+    mark_last(&world);
+    api.state().broken.insert(text_of(1));
+    let failed = Err(SyncError::Request(ErrorCode::ServerError));
+    assert_eq!(sync(&world).await, failed);
+    assert_eq!(waiting(&world), 100);
+    assert!(api.state().marked.contains(LAST));
+}
+
+scenario!(no_permission, a_missing_permission_counts_against_no_mark);
+scenario!(paced, single_marks_are_paced);
+scenario!(backlog, a_backlog_goes_over_several_runs);
+scenario!(batch_asked_once, a_missing_batch_is_asked_once_a_run);
+scenario!(broken_mark, a_mark_the_server_fails_on_blocks_no_other);
+scenario!(broken_batch, a_batch_the_server_fails_on_blocks_no_other);
 scenario!(all_the_marks_of_a_run_are_sent, marks_go_100_at_a_time);
 scenario!(
     marked_again,
