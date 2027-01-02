@@ -1,8 +1,13 @@
 package com.gatuno.designsystem.components.atoms
 
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -15,14 +20,18 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import com.gatuno.designsystem.R
+import com.gatuno.designsystem.components.drawn
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.testing.stringRes
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 class AppTextFieldTest {
@@ -126,5 +135,40 @@ class AppTextFieldTest {
         rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Error, "Wrong")).performTextInput("9")
         assertEquals("9", value.text)
         assertEquals(TextRange(1), value.selection)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) // real pixels
+    fun the_texts_of_an_error_are_in_the_text_colour_and_the_border_and_icon_in_the_error_colour() {
+        var colors: ColorScheme? = null
+        rule.setContent {
+            GatunoTheme(ThemeChoice.Light, false) {
+                colors = MaterialTheme.colorScheme
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    AppTextField("a@b.c", {}, "Email", options = TextFieldOptions(errorText = "Required"))
+                }
+            }
+        }
+        rule.waitForIdle()
+        val scheme = requireNotNull(colors)
+        val drawn = rule.drawn()
+
+        fun inks(bounds: Rect): Set<Color> =
+            buildSet {
+                for (x in bounds.left.toInt() until bounds.right.toInt()) {
+                    for (y in bounds.top.toInt() until bounds.bottom.toInt()) add(drawn[x, y])
+                }
+            }
+
+        fun bounds(text: String) = rule.onNodeWithText(text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        for (text in listOf("Email", "Required")) {
+            val inks = inks(bounds(text))
+            assertTrue("$text has no text colour", scheme.onBackground in inks)
+            assertFalse("$text is in the error colour", scheme.error in inks)
+        }
+        val error = bounds("Required")
+        // The icon is before the text, and the border is over both.
+        assertTrue("no error icon", scheme.error in inks(Rect(0f, error.top, error.left, error.bottom)))
+        assertTrue("no error border", scheme.error in inks(Rect(0f, 0f, error.right, error.top)))
     }
 }

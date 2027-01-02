@@ -2,6 +2,7 @@ package com.gatuno.designsystem.theme
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import com.gatuno.designsystem.components.atoms.fieldErrorInk
 import com.gatuno.designsystem.components.atoms.filledOverlay
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -59,6 +60,13 @@ class ContrastTest {
     @Test
     fun `content on a pressed or focused filled control reaches AA in every theme`() =
         assertReadableUnder { it.gatunoColors.filledOverlay.copy(alpha = STATE_ALPHA) }
+
+    /** The texts of a field with an error, on a page and in a dialog (#975). */
+    @Test
+    fun `the text of a field error reaches AA in every theme`() {
+        assertReadable { fieldErrorInk(it.colorScheme) to it.colorScheme.background }
+        assertReadable { fieldErrorInk(it.colorScheme) to it.colorScheme.surface }
+    }
 
     /** The badge on the cover of a pressed card. */
     @Test
