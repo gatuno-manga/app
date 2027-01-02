@@ -9,6 +9,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.lifecycle.Lifecycle
@@ -30,7 +31,6 @@ import com.gatuno.featureapi.route.DestinationCodec
 import com.gatuno.featureapi.route.HomeRoute
 import com.gatuno.featureapi.route.ReaderRoute
 import com.gatuno.testing.FakeCore
-import com.gatuno.testing.fakes.FakeReaderObject
 import com.gatuno.testing.fakes.FakeReaderPreferences
 import com.gatuno.testing.stringRes
 import kotlinx.coroutines.CompletableDeferred
@@ -46,7 +46,7 @@ class ReaderScreenHostTest {
     @get:Rule
     val rule = createComposeRule()
 
-    private val reader = FakeReaderObject(ReaderState.Loaded(between()))
+    private val reader = TextReaderObject(ReaderState.Loaded(between()))
     private val core =
         FakeCore().apply {
             reader = this@ReaderScreenHostTest.reader
@@ -145,6 +145,17 @@ class ReaderScreenHostTest {
         rule.waitForIdle()
 
         assertEquals(listOf<Destination>(Destination.Reader(NEXT, null)), opened.map { it.first })
+    }
+
+    @Test
+    fun the_settings_button_of_a_text_chapter_opens_the_sheet() {
+        reader.first = ReaderState.Loaded(textChapter(paragraphs(3)))
+        show()
+        showBars()
+
+        click(R.string.reader_reading_settings_action)
+
+        rule.onNodeWithText(stringRes(R.string.reader_reading_settings_title)).assertIsDisplayed()
     }
 
     private fun showBars() {
