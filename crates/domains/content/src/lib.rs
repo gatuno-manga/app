@@ -22,6 +22,11 @@
 //! A book read by id ([`Content::book`], [`Content::book_details`]), which is how continue
 //! reading reads, is exempt.
 //!
+//! A book has one cover file, of at most [`COVER_WIDTH`] (#947): a list answer names it, and a
+//! details answer, which names the original only, keeps the one the book has. So the list, the
+//! details and every other screen ask `gatuno-images` for the same file, and it is downloaded
+//! once.
+//!
 //! Chapters work the same way. A page of a book's chapter list (by cursor) and a chapter's
 //! [`Manifest`] are each fetched network first and stored; offline the cached copy answers, and the
 //! chapter list of a book never opened gives [`ContentError::Offline`] (`BOOK-O7`). A manifest is
@@ -55,8 +60,8 @@ pub mod domain;
 pub use adapters::{ServerBooks, ServerChapters, ServerLabels, StoredCovers};
 pub use application::{Content, Covers, Repositories};
 pub use domain::{
-    BOOK_RETENTION, Book, BookPage, BookRepository, BookType, CHAPTER_PAGE_LIMIT, CacheError,
-    Chapter, ChapterContent, ChapterKind, ChapterPage, ChapterQuery, ChapterRepository,
+    BOOK_RETENTION, Book, BookPage, BookRepository, BookType, CHAPTER_PAGE_LIMIT, COVER_WIDTH,
+    CacheError, Chapter, ChapterContent, ChapterKind, ChapterPage, ChapterQuery, ChapterRepository,
     ContentError, CoverKeeper, CoverMetadata, DocumentFormat, IdFilter, ImageMetadata,
     LabelRepository, ListQuery, Loaded, Logic, Manifest, ManifestFailure, Named, Neighbours, Order,
     OrderBy, Origin, PageImage, Publication, PublicationOperator, Relations, ScrapingStatus,

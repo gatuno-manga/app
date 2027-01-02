@@ -30,15 +30,15 @@ import com.gatuno.designsystem.components.organisms.AppBottomSheet
 import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.LocalGatunoColors
+import com.gatuno.designsystem.window.WindowClass
+import com.gatuno.designsystem.window.currentWindowClass
 import com.gatuno.features.browse.BooksCommand
 import com.gatuno.features.browse.BooksContent
 import com.gatuno.features.browse.BooksSheet
 import com.gatuno.features.browse.R
-import com.gatuno.features.browse.WindowClass
 import com.gatuno.features.browse.components.BrowseIcons
 import com.gatuno.features.browse.components.atoms.IconSegment
 import com.gatuno.features.browse.components.atoms.RadioRow
-import com.gatuno.features.browse.currentWindowClass
 import com.gatuno.features.browse.text
 
 private const val MOST_COLUMNS = 4

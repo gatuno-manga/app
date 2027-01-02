@@ -13,6 +13,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
+import com.gatuno.designsystem.book.cardCover
+import com.gatuno.designsystem.book.openingFrom
 import com.gatuno.designsystem.components.atoms.ImageStyle
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.LocalGatunoColors
@@ -41,11 +43,15 @@ fun BookListRow(
             modifier
                 .fillMaxWidth()
                 .heightIn(min = BookMetrics.RowCover.height)
-                .bookButton(bookButtonNames(book), interaction, BookPresses(onClick, onLongPress)),
+                .bookButton(
+                    bookButtonNames(book),
+                    interaction,
+                    BookPresses(openingFrom(book.spot, book.cover, onClick), onLongPress),
+                ),
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.md)) {
             Box {
-                BookCover(book.cover, ImageStyle.RowCover, blurhash = book.blurhash)
+                BookCover(book.cover, ImageStyle.RowCover, Modifier.cardCover(book.spot), book.blurhash)
                 BadgeCorner(book.kind, Modifier.matchParentSize())
             }
             RowTexts(book, Modifier.weight(1f))

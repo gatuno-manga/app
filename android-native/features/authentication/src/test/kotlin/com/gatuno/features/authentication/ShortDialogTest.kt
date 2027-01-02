@@ -1,5 +1,6 @@
 package com.gatuno.features.authentication
 
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -8,9 +9,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -55,6 +59,7 @@ class ShortDialogTest {
     private var page by mutableStateOf(MfaPage(mfaSettings(MfaSettingsPhase.Enabled(7u))))
     private var sent = 0
     private var cancelled = 0
+    private val elsewhere = FocusRequester()
 
     @Composable
     private fun Dialog(question: MfaQuestion) {
@@ -84,7 +89,12 @@ class ShortDialogTest {
 
     private fun assertReached(question: MfaQuestion) {
         rule.setContent {
-            GatunoTheme(ThemeChoice.Light, false) { Box(Modifier.size(560.dp, height)) { Dialog(question) } }
+            GatunoTheme(ThemeChoice.Light, false) {
+                Box(Modifier.size(560.dp, height)) {
+                    Box(Modifier.size(1.dp).focusRequester(elsewhere).focusable())
+                    Dialog(question)
+                }
+            }
         }
         rule.runOnIdle { height = 116.dp }
         rule.waitForIdle()
@@ -92,10 +102,7 @@ class ShortDialogTest {
         assertFieldInView()
         rule.onNodeWithText(stringRes(DesignR.string.common_cancel)).assertIsNotDisplayed()
 
-        rule.runOnIdle {
-            page = page.copy(submit = 1, state = page.state.copy(codeError = MfaCodeFieldError.MISSING))
-        }
-        rule.waitForIdle()
+        assertErrorTakesFocus()
         rule
             .onNodeWithText(stringRes(R.string.authentication_mfa_code_required), useUnmergedTree = true)
             .performScrollTo()
@@ -103,6 +110,17 @@ class ShortDialogTest {
         rule.onNode(button(question.action())).performScrollTo().performClick()
         rule.onNode(button(DesignR.string.common_cancel)).performScrollTo().performClick()
         assertEquals(1 to 1, sent to cancelled)
+    }
+
+    /** An error takes the user back to the field from wherever the focus is. */
+    private fun assertErrorTakesFocus() {
+        rule.runOnIdle { elsewhere.requestFocus() }
+        rule.onNode(field(CODE_LABEL)).assertIsNotFocused()
+        rule.runOnIdle {
+            page = page.copy(submit = 1, state = page.state.copy(codeError = MfaCodeFieldError.MISSING))
+        }
+        rule.waitForIdle()
+        rule.onNode(field(CODE_LABEL)).assertIsFocused()
     }
 
     /** The whole field shows, with the line the code is typed on: nothing of it is cut. */

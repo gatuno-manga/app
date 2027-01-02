@@ -424,10 +424,10 @@ Variant values (old to new): `Aguardando conexão` → `Waiting for connection`,
 | `App/Molecule/Configurações/Linha de tipo` | App | Molecule | Book type label above an `App/Molecule/Seletor segmentado` (download network per type) | `shared/components/molecules/app_labeled_segmented_button.dart` rows in `features/settings/presentation/views/download_settings_screen.dart` |
 | `App/Molecule/Página/Cabeçalho` | App | Molecule | Page header: one-line title or subtitle with an optional icon button | `features/library/presentation/views/library_screen.dart` (the latest reads screen has no code yet; no shared widget) |
 | `App/Organism/Livro/Cabeçalho` | App | Organism | Book detail header: cover, title, authors, type, chapter count and release, continue button, small actions (Layout=Stacked/Wide, State=Default/Loading, #448) | header of `features/books/presentation/views/book_details_screen.dart` (no shared widget yet) |
-| `App/Template/Livro/Detalhe` | App | Template | The book detail screen: State as a variant, size and theme as modes (#448) | not built yet (#450) |
-| `App/Atom/Livro/Fundo da capa` | App | Atom | Blurred cover behind the book header (#448) | `BackdropImage` of `:design-system` draws the picture; the fade is not built yet (#450) |
-| `App/Organism/Capítulos/Lista` | App | Organism | Tab, list controls and chapter rows of the book detail (#448) | not built yet (#450) |
-| `App/Molecule/Livro/Sobre` | App | Molecule | Tags and synopsis of a book (#448) | not built yet (#450) |
+| `App/Template/Livro/Detalhe` | App | Template | The book detail screen: State as a variant, size and theme as modes (#448) | `BookDetailsPage` in the `book-details` module (#450) |
+| `App/Atom/Livro/Fundo da capa` | App | Atom | Blurred cover behind the book header (#448) | `CoverBackdrop` in the `book-details` module, over `BackdropImage` of `:design-system` (#450) |
+| `App/Organism/Capítulos/Lista` | App | Organism | Tab, list controls and chapter rows of the book detail (#448) | `chapterList` in the `book-details` module (#450) |
+| `App/Molecule/Livro/Sobre` | App | Molecule | Tags and synopsis of a book (#448) | `BookAbout` in the `book-details` module (#450) |
 | `App/Atom/Botão de ação flutuante` | App | Atom | Floating action button | raw `FloatingActionButton` in `features/certificates/presentation/components/templates/certificates_template.dart` (no shared widget yet) |
 | `App/Molecule/Certificado/Item` | App | Molecule | Certificate list row | `features/certificates/presentation/components/molecules/certificate_item_tile.dart` |
 | `Web/*/Avaliação/*`, `Core/*/Histórico/*` | Web, Core | any | Ratings, reading history | no code counterpart found |
@@ -842,7 +842,7 @@ Issue #440 drew every state the Compose home screen (#442) shows, over the state
 **Book rows (`HOME-C6` to `HOME-C10`).** `Core/Molecule/Seção/Cabeçalho` over one horizontal row of `Core/Molecule/Livro/Card` Type=Grid. The heading is `Título/3` at compact, as in the older phone frame (`Título/2` wraps "Atualizações Recentes" at 358 dp), and `Título/2` from medium up; `space/lg` between the heading and the row at compact, `space/md` from medium up. "Ver tudo" is shown on "Atualizações Recentes" and "Novidades no Gatuno" and not on "Continue a sua leitura" (`HOME-G4`).
 
 - **Card size (`HOME-C9`).** Compact: 140 dp wide, a 140×210 cover (2:3, `ImageStyle.sized`, `radius/lg`), 8 dp, and the two-line title area of #437 (34 dp): 252 dp tall, `space/md` apart. The row starts at the 16 dp page margin and runs off the right edge, so the third card is cut: that is the sign that the row scrolls. Medium and expanded: the width is derived so that four (medium) or six (expanded) cards fill the row between the side paddings with `space/lg` gaps (164.5 and 164.3 dp), cover 2:3, 289 dp tall.
-- **No progress badge.** The cards show the type badge and the title only; the "Cap. 119" badge of the older frames is not drawn, because the grid card of #438 has none and no parity row asks for it.
+- **No progress badge.** The cards show the type badge and the title only; the "Cap. 119" badge of the older frames is not drawn, because the grid card of #438 has none and no parity row asked for it. Since 2027-01-02 one does (`HOME-C21`): #953 draws the position and replaces this rule.
 - **Loading (first load only).** The heading keeps its text, and the row is `Core/Molecule/Livro/Card` State=Skeleton: as many as fit (three at compact with the third cut, four, six). A refresh shows no skeleton.
 - **Covers.** A cover that is still loading is `App/Atom/Imagem/Placeholder` State=Loading inside the card, and one that failed is the card's State=Image error; the type badge and the title are there in both (`2061:20539`, `2061:21023`).
 - **Hidden row (`HOME-C10`, `HOME-C8`).** A section with no books that is not loading draws nothing, heading included, and leaves no gap: the next block moves up. Drawn for a guest (`2061:19167`) and for a signed-in person with no reading in progress (`2074:20907`): the carousel is followed by "Atualizações Recentes".
@@ -885,7 +885,7 @@ Issue #444 drew every state the Compose books list (#446) shows, over the books 
 
 **Books (`BOOK-C1`, `BOOK-C8`, `BOOK-C11`).** `Core/Molecule/Livro/Card` in a wrapping grid with `space/lg` gaps.
 
-- **Grid.** Two columns at compact by default (171 dp cards), four at medium and six at expanded (about 164 dp), from the minimum card width of "Window size classes and tablets". The cover is 2:3 at the card width, then 8 dp and the two-line title area of #437 (34 dp): 299 dp tall at compact and 289 dp on tablets. No progress badge, as in "Home states (#440)".
+- **Grid.** Two columns at compact by default (171 dp cards), four at medium and six at expanded (about 164 dp), from the minimum card width of "Window size classes and tablets". The cover is 2:3 at the card width, then 8 dp and the two-line title area of #437 (34 dp): 299 dp tall at compact and 289 dp on tablets. No progress badge, as in "Home states (#440)", until #953 draws the position (`BOOK-C24`).
 - **List.** Type=List, the 116 dp row of #437, one column at compact, two at medium and three at expanded (`2398:22419`, `2411:18637`, `2411:21391`).
 - **Covers.** Type=Cover, the cover with the title over it, in the columns of the grid (`2398:22567`).
 - **Loading (first load only).** The control row stays, and the books are State=Skeleton in the layout the person chose: grid `2398:25076`, list `2398:25218`. A refresh keeps the list and shows the indicator of #437.

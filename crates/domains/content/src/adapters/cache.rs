@@ -9,7 +9,7 @@ use gatuno_store::rusqlite;
 use gatuno_store::{Database, Migration};
 
 use super::owner::{OwnedRows, Shelf};
-use super::rows;
+use super::rows::{self, Answer};
 use crate::domain::{Book, BookPage, CacheError, ListQuery};
 
 /// The migrations of the crate's set.
@@ -138,22 +138,40 @@ impl Cache {
         scope: &RequestScope,
         page: &BookPage,
     ) -> Result<(), CacheError> {
-        self.store(scope, &page.books)
+        self.store(scope, (&page.books, Answer::List))
     }
 
-    /// Writes a book, while `scope` is the session's.
+    /// Writes the book of a details answer, while `scope` is the session's.
     pub(super) fn store_book(&self, scope: &RequestScope, book: &Book) -> Result<(), CacheError> {
-        self.store(scope, std::slice::from_ref(book))
+        self.store(scope, (std::slice::from_ref(book), Answer::Details))
     }
 
-    fn store(&self, scope: &RequestScope, books: &[Book]) -> Result<(), CacheError> {
-        let written = self.rows.write(scope, |shelf| write_all(shelf, books));
+    /// `book`, answered by the details, with the cover the row has: the same file the lists show. A book whose row has no cover, or that has no row, stays as it is.
+    pub(super) fn with_stored_cover(&self, scope: &RequestScope, book: Book) -> Book {
+        let found = self
+            .rows
+            .read_for(scope, |shelf| rows::cover(shelf, &book.book_id));
+        // A cache that cannot be read counts as nothing cached.
+        match found.map_err(|cause| failed(&cause)) {
+            Ok(Some((cover, cover_metadata))) => Book {
+                cover: Some(cover),
+                cover_metadata,
+                ..book
+            },
+            Ok(None) | Err(CacheError) => book,
+        }
+    }
+
+    fn store(&self, scope: &RequestScope, answered: (&[Book], Answer)) -> Result<(), CacheError> {
+        let written = self.rows.write(scope, |shelf| write_all(shelf, answered));
         written.map_err(|cause| failed(&cause))
     }
 }
 
-fn write_all(shelf: Shelf<'_>, books: &[Book]) -> rusqlite::Result<()> {
-    books.iter().try_for_each(|book| rows::write(shelf, book))
+fn write_all(shelf: Shelf<'_>, (books, answer): (&[Book], Answer)) -> rusqlite::Result<()> {
+    books
+        .iter()
+        .try_for_each(|book| rows::write(shelf, (book, answer)))
 }
 
 fn failed(cause: &rusqlite::Error) -> CacheError {
