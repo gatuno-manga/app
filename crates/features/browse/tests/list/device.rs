@@ -61,8 +61,7 @@ async fn serve_books(api: &HttpMock) {
 }
 
 async fn serve_tags(api: &HttpMock) {
-    let tags = json!([{"id": label_id(1), "name": "Action", "altNames": []}]);
-    let answer = json!({"data": tags, "meta": null, "links": null});
+    let answer = json!([{"id": label_id(1), "name": "Action", "altNames": []}]);
     let mock = Mock::given(method("GET")).and(path("/tags"));
     mock.respond_with(ResponseTemplate::new(200).set_body_json(answer))
         .mount(api.server())

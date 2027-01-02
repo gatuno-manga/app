@@ -7,7 +7,7 @@
 //!   `hasNextPage` as it is. An item is `{id, title, index, languageCode, contentType,
 //!   scrapingStatus, read?}`; `read` belongs to `progress` and is not read here.
 //! - `GET /chapters/:id` answers the `Chapter` entity (`chapter.ts`) as `ChapterService.getChapter`
-//!   builds it, in the envelope `{"data": chapter, ...}`: `bookId`, `previous` and `next`
+//!   builds it, bare: `index` as the text of a decimal (`"1.00000"`), `bookId`, `previous` and `next`
 //!   (ids, left out when there is none), and by `contentType` the `pages` (image: `{index, path,
 //!   metadata}` with `path` a full URL and `metadata` an `ImageMetadata` with `sizeBytes`),
 //!   `documentPath` and `documentFormat` (document), or `content` and `contentFormat` (text).
@@ -21,6 +21,7 @@
 use gatuno_core::{BookId, ChapterId};
 use serde::Deserialize;
 
+use super::body::{decimal, value_in};
 use super::wire::CoverWire;
 use crate::domain::{
     Chapter, ChapterContent, ChapterKind, ChapterPage, DocumentFormat, Manifest, Neighbours,
@@ -49,17 +50,13 @@ struct ItemWire {
 }
 
 #[derive(Deserialize)]
-struct Details {
-    data: ChapterWire,
-}
-
-#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ChapterWire {
     #[serde(rename = "id")]
     identifier: String,
     book_id: String,
     title: Option<String>,
+    #[serde(deserialize_with = "decimal")]
     index: f64,
     language_code: String,
     content_type: String,
@@ -138,8 +135,7 @@ struct Unknown;
 /// The manifest of a chapter answer. `None` when the body is not one, or a ready chapter lacks
 /// what its kind needs.
 pub(super) fn manifest(body: &[u8]) -> Option<Manifest> {
-    let parsed: Details = serde_json::from_slice(body).ok()?;
-    let wire = parsed.data;
+    let wire: ChapterWire = value_in(body)?;
     let kind = ChapterKind::from_name(&wire.content_type)?;
     let status = status_of(wire.scraping_status.as_deref()).ok()?;
     let neighbours = Neighbours {
