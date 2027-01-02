@@ -79,7 +79,7 @@ async fn seen() -> Arc<Database> {
     let akira = fixture(AKIRA, "Akira", ("manga", 1988, &[]));
     let list = json!({"data": [chapter_json()], "nextCursor": null, "hasNextPage": false,
                       "availableLanguages": ["pt-BR"]});
-    let names = json!({"data": [{"id": "1", "name": "Action"}], "meta": null, "links": null});
+    let names = json!([{"id": "1", "name": "Action"}]);
     let answers = [
         (format!("/books/{AKIRA}"), details_json(&akira)),
         (format!("/books/{AKIRA}/chapters"), list),

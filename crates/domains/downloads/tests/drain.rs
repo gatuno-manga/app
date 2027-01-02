@@ -24,8 +24,8 @@ use common::{AKIRA, Pins, book, chapter};
 /// A chapter of text: done with no file, so no transfer is needed.
 async fn mount_text(api: &HttpMock, number: u32) {
     let mut body = images(number, &book(AKIRA), &[]);
-    body["data"]["contentType"] = "text".into();
-    body["data"]["content"] = "# Hi".into();
+    body["contentType"] = "text".into();
+    body["content"] = "# Hi".into();
     mount(api, number, &body).await;
 }
 
