@@ -175,7 +175,7 @@ pub struct ChapterRow {
     pub openable: Openable,
     /// Read state, from `progress`.
     pub reading: Reading,
-    /// The page to open it at: the saved one, else 0.
+    /// The page to open it at: the saved one, or 0 for a finished chapter and for one with none.
     pub open_at: u32,
     /// The state of its download, from `downloads`; none when it has no record.
     pub download: Option<DownloadState>,
@@ -201,8 +201,8 @@ pub enum Primary {
     /// Every chapter was read: the last one was completed and has no next. Nothing to
     /// continue.
     Finished,
-    /// Continue at the last read chapter and its saved page, or at the next one when the last
-    /// was completed.
+    /// Continue at the last read chapter and its saved page, or at the next one, where that was
+    /// left, when the last is finished.
     Continue {
         /// The chapter.
         chapter: ChapterId,

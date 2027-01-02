@@ -82,7 +82,11 @@ async fn a_save_run() {
     let started = details_where(&screen, reads(0, Reading::Started { page: 2 })).await;
     same(started.chapters.first().map(|row| row.open_at), Some(2));
     save(&rig, 1, (9, 10));
-    details_where(&screen, reads(0, Reading::Completed { page: 9 })).await;
+    let finished = details_where(&screen, reads(0, Reading::Completed { page: 9 })).await;
+    same(finished.chapters.first().map(|row| row.open_at), Some(0));
+    save(&rig, 1, (3, 10));
+    let again = details_where(&screen, reads(0, Reading::Completed { page: 3 })).await;
+    same(again.chapters.first().map(|row| row.open_at), Some(3));
     same(list_requests(&rig.api).await, before);
 }
 

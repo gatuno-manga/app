@@ -4,9 +4,14 @@ use std::sync::Arc;
 
 use gatuno_content::ChapterKind;
 use gatuno_core::ChapterId;
-use gatuno_progress::{ChapterProgress, ChapterRef, Operation, Progress, Save, Target, WriteError};
+use gatuno_progress::{
+    ChapterProgress, ChapterRef, Completion, Operation, Progress, Save, Target, WriteError,
+    counts_as_read,
+};
 
-use crate::domain::{ContentType, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure};
+use crate::domain::{
+    ContentType, Opened, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure,
+};
 
 /// Reports to [`Progress`].
 #[derive(Debug, Clone)]
@@ -25,35 +30,43 @@ impl StoredReports {
 impl ProgressLog for StoredReports {
     fn begin(&self) -> Arc<dyn ProgressWriter> {
         Arc::new(Writer {
+            progress: Arc::clone(&self.progress),
             operation: self.progress.begin(),
         })
     }
 
-    fn kept_page(&self, chapter: &ChapterId) -> Option<u32> {
+    fn kept(&self, chapter: &ChapterId) -> Option<ChapterProgress> {
         let scope = self.progress.scope();
-        let row = self.progress.progress(scope.user(), chapter).ok()??;
-        Some(row.page)
+        self.progress.progress(scope.user(), chapter).ok()?
     }
 }
 
 #[derive(Debug)]
 struct Writer {
+    progress: Arc<Progress>,
     operation: Operation,
 }
 
 impl ProgressWriter for Writer {
+    fn open(&self, reached: &Reached) -> Result<Opened, ReportFailure> {
+        let first = self.operation.open(&save_of(reached)).map_err(failure)?;
+        let read = first.map(|row| read_state(&row, reached));
+        Ok(read.map_or(Opened::Again, Opened::First))
+    }
+
     fn save(&self, reached: &Reached) -> Result<ReadState, ReportFailure> {
-        let save = Save {
-            target: Target {
-                book: reached.book.clone(),
-                chapter: reached.chapter.clone(),
-                kind: kind_of(reached.content_type),
-                total_pages: reached.total_pages,
-            },
-            page: reached.page,
-        };
-        let row = self.operation.save(&save).map_err(failure)?;
-        Ok(read_state(&row))
+        let row = self.operation.save(&save_of(reached)).map_err(failure)?;
+        Ok(read_state(&row, reached))
+    }
+
+    fn show_only(&self, reached: &Reached) -> Result<Opened, ReportFailure> {
+        let user = self.operation.scope().user();
+        let kept = self.progress.progress(user, &reached.chapter);
+        let kept = kept.map_err(|fault| ReportFailure::Failed(fault.to_string()))?;
+        match kept.map(|row| row.completion) {
+            Some(Completion::Completed) => Ok(Opened::Again),
+            _ => self.save(reached).map(Opened::First),
+        }
     }
 
     fn mark_read(&self, reached: &Reached) -> Result<(), ReportFailure> {
@@ -68,6 +81,19 @@ impl ProgressWriter for Writer {
     }
 }
 
+fn save_of(reached: &Reached) -> Save {
+    Save {
+        target: Target {
+            book: reached.book.clone(),
+            chapter: reached.chapter.clone(),
+            kind: kind_of(reached.content_type),
+            total_pages: reached.total_pages,
+        },
+        page: reached.page,
+        furthest: reached.furthest,
+    }
+}
+
 const fn kind_of(content: ContentType) -> ChapterKind {
     match content {
         ContentType::Image => ChapterKind::Image,
@@ -76,8 +102,10 @@ const fn kind_of(content: ContentType) -> ChapterKind {
     }
 }
 
-fn read_state(row: &ChapterProgress) -> ReadState {
-    if row.counts_as_read() {
+/// Whether the chapter is read, by the furthest page reached and not only by the kept one.
+fn read_state(row: &ChapterProgress, reached: &Reached) -> ReadState {
+    let furthest = reached.furthest.max(row.page);
+    if counts_as_read(furthest, row.total_pages.unwrap_or(0), row.completion) {
         ReadState::Read
     } else {
         ReadState::Unread

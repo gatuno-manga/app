@@ -34,6 +34,8 @@ import androidx.lifecycle.Lifecycle as AndroidLifecycle
  * The core handles a return on its own threads, so the Activity could draw first. While the lock is on:
  *
  * - When [activity] stops, its content and every window over it are hidden and the composition is held.
+ *   A lock that turns out to be on only after that, because its value was still being stored, does the
+ *   same then.
  * - When it starts, the return is what [lifecycle] answers then. The navigation state says which change
  *   its cover takes into account, in one value, so a state that is as of this return is the answer.
  * - The composition then goes on with that state, and only once it is applied the windows are shown:
@@ -73,6 +75,9 @@ internal class ReturnGate(
     /** What was on the screen when it was hidden: the app, or the lock cover. */
     private var clearBefore = false
 
+    /** The Activity was on the screen and stopped. */
+    private var left = false
+
     init {
         activity.lifecycle.addObserver(Visits())
     }
@@ -89,6 +94,7 @@ internal class ReturnGate(
 
     private fun tell(state: NavigationState) {
         navigation = state
+        if (left && stage == Stage.Shown) holdBack()
         look()
     }
 
@@ -111,6 +117,15 @@ internal class ReturnGate(
         val started = activity.lifecycle.currentState.isAtLeast(AndroidLifecycle.State.STARTED)
         val answered = settled || waitedOut
         if (stage == Stage.Held && started && answered) open()
+    }
+
+    /** Hides what is on the screen until the next return is answered. With the lock off nothing is. */
+    private fun holdBack() {
+        val basis = navigation?.coverBasis
+        if (basis == null || basis == CoverBasis.LockOff) return
+        stage = Stage.Held
+        frames.hold()
+        windows.hide()
     }
 
     private fun open() {
@@ -148,6 +163,7 @@ internal class ReturnGate(
 
     private inner class Visits : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
+            left = false
             awaited = lifecycle()
             stopWaiting()
             if (stage == Stage.Held) windows.hide()
@@ -156,12 +172,9 @@ internal class ReturnGate(
 
         override fun onStop(owner: LifecycleOwner) {
             stopWaiting()
-            val basis = navigation?.coverBasis
-            if (basis == null || basis == CoverBasis.LockOff) return
+            left = true
             if (stage == Stage.Shown) clearBefore = clear
-            stage = Stage.Held
-            frames.hold()
-            windows.hide()
+            holdBack()
         }
     }
 }

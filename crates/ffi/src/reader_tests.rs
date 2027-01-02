@@ -237,6 +237,18 @@ fn the_page_visible_command_moves_the_current_page() {
 }
 
 #[test]
+fn the_finished_command_answers_for_an_open_and_for_a_closed_chapter() {
+    let (runtime, directory) = (runtime(), TempDir::new().unwrap());
+    let gate = Gate::new(runtime.handle().clone());
+    let reader = wired(&runtime, &directory, gate);
+    let screen = reader.open(chapter(), None).unwrap();
+    loaded(&runtime, || screen.state().unwrap());
+    assert_eq!(runtime.block_on(screen.mark_finished()), Ok(()));
+    screen.finish().unwrap();
+    assert_eq!(runtime.block_on(screen.mark_finished()), Ok(()));
+}
+
+#[test]
 fn an_image_chapter_has_no_document() {
     let (runtime, directory) = (runtime(), TempDir::new().unwrap());
     let gate = Gate::new(runtime.handle().clone());
@@ -272,6 +284,10 @@ fn a_closed_screen_answers_closed_and_a_refusing_gate_is_a_shared_code() {
     assert_eq!(screen.retry(), Err(ErrorCode::ChangingServer));
     assert_eq!(screen.page_visible(1), Err(ErrorCode::ChangingServer));
     assert_eq!(screen.current_page(), Err(ErrorCode::ChangingServer));
+    assert_eq!(
+        runtime.block_on(screen.mark_finished()),
+        Err(ErrorCode::ChangingServer)
+    );
     assert!(reader.open(chapter(), None).is_err());
 }
 
