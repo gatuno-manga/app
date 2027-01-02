@@ -2,10 +2,11 @@
 //!
 //! No message string and no Boolean field: each answer is a variant.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use gatuno_content::{Book, BookType};
 use gatuno_core::{BookId, ErrorCode};
+use gatuno_progress::Reading;
 
 /// How many books the featured carousel holds (`HOME-C2`).
 pub const FEATURED_BOOKS: usize = 5;
@@ -260,7 +261,7 @@ pub enum Status {
 }
 
 /// The state of the home screen.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct State {
     /// The first books of latest updates, for the carousel (`HOME-C2`). It has never an error nor
     /// a retry: latest updates says them, for they are one request.
@@ -271,6 +272,9 @@ pub struct State {
     pub recently_added: Section,
     /// The books the signed-in user is reading; hidden for a guest.
     pub continue_reading: Section,
+    /// What the card of each book of the sections says of the reading (`HOME-C21`), for the user
+    /// of the session. A book that is not in it says nothing.
+    pub readings: HashMap<BookId, Reading>,
     /// What the page says.
     pub status: Status,
 }
@@ -286,10 +290,28 @@ impl State {
             latest_updates: Section::loading(latest),
             recently_added: Section::loading(Some(Sort::RECENTLY_ADDED)),
             continue_reading,
+            readings: HashMap::new(),
             status: Status::Loading,
         };
         state.settle();
         state
+    }
+
+    /// The books of all the sections, whose readings are asked for together.
+    #[must_use]
+    pub fn book_ids(&self) -> Vec<BookId> {
+        // Featured is a part of latest updates.
+        let sections = [
+            &self.latest_updates,
+            &self.recently_added,
+            &self.continue_reading,
+        ];
+        let books = sections.iter().flat_map(|section| &section.books);
+        let mut seen = HashSet::new();
+        books
+            .filter(|book| seen.insert(&book.book_id))
+            .map(|book| book.book_id.clone())
+            .collect()
     }
 
     /// A load of the two lists starts. Answers whether that changed the state.
@@ -325,7 +347,11 @@ impl State {
     /// chose their books.
     pub fn restart_lists(&mut self) {
         let continue_reading = self.continue_reading.clone();
-        *self = Self::first(continue_reading);
+        let readings = std::mem::take(&mut self.readings);
+        *self = Self {
+            readings,
+            ..Self::first(continue_reading)
+        };
     }
 
     fn settle(&mut self) {

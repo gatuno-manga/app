@@ -25,6 +25,7 @@ internal fun BrowseBook.summary(): BookSummary =
         cover = cover?.let { ImageResource.Cover(bookId, it) },
         description = description,
         spot = CoverSpot(bookId, "books"),
+        reading = reading,
     )
 
 /** The book as its quick actions need it. */

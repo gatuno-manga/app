@@ -47,6 +47,7 @@ import com.gatuno.core.ffi.BrowseOfflineNotice
 import com.gatuno.core.ffi.BrowseQuery
 import com.gatuno.core.ffi.BrowseState
 import com.gatuno.core.ffi.BrowseYearOperator
+import com.gatuno.core.ffi.CardReading
 import com.gatuno.core.ffi.Destination
 import com.gatuno.featureapi.route.BrowseRoute
 import org.junit.Assert.assertEquals
@@ -79,6 +80,26 @@ class BooksScreenTest {
     private fun search() = rule.onNode(hasSetTextAction())
 
     // The top bar and the search (BOOK-C3, BOOK-A2)
+
+    @Test
+    fun `a card of every layout says how far the reader is, and changes with the state`() {
+        val at = CardReading.Chapter(number = 2.0, total = 3u)
+        val fixture = shown(listed(2).copy(books = listOf(book(1).copy(reading = at), book(2))))
+        val type = text(DesignR.string.book_type_manga)
+
+        BrowseLayoutMode.entries.forEachIndexed { turn, mode ->
+            val chapter = turn + 1
+            fixture.state =
+                fixture.state.copy(
+                    layout = layout(mode),
+                    books = listOf(book(1).copy(reading = at.copy(number = chapter.toDouble())), book(2)),
+                )
+            rule.waitForIdle()
+
+            rule.onNode(hasContentDescription("Book 1, $type, Chapter $chapter of 3")).assertExists()
+            rule.onNode(card(2)).assertExists()
+        }
+    }
 
     @Test
     fun `the top bar has the title and the profile action, which opens the settings`() {

@@ -1,7 +1,10 @@
 //! What the books list screen shows.
 
+use std::collections::HashMap;
+
 use gatuno_content::{Book, ContentError};
-use gatuno_core::ErrorCode;
+use gatuno_core::{BookId, ErrorCode};
+use gatuno_progress::Reading;
 
 use crate::domain::filter::{ActiveFilter, Filter, SensitiveClass};
 use crate::domain::labels::Options;
@@ -124,6 +127,9 @@ pub struct State {
     /// The books loaded so far, in order. Each already went through the sensitive-content rule
     /// of `content`.
     pub books: Vec<Book>,
+    /// What the card of each listed book says of the reading (`BOOK-C24`), for the user of the
+    /// session. A book that is not in it says nothing.
+    pub readings: HashMap<BookId, Reading>,
     /// How many books match, as the last answer said: of all the books of the server, or of those
     /// saved on this device (see `source`). In a search the server counts the books
     /// the sensitive-content setting hides too, so it can be more than the list ever shows.
@@ -150,10 +156,11 @@ pub struct State {
 impl State {
     /// The state of a list that just opened on `query`.
     #[must_use]
-    pub const fn opening(query: Query) -> Self {
+    pub fn opening(query: Query) -> Self {
         Self {
             query,
             books: Vec::new(),
+            readings: HashMap::new(),
             total: 0,
             load: Load::Loading,
             source: None,
