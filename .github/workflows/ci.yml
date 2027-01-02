@@ -44,7 +44,7 @@ jobs:
         run: git lfs pull
 
       - name: Install Nix
-        uses: cachix/install-nix-action@v31
+        uses: cachix/install-nix-action@v32
         with:
           # Avoids the unauthenticated GitHub API rate limit when fetching flake inputs.
           extra_nix_config: access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
@@ -389,7 +389,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Install Nix
-        uses: cachix/install-nix-action@v31
+        uses: cachix/install-nix-action@v32
         with:
           extra_nix_config: access-tokens = github.com=${{ secrets.GITHUB_TOKEN }}
 

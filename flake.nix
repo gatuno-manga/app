@@ -9,7 +9,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     jaoppb-tools = {
-      url = "github:jaoppb/tools/v0.8.0";
+      url = "github:jaoppb/tools/v0.8.2";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.flake-utils.follows = "flake-utils";
     };
@@ -210,7 +210,7 @@
                 inherit (flakeTools) version;
                 src = pkgs.fetchurl {
                   url = "https://github.com/jaoppb/tools/releases/download/v${flakeTools.version}/tools-v${flakeTools.version}-x86_64-unknown-linux-gnu.tar.gz";
-                  hash = "sha256-pP579udW0u+tPfS35TIWt1PJMxAa+nI0dyvg3GE+QAs=";
+                  hash = "sha256-hqQwEsDMALhQwZ/ELSuX4c+74WWI4HQ5PajX6IewRW4=";
                 };
                 sourceRoot = ".";
                 nativeBuildInputs = [ pkgs.autoPatchelfHook ];

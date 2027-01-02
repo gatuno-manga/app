@@ -6,7 +6,7 @@ Load this after the direction is settled, and build without announcing the check
 
 Each of these is a check on the built result, not an intention. Check them together in one look at the running app (the emulator via `just emulator` and `just screenshot <name>`, a device, or a Compose semantic test), not as separate trips.
 
-- **Tokens:** every color, text style, radius, and spacing value comes from `MaterialTheme` (`colorScheme`, `typography`, `shapes`) or the Gatuno theme extensions. No hardcoded `Color(0x...)` or `TextStyle(fontSize = ...)` in composables (detekt `HardcodedColor`, `InlineTextStyle`).
+- **Tokens:** every color, text style, radius, and spacing value comes from `MaterialTheme` (`colorScheme`, `typography`, `shapes`) or the Gatuno theme extensions. No hardcoded `Color(0x...)` or `TextStyle(fontSize = ...)` in composables (detekt `HardcodedColor` and `design/no-inline-text-style`).
 - **Contrast:** body and placeholder text at least 4.5:1, large text at least 3:1, in light and dark. On colored surfaces, tint secondary text from that hue or the `on*` role; never plain gray.
 - **Depth:** prefer tonal surfaces (`surfaceContainer*`) over heavy shadows. A shadow carries an offset and a soft blur; a zero-offset colored halo is decoration.
 - **Spacing:** tight groups, generous separation, more space above a heading than below it. Use a consistent scale, not ad hoc values.

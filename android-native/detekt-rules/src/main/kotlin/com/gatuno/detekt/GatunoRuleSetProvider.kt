@@ -14,7 +14,6 @@ class GatunoRuleSetProvider : RuleSetProvider {
             listOf(
                 ::ComposableParameterCount,
                 ::HardcodedColor,
-                ::InlineTextStyle,
                 ::InvisibleVectorInk,
                 ::MissingClickSemantics,
                 ::NoBlockingOnCoreAccessor,

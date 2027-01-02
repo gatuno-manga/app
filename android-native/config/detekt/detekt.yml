@@ -24,8 +24,6 @@ gatuno:
     active: true
   HardcodedColor:
     active: true
-  InlineTextStyle:
-    active: true
   InvisibleVectorInk:
     active: true
   RawMaterialWidgetOutsideAtoms:
