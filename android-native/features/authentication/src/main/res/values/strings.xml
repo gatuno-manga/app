@@ -11,13 +11,13 @@
     <string name="authentication_auth_password_no_uppercase">Password must contain at least one uppercase letter</string>
     <string name="authentication_auth_password_no_number">Password must contain at least one number</string>
     <string name="authentication_auth_password_no_symbol">Password must contain at least one symbol</string>
-    <string name="authentication_auth_confirm_password_label">Confirm Password</string>
+    <string name="authentication_auth_confirm_password_label">Confirm password</string>
     <string name="authentication_auth_confirm_password_error">Please confirm your password</string>
     <string name="authentication_auth_passwords_do_not_match">Passwords do not match</string>
     <string name="authentication_auth_sign_in_button">Sign in</string>
     <string name="authentication_auth_create_account_button">Create account</string>
-    <string name="authentication_auth_do_not_have_account">Don\'t have an account? Sign Up</string>
-    <string name="authentication_auth_already_have_account">Already have an account? Sign In</string>
+    <string name="authentication_auth_do_not_have_account">Don\'t have an account? Sign up</string>
+    <string name="authentication_auth_already_have_account">Already have an account? Sign in</string>
     <string name="authentication_auth_password_no_lowercase">Password must contain at least one lowercase letter</string>
     <string name="authentication_auth_password_rule">At least 8 characters, with an uppercase letter, a lowercase letter, a number and a symbol.</string>
     <string name="authentication_auth_back">Back</string>

@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.gatuno.designsystem.components.templates.SubPage
 import com.gatuno.designsystem.components.templates.SubPageBar
 import com.gatuno.designsystem.components.templates.SubPageColumn
@@ -17,6 +18,7 @@ import com.gatuno.featureapi.screen.screenViewModel
 import com.gatuno.featureapi.window.SecureWindow
 import com.gatuno.features.applock.components.organisms.AppLockActions
 import com.gatuno.features.applock.components.organisms.AppLockForm
+import com.gatuno.features.applock.components.organisms.tellsChoices
 
 /** The app lock page of the settings (`LOCK-R2`, `LOCK-O1`). A switch moves when its value is stored. */
 @Composable
@@ -29,6 +31,12 @@ internal fun AppLockSettingsPage(context: ScreenContext) {
     val actions =
         remember(viewModel) { AppLockActions(viewModel::turnLock, viewModel::allow, viewModel::choose) }
     Refusals(viewModel, notices)
+    // Only a page in front of the person counts: one in a hidden tab is composed too.
+    val tells = state.tellsChoices
+    LifecycleResumeEffect(tells) {
+        if (tells) viewModel.noticeShown()
+        onPauseOrDispose { }
+    }
     OnLeave(viewModel::leave)
     val title = stringResource(R.string.app_lock_app_lock_title)
     SubPage(SubPageBar(title, title, context.navigator::back), context.pane, notices) {

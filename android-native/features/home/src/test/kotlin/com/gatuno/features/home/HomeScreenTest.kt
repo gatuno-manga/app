@@ -221,7 +221,7 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `View all is spoken once with its section`() = assertViewAllIsSpokenOnce("View all", "View all, Latest Updates")
+    fun `View all is spoken once with its section`() = assertViewAllIsSpokenOnce("View all", "View all, Latest updates")
 
     @Test
     @Config(qualifiers = "+pt")
@@ -685,7 +685,7 @@ class HomeScreenTest {
         HomeFixture(profile = ProfileSummary.Guest).show(rule)
 
         rule.onNodeWithContentDescription("Destaque, 1 de 3, Book 1").assertIsDisplayed()
-        scrollTo(button("Faça Login para Solicitar")).assertExists()
+        scrollTo(button("Entrar para pedir")).assertExists()
     }
 
     @Test

@@ -55,11 +55,11 @@
     <string name="browse_books_year_hint">Ex.: 2020</string>
     <string name="browse_books_year_operator">Comparação do ano</string>
     <string name="browse_books_included_logic">Tags selecionadas</string>
-    <string name="browse_books_included_any">Contém QUALQUER tag (Selecionadas)</string>
-    <string name="browse_books_included_all">Contém TODAS as tags (Selecionadas)</string>
+    <string name="browse_books_included_any">Contém QUALQUER tag (selecionadas)</string>
+    <string name="browse_books_included_all">Contém TODAS as tags (selecionadas)</string>
     <string name="browse_books_excluded_logic">Tags excluídas</string>
-    <string name="browse_books_excluded_any">Não contém QUALQUER tag (Excluídas)</string>
-    <string name="browse_books_excluded_all">Não contém TODAS as tags (Excluídas)</string>
+    <string name="browse_books_excluded_any">Não contém QUALQUER tag (excluídas)</string>
+    <string name="browse_books_excluded_all">Não contém TODAS as tags (excluídas)</string>
     <string name="browse_books_author_logic">Autores selecionados</string>
     <string name="browse_books_author_any">Contém QUALQUER autor</string>
     <string name="browse_books_author_all">Contém TODOS os autores</string>

@@ -87,6 +87,9 @@ internal class AppLockViewModel(
      */
     fun choose(grace: AppLockGrace) = change(LockSetting.Grace) { it.setGrace(grace) }
 
+    /** The page showed that a choice went back to its default (#980): no later page says it again. */
+    fun noticeShown() = page.command { it.toldChoices() }
+
     /** The page is not shown any more: a prompt it asked for changes nothing then. */
     fun leave() = page.command { it.leave() }
 

@@ -16,6 +16,7 @@ import com.gatuno.designsystem.components.templates.SubPage
 import com.gatuno.designsystem.components.templates.SubPageBar
 import com.gatuno.designsystem.components.templates.SubPageCentre
 import com.gatuno.featureapi.HoldPage
+import com.gatuno.featureapi.Relaunch
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.MfaSettingsRoute
 import com.gatuno.featureapi.screen.screenViewModel
@@ -49,7 +50,8 @@ fun MfaSettingsScreen(
     // After the one above: a page that holds comes first.
     HoldPage(context.holds, held)
     SubPage(barOf(page.state, held ?: instead ?: context.navigator::back), context.pane, around.notices) {
-        MfaPhase(page, MfaShown(viewModel.secret, viewModel.backupCodes), input, actions)
+        val restart = { context.relaunch.relaunch(Relaunch.SAME_PLACE) }
+        MfaPhase(page, MfaShown(viewModel.secret, viewModel.backupCodes, restart), input, actions)
     }
     MfaQuestions(page, input, actions)
 }
@@ -78,6 +80,7 @@ private fun barOf(
 private class MfaShown(
     val secret: SetupSecret?,
     val codes: BackupCodeList?,
+    val restart: () -> Unit,
 )
 
 @Composable
@@ -89,7 +92,7 @@ private fun MfaPhase(
 ) {
     when (page.state.phase) {
         MfaSettingsPhase.Loading -> SubPageCentre { LoadingIndicator(LoadingSize.Large) }
-        MfaSettingsPhase.Unavailable -> UnavailableSection(page.state, actions.retry)
+        MfaSettingsPhase.Unavailable -> UnavailableSection(page.state, actions.retry, shown.restart)
         MfaSettingsPhase.Disabled, is MfaSettingsPhase.Enabled -> StatusSection(page, actions)
         MfaSettingsPhase.Setup -> SetupSection(page, shown.secret, input, actions)
         MfaSettingsPhase.BackupCodes -> BackupCodesSection(page, shown.codes, actions)

@@ -515,6 +515,8 @@ native-instrumented-apks dir='android-native/build/test-apks' part='all':
 # detekt and ktlint on android-native/ (cosmo limits, #331 decision 5), plus the tests
 # of the custom detekt rules in android-native/detekt-rules. Any finding fails.
 kotlin-lint:
+    tool/check-words.py --self-test
+    tool/check-words.py
     cd android-native && ./gradlew kotlinLint :detekt-rules:test
 
 # Fix the Kotlin formatting ktlint reports

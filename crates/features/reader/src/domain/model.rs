@@ -1,5 +1,6 @@
 //! The document model: what the renderer of a text chapter draws, and nothing else.
 
+use gatuno_core::LinkTarget;
 use std::collections::HashSet;
 
 /// The deepest nesting a [`Document`] has, in levels.
@@ -109,27 +110,12 @@ impl CodeLanguage {
     }
 }
 
-/// A reference that is not allowed: its scheme, its path or its characters.
+/// An image reference that is not allowed: its scheme, its path or its characters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("reference not allowed")]
 pub struct InvalidReference;
 
-/// The target of a link: an `http` or `https` URL, the only schemes a link keeps.
-///
-/// The value is normalised: tabs and line breaks are removed and the ends trimmed, so what a
-/// platform URL parser reads is what the check read. The scheme is lower case.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct LinkTarget(pub(crate) String);
-
-impl LinkTarget {
-    /// The normalised URL.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-/// Where an image comes from, as the chapter wrote it, normalised like a [`LinkTarget`].
+/// Where an image comes from, as the chapter wrote it, without tabs and line breaks and trimmed.
 ///
 /// It is an `http` or `https` URL, or a plain relative reference: no scheme, no leading `/` or
 /// `\`, no `..` segment (also as `%2e%2e` or `..;x`), and no percent escape of `.`, `/`, `\`,

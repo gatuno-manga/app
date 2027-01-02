@@ -18,7 +18,7 @@ import com.gatuno.designsystem.components.molecules.OfflineBanner
 internal fun RailContent(
     banner: BannerVisibility,
     modifier: Modifier = Modifier,
-    area: @Composable () -> Unit,
+    area: @Composable (foot: WindowInsets) -> Unit,
 ) {
     val shown = banner == BannerVisibility.Visible
     Column(modifier.tabContent()) {
@@ -27,7 +27,7 @@ internal fun RailContent(
         val top = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End)
         OfflineBanner(banner, if (shown) Modifier.windowInsetsPadding(top) else Modifier)
         Box(Modifier.weight(1f).then(if (shown) Modifier.consumeWindowInsets(top) else Modifier)) {
-            area()
+            area(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
         }
     }
 }

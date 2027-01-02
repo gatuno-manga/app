@@ -133,6 +133,15 @@ class TextReaderRenderTest {
             }
 
     @Test
+    @Config(qualifiers = "pt-w900dp-h1200dp")
+    fun in_portuguese_the_heading_of_a_chapter_with_no_title_has_a_comma() {
+        val chapter = textChapter(everything).copy(title = null, number = "10.5")
+        TextReaderHarness(rule, ReaderState.Loaded(chapter)).show()
+
+        rule.onNodeWithText("Capítulo 10,5").assertExists()
+    }
+
+    @Test
     fun every_kind_of_block_is_drawn_under_the_chapter_title_in_document_order() {
         show()
 

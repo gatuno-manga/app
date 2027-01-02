@@ -176,7 +176,7 @@ One accent per theme: the main action, the current place, progress. Lilac is for
 | To change | Solicitação criada com sucesso! → Pedido enviado. | Request created successfully! → Request sent. |
 | To change | Faça Login para Solicitar → Entrar para pedir | |
 
-Words: **aparelho** (41 uses, "dispositivo" 10), **Tentar novamente** / **Try again** ("Retry" 2), **Entrar** (not "fazer login"), **Pedido** (not "solicitação"), **Excluir** for data, **Remover** from a list. Capital letter only on the first word.
+Words: **aparelho** (41 uses, "dispositivo" 10), **Tentar novamente** / **Try again** ("Retry" 2), **Entrar** (not "fazer login"), **Pedido** (not "solicitação"), **Excluir** for data, **Remover** from a list. Capital letter only on the first word. `tool/check-words.py`, run by `just kotlin-lint`, fails on a replaced word, an exclamation mark or a later capital in the string files of `android-native/`; a text with a reason to differ is listed there with it.
 
 **Where the brand shows:** welcome, sign-in, the Home bar, splash, lock, page not found, About. **Where it steps back:** lists and settings show only accent and type. **In the reader:** no mark, no cat, no decoration; the page is everything, and the accent marks only progress and the chosen control.
 

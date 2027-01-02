@@ -7,6 +7,7 @@ import com.gatuno.core.ffi.GlobalState
 import com.gatuno.core.ffi.NavigationState
 import com.gatuno.core.stream.globalState
 import com.gatuno.core.stream.navigationState
+import com.gatuno.featureapi.AppRelaunch
 import com.gatuno.featureapi.FeatureRegistry
 import kotlinx.coroutines.flow.Flow
 
@@ -38,6 +39,7 @@ internal data class ShellDeps(
     val globalState: Flow<GlobalState> = core.app().globalState(),
     val gate: ReturnGate? = null,
     val requests: OpenRequests? = null,
+    val relaunch: AppRelaunch = AppRelaunch.None,
 )
 
 /**

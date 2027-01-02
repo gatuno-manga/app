@@ -60,7 +60,7 @@
     <string name="book_details_books_selection_delete">Delete</string>
     <string name="book_details_books_selection_pause">Pause</string>
     <string name="book_details_books_selection_resume">Resume</string>
-    <string name="book_details_books_selection_retry">Retry</string>
+    <string name="book_details_books_selection_retry">Try again</string>
     <string name="book_details_books_options_title">Book options</string>
     <string name="book_details_books_options_downloads">Downloads</string>
     <string name="book_details_books_download_all">Download all chapters</string>

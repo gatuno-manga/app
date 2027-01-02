@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use gatuno_app_lock::Page;
 use gatuno_app_lock::domain::{
-    self as model, Change, ChangeError, DeviceCredential, Grace as AppLockGrace, LockMode,
-    PromptOpen, ScreenLock as DeviceScreenLock,
+    self as model, Change, ChangeError, DeviceCredential, Grace as AppLockGrace, LockChoices,
+    LockMode, PromptOpen, ScreenLock as DeviceScreenLock,
 };
 use gatuno_core::ErrorCode;
 use tokio::runtime::Handle;
@@ -65,6 +65,32 @@ impl AppLock {
             page: self.inner.open_page(),
             gate: self.gate.clone(),
         }))
+    }
+
+    /// Tells `listener` whether the notice after an unlock has to say that a choice of the lock
+    /// went back to its default, now and then each change, until the subscription is cancelled.
+    /// [`AppLock::answer_choices`] and the page ([`AppLockPage::told_choices`]) end it.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn subscribe_choices(
+        &self,
+        listener: Arc<dyn LockChoicesListener>,
+    ) -> Result<Arc<Subscription>, ErrorCode> {
+        let watched = self.inner.choices();
+        self.gate.subscribe(watched, ChoicesSink(listener))
+    }
+
+    /// The person answered the notice. It touches memory only.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn answer_choices(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.inner.answer_choices();
+        Ok(())
     }
 }
 
@@ -153,6 +179,17 @@ impl AppLockPage {
         self.gate.run(asked).await
     }
 
+    /// The page showed that a choice went back to its default: no later page says it again.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn told_choices(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.page.told_choices();
+        Ok(())
+    }
+
     /// The page shows no more, though it stays in the back stack: a prompt it asked for no
     /// longer changes anything.
     ///
@@ -178,6 +215,13 @@ pub enum LockMode {
 pub enum DeviceCredential {
     Allowed,
     Denied,
+}
+
+/// Whether the choices of the lock are to be told as back at their defaults.
+#[uniffi::remote(Enum)]
+pub enum LockChoices {
+    Kept,
+    Replaced,
 }
 
 /// The grace periods of the list, `Grace` in the crate.
@@ -217,6 +261,8 @@ pub struct AppLockPageState {
     pub screen_lock: DeviceScreenLock,
     /// Whether a prompt shows; the commands are ignored then.
     pub prompt: PromptOpen,
+    /// Whether the page says that a choice went back to its default.
+    pub choices: LockChoices,
 }
 
 impl From<model::State> for AppLockPageState {
@@ -227,6 +273,7 @@ impl From<model::State> for AppLockPageState {
             grace: state.grace,
             screen_lock: state.screen_lock,
             prompt: state.prompt,
+            choices: state.choices,
         }
     }
 }
@@ -289,6 +336,31 @@ impl From<ChangeError> for AppLockChangeError {
             ChangeError::NotSaved => Self::NotSaved,
             ChangeError::Stopped => ErrorCode::Transient.into(),
         }
+    }
+}
+
+/// Who is told whether a choice of the lock went back to its default. A call returns at once and
+/// never calls the accessor of `Core`.
+#[uniffi::export(with_foreign)]
+pub trait LockChoicesListener: Send + Sync + std::fmt::Debug {
+    /// The value: the current one first, then each change.
+    fn value(&self, choices: LockChoices) -> Result<(), ListenerFailure>;
+    /// The value is gone: none follows.
+    fn closed(&self) -> Result<(), ListenerFailure>;
+}
+
+/// The bridge's listener over the interface Kotlin implements.
+struct ChoicesSink(Arc<dyn LockChoicesListener>);
+
+impl Listener for ChoicesSink {
+    type Value = LockChoices;
+
+    fn value(&self, value: Self::Value) -> Result<(), ListenerFailure> {
+        self.0.value(value)
+    }
+
+    fn closed(&self) -> Result<(), ListenerFailure> {
+        self.0.closed()
     }
 }
 
