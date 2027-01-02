@@ -20,6 +20,7 @@ import com.gatuno.core.ffi.AppThemeListener
 import com.gatuno.core.ffi.Cover
 import com.gatuno.core.ffi.CoverBasis
 import com.gatuno.core.ffi.Lifecycle
+import com.gatuno.core.ffi.LockEnabled
 import com.gatuno.core.ffi.Subscription
 import com.gatuno.core.ffi.Work
 import com.gatuno.core.start.CoreInit
@@ -28,6 +29,7 @@ import com.gatuno.testing.fakes.FakePreferences
 import com.gatuno.testing.fakes.FakeSubscription
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -128,14 +130,30 @@ internal class AppContentTest {
         assertEquals(1, requests)
     }
 
+    private fun secure() =
+        controller
+            .get()
+            .window.attributes.flags and FLAG_SECURE != 0
+
     @Test
     fun the_window_is_secure_while_the_lock_is_on() {
         show(Cover.CLEAR)
-        assertTrue(
-            controller
-                .get()
-                .window.attributes.flags and FLAG_SECURE != 0,
-        )
+        assertTrue(secure())
+    }
+
+    @Test
+    fun the_window_follows_the_switch_of_the_lock() {
+        fixture.app.lockEnabled = LockEnabled.DISABLED
+        show(Cover.CLEAR)
+        assertFalse("secure with the lock off", secure())
+
+        fixture.app.tellLockEnabled(LockEnabled.ENABLED)
+        settle()
+        assertTrue("not secure with the lock turned on", secure())
+
+        fixture.app.tellLockEnabled(LockEnabled.DISABLED)
+        settle()
+        assertFalse("secure with the lock turned off", secure())
     }
 
     private companion object {

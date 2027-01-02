@@ -12,5 +12,7 @@ pub use crate::domain::state::{Grace, PromptOpen, ScreenLock, State};
 /// Whether the screen lock may stand in for a biometric: the value `preferences` stores and the
 /// input of a proof.
 pub use gatuno_preferences::DeviceCredential;
+/// Whether a choice went back to its default and was not told yet, as `preferences` keeps it.
+pub use gatuno_preferences::LockChoices;
 /// The lock switch, as `preferences` stores it.
 pub use gatuno_preferences::LockMode;

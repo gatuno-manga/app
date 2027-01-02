@@ -1,13 +1,20 @@
 package com.gatuno.app.shell
 
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.gatuno.app.ComposeHostRule
 import com.gatuno.designsystem.components.ShellIcons
 import com.gatuno.designsystem.components.molecules.AppNavState
@@ -16,6 +23,7 @@ import com.gatuno.designsystem.components.molecules.BannerVisibility
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.featureapi.window.HideNavigationBar
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,5 +62,49 @@ internal class ShellPhoneTabsTest {
         asks = false
         compose.waitForIdle()
         compose.onNodeWithContentDescription("Home").assertIsDisplayed()
+    }
+
+    /** What is said over the foot keeps clear of the gesture area only when nothing else does. */
+    @Test
+    fun the_foot_is_the_gesture_area_only_with_neither_bar_nor_banner() {
+        var asks by mutableStateOf(false)
+        var banner by mutableStateOf(BannerVisibility.Hidden)
+        var foot = 0
+        compose.setContent {
+            val density = LocalDensity.current
+            GestureNavigation()
+            GatunoTheme(ThemeChoice.Light, false) {
+                val tabs = AppNavState(listOf(AppNavTab("Home", ShellIcons.Home)), 0)
+                PhoneTabs(tabs, banner, {}) { said ->
+                    foot = said.getBottom(density)
+                    if (asks) HideNavigationBar()
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals("the bar keeps clear", 0, foot)
+
+        asks = true
+        compose.waitForIdle()
+        assertEquals(GESTURES, foot)
+
+        banner = BannerVisibility.Visible
+        compose.waitForIdle()
+        assertEquals("the banner keeps clear", 0, foot)
+    }
+
+    /** A window whose gesture area is [GESTURES] pixels high. */
+    @Composable
+    private fun GestureNavigation() {
+        val view = LocalView.current
+        SideEffect {
+            val area = Insets.of(0, 0, 0, GESTURES)
+            val insets = WindowInsetsCompat.Builder().setInsets(WindowInsetsCompat.Type.navigationBars(), area)
+            ViewCompat.dispatchApplyWindowInsets(view, insets.build())
+        }
+    }
+
+    private companion object {
+        const val GESTURES = 48
     }
 }

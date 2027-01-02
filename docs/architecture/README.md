@@ -561,6 +561,16 @@ caches, progress rows and settings stay. No path opens a signed-in session
 without a passed device authentication: Reset is the only one that writes the
 lock as off without it, and it signs out. This amends `LOCK-C6` and `LOCK-C9`.
 
+**Choices that went back to their defaults** are said (#980). Recover of
+`preferences` keeps a mark of its own beside the settings file before it
+touches a value, when it puts the grace period or the fallback back to the
+default over one it could not read or a different one. The mark outlives the
+values, their key and the process. The app lock page says so and ends the
+mark, once the choices are on it: with the lock on and a screen lock. The tab
+area says it after an unlock, while the lock is on, and leads to that page;
+answering it ends only the notice, in memory, until a choice is lost again.
+The values recover writes are the same as before.
+
 **Under the lock cover** the shell composes no screen (#431): a dialog, a
 sheet or a menu is a window of its own and would lie above the cover, and a
 screen that is not composed cannot be seen, focused, read or tapped. The
