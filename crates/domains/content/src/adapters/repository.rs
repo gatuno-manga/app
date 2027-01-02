@@ -154,6 +154,10 @@ impl BookRepository for ServerBooks {
         Box::pin(self.load_book(book, ask))
     }
 
+    fn saved(&self, query: &ListQuery) -> Result<Option<BookPage>, CacheError> {
+        self.cache.page_for(&self.cache.scope(), query)
+    }
+
     fn cached(&self, book: &BookId) -> Result<Option<Book>, CacheError> {
         self.cache.read_book(book)
     }

@@ -33,8 +33,8 @@ pub(super) struct Lists {
 }
 
 impl Group for Lists {
-    /// The value of the rule the reads started under, and the two reads.
-    type Read = (u64, Books, Books);
+    /// The value of the rule the reads started under, and the two lists.
+    type Read = (u64, Listed, Listed);
 
     fn begin(&self) -> bool {
         self.state.change(State::retry_lists)
@@ -42,16 +42,15 @@ impl Group for Lists {
 
     async fn read(&self, ask: Ask) -> Self::Read {
         let rules = self.rules.load(Ordering::Acquire);
-        let library = &self.ports.library;
         let (latest, recent) = tokio::join!(
-            library.books(Sort::LATEST_UPDATES, ask),
-            library.books(Sort::RECENTLY_ADDED, ask)
+            self.list(Sort::LATEST_UPDATES, ask),
+            self.list(Sort::RECENTLY_ADDED, ask)
         );
         (rules, latest, recent)
     }
 
     fn publish(&self, (rules, latest, recent): Self::Read) -> Freshness {
-        let freshness = freshness_of(&[&latest, &recent]);
+        let freshness = freshness_of(&[&latest.books, &recent.books]);
         // The value is read with the state locked: a change after this finds the state as it is
         // put here.
         self.state
@@ -61,12 +60,45 @@ impl Group for Lists {
     }
 }
 
+/// What the read of one list found.
+pub(super) struct Listed {
+    books: Books,
+    /// The saved books of the list, read when the server answered with an error of its own.
+    saved: Vec<HomeBook>,
+}
+
+impl Lists {
+    /// Reads a list. A server error is no reason to show nothing after a restart, so the saved
+    /// books are read for it (`HOME-C10`). "Not signed in", "no access" and "not found" are about
+    /// what was asked for, and saved books would hide them.
+    async fn list(&self, sort: Sort, ask: Ask) -> Listed {
+        let library = &self.ports.library;
+        let books = library.books(sort, ask).await;
+        let saved = match books {
+            Err(ContentError::Failed(ErrorCode::ServerError)) => library.saved_list(sort).await,
+            _ => Vec::new(),
+        };
+        Listed { books, saved }
+    }
+}
+
+/// The section after the read of a list. Saved books stand in only where the section has none:
+/// one that has books keeps them.
+fn listed_section(current: &Section, read: Listed, reach: Reach) -> Section {
+    let standing = if current.books.is_empty() {
+        current.clone().keeping(read.saved)
+    } else {
+        current.clone()
+    };
+    section_of(&standing, read.books, reach)
+}
+
 /// Puts what the two reads found in the state, unless the rule changed since they started.
-fn put_lists(state: &mut State, (lists, rules): (&Lists, u64), reads: (Books, Books)) {
+fn put_lists(state: &mut State, (lists, rules): (&Lists, u64), reads: (Listed, Listed)) {
     if rules == lists.rules.load(Ordering::Acquire) {
         let reach = lists.ports.server.watch().current();
-        let latest = section_of(&state.latest_updates, reads.0, reach);
-        let recent = section_of(&state.recently_added, reads.1, reach);
+        let latest = listed_section(&state.latest_updates, reads.0, reach);
+        let recent = listed_section(&state.recently_added, reads.1, reach);
         state.put_lists(latest, recent);
     }
 }

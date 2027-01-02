@@ -25,19 +25,35 @@ impl ContentLibrary {
     }
 
     async fn page(&self, sort: Sort, ask: Ask) -> Result<Loaded<Vec<HomeBook>>, ContentError> {
-        let query = ListQuery {
-            limit: SECTION_BOOKS,
-            order_by: field_of(sort.field),
-            order: direction_of(sort.direction),
-            ..ListQuery::default()
-        };
+        let query = query_of(sort);
         let loaded = self.content.books_asking(&query, ask).await?;
         Ok(cards(&loaded.value.books, loaded.origin))
+    }
+
+    /// Reads the store off the async threads. A store that cannot be read counts as nothing saved.
+    async fn stored(&self, sort: Sort) -> Vec<HomeBook> {
+        let (content, query) = (Arc::clone(&self.content), query_of(sort));
+        let read = tokio::task::spawn_blocking(move || listed(&content, &query));
+        read.await.unwrap_or_default()
     }
 
     async fn asked(&self, ids: &[BookId], ask: Ask) -> Result<Loaded<Vec<HomeBook>>, ContentError> {
         let loaded = self.content.books_by_ids(ids, ask).await?;
         Ok(cards(&loaded.value, loaded.origin))
+    }
+}
+
+fn listed(content: &Content, query: &ListQuery) -> Vec<HomeBook> {
+    let found = content.saved_books(query).unwrap_or_default();
+    found.iter().map(HomeBook::from).collect()
+}
+
+fn query_of(sort: Sort) -> ListQuery {
+    ListQuery {
+        limit: SECTION_BOOKS,
+        order_by: field_of(sort.field),
+        order: direction_of(sort.direction),
+        ..ListQuery::default()
     }
 }
 
@@ -80,6 +96,10 @@ impl Library for ContentLibrary {
         ask: Ask,
     ) -> PortFuture<'_, Result<Loaded<Vec<HomeBook>>, ContentError>> {
         Box::pin(self.page(sort, ask))
+    }
+
+    fn saved_list(&self, sort: Sort) -> PortFuture<'_, Vec<HomeBook>> {
+        Box::pin(self.stored(sort))
     }
 
     fn saved<'port>(&'port self, ids: &'port [BookId]) -> PortFuture<'port, Vec<HomeBook>> {

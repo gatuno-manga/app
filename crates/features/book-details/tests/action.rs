@@ -132,6 +132,7 @@ impl Case {
             learned: &self.learned,
             listed: &self.listed,
             run: self.run.unwrap_or(Run::Gapped),
+            before: &[],
             cached: &self.cached,
         })
     }

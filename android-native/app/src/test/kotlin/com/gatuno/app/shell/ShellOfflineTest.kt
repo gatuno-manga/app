@@ -66,6 +66,38 @@ internal class ShellOfflineTest : ShellTest() {
     }
 
     @Test
+    fun `no banner shows over a page that says nothing is saved`() {
+        assertSilencedByThePage(ShellFixture.COMPACT)
+    }
+
+    @Test
+    fun `no banner shows over a page that says nothing is saved beside the rail`() {
+        assertSilencedByThePage(ShellFixture.WIDE)
+    }
+
+    /** The home says nothing is saved, and the library, another tab, does not. */
+    private fun assertSilencedByThePage(width: Dp) {
+        show(width)
+        tellGlobal(GLOBAL.copy(connection = Connection.OFFLINE))
+        banner.assertIsDisplayed()
+
+        compose.runOnUiThread { fixture.screens.nothingSaved += "Home" }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(1_000)
+        banner.assertDoesNotExist()
+
+        // The home stays composed in its hidden tab, and says nothing there.
+        tab("Library").performClick()
+        compose.waitForIdle()
+        banner.assertIsDisplayed()
+
+        tab("Home").performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(1_000)
+        banner.assertDoesNotExist()
+    }
+
+    @Test
     fun the_banner_is_a_polite_live_region() {
         show()
         tellGlobal(GLOBAL.copy(connection = Connection.OFFLINE))
