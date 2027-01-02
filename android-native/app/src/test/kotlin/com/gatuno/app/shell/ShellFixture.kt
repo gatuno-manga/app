@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.selectable
@@ -27,17 +28,27 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.Popup
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gatuno.core.ffi.Connection
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.Cover
+import com.gatuno.core.ffi.CoverBasis
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.GlobalState
 import com.gatuno.core.ffi.GlobalStateListener
 import com.gatuno.core.ffi.Guard
 import com.gatuno.core.ffi.LaunchIntent
+import com.gatuno.core.ffi.LockEnabled
+import com.gatuno.core.ffi.LockEnabledListener
+import com.gatuno.core.ffi.LockStatus
+import com.gatuno.core.ffi.LockStatusListener
 import com.gatuno.core.ffi.Mounting
 import com.gatuno.core.ffi.NavigationListener
 import com.gatuno.core.ffi.NavigationState
@@ -48,11 +59,13 @@ import com.gatuno.core.ffi.Standing
 import com.gatuno.core.ffi.StartDestination
 import com.gatuno.core.ffi.Subscription
 import com.gatuno.core.ids.BookId
-import com.gatuno.core.stream.globalState
-import com.gatuno.core.stream.navigationState
+import com.gatuno.designsystem.book.CoverSpot
 import com.gatuno.designsystem.book.CoverTransitions
 import com.gatuno.designsystem.book.LocalCoverTransitions
+import com.gatuno.designsystem.book.cardCover
+import com.gatuno.designsystem.book.detailsCover
 import com.gatuno.designsystem.theme.GatunoTheme
+import com.gatuno.designsystem.theme.HeroColors
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.featureapi.FeatureEntry
 import com.gatuno.featureapi.FeatureRegistry
@@ -60,6 +73,7 @@ import com.gatuno.featureapi.FeatureScreen
 import com.gatuno.featureapi.HoldPage
 import com.gatuno.featureapi.PanePlacement
 import com.gatuno.featureapi.ScreenContext
+import com.gatuno.featureapi.window.StatusBarBackground
 import com.gatuno.featureapi.window.SystemBarBackground
 import com.gatuno.testing.FakeCore
 import com.gatuno.testing.fakes.FakeApp
@@ -69,6 +83,10 @@ internal val BOOK = BookId("123e4567-e89b-12d3-a456-426614174000")
 internal val BOOK_2 = BookId("123e4567-e89b-12d3-a456-426614174001")
 
 internal val DEFAULT_BROWSE = Destination.Browse(LaunchIntent(null, null))
+
+/** The card of [BOOK] on the home. */
+internal val CARD = CoverSpot(BOOK, "row")
+private val COVER_SIZE = 20.dp
 
 /** The table of #408 as the tests need it: the three tabs, and where each destination lives. */
 internal object FakeTable : DestinationTable {
@@ -138,6 +156,17 @@ internal class WatchedApp(
         return FakeSubscription()
     }
 
+    /** The lock streams of the shell: on, and open or locked as the cover of [current] says. */
+    override fun subscribeLockEnabled(listener: LockEnabledListener): Subscription {
+        listener.value(LockEnabled.ENABLED)
+        return FakeSubscription()
+    }
+
+    override fun subscribeLockStatus(listener: LockStatusListener): Subscription {
+        listener.value(if (current.cover == Cover.LOCKED) LockStatus.LOCKED else LockStatus.UNLOCKED)
+        return FakeSubscription()
+    }
+
     var failPopFallback = false
 
     override fun popFallback(): Destination {
@@ -180,7 +209,8 @@ internal class WatchedApp(
 internal val GLOBAL = GlobalState(Connection.ONLINE, null, Destination.DownloadRules)
 
 /** Home, no cover, signed in, no server change: a test changes what it needs with `copy`. */
-internal val NAV = NavigationState(StartDestination.HOME, Cover.CLEAR, Standing.SignedIn, ServerChange.IDLE)
+internal val NAV =
+    NavigationState(StartDestination.HOME, Cover.CLEAR, CoverBasis.LockOff, Standing.SignedIn, ServerChange.IDLE)
 
 internal val SIGNED_OUT = Standing.SignedOut(Destination.SettingsHub)
 
@@ -222,12 +252,25 @@ internal class StandIns : FeatureEntry {
     val contexts = mutableMapOf<String, ScreenContext>()
     val composed = mutableListOf<String>()
 
+    /** The screens that entered the composition, once each time they did. */
+    val entered = mutableListOf<String>()
+
     /** What each screen shares the covers of its cards with (#450). */
     val covers = mutableMapOf<String, CoverTransitions?>()
 
     /** The screens that ask for the system bars, as a reader does, and the background they ask with. */
     val barBackgrounds = mutableStateMapOf<String, Color>()
     var focused by mutableStateOf(false)
+
+    /** Whether the home has a dialog open, and a menu: each is a window of its own. */
+    var dialog by mutableStateOf(false)
+    var menu by mutableStateOf(false)
+
+    /** Whether the home has a sheet open that it draws only while it is started, as `BookActionsHost` does. */
+    var sheet by mutableStateOf(false)
+
+    /** The screens with a picture behind the status bar, as the page of a book has. */
+    val pictures = mutableStateListOf<String>()
 
     /** The screens whose ViewModel was created, and those whose ViewModel was cleared, in order. */
     val created = mutableListOf<String>()
@@ -245,8 +288,38 @@ internal class StandIns : FeatureEntry {
         { context ->
             covers[nameOf(destination)] = LocalCoverTransitions.current
             barBackgrounds[nameOf(destination)]?.let { SystemBarBackground(it) }
+            if (nameOf(destination) in pictures) StatusBarBackground(HeroColors.scrim)
+            SharedCover(destination)
             StandIn(destination, nameOf(destination), context)
+            if (destination == Destination.Home) {
+                if (dialog) Dialog(onDismissRequest = {}) { Text("dialog Home") }
+                if (menu) Popup { Text("popup Home") }
+                if (sheet) StartedSheet()
+            }
         }
+
+    @Composable
+    private fun StartedSheet() {
+        val lifecycle by LocalLifecycleOwner.current.lifecycle
+            .currentStateAsState()
+        if (lifecycle.isAtLeast(Lifecycle.State.STARTED)) Dialog(onDismissRequest = {}) { Text("sheet Home") }
+    }
+
+    /** The cover of [BOOK], on its card of the home and on its details: the two ends of `BOOK-C12`. */
+    @Composable
+    private fun SharedCover(destination: Destination) =
+        when (destination) {
+            Destination.Home -> Box(Modifier.cardCover(CARD).size(COVER_SIZE).testTag("cover Home"))
+            is Destination.BookDetails ->
+                Box(Modifier.detailsCover(destination.bookId).size(COVER_SIZE).testTag("cover BookDetails"))
+            else -> Unit
+        }
+
+    @Composable
+    private fun Enter(name: String) {
+        composed += name
+        remember { entered += name }
+    }
 
     @Composable
     private fun StandIn(
@@ -256,7 +329,7 @@ internal class StandIns : FeatureEntry {
     ) {
         contexts[name] = context
         viewModel(key = name) { Probe { cleared += name }.also { created += name } }
-        composed += name
+        Enter(name)
         BackHandler(enabled = name in takingBack) { tookBack += name }
         HoldPage(context.holds, if (name in holding) ({ told += name }) else null)
         var count by rememberSaveable { mutableIntStateOf(0) }
@@ -313,6 +386,9 @@ internal class ShellFixture(
     val registry = FeatureRegistry(listOf(screens))
     var controller: ShellController? = null
 
+    /** What holds the app back on a return; the tests of the shell alone have none. */
+    var gate: ReturnGate? = null
+
     @Composable
     fun Shell(
         width: Dp,
@@ -320,7 +396,7 @@ internal class ShellFixture(
         options: ShellOptions = ShellOptions(),
     ) {
         val deps =
-            remember { ShellDeps(core, registry, FakeTable, core.app().navigationState(), core.app().globalState()) }
+            remember { ShellDeps(core, registry, FakeTable, gate = gate) }
         val wired =
             remember(options) {
                 ShellOptions(options.covers, options.dropSavedNavigation) {

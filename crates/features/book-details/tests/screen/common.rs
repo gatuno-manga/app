@@ -217,6 +217,16 @@ impl Rig {
         directory.join(name)
     }
 
+    /// From now on the book of the server has `classes` as its `sensitiveContent`.
+    pub async fn classifies(&self, classes: Value) {
+        let mut book = book_json();
+        book["sensitiveContent"] = classes;
+        let body = json!({"data": book, "meta": null, "links": null});
+        let first = Mock::given(method("GET")).and(path(format!("/books/{AKIRA}")));
+        let first = first.respond_with(answer(&body)).with_priority(1);
+        mount(&self.api, first).await;
+    }
+
     /// From now on the server answers a list of the chapters `numbers` in one page, after `delay`.
     pub async fn lists_only(&self, numbers: &[u32], delay: Duration) {
         let page = answer(&page_body(&items_of(numbers, 0), None)).set_delay(delay);

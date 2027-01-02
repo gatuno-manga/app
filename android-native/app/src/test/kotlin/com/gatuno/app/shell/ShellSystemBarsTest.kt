@@ -55,11 +55,16 @@ internal class ShellSystemBarsTest : ShellTest() {
     /** Android names the bar: a light one has dark icons. */
     private val iconsOf = { lightBar: Boolean -> if (lightBar) BarIcons.Dark else BarIcons.Light }
 
-    private fun assertIcons(expected: BarIcons) {
+    private fun assertIcons(expected: BarIcons) = assertIcons(expected, expected)
+
+    private fun assertIcons(
+        status: BarIcons,
+        navigation: BarIcons,
+    ) {
         val window = compose.activity.window
         val bars = WindowCompat.getInsetsController(window, window.decorView)
-        assertEquals("status bar", expected, iconsOf(bars.isAppearanceLightStatusBars))
-        assertEquals("navigation bar", expected, iconsOf(bars.isAppearanceLightNavigationBars))
+        assertEquals("status bar", status, iconsOf(bars.isAppearanceLightStatusBars))
+        assertEquals("navigation bar", navigation, iconsOf(bars.isAppearanceLightNavigationBars))
     }
 
     @Test
@@ -121,6 +126,20 @@ internal class ShellSystemBarsTest : ShellTest() {
         tell(NAV)
         screen(READER).assertIsDisplayed()
         assertIcons(BarIcons.Light)
+    }
+
+    @Test
+    fun the_picture_of_a_book_page_under_the_lock_cover_does_not_decide() {
+        fixture.screens.pictures += "BookDetails 0"
+        show()
+        open("Home", Destination.BookDetails(BOOK))
+        assertIcons(status = BarIcons.Light, navigation = BarIcons.Dark)
+
+        tell(NAV.copy(cover = Cover.LOCKED))
+        assertIcons(BarIcons.Dark)
+
+        tell(NAV)
+        assertIcons(status = BarIcons.Light, navigation = BarIcons.Dark)
     }
 
     @Test

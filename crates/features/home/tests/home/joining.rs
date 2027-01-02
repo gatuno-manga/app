@@ -7,12 +7,15 @@
 //! The reads are scripted and held, so each test decides what is in flight when the second
 //! trigger comes.
 
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
 use gatuno_content::{Origin, SensitiveContent};
 use gatuno_home::domain::Reach;
 use gatuno_progress::UserKey;
 
 use super::common::{ADA, BOB, run, titles, until, user};
-use super::scripted::{asked, open, quiet, scripted, started};
+use super::scripted::{Controls, Untold, asked, open, quiet, scripted, started};
 
 #[test]
 fn a_reload_while_a_load_that_reads_the_server_is_in_flight_joins_it() {
@@ -149,4 +152,52 @@ async fn lists_for_another_user_case() {
         gatuno_home::domain::Visibility::Loading
     );
     assert_eq!(titles(&after.latest_updates), vec!["Book 3".to_owned()]);
+}
+
+#[test]
+fn the_books_of_the_user_before_are_not_shown_before_the_change_is_told() {
+    run(untold_case());
+}
+
+async fn untold_case() {
+    let (mut ports, controls) = scripted(Origin::Server, Some(ADA));
+    let told = controls.who.clone();
+    let now = super::scripted::Knob::new(told.get());
+    ports.accounts = Arc::new(Untold {
+        now: now.clone(),
+        told,
+    });
+    let screen = open(&ports);
+    asked(&controls, 1).await;
+    now.set(UserKey::User(user(BOB)));
+    controls.recents.add_permits(1);
+    quiet().await;
+    assert_eq!(
+        titles(&screen.state().continue_reading),
+        Vec::<String>::new()
+    );
+}
+
+/// How often the recent books are read when the server comes back during a first load whose
+/// books come from `origin`.
+async fn reads_of_the_row(origin: Origin) -> usize {
+    let (ports, controls) = scripted(origin, Some(ADA));
+    let _screen = open(&ports);
+    asked(&controls, 1).await;
+    comes_back(&controls).await;
+    controls.recents.add_permits(2);
+    quiet().await;
+    controls.recents_asked.load(Ordering::Acquire)
+}
+
+async fn comes_back(controls: &Controls) {
+    controls.link.set(Reach::Unreachable);
+    controls.link.set(Reach::Reachable);
+    quiet().await;
+}
+
+#[test]
+fn a_row_from_the_cache_is_asked_for_again_when_the_server_came_back_meanwhile() {
+    assert_eq!(run(reads_of_the_row(Origin::Cache)), 2);
+    assert_eq!(run(reads_of_the_row(Origin::Server)), 1);
 }

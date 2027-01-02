@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import com.gatuno.core.ffi.DeviceInterface
+import com.gatuno.core.ffi.Lifecycle
 import com.gatuno.core.ffi.NetworkKind
 import com.gatuno.core.ffi.StartValues
 
@@ -52,6 +53,9 @@ object DeviceValues {
      */
     fun startValues(context: Context): StartValues = process.startValues(context)
 
+    /** The last change of the lifecycle that was, or will be, supplied. */
+    fun lifecycle(): Lifecycle = process.foreground.current()
+
     /**
      * Starts supplying values to [device], the object the `Core` of this process holds, which
      * was built with [builtWith]. The lifecycle goes out when it is no longer the one of
@@ -79,7 +83,7 @@ internal class DeviceSupply(
     clock: () -> ULong,
     afterThisPass: (() -> Unit) -> Unit,
 ) : Application.ActivityLifecycleCallbacks {
-    private val foreground = ForegroundTracker(clock, afterThisPass)
+    val foreground = ForegroundTracker(clock, afterThisPass)
     private var registered = false
 
     @Volatile

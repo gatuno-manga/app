@@ -24,6 +24,9 @@ internal class ShellCovers(
 /**
  * What the shell reads: the `Core`, the screens of the features, the destination table of the app
  * crate and the navigation state (#551) and the global state (#571) it watches.
+ *
+ * [gate] holds the app back until the cover takes the last return into account, and tells the navigation
+ * state in place of [navigation]; without one the shell waits for nothing.
  */
 @Immutable
 internal data class ShellDeps(
@@ -32,6 +35,7 @@ internal data class ShellDeps(
     val table: DestinationTable = RustDestinationTable,
     val navigation: Flow<NavigationState> = core.app().navigationState(),
     val globalState: Flow<GlobalState> = core.app().globalState(),
+    val gate: ReturnGate? = null,
 )
 
 /**

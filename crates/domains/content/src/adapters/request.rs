@@ -1,4 +1,6 @@
-//! The query string of the list request.
+//! The query string of the list requests.
+
+use gatuno_core::BookId;
 
 use crate::domain::ListQuery;
 
@@ -12,6 +14,20 @@ pub(super) fn list_target(path: &str, query: &ListQuery) -> String {
         ("order", query.order.name().to_owned()),
     ];
     pairs.extend(filters(query));
+    joined(path, &pairs)
+}
+
+/// The path and the query of `GET /books` for the books of `ids`, on one page: the server cuts a
+/// page that says no size at 10 books.
+pub(super) fn ids_target(path: &str, ids: &[BookId]) -> String {
+    let count = u32::try_from(ids.len()).unwrap_or(u32::MAX);
+    let limit = count.max(ListQuery::MIN_LIMIT);
+    let mut pairs = vec![("limit", limit.to_string())];
+    pairs.extend(ids.iter().map(|each| ("ids", each.as_str().to_owned())));
+    joined(path, &pairs)
+}
+
+fn joined(path: &str, pairs: &[(&'static str, String)]) -> String {
     let encoded: Vec<String> = pairs
         .iter()
         .map(|(key, value)| format!("{key}={}", encode(value)))

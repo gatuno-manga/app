@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use gatuno_content::{
-    Content, ContentError, ListQuery, Loaded, Order, OrderBy, SensitiveContent, Watch,
+    Book, Content, ContentError, ListQuery, Loaded, Order, OrderBy, Origin, SensitiveContent, Watch,
 };
 use gatuno_core::{Ask, BookId};
 
@@ -32,24 +32,31 @@ impl ContentLibrary {
             ..ListQuery::default()
         };
         let loaded = self.content.books_asking(&query, ask).await?;
-        let books = loaded.value.books.iter().map(HomeBook::from).collect();
-        Ok(Loaded {
-            value: books,
-            origin: loaded.origin,
-        })
+        Ok(cards(&loaded.value.books, loaded.origin))
+    }
+
+    async fn asked(&self, ids: &[BookId], ask: Ask) -> Result<Loaded<Vec<HomeBook>>, ContentError> {
+        let loaded = self.content.books_by_ids(ids, ask).await?;
+        Ok(cards(&loaded.value, loaded.origin))
     }
 }
 
-/// The copy on this device, else the details from the server. A failure leaves the book out: it
-/// is the one that is not saved (`HOME-O1`).
-async fn find(content: Arc<Content>, book: BookId) -> Option<HomeBook> {
-    let (store, wanted) = (Arc::clone(&content), book.clone());
-    let read = tokio::task::spawn_blocking(move || store.book(&wanted)).await;
-    if let Ok(Ok(Some(saved))) = read {
-        return Some(HomeBook::from(&saved));
+fn cards(books: &[Book], origin: Origin) -> Loaded<Vec<HomeBook>> {
+    Loaded {
+        value: books.iter().map(HomeBook::from).collect(),
+        origin,
     }
-    let details = content.book_details(&book).await.ok()?;
-    Some(HomeBook::from(&details.value))
+}
+
+/// Reads the store off the async threads. A book that cannot be read counts as not saved.
+async fn saved(content: Arc<Content>, ids: Vec<BookId>) -> Vec<HomeBook> {
+    let read = tokio::task::spawn_blocking(move || {
+        let found = ids
+            .iter()
+            .filter_map(|each| content.book(each).ok().flatten());
+        found.map(|book| HomeBook::from(&book)).collect()
+    });
+    read.await.unwrap_or_default()
 }
 
 const fn field_of(field: SortField) -> OrderBy {
@@ -75,8 +82,16 @@ impl Library for ContentLibrary {
         Box::pin(self.page(sort, ask))
     }
 
-    fn book<'port>(&'port self, book: &'port BookId) -> PortFuture<'port, Option<HomeBook>> {
-        Box::pin(find(Arc::clone(&self.content), book.clone()))
+    fn saved<'port>(&'port self, ids: &'port [BookId]) -> PortFuture<'port, Vec<HomeBook>> {
+        Box::pin(saved(Arc::clone(&self.content), ids.to_vec()))
+    }
+
+    fn by_ids<'port>(
+        &'port self,
+        ids: &'port [BookId],
+        ask: Ask,
+    ) -> PortFuture<'port, Result<Loaded<Vec<HomeBook>>, ContentError>> {
+        Box::pin(self.asked(ids, ask))
     }
 
     fn watch_sensitive(&self) -> Watcher<SensitiveContent> {
