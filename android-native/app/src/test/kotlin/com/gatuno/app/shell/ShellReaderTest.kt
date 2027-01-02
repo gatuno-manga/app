@@ -64,6 +64,16 @@ internal class ShellReaderTest : ShellTest() {
         assertEquals(listOf("01", "02"), chapters())
     }
 
+    /** Only the chapter on top is not opened again: one further down is pushed like any other. */
+    @Test
+    fun a_chapter_that_is_further_down_the_stack_is_opened_again() {
+        show()
+
+        read(1, 2, 1)
+
+        assertEquals(listOf("01", "02", "01"), chapters())
+    }
+
     @Test
     fun ten_chapters_in_a_row_keep_only_the_one_on_screen_composed() {
         show()

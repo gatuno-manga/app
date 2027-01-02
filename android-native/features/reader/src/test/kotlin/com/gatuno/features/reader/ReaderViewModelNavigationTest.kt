@@ -152,4 +152,16 @@ class ReaderViewModelNavigationTest {
 
         assertEquals(listOf(null, 11u), reader.opened.map { it.page })
     }
+
+    @Test
+    fun `a chapter left after a move is rebuilt at the page moved to, not the opening one`() {
+        val saved = SavedStateHandle(mapOf("chapterId" to CHAPTER))
+        val moved = ReaderViewModel(core, saved.screenInputs<ReaderRoute>())
+
+        moved.pageVisible(18)
+        moved.next()
+        ReaderViewModel(core, saved.screenInputs<ReaderRoute>())
+
+        assertEquals(listOf(null, 18u), reader.opened.map { it.page })
+    }
 }

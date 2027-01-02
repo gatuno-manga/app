@@ -19,7 +19,7 @@
     <string name="reader_reading_ruler_semantics">Régua de leitura. Deslize para cima ou para baixo para movê-la.</string>
     <string name="reader_reading_chapter_number">Capítulo %1$s</string>
     <string name="reader_reading_bar_not_downloaded">Não baixado</string>
-    <string name="reader_reading_show_controls">Mostrar controles</string>
-    <string name="reader_reading_hide_controls">Ocultar controles</string>
+    <string name="reader_reading_show_controls">Mostrar os controles</string>
+    <string name="reader_reading_hide_controls">Ocultar os controles</string>
     <string name="reader_reading_progress">Progresso de leitura: %1$d%%</string>
 </resources>

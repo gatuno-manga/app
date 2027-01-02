@@ -143,6 +143,18 @@ class ReaderBarsTest {
     }
 
     @Test
+    fun while_the_bars_are_hidden_the_node_that_brings_them_back_has_a_name() {
+        show()
+        val name = stringRes(R.string.reader_reading_show_controls)
+
+        rule.onNodeWithContentDescription(name).assertHasClickAction().performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitForIdle()
+
+        rule.onNodeWithContentDescription(name).assertDoesNotExist()
+        rule.onNodeWithTag("content").assertExists()
+    }
+
+    @Test
     fun with_a_double_tap_in_the_content_the_single_tap_waits_and_a_double_one_shows_nothing() {
         takesDoubleTaps = true
         show()

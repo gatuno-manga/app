@@ -1,7 +1,6 @@
 package com.gatuno.features.reader
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -65,22 +64,27 @@ private fun actionsOf(
     onPageVisible = viewModel::pageVisible,
 )
 
-/** Opens the neighbour the ViewModel asks for, and tells it when the screen is shown again. */
+/**
+ * Opens the neighbour the ViewModel asks for, and tells it when the screen is shown again. It opens
+ * only while the screen is resumed: a save that ends while Back takes the screen away opens nothing,
+ * and one that ends while the app is in the background opens its chapter on the way back.
+ */
 @Composable
 private fun Departures(
     viewModel: ReaderViewModel,
     navigator: Navigator,
 ) {
     val leaving by viewModel.leaving.collectAsState()
-    LaunchedEffect(leaving) {
+    LifecycleResumeEffect(viewModel) {
+        viewModel.shown()
+        onPauseOrDispose {}
+    }
+    LifecycleResumeEffect(leaving) {
         leaving?.let {
             // With no page: the neighbour opens where it was left (`READ-R1`).
             navigator.open(Destination.Reader(it.chapterId, null))
             viewModel.left()
         }
-    }
-    LifecycleResumeEffect(viewModel) {
-        viewModel.shown()
         onPauseOrDispose {}
     }
 }

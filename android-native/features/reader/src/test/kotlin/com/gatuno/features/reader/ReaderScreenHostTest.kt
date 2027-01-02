@@ -1,5 +1,8 @@
 package com.gatuno.features.reader
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -8,6 +11,10 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -20,11 +27,13 @@ import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.featureapi.Navigator
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.DestinationCodec
+import com.gatuno.featureapi.route.HomeRoute
 import com.gatuno.featureapi.route.ReaderRoute
 import com.gatuno.testing.FakeCore
 import com.gatuno.testing.fakes.FakeReaderObject
 import com.gatuno.testing.fakes.FakeReaderPreferences
 import com.gatuno.testing.stringRes
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -68,17 +77,74 @@ class ReaderScreenHostTest {
             .script.commands
             .map { it.name }
 
+    /** The lifecycle the navigation host follows, which a test stops as the system would. */
+    private val host =
+        object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry(this)
+        }
+
+    /** Shows the reader of [CHAPTER] over another page, so that Back has somewhere to go. */
     private fun show() {
         val screen = checkNotNull(ReaderFeature().screen(Destination.Reader(PREVIOUS, null)))
+        rule.runOnUiThread { host.lifecycle.currentState = Lifecycle.State.RESUMED }
         rule.setContent {
             GatunoTheme(ThemeChoice.Light, false) {
-                controller = rememberNavController()
-                NavHost(controller, ReaderRoute(CHAPTER)) {
-                    composable<ReaderRoute> { screen(ScreenContext(core, navigator = navigator)) }
+                CompositionLocalProvider(LocalLifecycleOwner provides host) {
+                    controller = rememberNavController()
+                    NavHost(controller, HomeRoute) {
+                        composable<HomeRoute> { Box(Modifier) }
+                        composable<ReaderRoute> { screen(ScreenContext(core, navigator = navigator)) }
+                    }
                 }
             }
         }
         rule.waitForIdle()
+        rule.runOnUiThread { controller.navigate(ReaderRoute(CHAPTER)) }
+        rule.waitForIdle()
+    }
+
+    /** Taps Next with a save that does not end until the answer is completed. */
+    private fun nextWithASlowSave(): CompletableDeferred<Unit> {
+        val saving = CompletableDeferred<Unit>()
+        reader.screens
+            .single()
+            .finishing = saving
+        showBars()
+        click(R.string.reader_reading_next_chapter)
+        return saving
+    }
+
+    @Test
+    fun back_during_the_save_of_next_opens_nothing() {
+        show()
+        val saving = nextWithASlowSave()
+        rule.mainClock.autoAdvance = false
+
+        // The save ends while the reader is still composed, on its way out.
+        rule.runOnUiThread { controller.popBackStack() }
+        rule.mainClock.advanceTimeBy(SOME_FRAMES)
+        rule.runOnUiThread { saving.complete(Unit) }
+        rule.mainClock.advanceTimeBy(SOME_FRAMES)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+
+        assertEquals(emptyList<Pair<Destination, List<String>>>(), opened)
+    }
+
+    @Test
+    fun a_save_that_ends_in_the_background_opens_the_chapter_on_the_way_back() {
+        show()
+        val saving = nextWithASlowSave()
+
+        rule.runOnUiThread { host.lifecycle.currentState = Lifecycle.State.CREATED }
+        rule.waitForIdle()
+        rule.runOnUiThread { saving.complete(Unit) }
+        rule.waitForIdle()
+        assertEquals(emptyList<Pair<Destination, List<String>>>(), opened)
+        rule.runOnUiThread { host.lifecycle.currentState = Lifecycle.State.RESUMED }
+        rule.waitForIdle()
+
+        assertEquals(listOf<Destination>(Destination.Reader(NEXT, null)), opened.map { it.first })
     }
 
     private fun showBars() {
@@ -118,5 +184,10 @@ class ReaderScreenHostTest {
         rule.onNodeWithContentDescription(stringRes(R.string.reader_reading_next_chapter)).assertIsDisplayed()
         click(R.string.reader_reading_previous_chapter)
         assertEquals(Destination.Reader(PREVIOUS, null), opened.last().first)
+    }
+
+    private companion object {
+        /** Part of the transition of the navigation host, which takes longer. */
+        const val SOME_FRAMES = 100L
     }
 }

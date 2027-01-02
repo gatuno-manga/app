@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import com.gatuno.core.ffi.ReaderChapter
@@ -68,6 +69,8 @@ private fun ContentBody(
             .readerTaps(events.onTap)
             // The tap has no semantics of its own: this is how a screen reader shows the bars.
             .semantics {
+                // A name for the node while nothing else on it says what the click brings.
+                if (!barsShown) contentDescription = label
                 onClick(label) {
                     events.onTap()
                     true

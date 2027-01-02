@@ -155,6 +155,7 @@ fn chapter_of(content: ChapterContent) -> Manifest {
             server_read: ServerRead::Unknown,
         },
         content,
+        scan_groups: Vec::new(),
     }
 }
 
