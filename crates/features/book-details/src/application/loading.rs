@@ -142,15 +142,20 @@ async fn renew_book(shared: &Shared, generation: u64) {
     shared.changed.notify_one();
 }
 
-async fn renew_list(shared: &Shared, generation: u64) {
+async fn renew_list(shared: &Arc<Shared>, generation: u64) {
     let query = shared.query(None);
     let asked = asking::chapters(shared, &query, Ask::ServerOnly);
     let (Ok(page), Some(mut inner)) = (asked.await, current(shared, generation)) else {
         return;
     };
+    if take_languages(&mut inner.data, &page) {
+        choosing::choose(shared, &mut inner, None);
+        drop(inner);
+        shared.changed.notify_one();
+        return;
+    }
     let data = &mut inner.data;
     data.drop_list();
-    take_languages(data, &page);
     let _learned = learn_page(data, &query, &page);
     data.list.append(Ok(page));
     prune_picked(data);
@@ -174,21 +179,17 @@ async fn book(shared: &Arc<Shared>, generation: u64, ask: Ask) {
 }
 
 /// Keeps the book that was read, or its failure. Whether the first page follows.
-/// Reads the choice of this device and the languages of the chapters it saved, once, before the
-/// first page is asked for.
+/// Reads the choice of this device, once, before the first page is asked for.
 fn recall(shared: &Shared, generation: u64) {
     if locked(&shared.inner).data.choice == Choice::Read {
         return;
     }
-    let library = &shared.ports.library;
-    let chosen = library.chosen_language(&shared.book);
-    let cached = library.cached_chapters(&shared.book);
+    let chosen = shared.ports.library.chosen_language(&shared.book);
     let Some(mut inner) = current(shared, generation) else {
         return;
     };
     inner.data.language = chosen;
     inner.data.choice = Choice::Read;
-    Arc::make_mut(&mut inner.data.tongues).learn(&cached);
 }
 
 /// Takes what a page says of the languages of the book, and answers whether the server says

@@ -92,7 +92,7 @@ pub(super) enum Miss {
 
 impl Data {
     /// Nothing loaded yet.
-    fn empty() -> Self {
+    pub(super) fn empty() -> Self {
         Self {
             order: Direction::Asc,
             book: None,
@@ -184,8 +184,6 @@ pub(super) struct Inner {
     pub(super) orders: Option<UnboundedSender<Order>>,
     /// The whole book being listed.
     pub(super) listing: Option<Listing>,
-    /// The chapters the summary counts while one language is listed: what its action is for.
-    pub(super) counted: Vec<ChapterId>,
     /// Counts the lists of the whole book, so that one that was stopped queues nothing.
     listings: u64,
     /// The change of the automatic download asked for last.
@@ -196,6 +194,8 @@ pub(super) struct Inner {
 #[derive(Debug)]
 pub(super) struct Listing {
     pub(super) number: u64,
+    /// The one language it queues; none for every one.
+    pub(super) language: Option<String>,
     pub(super) task: JoinHandle<()>,
 }
 
@@ -212,7 +212,6 @@ impl Inner {
             scope: None,
             orders: Some(orders),
             listing: None,
-            counted: Vec::new(),
             listings: 0,
             turning: None,
         }

@@ -2,15 +2,16 @@
 
 use std::time::{Duration, Instant};
 
+use gatuno_book_details::domain::Cause;
 use gatuno_book_details::domain::{
     ChapterRow, Details, Group, GroupPick, LanguageOption, Primary, ReadCount, Tongues, grouped,
 };
-use gatuno_content::{Origin, ServerRead};
+use gatuno_content::{Order, Origin, ServerRead};
 use gatuno_downloads::{Request, Selection, Setting, State};
 
 use super::common::{akira, chapter, idle, same};
 use super::desk::these;
-use super::fakes::{Stage, go_on, play, text};
+use super::fakes::{Stage, go_on, play, processing, text};
 
 const ENGLISH: &str = "en";
 const PORTUGUESE: &str = "pt-BR";
@@ -329,10 +330,8 @@ fn the_action_of_the_summary_is_of_the_chosen_language_and_delete_all_of_the_boo
         stage.settle(&screen).await;
         screen.act_on_book(Request::Resume);
         stage.settle(&screen).await;
-        same(
-            stage.desk.orders(),
-            vec![(Request::Resume, these(&[11, 21]))],
-        );
+        // Which chapters those are is read when the order runs.
+        same(stage.desk.orders(), vec![(Request::Resume, english())]);
         screen.act_on_book(Request::Delete);
         idle().await;
         let whole = Selection::Book(akira());
@@ -402,5 +401,209 @@ fn grouping_a_thousand_chapters_in_three_languages_is_quick() {
         let each = spent / runs;
         println!("grouping 3000 rows: {each:?}");
         assert!(each < Duration::from_millis(100), "{each:?}");
+    });
+}
+
+/// A first page of English chapter 1 alone, with more to come, of the `total` the server counts.
+fn partly_listed() -> Stage {
+    let stage = Stage::new(Origin::Server, &[text(11, 1.0, ENGLISH)]);
+    stage.later(&[vec![text(21, 2.0, ENGLISH)]]);
+    stage.counts(&[(ENGLISH, 300), (PORTUGUESE, 1)]);
+    stage.choose(ENGLISH);
+    stage
+}
+
+#[test]
+fn the_count_of_a_language_read_last_is_the_one_of_the_server() {
+    play(async {
+        let stage = partly_listed();
+        stage.reached((2501, ENGLISH), (250, 300));
+        let screen = stage.open();
+        let details = stage.settle(&screen).await;
+        same(
+            details.read,
+            Some(ReadCount {
+                read: 250,
+                total: 300,
+            }),
+        );
+    });
+}
+
+#[test]
+fn no_count_is_shown_for_a_language_until_its_list_is_whole() {
+    play(async {
+        let stage = partly_listed();
+        stage.reached((12, PORTUGUESE), (1, 1));
+        stage.mark(11);
+        let screen = stage.open();
+        same(stage.settle(&screen).await.read, None);
+        screen.load_more();
+        let whole = stage.settle(&screen).await;
+        // The mark of this device counts.
+        same(
+            whole.read,
+            Some(ReadCount {
+                read: 1,
+                total: 300,
+            }),
+        );
+    });
+}
+
+#[test]
+fn a_book_in_one_language_does_not_name_it() {
+    play(async {
+        let stage = Stage::new(Origin::Server, &[text(11, 1.0, ENGLISH)]);
+        stage.counts(&[(ENGLISH, 1)]);
+        stage.reached((11, ENGLISH), (0, 1));
+        let screen = stage.open();
+        same(stage.settle(&screen).await.read_language, None);
+        let two = book();
+        two.reached((11, ENGLISH), (0, 2));
+        let screen = two.open();
+        let named = two.settle(&screen).await.read_language;
+        same(named.as_deref(), Some(ENGLISH));
+    });
+}
+
+fn english() -> Selection {
+    Selection::Language {
+        book: akira(),
+        language: ENGLISH.to_owned(),
+    }
+}
+
+#[test]
+fn a_pause_ends_the_download_all_of_its_language_that_is_on_its_way() {
+    play(async {
+        let stage = book();
+        stage.choose(ENGLISH);
+        stage.desk.list_in(&[(11, ENGLISH), (21, ENGLISH)]);
+        stage.desk.hold_lists();
+        let screen = stage.open();
+        stage.settle(&screen).await;
+        screen.act_on_book(Request::Download);
+        stage.settle(&screen).await;
+        screen.act_on_book(Request::Pause);
+        stage.settle(&screen).await;
+        stage.desk.let_lists_go();
+        stage.settle(&screen).await;
+        same(stage.desk.orders(), vec![(Request::Pause, english())]);
+    });
+}
+
+#[test]
+fn a_pause_of_one_language_leaves_a_download_of_every_one_going() {
+    play(async {
+        let stage = book();
+        stage.desk.list_in(&[(11, ENGLISH), (12, PORTUGUESE)]);
+        stage.desk.hold_lists();
+        let screen = stage.open();
+        stage.settle(&screen).await;
+        screen.act_on_book(Request::Download);
+        screen.set_language(Some(ENGLISH.to_owned()));
+        stage.settle(&screen).await;
+        screen.act_on_book(Request::Pause);
+        stage.settle(&screen).await;
+        stage.desk.let_lists_go();
+        stage.settle(&screen).await;
+        let queued = (Request::Download, these(&[11, 12]));
+        same(
+            stage.desk.orders(),
+            vec![(Request::Pause, english()), queued],
+        );
+    });
+}
+
+/// The device has English chosen and an old list of it, which says the book has `available`.
+fn saved_english(available: &[&str]) -> Stage {
+    let stage = Stage::new(Origin::Cache, &[text(11, 1.0, ENGLISH)]);
+    stage.choose(ENGLISH);
+    stage.available(available);
+    stage
+}
+
+#[test]
+fn a_list_renewed_after_a_reconnection_drops_a_language_that_is_gone() {
+    play(async {
+        let stage = saved_english(&[ENGLISH, PORTUGUESE]);
+        let screen = stage.open();
+        same(
+            stage.settle(&screen).await.language.as_deref(),
+            Some(ENGLISH),
+        );
+        stage.list(Origin::Server, &[text(12, 1.0, PORTUGUESE)]);
+        stage.available(&[PORTUGUESE]);
+        stage.wake(Cause::Reconnected);
+        let renewed = stage.settle(&screen).await;
+        same(renewed.language.as_deref(), None);
+        same(rows_of(&renewed), chapters(&[12]));
+        same(stage.kept(), vec![None]);
+    });
+}
+
+#[test]
+fn a_list_renewed_after_a_reconnection_offers_the_languages_of_the_server() {
+    play(async {
+        let stage = saved_english(&[ENGLISH]);
+        let screen = stage.open();
+        same(stage.settle(&screen).await.languages.len(), 0);
+        stage.list(Origin::Server, &[text(11, 1.0, ENGLISH)]);
+        stage.available(&[ENGLISH, PORTUGUESE]);
+        stage.wake(Cause::Reconnected);
+        same(stage.settle(&screen).await.languages.len(), 2);
+    });
+}
+
+#[test]
+fn the_button_starts_at_the_first_chapter_of_the_language_chosen_now() {
+    play(async {
+        let stage = book();
+        let screen = stage.open();
+        let start = |number| Primary::Start {
+            chapter: chapter(number),
+        };
+        same(stage.action(&screen).await, start(11));
+        screen.set_language(Some(PORTUGUESE.to_owned()));
+        same(stage.action(&screen).await, start(12));
+    });
+}
+
+#[test]
+fn a_first_chapter_that_could_not_be_looked_up_is_asked_for_again_in_another_language() {
+    play(async {
+        let stage = book();
+        let screen = stage.open();
+        stage.fail_pages(Some(Order::Asc));
+        screen.set_order(Order::Desc);
+        screen.set_language(Some(ENGLISH.to_owned()));
+        same(stage.action(&screen).await, Primary::Unavailable);
+        stage.fail_pages(None);
+        screen.set_language(Some(PORTUGUESE.to_owned()));
+        let start = Primary::Start {
+            chapter: chapter(12),
+        };
+        same(stage.action(&screen).await, start);
+    });
+}
+
+#[test]
+fn the_box_of_a_group_leaves_out_a_chapter_that_cannot_be_picked() {
+    play(async {
+        let list = [
+            text(11, 1.0, ENGLISH),
+            processing(text(12, 1.0, PORTUGUESE)),
+        ];
+        let stage = Stage::new(Origin::Server, &list);
+        let screen = stage.open();
+        stage.settle(&screen).await;
+        screen.start_selection(None);
+        screen.toggle_group(&chapter(11));
+        let picked = stage.settle(&screen).await;
+        same(picked.shelf.selected.map(|all| all.chapters), Some(1));
+        screen.toggle_group(&chapter(11));
+        let none = stage.settle(&screen).await;
+        same(none.shelf.selected.map(|all| all.chapters), Some(0));
     });
 }

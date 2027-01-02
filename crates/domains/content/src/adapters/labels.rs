@@ -200,14 +200,14 @@ fn write_list(shelf: Shelf<'_>, whole: (List, &[Named])) -> rusqlite::Result<()>
         .map(drop)
 }
 
-/// Deletes both lists and their load records, and the language chosen per book (#1044), of
-/// every owner but the one of `spared`.
+/// Deletes both lists and their load records of every owner but the one of `spared`. The
+/// language chosen per book (#1044) stays, each owner's under its own name: the automatic
+/// download of the book outlives a sign-out too, and would otherwise take every language.
 fn clear_lists(spared: Shelf<'_>) -> rusqlite::Result<()> {
     for table in [
         List::Tags.table(),
         List::Authors.table(),
         "content_list_loads",
-        "content_book_languages",
     ] {
         let delete = format!("DELETE FROM {table} WHERE owner <> ?1");
         spared.connection.execute(&delete, [spared.owner])?;
@@ -272,7 +272,7 @@ mod tests {
 
     fn seed_choices(shelf: super::Shelf<'_>) -> rusqlite::Result<()> {
         let sql = "INSERT INTO content_book_languages (owner, book_id, language_code) \
-                   VALUES (?1, 'kept', 'en'), ('gone', 'dropped', 'en')";
+                   VALUES (?1, 'kept', 'en'), ('another', 'dropped', 'en')";
         shelf.connection.execute(sql, [shelf.owner]).map(drop)
     }
 
@@ -282,11 +282,11 @@ mod tests {
     }
 
     #[test]
-    fn a_wipe_drops_the_language_choices_of_the_others_only() {
+    fn a_wipe_keeps_the_language_chosen_by_every_user() {
         let rows = rows();
         rows.write(&rows.scope(), seed_choices).expect("seeded");
         rows.wipe(super::clear_lists).expect("wiped");
         let left = rows.read(books_with_a_choice);
-        assert_eq!(left.expect("read"), "kept");
+        assert_eq!(left.expect("read"), "dropped,kept");
     }
 }

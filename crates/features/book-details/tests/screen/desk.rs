@@ -184,7 +184,7 @@ fn wanted(order: &Order) -> Selection {
             let left = chapters.iter().filter(|each| order.intent.wants(each));
             Selection::Chapters(left.cloned().collect())
         }
-        whole @ Selection::Book(_) => whole.clone(),
+        whole => whole.clone(),
     }
 }
 

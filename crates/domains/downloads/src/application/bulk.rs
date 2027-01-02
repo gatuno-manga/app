@@ -11,7 +11,7 @@ use crate::application::intent::Intent;
 use crate::application::watch::Changes;
 use crate::domain::{
     BookHolding, ByteCount, Change, CutShort, DownloadError, Listed, Owner, Record, Request,
-    Selection, cut_short,
+    Selection, StoreFailure, cut_short,
 };
 
 /// What [`Downloads::apply_each`] did.
@@ -94,6 +94,27 @@ impl Downloads {
         let _writing = self.writing();
         let found = self.ports.records.of_book(book)?;
         Ok(found.into_iter().map(|record| record.chapter).collect())
+    }
+
+    /// As [`Downloads::recorded`], the chapters of `language` alone (#1044).
+    ///
+    /// # Errors
+    /// [`DownloadError::Store`].
+    pub fn recorded_in(
+        &self,
+        book: &BookId,
+        language: &str,
+    ) -> Result<Vec<ChapterId>, DownloadError> {
+        let found = self.recorded(book)?.into_iter();
+        let of_language = found.map(|chapter| self.if_of(chapter, language));
+        let of_language = of_language.filter_map(Result::transpose);
+        Ok(of_language.collect::<Result<_, StoreFailure>>()?)
+    }
+
+    /// `chapter`, when it is of `language`.
+    fn if_of(&self, chapter: ChapterId, language: &str) -> Result<Option<ChapterId>, StoreFailure> {
+        let found = self.ports.catalog.language_of(&chapter)?;
+        Ok((found.as_deref() == Some(language)).then_some(chapter))
     }
 
     /// [`Downloads::begin`] for what `owner` asks of every book at once: a pause or a delete of

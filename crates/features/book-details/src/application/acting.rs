@@ -11,7 +11,9 @@ use std::sync::Arc;
 
 use gatuno_content::Chapter;
 use gatuno_core::{ChapterId, ErrorCode, RequestScope, UserId};
-use gatuno_downloads::{CutShort, DownloadError, Listed, Readiness, Request, Selection, Setting};
+use gatuno_downloads::{
+    CutShort, DownloadError, Listed, Readiness, Request, Selection, Setting, of_language,
+};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinHandle;
 
@@ -119,14 +121,20 @@ pub(super) fn on_book(shared: &Arc<Shared>, asked: Request) {
 /// The action of the summary is for what the summary counts, so with one language listed it is
 /// for its chapters alone. Delete all removes the whole book, always.
 fn for_all(shared: &Shared, inner: &mut Inner, asked: Request) {
-    if matches!(asked, Request::Pause | Request::Delete) {
+    let language = inner.data.language.clone();
+    let language = language.filter(|_| asked != Request::Delete);
+    // A list of the whole book that queues other languages too goes on: the pause holds back
+    // the chapters of its own language.
+    let listed = inner.listing.as_ref().map(|each| each.language.clone());
+    let ends_listing = language.is_none() || listed.flatten() == language;
+    if matches!(asked, Request::Pause | Request::Delete) && ends_listing {
         inner.stop_listing();
     }
-    let one_language = inner.data.language.is_some() && asked != Request::Delete;
-    let target = if one_language {
-        Selection::Chapters(inner.counted.clone())
-    } else {
-        Selection::Book(shared.book.clone())
+    let book = shared.book.clone();
+    // Which chapters are of the language is read when the order runs, not from what is shown.
+    let target = match language {
+        Some(language) => Selection::Language { book, language },
+        None => Selection::Book(book),
     };
     give(shared, inner, (asked, target));
 }
@@ -150,9 +158,11 @@ fn list(shared: &Arc<Shared>, inner: &mut Inner) {
         intent,
     };
     let wanted = inner.data.language.clone();
+    let language = wanted.clone();
     let task = queue_all(Arc::clone(shared), number, (order, orders, wanted));
     inner.listing = Some(Listing {
         number,
+        language,
         task: shared.runtime.spawn(task),
     });
 }
@@ -197,10 +207,9 @@ fn queued(
 ) -> Option<Notice> {
     // The count of the book is of every language, so the whole list is held to it.
     let notice = cut_short(data, &listed);
-    let ready = listed.into_iter().filter(|each| {
-        let of_language = wanted.is_none() || each.language == wanted;
-        of_language && each.readiness == Readiness::Ready
-    });
+    let ready = of_language(listed, wanted.as_deref())
+        .into_iter()
+        .filter(|each| each.readiness == Readiness::Ready);
     let _sent = orders.send(Order {
         target: Selection::Chapters(ready.map(|each| each.chapter).collect()),
         ..order

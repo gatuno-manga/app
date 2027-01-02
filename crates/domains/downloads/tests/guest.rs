@@ -213,3 +213,30 @@ async fn counts() -> (Option<u32>, Option<u32>) {
     let gone = ContentCatalog::new(content).stated(&book(AKIRA)).await;
     (there, gone)
 }
+
+#[test]
+fn the_catalog_says_the_language_of_each_chapter_and_the_one_chosen_for_the_book() {
+    block_on(async {
+        let api = HttpMock::start().await;
+        serve(&api).await;
+        let database = store();
+        let (session, content) = content_on(&api.uri(), &database);
+        content.book_details(&book(AKIRA)).await.expect("book");
+        let catalog = ContentCatalog::new(Arc::clone(&content));
+        assert_eq!(catalog.chosen_language(&book(AKIRA)), Ok(None));
+        content
+            .choose_language(&session.scope(), (&book(AKIRA), Some("pt-BR")))
+            .expect("chosen");
+        let page = catalog.page(&book(AKIRA), None).await.expect("page");
+        let listed: Vec<_> = page.chapters.iter().map(|each| &each.language).collect();
+        assert_eq!(
+            listed,
+            [&Some("pt-BR".to_owned()), &Some("pt-BR".to_owned())]
+        );
+        let cached = catalog.language_of(&chapter(1));
+        assert_eq!(cached, Ok(Some("pt-BR".to_owned())));
+        let chosen = catalog.chosen_language(&book(AKIRA));
+        assert_eq!(chosen, Ok(Some("pt-BR".to_owned())));
+    })
+    .expect("runtime");
+}

@@ -71,6 +71,12 @@ impl Learned {
             .extend(follow.map(|each| (chapter.chapter_id.clone(), each)));
     }
 
+    /// Which chapter is the first, as far as it was learned.
+    #[must_use]
+    pub const fn first(&self) -> &First {
+        &self.first
+    }
+
     /// Forgets which chapter is the first, which is of the languages listed (#1044).
     pub fn forget_first(&mut self) {
         self.first = First::Unknown;

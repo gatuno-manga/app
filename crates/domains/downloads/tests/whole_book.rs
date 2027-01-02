@@ -60,8 +60,12 @@ impl Catalog for Slow {
         self.library.book_of(chapter)
     }
 
-    fn chosen_language(&self, _: &BookId) -> Result<Option<String>, StoreFailure> {
-        Ok(None)
+    fn chosen_language(&self, book: &BookId) -> Result<Option<String>, StoreFailure> {
+        self.library.chosen_language(book)
+    }
+
+    fn language_of(&self, chapter: &ChapterId) -> Result<Option<String>, StoreFailure> {
+        self.library.language_of(chapter)
     }
 
     fn knows_book(&self, book: &BookId) -> Result<bool, StoreFailure> {
@@ -139,6 +143,27 @@ fn it_queues_every_page_of_the_list_but_what_is_not_ready() {
     rig.catalog.library.unready(chapter(2));
     assert_eq!(rig.ask(Owner::Guest), Ok(BookQueued::Whole));
     assert_eq!(rig.queued(), [chapter(1), chapter(3)]);
+}
+
+#[test]
+fn the_book_of_a_card_is_queued_in_the_language_chosen_for_it() {
+    let rig = rig();
+    let library = &rig.catalog.library;
+    library.speaks(chapter(1), "en");
+    library.speaks(chapter(2), "pt-BR");
+    library.speaks(chapter(3), "en");
+    library.choose(Some("en"));
+    assert_eq!(rig.ask(Owner::Guest), Ok(BookQueued::Whole));
+    assert_eq!(rig.queued(), [chapter(1), chapter(3)]);
+}
+
+#[test]
+fn a_chosen_language_the_book_has_no_chapter_of_takes_every_one() {
+    let rig = rig();
+    rig.catalog.library.speaks(chapter(1), "en");
+    rig.catalog.library.choose(Some("es"));
+    assert_eq!(rig.ask(Owner::Guest), Ok(BookQueued::Whole));
+    assert_eq!(rig.queued().len(), 3);
 }
 
 #[test]

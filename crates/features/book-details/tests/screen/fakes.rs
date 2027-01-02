@@ -24,7 +24,9 @@ use gatuno_content::{
     Neighbours, Order, Origin, ScrapingStatus, ServerRead,
 };
 use gatuno_core::{Ask, BookId, ChapterId, ErrorCode, RequestScope};
-use gatuno_progress::{ChapterProgress, ReadMark, Save, Scope, Target};
+use gatuno_progress::{
+    BookPosition, ChapterProgress, ReachedChapter, ReadMark, Save, Scope, SyncState, Target,
+};
 use gatuno_testkit::block_on_paused;
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -75,6 +77,12 @@ struct Script {
     replies: HashMap<ChapterId, Reply>,
     cached: HashMap<ChapterId, Chapter>,
     calls: Vec<Call>,
+    languages: Languages,
+}
+
+/// What is said of the languages of the book.
+#[derive(Debug, Default)]
+struct Languages {
     /// The choice of this device, and every one kept since it was last asked.
     chosen: Option<String>,
     kept: Vec<Option<String>>,
@@ -84,6 +92,8 @@ struct Script {
     available: Option<Vec<String>>,
     /// The language of each page asked for.
     listed: Vec<Option<String>>,
+    /// The order whose pages fail.
+    failing: Option<Order>,
 }
 
 /// The library, the progress and the wakes of one screen.
@@ -93,6 +103,9 @@ struct World {
     desk: Arc<FakeDesk>,
     script: Mutex<Script>,
     progress: Mutex<Vec<ChapterProgress>>,
+    /// The read marks of this device, and what the server says of the position in the book.
+    marks: Mutex<Vec<ReadMark>>,
+    position: Mutex<Option<BookPosition>>,
     causes: Mutex<Option<UnboundedReceiver<Cause>>>,
 }
 
@@ -134,16 +147,14 @@ impl Stage {
             replies: HashMap::new(),
             cached: HashMap::new(),
             calls: Vec::new(),
-            chosen: None,
-            kept: Vec::new(),
-            counts: Vec::new(),
-            available: None,
-            listed: Vec::new(),
+            languages: Languages::default(),
         };
         let world = Arc::new(World {
             desk: Arc::clone(&desk),
             script: Mutex::new(script),
             progress: Mutex::new(Vec::new()),
+            marks: Mutex::new(Vec::new()),
+            position: Mutex::new(None),
             causes: Mutex::new(Some(causes)),
         });
         Self { world, desk, wake }
@@ -171,12 +182,12 @@ impl Stage {
 
     /// The device already has `language` chosen.
     pub fn choose(&self, language: &str) {
-        held(&self.world.script).chosen = Some(language.to_owned());
+        held(&self.world.script).languages.chosen = Some(language.to_owned());
     }
 
     /// The choices kept since the last call.
     pub fn kept(&self) -> Vec<Option<String>> {
-        std::mem::take(&mut held(&self.world.script).kept)
+        std::mem::take(&mut held(&self.world.script).languages.kept)
     }
 
     /// The details of the book count these chapters per language.
@@ -184,18 +195,50 @@ impl Stage {
         let owned = counts
             .iter()
             .map(|(code, many)| ((*code).to_owned(), *many));
-        held(&self.world.script).counts = owned.collect();
+        held(&self.world.script).languages.counts = owned.collect();
     }
 
     /// The list says the book has these languages from now on.
     pub fn available(&self, languages: &[&str]) {
         let owned = languages.iter().map(|each| (*each).to_owned());
-        held(&self.world.script).available = Some(owned.collect());
+        held(&self.world.script).languages.available = Some(owned.collect());
     }
 
     /// The language of each page asked for since the last call.
     pub fn languages_asked(&self) -> Vec<Option<String>> {
-        std::mem::take(&mut held(&self.world.script).listed)
+        std::mem::take(&mut held(&self.world.script).languages.listed)
+    }
+
+    /// The server says chapter `number` of `language` was read last, and `read` of the `total`
+    /// chapters of that language are.
+    pub fn reached(&self, (number, language): (u32, &str), (read, total): (u32, u32)) {
+        let chapter = ReachedChapter {
+            chapter: chapter(number),
+            number: Some(f64::from(number)),
+            language: Some(language.to_owned()),
+            total: Some(total),
+        };
+        *held(&self.world.position) = Some(BookPosition {
+            chapter: Some(chapter),
+            chapters: Some(total),
+            read,
+        });
+    }
+
+    /// Chapter `number` is marked read on this device.
+    pub fn mark(&self, number: u32) {
+        held(&self.world.marks).push(ReadMark {
+            book: akira(),
+            chapter: chapter(number),
+            revision: 1,
+            sync: SyncState::Unsynced,
+            server_stamp: None,
+        });
+    }
+
+    /// The server fails every page asked for in `order`, none with none.
+    pub fn fail_pages(&self, order: Option<Order>) {
+        held(&self.world.script).languages.failing = order;
     }
 
     /// Opens the screen.
@@ -343,8 +386,10 @@ impl World {
         let number: usize = asked.unwrap_or(0);
         let (mut list, origin, error) = page_of(&script, number);
         let more = number < script.later.len();
-        script.listed.push(query.language_code.clone());
+        script.languages.listed.push(query.language_code.clone());
+        failed(&script, query.order)?;
         let available = script
+            .languages
             .available
             .clone()
             .unwrap_or_else(|| languages_of(&script));
@@ -390,6 +435,13 @@ fn languages_of(script: &Script) -> Vec<String> {
 fn of_language(list: &mut Vec<Chapter>, query: &ChapterQuery) {
     let wanted = query.language_code.as_ref();
     list.retain(|each| wanted.is_none_or(|code| each.language_code == *code));
+}
+
+/// The failure of a page of an order that fails.
+fn failed(script: &Script, order: Order) -> Result<(), ContentError> {
+    let fails = script.languages.failing == Some(order);
+    let error = ContentError::Failed(ErrorCode::NotFound);
+    (!fails).then_some(()).ok_or(error)
 }
 
 /// The chapters of page `number` from 0, where they come from, and why not from the server.
@@ -442,7 +494,7 @@ impl Library for World {
         let mut script = held(&self.script);
         script.asks.push(ask);
         let origin = script.book;
-        let counts = script.counts.clone();
+        let counts = script.languages.counts.clone();
         drop(script);
         let useful = ask != Ask::ServerOnly || origin == Origin::Server;
         let found = useful.then(|| details_of(book, origin, &counts));
@@ -468,19 +520,15 @@ impl Library for World {
         held(&self.script).cached.get(asked).cloned()
     }
 
-    fn cached_chapters(&self, _book: &BookId) -> Vec<Chapter> {
-        held(&self.script).cached.values().cloned().collect()
-    }
-
     fn chosen_language(&self, _book: &BookId) -> Option<String> {
-        held(&self.script).chosen.clone()
+        held(&self.script).languages.chosen.clone()
     }
 
     fn choose_language(&self, _scope: &RequestScope, choice: (&BookId, Option<&str>)) {
         let (_, language) = choice;
         let mut script = held(&self.script);
-        script.chosen = language.map(str::to_owned);
-        script.kept.push(language.map(str::to_owned));
+        script.languages.chosen = language.map(str::to_owned);
+        script.languages.kept.push(language.map(str::to_owned));
     }
 }
 
@@ -492,8 +540,8 @@ impl Readings for World {
     fn of_book(&self, _scope: &Scope, _book: &BookId) -> Reads {
         Reads {
             progress: held(&self.progress).clone(),
-            marks: Vec::new(),
-            position: None,
+            marks: held(&self.marks).clone(),
+            position: held(&self.position).clone(),
         }
     }
 

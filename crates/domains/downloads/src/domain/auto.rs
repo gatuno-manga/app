@@ -50,6 +50,25 @@ pub struct Listed {
     pub language: Option<String>,
 }
 
+/// The most chapters the list of many books gives of one: one that long can be cut.
+const LISTING_CAP: usize = 200;
+
+/// `listed` of the language `chosen` (#1044). Every one when none is chosen, and when not one of
+/// them is of it: a choice the book no longer answers to must not stop its downloads for good.
+#[must_use]
+pub fn of_language(listed: Vec<Listed>, chosen: Option<&str>) -> Vec<Listed> {
+    let has = listed.iter().any(|each| is_of(each, chosen));
+    let chosen = chosen.filter(|_| has);
+    listed
+        .into_iter()
+        .filter(|each| chosen.is_none() || is_of(each, chosen))
+        .collect()
+}
+
+fn is_of(listed: &Listed, language: Option<&str>) -> bool {
+    listed.language.as_deref() == language
+}
+
 /// A chapter list of a whole book that is shorter than the book.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CutShort {
@@ -122,11 +141,13 @@ pub struct Known {
 }
 
 impl Known {
-    /// Whether `listed` is of a language that is downloaded.
-    fn wants(&self, listed: &Listed) -> bool {
-        self.language
-            .as_ref()
-            .is_none_or(|chosen| listed.language.as_ref() == Some(chosen))
+    /// The language the new chapters of `listed` must be of; none for every one. A list that
+    /// is whole and has none of the chosen language counts as no choice, as in
+    /// [`of_language`]; one that can be cut says nothing of what it lacks.
+    fn chosen_in(&self, listed: &[Listed]) -> Option<&str> {
+        let chosen = self.language.as_deref();
+        let has = listed.iter().any(|each| is_of(each, chosen));
+        chosen.filter(|_| has || listed.len() >= LISTING_CAP)
     }
 }
 
@@ -155,13 +176,17 @@ pub fn decide(tracked: &Tracked, listed: &[Listed], known: &Known) -> Decision {
             .iter()
             .filter(|each| !known.seen.contains(&each.chapter))
             .fold(Decision::default(), |decision, each| {
-                take(decision, each, known)
+                take(decision, each, (known, known.chosen_in(listed)))
             }),
     }
 }
 
-fn take(mut decision: Decision, each: &Listed, known: &Known) -> Decision {
-    if known.held.contains(&each.chapter) || !known.wants(each) {
+fn take(
+    mut decision: Decision,
+    each: &Listed,
+    (known, chosen): (&Known, Option<&str>),
+) -> Decision {
+    if known.held.contains(&each.chapter) || chosen.is_some_and(|_| !is_of(each, chosen)) {
         // Of another language than the chosen one: seen, so that choosing all of them later
         // does not queue what came out meanwhile.
         decision.record.insert(each.chapter.clone());

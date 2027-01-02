@@ -58,7 +58,7 @@ async fn next_cause(shared: &Shared, wake: &mut Watcher) -> Cause {
 /// Whether it goes on.
 fn join(shared: &Shared, scope: &Scope) -> bool {
     let copy = copied(shared);
-    let (state, ask, counted) = view(shared, scope, &copy);
+    let (state, ask) = view(shared, scope, &copy);
     // Checked after the reads: what was read for another session is not published.
     let standing = scope.is_current(&shared.ports.readings.scope());
     let mut inner = locked(&shared.inner);
@@ -66,7 +66,6 @@ fn join(shared: &Shared, scope: &Scope) -> bool {
         return false;
     }
     if standing {
-        inner.counted = counted;
         publish(shared, state);
         want(shared, ask, copy.data.round);
     } else {
@@ -112,15 +111,14 @@ fn copied(shared: &Shared) -> Copy {
     }
 }
 
-/// The state, what is to be looked up, and the chapters the summary counts.
-fn view(shared: &Shared, scope: &Scope, copy: &Copy) -> (State, Ask, Vec<ChapterId>) {
+fn view(shared: &Shared, scope: &Scope, copy: &Copy) -> (State, Ask) {
     match (&copy.data.book, copy.data.failure) {
         (Some(book), _) => {
-            let (details, ask, counted) = details(shared, scope, (copy, book));
-            (State::Loaded(Box::new(details)), ask, counted)
+            let (details, ask) = details(shared, scope, (copy, book));
+            (State::Loaded(Box::new(details)), ask)
         }
-        (None, Some(failure)) => (State::Failed(failure), Ask::Nothing, Vec::new()),
-        (None, None) => (State::Loading, Ask::Nothing, Vec::new()),
+        (None, Some(failure)) => (State::Failed(failure), Ask::Nothing),
+        (None, None) => (State::Loading, Ask::Nothing),
     }
 }
 
@@ -144,30 +142,54 @@ fn tongues_of<'data>(
     Arc::clone(&inner.data.tongues)
 }
 
-/// What is read and counted in the one language listed: its progress alone, and the count of
-/// its chapters in place of the one of the language read last.
-fn in_language(reads: Reads, tongues: &Tongues, (language, total): (&str, Option<u32>)) -> Reads {
-    let read = total.map(|_| tongues.read_in(language, &reads));
+/// How many chapters of the language listed are read, never a number that is too low: what the
+/// server counted when the chapter read last is of it, else what a list that is whole shows.
+fn read_in(data: &Data, reads: &Reads, (tongues, language): (&Tongues, &str)) -> Option<u32> {
+    let reached = reads.position.as_ref();
+    let counted = reached.filter(|position| {
+        let last = position.chapter.as_ref();
+        last.and_then(|each| each.language.as_deref()) == Some(language)
+    });
+    let shown = || is_whole(data).then(|| tongues.read_in(language, reads));
+    counted.map(|position| position.read).or_else(shown)
+}
+
+/// What is read in the one language listed: its progress alone, and the count of its chapters in
+/// place of the one of the language read last. With the total the count is of; none when what is
+/// read of it is not known.
+fn in_language(
+    data: &Data,
+    reads: Reads,
+    (tongues, language, total): (&Tongues, &str, Option<u32>),
+) -> (Reads, Option<u32>) {
+    let read = read_in(data, &reads, (tongues, language));
+    let count = read.zip(total);
     let chapter = reads.position.and_then(|each| each.chapter);
-    let position = read.zip(total).map(|(read, all)| BookPosition {
+    let position = Some(BookPosition {
         chapter,
-        chapters: Some(all),
-        read: read.min(all),
+        chapters: count.map(|(_, all)| all),
+        read: count.map_or(0, |(read, all)| read.min(all)),
     });
     let mut progress = reads.progress;
     progress.retain(|row| tongues.is_of(&row.chapter, language));
-    Reads {
+    let reads = Reads {
         progress,
         position,
         marks: reads.marks,
-    }
+    };
+    (reads, count.map(|(_, all)| all))
+}
+
+/// Whether every chapter of the languages listed is here.
+fn is_whole(data: &Data) -> bool {
+    data.list.paging == Paging::End && data.list.run() == Run::Unbroken
 }
 
 /// The chapters of one language: as the server counts them, else those of a list that is whole.
 fn total_in(data: &Data, book: &Shown, language: &str) -> Option<u32> {
-    let whole = data.list.paging == Paging::End && data.list.run() == Run::Unbroken;
     let listed = || u32::try_from(data.list.chapters.len()).ok();
-    count_of(&book.info.per_language, language).or_else(|| whole.then(listed).flatten())
+    let whole = || is_whole(data).then(listed).flatten();
+    count_of(&book.info.per_language, language).or_else(whole)
 }
 
 /// The language the count is of, when it is named: the one listed, else the one read last of a
@@ -192,7 +214,10 @@ struct Listed {
     reads: Reads,
     /// The downloads the summary counts.
     counted: Vec<Saved>,
+    /// The chapters the summary is of.
     total: Option<u32>,
+    /// The chapters "N of M read" is of; none when it is not shown.
+    read_of: Option<u32>,
 }
 
 fn listed(
@@ -205,6 +230,7 @@ fn listed(
             reads: all,
             counted: downloads.to_vec(),
             total: book.info.chapter_count,
+            read_of: book.info.chapter_count,
         };
     };
     let recorded = downloads.iter().map(|each| &each.chapter);
@@ -214,24 +240,22 @@ fn listed(
     let of_language = downloads
         .iter()
         .filter(|each| tongues.is_of(&each.chapter, language));
+    let (reads, read_of) = in_language(data, all, (&tongues, language, total));
     Listed {
         counted: of_language.cloned().collect(),
-        reads: in_language(all, &tongues, (language, total)),
+        reads,
         total,
+        read_of,
     }
 }
 
-fn details(
-    shared: &Shared,
-    scope: &Scope,
-    (copy, book): (&Copy, &Shown),
-) -> (Details, Ask, Vec<ChapterId>) {
+fn details(shared: &Shared, scope: &Scope, (copy, book): (&Copy, &Shown)) -> (Details, Ask) {
     let data = &copy.data;
     let all = shared.ports.readings.of_book(scope, &shared.book);
     let link = shared.ports.desk.link();
     let downloads = shown(shared.ports.desk.records(&shared.book), link);
     let listed = listed(shared, data, (book, all, &downloads));
-    let decided = decision(shared, data, (&listed.reads, listed.total));
+    let decided = decision(shared, data, (&listed.reads, listed.read_of));
     let holding = Holding {
         records: &downloads,
         counted: &listed.counted,
@@ -242,8 +266,7 @@ fn details(
     let shelf = Shelf::of(&chapters, &holding);
     let mut details = detailed((data, book), (chapters, shelf), decided.0);
     details.read_language = named(data, book, &listed.reads);
-    let counted = listed.counted.into_iter().map(|each| each.chapter);
-    (details, decided.1, counted.collect())
+    (details, decided.1)
 }
 
 /// The rows of the list, with the picked ones marked and the groups of the numbers.

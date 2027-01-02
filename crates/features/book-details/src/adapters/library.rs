@@ -50,10 +50,6 @@ impl Library for ContentLibrary {
         self.content.chapter(chapter).unwrap_or(None)
     }
 
-    fn cached_chapters(&self, book: &BookId) -> Vec<Chapter> {
-        self.content.book_chapters(book).unwrap_or_default()
-    }
-
     fn chosen_language(&self, book: &BookId) -> Option<String> {
         self.content.chosen_language(book).unwrap_or_default()
     }

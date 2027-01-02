@@ -74,3 +74,15 @@ internal fun ChapterLine.heading(): String {
     val label = stringResource(R.string.book_details_books_chapter_label, chapterNumberText(index))
     return if (title == null) label else "$label - $title"
 }
+
+/**
+ * The chapter by its number, as its indicator and its options name it. Several rows of a group have
+ * the number: the language tells them apart.
+ */
+@Composable
+internal fun ChapterLine.numberName(): String {
+    val number = stringResource(R.string.book_details_books_chapter_label, chapterNumberText(index))
+    if (!grouped) return number
+    val language = languageTitle(language, LocalConfiguration.current.locales[0])
+    return stringResource(R.string.book_details_chapter_of_language, number, language)
+}

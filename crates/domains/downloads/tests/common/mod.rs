@@ -73,6 +73,7 @@ struct Shelf {
     pending: HashSet<ChapterId>,
     stated: Option<u32>,
     chosen: Option<String>,
+    languages: HashMap<ChapterId, String>,
     server: Server,
 }
 
@@ -111,6 +112,13 @@ impl Library {
         locked(&self.shelf).pending.insert(chapter);
     }
 
+    /// `chapter` is of `language`, in the cache and in the list of the server.
+    pub fn speaks(&self, chapter: ChapterId, language: &str) {
+        locked(&self.shelf)
+            .languages
+            .insert(chapter, language.to_owned());
+    }
+
     /// The user chose to see `language` of every book, none for all of them.
     pub fn choose(&self, language: Option<&str>) {
         locked(&self.shelf).chosen = language.map(str::to_owned);
@@ -130,6 +138,7 @@ impl Library {
         let held = locked(&self.shelf);
         let all = held.lists.get(book).cloned().unwrap_or_default();
         let (server, pending) = (held.server, held.pending.clone());
+        let languages = held.languages.clone();
         drop(held);
         let start = cursor
             .and_then(|text| text.parse::<usize>().ok())
@@ -137,7 +146,12 @@ impl Library {
         let end = start.saturating_add(self.page_size).min(all.len());
         let listed = all.get(start..end).unwrap_or_default().iter();
         let page = CatalogPage {
-            chapters: listed.map(|chapter| entry(&pending, chapter)).collect(),
+            chapters: listed
+                .map(|chapter| Listed {
+                    language: languages.get(chapter).cloned(),
+                    ..entry(&pending, chapter)
+                })
+                .collect(),
             next: (end < all.len()).then(|| end.to_string()),
         };
         (server == Server::Reachable)
@@ -166,6 +180,10 @@ impl Catalog for Library {
 
     fn chosen_language(&self, _: &BookId) -> Result<Option<String>, StoreFailure> {
         Ok(locked(&self.shelf).chosen.clone())
+    }
+
+    fn language_of(&self, chapter: &ChapterId) -> Result<Option<String>, StoreFailure> {
+        Ok(locked(&self.shelf).languages.get(chapter).cloned())
     }
 
     fn knows_book(&self, book: &BookId) -> Result<bool, StoreFailure> {

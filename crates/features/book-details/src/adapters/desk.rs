@@ -47,6 +47,7 @@ fn carry_out(desk: &DownloadDesk, order: &Order) -> u32 {
     let chapters = match &order.target {
         Selection::Chapters(chapters) => Ok(chapters.clone()),
         Selection::Book(book) => desk.downloads.recorded(book),
+        Selection::Language { book, language } => desk.downloads.recorded_in(book, language),
     };
     let done = chapters.map(|each| desk.downloads.apply_each((&asking, &each), goes_on));
     done.map_or(1, |bulk| bulk.failed)

@@ -13,7 +13,9 @@ use tokio::task::spawn_blocking;
 use crate::application::bulk::Bulk;
 use crate::application::downloads::{Asking, Downloads, ready};
 use crate::application::intent::Intent;
-use crate::domain::{CutShort, DownloadError, Listed, Owner, Request, Scopes, Selection};
+use crate::domain::{
+    CutShort, DownloadError, Listed, Owner, Request, Scopes, Selection, of_language,
+};
 
 /// A book to download, and who asks.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,7 +123,9 @@ impl BookOrder {
         // an order that was stopped.
         self.still_holds(&scope)?;
         let listed = found?;
-        let (order, scope, listed, queued) = self.queue_listed(scope, listed).await?;
+        // The language chosen on the book page, as its "Download all" takes it (#1044).
+        let chosen = self.queue.downloads.chosen_language(&self.asked.book)?;
+        let (order, scope, listed, queued) = self.queue_listed(scope, (listed, chosen)).await?;
         order.still_holds(&scope)?;
         let short = order.shortage(queued, &listed).await;
         order.still_holds(&scope)?;
@@ -133,7 +137,7 @@ impl BookOrder {
     async fn queue_listed(
         self,
         scope: RequestScope,
-        listed: Vec<Listed>,
+        listed: (Vec<Listed>, Option<String>),
     ) -> Result<(Self, RequestScope, Vec<Listed>, BookQueued), Stop> {
         let work = spawn_blocking(move || self.queued_with(scope, listed));
         // A thread that died queued nothing it can tell of.
@@ -145,9 +149,10 @@ impl BookOrder {
     fn queued_with(
         self,
         scope: RequestScope,
-        listed: Vec<Listed>,
+        (listed, chosen): (Vec<Listed>, Option<String>),
     ) -> (Self, RequestScope, Vec<Listed>, BookQueued) {
-        let queued = self.queue_each(&scope, &ready(listed.clone()));
+        let wanted = of_language(listed.clone(), chosen.as_deref());
+        let queued = self.queue_each(&scope, &ready(wanted));
         (self, scope, listed, queued)
     }
 

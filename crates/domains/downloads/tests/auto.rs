@@ -717,3 +717,34 @@ fn the_rule_queues_a_chapter_listed_twice_once() {
     let decision = decide(&tracked(Baseline::Taken), &all, &Known::default());
     assert_eq!(decision.queue, vec![chapter(2)]);
 }
+
+fn in_language(number: u32, language: &str) -> Listed {
+    Listed {
+        language: Some(language.to_owned()),
+        ..listed(number, Readiness::Ready)
+    }
+}
+
+fn english() -> Known {
+    Known {
+        language: Some("en".to_owned()),
+        ..Known::default()
+    }
+}
+
+#[test]
+fn the_rule_with_a_chosen_language_the_book_has_none_of_takes_every_one() {
+    let all = [in_language(1, "pt-BR"), in_language(2, "es")];
+    let decision = decide(&tracked(Baseline::Taken), &all, &english());
+    assert_eq!(decision.queue, vec![chapter(1), chapter(2)]);
+}
+
+#[test]
+fn the_rule_keeps_the_chosen_language_for_a_list_that_can_be_cut() {
+    let all: Vec<Listed> = (1..=200)
+        .map(|number| in_language(number, "pt-BR"))
+        .collect();
+    let decision = decide(&tracked(Baseline::Taken), &all, &english());
+    assert!(decision.queue.is_empty());
+    assert_eq!(decision.record.len(), 200);
+}

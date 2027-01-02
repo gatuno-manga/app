@@ -72,6 +72,11 @@ impl Catalog for ContentCatalog {
         self.content.chosen_language(book).map_err(|_| StoreFailure)
     }
 
+    fn language_of(&self, chapter: &ChapterId) -> Result<Option<String>, StoreFailure> {
+        let found = self.content.chapter(chapter).map_err(|_| StoreFailure)?;
+        Ok(found.map(|each| each.language_code))
+    }
+
     fn knows_book(&self, book: &BookId) -> Result<bool, StoreFailure> {
         let found = self.content.book(book).map_err(|_| StoreFailure)?;
         Ok(found.is_some())

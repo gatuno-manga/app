@@ -6,6 +6,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isHeading
@@ -15,6 +16,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.gatuno.core.ffi.BookDetailsContent
+import com.gatuno.core.ffi.BookDetailsDownload
 import com.gatuno.core.ffi.BookDetailsGroup
 import com.gatuno.core.ffi.BookDetailsGroupPick
 import com.gatuno.core.ffi.BookDetailsLanguage
@@ -28,6 +30,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.Locale
 
 private val Languages = listOf(BookDetailsLanguage("pt-BR", 3u), BookDetailsLanguage("en", 2u))
 
@@ -184,5 +187,39 @@ class ChapterLanguagesScreenTest {
 
         rule.onNodeWithText("xx").assertExists()
         rule.onNodeWithContentDescription("Chapter 2, 2 languages: xx, English").assertExists()
+    }
+
+    @Test
+    fun `the options of a row of a group say the chapter and the language`() {
+        val done = grouped().chapters.first().with(BookDetailsDownload.Done)
+        show(grouped().copy(chapters = listOf(done) + grouped().chapters.drop(1)))
+
+        rule.onNodeWithContentDescription("Downloaded, Chapter 2, English").performClick()
+        rule.waitForIdle()
+
+        rule.onNodeWithText("Chapter 2, English").assert(isHeading())
+    }
+
+    @Test
+    fun `a group with nothing to pick is disabled while chapters are picked`() {
+        val selection = BookDetailsSelection(0u, 0u, 0u, 0u, 0u, null)
+        show(
+            grouped(BookDetailsGroupPick.UNAVAILABLE)
+                .copy(downloads = NoDownloads.copy(selection = selection)),
+        )
+
+        rule.onNodeWithContentDescription(groupSaid).assertIsNotEnabled()
+        rule.onNode(hasContentDescription(groupSaid) and toggled).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a language is named with its country only when the book has another of it`() {
+        val english = Locale.ENGLISH
+
+        assertEquals("English", languageInSentence("en-US", listOf("en-US", "pt-BR"), english))
+        assertEquals(
+            "English (United Kingdom)",
+            languageInSentence("en-GB", listOf("en-US", "en-GB"), english),
+        )
     }
 }

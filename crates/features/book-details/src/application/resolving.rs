@@ -99,3 +99,38 @@ fn settle(data: &mut Data, wanted: &Wanted, learned: Result<Option<()>, ContentE
         data.missed.insert(wanted.ask.clone(), miss);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use gatuno_content::{ChapterPage, ChapterQuery, Loaded, Origin};
+    use gatuno_core::BookId;
+
+    use super::{Data, Wanted, take_first};
+    use crate::domain::First;
+
+    /// The answer of a server with no chapter, to a lookup of `asked`.
+    fn take(listed: Option<&str>, asked: Option<&str>) -> First {
+        let mut data = Data::empty();
+        data.language = listed.map(str::to_owned);
+        let book = BookId::new("123e4567-e89b-12d3-a456-426614174001").expect("id");
+        let mut query = ChapterQuery::new(book);
+        query.language_code = asked.map(str::to_owned);
+        let value = ChapterPage {
+            chapters: Vec::new(),
+            next_cursor: None,
+            available_languages: Vec::new(),
+        };
+        let found = Loaded {
+            value,
+            origin: Origin::Server,
+        };
+        take_first(&mut data, &Wanted::default(), (query, Ok(found)));
+        data.learned.first().clone()
+    }
+
+    #[test]
+    fn a_lookup_of_the_languages_listed_before_says_nothing_of_these() {
+        assert_eq!(take(Some("en"), Some("en")), First::Nothing);
+        assert_eq!(take(Some("pt-BR"), Some("en")), First::Unknown);
+    }
+}

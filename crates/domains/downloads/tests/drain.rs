@@ -124,6 +124,10 @@ impl Catalog for Wiped {
         Ok(None)
     }
 
+    fn language_of(&self, _: &ChapterId) -> Result<Option<String>, StoreFailure> {
+        Ok(None)
+    }
+
     fn knows_book(&self, _: &BookId) -> Result<bool, StoreFailure> {
         Ok(false)
     }

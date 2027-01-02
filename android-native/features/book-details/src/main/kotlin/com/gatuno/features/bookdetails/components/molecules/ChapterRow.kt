@@ -36,7 +36,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.BookDetailsChapterKind
 import com.gatuno.core.ffi.BookDetailsTap
-import com.gatuno.designsystem.book.chapterNumberText
 import com.gatuno.designsystem.components.ChapterIcons
 import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
@@ -51,6 +50,7 @@ import com.gatuno.features.bookdetails.components.atoms.LanguageFlag
 import com.gatuno.features.bookdetails.components.atoms.PickMark
 import com.gatuno.features.bookdetails.heading
 import com.gatuno.features.bookdetails.languageTitle
+import com.gatuno.features.bookdetails.numberName
 import com.gatuno.features.bookdetails.opens
 
 internal val ChapterRowMinHeight = 72.dp
@@ -137,7 +137,7 @@ private fun Indicator(
     tappable: Boolean,
 ) {
     val (state, tap) = download.now()
-    val name = chapter.indicatorName()
+    val name = chapter.numberName()
     when {
         tap != null -> {
             val onTap = { download.onTap(tap) }
@@ -145,15 +145,6 @@ private fun Indicator(
         }
         chapter.mark.opens -> Spacer(Modifier.size(DownloadTarget))
     }
-}
-
-/** Several rows of a group have the number: the language tells their indicators apart. */
-@Composable
-private fun ChapterLine.indicatorName(): String {
-    val number = stringResource(R.string.book_details_books_chapter_label, chapterNumberText(index))
-    if (!grouped) return number
-    val language = languageTitle(language, LocalConfiguration.current.locales[0])
-    return stringResource(R.string.book_details_chapter_of_language, number, language)
 }
 
 @Composable

@@ -121,6 +121,10 @@ impl Catalog for Interrupted {
         Ok(None)
     }
 
+    fn language_of(&self, _: &ChapterId) -> Result<Option<String>, StoreFailure> {
+        Ok(None)
+    }
+
     fn knows_book(&self, _: &BookId) -> Result<bool, StoreFailure> {
         let second = self.written.fetch_add(1, Ordering::SeqCst) == 1;
         second.then(|| self.interrupt());
