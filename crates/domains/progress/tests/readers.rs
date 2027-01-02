@@ -18,9 +18,10 @@ use gatuno_content::Content;
 use gatuno_core::{BookId, ChapterId};
 use gatuno_progress::{
     Answered, Applied, BatchAnswer, BookPosition, ChapterProgress, ChapterRef, Completion,
-    MarkOutcome, Outcome, PositionStore, Prepared, Progress, ProgressError, ProgressStore,
-    PullAnswer, PulledRow, PushAnswer, ReadMark, RowState, Save, Scope, ScopeSource, Stamp,
-    StoredProgress, SyncFuture, SyncServer, SyncState, UserKey, WriteError,
+    HistoryPage, HistoryQuery, HistoryStore, MarkOutcome, Outcome, PositionStore, Prepared,
+    Progress, ProgressError, ProgressStore, PullAnswer, PulledRow, PushAnswer, ReadMark, RowState,
+    Save, Scope, ScopeSource, Stamp, StoredProgress, SyncFuture, SyncServer, SyncState, UserKey,
+    WriteError,
 };
 use gatuno_store::Migrations;
 use gatuno_testkit::{block_on, in_memory_store};
@@ -211,6 +212,12 @@ impl PositionStore for Slow {
         books: &[BookId],
     ) -> Result<HashMap<BookId, BookPosition>, ProgressError> {
         self.inner.positions(user, books)
+    }
+}
+
+impl HistoryStore for Slow {
+    fn history(&self, user: &UserKey, query: HistoryQuery) -> Result<HistoryPage, ProgressError> {
+        self.inner.history(user, query)
     }
 }
 

@@ -2678,7 +2678,8 @@ from a numbered decision of #331 or from the list above, they are current.
 7. **Three features of the website are in v1.0.0**: the chapter on the
    "Continue" button and "N of M read" (#955), the position on the book cards
    (#954), and the credits at the end of a chapter (#956, #957). They need
-   frames (#953, #472, #476).
+   frames (#953, #472, #476). The reading history (#132) is in v1.0.0 too,
+   decided by the owner on 2027-01-02.
 8. **"No access" is typed**, and a 403 with a token at its end refreshes once
    (#946).
 9. **A chapter that changes on the server** stays readable while it is scraped
@@ -2690,7 +2691,7 @@ from a numbered decision of #331 or from the list above, they are current.
     [Startup](#startup).
 12. **Later.** v1.1.0: PDF and EPUB first (#19, #759), then partly downloaded
     chapters offline (#959), the library and collections (#452, #453, #35),
-    reading history (#132), `ETag` (#958), the home hero (#960), the other tabs
+    `ETag` (#958), the home hero (#960), the other tabs
     of the book page (#961), hidden tags (#962) and the random book (#963).
     Backlog: reviews and saved pages (#964), comments (#965), upload progress
     (#966), public profiles and collections (#131), notifications (#97).

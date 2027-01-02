@@ -3,6 +3,7 @@ package com.gatuno.testing.fakes
 import com.gatuno.core.ffi.HomeScreen
 import com.gatuno.core.ffi.HomeState
 import com.gatuno.core.ffi.HomeStateListener
+import com.gatuno.core.ffi.LatestReadsScreen
 import com.gatuno.core.ffi.NoHandle
 import com.gatuno.core.ffi.Subscription
 
@@ -40,4 +41,9 @@ open class FakeHomeObject(
     val screens: List<FakeHomeScreen> get() = synchronized(this) { created.toList() }
 
     override fun open(): HomeScreen = synchronized(this) { FakeHomeScreen(first).also { created += it } }
+
+    /** The history screen this object opens: the one a test drives. */
+    var history: FakeLatestReadsScreen? = null
+
+    override fun openLatestReads(): LatestReadsScreen = checkNotNull(history) { "No history was scripted." }
 }

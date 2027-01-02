@@ -69,8 +69,8 @@ pub trait Library: Send + Sync + fmt::Debug {
 
 /// The recent progress of `progress`.
 pub trait Recents: Send + Sync + fmt::Debug {
-    /// Up to [`crate::domain::CONTINUE_BOOKS`] books of `user`, the most recent first; none for
-    /// a guest.
+    /// Up to [`crate::domain::CONTINUE_BOOKS`] books of `user`, the most recent first, a
+    /// guest's from the rows of this device.
     fn recent<'port>(
         &'port self,
         user: &'port UserKey,

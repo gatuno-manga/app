@@ -15,6 +15,7 @@ use crate::application::board::Board;
 use crate::application::feed::{Feed, Trigger, keep};
 use crate::application::groups::{Continuing, Lists, Shared};
 use crate::application::readings;
+use crate::application::recency::Recency;
 use crate::domain::{
     Accounts, Library, Positions, Reach, Recents, Section, ServerReach, State, Watcher,
 };
@@ -143,7 +144,9 @@ impl Drop for Screen {
     }
 }
 
-/// Continue reading before its first load: loading for a signed-in user, hidden for a guest.
+/// Continue reading before its first load: loading for a signed-in user. A guest has it only
+/// with reading on this device (`HOME-C8`), which shows when the load finds it, so that a new
+/// guest sees no skeleton of a row that never comes.
 const fn continue_first(user: &UserKey) -> Section {
     if user.is_guest() {
         Section::hidden(None)
@@ -168,14 +171,17 @@ struct Parts {
     watches: Watches,
     hooks: Hooks,
     readings: readings::Follower,
+    recency: Recency,
 }
 
 impl Parts {
     fn of(ports: &Ports, state: &Shared, feeds: &Feeds) -> Self {
         let rules = Arc::new(AtomicU64::new(0));
         let listed = Arc::new(Notify::new());
+        let seen = Arc::default();
         Self {
             readings: readings::Follower::new(ports, state, &listed),
+            recency: Recency::new(ports, (&feeds.continuing, &seen)),
             lists: Lists {
                 ports: ports.clone(),
                 state: Arc::clone(state),
@@ -186,6 +192,7 @@ impl Parts {
                 ports: ports.clone(),
                 state: Arc::clone(state),
                 listed,
+                seen,
             },
             watches: Watches::of(ports),
             hooks: Hooks {
@@ -196,13 +203,15 @@ impl Parts {
         }
     }
 
-    /// Starts the two group tasks, the watch task and the task of the readings.
+    /// Starts the two group tasks, the watch task and the tasks of the readings and of the
+    /// recent books.
     fn spawn(self, runtime: &Handle, inboxes: Inboxes) -> Vec<JoinHandle<()>> {
         vec![
             runtime.spawn(keep(self.lists, inboxes.lists)),
             runtime.spawn(keep(self.continuing, inboxes.continuing)),
             runtime.spawn(watch_all(self.watches, self.hooks)),
             runtime.spawn(self.readings.follow()),
+            runtime.spawn(self.recency.follow()),
         ]
     }
 }
@@ -239,7 +248,7 @@ impl Hooks {
         turned(reach, self);
     }
 
-    /// `HOME-C8`: another user, or none. What continue reading held belongs to the one before,
+    /// `HOME-C8`: another user, or a guest. What continue reading held belongs to the one before,
     /// and so do the lists: `content` asks the server for the books the weight of the user
     /// allows, so they go back to loading too, as for a change of the rule.
     fn signed(&self, user: &UserKey) {

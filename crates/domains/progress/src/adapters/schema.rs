@@ -6,6 +6,9 @@ use gatuno_store::Migration;
 /// The place of a row that is stored now in the recent order.
 pub const NEXT_SEQUENCE: &str = "SELECT COALESCE(MAX(sequence), 0) + 1 FROM progress_entries";
 
+/// The time now in milliseconds since the Unix epoch, by the device.
+pub(super) const NOW: &str = "CAST(ROUND((julianday('now') - 2440587.5) * 86400000) AS INTEGER)";
+
 /// The migrations of the crate's set.
 ///
 /// `progress_entries` is keyed by (user, chapter): `user_key` is a user id or the guest's word.
@@ -31,6 +34,11 @@ pub const NEXT_SEQUENCE: &str = "SELECT COALESCE(MAX(sequence), 0) + 1 FROM prog
 /// of the last list request of `content` when the server took it: until a later list arrives,
 /// the device's value shows (#952). `refusals` counts the answers that refused a mark; a mark
 /// made again starts at 0, its row being written anew.
+///
+/// Version 5 (#132) is when a row was read, for the history only: no rule of which save is newer
+/// reads it. A save on this device takes the device's time; a row that came from the server takes
+/// the server's stamp. Rows of before have the stamp they had; one with none is not in the
+/// history. The index is the order the history is read in.
 pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
@@ -89,5 +97,13 @@ pub const MIGRATIONS: &[Migration] = &[
           total_pages INTEGER, \
           completion TEXT NOT NULL, \
           PRIMARY KEY (user_key, chapter_id, revision));",
+    },
+    Migration {
+        version: 5,
+        sql: "ALTER TABLE progress_entries ADD COLUMN read_at INTEGER; \
+      UPDATE progress_entries SET read_at = \
+        CAST(ROUND((julianday(server_stamp) - 2440587.5) * 86400000) AS INTEGER) \
+        WHERE server_stamp IS NOT NULL; \
+      CREATE INDEX progress_entries_read ON progress_entries (read_at DESC, sequence DESC);",
     },
 ];

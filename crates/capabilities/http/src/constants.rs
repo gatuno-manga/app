@@ -81,6 +81,8 @@ pub mod endpoint {
     pub const AUTHORS: &str = "/authors";
     /// Chapters.
     pub const CHAPTERS: &str = "/chapters";
+    /// `POST`: the data of several chapters, by their ids.
+    pub const CHAPTERS_BATCH_DATA: &str = "/chapters/batch/data";
     /// Mark many chapters read. Up to v2.7.0 the api answers it with a 404: an earlier route takes
     /// `batch` as the id of a chapter (gatuno-manga/api PR #256).
     pub const CHAPTERS_BATCH_READ: &str = "/chapters/batch/read";

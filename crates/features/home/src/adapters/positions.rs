@@ -51,7 +51,7 @@ async fn read(
 }
 
 #[derive(Debug)]
-struct SaveWatch(Changes);
+pub(super) struct SaveWatch(pub(super) Changes);
 
 impl Watching<()> for SaveWatch {
     fn current(&self) {}

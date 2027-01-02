@@ -47,6 +47,9 @@
 //! in with the server reachable, beside an opened chapter ([`Progress::opened`]), and again after
 //! a failure. One run is active per [`Scope`]. A guest is never synced and starts no timer.
 //!
+//! The history ([`Progress::history`], #132) is one entry per book and day, read in pages from
+//! the rows by the time each was read.
+//!
 //! Queries: the last-read chapter of a book, all progress of a book and up to 10 most recent
 //! books (`READ-C27`). Only a run calls the server, so a save succeeds with it unreachable.
 //! Chapters belong to `content`, which stores no `read`, `completed` or page.
@@ -71,13 +74,14 @@ pub use application::{
 };
 pub use domain::{
     Again, Answered, Applied, Ask, BatchAnswer, BookPosition, ChapterProgress, ChapterRef,
-    Completion, Conditions, Elsewhere, Ended, Link, MARKS_PER_BATCH, MAX_REFUSALS, MarkOutcome,
-    Merge, Outcome, PositionStore, Prepared, ProgressError, ProgressStore, Pull, PullAnswer,
-    PulledRow, PushAnswer, RECENT_BOOKS_LIMIT, RETRY_FIRST, RETRY_LIMIT, ROWS_PER_PUSH,
-    ReachedChapter, ReadMark, Reading, Resend, RowState, SAVE_LIMIT, SAVE_PAUSE, SINGLES_PER_RUN,
-    Save, Schedule, Scope, ScopeSource, Sent, Server, Settlement, Shown, Stamp, Start, SyncError,
-    SyncFuture, SyncServer, SyncSignals, SyncState, TRANSITION_GAP, Target, Unanswered, UserKey,
-    Waiting, Write, WriteError, adopted, counts_as_read, merge, settle,
+    Completion, Conditions, Elsewhere, Ended, HistoryCursor, HistoryEntry, HistoryPage,
+    HistoryQuery, HistoryStore, Link, MARKS_PER_BATCH, MAX_REFUSALS, MarkOutcome, Merge, Outcome,
+    PositionStore, Prepared, ProgressError, ProgressStore, Pull, PullAnswer, PulledRow, PushAnswer,
+    RECENT_BOOKS_LIMIT, RETRY_FIRST, RETRY_LIMIT, ROWS_PER_PUSH, ReachedChapter, ReadMark, Reading,
+    Resend, RowState, SAVE_LIMIT, SAVE_PAUSE, SINGLES_PER_RUN, Save, Schedule, Scope, ScopeSource,
+    Sent, Server, Settlement, Shown, Stamp, Start, SyncError, SyncFuture, SyncServer, SyncSignals,
+    SyncState, TRANSITION_GAP, Target, Unanswered, UserKey, Waiting, Write, WriteError, Zone,
+    adopted, counts_as_read, merge, settle,
 };
 
 use std::sync::Arc;

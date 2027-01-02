@@ -10,7 +10,7 @@ use gatuno_session::Session;
 use gatuno_store::rusqlite;
 use gatuno_store::{Database, Migration};
 
-use super::chapter_rows::{self as rows, Listing, Persist};
+use super::chapter_rows::{self as rows, Listing, Persist, Several};
 use super::owner::{OwnedRows, Shelf};
 use crate::domain::{CacheError, Chapter, ChapterPage, ChapterQuery, Manifest, ServerRead};
 
@@ -172,6 +172,15 @@ impl ChapterCache {
         listing: &Listing<'_>,
     ) -> Result<(), CacheError> {
         self.write(scope, listing)
+    }
+
+    /// Writes chapters asked for by their ids, while `scope` is the session's.
+    pub(super) fn store_many(
+        &self,
+        scope: &RequestScope,
+        chapters: &[Chapter],
+    ) -> Result<(), CacheError> {
+        self.write(scope, &Several(chapters))
     }
 
     /// Writes a fetched manifest with its chapter, while `scope` is the session's.

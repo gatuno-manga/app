@@ -27,6 +27,7 @@ object DestinationCodec {
             Destination.Library -> LibraryRoute
             is Destination.Browse -> FlatFields.browseRoute(destination.launch)
             is Destination.BookDetails -> BookDetailsRoute(destination.bookId.value)
+            Destination.LatestReads -> LatestReadsRoute
             is Destination.Reader -> ReaderRoute(destination.chapterId.value, destination.page?.toLong())
             is Destination.SignIn -> signInRoute(destination.returnTo)
             is Destination.SignUp -> signUpRoute(destination.returnTo)
@@ -50,6 +51,7 @@ object DestinationCodec {
         when (route) {
             HomeRoute -> Destination.Home
             LibraryRoute -> Destination.Library
+            LatestReadsRoute -> Destination.LatestReads
             is BrowseRoute -> Destination.Browse(FlatFields.launchIntent(route))
             is BookDetailsRoute -> FlatFields.uuid(route.bookId)?.let { Destination.BookDetails(BookId(it)) }
             is ReaderRoute -> reader(route)

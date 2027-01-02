@@ -1,6 +1,7 @@
 //! Application layer of the progress crate: what a caller asks of the local progress. It
 //! reaches the store only through the port of `domain`.
 
+mod history;
 mod openings;
 mod operations;
 mod positions;

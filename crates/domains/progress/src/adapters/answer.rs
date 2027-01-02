@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use gatuno_core::ChapterId;
 use gatuno_store::rusqlite::{self, Connection};
 
-use super::rows;
+use super::rows::{self, ReadAt};
 use crate::domain::{
     Again, Answered, Applied, ChapterProgress, ChapterRef, Elsewhere, MarkOutcome, Merge, Outcome,
     Prepared, PulledRow, ReadMark, Sent, UserKey, Write, adopted, merge, settle,
@@ -126,7 +126,7 @@ fn write(
         Write::Keep => Ok(()),
         Write::Update(row) => rows::acknowledge(connection, user, (row, asked)),
         Write::Replace(row) => {
-            rows::put(connection, user, row)?;
+            rows::put(connection, user, (row, ReadAt::Stamp))?;
             rows::forget_deleted(connection, user, chapter)
         }
         Write::Remove(stamp) => {
@@ -164,7 +164,7 @@ fn store(
     match merge(local.as_ref(), deleted.as_deref(), pulled) {
         Merge::Keep => Ok(()),
         Merge::Store(row) => {
-            rows::put(connection, user, &row)?;
+            rows::put(connection, user, (&row, ReadAt::Stamp))?;
             rows::forget_deleted(connection, user, chapter)?;
             applied.changed = applied.changed.saturating_add(1);
             Ok(())

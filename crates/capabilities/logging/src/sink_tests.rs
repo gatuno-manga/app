@@ -160,7 +160,8 @@ fn an_account_inside_a_message_or_a_value_is_replaced_in_the_file() {
         &|| tracing::warn!("Cookie: sid=hun; other=ter2"),
     ]);
     assert!(text.contains("pages: 12"), "{text}");
-    assert_eq!(text.matches("409").count(), 2, "{text}");
+    // With the quote and the brace: the clock of a line can end in 409 too.
+    assert_eq!(text.matches(r#"":409}"#).count(), 2, "{text}");
 }
 
 #[test]

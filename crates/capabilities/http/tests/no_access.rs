@@ -8,7 +8,9 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use gatuno_core::{ErrorCode, ServerAddress, ServerOrigin, UserId};
-use gatuno_http::{Config, Http, HttpError, Reachability, ReplyFuture, SentRequest, WireResponse};
+use gatuno_http::{
+    Config, Http, HttpError, Reachability, ReplyFuture, SentRequest, WireResponse, endpoint,
+};
 use gatuno_session::{Clock, RefreshOutcome, RefreshPort, Session, TestAuth, TestWiring, Token};
 use gatuno_testkit::wiremock::matchers::{header, path};
 use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
@@ -243,6 +245,19 @@ fn a_refresh_without_an_answer_is_a_transient_failure_and_not_no_access() {
         let any = app.http.get(CHAPTER).any_status().send().await;
         assert_eq!(any.err(), Some(HttpError::Transient));
         assert_eq!(app.session.session_ended().current(), 0);
+    });
+}
+
+#[test]
+fn a_post_that_only_reads_follows_the_rule_of_a_read() {
+    run!(async {
+        let route = endpoint::CHAPTERS_BATCH_DATA;
+        let api = hidden_at(route, renewed()).await;
+        let app = app!(api, 0);
+        let reply = app.http.post(route).reading().send().await;
+        assert_eq!(reply.map(|response| response.status().as_u16()), Ok(200));
+        assert_eq!(api.request_count(route).await, 2);
+        assert_eq!(api.request_count(REFRESH).await, 1);
     });
 }
 

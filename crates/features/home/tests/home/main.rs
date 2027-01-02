@@ -13,6 +13,7 @@ pub mod closing;
 pub mod common;
 pub mod continuing;
 pub mod joining;
+pub mod latest;
 pub mod model;
 pub mod offline;
 pub mod retrying;

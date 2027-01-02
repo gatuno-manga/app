@@ -44,8 +44,8 @@ private val FocusRingRoom = GatunoSpacing.xs
 
 /**
  * A section of the home: its heading, the retry line when its refresh failed (`HOME-G3`) and the
- * books, or skeletons on the first load. "View all" shows on a section that is a sort of the books
- * list, so not on continue reading (`HOME-G4`).
+ * books, or skeletons on the first load. "View all" opens the books list on a section that is a
+ * sort of it, and the reading history on continue reading (`HOME-G4`).
  */
 @Composable
 internal fun BookRow(
@@ -62,7 +62,7 @@ internal fun BookRow(
         SectionHeader(
             title = stringResource(row.title),
             layout = layout,
-            onViewAll = section.sort?.let { sort -> { actions.open(sort.booksList()) } },
+            onViewAll = viewAll(row, section, actions),
         )
         if (section.visibility == HomeVisibility.LOADING) {
             LoadingCards(layout)
@@ -74,6 +74,17 @@ internal fun BookRow(
         }
     }
 }
+
+private fun viewAll(
+    row: HomeRow,
+    section: HomeSection,
+    actions: HomeActions,
+): (() -> Unit)? =
+    if (row == HomeRow.ContinueReading) {
+        { actions.open(Destination.LatestReads) }
+    } else {
+        section.sort?.let { sort -> { actions.open(sort.booksList()) } }
+    }
 
 /** On a phone the row runs off the edge of the window; from medium up it fits between the edges. */
 @Composable
