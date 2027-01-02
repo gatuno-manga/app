@@ -172,8 +172,9 @@ emulator $profile='phone':
         exit 1
     fi
     # -port pins the adb serial, so a phone on USB is never confused with it.
+    # EMULATOR_FLAGS: more flags, split on spaces (tool/boot-emulator.sh gives -wipe-data).
     setsid "$EMULATOR_SDK_ROOT/emulator/emulator" -avd "$name" -port 5554 -no-window \
-        -gpu swiftshader_indirect -no-audio -no-snapshot-save > "$log" 2>&1 < /dev/null &
+        -gpu swiftshader_indirect -no-audio -no-snapshot-save ${EMULATOR_FLAGS:-} > "$log" 2>&1 < /dev/null &
     echo $! > "$lock"
     echo "Booting $name (log: $log)..."
     for _ in $(seq 1 300); do

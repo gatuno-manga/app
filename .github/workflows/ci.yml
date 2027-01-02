@@ -400,11 +400,10 @@ jobs:
       - name: Create the AVD
         run: nix develop .#ci-native-emulator-run --command just avd
 
-      - name: Boot the emulator
-        run: nix develop .#ci-native-emulator-run --command just emulator
-
-      - name: Wait for the networks of the emulator
-        run: nix develop .#ci-native-emulator-run --command tool/await-networks.sh
+      # Booted again, at most twice, when it comes up without its networks.
+      - name: Boot the emulator and wait for its networks
+        timeout-minutes: 25
+        run: nix develop .#ci-native-emulator-run --command tool/boot-emulator.sh
 
       - name: Wait for the APKs of native-build
         env:
@@ -413,15 +412,20 @@ jobs:
 
       # One run, no retry: a failing test fails the job.
       - name: Run instrumented tests
+        timeout-minutes: 25
         run: nix develop .#ci-native-emulator-run --command just native-instrumented-apks "$RUNNER_TEMP/test-apks" ${{ matrix.part }}
 
+      # Each step after a failure has a short limit: `adb logcat` waits for ever for an emulator
+      # that went away.
       - name: Collect logcat
         if: failure()
-        run: nix develop .#ci-native-emulator-run --command adb logcat -d > logcat.txt || true
+        timeout-minutes: 3
+        run: nix develop .#ci-native-emulator-run --command timeout 120 adb logcat -d > logcat.txt || true
 
       # The report of each test is in the log of the step above.
       - name: Upload logcat
         if: failure()
+        timeout-minutes: 5
         uses: actions/upload-artifact@v7
         with:
           name: native-instrumented-${{ matrix.part }}-logcat
@@ -433,6 +437,7 @@ jobs:
 
       - name: Stop the emulator
         if: always()
+        timeout-minutes: 3
         run: nix develop .#ci-native-emulator-run --command just emulator-stop
 
   # The required check keeps its name (#505) and reports on every run, as native-check does.
