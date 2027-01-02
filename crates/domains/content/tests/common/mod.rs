@@ -11,7 +11,7 @@ use gatuno_session::{Session, TestAuth};
 use gatuno_store::{Database, Migrations};
 use gatuno_testkit::wiremock::matchers::{method, path};
 use gatuno_testkit::wiremock::{Mock, MockBuilder, Request, ResponseTemplate};
-use gatuno_testkit::{FakeSecretStore, HttpMock, in_memory_store};
+use gatuno_testkit::{FakeSecretStore, HttpMock, in_memory_store, recorded_with};
 use serde_json::{Value, json};
 
 /// A book of the fixtures.
@@ -74,35 +74,23 @@ pub fn without_relations() -> Value {
     bare
 }
 
-/// One book as `GET /books` and `GET /books/:id` send it.
+/// One book as `GET /books` and `GET /books/:id` send it: a recorded one with other values.
 ///
-/// It is the `Book` entity of the api with `cover` and `coverMetadata` in place of `covers`.
-/// Read from gatuno-manga/api at 1bddf0d48a1db8288c8bfcd128ac03ac799d8cee
-/// (`books/domain/entities/book.ts`, `BookQueryService.toListItems`, `loadListRelations`).
+/// # Panics
+/// When the recorded answer has no such field.
 #[must_use]
 pub fn book_json(spec: Spec<'_>) -> Value {
-    let Spec {
-        book,
-        title,
-        kind,
-        year,
-        classes,
-    } = spec;
-    json!({
-        "id": book,
-        "title": title,
-        "description": format!("About {title}"),
-        "cover": format!("https://cdn.example/{book}.webp"),
-        "coverMetadata": cover_json(),
-        "type": kind,
-        "publication": year,
-        "totalChapters": 12,
-        "createdAt": "2024-05-06T07:08:09.000Z",
-        "updatedAt": "2025-06-07T08:09:10.000Z",
-        "authors": [{"id": OTOMO, "name": "Otomo", "biography": null}],
+    let Spec { book, title, .. } = spec;
+    let changes = json!({
+        "id": book, "title": title, "description": format!("About {title}"),
+        "cover": format!("https://cdn.example/{book}.webp"), "coverMetadata": cover_json(),
+        "type": spec.kind, "publication": spec.year, "totalChapters": 12,
+        "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
+        "authors": [{"id": OTOMO, "name": "Otomo"}],
         "tags": [{"id": ACTION, "name": "Action", "description": null}],
-        "sensitiveContent": sensitive_json(classes),
-    })
+        "sensitiveContent": sensitive_json(spec.classes),
+    });
+    recorded_with("book", &changes).expect("recorded")
 }
 
 /// A fixture book with the given fields.
@@ -130,9 +118,16 @@ pub fn books() -> Vec<Value> {
 }
 
 /// A list answer: the `PageDto` of the api.
+///
+/// # Panics
+/// When the recorded answer has no such field.
 #[must_use]
 pub fn page_json(data: &[Value], total: u32) -> Value {
-    json!({"data": data, "metadata": {"total": total, "page": 1, "lastPage": 1}})
+    recorded_with(
+        "books",
+        &json!({"data": data, "metadata": {"total": total, "page": 1, "lastPage": 1}}),
+    )
+    .expect("recorded")
 }
 
 /// A details answer: the bare book, with no envelope.

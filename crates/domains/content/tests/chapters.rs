@@ -20,8 +20,8 @@ use gatuno_content::{
 };
 use gatuno_core::{ChapterId, ErrorCode};
 use gatuno_store::Database;
-use gatuno_testkit::block_on;
 use gatuno_testkit::wiremock::ResponseTemplate;
+use gatuno_testkit::{block_on, recorded_first, recorded_with};
 use serde_json::{Value, json};
 
 use common::{
@@ -53,14 +53,22 @@ fn chapter_id(text: &str) -> ChapterId {
 
 /// A chapter of the list, as `BookChapterCursorItemDto` has it.
 fn item(chapter: &str, index: f64, kind: &str) -> Value {
-    json!({"id": chapter, "title": format!("Chapter {index}"), "index": index,
-           "languageCode": "pt-BR", "contentType": kind, "scrapingStatus": "ready"})
+    recorded_first(
+        "chapters",
+        &json!({"id": chapter, "title": format!("Chapter {index}"), "index": index,
+           "languageCode": "pt-BR", "contentType": kind, "scrapingStatus": "ready"}),
+    )
+    .expect("recorded")
 }
 
 /// A page of the list: `BookChaptersCursorPageDto`.
 fn page_body(data: &[Value], next: Option<&str>) -> Value {
-    json!({"data": data, "nextCursor": next, "hasNextPage": next.is_some(),
-           "availableLanguages": ["pt-BR"]})
+    recorded_with(
+        "chapters",
+        &json!({"data": data, "nextCursor": next, "hasNextPage": next.is_some(),
+           "availableLanguages": ["pt-BR"]}),
+    )
+    .expect("recorded")
 }
 
 /// The list of `AKIRA`: three chapters in two pages of two, cursors as the api writes them.
@@ -85,31 +93,35 @@ fn first_query() -> ChapterQuery {
 
 /// An image chapter with two pages, sorted the other way in the body to show the order is kept.
 fn images_body() -> Value {
-    json!({"id": ONE, "bookId": AKIRA, "bookTitle": "Akira", "title": "Chapter 1", "index": "1.00000",
+    recorded_with("chapter-images", &json!({"id": ONE, "bookId": AKIRA, "bookTitle": "Akira", "title": "Chapter 1", "index": "1.00000",
            "languageCode": "pt-BR", "contentType": "image", "scrapingStatus": "ready",
            "next": TWO, "totalChapters": 3, "pages": [
         {"id": 2, "index": 1, "path": "https://cdn.example/p2.webp",
          "metadata": {"width": 800, "height": 1200, "sizeBytes": 2048, "mimeType": "image/webp"}},
         {"id": 1, "index": 0, "path": "https://cdn.example/p1.webp",
          "metadata": {"width": 800, "height": 1200, "sizeBytes": 1024}},
-    ]})
+    ]})).expect("recorded")
 }
 
 fn document_body() -> Value {
-    json!({"id": DOC, "bookId": AKIRA, "title": "Volume", "index": "4.00000", "languageCode": "pt-BR",
+    recorded_with("chapter-pdf", &json!({"id": DOC, "bookId": AKIRA, "title": "Volume", "index": "4.00000", "languageCode": "pt-BR",
            "contentType": "document", "documentPath": "https://cdn.example/v.epub",
-           "documentFormat": "epub", "scrapingStatus": "ready", "previous": THREE})
+           "documentFormat": "epub", "scrapingStatus": "ready", "previous": THREE})).expect("recorded")
 }
 
 fn text_body() -> Value {
-    json!({"id": THREE, "bookId": AKIRA, "title": "Chapter 3", "index": "3.00000",
+    recorded_with(
+        "chapter-text",
+        &json!({"id": THREE, "bookId": AKIRA, "title": "Chapter 3", "index": "3.00000",
            "languageCode": "pt-BR", "contentType": "text", "content": "# Hello",
-           "contentFormat": "markdown", "scrapingStatus": "ready", "previous": TWO})
+           "contentFormat": "markdown", "scrapingStatus": "ready", "previous": TWO}),
+    )
+    .expect("recorded")
 }
 
 fn processing_body() -> Value {
-    json!({"id": PROCESSING, "bookId": AKIRA, "title": null, "index": "5.00000", "languageCode": "pt-BR",
-           "contentType": "image", "scrapingStatus": "process", "previous": DOC})
+    recorded_with("chapter-processing", &json!({"id": PROCESSING, "bookId": AKIRA, "title": null, "index": "5.00000", "languageCode": "pt-BR",
+           "contentType": "image", "scrapingStatus": "process", "previous": DOC})).expect("recorded")
 }
 
 async fn serve_chapters(api: &gatuno_testkit::HttpMock) {

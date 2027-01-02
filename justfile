@@ -287,6 +287,15 @@ rust-fmt-check:
 rust-clippy:
     cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 
+# Run the crates of the app against a real api in containers of its own (docker; see "The contract
+# with the api" in CONTRIBUTING.md): `just contract-test [api tag]`. `just contract-record` writes
+# the answers the fixtures start from instead
+contract-test *ref:
+    tool/contract/run.sh {{ref}}
+
+contract-record *ref:
+    tool/contract/run.sh --record {{ref}}
+
 # Run the Rust tests, then again with `test-roots` on for every workspace crate that declares
 # that feature: no manifest enables it, so the TLS tests behind it need it on the command line (#562).
 # The probes of `gatuno-ffi` (#587) are compiled only with `test-probes`, so their tests need it too

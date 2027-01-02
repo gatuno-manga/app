@@ -1,0 +1,17 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "POST /auth/mfa/totp/verify-setup",
+  "as": "user",
+  "status": 201,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "enabled": true,
+    "backupCodes": [
+      "0A1B2-C3D4E",
+      "5F607-18293"
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "POST /auth/signup",
+  "as": "guest",
+  "status": 400,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "message": [
+      "password is not strong enough"
+    ],
+    "error": "Bad Request",
+    "statusCode": 400
+  }
+}
