@@ -4,10 +4,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -17,6 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -32,16 +33,18 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.BookDetailsChapterKind
+import com.gatuno.core.ffi.BookDetailsTap
 import com.gatuno.designsystem.components.ChapterIcons
 import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.LocalGatunoColors
+import com.gatuno.features.bookdetails.ChapterDownload
 import com.gatuno.features.bookdetails.ChapterLine
 import com.gatuno.features.bookdetails.ChapterMark
 import com.gatuno.features.bookdetails.R
+import com.gatuno.features.bookdetails.components.atoms.DownloadIndicator
+import com.gatuno.features.bookdetails.components.atoms.DownloadTarget
 import com.gatuno.features.bookdetails.components.atoms.LanguageFlag
-import com.gatuno.features.bookdetails.components.atoms.StatusTag
-import com.gatuno.features.bookdetails.components.atoms.StatusTone
 import com.gatuno.features.bookdetails.heading
 import com.gatuno.features.bookdetails.opens
 import java.util.Locale
@@ -51,8 +54,6 @@ internal val ChapterRowShape = RoundedCornerShape(GatunoRadius.lg)
 private val RowPadding =
     PaddingValues(start = 14.dp, end = GatunoSpacing.xs, top = GatunoSpacing.sm, bottom = GatunoSpacing.sm)
 private val KindIconSize = 16.dp
-private val MarkIconSize = 18.dp
-private val EndSlot = 48.dp
 private const val TITLE_LINES = 2
 
 /** `color/text` at 72%: what matters less, legible in every theme. */
@@ -65,15 +66,15 @@ internal enum class SpokenLanguage { Said, Left }
 /**
  * `Core/Molecule/Capítulo/Item`: a chapter, how far it was read and what opens it. The row is one item
  * for a screen reader. A chapter the server has not processed is disabled, and says why (`BOOK-C15`).
- * A ready one keeps the room of its [download] indicator, which is an item of its own (#579).
+ * The indicator of its [download] is an item of its own, and its state is beside the reading state in words.
  */
 @Composable
 internal fun ChapterRow(
     chapter: ChapterLine,
     spoken: SpokenLanguage,
     onOpen: () -> Unit,
+    download: RowDownload,
     modifier: Modifier = Modifier,
-    download: @Composable () -> Unit = {},
 ) {
     Row(
         modifier =
@@ -87,9 +88,30 @@ internal fun ChapterRow(
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(GatunoSpacing.xs)) {
             TitleLine(chapter, spoken)
-            MarkLine(chapter.mark)
+            ChapterStateLine(chapter.mark, download.now)
         }
-        if (chapter.mark.opens) Box(Modifier.size(EndSlot), contentAlignment = Alignment.Center) { download() }
+        Indicator(chapter, download)
+    }
+}
+
+/** The download of a row: [now] is read by what draws it alone, as it changes with every file. */
+@Immutable
+internal class RowDownload(
+    val now: () -> ChapterDownload,
+    val onTap: (BookDetailsTap) -> Unit,
+)
+
+/** The room stays with no indicator in a chapter that opens, so that the titles of the list end alike. */
+@Composable
+private fun Indicator(
+    chapter: ChapterLine,
+    download: RowDownload,
+) {
+    val (state, tap) = download.now()
+    val name = stringResource(R.string.book_details_books_chapter_label, chapter.number)
+    when {
+        tap != null -> DownloadIndicator(state, tap, name, onTap = { download.onTap(tap) })
+        chapter.mark.opens -> Spacer(Modifier.size(DownloadTarget))
     }
 }
 
@@ -172,47 +194,3 @@ private val BookDetailsChapterKind.icon: ImageVector
             BookDetailsChapterKind.DOCUMENT -> ChapterIcons.Document
             BookDetailsChapterKind.TEXT -> ChapterIcons.Text
         }
-
-/** The state is an icon and a text, so that it does not rest on the icon alone. */
-@Composable
-private fun MarkLine(mark: ChapterMark) {
-    val done = MaterialTheme.colorScheme.primary
-    when (mark) {
-        ChapterMark.Unread ->
-            Mark(ChapterIcons.Unread, LocalGatunoColors.current.textSecondary, R.string.book_details_chapter_unread)
-        is ChapterMark.Started ->
-            Mark(ChapterIcons.Started, done, stringResource(R.string.book_details_chapter_page, mark.page))
-        ChapterMark.Read -> Mark(ChapterIcons.Read, done, R.string.book_details_chapter_read)
-        ChapterMark.Completed -> Mark(ChapterIcons.Completed, done, R.string.book_details_chapter_completed)
-        ChapterMark.Processing ->
-            StatusTag(stringResource(R.string.book_details_scraping_status_process), StatusTone.Working)
-        ChapterMark.ProcessingFailed ->
-            StatusTag(stringResource(R.string.book_details_scraping_status_error), StatusTone.Broken)
-    }
-}
-
-@Composable
-private fun Mark(
-    icon: ImageVector,
-    tint: Color,
-    text: Int,
-) = Mark(icon, tint, stringResource(text))
-
-@Composable
-private fun Mark(
-    icon: ImageVector,
-    tint: Color,
-    text: String,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.sm),
-    ) {
-        Icon(icon, contentDescription = null, Modifier.size(MarkIconSize), tint)
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = QUIET_ALPHA),
-        )
-    }
-}

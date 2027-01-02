@@ -56,6 +56,11 @@ class IconsTest {
             ChapterIcons.Unread,
             ChapterIcons.Completed,
             ChapterIcons.Order,
+            DownloadIcons.Queued,
+            DownloadIcons.WaitingForNetwork,
+            DownloadIcons.Pause,
+            DownloadIcons.Resume,
+            DownloadIcons.Done,
         )
 
     @Test

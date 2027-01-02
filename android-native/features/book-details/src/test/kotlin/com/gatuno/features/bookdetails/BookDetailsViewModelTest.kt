@@ -21,6 +21,18 @@ class BookDetailsViewModelTest {
     private fun viewModel() =
         BookDetailsViewModel(fixture.core, screenInputsOf(BookDetailsRoute(BOOK.value))).also { idle() }
 
+    /** What the object told, put together again. */
+    private fun BookDetailsViewModel.stateWithDownloads(): BookDetailsState {
+        val (state, _, downloads) = shown.value
+        val content = (state as BookDetailsState.Loaded).content
+        val chapters =
+            content.chapters.map {
+                val download = downloads.chapters.getValue(it.chapterId)
+                it.copy(download = download.state, tap = download.tap)
+            }
+        return loaded(content.copy(chapters = chapters, downloads = downloads.book))
+    }
+
     private fun idle() = ShadowLooper.idleMainLooper()
 
     @Test
@@ -32,7 +44,7 @@ class BookDetailsViewModelTest {
         fixture.state = next
         idle()
 
-        assertEquals(next, model.shown.value.state)
+        assertEquals(next, model.stateWithDownloads())
     }
 
     @Test
@@ -84,7 +96,7 @@ class BookDetailsViewModelTest {
         model.reopen()
         idle()
 
-        assertEquals(loaded(), model.shown.value.state)
+        assertEquals(loaded(), model.stateWithDownloads())
     }
 
     @Test
