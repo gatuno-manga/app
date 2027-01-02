@@ -92,7 +92,8 @@ pub enum Reach {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Credentials {
     /// The origin rule: the bearer token, cookies and device id go to the server origin, and a
-    /// 401 is refreshed and retried (the default).
+    /// 401 is refreshed and retried, as is a 403 to a read whose token was at its end (the
+    /// default).
     Session,
     /// None: not the bearer token, the cookies, the device id nor any the caller set, and a 401
     /// refreshes nothing, whatever the origin.
@@ -215,7 +216,8 @@ impl<'client> RequestBuilder<'client> {
     /// Makes [`RequestBuilder::send`] answer with the [`Response`] of a status outside 2xx too,
     /// in place of [`HttpError::Status`], for a caller that reads it. A 429 is
     /// sent again first, as for every request. That includes a 401 whose token could not be refreshed for a transient reason; a
-    /// refused refresh is still [`HttpError::SessionEnded`]. It does not change [`RequestBuilder::send_stream`].
+    /// refused refresh is still [`HttpError::SessionEnded`]. A 403 to a token at its end that could
+    /// not be refreshed is not answered: the failure is the one of the refresh. It does not change [`RequestBuilder::send_stream`].
     #[must_use]
     pub const fn any_status(mut self) -> Self {
         self.spec.accepts = Accepts::Any;

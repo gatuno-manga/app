@@ -3,8 +3,8 @@ package com.gatuno.features.reader
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import com.gatuno.core.ffi.Destination
+import com.gatuno.designsystem.reading.shown
 import com.gatuno.featureapi.FeatureEntry
 import com.gatuno.featureapi.FeatureScreen
 import com.gatuno.featureapi.ScreenContext
@@ -32,16 +32,15 @@ class ReaderFeature : FeatureEntry {
 private fun ReaderScreenHost(context: ScreenContext) {
     val viewModel = screenViewModel<ReaderRoute, ReaderViewModel>(context.core, ::ReaderViewModel)
     val state by viewModel.state.collectAsState()
-    val theme by viewModel.theme.collectAsState()
+    val values by viewModel.values.collectAsState()
     val navigator = context.navigator
-    val actions = remember(viewModel, navigator) { ReaderActions(viewModel::retry, navigator::back) }
-    ReaderFrame(
-        state = state,
-        theme = theme,
-        actions = actions,
-        slots =
-            ReaderSlots(document = {
-                DocumentPlaceholder(it, actions.onBack)
-            }),
-    )
+    ReaderSheets(values?.shown(), viewModel.writes, viewModel::change) { onOpenSettings ->
+        val actions = ReaderActions(viewModel::retry, navigator::back, onOpenSettings)
+        ReaderFrame(
+            state = state,
+            theme = values?.theme,
+            actions = actions,
+            slots = ReaderSlots(document = { DocumentPlaceholder(it, actions.onBack) }),
+        )
+    }
 }

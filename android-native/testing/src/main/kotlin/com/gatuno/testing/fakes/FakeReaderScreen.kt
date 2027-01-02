@@ -7,6 +7,7 @@ import com.gatuno.core.ffi.LineWidthStepper
 import com.gatuno.core.ffi.NoHandle
 import com.gatuno.core.ffi.Preferences
 import com.gatuno.core.ffi.ReaderFontFamily
+import com.gatuno.core.ffi.ReaderNumber
 import com.gatuno.core.ffi.ReaderScreen
 import com.gatuno.core.ffi.ReaderState
 import com.gatuno.core.ffi.ReaderStateListener
@@ -15,6 +16,7 @@ import com.gatuno.core.ffi.ReaderTheme
 import com.gatuno.core.ffi.ReaderValues
 import com.gatuno.core.ffi.ReaderValuesListener
 import com.gatuno.core.ffi.ReadingRuler
+import com.gatuno.core.ffi.StepDirection
 import com.gatuno.core.ffi.StepLimit
 import com.gatuno.core.ffi.StepperUnit
 import com.gatuno.core.ffi.StepperValue
@@ -79,7 +81,10 @@ open class FakeReaderObject(
         }
 }
 
-/** A [Preferences] whose reader values are the ones of [script]: set `script.state` to change the theme. */
+/**
+ * A [Preferences] whose reader values are the ones of [script]: set `script.state` to change them.
+ * `script.commands` has the writes; one changes no value by itself, as a write is stored before it shows.
+ */
 open class FakeReaderPreferences(
     first: ReaderValues = readerValues(),
 ) : FakePreferences() {
@@ -87,6 +92,24 @@ open class FakeReaderPreferences(
 
     override fun subscribeReaderValues(listener: ReaderValuesListener): Subscription =
         script.subscribe(listener::value, listener::closed)
+
+    override suspend fun setReaderTheme(theme: ReaderTheme) = script.command<Unit>("setReaderTheme", theme)
+
+    override suspend fun setFontFamily(family: ReaderFontFamily) = script.command<Unit>("setFontFamily", family)
+
+    override suspend fun setTextAlignment(alignment: ReaderTextAlignment) =
+        script.command<Unit>("setTextAlignment", alignment)
+
+    override suspend fun setItalics(italics: Italics) = script.command<Unit>("setItalics", italics)
+
+    override suspend fun setReadingRuler(ruler: ReadingRuler) = script.command<Unit>("setReadingRuler", ruler)
+
+    override suspend fun setDyslexiaPreset(preset: DyslexiaPreset) = script.command<Unit>("setDyslexiaPreset", preset)
+
+    override suspend fun stepReaderNumber(
+        number: ReaderNumber,
+        direction: StepDirection,
+    ) = script.command<Unit>("stepReaderNumber", number, direction)
 }
 
 /** The reader values of a reader at its defaults, in [theme]. */

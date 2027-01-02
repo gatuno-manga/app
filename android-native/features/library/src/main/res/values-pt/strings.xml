@@ -63,7 +63,7 @@
         <item quantity="other">%1$d capítulos falharam</item>
     </plurals>
     <string name="library_failed_of">%1$s: %2$s</string>
-    <string name="library_retry_all">Tentar de novo (%1$d)</string>
+    <string name="library_retry_all">Tentar novamente (%1$d)</string>
     <plurals name="library_books">
         <item quantity="one">%1$d livro</item>
         <item quantity="many">%1$d livros</item>
@@ -103,7 +103,7 @@
     <string name="library_open_book">Abrir livro</string>
     <string name="library_book_pause">Pausar downloads</string>
     <string name="library_book_resume">Retomar downloads</string>
-    <string name="library_book_retry">Tentar de novo</string>
+    <string name="library_book_retry">Tentar novamente</string>
     <string name="library_book_delete">Excluir downloads do livro</string>
     <string name="library_downloads">Downloads</string>
     <string name="library_network">Rede para downloads</string>

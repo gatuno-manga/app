@@ -5,7 +5,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -13,12 +12,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.gatuno.designsystem.components.atoms.AppOutlinedButton
 import com.gatuno.designsystem.components.atoms.ButtonLabel
 import com.gatuno.designsystem.theme.GatunoRadius
@@ -26,8 +26,8 @@ import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.LocalGatunoColors
 import com.gatuno.features.library.components.atoms.SmallText
 
-/** From this font scale a button beside a text leaves it too little room, and goes under it. */
-private const val STACKED_FROM = 1.5f
+/** The least room for the texts beside a button, which grows with the font. */
+private val RoomForTexts = 112.sp
 
 /** The card of the page: the surface of the chapter tiles. */
 @Composable
@@ -64,7 +64,7 @@ internal data class CardAction(
     val onClick: () -> Unit,
 )
 
-/** What a card says in two lines, and its action beside them, or under them with large text. */
+/** What a card says in two lines, and its action beside them, or under them when that leaves too little room. */
 @Composable
 internal fun CardHead(
     title: String,
@@ -72,22 +72,38 @@ internal fun CardHead(
     action: CardAction,
     modifier: Modifier = Modifier,
 ) {
-    if (LocalDensity.current.fontScale >= STACKED_FROM) {
-        Column(modifier, verticalArrangement = Arrangement.spacedBy(GatunoSpacing.sm)) {
+    Layout(
+        content = {
             HeadTexts(title, detail)
             AppOutlinedButton(ButtonLabel(action.label), action.onClick)
-        }
-    } else {
-        Row(
-            modifier = modifier,
-            horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HeadTexts(title, detail, Modifier.weight(1f))
-            AppOutlinedButton(ButtonLabel(action.label), action.onClick)
+        },
+        modifier = modifier.fillMaxWidth(),
+        measurePolicy = HeadLayout,
+    )
+}
+
+/** The button has the width of its label, and the texts what is left. */
+private val HeadLayout =
+    MeasurePolicy { (texts, button), constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val action = button.measure(loose)
+        val left = constraints.maxWidth - action.width - GatunoSpacing.md.roundToPx()
+        val isBeside = left >= RoomForTexts.roundToPx()
+        val words = texts.measure(if (isBeside) loose.copy(maxWidth = left) else loose)
+        if (isBeside) {
+            val height = maxOf(words.height, action.height)
+            layout(constraints.maxWidth, height) {
+                words.placeRelative(0, (height - words.height) / 2)
+                action.placeRelative(constraints.maxWidth - action.width, (height - action.height) / 2)
+            }
+        } else {
+            val under = words.height + GatunoSpacing.sm.roundToPx()
+            layout(constraints.maxWidth, under + action.height) {
+                words.placeRelative(0, 0)
+                action.placeRelative(0, under)
+            }
         }
     }
-}
 
 @Composable
 private fun HeadTexts(

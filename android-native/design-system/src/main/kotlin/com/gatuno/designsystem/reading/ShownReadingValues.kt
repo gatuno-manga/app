@@ -1,4 +1,4 @@
-package com.gatuno.features.settings
+package com.gatuno.designsystem.reading
 
 import com.gatuno.core.ffi.DyslexiaPreset
 import com.gatuno.core.ffi.Italics
@@ -19,9 +19,10 @@ import com.gatuno.designsystem.components.molecules.reading.ReadingValues
 import com.gatuno.designsystem.components.molecules.reading.StepPlace
 import com.gatuno.designsystem.components.molecules.reading.SteppedValue
 
-// Between the reader values of the core and those of the reading controls, which know no type of it.
+// From the reader values of the core to those of the reading controls, which know no type of it: for the
+// reading page of the settings (#576) and the sheets of the reader (#484).
 
-internal fun ReaderValues.shown(): ReadingValues =
+fun ReaderValues.shown(): ReadingValues =
     ReadingValues(
         theme = theme.shown(),
         font = fontFamily.shown(),
@@ -50,7 +51,7 @@ private fun StepLimit.shown(): StepPlace =
         StepLimit.AT_UPPER -> StepPlace.AtUpper
     }
 
-internal fun ReaderTheme.shown(): ReadingTheme =
+fun ReaderTheme.shown(): ReadingTheme =
     when (this) {
         ReaderTheme.STANDARD -> ReadingTheme.Standard
         ReaderTheme.SEPIA -> ReadingTheme.Sepia
@@ -58,7 +59,7 @@ internal fun ReaderTheme.shown(): ReadingTheme =
         ReaderTheme.HIGH_CONTRAST -> ReadingTheme.HighContrast
     }
 
-internal fun ReaderFontFamily.shown(): ReadingFont =
+fun ReaderFontFamily.shown(): ReadingFont =
     when (this) {
         ReaderFontFamily.SERIF -> ReadingFont.Serif
         ReaderFontFamily.SANS -> ReadingFont.Sans
@@ -67,7 +68,7 @@ internal fun ReaderFontFamily.shown(): ReadingFont =
         ReaderFontFamily.OPEN_DYSLEXIC -> ReadingFont.OpenDyslexic
     }
 
-internal fun ReaderTextAlignment.shown(): ReadingAlignment =
+fun ReaderTextAlignment.shown(): ReadingAlignment =
     when (this) {
         ReaderTextAlignment.LEFT -> ReadingAlignment.Left
         ReaderTextAlignment.CENTER -> ReadingAlignment.Center

@@ -3,8 +3,9 @@
     <string name="downloads_error_sign_in">Entre de novo para baixar.</string>
     <string name="downloads_error_storage_full">Não há espaço livre suficiente neste aparelho.</string>
     <string name="downloads_error_not_found">O capítulo não está no servidor.</string>
+    <string name="downloads_error_no_access">Você não tem acesso a este capítulo.</string>
     <string name="downloads_error_timed_out">O servidor demorou demais para responder.</string>
     <string name="downloads_error_server">O servidor teve um erro.</string>
     <string name="downloads_error_unknown">Algo deu errado.</string>
-    <string name="downloads_action_failed">Não foi possível atualizar os downloads. Tente de novo.</string>
+    <string name="downloads_action_failed">Não foi possível atualizar os downloads. Tente novamente.</string>
 </resources>

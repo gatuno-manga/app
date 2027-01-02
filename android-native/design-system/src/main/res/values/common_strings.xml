@@ -15,6 +15,7 @@
     <string name="common_guest">Guest</string>
     <string name="common_delete">Delete</string>
     <string name="common_cancel">Cancel</string>
+    <string name="common_close">Close</string>
     <string name="reading_theme_title">Reading theme</string>
     <string name="mfa_code_label">Authentication code</string>
     <string name="common_loading">Loading</string>
