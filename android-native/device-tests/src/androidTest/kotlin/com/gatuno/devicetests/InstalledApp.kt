@@ -181,6 +181,17 @@ internal class InstalledApp(
     fun clickId(id: String): Boolean =
         find { it.viewIdResourceName == id }?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
 
+    /**
+     * Every window on screen, the front one first, for the message of a failure: a dialog of the
+     * system over the app ("isn't responding") is named by its title (#1017).
+     */
+    fun windowsOnScreen(): String =
+        automation.windows
+            .joinToString { window ->
+                val owner = window.root?.packageName ?: "no readable content"
+                "'${window.title}' ($owner${if (window.isActive) ", active" else ""})"
+            }.ifEmpty { "none" }
+
     /** The package of the window that has the focus. */
     fun packageInFront(): String? = automation.rootInActiveWindow?.packageName?.toString()
 

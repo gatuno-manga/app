@@ -28,6 +28,17 @@ internal class SystemPromptDriver(
                 .isNotEmpty()
         }
 
+    /**
+     * Every window on screen, the front one first, for the message of a failure: a dialog of the
+     * system over the app ("isn't responding") is named by its title (#677, #1017).
+     */
+    fun windowsOnScreen(): String =
+        automation.windows
+            .joinToString { window ->
+                val owner = window.root?.packageName ?: "no readable content"
+                "'${window.title}' ($owner${if (window.isActive) ", active" else ""})"
+            }.ifEmpty { "none" }
+
     /** One Back: the first can close the keyboard of the sheet and leave the sheet open. */
     fun back() {
         automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
@@ -49,7 +60,9 @@ internal class SystemPromptDriver(
      */
     fun tap(label: String) {
         val looks = generateSequence { Thread.sleep(LOOK_MS) }.take(LOOKS)
-        check(looks.any { buttonThatReads(label)?.performAction(ACTION_CLICK) == true }) { "no button reads '$label'" }
+        check(looks.any { buttonThatReads(label)?.performAction(ACTION_CLICK) == true }) {
+            "no button reads '$label'. Windows on screen, front first: ${windowsOnScreen()}"
+        }
     }
 
     private fun buttonThatReads(label: String): AccessibilityNodeInfo? =
