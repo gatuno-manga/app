@@ -508,6 +508,8 @@ fn a_text_chapter_moves_to_the_place_of_the_page() {
         moved_to(&screen, 2).await;
         let there = place(&screen);
         assert!(there > Place::TOP, "{there:?}");
+        // The object has said it saw the position: a move is no longer held.
+        a_moment().await;
         // The screen reports where it was put, which is no move; a scroll after it is one.
         screen.text_visible(there, there);
         let higher = Place {
