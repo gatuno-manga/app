@@ -21,27 +21,39 @@ use gatuno_http::{Config, Http};
 use gatuno_session::{Session, TestAuth};
 use gatuno_testkit::wiremock::matchers::{method, path, query_param};
 use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
-use gatuno_testkit::{FakeSecretStore, HttpMock, block_on};
+use gatuno_testkit::{FakeSecretStore, HttpMock, block_on, recorded_first, recorded_with};
 use serde_json::{Value, json};
 
 use common::{AKIRA, Pins, book, chapter, store};
 
 fn book_body() -> Value {
-    json!({"id": AKIRA, "title": "Akira", "description": null, "cover": null,
+    recorded_with(
+        "book",
+        &json!({"id": AKIRA, "title": "Akira", "description": null, "cover": null,
         "coverMetadata": null, "type": "manga", "publication": 1988, "totalChapters": 3,
         "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
-        "authors": [], "tags": [], "sensitiveContent": []})
+        "authors": [], "tags": [], "sensitiveContent": []}),
+    )
+    .expect("recorded")
 }
 
 fn item(number: u32) -> Value {
-    json!({"id": chapter(number).as_str(), "title": format!("Chapter {number}"),
+    recorded_first(
+        "chapters",
+        &json!({"id": chapter(number).as_str(), "title": format!("Chapter {number}"),
            "index": number, "languageCode": "pt-BR", "contentType": "image",
-           "scrapingStatus": "ready"})
+           "scrapingStatus": "ready"}),
+    )
+    .expect("recorded")
 }
 
 fn list(data: &[Value], next: Option<&str>) -> Value {
-    json!({"data": data, "nextCursor": next, "hasNextPage": next.is_some(),
-           "availableLanguages": ["pt-BR"]})
+    recorded_with(
+        "chapters",
+        &json!({"data": data, "nextCursor": next, "hasNextPage": next.is_some(),
+           "availableLanguages": ["pt-BR"]}),
+    )
+    .expect("recorded")
 }
 
 async fn serve(api: &HttpMock) {

@@ -13,8 +13,8 @@ use gatuno_store::Migration;
 /// Version 2 (#941) is for the databases of builds that saved page 0 of a text chapter, and a
 /// page of a document chapter, when it was opened. Those rows have no total, and their page says
 /// nothing of where the reader was: sent, it would replace the position saved on the website.
-/// They stay, so the chapter still counts as completed here, and wait for no push any more; the
-/// stamp stays empty, so any row of the server is newer. The next save makes such a row unsynced
+/// They stay, as the last thing read, but wait for no push any more and are not completed: a
+/// text chapter was when it was opened. The stamp stays empty, so any row of the server is newer. The next save makes such a row unsynced
 /// again, with a real page.
 pub const MIGRATIONS: &[Migration] = &[
     Migration {
@@ -46,7 +46,7 @@ pub const MIGRATIONS: &[Migration] = &[
     },
     Migration {
         version: 2,
-        sql: "UPDATE progress_entries SET sync_state = 'synced' \
+        sql: "UPDATE progress_entries SET sync_state = 'synced', completion = 'reading' \
               WHERE total_pages IS NULL AND server_stamp IS NULL;",
     },
 ];

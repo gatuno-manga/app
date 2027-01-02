@@ -30,5 +30,5 @@ pub use crate::domain::progress::{
     Opened, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure,
 };
 pub use crate::domain::session::{
-    ContentType, Loaded, NotReady, PageError, PageInfo, Source, State,
+    ContentType, Loaded, NotReady, PageError, PageInfo, Source, StartAt, State,
 };

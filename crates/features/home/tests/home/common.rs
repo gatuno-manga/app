@@ -23,7 +23,7 @@ use gatuno_session::{Credentials, Session, TestAuth, Token};
 use gatuno_store::{Database, Migrations};
 use gatuno_testkit::wiremock::matchers::{method, path, query_param};
 use gatuno_testkit::wiremock::{Mock, Request, Respond, ResponseTemplate};
-use gatuno_testkit::{FakeSecretStore, HttpMock, block_on, in_memory_store};
+use gatuno_testkit::{FakeSecretStore, HttpMock, block_on, in_memory_store, recorded_with};
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
 
@@ -45,16 +45,20 @@ pub fn run<F: Future>(scenario: F) -> F::Output {
 /// A book as `GET /books` sends it: safe, or with the sensitive-content `classes` named.
 pub fn book_json(number: u32, classes: &[&str]) -> Value {
     let class = |name: &&str| json!({"id": format!("sc-{name}"), "name": name, "weight": 2});
-    json!({
-        "id": book(number).as_str(), "title": format!("Book {number}"),
-        "description": format!("About book {number}"),
-        "cover": format!("https://cdn.example/{number}.webp"),
-        "coverMetadata": {"width": 300, "height": 450, "sizeBytes": 1234},
-        "type": "manga", "publication": 1988, "totalChapters": 12,
-        "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
-        "authors": [], "tags": [],
-        "sensitiveContent": classes.iter().map(class).collect::<Vec<_>>(),
-    })
+    recorded_with(
+        "book",
+        &json!({
+            "id": book(number).as_str(), "title": format!("Book {number}"),
+            "description": format!("About book {number}"),
+            "cover": format!("https://cdn.example/{number}.webp"),
+            "coverMetadata": {"width": 300, "height": 450, "sizeBytes": 1234},
+            "type": "manga", "publication": 1988, "totalChapters": 12,
+            "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
+            "authors": [], "tags": [],
+            "sensitiveContent": classes.iter().map(class).collect::<Vec<_>>(),
+        }),
+    )
+    .expect("recorded")
 }
 
 /// The safe books `first..=last`.
@@ -66,7 +70,11 @@ pub fn safe(first: u32, last: u32) -> Vec<Value> {
 
 fn page_json(data: &[Value]) -> Value {
     let total = u32::try_from(data.len()).expect("count");
-    json!({"data": data, "metadata": {"total": total, "page": 1, "lastPage": 1}})
+    recorded_with(
+        "books",
+        &json!({"data": data, "metadata": {"total": total, "page": 1, "lastPage": 1}}),
+    )
+    .expect("recorded")
 }
 
 /// A server that answers the health probe.

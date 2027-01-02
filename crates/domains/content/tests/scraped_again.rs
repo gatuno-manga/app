@@ -22,7 +22,7 @@ use gatuno_content::{
 use gatuno_core::{ChapterId, ErrorCode};
 use gatuno_store::Database;
 use gatuno_testkit::wiremock::ResponseTemplate;
-use gatuno_testkit::{HttpMock, block_on};
+use gatuno_testkit::{HttpMock, block_on, recorded_first, recorded_with};
 use serde_json::{Value, json};
 
 use common::{AKIRA, book_id, closed_port, get, serve, server, started, store, taken};
@@ -120,10 +120,18 @@ impl Device {
     /// The row of the chapter in the list, when the server says `status`.
     async fn lists(&self, kind: &str, status: Option<&str>) -> Chapter {
         self.api.reset().await.expect("reset");
-        let item = json!({"id": ONE, "title": "One", "index": 1, "languageCode": "pt-BR",
-                          "contentType": kind, "scrapingStatus": status});
-        let page = json!({"data": [item], "nextCursor": null, "hasNextPage": false,
-                          "availableLanguages": ["pt-BR"]});
+        let item = recorded_first(
+            "chapters",
+            &json!({"id": ONE, "title": "One", "index": 1, "languageCode": "pt-BR",
+                          "contentType": kind, "scrapingStatus": status}),
+        )
+        .expect("recorded");
+        let page = recorded_with(
+            "chapters",
+            &json!({"data": [item], "nextCursor": null, "hasNextPage": false,
+                          "availableLanguages": ["pt-BR"]}),
+        )
+        .expect("recorded");
         let route = format!("/books/{AKIRA}/chapters");
         serve(&self.api, get(&route), taken(&page)).await;
         row_of(&self.content).await

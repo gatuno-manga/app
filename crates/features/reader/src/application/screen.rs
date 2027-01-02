@@ -8,15 +8,16 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gatuno_core::ChapterId;
+use gatuno_progress::ChapterProgress;
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 use crate::application::live::{Live, Refresh, Update, keep};
-use crate::application::reporting::{Flusher, Reporter};
+use crate::application::reporting::{Finished, Finishing, Flusher, Reporter};
 use crate::application::session::{Ports, Session, Unopened};
 use crate::domain::{
-    DocumentError, ImageSource, Loaded, Offline, PageError, Reach, Source, State, Watcher,
+    DocumentError, ImageSource, Loaded, Offline, PageError, Reach, Source, StartAt, State, Watcher,
 };
 
 /// What a screen is built from: the chapter and the page of the destination.
@@ -25,7 +26,8 @@ pub struct Start {
     /// The chapter.
     pub chapter: ChapterId,
     /// The page it opens at. `None` when the destination gave none: the page kept in `progress`
-    /// for the chapter then, or 0 when there is none or the chapter is finished (`BOOK-C15`).
+    /// for the chapter then, or 0 when there is none or the chapter is finished (`BOOK-C15`),
+    /// which the number of pages of the chapter that was loaded says.
     pub page: Option<u32>,
 }
 
@@ -160,7 +162,7 @@ impl Screen {
     }
 
     /// The "change chapter" command (`READ-R3`): ends the session and loads `chapter` in this
-    /// object with fresh state, starting at page 0. After the close it does nothing.
+    /// object with fresh state, where it was left. After the close it does nothing.
     pub fn change_chapter(&self, chapter: ChapterId) {
         let shared = &self.shared;
         when_open(shared, |current| retarget(shared, current, chapter));
@@ -193,13 +195,16 @@ impl Screen {
 
     /// The "chapter finished" command (`READ-C29`), for the way to the next chapter: stores the
     /// last page, which completes the chapter, and then the read mark, and returns when both are
-    /// stored (or the store refused them, which is logged). So the screen leaves the chapter
-    /// after it. A chapter without pages gets the read mark alone. A page that becomes visible
+    /// stored, or with the typed answer that they are not. So the screen leaves the chapter
+    /// after it. A text chapter gets the read mark alone, and a document chapter, which this
+    /// version cannot show, gets nothing. A page that becomes visible
     /// before the return is not saved; once the reader moves on in this chapter again, it is.
     /// It does nothing while no chapter is open and after the close.
-    pub async fn mark_finished(&self) {
-        let flusher = finished(&self.shared);
-        waited(flusher).await;
+    pub async fn mark_finished(&self) -> Finished {
+        match finishing(&self.shared) {
+            Some(each) => each.wait().await,
+            None => Finished::Nothing,
+        }
     }
 
     /// The page the reader is on: the one the object opened at (the kept page when the
@@ -213,7 +218,7 @@ impl Screen {
     }
 
     /// Returns when every report made before the call is stored, or the session stopped
-    /// reporting. The screen never needs it; a caller that wants to know what is kept does.
+    /// reporting. A save that failed before is tried once more. The screen never needs it; a caller that wants to know what is kept does.
     pub async fn flush(&self) {
         let flusher = locked(&self.shared.current)
             .reporter
@@ -335,12 +340,12 @@ fn visible(current: &Current, page: u32) {
 }
 
 /// Starts the end of the open chapter, in one step with the handle that waits for it.
-fn finished(shared: &Shared) -> Option<Flusher> {
+fn finishing(shared: &Shared) -> Option<Finishing> {
     let current = locked(&shared.current);
     let reporter = current.reporter.as_ref();
-    let flusher = reporter.map(Reporter::finish);
+    let finishing = reporter.map(Reporter::finish);
     drop(current);
-    flusher
+    finishing
 }
 
 async fn waited(flusher: Option<Flusher>) {
@@ -364,7 +369,7 @@ fn begin(shared: &Arc<Shared>) {
 fn retarget(shared: &Arc<Shared>, current: &mut Current, chapter: ChapterId) {
     current.start = Start {
         chapter,
-        page: Some(0),
+        page: None,
     };
     restart(shared, current, Trigger::Open);
 }
@@ -408,8 +413,8 @@ fn start_load(shared: &Arc<Shared>, current: &mut Current, trigger: Trigger) {
 /// with the load it belongs to: a Retry, a chapter change and the close abort it.
 async fn load(shared: Arc<Shared>, (generation, trigger): (u64, Trigger), start: Start) {
     let reach = shared.ports.server.watch();
-    let page = opening_page(&shared.ports, &start).await;
-    let found = Session::open(shared.ports.clone(), &start.chapter, page).await;
+    let opening = opening_of(&shared.ports, &start).await;
+    let found = Session::open(shared.ports.clone(), &start.chapter, opening).await;
     let offline = matches!(found, Err(Unopened::Offline));
     let outcome = Outcome {
         generation,
@@ -467,19 +472,19 @@ struct Outcome {
     found: Result<Session, Unopened>,
 }
 
-/// The page a load opens at: the one given, else the one `progress` kept, read off the async
-/// threads.
-async fn opening_page(ports: &Ports, start: &Start) -> u32 {
+/// Where a load opens the chapter: at the page given, else where `progress` has it, read off
+/// the async threads.
+async fn opening_of(ports: &Ports, start: &Start) -> StartAt {
     match start.page {
-        Some(page) => page,
-        None => kept(ports, &start.chapter).await,
+        Some(page) => StartAt::Given(page),
+        None => StartAt::Kept(kept(ports, &start.chapter).await),
     }
 }
 
-async fn kept(ports: &Ports, chapter: &ChapterId) -> u32 {
+async fn kept(ports: &Ports, chapter: &ChapterId) -> Option<ChapterProgress> {
     let (log, chapter) = (Arc::clone(&ports.progress), chapter.clone());
-    let found = tokio::task::spawn_blocking(move || log.resume_page(&chapter)).await;
-    found.ok().flatten().unwrap_or(0)
+    let found = tokio::task::spawn_blocking(move || log.kept(&chapter)).await;
+    found.ok().flatten()
 }
 
 /// Publishes what a load found, unless the load was replaced or the object closed.

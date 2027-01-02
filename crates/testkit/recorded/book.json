@@ -1,0 +1,80 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "GET /books/0199aaaa-0000-7000-8000-000000000001",
+  "as": "guest",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "id": "0199aaaa-0000-7000-8000-000000000001",
+    "title": "The open book",
+    "searchTerms": null,
+    "type": "manga",
+    "originalUrl": null,
+    "publication": 2001,
+    "scrapingStatus": "ready",
+    "publicationStatus": "ONGOING",
+    "autoUpdate": false,
+    "lastChapterAddedAt": null,
+    "nextScrapeAt": null,
+    "completedCheckCount": 0,
+    "originalLanguageCode": "ja",
+    "availableChapterLanguages": null,
+    "allowedScrapingLanguages": null,
+    "chaptersPerLanguage": null,
+    "totalChapters": 5,
+    "availableFormats": null,
+    "createdAt": "2026-01-02T03:04:05.678Z",
+    "updatedAt": "2026-01-02T03:04:05.678Z",
+    "deletedAt": null,
+    "tags": [
+      {
+        "id": "0199bbbb-0000-7000-8000-000000000001",
+        "name": "Action",
+        "altNames": [
+          {
+            "name": "Ação",
+            "languageCode": "pt-BR"
+          }
+        ],
+        "aliases": null,
+        "description": "Fights"
+      }
+    ],
+    "authors": [
+      {
+        "id": "0199cccc-0000-7000-8000-000000000001",
+        "name": "Ann Author",
+        "createdAt": "2026-01-02T03:04:05.678Z",
+        "updatedAt": "2026-01-02T03:04:05.678Z",
+        "localizedBiographies": []
+      }
+    ],
+    "sensitiveContent": [],
+    "localizedDescriptions": [
+      {
+        "id": "0199dddd-0000-7000-8000-000000000001",
+        "description": "A book for the test.",
+        "languageCode": "pt-BR",
+        "rank": 0,
+        "bookId": "0199aaaa-0000-7000-8000-000000000001"
+      }
+    ],
+    "alternativeTitles": [],
+    "description": "A book for the test.",
+    "cover": "http://storage.example/books/ab/cover.webp",
+    "coverMetadata": {
+      "pHash": "a1b2c3d4e5f60718",
+      "width": 900,
+      "height": 1200,
+      "entropy": 1.25,
+      "blurHash": "LEHV6nWB2yk8pyo0adR*.7kCMdnj",
+      "mimeType": "image/webp",
+      "sizeBytes": 2024,
+      "formatOrigin": "webp",
+      "dominantColor": "#336699"
+    }
+  }
+}

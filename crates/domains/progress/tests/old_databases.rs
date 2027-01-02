@@ -69,9 +69,9 @@ fn a_page_that_says_nothing_is_kept_and_not_sent_and_an_image_page_still_is() {
     let text = row(&store, 1);
     assert_eq!(
         (text.sync, text.completion),
-        (SyncState::Synced, Completion::Completed)
+        (SyncState::Synced, Completion::Reading),
+        "it was completed by opening it"
     );
-    assert!(text.is_finished(), "the next chapter is still offered");
     let waiting = store.unsynced_progress(&user(ADA)).unwrap();
     assert_eq!(waiting, [row(&store, 3)], "the image chapter alone is sent");
 }
@@ -84,4 +84,22 @@ fn a_real_page_of_such_a_chapter_is_sent_again() {
     store.save(&scope, &common::image((1, 20, 4))).unwrap();
     let waiting = store.unsynced_progress(&user(ADA)).unwrap();
     assert!(waiting.contains(&row(&store, 1)));
+}
+
+#[test]
+fn a_row_the_server_has_stamped_is_left_alone() {
+    let directory = tempfile::tempdir().unwrap();
+    {
+        let old = database(directory.path(), BEFORE);
+        insert(&old, 1, (4, None, "completed"));
+        let sql = "UPDATE progress_entries SET server_stamp = 'stamp'";
+        old.connection().execute(sql, []).unwrap();
+    }
+    let scopes = Arc::new(Fixed(scope_at(0, &user(ADA))));
+    let store = StoredProgress::new(Arc::new(database(directory.path(), MIGRATIONS)), scopes);
+    let kept = row(&store, 1);
+    assert_eq!(
+        (kept.sync, kept.completion),
+        (SyncState::Unsynced, Completion::Completed)
+    );
 }

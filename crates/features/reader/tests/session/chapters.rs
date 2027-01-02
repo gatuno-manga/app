@@ -7,12 +7,14 @@ use gatuno_core::ErrorCode;
 use gatuno_reader::domain::{
     ContentType, NotReady, Offline, PageError, PageInfo, Source, State as Shown,
 };
+use gatuno_testkit::recorded_with;
 use gatuno_testkit::wiremock::ResponseTemplate;
 use serde_json::json;
 
 use super::common::{
-    AKIRA, ask, chapter, mount, mount_images, mount_images_held, only_client_tasks_and,
-    page_requests, request_arrived, rig, run, serve, serve_once, settled,
+    AKIRA, ask, chapter, document_chapter, mount, mount_images, mount_images_held,
+    only_client_tasks_and, page_requests, request_arrived, rig, run, serve, serve_once, settled,
+    text_chapter,
 };
 
 fn loaded(state: &Shown) -> &gatuno_reader::domain::Loaded {
@@ -79,13 +81,8 @@ fn the_page_the_object_was_built_with_is_where_the_chapter_starts() {
 fn a_text_and_a_document_chapter_report_their_content_type() {
     run(async {
         let rig = rig().await;
-        let text = json!({"id": chapter(2).as_str(), "bookId": AKIRA, "title": "T",
-            "index": 2, "languageCode": "pt-BR", "contentType": "text", "content": "# Hi",
-            "contentFormat": "markdown", "scrapingStatus": "ready"});
-        let document = json!({"id": chapter(3).as_str(), "bookId": AKIRA, "title": "D",
-            "index": 3, "languageCode": "pt-BR", "contentType": "document",
-            "documentPath": "https://cdn.example/v.epub", "documentFormat": "epub",
-            "scrapingStatus": "ready"});
+        let text = text_chapter(2, "markdown", "# Hi");
+        let document = document_chapter(3, "epub", "v.epub");
         mount(&rig, 2, &text).await;
         mount(&rig, 3, &document).await;
         let first = rig.reader.open(chapter(2), None);
@@ -101,9 +98,13 @@ fn a_text_and_a_document_chapter_report_their_content_type() {
 }
 
 fn unfinished(number: u32, status: &str) -> serde_json::Value {
-    json!({"id": chapter(number).as_str(), "bookId": AKIRA, "title": null,
-        "index": number, "languageCode": "pt-BR", "contentType": "image",
-        "scrapingStatus": status})
+    recorded_with(
+        "chapter-processing",
+        &json!({"id": chapter(number).as_str(), "bookId": AKIRA, "title": null,
+        "index": format!("{number}.00000"), "languageCode": "pt-BR", "contentType": "image",
+        "scrapingStatus": status}),
+    )
+    .expect("recorded")
 }
 
 #[test]
@@ -171,9 +172,13 @@ fn offline_with_nothing_cached_the_chapter_does_not_open() {
 fn offline_a_cached_text_chapter_still_opens() {
     run(async {
         let rig = rig().await;
-        let text = json!({"id": chapter(2).as_str(), "bookId": AKIRA, "title": "T",
-            "index": 2, "languageCode": "pt-BR", "contentType": "text", "content": "# Hi",
-            "contentFormat": "markdown", "scrapingStatus": "ready"});
+        let text = recorded_with(
+            "chapter-text",
+            &json!({"id": chapter(2).as_str(), "bookId": AKIRA, "title": "T",
+            "index": "2.00000", "languageCode": "pt-BR", "contentType": "text", "content": "# Hi",
+            "contentFormat": "markdown", "scrapingStatus": "ready"}),
+        )
+        .expect("recorded");
         mount(&rig, 2, &text).await;
         settled(&rig.reader.open(chapter(2), None)).await;
         let rig = rig.offline();
@@ -184,7 +189,7 @@ fn offline_a_cached_text_chapter_still_opens() {
 }
 
 #[test]
-fn the_change_chapter_command_loads_another_chapter_in_the_same_object_from_page_0() {
+fn the_change_chapter_command_loads_another_chapter_in_the_same_object() {
     run(async {
         let rig = rig().await;
         mount_images(&rig, 1, 3).await;

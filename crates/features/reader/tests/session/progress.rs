@@ -11,10 +11,12 @@ use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
 use gatuno_content::ChapterKind;
-use gatuno_core::{BookId, UserId};
+use gatuno_core::{BookId, ServerAddress, UserId};
 use gatuno_progress::{ChapterProgress, Completion, Save, SyncState, Target, UserKey};
-use gatuno_reader::application::Screen;
+use gatuno_reader::application::{Finished, Screen};
 use gatuno_reader::domain::State as Shown;
+use gatuno_session::{Credentials, Token};
+use gatuno_testkit::recorded_with;
 use gatuno_testkit::wiremock::matchers::{method, path};
 use gatuno_testkit::wiremock::{Mock, Request, ResponseTemplate};
 use serde_json::json;
@@ -51,16 +53,20 @@ fn mark(rig: &Rig, user: &UserKey, number: u32) -> Option<u64> {
 }
 
 fn text(number: u32) -> serde_json::Value {
-    json!({"id": chapter(number).as_str(), "bookId": AKIRA, "title": "T",
-        "index": number, "languageCode": "pt-BR", "contentType": "text", "content": "# Hi",
-        "contentFormat": "markdown", "scrapingStatus": "ready"})
+    recorded_with("chapter-text", &json!({"id": chapter(number).as_str(), "bookId": AKIRA, "title": "T",
+        "index": format!("{number}.00000"), "languageCode": "pt-BR", "contentType": "text", "content": "# Hi",
+        "contentFormat": "markdown", "scrapingStatus": "ready"})).expect("recorded")
 }
 
 fn document(number: u32) -> serde_json::Value {
-    json!({"id": chapter(number).as_str(), "bookId": AKIRA, "title": "D",
-        "index": number, "languageCode": "pt-BR", "contentType": "document",
+    recorded_with(
+        "chapter-pdf",
+        &json!({"id": chapter(number).as_str(), "bookId": AKIRA, "title": "D",
+        "index": format!("{number}.00000"), "languageCode": "pt-BR", "contentType": "document",
         "documentPath": "https://cdn.example/v.epub", "documentFormat": "epub",
-        "scrapingStatus": "ready"})
+        "scrapingStatus": "ready"}),
+    )
+    .expect("recorded")
 }
 
 #[test]
@@ -145,9 +151,11 @@ fn a_text_and_a_document_chapter_replace_no_stored_page() {
         keep(&rig, 2, (4, Some(9)));
         keep(&rig, 3, (4, Some(9)));
         let before = (row(&rig, 2), row(&rig, 3));
-        leafed(&rig, 2).await.mark_finished().await;
-        leafed(&rig, 3).await.mark_finished().await;
+        let text = leafed(&rig, 2).await.mark_finished().await;
+        let document = leafed(&rig, 3).await.mark_finished().await;
+        assert_eq!((text, document), (Finished::Stored, Finished::Nothing));
         assert_eq!((row(&rig, 2), row(&rig, 3)), before);
+        assert_eq!(mark(&rig, &guest(), 3), None, "nobody has seen it");
     });
 }
 
@@ -270,7 +278,7 @@ fn the_finished_command_has_stored_the_end_of_the_chapter_when_it_returns() {
         let screen = rig.reader.open(chapter(1), None);
         settled(&screen).await;
         screen.page_visible(3);
-        screen.mark_finished().await;
+        assert_eq!(screen.mark_finished().await, Finished::Stored);
         assert_eq!(saved(&rig, &ada(), 1), Some((9, Completion::Completed)));
         assert_eq!(mark(&rig, &ada(), 1), Some(1));
         screen.page_visible(3);
@@ -298,7 +306,7 @@ fn the_finished_command_gives_a_text_chapter_the_read_mark_alone() {
         mount(&rig, 2, &text(2)).await;
         let screen = rig.reader.open(chapter(2), None);
         settled(&screen).await;
-        screen.mark_finished().await;
+        assert_eq!(screen.mark_finished().await, Finished::Stored);
         assert_eq!(row(&rig, 2), None);
         assert_eq!(mark(&rig, &guest(), 2), Some(1));
     });
@@ -310,13 +318,13 @@ fn the_finished_command_does_nothing_with_no_open_chapter() {
         let rig = rig().await;
         let answer = held_chapter(&rig).await;
         let screen = rig.reader.open(chapter(1), None);
-        screen.mark_finished().await;
+        assert_eq!(screen.mark_finished().await, Finished::Nothing);
         answer.send(()).expect("the server waits");
         settled(&screen).await;
         screen.flush().await;
         assert_eq!(saved(&rig, &guest(), 1), Some((0, Completion::Reading)));
         screen.close();
-        screen.mark_finished().await;
+        assert_eq!(screen.mark_finished().await, Finished::Nothing);
         assert_eq!(saved(&rig, &guest(), 1), Some((0, Completion::Reading)));
         assert_eq!(mark(&rig, &guest(), 1), None);
     });
@@ -362,7 +370,7 @@ fn the_read_mark_is_asked_for_once_per_opened_chapter_and_a_change_of_chapter_re
         settled(&screen).await;
         screen.flush().await;
         assert_eq!(mark(&rig, &ada(), 1), Some(1), "the open stores nothing");
-        screen.page_visible(3);
+        screen.page_visible(4);
         screen.flush().await;
         assert_eq!(
             mark(&rig, &ada(), 1),
@@ -440,6 +448,9 @@ fn an_object_built_with_a_page_starts_at_it() {
         assert_eq!(screen.current_page(), 3);
         screen.flush().await;
         assert_eq!(saved(&rig, &guest(), 1), Some((3, Completion::Reading)));
+        screen.page_visible(1);
+        assert_eq!(screen.current_page(), 3, "page 1 is on the way to it");
+        screen.page_visible(3);
         screen.page_visible(1);
         assert_eq!(screen.current_page(), 1);
     });
@@ -626,5 +637,120 @@ fn a_second_change_of_scope_stops_the_reports() {
         screen.page_visible(6);
         screen.flush().await;
         assert_eq!(saved(&rig, &guest(), 1), Some((3, Completion::Reading)));
+    });
+}
+
+/// Signs `user` in, as after a sign-in. The token is not signed: its payload names the user.
+fn sign_in(rig: &Rig) -> UserKey {
+    let payload = concat!(
+        "eyJzdWIiOiJiYmJiYmJiYi0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDIi",
+        "LCJyb2xlcyI6W10sImV4cCI6NDAwMDAwMDAwMH0"
+    );
+    let access = Token::new(format!("eyJhbGciOiJub25lIn0.{payload}.sig"));
+    let server = ServerAddress::new(&rig.api.uri()).expect("address");
+    let held = Credentials::new(server.origin().clone(), access, Token::new("refresh"));
+    rig.session.store_sign_in(held).expect("stored");
+    UserKey::User(UserId::new("bbbbbbbb-0000-4000-8000-000000000002").expect("id"))
+}
+
+#[test]
+fn a_guest_who_signs_in_while_reading_does_not_replace_the_row_of_the_account() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 10).await;
+        let bob = sign_in(&rig);
+        keep(&rig, 1, (8, Some(10)));
+        let own = rig.progress.progress(&bob, &chapter(1)).expect("store");
+        drop(rig.session.detach());
+        let screen = rig.reader.open(chapter(1), None);
+        settled(&screen).await;
+        screen.page_visible(2);
+        screen.flush().await;
+        sign_in(&rig);
+        screen.page_visible(3);
+        screen.page_visible(4);
+        screen.flush().await;
+        assert_eq!(
+            rig.progress.progress(&bob, &chapter(1)).expect("store"),
+            own
+        );
+        assert_eq!(saved(&rig, &guest(), 1), Some((2, Completion::Reading)));
+        assert_eq!(screen.mark_finished().await, Finished::Nothing);
+        assert_eq!(mark(&rig, &bob, 1), None);
+    });
+}
+
+#[test]
+fn a_guest_who_signs_in_while_reading_goes_on_in_an_account_with_no_row() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 10).await;
+        let screen = rig.reader.open(chapter(1), None);
+        settled(&screen).await;
+        screen.page_visible(2);
+        screen.flush().await;
+        let bob = sign_in(&rig);
+        screen.page_visible(5);
+        screen.flush().await;
+        screen.page_visible(3);
+        screen.flush().await;
+        assert_eq!(saved(&rig, &bob, 1), Some((3, Completion::Reading)));
+    });
+}
+
+#[test]
+fn a_chapter_that_grew_goes_on_at_the_kept_page_and_one_read_to_its_last_page_opens_at_the_top() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 14).await;
+        keep(&rig, 1, (9, Some(10)));
+        let grown = rig.reader.open(chapter(1), None);
+        assert_eq!(starts_at(&grown).await, Some(9));
+        mount_images(&rig, 2, 10).await;
+        // The website stores most of its pages with no total, which the api keeps as 0.
+        keep(&rig, 2, (9, Some(0)));
+        let finished = rig.reader.open(chapter(2), None);
+        assert_eq!(starts_at(&finished).await, Some(0));
+    });
+}
+
+#[test]
+fn a_change_of_chapter_opens_the_other_one_where_it_was_left() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 10).await;
+        mount_images(&rig, 2, 10).await;
+        keep(&rig, 2, (6, Some(10)));
+        let before = row(&rig, 2);
+        let screen = rig.reader.open(chapter(1), None);
+        settled(&screen).await;
+        screen.change_chapter(chapter(2));
+        assert_eq!(starts_at(&screen).await, Some(6));
+        screen.page_visible(6);
+        screen.flush().await;
+        assert_eq!(row(&rig, 2), before);
+    });
+}
+
+#[test]
+fn a_chapter_of_one_page_with_an_unfinished_row_is_completed_by_showing_it() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 1).await;
+        keep(&rig, 1, (0, None));
+        let screen = rig.reader.open(chapter(1), None);
+        settled(&screen).await;
+        screen.flush().await;
+        assert_eq!(saved(&rig, &guest(), 1), Some((0, Completion::Reading)));
+        screen.page_visible(0);
+        screen.flush().await;
+        assert_eq!(saved(&rig, &guest(), 1), Some((0, Completion::Completed)));
+        assert_eq!(mark(&rig, &guest(), 1), Some(1));
+        let before = row(&rig, 1);
+        let again = rig.reader.open(chapter(1), None);
+        settled(&again).await;
+        again.page_visible(0);
+        again.flush().await;
+        assert_eq!(row(&rig, 1), before, "a completed one stays as it is");
     });
 }

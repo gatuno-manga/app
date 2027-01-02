@@ -111,6 +111,24 @@ async fn completed_run() {
 }
 
 #[test]
+fn a_part_read_next_chapter_is_continued_at_its_page() {
+    run(part_read_next_run());
+}
+
+async fn part_read_next_run() {
+    let rig = rig().await;
+    save(&rig, 2, (6, 10));
+    save(&rig, 1, (9, 10));
+    let screen = rig.details.open(akira());
+    let details = loaded(&screen).await;
+    let expected = Primary::Continue {
+        chapter: chapter(2),
+        page: 6,
+    };
+    same(details.primary, expected);
+}
+
+#[test]
 fn a_completed_chapter_whose_next_is_unknown_offers_nothing_and_never_itself() {
     run(unknown_next_run());
 }

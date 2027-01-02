@@ -33,7 +33,7 @@ use gatuno_testkit::wiremock::matchers::{method, path, query_param};
 use gatuno_testkit::wiremock::{Mock, MockBuilder, ResponseTemplate};
 use gatuno_testkit::{
     FakeBiometricPrompt, FakeSecretStore, HttpMock, RefusedPort, SilentPort, block_on,
-    in_memory_store,
+    in_memory_store, recorded_first, recorded_with,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -291,10 +291,10 @@ fn item_read((number, read): (u32, &Option<bool>)) -> Value {
 pub async fn serve_manifest(api: &HttpMock, number: u32, next: Option<u32>) {
     let target = chapter(number);
     let following = next.map(|each| chapter(each).as_str().to_owned());
-    let body = json!({"id": target.as_str(), "bookId": AKIRA,
+    let body = recorded_with("chapter-text", &json!({"id": target.as_str(), "bookId": AKIRA,
         "title": format!("Chapter {number}"), "index": format!("{number}.00000"), "languageCode": "pt-BR",
         "contentType": "text", "content": "# Hi", "contentFormat": "markdown",
-        "scrapingStatus": "ready", "next": following});
+        "scrapingStatus": "ready", "next": following})).expect("recorded");
     serve(api, &format!("/chapters/{target}"), answer(&body)).await;
 }
 
@@ -393,16 +393,20 @@ fn settings() -> Arc<Settings> {
 }
 
 fn book_json() -> Value {
-    json!({
-        "id": AKIRA, "title": "Akira", "description": "About Akira",
-        "cover": "https://cdn.example/akira.webp",
-        "coverMetadata": {"width": 300, "height": 450, "sizeBytes": 1234},
-        "type": "manga", "publication": 1988, "totalChapters": 3,
-        "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
-        "authors": [{"id": "a1", "name": "Otomo", "biography": null}],
-        "tags": [{"id": "t1", "name": "Action", "description": null}],
-        "sensitiveContent": [],
-    })
+    recorded_with(
+        "book",
+        &json!({
+            "id": AKIRA, "title": "Akira", "description": "About Akira",
+            "cover": "https://cdn.example/akira.webp",
+            "coverMetadata": {"width": 300, "height": 450, "sizeBytes": 1234},
+            "type": "manga", "publication": 1988, "totalChapters": 3,
+            "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
+            "authors": [{"id": "a1", "name": "Otomo", "biography": null}],
+            "tags": [{"id": "t1", "name": "Action", "description": null}],
+            "sensitiveContent": [],
+        }),
+    )
+    .expect("recorded")
 }
 
 async fn mount(api: &HttpMock, mock: Mock) {
@@ -470,14 +474,22 @@ async fn serve_book(api: &HttpMock) {
 
 /// A chapter of the list, as `BookChapterCursorItemDto` has it.
 pub fn item(number: u32, status: &str) -> Value {
-    json!({"id": chapter(number).as_str(), "title": format!("Chapter {number}"),
+    recorded_first(
+        "chapters",
+        &json!({"id": chapter(number).as_str(), "title": format!("Chapter {number}"),
            "index": number, "languageCode": "pt-BR", "contentType": "image",
-           "scrapingStatus": status})
+           "scrapingStatus": status}),
+    )
+    .expect("recorded")
 }
 
 fn page_body(data: &[Value], next: Option<&str>) -> Value {
-    json!({"data": data, "nextCursor": next, "hasNextPage": next.is_some(),
-           "availableLanguages": ["pt-BR"]})
+    recorded_with(
+        "chapters",
+        &json!({"data": data, "nextCursor": next, "hasNextPage": next.is_some(),
+           "availableLanguages": ["pt-BR"]}),
+    )
+    .expect("recorded")
 }
 
 /// Serves the list of the book by cursor, ascending and descending.

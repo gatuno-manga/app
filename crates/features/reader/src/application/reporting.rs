@@ -9,11 +9,15 @@
 //! one is stored, with the furthest of them: a last page or an 80% that came and went counts,
 //! also when nothing is reported after it. A save that failed hands that on to the next one.
 //! Three pages are not a move: the one the reader is on already, so also the one
-//! the chapter was opened at; a page on the way to that one, before it was reached once; and a
-//! page past the end. A finished chapter is opened at page 0, so its last page stays until the
+//! the chapter was opened at; a page on the way to that one, before it was reached; and a page past
+//! the end. The page just before the opening one counts as reached, for a screen that stops there
+//! (as the website does), and is not saved itself. A finished chapter is opened at page 0, so its last page stays until the
 //! reader has gone on to another one (`BOOK-C15`). Only an image chapter has pages: a text
 //! chapter gets its own with #942 and a document chapter with #759, and until then neither
 //! stores one.
+//!
+//! Showing the page of a chapter that has only one is its end, so it is saved unless the row is
+//! completed: no move would ever say so.
 //!
 //! [`Reporter::finish`] is for the command that goes on to the next chapter (`READ-C29`): the
 //! last page, which completes the chapter, then the read mark. It replaces a page that waits,
@@ -23,9 +27,11 @@
 //! The read mark is asked for at most once per reporter, that is once per opened chapter
 //! (`READ-C25`); a change of chapter makes a new reporter and so resets the guard. Dropping the
 //! reporter does not stop a save that runs: the task saves what is pending before it ends, which
-//! is the final flush. A scope that `progress` cancelled (sign-out) stops the reports with
+//! is the final flush. A save that failed is tried once more then, and at each
+//! [`Reporter::flusher`], unless a later one took its place. A scope that `progress` cancelled (sign-out) stops the reports with
 //! nothing stored; a scope that changed (a guest signed in) gets one new writer under the new
-//! scope and the reports go on, and a second change stops them.
+//! scope. What the new user has of the chapter is not replaced: the report is stored when they have
+//! no row, and the reports go on; else they stop. A second change stops them.
 //!
 //! The functions that branch are free functions: the lints of the workspace allow two levels of
 //! nesting, and a method of an `impl` already is one.
@@ -39,7 +45,7 @@ use tokio::sync::oneshot;
 use tokio::task::JoinError;
 
 use crate::domain::{
-    Loaded, Opened, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure,
+    ContentType, Loaded, Opened, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure,
 };
 
 /// Whether the read mark was asked for in this session.
@@ -65,6 +71,8 @@ enum Job {
     Open(u32),
     /// The page the reader moved to.
     Move(u32),
+    /// The only page of a chapter, which was shown.
+    Show,
     /// The end of the chapter: its last page, when it has pages, and the read mark.
     Finish(Option<u32>),
 }
@@ -81,6 +89,8 @@ struct Task {
 enum Arrival {
     /// The screen still scrolls to it: a page before it was not read.
     Underway,
+    /// The page before it was reached: it is the next page then, and still not a move.
+    Near,
     Arrived,
 }
 
@@ -91,10 +101,32 @@ enum Ending {
     Waiting,
 }
 
+/// Whether what the store refused is tried once more when nothing else is left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Retry {
+    Not,
+    Wanted,
+}
+
+/// How the end of a chapter was taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Finished {
+    /// It is stored.
+    Stored,
+    /// The store failed: it is not stored, and another call may store it.
+    Failed,
+    /// There is nothing to store: no chapter is open, it is a document, or its user is gone and
+    /// the one there is now has a row of their own.
+    Nothing,
+}
+
 /// Whether the writer was already replaced after a change of scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WriterScope {
     First,
+    /// The writer is the new user's, and nothing is stored with it yet.
+    Arriving,
+    /// The row of the chapter is the one this session started for the new user.
     Replaced,
 }
 
@@ -116,11 +148,18 @@ struct Queue {
     furthest: Option<u32>,
     /// The page the reader is on, as far as saves go: it again is not a move.
     place: u32,
+    /// The page the chapter was opened at.
+    opened_at: u32,
     arrival: Arrival,
     ending: Ending,
+    /// What the store refused last, until something else is to be stored.
+    missed: Option<Job>,
+    retry: Retry,
     saving: Saving,
     /// Answered when everything pending is saved.
     waiters: Vec<oneshot::Sender<()>>,
+    /// Answered when the end of the chapter is stored, or is not.
+    finishing: Vec<oneshot::Sender<Finished>>,
     /// Held by the task that saves; back here when it is done.
     work: Option<Work>,
 }
@@ -131,6 +170,8 @@ struct Inner {
     current: AtomicU32,
     /// The last page index of an image chapter; none for a chapter whose pages are not counted.
     last: Option<u32>,
+    /// What finishing the chapter stores; none for a document, which is not shown yet (#759).
+    end: Option<Job>,
     runtime: Handle,
 }
 
@@ -140,10 +181,14 @@ impl Queue {
             pending: None,
             furthest: None,
             place: work.reached.page,
+            opened_at: work.reached.page,
             arrival: Arrival::Underway,
             ending: Ending::Not,
+            missed: None,
+            retry: Retry::Not,
             saving: Saving::Idle,
             waiters: Vec::new(),
+            finishing: Vec::new(),
             work: Some(work),
         }
     }
@@ -178,10 +223,12 @@ impl Reporter {
     #[must_use]
     pub fn start(log: &Arc<dyn ProgressLog>, runtime: &Handle, loaded: &Loaded) -> Self {
         let total = total_of(loaded);
+        let last = total.map(|each| each.saturating_sub(1));
         let inner = Arc::new(Inner {
             queue: Mutex::new(Queue::new(work_of(log, loaded, total))),
             current: AtomicU32::new(loaded.start_page),
-            last: total.map(|each| each.saturating_sub(1)),
+            last,
+            end: end_of(loaded.content_type, last),
             runtime: runtime.clone(),
         });
         // A chapter with no page count has no page to open at: nothing is stored.
@@ -200,9 +247,10 @@ impl Reporter {
     /// The reader goes on to the next chapter: this one is finished. It returns at once, with
     /// the handle that waits until that is stored.
     #[must_use]
-    pub fn finish(&self) -> Flusher {
-        start(&self.inner, |queue| end(queue, self.inner.last));
-        self.flusher()
+    pub fn finish(&self) -> Finishing {
+        let (done, answer) = oneshot::channel();
+        start(&self.inner, |queue| end(queue, self.inner.end, done));
+        Finishing { answer }
     }
 
     /// The page the reader is on.
@@ -211,12 +259,33 @@ impl Reporter {
         self.inner.current.load(Ordering::Acquire)
     }
 
-    /// A handle that waits until everything reported so far is saved.
+    /// A handle that waits until everything reported so far is saved. A save that failed before
+    /// is tried once more.
     #[must_use]
     pub fn flusher(&self) -> Flusher {
+        start(&self.inner, try_again);
         Flusher {
             inner: Arc::clone(&self.inner),
         }
+    }
+}
+
+impl Drop for Reporter {
+    fn drop(&mut self) {
+        start(&self.inner, try_again);
+    }
+}
+
+/// Waits for the end of a chapter to be stored.
+#[derive(Debug)]
+pub struct Finishing {
+    answer: oneshot::Receiver<Finished>,
+}
+
+impl Finishing {
+    /// Returns when the end of the chapter is stored, or is known not to be.
+    pub async fn wait(self) -> Finished {
+        self.answer.await.unwrap_or(Finished::Failed)
     }
 }
 
@@ -256,29 +325,56 @@ fn total_of(loaded: &Loaded) -> Option<u32> {
         .filter(|total| *total > 0)
 }
 
-/// Makes `page`, when there is one, the current page and queues it when it is a move.
-fn record(inner: &Arc<Inner>, page: Option<u32>) {
-    if let Some(reached) = page {
-        inner.current.store(reached, Ordering::Release);
-        start(inner, |queue| step(queue, reached, inner.last));
+/// What finishing a chapter stores: nothing for a document.
+const fn end_of(content: ContentType, last: Option<u32>) -> Option<Job> {
+    match content {
+        ContentType::Image | ContentType::Text => Some(Job::Finish(last)),
+        ContentType::Document => None,
     }
 }
 
-/// The reader is on `page`. Only a chapter with a page count (`last`) has pages to save.
-fn step(queue: &mut Queue, page: u32, last: Option<u32>) -> Option<Work> {
-    let job = moved(queue, page).filter(|_| last.is_some())?;
+/// Makes `page`, when there is one, the current page and queues it when it is a move.
+fn record(inner: &Arc<Inner>, page: Option<u32>) {
+    if let Some(reached) = page {
+        start(inner, |queue| step(inner, queue, reached));
+    }
+}
+
+/// The screen shows `page`. A page on the way to the opening one is not where the reader is.
+/// Only a chapter with a page count has pages to save.
+fn step(inner: &Inner, queue: &mut Queue, page: u32) -> Option<Work> {
+    if queue.arrival == Arrival::Underway && page.saturating_add(1) < queue.opened_at {
+        return None;
+    }
+    inner.current.store(page, Ordering::Release);
+    let job = moved(queue, page, inner.last).filter(|_| inner.last.is_some())?;
     queue.furthest = queue.furthest.max(Some(page));
     begin_with(queue, job)
 }
 
 /// The save that `page` asks for; none when it is not a move of the reader.
-fn moved(queue: &mut Queue, page: u32) -> Option<Job> {
-    if queue.arrival == Arrival::Underway && page < queue.place {
-        return None;
-    }
-    queue.arrival = Arrival::Arrived;
+fn moved(queue: &mut Queue, page: u32, last: Option<u32>) -> Option<Job> {
+    let now = arrival_at(queue, page);
+    let arrival = std::mem::replace(&mut queue.arrival, now);
     let before = std::mem::replace(&mut queue.place, page);
-    (before != page && queue.ending == Ending::Not).then_some(Job::Move(page))
+    let job = match arrival {
+        Arrival::Underway if last == Some(0) => Some(Job::Show),
+        // The first page shown is the opening one or the one before it, when it is not past it.
+        Arrival::Underway => (page > queue.opened_at).then_some(Job::Move(page)),
+        Arrival::Near if page == queue.opened_at => None,
+        Arrival::Near | Arrival::Arrived => (before != page).then_some(Job::Move(page)),
+    };
+    job.filter(|_| queue.ending == Ending::Not)
+}
+
+/// How far the screen is when it shows `page`, one before the opening page at the lowest.
+const fn arrival_at(queue: &Queue, page: u32) -> Arrival {
+    match queue.arrival {
+        Arrival::Underway | Arrival::Near if page.saturating_add(1) == queue.opened_at => {
+            Arrival::Near
+        }
+        _ => Arrival::Arrived,
+    }
 }
 
 /// Changes the queue in one step and starts the task that saves with the work it gives.
@@ -290,15 +386,31 @@ fn start(inner: &Arc<Inner>, change: impl FnOnce(&mut Queue) -> Option<Work>) {
 }
 
 /// Starts the end of the chapter: until it is stored no page is saved.
-fn end(queue: &mut Queue, last: Option<u32>) -> Option<Work> {
+fn end(queue: &mut Queue, job: Option<Job>, done: oneshot::Sender<Finished>) -> Option<Work> {
+    let Some(job) = job.filter(|_| queue.saving != Saving::Stopped) else {
+        done.send(Finished::Nothing).ok();
+        return None;
+    };
+    queue.finishing.push(done);
     queue.ending = Ending::Waiting;
-    begin_with(queue, Job::Finish(last))
+    begin_with(queue, job)
+}
+
+/// Tries what the store refused once more: now, or after the save that runs.
+fn try_again(queue: &mut Queue) -> Option<Work> {
+    if queue.saving == Saving::Running {
+        queue.retry = Retry::Wanted;
+        return None;
+    }
+    queue.pending = Some(queue.missed.take()?);
+    begin(queue)
 }
 
 /// The newest report replaces the one that waits: the newest save wins. It starts a task unless
 /// one runs or the reports stopped.
 fn begin_with(queue: &mut Queue, job: Job) -> Option<Work> {
     queue.pending = Some(job);
+    queue.missed = None;
     begin(queue)
 }
 
@@ -333,7 +445,7 @@ fn claim(inner: &Inner, work: Work) -> Claim {
 }
 
 fn claim_from(queue: &mut Queue, work: Work) -> Claim {
-    if let Some(job) = queue.pending.take() {
+    if let Some(job) = queue.pending.take().or_else(|| wanted_again(queue)) {
         let furthest = queue.furthest.take();
         return Claim::Save(Task { job, furthest }, work);
     }
@@ -341,29 +453,55 @@ fn claim_from(queue: &mut Queue, work: Work) -> Claim {
     Claim::Done
 }
 
+/// What the store refused, when it is to be tried once more.
+fn wanted_again(queue: &mut Queue) -> Option<Job> {
+    (std::mem::replace(&mut queue.retry, Retry::Not) == Retry::Wanted)
+        .then(|| queue.missed.take())
+        .flatten()
+}
+
 /// Stores one report; the next claim follows, unless the scope ended.
 async fn after_save(inner: &Inner, mut work: Work, task: Task) -> Claim {
-    match report(&mut work, task).await {
-        Flow::Proceed => claim(inner, work),
+    let flow = report(&mut work, task).await;
+    let mut queue = locked(&inner.queue);
+    answer_finishing(&mut queue, (flow, task.job));
+    match flow {
+        Flow::Proceed => claim_from(&mut queue, work),
         Flow::Missed => {
-            hand_on(&mut locked(&inner.queue), task);
-            claim(inner, work)
+            hand_on(&mut queue, task);
+            claim_from(&mut queue, work)
         }
-        Flow::Stop(_) | Flow::Rescope => {
-            retire(&mut locked(&inner.queue), work, Saving::Stopped);
+        Flow::Stop(_) | Flow::Broken | Flow::Rescope => {
+            retire(&mut queue, work, Saving::Stopped);
             Claim::Done
         }
     }
 }
 
-/// The store failed: what the reader reached is told by the next save.
+/// Says how the end of the chapter was taken, when `job` was it or nothing is stored any more.
+fn answer_finishing(queue: &mut Queue, (flow, job): (Flow, Job)) {
+    let taken = match (flow, job) {
+        (Flow::Stop(_) | Flow::Rescope, _) => Finished::Nothing,
+        (Flow::Broken, _) | (Flow::Missed, Job::Finish(_)) => Finished::Failed,
+        (Flow::Proceed, Job::Finish(_)) => Finished::Stored,
+        _ => return,
+    };
+    for done in std::mem::take(&mut queue.finishing) {
+        done.send(taken).ok();
+    }
+}
+
+/// The store failed: what the reader reached is told by the next save, which is this one again
+/// when nothing else comes and a flush or the close asks for it.
 fn hand_on(queue: &mut Queue, task: Task) {
     let missed = match task.job {
         Job::Open(_) => None,
         Job::Move(page) => Some(page),
+        Job::Show => Some(0),
         Job::Finish(last) => last,
     };
     queue.furthest = queue.furthest.max(task.furthest).max(missed);
+    queue.missed = queue.pending.is_none().then_some(task.job);
 }
 
 /// Ends a task: the work goes back, the queue is `saving`, and the waiters are told.
@@ -372,6 +510,7 @@ fn retire(queue: &mut Queue, work: Work, saving: Saving) {
     queue.work = Some(work);
     queue.pending = None;
     queue.ending = Ending::Not;
+    queue.retry = Retry::Not;
     for done in std::mem::take(&mut queue.waiters) {
         done.send(()).ok();
     }
@@ -384,13 +523,15 @@ enum Flow {
     Missed,
     /// The scope ended; the text is the reason, for the log.
     Stop(&'static str),
+    /// The task that saves ended abnormally: nothing is known to be stored.
+    Broken,
     /// The scope changed: the writer is out of date.
     Rescope,
 }
 
 /// Stores `job` and, when the chapter now counts as read and the mark was not asked for yet,
 /// asks for it. The store is read and written off the async threads. After a change of scope
-/// the writer is replaced once and the save is tried again.
+/// the writer is replaced once and the report is stored if the new user has no row.
 async fn report(work: &mut Work, task: Task) -> Flow {
     let first = attempt(work, task).await;
     let flow = replaced(work, (first, task)).await;
@@ -402,10 +543,10 @@ async fn replaced(work: &mut Work, (flow, task): (Flow, Task)) -> Flow {
     if flow != Flow::Rescope {
         return flow;
     }
-    if work.scope == WriterScope::Replaced {
+    if work.scope != WriterScope::First {
         return Flow::Stop("the scope changed again");
     }
-    work.scope = WriterScope::Replaced;
+    work.scope = WriterScope::Arriving;
     work.marked = Marked::Not;
     work.writer = work.log.begin();
     match attempt(work, task).await {
@@ -437,21 +578,36 @@ async fn attempt(work: &mut Work, Task { job, furthest }: Task) -> Flow {
         furthest: furthest.unwrap_or(page).max(page),
         ..work.reached.clone()
     };
-    let store = move || persist(&*writer, &reached, (job, marked));
+    let asked = Asked {
+        job,
+        marked,
+        scope: work.scope,
+    };
+    let store = move || persist(&*writer, &reached, asked);
     let outcome = tokio::task::spawn_blocking(store).await;
-    let (flow, now) = joined(work, outcome);
-    work.marked = now.unwrap_or(work.marked);
-    flow
+    joined(work, outcome)
 }
 
-fn joined(work: &Work, outcome: Result<(Flow, Marked), JoinError>) -> (Flow, Option<Marked>) {
+fn joined(work: &mut Work, outcome: Result<(Flow, Asked), JoinError>) -> Flow {
     match outcome {
-        Ok((flow, now)) => (flow, Some(now)),
+        Ok((flow, now)) => {
+            work.marked = now.marked;
+            work.scope = now.scope;
+            flow
+        }
         Err(error) => {
             log_join(&work.reached.chapter, &error);
-            (Flow::Stop("the save task ended abnormally"), None)
+            Flow::Broken
         }
     }
+}
+
+/// A job for one writer, and how far this session is with it.
+#[derive(Debug, Clone, Copy)]
+struct Asked {
+    job: Job,
+    marked: Marked,
+    scope: WriterScope,
 }
 
 fn log_join(chapter: &ChapterId, error: &JoinError) {
@@ -466,47 +622,65 @@ fn log_join(chapter: &ChapterId, error: &JoinError) {
 const fn page_of(job: Job) -> Option<u32> {
     match job {
         Job::Open(page) | Job::Move(page) => Some(page),
+        Job::Show => Some(0),
         Job::Finish(last) => last,
     }
 }
 
-/// Stores the page of `job` and says whether the chapter is read now.
+/// Stores the page of the job. The row of a user who was not there when the chapter was opened
+/// is never replaced, whatever the job.
 fn stored(
     writer: &dyn ProgressWriter,
     reached: &Reached,
-    job: Job,
-) -> Result<ReadState, ReportFailure> {
-    match job {
-        Job::Open(_) => writer.open(reached).map(read_by_opening),
-        Job::Move(_) | Job::Finish(Some(_)) => writer.save(reached),
-        Job::Finish(None) => Ok(ReadState::Read),
+    (job, scope): (Job, WriterScope),
+) -> Result<Opened, ReportFailure> {
+    match (job, scope) {
+        (Job::Finish(None), _) => Ok(Opened::First(ReadState::Read)),
+        (Job::Open(_), _) | (_, WriterScope::Arriving) => writer.open(reached),
+        (Job::Show, _) => writer.show_only(reached),
+        (Job::Move(_) | Job::Finish(Some(_)), _) => writer.save(reached).map(Opened::First),
     }
 }
 
-/// Opening a chapter that has a row stores nothing, also no read mark.
-const fn read_by_opening(opened: Opened) -> ReadState {
-    match opened {
-        Opened::First(read) => read,
-        Opened::Again => ReadState::Unread,
+fn persist(writer: &dyn ProgressWriter, reached: &Reached, asked: Asked) -> (Flow, Asked) {
+    match stored(writer, reached, (asked.job, asked.scope)) {
+        Ok(Opened::First(read)) => marked(writer, reached, (settled(asked), read)),
+        Ok(Opened::Again) if asked.scope == WriterScope::Arriving => {
+            (Flow::Stop("the new user has progress of their own"), asked)
+        }
+        // Opening a chapter that has a row stores nothing, also no read mark.
+        Ok(Opened::Again) => (Flow::Proceed, asked),
+        Err(failure) => (after(failure, reached), asked),
     }
 }
 
-fn persist(
+/// The row is this session's now.
+const fn settled(asked: Asked) -> Asked {
+    let scope = match asked.scope {
+        WriterScope::Arriving => WriterScope::Replaced,
+        same => same,
+    };
+    Asked { scope, ..asked }
+}
+
+/// Asks for the read mark when the chapter is read and it was not asked for yet.
+fn marked(
     writer: &dyn ProgressWriter,
     reached: &Reached,
-    (job, marked): (Job, Marked),
-) -> (Flow, Marked) {
-    match stored(writer, reached, job) {
-        Ok(ReadState::Read) if marked == Marked::Not => mark(writer, reached),
-        Ok(_) => (Flow::Proceed, marked),
-        Err(failure) => (after(failure, reached), marked),
+    (asked, read): (Asked, ReadState),
+) -> (Flow, Asked) {
+    if read == ReadState::Unread || asked.marked == Marked::Done {
+        return (Flow::Proceed, asked);
     }
-}
-
-fn mark(writer: &dyn ProgressWriter, reached: &Reached) -> (Flow, Marked) {
     match writer.mark_read(reached) {
-        Ok(()) => (Flow::Proceed, Marked::Done),
-        Err(failure) => (after(failure, reached), Marked::Not),
+        Ok(()) => (
+            Flow::Proceed,
+            Asked {
+                marked: Marked::Done,
+                ..asked
+            },
+        ),
+        Err(failure) => (after(failure, reached), asked),
     }
 }
 

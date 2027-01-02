@@ -201,8 +201,8 @@ pub enum Primary {
     /// Every chapter was read: the last one was completed and has no next. Nothing to
     /// continue.
     Finished,
-    /// Continue at the last read chapter and its saved page, or at the next one when the last
-    /// was completed.
+    /// Continue at the last read chapter and its saved page, or at the next one, where that was
+    /// left, when the last is finished.
     Continue {
         /// The chapter.
         chapter: ChapterId,

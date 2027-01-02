@@ -5,6 +5,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use gatuno_core::{BookId, ChapterId};
+use gatuno_progress::ChapterProgress;
 
 use crate::domain::ContentType;
 
@@ -36,10 +37,10 @@ pub enum ReadState {
     Read,
 }
 
-/// What the open of a chapter stored.
+/// What a save that gives way to a row stored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Opened {
-    /// The chapter had no row: its first page is stored.
+    /// The page is stored.
     First(ReadState),
     /// The chapter had a row, which is as it was.
     Again,
@@ -74,6 +75,14 @@ pub trait ProgressWriter: Send + Sync + fmt::Debug {
     /// [`ReportFailure`] says why nothing was stored.
     fn save(&self, reached: &Reached) -> Result<ReadState, ReportFailure>;
 
+    /// Saves the page of a chapter that has only one, which was shown: it is the end of the
+    /// chapter. A row that is completed stays as it is.
+    ///
+    /// # Errors
+    ///
+    /// [`ReportFailure`] says why nothing was stored.
+    fn show_only(&self, reached: &Reached) -> Result<Opened, ReportFailure>;
+
     /// Asks for the read mark of the chapter.
     ///
     /// # Errors
@@ -89,7 +98,7 @@ pub trait ProgressLog: Send + Sync + fmt::Debug {
     /// cancel of the scope stops them.
     fn begin(&self) -> Arc<dyn ProgressWriter>;
 
-    /// The page `chapter` resumes at for the current user or guest: the one saved last, or 0
-    /// for a finished chapter (`BOOK-C15`). `None` when there is none or the store failed.
-    fn resume_page(&self, chapter: &ChapterId) -> Option<u32>;
+    /// The row of `chapter` for the current user or guest, which says where it resumes once the
+    /// number of its pages is known. `None` when there is none or the store failed.
+    fn kept(&self, chapter: &ChapterId) -> Option<ChapterProgress>;
 }
