@@ -1,5 +1,6 @@
 package com.gatuno.app.trust
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
@@ -24,6 +25,16 @@ class TrustStoreReceiverTest {
         val process =
             object : TrustingProcess {
                 override fun cas() = store
+
+                override fun now() = 0L
+
+                override val idle = true
+
+                override suspend fun settle() = Unit
+
+                override suspend fun mayEnd() = true
+
+                override fun cover(front: Activity) = Unit
 
                 override suspend fun beforeEnd() = Unit
 

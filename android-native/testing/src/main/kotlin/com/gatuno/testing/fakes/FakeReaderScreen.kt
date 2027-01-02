@@ -28,7 +28,8 @@ import kotlinx.coroutines.Deferred
 /**
  * A [ReaderScreen] with no Rust object behind it, over a [FakeScreenObject] a test reads (#474).
  * Set `script.state` to move the screen to another state; `script.commands` has `retry`,
- * `textVisible`, `markFinished`, `pageVisible` and `finish`, and `script.closed` tells the ViewModel closed it.
+ * `textVisible`, `markFinished`,
+ * `pageVisible`, `flush` and `finish`, and `script.closed` tells the ViewModel closed it.
  */
 open class FakeReaderScreen(
     first: ReaderState,
@@ -56,6 +57,8 @@ open class FakeReaderScreen(
     }
 
     override fun pageVisible(page: UInt) = script.command<Unit>("pageVisible", page)
+
+    override suspend fun flush() = script.command<Unit>("flush")
 
     override fun finish() = script.command<Unit>("finish")
 

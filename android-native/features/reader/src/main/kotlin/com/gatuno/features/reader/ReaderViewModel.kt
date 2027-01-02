@@ -16,6 +16,7 @@ import com.gatuno.designsystem.setting.SettingWrites
 import com.gatuno.featureapi.route.ReaderRoute
 import com.gatuno.featureapi.screen.ScreenInputs
 import com.gatuno.featureapi.screen.ScreenViewModel
+import com.gatuno.featureapi.unfinished.Unfinished
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -162,7 +163,18 @@ private fun ReaderRoute.firstPage(): UInt? = page?.coerceIn(0L, UInt.MAX_VALUE.t
 internal class OpenReader(
     val screen: ReaderScreen,
 ) : AutoCloseable {
+    /** The place the user is on is stored behind the call that reports it: a restart waits for it. */
+    private val saving =
+        Unfinished.onSettle {
+            try {
+                screen.flush()
+            } catch (_: ErrorCode) {
+                // The gate refused: nothing is left to save.
+            }
+        }
+
     override fun close() {
+        saving.close()
         try {
             screen.finish()
         } catch (_: ErrorCode) {

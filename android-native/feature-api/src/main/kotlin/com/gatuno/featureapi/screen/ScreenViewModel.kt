@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.featureapi.route.Route
+import com.gatuno.featureapi.unfinished.Unfinished
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -94,8 +95,18 @@ abstract class ScreenViewModel<R : Route>(
      * [refused], because an exception that leaves a coroutine of the ViewModel scope ends the
      * process. Any other failure is a bug and is not caught. An error enum of one feature
      * crate is not an [ErrorCode]: the command catches it in [block].
+     *
+     * While it runs the app does not end its own process ([Unfinished]).
      */
-    protected fun command(block: suspend () -> Unit) {
+    protected fun command(block: suspend () -> Unit) = send { Unfinished.hold(block) }
+
+    /**
+     * [command] for a block that lasts as long as the screen or waits for the user, and sends
+     * nothing that could be lost: it does not hold a restart of the app back.
+     */
+    protected fun unheld(block: suspend () -> Unit) = send(block)
+
+    private fun send(block: suspend () -> Unit) {
         if (cleared) return
         viewModelScope.launch {
             try {

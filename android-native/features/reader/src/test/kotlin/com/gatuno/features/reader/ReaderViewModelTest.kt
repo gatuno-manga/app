@@ -9,6 +9,7 @@ import com.gatuno.core.ids.ChapterId
 import com.gatuno.featureapi.route.ReaderRoute
 import com.gatuno.featureapi.screen.screenInputs
 import com.gatuno.featureapi.screen.screenInputsOf
+import com.gatuno.featureapi.unfinished.Unfinished
 import com.gatuno.testing.FakeCore
 import com.gatuno.testing.assertClosesItsHandles
 import com.gatuno.testing.fakes.FakeReaderObject
@@ -16,6 +17,7 @@ import com.gatuno.testing.fakes.FakeReaderPreferences
 import com.gatuno.testing.fakes.FakeScreenObject.Command
 import com.gatuno.testing.fakes.OpenedReader
 import com.gatuno.testing.fakes.readerValues
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -101,6 +103,22 @@ class ReaderViewModelTest {
         assertEquals(listOf(Command("finish", emptyList())), script.commands)
         assertEquals(1, script.closeCount)
     }
+
+    /** What a restart of the app waits for (#924): the place of the open chapter is stored. */
+    @Test
+    fun `the object saves its reports for a restart until the screen is left`() =
+        runTest {
+            Unfinished.forget()
+            val viewModel = viewModel()
+            val script = reader.screens.single().script
+
+            Unfinished.settle()
+            assertEquals(listOf(Command("flush", emptyList())), script.commands)
+
+            assertClosesItsHandles(viewModel, script)
+            Unfinished.settle()
+            assertEquals(1, script.commands.count { it.name == "flush" })
+        }
 
     @Test
     fun `an object whose finish the core refuses is closed all the same`() {

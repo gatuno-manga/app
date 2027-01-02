@@ -1986,14 +1986,24 @@ them.
   (`SYNC-G8`). No log line holds the token.
 - TLS trust is the platform verifier, for HTTP and MQTT alike. On Android it
   reads the CAs of the device once per process and cannot read them again
-  (#921), so the app ends its own process when they changed (#924): as soon as
-  the system says so and no Activity is started, or else on the return to the
-  app, before the Activity resumes, which the system then opens again from its
-  saved state. The change counts for HTTP and MQTT without the user doing
-  anything, open connections included, and a download queue that was running
-  goes on in the next process. An app that is on screen is not closed: there
-  the change counts once it is left. Whether the platform store alone covers
-  self-hosted servers is the #433/#434 spike (d9, d28).
+  (#921), so the app ends its own process when they changed (#924). The rules:
+  - The system's broadcast of a changed store is what says to look; nothing is
+    compared without it, and the comparison runs off the main thread. Android
+    keeps the broadcast from a cached app until the app is used again.
+  - With no Activity started, the process ends. A download queue goes on in the
+    next one.
+  - When the broadcast arrives as the app appears, an empty Activity covers the
+    one on screen, the process ends, and the system opens that one again from its
+    saved state. The app lock applies as after any new process.
+  - With the app on screen when the store changes (split screen), a CA counts
+    when the app is left.
+  - The process does not end while a command of a screen runs (a form being
+    sent, the first set-up), before an open reader has stored its place, or
+    during a server change, and it ends itself three times in ten minutes at
+    most.
+
+  Whether the platform store alone covers self-hosted servers is the #433/#434
+  spike (d9, d28).
 - When live sync cannot run, progress still syncs over HTTP. After a refusal
   the client tries again on the next foreground or reconnect (d9a).
 

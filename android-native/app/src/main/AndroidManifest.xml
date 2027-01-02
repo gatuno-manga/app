@@ -49,6 +49,11 @@
             </intent-filter>
         </activity>
 
+        <!-- The empty window of the moment before the app ends its process for a changed CA (#924). -->
+        <activity
+            android:name=".trust.TrustRestartActivity"
+            android:exported="false" />
+
         <!-- The downloads service (#569): the Activity starts it while it is visible, and the
              Worker of the queue runs the same queue through WorkManager's own foreground service,
              typed below. The service type is declared; `startForeground` throws without it. -->

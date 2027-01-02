@@ -466,7 +466,11 @@ The Kotlin modules under `android-native/features/` are `welcome`, `authenticati
   `command { }` with no handle), which does nothing once the ViewModel is cleared. A command the core refuses
   (`ErrorCode`) is caught by the base class and handed to `refused(error)`, which the
   ViewModel overrides to keep it as presentation state; an error enum of the feature's own
-  crate is caught in the command. The inputs are the
+  crate is caught in the command. While a command runs the app does not end its own
+  process for a changed CA (`Unfinished`, #924): a block that lasts as long as the screen
+  (a collected stream) or waits for the user goes through `unheld { }` instead, and an
+  object that holds something in memory until it is saved registers the save with
+  `Unfinished.onSettle`. The inputs are the
   route, read from the saved state of the entry with `toRoute` and no `typeMap`; a screen
   whose inputs change while it is open (the reader's chapter and page) saves them with
   `replaceInputs(route)`, and they are all that is saved: no secret, no Rust state.

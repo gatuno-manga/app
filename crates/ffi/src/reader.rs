@@ -638,6 +638,17 @@ impl ReaderScreen {
         self.gate.run(command).await
     }
 
+    /// Answers when every report made before the call is stored, or the session stopped
+    /// reporting; a save that failed is tried once more. For a caller that is about to end the
+    /// process.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub async fn flush(&self) -> Result<(), ErrorCode> {
+        self.gate.run(flushed(Arc::clone(&self.screen))).await
+    }
+
     /// The page the reader is on: the page it opened at (the one kept in progress when the
     /// destination gave none) until a page becomes visible. The screen keeps it with its saved
     /// inputs and builds the new object from it after the process was recreated.
@@ -661,6 +672,11 @@ impl ReaderScreen {
         self.screen.close();
         Ok(())
     }
+}
+
+async fn flushed(screen: Arc<Screen>) -> Result<(), ErrorCode> {
+    screen.flush().await;
+    Ok(())
 }
 
 async fn file_of(screen: Arc<Screen>, position: u32) -> Result<String, ReaderPageError> {

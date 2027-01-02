@@ -7,6 +7,7 @@ import com.gatuno.core.ffi.UnlockAccepts
 import com.gatuno.core.ffi.UnlockException
 import com.gatuno.featureapi.route.AppLockRoute
 import com.gatuno.featureapi.screen.screenInputsOf
+import com.gatuno.featureapi.unfinished.Unfinished
 import com.gatuno.testing.assertClosesItsHandles
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +15,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -40,6 +42,19 @@ class LockCoverViewModelTest {
 
     private fun cannotPrompt(failure: UnlockException = UnlockException.NoScreenLock()) =
         act { app.failUnlock(failure, LockStatus.LOCKED_CANNOT_PROMPT) }
+
+    /** A restart of the app (#924) waits for running work, and a prompt on screen is none. */
+    @Test
+    fun `neither the status stream nor an unlock that waits for the user holds work back`() {
+        Unfinished.forget()
+        val model = LockCoverViewModel(app.core, screenInputsOf(AppLockRoute)).also { settle() }
+        assertTrue(Unfinished.idle)
+
+        act { model.unlock() }
+
+        assertEquals(1, app.unlocks.size)
+        assertTrue(Unfinished.idle)
+    }
 
     @Test
     fun `nothing is asked before the Activity is resumed, then once`() {

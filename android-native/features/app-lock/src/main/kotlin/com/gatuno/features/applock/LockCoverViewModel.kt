@@ -40,7 +40,8 @@ internal class LockCoverViewModel(
     private var owesRequest = true
 
     init {
-        command { core.app().lockStatus().collect(::follow) }
+        // Neither holds the app's own restart back: this one lasts as long as the cover.
+        unheld { core.app().lockStatus().collect(::follow) }
     }
 
     /** Runs while the cover is shown on a resumed Activity, so while a prompt can open. */
@@ -77,14 +78,16 @@ internal class LockCoverViewModel(
         if (which == CoverCommand.Unlock) owesRequest = false
         shown.update { it.whileRunning(which) }
         val asked = lock
-        command {
+        // An unlock waits for the user: it is no work to be cut off.
+        val answered: suspend () -> Unit = answer@{
             val end = send()
-            if (asked != lock) return@command
-            if (end == CommandEnd.Open) return@command startAgain()
+            if (asked != lock) return@answer
+            if (end == CommandEnd.Open) return@answer startAgain()
             // No prompt was shown: the next resume asks for it.
             if (which == CoverCommand.Unlock && end == CommandEnd.Silent) owesRequest = true
             shown.update { it.after(end).copy(proof = commands.proof()) }
         }
+        if (which == CoverCommand.Unlock) unheld(answered) else command(answered)
     }
 
     private fun follow(status: LockStatus) {
