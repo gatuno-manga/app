@@ -232,6 +232,10 @@ fn a_run_ends_when_the_failure_of_a_task_that_died_cannot_be_saved() {
         sql(&rig, &refusing_state("failed"));
         ends(&rig).await;
         assert!(running(&rig, 1), "{:?}", rig.state(1));
+        ends(&rig).await;
+        // After the second in a row the next run does not start it.
+        ends(&rig).await;
+        assert!(rig.is(1, State::QUEUED), "{:?}", rig.state(1));
     });
 }
 
@@ -346,7 +350,7 @@ async fn drain(engine: Arc<Engine>) -> Result<Drained, AlreadyRunning> {
 }
 
 #[test]
-fn a_queue_that_cannot_be_read_for_a_while_drops_no_transfer() {
+fn a_queue_that_cannot_be_read_drops_no_transfer_and_ends_the_run_after_it() {
     on_runtime(async {
         let api = HttpMock::start().await;
         let (rig, refusals) = refusing(&api);
@@ -361,8 +365,9 @@ fn a_queue_that_cannot_be_read_for_a_while_drops_no_transfer() {
         // A write wakes the run, which cannot read the queue then.
         rig.queue(&[2]).await;
         until("the chapter ends", || rig.is(1, MISSING)).await;
-        refusals.reads(Reads::Work);
-        draining.abort();
+        let drained = tokio::time::timeout(Duration::from_secs(10), draining).await;
+        let drained = drained.expect("the run ends").expect("joined");
+        assert_eq!(drained, Ok(Drained::Idle));
     });
 }
 
@@ -428,5 +433,21 @@ fn a_state_that_is_saved_ends_the_count_of_the_refusals() {
         ends(&rig).await;
         ends(&rig).await;
         assert!(rig.is(1, WAITS), "{:?}", rig.state(1));
+    });
+}
+
+#[test]
+fn a_length_refused_a_second_time_leaves_the_server_alone() {
+    on_runtime(async {
+        let api = HttpMock::start().await;
+        // Twice, and not by the third run.
+        paged(&api, 1, 2).await;
+        let rig = rig(Setup::on(&api.uri()));
+        rig.queue(&[1]).await;
+        sql(&rig, REFUSE_LENGTHS);
+        ends(&rig).await;
+        ends(&rig).await;
+        ends(&rig).await;
+        assert!(rig.is(1, State::QUEUED), "{:?}", rig.state(1));
     });
 }
