@@ -54,6 +54,12 @@ impl ProgressWriter for Writer {
         Ok(read.map_or(Opened::Again, Opened::First))
     }
 
+    fn take_over(&self, reached: &Reached) -> Result<Opened, ReportFailure> {
+        let first = self.operation.take_over(&save_of(reached));
+        let read = first.map_err(failure)?.map(|row| read_state(&row, reached));
+        Ok(read.map_or(Opened::Again, Opened::First))
+    }
+
     fn save(&self, reached: &Reached) -> Result<ReadState, ReportFailure> {
         let row = self.operation.save(&save_of(reached)).map_err(failure)?;
         Ok(read_state(&row, reached))

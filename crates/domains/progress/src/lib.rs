@@ -23,10 +23,20 @@
 //! total * 4` ([`counts_as_read`]); for a text, completed. The once-per-opened-session guard is the reader's. Read marks are rows of their
 //! own with a revision, one per (user, chapter), and a guest's mark stays under the guest key and
 //! is never queued: [`Progress::unsynced_read_marks`] and [`Progress::unsynced_progress`] are empty
-//! for a guest (`READ-G5`; adoption at sign-in is the pull's).
+//! for a guest (`READ-G5`).
+//!
+//! Pull ([`Operation::pull`] over [`HttpSync`]): the rows the server changed since the cursor of
+//! the user are merged by its stamps ([`merge`]) in one transaction with the new cursor and the
+//! adoption of the guest's rows ([`adopted`]) and read marks (`SYNC-C4`, `READ-C26`, `READ-G5`).
+//! Nothing here starts a pull (#568). An unsynced row keeps the stamp it was read on, and a save
+//! of a chapter deleted on the server takes the stamp of that delete: in both cases
+//! [`ChapterProgress::server_stamp`] is the base a push sends (#487). Until a pull adopts them, a
+//! signed-in user reads the guest's progress rows where they have none, so that opening such a
+//! chapter stores nothing ([`Progress::open`]); a user who signs in while reading goes on with a
+//! row of their own over it ([`Progress::take_over`]).
 //!
 //! Queries: the last-read chapter of a book, all progress of a book and up to 10 most recent
-//! books (`READ-C27`). Nothing here calls the server, so a save succeeds with it unreachable.
+//! books (`READ-C27`). Only a pull calls the server, so a save succeeds with it unreachable.
 //! Chapters belong to `content`, which stores no `read`, `completed` or page.
 //!
 //! [`Progress::positions`] says how far a user is in many books at once (#952), for the cards and
@@ -42,12 +52,13 @@ pub mod adapters;
 pub mod application;
 pub mod domain;
 
-pub use adapters::{SessionScopes, StoredProgress};
+pub use adapters::{HttpSync, SessionScopes, StoredProgress};
 pub use application::{Cancelled, Changes, Operation, Operations, Progress, Registration};
 pub use domain::{
-    BookPosition, ChapterProgress, ChapterRef, Completion, PositionStore, ProgressError,
-    ProgressStore, RECENT_BOOKS_LIMIT, ReachedChapter, ReadMark, Reading, Save, Scope, ScopeSource,
-    SyncState, Target, UserKey, WriteError, counts_as_read,
+    BookPosition, ChapterProgress, ChapterRef, Completion, Merge, PositionStore, ProgressError,
+    ProgressStore, Pull, PullAnswer, PullError, PullFuture, PulledRow, RECENT_BOOKS_LIMIT,
+    ReachedChapter, ReadMark, Reading, RowState, Save, Scope, ScopeSource, Stamp, SyncServer,
+    SyncState, Target, UserKey, WriteError, adopted, counts_as_read, merge,
 };
 
 use std::sync::Arc;

@@ -10,14 +10,21 @@ use std::path::Path;
 use std::sync::Arc;
 
 use common::{ADA, chapter, scope_at, user};
-use gatuno_progress::adapters::MIGRATIONS;
+use gatuno_progress::adapters::{MIGRATIONS, NEXT_SEQUENCE};
 use gatuno_progress::{
-    ChapterProgress, Completion, ProgressStore, Scope, ScopeSource, StoredProgress, SyncState,
+    ChapterProgress, Completion, ProgressStore, Pull, PullAnswer, PulledRow, RowState, Scope,
+    ScopeSource, Stamp, StoredProgress, SyncState,
 };
+use gatuno_store::rusqlite::Row;
 use gatuno_store::{Database, Migration, MigrationSet, Tier};
 
 /// The set before #941: version 1 alone.
 const BEFORE: &[Migration] = MIGRATIONS.split_at(1).0;
+
+/// The set before #548: versions 1 and 2.
+const BEFORE_PULL: &[Migration] = MIGRATIONS.split_at(2).0;
+
+const CURSOR: &str = "2026-02-03T04:05:06.789Z";
 
 const BOOK: &str = "123e4567-e89b-12d3-a456-426614174001";
 
@@ -102,4 +109,65 @@ fn a_row_the_server_has_stamped_is_left_alone() {
         (kept.sync, kept.completion),
         (SyncState::Unsynced, Completion::Completed)
     );
+}
+
+/// The store of a device that had the build before: a synced row and one that waits.
+fn upgraded_for_a_pull(path: &Path) -> StoredProgress {
+    {
+        let old = database(path, BEFORE_PULL);
+        insert(&old, 1, (4, Some(10), "reading"));
+        insert(&old, 2, (4, Some(10), "reading"));
+        let sql = "UPDATE progress_entries SET sync_state = 'synced' WHERE sequence = 1";
+        old.connection().execute(sql, []).unwrap();
+    }
+    let scopes = Arc::new(Fixed(scope_at(0, &user(ADA))));
+    StoredProgress::new(Arc::new(database(path, MIGRATIONS)), scopes)
+}
+
+#[test]
+fn a_store_of_the_version_before_takes_a_pull() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = upgraded_for_a_pull(directory.path());
+    let scope = scope_at(0, &user(ADA));
+    assert_eq!(store.cursor(&user(ADA)).unwrap(), None);
+    let pulled = |number: u32| PulledRow {
+        book: row(&store, 1).book,
+        chapter: chapter(number),
+        page: 8,
+        total_pages: Some(10),
+        completion: Completion::Reading,
+        state: RowState::Live,
+        stamp: Stamp::parse(CURSOR).unwrap(),
+    };
+    let answer = PullAnswer {
+        rows: vec![pulled(1), pulled(2)],
+        cursor: Some(CURSOR.to_owned()),
+    };
+    let pulled = Pull {
+        since: None,
+        answer,
+    };
+    store.store_pull(&scope, &pulled).unwrap();
+    // A synced row with no stamp is older than any row of the server; the unsynced one waits.
+    assert_eq!((row(&store, 1).page, row(&store, 2).page), (8, 4));
+    assert_eq!(store.cursor(&user(ADA)).unwrap().as_deref(), Some(CURSOR));
+}
+
+/// How SQLite would run a statement over an upgraded store.
+fn plan(path: &Path, sql: &str) -> String {
+    drop(upgraded(path));
+    let upgraded = database(path, MIGRATIONS);
+    let explain = format!("EXPLAIN QUERY PLAN {sql}");
+    let step = |row: &Row<'_>| row.get(3);
+    let found = upgraded.connection().query_row(&explain, [], step);
+    found.unwrap()
+}
+
+#[test]
+fn the_place_of_a_stored_row_is_found_without_reading_every_row() {
+    let directory = tempfile::tempdir().unwrap();
+    let found = plan(directory.path(), NEXT_SEQUENCE);
+    // A `SCAN` reads all of the rows for each one a pull stores.
+    assert!(found.starts_with("SEARCH"), "{found}");
+    assert!(found.contains("progress_entries_sequence"), "{found}");
 }
