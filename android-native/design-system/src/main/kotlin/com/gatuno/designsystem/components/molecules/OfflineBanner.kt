@@ -1,5 +1,6 @@
 package com.gatuno.designsystem.components.molecules
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.expandVertically
@@ -39,6 +40,23 @@ private val IconSize = 18.dp
 fun OfflineBanner(
     visibility: BannerVisibility,
     modifier: Modifier = Modifier,
+) = SavedDataStrip(visibility, R.string.offline_banner_message, modifier)
+
+/**
+ * The [OfflineBanner] of saved data shown while the server is there: it refused for "too many
+ * requests", so nothing says offline.
+ */
+@Composable
+fun SavedBanner(
+    visibility: BannerVisibility,
+    modifier: Modifier = Modifier,
+) = SavedDataStrip(visibility, R.string.saved_banner_message, modifier)
+
+@Composable
+private fun SavedDataStrip(
+    visibility: BannerVisibility,
+    @StringRes message: Int,
+    modifier: Modifier = Modifier,
 ) {
     val visible = visibility == BannerVisibility.Visible
     AnimatedVisibility(
@@ -49,6 +67,7 @@ fun OfflineBanner(
     ) {
         val strip = Modifier.fillMaxWidth()
         BannerStrip(
+            message,
             if (transition.targetState == EnterExitState.Visible) {
                 strip.semantics(mergeDescendants = true) {
                     liveRegion = LiveRegionMode.Polite
@@ -61,7 +80,10 @@ fun OfflineBanner(
 }
 
 @Composable
-private fun BannerStrip(modifier: Modifier = Modifier) {
+private fun BannerStrip(
+    @StringRes message: Int,
+    modifier: Modifier = Modifier,
+) {
     val colors = LocalGatunoColors.current
     Row(
         modifier =
@@ -73,7 +95,7 @@ private fun BannerStrip(modifier: Modifier = Modifier) {
     ) {
         Icon(CloudOffIcon, contentDescription = null, modifier = Modifier.size(IconSize), tint = colors.warning)
         Text(
-            text = stringResource(R.string.offline_banner_message),
+            text = stringResource(message),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurface,
         )

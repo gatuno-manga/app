@@ -27,6 +27,13 @@ fun ErrorCode.messageRes(): Int =
         is ErrorCode.Tls -> R.string.error_code_tls
     }
 
+/**
+ * The sentence of [code] when it says "too many requests", for a screen whose own sentence says
+ * only that something could not be loaded; `null` for every other failure.
+ */
+@StringRes
+fun throttledMessageRes(code: ErrorCode?): Int? = code?.takeIf { it is ErrorCode.TooManyRequests }?.messageRes()
+
 /** The localized message of a shared error code. */
 @Composable
 fun errorMessage(code: ErrorCode): String = stringResource(code.messageRes())

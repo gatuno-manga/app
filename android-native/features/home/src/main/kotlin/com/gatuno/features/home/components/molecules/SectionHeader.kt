@@ -1,5 +1,6 @@
 package com.gatuno.features.home.components.molecules
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -73,13 +74,14 @@ internal fun RefreshFailedLine(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     retry: ButtonState = ButtonState.Enabled,
+    @StringRes reason: Int? = null,
 ) {
     Row(
         modifier = modifier.line(layout),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = stringResource(R.string.home_home_refresh_failed),
+            text = stringResource(reason ?: R.string.home_home_refresh_failed),
             // On the text itself: a live region is announced only by the node that holds the text.
             modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             style = MaterialTheme.typography.bodySmall,

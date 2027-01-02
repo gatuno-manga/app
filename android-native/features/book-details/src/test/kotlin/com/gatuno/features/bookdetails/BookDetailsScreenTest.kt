@@ -283,6 +283,24 @@ class BookDetailsScreenTest {
     }
 
     @Test
+    fun `saved data of a throttled server is said to be saved and not offline`() {
+        val savedText = stringOf(DesignR.string.saved_banner_message)
+        val fixture = show(loaded(details().copy(bookSource = BookDetailsSource.LIMITED)))
+        rule.onNodeWithText(savedText).assertIsDisplayed()
+        rule.onNodeWithText(offline).assertDoesNotExist()
+
+        fixture.connection(Connection.OFFLINE)
+        rule.onNodeWithText(savedText).assertDoesNotExist()
+
+        // With a copy that is there because the server did not answer, one banner says it.
+        fixture.connection(Connection.ONLINE)
+        val both = details().copy(bookSource = BookDetailsSource.LIMITED, chaptersSource = BookDetailsSource.CACHE)
+        fixture.state = loaded(both)
+        rule.onNodeWithText(offline).assertIsDisplayed()
+        rule.onNodeWithText(savedText).assertDoesNotExist()
+    }
+
+    @Test
     fun `the end of the saved chapters is not the end of the book`() {
         val fixture = show(loaded(details(paging = BookDetailsPaging.Cached)))
         val end = text(R.string.book_details_end_of_saved_chapters)

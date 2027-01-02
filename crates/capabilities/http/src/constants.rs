@@ -30,6 +30,9 @@ pub const THROTTLE_BACKOFF: [Duration; 3] = [
 /// The time all the waits of one request may take together, its places in the line included. A
 /// wait that would pass it is not made, and the request fails at once.
 pub const THROTTLE_BUDGET: Duration = Duration::from_secs(10);
+/// The same for a read that has something saved to show instead (#973): long enough for the first
+/// repeat, and for the window of one second of the api.
+pub const THROTTLE_BUDGET_BRIEF: Duration = Duration::from_millis(1500);
 /// The longest wait a failure reports, whatever the answer names.
 pub const MAX_NAMED_WAIT: Duration = Duration::from_hours(24);
 /// The time between two throttled requests that come back: 3 in a second, the limit of a guest.

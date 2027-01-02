@@ -309,7 +309,7 @@ impl From<model::Source> for BookRequestSource {
     fn from(source: model::Source) -> Self {
         match source {
             model::Source::Server => Self::Server,
-            model::Source::Saved => Self::Saved,
+            model::Source::Saved | model::Source::Limited => Self::Saved,
         }
     }
 }

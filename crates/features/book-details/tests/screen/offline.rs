@@ -1,9 +1,12 @@
 //! The offline read (`BOOK-O7`): the cache answers, says so, and never passes for the whole
 //! list; a book never opened is the typed offline failure.
 
-use gatuno_book_details::domain::{Failure, Paging, Reading, Source, State};
+use gatuno_book_details::domain::{Cause, Failure, Paging, Reading, Source, State};
+use gatuno_content::Origin;
+use gatuno_core::Ask;
 
 use super::common::{akira, chapter, details_where, loaded, rig, run, same, save, until};
+use super::fakes::{Stage, plain, play};
 
 #[test]
 fn a_book_opened_before_reads_from_the_cache_and_says_so() {
@@ -60,4 +63,33 @@ async fn silent_run() {
     rig.comes_back().await;
     let fresh = details_where(&screen, |each| each.chapters_source == Some(Source::Server)).await;
     same(fresh.book_source, Source::Server);
+}
+
+/// A throttled server (#973): the saved book and list, which are not offline ones.
+#[test]
+fn a_throttled_server_gives_the_saved_book_marked_as_limited_until_it_comes_back() {
+    play(limited_run());
+}
+
+async fn limited_run() {
+    let stage = Stage::new(Origin::Limited, &[plain(1)]);
+    stage.book_from(Origin::Limited);
+    let screen = stage.open();
+    let saved = stage.settle(&screen).await;
+    same(saved.book_source, Source::Limited);
+    same(saved.chapters_source, Some(Source::Limited));
+    same(saved.paging, Paging::Cached);
+    stage.asks();
+    stage.book_from(Origin::Server);
+    stage.list(Origin::Server, &[plain(1), plain(2)]);
+    stage.wake(Cause::Reconnected);
+    let fresh = stage.settle(&screen).await;
+    same(fresh.book_source, Source::Server);
+    same(fresh.chapters_source, Some(Source::Server));
+    // The book and then the list, from the server and nothing else.
+    assert!(
+        stage
+            .asks()
+            .starts_with(&[Ask::ServerOnly, Ask::ServerOnly])
+    );
 }

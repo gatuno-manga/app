@@ -5,7 +5,7 @@
 use std::cell::Cell;
 use std::future::{Future, ready};
 
-use gatuno_core::{Ask, ErrorCode, ServerPresence};
+use gatuno_core::{Ask, ErrorCode, ServerPresence, Waiting};
 use gatuno_store::fixture;
 use gatuno_store::rusqlite::OptionalExtension;
 use gatuno_store::{CacheWrite, Database, Read, ReadError, Source, StoreError, read_through};
@@ -87,7 +87,7 @@ fn run(store: &Database, fetched: Result<&str, ErrorCode>, writes: &Cell<u32>) -
     let source = (&HERE, Ask::Saved);
     Ok(block_on(read_through(
         source,
-        || async { fetched },
+        |_| async { fetched },
         caching,
     ))?)
 }
@@ -99,7 +99,7 @@ fn asked(
     outcome: Result<&str, ErrorCode>,
 ) -> (Answer, u32) {
     let (outcome, fetches) = (outcome.map(str::to_owned), Cell::new(0_u32));
-    let fetch = || {
+    let fetch = |_| {
         fetches.set(fetches.get().saturating_add(1));
         ready(outcome)
     };
@@ -230,7 +230,7 @@ fn a_failing_cache_write_keeps_the_fresh_value() {
     let store = store().unwrap();
     let answer = block_on(read_through(
         (&HERE, Ask::Saved),
-        || async { Ok::<_, ErrorCode>("fresh".to_owned()) },
+        |_| async { Ok::<_, ErrorCode>("fresh".to_owned()) },
         (
             || cached(&store),
             |value: &String| failing_write(&store, value),
@@ -247,9 +247,74 @@ fn a_failing_cache_write_keeps_the_fresh_value() {
 fn a_failing_cache_read_while_offline_counts_as_nothing_cached() {
     let answer = block_on(read_through(
         (&HERE, Ask::Saved),
-        || async { Err::<String, _>(ErrorCode::Offline) },
+        |_| async { Err::<String, _>(ErrorCode::Offline) },
         (|| Err(StoreError::CyclicDependency), |_: &String| Ok(())),
     ))
     .unwrap();
     assert_eq!(answer, Err(ReadError::Offline));
+}
+
+const THROTTLED: Result<&str, ErrorCode> = Err(ErrorCode::TooManyRequests);
+
+/// [`asked`], and how long the fetch was told to wait.
+fn waited(
+    store: &Database,
+    (server, ask): (Server, Ask),
+    outcome: Result<&str, ErrorCode>,
+) -> (Answer, Vec<Waiting>) {
+    let outcome = outcome.map(str::to_owned);
+    let mut told = Vec::new();
+    let fetch = |waiting| {
+        told.push(waiting);
+        ready(outcome)
+    };
+    let caching = (|| cached(store), |value: &String| save(store, value));
+    let answer = block_on(read_through((&server, ask), fetch, caching)).expect("runtime");
+    (answer, told)
+}
+
+#[test]
+fn a_throttled_read_of_its_own_shows_the_saved_value_after_a_brief_wait() {
+    let store = store().unwrap();
+    save(&store, "old").unwrap();
+    let limited = Read {
+        source: Source::Limited,
+        ..old()
+    };
+    // Also on a server whose check would find it away: nothing here asks for one.
+    for server in [HERE, LOST] {
+        let read = waited(&store, (server, Ask::Saved), THROTTLED);
+        assert_eq!(read, (Ok(limited.clone()), vec![Waiting::Brief]));
+    }
+}
+
+#[test]
+fn a_throttled_read_the_user_asked_for_fails_and_says_why() {
+    let store = store().unwrap();
+    save(&store, "old").unwrap();
+    for ask in [Ask::Server, Ask::ServerOnly] {
+        let failed = Err(ReadError::Failed(ErrorCode::TooManyRequests));
+        let read = waited(&store, (HERE, ask), THROTTLED);
+        assert_eq!(read, (failed, vec![Waiting::Full]));
+    }
+}
+
+#[test]
+fn a_throttled_read_with_nothing_saved_is_too_many_requests_and_never_offline() {
+    let store = store().unwrap();
+    for server in [HERE, LOST] {
+        let failed = Err(ReadError::Failed(ErrorCode::TooManyRequests));
+        let read = waited(&store, (server, Ask::Saved), THROTTLED);
+        assert_eq!(read, (failed, vec![Waiting::Full]));
+    }
+}
+
+#[test]
+fn an_answer_within_the_brief_wait_is_the_answer() {
+    let store = store().unwrap();
+    save(&store, "old").unwrap();
+    let (answer, told) = waited(&store, (HERE, Ask::Saved), Ok("fresh"));
+    assert_eq!(told, [Waiting::Brief]);
+    assert_eq!(answer.unwrap().source, Source::Network);
+    assert_eq!(cached(&store).unwrap().as_deref(), Some("fresh"));
 }
