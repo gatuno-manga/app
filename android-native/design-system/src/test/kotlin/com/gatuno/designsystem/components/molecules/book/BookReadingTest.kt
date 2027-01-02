@@ -154,4 +154,13 @@ class BookReadingTest {
         assertTrue(line.bottom <= bar().getUnclippedBoundsInRoot().top)
         assertTrue(line.height.value > 0f)
     }
+
+    @Test
+    @Config(qualifiers = "pt")
+    fun `a number between two others has the comma of Portuguese, drawn and said`() {
+        show(Grid, NoTotal)
+
+        assertText("Cap. 10,5")
+        rule.onNodeWithContentDescription("$TITLE, Capítulo 10,5").assertExists()
+    }
 }

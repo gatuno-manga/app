@@ -3,14 +3,18 @@ package com.gatuno.features.reader
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -20,8 +24,12 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.ReaderBody
+import com.gatuno.core.ffi.ReaderContentType
 import com.gatuno.core.ffi.ReaderState
+import com.gatuno.core.ffi.ReaderTextRefusal
 import com.gatuno.core.ffi.ReturnTarget
+import com.gatuno.core.ffi.TextFormat
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.featureapi.Navigator
@@ -30,11 +38,11 @@ import com.gatuno.featureapi.route.DestinationCodec
 import com.gatuno.featureapi.route.HomeRoute
 import com.gatuno.featureapi.route.ReaderRoute
 import com.gatuno.testing.FakeCore
-import com.gatuno.testing.fakes.FakeReaderObject
 import com.gatuno.testing.fakes.FakeReaderPreferences
 import com.gatuno.testing.stringRes
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -46,7 +54,7 @@ class ReaderScreenHostTest {
     @get:Rule
     val rule = createComposeRule()
 
-    private val reader = FakeReaderObject(ReaderState.Loaded(between()))
+    private val reader = TextReaderObject(ReaderState.Loaded(between()))
     private val core =
         FakeCore().apply {
             reader = this@ReaderScreenHostTest.reader
@@ -145,6 +153,65 @@ class ReaderScreenHostTest {
         rule.waitForIdle()
 
         assertEquals(listOf<Destination>(Destination.Reader(NEXT, null)), opened.map { it.first })
+    }
+
+    @Test
+    fun the_settings_button_of_a_text_chapter_opens_the_sheet() {
+        reader.first = ReaderState.Loaded(textChapter(paragraphs(3)))
+        show()
+        showBars()
+
+        click(R.string.reader_reading_settings_action)
+
+        rule.onNodeWithText(stringRes(R.string.reader_reading_settings_title)).assertIsDisplayed()
+    }
+
+    @Test
+    fun a_text_chapter_is_drawn_by_the_screen_of_the_app() {
+        reader.first = ReaderState.Loaded(textChapter(paragraphs(3)))
+
+        show()
+
+        rule.onNodeWithText("Paragraph 1.", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun a_text_chapter_too_large_to_parse_says_so_in_the_app() {
+        val refused = ReaderBody.TextRefused(TextFormat.PLAIN, ReaderTextRefusal.TOO_LARGE)
+        reader.first = ReaderState.Loaded(chapter(ReaderContentType.TEXT, refused))
+
+        show()
+
+        rule.onNodeWithText(stringRes(R.string.reader_load_text_too_large)).assertIsDisplayed()
+    }
+
+    @Test
+    fun back_during_a_scroll_tells_what_it_came_to_before_the_object_ends() {
+        reader.first = ReaderState.Loaded(textChapter(paragraphs(60)))
+        show()
+        val screen = reader.screens.single()
+        val reported = screen.reports.size
+        rule.mainClock.autoAdvance = false
+        val list = rule.onNodeWithTag(TEXT_TAG)
+        list.performTouchInput { down(center) }
+        repeat(10) {
+            list.performTouchInput { moveBy(Offset(0f, -300f), 16) }
+            rule.mainClock.advanceTimeBy(16)
+        }
+
+        rule.runOnUiThread { controller.popBackStack() }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+
+        assertTrue(screen.reports.size > reported)
+        assertTrue(
+            screen.reports
+                .last()
+                .first.block > 5u,
+        )
+        val names = screen.script.commands.map { it.name }
+        assertTrue("$names", names.lastIndexOf("textVisible") < names.indexOf("finish"))
+        assertEquals(1, screen.script.closeCount)
     }
 
     private fun showBars() {

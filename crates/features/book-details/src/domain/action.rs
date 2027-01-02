@@ -41,6 +41,7 @@ pub struct Learned {
     follows: HashMap<ChapterId, Follow>,
     openable: HashMap<ChapterId, Openable>,
     kinds: HashMap<ChapterId, ChapterKind>,
+    numbers: HashMap<ChapterId, f64>,
 }
 
 impl Learned {
@@ -91,7 +92,15 @@ impl Learned {
         }
     }
 
+    /// The number the server gave `chapter`.
+    #[must_use]
+    pub fn number(&self, chapter: &ChapterId) -> Option<f64> {
+        self.numbers.get(chapter).copied()
+    }
+
     fn take_status(&mut self, chapter: &Chapter) {
+        self.numbers
+            .insert(chapter.chapter_id.clone(), chapter.index);
         let openable = Openable::of(chapter.status);
         self.openable.insert(chapter.chapter_id.clone(), openable);
         self.kinds.insert(chapter.chapter_id.clone(), chapter.kind);

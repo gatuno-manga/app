@@ -7,6 +7,7 @@
     <string name="book_actions_download_offline">Could not download: it needs a connection to the server.</string>
     <string name="book_actions_download_incomplete">Not every chapter could be queued. Try again.</string>
     <string name="book_actions_download_cut_short">The server listed %1$d of %2$d chapters, and those are queued.</string>
+    <string name="book_chapter_decimal_separator" translatable="true">.</string>
     <string name="book_reading_chapter_of">Ch. %1$s of %2$d</string>
     <string name="book_reading_chapter">Ch. %1$s</string>
     <string name="book_reading_finished">Completed</string>

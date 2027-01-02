@@ -11,8 +11,9 @@ use gatuno_progress::{ChapterProgress, Scope};
 use crate::application::loading::{self, Job};
 use crate::application::shared::{Data, Shared, Shown, Wanted, locked};
 use crate::domain::{
-    Ask, Cause, ChapterRow, Decision, Details, DownloadAll, Evidence, Failure, Holding, Inputs,
-    Link, Mode, Paging, Primary, Said, Shelf, State, Watcher, decide, marked, rows, shown,
+    Ask, Cause, ChapterRow, Decision, Details, DownloadAll, Evidence, Failure, Heading, Holding,
+    Inputs, Link, Mode, Paging, Reads, Said, Shelf, State, Watcher, decide, heading, marked, rows,
+    shown,
 };
 
 /// Starts the first load, then joins again at every change, until the session is not the one the
@@ -128,7 +129,7 @@ fn details(shared: &Shared, scope: &Scope, (copy, book): (&Copy, &Shown)) -> (De
     let reads = shared.ports.readings.of_book(scope, &shared.book);
     let link = shared.ports.desk.link();
     let downloads = shown(shared.ports.desk.records(&shared.book), link);
-    let decision = decision(shared, data, &reads.progress);
+    let decided = decision(shared, data, (&reads, book.info.chapter_count));
     let chapters = rows(&Inputs {
         chapters: &data.list.chapters,
         reads: &reads,
@@ -144,14 +145,14 @@ fn details(shared: &Shared, scope: &Scope, (copy, book): (&Copy, &Shown)) -> (De
         said: said(copy, link, shared.ports.desk.automatic(&shared.book)),
     };
     let shelf = Shelf::of(&chapters, &holding);
-    let details = detailed((data, book), (chapters, shelf), decision.primary);
-    (details, decision.ask)
+    let details = detailed((data, book), (chapters, shelf), decided.0);
+    (details, decided.1)
 }
 
 fn detailed(
     (data, book): (&Data, &Shown),
     (chapters, shelf): (Vec<ChapterRow>, Shelf),
-    primary: Primary,
+    heading: Heading,
 ) -> Details {
     Details {
         book: book.info.clone(),
@@ -160,7 +161,9 @@ fn detailed(
         chapters,
         chapters_source: data.list.source,
         paging: data.list.paging,
-        primary,
+        primary: heading.primary,
+        primary_number: heading.number,
+        read: heading.read,
         shelf,
     }
 }
@@ -178,21 +181,22 @@ fn said(copy: &Copy, link: Link, automatic: Setting) -> Said {
     }
 }
 
-/// The primary action and what to look up for it: nothing while the first page, which can say
-/// it, is on its way, and nothing that already failed.
-fn decision(shared: &Shared, data: &Data, progress: &[ChapterProgress]) -> Decision {
-    let cached = cached_near(shared, data, progress.first());
-    let mut decision = decide(&Evidence {
-        progress,
+/// The button and the count, and what to look up for the button: nothing while the first page,
+/// which can say it, is on its way, and nothing that already failed.
+fn decision(shared: &Shared, data: &Data, (reads, total): (&Reads, Option<u32>)) -> (Heading, Ask) {
+    let cached = cached_near(shared, data, reads.progress.first());
+    let evidence = Evidence {
+        progress: &reads.progress,
         learned: &data.learned,
         listed: &data.list.chapters,
         run: data.list.run(),
         cached: &cached,
-    });
-    if data.list.paging == Paging::Loading || data.missed.contains_key(&decision.ask) {
-        decision.ask = Ask::Nothing;
+    };
+    let Decision { primary, mut ask } = decide(&evidence);
+    if data.list.paging == Paging::Loading || data.missed.contains_key(&ask) {
+        ask = Ask::Nothing;
     }
-    decision
+    (heading(&evidence, (reads, total), primary), ask)
 }
 
 /// What the cache holds of the chapter read last and of the one after it.
