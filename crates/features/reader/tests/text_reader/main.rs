@@ -4,5 +4,6 @@
 pub mod common;
 pub mod formats;
 pub mod limits;
+mod position;
 pub mod properties;
 pub mod references;

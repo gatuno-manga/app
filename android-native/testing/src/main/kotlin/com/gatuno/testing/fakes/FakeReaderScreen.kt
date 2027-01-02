@@ -8,6 +8,7 @@ import com.gatuno.core.ffi.NoHandle
 import com.gatuno.core.ffi.Preferences
 import com.gatuno.core.ffi.ReaderFontFamily
 import com.gatuno.core.ffi.ReaderNumber
+import com.gatuno.core.ffi.ReaderPlace
 import com.gatuno.core.ffi.ReaderScreen
 import com.gatuno.core.ffi.ReaderState
 import com.gatuno.core.ffi.ReaderStateListener
@@ -26,7 +27,7 @@ import com.gatuno.core.ids.ChapterId
 /**
  * A [ReaderScreen] with no Rust object behind it, over a [FakeScreenObject] a test reads (#474).
  * Set `script.state` to move the screen to another state; `script.commands` has `retry`,
- * `changeChapter`, `markFinished` and `finish`, and `script.closed` tells the ViewModel closed it.
+ * `changeChapter`, `textVisible`, `markFinished` and `finish`, and `script.closed` tells the ViewModel closed it.
  */
 open class FakeReaderScreen(
     first: ReaderState,
@@ -41,6 +42,11 @@ open class FakeReaderScreen(
     override fun retry() = script.command<Unit>("retry")
 
     override fun changeChapter(chapterId: ChapterId) = script.command<Unit>("changeChapter", chapterId)
+
+    override fun textVisible(
+        first: ReaderPlace,
+        last: ReaderPlace,
+    ) = script.command<Unit>("textVisible", first, last)
 
     override suspend fun markFinished() = script.command<Unit>("markFinished")
 

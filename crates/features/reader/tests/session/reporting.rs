@@ -6,10 +6,11 @@ use std::time::Duration;
 
 use gatuno_core::{BookId, ChapterId};
 use gatuno_progress::ChapterProgress;
+use gatuno_reader::adapters::ParsedText;
 use gatuno_reader::application::{Finished, Reporter};
 use gatuno_reader::domain::{
-    Body, ContentType, Loaded, Neighbour, Neighbours, Opened, PageInfo, ProgressLog,
-    ProgressWriter, Reached, ReadState, ReportFailure, Source,
+    Body, ContentType, Loaded, Neighbour, Neighbours, Opened, PageInfo, Place, ProgressLog,
+    ProgressWriter, Reached, ReadState, ReportFailure, Source, TextBody, TextFormat, TextReach,
 };
 use tokio::runtime::Handle;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -24,6 +25,8 @@ enum Call {
     Show(u32),
     /// The page, and the furthest one it tells of.
     Save(u32, u32),
+    /// A save of a text chapter: the page and how much of it was read.
+    Text(u32, TextReach),
     Mark,
 }
 
@@ -66,7 +69,11 @@ impl ProgressWriter for Writer {
     }
 
     fn save(&self, reached: &Reached) -> Result<ReadState, ReportFailure> {
-        let saved = self.0.call(Call::Save(reached.page, reached.furthest))?;
+        let call = match reached.content_type {
+            ContentType::Text => Call::Text(reached.page, reached.reach),
+            _ => Call::Save(reached.page, reached.furthest),
+        };
+        let saved = self.0.call(call)?;
         match saved {
             Opened::First(read) => Ok(read),
             Opened::Again => Ok(ReadState::Unread),
@@ -516,5 +523,90 @@ fn the_page_of_a_chapter_of_one_page_is_its_end_when_it_is_shown() {
         bench.end(Ok(READ));
         bench.reporter.visible(0);
         assert!(bench.quiet().await, "once");
+    });
+}
+
+/// A text chapter of 10 paragraphs of 150 words: 5 pages.
+fn text_chapter() -> Loaded {
+    let paragraph = vec!["w"; 150].join(" ");
+    let content = vec![paragraph; 10].join("\n\n");
+    let body = TextBody::parsed(&ParsedText::new(), TextFormat::Plain, &content);
+    Loaded {
+        content_type: ContentType::Text,
+        body: Body::Text(body),
+        ..pages(0, 0)
+    }
+}
+
+/// A screen one paragraph high with its top at `block`, plus `thousandths` of it.
+fn show(bench: &Bench, block: u32, thousandths: u16) {
+    let top = Place { block, thousandths };
+    let bottom = Place {
+        block: block.saturating_add(1),
+        thousandths,
+    };
+    bench.reporter.seen(top, bottom);
+}
+
+/// The reports of [`text_chapter`], with its row and the first screen at the top.
+async fn reading_text() -> Bench {
+    let mut bench = bench_of(&text_chapter());
+    assert_eq!(bench.called().await, Call::Open(0, 0));
+    bench.end(Ok(UNREAD));
+    show(&bench, 0, 0);
+    assert!(bench.quiet().await, "the first screen is not a move");
+    bench
+}
+
+#[test]
+fn an_80_percent_that_came_and_went_while_a_save_ran_is_told() {
+    run(async {
+        let mut bench = reading_text().await;
+        show(&bench, 2, 0);
+        assert_eq!(bench.called().await, Call::Text(1, TextReach::Partly));
+        show(&bench, 8, 0);
+        show(&bench, 4, 0);
+        bench.end(Ok(UNREAD));
+        assert_eq!(bench.called().await, Call::Text(2, TextReach::Most));
+        bench.end(Ok(READ));
+        assert_eq!(bench.called().await, Call::Mark);
+        bench.end(Ok(READ));
+        assert!(bench.quiet().await);
+    });
+}
+
+#[test]
+fn an_end_whose_save_failed_is_told_by_the_next_one() {
+    run(async {
+        let mut bench = reading_text().await;
+        bench.reporter.seen(
+            Place {
+                block: 9,
+                thousandths: 0,
+            },
+            Place {
+                block: 9,
+                thousandths: 1000,
+            },
+        );
+        assert_eq!(bench.called().await, Call::Text(4, TextReach::End));
+        bench.end(full());
+        show(&bench, 2, 0);
+        assert_eq!(bench.called().await, Call::Text(1, TextReach::End));
+        bench.end(Ok(UNREAD));
+        assert!(bench.quiet().await);
+    });
+}
+
+#[test]
+fn a_text_chapter_that_is_finished_tells_of_its_end() {
+    run(async {
+        let mut bench = reading_text().await;
+        let finishing = bench.reporter.finish();
+        assert_eq!(bench.called().await, Call::Text(4, TextReach::End));
+        bench.end(Ok(READ));
+        assert_eq!(bench.called().await, Call::Mark);
+        bench.end(Ok(READ));
+        assert_eq!(finishing.wait().await, Finished::Stored);
     });
 }

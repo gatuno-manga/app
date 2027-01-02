@@ -7,7 +7,7 @@ use gatuno_content::{ChapterContent, DocumentFormat, TextFormat as Written};
 use gatuno_core::ErrorCode;
 
 use crate::domain::ports::TextParsing;
-use crate::domain::{Document, ParseError, TextFormat};
+use crate::domain::{Document, ParseError, Place, TextFormat, TextPosition};
 
 impl From<Written> for TextFormat {
     fn from(format: Written) -> Self {
@@ -27,6 +27,10 @@ pub struct TextBody {
     /// The document, or why there is none. The document is shared: a state is cloned for every
     /// subscriber and a chapter is up to 2 MiB of text.
     pub document: Result<Arc<Document>, ParseError>,
+    /// Its pages, and where its words are in the document (#942). Shared like the document.
+    pub position: Arc<TextPosition>,
+    /// The place to show first: the one the page the chapter opens at stands for.
+    pub start: Place,
 }
 
 impl TextBody {
@@ -34,7 +38,13 @@ impl TextBody {
     #[must_use]
     pub fn parsed(texts: &dyn TextParsing, format: TextFormat, content: &str) -> Self {
         let document = texts.parse(format, content.as_bytes()).map(Arc::new);
-        Self { format, document }
+        let position = TextPosition::of(content, document.as_deref().ok());
+        Self {
+            format,
+            document,
+            position: Arc::new(position),
+            start: Place::TOP,
+        }
     }
 }
 

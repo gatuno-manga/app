@@ -129,14 +129,16 @@ async fn leafed(rig: &Rig, number: u32) -> Screen {
 }
 
 #[test]
-fn a_text_and_a_document_chapter_store_nothing_on_open_and_for_no_page() {
+fn a_document_chapter_stores_nothing_and_a_text_chapter_takes_no_page() {
     run(async {
         let rig = rig().await;
         mount(&rig, 2, &text(2)).await;
         mount(&rig, 3, &document(3)).await;
         leafed(&rig, 2).await;
         leafed(&rig, 3).await;
-        assert_eq!((row(&rig, 2), row(&rig, 3)), (None, None));
+        let text = row(&rig, 2).map(|each| (each.page, each.completion));
+        assert_eq!(text, Some((0, Completion::Reading)), "what the open stored");
+        assert_eq!(row(&rig, 3), None);
         let marks = (mark(&rig, &guest(), 2), mark(&rig, &guest(), 3));
         assert_eq!(marks, (None, None));
     });
@@ -151,9 +153,9 @@ fn a_text_and_a_document_chapter_replace_no_stored_page() {
         keep(&rig, 2, (4, Some(9)));
         keep(&rig, 3, (4, Some(9)));
         let before = (row(&rig, 2), row(&rig, 3));
-        let text = leafed(&rig, 2).await.mark_finished().await;
+        leafed(&rig, 2).await;
         let document = leafed(&rig, 3).await.mark_finished().await;
-        assert_eq!((text, document), (Finished::Stored, Finished::Nothing));
+        assert_eq!(document, Finished::Nothing);
         assert_eq!((row(&rig, 2), row(&rig, 3)), before);
         assert_eq!(mark(&rig, &guest(), 3), None, "nobody has seen it");
     });
@@ -300,10 +302,12 @@ fn the_finished_command_has_stored_the_end_of_the_chapter_when_it_returns() {
 }
 
 #[test]
-fn the_finished_command_gives_a_text_chapter_the_read_mark_alone() {
+fn the_finished_command_gives_a_text_over_the_parser_limit_the_read_mark_alone() {
     run(async {
         let rig = rig().await;
-        mount(&rig, 2, &text(2)).await;
+        let mut huge = text(2);
+        huge["content"] = json!("w ".repeat(1_048_577));
+        mount(&rig, 2, &huge).await;
         let screen = rig.reader.open(chapter(2), None);
         settled(&screen).await;
         assert_eq!(screen.mark_finished().await, Finished::Stored);

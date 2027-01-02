@@ -12,12 +12,20 @@
 //! the chapter was opened at; a page on the way to that one, before it was reached; and a page past
 //! the end. The page just before the opening one counts as reached, for a screen that stops there
 //! (as the website does), and is not saved itself. A finished chapter is opened at page 0, so its last page stays until the
-//! reader has gone on to another one (`BOOK-C15`). Only an image chapter has pages: a text
-//! chapter gets its own with #942 and a document chapter with #759, and until then neither
-//! stores one.
+//! reader has gone on to another one (`BOOK-C15`). A document chapter gets its pages with #759, and until then
+//! stores none.
 //!
-//! Showing the page of a chapter that has only one is its end, so it is saved unless the row is
-//! completed: no move would ever say so.
+//! Showing the page of an image chapter that has only one is its end, so it is saved unless the
+//! row is completed: no move would ever say so.
+//!
+//! A text chapter reports what is on the screen ([`Reporter::seen`]), which [`TextPosition`]
+//! turns into a page and a [`TextReach`]. The first report that gets to the opening page is
+//! where the screen put the chapter, not a move, whatever page it comes to: a screen may go a
+//! little past the place it was given, and saving that would move the chapter on at each open.
+//! When that first screen has the whole text on it, the chapter is read to its end, and is saved
+//! like the only page of an image chapter. After it, a move is another page, or more read than
+//! before: 80% or the end can be reached without leaving a page. Read and completed come from
+//! the reach, never from the number of the page.
 //!
 //! [`Reporter::finish`] is for the command that goes on to the next chapter (`READ-C29`): the
 //! last page, which completes the chapter, then the read mark. It replaces a page that waits,
@@ -45,7 +53,8 @@ use tokio::sync::oneshot;
 use tokio::task::JoinError;
 
 use crate::domain::{
-    ContentType, Loaded, Opened, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure,
+    Body, ContentType, Fit, Loaded, Opened, Place, ProgressLog, ProgressWriter, Reached, ReadState,
+    ReportFailure, Seen, TextPosition, TextReach,
 };
 
 /// Whether the read mark was asked for in this session.
@@ -71,8 +80,9 @@ enum Job {
     Open(u32),
     /// The page the reader moved to.
     Move(u32),
-    /// The only page of a chapter, which was shown.
-    Show,
+    /// The page of a chapter that was shown to its end without a move: the only page of an image
+    /// chapter, the last one of a text that fits on the screen.
+    Show(u32),
     /// The end of the chapter: its last page, when it has pages, and the read mark.
     Finish(Option<u32>),
 }
@@ -82,6 +92,8 @@ enum Job {
 struct Task {
     job: Job,
     furthest: Option<u32>,
+    /// The most of a text chapter it tells of.
+    reach: TextReach,
 }
 
 /// Whether the page the chapter was opened at was reached.
@@ -146,6 +158,10 @@ struct Queue {
     pending: Option<Job>,
     /// The furthest page reported that no save told of yet.
     furthest: Option<u32>,
+    /// The most of a text chapter reported that no save told of yet.
+    reach: TextReach,
+    /// The most of a text chapter the screen showed.
+    shown: TextReach,
     /// The page the reader is on, as far as saves go: it again is not a move.
     place: u32,
     /// The page the chapter was opened at.
@@ -168,10 +184,12 @@ struct Queue {
 struct Inner {
     queue: Mutex<Queue>,
     current: AtomicU32,
-    /// The last page index of an image chapter; none for a chapter whose pages are not counted.
+    /// The last page index; none for a chapter whose pages are not counted.
     last: Option<u32>,
     /// What finishing the chapter stores; none for a document, which is not shown yet (#759).
     end: Option<Job>,
+    /// The words of a text chapter, which reads what is on the screen; none for the others.
+    text: Option<Arc<TextPosition>>,
     runtime: Handle,
 }
 
@@ -180,6 +198,8 @@ impl Queue {
         Self {
             pending: None,
             furthest: None,
+            reach: TextReach::Partly,
+            shown: TextReach::Partly,
             place: work.reached.page,
             opened_at: work.reached.page,
             arrival: Arrival::Underway,
@@ -206,6 +226,7 @@ fn work_of(log: &Arc<dyn ProgressLog>, loaded: &Loaded, total: Option<u32>) -> W
             total_pages: total,
             page: loaded.start_page,
             furthest: loaded.start_page,
+            reach: TextReach::Partly,
         },
         marked: Marked::Not,
     }
@@ -229,6 +250,7 @@ impl Reporter {
             current: AtomicU32::new(loaded.start_page),
             last,
             end: end_of(loaded.content_type, last),
+            text: text_of(loaded),
             runtime: runtime.clone(),
         });
         // A chapter with no page count has no page to open at: nothing is stored.
@@ -237,11 +259,20 @@ impl Reporter {
         Self { inner }
     }
 
-    /// A page became visible. A page past the end of an image chapter is ignored. It returns at
-    /// once.
+    /// A page became visible. A page past the end of an image chapter is ignored, and so is any
+    /// page of a text chapter. It returns at once.
     pub fn visible(&self, page: u32) {
         let within = self.inner.last.is_none_or(|last| page <= last);
-        record(&self.inner, within.then_some(page));
+        let paged = self.inner.text.is_none();
+        record(&self.inner, (paged && within).then_some(page));
+    }
+
+    /// The screen of a text chapter shows the text from `first`, at its top, to `last`, at its
+    /// bottom. A place past the end is ignored, and so is a report of another type of chapter.
+    /// It returns at once.
+    pub fn seen(&self, first: Place, last: Place) {
+        let text = self.inner.text.as_ref();
+        take_in(&self.inner, text.and_then(|each| each.seen(first, last)));
     }
 
     /// The reader goes on to the next chapter: this one is finished. It returns at once, with
@@ -319,10 +350,19 @@ async fn arrived(saved: Option<oneshot::Receiver<()>>) {
     }
 }
 
+/// The text chapter that reports what is on the screen: none when it has no document, which is
+/// then not shown.
+fn text_of(loaded: &Loaded) -> Option<Arc<TextPosition>> {
+    match &loaded.body {
+        Body::Text(text) if text.document.is_ok() => Some(Arc::clone(&text.position)),
+        Body::Text(_) | Body::Pages | Body::Document { .. } => None,
+    }
+}
+
 fn total_of(loaded: &Loaded) -> Option<u32> {
-    u32::try_from(loaded.pages.len())
-        .ok()
-        .filter(|total| *total > 0)
+    let pages = u32::try_from(loaded.pages.len()).ok();
+    let counted = text_of(loaded).map(|each| each.pages()).or(pages);
+    counted.filter(|total| *total > 0)
 }
 
 /// What finishing a chapter stores: nothing for a document.
@@ -352,13 +392,70 @@ fn step(inner: &Inner, queue: &mut Queue, page: u32) -> Option<Work> {
     begin_with(queue, job)
 }
 
+/// Takes in what the screen shows, when it stands for something.
+fn take_in(inner: &Arc<Inner>, seen: Option<Seen>) {
+    if let Some(each) = seen {
+        start(inner, |queue| glance(inner, queue, each));
+    }
+}
+
+/// The screen of a text chapter shows `seen`. The first screen that gets to the opening page is
+/// not a move; see the module.
+fn glance(inner: &Inner, queue: &mut Queue, seen: Seen) -> Option<Work> {
+    if queue.arrival == Arrival::Underway && seen.page.saturating_add(1) < queue.opened_at {
+        return None;
+    }
+    let (current, job) = if queue.arrival == Arrival::Underway {
+        arrive(queue, seen)
+    } else {
+        read_on(queue, seen)
+    };
+    stand_at(inner, current);
+    queue.place = seen.page;
+    queue.shown = queue.shown.max(seen.reach);
+    let job = job.filter(|_| queue.ending == Ending::Not)?;
+    queue.furthest = queue.furthest.max(Some(seen.page));
+    queue.reach = queue.reach.max(seen.reach);
+    begin_with(queue, job)
+}
+
+/// Makes `page`, when there is one, the page the reader is on.
+fn stand_at(inner: &Inner, page: Option<u32>) {
+    if let Some(each) = page {
+        inner.current.store(each, Ordering::Release);
+    }
+}
+
+/// The page the reader is on now, when the screen changes it, and the save it asks for.
+type Glanced = (Option<u32>, Option<Job>);
+
+/// The first screen of a text chapter: the reader stays on the page it was opened at, and a
+/// text that is all on it was read.
+const fn arrive(queue: &mut Queue, seen: Seen) -> Glanced {
+    queue.arrival = Arrival::Arrived;
+    match seen.fit {
+        Fit::Whole => (Some(seen.page), Some(Job::Show(seen.page))),
+        Fit::Part => (None, None),
+    }
+}
+
+/// A later screen of a text chapter: a move is another page, or more read than before.
+fn read_on(queue: &Queue, seen: Seen) -> Glanced {
+    let moved = seen.page != queue.place;
+    let further = moved || seen.reach > queue.shown;
+    (
+        moved.then_some(seen.page),
+        further.then_some(Job::Move(seen.page)),
+    )
+}
+
 /// The save that `page` asks for; none when it is not a move of the reader.
 fn moved(queue: &mut Queue, page: u32, last: Option<u32>) -> Option<Job> {
     let now = arrival_at(queue, page);
     let arrival = std::mem::replace(&mut queue.arrival, now);
     let before = std::mem::replace(&mut queue.place, page);
     let job = match arrival {
-        Arrival::Underway if last == Some(0) => Some(Job::Show),
+        Arrival::Underway if last == Some(0) => Some(Job::Show(0)),
         // The first page shown is the opening one or the one before it, when it is not past it.
         Arrival::Underway => (page > queue.opened_at).then_some(Job::Move(page)),
         Arrival::Near if page == queue.opened_at => None,
@@ -446,8 +543,12 @@ fn claim(inner: &Inner, work: Work) -> Claim {
 
 fn claim_from(queue: &mut Queue, work: Work) -> Claim {
     if let Some(job) = queue.pending.take().or_else(|| wanted_again(queue)) {
-        let furthest = queue.furthest.take();
-        return Claim::Save(Task { job, furthest }, work);
+        let task = Task {
+            job,
+            furthest: queue.furthest.take(),
+            reach: std::mem::take(&mut queue.reach),
+        };
+        return Claim::Save(task, work);
     }
     retire(queue, work, Saving::Idle);
     Claim::Done
@@ -496,10 +597,10 @@ fn answer_finishing(queue: &mut Queue, (flow, job): (Flow, Job)) {
 fn hand_on(queue: &mut Queue, task: Task) {
     let missed = match task.job {
         Job::Open(_) => None,
-        Job::Move(page) => Some(page),
-        Job::Show => Some(0),
+        Job::Move(page) | Job::Show(page) => Some(page),
         Job::Finish(last) => last,
     };
+    queue.reach = queue.reach.max(task.reach);
     queue.furthest = queue.furthest.max(task.furthest).max(missed);
     queue.missed = queue.pending.is_none().then_some(task.job);
 }
@@ -570,12 +671,14 @@ fn log_stop(chapter: &ChapterId, reason: &str) {
     );
 }
 
-async fn attempt(work: &mut Work, Task { job, furthest }: Task) -> Flow {
+async fn attempt(work: &mut Work, task: Task) -> Flow {
+    let Task { job, furthest, .. } = task;
     let (writer, marked) = (Arc::clone(&work.writer), work.marked);
     let page = page_of(job).unwrap_or(work.reached.page);
     let reached = Reached {
         page,
         furthest: furthest.unwrap_or(page).max(page),
+        reach: reach_of(task),
         ..work.reached.clone()
     };
     let asked = Asked {
@@ -618,11 +721,18 @@ fn log_join(chapter: &ChapterId, error: &JoinError) {
     );
 }
 
+/// How much of a text chapter the save tells of: all of it when the chapter is finished.
+const fn reach_of(task: Task) -> TextReach {
+    match task.job {
+        Job::Finish(_) => TextReach::End,
+        Job::Open(_) | Job::Move(_) | Job::Show(_) => task.reach,
+    }
+}
+
 /// The page that `job` stores; none for the end of a chapter that has no pages.
 const fn page_of(job: Job) -> Option<u32> {
     match job {
-        Job::Open(page) | Job::Move(page) => Some(page),
-        Job::Show => Some(0),
+        Job::Open(page) | Job::Move(page) | Job::Show(page) => Some(page),
         Job::Finish(last) => last,
     }
 }
@@ -637,7 +747,7 @@ fn stored(
     match (job, scope) {
         (Job::Finish(None), _) => Ok(Opened::First(ReadState::Read)),
         (Job::Open(_), _) | (_, WriterScope::Arriving) => writer.open(reached),
-        (Job::Show, _) => writer.show_only(reached),
+        (Job::Show(_), _) => writer.show_only(reached),
         (Job::Move(_) | Job::Finish(Some(_)), _) => writer.save(reached).map(Opened::First),
     }
 }

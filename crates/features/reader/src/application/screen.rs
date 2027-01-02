@@ -17,7 +17,8 @@ use crate::application::live::{Live, Refresh, Update, keep};
 use crate::application::reporting::{Finished, Finishing, Flusher, Reporter};
 use crate::application::session::{Ports, Session, Unopened};
 use crate::domain::{
-    DocumentError, ImageSource, Loaded, Offline, PageError, Reach, Source, StartAt, State, Watcher,
+    DocumentError, ImageSource, Loaded, Offline, PageError, Place, Reach, Source, StartAt, State,
+    Watcher,
 };
 
 /// What a screen is built from: the chapter and the page of the destination.
@@ -193,11 +194,19 @@ impl Screen {
         when_open(&self.shared, |current| visible(current, page));
     }
 
+    /// The "text visible" command (`READ-C30`): the screen of a text chapter shows the text from
+    /// `first`, at its top, to `last`, at its bottom. It reports the page that stands for to
+    /// `progress` like [`Screen::page_visible`] and returns at once. A place past the end of the
+    /// document is ignored. It does nothing while no text chapter is open and after the close.
+    pub fn text_visible(&self, first: Place, last: Place) {
+        when_open(&self.shared, |current| seen(current, first, last));
+    }
+
     /// The "chapter finished" command (`READ-C29`), for the way to the next chapter: stores the
     /// last page, which completes the chapter, and then the read mark, and returns when both are
     /// stored, or with the typed answer that they are not. So the screen leaves the chapter
-    /// after it. A text chapter gets the read mark alone, and a document chapter, which this
-    /// version cannot show, gets nothing. A page that becomes visible
+    /// after it. A text chapter over the limit of the parser, which has no page to store, gets the
+    /// read mark alone, and a document chapter, which this version cannot show, gets nothing. A page that becomes visible
     /// before the return is not saved; once the reader moves on in this chapter again, it is.
     /// It does nothing while no chapter is open and after the close.
     pub async fn mark_finished(&self) -> Finished {
@@ -337,6 +346,13 @@ fn when_open(shared: &Shared, act: impl FnOnce(&mut Current)) {
 
 fn visible(current: &Current, page: u32) {
     current.reporter.iter().for_each(|each| each.visible(page));
+}
+
+fn seen(current: &Current, first: Place, last: Place) {
+    current
+        .reporter
+        .iter()
+        .for_each(|each| each.seen(first, last));
 }
 
 /// Starts the end of the open chapter, in one step with the handle that waits for it.

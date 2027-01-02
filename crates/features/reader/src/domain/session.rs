@@ -105,7 +105,8 @@ pub struct Loaded {
     /// The pages of an image chapter, in reading order; none for the other types.
     pub pages: Vec<PageInfo>,
     /// The page to show first: the one the object was built with, or where the chapter was left
-    /// when it was built with none. It is inside the chapter.
+    /// when it was built with none. It is inside the chapter. The page of a text chapter is one
+    /// of its [`TextPosition`](crate::domain::TextPosition), whose place is in the body.
     pub start_page: u32,
     /// What the chapter holds besides pages: the parsed text of a text chapter, or the format
     /// of a document chapter, whose file is asked for apart (#753).
@@ -127,7 +128,13 @@ impl Loaded {
         texts: &dyn TextParsing,
     ) -> Self {
         let pages = pages_of(&manifest.content);
-        let count = u32::try_from(pages.len()).unwrap_or(u32::MAX);
+        let mut body = Body::of(&manifest.content, texts);
+        let count = match &body {
+            Body::Text(text) => text.position.pages(),
+            Body::Pages | Body::Document { .. } => u32::try_from(pages.len()).unwrap_or(u32::MAX),
+        };
+        let start_page = opening.page_in(count);
+        start_at(&mut body, start_page);
         Self {
             chapter_id: manifest.chapter.chapter_id.clone(),
             book_id: manifest.chapter.book_id.clone(),
@@ -135,10 +142,17 @@ impl Loaded {
             content_type: manifest.chapter.kind.into(),
             source,
             pages,
-            start_page: opening.page_in(count),
-            body: Body::of(&manifest.content, texts),
+            start_page,
+            body,
             neighbours: assumed(&Links::of(manifest)),
         }
+    }
+}
+
+/// Puts the place of `page` in the body of a text chapter.
+fn start_at(body: &mut Body, page: u32) {
+    if let Body::Text(text) = body {
+        text.start = text.position.place_of(page);
     }
 }
 

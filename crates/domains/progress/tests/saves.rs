@@ -461,3 +461,18 @@ fn a_stored_save_or_read_mark_wakes_the_changes_and_a_refused_one_does_not() {
     assert_eq!(woken.unwrap(), Some(()));
     assert!(quiet.is_err(), "a stale save changes nothing");
 }
+
+#[test]
+fn a_text_chapter_is_completed_by_its_end_and_not_by_its_last_page() {
+    let save = |furthest| {
+        let mut save = common::image((1, 5, 4));
+        save.target.kind = gatuno_content::ChapterKind::Text;
+        save.furthest = furthest;
+        save
+    };
+    let last_page = ChapterProgress::after(None, &save(4));
+    assert_eq!(last_page.completion, Completion::Reading);
+    assert_eq!((last_page.page, last_page.is_finished()), (4, true));
+    let end = ChapterProgress::after(None, &save(5));
+    assert_eq!((end.page, end.completion), (4, Completion::Completed));
+}

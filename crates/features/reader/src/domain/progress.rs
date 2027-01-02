@@ -7,7 +7,7 @@ use std::sync::Arc;
 use gatuno_core::{BookId, ChapterId};
 use gatuno_progress::ChapterProgress;
 
-use crate::domain::ContentType;
+use crate::domain::{ContentType, TextReach};
 
 /// A page reached in an opened chapter, with what `progress` needs to judge it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,17 +18,21 @@ pub struct Reached {
     pub chapter: ChapterId,
     /// How the chapter is delivered.
     pub content_type: ContentType,
-    /// The number of pages, when the manifest has them (an image chapter).
+    /// The number of pages: those of the manifest (an image chapter) or those its words give (a
+    /// text chapter).
     pub total_pages: Option<u32>,
     /// The page index the reader is on.
     pub page: u32,
     /// The furthest page the reader was on since the save before, which the chapter is judged by:
     /// pages that came while a save ran are not saved on their own, but they were reached.
     pub furthest: u32,
+    /// How much of a text chapter was read, which says whether it is read and completed: a page
+    /// of text is a part of it, not a place reached. [`TextReach::Partly`] for the other types.
+    pub reach: TextReach,
 }
 
-/// Whether the chapter counts as read after a save. The rule (completed, or 80% of the pages)
-/// is `progress`'s; the reader only asks.
+/// Whether the chapter counts as read after a save: completed, or 80% of the pages by the rule
+/// of `progress`, or, for a text chapter, 80% of its read part.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ReadState {
     /// Not read yet.

@@ -14,3 +14,4 @@ pub mod progress;
 pub mod raw;
 pub mod reporting;
 pub mod sources;
+pub mod text_position;

@@ -10,6 +10,7 @@ mod link;
 mod model;
 mod offline;
 mod ports;
+mod position;
 mod progress;
 mod session;
 
@@ -25,6 +26,9 @@ pub use crate::domain::ports::{
     ChapterManifests, DocumentFailure, DocumentFiles, DocumentRequest, DownloadedChapter,
     DownloadedChapters, ImageAddresses, MAX_DOCUMENT_BYTES, Pace, PageFailure, PageFiles,
     PageRequest, PortFuture, ServerReach, TextParsing, Watcher, Watching,
+};
+pub use crate::domain::position::{
+    Fit, Place, Seen, TextPosition, TextReach, WORDS_PER_PAGE, count_words,
 };
 pub use crate::domain::progress::{
     Opened, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure,

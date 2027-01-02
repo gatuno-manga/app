@@ -71,20 +71,22 @@ pub struct Target {
     pub book: BookId,
     /// The chapter.
     pub chapter: ChapterId,
-    /// How the chapter is delivered. No save rule depends on it: the reader decides which kinds
-    /// report a page, and a page of any kind is stored the same way.
+    /// How the chapter is delivered. A page of any kind is stored the same way; the kind only
+    /// says what completes the chapter: a page of a text chapter is a part of the text (#942),
+    /// so reaching the last one is not reaching the end.
     pub kind: ChapterKind,
     /// The number of pages, when known. The last page completes the chapter.
     pub total_pages: Option<u32>,
 }
 
 impl Target {
-    /// What reaching `page` means for this chapter: its last page completes it. Only the total
+    /// What reaching `page` means for this chapter: its last page completes it, and a text
+    /// chapter is completed only by its number of pages, which stands for its end. Only the total
     /// of this target counts; a save that omits it is judged over the stored row's total by
     /// [`ChapterProgress::after`].
     #[must_use]
     pub fn completion_at(&self, page: u32) -> Completion {
-        completion_over(self.total_pages, page)
+        completion_of(self.kind, self.total_pages, page)
     }
 }
 
@@ -104,6 +106,17 @@ fn place_of(page: u32, total_pages: Option<u32>) -> Place {
         Some(total) if page.saturating_add(1) >= total => Place::Last,
         Some(_) => Place::Before,
     }
+}
+
+/// The completion that reaching `page` gives a chapter of `kind`.
+fn completion_of(kind: ChapterKind, total_pages: Option<u32>, page: u32) -> Completion {
+    let page = match kind {
+        ChapterKind::Text => page.checked_sub(1),
+        ChapterKind::Image | ChapterKind::Document => Some(page),
+    };
+    page.map_or(Completion::Reading, |page| {
+        completion_over(total_pages, page)
+    })
 }
 
 fn completion_over(total_pages: Option<u32>, page: u32) -> Completion {
@@ -132,7 +145,8 @@ pub struct Save {
     pub page: u32,
     /// The furthest page reached since the save before, when pages in between were not saved on
     /// their own; else the page itself. It completes the chapter when it is the last page, and is
-    /// not kept otherwise.
+    /// not kept otherwise. For a text chapter it completes when it is the number of pages: the end
+    /// of the text was reached.
     pub furthest: u32,
 }
 
@@ -179,7 +193,7 @@ impl ChapterProgress {
         let total_pages = target
             .total_pages
             .or_else(|| existing.and_then(|row| row.total_pages));
-        let reached = completion_over(total_pages, save.reached());
+        let reached = completion_of(target.kind, total_pages, save.reached());
         let completion = match (existing.map(|row| row.completion), reached) {
             (Some(Completion::Completed), _) | (_, Completion::Completed) => Completion::Completed,
             _ => Completion::Reading,
