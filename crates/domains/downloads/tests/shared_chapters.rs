@@ -449,3 +449,18 @@ fn migration_three_adds_the_ledger_to_a_store_of_version_two_with_rows() {
     let ledger = StoredLedger::new(database, users);
     assert_eq!(ledger.tracked().expect("tracked").len(), 1);
 }
+
+/// A name another owner planned and never finished keeps nothing: with the download that had
+/// finished it deleted, its bytes would be on the disk and counted by nobody (#983).
+#[test]
+fn a_delete_frees_a_file_another_owner_only_planned() {
+    let world = world();
+    world.as_user('1');
+    world.ask(Request::Download, 1);
+    let planned = world.downloads.plan(&chapter(1), vec![name("1.png")]);
+    planned.expect("plan");
+    world.as_user('2');
+    world.finish(1);
+    world.ask(Request::Delete, 1);
+    assert!(!world.file(1).exists());
+}
