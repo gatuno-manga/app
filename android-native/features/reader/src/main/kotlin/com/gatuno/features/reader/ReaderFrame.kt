@@ -41,7 +41,8 @@ import com.gatuno.featureapi.window.SystemBarBackground
 private const val PLACEHOLDER_ALPHA = 0.1f
 
 /**
- * What the views of the frame send up: Back is the shell's, [onOpenSettings] opens the settings
+ * [opensWhereLeft] says that the destination named no page, so the chapter opens where it was left.
+ * The rest is what the views of the frame send up: Back is the shell's, [onOpenSettings] opens the settings
  * sheet, for the one settings button of the text reader, in its bottom bar (#478; the image reader has
  * none, `READ-G2`), and the rest go to the ViewModel.
  */
@@ -53,6 +54,7 @@ internal data class ReaderActions(
     val onPrevious: () -> Unit = {},
     val onNext: () -> Unit = {},
     val onPageVisible: (Int) -> Unit = {},
+    val opensWhereLeft: Boolean = false,
 )
 
 /**

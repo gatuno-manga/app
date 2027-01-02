@@ -18,8 +18,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.ReaderChapter
+import com.gatuno.core.ffi.ReaderPage
 import com.gatuno.core.ffi.ReaderPageException
 import com.gatuno.designsystem.components.atoms.PageLoading
 import com.gatuno.designsystem.components.atoms.PageTileImage
@@ -27,7 +29,43 @@ import com.gatuno.designsystem.components.molecules.PageFailedView
 import com.gatuno.designsystem.image.PageSize
 import com.gatuno.designsystem.image.PageTile
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import com.gatuno.designsystem.R as DesignR
+
+/** The least height of a page that says it failed, before the font scale. */
+private val FailedHeight = 240.dp
+
+/** The width of a page at 100%, and the height of one that says it failed, in pixels. */
+internal data class LeastSizes(
+    val column: Int,
+    val failed: Int,
+)
+
+/** The [LeastSizes] of a page [column] pixels wide, at the density and the font scale of the screen. */
+@Composable
+internal fun leastSizes(column: Int): LeastSizes =
+    with(LocalDensity.current) { LeastSizes(column, (FailedHeight.toPx() * fontScale).roundToInt()) }
+
+internal fun shapeOf(
+    page: ReaderPage,
+    load: PageLoad?,
+    least: LeastSizes,
+): PageShape {
+    val width = page.width?.toInt() ?: 0
+    val height = page.height?.toInt() ?: 0
+    val told = if (width > 0 && height > 0) PageRatio(width, height) else FallbackRatio
+    return when (load) {
+        // A page whose size was told has its parts already, so that its file changes nothing.
+        null ->
+            PageShape(
+                told,
+                if (told === FallbackRatio) emptyList() else rowsOf(PageSize(width, height, true), least.column),
+            )
+        PageLoad.Failed -> PageShape(told, minHeight = least.failed)
+        is PageLoad.Loaded ->
+            PageShape(PageRatio(load.size.width, load.size.height), rowsOf(load.size, least.column))
+    }
+}
 
 /** One item of the page list: a page that loads, one that failed, or a picture of it. */
 @Composable

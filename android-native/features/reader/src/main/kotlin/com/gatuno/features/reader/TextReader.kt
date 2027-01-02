@@ -43,6 +43,8 @@ import com.gatuno.designsystem.components.molecules.reading.ReadingValues
 import com.gatuno.designsystem.components.molecules.reading.readingPalette
 import com.gatuno.designsystem.image.ImagePathsProvider
 import com.gatuno.designsystem.theme.GatunoSpacing
+import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import com.gatuno.designsystem.R as DesignR
 
@@ -65,7 +67,7 @@ internal data class TextSession(
  * The text reader (`READ-C14`): the chapter title and the document of [chapter] in a column,
  * drawn with the reader [values] and the palette of their theme. It draws nothing until the values
  * are known, so that no place is taken from a text drawn with other ones. [footer] is drawn after
- * the last block, which is the place of the credits of #957.
+ * the last block: the credits (`READ-C32`), which are no part of the text and do not move its end.
  */
 @Composable
 internal fun TextReader(
@@ -73,7 +75,7 @@ internal fun TextReader(
     values: ReadingValues?,
     session: TextSession,
     modifier: Modifier = Modifier,
-    footer: (@Composable () -> Unit)? = null,
+    footer: (@Composable () -> Unit)? = creditsOf(chapter),
 ) {
     val body = chapter.body as? ReaderBody.Text ?: return
     if (values == null) return
@@ -222,12 +224,16 @@ private fun KeepPlace(
             },
         ),
     )
-    Running(remember(view, pages) { PlaceKeeper(view, pages) { inputs } })
+    Running(remember(view, pages) { PlaceKeeper(view, pages) { inputs } }, events.starts)
 }
 
 @Composable
-private fun Running(keeper: PlaceKeeper) {
+private fun Running(
+    keeper: PlaceKeeper,
+    starts: ReceiveChannel<Unit>,
+) {
     LaunchedEffect(keeper) { keeper.keep() }
+    LaunchedEffect(keeper, starts) { starts.receiveAsFlow().collect { keeper.toStart() } }
     // Not at the end of the effect: that runs later, when the object may be closed already.
     DisposableEffect(keeper) { onDispose { keeper.leave() } }
 }
