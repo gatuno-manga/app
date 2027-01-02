@@ -39,7 +39,7 @@ pub(super) struct Pauses {
 }
 
 /// Returns at `moment`, never when there is none.
-async fn reach(moment: Option<Instant>) {
+pub(super) async fn reach(moment: Option<Instant>) {
     match moment {
         Some(moment) => tokio::time::sleep_until(moment).await,
         None => std::future::pending().await,

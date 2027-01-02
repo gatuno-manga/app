@@ -6,7 +6,7 @@ use std::time::Duration;
 use gatuno_content::{ChapterContent, Content, DocumentFormat, Manifest, ManifestFailure};
 use gatuno_core::ChapterId;
 
-use crate::domain::{ByteCount, FileName, Manifests, PlanFailure, PortFuture, Source};
+use crate::domain::{ByteCount, FileName, Manifests, PlanFailure, PortFuture, Source, Unplanned};
 
 /// The manifests of `content`, fetched for a download.
 #[derive(Debug, Clone)]
@@ -25,21 +25,23 @@ impl ContentManifests {
         &self,
         chapter: &ChapterId,
         receive: Duration,
-    ) -> Result<Vec<Source>, PlanFailure> {
+    ) -> Result<Vec<Source>, Unplanned> {
         let manifest = self.content.fetch_chapter_manifest(chapter, receive).await;
-        sources_of(&manifest.map_err(refusal)?)
+        Ok(sources_of(&manifest.map_err(refusal)?)?)
     }
 }
 
-const fn refusal(failure: ManifestFailure) -> PlanFailure {
-    match failure {
+const fn refusal(failure: ManifestFailure) -> Unplanned {
+    let failed = match failure {
+        ManifestFailure::TooMany(wait) => return Unplanned::TooMany(wait),
         ManifestFailure::Offline => PlanFailure::Offline,
         ManifestFailure::TimedOut => PlanFailure::TimedOut,
         ManifestFailure::Busy => PlanFailure::Busy,
         ManifestFailure::NotFound => PlanFailure::NotFound,
         ManifestFailure::SessionEnded => PlanFailure::SessionEnded,
         ManifestFailure::Failed(_) => PlanFailure::Server,
-    }
+    };
+    Unplanned::Failed(failed)
 }
 
 impl Manifests for ContentManifests {
@@ -47,7 +49,7 @@ impl Manifests for ContentManifests {
         &'port self,
         chapter: &'port ChapterId,
         receive: Duration,
-    ) -> PortFuture<'port, Result<Vec<Source>, PlanFailure>> {
+    ) -> PortFuture<'port, Result<Vec<Source>, Unplanned>> {
         Box::pin(self.fetch(chapter, receive))
     }
 }

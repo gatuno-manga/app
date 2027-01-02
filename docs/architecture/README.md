@@ -274,7 +274,9 @@ Notes on the table:
   request is not made either. Behind a redirect only the refused hop is sent again. A 429 changes nothing in the
   reachability, also as the answer to a probe. The numbers are
   `THROTTLE_BACKOFF`, `THROTTLE_BUDGET`, `THROTTLE_GAP`, `THROTTLE_PLACES` and
-  `MAX_NAMED_WAIT` in `constants.rs`. A write that waits can be overtaken by a newer one. Whoever sends saves of one
+  `MAX_NAMED_WAIT` in `constants.rs`. A caller that waits for all of its requests
+  together asks for one send (`RequestBuilder::once`): the manifests of `downloads`
+  do, since three repeats in `http` and the tries of the engine would multiply. A write that waits can be overtaken by a newer one. Whoever sends saves of one
   thing, such as the flush of the progress (#487), sends them one at a time or
   drops the older one.
 - **`http`** tells "no access" apart (#946): a 403 is an `ErrorCode` of its own
@@ -1070,6 +1072,28 @@ the broker fields) and has no path for a server without them.
     all, so a chapter that waited for its own server goes on as soon as that is
     back. A chapter the user resumes starts at once. With the process gone the
     held work above does the same with its waits.
+  - *A hold after "too many requests"* (`DOWN-C22`, #945). A limit counts all
+    requests of the device, so one that is refused, of a manifest or of a file,
+    holds the whole engine (`application/hold.rs`): nothing is asked for until
+    the wait the server named is over, or 10 s, and what is in transfer goes on.
+    Requests that were on their way together count as one refusal, with the
+    longest of their waits. A wait that follows another with nothing let through
+    in between is twice as long at least. None is over 60 s, whatever the server
+    names (`Limits::hold`). An answer that is no 429, also an error, ends the
+    growth; no answer says nothing. The request then goes out again inside the
+    same try, after the session and the network rule were asked again, so no try
+    is spent and no chapter fails for it.
+  - *What a hold shows.* No state and no reason is added. A chapter that did not
+    start stays queued, and one that did stays running with its percent. They are
+    not held by the connection: that would end the run and its foreground service,
+    which the system may not let start again from the background, for a wait of a
+    minute at most. So a server that never lets through keeps the run up and gets
+    four requests a minute, until it answers, the user pauses, or the system ends
+    the service. A pause, a delete, a cancel and a sign-out act at once.
+  - *Where a hold lives.* In memory, with the engine and not with a run: the next
+    run sits the rest out. A new process finds the limit out with its first
+    requests. The list of a check of new chapters or of a whole book is not of the
+    engine and keeps the rule of `http`.
   - *Lost files* (`DOWN-C21`). `Downloads::check_files` compares every done record
     of every owner with the disk at each start, on a blocking thread, in pages of
     50 records; it holds no lock while it reads the files, deletes nothing, and

@@ -62,7 +62,8 @@ impl ServerChapters {
         let scope = self.cache.scope();
         let target = format!("{}/{chapter}", endpoint::CHAPTERS);
         let request = self.http.get(&target).timeouts(SEND_TIMEOUT, receive);
-        let reply = request.send().await.map_err(refusal)?;
+        // The downloads wait for all of their requests together (#945).
+        let reply = request.once().send().await.map_err(refusal)?;
         let manifest = wire::manifest(reply.body())
             .filter(|found| found.chapter.chapter_id == *chapter)
             .ok_or(refusal(HttpError::Malformed))?;
@@ -121,8 +122,10 @@ const fn refusal(error: HttpError) -> ManifestFailure {
         HttpError::Offline => ManifestFailure::Offline,
         HttpError::Transient => ManifestFailure::TimedOut,
         HttpError::Status {
-            status: 429 | 502..=504,
-            ..
+            status: 429, wait, ..
+        } => ManifestFailure::TooMany(wait),
+        HttpError::Status {
+            status: 502..=504, ..
         } => ManifestFailure::Busy,
         HttpError::Status { status: 404, .. } => ManifestFailure::NotFound,
         HttpError::SessionEnded | HttpError::Stale => ManifestFailure::SessionEnded,

@@ -169,6 +169,14 @@ impl<'client> RequestBuilder<'client> {
         self
     }
 
+    /// Sends the request once: one that is refused with "too many requests" fails at once, with the
+    /// wait the server named. It is for a caller that waits by its own rule, as the downloads do for all of
+    /// their requests together (#945).
+    #[must_use]
+    pub const fn once(self) -> Self {
+        self.repeats(Repeats::Never)
+    }
+
     /// Whether the request is sent again when the server answers "too many requests".
     #[must_use]
     pub(crate) const fn repeats(mut self, repeats: Repeats) -> Self {

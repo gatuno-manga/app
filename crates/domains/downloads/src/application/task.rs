@@ -7,14 +7,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gatuno_core::{ChapterId, RequestScope};
+use tokio::sync::SemaphorePermit;
 
 use crate::application::downloads::Downloads;
 use crate::application::engine::Shared;
 use crate::application::fetch::fetch;
+use crate::application::hold::{Leave, leave_of};
 use crate::application::pauses::Paused;
 use crate::domain::{
-    ByteCount, DownloadError, Event, Failure, FileRecord, Finished, Limits, Link, Owner,
-    PlanFailure, Progress, Source, Verdict, Waiting,
+    Asked, ByteCount, DownloadError, Event, Failure, FetchFailure, FileRecord, Finished, Heard,
+    Incoming, Limits, Link, Owner, PlanFailure, Progress, Source, Unplanned, Verdict, Waiting,
 };
 
 /// Why the work of a chapter stops before its end.
@@ -143,11 +145,20 @@ impl Task {
         reported.map(drop).map_err(|error| refused(&error))
     }
 
-    /// One attempt at the manifest, inside one of the slots for manifests (`DOWN-C12`: four at a
-    /// time).
-    async fn manifest(&self) -> Result<Vec<Source>, PlanFailure> {
-        let slot = self.shared.planning.acquire().await;
-        let _slot = slot.map_err(|_| PlanFailure::Unknown)?;
+    /// Whether a request may still go out after what it waited for, which can be a minute: the
+    /// session and the network may have changed meanwhile.
+    fn may_ask(&self) -> Result<(), Stop> {
+        self.guard()?;
+        self.admit()
+    }
+
+    /// Takes in what an answer says of the limit of the server.
+    fn note(&self, leave: Leave, heard: Heard) {
+        self.shared.hold.note(leave, heard);
+    }
+
+    /// One request for the manifest.
+    async fn manifest(&self) -> Result<Vec<Source>, Unplanned> {
         let manifests = &self.shared.gear.manifests;
         manifests
             .plan(&self.chapter, self.limits().manifest_receive)
@@ -189,13 +200,72 @@ pub(super) async fn pause(task: &Task, tried: u32) {
     tokio::time::sleep(wait).await;
 }
 
-/// The manifest, with its retries (`DOWN-C12`): a timeout or a busy server is tried again, up to
+/// The leave to ask the server for a file, once it wants requests (`DOWN-C22`).
+async fn leave(task: &Task) -> Result<Leave, Stop> {
+    let leave = leave_of(&task.shared.hold).await;
+    task.may_ask().map(|()| leave)
+}
+
+/// The same for a manifest, with one of the slots for them (`DOWN-C12`: four at a time). A chapter
+/// that waits for the server holds no slot, and one that waited for a slot asks for leave again.
+async fn slot(task: &Task) -> Result<(Leave, SemaphorePermit<'_>), Stop> {
+    loop {
+        leave_of(&task.shared.hold).await;
+        let slot = task.shared.planning.acquire().await;
+        let slot = slot.map_err(|_| Stop::Failed(Failure::Unknown))?;
+        match task.shared.hold.leave() {
+            Ok(leave) => return task.may_ask().map(|()| (leave, slot)),
+            Err(_) => drop(slot),
+        }
+    }
+}
+
+/// One try at the manifest. "Too many requests" holds the transfer and is asked again after it: it
+/// ends no try.
+async fn plan(task: &Task) -> Result<Result<Vec<Source>, PlanFailure>, Stop> {
+    loop {
+        let (leave, slot) = slot(task).await?;
+        let answer = task.manifest().await;
+        drop(slot);
+        let heard = answer
+            .as_ref()
+            .map_or_else(|error| error.heard(), |_| Heard::LetThrough);
+        task.note(leave, heard);
+        match answer {
+            Ok(sources) => return Ok(Ok(sources)),
+            Err(Unplanned::Failed(failure)) => return Ok(Err(failure)),
+            Err(Unplanned::TooMany(_)) => (),
+        }
+    }
+}
+
+/// One request for a file, by the same rule: whoever needs the bytes waits in here.
+pub(super) async fn ask(
+    task: &Task,
+    asked: Asked<'_>,
+) -> Result<Result<Incoming, FetchFailure>, Stop> {
+    let (network, receive) = (&task.shared.gear.network, task.limits().file_receive);
+    loop {
+        let leave = leave(task).await?;
+        let answer = network.open(asked, receive).await;
+        let heard = answer
+            .as_ref()
+            .map_or_else(|error| error.heard(), |_| Heard::LetThrough);
+        task.note(leave, heard);
+        match answer {
+            Err(FetchFailure::TooMany(_)) => (),
+            other => return Ok(other),
+        }
+    }
+}
+
+/// The manifest, with its retries (`DOWN-C12`): a timeout or a busy server (502, 503, 504) is tried again, up to
 /// the limit of retries, with the delay between tries.
 async fn plan_with_retries(task: &Task) -> Result<Vec<Source>, Stop> {
     let mut last = PlanFailure::Unknown;
     for tried in 0..=task.limits().manifest_retries {
         pause(task, tried).await;
-        match task.manifest().await {
+        match plan(task).await? {
             Ok(sources) => return Ok(sources),
             Err(found) if found.is_transient() => last = found,
             Err(found) => return Err(stop_of(found)),

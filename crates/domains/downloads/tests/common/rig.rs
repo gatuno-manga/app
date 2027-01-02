@@ -19,7 +19,7 @@ use gatuno_downloads::{
     Gear, HttpNetwork, HttpReach, Kinds, Limits, Manifests, Network, Ports, Reach, Request, Scopes,
     Selection, SessionScopes, Sink, State, StoredRecords,
 };
-use gatuno_http::{Config, Http};
+use gatuno_http::{Config, Http, Reachability, ReplyFuture, SentRequest, WireResponse};
 use gatuno_preferences::{SensitiveContent, Settings};
 use gatuno_session::{Session, TestAuth};
 use gatuno_store::Database;
@@ -32,12 +32,14 @@ use tempfile::TempDir;
 use super::fakes::{Meddled, Mode, Observed, Writing};
 use super::{AKIRA, Library, Pins, Users, book, chapter, store};
 
-/// The limits of a test: no wait between tries, no room to keep free, a file that is silent for
+/// The limits of a test: no wait between tries, a short one after
+/// "too many requests", no room to keep free, a file that is silent for
 /// five seconds fails its try.
 #[must_use]
 pub fn quick() -> Limits {
     Limits {
         retry_delay: Duration::ZERO,
+        hold_first: Duration::from_millis(20),
         file_receive: Duration::from_secs(5),
         min_free: ByteCount::new(0),
         ..Limits::default()
@@ -55,11 +57,22 @@ pub struct Before {
     pub directory: TempDir,
 }
 
+/// How long a [`Scripted`] server takes to answer: requests of one moment are on their way together.
+pub const LATENCY: Duration = Duration::from_millis(50);
+
+/// A server with no socket, so that it can run on a paused clock.
+pub trait Scripted: Send + Sync + std::fmt::Debug {
+    /// What it answers to a request.
+    fn answer(&self, sent: &SentRequest) -> WireResponse;
+}
+
 /// What a test chooses.
 #[derive(Debug)]
 pub struct Setup {
     /// The server, as a base URI.
     pub api: String,
+    /// A server in the place of the one at `api`.
+    pub scripted: Option<Arc<dyn Scripted>>,
     /// The limits.
     pub limits: Limits,
     /// A fault of the disk.
@@ -88,6 +101,7 @@ impl Setup {
     pub fn on(api: &str) -> Self {
         Self {
             api: api.to_owned(),
+            scripted: None,
             limits: quick(),
             fault: None,
             sink: None,
@@ -133,12 +147,34 @@ pub struct Rig {
 /// When a fixture cannot be set up, which fails the test.
 #[must_use]
 pub fn parts(api: &str) -> (Arc<Session>, Arc<Http>) {
+    parts_of(api, None)
+}
+
+fn parts_of(api: &str, scripted: Option<Arc<dyn Scripted>>) -> (Arc<Session>, Arc<Http>) {
     let address = ServerAddress::new(api).expect("address");
     let secrets = Arc::new(FakeSecretStore::new());
     let session = Session::with_auth_state(secrets, address.origin().clone(), &TestAuth::SignedOut);
     let session = Arc::new(session.expect("session"));
     let config = Config::new(Arc::clone(&session), Some(address), "device-1");
-    (session, Arc::new(Http::build(config).expect("client")))
+    let http = match scripted {
+        Some(server) => client_of(config, server),
+        None => Http::build(config).expect("client"),
+    };
+    (session, Arc::new(http))
+}
+
+async fn after_a_while(
+    answer: WireResponse,
+) -> Result<WireResponse, gatuno_http::TransportFailure> {
+    tokio::time::sleep(LATENCY).await;
+    Ok(answer)
+}
+
+fn client_of(config: Config, server: Arc<dyn Scripted>) -> Http {
+    let start = Reachability::Reachable;
+    Http::with_reachability(config, start, move |sent| -> ReplyFuture {
+        Box::pin(after_a_while(server.answer(&sent)))
+    })
 }
 
 fn settings_on_disk() -> Arc<Settings> {
@@ -217,7 +253,7 @@ fn scopes_of(users: Option<&Arc<Users>>, session: &Arc<Session>) -> Arc<dyn Scop
 }
 
 fn gear_over(setup: &mut Setup, database: &Arc<Database>, root: &Path) -> Built {
-    let (session, http) = parts(&setup.api);
+    let (session, http) = parts_of(&setup.api, setup.scripted.take());
     let (settings, device) = (settings_on_disk(), device_on(setup.network_kind));
     let content = content_over(database, (&session, &http), &settings);
     let (kinds, reach) = (setup.kinds.take(), setup.reach.take());
@@ -422,6 +458,16 @@ pub async fn until(what: &str, mut ready: impl FnMut() -> bool) {
 /// Runs `body` to the end on a fresh runtime.
 pub fn on_runtime<T>(body: impl Future<Output = T>) -> T {
     super::run(body)
+}
+
+/// Runs `body` on a clock that jumps to the next timer when nothing else is left to do.
+///
+/// # Panics
+/// When the runtime cannot be built, which fails the test.
+pub fn on_paused_time<T>(body: impl Future<Output = T>) -> T {
+    let mut builder = tokio::runtime::Builder::new_current_thread();
+    let runtime = builder.enable_all().start_paused(true).build();
+    runtime.expect("runtime").block_on(body)
 }
 
 /// The manifest of an image chapter, as `GET /chapters/:id` sends it: the pages are given as

@@ -44,8 +44,7 @@ async fn opened(api: &HttpMock) -> Content {
 async fn failure_for(status: u16) -> Option<ManifestFailure> {
     let api = server().await;
     let route = format!("/chapters/{ONE}");
-    // Longer than the client waits by itself, so a 429 comes back at once (#944).
-    let refused = ResponseTemplate::new(status).insert_header("retry-after-long", "60");
+    let refused = ResponseTemplate::new(status);
     serve(&api, get(&route), refused).await;
     let content = opened(&api).await;
     content.fetch_chapter_manifest(&chapter(), WAIT).await.err()
@@ -78,9 +77,26 @@ fn an_attempt_gives_the_manifest_and_caches_it() {
 
 #[test]
 fn the_statuses_that_say_come_back_later_are_busy() {
-    let statuses = [429, 502, 503, 504];
+    let statuses = [502, 503, 504];
     let answers = block_on(failures_for(&statuses)).expect("runtime");
-    assert_eq!(answers, vec![Some(ManifestFailure::Busy); 4]);
+    assert_eq!(answers, vec![Some(ManifestFailure::Busy); 3]);
+}
+
+/// The wait is one the client would make by itself for another request.
+#[test]
+fn too_many_requests_is_sent_once_and_gives_the_wait_to_the_caller() {
+    let (failed, sent) = block_on(async {
+        let api = server().await;
+        let route = format!("/chapters/{ONE}");
+        let refused = ResponseTemplate::new(429).insert_header("retry-after-short", "1");
+        serve(&api, get(&route), refused).await;
+        let content = opened(&api).await;
+        let found = content.fetch_chapter_manifest(&chapter(), WAIT).await;
+        (found.err(), api.request_count(&route).await)
+    })
+    .expect("runtime");
+    let wait = Some(Duration::from_secs(1));
+    assert_eq!((failed, sent), (Some(ManifestFailure::TooMany(wait)), 1));
 }
 
 #[test]

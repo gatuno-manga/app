@@ -113,7 +113,9 @@ const fn refusal(error: HttpError) -> FetchFailure {
         HttpError::Transient => FetchFailure::TimedOut,
         HttpError::Status { status: 404, .. } => FetchFailure::NotFound,
         HttpError::Status { status: 416, .. } => FetchFailure::NoSuchPart,
-        HttpError::Status { status: 429, .. } => FetchFailure::Busy,
+        HttpError::Status {
+            status: 429, wait, ..
+        } => FetchFailure::TooMany(wait),
         HttpError::Status {
             status: 500..=599, ..
         } => FetchFailure::Server,
