@@ -561,6 +561,8 @@ fn the_button_starts_at_the_first_chapter_of_the_language_chosen_now() {
     play(async {
         let stage = book();
         let screen = stage.open();
+        // A descending page does not say which chapter is the first.
+        screen.set_order(Order::Desc);
         let start = |number| Primary::Start {
             chapter: chapter(number),
         };
@@ -598,12 +600,14 @@ fn the_box_of_a_group_leaves_out_a_chapter_that_cannot_be_picked() {
         let stage = Stage::new(Origin::Server, &list);
         let screen = stage.open();
         stage.settle(&screen).await;
-        screen.start_selection(None);
-        screen.toggle_group(&chapter(11));
-        let picked = stage.settle(&screen).await;
-        same(picked.shelf.selected.map(|all| all.chapters), Some(1));
+        // The one that can be picked is picked by its row: the group is whole.
+        screen.start_selection(Some(chapter(11)));
+        stage.settle(&screen).await;
         screen.toggle_group(&chapter(11));
         let none = stage.settle(&screen).await;
         same(none.shelf.selected.map(|all| all.chapters), Some(0));
+        screen.toggle_group(&chapter(11));
+        let picked = stage.settle(&screen).await;
+        same(picked.shelf.selected.map(|all| all.chapters), Some(1));
     });
 }
