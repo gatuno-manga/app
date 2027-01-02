@@ -78,6 +78,7 @@
     <string name="book_details_books_download_error_sign_in">Entre de novo para baixar.</string>
     <string name="book_details_books_download_error_storage_full">Não há espaço livre suficiente neste aparelho.</string>
     <string name="book_details_books_download_error_not_found">O capítulo não está no servidor.</string>
+    <string name="book_details_books_download_error_no_access">Você não tem acesso a este capítulo.</string>
     <string name="book_details_books_download_error_timed_out">O servidor demorou demais para responder.</string>
     <string name="book_details_books_download_error_server">O servidor teve um erro.</string>
     <string name="book_details_books_download_error_unknown">Algo deu errado.</string>

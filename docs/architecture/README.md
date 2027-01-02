@@ -281,8 +281,22 @@ Notes on the table:
   and not "validation". The api lets a guest use the book and chapter routes,
   so an expired token is answered there as a guest's, with a 403 and not a 401.
   A 403 to a request whose token has expired, or expires within 60 s, therefore
-  refreshes once and sends the request again. A 403 never falls back to the
-  cache; a downloaded chapter still opens.
+  refreshes once and sends the request again; a second 403 is "no access". The
+  time is the `Date` of the answer, since the clock of the device may be the
+  reason the token was old, and the device's when the answer has none. Only a
+  request that changes nothing (`GET`, `HEAD`) does this: the routes that change
+  something take no guest, so they answer an expired token with a 401. The one
+  read by `POST` that takes a guest, `/chapters/batch/data`, has no caller here
+  and would need a rule of its own. A
+  refresh that is refused ends the session as after a 401, and one without an
+  answer is the transient failure. Every other 403 is believed at once, one of
+  a proxy included. A GraphQL answer that says `FORBIDDEN` in its errors stays
+  a "server error". A 403 that is believed never falls back to the cache. One
+  that could not be checked, because its refresh got no answer, counts as no
+  answer, as a 401 does: a read then shows what the device already has. A
+  downloaded chapter still opens. In `downloads` a 403 of the manifest is a reason of its own
+  (`no_access`), which only the user tries again; a 403 of a file is not, since
+  the files are in public storage.
 - **There is no `sync` feature and no `downloads` feature.** Sync lives in
   `progress` (d61). v0.4.1 has no downloads screen: the download UI is part of
   `book-details` and the rules are edited in `settings` (d71).
@@ -1818,6 +1832,15 @@ the answer says per id that it worked or not, and why only as a text, so an
 unknown chapter and a failure of the database look alike. A mark that failed is
 kept and sent with the next run. After 5 answers that refused it, it stays on
 the device and is not sent any more.
+
+The chapter list of a book says `read` per chapter to a signed-in user, and
+`content` keeps it with the chapter row (#950). A chapter shows as read when its
+progress says so, when this device has a mark of it, or when the last list that
+said anything said so. A mark that waits to be sent wins over the list. A mark
+that was sent gives way to it: when the book page asked for a list after the
+mark was sent and the list says "unread", the mark is removed. A list asked for
+before, a saved one, and one without `read` (a guest's) remove nothing. So a push
+only sets the mark to synced, and needs no order of its own with the lists.
 
 **When a run starts** (#568).
 

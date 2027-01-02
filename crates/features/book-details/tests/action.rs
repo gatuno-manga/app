@@ -3,7 +3,7 @@
 #![cfg(test)]
 
 use gatuno_book_details::domain::{Ask, Decision, Evidence, Learned, Primary, Run, decide};
-use gatuno_content::{Chapter, ChapterKind, ChapterPage, Neighbours, ScrapingStatus};
+use gatuno_content::{Chapter, ChapterKind, ChapterPage, Neighbours, ScrapingStatus, ServerRead};
 use gatuno_core::{BookId, ChapterId};
 use gatuno_progress::{ChapterProgress, Save, Target};
 
@@ -26,6 +26,7 @@ fn chapter(number: u32, index: f64, language: &str) -> Chapter {
         kind: ChapterKind::Text,
         status: Some(ScrapingStatus::Ready),
         neighbours: None,
+        server_read: ServerRead::Unknown,
     }
 }
 

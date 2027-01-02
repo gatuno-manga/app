@@ -57,6 +57,10 @@ pub trait Readings: Send + Sync + fmt::Debug {
 
     /// What is kept of `book` for the user of `scope`. A store that cannot answer gives nothing.
     fn of_book(&self, scope: &Scope, book: &BookId) -> Reads;
+
+    /// Forgets `marks`, which the server had and then took back. One that was made again since it
+    /// was read stays. A store that cannot answer keeps them.
+    fn forget(&self, scope: &Scope, marks: &[ReadMark]);
 }
 
 /// An action on the downloads, given in the session of `scope`.

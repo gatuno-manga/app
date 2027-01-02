@@ -71,6 +71,7 @@
     <string name="book_details_books_download_error_sign_in">Sign in again to download.</string>
     <string name="book_details_books_download_error_storage_full">There isn\'t enough free space on this device.</string>
     <string name="book_details_books_download_error_not_found">The chapter is not on the server.</string>
+    <string name="book_details_books_download_error_no_access">You don\'t have access to this chapter.</string>
     <string name="book_details_books_download_error_timed_out">The server took too long to answer.</string>
     <string name="book_details_books_download_error_server">The server had an error.</string>
     <string name="book_details_books_download_error_unknown">Something went wrong.</string>

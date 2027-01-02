@@ -93,6 +93,7 @@ impl HttpError {
     pub(crate) const fn from_status(status: u16, wait: Option<Duration>) -> Self {
         let code = match status {
             401 => ErrorCode::Unauthorized,
+            403 => ErrorCode::NoAccess,
             404 => ErrorCode::NotFound,
             429 => ErrorCode::TooManyRequests,
             400..=499 => ErrorCode::Validation,

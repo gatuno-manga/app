@@ -61,6 +61,7 @@ fn retry_queues_a_failed_chapter_of_any_reason_and_keeps_the_rest() {
         Failure::SignInAgain,
         Failure::StorageFull,
         Failure::NotFound,
+        Failure::NoAccess,
         Failure::TimedOut,
         Failure::Server,
         Failure::Unknown,

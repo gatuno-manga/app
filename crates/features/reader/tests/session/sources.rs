@@ -1,11 +1,13 @@
 //! The source order: the downloaded copy first, the online path else (`READ-O1`).
 
+use gatuno_core::ErrorCode;
 use gatuno_downloads::{Availability, Reading};
 use gatuno_reader::domain::{ContentType, PageError, Source, State as Shown};
+use gatuno_testkit::wiremock::ResponseTemplate;
 use std::sync::Arc;
 
 use super::common::{
-    PNG, chapter, download, mount_images, page_requests, rig, run, settled, unreachable,
+    PNG, chapter, download, mount_images, page_requests, rig, run, serve, settled, unreachable,
 };
 
 fn loaded(state: &Shown) -> &gatuno_reader::domain::Loaded {
@@ -55,6 +57,37 @@ fn a_downloaded_chapter_opens_with_the_server_not_answering() {
         assert_eq!(loaded(&state).start_page, 1);
         assert!(screen.page(0).await.is_ok());
         assert_eq!(page_requests(&rig.api).await, 0);
+    });
+}
+
+#[test]
+fn a_downloaded_chapter_opens_after_the_account_lost_access_to_it() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 2).await;
+        download(&rig, 1, 2).await;
+        rig.api.reset().await.expect("reset");
+        let route = format!("/chapters/{}", chapter(1).as_str());
+        serve(&rig.api, &route, ResponseTemplate::new(403)).await;
+        let screen = rig.reader.open(chapter(1), None);
+        let state = settled(&screen).await;
+        assert_eq!(loaded(&state).source, Source::Downloaded);
+        assert!(screen.page(0).await.is_ok());
+    });
+}
+
+#[test]
+fn a_chapter_read_before_is_no_access_once_the_server_refuses_it() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 2).await;
+        let first = settled(&rig.reader.open(chapter(1), None)).await;
+        assert_eq!(loaded(&first).source, Source::Online);
+        rig.api.reset().await.expect("reset");
+        let route = format!("/chapters/{}", chapter(1).as_str());
+        serve(&rig.api, &route, ResponseTemplate::new(403)).await;
+        let state = settled(&rig.reader.open(chapter(1), None)).await;
+        assert_eq!(state, Shown::Failed(ErrorCode::NoAccess));
     });
 }
 

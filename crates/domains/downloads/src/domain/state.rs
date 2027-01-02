@@ -13,7 +13,7 @@ pub enum Waiting {
     Connection,
 }
 
-/// The six reasons a chapter fails (`DOWN-C6`).
+/// The seven reasons a chapter fails (`DOWN-C6`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Failure {
     /// The session ended; the user signs in again.
@@ -22,6 +22,9 @@ pub enum Failure {
     StorageFull,
     /// The server has no such chapter, or no content for it yet (`DOWN-C9`).
     NotFound,
+    /// The account may not open the chapter (#946). Only the user tries it again: nothing tells the
+    /// app that the access came back.
+    NoAccess,
     /// A transfer timed out on every try.
     TimedOut,
     /// The server answered with an error on every try.

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gatuno_content::{ChapterContent, Content, DocumentFormat, Manifest, ManifestFailure};
-use gatuno_core::ChapterId;
+use gatuno_core::{ChapterId, ErrorCode};
 
 use crate::domain::{ByteCount, FileName, Manifests, PlanFailure, PortFuture, Source};
 
@@ -38,6 +38,7 @@ const fn refusal(failure: ManifestFailure) -> PlanFailure {
         ManifestFailure::Busy => PlanFailure::Busy,
         ManifestFailure::NotFound => PlanFailure::NotFound,
         ManifestFailure::SessionEnded => PlanFailure::SessionEnded,
+        ManifestFailure::Failed(ErrorCode::NoAccess) => PlanFailure::NoAccess,
         ManifestFailure::Failed(_) => PlanFailure::Server,
     }
 }
