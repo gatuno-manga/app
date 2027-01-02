@@ -158,14 +158,14 @@ internal class InstalledApp(
     /** The log of the device since [mark], of the buffer the system writes to. */
     fun systemLogSince(mark: String): String = shell("logcat -d -b main,system -T $mark")
 
-    /** Whether the system ended a [service] of the app since [mark]. */
-    fun hasEnded(
+    /** Whether a [service] of the app left the foreground since [mark]. */
+    fun hasLeftForeground(
         service: String,
         mark: String,
     ): Boolean =
-        shell("logcat -d -b events -T $mark -s am_destroy_service")
+        shell("logcat -d -b events -T $mark -s am_foreground_service_stop")
             .lineSequence()
-            .any { "$APP/$service" in it || "$APP/.${service.removePrefix("com.gatuno.app.")}" in it }
+            .any { "$APP/$service," in it }
 
     /** Now, as `logcat -T` takes it: seconds since the epoch. */
     fun mark(): String = shell("date +%s.%3N").trim()

@@ -112,8 +112,8 @@ class DownloadsRunTest {
 
         app.open()
         // The service shows its first notification, with no counts, over that of the Worker, finds
-        // the run live and ends; the Worker puts its counts back within a second (#1007).
-        device.await(true) { app.hasEnded(DOWNLOADS_SERVICE, mark) }
+        // the run live and leaves; the Worker puts its counts back within a second (#1007).
+        device.await(true) { app.hasLeftForeground(DOWNLOADS_SERVICE, mark) }
         device.await(listOf(device.running(finished = 0, planned = 6)), REPAIR_SECONDS) { app.notifications() }
         Thread.sleep(DownloadsDevice.SETTLE_MILLIS)
 
