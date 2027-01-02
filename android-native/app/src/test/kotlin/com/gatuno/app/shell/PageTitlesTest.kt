@@ -3,6 +3,7 @@ package com.gatuno.app.shell
 import android.content.Context
 import android.content.res.Configuration
 import android.content.res.Resources
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -15,14 +16,19 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.test.core.app.ApplicationProvider
 import com.gatuno.app.ComposeHostRule
 import com.gatuno.app.R
+import com.gatuno.designsystem.components.ShellIcons
+import com.gatuno.designsystem.components.atoms.AppIconButton
 import com.gatuno.designsystem.components.organisms.AppTopBar
 import com.gatuno.designsystem.components.organisms.BackAction
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.testing.assertWhole
+import com.gatuno.testing.layoutOf
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -37,14 +43,19 @@ private data class Shown(
     val scale: Float,
 )
 
-private fun casesOf(title: String): List<Shown> =
-    listOf(360, 390).flatMap { width -> listOf(1f, 2f).map { Shown(title, width, it) } }
+private fun casesOf(
+    title: String,
+    widths: List<Int> = listOf(360, 390),
+): List<Shown> = widths.flatMap { width -> listOf(1f, 2f).map { Shown(title, width, it) } }
 
 @Composable
-private fun Bar(shown: Shown) {
+private fun Bar(
+    shown: Shown,
+    actions: @Composable RowScope.() -> Unit = {},
+) {
     CompositionLocalProvider(LocalDensity provides Density(1f, shown.scale)) {
         GatunoTheme(ThemeChoice.Light, false) {
-            AppTopBar(shown.title, Modifier.requiredWidth(shown.width.dp), BackAction("<") {})
+            AppTopBar(shown.title, Modifier.requiredWidth(shown.width.dp), BackAction("<") {}, actions = actions)
         }
     }
 }
@@ -76,6 +87,29 @@ class PageTitlesTest {
                 runCatching { rule.assertWhole(case.title) }.isFailure
             }
         assertTrue("cut: $cut", cut.isEmpty())
+    }
+
+    /** The list of book requests has the back arrow and "+" beside its title (#975). */
+    @Test
+    fun the_title_of_the_book_requests_is_whole_at_its_full_size_between_its_back_arrow_and_its_action() {
+        val titles = listOf("en" to "Book requests", "pt" to "Pedidos de livros")
+        titles.forEach { (language, title) -> assertTrue(title, title in titlesIn(language)) }
+
+        val cases = titles.flatMap { (_, title) -> casesOf(title, listOf(320, 360, 390)) }
+        var shown by mutableStateOf(cases.first())
+        rule.setContent { key(shown) { Bar(shown) { AppIconButton(ShellIcons.Home, "+", {}) } } }
+        cases.forEach { case ->
+            shown = case
+            rule.waitForIdle()
+            rule.assertWhole(case.title)
+            assertEquals(
+                "$case",
+                20.sp,
+                rule
+                    .layoutOf(case.title)
+                    .layoutInput.style.fontSize,
+            )
+        }
     }
 }
 

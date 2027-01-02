@@ -29,7 +29,9 @@ impl Readings for StoredReadings {
     fn of_book(&self, scope: &Scope, book: &BookId) -> Reads {
         let user = scope.user();
         // A store that cannot answer shows the chapters as unread, not an error.
+        let position = self.progress.positions(user, std::slice::from_ref(book));
         Reads {
+            position: position.ok().and_then(|mut found| found.remove(book)),
             progress: self.progress.book_progress(user, book).unwrap_or_default(),
             marks: self.progress.read_marks(user, book).unwrap_or_default(),
         }

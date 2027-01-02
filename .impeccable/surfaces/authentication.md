@@ -138,7 +138,7 @@ The frames draw the Portuguese column. At 342 dp the sign-up title takes two lin
 
 ### Accessibility
 - The form message is a live region and so is a field error (`AUTH-G5`); both are semantics with no visual mark. The message does not rely on colour: it has an icon and says what failed. Its text is `color/text` on the tinted box: 15.1:1 in Dark, 15.3:1 True-dark, 15.8:1 Slate, 11.9:1 Dracula and 10.0:1 Light; the icon in `color/danger` on the box is 4.7:1, 4.8:1, 4.4:1, 4.0:1 and 3.6:1 (non-text, 3:1). Computed from the variable values.
-- Field errors are `color/danger` on `color/app-background`, the pairs measured above (4.2:1 in Light since #387).
+- The message and the label of a field error are `color/text`, behind an alert icon and inside a red border (#975); `color/danger` as text was 4.2:1 in Light.
 - The link is `color/primary` on `color/app-background`: 8.0:1 Dark, 8.1:1 True-dark, 7.0:1 Slate, 5.9:1 Dracula, 4.3:1 Light (below 4.5:1 in Light, the `figma-contrast` case).
 - Submitting: the disabled fields are the component at 38% opacity, below 3:1 by design; the button announces the busy state and keeps its name (`AUTH-A2`, `AUTH-G2`).
 - Touch targets: the fields, both buttons and the back arrow are 48 dp. The password toggle is a 20 dp glyph in the component; in code its target is 48 dp.
