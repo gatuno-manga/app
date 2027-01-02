@@ -270,6 +270,30 @@ class ImageReaderTest {
     }
 
     @Test
+    fun a_scroll_that_stays_on_its_page_is_told_once() {
+        opened(startPage = 2)
+        assertEquals(0, harness.scrolls)
+
+        harness.scroll(20)
+        harness.scroll(20)
+
+        assertEquals(1, harness.scrolls)
+        assertEquals(emptyList<Int>(), harness.reported)
+    }
+
+    @Test
+    fun a_page_the_reader_object_moves_to_is_no_scroll_of_the_user() {
+        opened(startPage = 2)
+
+        harness.chapter = harness.chapterOf(19, startPage = 9)
+        harness.settle()
+
+        assertEquals(0, harness.scrolls)
+        harness.scroll(20)
+        assertEquals(1, harness.scrolls)
+    }
+
+    @Test
     fun a_page_that_did_not_load_says_which_and_loads_on_retry() {
         var offline = true
         harness.screen.pageAnswer = {

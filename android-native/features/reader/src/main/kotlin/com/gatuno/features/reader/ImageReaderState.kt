@@ -74,8 +74,10 @@ internal class ImageReaderState(
 
     private var focal: Focal? = null
     private var seen: Int? = null
-    private var userMoved = false
+    private var movedUnseen = false
     private var moved = kept.moved
+    private var moveTold = false
+
     private var reported = kept.reported
     private var start = kept.start
 
@@ -99,7 +101,7 @@ internal class ImageReaderState(
         val scrolled = old?.let { scroll(it) }
         // A scroll that was not looked at yet is the user's, and it is not lost with the old column.
         if (scrolled != null && seen != null && scrolled != seen) {
-            userMoved = true
+            movedUnseen = true
             moved = true
         }
         if (jumps) jumpTo(view.opening)
@@ -112,7 +114,7 @@ internal class ImageReaderState(
         sideways.screen = view.screen
         list.place(next, target, fling)
         seen = target
-        userMoved = userMoved || zoomed != null
+        movedUnseen = movedUnseen || zoomed != null
         // Read and written here, in a composition, which the count must not start again.
         Snapshot.withoutReadObservation { version++ }
     }
@@ -141,7 +143,7 @@ internal class ImageReaderState(
         start = page
         reported = page
         moved = false
-        userMoved = false
+        movedUnseen = false
     }
 
     /** What is under [at], to be kept there through the zooms that follow. */
@@ -167,10 +169,19 @@ internal class ImageReaderState(
     /**
      * Looks at where the list is. Answers the page to report, when the user moved to another one,
      * or when the end of the chapter was on the screen as it opened: never for a change of size.
-     * [shownAll] says whether the pages on the screen have their files.
+     * [shownAll] says whether the pages on the screen have their files. [onFirstMove] is called
+     * once, when the user first moved or zoomed the pages, also by a scroll that stays on its page.
      */
-    fun observe(shownAll: (PageColumn, Int) -> Boolean): Int? {
+    fun observe(
+        onFirstMove: () -> Unit = {},
+        shownAll: (PageColumn, Int) -> Boolean,
+    ): Int? {
         val page = column?.let { pageNow(it, shownAll) }?.takeIf { it != reported }
+        // Said before the page, so that a scroll that stays on its page is told too.
+        if (moved && !moveTold) {
+            moveTold = true
+            onFirstMove()
+        }
         if (page != null) reported = page
         return page
     }
@@ -180,8 +191,8 @@ internal class ImageReaderState(
         shownAll: (PageColumn, Int) -> Boolean,
     ): Int? {
         val scrolled = scroll(at)
-        val user = userMoved || (seen != null && scrolled != seen)
-        userMoved = false
+        val user = movedUnseen || (seen != null && scrolled != seen)
+        movedUnseen = false
         seen = scrolled
         if (user) moved = true
         return when {
@@ -197,7 +208,7 @@ internal class ImageReaderState(
      */
     fun toStart() {
         focal = null
-        userMoved = false
+        movedUnseen = false
         moved = true
         reported = 0
         seen = 0

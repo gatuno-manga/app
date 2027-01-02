@@ -121,6 +121,9 @@ pub enum SyncError {
     /// The request failed.
     #[error("the sync request failed")]
     Request(ErrorCode),
+    /// The server answered "too many requests", and with this wait when it named one.
+    #[error("too many requests")]
+    Throttled(Option<Duration>),
     /// A pulled row has no stamp of the server, or one that cannot be ordered.
     #[error("a pulled row has no server stamp")]
     NoStamp,

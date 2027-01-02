@@ -257,6 +257,9 @@ const fn refusal(error: HttpError) -> Option<u16> {
 const fn failed(error: HttpError) -> SyncError {
     match error {
         HttpError::Stale => SyncError::Write(WriteError::Stale),
+        HttpError::Status {
+            status: 429, wait, ..
+        } => SyncError::Throttled(wait),
         other => SyncError::Request(other.code()),
     }
 }

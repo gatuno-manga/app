@@ -7,8 +7,10 @@ mod operations;
 mod positions;
 mod progress;
 mod run;
+mod triggers;
 mod volatile;
 
-pub use crate::application::openings::Opening;
+pub use crate::application::openings::{Attendance, Held, Opening};
 pub use crate::application::operations::{Cancelled, Operations, Registration};
 pub use crate::application::progress::{Changes, Operation, Progress};
+pub use crate::application::triggers::Syncing;

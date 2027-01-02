@@ -238,14 +238,18 @@ fn with_reached(mut tongues: Arc<Tongues>, reads: &Reads, language: &str) -> Arc
 }
 
 /// The chapters of the rows saved after the newest one of `language` whose language is not
-/// known.
+/// known, in the order of their ids: a run of the sync that rewrites rows reorders them, and the
+/// same chapters are one lookup, which is not made again once it failed.
 fn unnamed(reads: &Reads, tongues: &Tongues, language: &str) -> Vec<ChapterId> {
     let newer = reads
         .progress
         .iter()
         .take_while(|row| !tongues.is_of(&row.chapter, language));
     let unknown = newer.filter(|row| !tongues.knows(&row.chapter));
-    unknown.map(|row| row.chapter.clone()).collect()
+    let mut chapters: Vec<ChapterId> = unknown.map(|row| row.chapter.clone()).collect();
+    chapters.sort_unstable_by(|one, other| one.as_str().cmp(other.as_str()));
+    chapters.dedup();
+    chapters
 }
 
 /// The button waits while the chapter to continue can be one that is being looked up.

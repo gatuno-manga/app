@@ -106,11 +106,11 @@ private fun Follow(
     loader: PageLoader,
     events: ReaderContentEvents,
 ) {
-    val report by rememberUpdatedState(events.onPageVisible)
+    val told by rememberUpdatedState(events)
     LaunchedEffect(state, events.starts) {
         events.starts.receiveAsFlow().collect {
             state.toStart()
-            report(0)
+            told.onPageVisible(0)
         }
     }
     LaunchedEffect(state, loader) {
@@ -121,7 +121,7 @@ private fun Follow(
             val (index, offset) = place
             val column = state.column ?: return@collect
             loader.want(column.around(column.scrollOf(index, offset)))
-            state.observe { at, scroll -> shownAll(at, scroll, loader) }?.let(report)
+            state.observe(told.onScrolled) { at, scroll -> shownAll(at, scroll, loader) }?.let(told.onPageVisible)
             val speed = state.fling.takeCut()
             if (speed != 0f) launch { state.list.scroll { with(state.fling) { performFling(speed) } } }
         }

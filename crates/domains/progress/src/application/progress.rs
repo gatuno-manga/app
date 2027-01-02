@@ -8,11 +8,39 @@ use tokio::sync::watch;
 
 use crate::application::openings::Opening;
 use crate::application::operations::{Cancelled, Operations, Registration};
+use crate::application::triggers::Asks;
 use crate::application::volatile::Volatile;
 use crate::domain::{
     ChapterProgress, ChapterRef, ProgressError, ProgressStore, RECENT_BOOKS_LIMIT, ReadMark, Save,
-    Scope, ScopeSource, UserKey, WriteError,
+    Scope, ScopeSource, SyncState, UserKey, WriteError,
 };
+
+/// [`Progress::save`].
+fn save_move(
+    progress: &Progress,
+    scope: &Scope,
+    save: &Save,
+) -> Result<ChapterProgress, WriteError> {
+    // A run tells the readers under the same lock as it stores, so a move is either made before
+    // the server's row is stored, or finds its reader told.
+    let _telling = progress.volatile.telling();
+    let openings = &progress.volatile.openings;
+    let chapter = &save.target.chapter;
+    let held = openings.hold(scope, chapter);
+    let kept = held.then(|| progress.store.progress(scope.user(), chapter));
+    if let Some(kept) = kept {
+        // With no row, a delete being the news, what is answered waits for nothing: it is not
+        // kept.
+        let unkept = || ChapterProgress {
+            sync: SyncState::Synced,
+            ..ChapterProgress::after(None, save)
+        };
+        return Ok(kept?.unwrap_or_else(unkept));
+    }
+    let row = progress.stored(progress.store.save(scope, save))?;
+    openings.moved(scope, chapter);
+    Ok(row)
+}
 
 /// Reading progress and read marks, saved on this device first.
 ///
@@ -26,6 +54,8 @@ pub struct Progress {
     pub(super) volatile: Arc<Volatile>,
     /// Counts the changes stored, for [`Changes`].
     revision: Arc<watch::Sender<u64>>,
+    /// What the triggers of a run are asked to do.
+    pub(super) asks: Arc<watch::Sender<Asks>>,
 }
 
 /// A handle that wakes when a save, a read mark or a run changed something.
@@ -54,6 +84,7 @@ impl Progress {
             operations: Arc::new(Operations::default()),
             volatile: Arc::new(Volatile::default()),
             revision: Arc::new(watch::Sender::new(0)),
+            asks: Arc::new(watch::Sender::default()),
         }
     }
 
@@ -65,8 +96,19 @@ impl Progress {
         }
     }
 
+    /// How many chapters were opened so far.
+    pub(super) fn openings_asked(&self) -> u64 {
+        self.asks.borrow().opened()
+    }
+
     fn stored<T>(&self, written: Result<T, WriteError>) -> Result<T, WriteError> {
-        written.inspect(|_| self.touched())
+        written.inspect(|_| self.wrote())
+    }
+
+    /// Something of this device was stored: the screens wake, and a run follows.
+    fn wrote(&self) {
+        self.touched();
+        self.asks.send_modify(Asks::save);
     }
 
     /// Wakes the [`Changes`].
@@ -103,22 +145,31 @@ impl Progress {
     }
 
     /// Registers a reader of `chapter`, for as long as the [`Opening`] lives: once the server
-    /// answered for the chapter, a conflict of a move of this reader is sent once more and wins,
-    /// and a position of the server it does not have is told to it before its next move is sent.
+    /// answered for the chapter before the reader's first move, or accepted a save of it, a
+    /// conflict of a move of this reader is sent once more and wins. A position of the server it
+    /// does not have is told to it, and until it says it has it no move of the chapter is kept.
+    /// The opening of a guest who signs in meanwhile is the new user's.
     #[must_use]
     pub fn follow(&self, scope: &Scope, chapter: &ChapterId) -> Opening {
-        self.volatile.openings.open(scope.clone(), chapter.clone())
+        let opening = (scope.clone(), chapter.clone());
+        self.volatile.openings.open(opening, &self.asks)
     }
 
     /// Saves the page the reader moved to, for a guest and a signed-in user alike: the newest
     /// save wins, also with a lower page, completed never goes back to reading, and the last
     /// page completes the chapter. The row is unsynced and its revision rises.
     ///
+    /// While a reader of the chapter has a position of the server to see ([`Progress::follow`]),
+    /// the move is held: nothing is stored, the row there is is answered as it is, and
+    /// [`Opening::seen`] says so, for the reader to save where it is then (`READ-C31`).
+    ///
     /// # Errors
     /// [`WriteError::Stale`] when `scope` is older than the session's, with nothing stored;
     /// [`WriteError::Store`] when the store failed.
     pub fn save(&self, scope: &Scope, save: &Save) -> Result<ChapterProgress, WriteError> {
-        self.stored(self.store.save(scope, save))
+        // A run tells the readers under the same lock as it stores, so a move is either made
+        // before the server's row is stored, or finds its reader told.
+        save_move(self, scope, save)
     }
 
     /// Saves the page a chapter was opened at, only when the user has no row for it: opening a
@@ -128,7 +179,7 @@ impl Progress {
     /// As [`Progress::save`].
     pub fn open(&self, scope: &Scope, save: &Save) -> Result<Option<ChapterProgress>, WriteError> {
         let first = self.store.open(scope, save)?;
-        Ok(first.inspect(|_| self.touched()))
+        Ok(first.inspect(|_| self.wrote()))
     }
 
     /// Saves the page of a user who arrived while the chapter was being read (a guest signed in),
@@ -143,7 +194,7 @@ impl Progress {
         save: &Save,
     ) -> Result<Option<ChapterProgress>, WriteError> {
         let first = self.store.take_over(scope, save)?;
-        Ok(first.inspect(|_| self.touched()))
+        Ok(first.inspect(|_| self.wrote()))
     }
 
     /// The progress of one chapter.

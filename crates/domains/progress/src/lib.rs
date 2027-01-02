@@ -28,7 +28,7 @@
 //! Pull ([`Operation::pull`] over [`HttpSync`]): the rows the server changed since the cursor of
 //! the user are merged by its stamps ([`merge`]) in one transaction with the new cursor and the
 //! adoption of the guest's rows ([`adopted`]) and read marks (`SYNC-C4`, `READ-C26`, `READ-G5`).
-//! Nothing here starts a pull (#568). An unsynced row keeps the stamp it was read on, and a save
+//! An unsynced row keeps the stamp it was read on, and a save
 //! of a chapter deleted on the server takes the stamp of that delete: in both cases
 //! [`ChapterProgress::server_stamp`] is the base a push sends (#487). Until a pull adopts them, a
 //! signed-in user reads the guest's progress rows where they have none, so that opening such a
@@ -39,8 +39,13 @@
 //! bases, at most [`ROWS_PER_PUSH`] per request, merges what the same answers pull and then sends
 //! the read marks (`READ-G6`). [`settle`] is what each result of the server does to its row. A
 //! reader says which chapter it has open ([`Progress::follow`]): its conflicts are then sent once
-//! more, and it is told of a position of the server before its next move is sent. Nothing here
-//! starts a run (#568).
+//! more, and it is told of a position of the server before its next move is kept and sent.
+//!
+//! Triggers (#568): [`Progress::start_sync`] starts the runs by the rule of [`Schedule`]: 10 s
+//! after the last save and once a minute while saves go on, at once when a chapter is changed or
+//! left ([`Progress::send_now`]) or the app goes to the background, when the user becomes signed
+//! in with the server reachable, beside an opened chapter ([`Progress::opened`]), and again after
+//! a failure. One run is active per [`Scope`]. A guest is never synced and starts no timer.
 //!
 //! The history ([`Progress::history`], #132) is one entry per book and day, read in pages from
 //! the rows by the time each was read.
@@ -62,16 +67,21 @@ pub mod adapters;
 pub mod application;
 pub mod domain;
 
-pub use adapters::{HttpSync, SessionScopes, StoredProgress};
-pub use application::{Cancelled, Changes, Opening, Operation, Operations, Progress, Registration};
+pub use adapters::{AppSignals, HttpSync, SessionScopes, StoredProgress};
+pub use application::{
+    Attendance, Cancelled, Changes, Held, Opening, Operation, Operations, Progress, Registration,
+    Syncing,
+};
 pub use domain::{
-    Again, Answered, Applied, BatchAnswer, BookPosition, ChapterProgress, ChapterRef, Completion,
-    Elsewhere, HistoryCursor, HistoryEntry, HistoryPage, HistoryQuery, HistoryStore,
-    MARKS_PER_BATCH, MAX_REFUSALS, MarkOutcome, Merge, Outcome, PositionStore, Prepared,
-    ProgressError, ProgressStore, Pull, PullAnswer, PulledRow, PushAnswer, RECENT_BOOKS_LIMIT,
-    ROWS_PER_PUSH, ReachedChapter, ReadMark, Reading, Resend, RowState, SINGLES_PER_RUN, Save,
-    Scope, ScopeSource, Sent, Settlement, Stamp, SyncError, SyncFuture, SyncServer, SyncState,
-    Target, Unanswered, UserKey, Write, WriteError, Zone, adopted, counts_as_read, merge, settle,
+    Again, Answered, Applied, Ask, BatchAnswer, BookPosition, ChapterProgress, ChapterRef,
+    Completion, Conditions, Elsewhere, Ended, HistoryCursor, HistoryEntry, HistoryPage,
+    HistoryQuery, HistoryStore, Link, MARKS_PER_BATCH, MAX_REFUSALS, MarkOutcome, Merge, Outcome,
+    PositionStore, Prepared, ProgressError, ProgressStore, Pull, PullAnswer, PulledRow, PushAnswer,
+    RECENT_BOOKS_LIMIT, RETRY_FIRST, RETRY_LIMIT, ROWS_PER_PUSH, ReachedChapter, ReadMark, Reading,
+    Resend, RowState, SAVE_LIMIT, SAVE_PAUSE, SINGLES_PER_RUN, Save, Schedule, Scope, ScopeSource,
+    Sent, Server, Settlement, Shown, Stamp, Start, SyncError, SyncFuture, SyncServer, SyncSignals,
+    SyncState, TRANSITION_GAP, Target, Unanswered, UserKey, Waiting, Write, WriteError, Zone,
+    adopted, counts_as_read, merge, settle,
 };
 
 use std::sync::Arc;

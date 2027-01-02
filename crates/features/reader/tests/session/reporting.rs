@@ -556,6 +556,22 @@ fn the_page_of_a_chapter_of_one_page_is_its_end_when_it_is_shown() {
     });
 }
 
+#[test]
+fn a_held_move_of_a_user_who_did_not_move_saves_nothing_again() {
+    run(async {
+        let mut bench = bench_of(&pages(1, 0));
+        bench.called().await;
+        bench.end(Ok(Opened::Again));
+        bench.reporter.visible(0);
+        assert_eq!(bench.called().await, Call::Show(0));
+        bench.end(Ok(UNREAD));
+        assert!(bench.quiet().await);
+        // As after a position of the server was seen: what was saved was no move of the user.
+        bench.reporter.save_held();
+        assert!(bench.quiet().await);
+    });
+}
+
 /// A text chapter of 10 paragraphs of 150 words: 5 pages.
 fn text_chapter() -> Loaded {
     let paragraph = vec!["w"; 150].join(" ");

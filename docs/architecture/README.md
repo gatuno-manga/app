@@ -1885,8 +1885,19 @@ the favorites, the collections and the comments too.
     is a chapter opened before the first pull, and its page 0 would replace the
     real position.
   - A reader registers the chapter it has open. It is told of every position of
-    the server it does not have, and nothing of that chapter is sent until it
-    says it has seen it (#943).
+    the server it does not have. Until it says it has seen it, nothing of that
+    chapter is sent and a move of it is held, not stored, so nothing of it is
+    sent over the position if the reader is closed or the process dies then.
+    When the reader says it has seen it and did not go there, the place it is at
+    now is saved (#943).
+  - A reader left for another chapter (Next, Previous) counts for the one run
+    that leaving asks for, and for none when no run can be made then or it
+    fails: what it left behind is not written over a position saved later on
+    another device. It counts again once the user is back on it. It holds no
+    move of another reader.
+  - "The reader started from the server's position" is said of an opened
+    chapter when the server answered for it before the reader's first saved
+    move, or accepted a save of it.
   - `rejected` with `chapter_not_found` (a 404 for the row): the row is dropped
     if its revision is unchanged. `rejected` with `invalid`: the row is kept and
     is not sent again until it changes or the app starts again.
@@ -1899,9 +1910,17 @@ the favorites, the collections and the comments too.
   row and leaves its stamp as the base for writing again. In conflicts it is a
   row like any other. A guest row does not replace it (default).
 - **Opening a chapter** (#943) shows the local position at once. A run starts
-  beside it, and a newer row that arrives within 5 s, before the reader moved,
-  moves the open chapter. After that nothing moves it, a live message included;
-  its next page is then a save on the newest base.
+  beside it, and a newer row that arrives within 5 s of the chapter being shown,
+  before the reader moved, moves the open chapter; a finished row moves it to
+  the top. After that nothing moves it, a live message included; its next page
+  is then a save on the newest base. A scroll or zoom is a move, also inside one
+  page, and so is leaving the chapter for another. A user who reads on before
+  the server's first answer keeps their place, and the next page they turn
+  wins. The move may reach the screen of a text chapter while a scroll runs,
+  which keeps the screen where it is: what the user reads then wins. A chapter
+  that opens at a
+  given page, as one restored after process death does, is never moved. A guest
+  who signs in while reading is followed as the new user.
 
 **Guest rows** are adopted in the transaction that stores the first pull, only
 for a chapter where the account has no row (d51, d70); guest progress never
@@ -1933,21 +1952,30 @@ mark was sent and the list says "unread", the mark is removed. A list asked for
 before, a saved one, and one without `read` (a guest's) remove nothing. So a push
 only sets the mark to synced, and needs no order of its own with the lists.
 
-**When a run starts** (#568).
+**When a run starts** (#568). The `progress` crate watches the auth state, the
+reachability and the lifecycle itself; the numbers are constants of the crate.
 
 - A save starts one 10 s after the last change of a page, and reading on
   without a pause still sends once per minute. Changing the chapter,
-  closing the reader and the app going to the background start it at once. One
-  request per page would meet the limit of the api, 3 per second.
-- **Proposed:** a transition into "signed in and reachable", including at
-  start, starts one at most once per minimum interval, and a failed run is tried
-  again with capped backoff, or after the wait of a 429 when that is longer. A
-  save is not held back by the interval, and no retry runs while the server is
-  unreachable.
-
-The last two numbers are not decided. #568 proposes 30 s between two runs
-started by a transition, and a retry after 30 s, doubling, up to 5 min. The
-author confirms or changes them; see [Open questions](#open-questions).
+  closing the reader and the app going to the background start it at once, when
+  something waits. One request per page would meet the limit of the api, 3 per
+  second.
+- A transition into "signed in and reachable", including at start, starts one
+  at most once per 30 s. A save made while the server was unreachable is not
+  held back by that interval.
+- An opened chapter with pages starts one beside it, also with nothing to send.
+  A document chapter asks nothing. This run goes before the read marks that an
+  active run has still to send, which the run after it sends.
+- One run is active per (generation, user). What is asked for meanwhile starts
+  one that follows it; an opened chapter gets its run also when the active one
+  fails. A run that ends abnormally counts as failed.
+- A failed run is tried again after 30 s, then 60 s, doubling up to 5 min, or
+  after the wait of a 429 when that is longer. Nothing starts a run before the
+  wait of a 429 is over. A run that succeeds, and a sign-out, reset the delays.
+  No retry runs while the server is unreachable, or while the app is in the
+  background: the next start of the app, or the return to it, begins the
+  delays again.
+- A guest is never synced, and no timer runs for a guest.
 
 **Page numbers that no longer fit.** The server moves the rows itself when an
 administrator replaces the pages of a chapter, and a pull brings them; it sends

@@ -143,7 +143,7 @@ private fun TextColumn(
             mutableStateOf(Anchor.opening(TextSpot.of(body.start)))
         }
     val view = remember(map, anchor) { PlaceView(LazyListState(), map, anchor) }
-    KeepPlace(view, drawing, images)
+    KeepPlace(view, TextSpot.of(body.start), drawing, images)
     val title =
         chapter.title?.takeIf { it.isNotBlank() }
             ?: stringResource(R.string.reader_reading_chapter_number, chapterNumberText(chapter.number))
@@ -201,15 +201,17 @@ private fun Title(
 @Composable
 private fun KeepPlace(
     view: PlaceView,
+    start: TextSpot,
     drawing: Drawing,
     images: Images,
 ) {
     val density = LocalDensity.current
-    val events = drawing.session.events
-    val pages = drawing.session.pages
+    val (pages, events) = drawing.session
     val inputs by rememberUpdatedState(
         Inputs(
             look = drawing.look,
+            scrolled = events.onScrolled,
+            start = start,
             gap = { index ->
                 val piece = view.map.pieces.getOrNull(index - TITLE_ITEMS)
                 with(density) { piece?.gap?.height?.roundToPx() ?: 0 }

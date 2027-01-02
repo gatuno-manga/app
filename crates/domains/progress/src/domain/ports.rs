@@ -50,6 +50,8 @@ pub struct Applied {
     pub news: Vec<(ChapterId, Elsewhere)>,
     /// The chapters whose pushed row was accepted, or answered with the server's row.
     pub answered: HashSet<ChapterId>,
+    /// The chapters whose pushed row was accepted.
+    pub accepted: HashSet<ChapterId>,
 }
 
 /// The local progress rows and read marks. Every call is local: none reaches the server.

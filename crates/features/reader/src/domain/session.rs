@@ -171,6 +171,13 @@ pub struct Loaded {
 }
 
 impl Loaded {
+    /// Shows the chapter at `page`, which is inside it: the page to show first, and for a text
+    /// chapter its place.
+    pub fn show_at(&mut self, page: u32) {
+        self.start_page = page;
+        start_at(&mut self.body, page);
+    }
+
     /// The chapter of `manifest`, to be read from `source`, opened as `opening` says. The
     /// text of a text chapter is parsed by `texts`.
     #[must_use]

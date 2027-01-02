@@ -30,7 +30,8 @@ import kotlinx.coroutines.channels.ReceiveChannel
  * What the content of a chapter is given to plug into the frame (`READ-C9`). The frame already
  * toggles the bars on a single tap of anything the content does not handle. A content that takes
  * double taps uses `Modifier.readerTaps(onTap, onDoubleTap)` where it takes them, so the single
- * tap waits for the double-tap timeout. [onPageVisible] says which page is on screen. The content
+ * tap waits for the double-tap timeout. [onPageVisible] says which page is on screen, and
+ * [onScrolled] that the user moved the content, also when the page stays the same. The content
  * goes to the start of the chapter, as a move of the user, each time [starts] gives something. It
  * draws [end] after what ends the chapter, and says [onEnd] when the user gets there.
  */
@@ -38,6 +39,7 @@ import kotlinx.coroutines.channels.ReceiveChannel
 internal data class ReaderContentEvents(
     val onTap: () -> Unit,
     val onPageVisible: (Int) -> Unit,
+    val onScrolled: () -> Unit = {},
     val starts: ReceiveChannel<Unit> = NoStarts,
     val end: (@Composable () -> Unit)? = null,
     val onEnd: () -> Unit = {},
@@ -65,6 +67,7 @@ internal fun ReaderContent(
                 page = it
                 actions.onPageVisible(it)
             },
+            onScrolled = actions.onScrolled,
             starts = starts,
             end = { EndPanel(chapter, actions) },
             onEnd = { barsShown = (barsShown || !endReached).also { endReached = true } },

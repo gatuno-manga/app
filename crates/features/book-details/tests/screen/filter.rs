@@ -659,3 +659,20 @@ fn a_chapter_the_server_does_not_give_leaves_the_last_one_known() {
         same(stage.asked_by_id().len(), 1);
     });
 }
+
+/// A run of the sync writes rows and wakes the screen, and does so again and again (#568).
+#[test]
+fn rows_that_keep_arriving_do_not_ask_for_the_same_language_again() {
+    play(async {
+        let stage = read_far_elsewhere();
+        stage.reply(11, Reply::Says(followed(11, Some(21))));
+        stage.reply(21, Reply::Says(text(21, 2.0, ENGLISH)));
+        let screen = stage.open();
+        same(stage.action(&screen).await, go_on(21));
+        stage.complete(2501);
+        same(stage.action(&screen).await, go_on(21));
+        stage.complete(2501);
+        same(stage.action(&screen).await, go_on(21));
+        same(stage.asked_by_id(), vec![vec![chapter(2501)]]);
+    });
+}

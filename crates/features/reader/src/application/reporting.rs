@@ -109,6 +109,24 @@ enum Arrival {
     Arrived,
 }
 
+/// A move of the object the screen of a text chapter did not arrive at yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Jump {
+    /// The chapter was not moved.
+    Not,
+    /// It was, from where this place was at the top; none while the screen reported nothing.
+    From(Option<Place>),
+}
+
+/// Whether the user moved in the chapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum User {
+    /// The chapter is as it was shown.
+    Still,
+    /// The user moved, scrolled or left.
+    Moved,
+}
+
 /// Whether the end of the chapter waits to be stored, which no page may undo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ending {
@@ -172,7 +190,12 @@ struct Queue {
     /// The page the chapter was opened at.
     opened_at: u32,
     arrival: Arrival,
+    jump: Jump,
+    /// Whether the user did something with the chapter: nothing moves it from then on.
+    user: User,
     ending: Ending,
+    /// The last save of a move, which is made again when it was held back.
+    last: Option<Task>,
     /// What the store refused last, until something else is to be stored.
     missed: Option<Job>,
     retry: Retry,
@@ -209,7 +232,10 @@ impl Queue {
             place: work.reached.page,
             opened_at: work.reached.page,
             arrival: Arrival::Underway,
+            jump: Jump::Not,
+            user: User::Still,
             ending: Ending::Not,
+            last: None,
             missed: None,
             retry: Retry::Not,
             saving: Saving::Idle,
@@ -290,6 +316,33 @@ impl Reporter {
         let (done, answer) = oneshot::channel();
         start(&self.inner, |queue| end(queue, self.inner.end, done));
         Finishing { answer }
+    }
+
+    /// Whether the user moved in the chapter.
+    #[must_use]
+    pub fn user(&self) -> User {
+        locked(&self.inner.queue).user
+    }
+
+    /// The user scrolled or left the chapter, whatever page is on the screen.
+    pub fn touch(&self) {
+        locked(&self.inner.queue).user = User::Moved;
+    }
+
+    /// The chapter is shown at `page` instead, which is no move: a newer position of another
+    /// device. The screen of a text chapter reports its place there once more; that of an image
+    /// chapter reports only the moves after it.
+    pub fn moved_to(&self, page: u32) {
+        let arrival = arrival_after_a_jump(self.inner.text.as_deref());
+        move_to(&mut locked(&self.inner.queue), page, arrival);
+        self.inner.current.store(page, Ordering::Release);
+    }
+
+    /// A move was held back while the reader had a position of the server to see, and it has
+    /// seen it now: where the user is then is saved. Nothing for a user who did not move, as one
+    /// the chapter was just moved.
+    pub fn save_held(&self) {
+        start(&self.inner, make_again);
     }
 
     /// The page the reader is on.
@@ -381,6 +434,20 @@ const fn end_of(content: ContentType, last: Option<u32>) -> Option<Job> {
     }
 }
 
+/// The screen of a text chapter is yet to arrive where it was moved to.
+fn arrival_after_a_jump(text: Option<&TextPosition>) -> Arrival {
+    text.map_or(Arrival::Arrived, |_| Arrival::Underway)
+}
+
+/// Makes `page` the one the chapter is shown at; see [`Reporter::moved_to`].
+const fn move_to(queue: &mut Queue, page: u32, arrival: Arrival) {
+    queue.place = page;
+    queue.opened_at = page;
+    queue.jump = Jump::From(queue.top.take());
+    queue.told = TextReach::Partly;
+    queue.arrival = arrival;
+}
+
 /// Makes `page`, when there is one, the current page and queues it when it is a move.
 fn record(inner: &Arc<Inner>, page: Option<u32>) {
     if let Some(reached) = page {
@@ -396,8 +463,23 @@ fn step(inner: &Inner, queue: &mut Queue, page: u32) -> Option<Work> {
     }
     inner.current.store(page, Ordering::Release);
     let job = moved(queue, page, inner.last).filter(|_| inner.last.is_some())?;
+    note_move(queue, job);
     queue.furthest = queue.furthest.max(Some(page));
     begin_with(queue, job)
+}
+
+/// A move of an image chapter is the user's.
+const fn note_move(queue: &mut Queue, job: Job) {
+    if matches!(job, Job::Move(_)) {
+        queue.user = User::Moved;
+    }
+}
+
+/// So is a scroll of a text chapter.
+fn note_scroll(queue: &mut Queue, top: Top) {
+    if top == Top::Scrolled {
+        queue.user = User::Moved;
+    }
 }
 
 /// Takes in what the screen shows, when it stands for something: the place at its top and
@@ -410,17 +492,45 @@ fn take_in(inner: &Arc<Inner>, seen: Option<(Place, Seen)>) {
 
 /// The screen of a text chapter shows `seen` below `top`; see the module.
 fn glance(inner: &Inner, queue: &mut Queue, (top, seen): (Place, Seen)) -> Option<Work> {
-    if queue.arrival == Arrival::Underway && seen.page.saturating_add(1) < queue.opened_at {
-        return None;
+    if queue.arrival == Arrival::Underway {
+        on_the_way(queue, top, seen.page)?;
     }
     inner.current.store(seen.page, Ordering::Release);
     let before = queue.top.replace(top);
     let job = if queue.arrival == Arrival::Underway {
         arrive(queue, seen)
     } else {
-        read_on(queue, seen, top_of(before, top))
+        let scroll = top_of(before, top);
+        note_scroll(queue, scroll);
+        read_on(queue, seen, scroll)
     };
     told(queue, job, seen).and_then(|job| begin_with(queue, job))
+}
+
+/// A report while the screen is not known to be where the chapter opens: `None` when it is the
+/// screen on its way there. After a move of the object, what the user does wins: a scroll that
+/// was running kept the screen from going, and they read on where they are. It is theirs when
+/// they are known to have scrolled, or when it is from before the new place and its top is
+/// another one than it was.
+fn on_the_way(queue: &mut Queue, top: Place, page: u32) -> Option<()> {
+    if queue.user == User::Moved && queue.jump != Jump::Not {
+        queue.arrival = Arrival::Arrived;
+        return Some(());
+    }
+    if page.saturating_add(1) >= queue.opened_at {
+        return Some(());
+    }
+    let Jump::From(before) = queue.jump else {
+        return None;
+    };
+    if before.is_none_or(|before| before == top) {
+        // The first place reported is where the screen still is.
+        queue.jump = Jump::From(Some(top));
+        return None;
+    }
+    queue.user = User::Moved;
+    queue.arrival = Arrival::Arrived;
+    Some(())
 }
 
 /// The first screen of a text chapter: only a text that is all on it was read.
@@ -508,6 +618,7 @@ fn end(queue: &mut Queue, job: Option<Job>, done: oneshot::Sender<Finished>) -> 
         return None;
     };
     queue.finishing.push(done);
+    queue.user = User::Moved;
     queue.ending = Ending::Waiting;
     begin_with(queue, job)
 }
@@ -554,6 +665,16 @@ enum Claim {
     Done,
 }
 
+/// Queues the last save of a move once more, unless a newer one waits, which is made after the
+/// reader saw the server's position anyway.
+fn make_again(queue: &mut Queue) -> Option<Work> {
+    let moved = queue.user == User::Moved && queue.saving != Saving::Stopped;
+    let last = queue.last.filter(|_| moved && queue.pending.is_none())?;
+    queue.furthest = queue.furthest.max(last.furthest);
+    queue.reach = queue.reach.max(last.reach);
+    begin_with(queue, last.job)
+}
+
 /// Takes what is pending, or, when there is none, hands the work back and goes idle in the
 /// same step, so a page reported meanwhile finds the queue idle and starts a task of its own.
 fn claim(inner: &Inner, work: Work) -> Claim {
@@ -567,10 +688,18 @@ fn claim_from(queue: &mut Queue, work: Work) -> Claim {
             furthest: queue.furthest.take(),
             reach: std::mem::take(&mut queue.reach),
         };
+        remember(queue, task);
         return Claim::Save(task, work);
     }
     retire(queue, work, Saving::Idle);
     Claim::Done
+}
+
+/// Keeps a save of a move: the opening page is none.
+const fn remember(queue: &mut Queue, task: Task) {
+    if !matches!(task.job, Job::Open(_)) {
+        queue.last = Some(task);
+    }
 }
 
 /// What the store refused, when it is to be tried once more.

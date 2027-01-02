@@ -647,6 +647,32 @@ impl ReaderScreen {
         self.gate.run(command).await
     }
 
+    /// The user scrolled or zoomed the open chapter: no position of another device moves it from
+    /// now on (`READ-C31`). A page that becomes visible says so by itself, so this is for a
+    /// scroll that stays on its page. It returns at once.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn scrolled(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.scrolled();
+        Ok(())
+    }
+
+    /// The reader goes to another chapter and keeps this object for the way back: nothing moves
+    /// it from now on, and the progress that waits is sent at once (`SYNC-C13`). It returns at
+    /// once.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn leave(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.screen.leave();
+        Ok(())
+    }
+
     /// The page the reader is on: the page it opened at (the one kept in progress when the
     /// destination gave none) until a page becomes visible. The screen keeps it with its saved
     /// inputs and builds the new object from it after the process was recreated.

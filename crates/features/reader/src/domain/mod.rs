@@ -33,7 +33,8 @@ pub use crate::domain::position::{
     Fit, Place, Seen, TextPosition, TextReach, WORDS_PER_PAGE, count_words,
 };
 pub use crate::domain::progress::{
-    Opened, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure,
+    Attending, FOLLOW_WINDOW, Following, News, Opened, ProgressLog, ProgressWriter, Reached,
+    ReadState, ReportFailure,
 };
 pub use crate::domain::session::{
     ChapterName, ContentType, Loaded, Names, NotReady, PageError, PageInfo, ScanGroup, Source,

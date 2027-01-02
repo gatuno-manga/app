@@ -227,10 +227,19 @@ async fn a_reader_is_told_before_its_next_move_is_sent() {
     nothing_of_it_is_sent(&world, &api).await;
     told(&mut reader, 40).await;
     // Told is not yet seen.
+    drop(world.save(1, 4));
     nothing_of_it_is_sent(&world, &api).await;
     reader.seen();
     synced(&world).await;
-    assert_eq!((kept(&world, 1), api.page(1)), (sent_as(3, 2), Some(3)));
+    // Neither move was kept: the server's row stands.
+    assert_eq!((kept(&world, 1), api.page(1)), (sent_as(40, 1), Some(40)));
+    the_next_move_is_sent(&world, &api).await;
+}
+
+async fn the_next_move_is_sent(world: &World, api: &Api) {
+    drop(world.save(1, 3));
+    synced(world).await;
+    assert_eq!((kept(world, 1), api.page(1)), (sent_as(3, 2), Some(3)));
 }
 
 /// A run stored the server's row, and the reader moved before it looked at what it was told.
@@ -242,7 +251,25 @@ async fn moved_before_it_was_told() -> (World, Api, Opening) {
     (world, api, reader)
 }
 
-/// A reader that was dropped holds nothing back.
+/// A guest who signs in while reading goes on being followed, as the new user (#943).
+#[test]
+fn the_reader_of_a_guest_is_told_after_the_sign_in() {
+    block_on(a_guest_signs_in_while_reading()).unwrap();
+}
+
+async fn a_guest_signs_in_while_reading() {
+    let (world, api) = started().await;
+    world.sign_out();
+    let scope = world.progress.scope();
+    let mut reader = world.progress.follow(&scope, &chapter(1));
+    world.sign_in(ADA);
+    api.state().write(1, 9);
+    synced(&world).await;
+    told(&mut reader, 9).await;
+}
+
+/// A reader that was dropped holds nothing back, and what it moved while it had something to see
+/// is not there afterwards.
 async fn a_closed_chapter_is_sent() {
     let (world, api) = started().await;
     api.state().write(1, 40);
@@ -253,7 +280,10 @@ async fn a_closed_chapter_is_sent() {
     drop(world.save(1, 3));
     drop(reader);
     synced(&world).await;
-    assert_eq!(api.page(1), Some(3));
+    assert_eq!((api.page(1), world.kept(1).unwrap().page), (Some(40), 40));
+    drop(world.save(1, 5));
+    synced(&world).await;
+    assert_eq!(api.page(1), Some(5));
 }
 
 async fn a_conflict_while_reading_is_sent_once_more() {
@@ -323,8 +353,19 @@ async fn a_pulled_position_is_told_and_an_echo_is_not() {
     drop(world.save(1, 5));
     nothing_of_it_is_sent(&world, &api).await;
     reader.seen();
-    synced(&world).await;
-    assert_eq!(api.page(1), Some(5));
+    the_server_stands_until_the_next_move(&world, &api).await;
+}
+
+async fn the_server_stands_until_the_next_move(world: &World, api: &Api) {
+    synced(world).await;
+    assert_eq!(api.page(1), Some(9));
+    saved_and_sent(world, api, 5).await;
+}
+
+async fn saved_and_sent(world: &World, api: &Api, page: u32) {
+    drop(world.save(1, page));
+    synced(world).await;
+    assert_eq!(api.page(1), Some(u64::from(page)));
 }
 
 /// Its own save, pushed and then pulled back.

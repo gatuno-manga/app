@@ -327,8 +327,8 @@ fn a_dropped_request_stops_its_download() {
         let asked = ask(&screen, "x.png");
         request_arrived(&rig.api, &under_chapter("x.png"), 1).await;
         asked.abort();
-        // The open chapter keeps its live task.
-        only_client_tasks_and(1).await;
+        // The open chapter keeps its live task and the one that hears the server's position.
+        only_client_tasks_and(2).await;
         assert_eq!(cached_files(&rig), 0);
     });
 }

@@ -4,12 +4,13 @@
 //! [`Screen`] is the object of the reader screen: the state a new subscriber sees at once, the
 //! commands, and the one session of the chapter it shows.
 
+mod follow;
 mod live;
 mod reporting;
 mod screen;
 mod session;
 
-pub use crate::application::reporting::{Finished, Finishing, Flusher, Reporter};
+pub use crate::application::reporting::{Finished, Finishing, Flusher, Reporter, User};
 pub use crate::application::screen::{Screen, Start};
 pub use crate::application::session::{Ports, Session, Unopened};
 

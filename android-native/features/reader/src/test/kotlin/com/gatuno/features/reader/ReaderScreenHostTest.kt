@@ -303,7 +303,7 @@ class ReaderScreenHostTest {
 
         click(R.string.reader_reading_next_chapter)
 
-        assertEquals(listOf(Destination.Reader(NEXT, null) to listOf("pageVisible", "markFinished")), opened)
+        assertEquals(listOf(Destination.Reader(NEXT, null) to listOf("pageVisible", "markFinished", "leave")), opened)
         assertEquals(listOf(null, null), reader.opened.map { it.page })
         assertEquals(NEXT, reader.opened.last().chapterId)
         rule.runOnUiThread { controller.popBackStack() }

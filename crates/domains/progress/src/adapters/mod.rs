@@ -9,9 +9,11 @@ mod rows;
 mod schema;
 mod scopes;
 mod server;
+mod signals;
 mod store;
 
 pub use crate::adapters::schema::{MIGRATIONS, NEXT_SEQUENCE};
 pub use crate::adapters::scopes::SessionScopes;
 pub use crate::adapters::server::HttpSync;
+pub use crate::adapters::signals::AppSignals;
 pub use crate::adapters::store::StoredProgress;

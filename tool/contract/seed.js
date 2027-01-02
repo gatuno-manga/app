@@ -83,6 +83,7 @@ async function fill(all) {
 	await chapter(6, { contentType: 'text', content: 'Closed.', contentFormat: 'plain', bookId: CLOSED });
 	await put('pages', { index: 0, path: 'ab/one.webp', chapterId: id('1111', 1), metadata: metadata('ab/one.webp', 800, 1200) });
 	await put('pages', { index: 1, path: 'ab/two.webp', chapterId: id('1111', 1), metadata: metadata('ab/two.webp', 800, 1100) });
+	await put('pages', { index: 2, path: 'ab/one.webp', chapterId: id('1111', 1), metadata: metadata('ab/one.webp', 800, 1200) });
 	await db.end();
 }
 

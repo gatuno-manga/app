@@ -9,7 +9,29 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use gatuno_core::ChapterId;
 use tokio::sync::watch;
 
+use crate::application::triggers::Asks;
 use crate::domain::{Elsewhere, Scope};
+
+/// Whether a move of the reader was held back while it had something to see.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Held {
+    /// One was: it is not stored. A reader that did not go to the server's position saves the
+    /// place it is at now.
+    Move,
+    /// None was.
+    Nothing,
+}
+
+/// Whether anybody is on the screen of an opening.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Presence {
+    /// The reader is read.
+    Reading,
+    /// It was left: it counts for the run this ask of a send starts, and no longer.
+    Left(u64),
+    /// That run is over, or there was none: it is not read from the server's position.
+    Gone,
+}
 
 /// A position to tell a reader, and its number among those of its opening.
 type Told = Option<(u64, Elsewhere)>;
@@ -19,7 +41,10 @@ type Told = Option<(u64, Elsewhere)>;
 enum Knowledge {
     /// Nothing: the server did not answer for the chapter yet.
     Nothing,
-    /// The server answered for it, and what it said was told.
+    /// The reader moved before any answer: it does not read from the server's position, until
+    /// the server accepts a save of it.
+    Blind,
+    /// The server answered for it before the reader moved, or accepted a save of it.
     Answered,
 }
 
@@ -32,6 +57,8 @@ struct Entry {
     /// The number of the last position told, and of the last the reader has.
     told: u64,
     seen: u64,
+    held: Held,
+    presence: Presence,
     sender: watch::Sender<Told>,
 }
 
@@ -42,7 +69,8 @@ impl Entry {
 
     /// The chapter, when the reader reads it from the server's position.
     fn if_known(&self) -> Option<ChapterId> {
-        let known = self.knowledge == Knowledge::Answered && !self.is_waiting();
+        let read = self.presence != Presence::Gone && self.knowledge == Knowledge::Answered;
+        let known = read && !self.is_waiting();
         known.then(|| self.chapter.clone())
     }
 
@@ -59,11 +87,40 @@ impl Entry {
         self.learn(learned.unwrap_or(Knowledge::Nothing));
     }
 
-    /// Takes what is newer of what was known and `knowledge`.
-    fn learn(&mut self, knowledge: Knowledge) {
-        let answered = [self.knowledge, knowledge].contains(&Knowledge::Answered);
-        let learned = answered.then_some(Knowledge::Answered);
-        self.knowledge = learned.unwrap_or(Knowledge::Nothing);
+    /// An answer for a chapter makes it known, unless the reader moved before it came.
+    const fn learn(&mut self, knowledge: Knowledge) {
+        self.knowledge = match self.knowledge {
+            Knowledge::Nothing => knowledge,
+            kept => kept,
+        };
+    }
+
+    /// The reader moved.
+    const fn moved(&mut self) {
+        self.learn(Knowledge::Blind);
+    }
+
+    /// The server accepted a save of the chapter, sent while the openings `before` were there.
+    fn accept(&mut self, (before, accepted): (&HashSet<u64>, &HashSet<ChapterId>)) {
+        let mine = before.contains(&self.number) && accepted.contains(&self.chapter);
+        let known = mine.then_some(Knowledge::Answered);
+        self.knowledge = known.unwrap_or(self.knowledge);
+    }
+
+    /// Holds a move of `chapter` back, when this is a reader of it with something to see. One
+    /// that was left holds nothing: the move is another reader's.
+    fn hold(&mut self, chapter: &ChapterId) -> bool {
+        let read = self.presence == Presence::Reading && self.chapter == *chapter;
+        let holds = read && self.is_waiting();
+        let held = holds.then_some(Held::Move);
+        self.held = held.unwrap_or(self.held);
+        holds
+    }
+
+    /// What was held back, once there is nothing left to see.
+    fn release(&mut self) -> Held {
+        let done = (!self.is_waiting()).then(|| std::mem::replace(&mut self.held, Held::Nothing));
+        done.unwrap_or(Held::Nothing)
     }
 
     /// The reader has the position of this number.
@@ -74,10 +131,23 @@ impl Entry {
         self.learn(seen_all.unwrap_or(Knowledge::Nothing));
     }
 
+    /// Forgets a reader that was left for the asks up to `asked`, which were answered.
+    fn expire(&mut self, asked: u64) {
+        let over = matches!(self.presence, Presence::Left(ask) if ask <= asked);
+        let gone = over.then_some(Presence::Gone);
+        self.presence = gone.unwrap_or(self.presence);
+    }
+
     fn tell(&mut self, position: Elsewhere) {
         self.told = self.told.saturating_add(1);
         self.sender.send_replace(Some((self.told, position)));
     }
+}
+
+/// The reader of `entry` moved, when it is a reader of `chapter`.
+fn move_if(entry: &mut Entry, chapter: &ChapterId) {
+    let mine = entry.chapter == *chapter;
+    mine.then(|| entry.moved());
 }
 
 /// Takes the newest position of its chapter in `news`.
@@ -88,11 +158,26 @@ fn hear(entry: &mut Entry, news: &[(ChapterId, Elsewhere)]) {
     }
 }
 
-/// The reader of the opening `number` has the position told as `position`.
-fn has_seen(entries: &mut Entries, (number, position): (u64, u64)) {
-    if let Some(entry) = entries.open.iter_mut().find(|each| each.number == number) {
-        entry.has(position);
+fn set_presence(entries: &mut Entries, (number, presence): (u64, Presence)) {
+    let found = entries.open.iter_mut().find(|each| each.number == number);
+    if let Some(entry) = found {
+        entry.presence = presence;
     }
+}
+
+/// Counts the send that a reader being left asks for, and marks it as the reader's.
+fn ask_as_left(asks: &mut Asks, (openings, number): (&Openings, u64)) {
+    asks.send();
+    openings.present(number, Presence::Left(asks.sent()));
+}
+
+/// The reader of the opening `number` has the position told as `position`.
+fn has_seen(entries: &mut Entries, (number, position): (u64, u64)) -> Held {
+    let found = entries.open.iter_mut().find(|each| each.number == number);
+    found.map_or(Held::Nothing, |entry| {
+        entry.has(position);
+        entry.release()
+    })
 }
 
 #[derive(Debug, Default)]
@@ -112,7 +197,11 @@ impl Openings {
     }
 
     /// Registers a reader of `chapter`.
-    pub(super) fn open(self: &Arc<Self>, scope: Scope, chapter: ChapterId) -> Opening {
+    pub(super) fn open(
+        self: &Arc<Self>,
+        (scope, chapter): (Scope, ChapterId),
+        asks: &Arc<watch::Sender<Asks>>,
+    ) -> Opening {
         let (sender, receiver) = watch::channel(None);
         let mut entries = self.locked();
         entries.next = entries.next.saturating_add(1);
@@ -124,15 +213,48 @@ impl Openings {
             knowledge: Knowledge::Nothing,
             told: 0,
             seen: 0,
+            held: Held::Nothing,
+            presence: Presence::Reading,
             sender,
         });
         drop(entries);
         Opening {
             openings: Arc::clone(self),
             receiver,
+            asks: Arc::clone(asks),
             number,
             delivered: 0,
         }
+    }
+
+    /// Gives the openings of a guest to the user of `scope`, who signed in while reading.
+    fn adopt(&self, scope: &Scope) {
+        let mut entries = self.locked();
+        let signed_in = !scope.user().is_guest();
+        let guests = entries
+            .open
+            .iter_mut()
+            .filter(|entry| signed_in && entry.scope.user().is_guest());
+        guests.for_each(|entry| entry.scope = scope.clone());
+        drop(entries);
+    }
+
+    /// Holds a move of `chapter` back when a reader of it has something to see, and says so. One
+    /// step, so that no reader says it has seen between the look and the note.
+    pub(super) fn hold(&self, scope: &Scope, chapter: &ChapterId) -> bool {
+        let mut held = false;
+        self.each(scope, |entry| held |= entry.hold(chapter));
+        held
+    }
+
+    /// A move of `chapter` was saved.
+    pub(super) fn moved(&self, scope: &Scope, chapter: &ChapterId) {
+        self.each(scope, |entry| move_if(entry, chapter));
+    }
+
+    /// The server accepted a save of each chapter of `accepted`.
+    pub(super) fn accepted(&self, scope: &Scope, asked: (&HashSet<u64>, &HashSet<ChapterId>)) {
+        self.each(scope, |entry| entry.accept(asked));
     }
 
     /// Runs `work` over the openings of the scope, under the lock.
@@ -168,6 +290,7 @@ impl Openings {
 
     /// The openings there are now: those a request that is about to be sent can answer for.
     pub(super) fn numbers(&self, scope: &Scope) -> HashSet<u64> {
+        self.adopt(scope);
         self.collect(scope, |entry| Some(entry.number))
     }
 
@@ -186,8 +309,20 @@ impl Openings {
         self.each(scope, |entry| entry.learn_of(before, &answered));
     }
 
-    fn seen(&self, opening: u64, position: u64) {
-        has_seen(&mut self.locked(), (opening, position));
+    fn seen(&self, opening: u64, position: u64) -> Held {
+        has_seen(&mut self.locked(), (opening, position))
+    }
+
+    fn present(&self, opening: u64, presence: Presence) {
+        set_presence(&mut self.locked(), (opening, presence));
+    }
+
+    /// No run is left for the readers that were left up to the ask `asked`.
+    pub(super) fn expire(&self, asked: u64) {
+        self.locked()
+            .open
+            .iter_mut()
+            .for_each(|entry| entry.expire(asked));
     }
 
     fn close(&self, opening: u64) {
@@ -199,12 +334,13 @@ impl Openings {
 /// dropped.
 ///
 /// A run tells it every position of the server that it does not have ([`Opening::news`]), and
-/// sends nothing of the chapter until the reader says it has it ([`Opening::seen`]), whether it
-/// moved there or not.
+/// sends nothing of the chapter and keeps no move of it until the reader says it has it
+/// ([`Opening::seen`]), whether it moved there or not.
 #[derive(Debug)]
 pub struct Opening {
     openings: Arc<Openings>,
     receiver: watch::Receiver<Told>,
+    asks: Arc<watch::Sender<Asks>>,
     number: u64,
     delivered: u64,
 }
@@ -220,9 +356,48 @@ impl Opening {
         Some(position)
     }
 
-    /// The reader has the position [`Opening::news`] gave last: its next move may be sent.
-    pub fn seen(&mut self) {
-        self.openings.seen(self.number, self.delivered);
+    /// The reader has the position [`Opening::news`] gave last: its next move is kept and may be
+    /// sent. Says whether a move was held back meanwhile.
+    pub fn seen(&mut self) -> Held {
+        self.openings.seen(self.number, self.delivered)
+    }
+}
+
+impl Opening {
+    /// What says whether the reader is on the screen.
+    #[must_use]
+    pub fn attendance(&self) -> Attendance {
+        Attendance {
+            openings: Arc::clone(&self.openings),
+            asks: Arc::clone(&self.asks),
+            number: self.number,
+        }
+    }
+}
+
+/// Whether the reader of an [`Opening`] is on the screen. It can outlive the opening, and does
+/// nothing then.
+#[derive(Debug, Clone)]
+pub struct Attendance {
+    openings: Arc<Openings>,
+    asks: Arc<watch::Sender<Asks>>,
+    number: u64,
+}
+
+impl Attendance {
+    /// The reader was left for another screen: what waits is sent now, as by
+    /// [`Progress::send_now`](crate::Progress::send_now), and the reader counts as read from
+    /// the server's position for that run only. With no run to be made now, as while the server
+    /// does not answer, it counts for none: a position saved on another device later is not
+    /// written over by what this reader left.
+    pub fn left(&self) {
+        let reader = (&*self.openings, self.number);
+        self.asks.send_modify(|asks| ask_as_left(asks, reader));
+    }
+
+    /// The user is on it again.
+    pub fn back(&self) {
+        self.openings.present(self.number, Presence::Reading);
     }
 }
 

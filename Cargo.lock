@@ -1512,6 +1512,7 @@ dependencies = [
  "base64 0.22.1",
  "gatuno-content",
  "gatuno-core",
+ "gatuno-device",
  "gatuno-http",
  "gatuno-session",
  "gatuno-store",
@@ -1532,6 +1533,7 @@ version = "0.1.0"
 dependencies = [
  "gatuno-content",
  "gatuno-core",
+ "gatuno-device",
  "gatuno-downloads",
  "gatuno-http",
  "gatuno-images",

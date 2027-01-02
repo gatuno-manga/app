@@ -57,6 +57,7 @@ internal data class ReaderActions(
     val onPrevious: () -> Unit = {},
     val onNext: () -> Unit = {},
     val onPageVisible: (Int) -> Unit = {},
+    val onScrolled: () -> Unit = {},
     val opensWhereLeft: Boolean = false,
     val onBackToBook: (BookId) -> Unit = {},
 )

@@ -1,6 +1,9 @@
 //! What a run sends, what the server answers per row, and what each answer does to the row
 //! (`SYNC-C2`, `SYNC-C15`). [`settle`] is the whole rule, over values only.
 
+use gatuno_content::ChapterKind;
+use gatuno_core::{BookId, ChapterId};
+
 use crate::domain::progress::{ChapterProgress, Completion, SyncState};
 use crate::domain::pull::{PullAnswer, PulledRow, RowState};
 use crate::domain::stamp::Stamp;
@@ -124,6 +127,17 @@ impl Elsewhere {
         }
     }
 
+    /// The page a reader of a chapter of `kind` that has `pages` pages goes to: none for a
+    /// delete, which moves no open chapter, and for a finished row the top.
+    #[must_use]
+    pub fn resume_page_in(
+        &self,
+        (book, chapter): (&BookId, &ChapterId),
+        (kind, pages): (ChapterKind, u32),
+    ) -> Option<u32> {
+        row_of(self, (book, chapter)).map(|row| row.resume_page_in(kind, pages))
+    }
+
     /// Whether the reader of `local` would learn something from it.
     #[must_use]
     pub fn differs_from(&self, local: Option<&ChapterProgress>) -> bool {
@@ -135,6 +149,27 @@ impl Elsewhere {
                 completion,
             } => local.is_none_or(|row| !holds(row, (page, total_pages, completion))),
         }
+    }
+}
+
+/// The row of the chapter a live position of the server stands for.
+fn row_of(told: &Elsewhere, (book, chapter): (&BookId, &ChapterId)) -> Option<ChapterProgress> {
+    match *told {
+        Elsewhere::Deleted => None,
+        Elsewhere::Row {
+            page,
+            total_pages,
+            completion,
+        } => Some(ChapterProgress {
+            book: book.clone(),
+            chapter: chapter.clone(),
+            page,
+            total_pages,
+            completion,
+            revision: 0,
+            sync: SyncState::Synced,
+            server_stamp: None,
+        }),
     }
 }
 

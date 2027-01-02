@@ -233,7 +233,8 @@ async fn a_limit_on_the_single_route_keeps_what_was_sent() {
         state.failures.push_back(Failure::Throttled(60));
     }));
     let failed = sync(&world).await;
-    assert_eq!(failed, Err(SyncError::Request(ErrorCode::TooManyRequests)));
+    let named = Some(Duration::from_secs(60));
+    assert_eq!(failed, Err(SyncError::Throttled(named)));
     assert_eq!(state(&world, 1), Some(SyncState::Synced));
     assert_eq!(state(&world, 2), Some(SyncState::Unsynced));
 }

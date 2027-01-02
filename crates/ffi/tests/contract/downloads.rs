@@ -72,7 +72,7 @@ fn a_chapter_of_each_kind_is_downloaded() {
         assert_eq!(ended.expect("in time").expect("drained").how, Drained::Idle);
         let states = [1, 2, 3, 4].map(|number| downloads.state(&chapter(number)).expect("state"));
         assert_eq!(states, [Some(State::Done); 4]);
-        assert_eq!(sizes_in(&app, 1).len(), 2);
+        assert_eq!(sizes_in(&app, 1).len(), 3);
         assert_eq!(sizes_in(&app, 3), [PDF_LENGTH]);
     });
 }
