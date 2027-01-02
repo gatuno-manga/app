@@ -4,15 +4,16 @@
 
 use std::sync::Arc;
 
+use gatuno_content::{saved_of, saved_text};
 use gatuno_core::{BookId, ChapterId};
-use gatuno_store::rusqlite::{self, Connection, Row};
+use gatuno_store::rusqlite::{self, Connection, OptionalExtension, Row};
 use gatuno_store::{Database, Migration};
 
 use super::encoding::{Columns, decode, encode};
 use super::holdings;
 use crate::domain::{
     BookHolding, ByteCount, FileName, FileRecord, Owner, Place, Record, Records, Request, Scopes,
-    State, StoreFailure,
+    Snapshot, State, StoreFailure,
 };
 
 /// The migrations of the crate's set.
@@ -44,6 +45,11 @@ use crate::domain::{
 ///
 /// Version 6 adds the reason `no_access` (#946). The reasons are in a `CHECK`, which only a rebuild
 /// of the table changes: the rows, their `seq` and their files are kept, as in version 4.
+///
+/// Version 8 keeps on the row what the files were made from (#983): the text of
+/// [`gatuno_content::saved_text`]. A row from before has none until the chapter is opened or
+/// planned. A write of the record does not touch it, and a delete takes it with the row; a later
+/// rebuild of the table has to copy it.
 ///
 /// Version 7 puts the bytes of the finished files of a chapter on its row (#986): the page of every
 /// download sums them per book at each change, and a library has hundreds of thousands of files.
@@ -180,6 +186,10 @@ pub const MIGRATIONS: &[Migration] = &[
                   WHERE f.record_seq = downloads_chapters.seq); \
               CREATE INDEX downloads_chapters_shelf \
                   ON downloads_chapters (owner, book_id, state, waiting, failure);",
+    },
+    Migration {
+        version: 8,
+        sql: "ALTER TABLE downloads_chapters ADD COLUMN snapshot TEXT;",
     },
 ];
 
@@ -318,6 +328,22 @@ fn write(connection: &mut Connection, record: &Record) -> rusqlite::Result<()> {
     transaction.commit()
 }
 
+fn snapshot_of(
+    connection: &Connection,
+    (owner, chapter): (&Owner, &ChapterId),
+) -> rusqlite::Result<Option<Snapshot>> {
+    let sql = "SELECT snapshot FROM downloads_chapters WHERE chapter_id = ?1 AND owner = ?2";
+    let keys = [chapter.as_str(), owner.as_text()];
+    let found = connection
+        .query_row(sql, keys, |row| row.get::<_, Option<String>>(0))
+        .optional()?;
+    let read = found.flatten().and_then(|text| saved_of(&text));
+    Ok(read.map(|(content, scan_groups)| Snapshot {
+        content,
+        scan_groups,
+    }))
+}
+
 /// Writes the row of the record, and answers its `seq`.
 fn upsert(connection: &Connection, record: &Record) -> rusqlite::Result<i64> {
     let columns = encode(record.state);
@@ -418,6 +444,32 @@ impl Records for StoredRecords {
         let removed = connection.execute(sql, [chapter.as_str(), owner.as_text()]);
         drop(connection);
         removed.map(drop).map_err(|cause| failed(&cause))
+    }
+
+    fn keep(
+        &self,
+        (owner, chapter): (&Owner, &ChapterId),
+        snapshot: &Snapshot,
+    ) -> Result<(), StoreFailure> {
+        let text = saved_text(&snapshot.content, &snapshot.scan_groups);
+        let sql =
+            "UPDATE downloads_chapters SET snapshot = ?1 WHERE chapter_id = ?2 AND owner = ?3";
+        let connection = self.database.connection();
+        let written = connection.execute(sql, (text, chapter.as_str(), owner.as_text()));
+        drop(connection);
+        written.map(drop).map_err(|cause| failed(&cause))
+    }
+
+    fn kept(&self, owner: &Owner, chapter: &ChapterId) -> Result<Option<Snapshot>, StoreFailure> {
+        let connection = self.database.connection();
+        let found = snapshot_of(&connection, (owner, chapter));
+        drop(connection);
+        found.map_err(|cause| failed(&cause))
+    }
+
+    fn holders(&self, chapter: &ChapterId) -> Result<Vec<Record>, StoreFailure> {
+        let sql = format!("{SELECT} WHERE chapter_id = ?1 ORDER BY seq");
+        self.query(&sql, &[chapter.as_str()])
     }
 
     fn is_held(&self, chapter: &ChapterId) -> Result<bool, StoreFailure> {

@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use gatuno_core::ChapterId;
 use gatuno_downloads::{
-    ByteCount, DiskSink, FileName, Link, Manifests, Partial, PortFuture, Reach, ReachWatch,
-    Resumed, Sink, Source, Unplanned, Version, WriteFailure,
+    ByteCount, DiskSink, FileName, Link, Manifests, Partial, Planned, PortFuture, Reach,
+    ReachWatch, Resumed, Sink, Source, Unplanned, Version, WriteFailure,
 };
 use tokio::sync::watch;
 
@@ -472,13 +472,19 @@ async fn all_there(counting: &Counting) {
     }
 }
 
+impl Counting {
+    async fn planned(&self) -> Result<Planned, Unplanned> {
+        self.answer().await.map(Into::into)
+    }
+}
+
 impl Manifests for Counting {
     fn plan<'port>(
         &'port self,
         _chapter: &'port ChapterId,
         _receive: Duration,
-    ) -> PortFuture<'port, Result<Vec<Source>, Unplanned>> {
-        Box::pin(self.answer())
+    ) -> PortFuture<'port, Result<Planned, Unplanned>> {
+        Box::pin(self.planned())
     }
 }
 
@@ -491,12 +497,12 @@ impl Manifests for Panicking {
         &'port self,
         _chapter: &'port ChapterId,
         _receive: Duration,
-    ) -> PortFuture<'port, Result<Vec<Source>, Unplanned>> {
+    ) -> PortFuture<'port, Result<Planned, Unplanned>> {
         Box::pin(explode())
     }
 }
 
-async fn explode() -> Result<Vec<Source>, Unplanned> {
+async fn explode() -> Result<Planned, Unplanned> {
     std::future::ready(()).await;
     panic!("the manifest of the test panics")
 }

@@ -64,7 +64,7 @@ pub mod adapters;
 pub mod application;
 pub mod domain;
 
-pub use adapters::{ServerBooks, ServerChapters, ServerLabels, StoredCovers};
+pub use adapters::{ServerBooks, ServerChapters, ServerLabels, StoredCovers, saved_of, saved_text};
 pub use application::{Content, Covers, Repositories};
 pub use domain::{
     BOOK_RETENTION, Book, BookFace, BookPage, BookRepository, BookType, CHAPTER_PAGE_LIMIT,

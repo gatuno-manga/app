@@ -25,10 +25,11 @@ const PAGES: [&str; 2] = ["text/html", "application/xhtml+xml"];
 const DATA: [&str; 3] = ["application/json", "application/xml", "application/pdf"];
 
 impl FileKind {
-    /// The kind of the file with this name in the directory of its chapter.
+    /// The kind of the file with this name in the directory of its chapter, in whatever folder of
+    /// it (`v2/document.pdf`, #983).
     #[must_use]
     pub fn of(name: &FileName) -> Self {
-        match name.as_str() {
+        match name.as_str().rsplit('/').next().unwrap_or_default() {
             "document.pdf" => Self::Pdf,
             "document.epub" => Self::Epub,
             _ => Self::Image,

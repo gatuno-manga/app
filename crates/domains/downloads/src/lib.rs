@@ -136,6 +136,7 @@ pub use domain::{
 pub use domain::{
     Coding, Head, Modified, Portion, RESUMABLE, Reply, Saved, Span, Validator, Version,
 };
+pub use domain::{Holder, Planned, Snapshot, apart, folder_of, path_of};
 
 use std::path::PathBuf;
 use std::sync::Arc;

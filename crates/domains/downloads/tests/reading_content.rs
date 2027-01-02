@@ -234,3 +234,26 @@ fn a_downloaded_chapter_still_opens_while_the_server_scrapes_it_again() {
         assert_eq!(world.rig.state(1), Some(State::Done));
     });
 }
+
+#[test]
+fn a_downloaded_chapter_keeps_its_pages_after_the_server_replaced_them() {
+    on_runtime(async {
+        let world = world().await;
+        // Never opened before the replacement: what it keeps is what it was downloaded with.
+        let stored = world.content.stored_manifest(&chapter(1)).expect("store");
+        let downloaded = stored.expect("a manifest").content;
+        let url = first_page(&downloaded);
+        let replaced = [
+            (format!("{url}-new-1"), None),
+            (format!("{url}-new-2"), None),
+        ];
+        scraped_again(&world, &replaced).await;
+        let stored = world.content.stored_manifest(&chapter(1)).expect("store");
+        let stored = stored.expect("a manifest").content;
+        assert_eq!(first_page(&stored), replaced[0].0);
+        let after = world.ready();
+        assert_eq!(after.manifest().content, downloaded);
+        assert_eq!(after.files().len(), 1);
+        assert_eq!(world.rig.state(1), Some(State::Done));
+    });
+}

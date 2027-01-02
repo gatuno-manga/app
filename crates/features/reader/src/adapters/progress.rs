@@ -10,7 +10,8 @@ use gatuno_progress::{
 };
 
 use crate::domain::{
-    ContentType, Opened, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure, TextReach,
+    ContentType, Opened, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure, Source,
+    TextReach,
 };
 
 /// Reports to [`Progress`].
@@ -69,8 +70,8 @@ impl ProgressWriter for Writer {
         let user = self.operation.scope().user();
         let kept = self.progress.progress(user, &reached.chapter);
         let kept = kept.map_err(|fault| ReportFailure::Failed(fault.to_string()))?;
-        match kept.map(|row| row.completion) {
-            Some(Completion::Completed) => Ok(Opened::Again),
+        match kept {
+            Some(row) if stays(&row, reached) => Ok(Opened::Again),
             _ => self.save(reached).map(Opened::First),
         }
     }
@@ -85,6 +86,15 @@ impl ProgressWriter for Writer {
             .map(|_| ())
             .map_err(failure)
     }
+}
+
+/// Whether showing a chapter leaves its row: a completed one, and, for a downloaded copy, one
+/// made on a longer chapter, whose pages replaced those of the copy (#983): showing all of the
+/// copy is not a move from there.
+fn stays(row: &ChapterProgress, reached: &Reached) -> bool {
+    let longer = |total| row.page >= total || row.total_pages.is_some_and(|kept| kept > total);
+    let older = reached.source == Source::Downloaded && reached.total_pages.is_some_and(longer);
+    row.completion == Completion::Completed || older
 }
 
 fn save_of(reached: &Reached) -> Save {
