@@ -316,7 +316,9 @@ fn a_page_says_that_the_choices_went_back_and_only_until_it_was_seen() {
         let (page, other) = (rig.lock.open_page(), rig.lock.open_page());
         let notice = rig.lock.choices();
         assert_eq!(page.state().choices, LockChoices::Kept);
+        // With nothing to tell, the page takes nothing for shown.
         page.told_choices();
+        assert_eq!(page.state().choices, LockChoices::Kept);
         rig.secrets.invalidate(Owner::Preferences);
         rig.settings.refresh_lock();
         rig.port.answer(PromptOutcome::Success);
@@ -348,5 +350,18 @@ fn an_open_page_follows_the_choices_that_went_back() {
         rig.lock.open_page().told_choices();
         let gone = |state: &State| state.choices == LockChoices::Kept;
         states.wait_for(gone).await.expect("the page is alive");
+    });
+}
+
+#[test]
+fn an_answered_notice_ends_and_the_page_still_says_it() {
+    run(async {
+        let rig = Rig::with(BIOMETRIC_ONLY);
+        rig.settings.recover(LOCKED).expect("written");
+        let notice = rig.lock.choices();
+        assert_eq!(notice.current(), LockChoices::Replaced);
+        rig.lock.answer_choices();
+        assert_eq!(notice.current(), LockChoices::Kept);
+        assert_eq!(rig.lock.open_page().state().choices, LockChoices::Replaced);
     });
 }

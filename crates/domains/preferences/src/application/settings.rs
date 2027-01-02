@@ -1,6 +1,7 @@
 //! The settings object: typed watchable values over the settings file, and the protected lock
 //! values over the secret store.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use super::document::Document;
@@ -106,6 +107,10 @@ pub struct Settings {
     reader: Setting<ReaderValues>,
     lock: Setting<LockSnapshot>,
     lock_choices: Setting<LockChoices>,
+    /// What the notice after an unlock says: the choices, until the person answered it.
+    lock_notice: Setting<LockChoices>,
+    /// Whether the notice was answered since the last loss, in this process.
+    notice_answered: AtomicBool,
     /// Held from a write or a read of the protected values to the publishing of what was read, so
     /// a read that began before a write never publishes the old values over the new ones.
     protected_turn: Mutex<()>,
@@ -128,6 +133,8 @@ impl Settings {
             reader: Setting::new(store.document.reader()),
             lock: Setting::new(lock),
             lock_choices: Setting::new(read_choices(protected.as_ref())),
+            lock_notice: Setting::new(read_choices(protected.as_ref())),
+            notice_answered: AtomicBool::new(false),
             protected_turn: Mutex::new(()),
             document: Mutex::new(store),
             file,
@@ -193,6 +200,21 @@ impl Settings {
         &self.lock_choices
     }
 
+    /// What the notice after an unlock has to say: [`lock_choices`](Self::lock_choices) until
+    /// the notice is answered, and again after a later replacement that puts a choice back to its
+    /// default.
+    #[must_use]
+    pub const fn lock_notice(&self) -> &Setting<LockChoices> {
+        &self.lock_notice
+    }
+
+    /// The person answered the notice. The page of the lock still says it. It touches memory
+    /// only.
+    pub fn answer_lock_notice(&self) {
+        self.notice_answered.store(true, Ordering::SeqCst);
+        self.lock_notice.publish(LockChoices::Kept);
+    }
+
     /// The person was told. It writes the disk: not for the main thread.
     ///
     /// # Errors
@@ -205,8 +227,10 @@ impl Settings {
     }
 
     fn publish_choices(&self) {
-        self.lock_choices
-            .publish(read_choices(self.protected.as_ref()));
+        let choices = read_choices(self.protected.as_ref());
+        self.lock_choices.publish(choices);
+        let said = said_by_notice(&self.notice_answered, choices);
+        self.lock_notice.publish(said);
     }
 
     /// Stores the theme.
@@ -448,7 +472,11 @@ impl Settings {
     fn replace_all(&self, values: LockValues) -> Result<(), PreferencesError> {
         let repeated = self.protected.replacing() == Replacing::Begun;
         // Kept before a value is touched: whoever reads a default later cannot know it was one.
-        keep_if_replaced(self.protected.as_ref(), values)?;
+        // When what follows fails first, the person may be told of a loss that did not happen,
+        // which is the safe side.
+        let lost = keep_if_replaced(self.protected.as_ref(), values)?;
+        // A new loss is said again, whatever was answered before.
+        self.notice_answered.fetch_and(!lost, Ordering::SeqCst);
         self.protected.begin_replacing()?;
         match (self.write_all(values), repeated, values.mode) {
             (Ok(()), ..) => Ok(()),
@@ -553,11 +581,24 @@ fn read_lock(protected: &dyn ProtectedValues) -> LockSnapshot {
     }
 }
 
-fn keep_if_replaced(protected: &dyn ProtectedValues, new: LockValues) -> Result<(), MarkError> {
-    if read_lock(protected).replaces_a_choice(&new) {
+/// Keeps that the person is to be told when `new` puts a choice back to its default, and answers
+/// whether it does. The entries are read as [`read_lock`] gives them: one that a replacement left
+/// missing is lost, not at its default.
+fn keep_if_replaced(protected: &dyn ProtectedValues, new: LockValues) -> Result<bool, MarkError> {
+    let lost = read_lock(protected).replaces_a_choice(&new);
+    if lost {
         protected.keep_replaced()?;
     }
-    Ok(())
+    Ok(lost)
+}
+
+/// What the notice says of `choices`: nothing once it was answered.
+fn said_by_notice(answered: &AtomicBool, choices: LockChoices) -> LockChoices {
+    if answered.load(Ordering::SeqCst) {
+        LockChoices::Kept
+    } else {
+        choices
+    }
 }
 
 fn read_choices(protected: &dyn ProtectedValues) -> LockChoices {

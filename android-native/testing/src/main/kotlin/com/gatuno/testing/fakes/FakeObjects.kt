@@ -49,6 +49,8 @@ open class FakeAppLock : AppLock(NoHandle) {
         listener.value(LockChoices.KEPT)
         return FakeSubscription()
     }
+
+    override fun answerChoices() = Unit
 }
 
 /** A [Authentication] with no Rust object behind it. */

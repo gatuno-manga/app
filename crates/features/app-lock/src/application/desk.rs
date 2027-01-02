@@ -104,8 +104,12 @@ impl Desk {
         }
     }
 
-    pub(crate) fn choices(&self) -> Watch<LockChoices> {
-        self.settings.lock_choices().subscribe()
+    pub(crate) fn notice(&self) -> Watch<LockChoices> {
+        self.settings.lock_notice().subscribe()
+    }
+
+    pub(crate) fn answer_notice(&self) {
+        self.settings.answer_lock_notice();
     }
 
     pub(super) fn settings(&self) -> &Settings {

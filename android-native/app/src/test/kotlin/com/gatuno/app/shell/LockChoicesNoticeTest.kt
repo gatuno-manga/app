@@ -21,8 +21,10 @@ import com.gatuno.app.ComposeHostRule
 import com.gatuno.app.R
 import com.gatuno.core.ffi.Cover
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.core.ffi.LockChoices
 import com.gatuno.core.ffi.LockChoicesListener
+import com.gatuno.core.ffi.LockEnabled
 import com.gatuno.core.ffi.Subscription
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
@@ -42,8 +44,19 @@ import org.robolectric.RobolectricTestRunner
 internal class ReplacedChoices : FakeAppLock() {
     private var current = LockChoices.REPLACED
     private val listeners = mutableListOf<LockChoicesListener>()
+    var answers = 0
+        private set
+
+    /** What the listener of the next subscription is refused with. */
+    var refusal: ErrorCode? = null
+
+    override fun answerChoices() {
+        answers += 1
+        tell(LockChoices.KEPT)
+    }
 
     override fun subscribeChoices(listener: LockChoicesListener): Subscription {
+        refusal?.let { throw it }
         listeners += listener
         listener.value(current)
         return FakeSubscription()
@@ -65,15 +78,19 @@ internal class LockChoicesNoticeTest {
     val rule = createAndroidComposeRule<ComponentActivity>()
 
     private val lock = ReplacedChoices()
-    private val core = FakeCore().apply { appLock = lock }
+    private val watched = WatchedApp()
+    private val core =
+        FakeCore().apply {
+            appLock = lock
+            app = watched
+        }
     private val requests = OpenRequests()
 
     /** Whether the tab area is composed: it is not under the lock cover. */
     private var shown by mutableStateOf(true)
 
     @Before
-    fun newProcess() {
-        LockChoicesAnswer.given = false
+    fun show() {
         rule.setContent {
             GatunoTheme(ThemeChoice.Light, false) {
                 if (shown) LockChoicesNotice(core, requests)
@@ -114,16 +131,34 @@ internal class LockChoicesNoticeTest {
     }
 
     @Test
-    fun one_that_was_closed_stays_closed_until_the_choices_are_lost_again() {
+    fun one_that_was_closed_is_answered_and_a_later_loss_is_said() {
         rule.onNodeWithContentDescription("Dismiss").performClick()
         rule.waitForIdle()
         assertNull(requests.asked)
+        assertEquals(1, lock.answers)
         lockAndUnlock()
         message().assertDoesNotExist()
 
-        change { lock.tell(LockChoices.KEPT) }
         change { lock.tell(LockChoices.REPLACED) }
         message().assertExists()
+    }
+
+    @Test
+    fun it_shows_only_while_the_lock_is_on() {
+        change { watched.tellLockEnabled(LockEnabled.DISABLED) }
+        message().assertDoesNotExist()
+        assertEquals("not answered", 0, lock.answers)
+
+        change { watched.tellLockEnabled(LockEnabled.ENABLED) }
+        message().assertExists()
+    }
+
+    @Test
+    fun a_core_that_refuses_the_value_says_nothing() {
+        lock.refusal = ErrorCode.ChangingServer()
+        lockAndUnlock()
+
+        message().assertDoesNotExist()
     }
 
     @Test
@@ -138,7 +173,6 @@ internal class LockChoicesNoticeTest {
 @RunWith(RobolectricTestRunner::class)
 internal class ShellLockChoicesTest : ShellTest() {
     private fun show() {
-        LockChoicesAnswer.given = false
         (fixture.core as FakeCore).appLock = ReplacedChoices()
         val covers = ShellOptions(ShellCovers(locked = { Text("lock cover") }))
         compose.runOnUiThread {
@@ -166,7 +200,6 @@ internal class ShellLockChoicesTest : ShellTest() {
     @Test
     fun it_is_said_beside_the_rail_too() {
         (fixture.core as FakeCore).appLock = ReplacedChoices()
-        LockChoicesAnswer.given = false
         compose.runOnUiThread {
             compose.activity.setContent { fixture.Shell(ShellFixture.WIDE) }
         }

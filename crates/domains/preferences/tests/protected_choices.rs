@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use gatuno_preferences::{
-    DeviceCredential, LockChoices, LockMode, LockValues, PreferencesError, ProtectedRead, Settings,
-    open,
+    DeviceCredential, LockChoices, LockMode, LockValues, PreferencesError, ProtectedRead,
+    SecretProtected, Settings, SettingsFile, open,
 };
 use gatuno_session::{Owner, SecretStore};
 use gatuno_testkit::FakeSecretStore;
@@ -149,5 +149,78 @@ fn a_mark_that_cannot_be_removed_is_still_to_be_told() {
         settings.told_lock_choices(),
         Err(PreferencesError::FileWrite)
     );
+    assert_eq!(told(&settings), LockChoices::Replaced);
+}
+
+/// A replacement that wrote nothing back, after one that kept every choice had cleared the store:
+/// the entries are missing, which is not the same as chosen at their defaults.
+#[test]
+fn entries_that_a_replacement_left_missing_are_lost_and_not_at_their_defaults() {
+    let rig = Rig::chose(BIOMETRIC_ONLY);
+    std::fs::write(rig.path("settings.json.lock-rewrite"), "").expect("mark");
+    rig.secrets
+        .clear_owner(Owner::Preferences)
+        .expect("cleared");
+    let settings = rig.process();
+    assert_eq!(told(&settings), LockChoices::Kept);
+    settings.recover(DEFAULTS).expect("written");
+    assert_eq!(told(&settings), LockChoices::Replaced);
+}
+
+/// Until a replacement ends the app stays locked, and this process says nothing.
+#[test]
+fn a_replacement_that_failed_is_said_by_the_one_that_ends() {
+    let rig = Rig::chose(BIOMETRIC_ONLY);
+    let settings = rig.process();
+    rig.secrets.fail_next_writes(Owner::Preferences, 1);
+    settings.recover(DEFAULTS).expect_err("a write failed");
+    assert_eq!(told(&settings), LockChoices::Kept);
+    assert_eq!(settings.lock_notice().get(), LockChoices::Kept);
+    settings.recover(DEFAULTS).expect("repeated");
+    assert_eq!(told(&settings), LockChoices::Replaced);
+    assert_eq!(settings.lock_notice().get(), LockChoices::Replaced);
+}
+
+#[test]
+fn an_answered_notice_returns_with_the_next_loss_only() {
+    let rig = Rig::chose(BIOMETRIC_ONLY);
+    let settings = rig.process();
+    settings.recover(DEFAULTS).expect("written");
+    settings.answer_lock_notice();
+    assert_eq!(settings.lock_notice().get(), LockChoices::Kept);
+    assert_eq!(
+        told(&settings),
+        LockChoices::Replaced,
+        "the page still says it"
+    );
+
+    // Nothing is lost by this one.
+    settings.recover(DEFAULTS).expect("written");
+    assert_eq!(settings.lock_notice().get(), LockChoices::Kept);
+
+    rig.secrets.invalidate(Owner::Preferences);
+    settings
+        .recover(DEFAULTS)
+        .expect("written over the lost key");
+    assert_eq!(settings.lock_notice().get(), LockChoices::Replaced);
+}
+
+#[test]
+fn telling_with_nothing_to_tell_is_no_failure() {
+    let settings = Rig::new().process();
+    assert_eq!(settings.told_lock_choices(), Ok(()));
+    assert_eq!(told(&settings), LockChoices::Kept);
+}
+
+/// A mark nobody can look at: the directory it is in leads to itself.
+#[test]
+fn a_mark_that_cannot_be_looked_at_is_still_to_be_told() {
+    let rig = Rig::new();
+    let circle = rig.path("circle");
+    std::os::unix::fs::symlink(&circle, &circle).expect("link");
+    let store: Arc<dyn SecretStore> = rig.secrets.clone();
+    let protected = SecretProtected::new(store, circle.join("mark"));
+    let file = SettingsFile::new(rig.path("settings.json"));
+    let settings = Settings::new(Arc::new(file), Arc::new(protected));
     assert_eq!(told(&settings), LockChoices::Replaced);
 }

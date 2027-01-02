@@ -22,8 +22,9 @@
 //! - A change writes one value, so a failed write leaves the lock as it was. The one that turns
 //!   the lock off also starts over when the key of the values is gone.
 //! - When the values were lost, or the reset of the cover wrote them, a choice can be back at
-//!   its default. [`AppLock::choices`] says so, to the notice after the unlock and to the page,
-//!   until a page says it was shown ([`Page::told_choices`]).
+//!   its default. The page says so until a page showed it once ([`Page::told_choices`]); the
+//!   notice after the unlock ([`AppLock::choices`]) also ends when it is answered
+//!   ([`AppLock::answer_choices`]).
 //! - What is logged of a change is the type of a failure, never a value.
 //!
 //! Other features never depend on this crate; `gatuno-ffi` wires it.
@@ -85,10 +86,16 @@ impl AppLock {
         Page::open(Arc::clone(&self.desk), &self.runtime)
     }
 
-    /// Whether a choice went back to its default and the person was not told yet, watchable. It
-    /// reads memory only.
+    /// What the notice after an unlock has to say of the choices, watchable: replaced until the
+    /// notice is answered or a page showed it. It reads memory only.
     #[must_use]
     pub fn choices(&self) -> Watch<LockChoices> {
-        self.desk.choices()
+        self.desk.notice()
+    }
+
+    /// The person answered the notice: it is not said again in this process until a choice is
+    /// lost again. The page still says it. It touches memory only.
+    pub fn answer_choices(&self) {
+        self.desk.answer_notice();
     }
 }

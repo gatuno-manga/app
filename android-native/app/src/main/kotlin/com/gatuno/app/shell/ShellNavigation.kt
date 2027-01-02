@@ -135,7 +135,7 @@ private fun TabsScreen(
 ) {
     val banner = if (offline) BannerVisibility.Visible else BannerVisibility.Hidden
     val tabs = AppNavState(deps.table.tabs().map { tabOf(it) }, shell.stacks.selected.intValue)
-    val area = remember(deps, shell) { movableContentOf { foot: WindowInsets -> TabArea(deps, shell, graphs, foot) } }
+    val area = remember(shell, graphs) { movableContentOf { foot: WindowInsets -> TabArea(deps, shell, graphs, foot) } }
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (maxWidth >= GatunoSizes.breakpointMedium) {
             Row(Modifier.fillMaxSize()) {

@@ -67,9 +67,9 @@ impl AppLock {
         }))
     }
 
-    /// Tells `listener` whether a choice of the lock went back to its default and the person was
-    /// not told yet, now and then each change, until the subscription is cancelled. The notice
-    /// after the unlock follows it; the page ends it ([`AppLockPage::told_choices`]).
+    /// Tells `listener` whether the notice after an unlock has to say that a choice of the lock
+    /// went back to its default, now and then each change, until the subscription is cancelled.
+    /// [`AppLock::answer_choices`] and the page ([`AppLockPage::told_choices`]) end it.
     ///
     /// # Errors
     ///
@@ -80,6 +80,17 @@ impl AppLock {
     ) -> Result<Arc<Subscription>, ErrorCode> {
         let watched = self.inner.choices();
         self.gate.subscribe(watched, ChoicesSink(listener))
+    }
+
+    /// The person answered the notice. It touches memory only.
+    ///
+    /// # Errors
+    ///
+    /// The code of the gate, when the core refuses every command.
+    pub fn answer_choices(&self) -> Result<(), ErrorCode> {
+        self.gate.enter()?;
+        self.inner.answer_choices();
+        Ok(())
     }
 }
 

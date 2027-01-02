@@ -306,6 +306,31 @@ class AppLockSettingsPageTest {
     }
 
     @Test
+    fun `choices that go back while the page is in front are told as shown`() {
+        show(locked)
+
+        become(locked.copy(choices = LockChoices.REPLACED))
+
+        assertEquals(listOf(Command("toldChoices", emptyList())), screen.script.commands)
+    }
+
+    /** After the reset of the cover the lock is off, and the choices are not on the page. */
+    @Test
+    fun `choices that the page does not show are not told until it does`() {
+        show(appLockPage(choices = LockChoices.REPLACED))
+        val notice = stringRes(R.string.app_lock_page_choices_replaced)
+        rule.onNodeWithText(notice).assertDoesNotExist()
+        become(locked.copy(choices = LockChoices.REPLACED, screenLock = withoutScreenLock))
+        rule.onNodeWithText(notice).assertDoesNotExist()
+        assertEquals(emptyList<Command>(), screen.script.commands)
+
+        become(locked.copy(choices = LockChoices.REPLACED))
+
+        rule.onNodeWithText(notice).assertIsDisplayed()
+        assertEquals(listOf(Command("toldChoices", emptyList())), screen.script.commands)
+    }
+
+    @Test
     fun `a page in a hidden tab has not shown its notice to anybody`() {
         show(locked)
         tabMovesTo(Lifecycle.State.CREATED)
