@@ -74,7 +74,10 @@ fn a_last_page_that_came_and_went_completes_the_chapter_and_the_later_page_is_ke
     assert_eq!((short.page, short.completion), (3, Completion::Reading));
     let row = progress.save(&scope, &burst(17, 19)).unwrap();
     assert_eq!((row.page, row.completion), (17, Completion::Completed));
-    assert!(!row.is_finished(), "it goes on at page 17");
+    assert!(
+        !row.is_finished(ChapterKind::Image),
+        "it goes on at page 17"
+    );
 }
 
 #[test]
@@ -112,33 +115,47 @@ fn an_open_over_a_row_wakes_nobody_and_one_of_an_old_scope_stores_nothing() {
     assert_eq!(progress.progress(&ada, &chapter(2)).unwrap(), None);
 }
 
-#[test]
-fn a_chapter_is_finished_at_its_last_page_or_completed_with_no_known_total() {
-    let row = |page, total_pages, completion| ChapterProgress {
+/// A row as a pull or a save would leave it.
+fn kept_as(page: u32, total_pages: Option<u32>, completion: Completion) -> ChapterProgress {
+    ChapterProgress {
         page,
         total_pages,
         completion,
         ..ChapterProgress::after(None, &image((1, 10, 0)))
-    };
+    }
+}
+
+#[test]
+fn a_chapter_is_finished_at_its_last_page_or_completed_with_no_known_total() {
     let (reading, completed) = (Completion::Reading, Completion::Completed);
     let cases = [
-        (row(9, Some(10), completed), true),
-        (row(9, Some(10), reading), true),
-        (row(12, Some(10), reading), true),
-        (row(8, Some(10), reading), false),
+        (kept_as(9, Some(10), completed), true),
+        (kept_as(9, Some(10), reading), true),
+        (kept_as(12, Some(10), reading), true),
+        (kept_as(8, Some(10), reading), false),
         // Completed and read again.
-        (row(3, Some(10), completed), false),
-        (row(0, None, completed), true),
-        (row(4, Some(0), completed), true),
-        (row(4, None, reading), false),
+        (kept_as(3, Some(10), completed), false),
+        (kept_as(0, None, completed), true),
+        (kept_as(4, Some(0), completed), true),
+        (kept_as(4, None, reading), false),
     ];
     for (kept, finished) in cases {
-        assert_eq!(kept.is_finished(), finished, "{kept:?}");
+        assert_eq!(kept.is_finished(ChapterKind::Image), finished, "{kept:?}");
     }
-    assert_eq!(row(9, Some(10), completed).resume_page(), 0);
-    assert_eq!(row(0, None, completed).resume_page(), 0);
-    assert_eq!(row(3, Some(10), completed).resume_page(), 3);
-    assert_eq!(row(4, None, reading).resume_page(), 4);
+}
+
+#[test]
+fn a_finished_chapter_resumes_at_the_top_by_the_row_alone() {
+    let (reading, completed) = (Completion::Reading, Completion::Completed);
+    let cases = [
+        (kept_as(9, Some(10), completed), 0),
+        (kept_as(0, None, completed), 0),
+        (kept_as(3, Some(10), completed), 3),
+        (kept_as(4, None, reading), 4),
+    ];
+    for (kept, page) in cases {
+        assert_eq!(kept.resume_page(ChapterKind::Image), page, "{kept:?}");
+    }
 }
 
 #[test]
@@ -190,7 +207,11 @@ fn the_number_of_pages_of_the_chapter_says_where_it_resumes() {
         (row(0, None, completed), 0, 0),
     ];
     for (kept, pages, page) in cases {
-        assert_eq!(kept.resume_page_in(pages), page, "{kept:?} in {pages}");
+        assert_eq!(
+            kept.resume_page_in(ChapterKind::Image, pages),
+            page,
+            "{kept:?} in {pages}"
+        );
     }
 }
 
@@ -311,16 +332,16 @@ fn a_saved_row_answers_the_read_rule() {
     let row = progress
         .save(&progress.as_user(&ada), &image((1, 10, 7)))
         .unwrap();
-    assert!(row.counts_as_read());
+    assert!(row.counts_as_read(ChapterKind::Image));
     let other = progress.save(&progress.as_user(&ada), &image((1, 10, 0)));
     assert!(
-        !other.unwrap().counts_as_read(),
+        !other.unwrap().counts_as_read(ChapterKind::Image),
         "back at the start; the read mark is what stays"
     );
     let fresh = progress
         .save(&progress.as_user(&ada), &image((2, 10, 0)))
         .unwrap();
-    assert!(!fresh.counts_as_read());
+    assert!(!fresh.counts_as_read(ChapterKind::Image));
 }
 
 #[test]
@@ -392,11 +413,11 @@ fn the_read_rule_boundary_at_a_large_total() {
     let short = progress
         .save(&progress.as_user(&ada), &image((1, 1000, 798)))
         .unwrap();
-    assert!(!short.counts_as_read());
+    assert!(!short.counts_as_read(ChapterKind::Image));
     let enough = progress
         .save(&progress.as_user(&ada), &image((1, 1000, 799)))
         .unwrap();
-    assert!(enough.counts_as_read());
+    assert!(enough.counts_as_read(ChapterKind::Image));
     assert_eq!(enough.completion, Completion::Reading);
 }
 
@@ -462,17 +483,43 @@ fn a_stored_save_or_read_mark_wakes_the_changes_and_a_refused_one_does_not() {
     assert!(quiet.is_err(), "a stale save changes nothing");
 }
 
+/// Page 4 of a text of 5 pages, having reached `furthest`: 5 is the end of the text.
+fn text_row(furthest: u32) -> ChapterProgress {
+    let mut save = common::image((1, 5, 4));
+    save.target.kind = ChapterKind::Text;
+    save.furthest = furthest;
+    ChapterProgress::after(None, &save)
+}
+
+/// What every screen asks of the row of a text.
+fn judged(row: &ChapterProgress) -> (bool, bool, u32, u32) {
+    let text = ChapterKind::Text;
+    (
+        row.is_finished(text),
+        row.counts_as_read(text),
+        row.resume_page(text),
+        row.resume_page_in(text, 5),
+    )
+}
+
 #[test]
 fn a_text_chapter_is_completed_by_its_end_and_not_by_its_last_page() {
-    let save = |furthest| {
-        let mut save = common::image((1, 5, 4));
-        save.target.kind = gatuno_content::ChapterKind::Text;
-        save.furthest = furthest;
-        save
-    };
-    let last_page = ChapterProgress::after(None, &save(4));
+    let last_page = text_row(4);
     assert_eq!(last_page.completion, Completion::Reading);
-    assert_eq!((last_page.page, last_page.is_finished()), (4, true));
-    let end = ChapterProgress::after(None, &save(5));
+    assert_eq!(judged(&last_page), (false, false, 4, 4));
+    let end = text_row(5);
     assert_eq!((end.page, end.completion), (4, Completion::Completed));
+    assert_eq!(judged(&end), (true, true, 0, 0));
+}
+
+#[test]
+fn a_text_row_with_no_total_opens_at_its_kept_page() {
+    let row = ChapterProgress {
+        total_pages: None,
+        ..ChapterProgress::after(None, &common::image((1, 5, 3)))
+    };
+    let text = ChapterKind::Text;
+    assert_eq!((row.resume_page(text), row.resume_page_in(text, 4)), (3, 3));
+    assert_eq!(row.resume_page_in(text, 3), 2, "past the end");
+    assert!(!row.is_finished(text) && !row.counts_as_read(text));
 }

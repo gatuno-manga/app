@@ -157,9 +157,12 @@ async fn opened_and_closed(rig: &Rig) {
     let start = text_of(&loaded).start;
     // (2 + 0.1) / 5 of 1,500 words is word 630: block 4, 200 thousandths.
     assert_eq!((loaded.start_page, start), (2, place(4, 200)));
-    // A tall screen there: 630 words above of 900 off it is page 3.
+    // A tall screen there: 630 words above of 900 off it is page 3. Then a rotation: the
+    // same top, and less below it.
     screen.text_visible(start, place(8, 200));
-    screen.text_visible(start, place(8, 200));
+    screen.flush().await;
+    assert_eq!(screen.current_page(), 3, "the page on the screen");
+    screen.text_visible(start, place(5, 200));
     screen.flush().await;
     assert_eq!(screen.current_page(), 2);
     screen.close();
@@ -200,6 +203,40 @@ fn a_finished_text_chapter_opens_at_the_top_and_keeps_its_last_page() {
         assert_eq!(kept(&rig, 2), finished);
         show(&screen, place(2, 0)).await;
         assert_eq!(kept(&rig, 2), Some((1, Completion::Completed, Some(5))));
+    });
+}
+
+#[test]
+fn a_text_kept_on_its_last_page_reopens_there_until_its_end_was_read() {
+    run(async {
+        let rig = rig().await;
+        // 2 pages: 60% of the read part is the last one.
+        mount(&rig, 2, &blocks(2, 4)).await;
+        let (screen, _) = open(&rig, 2).await;
+        show(&screen, Place::TOP).await;
+        show(&screen, place(1, 800)).await;
+        assert_eq!(kept(&rig, 2), Some((1, Completion::Reading, Some(2))));
+        screen.close();
+        let (screen, loaded) = open(&rig, 2).await;
+        let start = text_of(&loaded).start;
+        assert_eq!(loaded.start_page, 1);
+        show(&screen, start).await;
+        screen.text_visible(place(2, 0), place(3, 1000));
+        screen.flush().await;
+        screen.close();
+        let (_screen, loaded) = open(&rig, 2).await;
+        assert_eq!(loaded.start_page, 0, "read to its end");
+    });
+}
+
+#[test]
+fn a_website_row_of_a_text_opens_at_its_page() {
+    run(async {
+        let rig = rig().await;
+        mount(&rig, 2, &blocks(2, 10)).await;
+        keep(&rig, 2, (4, None));
+        let (_screen, loaded) = open(&rig, 2).await;
+        assert_eq!(loaded.start_page, 4, "the last page, with its end not read");
     });
 }
 
@@ -309,7 +346,7 @@ fn a_screen_that_stops_at_the_end_on_the_way_in_marks_nothing() {
         screen.flush().await;
         assert_eq!(revision(&rig, 2), before);
         assert_eq!(marked(&rig, &UserKey::Guest, 2), None);
-        assert_eq!(screen.current_page(), 3);
+        assert_eq!(screen.current_page(), 4, "the page on the screen");
     });
 }
 
@@ -322,5 +359,112 @@ fn a_text_place_says_nothing_of_an_image_chapter() {
         screen.text_visible(Place::TOP, place(0, 1000));
         screen.flush().await;
         assert_eq!(kept(&rig, 1), Some((0, Completion::Reading, Some(5))));
+    });
+}
+
+#[test]
+fn a_screen_that_changes_below_the_same_top_is_no_move() {
+    run(async {
+        let rig = rig().await;
+        mount(&rig, 2, &blocks(2, 10)).await;
+        let (screen, _) = open(&rig, 2).await;
+        show(&screen, Place::TOP).await;
+        show(&screen, place(4, 0)).await;
+        let before = (revision(&rig, 2), kept(&rig, 2));
+        // Less, then more on the screen: 80%, and the end of the text.
+        screen.text_visible(place(4, 0), place(9, 0));
+        screen.text_visible(place(4, 0), place(9, 1000));
+        screen.flush().await;
+        assert_eq!((revision(&rig, 2), kept(&rig, 2)), before);
+        assert_eq!(marked(&rig, &UserKey::Guest, 2), None);
+        assert_eq!(screen.current_page(), 4, "the page on the screen");
+    });
+}
+
+#[test]
+fn a_text_that_comes_to_fit_whole_is_read_with_no_scroll() {
+    run(async {
+        let rig = rig().await;
+        mount(&rig, 2, &blocks(2, 4)).await;
+        let (screen, _) = open(&rig, 2).await;
+        show(&screen, Place::TOP).await;
+        screen.text_visible(Place::TOP, place(3, 1000));
+        screen.flush().await;
+        assert_eq!(kept(&rig, 2), Some((1, Completion::Completed, Some(2))));
+        assert_eq!(marked(&rig, &UserKey::Guest, 2), Some(1));
+    });
+}
+
+#[test]
+fn what_the_first_screen_showed_goes_with_the_next_move() {
+    run(async {
+        let rig = rig().await;
+        mount(&rig, 2, &blocks(2, 10)).await;
+        keep(&rig, 2, (2, Some(5)));
+        let (screen, _) = open(&rig, 2).await;
+        // The first screen has page 3 already; a short scroll stays on it.
+        screen.text_visible(place(4, 200), place(8, 200));
+        screen.text_visible(place(4, 300), place(8, 300));
+        screen.flush().await;
+        assert_eq!(kept(&rig, 2), Some((3, Completion::Reading, Some(5))));
+        screen.close();
+        mount(&rig, 3, &blocks(3, 10)).await;
+        keep(&rig, 3, (3, Some(5)));
+        let (screen, _) = open(&rig, 3).await;
+        // The first screen is at 80% already, and page 4 stays page 4.
+        screen.text_visible(place(7, 200), place(9, 900));
+        screen.flush().await;
+        assert_eq!(marked(&rig, &UserKey::Guest, 3), None);
+        screen.text_visible(place(7, 300), place(9, 950));
+        screen.flush().await;
+        assert_eq!(marked(&rig, &UserKey::Guest, 3), Some(1));
+    });
+}
+
+#[test]
+fn the_pages_on_the_way_to_the_opening_one_are_ignored() {
+    run(async {
+        let rig = rig().await;
+        mount(&rig, 2, &blocks(2, 10)).await;
+        keep(&rig, 2, (3, Some(5)));
+        let before = revision(&rig, 2);
+        let (screen, loaded) = open(&rig, 2).await;
+        show(&screen, Place::TOP).await;
+        assert_eq!(screen.current_page(), 3);
+        show(&screen, text_of(&loaded).start).await;
+        assert_eq!(revision(&rig, 2), before);
+    });
+}
+
+#[test]
+fn back_under_80_percent_and_over_it_again_says_nothing_new() {
+    run(async {
+        let rig = rig().await;
+        mount(&rig, 2, &blocks(2, 2)).await;
+        let (screen, _) = open(&rig, 2).await;
+        screen.text_visible(Place::TOP, place(0, 500));
+        screen.text_visible(place(1, 600), place(1, 650));
+        screen.flush().await;
+        let read = revision(&rig, 2);
+        screen.text_visible(place(0, 100), place(0, 600));
+        screen.text_visible(place(1, 600), place(1, 650));
+        screen.flush().await;
+        assert_eq!(revision(&rig, 2), read);
+    });
+}
+
+#[test]
+fn a_completed_text_that_is_read_again_counts_as_read_from_the_first_move() {
+    run(async {
+        let rig = rig().await;
+        mount(&rig, 2, &blocks(2, 10)).await;
+        // Completed, and left at page 1: a furthest of the total is the end.
+        keep(&rig, 2, (5, Some(5)));
+        keep(&rig, 2, (1, Some(5)));
+        assert_eq!(marked(&rig, &UserKey::Guest, 2), None);
+        let (screen, loaded) = open(&rig, 2).await;
+        show(&screen, text_of(&loaded).start).await;
+        show(&screen, place(4, 0)).await;
+        assert_eq!(marked(&rig, &UserKey::Guest, 2), Some(1));
     });
 }

@@ -194,3 +194,24 @@ fn the_words_of_what_is_not_drawn_move_no_page_count_and_no_place() {
     assert_eq!(position.pages(), 3);
     every_page_comes_back(&position, 3);
 }
+
+#[test]
+fn the_words_of_lists_quotes_code_and_links_have_their_places() {
+    let words = |count: usize| vec!["w"; count].join(" ");
+    let (half, whole) = (words(150), words(300));
+    // Five blocks of 300 words, 5 pages: block n starts page n.
+    let content = format!(
+        "<ul><li>{half}</li><li>{half}</li></ul>\
+         <blockquote><p>{whole}</p></blockquote>\
+         <pre><code>{whole}</code></pre>\
+         <p><a href=\"https://example.test\">{half}</a> <em><strong>{half}</strong></em></p>\
+         <p>{whole}</p>"
+    );
+    let position = position_of(TextFormat::Html, &content);
+    assert_eq!(position.pages(), 5);
+    let pages = [0, 1, 2, 3, 4].map(|block| {
+        let start = place(block, 0);
+        position.seen(start, start).map(|each| each.page)
+    });
+    assert_eq!(pages, [0, 1, 2, 3, 4].map(Some));
+}

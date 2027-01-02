@@ -21,10 +21,12 @@ pub enum StartAt {
 
 impl StartAt {
     /// The page to start at in a chapter of `pages` pages, inside the chapter.
-    fn page_in(&self, pages: u32) -> u32 {
+    fn page_in(&self, kind: ChapterKind, pages: u32) -> u32 {
         let page = match self {
             Self::Given(page) => *page,
-            Self::Kept(kept) => kept.as_ref().map_or(0, |row| row.resume_page_in(pages)),
+            Self::Kept(kept) => kept
+                .as_ref()
+                .map_or(0, |row| row.resume_page_in(kind, pages)),
         };
         page.min(pages.saturating_sub(1))
     }
@@ -156,7 +158,7 @@ impl Loaded {
             Body::Text(_) | Body::Pages | Body::Document { .. } => pages_of(&manifest.content),
         };
         let count = u32::try_from(pages.len()).unwrap_or(u32::MAX);
-        let start_page = opening.page_in(count);
+        let start_page = opening.page_in(manifest.chapter.kind, count);
         start_at(&mut body, start_page);
         Self {
             chapter_id: manifest.chapter.chapter_id.clone(),

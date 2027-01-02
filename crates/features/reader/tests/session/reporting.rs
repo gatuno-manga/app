@@ -27,6 +27,8 @@ enum Call {
     Save(u32, u32),
     /// A save of a text chapter: the page and how much of it was read.
     Text(u32, TextReach),
+    /// The same, by the writer that only gives a row to a chapter with none.
+    TextOpen(u32, TextReach),
     Mark,
 }
 
@@ -60,12 +62,23 @@ impl ProgressLog for Log {
     }
 }
 
+/// The call of the writer that gives a row to a chapter with none.
+fn opening_of(reached: &Reached) -> Call {
+    match (reached.content_type, reached.reach) {
+        (ContentType::Text, reach @ (TextReach::Most | TextReach::End)) => {
+            Call::TextOpen(reached.page, reach)
+        }
+        _ => Call::Open(reached.page, reached.furthest),
+    }
+}
+
 #[derive(Debug)]
 struct Writer(Arc<Held>);
 
 impl ProgressWriter for Writer {
     fn open(&self, reached: &Reached) -> Result<Opened, ReportFailure> {
-        self.0.call(Call::Open(reached.page, reached.furthest))
+        let call = opening_of(reached);
+        self.0.call(call)
     }
 
     fn save(&self, reached: &Reached) -> Result<ReadState, ReportFailure> {
@@ -609,5 +622,36 @@ fn a_text_chapter_that_is_finished_tells_of_its_end() {
         assert_eq!(bench.called().await, Call::Mark);
         bench.end(Ok(READ));
         assert_eq!(finishing.wait().await, Finished::Stored);
+    });
+}
+
+#[test]
+fn a_text_reports_nothing_while_its_end_waits_to_be_stored() {
+    run(async {
+        let mut bench = reading_text().await;
+        let finishing = bench.reporter.finish();
+        assert_eq!(bench.called().await, Call::Text(4, TextReach::End));
+        show(&bench, 2, 0);
+        show(&bench, 4, 0);
+        bench.end(Ok(READ));
+        assert_eq!(bench.called().await, Call::Mark);
+        bench.end(Ok(READ));
+        assert_eq!(finishing.wait().await, Finished::Stored);
+        assert!(bench.quiet().await, "the pages of the way out");
+    });
+}
+
+#[test]
+fn a_change_of_user_carries_what_was_read_of_a_text() {
+    run(async {
+        let mut bench = reading_text().await;
+        show(&bench, 8, 0);
+        assert_eq!(bench.called().await, Call::Text(4, TextReach::Most));
+        bench.end(superseded());
+        assert_eq!(bench.called().await, Call::TextOpen(4, TextReach::Most));
+        bench.end(Ok(READ));
+        assert_eq!(bench.called().await, Call::Mark);
+        bench.end(Ok(READ));
+        assert!(bench.quiet().await);
     });
 }

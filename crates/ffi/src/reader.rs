@@ -621,8 +621,9 @@ impl ReaderScreen {
     /// of it is before that edge of the screen: 0 thousandths at the start of a block, 1000 at
     /// its end, so the end of the text is 1000 of the last block. Send it once when the text is
     /// laid out at the place the state gives, and then as the user scrolls: the first one is
-    /// where the chapter was put and is not a move. It returns at once. A place past the end is
-    /// ignored.
+    /// where the chapter was put and is not a move, and neither is one with the same `first` as
+    /// the one before, as after a rotation (a text that then fits whole on the screen is read all
+    /// the same). It returns at once. A place past the end is ignored.
     ///
     /// # Errors
     ///

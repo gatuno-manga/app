@@ -22,10 +22,13 @@
 //! turns into a page and a [`TextReach`]. The first report that gets to the opening page is
 //! where the screen put the chapter, not a move, whatever page it comes to: a screen may go a
 //! little past the place it was given, and saving that would move the chapter on at each open.
-//! When that first screen has the whole text on it, the chapter is read to its end, and is saved
-//! like the only page of an image chapter. After it, a move is another page, or more read than
-//! before: 80% or the end can be reached without leaving a page. Read and completed come from
-//! the reach, never from the number of the page.
+//! After it, only a report with another place at the top is a move: a rotation or another font
+//! shows more or less below the same top, which nobody scrolled to. A move is saved when it
+//! comes to another page than the one saved, or to more read than any save told of, so that
+//! what the first screen already showed goes with it, and 80% or the end reached without
+//! leaving a page count. A screen that has the whole text on it, the first one or a later one,
+//! has read it to its end, moved or not. Read and completed come from the reach, never from
+//! the number of the page.
 //!
 //! [`Reporter::finish`] is for the command that goes on to the next chapter (`READ-C29`): the
 //! last page, which completes the chapter, then the read mark. It replaces a page that waits,
@@ -160,8 +163,10 @@ struct Queue {
     furthest: Option<u32>,
     /// The most of a text chapter reported that no save told of yet.
     reach: TextReach,
-    /// The most of a text chapter the screen showed.
-    shown: TextReach,
+    /// The most of a text chapter that a move told of.
+    told: TextReach,
+    /// The place at the top of the screen of a text chapter, as last reported.
+    top: Option<Place>,
     /// The page the reader is on, as far as saves go: it again is not a move.
     place: u32,
     /// The page the chapter was opened at.
@@ -199,7 +204,8 @@ impl Queue {
             pending: None,
             furthest: None,
             reach: TextReach::Partly,
-            shown: TextReach::Partly,
+            told: TextReach::Partly,
+            top: None,
             place: work.reached.page,
             opened_at: work.reached.page,
             arrival: Arrival::Underway,
@@ -272,7 +278,8 @@ impl Reporter {
     /// It returns at once.
     pub fn seen(&self, first: Place, last: Place) {
         let text = self.inner.text.as_ref();
-        take_in(&self.inner, text.and_then(|each| each.seen(first, last)));
+        let seen = text.and_then(|each| each.seen(first, last));
+        take_in(&self.inner, seen.map(|each| (first, each)));
     }
 
     /// The reader goes on to the next chapter: this one is finished. It returns at once, with
@@ -392,61 +399,72 @@ fn step(inner: &Inner, queue: &mut Queue, page: u32) -> Option<Work> {
     begin_with(queue, job)
 }
 
-/// Takes in what the screen shows, when it stands for something.
-fn take_in(inner: &Arc<Inner>, seen: Option<Seen>) {
+/// Takes in what the screen shows, when it stands for something: the place at its top and
+/// what it comes to.
+fn take_in(inner: &Arc<Inner>, seen: Option<(Place, Seen)>) {
     if let Some(each) = seen {
         start(inner, |queue| glance(inner, queue, each));
     }
 }
 
-/// The screen of a text chapter shows `seen`. The first screen that gets to the opening page is
-/// not a move; see the module.
-fn glance(inner: &Inner, queue: &mut Queue, seen: Seen) -> Option<Work> {
+/// The screen of a text chapter shows `seen` below `top`; see the module.
+fn glance(inner: &Inner, queue: &mut Queue, (top, seen): (Place, Seen)) -> Option<Work> {
     if queue.arrival == Arrival::Underway && seen.page.saturating_add(1) < queue.opened_at {
         return None;
     }
-    let (current, job) = if queue.arrival == Arrival::Underway {
+    inner.current.store(seen.page, Ordering::Release);
+    let before = queue.top.replace(top);
+    let job = if queue.arrival == Arrival::Underway {
         arrive(queue, seen)
     } else {
-        read_on(queue, seen)
+        read_on(queue, seen, top_of(before, top))
     };
-    stand_at(inner, current);
-    queue.place = seen.page;
-    queue.shown = queue.shown.max(seen.reach);
-    let job = job.filter(|_| queue.ending == Ending::Not)?;
-    queue.furthest = queue.furthest.max(Some(seen.page));
-    queue.reach = queue.reach.max(seen.reach);
-    begin_with(queue, job)
+    told(queue, job, seen).and_then(|job| begin_with(queue, job))
 }
 
-/// Makes `page`, when there is one, the page the reader is on.
-fn stand_at(inner: &Inner, page: Option<u32>) {
-    if let Some(each) = page {
-        inner.current.store(each, Ordering::Release);
-    }
-}
-
-/// The page the reader is on now, when the screen changes it, and the save it asks for.
-type Glanced = (Option<u32>, Option<Job>);
-
-/// The first screen of a text chapter: the reader stays on the page it was opened at, and a
-/// text that is all on it was read.
-const fn arrive(queue: &mut Queue, seen: Seen) -> Glanced {
+/// The first screen of a text chapter: only a text that is all on it was read.
+const fn arrive(queue: &mut Queue, seen: Seen) -> Option<Job> {
     queue.arrival = Arrival::Arrived;
     match seen.fit {
-        Fit::Whole => (Some(seen.page), Some(Job::Show(seen.page))),
-        Fit::Part => (None, None),
+        Fit::Whole => Some(Job::Show(seen.page)),
+        Fit::Part => None,
     }
 }
 
-/// A later screen of a text chapter: a move is another page, or more read than before.
-fn read_on(queue: &Queue, seen: Seen) -> Glanced {
-    let moved = seen.page != queue.place;
-    let further = moved || seen.reach > queue.shown;
-    (
-        moved.then_some(seen.page),
-        further.then_some(Job::Move(seen.page)),
-    )
+/// Whether the top of the screen is where it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Top {
+    Same,
+    Scrolled,
+}
+
+fn top_of(before: Option<Place>, now: Place) -> Top {
+    if before == Some(now) {
+        Top::Same
+    } else {
+        Top::Scrolled
+    }
+}
+
+/// The save a later screen of a text chapter asks for, when the reader scrolled to it or the
+/// whole text is on it: another page than the one saved, or more read than was told.
+fn read_on(queue: &Queue, seen: Seen, top: Top) -> Option<Job> {
+    let counts = top == Top::Scrolled || seen.fit == Fit::Whole;
+    let further = seen.page != queue.place || seen.reach > queue.told;
+    (counts && further).then_some(Job::Move(seen.page))
+}
+
+/// Notes what the save of `job` tells; none while the end of the chapter waits to be stored.
+fn told(queue: &mut Queue, job: Option<Job>, seen: Seen) -> Option<Job> {
+    let job = job?;
+    queue.place = seen.page;
+    queue.told = queue.told.max(seen.reach);
+    if queue.ending == Ending::Waiting {
+        return None;
+    }
+    queue.furthest = queue.furthest.max(Some(seen.page));
+    queue.reach = queue.reach.max(seen.reach);
+    Some(job)
 }
 
 /// The save that `page` asks for; none when it is not a move of the reader.
