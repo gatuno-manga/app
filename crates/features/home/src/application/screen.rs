@@ -15,7 +15,7 @@ use crate::application::board::Board;
 use crate::application::feed::{Feed, Trigger, keep};
 use crate::application::groups::{Continuing, Lists, Shared};
 use crate::application::readings;
-use crate::application::recency::{self, Recency};
+use crate::application::recency::Recency;
 use crate::domain::{
     Accounts, Library, Positions, Reach, Recents, Section, ServerReach, State, Watcher,
 };
@@ -178,10 +178,10 @@ impl Parts {
     fn of(ports: &Ports, state: &Shared, feeds: &Feeds) -> Self {
         let rules = Arc::new(AtomicU64::new(0));
         let listed = Arc::new(Notify::new());
-        let recent = recency::Read::default();
+        let seen = Arc::default();
         Self {
             readings: readings::Follower::new(ports, state, &listed),
-            recency: Recency::new(ports, (&feeds.continuing, &recent)),
+            recency: Recency::new(ports, (&feeds.continuing, &seen)),
             lists: Lists {
                 ports: ports.clone(),
                 state: Arc::clone(state),
@@ -192,7 +192,7 @@ impl Parts {
                 ports: ports.clone(),
                 state: Arc::clone(state),
                 listed,
-                recent,
+                seen,
             },
             watches: Watches::of(ports),
             hooks: Hooks {

@@ -34,9 +34,11 @@ import com.gatuno.designsystem.image.ImagePathsProvider
 import com.gatuno.designsystem.image.imagePathsOf
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
+import com.gatuno.featureapi.FeatureScreen
 import com.gatuno.featureapi.Navigator
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.LatestReadsRoute
+import com.gatuno.features.home.latest.LatestReadsScreen
 import com.gatuno.testing.FakeCore
 import com.gatuno.testing.fakes.FakeHomeObject
 import com.gatuno.testing.fakes.FakeLatestReadsScreen
@@ -96,7 +98,10 @@ class LatestReadsScreenTest {
             }
         }
 
-    private fun show(first: LatestReadsState): FakeLatestReadsScreen {
+    private fun show(
+        first: LatestReadsState,
+        clock: (() -> Long)? = null,
+    ): FakeLatestReadsScreen {
         val history = FakeLatestReadsScreen(first)
         val home = FakeHomeObject(ready()).also { it.history = history }
         val core =
@@ -104,7 +109,7 @@ class LatestReadsScreenTest {
                 it.home = home
                 it.images = ScriptedImages()
             }
-        val page = checkNotNull(HomeFeature().screen(Destination.LatestReads))
+        val page = pageOf(clock)
         rule.setContent {
             GatunoTheme(ThemeChoice.Light, false) {
                 ImagePathsProvider(imagePathsOf(core), EmptyCoroutineContext) {
@@ -120,6 +125,12 @@ class LatestReadsScreenTest {
         }
         rule.waitForIdle()
         return history
+    }
+
+    /** The page the feature answers, or one that takes the day from [clock]. */
+    private fun pageOf(clock: (() -> Long)?): FeatureScreen {
+        val entry = checkNotNull(HomeFeature().screen(Destination.LatestReads))
+        return clock?.let { day -> { context -> LatestReadsScreen(context, day) } } ?: entry
     }
 
     private fun commands(history: FakeLatestReadsScreen) = history.script.commands.map { it.name }
@@ -258,6 +269,22 @@ class LatestReadsScreenTest {
 
         assertEquals(1, commands(history).count { it == "retry" })
         assertEquals(0, commands(history).count { it == "older" })
+    }
+
+    @Test
+    fun `a page that comes back after midnight says yesterday of what it said today`() {
+        var day = Today
+        show(history(read(1))) { day }
+        rule.onNodeWithText("Today").assertIsDisplayed()
+
+        rule.runOnUiThread { lifecycle.move(Lifecycle.State.CREATED) }
+        rule.waitForIdle()
+        day = Today + 1
+        rule.runOnUiThread { lifecycle.move(Lifecycle.State.RESUMED) }
+        rule.waitForIdle()
+
+        rule.onNodeWithText("Yesterday").assertIsDisplayed()
+        rule.onNodeWithText("Today").assertDoesNotExist()
     }
 
     @Test

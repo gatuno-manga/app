@@ -107,3 +107,19 @@ fn a_refusal_is_a_failure_with_its_code() {
     })
     .expect("runtime");
 }
+
+/// Longer than the client's usual wait for an answer.
+#[test]
+fn a_slow_answer_with_many_chapters_is_waited_for() {
+    block_on(async {
+        let api = server().await;
+        let list = json!([entity(ONE, "1.00000")]);
+        let slow = taken(&list).set_delay(std::time::Duration::from_secs(4));
+        let mock = Mock::given(method("POST")).and(path(BATCH));
+        mock.respond_with(slow).mount(api.server()).await;
+        let content = started(&api.uri(), &store());
+        let found = content.chapters_by_ids(&[chapter_id(ONE)]).await;
+        assert_eq!(found.map(|chapters| chapters.len()), Ok(1));
+    })
+    .expect("runtime");
+}

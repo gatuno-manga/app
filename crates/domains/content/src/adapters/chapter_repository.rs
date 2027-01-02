@@ -19,8 +19,11 @@ use crate::domain::{
     Manifest, ManifestFailure, PortFuture,
 };
 
-/// How long the request of a manifest for a download may take to go out: a `GET` with no body.
+/// How long a request with no body, or a short one, may take to go out.
 const SEND_TIMEOUT: Duration = Duration::from_secs(1);
+
+/// How long the server has to answer for several chapters, which carry their pages and texts.
+const BATCH_RECEIVE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The chapter endpoints of the server and the cached chapters.
 #[derive(Debug, Clone)]
@@ -91,6 +94,7 @@ impl ServerChapters {
             .post(endpoint::CHAPTERS_BATCH_DATA)
             .header("content-type", "application/json")
             .body(body)
+            .timeouts(SEND_TIMEOUT, BATCH_RECEIVE_TIMEOUT)
             .reading();
         let reply = request.send().await.map_err(failed)?;
         let found = wire::batch(reply.body()).ok_or_else(|| failed(HttpError::Malformed))?;

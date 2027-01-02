@@ -89,6 +89,8 @@ pub(super) struct Desk {
     display: Display,
     unread: Unread,
     link: Link,
+    /// Older days are wanted until more than this many entries show.
+    wanting: Option<usize>,
 }
 
 impl Desk {
@@ -104,6 +106,7 @@ impl Desk {
             display: Display::Shown,
             unread: Unread::Nothing,
             link: Link::Answered,
+            wanting: None,
         }
     }
 
@@ -151,9 +154,11 @@ impl Desk {
         };
     }
 
-    const fn show(&mut self) {
+    /// Coming back to the page also asks again for what got no answer, once.
+    fn show(&mut self) {
         self.display = Display::Shown;
         self.due = Due::Read;
+        self.ask_again();
     }
 
     pub(super) const fn changed(&mut self) {
@@ -196,10 +201,15 @@ impl Desk {
 
     fn publish(&mut self) {
         let reads = self.known.reads(&self.entries);
-        self.due = due_after(self, &reads);
+        let asks = self.known.asks(&self.entries);
+        let next = self.next;
+        self.wanting = self
+            .wanting
+            .filter(|shown| reads.len() <= *shown && next.is_some());
+        self.due = due_after(self, (&reads, asks));
         let latest = Latest {
             viewer: Viewer::of(&self.user),
-            phase: phase(&reads, (self.unread, self.next)),
+            phase: phase(&reads, (asks, self.unread, self.next)),
             more: more(self.unread, self.next),
             reads,
         };
@@ -207,10 +217,12 @@ impl Desk {
     }
 }
 
-/// A page whose books are all hidden says nothing: the next one is read.
-fn due_after(desk: &Desk, reads: &[LatestRead]) -> Due {
+/// Older days that add nothing to see, their books being hidden, say nothing: the next ones are
+/// read, once the books of these are known.
+fn due_after(desk: &Desk, (reads, asks): (&[LatestRead], bool)) -> Due {
+    let wanted = reads.is_empty() || desk.wanting.is_some();
     let older = desk.next.is_some() && desk.unread == Unread::Nothing;
-    if reads.is_empty() && older {
+    if wanted && older && !asks {
         return Due::Older;
     }
     desk.due
@@ -247,6 +259,8 @@ async fn older(desk: &mut Desk) {
         before: Some(before),
         wanted: LATEST_PAGE,
     };
+    let shown = desk.known.reads(&desk.entries).len();
+    desk.wanting.get_or_insert(shown);
     let page = desk.ports.history.read(&desk.user, span).await;
     let Ok(page) = page else {
         return desk.failed(Unread::Older);
@@ -260,10 +274,21 @@ async fn take(desk: &mut Desk, (page, above): (HistoryPage, Vec<HistoryEntry>)) 
     let stored = desk.ports.covers.stored(ids_of(&page.entries)).await;
     desk.known.add(stored);
     desk.entries = above;
-    desk.entries.extend(page.entries);
+    append(&mut desk.entries, page.entries);
     desk.next = page.next;
     desk.unread = Unread::Nothing;
     desk.publish();
+}
+
+/// Adds the older `page`. A chapter already above stays there only: its row can have moved back
+/// in time since it was read, and a chapter has one entry.
+fn append(entries: &mut Vec<HistoryEntry>, page: Vec<HistoryEntry>) {
+    let above: HashSet<ChapterId> = entries
+        .iter()
+        .map(|each| each.row.chapter.clone())
+        .collect();
+    let new = page.into_iter();
+    entries.extend(new.filter(|each| !above.contains(&each.row.chapter)));
 }
 
 fn ids_of(entries: &[HistoryEntry]) -> Missing {
@@ -290,6 +315,7 @@ fn apply_books(desk: &mut Desk, (ids, answer): Books) {
     }
     let saved = (origin == Some(Origin::Cache)).then_some(Link::Silent);
     note(desk, saved);
+    desk.known.unsaved.extend(left_out.iter().cloned());
     desk.known.unanswered_books.extend(left_out);
 }
 
@@ -308,12 +334,14 @@ fn without<T>(ids: Vec<T>, found: impl Fn(&T) -> bool) -> Vec<T> {
     ids.into_iter().filter(|each| !found(each)).collect()
 }
 
-const fn phase(reads: &[LatestRead], left: (Unread, Option<HistoryCursor>)) -> LatestPhase {
+const fn phase(reads: &[LatestRead], left: (bool, Unread, Option<HistoryCursor>)) -> LatestPhase {
     match (reads.is_empty(), left) {
         (false, _) => LatestPhase::Shown,
-        (true, (Unread::Newest | Unread::Older, _)) => LatestPhase::Failed,
-        (true, (Unread::Nothing, Some(_))) => LatestPhase::Loading,
-        (true, (Unread::Nothing, None)) => LatestPhase::Empty,
+        (true, (_, Unread::Newest | Unread::Older, _)) => LatestPhase::Failed,
+        (true, (true, Unread::Nothing, _) | (false, Unread::Nothing, Some(_))) => {
+            LatestPhase::Loading
+        }
+        (true, (false, Unread::Nothing, None)) => LatestPhase::Empty,
     }
 }
 

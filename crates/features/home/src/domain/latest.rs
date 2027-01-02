@@ -173,7 +173,9 @@ pub struct Known {
     pub found: Found,
     /// The books the server does not let the user see: their entries are not shown.
     pub hidden: HashSet<BookId>,
-    /// The books asked for that got no answer, not asked again until the server is back.
+    /// The books that could not be asked for: they show as not saved, also while asked again.
+    pub unsaved: HashSet<BookId>,
+    /// The books asked for that got no answer, not asked again until something says to.
     pub unanswered_books: HashSet<BookId>,
     /// The chapters asked for that got no answer.
     pub unanswered_chapters: HashSet<ChapterId>,
@@ -186,12 +188,14 @@ impl Known {
         self.found.chapters.extend(found.chapters);
     }
 
-    /// The entries as the screen shows them.
+    /// The entries as the screen shows them. One whose book is being asked for the first time
+    /// is not among them yet: nothing true can be said of it, and it may be one to hide.
     #[must_use]
     pub fn reads(&self, entries: &[HistoryEntry]) -> Vec<LatestRead> {
         entries
             .iter()
             .filter(|entry| !self.hidden.contains(&entry.row.book))
+            .filter(|entry| !self.is_asking(&entry.row.book))
             .map(|entry| self.read(entry))
             .collect()
     }
@@ -211,6 +215,19 @@ impl Known {
             day: entry.day,
             others: entry.others,
         }
+    }
+
+    /// Whether the book of any of `entries` is still being asked for the first time.
+    #[must_use]
+    pub fn asks(&self, entries: &[HistoryEntry]) -> bool {
+        entries.iter().any(|entry| self.is_asking(&entry.row.book))
+    }
+
+    fn is_asking(&self, book: &BookId) -> bool {
+        let told = self.found.books.contains_key(book)
+            || self.hidden.contains(book)
+            || self.unsaved.contains(book);
+        !told
     }
 
     /// What of `entries` is neither known, hidden nor unanswered, each once.

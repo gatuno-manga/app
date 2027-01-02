@@ -94,6 +94,30 @@ async fn read_while_open() {
     assert_eq!(row_requests(&api).await.len(), asked);
 }
 
+/// Book 3 was read and the home is loading its row; book 1 is read meanwhile.
+async fn read_during_the_load() -> (HttpMock, Rig, gatuno_home::Screen) {
+    let (api, rig) = lists_only().await;
+    serve_by_ids_after(&api, &newest_first(1, 12), DELAY).await;
+    rig.reads(&api, 3).await;
+    serve_details(&api, &book_json(1, &[])).await;
+    rig.see(1).await;
+    let screen = rig.home.open();
+    asked_once(&api).await;
+    rig.read(1, 1);
+    (api, rig, screen)
+}
+
+#[test]
+fn a_book_read_while_the_row_loads_comes_into_it() {
+    run(async {
+        let (_api, _rig, screen) = read_during_the_load().await;
+
+        let state = until(&screen, book_1_before_book_3).await;
+
+        assert_eq!(state.continue_reading.visibility, Visibility::Shown);
+    });
+}
+
 #[test]
 fn a_signed_in_user_continues_the_most_recent_books_first() {
     run(the_most_recent_first());

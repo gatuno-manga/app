@@ -11,7 +11,7 @@ use tokio::sync::Notify;
 
 use crate::application::board::Board;
 use crate::application::feed::{Freshness, Group};
-use crate::application::recency;
+use crate::application::recency::Seen;
 use crate::application::screen::Ports;
 use crate::domain::{HomeBook, Reach, Section, SectionError, Sort, State};
 
@@ -152,8 +152,9 @@ pub(super) struct Continuing {
     pub(super) state: Shared,
     /// Told when the books are published.
     pub(super) listed: Arc<Notify>,
-    /// The books it was last read for.
-    pub(super) recent: recency::Read,
+    /// The books it was last read for and its publications, so that a save made during a load is
+    /// looked at again.
+    pub(super) seen: Arc<Seen>,
 }
 
 /// What the read of continue reading found.
@@ -184,6 +185,7 @@ impl Group for Continuing {
             .map_or(Freshness::Stale, |each| freshness_of(&[&each.books]));
         let reach = self.ports.server.watch().current();
         self.put(&user, |section| settled(section, found, reach));
+        self.seen.published();
         freshness
     }
 }
@@ -194,7 +196,7 @@ impl Continuing {
     async fn find(&self, user: &UserKey, ask: Ask) -> Result<Found, SectionError> {
         let recent = self.ports.recents.recent(user).await;
         let ids = recent.map_err(|_| SectionError::Failed(ErrorCode::Transient))?;
-        recency::note(&self.recent, &ids);
+        self.seen.reads(&ids);
         let library = &self.ports.library;
         let saved = library.saved(&ids).await;
         self.put(user, |section| section.meanwhile(saved.clone()));

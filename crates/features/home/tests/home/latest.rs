@@ -182,7 +182,7 @@ fn offline_it_shows_what_is_saved_and_asks_again_when_the_server_is_back() {
         let (rig, port) = read_and_away().await;
         let screen = rig.home.open_latest_reads();
 
-        let away = until(&screen, shown).await;
+        let away = until(&screen, says_not_saved).await;
         quiet().await;
 
         assert_eq!(titles(&away), [String::new(), "Book 1".to_owned()]);
@@ -390,5 +390,152 @@ fn a_closed_screen_follows_nothing() {
         quiet().await;
 
         assert_eq!(screen.state(), before);
+    });
+}
+
+/// Every state of `screen` until `wanted`, that one included.
+async fn states_until(screen: &LatestScreen, wanted: fn(&Latest) -> bool) -> Vec<Latest> {
+    let mut watch = screen.watch();
+    let mut states = vec![watch.current()];
+    while !states.last().is_some_and(wanted) {
+        let next = tokio::time::timeout(Duration::from_secs(10), watch.changed()).await;
+        states.push(next.expect("the state comes").expect("the screen is alive"));
+    }
+    states
+}
+
+fn says_not_saved(state: &Latest) -> bool {
+    state.reads.iter().any(|read| read.title.is_none())
+}
+
+fn has_book_9(state: &Latest) -> bool {
+    state.reads.iter().any(|read| read.book_id == book(9))
+}
+
+/// A slow server with book 1 and not book 9, both read and neither saved.
+async fn slow_for_two_unsaved() -> (HttpMock, Rig) {
+    let api = server().await;
+    serve_by_ids_after(&api, &safe(1, 1), Duration::from_millis(300)).await;
+    serve_chapters(&api).await;
+    let rig = rig_for(&api.uri());
+    rig.read(1, 1);
+    rig.read(9, 9);
+    (api, rig)
+}
+
+#[test]
+fn while_a_book_is_asked_for_no_entry_says_it_is_not_saved_or_shows_a_hidden_one() {
+    run(async {
+        let (_api, rig) = slow_for_two_unsaved().await;
+
+        let states = states_until(&rig.home.open_latest_reads(), complete).await;
+
+        assert!(!states.iter().any(says_not_saved), "{states:?}");
+        assert!(!states.iter().any(has_book_9), "{states:?}");
+        assert!(states.iter().all(|each| each.phase != LatestPhase::Empty));
+    });
+}
+
+#[test]
+fn coming_back_to_the_page_asks_again_for_what_got_no_answer() {
+    run(async {
+        let api = server().await;
+        fail_by_ids(&api, 500).await;
+        serve_chapters(&api).await;
+        let rig = rig_for(&api.uri());
+        rig.read(1, 1);
+        let screen = rig.home.open_latest_reads();
+        until(&screen, says_not_saved).await;
+        api.reset().await.expect("reset");
+        serve_by_ids_after(&api, &safe(1, 1), Duration::from_millis(300)).await;
+        serve_chapters(&api).await;
+
+        screen.shown();
+
+        let states = states_until(&screen, complete).await;
+        // The entry stays, with its note, until the answer.
+        assert!(
+            states.iter().all(|each| each.reads.len() == 1),
+            "{states:?}"
+        );
+    });
+}
+
+/// Books 1 to 20 read today, books 41 to 65, which the server does not have, each on a day before,
+/// and book 30 before all of them.
+fn read_with_hidden_days(rig: &Rig, kept: &Kept) {
+    read_books(rig, 1..=20);
+    read_books(rig, 30..=30);
+    read_books(rig, 41..=65);
+    let sql = "UPDATE progress_entries SET read_at = read_at - 86400000 * \
+               CASE WHEN CAST(substr(chapter_id, 25) AS INTEGER) > 40 \
+                    THEN CAST(substr(chapter_id, 25) AS INTEGER) - 40 \
+                    WHEN CAST(substr(chapter_id, 25) AS INTEGER) = 30 THEN 100 ELSE 0 END";
+    execute(kept, sql);
+}
+
+fn execute(kept: &Kept, sql: &str) {
+    let connection = kept.database.connection();
+    let changed = connection.execute(sql, []);
+    drop(connection);
+    changed.expect("the rows");
+}
+
+async fn kept_rig() -> (HttpMock, Rig, Kept) {
+    let kept = Kept::new(SensitiveContent::Shown);
+    let api = server().await;
+    serve_by_ids(&api, &safe(1, 40)).await;
+    serve_chapters(&api).await;
+    let rig = Rig::over(&api.uri(), &kept);
+    (api, rig, kept)
+}
+
+fn twenty_one(state: &Latest) -> bool {
+    complete(state) && state.reads.len() == 21
+}
+
+#[test]
+fn older_days_of_hidden_books_only_are_read_past() {
+    run(async {
+        let (_api, rig, kept) = kept_rig().await;
+        read_with_hidden_days(&rig, &kept);
+        let screen = rig.home.open_latest_reads();
+        let first = until(&screen, complete).await;
+        assert_eq!((first.reads.len(), first.more), (20, LatestMore::Older));
+
+        screen.older();
+
+        let all = until(&screen, twenty_one).await;
+        assert_eq!(titles(&all).last(), Some(&"Book 30".to_owned()));
+    });
+}
+
+fn whole(state: &Latest) -> bool {
+    complete(state) && state.more == LatestMore::End && state.reads.len() >= 25
+}
+
+#[test]
+fn a_chapter_that_moved_back_in_time_has_one_entry() {
+    run(async {
+        let (_api, rig, kept) = kept_rig().await;
+        read_books(&rig, 1..=25);
+        days_apart(&kept);
+        let screen = rig.home.open_latest_reads();
+        until(&screen, complete).await;
+        // The newest row, already shown, becomes the oldest with no word to the screen.
+        execute(
+            &kept,
+            "UPDATE progress_entries SET read_at = read_at - 86400000 * 100 \
+             WHERE CAST(substr(chapter_id, 25) AS INTEGER) = 25",
+        );
+
+        screen.older();
+
+        let all = until(&screen, whole).await;
+        let mut chapters: Vec<_> = all.reads.iter().map(|read| &read.chapter_id).collect();
+        let listed = chapters.len();
+        chapters.sort_by_key(|each| each.as_str());
+        chapters.dedup();
+        assert_eq!((listed, chapters.len()), (25, 25));
     });
 }
