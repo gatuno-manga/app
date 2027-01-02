@@ -2,6 +2,8 @@ package com.gatuno.features.reader
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -15,6 +17,7 @@ import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import com.gatuno.core.ffi.ReaderChapter
 import com.gatuno.core.ffi.ReaderContentType
 import com.gatuno.core.ffi.ReaderState
 import com.gatuno.core.ffi.ReaderTheme
@@ -110,7 +113,48 @@ class ReaderIconContrastTest {
             stringRes(R.string.reader_reading_deferred_document_message),
         )
 
+    private var label = Color.Unspecified
+    private var accent = Color.Unspecified
+    private var ofTheApp = Color.Unspecified
+
+    /** The frame of a chapter, whose content notes the colours a button has there. */
+    private fun showColoursOfAButton() =
+        rule.setContent {
+            key(appTheme) {
+                GatunoTheme(appTheme, false) {
+                    ofTheApp = MaterialTheme.colorScheme.onPrimary
+                    val slot: @Composable (ReaderChapter, ReaderContentEvents) -> Unit = { _, _ ->
+                        label = MaterialTheme.colorScheme.onPrimary
+                        accent = MaterialTheme.colorScheme.primary
+                    }
+                    val state = ReaderState.Loaded(chapter(ReaderContentType.DOCUMENT))
+                    ReaderFrame(state, readerTheme, ReaderActions({}, {}), ReaderSlots(document = slot))
+                }
+            }
+        }
+
+    /** Standard is the app theme, buttons and all; the others have to be read. */
+    private fun isRead() =
+        if (readerTheme == ReaderTheme.STANDARD) label == ofTheApp else ratio(label, accent) >= TEXT_MINIMUM
+
+    @Test
+    fun the_label_of_a_button_is_read_on_the_accent_of_every_reader_theme() {
+        showColoursOfAButton()
+        val pairs = (ThemeChoice.entries - ThemeChoice.System).flatMap { app -> ReaderTheme.entries.map { app to it } }
+
+        val failures =
+            pairs.filterNot { (app, reader) ->
+                appTheme = app
+                readerTheme = reader
+                rule.waitForIdle()
+                isRead()
+            }
+
+        assertEquals(emptyList<Pair<ThemeChoice, ReaderTheme>>(), failures)
+    }
+
     private companion object {
+        const val TEXT_MINIMUM = 4.5
         const val GRAPHIC_MINIMUM = 3.0
 
         /** Half the smaller icon and more, at a density of 1: the icon is right above the title. */
