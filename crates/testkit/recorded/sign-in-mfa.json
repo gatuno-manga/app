@@ -1,0 +1,15 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "POST /auth/signin",
+  "as": "guest",
+  "status": 201,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "mfaRequired": true,
+    "mfaType": "totp",
+    "mfaToken": "<token>"
+  }
+}

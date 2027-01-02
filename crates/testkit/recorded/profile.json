@@ -1,0 +1,60 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "GET /users/me",
+  "as": "user",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "data": {
+      "id": "123e4567-e89b-12d3-a456-426614174000",
+      "userName": "ana",
+      "name": null,
+      "email": "ana@example.com",
+      "roles": [
+        {
+          "id": "0199dddd-0000-7000-8000-000000000003",
+          "name": "user",
+          "maxWeightSensitiveContent": 4
+        }
+      ],
+      "permissions": [
+        "authors:view",
+        "book-requests:create",
+        "book-requests:view:own",
+        "books:download",
+        "books:view",
+        "chapters:comments:create",
+        "chapters:comments:manage:own",
+        "chapters:comments:view",
+        "chapters:view",
+        "collections:manage",
+        "collections:view",
+        "interactions:manage",
+        "profile:manage",
+        "profile:view",
+        "reading-progress:manage",
+        "saved-pages:manage",
+        "sync:all",
+        "tags:view",
+        "websites:view"
+      ],
+      "maxWeightSensitiveContent": 0,
+      "profileImagePath": null,
+      "profileImageMetadata": null,
+      "profileImageUrl": "",
+      "profileBannerPath": null,
+      "profileBannerMetadata": null,
+      "profileBannerUrl": "",
+      "preferredLanguage": "pt-BR",
+      "contentLanguages": null,
+      "preferences": {},
+      "createdAt": "2026-02-03T04:05:06.789Z",
+      "updatedAt": "2026-02-03T04:05:06.789Z"
+    },
+    "meta": null,
+    "links": null
+  }
+}

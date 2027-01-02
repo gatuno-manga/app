@@ -182,7 +182,7 @@ fn row(shelf: &Shelf, ident: &str) -> Option<Value> {
         .chain(listed.iter().skip(usize::from(hole)).map(|(each, state)| {
             let status = match state {
                 Scraping::Ready => "READY",
-                Scraping::Running => "PROCESSING",
+                Scraping::Running => "PROCESS",
             };
             json!({"id": each.as_str(), "scrapingStatus": status})
         }))

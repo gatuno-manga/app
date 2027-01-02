@@ -1,0 +1,59 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "GET /books/0199aaaa-0000-7000-8000-000000000001/chapters?limit=200&order=ASC",
+  "as": "guest",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "data": [
+      {
+        "id": "01991111-0000-7000-8000-000000000001",
+        "title": "Chapter 1",
+        "index": 1,
+        "languageCode": "pt-BR",
+        "contentType": "image",
+        "scrapingStatus": "ready"
+      },
+      {
+        "id": "01991111-0000-7000-8000-000000000002",
+        "title": "Chapter 2",
+        "index": 2.5,
+        "languageCode": "pt-BR",
+        "contentType": "text",
+        "scrapingStatus": "ready"
+      },
+      {
+        "id": "01991111-0000-7000-8000-000000000003",
+        "title": "Chapter 3",
+        "index": 3,
+        "languageCode": "pt-BR",
+        "contentType": "document",
+        "scrapingStatus": "ready"
+      },
+      {
+        "id": "01991111-0000-7000-8000-000000000004",
+        "title": null,
+        "index": 4,
+        "languageCode": "pt-BR",
+        "contentType": "document",
+        "scrapingStatus": "ready"
+      },
+      {
+        "id": "01991111-0000-7000-8000-000000000005",
+        "title": "Chapter 5",
+        "index": 5,
+        "languageCode": "pt-BR",
+        "contentType": "image",
+        "scrapingStatus": "process"
+      }
+    ],
+    "nextCursor": null,
+    "hasNextPage": false,
+    "availableLanguages": [
+      "pt-BR"
+    ]
+  }
+}

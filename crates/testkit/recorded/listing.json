@@ -1,0 +1,45 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "POST /graphql",
+  "as": "guest",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "data": {
+      "books": {
+        "data": [
+          {
+            "id": "0199aaaa-0000-7000-8000-000000000001",
+            "chapters": {
+              "data": [
+                {
+                  "id": "01991111-0000-7000-8000-000000000001",
+                  "scrapingStatus": "READY"
+                },
+                {
+                  "id": "01991111-0000-7000-8000-000000000002",
+                  "scrapingStatus": "READY"
+                },
+                {
+                  "id": "01991111-0000-7000-8000-000000000003",
+                  "scrapingStatus": "READY"
+                },
+                {
+                  "id": "01991111-0000-7000-8000-000000000004",
+                  "scrapingStatus": "READY"
+                },
+                {
+                  "id": "01991111-0000-7000-8000-000000000005",
+                  "scrapingStatus": "PROCESS"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

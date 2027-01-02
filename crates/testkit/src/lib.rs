@@ -6,6 +6,7 @@
 //!
 //! - [`HttpMock`]: a wiremock server for stubbing the Gatuno API.
 //! - [`api_methods`]: the methods the api has for a path, which [`HttpMock`] holds a request to.
+//! - [`recorded`] and [`recorded_with`]: what a real api answered, as the start of a fixture.
 //! - [`HttpsListener`]: an HTTPS server with a certificate of a [`TestCa`] and scripted responses.
 //! - [`FixedReplyListener`]: a TCP server that answers every connection with the same bytes.
 //! - [`MqttBroker`]: an in-process rumqttd broker, plain or TLS.
@@ -26,6 +27,7 @@ mod error;
 mod http;
 mod https;
 mod mqtt;
+mod recorded;
 mod routes;
 mod runtime;
 mod secret_store;
@@ -42,6 +44,7 @@ pub use error::TestkitError;
 pub use http::HttpMock;
 pub use https::{HttpsListener, ReceivedRequest, Refusal, ScriptedResponse};
 pub use mqtt::MqttBroker;
+pub use recorded::{recorded, recorded_first, recorded_with};
 pub use routes::{api_allows, api_methods};
 pub use runtime::{block_on, block_on_paused, runtime};
 pub use secret_store::FakeSecretStore;
