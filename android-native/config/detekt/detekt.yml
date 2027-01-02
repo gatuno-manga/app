@@ -89,7 +89,9 @@ Compose:
     # reader replaces the Material colours, and its standard theme is still that of the app.
     # LocalCoverTransitions (#450): set only by the shell, around each navigation host and each of its
     # entries. The two ends of the transition of a cover are cards and a page of different features.
-    allowedCompositionLocals: LocalGatunoColors, LocalImageLoader, LocalStandardReaderPalette, LocalCoverTransitions
+    # LocalOfflineBannerClaims (#818): set only by the shell, around the tab area. The empty view that
+    # reads it is drawn by pages of several features, which none of them passes anything to the shell.
+    allowedCompositionLocals: LocalGatunoColors, LocalImageLoader, LocalStandardReaderPalette, LocalCoverTransitions, LocalOfflineBannerClaims
   CompositionLocalNaming:
     active: true
   ContentEmitterReturningValues:

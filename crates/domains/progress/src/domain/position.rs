@@ -90,6 +90,9 @@ pub struct Local {
     pub chapter: ChapterId,
     /// Whether it waits to be sent.
     pub sync: SyncState,
+    /// The number of the last list request when the server took it; `None` for one this device
+    /// did not send.
+    pub sent: Option<u64>,
 }
 
 /// What the position of one book is made of.
@@ -126,10 +129,19 @@ impl<'data> Known<'data> {
         })
     }
 
-    /// The chapter of the newest row that waits to be sent, else of the server, else of the
-    /// newest row. Its `total` is left for [`Known::position`].
+    /// Whether the list of the server cannot have `local`: it waits to be sent, or the server
+    /// took it after the list that was stored last had been asked for. A row that was sent is
+    /// the device's to show until a later list arrives, by the rule of the read marks (#991).
+    fn is_unlisted(&self, local: &Local) -> bool {
+        let asked = self.cached.and_then(|cached| cached.reading_asked);
+        let after = |sent: u64| asked.is_none_or(|asked| asked <= sent);
+        local.sync == SyncState::Unsynced || local.sent.is_some_and(after)
+    }
+
+    /// The chapter of the newest row that the list of the server cannot have, else of the
+    /// server, else of the newest row. Its `total` is left for [`Known::position`].
     fn reached(&self) -> Option<ReachedChapter> {
-        let unsent = self.rows.iter().find(|row| row.sync == SyncState::Unsynced);
+        let unsent = self.rows.iter().find(|row| self.is_unlisted(row));
         unsent
             .map(|row| self.local(&row.chapter))
             .or_else(|| self.server_last().map(of_server))
@@ -189,7 +201,7 @@ impl<'data> Known<'data> {
             .map_or(Counted::Unseen(chapter), |each| number_of(each.index))
     }
 
-    /// The count of the server and the marks that wait to be sent and are not in it. With no
+    /// The count of the server and the marks it cannot have counted that are not in its list. With no
     /// count of the server, which a guest never has, the chapters this device knows are read.
     fn read(&self) -> u32 {
         let server = self.cached.and_then(|cached| cached.list.reading.as_ref());
@@ -214,13 +226,10 @@ impl<'data> Known<'data> {
         count(all.len())
     }
 
-    /// The chapters of the marks that wait to be sent and that the server does not have.
+    /// The chapters of the marks the count of the server cannot have.
     fn waiting_beyond(&self) -> u32 {
         let listed = self.listed();
-        let waiting = self
-            .marks
-            .iter()
-            .filter(|mark| mark.sync == SyncState::Unsynced);
+        let waiting = self.marks.iter().filter(|mark| self.is_unlisted(mark));
         let more: HashSet<_> = waiting
             .map(|mark| self.counted(&mark.chapter))
             .filter(|each| !listed.contains(each))

@@ -45,6 +45,13 @@ pub trait BookRepository: Send + Sync + fmt::Debug {
     /// [`CacheError`] when the store could not answer.
     fn cached(&self, book: &BookId) -> Result<Option<Book>, CacheError>;
 
+    /// The page of the cached books that answers `query`, with no call to the server; `None` when
+    /// no book is cached.
+    ///
+    /// # Errors
+    /// [`CacheError`] when the store could not answer.
+    fn saved(&self, query: &ListQuery) -> Result<Option<BookPage>, CacheError>;
+
     /// What a list shows of the cached ones of `books`, in no order, with no call to the server.
     ///
     /// # Errors

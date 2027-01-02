@@ -5,16 +5,21 @@
 //! `thiserror` only.
 
 mod error;
+mod marks;
 mod ports;
 mod position;
 mod progress;
 mod pull;
+mod push;
 mod scope;
 mod stamp;
 mod user;
 
 pub use crate::domain::error::{ProgressError, WriteError};
-pub use crate::domain::ports::ProgressStore;
+pub use crate::domain::marks::{
+    BatchAnswer, MARKS_PER_BATCH, MAX_REFUSALS, MarkOutcome, SINGLES_PER_RUN,
+};
+pub use crate::domain::ports::{Answered, Applied, Prepared, ProgressStore};
 pub use crate::domain::position::{
     BookPosition, Known, Local, PositionStore, ReachedChapter, Reading,
 };
@@ -23,7 +28,11 @@ pub use crate::domain::progress::{
     counts_as_read,
 };
 pub use crate::domain::pull::{
-    Merge, Pull, PullAnswer, PullError, PullFuture, PulledRow, RowState, SyncServer, adopted, merge,
+    Merge, Pull, PullAnswer, PulledRow, RowState, SyncError, SyncFuture, SyncServer, adopted, merge,
+};
+pub use crate::domain::push::{
+    Again, Elsewhere, Outcome, PushAnswer, ROWS_PER_PUSH, Resend, Sent, Settlement, Unanswered,
+    Write, settle,
 };
 pub use crate::domain::scope::{Scope, ScopeSource};
 pub use crate::domain::stamp::Stamp;

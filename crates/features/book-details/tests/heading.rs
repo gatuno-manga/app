@@ -91,6 +91,7 @@ impl Case {
             learned: &self.learned,
             listed: &self.listed,
             run: Run::Unbroken,
+            before: &[],
             cached: &self.cached,
         };
         heading(&evidence, (&self.reads, self.total), primary)

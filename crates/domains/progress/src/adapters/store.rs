@@ -6,10 +6,10 @@ use gatuno_core::{BookId, ChapterId};
 use gatuno_store::Database;
 use gatuno_store::rusqlite::{self, Connection};
 
-use super::{pull, rows};
+use super::{answer, rows};
 use crate::domain::{
-    ChapterProgress, ChapterRef, ProgressError, ProgressStore, Pull, ReadMark, Save, Scope,
-    ScopeSource, UserKey, WriteError,
+    Answered, Applied, ChapterProgress, ChapterRef, MarkOutcome, Prepared, ProgressError,
+    ProgressStore, ReadMark, Save, Scope, ScopeSource, UserKey, WriteError,
 };
 
 /// The local progress rows and read marks, in the store directory.
@@ -166,8 +166,30 @@ impl ProgressStore for StoredProgress {
         self.with(|connection| rows::cursor(connection, user))
     }
 
-    fn store_pull(&self, scope: &Scope, fetched: &Pull) -> Result<bool, WriteError> {
-        self.write(scope, |conn, user| pull::apply(conn, user, fetched))
+    fn prepare(&self, scope: &Scope, chapters: &[ChapterId]) -> Result<Prepared, WriteError> {
+        self.write(scope, |conn, user| answer::prepare(conn, user, chapters))
+    }
+
+    fn forget_unsent(&self, scope: &Scope, prepared: &Prepared) -> Result<(), WriteError> {
+        let forget =
+            |conn: &Connection, user: &UserKey| answer::forget_unsent(conn, user, prepared);
+        self.write(scope, forget)
+    }
+
+    fn store_answer(&self, scope: &Scope, answered: &Answered) -> Result<Applied, WriteError> {
+        self.write(scope, |conn, user| answer::apply(conn, user, answered))
+    }
+
+    fn marks_to_send(&self, user: &UserKey) -> Result<Vec<ReadMark>, ProgressError> {
+        self.with(|connection| rows::sendable_marks(connection, user))
+    }
+
+    fn store_marks(
+        &self,
+        scope: &Scope,
+        outcomes: &[(ReadMark, MarkOutcome)],
+    ) -> Result<bool, WriteError> {
+        self.write(scope, |conn, user| answer::marks(conn, user, outcomes))
     }
 
     fn progress(

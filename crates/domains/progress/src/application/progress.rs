@@ -6,10 +6,12 @@ use std::sync::Arc;
 use gatuno_core::{BookId, ChapterId};
 use tokio::sync::watch;
 
+use crate::application::openings::Opening;
 use crate::application::operations::{Cancelled, Operations, Registration};
+use crate::application::volatile::Volatile;
 use crate::domain::{
-    ChapterProgress, ChapterRef, ProgressError, ProgressStore, Pull, PullError, RECENT_BOOKS_LIMIT,
-    ReadMark, Save, Scope, ScopeSource, SyncServer, UserKey, WriteError,
+    ChapterProgress, ChapterRef, ProgressError, ProgressStore, RECENT_BOOKS_LIMIT, ReadMark, Save,
+    Scope, ScopeSource, UserKey, WriteError,
 };
 
 /// The most recent books a user gets: none for the guest.
@@ -23,19 +25,22 @@ const fn limit_for(user: &UserKey) -> usize {
 
 /// Reading progress and read marks, saved on this device first.
 ///
-/// No call here reaches the server, so every one works with the server unreachable (`SYNC-O1`,
-/// `READ-O6`). A write takes the scope it started in; a read takes the key of the user.
+/// Only [`Operation::sync`] and [`Operation::pull`] reach the server, so every other call works
+/// with it unreachable (`SYNC-O1`, `READ-O6`). A write takes the scope it started in; a read takes the key of the user.
 #[derive(Debug, Clone)]
 pub struct Progress {
     pub(super) store: Arc<dyn ProgressStore>,
     scopes: Arc<dyn ScopeSource>,
     operations: Arc<Operations>,
+    pub(super) volatile: Arc<Volatile>,
     /// Counts the changes stored, for [`Changes`].
     revision: Arc<watch::Sender<u64>>,
 }
 
-/// A handle that wakes when a save, a read mark or a pull changed something through the object,
-/// so a screen that shows progress reads it again. It wraps the tokio type so that it is not public API.
+/// A handle that wakes when a save, a read mark or a run changed something.
+///
+/// A screen that shows progress then reads it again. It wraps the tokio type so that it is not
+/// public API.
 #[derive(Debug)]
 pub struct Changes {
     revision: watch::Receiver<u64>,
@@ -56,11 +61,12 @@ impl Progress {
             store,
             scopes,
             operations: Arc::new(Operations::default()),
+            volatile: Arc::new(Volatile::default()),
             revision: Arc::new(watch::Sender::new(0)),
         }
     }
 
-    /// A handle that wakes when a save, a read mark or a pull changes something, by any caller of this object.
+    /// A handle that wakes when a save, a read mark or a sync changes something, by any caller of this object.
     #[must_use]
     pub fn changes(&self) -> Changes {
         Changes {
@@ -72,7 +78,8 @@ impl Progress {
         written.inspect(|_| self.touched())
     }
 
-    fn touched(&self) {
+    /// Wakes the [`Changes`].
+    pub(super) fn touched(&self) {
         self.revision
             .send_modify(|count| *count = count.wrapping_add(1));
     }
@@ -102,6 +109,14 @@ impl Progress {
     /// after the generation is bumped.
     pub fn cancel(&self, scope: &Scope) {
         self.operations.cancel(scope);
+    }
+
+    /// Registers a reader of `chapter`, for as long as the [`Opening`] lives: once the server
+    /// answered for the chapter, a conflict of a move of this reader is sent once more and wins,
+    /// and a position of the server it does not have is told to it before its next move is sent.
+    #[must_use]
+    pub fn follow(&self, scope: &Scope, chapter: &ChapterId) -> Opening {
+        self.volatile.openings.open(scope.clone(), chapter.clone())
     }
 
     /// Saves the page the reader moved to, for a guest and a signed-in user alike: the newest
@@ -281,17 +296,6 @@ impl Operation {
         self.registration.run(work).await
     }
 
-    /// Pulls what changed on the server since the cursor of the user, merges it and adopts the
-    /// guest's rows and read marks, all in one transaction with the new cursor. A guest has
-    /// nothing to pull and no request is sent.
-    ///
-    /// # Errors
-    /// [`PullError`], with nothing stored: also [`WriteError::Cancelled`] after a cancel, and
-    /// [`WriteError::Stale`] after a sign-out or a change of user.
-    pub async fn pull(&self, server: &dyn SyncServer) -> Result<(), PullError> {
-        pull_into(self, server).await
-    }
-
     /// As [`Progress::save`] under the scope of the operation.
     ///
     /// # Errors
@@ -332,27 +336,14 @@ impl Operation {
         self.progress.mark_read(&self.scope, chapter)
     }
 
-    fn live(&self) -> Result<(), WriteError> {
+    /// The object the operation is of.
+    pub(super) const fn progress(&self) -> &Progress {
+        &self.progress
+    }
+
+    pub(super) fn live(&self) -> Result<(), WriteError> {
         (!self.is_cancelled())
             .then_some(())
             .ok_or(WriteError::Cancelled)
     }
-}
-
-/// [`Operation::pull`].
-async fn pull_into(operation: &Operation, server: &dyn SyncServer) -> Result<(), PullError> {
-    operation.live()?;
-    let (scope, progress) = (&operation.scope, &operation.progress);
-    if scope.user().is_guest() {
-        return Ok(());
-    }
-    let since = progress.store.cursor(scope.user())?;
-    let sent = server.pull(scope, since.as_deref());
-    let answer = operation.run(sent).await;
-    let answer = answer.map_err(|_| WriteError::Cancelled)??;
-    operation.live()?;
-    if progress.store.store_pull(scope, &Pull { since, answer })? {
-        progress.touched();
-    }
-    Ok(())
 }
