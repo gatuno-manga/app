@@ -108,8 +108,13 @@ class DownloadsRunTest {
         device.awaitRunning(finished = 0, planned = 6)
         // The run asks for its images, so the service of the Activity will find it live.
         device.awaitImages(book, 2)
+        val mark = app.mark()
 
         app.open()
+        // The service shows its first notification, with no counts, over that of the Worker, finds
+        // the run live and ends; the Worker puts its counts back within a second (#1007).
+        device.await(true) { app.hasEnded(DOWNLOADS_SERVICE, mark) }
+        device.await(listOf(device.running(finished = 0, planned = 6)), REPAIR_SECONDS) { app.notifications() }
         Thread.sleep(DownloadsDevice.SETTLE_MILLIS)
 
         assertEquals(listOf(device.running(finished = 0, planned = 6)), app.notifications())
@@ -181,5 +186,10 @@ class DownloadsRunTest {
         fun part(json: String) = Base64.getUrlEncoder().withoutPadding().encodeToString(json.toByteArray())
         val user = "00000000-0000-4000-8000-000000000000".dropLast(1) + digit
         return part("""{"alg":"none"}""") + "." + part("""{"sub":"$user","roles":["user"],"exp":4000000000}""") + ".sig"
+    }
+
+    private companion object {
+        /** For a summary that is told again every second. */
+        const val REPAIR_SECONDS = 5L
     }
 }

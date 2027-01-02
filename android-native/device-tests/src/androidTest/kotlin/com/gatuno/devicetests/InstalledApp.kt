@@ -67,11 +67,28 @@ internal class InstalledApp(
         shell("am stack remove ${requireNotNull(task) { "the app has no task" }}")
     }
 
-    /** Asks the system to run the works of the app whose constraints and delay are all met now. */
+    /**
+     * Asks the system to run the works of the app whose constraints and delay are all met now.
+     *
+     * A job whose delay is over can still be held for it: the system notices with an alarm, which
+     * may come minutes late, and `run -s` refuses the job until then (#1007). Such a job is run
+     * without `-s`, which passes over the delay and never over a network it waits for.
+     */
     fun runDueWorks() {
-        val jobs = Regex("JOB $WORK_NAMESPACE:u0a\\d+/(\\d+): ").findAll(shell("dumpsys jobscheduler $APP"))
-        for (job in jobs) shell("cmd jobscheduler run -s -n $WORK_NAMESPACE $APP ${job.groupValues[1]}")
+        val header = Regex("JOB $WORK_NAMESPACE:u0a\\d+/(\\d+): ")
+        val dump = shell("dumpsys jobscheduler $APP")
+        val jobs = header.findAll(dump).toList()
+        val ends = jobs.drop(1).map { it.range.first } + dump.length
+        for ((job, end) in jobs.zip(ends)) {
+            val onlyIfMet = if (isOverdue(dump.substring(job.range.first, end))) "" else "-s"
+            shell("cmd jobscheduler run $onlyIfMet -n $WORK_NAMESPACE $APP ${job.groupValues[1]}")
+        }
     }
+
+    /** True for a job that waits for nothing but its delay, although that is over. */
+    private fun isOverdue(job: String): Boolean =
+        Regex("Unsatisfied constraints: TIMING_DELAY \\[").containsMatchIn(job) &&
+            Regex("Run time: earliest=(-|0,)").containsMatchIn(job)
 
     /**
      * The jobs of the app as the system holds them, then its works as WorkManager does, each with its
@@ -140,6 +157,15 @@ internal class InstalledApp(
 
     /** The log of the device since [mark], of the buffer the system writes to. */
     fun systemLogSince(mark: String): String = shell("logcat -d -b main,system -T $mark")
+
+    /** Whether the system ended a [service] of the app since [mark]. */
+    fun hasEnded(
+        service: String,
+        mark: String,
+    ): Boolean =
+        shell("logcat -d -b events -T $mark -s am_destroy_service")
+            .lineSequence()
+            .any { "$APP/$service" in it || "$APP/.${service.removePrefix("com.gatuno.app.")}" in it }
 
     /** Now, as `logcat -T` takes it: seconds since the epoch. */
     fun mark(): String = shell("date +%s.%3N").trim()
