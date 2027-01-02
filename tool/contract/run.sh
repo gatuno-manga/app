@@ -3,8 +3,8 @@
 #
 #   tool/contract/run.sh [--record] [ref]
 #
-# `ref` is a tag, branch or commit of gatuno-manga/api (default below). The image is built from
-# the source once and kept for the next run; everything else has a name of this run, takes a free
+# `ref` is a tag, branch or commit of gatuno-manga/api (default: the file `api-version` beside
+# this script). The image is built from the source once and kept for the next run; everything else has a name of this run, takes a free
 # port on loopback and is removed at the end, whatever happened. No .env file is read or written:
 # every value is test data below. `--record` writes the answers the fixtures of the crates come
 # from into crates/testkit/recorded/ in place of running the test.
@@ -15,8 +15,8 @@ if [ "${1:-}" = --record ]; then
     record=true
     shift
 fi
-ref=${1:-v2.7.0}
 here=$(cd "$(dirname "$0")" && pwd)
+ref=${1:-$(cat "$here/api-version")}
 root=$(cd "$here/../.." && pwd)
 run=gatuno-contract-$$
 image=gatuno-contract-api:${ref//\//-}
@@ -94,8 +94,9 @@ start api -p 127.0.0.1::3000 --restart on-failure:10 -e NODE_ENV=production \
 
 # The published port changes when the container starts again.
 ready() { curl -sf -o /dev/null "http://127.0.0.1:$(port_of api 3000 2>/dev/null)/api/health/readiness"; }
+# The first start can answer and then stop on that missing topic, so it has to answer twice.
 for _ in $(seq 120); do
-    if ready; then break; fi
+    if ready && sleep 3 && ready; then break; fi
     sleep 1
 done
 ready || { echo "contract: the api did not start" >&2; exit 1; }
