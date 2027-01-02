@@ -82,7 +82,7 @@ Kotlin module `android-native/features/settings` (its Rust crate, when it has on
 
 ## Accessibility
 - Measured in Figma against `color/app-background` (Dark): secondary text about 5.0:1 (AA, little headroom). `App/Molecule/Lista/Item` rows are about 69 dp high and `Core/Molecule/Interruptor/Item` is 64 dp, both above the 44 dp minimum tap target.
-- `Core/Molecule/Interruptor/Item` and `App/Molecule/Lista/Item` use no primary-colored control besides the switch track; the `color/on-primary` contrast gap (see `on-primary-dark` in DESIGN.md) does not apply to this frame.
+- `Core/Molecule/Interruptor/Item` and `App/Molecule/Lista/Item` use no primary-colored control besides the switch track; its knob is `color/on-primary` (4.8:1 or more in every theme since #968).
 - /settings/download: `App/Molecule/Seletor segmentado` segments are 48 dp high (meets the target); color/text on the selected `color/primary-40` fill is 6.3-8.2:1 across the five themes; the `color/border` outline and divider are 1.2-1.6:1 (see `figma-contrast`).
 - App lock: `Core/Molecule/Interruptor/Item` is 64 dp (the longer fallback description wraps to a taller row) and `App/Molecule/Rádio/Item` is 56 dp with a 40 dp radio target, both above the 44 dp tap target. The grace header in `color/primary` is 3.5:1 in Light, the cover error in `color/danger` is 3.4:1 in Light, and the cancelled message and unselected radio ring in `color/text-secondary` are 3.0:1 in Dracula, 3.6:1 in True-dark and 4.3:1 in Light (see `figma-contrast`). The code marks the cover title and error as live regions and the unsupported text as a live region; Figma cannot show it.
 
