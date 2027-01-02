@@ -71,20 +71,22 @@ pub struct Target {
     pub book: BookId,
     /// The chapter.
     pub chapter: ChapterId,
-    /// How the chapter is delivered. No save rule depends on it: the reader decides which kinds
-    /// report a page, and a page of any kind is stored the same way.
+    /// How the chapter is delivered. A page of any kind is stored the same way; the kind only
+    /// says what completes the chapter: a page of a text chapter is a part of the text (#942),
+    /// so reaching the last one is not reaching the end.
     pub kind: ChapterKind,
     /// The number of pages, when known. The last page completes the chapter.
     pub total_pages: Option<u32>,
 }
 
 impl Target {
-    /// What reaching `page` means for this chapter: its last page completes it. Only the total
+    /// What reaching `page` means for this chapter: its last page completes it, and a text
+    /// chapter is completed only by its number of pages, which stands for its end. Only the total
     /// of this target counts; a save that omits it is judged over the stored row's total by
     /// [`ChapterProgress::after`].
     #[must_use]
     pub fn completion_at(&self, page: u32) -> Completion {
-        completion_over(self.total_pages, page)
+        completion_of(self.kind, self.total_pages, page)
     }
 }
 
@@ -104,6 +106,17 @@ fn place_of(page: u32, total_pages: Option<u32>) -> Place {
         Some(total) if page.saturating_add(1) >= total => Place::Last,
         Some(_) => Place::Before,
     }
+}
+
+/// The completion that reaching `page` gives a chapter of `kind`.
+fn completion_of(kind: ChapterKind, total_pages: Option<u32>, page: u32) -> Completion {
+    let page = match kind {
+        ChapterKind::Text => page.checked_sub(1),
+        ChapterKind::Image | ChapterKind::Document => Some(page),
+    };
+    page.map_or(Completion::Reading, |page| {
+        completion_over(total_pages, page)
+    })
 }
 
 fn completion_over(total_pages: Option<u32>, page: u32) -> Completion {
@@ -132,7 +145,8 @@ pub struct Save {
     pub page: u32,
     /// The furthest page reached since the save before, when pages in between were not saved on
     /// their own; else the page itself. It completes the chapter when it is the last page, and is
-    /// not kept otherwise.
+    /// not kept otherwise. For a text chapter it completes when it is the number of pages: the end
+    /// of the text was reached.
     pub furthest: u32,
 }
 
@@ -179,7 +193,7 @@ impl ChapterProgress {
         let total_pages = target
             .total_pages
             .or_else(|| existing.and_then(|row| row.total_pages));
-        let reached = completion_over(total_pages, save.reached());
+        let reached = completion_of(target.kind, total_pages, save.reached());
         let completion = match (existing.map(|row| row.completion), reached) {
             (Some(Completion::Completed), _) | (_, Completion::Completed) => Completion::Completed,
             _ => Completion::Reading,
@@ -196,15 +210,22 @@ impl ChapterProgress {
         }
     }
 
-    /// Whether the chapter is finished (`BOOK-C13`, `BOOK-C15`): its kept page is the last one,
-    /// or it is completed and its total is not known. A completed chapter that is read again is
-    /// not finished until it reaches its last page again.
+    /// Whether the chapter, of `kind`, is finished (`BOOK-C13`, `BOOK-C15`): it opens at the top
+    /// and the next one is offered. Every screen asks this; the row does not know its kind.
+    ///
+    /// An image chapter is finished when its kept page is the last one, or when it is completed
+    /// and its total is not known. A completed chapter that is read again is not finished until
+    /// it reaches its last page again. A page of a text chapter is a part of it (#942), so the
+    /// last page may be kept with the end not read: a text chapter is finished only when its kept
+    /// page is the last one and it is completed.
     #[must_use]
-    pub fn is_finished(&self) -> bool {
+    pub fn is_finished(&self, kind: ChapterKind) -> bool {
+        let completed = self.completion == Completion::Completed;
+        let text = kind == ChapterKind::Text;
         match place_of(self.page, self.total_pages) {
-            Place::Last => true,
+            Place::Last => !text || completed,
             Place::Before => false,
-            Place::Unknown => self.completion == Completion::Completed,
+            Place::Unknown => !text && completed,
         }
     }
 
@@ -212,41 +233,50 @@ impl ChapterProgress {
     /// the top of a finished one. The reader, which has the chapter itself, asks
     /// [`ChapterProgress::resume_page_in`].
     #[must_use]
-    pub fn resume_page(&self) -> u32 {
-        resume_page_of(self)
+    pub fn resume_page(&self, kind: ChapterKind) -> u32 {
+        resume_page_of(self, kind)
     }
 
-    /// The page the chapter opens at when it has `pages` pages now. That number says what is
-    /// finished, not the total of the row: a chapter that grew goes on at the kept page, and one
-    /// whose last page is kept opens at the top. A page past the end is the last page, or the
-    /// top when the row was finished. With no page to count, the row decides alone.
+    /// The page the chapter opens at when it has `pages` pages now. That number says what the
+    /// last page is, not the total of the row: a chapter that grew goes on at the kept page, and
+    /// a finished one whose last page is kept opens at the top. A page past the end is the last
+    /// page, or the top when the row was finished. With no page to count, the row decides alone.
     #[must_use]
-    pub fn resume_page_in(&self, pages: u32) -> u32 {
+    pub fn resume_page_in(&self, kind: ChapterKind, pages: u32) -> u32 {
         let last = pages.checked_sub(1);
-        last.map_or_else(|| self.resume_page(), |last| resumed(self, last))
+        last.map_or_else(|| self.resume_page(kind), |last| resumed(self, kind, last))
     }
 
-    /// Whether this chapter counts as read (`READ-C25`).
+    /// Whether the chapter, of `kind`, counts as read by its row (`READ-C25`). A text chapter
+    /// does only when completed: its pages say nothing of its end. A read mark counts on its
+    /// own, and the row does not hold it.
     #[must_use]
-    pub fn counts_as_read(&self) -> bool {
-        counts_as_read(self.page, self.total_pages.unwrap_or(0), self.completion)
+    pub fn counts_as_read(&self, kind: ChapterKind) -> bool {
+        let pages = self.total_pages.unwrap_or(0);
+        let by_pages = counts_as_read(self.page, pages, self.completion);
+        match kind {
+            ChapterKind::Text => self.completion == Completion::Completed,
+            ChapterKind::Image | ChapterKind::Document => by_pages,
+        }
     }
 }
 
-fn resumed(row: &ChapterProgress, last: u32) -> u32 {
+/// Where a chapter of `last + 1` pages opens.
+fn resumed(row: &ChapterProgress, kind: ChapterKind, last: u32) -> u32 {
+    let read_to_the_end = kind != ChapterKind::Text || row.completion == Completion::Completed;
     match row.page.cmp(&last) {
         Ordering::Less => row.page,
-        Ordering::Equal => 0,
-        Ordering::Greater if row.is_finished() => 0,
-        Ordering::Greater => last,
+        Ordering::Equal if read_to_the_end => 0,
+        Ordering::Greater if row.is_finished(kind) => 0,
+        Ordering::Equal | Ordering::Greater => last,
     }
 }
 
-fn resume_page_of(row: &ChapterProgress) -> u32 {
-    if row.is_finished() { 0 } else { row.page }
+fn resume_page_of(row: &ChapterProgress, kind: ChapterKind) -> u32 {
+    if row.is_finished(kind) { 0 } else { row.page }
 }
 
-/// The read rule (`READ-C25`): a chapter is read when completed or at 80% of its pages.
+/// The read rule of page images (`READ-C25`): read when completed or at 80% of the pages.
 ///
 /// In integers, `(page + 1) * 5 >= total * 4`; with no known total only completion counts.
 /// The once-per-opened-session guard is the reader's.
