@@ -440,11 +440,20 @@ fn check_owed(world: &mut World) {
     }
 }
 
-fn pay(world: &World, number: usize, owed: Owed) {
-    let device = &world.devices[number];
+/// The screen that still owes the move. A guest who signed in goes on only where the account has
+/// no row, held move or not.
+fn owing(device: &Device, owed: Owed) -> Option<&Open> {
     let now = (device.openings, device.user);
     let same = now == (owed.opening, owed.user);
-    let Some(open) = device.open.as_ref().filter(|_| same) else {
+    device
+        .open
+        .as_ref()
+        .filter(|open| same && open.user == owed.user)
+}
+
+fn pay(world: &World, number: usize, owed: Owed) {
+    let device = &world.devices[number];
+    let Some(open) = owing(device, owed) else {
         return;
     };
     let page = open.screen.current_page();
