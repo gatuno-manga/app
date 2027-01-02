@@ -1,4 +1,4 @@
-package com.gatuno.features.browse.components.molecules
+package com.gatuno.designsystem.components.molecules
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,21 +21,22 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.gatuno.designsystem.components.atoms.AppOutlinedButton
-import com.gatuno.designsystem.components.molecules.EmptyAction
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.designsystem.theme.LocalGatunoColors
 
 private val IconSize = 64.dp
 private val MaxWidth = 480.dp
 
-/** `App/Molecule/Vista vazia` of the books list: an icon over one announced sentence, and an [action] if any. */
+/**
+ * `App/Molecule/Vista vazia`: an icon over one announced sentence, and the button of an [action] if
+ * any. An [EmptyView] has a title over its message instead.
+ */
 @Composable
-internal fun BooksMessage(
+fun MessageView(
     icon: ImageVector,
     text: String,
     modifier: Modifier = Modifier,
-    action: EmptyAction? = null,
+    action: (@Composable () -> Unit)? = null,
 ) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
@@ -52,7 +53,7 @@ internal fun BooksMessage(
                 color = LocalGatunoColors.current.textSecondary,
                 textAlign = TextAlign.Center,
             )
-            if (action != null) AppOutlinedButton(action.label, action.onClick, state = action.state)
+            action?.invoke()
         }
     }
 }
