@@ -192,7 +192,7 @@ Part of #231; #233 (edge to edge in code) and #234 (immersive readers in code) b
 **Insets.** The frames use 24 dp for both bars as a stand-in. In code the top inset is `MediaQuery.viewPadding.top` and the bottom inset is `MediaQuery.viewPadding.bottom` (the system gesture inset; `padding` shrinks while the keyboard is open), so a device with a camera cut-out or three-button navigation gets its own value.
 
 **Content under the status bar: heroes only.**
-- Only a hero draws under the status bar: a full-bleed image or blurred cover that the bar floats on. Today that is the blurred cover behind the book detail (`903:637`). The readers are not heroes: their top bar is a glass overlay that extends under the status bar (see the reader chrome below). Everything else starts below the inset.
+- Only a hero draws under the status bar: a full-bleed image or blurred cover that the bar floats on. Today that is the blurred cover behind the book detail (`2691:24833`). The readers are not heroes: their top bar is a glass overlay that extends under the status bar (see the reader chrome below). Everything else starts below the inset.
 - The top bar `App/Organism/Shell/Barra superior` keeps its 64 dp row below the inset, and its `color/app-background` fill extends under the status bar: the bar is inset + 64 dp tall, the title row sits at y = inset. The frames show this as 24 dp of extra padding at the top of every screen on the frames drawn for #232 (Home, books, latest reads, library, auth, welcome, MFA and the book detail). Frames of other screens (settings, requests, app lock, certificates, MFA settings and the reader settings boards of #70 and #72) are not redrawn yet and get the same inset when they are next edited. The Home carousel is not a status bar hero: it sits below the top bar (`913:1380`), so the status bar floats over the plain top bar there; the blurred glow behind the carousel starts under the bar, not under the status bar.
 - **Scrim.** A hero needs `App/Atom/Barra de status` with Scrim=On: a linear gradient from `sistema/scrim` (black at 45%) at the top edge to transparent 32 dp lower (the 24 dp inset plus 8 dp). The icons over a scrimmed hero are always Light, whatever the theme, because the scrim darkens whatever is behind them. Without a hero the scrim is Off.
 
@@ -236,11 +236,11 @@ Foldables and multi-window fall into the same classes. The tablet frames live on
 - **Adaptive grids.** Book grids take their column count from a minimum card width of 160 dp with 16 dp gaps and 24 dp side padding: 4 columns at medium and 6 at expanded (cards of about 160 dp, cover 2:3). List cards (`Core/Molecule/Livro/Card` List) use a minimum width of 320 dp: 2 columns at medium and 3 at expanded. Phones keep 2 columns.
 - **Home.** The carousel (`Core/Organism/Home/Destaque`, variant Platform=Tablet) is capped at 360 dp tall instead of the 620 dp of the phone; its glass panel puts the cover and the text side by side. Book rows show 4 (medium) or 6 (expanded) cards.
 - **Book detail** (`/books/:id`). Medium: one column with a wide header (cover on the left, title, authors, action buttons and the continue button on the right), then tags, synopsis, tabs and the chapter list. Expanded: two panes, the cover and metadata panel (384 dp) on the left and the tabs with the chapter list on the right (since #448 the chapter rows are the two-line `Core/Molecule/Capítulo/Item` Layout=Mobile at every size).
-- **Book detail options and tabs** (#230). One pattern for ⋮ on the book detail: the "Opções do livro" bottom sheet (`1025:5929`). The floating dropdown frame `903:928` is archived on page "Arquivo · Exploração redesign"; do not draw ⋮ as a popup menu. Only actions the app has go in the sheet (no Adicionar à Coleção until collections, #35, no Compartilhar). **Scrolling tabs:** a tab row that does not fit scrolls horizontally instead of clipping: tabs are start-aligned from the 16 dp page margin, the row bleeds to the right screen edge so the last visible tab is cut (a partial tab says it scrolls), and a 40 dp fade in `color/app-background` covers the right edge (frames `903:637` and `906:1075`, layer `fade (borda direita)`). Code rule: `TabBar(isScrollable: true, tabAlignment: TabAlignment.start)` whenever the labels may not fit, in Portuguese and English. The book detail has no tab row in code yet, so this is a rule for when it ships.
+- **Book detail options and tabs** (#230). One pattern for ⋮ on the book detail: the "Opções do livro" bottom sheet (`1025:5929`). The floating dropdown frame `903:928` is archived on page "Arquivo · Exploração redesign"; do not draw ⋮ as a popup menu. Only actions the app has go in the sheet (no Adicionar à Coleção until collections, #35, no Compartilhar). **Scrolling tabs:** a tab row that does not fit scrolls horizontally instead of clipping: tabs are start-aligned from the 16 dp page margin, the row bleeds to the right screen edge so the last visible tab is cut (a partial tab says it scrolls), and a 40 dp fade in `color/app-background` covers the right edge (frame `2694:28358`, layer `fade (borda direita)`). Code rule: `TabBar(isScrollable: true, tabAlignment: TabAlignment.start)` whenever the labels may not fit, in Portuguese and English. The book detail has no tab row in code yet, so this is a rule for when it ships.
 - **Profile and settings** (`/settings`, the pushed screen "Perfil e configurações" opened from the avatar action in the top bar of every tab root; the tab it was opened from stays selected, Início in the frames). Medium: as on the phone, one column with `App/Organism/Shell/Barra superior` Stacked, and sub-pages are pushed. Expanded: list-detail, the settings list (400 dp) on the left and the sub-page on the right (profile, downloads, app lock, MFA). The first entry is selected on open (profile for signed-in users, Downloads for guests), so the detail pane is never empty. The "Pedir livro" row pushes `/requests` instead of opening in the detail pane. The selected row has a `color/primary-15` fill. Code (#254): the routes do not change with the width, only the layout. `/settings` stays at its path and shows the default sub-page in the detail pane without redirecting (a redirect would trap back); a sub-page is a real route (`/settings/mfa`) that, on expanded, builds the list beside it instead of replacing it. Crossing 840 dp keeps the location. On expanded the rows swap the pane with `replace`, so back still returns to the tab the screen was opened from. The Figma list draws only the profile card, Geral (one switch and one row), Downloads, Solicitações, Certificados and Diagnósticos; the code list also keeps the theme picker, reading controls and server address inline, as on the phone (gap #315, no frame yet).
 - **Content widths.** Forms (sign in, sign up, welcome) are 480 dp wide at most, side padding included, and centered; text-heavy pages (settings sub-pages, synopsis) are 720 dp wide at most; grids and lists use the full width. A column narrower than its maximum fills the available width.
 - **Sheets on wide screens.** Bottom sheets are 640 dp wide at most and centered at the bottom edge. On expanded, the books advanced filters open as a modal side sheet of 360 dp on the right edge, over a `color/app-background` scrim at 60% opacity, opened by the same button as the phone sheet. On medium, the filters use the centered bottom sheet.
-- **Library and latest reads** (`/library`, `/latest-reads`): adaptive list grids (2 and 3 columns), with an empty state at both sizes. They are references for #130 and #132; no code task in #168 builds them.
+- **Library** (`/library`): adaptive list grids (2 and 3 columns), with an empty state at both sizes. A reference for #130; no code task in #168 builds it. **Latest reads** (`/latest-reads`) is one column of at most 720 dp, centred (see "Reading history and grouped chapters (#1043)").
 
 Spacing scale (same in every theme): `space/xs` 4, `space/sm` 8, `space/md` 12, `space/lg` 16, `space/xl` 20, `space/2xl` 24, `space/3xl` 40 dp. Mobile section content uses 16 dp horizontal padding (`space/lg`) in the Home frame `913:1380`. No spacing tokens exist in code.
 
@@ -438,7 +438,11 @@ Variant values (old to new): `Aguardando conexão` → `Waiting for connection`,
 | `App/Molecule/Livro/Sobre` | App | Molecule | Tags and synopsis of a book (#448) | `BookAbout` in the `book-details` module (#450) |
 | `App/Atom/Botão de ação flutuante` | App | Atom | Floating action button (certificates frames only, not built in v1.0.0) | raw `FloatingActionButton` in `features/certificates/presentation/components/templates/certificates_template.dart` (no shared widget yet) |
 | `App/Molecule/Certificado/Item` | App | Molecule | Certificate list row; not built in v1.0.0 (ADR 0005) | `features/certificates/presentation/components/molecules/certificate_item_tile.dart` |
-| `Web/*/Avaliação/*`, `Core/*/Histórico/*` | Web, Core | any | Ratings, reading history | no code counterpart found |
+| `App/Molecule/Histórico/Linha`, `Core/Molecule/Histórico/Data` | App, Core | Molecule | One book of one day in the reading history, and the day heading (#1043) | `features/home` (#132) |
+| `App/Organism/Histórico/Lista`, `App/Template/Histórico` | App | Organism, Template | The reading history screen (#1043) | `features/home` (#132) |
+| `App/Molecule/Capítulo/Grupo` | App | Molecule | The chapters of one number in several languages (#1043) | `book-details` module (#1044) |
+| `App/Organism/Livro/Folha de idioma` | App | Organism | Language filter of the chapter list (#1043) | `book-details` module (#1044) |
+| `Web/*/Avaliação/*` | Web, Core | any | Ratings, reading history | no code counterpart found |
 
 The "Added in issue ..." notes below describe where components were drawn at the time (page positions such as "x=8500 column" and the old Atoms, Molecules, Organisms, Mobile and Leitor sections). Since #264 every component sits in a platform section and a tier subsection of page "02 · Componentes" (see Naming scheme); the node IDs are unchanged.
 
@@ -516,7 +520,7 @@ Added in issue #171 (page "02 · Componentes", local, not yet published):
 - Tablet frames reuse existing components; the only local pieces are the side and bottom filter sheets of the books frames (a `color/context-menu-bg` panel with a `color/border` stroke, 360 dp or up to 640 dp wide) and the selected settings row (`color/primary-15` fill), both described under Layout.
 - Checked in Dark, Light, True-dark, Dracula and Slate by switching the mode on the settings, book detail, filters, sign up and home frames; every colour is bound to `Gatuno / Tokens (código)`.
 
-Book-details frames live in the section "Livro · abas e capítulos agrupados — /books/:id (#230)" (`1037:7224`) of page "04 · Telas Mobile (App)" (its download frames are archived; see "Livro · downloads — /books/:id (#461)"); the page's sections are not numbered. The book sheet's switch row is `AppSwitchRow` (Figma `Core/Molecule/Interruptor/Item`; it was the reader's `Core/Molecule/Leitor/Item de ajuste` before #126), and "Excluir download" is `AppOutlinedButton` with `AppOutlinedButtonTone.danger` (48 dp, like Figma `Core/Atom/Botão` Outline).
+The older book-details section "Livro · abas e capítulos agrupados (#230)" (`1037:7224`) is on the archive page since #1043; build from "Book detail (#448)" and "Reading history and grouped chapters (#1043)"; the page's sections are not numbered. The book sheet's switch row is `AppSwitchRow` (Figma `Core/Molecule/Interruptor/Item`; it was the reader's `Core/Molecule/Leitor/Item de ajuste` before #126), and "Excluir download" is `AppOutlinedButton` with `AppOutlinedButtonTone.danger` (48 dp, like Figma `Core/Atom/Botão` Outline).
 
 ### Base components (#387)
 
@@ -1027,6 +1031,56 @@ Issue #456 drew the request list and form on two templates. `App/Template/Pedido
 Frames, section "Pedidos de livros · estados — /requests (#456)" on page "04 · Telas Mobile (App)" (`3191:44727`, 390×844). List: padrão `3191:44728`, textos longos `3191:44959`, carregando `3191:45099`, carregando mais `3191:45254`, falha ao carregar mais `3191:45383`, atualizando `3191:45516`, pedido enviado `3191:45647`, vazio `3191:45785`, erro `3191:45885`, offline com pedidos salvos `3191:45981`, offline nada salvo `3191:46266`, texto a 200% `3191:77499`. Form: vazio `3191:46380`, preenchido `3191:46505`, teclado aberto `3191:46630`, erros de campo `3191:46837`, endereço longo demais `3191:46962`, enviando `3191:47044`, erro do servidor `3191:47173`, offline `3191:47307`, erros de campo a 200% `3191:77501`.
 
 Frames, the same section on page "05 · Telas Tablet (App)" (`3191:75008`). Médio (834×1194): padrão `3191:75009`, carregando `3191:75134`, vazio `3191:75220`, erro `3191:75276`, offline `3191:75330`, offline nada salvo `3191:75479`; form preenchido `3191:75542`, erros de campo `3191:75613`, teclado aberto `3191:75684`, erro do servidor `3191:75831`, offline `3191:75908`. Expandido (1194×834): padrão `3191:75986`, carregando `3191:76111`, vazio `3191:76197`, erro `3191:76253`, offline `3191:76307`, offline nada salvo `3191:76456`; form preenchido `3191:76519`, erros de campo `3191:76590`, teclado aberto `3191:76661`, erro do servidor `3191:76808`, offline `3191:76885`.
+
+### Reading history and grouped chapters (#1043)
+
+Approved by the owner on 2027-01-02. Frames of `/latest-reads` (#132) and of the chapters of a book grouped by number with a language filter (#1044). Size and theme are modes; states are variants.
+
+| Section | Page 04 (compact) | Page 05 (medium, expanded) |
+|---|---|---|
+| Home · últimas leituras | `3275:93254` | `3275:94683` |
+| Livro · capítulos agrupados e idiomas | `3275:97347` | `3275:115007` |
+
+**Reading history.** `App/Template/Histórico` (`3275:67190`; State=Default, Loading, Empty, Error, Offline; Scroll=Top, End; Show guest note) over `App/Organism/Histórico/Lista` (`3275:65805`) and `App/Molecule/Histórico/Linha` (`3275:53305`). One column, 720 dp at most.
+
+- One entry per book and day, newest first, under "Hoje", "Ontem" or the date (`Core/Molecule/Histórico/Data`). The entry shows the chapter read last that day, its page or "Concluído", the time, and how many more chapters of the book were read that day.
+- A tap on the row opens that chapter where it was left. The 48 dp button at its end opens the book (TalkBack "Abrir o livro, <título>").
+- No removal: the history is the reading progress itself.
+- No sensitive content control: the history is exempt from the setting, as continue reading is (`HOME-C20`).
+- Offline it shows everything the device has; a book that was never saved says "Livro ainda não salvo neste aparelho".
+- Way in: "Ver tudo" of "Continue a sua leitura" (`HOME-G4`, frame `3275:94334`). A guest sees the history of the device with a note and "Entrar". A guest sees "Continue a sua leitura" on the home too, with "Ver tudo" (`HOME-C8`, decided by the owner on 2027-01-02).
+
+**Grouped chapters.** `App/Molecule/Capítulo/Grupo` (`3275:64684`; Selection=None, Off, Mixed, All), the State=Grouped variant and Show language filter of `App/Organism/Capítulos/Lista`, and `App/Organism/Livro/Folha de idioma` (`3275:65644`). The web keeps `Core/Molecule/Capítulo/Grupo`.
+
+- A number in several languages is a group: a heading with the number and "N idiomas", then one row per language beside a guide line. A number in one language is a plain row. Each row has its own reading and download state; the heading sums nothing.
+- The language button is on its own row under "Selecionar" and the order, at every size and font scale. It exists only when the book has more than one language, and the choice is kept per book and user on the device.
+- With a filter: the list has plain rows of that language; "Continuar" and the next and previous chapter stay in it; "N de M lidos" counts its chapters and names it; "Selecionar tudo", "Baixar todos", the automatic download of new chapters and the download summary apply to it alone. "Excluir todos os downloads" still removes the whole book.
+- Without a filter: "Continuar" and the next chapter follow the language read last, "N de M lidos" is of that language and names it when the book has several, and "Baixar todos" takes every language.
+- Selection marks a whole group (the checkbox of its heading, mixed when only some are marked) or one language. The filter is hidden while selecting.
+- Loading, empty, error and offline are those of "Book detail (#448)".
+
+**Components changed.** `Core/Atom/Caixa de seleção` gained Checked=Mixed. `App/Molecule/Rádio/Item` hugs its height (56 dp at least), so a label can wrap at 200%. `Core/Molecule/Histórico/Item` and `Capítulo` are on the archive page with the old frames.
+
+**Copy.** New texts, Portuguese (drawn) and English.
+
+| Portuguese | English |
+|---|---|
+| Últimas leituras | Latest reads |
+| Hoje; Ontem | Today; Yesterday |
+| mais %d capítulo(s) neste dia | %d more chapter(s) on this day |
+| Seu histórico de leitura está vazio.; Explorar livros | Your reading history is empty.; Explore books |
+| Não foi possível carregar o histórico. | Could not load the history. |
+| Livro ainda não salvo neste aparelho; Carrega quando o servidor responder | Book not saved on this device yet; Loads when the server answers |
+| Como visitante, este histórico fica só neste aparelho.; Entrar | As a guest, this history stays on this device only.; Sign in |
+| %d idiomas | %d languages |
+| Idioma: todos; Idioma: %s | Language: all; Language: %s |
+| Idioma dos capítulos; Vale para este livro neste aparelho | Chapter language; Applies to this book on this device |
+| Todos os idiomas; %s · %d capítulos | All languages; %s · %d chapters |
+| %d de %d lidos em %s | %d of %d read in %s |
+| %d de %d capítulos em %s baixados | %d of %d chapters in %s downloaded |
+| Baixar todos em %s; Só os %d capítulos do idioma escolhido; Só o que sair em %s | Download all in %s; Only the %d chapters of the chosen language; Only what comes out in %s |
+
+**Gaps.** The `en` variant of `Core/Atom/Bandeira` does not read as an English flag. The 200% frames scale the top bar title by 1.5, as Android scales large text less.
 
 ## Do's and Don'ts
 
