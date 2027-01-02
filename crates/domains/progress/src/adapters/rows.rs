@@ -7,6 +7,7 @@ use gatuno_core::{BookId, ChapterId, InvalidId};
 use gatuno_store::rusqlite::types::Type;
 use gatuno_store::rusqlite::{self, Connection, OptionalExtension, Row};
 
+use super::schema::NEXT_SEQUENCE;
 use crate::domain::{ChapterProgress, Completion, ProgressError, ReadMark, SyncState, UserKey};
 
 const PROGRESS: &str =
@@ -113,14 +114,15 @@ pub(super) fn put(
     user: &UserKey,
     row: &ChapterProgress,
 ) -> rusqlite::Result<()> {
-    let sql = "INSERT OR REPLACE INTO progress_entries \
-        (user_key, chapter_id, book_id, page, total_pages, completion, revision, sync_state, \
-         server_stamp, sequence) \
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, \
-         (SELECT COALESCE(MAX(sequence), 0) + 1 FROM progress_entries))";
+    let sql = format!(
+        "INSERT OR REPLACE INTO progress_entries \
+         (user_key, chapter_id, book_id, page, total_pages, completion, revision, sync_state, \
+          server_stamp, sequence) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ({NEXT_SEQUENCE}))"
+    );
     connection
         .execute(
-            sql,
+            &sql,
             (
                 user.as_text(),
                 row.chapter.as_str(),

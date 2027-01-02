@@ -180,6 +180,16 @@ fn stamps_are_ordered_as_times() {
 }
 
 #[test]
+fn equal_times_written_with_other_fractions_are_equal() {
+    let pairs = [
+        ("2026-02-03T04:05:06.5Z", "2026-02-03T04:05:06.500Z"),
+        ("2026-02-03T04:05:06Z", "2026-02-03T04:05:06.000Z"),
+    ];
+    let later = |(one, other): &(&str, &str)| newer(one, other) || newer(other, one);
+    assert!(!pairs.iter().any(later));
+}
+
+#[test]
 fn a_row_with_no_stamp_is_older_than_any() {
     let stamp = Stamp::parse(&stamp_at(1)).unwrap();
     assert!(stamp.is_newer_than(None));
@@ -291,6 +301,17 @@ async fn delete_is_the_base() {
     assert_eq!(saved.sync, SyncState::Unsynced);
     assert_eq!(saved.server_stamp, Some(stamp_at(5)));
     assert_eq!(world.save(1, 1).server_stamp, Some(stamp_at(5)));
+}
+
+scenario!(
+    a_saved_row_takes_over_the_stamp_of_its_delete,
+    save_takes_stamp
+);
+async fn save_takes_stamp() {
+    let world = first_deleted().await;
+    assert_eq!(delete_stamps(&world), 1);
+    drop(world.save(1, 0));
+    assert_eq!(delete_stamps(&world), 0);
 }
 
 scenario!(
@@ -538,6 +559,25 @@ async fn signed_out_before_the_store() {
     assert_eq!(failed, Err(PullError::Write(WriteError::Stale)));
     assert_eq!(everything(&world), before);
     world.sign_in(ADA);
+    assert_eq!(world.cursor_sent().await, Value::Null);
+}
+
+scenario!(
+    a_cancel_between_the_answer_and_the_store_writes_nothing,
+    cancelled_before_the_store
+);
+async fn cancelled_before_the_store() {
+    let world = World::start().await;
+    guest_reads(&world);
+    let before = everything(&world);
+    let operation = world.progress.begin();
+    let server = Meanwhile {
+        answer: given(vec![pulled_row((1, 9), 9)], 9),
+        then: Box::new(|| world.progress.cancel(operation.scope())),
+    };
+    let failed = operation.pull(&server).await;
+    assert_eq!(failed, Err(PullError::Write(WriteError::Cancelled)));
+    assert_eq!(everything(&world), before);
     assert_eq!(world.cursor_sent().await, Value::Null);
 }
 

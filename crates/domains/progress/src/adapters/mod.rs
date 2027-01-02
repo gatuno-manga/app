@@ -9,7 +9,7 @@ mod scopes;
 mod server;
 mod store;
 
-pub use crate::adapters::schema::MIGRATIONS;
+pub use crate::adapters::schema::{MIGRATIONS, NEXT_SEQUENCE};
 pub use crate::adapters::scopes::SessionScopes;
 pub use crate::adapters::server::HttpSync;
 pub use crate::adapters::store::StoredProgress;

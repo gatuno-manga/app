@@ -2,6 +2,7 @@
 //! one.
 
 use std::sync::Arc;
+use std::task::Poll;
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -160,8 +161,10 @@ impl World {
     pub async fn sent(&self) -> Vec<Value> {
         let requests = self.server.server().received_requests().await;
         let requests = requests.expect("recording");
+        // The pulls only: the client also asks for the health of the server when it likes.
         requests
             .iter()
+            .filter(|each| each.url.path() == "/sync")
             .map(|each| serde_json::from_slice(&each.body).expect("json"))
             .collect()
     }
@@ -269,7 +272,15 @@ impl std::fmt::Debug for Meanwhile<'_> {
 
 impl SyncServer for Meanwhile<'_> {
     fn pull<'call>(&'call self, _: &'call Scope, _: Option<&'call str>) -> PullFuture<'call> {
+        // When the answer is awaited, not when it is asked for: the client has the answer by
+        // then, so nothing but the store and what runs before it can refuse it.
+        Box::pin(std::future::poll_fn(|_| self.answered()))
+    }
+}
+
+impl Meanwhile<'_> {
+    fn answered(&self) -> Poll<Result<PullAnswer, PullError>> {
         (self.then)();
-        Box::pin(std::future::ready(Ok(self.answer.clone())))
+        Poll::Ready(Ok(self.answer.clone()))
     }
 }

@@ -10,11 +10,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use common::{ADA, chapter, scope_at, user};
-use gatuno_progress::adapters::MIGRATIONS;
+use gatuno_progress::adapters::{MIGRATIONS, NEXT_SEQUENCE};
 use gatuno_progress::{
     ChapterProgress, Completion, ProgressStore, Pull, PullAnswer, PulledRow, RowState, Scope,
     ScopeSource, Stamp, StoredProgress, SyncState,
 };
+use gatuno_store::rusqlite::Row;
 use gatuno_store::{Database, Migration, MigrationSet, Tier};
 
 /// The set before #941: version 1 alone.
@@ -150,4 +151,23 @@ fn a_store_of_the_version_before_takes_a_pull() {
     // A synced row with no stamp is older than any row of the server; the unsynced one waits.
     assert_eq!((row(&store, 1).page, row(&store, 2).page), (8, 4));
     assert_eq!(store.cursor(&user(ADA)).unwrap().as_deref(), Some(CURSOR));
+}
+
+/// How SQLite would run a statement over an upgraded store.
+fn plan(path: &Path, sql: &str) -> String {
+    drop(upgraded(path));
+    let upgraded = database(path, MIGRATIONS);
+    let explain = format!("EXPLAIN QUERY PLAN {sql}");
+    let step = |row: &Row<'_>| row.get(3);
+    let found = upgraded.connection().query_row(&explain, [], step);
+    found.unwrap()
+}
+
+#[test]
+fn the_place_of_a_stored_row_is_found_without_reading_every_row() {
+    let directory = tempfile::tempdir().unwrap();
+    let found = plan(directory.path(), NEXT_SEQUENCE);
+    // A `SCAN` reads all of the rows for each one a pull stores.
+    assert!(found.starts_with("SEARCH"), "{found}");
+    assert!(found.contains("progress_entries_sequence"), "{found}");
 }
