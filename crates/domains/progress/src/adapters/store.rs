@@ -6,10 +6,10 @@ use gatuno_core::{BookId, ChapterId};
 use gatuno_store::Database;
 use gatuno_store::rusqlite::{self, Connection};
 
-use super::rows;
+use super::{pull, rows};
 use crate::domain::{
-    ChapterProgress, ChapterRef, ProgressError, ProgressStore, ReadMark, Save, Scope, ScopeSource,
-    UserKey, WriteError,
+    ChapterProgress, ChapterRef, ProgressError, ProgressStore, Pull, ReadMark, Save, Scope,
+    ScopeSource, UserKey, WriteError,
 };
 
 /// The local progress rows and read marks, in the store directory.
@@ -63,6 +63,23 @@ fn written<T>(result: rusqlite::Result<T>) -> Result<T, WriteError> {
     result.map_err(|cause| WriteError::Store(failed(&cause)))
 }
 
+/// Stores the row after `save`. A chapter whose row was deleted on the server has the stamp of
+/// that delete as its base, which the row takes over.
+fn put_save(
+    connection: &Connection,
+    user: &UserKey,
+    (existing, save): (Option<&ChapterProgress>, &Save),
+) -> rusqlite::Result<ChapterProgress> {
+    let chapter = &save.target.chapter;
+    let mut row = ChapterProgress::after(existing, save);
+    if row.server_stamp.is_none() {
+        row.server_stamp = rows::deleted_stamp(connection, user, chapter)?;
+    }
+    rows::forget_deleted(connection, user, chapter)?;
+    rows::put(connection, user, &row)?;
+    Ok(row)
+}
+
 fn save_row(
     connection: &Connection,
     user: &UserKey,
@@ -70,8 +87,7 @@ fn save_row(
 ) -> rusqlite::Result<ChapterProgress> {
     let transaction = connection.unchecked_transaction()?;
     let existing = rows::find(&transaction, user, &save.target.chapter)?;
-    let row = ChapterProgress::after(existing.as_ref(), save);
-    rows::put(&transaction, user, &row)?;
+    let row = put_save(&transaction, user, (existing.as_ref(), save))?;
     transaction.commit()?;
     Ok(row)
 }
@@ -85,8 +101,23 @@ fn open_row(
     if rows::find(&transaction, user, &save.target.chapter)?.is_some() {
         return Ok(None);
     }
-    let row = ChapterProgress::after(None, save);
-    rows::put(&transaction, user, &row)?;
+    let row = put_save(&transaction, user, (None, save))?;
+    transaction.commit()?;
+    Ok(Some(row))
+}
+
+fn take_over_row(
+    connection: &Connection,
+    user: &UserKey,
+    save: &Save,
+) -> rusqlite::Result<Option<ChapterProgress>> {
+    let transaction = connection.unchecked_transaction()?;
+    let chapter = &save.target.chapter;
+    if rows::find_own(&transaction, user, chapter)?.is_some() {
+        return Ok(None);
+    }
+    let guest = rows::find(&transaction, user, chapter)?;
+    let row = put_save(&transaction, user, (guest.as_ref(), save))?;
     transaction.commit()?;
     Ok(Some(row))
 }
@@ -111,6 +142,18 @@ impl ProgressStore for StoredProgress {
 
     fn open(&self, scope: &Scope, save: &Save) -> Result<Option<ChapterProgress>, WriteError> {
         self.write(scope, |connection, user| open_row(connection, user, save))
+    }
+
+    fn take_over(&self, scope: &Scope, save: &Save) -> Result<Option<ChapterProgress>, WriteError> {
+        self.write(scope, |conn, user| take_over_row(conn, user, save))
+    }
+
+    fn cursor(&self, user: &UserKey) -> Result<Option<String>, ProgressError> {
+        self.with(|connection| rows::cursor(connection, user))
+    }
+
+    fn store_pull(&self, scope: &Scope, fetched: &Pull) -> Result<bool, WriteError> {
+        self.write(scope, |conn, user| pull::apply(conn, user, fetched))
     }
 
     fn progress(

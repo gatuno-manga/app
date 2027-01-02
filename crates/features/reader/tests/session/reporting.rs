@@ -21,6 +21,8 @@ use super::common::{AKIRA, chapter, run};
 enum Call {
     /// The page, and the furthest one it tells of.
     Open(u32, u32),
+    /// As `Open`, for a user who arrived while the chapter was being read.
+    TakeOver(u32, u32),
     Show(u32),
     /// The page, and the furthest one it tells of.
     Save(u32, u32),
@@ -63,6 +65,10 @@ struct Writer(Arc<Held>);
 impl ProgressWriter for Writer {
     fn open(&self, reached: &Reached) -> Result<Opened, ReportFailure> {
         self.0.call(Call::Open(reached.page, reached.furthest))
+    }
+
+    fn take_over(&self, reached: &Reached) -> Result<Opened, ReportFailure> {
+        self.0.call(Call::TakeOver(reached.page, reached.furthest))
     }
 
     fn save(&self, reached: &Reached) -> Result<ReadState, ReportFailure> {
@@ -408,7 +414,7 @@ fn a_new_user_gets_the_page_and_what_was_reached_only_when_they_have_no_row() {
         bench.end(Ok(UNREAD));
         assert_eq!(bench.called().await, Call::Save(4, 9));
         bench.end(superseded());
-        assert_eq!(bench.called().await, Call::Open(4, 9), "not a save");
+        assert_eq!(bench.called().await, Call::TakeOver(4, 9), "not a save");
         bench.end(Ok(UNREAD));
         bench.reporter.visible(5);
         assert_eq!(bench.called().await, Call::Save(5, 5), "their row now");
@@ -424,7 +430,7 @@ fn the_reports_stop_when_the_new_user_has_a_row() {
         bench.reporter.visible(4);
         bench.called().await;
         bench.end(superseded());
-        assert_eq!(bench.called().await, Call::Open(4, 4));
+        assert_eq!(bench.called().await, Call::TakeOver(4, 4));
         bench.end(Ok(Opened::Again));
         bench.reporter.visible(5);
         assert!(bench.quiet().await);
@@ -439,10 +445,14 @@ fn a_store_that_fails_for_the_new_user_does_not_open_their_row_to_saves() {
         bench.reporter.visible(4);
         bench.called().await;
         bench.end(superseded());
-        assert_eq!(bench.called().await, Call::Open(4, 4));
+        assert_eq!(bench.called().await, Call::TakeOver(4, 4));
         bench.end(full());
         bench.reporter.visible(5);
-        assert_eq!(bench.called().await, Call::Open(5, 5), "still not a save");
+        assert_eq!(
+            bench.called().await,
+            Call::TakeOver(5, 5),
+            "still not a save"
+        );
         bench.end(Ok(UNREAD));
         assert!(bench.quiet().await);
     });
@@ -460,7 +470,7 @@ fn a_new_user_gets_a_read_mark_of_their_own() {
         bench.reporter.visible(9);
         assert_eq!(bench.called().await, Call::Save(9, 9));
         bench.end(superseded());
-        assert_eq!(bench.called().await, Call::Open(9, 9));
+        assert_eq!(bench.called().await, Call::TakeOver(9, 9));
         bench.end(Ok(READ));
         assert_eq!(bench.called().await, Call::Mark, "the first was another's");
         bench.end(Ok(READ));

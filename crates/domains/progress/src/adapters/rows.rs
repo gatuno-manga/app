@@ -1,4 +1,7 @@
-//! The reads and writes over the two tables.
+//! The reads and writes over the tables.
+//!
+//! What a signed-in user reads of a chapter's position is their own row or, until a pull adopts
+//! or drops it, the guest's: see [`visible`]. A pull itself reads the own rows only.
 
 use gatuno_core::{BookId, ChapterId, InvalidId};
 use gatuno_store::rusqlite::types::Type;
@@ -63,7 +66,36 @@ fn signed(value: u64) -> i64 {
     i64::try_from(value).unwrap_or(i64::MAX)
 }
 
+/// The rows of `progress_entries` (as `entry`) that the user `?1` reads: their own, and a guest
+/// row that the first pull could adopt, which is an unsynced one for a chapter where the account
+/// has neither a row nor a deleted one. The guest reads every guest row as their own.
+fn visible() -> String {
+    format!(
+        "(entry.user_key = ?1 OR (entry.user_key = '{guest}' AND entry.sync_state = 'unsynced' \
+         AND NOT EXISTS (SELECT 1 FROM progress_entries AS own \
+           WHERE own.user_key = ?1 AND own.chapter_id = entry.chapter_id) \
+         AND NOT EXISTS (SELECT 1 FROM progress_deleted AS gone \
+           WHERE gone.user_key = ?1 AND gone.chapter_id = entry.chapter_id)))",
+        guest = UserKey::Guest.as_text()
+    )
+}
+
 pub(super) fn find(
+    connection: &Connection,
+    user: &UserKey,
+    chapter: &ChapterId,
+) -> rusqlite::Result<Option<ChapterProgress>> {
+    let sql = format!(
+        "SELECT {PROGRESS} FROM progress_entries AS entry WHERE {} AND chapter_id = ?2",
+        visible()
+    );
+    connection
+        .query_row(&sql, (user.as_text(), chapter.as_str()), progress_row)
+        .optional()
+}
+
+/// The user's own row of a chapter, never a guest's.
+pub(super) fn find_own(
     connection: &Connection,
     user: &UserKey,
     chapter: &ChapterId,
@@ -110,8 +142,9 @@ pub(super) fn of_book(
     book: &BookId,
 ) -> rusqlite::Result<Vec<ChapterProgress>> {
     let sql = format!(
-        "SELECT {PROGRESS} FROM progress_entries WHERE user_key = ?1 AND book_id = ?2 \
-         ORDER BY sequence DESC"
+        "SELECT {PROGRESS} FROM progress_entries AS entry WHERE {} AND book_id = ?2 \
+         ORDER BY sequence DESC",
+        visible()
     );
     let mut statement = connection.prepare(&sql)?;
     let rows = statement.query_map((user.as_text(), book.as_str()), progress_row)?;
@@ -123,9 +156,12 @@ pub(super) fn recent(
     user: &UserKey,
     limit: usize,
 ) -> rusqlite::Result<Vec<BookId>> {
-    let sql = "SELECT book_id FROM progress_entries WHERE user_key = ?1 \
-               GROUP BY book_id ORDER BY MAX(sequence) DESC LIMIT ?2";
-    let mut statement = connection.prepare(sql)?;
+    let sql = format!(
+        "SELECT book_id FROM progress_entries AS entry WHERE {} \
+         GROUP BY book_id ORDER BY MAX(sequence) DESC LIMIT ?2",
+        visible()
+    );
+    let mut statement = connection.prepare(&sql)?;
     let limit = i64::try_from(limit).unwrap_or(i64::MAX);
     let rows = statement.query_map((user.as_text(), limit), |row| book(row, 0))?;
     rows.collect()
@@ -204,4 +240,106 @@ pub(super) fn unsynced_marks(
     let mut statement = connection.prepare(&sql)?;
     let rows = statement.query_map((user.as_text(), UserKey::Guest.as_text()), mark_row)?;
     rows.collect()
+}
+
+/// Every row of the guest, in the order they were saved, the ones no pull adopts included.
+pub(super) fn guest_rows(connection: &Connection) -> rusqlite::Result<Vec<ChapterProgress>> {
+    let sql =
+        format!("SELECT {PROGRESS} FROM progress_entries WHERE user_key = ?1 ORDER BY sequence");
+    let mut statement = connection.prepare(&sql)?;
+    let rows = statement.query_map([UserKey::Guest.as_text()], progress_row)?;
+    rows.collect()
+}
+
+pub(super) fn guest_marks(connection: &Connection) -> rusqlite::Result<Vec<ReadMark>> {
+    let sql = format!("SELECT {MARK} FROM progress_read_marks WHERE user_key = ?1");
+    let mut statement = connection.prepare(&sql)?;
+    let rows = statement.query_map([UserKey::Guest.as_text()], mark_row)?;
+    rows.collect()
+}
+
+pub(super) fn drop_guest(connection: &Connection) -> rusqlite::Result<()> {
+    let guest = [UserKey::Guest.as_text()];
+    connection.execute("DELETE FROM progress_entries WHERE user_key = ?1", guest)?;
+    connection.execute("DELETE FROM progress_read_marks WHERE user_key = ?1", guest)?;
+    Ok(())
+}
+
+/// Gives an adopted row to the account at the place it had in the recent order.
+pub(super) fn move_to(
+    connection: &Connection,
+    user: &UserKey,
+    row: &ChapterProgress,
+) -> rusqlite::Result<()> {
+    let sql = "UPDATE progress_entries SET user_key = ?1, server_stamp = ?2 \
+               WHERE user_key = ?3 AND chapter_id = ?4";
+    let values = (
+        user.as_text(),
+        row.server_stamp.as_deref(),
+        UserKey::Guest.as_text(),
+        row.chapter.as_str(),
+    );
+    connection.execute(sql, values).map(drop)
+}
+
+/// Removes the user's row of a chapter.
+pub(super) fn remove(
+    connection: &Connection,
+    user: &UserKey,
+    chapter: &ChapterId,
+) -> rusqlite::Result<bool> {
+    let sql = "DELETE FROM progress_entries WHERE user_key = ?1 AND chapter_id = ?2";
+    let removed = connection.execute(sql, (user.as_text(), chapter.as_str()))?;
+    Ok(removed > 0)
+}
+
+/// The stamp a delete of the chapter left, when the user has no row since.
+pub(super) fn deleted_stamp(
+    connection: &Connection,
+    user: &UserKey,
+    chapter: &ChapterId,
+) -> rusqlite::Result<Option<String>> {
+    let sql = "SELECT server_stamp FROM progress_deleted WHERE user_key = ?1 AND chapter_id = ?2";
+    connection
+        .query_row(sql, (user.as_text(), chapter.as_str()), |row| row.get(0))
+        .optional()
+}
+
+pub(super) fn put_deleted(
+    connection: &Connection,
+    (user, chapter): (&UserKey, &ChapterId),
+    stamp: &str,
+) -> rusqlite::Result<()> {
+    let sql = "INSERT OR REPLACE INTO progress_deleted (user_key, chapter_id, server_stamp) \
+               VALUES (?1, ?2, ?3)";
+    connection
+        .execute(sql, (user.as_text(), chapter.as_str(), stamp))
+        .map(drop)
+}
+
+pub(super) fn forget_deleted(
+    connection: &Connection,
+    user: &UserKey,
+    chapter: &ChapterId,
+) -> rusqlite::Result<()> {
+    let sql = "DELETE FROM progress_deleted WHERE user_key = ?1 AND chapter_id = ?2";
+    connection
+        .execute(sql, (user.as_text(), chapter.as_str()))
+        .map(drop)
+}
+
+pub(super) fn cursor(connection: &Connection, user: &UserKey) -> rusqlite::Result<Option<String>> {
+    let sql = "SELECT cursor FROM progress_cursors WHERE user_key = ?1";
+    connection
+        .query_row(sql, [user.as_text()], |row| row.get(0))
+        .optional()
+}
+
+pub(super) fn put_cursor(
+    connection: &Connection,
+    user: &UserKey,
+    cursor: &str,
+) -> rusqlite::Result<()> {
+    let sql = "INSERT OR REPLACE INTO progress_cursors (user_key, cursor) VALUES (?1, ?2)";
+    connection.execute(sql, (user.as_text(), cursor)).map(drop)
 }

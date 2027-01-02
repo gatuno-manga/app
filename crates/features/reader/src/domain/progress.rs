@@ -68,6 +68,14 @@ pub trait ProgressWriter: Send + Sync + fmt::Debug {
     /// [`ReportFailure`] says why nothing was stored.
     fn open(&self, reached: &Reached) -> Result<Opened, ReportFailure>;
 
+    /// Saves the page of a user who arrived while the chapter was being read, when they have no
+    /// row of their own.
+    ///
+    /// # Errors
+    ///
+    /// [`ReportFailure`] says why nothing was stored.
+    fn take_over(&self, reached: &Reached) -> Result<Opened, ReportFailure>;
+
     /// Saves the page reached, also one below the stored one.
     ///
     /// # Errors

@@ -16,6 +16,10 @@ use gatuno_store::Migration;
 /// They stay, as the last thing read, but wait for no push any more and are not completed: a
 /// text chapter was when it was opened. The stamp stays empty, so any row of the server is newer. The next save makes such a row unsynced
 /// again, with a real page.
+///
+/// Version 3 (#548) is what a pull keeps: the cursor of the server per user, and the stamp of a
+/// chapter whose row was deleted on the server, the base of the next save of it. Read marks get
+/// no order of their own (#717): each is sent on its own id and sending one twice is harmless.
 pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
@@ -48,5 +52,16 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 2,
         sql: "UPDATE progress_entries SET sync_state = 'synced', completion = 'reading' \
               WHERE total_pages IS NULL AND server_stamp IS NULL;",
+    },
+    Migration {
+        version: 3,
+        sql: "CREATE TABLE progress_cursors (\
+          user_key TEXT NOT NULL PRIMARY KEY, \
+          cursor TEXT NOT NULL); \
+      CREATE TABLE progress_deleted (\
+          user_key TEXT NOT NULL, \
+          chapter_id TEXT NOT NULL, \
+          server_stamp TEXT NOT NULL, \
+          PRIMARY KEY (user_key, chapter_id));",
     },
 ];

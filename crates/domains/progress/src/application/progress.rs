@@ -8,8 +8,8 @@ use tokio::sync::watch;
 
 use crate::application::operations::{Cancelled, Operations, Registration};
 use crate::domain::{
-    ChapterProgress, ChapterRef, ProgressError, ProgressStore, RECENT_BOOKS_LIMIT, ReadMark, Save,
-    Scope, ScopeSource, UserKey, WriteError,
+    ChapterProgress, ChapterRef, ProgressError, ProgressStore, Pull, PullError, RECENT_BOOKS_LIMIT,
+    ReadMark, Save, Scope, ScopeSource, SyncServer, UserKey, WriteError,
 };
 
 /// The most recent books a user gets: none for the guest.
@@ -30,19 +30,19 @@ pub struct Progress {
     store: Arc<dyn ProgressStore>,
     scopes: Arc<dyn ScopeSource>,
     operations: Arc<Operations>,
-    /// Counts the saves and read marks stored, for [`Changes`].
+    /// Counts the changes stored, for [`Changes`].
     revision: Arc<watch::Sender<u64>>,
 }
 
-/// A handle that wakes when a save or a read mark was stored through the object, so a screen
-/// that shows progress reads it again. It wraps the tokio type so that it is not public API.
+/// A handle that wakes when a save, a read mark or a pull changed something through the object,
+/// so a screen that shows progress reads it again. It wraps the tokio type so that it is not public API.
 #[derive(Debug)]
 pub struct Changes {
     revision: watch::Receiver<u64>,
 }
 
 impl Changes {
-    /// Waits for the next stored save or read mark; `None` when the object is gone.
+    /// Waits for the next stored change; `None` when the object is gone.
     pub async fn changed(&mut self) -> Option<()> {
         self.revision.changed().await.ok()
     }
@@ -60,7 +60,7 @@ impl Progress {
         }
     }
 
-    /// A handle that wakes when a save or a read mark is stored, by any caller of this object.
+    /// A handle that wakes when a save, a read mark or a pull changes something, by any caller of this object.
     #[must_use]
     pub fn changes(&self) -> Changes {
         Changes {
@@ -122,6 +122,21 @@ impl Progress {
     /// As [`Progress::save`].
     pub fn open(&self, scope: &Scope, save: &Save) -> Result<Option<ChapterProgress>, WriteError> {
         let first = self.store.open(scope, save)?;
+        Ok(first.inspect(|_| self.touched()))
+    }
+
+    /// Saves the page of a user who arrived while the chapter was being read (a guest signed in),
+    /// only when they have no row of their own: the guest's row they read until a pull is not
+    /// one, so the reading goes on over it. `None` when they have one and nothing was stored.
+    ///
+    /// # Errors
+    /// As [`Progress::save`].
+    pub fn take_over(
+        &self,
+        scope: &Scope,
+        save: &Save,
+    ) -> Result<Option<ChapterProgress>, WriteError> {
+        let first = self.store.take_over(scope, save)?;
         Ok(first.inspect(|_| self.touched()))
     }
 
@@ -252,6 +267,17 @@ impl Operation {
         self.registration.run(work).await
     }
 
+    /// Pulls what changed on the server since the cursor of the user, merges it and adopts the
+    /// guest's rows and read marks, all in one transaction with the new cursor. A guest has
+    /// nothing to pull and no request is sent.
+    ///
+    /// # Errors
+    /// [`PullError`], with nothing stored: also [`WriteError::Cancelled`] after a cancel, and
+    /// [`WriteError::Stale`] after a sign-out or a change of user.
+    pub async fn pull(&self, server: &dyn SyncServer) -> Result<(), PullError> {
+        pull_into(self, server).await
+    }
+
     /// As [`Progress::save`] under the scope of the operation.
     ///
     /// # Errors
@@ -272,6 +298,16 @@ impl Operation {
         self.progress.open(&self.scope, save)
     }
 
+    /// As [`Progress::take_over`] under the scope of the operation.
+    ///
+    /// # Errors
+    /// [`WriteError::Cancelled`] after a cancel, with nothing stored; otherwise as
+    /// [`Progress::take_over`].
+    pub fn take_over(&self, save: &Save) -> Result<Option<ChapterProgress>, WriteError> {
+        self.live()?;
+        self.progress.take_over(&self.scope, save)
+    }
+
     /// As [`Progress::mark_read`] under the scope of the operation.
     ///
     /// # Errors
@@ -287,4 +323,22 @@ impl Operation {
             .then_some(())
             .ok_or(WriteError::Cancelled)
     }
+}
+
+/// [`Operation::pull`].
+async fn pull_into(operation: &Operation, server: &dyn SyncServer) -> Result<(), PullError> {
+    operation.live()?;
+    let (scope, progress) = (&operation.scope, &operation.progress);
+    if scope.user().is_guest() {
+        return Ok(());
+    }
+    let since = progress.store.cursor(scope.user())?;
+    let sent = server.pull(scope, since.as_deref());
+    let answer = operation.run(sent).await;
+    let answer = answer.map_err(|_| WriteError::Cancelled)??;
+    operation.live()?;
+    if progress.store.store_pull(scope, &Pull { since, answer })? {
+        progress.touched();
+    }
+    Ok(())
 }
