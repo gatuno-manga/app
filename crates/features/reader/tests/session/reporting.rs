@@ -143,6 +143,7 @@ fn pages(count: u32, start_page: u32) -> Loaded {
         blur_hash: None,
     };
     Loaded {
+        scan_groups: Vec::new(),
         chapter_id: chapter(1),
         book_id: BookId::new(AKIRA).expect("id"),
         title: None,
