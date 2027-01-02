@@ -1,0 +1,37 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "POST /chapters/01991111-0000-7000-8000-000000000001/read",
+  "as": "user",
+  "status": 201,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "user": {
+      "preferences": {},
+      "id": "123e4567-e89b-12d3-a456-426614174000"
+    },
+    "chapter": {
+      "id": "01991111-0000-7000-8000-000000000001",
+      "title": "Chapter 1",
+      "languageCode": "pt-BR",
+      "originalUrl": null,
+      "index": "1.00000",
+      "specificSelector": null,
+      "contentType": "image",
+      "content": null,
+      "contentFormat": null,
+      "documentPath": null,
+      "documentFormat": null,
+      "scrapingStatus": "ready",
+      "retries": 0,
+      "isFinal": false,
+      "createdAt": "2026-01-02T03:04:05.678Z",
+      "updatedAt": "2026-01-02T03:04:05.678Z",
+      "deletedAt": null
+    },
+    "id": 1,
+    "readAt": "2026-02-03T04:05:06.789Z"
+  }
+}

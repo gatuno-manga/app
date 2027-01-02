@@ -13,7 +13,7 @@ use gatuno_core::ErrorCode;
 use gatuno_http::Reachability;
 use gatuno_testkit::wiremock::matchers::{method, path, query_param};
 use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
-use gatuno_testkit::{FakeSecretStore, HttpMock, RefusedPort, SilentPort};
+use gatuno_testkit::{FakeSecretStore, HttpMock, RefusedPort, SilentPort, recorded_with};
 use serde_json::{Value, json};
 
 use crate::common::{label_id, titles};
@@ -31,14 +31,18 @@ const BOOKS: [Spec; 3] = [
 /// A book of the list of `gatuno-manga/api`, whose id ends in `number`.
 fn book(number: usize, (title, kind, year, classes): Spec) -> Value {
     let class = |name: &&str| json!({"id": format!("sc-{name}"), "name": name, "weight": 2});
-    json!({
-        "id": format!("b0000000-0000-4000-8000-{number:012}"), "title": title,
-        "description": null, "cover": null, "coverMetadata": null,
-        "type": kind, "publication": year, "totalChapters": 12,
-        "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
-        "authors": [], "tags": [],
-        "sensitiveContent": classes.iter().map(class).collect::<Vec<_>>(),
-    })
+    recorded_with(
+        "book",
+        &json!({
+            "id": format!("b0000000-0000-4000-8000-{number:012}"), "title": title,
+            "description": null, "cover": null, "coverMetadata": null,
+            "type": kind, "publication": year, "totalChapters": 12,
+            "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
+            "authors": [], "tags": [],
+            "sensitiveContent": classes.iter().map(class).collect::<Vec<_>>(),
+        }),
+    )
+    .expect("recorded")
 }
 
 /// Page 1 has the three books and page 2 a fourth one, "Dororo"; the total is of the server.
@@ -50,7 +54,8 @@ async fn serve_books(api: &HttpMock) {
     let second = vec![book(4, ("Dororo", "manga", 1967, &[]))];
     for (page, data) in [(1, first), (2, second)] {
         let metadata = json!({"total": 23, "page": page, "lastPage": 2});
-        let body = json!({"data": data, "metadata": metadata});
+        let body =
+            recorded_with("books", &json!({"data": data, "metadata": metadata})).expect("recorded");
         let mock = Mock::given(method("GET"))
             .and(path("/books"))
             .and(query_param("page", page.to_string()));

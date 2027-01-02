@@ -23,7 +23,7 @@ use gatuno_session::{Credentials, SecretStore, Session, TestAuth, Token};
 use gatuno_store::{Database, Migrations};
 use gatuno_testkit::wiremock::matchers::{header, method, path};
 use gatuno_testkit::wiremock::{Mock, MockBuilder, Request, Respond, ResponseTemplate};
-use gatuno_testkit::{FakeSecretStore, HttpMock, block_on, in_memory_store};
+use gatuno_testkit::{FakeSecretStore, HttpMock, block_on, in_memory_store, recorded_with};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::runtime::Handle;
@@ -58,17 +58,21 @@ fn name_of(user: &str) -> &'static str {
 /// `users/application/mappers/user-resources.mapper.ts` in the envelope of
 /// `DataEnvelopeInterceptor`, gatuno-manga/api at f130d7f8a96dbf7e695bbe066117f31d1417029a.
 pub fn profile_json(user: &str, avatar: &str) -> Value {
-    json!({"data": {
-        "id": user, "userName": name_of(user).to_lowercase(), "name": name_of(user),
-        "email": format!("{}@example.com", name_of(user).to_lowercase()),
-        "roles": [{"id": "5f1c1c52-0000-4000-8000-000000000002", "name": "user",
-                   "maxWeightSensitiveContent": 0}],
-        "permissions": [], "maxWeightSensitiveContent": 0,
-        "profileImagePath": "a.png", "profileImageMetadata": null, "profileImageUrl": avatar,
-        "profileBannerPath": null, "profileBannerMetadata": null, "profileBannerUrl": null,
-        "preferredLanguage": null, "contentLanguages": [], "preferences": {},
-        "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
-    }, "meta": null, "links": null})
+    recorded_with(
+        "profile",
+        &json!({
+            "id": user, "userName": name_of(user).to_lowercase(), "name": name_of(user),
+            "email": format!("{}@example.com", name_of(user).to_lowercase()),
+            "roles": [{"id": "5f1c1c52-0000-4000-8000-000000000002", "name": "user",
+                       "maxWeightSensitiveContent": 0}],
+            "permissions": [], "maxWeightSensitiveContent": 0,
+            "profileImagePath": "a.png", "profileImageMetadata": null, "profileImageUrl": avatar,
+            "profileBannerPath": null, "profileBannerMetadata": null, "profileBannerUrl": null,
+            "preferredLanguage": null, "contentLanguages": [], "preferences": {},
+            "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
+        }),
+    )
+    .expect("recorded")
 }
 
 /// What the page shows of `user` with the avatar `avatar`.

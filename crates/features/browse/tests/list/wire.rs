@@ -7,9 +7,9 @@ use gatuno_browse::domain::{
     FilterEdit, Load, Opening, Options, Pick, SensitiveClass, State, TagPick,
 };
 use gatuno_content::{BookType, Logic, PublicationOperator};
-use gatuno_testkit::HttpMock;
 use gatuno_testkit::wiremock::matchers::{method, path};
 use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
+use gatuno_testkit::{HttpMock, recorded_with};
 use serde_json::{Value, json};
 
 use crate::common::label_id;
@@ -26,7 +26,11 @@ fn labels(names: &[(u32, &str)]) -> Value {
 
 async fn api() -> HttpMock {
     let api = HttpMock::start().await;
-    let empty = json!({"data": [], "metadata": {"total": 0, "page": 1, "lastPage": 0}});
+    let empty = recorded_with(
+        "books",
+        &json!({"data": [], "metadata": {"total": 0, "page": 1, "lastPage": 0}}),
+    )
+    .expect("recorded");
     let answers = [
         ("/books", empty),
         ("/tags", labels(&[(1, "Ação & Aventura"), (2, "Drama")])),

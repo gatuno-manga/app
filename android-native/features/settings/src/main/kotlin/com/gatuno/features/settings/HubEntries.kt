@@ -16,7 +16,7 @@ internal fun destinationOf(entry: SettingsEntry): Destination? =
         SettingsEntry.BOOK_REQUESTS -> null // Destination.RequestsList, with its screen
         SettingsEntry.APPEARANCE -> Destination.Appearance
         SettingsEntry.READING -> Destination.Reading
-        SettingsEntry.APP_LOCK -> null // Destination.AppLock, with #595
+        SettingsEntry.APP_LOCK -> Destination.AppLock
         SettingsEntry.DOWNLOAD_RULES -> Destination.DownloadRules
         SettingsEntry.SERVER -> null // the page of the server form, with #423
         SettingsEntry.ABOUT -> Destination.About

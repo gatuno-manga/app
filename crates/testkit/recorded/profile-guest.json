@@ -1,0 +1,14 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "GET /users/me",
+  "as": "guest",
+  "status": 401,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "message": "Unauthorized",
+    "statusCode": 401
+  }
+}

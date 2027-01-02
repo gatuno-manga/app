@@ -1,0 +1,16 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "POST /auth/refresh",
+  "as": "guest",
+  "status": 401,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "statusCode": 401,
+    "error": "Unauthorized",
+    "message": "Unauthorized",
+    "code": "REFRESH_TOKEN_MISSING"
+  }
+}

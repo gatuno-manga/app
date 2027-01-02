@@ -24,7 +24,7 @@ use gatuno_session::{Credentials, SecretStore, Session, TestAuth, Token};
 use gatuno_store::{Database, Migrations};
 use gatuno_testkit::wiremock::matchers::{header, method, path, query_param};
 use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
-use gatuno_testkit::{FakeSecretStore, HttpMock, block_on, in_memory_store};
+use gatuno_testkit::{FakeSecretStore, HttpMock, block_on, in_memory_store, recorded_with};
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
 
@@ -37,21 +37,29 @@ pub fn real<F: Future>(scenario: F) -> F::Output {
 
 /// A book as `GET /books` sends it.
 fn book_json(title: &str, number: usize) -> Value {
-    json!({
-        "id": format!("b0000000-0000-4000-8000-{number:012}"), "title": title,
-        "description": null, "cover": null, "coverMetadata": null,
-        "type": "manga", "publication": 1988, "totalChapters": 12,
-        "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
-        "authors": [], "tags": [], "sensitiveContent": [],
-    })
+    recorded_with(
+        "book",
+        &json!({
+            "id": format!("b0000000-0000-4000-8000-{number:012}"), "title": title,
+            "description": null, "cover": null, "coverMetadata": null,
+            "type": "manga", "publication": 1988, "totalChapters": 12,
+            "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
+            "authors": [], "tags": [], "sensitiveContent": [],
+        }),
+    )
+    .expect("recorded")
 }
 
 /// One page of two, or the only one, holding the book `title`.
 fn page_json(title: &str, (page, last): (usize, usize)) -> Value {
-    json!({
-        "data": [book_json(title, page)],
-        "metadata": {"total": last, "page": page, "lastPage": last},
-    })
+    recorded_with(
+        "books",
+        &json!({
+            "data": [book_json(title, page)],
+            "metadata": {"total": last, "page": page, "lastPage": last},
+        }),
+    )
+    .expect("recorded")
 }
 
 fn listing(title: &str) -> ResponseTemplate {

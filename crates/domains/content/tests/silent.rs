@@ -16,7 +16,9 @@ use gatuno_core::{Ask, ChapterId, ErrorCode};
 use gatuno_http::{Http, Reachability};
 use gatuno_store::Database;
 use gatuno_testkit::wiremock::ResponseTemplate;
-use gatuno_testkit::{HttpMock, RefusedPort, SilentPort, TestkitError, block_on};
+use gatuno_testkit::{
+    HttpMock, RefusedPort, SilentPort, TestkitError, block_on, recorded_first, recorded_with,
+};
 use serde_json::{Value, json};
 
 use common::{
@@ -68,17 +70,31 @@ async fn read_all(content: &Content) -> Vec<Read> {
 }
 
 fn chapter_json() -> Value {
-    json!({"id": CHAPTER, "bookId": AKIRA, "title": "Chapter 3", "index": 3,
+    recorded_with(
+        "chapter-text",
+        &json!({"id": CHAPTER, "bookId": AKIRA, "title": "Chapter 3", "index": "3.00000",
            "languageCode": "pt-BR", "contentType": "text", "content": "Hello",
-           "contentFormat": "markdown", "scrapingStatus": "ready"})
+           "contentFormat": "markdown", "scrapingStatus": "ready"}),
+    )
+    .expect("recorded")
+}
+
+fn list_json() -> Value {
+    let item = json!({"id": CHAPTER, "title": "Chapter 3", "index": 3, "contentType": "text"});
+    let item = recorded_first("chapters", &item).expect("recorded");
+    recorded_with(
+        "chapters",
+        &json!({"data": [item], "nextCursor": null, "hasNextPage": false,
+                      "availableLanguages": ["pt-BR"]}),
+    )
+    .expect("recorded")
 }
 
 /// A device that has read each of them once.
 async fn seen() -> Arc<Database> {
     let api = server_with_books().await;
     let akira = fixture(AKIRA, "Akira", ("manga", 1988, &[]));
-    let list = json!({"data": [chapter_json()], "nextCursor": null, "hasNextPage": false,
-                      "availableLanguages": ["pt-BR"]});
+    let list = list_json();
     let names = json!([{"id": "1", "name": "Action"}]);
     let answers = [
         (format!("/books/{AKIRA}"), details_json(&akira)),
@@ -171,7 +187,11 @@ fn a_refresh_still_asks_a_server_known_to_be_away() {
         // The server is back, and the client does not know it yet.
         let port = port.release().expect("the port");
         let api = HttpMock::start_on(port).await.expect("server");
-        let none = json!({"data": [], "metadata": {"total": 0, "page": 1, "lastPage": 0}});
+        let none = recorded_with(
+            "books",
+            &json!({"data": [], "metadata": {"total": 0, "page": 1, "lastPage": 0}}),
+        )
+        .expect("recorded");
         serve(&api, get("/books"), taken(&none)).await;
         let asked = content.books_asking(&query, Ask::Server).await;
         assert_eq!(origin(asked), Ok(Origin::Server));

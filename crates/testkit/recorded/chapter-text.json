@@ -1,0 +1,37 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "GET /chapters/01991111-0000-7000-8000-000000000002",
+  "as": "guest",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "id": "01991111-0000-7000-8000-000000000002",
+    "title": "Chapter 2",
+    "languageCode": "pt-BR",
+    "originalUrl": null,
+    "index": "2.50000",
+    "specificSelector": null,
+    "contentType": "text",
+    "content": "# Hello\n\nA *text* chapter.",
+    "contentFormat": "markdown",
+    "documentPath": null,
+    "documentFormat": null,
+    "scrapingStatus": "ready",
+    "retries": 0,
+    "isFinal": false,
+    "createdAt": "2026-01-02T03:04:05.678Z",
+    "updatedAt": "2026-01-02T03:04:05.678Z",
+    "deletedAt": null,
+    "scanGroups": [],
+    "previous": "01991111-0000-7000-8000-000000000001",
+    "next": "01991111-0000-7000-8000-000000000003",
+    "bookId": "0199aaaa-0000-7000-8000-000000000001",
+    "bookTitle": "The open book",
+    "totalChapters": 5,
+    "otherLanguages": [],
+    "nextOfOtherLanguages": []
+  }
+}

@@ -315,6 +315,26 @@ directories only. The rules (paused time, no fixture under paused time, fakes, t
 `just rust-test` runs the workspace tests, then the tests of every crate that declares
 `test-roots` again with that feature on (the TLS tests).
 
+### The contract with the api
+
+`just contract-test` runs the crates of the app against a real api, with no mock:
+`crates/ffi/tests/contract/`. It needs docker and nothing else. The api is built
+from its source at a tag (`v2.7.0`, or the one you name) the first time, which
+takes about ten minutes, and runs with its database, queue, search, storage and
+broker in containers named for the run, on free ports of loopback, with test data
+only. They are removed at the end, after a failure and an interrupt too; the image
+of the api stays for the next run (`docker image rm gatuno-contract-api:<tag>`).
+No `.env` file is read.
+
+Run it when you add or change a call, and when the minimum api changes. A test
+that fails names the call whose answer is not what the crate reads; the log of
+the api is in `target/contract/`. In `just rust-test` these tests are ignored.
+
+The fixtures of the other tests start from `crates/testkit/recorded/`, the answers
+of the same api (`gatuno_testkit::recorded`). `just contract-record` writes them
+again; commit the result and never edit one by hand. A body written by hand says
+why it is.
+
 ### Benchmarks
 
 A hot path of a crate has a [divan](https://docs.rs/divan) benchmark under its `benches/`
