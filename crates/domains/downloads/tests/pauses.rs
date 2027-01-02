@@ -13,8 +13,8 @@ use gatuno_core::ChapterId;
 use gatuno_device::NetworkKind;
 use gatuno_downloads::{
     Asked, Body, ByteCount, Coding, Drained, FetchFailure, Head, Incoming, Limits, Link, Manifests,
-    Network, PortFuture, Portion, Queued, Request, Selection, Source, Span, State, Unplanned,
-    Validator, Waiting, Watch, Work,
+    Network, Planned, PortFuture, Portion, Queued, Request, Selection, Source, Span, State,
+    Unplanned, Validator, Waiting, Watch, Work,
 };
 use gatuno_preferences::{BookType, DownloadNetwork};
 use gatuno_testkit::HttpMock;
@@ -90,13 +90,13 @@ impl Manifests for OneImage {
         &'port self,
         _chapter: &'port ChapterId,
         _receive: Duration,
-    ) -> PortFuture<'port, Result<Vec<Source>, Unplanned>> {
+    ) -> PortFuture<'port, Result<Planned, Unplanned>> {
         let image = Source {
             name: name("pages/0001.webp"),
             url: "https://images.example/1.webp".to_owned(),
             size: None,
         };
-        Box::pin(std::future::ready(Ok(vec![image])))
+        Box::pin(std::future::ready(Ok(vec![image].into())))
     }
 }
 

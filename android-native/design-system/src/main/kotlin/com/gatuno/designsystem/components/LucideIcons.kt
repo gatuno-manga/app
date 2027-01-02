@@ -110,6 +110,19 @@ internal val ArrowLeftIcon: ImageVector =
         "M19 12H5",
     )
 
+/** Lucide `settings` (ISC), for the settings of the text reader. */
+internal val SettingsIcon: ImageVector =
+    lucide(
+        "Settings",
+        "M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73" +
+            "l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73" +
+            "l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44" +
+            "a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39" +
+            "a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73" +
+            "l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z",
+        "M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0z",
+    )
+
 /** The Lucide glyphs the shell draws, for a host that builds its tabs and its back action. */
 object ShellIcons {
     val Home: ImageVector get() = HouseIcon
@@ -253,6 +266,7 @@ object ListIcons {
     val Server: ImageVector get() = GlobeIcon
     val Hidden: ImageVector get() = LucideEyeOffIcon
     val Source: ImageVector get() = LinkIcon
+    val Settings: ImageVector get() = SettingsIcon
 }
 
 /** The Lucide glyphs a feature gives to a button of the design system. */
