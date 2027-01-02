@@ -12,7 +12,7 @@ use std::time::Duration;
 use gatuno_content::{Content, ManifestFailure};
 use gatuno_core::{ChapterId, ErrorCode};
 use gatuno_testkit::wiremock::ResponseTemplate;
-use gatuno_testkit::{HttpMock, block_on};
+use gatuno_testkit::{HttpMock, block_on, recorded_with};
 use serde_json::json;
 
 use common::{AKIRA, book_id, closed_port, get, serve, server, started, store, taken};
@@ -25,9 +25,13 @@ fn chapter() -> ChapterId {
 }
 
 fn body() -> serde_json::Value {
-    json!({"id": ONE, "bookId": AKIRA, "title": "One", "index": "1.00000",
+    recorded_with(
+        "chapter-text",
+        &json!({"id": ONE, "bookId": AKIRA, "title": "One", "index": "1.00000",
         "languageCode": "pt-BR", "contentType": "text", "content": "# Hi",
-        "contentFormat": "markdown", "scrapingStatus": "ready"})
+        "contentFormat": "markdown", "scrapingStatus": "ready"}),
+    )
+    .expect("recorded")
 }
 
 /// The content object over `api` with the book cached, so that a chapter is stored with it.
@@ -107,6 +111,12 @@ fn another_status_is_not_busy() {
         broken,
         Some(ManifestFailure::Failed(ErrorCode::ServerError))
     );
+}
+
+#[test]
+fn a_chapter_the_account_may_not_open_is_no_access() {
+    let hidden = block_on(failure_for(403)).expect("runtime");
+    assert_eq!(hidden, Some(ManifestFailure::Failed(ErrorCode::NoAccess)));
 }
 
 #[test]

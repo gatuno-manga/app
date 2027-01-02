@@ -146,7 +146,7 @@ pub enum Reading {
         /// The page it was left at.
         page: u32,
     },
-    /// Read: far enough, or marked.
+    /// Read: far enough, or marked, here or on the server.
     Read {
         /// The page it was left at.
         page: u32,
@@ -173,9 +173,9 @@ pub struct ChapterRow {
     pub kind: ChapterKind,
     /// Whether it can be opened.
     pub openable: Openable,
-    /// Read state, from `progress`.
+    /// Read state, from `progress` and the read mark of the server.
     pub reading: Reading,
-    /// The page to open it at: the saved one, else 0.
+    /// The page to open it at: the saved one, or 0 for a finished chapter and for one with none.
     pub open_at: u32,
     /// The state of its download, from `downloads`; none when it has no record.
     pub download: Option<DownloadState>,
@@ -201,8 +201,8 @@ pub enum Primary {
     /// Every chapter was read: the last one was completed and has no next. Nothing to
     /// continue.
     Finished,
-    /// Continue at the last read chapter and its saved page, or at the next one when the last
-    /// was completed.
+    /// Continue at the last read chapter and its saved page, or at the next one, where that was
+    /// left, when the last is finished.
     Continue {
         /// The chapter.
         chapter: ChapterId,

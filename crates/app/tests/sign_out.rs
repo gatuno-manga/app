@@ -38,7 +38,10 @@ use gatuno_session::{
     SecretStore, Session, TestAuth, TestWiring, Token,
 };
 use gatuno_store::{Database, Migrations};
-use gatuno_testkit::{FakeBiometricPrompt, FakeSecretStore, api_allows, block_on, in_memory_store};
+use gatuno_testkit::{
+    FakeBiometricPrompt, FakeSecretStore, api_allows, block_on, in_memory_store, recorded,
+    recorded_with,
+};
 use http::{HeaderMap, HeaderValue, StatusCode};
 use tempfile::TempDir;
 use tokio::runtime::Handle;
@@ -112,8 +115,6 @@ fn wire(status: u16, body: &str) -> WireResponse {
     }
 }
 
-const TAGS: &str = r#"[{"id":"5f1c1c52-0000-4000-8000-0000000000a1","name":"Action"}]"#;
-const PROFILE: &str = r#"{"data":{"id":"123e4567-e89b-12d3-a456-426614174000","userName":"ana","name":"Ana Lima","email":"ana@example.com","roles":[{"id":"5f1c1c52-0000-4000-8000-000000000002","name":"user","maxWeightSensitiveContent":0}],"permissions":[],"maxWeightSensitiveContent":0,"profileImageUrl":null,"profileBannerUrl":null,"createdAt":"2024-05-06T07:08:09.000Z","updatedAt":"2025-06-07T08:09:10.000Z"},"meta":null,"links":null}"#;
 const NO_LIST: &str = "[]";
 
 /// How the scripted server behaves, changed by a scenario.
@@ -129,10 +130,14 @@ struct Net {
 const BOOK_A: &str = "123e4567-e89b-12d3-a456-426614174001";
 const BOOK_B: &str = "123e4567-e89b-12d3-a456-426614174002";
 
+/// The recorded answer `name` of the api; its profile is the one of ANA.
+fn recording(name: &str) -> String {
+    recorded(name).expect("recorded").to_string()
+}
+
 fn book_body(book: &str) -> String {
-    format!(
-        r#"{{"id":"{book}","title":"T","description":null,"cover":null,"coverMetadata":null,"type":"manga","publication":2000,"totalChapters":1,"createdAt":"2024-05-06T07:08:09.000Z","updatedAt":"2025-06-07T08:09:10.000Z","authors":[],"tags":[],"sensitiveContent":[]}}"#
-    )
+    let body = recorded_with("book", &serde_json::json!({"id": book}));
+    body.expect("recorded").to_string()
 }
 
 fn redirect_off_server() -> WireResponse {
@@ -142,9 +147,8 @@ fn redirect_off_server() -> WireResponse {
     reply
 }
 
-/// The refusals of the api v2.7.0: the one of `RefreshTokenGuard` and the one of `JwtAuthGuard`.
+/// Written by hand, as the recording makes no session end: a refusal of `RefreshTokenGuard`.
 const SESSION_OVER: &str = r#"{"statusCode":401,"error":"Unauthorized","message":"Access Denied. No valid session found.","code":"REFRESH_SESSION_NOT_FOUND"}"#;
-const ACCESS_EXPIRED: &str = r#"{"message":"Unauthorized","statusCode":401}"#;
 const LOGGED_OUT: &str = r#"{"message":"Logged out successfully"}"#;
 const RENEWED: &str =
     r#"{"accessToken":"renewed-access","refreshToken":"renewed-refresh","sessionId":"s"}"#;
@@ -154,7 +158,7 @@ fn logout_reply(net: &Net, request: &SentRequest) -> WireResponse {
     match net.logout.load(Ordering::SeqCst) {
         1 => wire(401, SESSION_OVER),
         2 => redirect_off_server(),
-        3 | 4 if !renewed => wire(401, ACCESS_EXPIRED),
+        3 | 4 if !renewed => wire(401, &recording("unauthorized")),
         _ => wire(200, LOGGED_OUT),
     }
 }
@@ -185,9 +189,9 @@ fn answer(net: &Net, request: &SentRequest) -> Reply {
         "/health/liveness" => Ok(wire(200, "")),
         "/auth/logout" => Ok(logout_reply(net, request)),
         "/auth/refresh" => Ok(refresh_reply(net)),
-        "/tags" => Ok(wire(200, TAGS)),
+        "/tags" => Ok(wire(200, &recording("tags"))),
         "/authors" => Ok(wire(200, NO_LIST)),
-        "/users/me" => Ok(wire(200, PROFILE)),
+        "/users/me" => Ok(wire(200, &recording("profile"))),
         path if path == format!("/books/{BOOK_A}") => Ok(wire(200, &book_body(BOOK_A))),
         path if path == format!("/books/{BOOK_B}") => Ok(wire(200, &book_body(BOOK_B))),
         _ => Ok(wire(404, "")),
@@ -766,6 +770,7 @@ fn late_save() -> Result<Save, Box<dyn Error>> {
             total_pages: Some(10),
         },
         page: 1,
+        furthest: 1,
     })
 }
 
@@ -862,7 +867,7 @@ fn the_cached_profile_and_the_cached_lists_are_removed() {
     assert_eq!(
         seen,
         [
-            "before (1, 1)".to_owned(),
+            "before (1, 2)".to_owned(),
             "after (0, 0, 0, 0)".to_owned(),
             format!("offline {:?}", Some(ContentError::Offline)),
         ]
@@ -885,7 +890,7 @@ async fn another_user() -> Result<Facts, Box<dyn Error>> {
 #[test]
 fn another_user_signing_in_removes_the_cached_lists_of_the_first() {
     let seen = run(another_user()).expect("scenario");
-    assert_eq!(seen, ["before 1", "loads 0"]);
+    assert_eq!(seen, ["before 2", "loads 0"]);
 }
 
 /// A refresh port that waits to be released, then answers once.

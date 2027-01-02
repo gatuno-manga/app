@@ -14,7 +14,7 @@ use gatuno_store::rusqlite::Connection;
 use gatuno_store::{Database, Migrations};
 use gatuno_testkit::wiremock::matchers::{method, path};
 use gatuno_testkit::wiremock::{Mock, MockBuilder, Request, Respond, ResponseTemplate};
-use gatuno_testkit::{FakeSecretStore, HttpMock, in_memory_store};
+use gatuno_testkit::{FakeSecretStore, HttpMock, in_memory_store, recorded_with};
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
 
@@ -63,36 +63,26 @@ pub fn ana() -> Profile {
 
 /// [`ana`] as the server sends it.
 ///
-/// It is the body of `UsersController.getCurrentUser` of the api, in the envelope of `DataEnvelopeInterceptor`, with the fields `toUserProfile` writes
-/// (`users/application/mappers/user-resources.mapper.ts`) and `roles` as the `Role` entities
-/// the api loads. Read from gatuno-manga/api at 1bddf0d48a1db8288c8bfcd128ac03ac799d8cee.
+/// It is a recorded profile with other values.
+///
+/// # Panics
+/// When the recorded answer has no such field.
 #[must_use]
 pub fn ana_json() -> Value {
-    json!({"data": {
-        "id": ANA,
-        "userName": "ana",
-        "name": "Ana Lima",
-        "email": "ana.lima@example.com",
-        "roles": [
-            {"id": "5f1c1c52-0000-4000-8000-000000000001", "name": "admin",
-             "maxWeightSensitiveContent": 4},
-            {"id": "5f1c1c52-0000-4000-8000-000000000002", "name": "user",
-             "maxWeightSensitiveContent": 0},
-        ],
-        "permissions": ["profile:view", "profile:manage"],
-        "maxWeightSensitiveContent": 4,
-        "profileImagePath": "ana.png",
-        "profileImageMetadata": {"width": 64, "height": 64},
-        "profileImageUrl": AVATAR_URL,
+    let role = |number: u32, name: &str, weight: u32| {
+        json!({"id": format!("5f1c1c52-0000-4000-8000-{number:012}"), "name": name,
+               "maxWeightSensitiveContent": weight})
+    };
+    let changes = json!({
+        "id": ANA, "userName": "ana", "name": "Ana Lima", "email": "ana.lima@example.com",
+        "roles": [role(1, "admin", 4), role(2, "user", 0)],
+        "maxWeightSensitiveContent": 4, "profileImagePath": "ana.png",
+        "profileImageMetadata": {"width": 64, "height": 64}, "profileImageUrl": AVATAR_URL,
         "profileBannerPath": "ana-banner.webp",
-        "profileBannerMetadata": null,
         "profileBannerUrl": "https://cdn.example/ana-banner.webp",
-        "preferredLanguage": "pt-BR",
-        "contentLanguages": ["pt-BR", "en"],
-        "preferences": {},
-        "createdAt": "2024-05-06T07:08:09.000Z",
-        "updatedAt": "2025-06-07T08:09:10.000Z",
-    }, "meta": null, "links": null})
+        "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
+    });
+    recorded_with("profile", &changes).expect("recorded")
 }
 
 /// [`ana`] with another avatar.

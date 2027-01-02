@@ -8,7 +8,7 @@ use gatuno_core::{BookId, ChapterId, Generation, RequestScope, UserId};
 use gatuno_progress::{
     ChapterRef, Progress, Save, Scope, ScopeSource, StoredProgress, Target, UserKey,
 };
-use gatuno_store::Migrations;
+use gatuno_store::{Database, Migrations};
 use gatuno_testkit::in_memory_store;
 
 /// A first user.
@@ -67,6 +67,7 @@ pub fn scope_at(generation: u64, user: &UserKey) -> Scope {
 #[derive(Debug)]
 pub struct Fixture {
     progress: Progress,
+    database: Arc<Database>,
     switch: Arc<Switch>,
 }
 
@@ -80,6 +81,17 @@ impl Fixture {
         let scope = scope_at(0, user);
         *self.switch.0.lock().expect("lock") = scope.clone();
         scope
+    }
+
+    /// The server takes every mark that waits, as the sync writes it (#487).
+    ///
+    /// # Panics
+    /// When the store fails.
+    pub fn sent(&self) {
+        let connection = self.database.connection();
+        let sent = connection.execute("UPDATE progress_read_marks SET sync_state = 'synced'", []);
+        drop(connection);
+        sent.expect("sent");
     }
 
     /// Makes `scope` the session's.
@@ -105,12 +117,16 @@ impl Deref for Fixture {
 /// Never: the store opens in memory.
 #[must_use]
 pub fn progress() -> Fixture {
-    let database = in_memory_store(&[Progress::set()]).expect("store");
+    let database = Arc::new(in_memory_store(&[Progress::set()]).expect("store"));
     let switch = Arc::new(Switch(Mutex::new(scope_at(0, &UserKey::Guest))));
     let scopes: Arc<dyn ScopeSource> = switch.clone();
-    let store = Arc::new(StoredProgress::new(Arc::new(database), Arc::clone(&scopes)));
+    let store = Arc::new(StoredProgress::new(
+        Arc::clone(&database),
+        Arc::clone(&scopes),
+    ));
     Fixture {
         progress: Progress::new(store, scopes),
+        database,
         switch,
     }
 }
@@ -154,6 +170,7 @@ pub fn save(spec: Spec) -> Save {
             total_pages: spec.total_pages,
         },
         page: spec.page,
+        furthest: spec.page,
     }
 }
 

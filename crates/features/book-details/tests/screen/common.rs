@@ -26,14 +26,14 @@ use gatuno_downloads::{
 use gatuno_http::{Config, Http, Reachability};
 use gatuno_images::{Directories, Images};
 use gatuno_preferences::{SensitiveContent, Settings};
-use gatuno_progress::{Progress, Save, Target};
+use gatuno_progress::{ChapterRef, Progress, Save, Target};
 use gatuno_session::{Session, TestAuth};
 use gatuno_store::Migrations;
 use gatuno_testkit::wiremock::matchers::{method, path, query_param};
 use gatuno_testkit::wiremock::{Mock, MockBuilder, ResponseTemplate};
 use gatuno_testkit::{
     FakeBiometricPrompt, FakeSecretStore, HttpMock, RefusedPort, SilentPort, block_on,
-    in_memory_store,
+    in_memory_store, recorded_first, recorded_with,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -123,13 +123,16 @@ pub async fn rig_with(setup: Setup) -> Rig {
 
 /// As [`rig`], with `ADA` signed in.
 pub async fn rig_signed_in() -> Rig {
-    let user_id = UserId::new(ADA).expect("id");
-    let auth = TestAuth::SignedIn {
-        user_id,
+    rig_as(signed_in(), Setup::Plain).await
+}
+
+/// The session of `ADA`.
+fn signed_in() -> TestAuth {
+    TestAuth::SignedIn {
+        user_id: UserId::new(ADA).expect("id"),
         roles: Vec::new(),
         expires_at: u64::MAX,
-    };
-    rig_as(auth, Setup::Plain).await
+    }
 }
 
 /// A guest, over a server whose book has `count` chapters in one page.
@@ -169,6 +172,16 @@ impl Rig {
     /// server does not answer.
     #[must_use]
     pub fn offline(self) -> Self {
+        self.offline_as(TestAuth::SignedOut)
+    }
+
+    /// As [`Rig::offline`], with `ADA` signed in.
+    #[must_use]
+    pub fn offline_signed_in(self) -> Self {
+        self.offline_as(signed_in())
+    }
+
+    fn offline_as(self, auth: TestAuth) -> Self {
         let port = RefusedPort::bind().expect("port");
         let Self {
             api,
@@ -177,7 +190,7 @@ impl Rig {
             downloaded,
             ..
         } = self;
-        let kept = (database, root, downloaded, TestAuth::SignedOut);
+        let kept = (database, root, downloaded, auth);
         let mut rig = assemble(api, &port.uri(), kept);
         rig.http.set_reachability(Reachability::Unreachable);
         rig.refused = Some(port);
@@ -234,14 +247,57 @@ impl Rig {
     }
 }
 
+impl Rig {
+    /// From now on the server lists chapters 1, 2 and so on in one page, after `delay`, with what
+    /// `read` says of each: a boolean for a user; none of them has one for a guest.
+    pub async fn lists_read(&self, read: &[Option<bool>], delay: Duration) {
+        let items: Vec<Value> = (1..).zip(read).map(item_read).collect();
+        let page = answer(&page_body(&items, None)).set_delay(delay);
+        let route = format!("/books/{AKIRA}/chapters");
+        self.api.reset().await.expect("reset");
+        serve(&self.api, "/health/liveness", ResponseTemplate::new(200)).await;
+        serve_book(&self.api).await;
+        serve(&self.api, &route, page).await;
+    }
+
+    /// Marks chapter `number` read, as the reader does.
+    pub fn mark(&self, number: u32) {
+        let (book, chapter) = (akira(), chapter(number));
+        let marked = self
+            .progress
+            .begin()
+            .mark_read(&ChapterRef { book, chapter });
+        marked.expect("marked");
+    }
+
+    /// The server takes every mark that waits, as the sync writes it (#487).
+    pub fn marks_are_sent(&self) {
+        let connection = self.database.connection();
+        let sent = connection.execute("UPDATE progress_read_marks SET sync_state = 'synced'", []);
+        drop(connection);
+        sent.expect("sent");
+    }
+}
+
+/// A chapter of the list as a user gets it with `read`, and as a guest gets it without.
+fn item_read((number, read): (u32, &Option<bool>)) -> Value {
+    let plain = item(number, "ready");
+    let Some(read) = read else {
+        return plain;
+    };
+    let mut changes = plain;
+    changes["read"] = json!(read);
+    recorded_first("chapters-read", &changes).expect("recorded")
+}
+
 /// Serves the manifest of chapter `number` as a text chapter whose next chapter is `next`.
 pub async fn serve_manifest(api: &HttpMock, number: u32, next: Option<u32>) {
     let target = chapter(number);
     let following = next.map(|each| chapter(each).as_str().to_owned());
-    let body = json!({"id": target.as_str(), "bookId": AKIRA,
+    let body = recorded_with("chapter-text", &json!({"id": target.as_str(), "bookId": AKIRA,
         "title": format!("Chapter {number}"), "index": format!("{number}.00000"), "languageCode": "pt-BR",
         "contentType": "text", "content": "# Hi", "contentFormat": "markdown",
-        "scrapingStatus": "ready", "next": following});
+        "scrapingStatus": "ready", "next": following})).expect("recorded");
     serve(api, &format!("/chapters/{target}"), answer(&body)).await;
 }
 
@@ -340,16 +396,20 @@ fn settings() -> Arc<Settings> {
 }
 
 fn book_json() -> Value {
-    json!({
-        "id": AKIRA, "title": "Akira", "description": "About Akira",
-        "cover": "https://cdn.example/akira.webp",
-        "coverMetadata": {"width": 300, "height": 450, "sizeBytes": 1234},
-        "type": "manga", "publication": 1988, "totalChapters": 3,
-        "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
-        "authors": [{"id": "a1", "name": "Otomo", "biography": null}],
-        "tags": [{"id": "t1", "name": "Action", "description": null}],
-        "sensitiveContent": [],
-    })
+    recorded_with(
+        "book",
+        &json!({
+            "id": AKIRA, "title": "Akira", "description": "About Akira",
+            "cover": "https://cdn.example/akira.webp",
+            "coverMetadata": {"width": 300, "height": 450, "sizeBytes": 1234},
+            "type": "manga", "publication": 1988, "totalChapters": 3,
+            "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
+            "authors": [{"id": "a1", "name": "Otomo", "biography": null}],
+            "tags": [{"id": "t1", "name": "Action", "description": null}],
+            "sensitiveContent": [],
+        }),
+    )
+    .expect("recorded")
 }
 
 async fn mount(api: &HttpMock, mock: Mock) {
@@ -417,14 +477,22 @@ async fn serve_book(api: &HttpMock) {
 
 /// A chapter of the list, as `BookChapterCursorItemDto` has it.
 pub fn item(number: u32, status: &str) -> Value {
-    json!({"id": chapter(number).as_str(), "title": format!("Chapter {number}"),
+    recorded_first(
+        "chapters",
+        &json!({"id": chapter(number).as_str(), "title": format!("Chapter {number}"),
            "index": number, "languageCode": "pt-BR", "contentType": "image",
-           "scrapingStatus": status})
+           "scrapingStatus": status}),
+    )
+    .expect("recorded")
 }
 
 fn page_body(data: &[Value], next: Option<&str>) -> Value {
-    json!({"data": data, "nextCursor": next, "hasNextPage": next.is_some(),
-           "availableLanguages": ["pt-BR"]})
+    recorded_with(
+        "chapters",
+        &json!({"data": data, "nextCursor": next, "hasNextPage": next.is_some(),
+           "availableLanguages": ["pt-BR"]}),
+    )
+    .expect("recorded")
 }
 
 /// Serves the list of the book by cursor, ascending and descending.
@@ -538,7 +606,13 @@ pub fn save(rig: &Rig, number: u32, (page, total): (u32, u32)) {
         total_pages: Some(total),
     };
     let operation = rig.progress.begin();
-    operation.save(&Save { target, page }).expect("saved");
+    operation
+        .save(&Save {
+            target,
+            page,
+            furthest: page,
+        })
+        .expect("saved");
 }
 
 /// The tasks that live as long as the client: its reachability probe. The answers of the

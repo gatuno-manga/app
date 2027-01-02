@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use gatuno_core::{ChapterId, ErrorCode};
 use gatuno_reader::adapters::FormatParser;
-use gatuno_reader::application::{ParseText, Screen};
+use gatuno_reader::application::{Finished, ParseText, Screen};
 use gatuno_reader::domain::{self as model, ImageSource, LinkTarget};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -59,8 +59,8 @@ impl Feature for Reader {
 #[uniffi::export]
 impl Reader {
     /// The screen of a reader destination: the chapter and the page it was opened at (`None`
-    /// is the page kept in progress for the chapter, else 0). A guest can open it. It loads on its own and returns at once with the
-    /// loading state; the caller closes it when the screen leaves the back stack.
+    /// is the page kept in progress for the chapter, else 0, and 0 for a finished chapter). A
+    /// guest can open it. It loads on its own and returns at once with the loading state; the caller closes it when the screen leaves the back stack.
     ///
     /// # Errors
     ///
@@ -576,7 +576,7 @@ impl ReaderScreen {
         self.gate.run(command).await
     }
 
-    /// Ends the session and loads `chapter_id` in this object with fresh state, at page 0.
+    /// Ends the session and loads `chapter_id` in this object with fresh state, where it was left.
     ///
     /// # Errors
     ///
@@ -603,8 +603,9 @@ impl ReaderScreen {
     }
 
     /// The "page visible" command: `page` is on screen. It is reported to progress (a guest's
-    /// stays on the device) and returns at once; nothing waits for the store. A page past the
-    /// end of an image chapter is ignored.
+    /// stays on the device) and returns at once; nothing waits for the store. Going back is
+    /// saved like going forward. The page the chapter opened at, and a page on the way to it, is
+    /// not saved; a page past the end of an image chapter is ignored.
     ///
     /// # Errors
     ///
@@ -613,6 +614,21 @@ impl ReaderScreen {
         self.gate.enter()?;
         self.screen.page_visible(page);
         Ok(())
+    }
+
+    /// The "chapter finished" command, for "Next chapter": stores the last page, completed and
+    /// the read mark of the open chapter, and answers when they are stored. Call it before the
+    /// command that leaves the chapter. It does nothing while no chapter is open, for a document
+    /// chapter, and when the user changed and the new one has read this chapter already. Not
+    /// [`ReaderScreen::finish`], which closes the object.
+    ///
+    /// # Errors
+    ///
+    /// [`ErrorCode::Transient`] when the store failed: calling it again tries again. The code of
+    /// the gate, when the core refuses every command.
+    pub async fn mark_finished(&self) -> Result<(), ErrorCode> {
+        let command = marked_finished(Arc::clone(&self.screen));
+        self.gate.run(command).await
     }
 
     /// The page the reader is on: the page it opened at (the one kept in progress when the
@@ -674,6 +690,13 @@ async fn reported_undecodable(screen: Arc<Screen>, position: u32) -> Result<(), 
 async fn reported_missing(screen: Arc<Screen>, position: u32) -> Result<(), ErrorCode> {
     screen.report_page_missing(position).await;
     Ok(())
+}
+
+async fn marked_finished(screen: Arc<Screen>) -> Result<(), ErrorCode> {
+    match screen.mark_finished().await {
+        Finished::Stored | Finished::Nothing => Ok(()),
+        Finished::Failed => Err(ErrorCode::Transient),
+    }
 }
 
 /// How a chapter is delivered, which picks the reader the screen shows.

@@ -135,21 +135,21 @@ class ReaderViewModelTest {
     @Test
     fun `the reader theme is the preference value and follows it`() {
         val viewModel = viewModel()
-        assertEquals(ReaderTheme.STANDARD, viewModel.theme.value)
+        assertEquals(ReaderTheme.STANDARD, viewModel.values.value?.theme)
 
         preferences.script.state = readerValues(ReaderTheme.SEPIA)
 
-        assertEquals(ReaderTheme.SEPIA, viewModel.theme.value)
+        assertEquals(ReaderTheme.SEPIA, viewModel.values.value?.theme)
         assertEquals(1, reader.screens.size)
     }
 
     @Test
-    fun `a refused theme stream leaves the theme unknown`() {
+    fun `a refused theme stream leaves the values unknown`() {
         core.preferences =
             object : FakeReaderPreferences() {
                 override fun subscribeReaderValues(listener: ReaderValuesListener) = throw ErrorCode.ChangingServer()
             }
 
-        assertNull(viewModel().theme.value)
+        assertNull(viewModel().values.value)
     }
 }

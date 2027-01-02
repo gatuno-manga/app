@@ -19,6 +19,14 @@ pub trait ProgressStore: Send + Sync + fmt::Debug {
     /// [`WriteError::Store`] when the store failed.
     fn save(&self, scope: &Scope, save: &Save) -> Result<ChapterProgress, WriteError>;
 
+    /// Stores `save` as [`ProgressStore::save`] does when the scope's user has no row for the
+    /// chapter, and nothing when there is one: the check and the write are one transaction.
+    /// `None` when a row was there.
+    ///
+    /// # Errors
+    /// As [`ProgressStore::save`].
+    fn open(&self, scope: &Scope, save: &Save) -> Result<Option<ChapterProgress>, WriteError>;
+
     /// The progress of one chapter.
     ///
     /// # Errors
@@ -68,6 +76,14 @@ pub trait ProgressStore: Send + Sync + fmt::Debug {
     /// # Errors
     /// [`ProgressError`] when the store failed.
     fn read_marks(&self, user: &UserKey, book: &BookId) -> Result<Vec<ReadMark>, ProgressError>;
+
+    /// Removes those of `marks` that the store holds as they are given and that the server has: a
+    /// mark made again meanwhile stays. How many were removed. The check of the scope and the
+    /// writes are one transaction.
+    ///
+    /// # Errors
+    /// As [`ProgressStore::mark_read`].
+    fn drop_sent_marks(&self, scope: &Scope, marks: &[ReadMark]) -> Result<usize, WriteError>;
 
     /// The progress rows waiting to be sent. A guest's rows are never queued: the list is empty.
     ///

@@ -76,6 +76,21 @@ fn save_row(
     Ok(row)
 }
 
+fn open_row(
+    connection: &Connection,
+    user: &UserKey,
+    save: &Save,
+) -> rusqlite::Result<Option<ChapterProgress>> {
+    let transaction = connection.unchecked_transaction()?;
+    if rows::find(&transaction, user, &save.target.chapter)?.is_some() {
+        return Ok(None);
+    }
+    let row = ChapterProgress::after(None, save);
+    rows::put(&transaction, user, &row)?;
+    transaction.commit()?;
+    Ok(Some(row))
+}
+
 fn mark_row(
     connection: &Connection,
     user: &UserKey,
@@ -89,9 +104,27 @@ fn mark_row(
     Ok(mark)
 }
 
+fn drop_sent(
+    connection: &Connection,
+    user: &UserKey,
+    marks: &[ReadMark],
+) -> rusqlite::Result<usize> {
+    let transaction = connection.unchecked_transaction()?;
+    let deleted = marks
+        .iter()
+        .map(|mark| rows::delete_sent_mark(&transaction, user, mark))
+        .sum::<rusqlite::Result<usize>>()?;
+    transaction.commit()?;
+    Ok(deleted)
+}
+
 impl ProgressStore for StoredProgress {
     fn save(&self, scope: &Scope, save: &Save) -> Result<ChapterProgress, WriteError> {
         self.write(scope, |connection, user| save_row(connection, user, save))
+    }
+
+    fn open(&self, scope: &Scope, save: &Save) -> Result<Option<ChapterProgress>, WriteError> {
+        self.write(scope, |connection, user| open_row(connection, user, save))
     }
 
     fn progress(
@@ -116,6 +149,10 @@ impl ProgressStore for StoredProgress {
 
     fn mark_read(&self, scope: &Scope, mark: &ChapterRef) -> Result<ReadMark, WriteError> {
         self.write(scope, |conn, user| mark_row(conn, user, mark))
+    }
+
+    fn drop_sent_marks(&self, scope: &Scope, marks: &[ReadMark]) -> Result<usize, WriteError> {
+        self.write(scope, |conn, user| drop_sent(conn, user, marks))
     }
 
     fn read_mark(

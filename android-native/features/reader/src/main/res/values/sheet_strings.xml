@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The sheets of the reading settings (#484). Their controls have their strings in the design system. -->
+    <string name="reader_settings_save_error">Could not save. The previous value is back.</string>
+</resources>

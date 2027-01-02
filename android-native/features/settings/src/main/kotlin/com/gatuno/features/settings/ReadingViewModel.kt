@@ -3,6 +3,8 @@ package com.gatuno.features.settings
 import com.gatuno.core.ffi.Core
 import com.gatuno.core.ffi.SettingsHubState
 import com.gatuno.designsystem.components.molecules.reading.ReadingChange
+import com.gatuno.designsystem.reading.setting
+import com.gatuno.designsystem.setting.SettingWrites
 import com.gatuno.featureapi.route.ReadingRoute
 import com.gatuno.featureapi.screen.ScreenInputs
 import com.gatuno.featureapi.screen.ScreenViewModel

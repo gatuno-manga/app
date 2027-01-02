@@ -499,6 +499,8 @@ pub enum BookDetailsDownloadFailure {
     StorageFull,
     /// The chapter is not on the server.
     NotFound,
+    /// The account may not open the chapter.
+    NoAccess,
     /// The server did not answer in time.
     TimedOut,
     /// The server failed.
@@ -513,6 +515,7 @@ impl From<Failure> for BookDetailsDownloadFailure {
             Failure::SignInAgain => Self::SignInAgain,
             Failure::StorageFull => Self::StorageFull,
             Failure::NotFound => Self::NotFound,
+            Failure::NoAccess => Self::NoAccess,
             Failure::TimedOut => Self::TimedOut,
             Failure::Server => Self::Server,
             Failure::Unknown => Self::Unknown,
@@ -907,7 +910,7 @@ pub struct BookDetailsChapter {
     pub openable: BookDetailsOpenable,
     /// The read state.
     pub reading: BookDetailsReading,
-    /// The page to open it at: the saved one, else 0.
+    /// The page to open it at: the saved one, or 0 for a finished chapter and for one with none.
     pub open_at: u32,
     /// The state of its download.
     pub download: BookDetailsDownload,
@@ -947,8 +950,8 @@ pub enum BookDetailsPrimary {
     },
     /// Every chapter was read; there is nothing to continue.
     Finished,
-    /// Continue at the last read chapter and its page, or at the next one when the last was
-    /// completed.
+    /// Continue at the last read chapter and its page, or at the next one, where that was left,
+    /// when the last is finished.
     Continue {
         /// The chapter.
         chapter_id: ChapterId,

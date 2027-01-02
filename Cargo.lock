@@ -1164,11 +1164,18 @@ dependencies = [
 name = "gatuno-app-lock"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "gatuno-core",
  "gatuno-device",
  "gatuno-preferences",
+ "gatuno-session",
  "gatuno-testkit",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
  "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -1371,9 +1378,11 @@ dependencies = [
  "gatuno-session",
  "gatuno-settings",
  "gatuno-store",
+ "gatuno-testkit",
  "http 1.6.0",
  "jni",
  "rustls-platform-verifier",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -1496,6 +1505,7 @@ dependencies = [
  "gatuno-session",
  "gatuno-store",
  "gatuno-testkit",
+ "proptest",
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
@@ -1620,6 +1630,7 @@ dependencies = [
  "rcgen",
  "reqwest",
  "rumqttd",
+ "serde_json",
  "socket2 0.6.5",
  "tempfile",
  "thiserror 2.0.21",

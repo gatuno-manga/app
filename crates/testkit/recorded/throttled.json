@@ -1,0 +1,15 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "POST /auth/signup",
+  "as": "guest",
+  "status": 429,
+  "headers": {
+    "content-type": "application/json; charset=utf-8",
+    "retry-after-short": "60"
+  },
+  "body": {
+    "statusCode": 429,
+    "message": "ThrottlerException: Too Many Requests"
+  }
+}

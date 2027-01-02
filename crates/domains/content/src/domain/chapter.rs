@@ -1,6 +1,8 @@
 //! A chapter, a page of a book's chapter list, and the manifest of what a chapter holds.
 //!
-//! `read`, `completed` and the last page belong to the `progress` crate, not here.
+//! `completed` and the last page belong to the `progress` crate, not here. What the server says of
+//! the read mark is here ([`ServerRead`]), because it comes with the chapter list; the marks made on
+//! this device are in `progress`, and the book page joins the two.
 
 use gatuno_core::{BookId, ChapterId};
 
@@ -72,6 +74,42 @@ impl ScrapingStatus {
         [Self::Processing, Self::Ready, Self::Failed]
             .into_iter()
             .find(|each| each.name().eq_ignore_ascii_case(name))
+    }
+}
+
+/// Whether the user marked a chapter read, as the chapter list of the server said last
+/// (`BOOK-C25`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum ServerRead {
+    /// No list said it to this user: a guest, a chapter seen only by itself, or a list that left
+    /// it out. It does not say that the chapter is unread.
+    #[default]
+    Unknown,
+    /// Not marked.
+    Unread,
+    /// Marked, on this device or on another.
+    Read,
+}
+
+impl ServerRead {
+    /// The state of the optional value of the API, and of the stored column.
+    #[must_use]
+    pub const fn of(read: Option<bool>) -> Self {
+        match read {
+            None => Self::Unknown,
+            Some(false) => Self::Unread,
+            Some(true) => Self::Read,
+        }
+    }
+
+    /// The value to store; `None` when it is not known.
+    #[must_use]
+    pub const fn known(self) -> Option<bool> {
+        match self {
+            Self::Unknown => None,
+            Self::Unread => Some(false),
+            Self::Read => Some(true),
+        }
     }
 }
 
@@ -174,6 +212,8 @@ pub struct Chapter {
     /// The neighbours; `None` until a response of the chapter itself gave them, because a list
     /// item has none and an unknown neighbour is not the end of the book.
     pub neighbours: Option<Neighbours>,
+    /// Whether the server has it marked read for this user, as its list said last.
+    pub server_read: ServerRead,
 }
 
 impl Chapter {

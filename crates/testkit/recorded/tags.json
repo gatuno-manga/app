@@ -1,0 +1,31 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "GET /tags",
+  "as": "guest",
+  "status": 200,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": [
+    {
+      "id": "0199bbbb-0000-7000-8000-000000000001",
+      "name": "Action",
+      "altNames": [
+        {
+          "name": "Ação",
+          "languageCode": "pt-BR"
+        }
+      ],
+      "aliases": null,
+      "description": "Fights"
+    },
+    {
+      "id": "0199bbbb-0000-7000-8000-000000000002",
+      "name": "Drama",
+      "altNames": null,
+      "aliases": null,
+      "description": null
+    }
+  ]
+}

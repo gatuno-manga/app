@@ -17,7 +17,7 @@ use gatuno_content::adapters::MIGRATIONS;
 use gatuno_content::{ChapterContent, Content, Manifest, SCAN_GROUP_NAME_LIMIT, ScanGroup};
 use gatuno_core::{Ask, ChapterId};
 use gatuno_store::{Database, MigrationSet, Migrations, Tier};
-use gatuno_testkit::{HttpMock, block_on};
+use gatuno_testkit::{HttpMock, block_on, recorded_with};
 use serde_json::{Value, json};
 
 use common::{AKIRA, book_id, closed_port, get, serve, server, started, store, taken};
@@ -28,13 +28,13 @@ fn chapter_id() -> ChapterId {
     ChapterId::new(CHAPTER).expect("id")
 }
 
-/// A text chapter with the given `scanGroups`; without the field for `None`.
+/// The recorded text chapter with the given `scanGroups`; without the field for `None`, as an api
+/// before v2.7.0 sends it.
 fn body(groups: Option<&Value>) -> Value {
-    let mut body = json!({"id": CHAPTER, "bookId": AKIRA, "title": "One", "index": "1.00000",
-        "languageCode": "pt-BR", "contentType": "text", "content": "Hello",
-        "contentFormat": "plain", "scrapingStatus": "ready"});
-    if let Some(groups) = groups {
-        body["scanGroups"] = groups.clone();
+    let changes = json!({"id": CHAPTER, "bookId": AKIRA, "scanGroups": groups});
+    let mut body = recorded_with("chapter-text", &changes).expect("recorded");
+    if groups.is_none() {
+        body.as_object_mut().expect("object").remove("scanGroups");
     }
     body
 }

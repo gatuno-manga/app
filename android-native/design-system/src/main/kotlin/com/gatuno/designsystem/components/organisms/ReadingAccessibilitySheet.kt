@@ -1,27 +1,16 @@
 package com.gatuno.designsystem.components.organisms
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import com.gatuno.designsystem.R
 import com.gatuno.designsystem.components.ItalicIcon
 import com.gatuno.designsystem.components.LayersIcon
 import com.gatuno.designsystem.components.molecules.AppSwitchRow
 import com.gatuno.designsystem.components.molecules.ListItemText
-import com.gatuno.designsystem.components.molecules.Notices
 import com.gatuno.designsystem.components.molecules.SettingTile
 import com.gatuno.designsystem.components.molecules.reading.DyslexiaPresetCard
 import com.gatuno.designsystem.components.molecules.reading.ReadingAlignmentRow
@@ -45,23 +34,11 @@ fun ReadingAccessibilitySheet(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val title = stringResource(R.string.reading_accessibility_title)
-    AppBottomSheet(title, onClose, modifier) {
-        Box {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = GatunoSpacing.xl)
-                    .padding(top = GatunoSpacing.sm, bottom = GatunoSpacing.xl),
-                verticalArrangement = Arrangement.spacedBy(GatunoSpacing.lg),
-            ) {
-                Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge)
-                DyslexiaPresetCard(values, { onChange(ReadingChange.DyslexiaPreset(it)) })
-                ReadingThemePicker(values.theme, { onChange(ReadingChange.Theme(it)) })
-                Rows(values, onChange)
-            }
-            Notices(notices, Modifier.align(Alignment.BottomCenter))
+    ReadingSheet(stringResource(R.string.reading_accessibility_title), notices, onClose, modifier) {
+        Column(verticalArrangement = Arrangement.spacedBy(GatunoSpacing.lg)) {
+            DyslexiaPresetCard(values, { onChange(ReadingChange.DyslexiaPreset(it)) })
+            ReadingThemePicker(values.theme, { onChange(ReadingChange.Theme(it)) })
+            Rows(values, onChange)
         }
     }
 }

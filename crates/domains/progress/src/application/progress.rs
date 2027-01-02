@@ -104,16 +104,25 @@ impl Progress {
         self.operations.cancel(scope);
     }
 
-    /// Saves progress on open and on every page change, for a guest and a signed-in user alike:
-    /// the highest page wins, completed never goes back to reading, a text chapter is completed
-    /// on open and the last page of an image chapter completes it. The row is unsynced and its
-    /// revision rises.
+    /// Saves the page the reader moved to, for a guest and a signed-in user alike: the newest
+    /// save wins, also with a lower page, completed never goes back to reading, and the last
+    /// page completes the chapter. The row is unsynced and its revision rises.
     ///
     /// # Errors
     /// [`WriteError::Stale`] when `scope` is older than the session's, with nothing stored;
     /// [`WriteError::Store`] when the store failed.
     pub fn save(&self, scope: &Scope, save: &Save) -> Result<ChapterProgress, WriteError> {
         self.stored(self.store.save(scope, save))
+    }
+
+    /// Saves the page a chapter was opened at, only when the user has no row for it: opening a
+    /// chapter never replaces what is kept. `None` when a row was there and nothing was stored.
+    ///
+    /// # Errors
+    /// As [`Progress::save`].
+    pub fn open(&self, scope: &Scope, save: &Save) -> Result<Option<ChapterProgress>, WriteError> {
+        let first = self.store.open(scope, save)?;
+        Ok(first.inspect(|_| self.touched()))
     }
 
     /// The progress of one chapter.
@@ -169,6 +178,20 @@ impl Progress {
     /// [`WriteError::Store`] when the store failed.
     pub fn mark_read(&self, scope: &Scope, chapter: &ChapterRef) -> Result<ReadMark, WriteError> {
         self.stored(self.store.mark_read(scope, chapter))
+    }
+
+    /// Removes the marks a later list of the server took back (`BOOK-C25`): `marks` are ones the
+    /// server had when the list was asked for, as they were read then. One that waits to be sent,
+    /// or that was made again meanwhile, stays.
+    ///
+    /// # Errors
+    /// As [`Progress::mark_read`].
+    pub fn drop_sent_marks(&self, scope: &Scope, marks: &[ReadMark]) -> Result<(), WriteError> {
+        match self.store.drop_sent_marks(scope, marks)? {
+            0 => (),
+            _ => self.touched(),
+        }
+        Ok(())
     }
 
     /// The read mark of one chapter.
@@ -251,6 +274,16 @@ impl Operation {
     pub fn save(&self, save: &Save) -> Result<ChapterProgress, WriteError> {
         self.live()?;
         self.progress.save(&self.scope, save)
+    }
+
+    /// As [`Progress::open`] under the scope of the operation.
+    ///
+    /// # Errors
+    /// [`WriteError::Cancelled`] after a cancel, with nothing stored; otherwise as
+    /// [`Progress::open`].
+    pub fn open(&self, save: &Save) -> Result<Option<ChapterProgress>, WriteError> {
+        self.live()?;
+        self.progress.open(&self.scope, save)
     }
 
     /// As [`Progress::mark_read`] under the scope of the operation.

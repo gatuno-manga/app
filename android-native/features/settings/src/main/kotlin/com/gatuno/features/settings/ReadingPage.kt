@@ -14,6 +14,8 @@ import com.gatuno.designsystem.components.organisms.ReadingControls
 import com.gatuno.designsystem.components.templates.SubPage
 import com.gatuno.designsystem.components.templates.SubPageBar
 import com.gatuno.designsystem.components.templates.SubPageColumn
+import com.gatuno.designsystem.reading.shown
+import com.gatuno.designsystem.setting.FailedWrite
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.ReadingRoute
 import com.gatuno.featureapi.screen.screenViewModel

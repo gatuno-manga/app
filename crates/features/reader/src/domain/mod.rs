@@ -26,7 +26,9 @@ pub use crate::domain::ports::{
     DownloadedChapters, ImageAddresses, MAX_DOCUMENT_BYTES, Pace, PageFailure, PageFiles,
     PageRequest, PortFuture, ServerReach, TextParsing, Watcher, Watching,
 };
-pub use crate::domain::progress::{ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure};
+pub use crate::domain::progress::{
+    Opened, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure,
+};
 pub use crate::domain::session::{
-    ContentType, Loaded, NotReady, PageError, PageInfo, ScanGroup, Source, State,
+    ContentType, Loaded, NotReady, PageError, PageInfo, ScanGroup, Source, StartAt, State,
 };

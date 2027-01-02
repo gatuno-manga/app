@@ -2,8 +2,11 @@
 //! `test-support` feature. A scripted transport opens no socket and skips TLS and the verifier;
 //! the origin rule, the generation rule and the error mapping still run around it.
 
+use http::Method;
+
 use crate::client::{Config, Http};
 use crate::reachability::{Monitor, Reachability};
+use crate::request::RequestBuilder;
 use crate::transport::{ReplyFuture, SentRequest};
 use crate::transport::{Scripted, Transport};
 
@@ -35,6 +38,12 @@ impl Http {
             Transport::Scripted(Scripted::new(script)),
             Monitor::at(start),
         )
+    }
+
+    /// A `HEAD`, which no crate sends yet: the rules that go by the method cover it.
+    #[must_use]
+    pub fn head(&self, target: &str) -> RequestBuilder<'_> {
+        RequestBuilder::new(self, Method::HEAD, target)
     }
 
     /// Sets the value, as if the server had just been found so.

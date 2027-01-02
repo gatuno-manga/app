@@ -5,7 +5,8 @@
 //!   (`book-chapters-cursor-page.dto.ts`): `{"data": [item], "nextCursor", "hasNextPage",
 //!   "availableLanguages"}`; `DataEnvelopeInterceptor` leaves a body with `data` and
 //!   `hasNextPage` as it is. An item is `{id, title, index, languageCode, contentType,
-//!   scrapingStatus, read?}`; `read` belongs to `progress` and is not read here.
+//!   scrapingStatus, read?}`; `read` is there for a signed-in user only (`BookQueryService.getChapters`,
+//!   v2.7.0), so an access token the api does not take leaves it out too.
 //! - `GET /chapters/:id` answers the `Chapter` entity (`chapter.ts`) as `ChapterService.getChapter`
 //!   builds it, bare: `index` as the text of a decimal (`"1.00000"`), `bookId`, `previous` and `next`
 //!   (ids, left out when there is none), and by `contentType` the `pages` (image: `{index, path,
@@ -28,7 +29,7 @@ use super::scan_groups::groups_in;
 use super::wire::CoverWire;
 use crate::domain::{
     Chapter, ChapterContent, ChapterKind, ChapterPage, DocumentFormat, Manifest, Neighbours,
-    PageImage, ScrapingStatus, TextFormat, Unfinished,
+    PageImage, ScrapingStatus, ServerRead, TextFormat, Unfinished,
 };
 
 #[derive(Deserialize)]
@@ -50,6 +51,7 @@ struct ItemWire {
     language_code: String,
     content_type: String,
     scraping_status: Option<String>,
+    read: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -124,6 +126,7 @@ fn item_chapter(item: ItemWire, book: &BookId) -> Option<Chapter> {
         kind: ChapterKind::from_name(&item.content_type)?,
         status: status_of(item.scraping_status.as_deref()).ok()?,
         neighbours: None,
+        server_read: ServerRead::of(item.read),
     })
 }
 
@@ -176,6 +179,7 @@ fn chapter_of(
         kind,
         status,
         neighbours: Some(neighbours),
+        server_read: ServerRead::Unknown,
     })
 }
 

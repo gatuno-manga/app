@@ -1,0 +1,105 @@
+//! The databases of builds that stored a page when a text or a document chapter was opened.
+
+#![cfg(test)]
+
+// Public for the reason the modules of the crate are: the lints forbid both `pub(crate)` and an
+// unreachable `pub` in a private module.
+pub mod common;
+
+use std::path::Path;
+use std::sync::Arc;
+
+use common::{ADA, chapter, scope_at, user};
+use gatuno_progress::adapters::MIGRATIONS;
+use gatuno_progress::{
+    ChapterProgress, Completion, ProgressStore, Scope, ScopeSource, StoredProgress, SyncState,
+};
+use gatuno_store::{Database, Migration, MigrationSet, Tier};
+
+/// The set before #941: version 1 alone.
+const BEFORE: &[Migration] = MIGRATIONS.split_at(1).0;
+
+const BOOK: &str = "123e4567-e89b-12d3-a456-426614174001";
+
+#[derive(Debug)]
+struct Fixed(Scope);
+
+impl ScopeSource for Fixed {
+    fn current(&self) -> Scope {
+        self.0.clone()
+    }
+}
+
+fn database(path: &Path, migrations: &'static [Migration]) -> Database {
+    let set = MigrationSet::new("gatuno-progress", Tier::Domain, migrations);
+    Database::open(path, &[set]).unwrap()
+}
+
+/// An unsynced row of the old build.
+fn insert(database: &Database, number: u32, (page, total, completion): (u32, Option<u32>, &str)) {
+    let sql = "INSERT INTO progress_entries (user_key, chapter_id, book_id, page, total_pages, \
+               completion, revision, sync_state, sequence) \
+               VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, 'unsynced', ?7)";
+    let key = chapter(number);
+    let values = (ADA, key.as_str(), BOOK, page, total, completion, number);
+    database.connection().execute(sql, values).unwrap();
+}
+
+/// The store of a device that had an old build: a text chapter, a document one and an image one.
+fn upgraded(path: &Path) -> StoredProgress {
+    {
+        let old = database(path, BEFORE);
+        insert(&old, 1, (0, None, "completed"));
+        insert(&old, 2, (7, None, "reading"));
+        insert(&old, 3, (4, Some(10), "reading"));
+    }
+    let scopes = Arc::new(Fixed(scope_at(0, &user(ADA))));
+    StoredProgress::new(Arc::new(database(path, MIGRATIONS)), scopes)
+}
+
+fn row(store: &StoredProgress, number: u32) -> ChapterProgress {
+    let kept = store.progress(&user(ADA), &chapter(number)).unwrap();
+    kept.unwrap()
+}
+
+#[test]
+fn a_page_that_says_nothing_is_kept_and_not_sent_and_an_image_page_still_is() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = upgraded(directory.path());
+    let text = row(&store, 1);
+    assert_eq!(
+        (text.sync, text.completion),
+        (SyncState::Synced, Completion::Reading),
+        "it was completed by opening it"
+    );
+    let waiting = store.unsynced_progress(&user(ADA)).unwrap();
+    assert_eq!(waiting, [row(&store, 3)], "the image chapter alone is sent");
+}
+
+#[test]
+fn a_real_page_of_such_a_chapter_is_sent_again() {
+    let directory = tempfile::tempdir().unwrap();
+    let store = upgraded(directory.path());
+    let scope = scope_at(0, &user(ADA));
+    store.save(&scope, &common::image((1, 20, 4))).unwrap();
+    let waiting = store.unsynced_progress(&user(ADA)).unwrap();
+    assert!(waiting.contains(&row(&store, 1)));
+}
+
+#[test]
+fn a_row_the_server_has_stamped_is_left_alone() {
+    let directory = tempfile::tempdir().unwrap();
+    {
+        let old = database(directory.path(), BEFORE);
+        insert(&old, 1, (4, None, "completed"));
+        let sql = "UPDATE progress_entries SET server_stamp = 'stamp'";
+        old.connection().execute(sql, []).unwrap();
+    }
+    let scopes = Arc::new(Fixed(scope_at(0, &user(ADA))));
+    let store = StoredProgress::new(Arc::new(database(directory.path(), MIGRATIONS)), scopes);
+    let kept = row(&store, 1);
+    assert_eq!(
+        (kept.sync, kept.completion),
+        (SyncState::Unsynced, Completion::Completed)
+    );
+}

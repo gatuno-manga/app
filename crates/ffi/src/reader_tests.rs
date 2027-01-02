@@ -78,6 +78,8 @@ fn server(sent: &SentRequest) -> ReplyFuture {
     reply(StatusCode::NOT_FOUND, "text/plain", Bytes::new())
 }
 
+/// Written by hand, as the testkit is out of reach below `src/`: the fields of a chapter the app
+/// reads.
 fn serde_json_body() -> String {
     let pages = r#"[{"id":0,"index":0,"path":"/pages/a.png","metadata":{"width":800,"height":1200,"blurHash":"LEHV6n"}},{"id":1,"index":1,"path":"/pages/b.png"}]"#;
     let groups = r#"[{"id":"g1","name":"Alpha","url":"https://alpha.example"},{"id":"g2","name":"Beta","url":"javascript:alert(1)"}]"#;
@@ -254,6 +256,18 @@ fn the_page_visible_command_moves_the_current_page() {
 }
 
 #[test]
+fn the_finished_command_answers_for_an_open_and_for_a_closed_chapter() {
+    let (runtime, directory) = (runtime(), TempDir::new().unwrap());
+    let gate = Gate::new(runtime.handle().clone());
+    let reader = wired(&runtime, &directory, gate);
+    let screen = reader.open(chapter(), None).unwrap();
+    loaded(&runtime, || screen.state().unwrap());
+    assert_eq!(runtime.block_on(screen.mark_finished()), Ok(()));
+    screen.finish().unwrap();
+    assert_eq!(runtime.block_on(screen.mark_finished()), Ok(()));
+}
+
+#[test]
 fn an_image_chapter_has_no_document() {
     let (runtime, directory) = (runtime(), TempDir::new().unwrap());
     let gate = Gate::new(runtime.handle().clone());
@@ -289,6 +303,10 @@ fn a_closed_screen_answers_closed_and_a_refusing_gate_is_a_shared_code() {
     assert_eq!(screen.retry(), Err(ErrorCode::ChangingServer));
     assert_eq!(screen.page_visible(1), Err(ErrorCode::ChangingServer));
     assert_eq!(screen.current_page(), Err(ErrorCode::ChangingServer));
+    assert_eq!(
+        runtime.block_on(screen.mark_finished()),
+        Err(ErrorCode::ChangingServer)
+    );
     assert!(reader.open(chapter(), None).is_err());
 }
 

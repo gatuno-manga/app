@@ -1,0 +1,57 @@
+{
+  "api": "v2.7.0",
+  "recordedBy": "tool/contract/run.sh --record v2.7.0",
+  "call": "POST /users/me/reading-progress/sync",
+  "as": "user",
+  "status": 201,
+  "headers": {
+    "content-type": "application/json; charset=utf-8"
+  },
+  "body": {
+    "data": {
+      "synced": [],
+      "conflicts": [
+        {
+          "local": {
+            "chapterId": "01991111-0000-7000-8000-000000000001",
+            "bookId": "0199aaaa-0000-7000-8000-000000000001",
+            "pageIndex": 1,
+            "totalPages": 2,
+            "completed": false
+          },
+          "remote": {
+            "id": "0199dddd-0000-7000-8000-000000000006",
+            "chapterId": "01991111-0000-7000-8000-000000000001",
+            "bookId": "0199aaaa-0000-7000-8000-000000000001",
+            "pageIndex": 1,
+            "totalPages": 2,
+            "completed": false,
+            "updatedAt": "2026-02-03T04:05:06.789Z",
+            "deleted": false
+          }
+        }
+      ],
+      "lastSyncAt": "2026-02-03T04:05:06.789Z",
+      "results": [
+        {
+          "index": 0,
+          "chapterId": "01991111-0000-7000-8000-000000000001",
+          "status": "conflict",
+          "progress": {
+            "id": "0199dddd-0000-7000-8000-000000000006",
+            "chapterId": "01991111-0000-7000-8000-000000000001",
+            "bookId": "0199aaaa-0000-7000-8000-000000000001",
+            "pageIndex": 1,
+            "totalPages": 2,
+            "completed": false,
+            "updatedAt": "2026-02-03T04:05:06.789Z",
+            "deleted": false
+          }
+        }
+      ],
+      "cursor": null
+    },
+    "meta": null,
+    "links": null
+  }
+}
