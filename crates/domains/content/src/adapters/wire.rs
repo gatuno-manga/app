@@ -1,5 +1,5 @@
 //! The JSON of the book endpoints, read from `gatuno-manga/api` at
-//! `1bddf0d48a1db8288c8bfcd128ac03ac799d8cee`:
+//! `75a47a8f4cd6c3496af4e5d29e9e888beb5a50ea` (v2.7.0):
 //!
 //! - `GET /books` answers `PageDto` (`common/pagination/page.dto.ts`):
 //!   `{"data": [book], "metadata": {"total", "page", "lastPage"}}`. `DataEnvelopeInterceptor`
@@ -8,13 +8,15 @@
 //! - `GET /books/:id` answers the book in the envelope `{"data": book, "meta": null, ...}`.
 //! - A book is the `Book` entity (`books/domain/entities/book.ts`) without `covers`, with
 //!   `cover` (a URL) and `coverMetadata` (`ImageMetadata`). `BookQueryService.toListItems` and
-//!   `loadListRelations` give a list item its `authors`, `tags` and `sensitiveContent` too.
+//!   `loadListRelations` give a list item its `authors`, `tags` and `sensitiveContent` too, and
+//!   `coverVariants`, which a details answer does not have.
 //!
 //! A relation the body leaves out is unknown, not empty: the cache keeps what it has.
 
 use gatuno_core::BookId;
 use serde::{Deserialize, Serialize};
 
+use super::renditions::{Answered, Rendition, chosen};
 use crate::domain::{
     Book, BookPage, BookType, CoverMetadata, ListQuery, Named, Relations, Timestamp,
 };
@@ -46,6 +48,7 @@ struct BookWire {
     description: Option<String>,
     cover: Option<String>,
     cover_metadata: Option<CoverWire>,
+    cover_variants: Option<Vec<Rendition>>,
     #[serde(rename = "type")]
     book_type: Option<String>,
     publication: Option<u32>,
@@ -149,12 +152,17 @@ pub(super) fn page(body: &[u8], query: &ListQuery) -> Option<BookPage> {
 
 fn book(wire: BookWire) -> Option<Book> {
     let relations = relations(&wire);
+    let (cover, cover_metadata) = chosen(Answered {
+        cover: wire.cover,
+        metadata: wire.cover_metadata,
+        renditions: wire.cover_variants.unwrap_or_default(),
+    });
     Some(Book {
         book_id: BookId::new(&wire.identifier).ok()?,
         title: wire.title,
         description: wire.description,
-        cover: wire.cover,
-        cover_metadata: wire.cover_metadata.map(CoverMetadata::from),
+        cover,
+        cover_metadata,
         book_type: wire.book_type.as_deref().map(BookType::from_name),
         publication: wire.publication,
         total_chapters: wire.total_chapters,
