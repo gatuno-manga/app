@@ -1863,12 +1863,30 @@ the favorites, the collections and the comments too.
     sent once more on the new stamp. In every other case the server's row is
     stored and the local one is gone; so an old queued save gives way to what
     another device saved later.
+  - A push says `completed` only when the row is: `false` would take back an
+    end another device reached. An accepted row takes the end the server has.
+  - Only a live row of the server can be the app's own save, so that a delete
+    stands. A move made after a delete this device had not heard of is removed
+    with the row, also when the push before it was the one that was lost.
+  - While a row never had a stamp, the push of its opening (a first page, not
+    completed) matches only a live first page of the server that is not
+    completed, of the total sent or none. A lost answer is then no lost
+    reading. The first page another device wrote by opening the same chapter
+    can be taken for ours and written over, which loses nobody a place.
+  - A row that has no base is never sent again on the stamp of a conflict: it
+    is a chapter opened before the first pull, and its page 0 would replace the
+    real position.
+  - A reader registers the chapter it has open. It is told of every position of
+    the server it does not have, and nothing of that chapter is sent until it
+    says it has seen it (#943).
   - `rejected` with `chapter_not_found` (a 404 for the row): the row is dropped
     if its revision is unchanged. `rejected` with `invalid`: the row is kept and
     is not sent again until it changes or the app starts again.
 - A failure of the whole request drops no row. A 401 takes the path of a
   refresh; any other ends the run as failed, and every row stays unsynced. An
   answer with no result for a row it was sent fails the run with a typed error.
+  The content of a push that got no answer is kept; that of a push that never
+  left, or that was refused whole with a 4xx, is not.
 - **Deleted rows.** A pulled row with `deleted: true` removes the synced local
   row and leaves its stamp as the base for writing again. In conflicts it is a
   row like any other. A guest row does not replace it (default).
@@ -1883,11 +1901,20 @@ replaces the account's. The read marks of a guest are adopted too (`READ-G5`):
 a mark says nothing but "read", and sending one twice is harmless.
 
 **Read marks** go as a batch of ids after a run that succeeded
-(`POST /chapters/batch/read`, 100 at a time). They have no stamp and no code:
-the answer says per id that it worked or not, and why only as a text, so an
-unknown chapter and a failure of the database look alike. A mark that failed is
-kept and sent with the next run. After 5 answers that refused it, it stays on
-the device and is not sent any more.
+(`POST /chapters/batch/read`, 100 at a time). They have no stamp. With
+gatuno-manga/api#256 the answer gives a refused id a `reason`:
+`chapter_not_found`, `chapter_forbidden` and `invalid` drop the mark. A mark
+refused with `temporary_failure`, with no reason or with an unknown one is kept
+and sent with the next run, and so is every mark of a batch refused with a 4xx
+other than 401, 403, 408 and 429; a 403 says the account lacks the permission,
+so it ends the run and counts against no mark. After 5 refusals a mark stays on
+the device and is not sent until the chapter is marked again. A mark, or a
+batch, that the server fails on with a 5xx does not stop the others and is sent
+after them from then on. Up to api v2.7.0 the batch route
+answers 404, because the single-chapter route takes "batch" for an id: that
+says nothing of any mark, costs no refusal, and the run sends each mark on
+`POST /chapters/:id/read` instead, 400 ms apart to stay under the limits of the
+api, at most 50 in a run.
 
 The chapter list of a book says `read` per chapter to a signed-in user, and
 `content` keeps it with the chapter row (#950). A chapter shows as read when its

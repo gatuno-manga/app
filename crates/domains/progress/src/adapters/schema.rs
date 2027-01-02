@@ -25,6 +25,12 @@ pub const NEXT_SEQUENCE: &str = "SELECT COALESCE(MAX(sequence), 0) + 1 FROM prog
 /// no order of their own (#717): each is sent on its own id and sending one twice is harmless.
 /// The index on `sequence` is for [`NEXT_SEQUENCE`], which every stored row asks: without it a
 /// first pull takes time in the square of its rows, with the store locked.
+///
+/// Version 4 (#487) is what a push keeps. `progress_sent` has the content of each push of a
+/// chapter that got no answer, by the revision it had. `sent` of a row or a mark is the number
+/// of the last list request of `content` when the server took it: until a later list arrives,
+/// the device's value shows (#952). `refusals` counts the answers that refused a mark; a mark
+/// made again starts at 0, its row being written anew.
 pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
@@ -69,5 +75,19 @@ pub const MIGRATIONS: &[Migration] = &[
           server_stamp TEXT NOT NULL, \
           PRIMARY KEY (user_key, chapter_id)); \
       CREATE INDEX progress_entries_sequence ON progress_entries (sequence);",
+    },
+    Migration {
+        version: 4,
+        sql: "ALTER TABLE progress_entries ADD COLUMN sent INTEGER; \
+      ALTER TABLE progress_read_marks ADD COLUMN sent INTEGER; \
+      ALTER TABLE progress_read_marks ADD COLUMN refusals INTEGER NOT NULL DEFAULT 0; \
+      CREATE TABLE progress_sent (\
+          user_key TEXT NOT NULL, \
+          chapter_id TEXT NOT NULL, \
+          revision INTEGER NOT NULL, \
+          page INTEGER NOT NULL, \
+          total_pages INTEGER, \
+          completion TEXT NOT NULL, \
+          PRIMARY KEY (user_key, chapter_id, revision));",
     },
 ];

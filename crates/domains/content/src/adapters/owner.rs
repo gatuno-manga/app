@@ -79,6 +79,14 @@ impl OwnedRows {
         self.session.scope()
     }
 
+    /// Numbers a request for books, which belongs to no user.
+    pub(super) fn number_request(&self) -> rusqlite::Result<u64> {
+        let connection = self.database.connection();
+        let number = super::standing::next_request(&connection);
+        drop(connection);
+        number
+    }
+
     /// Reads the rows of the user of the session now.
     pub(super) fn read<T>(
         &self,

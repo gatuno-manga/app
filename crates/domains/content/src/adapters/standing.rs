@@ -21,6 +21,33 @@ pub(super) const MIGRATION: Migration = Migration {
           ALTER TABLE content_books ADD COLUMN reading_progress TEXT;",
 };
 
+/// Version 9: which request brought the reading of a book (#487), and the count of requests.
+pub(super) const ASKED_MIGRATION: Migration = Migration {
+    version: 9,
+    sql: "ALTER TABLE content_books ADD COLUMN reading_asked INTEGER; \
+          CREATE TABLE content_asks (id INTEGER PRIMARY KEY CHECK (id = 0), \
+          asked INTEGER NOT NULL);",
+};
+
+/// How many requests for books were made on this store. A request numbered above what this
+/// answered was made after the call.
+///
+/// # Errors
+/// The failure of the store.
+pub fn list_requests(connection: &Connection) -> rusqlite::Result<u64> {
+    let sql = "SELECT COALESCE(MAX(asked), 0) FROM content_asks";
+    let asked: i64 = connection.query_row(sql, [], |row| row.get(0))?;
+    Ok(asked.try_into().unwrap_or(0))
+}
+
+/// Numbers a request that is about to be sent.
+pub(super) fn next_request(connection: &Connection) -> rusqlite::Result<u64> {
+    let sql = "INSERT INTO content_asks (id, asked) VALUES (0, 1) \
+               ON CONFLICT (id) DO UPDATE SET asked = asked + 1";
+    connection.execute(sql, [])?;
+    list_requests(connection)
+}
+
 /// A count per language, as the server writes it and as the cache keeps it.
 #[derive(Serialize, Deserialize)]
 pub(super) struct CountWire {
@@ -101,12 +128,18 @@ fn of_columns(counts: Option<&str>, reading: Option<&str>) -> ListProgress {
 
 /// Stores what an answer said of reading `book`, in its row. A part the answer did not have
 /// keeps what the row has.
-pub(super) fn keep_list_progress(shelf: Shelf<'_>, book: &Book) -> rusqlite::Result<()> {
+pub(super) fn keep_list_progress(
+    shelf: Shelf<'_>,
+    (book, asked): (&Book, u64),
+) -> rusqlite::Result<()> {
     let (counts, reading) = columns(&book.list_progress);
     let sql = "UPDATE content_books SET \
                chapters_per_language = COALESCE(?3, chapters_per_language), \
-               reading_progress = COALESCE(?4, reading_progress) WHERE owner = ?1 AND id = ?2";
-    let values = (shelf.owner, book.book_id.as_str(), counts, reading);
+               reading_progress = COALESCE(?4, reading_progress), \
+               reading_asked = CASE WHEN ?4 IS NULL THEN reading_asked ELSE ?5 END \
+               WHERE owner = ?1 AND id = ?2";
+    let asked = i64::try_from(asked).unwrap_or(i64::MAX);
+    let values = (shelf.owner, book.book_id.as_str(), counts, reading, asked);
     shelf.connection.execute(sql, values).map(drop)
 }
 
@@ -142,7 +175,7 @@ impl Asked<'_> {
 
     fn standings(&self) -> rusqlite::Result<Vec<CachedStanding>> {
         let found = self.rows_of(
-            "SELECT id, total_chapters, chapters_per_language, reading_progress \
+            "SELECT id, total_chapters, chapters_per_language, reading_progress, reading_asked \
              FROM content_books WHERE owner = ? AND id IN ({books})",
             book_row,
         )?;
@@ -205,10 +238,12 @@ fn book_row(row: &Row<'_>) -> rusqlite::Result<Option<CachedStanding>> {
     let total_chapters = row.get(1)?;
     let counts: Option<String> = row.get(2)?;
     let reading: Option<String> = row.get(3)?;
+    let asked: Option<i64> = row.get(4)?;
     Ok(BookId::new(&text).ok().map(|book_id| CachedStanding {
         book_id,
         total_chapters,
         list: of_columns(counts.as_deref(), reading.as_deref()),
+        reading_asked: asked.and_then(|asked| asked.try_into().ok()),
         chapters: Vec::new(),
     }))
 }

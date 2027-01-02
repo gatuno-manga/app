@@ -66,6 +66,9 @@ pub struct CachedStanding {
     pub total_chapters: Option<u32>,
     /// What the server said last.
     pub list: ListProgress,
+    /// The number of the request that brought [`ListProgress::reading`], see
+    /// `adapters::list_requests`; `None` when none said it.
+    pub reading_asked: Option<u64>,
     /// The chapters this device has seen.
     pub chapters: Vec<CachedChapter>,
 }

@@ -16,7 +16,7 @@ use common::{ADA, book, chapter, chapter_ref, image, user};
 use gatuno_content::ChapterKind;
 use gatuno_core::ErrorCode;
 use gatuno_progress::{
-    Completion, PullAnswer, PullError, PulledRow, RowState, Stamp, SyncState, UserKey, WriteError,
+    Completion, PullAnswer, PulledRow, RowState, Stamp, SyncError, SyncState, UserKey, WriteError,
 };
 use gatuno_testkit::block_on;
 use gatuno_testkit::wiremock::ResponseTemplate;
@@ -400,7 +400,7 @@ fn marks_waiting(world: &World) -> usize {
 }
 
 /// `reply` fails the next pull: nothing of it is stored.
-async fn fails(reply: ResponseTemplate, expected: PullError) {
+async fn fails(reply: ResponseTemplate, expected: SyncError) {
     let world = with_work_waiting().await;
     let before = everything(&world);
     world.replies(reply).await;
@@ -424,9 +424,9 @@ fn stamped_with(stamp: Value) -> ResponseTemplate {
 
 scenario!(a_row_without_a_server_stamp_fails_the_whole_pull, no_stamp);
 async fn no_stamp() {
-    Box::pin(fails(stamped_with(Value::Null), PullError::NoStamp)).await;
+    Box::pin(fails(stamped_with(Value::Null), SyncError::NoStamp)).await;
     let odd = stamped_with(json!("yesterday"));
-    Box::pin(fails(odd, PullError::NoStamp)).await;
+    Box::pin(fails(odd, SyncError::NoStamp)).await;
 }
 
 scenario!(
@@ -434,19 +434,19 @@ scenario!(
     failed_request
 );
 async fn failed_request() {
-    let failed = PullError::Request(ErrorCode::ServerError);
+    let failed = SyncError::Request(ErrorCode::ServerError);
     Box::pin(fails(ResponseTemplate::new(500), failed)).await;
 }
 
 scenario!(an_answer_of_another_shape_is_not_taken, another_shape);
 async fn another_shape() {
     let wrapped = json!({ "data": answer(&[row(1, (9, 10), 9)], Some(50)) });
-    Box::pin(fails(replied(wrapped), PullError::Malformed)).await;
+    Box::pin(fails(replied(wrapped), SyncError::Malformed)).await;
     let unnamed = with(row(4, (1, 10), 9), "chapterId", json!("four"));
-    Box::pin(fails(beside_a_good_one(unnamed), PullError::Malformed)).await;
+    Box::pin(fails(beside_a_good_one(unnamed), SyncError::Malformed)).await;
     let mut cursor = answer(&[], None);
     cursor["readingProgress"]["cursor"] = json!("later");
-    Box::pin(fails(replied(cursor), PullError::Malformed)).await;
+    Box::pin(fails(replied(cursor), SyncError::Malformed)).await;
 }
 
 fn execute(world: &World, sql: &str) {
@@ -454,7 +454,7 @@ fn execute(world: &World, sql: &str) {
 }
 
 /// A pull whose last write fails: the cursor is written after the rows and the adoption.
-async fn fails_at_the_cursor(world: &World) -> Result<(), PullError> {
+async fn fails_at_the_cursor(world: &World) -> Result<(), SyncError> {
     let trigger = "CREATE TRIGGER full BEFORE INSERT ON progress_cursors \
                    BEGIN SELECT RAISE(ABORT, 'full'); END";
     execute(world, trigger);
@@ -473,7 +473,7 @@ async fn fails_when_stored() {
     let world = with_work_waiting().await;
     let before = everything(&world);
     let failed = fails_at_the_cursor(&world).await;
-    let store = matches!(failed, Err(PullError::Write(WriteError::Store(_))));
+    let store = matches!(failed, Err(SyncError::Write(WriteError::Store(_))));
     assert!(store, "{failed:?}");
     assert_eq!(everything(&world), before);
     assert_eq!(world.cursor_sent().await, json!(stamp_at(1)));
@@ -488,7 +488,7 @@ enum Interference {
 }
 
 /// Runs a held pull of one row and interferes with it.
-async fn interfered(world: &World, how: Interference) -> Result<(), PullError> {
+async fn interfered(world: &World, how: Interference) -> Result<(), SyncError> {
     let operation = world.progress.begin();
     world.held((&[row(1, (9, 10), 9)], 9), HELD).await;
     let meanwhile = async {
@@ -509,7 +509,7 @@ async fn interrupted(how: Interference, expected: WriteError) {
     guest_reads(&world);
     let before = everything(&world);
     let failed = interfered(&world, how).await;
-    assert_eq!(failed, Err(PullError::Write(expected)));
+    assert_eq!(failed, Err(SyncError::Write(expected)));
     assert_eq!((everything(&world), marks_waiting(&world)), (before, 0));
     assert_eq!(cursor_of_ada(&world).await, json!(stamp_at(1)));
 }
@@ -558,7 +558,7 @@ async fn signed_out_before_the_store() {
         then: Box::new(|| world.sign_out()),
     };
     let failed = world.progress.begin().pull(&server).await;
-    assert_eq!(failed, Err(PullError::Write(WriteError::Stale)));
+    assert_eq!(failed, Err(SyncError::Write(WriteError::Stale)));
     assert_eq!(everything(&world), before);
     world.sign_in(ADA);
     assert_eq!(world.cursor_sent().await, Value::Null);
@@ -578,7 +578,7 @@ async fn cancelled_before_the_store() {
         then: Box::new(|| world.progress.cancel(operation.scope())),
     };
     let failed = operation.pull(&server).await;
-    assert_eq!(failed, Err(PullError::Write(WriteError::Cancelled)));
+    assert_eq!(failed, Err(SyncError::Write(WriteError::Cancelled)));
     assert_eq!(everything(&world), before);
     assert_eq!(world.cursor_sent().await, Value::Null);
 }
@@ -593,7 +593,7 @@ async fn other_users_operation() {
     let operation = world.progress.begin();
     world.switch_to_bob();
     let failed = operation.pull(&world.sync).await;
-    assert_eq!(failed, Err(PullError::Write(WriteError::Stale)));
+    assert_eq!(failed, Err(SyncError::Write(WriteError::Stale)));
     assert!(world.sent().await.is_empty());
 }
 
