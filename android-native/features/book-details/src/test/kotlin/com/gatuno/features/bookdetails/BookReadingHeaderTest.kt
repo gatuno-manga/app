@@ -50,11 +50,10 @@ class BookReadingHeaderTest {
     }
 
     @Test
-    fun `the button names the chapter and is read as a sentence`() {
+    fun `the button names the chapter, in a sentence`() {
         val fixture = show(number = 118.0)
 
-        words("Continue · Chapter 118").assertExists()
-        said("Continue, chapter 118").assertHasClickAction().performClick()
+        rule.onNodeWithText("Continue, chapter 118").assertHasClickAction().performClick()
         assertEquals(listOf<Destination>(Destination.Reader(chapterId(2), null)), fixture.navigator.opened)
     }
 
@@ -104,8 +103,7 @@ class BookReadingHeaderTest {
     fun `in Portuguese the number has a comma and the texts their plurals`() {
         val fixture = show(number = 10.5, read = BookDetailsReadCount(read = 117u, total = 120u))
 
-        words("Continuar · Capítulo 10,5").assertExists()
-        said("Continuar, capítulo 10,5").assertExists()
+        words("Continuar, capítulo 10,5").assertExists()
         words("117 de 120 lidos").assertExists()
         said("117 de 120 capítulos lidos").assertExists()
 

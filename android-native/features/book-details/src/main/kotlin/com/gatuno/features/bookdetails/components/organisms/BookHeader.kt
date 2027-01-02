@@ -231,31 +231,17 @@ private fun ReadButton(
     when (read) {
         ReadAction.None -> Unit
         ReadAction.Pending -> SkeletonBlock(WideButton, ButtonHeight, modifier)
-        is ReadAction.Read -> LabelledReadButton(read.label, { onRead(read) }, modifier)
+        is ReadAction.Read -> AppButton(ButtonLabel(readText(read.label)), { onRead(read) }, modifier)
     }
 }
 
-/** With the number of its chapter, it is read aloud as a sentence and not with the dot it is drawn with. */
+/** A continue button names the chapter it opens, when its number is known (`BOOK-C22`). */
 @Composable
-private fun LabelledReadButton(
-    label: ReadLabel,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val number = (label as? ReadLabel.Continue)?.number?.let { chapterNumberText(it) }
-    if (number == null) {
-        val text =
-            when (label) {
-                ReadLabel.Start -> R.string.book_details_books_start_reading
-                is ReadLabel.Continue -> R.string.book_details_books_continue_reading
-            }
-        AppButton(ButtonLabel(stringResource(text)), onClick, modifier)
-    } else {
-        val spoken = stringResource(R.string.book_details_books_continue_chapter_spoken, number)
-        AppButton(
-            ButtonLabel(stringResource(R.string.book_details_books_continue_chapter, number)),
-            onClick,
-            modifier.semantics { contentDescription = spoken },
-        )
+private fun readText(label: ReadLabel): String =
+    when (label) {
+        ReadLabel.Start -> stringResource(R.string.book_details_books_start_reading)
+        is ReadLabel.Continue ->
+            label.number?.let {
+                stringResource(R.string.book_details_books_continue_chapter, chapterNumberText(it))
+            } ?: stringResource(R.string.book_details_books_continue_reading)
     }
-}

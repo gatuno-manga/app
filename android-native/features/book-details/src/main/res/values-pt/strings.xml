@@ -10,8 +10,7 @@
     <string name="book_details_scraping_status_error_warning">Este capítulo encontrou um erro durante o processamento e não pode ser lido.</string>
     <string name="book_details_books_start_reading">Começar a ler</string>
     <string name="book_details_books_continue_reading">Continuar a ler</string>
-    <string name="book_details_books_continue_chapter">Continuar · Capítulo %1$s</string>
-    <string name="book_details_books_continue_chapter_spoken">Continuar, capítulo %1$s</string>
+    <string name="book_details_books_continue_chapter">Continuar, capítulo %1$s</string>
     <plurals name="book_details_read_count">
         <item quantity="one">%2$d de %1$d lido</item>
         <item quantity="many">%2$d de %1$d lidos</item>
