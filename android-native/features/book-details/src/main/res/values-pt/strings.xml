@@ -75,12 +75,6 @@
     <string name="book_details_books_chapter_download_retry">Tentar novamente</string>
     <string name="book_details_books_chapter_download_delete">Excluir download</string>
     <string name="book_details_chapter_options">Opções do capítulo</string>
-    <string name="book_details_books_download_error_sign_in">Entre de novo para baixar.</string>
-    <string name="book_details_books_download_error_storage_full">Não há espaço livre suficiente neste aparelho.</string>
-    <string name="book_details_books_download_error_not_found">O capítulo não está no servidor.</string>
-    <string name="book_details_books_download_error_timed_out">O servidor demorou demais para responder.</string>
-    <string name="book_details_books_download_error_server">O servidor teve um erro.</string>
-    <string name="book_details_books_download_error_unknown">Algo deu errado.</string>
     <plurals name="book_details_books_delete_chapters_title">
         <item quantity="one">Excluir %1$d capítulo?</item>
         <item quantity="many">Excluir %1$d capítulos?</item>
@@ -95,7 +89,6 @@
     <string name="book_details_books_delete_confirm">Excluir</string>
     <string name="book_details_books_download_sign_in_required">Entre para baixar capítulos novos sozinho</string>
     <string name="book_details_books_download_sign_in">Entrar</string>
-    <string name="book_details_books_download_action_failed">Não foi possível atualizar os downloads. Tente de novo.</string>
     <string name="book_details_books_download_status_none">Não baixado</string>
     <string name="book_details_books_download_status_queued">Na fila</string>
     <string name="book_details_books_download_status_running">Baixando %1$d%%</string>

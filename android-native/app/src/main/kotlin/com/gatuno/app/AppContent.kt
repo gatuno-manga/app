@@ -14,6 +14,7 @@ import com.gatuno.app.background.queueWork
 import com.gatuno.app.shell.AppThemeHost
 import com.gatuno.app.shell.DestinationTable
 import com.gatuno.app.shell.LockedWindow
+import com.gatuno.app.shell.OpenRequests
 import com.gatuno.app.shell.ReturnGate
 import com.gatuno.app.shell.RustDestinationTable
 import com.gatuno.app.shell.ShellCovers
@@ -39,6 +40,7 @@ internal data class AppParts(
     val registry: FeatureRegistry,
     val ask: NotificationPermissionAsk,
     val table: DestinationTable = RustDestinationTable,
+    val requests: OpenRequests = OpenRequests(),
     val lifecycle: () -> Lifecycle = DeviceValues::lifecycle,
 )
 
@@ -61,12 +63,15 @@ internal class AppContent(
             StartupHost(startup) { core ->
                 Watches(core)
                 AppThemeHost(core) {
-                    val deps = remember(core) { ShellDeps(core, parts.registry, parts.table, gate = gate) }
+                    val deps = remember(core) { shellDeps(core) }
                     val covers = remember(core) { ShellCovers(locked = lockCover?.let { cover -> { cover(core) } }) }
                     ShellHost(deps, options = ShellOptions(covers))
                 }
             }
         }
+
+    private fun shellDeps(core: Core) =
+        ShellDeps(core, parts.registry, parts.table, gate = gate, requests = parts.requests)
 
     @Composable
     private fun Watches(core: Core) {

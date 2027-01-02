@@ -86,7 +86,7 @@ accessors! {
         settings: settings::Settings,
         app_lock: app_lock::AppLock,
         home: home::Home,
-        library: library::Library,
+        library: library::LibraryShelf,
         browse: browse::Browse,
         book_details: book_details::BookDetails,
         reader: reader::Reader,

@@ -81,7 +81,7 @@ internal class ShellController(
             return
         } else if (stacks.of(stacks.current()).size > 1) {
             stacks.current().popBackStack()
-        } else if (stacks.needsFallback(rootEntries)) {
+        } else if (!returnToTab() && stacks.needsFallback(rootEntries)) {
             showFallback()
         }
     }
@@ -92,6 +92,7 @@ internal class ShellController(
      */
     fun selectTab(index: Int) {
         if (!accepting || covered) return
+        stacks.returnTab.intValue = NO_TAB
         if (index != stacks.selected.intValue) {
             stacks.selected.intValue = index
         } else if (stacks.of(stacks.tabs[index]).size > 1) {
@@ -146,12 +147,19 @@ internal class ShellController(
         val index = table.tabs().indexOfFirst { it::class == destination::class }
         if (index < 0) return
         stacks.showTabs()
+        val left = stacks.selected.intValue
+        val isDownloads = destination == Destination.Library
+        stacks.returnTab.intValue = if (isDownloads && left != index) left else NO_TAB
         stacks.selected.intValue = index
         val route = DestinationCodec.toRoute(destination)
         // The tab may have a page of its own that holds: it shows, and says why it stays.
-        if (route != stacks.tabRoots[index] && !holds.stops(stacks.of(stacks.tabs[index]).lastOrNull())) {
+        if (holds.stops(stacks.of(stacks.tabs[index]).lastOrNull())) return
+        if (route != stacks.tabRoots[index]) {
             stacks.popToRoot(index)
             stacks.tabs[index].navigate(route)
+        } else if (isDownloads) {
+            // Asked for from a page of the tab itself, or while one was left on it.
+            stacks.popToRoot(index)
         }
     }
 }

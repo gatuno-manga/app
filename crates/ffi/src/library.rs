@@ -1,6 +1,6 @@
 //! `UniFFI` bindings of the `gatuno-library` crate.
 //!
-//! The downloads page (#986), the Biblioteca tab of v1.0.0: [`Library::open_downloads`] builds a
+//! The downloads page (#986), the Biblioteca tab of v1.0.0: [`LibraryShelf::open_downloads`] builds a
 //! [`DownloadsPage`], which holds the page in one state with a stream and its commands. No message
 //! string crosses: the counts, the sizes in bytes and the standing of each book are values, and the
 //! screen says them.
@@ -30,14 +30,15 @@ use crate::start::{Feature, Over};
 use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
 
 /// The `library` object, held by `Core` and returned by its accessor. It has no `UniFFI`
-/// constructor: Kotlin gets it from `Core`.
+/// constructor: Kotlin gets it from `Core`. Not named `Library`: the generated Kotlin uses a JNA
+/// interface of that name.
 #[derive(Debug, uniffi::Object)]
-pub struct Library {
+pub struct LibraryShelf {
     inner: gatuno_library::Library,
     gate: Gate,
 }
 
-impl Feature for Library {
+impl Feature for LibraryShelf {
     /// Over `downloads`, `content`, the session, the client and the runtime its pages read on.
     fn build(gate: Gate, over: &Over<'_>) -> Self {
         let wiring = gatuno_library::Wiring {
@@ -55,7 +56,7 @@ impl Feature for Library {
 }
 
 #[uniffi::export]
-impl Library {
+impl LibraryShelf {
     /// The downloads page, sorted by `sort`. It returns at once with the loading state; the caller
     /// closes it when the screen leaves the back stack. A guest can open it.
     ///
@@ -71,7 +72,7 @@ impl Library {
     }
 }
 
-/// The screen object of the downloads page. Kotlin gets it from [`Library::open_downloads`] and
+/// The screen object of the downloads page. Kotlin gets it from [`LibraryShelf::open_downloads`] and
 /// closes it when the screen leaves the back stack.
 #[derive(Debug, uniffi::Object)]
 pub struct DownloadsPage {
