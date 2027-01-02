@@ -224,6 +224,27 @@ pub struct Holder {
 }
 
 impl Holder {
+    /// Its files, with no length for one that `sources`, a new plan of the same record, does not
+    /// have from the same path under the same name, which says the place in the chapter
+    /// (`DOWN-C23`). With no snapshot the path of no file is known, so none keeps its length.
+    #[must_use]
+    pub fn unreplaced(&self, sources: &[Source]) -> Vec<FileRecord> {
+        let placed = self.files.iter().enumerate();
+        let checked = placed.map(|(position, file)| FileRecord {
+            length: file
+                .length
+                .filter(|_| self.stays((position, file), sources)),
+            ..file.clone()
+        });
+        checked.collect()
+    }
+
+    fn stays(&self, (position, file): (usize, &FileRecord), sources: &[Source]) -> bool {
+        let source = sources.iter().find(|source| source.name == file.name);
+        let known = source.filter(|_| self.snapshot.is_some());
+        known.is_some_and(|source| self.is_same((position, file), source))
+    }
+
     /// Whether it has a finished file under `name` that is not what `source` would put there.
     fn would_lose(&self, name: &FileName, source: &Source) -> bool {
         let mut finished = self.files.iter().enumerate();
@@ -364,6 +385,45 @@ mod tests {
             placed(resized, std::slice::from_ref(&old)),
             "v2/pages/0001.webp"
         );
+    }
+
+    fn kept_lengths(record: &Holder, source: Source) -> bool {
+        record.unreplaced(&[source])[0].length.is_some()
+    }
+
+    #[test]
+    fn a_file_keeps_its_length_only_under_the_path_it_was_fetched_from() {
+        let old = holder(NAME, Some("https://a.example/s3/old.webp?sig=1"));
+        let same = source("http://b.example/s3/old.webp?sig=2#x", None);
+        assert!(kept_lengths(&old, same));
+        assert!(!kept_lengths(&old, source("/s3/new.webp", Some(3))));
+        assert!(!kept_lengths(&old, source("/s3/old.webp", Some(4))));
+        assert!(!kept_lengths(
+            &holder(NAME, None),
+            source("/s3/old.webp", Some(3))
+        ));
+        let named = Source {
+            name: FileName::new("pages/0002.webp").expect("name"),
+            ..source("/s3/old.webp", None)
+        };
+        assert!(!kept_lengths(&old, named));
+    }
+
+    #[test]
+    fn a_replaced_document_loses_its_length() {
+        let old = Holder {
+            files: vec![FileRecord {
+                name: FileName::new("document.pdf").expect("name"),
+                length: Some(ByteCount::new(3)),
+            }],
+            snapshot: Some(Snapshot::of(&stored(document(DocumentFormat::Pdf, None)))),
+        };
+        let listed = |url: &str| Source {
+            name: FileName::new("document.pdf").expect("name"),
+            ..source(url, None)
+        };
+        assert!(kept_lengths(&old, listed("/s3/new?sig=1")));
+        assert!(!kept_lengths(&old, listed("/s3/newer")));
     }
 
     #[test]
