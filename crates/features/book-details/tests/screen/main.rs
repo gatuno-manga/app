@@ -17,4 +17,5 @@ pub mod offline;
 pub mod orders;
 pub mod paging;
 pub mod primary;
+pub mod sensitive;
 pub mod session;

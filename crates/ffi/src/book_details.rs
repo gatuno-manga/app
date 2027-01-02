@@ -397,6 +397,8 @@ pub struct BookDetailsBook {
     pub authors: Vec<BookDetailsLabel>,
     /// The tags; none for a book this device saw only in a list.
     pub tags: Vec<BookDetailsLabel>,
+    /// The names of its sensitive content, ordered; empty for none, absent when not known.
+    pub sensitive_content: Option<Vec<String>>,
     /// The type, when the server says it.
     pub book_type: Option<BookDetailsBookType>,
     /// The year of publication.
@@ -414,6 +416,7 @@ impl From<&model::BookInfo> for BookDetailsBook {
             cover: book.cover.clone(),
             authors: book.authors.iter().map(BookDetailsLabel::from).collect(),
             tags: book.tags.iter().map(BookDetailsLabel::from).collect(),
+            sensitive_content: book.sensitive_content.clone(),
             book_type: book.book_type.map(BookDetailsBookType::from),
             publication_year: book.publication_year,
             chapter_count: book.chapter_count,
