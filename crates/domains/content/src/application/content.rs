@@ -7,8 +7,8 @@ use gatuno_preferences::{SensitiveContent, Settings, Watch};
 
 use super::rule;
 use crate::domain::{
-    Book, BookPage, BookRepository, CacheError, ChapterRepository, ContentError, LabelRepository,
-    ListQuery, Loaded, Named, Origin,
+    Book, BookFace, BookPage, BookRepository, CacheError, ChapterRepository, ContentError,
+    LabelRepository, ListQuery, Loaded, Named, Origin,
 };
 
 /// The whole answer to a request for no book.
@@ -159,6 +159,16 @@ impl Content {
     /// [`CacheError`] when the store could not answer.
     pub fn book(&self, book: &BookId) -> Result<Option<Book>, CacheError> {
         self.books.cached(book)
+    }
+
+    /// What a list shows of each of `books` this device has for the user of the session, in no order
+    /// and with no network call: one query, for a caller with hundreds of them (#986). A book that
+    /// is not in the cache is not in the answer.
+    ///
+    /// # Errors
+    /// [`CacheError`] when the store could not answer.
+    pub fn faces(&self, books: &[BookId]) -> Result<Vec<BookFace>, CacheError> {
+        self.books.faces(books)
     }
 
     /// The tag list, the options of the tag filters, fetched and stored (`BOOK-G4`); with the

@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -25,39 +27,58 @@ import com.gatuno.designsystem.theme.LocalGatunoColors
 private val RowHeight = 56.dp
 private val IconSize = 24.dp
 
+/** What is under the label of a row: a [text], such as what the action reaches or why there is none. */
+@Immutable
+data class ActionNote(
+    val text: String,
+    val isAvailable: Boolean = true,
+)
+
+/** What an action does to data. */
+enum class ActionTone {
+    /** It can be undone. */
+    Neutral,
+
+    /** It deletes: the row is in the colour of an error. */
+    Danger,
+}
+
 /**
- * `App/Molecule/Livro/Ação rápida`: a row of the quick-actions sheet of a book, with an icon and a
- * label. With a reason why it is [unavailable] it takes no tap, its icon and label are drawn at 38%
- * and the reason is under the label, where a screen reader hears it once, as part of the row.
+ * `App/Molecule/Livro/Ação rápida`: a row of a sheet of actions, with an icon and a label, and a [note]
+ * under it, which a screen reader hears as part of the row. With a note that it is not available it
+ * takes no tap, and its icon and label are drawn at 38%.
  */
 @Composable
-internal fun BookActionRow(
+fun BookActionRow(
     label: ButtonLabel,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    unavailable: String? = null,
+    note: ActionNote? = null,
+    tone: ActionTone = ActionTone.Neutral,
 ) {
-    val shade = Modifier.alpha(if (unavailable == null) 1f else DISABLED_ALPHA)
+    val isAvailable = note?.isAvailable != false
+    val shade = Modifier.alpha(if (isAvailable) 1f else DISABLED_ALPHA)
+    val color = if (tone == ActionTone.Danger) MaterialTheme.colorScheme.error else LocalContentColor.current
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
                 .heightIn(min = RowHeight)
-                .clickable(enabled = unavailable == null, role = Role.Button, onClick = onClick)
+                .clickable(enabled = isAvailable, role = Role.Button, onClick = onClick)
                 .padding(horizontal = GatunoSpacing.x2l, vertical = GatunoSpacing.sm),
         horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        label.icon?.let { Icon(it, contentDescription = null, modifier = shade.size(IconSize)) }
+        label.icon?.let { Icon(it, contentDescription = null, modifier = shade.size(IconSize), tint = color) }
         Column {
-            Text(label.text, shade, style = MaterialTheme.typography.labelLarge)
-            unavailable?.let { Reason(it) }
+            Text(label.text, shade, color = color, style = MaterialTheme.typography.labelLarge)
+            note?.let { Note(it.text) }
         }
     }
 }
 
 @Composable
-private fun Reason(
+private fun Note(
     text: String,
     modifier: Modifier = Modifier,
 ) {

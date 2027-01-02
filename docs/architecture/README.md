@@ -61,9 +61,9 @@ each other (d59, d63).
 | domain | `gatuno-content` | `crates/domains/content` | cached books and chapters, chapter manifest, read-through fetch, cover pins, the sensitive-content filter | `gatuno-preferences` |
 | domain | `gatuno-progress` | `crates/domains/progress` | reading progress, read marks, merge, push and pull, MQTT handling, the sync status and Retry | `gatuno-content` |
 | domain | `gatuno-downloads` | `crates/domains/downloads` | queue, files, storage counts, auto-download, new-chapter ledger | `gatuno-content`, `gatuno-preferences` |
-| feature | `gatuno-authentication`, `gatuno-profile`, `gatuno-settings`, `gatuno-app-lock`, `gatuno-home`, `gatuno-browse`, `gatuno-book-details`, `gatuno-reader`, `gatuno-book-requests` | `crates/features/<name>` | screen-level use cases; private data nobody else reads | none |
+| feature | `gatuno-authentication`, `gatuno-profile`, `gatuno-settings`, `gatuno-app-lock`, `gatuno-home`, `gatuno-library`, `gatuno-browse`, `gatuno-book-details`, `gatuno-reader`, `gatuno-book-requests` | `crates/features/<name>` | screen-level use cases; private data nobody else reads | none |
 | feature | `gatuno-certificates` | `crates/features/certificates` | a stub; kept only if the #433/#434 spike says keep | none |
-| feature | no crate: `welcome`, `library` | | a Kotlin module only; the feature has no use case | |
+| feature | no crate: `welcome` | | a Kotlin module only; the feature has no use case | |
 | app | `gatuno-app` | `crates/app` | destination table and guards, `open(destination)`, start destination, redirects, global states, the lock state machine, the bootstrap file, the server probe, lifecycle and network wiring, sign-out, server change, recovery | |
 | ffi | `gatuno-ffi` | `crates/ffi` | bindings only | |
 | tool | `gatuno-testkit`, `uniffi-bindgen`, `gatuno-architecture`, `gatuno-design-tokens` | `crates/testkit`, `crates/uniffi-bindgen`, `tools/architecture`, `tools/design-tokens` | test fixtures and fakes, the binding generator, the tier check, the theme generator and design check; not part of the app | |
@@ -147,10 +147,11 @@ Notes on the table:
   pipeline, the book details join). A feature may own private data and keeps
   its own persisted choices in `store`; when a second feature needs the data,
   it is promoted to a domain (d62).
-- **A feature gets a Rust crate only when it has a use case.** `welcome` and
-  `library` are Kotlin modules only. The welcome screen calls the app crate's
-  first set-up command, and the probe tests live in the app crate.
-  `library` is the "coming soon" placeholder (d24). Every Rust feature crate
+- **A feature gets a Rust crate only when it has a use case.** `welcome` is a
+  Kotlin module only. Its screen calls the app crate's first set-up command,
+  and the probe tests live in the app crate. `library` was one too while it was
+  a placeholder (d24); it has a crate since #986, for the downloads page that
+  is its tab in v1.0.0. Every Rust feature crate
   has a Kotlin module; a Kotlin module needs no Rust crate.
 - **Screen state.** A feature crate exports one UniFFI object per screen,
   built from the destination's inputs, with a state stream and commands. The
@@ -300,8 +301,10 @@ Notes on the table:
   (`no_access`), which only the user tries again; a 403 of a file is not, since
   the files are in public storage.
 - **There is no `sync` feature and no `downloads` feature.** Sync lives in
-  `progress` (d61). v0.4.1 has no downloads screen: the download UI is part of
-  `book-details` and the rules are edited in `settings` (d71).
+  `progress` (d61). The download UI is part of `book-details`, and the rules are
+  edited in `settings`. v0.4.1 has no page of all downloads and d71 left it
+  out; that part of d71 is replaced (2027-01-02, #985): `library` shows every
+  download by book, over `downloads` and the cached books of `content` (#986).
 - **Wiring.** A crate lists what it uses in its `Cargo.toml` and holds it as
   an `Arc`. Each crate has a `build()` constructor; `ffi` calls them in tier
   order, once (d39, d63). `Core` holds one typed field and one accessor per
@@ -311,7 +314,7 @@ Notes on the table:
   `book_details.rs`, `app_lock.rs`, `certificates.rs`), with that crate's
   records, objects and error mapping. The app crate has one file per module,
   `crates/ffi/src/app_<module>.rs` (see [The app tier](#the-app-tier)). A task
-  edits only its own crate's file. `welcome` and `library` have no file.
+  edits only its own crate's file. `welcome` has no file.
   Two capability and domain files have a caller in the shell:
   `crates/ffi/src/images.rs` exports the path request, with its typed
   failures, that the Coil fetcher calls (#375, #396), and
@@ -2301,7 +2304,7 @@ author decided each one; the decisions are worked into the sections above.
 | Shared components and the theme had no home (the loading button, the avatar, the reader controls) | They belong to the design-system module (#586) |
 | Start, resume and reconnect triggers had no stated source (`AUTH-C14`, `AUTH-C20`, `SYNC-C1`, `DOWN-C16`) | The app crate calls the `session` and `http` entries. Domains watch the values themselves |
 | The server address had no owner | The app crate owns the bootstrap file. `http` takes the address from it, or starts in "no server" |
-| `welcome` and `library` have a screen and no use case | They are Kotlin modules with no Rust crate |
+| `welcome` and `library` have a screen and no use case | They are Kotlin modules with no Rust crate; `library` has one since the downloads page (#986) |
 | Visible sync status had no screen (`SYNC-C12`, `SYNC-A1`, `SYNC-G7`) | An indicator in the shared reader overlay bar, with a sheet and Retry |
 | Rule 2 said "more than one screen" | Rule 2 reads "more than one feature" |
 | A feature's own persisted choice (the browse layout) had no home | A feature keeps private persisted state in `store` |
@@ -2406,8 +2409,9 @@ Scope:
 - Migrating v0.x data, or an in-place upgrade from v0.x (d15).
 - A Flutter and Rust hybrid build, and any Flutter change after v0.4.1,
   security fixes included (d11, d12).
-- Library content: lists, cache and use cases wait for v1.1.0 (d24).
-- A downloads screen (d71).
+- The lists of the library (reading, saved, finished) wait for v1.1.0 (d24).
+  Its tab is the page of every download until then, and that page becomes its
+  part "Baixados" (#985). A limit on the storage waits for v1.1.0 too (#198).
 - Rendering PDF and EPUB chapters. v1.0.0 keeps the placeholder.
 - Full HTML in the text reader (d10).
 - A settings sheet for the image reader (`READ-G2`).
@@ -2481,7 +2485,8 @@ The sections above state them. This list says where.
    [Tiers and crates](#tiers-and-crates).
 4. **Bootstrap file.** Rust is its only reader and writer. See
    [Startup](#startup).
-5. **Kotlin-only features.** `welcome` and `library` have no Rust crate. See
+5. **Kotlin-only features.** `welcome` has no Rust crate, nor had `library`
+   before #986. See
    [Tiers and crates](#tiers-and-crates) and
    [Changes to the scaffold](#changes-to-the-scaffold).
 6. **Sync status** is an indicator in the reader overlay bar. See

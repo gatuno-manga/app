@@ -16,8 +16,8 @@ use crate::probe_screen::ProbeScreen;
 use crate::start::{Steps, start};
 use crate::{
     account, app, app_lock, authentication, book_details, book_requests, browse, certificates,
-    content, core, device, downloads, home, http, images, logging, preferences, profile, progress,
-    reader, realtime, session, settings, store,
+    content, core, device, downloads, home, http, images, library, logging, preferences, profile,
+    progress, reader, realtime, session, settings, store,
 };
 
 /// Entry point of the Rust core. One instance lives for the whole process. It holds one object
@@ -86,6 +86,7 @@ accessors! {
         settings: settings::Settings,
         app_lock: app_lock::AppLock,
         home: home::Home,
+        library: library::LibraryShelf,
         browse: browse::Browse,
         book_details: book_details::BookDetails,
         reader: reader::Reader,

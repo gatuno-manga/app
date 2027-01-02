@@ -1370,6 +1370,7 @@ dependencies = [
  "gatuno-home",
  "gatuno-http",
  "gatuno-images",
+ "gatuno-library",
  "gatuno-logging",
  "gatuno-preferences",
  "gatuno-profile",
@@ -1451,6 +1452,23 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "gatuno-library"
+version = "0.1.0"
+dependencies = [
+ "gatuno-content",
+ "gatuno-core",
+ "gatuno-downloads",
+ "gatuno-http",
+ "gatuno-images",
+ "gatuno-preferences",
+ "gatuno-session",
+ "gatuno-store",
+ "gatuno-testkit",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

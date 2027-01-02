@@ -1,68 +1,57 @@
 package com.gatuno.features.library
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import com.gatuno.core.ffi.Core
-import com.gatuno.core.ffi.Destination
-import com.gatuno.core.ffi.ErrorCode
-import com.gatuno.core.ffi.ProfileSummary
-import com.gatuno.core.stream.profileSummary
-import com.gatuno.designsystem.components.atoms.ProfileAction
-import com.gatuno.designsystem.components.molecules.EmptyView
-import com.gatuno.designsystem.components.organisms.AppTopBar
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.gatuno.core.ffi.DownloadsSort
 import com.gatuno.featureapi.ScreenContext
-import com.gatuno.features.library.components.BookmarkIcon
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
+import com.gatuno.featureapi.route.LibraryRoute
+import com.gatuno.featureapi.screen.screenViewModel
+import com.gatuno.features.library.components.organisms.LibraryOverlays
+import com.gatuno.features.library.components.templates.LibraryFrame
+import com.gatuno.features.library.components.templates.LibraryPage
 
-/**
- * The root of the Biblioteca tab: the title bar with the profile action over the "coming soon"
- * view (`LIB-C1`). It loads nothing, so it is the same for everyone and offline (`LIB-C2`,
- * `LIB-O1`); only the profile action follows the signed-in user.
- */
+/** The root of the Biblioteca tab: every download of the user, by book (`LIB-C1`, `DOWN-G5`). */
 @Composable
 fun LibraryScreen(context: ScreenContext) {
-    val summaries = remember(context.core) { context.core.profileSummaries() }
-    val profile by summaries.collectAsState(initial = null)
-    LibraryPlaceholder(profile = profile, onProfileClick = { context.navigator.open(Destination.SettingsHub) })
-}
-
-/** The summary of the user. A core that refuses (a server change) ends it: the last value stays. */
-private fun Core.profileSummaries(): Flow<ProfileSummary> =
-    account().profileSummary().catch { refusal -> if (refusal !is ErrorCode) throw refusal }
-
-/** The placeholder, over plain data; [profile] is null until the first summary arrives. */
-@Composable
-private fun LibraryPlaceholder(
-    profile: ProfileSummary?,
-    onProfileClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        // The bar takes the top inset, and the shell the bottom one and the side of its rail.
-        Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))) {
-            AppTopBar(title = stringResource(R.string.library_library_title)) {
-                ProfileAction(profile, onProfileClick)
-            }
-            EmptyView(
-                icon = BookmarkIcon,
-                title = stringResource(R.string.library_library_coming_soon_title),
-                message = stringResource(R.string.library_library_coming_soon_body),
-                modifier = Modifier.weight(1f),
+    val viewModel = screenViewModel<LibraryRoute, LibraryViewModel>(context.core, ::LibraryViewModel)
+    val state = viewModel.state.collectAsState()
+    val profile by viewModel.profile.collectAsState()
+    val shown = remember(state) { LibraryShown(state) }
+    var overlay by rememberSaveable { mutableStateOf<String?>(null) }
+    var sort by rememberSaveable { mutableStateOf(DownloadsSort.LARGEST) }
+    val actions =
+        remember(viewModel, context.navigator, shown) {
+            LibraryActions(
+                open = context.navigator::open,
+                send = viewModel::send,
+                sortBy = { sort = it },
+                overlay = { asked -> overlay = asked?.let { shown.opens(it) }?.saved() },
             )
         }
+    // The object starts with the default, also after the process was recreated.
+    LaunchedEffect(viewModel, sort) { viewModel.send(LibraryCommand.SortBy(sort)) }
+    ArrangeOnReturn(actions)
+    LibraryPage(shown, LibraryFrame(profile, sort, context.tabReselected), actions)
+    LibraryOverlays(overlay?.let(OpenOverlay::restored), shown, sort, actions)
+}
+
+/**
+ * The rows keep their places while the user looks at them, and are sorted again each time the page comes
+ * back: another tab, a page over this one or another app was shown.
+ */
+@Composable
+private fun ArrangeOnReturn(actions: LibraryActions) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle, actions) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { actions.send(LibraryCommand.Arrange) }
     }
 }

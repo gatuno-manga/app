@@ -8,9 +8,11 @@ use std::pin::Pin;
 use gatuno_core::{BookId, ChapterId};
 
 use crate::domain::auto::Listed;
+use crate::domain::by_book::{BookHolding, by_book, fitting};
 use crate::domain::error::{CatalogError, StoreFailure};
 use crate::domain::file::{ByteCount, FileName};
 use crate::domain::record::{Owner, Record};
+use crate::domain::state::Request;
 
 /// The future an async port call returns.
 pub type PortFuture<'port, T> = Pin<Box<dyn Future<Output = T> + Send + 'port>>;
@@ -145,6 +147,39 @@ pub trait Records: Send + Sync + fmt::Debug {
     fn is_active(&self) -> Result<bool, StoreFailure> {
         Ok(self.all()?.iter().any(Record::is_active))
     }
+
+    /// What `owner` has of each book with a record, the book a chapter was queued for last first
+    /// (#986). Asked at every change while a page shows it, so the store answers it in one query that
+    /// reads no file of a chapter.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn by_book(&self, owner: &Owner) -> Result<Vec<BookHolding>, StoreFailure> {
+        Ok(by_book(&owned(self.everyone()?, (owner, None))))
+    }
+
+    /// The chapters of `owner` that `asked` does something to, of `book` or of every book, those of
+    /// one book together.
+    ///
+    /// # Errors
+    /// [`StoreFailure`] when the store could not answer.
+    fn fitting(
+        &self,
+        (owner, book): (&Owner, Option<&BookId>),
+        asked: Request,
+    ) -> Result<Vec<ChapterId>, StoreFailure> {
+        let mut records = owned(self.everyone()?, (owner, book));
+        records.sort_by(|one, other| one.book.as_str().cmp(other.book.as_str()));
+        Ok(fitting(&records, asked))
+    }
+}
+
+/// The records of `owner`, of `book` when it is given.
+fn owned(everyone: Vec<Record>, (owner, book): (&Owner, Option<&BookId>)) -> Vec<Record> {
+    let theirs = |record: &Record| {
+        record.owner == *owner && book.is_none_or(|wanted| record.book == *wanted)
+    };
+    everyone.into_iter().filter(theirs).collect()
 }
 
 /// One page of the chapter ids of a book.
@@ -214,4 +249,9 @@ pub trait Files: Send + Sync + fmt::Debug {
     /// Deletes the directory of a chapter, with its files, and the bytes saved of one that was cut
     /// off.
     fn remove_chapter(&self, chapter: &ChapterId);
+
+    /// The free space where the files are, `None` when the system does not say.
+    fn free(&self) -> Option<ByteCount> {
+        None
+    }
 }

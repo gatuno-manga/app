@@ -34,6 +34,7 @@ mod home;
 mod http;
 mod images;
 mod init_error;
+mod library;
 mod logging;
 #[cfg(target_os = "android")]
 pub mod platform_verifier;

@@ -6,7 +6,7 @@ use std::pin::Pin;
 
 use gatuno_core::{Ask, BookId};
 
-use crate::domain::book::Book;
+use crate::domain::book::{Book, BookFace};
 use crate::domain::error::{CacheError, ContentError};
 use crate::domain::page::{BookPage, Loaded};
 use crate::domain::query::ListQuery;
@@ -44,4 +44,14 @@ pub trait BookRepository: Send + Sync + fmt::Debug {
     /// # Errors
     /// [`CacheError`] when the store could not answer.
     fn cached(&self, book: &BookId) -> Result<Option<Book>, CacheError>;
+
+    /// What a list shows of the cached ones of `books`, in no order, with no call to the server.
+    ///
+    /// # Errors
+    /// [`CacheError`] when the store could not answer.
+    fn faces(&self, books: &[BookId]) -> Result<Vec<BookFace>, CacheError> {
+        let found = books.iter().map(|book| self.cached(book));
+        let found = found.collect::<Result<Vec<_>, _>>()?;
+        Ok(found.into_iter().flatten().map(BookFace::from).collect())
+    }
 }

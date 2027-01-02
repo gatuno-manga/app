@@ -16,6 +16,7 @@ import com.gatuno.core.ffi.Downloads
 import com.gatuno.core.ffi.Home
 import com.gatuno.core.ffi.Http
 import com.gatuno.core.ffi.Images
+import com.gatuno.core.ffi.LibraryShelf
 import com.gatuno.core.ffi.Logging
 import com.gatuno.core.ffi.NoHandle
 import com.gatuno.core.ffi.Preferences
@@ -41,6 +42,7 @@ import com.gatuno.testing.fakes.FakeDownloads
 import com.gatuno.testing.fakes.FakeHome
 import com.gatuno.testing.fakes.FakeHttp
 import com.gatuno.testing.fakes.FakeImages
+import com.gatuno.testing.fakes.FakeLibrary
 import com.gatuno.testing.fakes.FakeLogging
 import com.gatuno.testing.fakes.FakePreferences
 import com.gatuno.testing.fakes.FakeProfile
@@ -74,6 +76,7 @@ open class FakeCore : Core(NoHandle) {
     var home: Home = FakeHome()
     var http: Http = FakeHttp()
     var images: Images = FakeImages()
+    var library: LibraryShelf = FakeLibrary()
     var logging: Logging = FakeLogging()
     var preferences: Preferences = FakePreferences()
     var profile: Profile = FakeProfile()
@@ -113,6 +116,8 @@ open class FakeCore : Core(NoHandle) {
     override fun `http`(): Http = http
 
     override fun `images`(): Images = images
+
+    override fun `library`(): LibraryShelf = library
 
     override fun `logging`(): Logging = logging
 

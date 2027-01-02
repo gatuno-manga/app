@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="downloads_error_sign_in">Sign in again to download.</string>
+    <string name="downloads_error_storage_full">There isn\'t enough free space on this device.</string>
+    <string name="downloads_error_not_found">The chapter is not on the server.</string>
+    <string name="downloads_error_no_access">You don\'t have access to this chapter.</string>
+    <string name="downloads_error_timed_out">The server took too long to answer.</string>
+    <string name="downloads_error_server">The server had an error.</string>
+    <string name="downloads_error_unknown">Something went wrong.</string>
+    <string name="downloads_action_failed">Couldn\'t update the downloads. Try again.</string>
+</resources>

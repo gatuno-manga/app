@@ -64,7 +64,7 @@ check-inline = false
 
 [[restrict-use]]
 name = "testkit-only-in-tests"
-files = ["crates/core/src/**", "crates/capabilities/logging/src/**", "crates/capabilities/store/src/**", "crates/capabilities/session/src/**", "crates/capabilities/http/src/**", "crates/capabilities/realtime/src/**", "crates/capabilities/images/src/**", "crates/capabilities/device/src/**", "crates/domains/preferences/src/**", "crates/domains/account/src/**", "crates/domains/content/src/**", "crates/domains/progress/src/**", "crates/domains/downloads/src/**", "crates/features/app-lock/src/**", "crates/features/authentication/src/**", "crates/features/book-details/src/**", "crates/features/book-requests/src/**", "crates/features/browse/src/**", "crates/features/certificates/src/**", "crates/features/home/src/**", "crates/features/profile/src/**", "crates/features/reader/src/**", "crates/features/settings/src/**", "crates/app/src/**", "crates/ffi/src/**", "crates/uniffi-bindgen/src/**", "tools/architecture/src/**", "tools/design-tokens/src/**"]
+files = ["crates/core/src/**", "crates/capabilities/logging/src/**", "crates/capabilities/store/src/**", "crates/capabilities/session/src/**", "crates/capabilities/http/src/**", "crates/capabilities/realtime/src/**", "crates/capabilities/images/src/**", "crates/capabilities/device/src/**", "crates/domains/preferences/src/**", "crates/domains/account/src/**", "crates/domains/content/src/**", "crates/domains/progress/src/**", "crates/domains/downloads/src/**", "crates/features/app-lock/src/**", "crates/features/authentication/src/**", "crates/features/book-details/src/**", "crates/features/book-requests/src/**", "crates/features/browse/src/**", "crates/features/certificates/src/**", "crates/features/home/src/**", "crates/features/library/src/**", "crates/features/profile/src/**", "crates/features/reader/src/**", "crates/features/settings/src/**", "crates/app/src/**", "crates/ffi/src/**", "crates/uniffi-bindgen/src/**", "tools/architecture/src/**", "tools/design-tokens/src/**"]
 deny = ["gatuno_testkit::**"]
 message = "gatuno_testkit may be used from tests/ only, never from src/ (crates/testkit/README.md)"
 severity = "error"
@@ -275,6 +275,23 @@ severity = "error"
 check-inline = false
 
 [[restrict-use]]
+name = "library-domain-layer-imports"
+files = ["crates/features/library/src/domain/**"]
+deny = ["**"]
+except = ["gatuno_core::**", "thiserror::**", "crate::domain::**", "std::**", "core::**", "alloc::**", "gatuno_account::**", "gatuno_content::**", "gatuno_downloads::**", "gatuno_preferences::**", "gatuno_progress::**"]
+message = "the domain layer of gatuno-library may import only gatuno-core, std, thiserror and domain-tier crates"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "library-capabilities-only-in-adapters"
+files = ["crates/features/library/src/domain/**", "crates/features/library/src/application/**"]
+deny = ["gatuno_device::**", "gatuno_http::**", "gatuno_images::**", "gatuno_logging::**", "gatuno_realtime::**", "gatuno_session::**", "gatuno_store::**"]
+message = "only src/adapters/ of gatuno-library imports a capability crate"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
 name = "profile-domain-layer-imports"
 files = ["crates/features/profile/src/domain/**"]
 deny = ["**"]
@@ -345,7 +362,7 @@ check-inline = false
 [[restrict-use]]
 name = "slice-app-lock-is-isolated"
 files = ["crates/features/app-lock/src/**"]
-deny = ["gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
+deny = ["gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_library::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice app-lock must not use another slice or gatuno-ffi"
 severity = "error"
 check-inline = false
@@ -353,7 +370,7 @@ check-inline = false
 [[restrict-use]]
 name = "slice-authentication-is-isolated"
 files = ["crates/features/authentication/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
+deny = ["gatuno_app_lock::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_library::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice authentication must not use another slice or gatuno-ffi"
 severity = "error"
 check-inline = false
@@ -361,7 +378,7 @@ check-inline = false
 [[restrict-use]]
 name = "slice-book-details-is-isolated"
 files = ["crates/features/book-details/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
+deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_library::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice book-details must not use another slice or gatuno-ffi"
 severity = "error"
 check-inline = false
@@ -369,7 +386,7 @@ check-inline = false
 [[restrict-use]]
 name = "slice-book-requests-is-isolated"
 files = ["crates/features/book-requests/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
+deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_library::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice book-requests must not use another slice or gatuno-ffi"
 severity = "error"
 check-inline = false
@@ -377,7 +394,7 @@ check-inline = false
 [[restrict-use]]
 name = "slice-browse-is-isolated"
 files = ["crates/features/browse/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
+deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_library::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice browse must not use another slice or gatuno-ffi"
 severity = "error"
 check-inline = false
@@ -385,7 +402,7 @@ check-inline = false
 [[restrict-use]]
 name = "slice-certificates-is-isolated"
 files = ["crates/features/certificates/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
+deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_home::**", "gatuno_library::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice certificates must not use another slice or gatuno-ffi"
 severity = "error"
 check-inline = false
@@ -393,15 +410,23 @@ check-inline = false
 [[restrict-use]]
 name = "slice-home-is-isolated"
 files = ["crates/features/home/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
+deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_library::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice home must not use another slice or gatuno-ffi"
+severity = "error"
+check-inline = false
+
+[[restrict-use]]
+name = "slice-library-is-isolated"
+files = ["crates/features/library/src/**"]
+deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
+message = "slice library must not use another slice or gatuno-ffi"
 severity = "error"
 check-inline = false
 
 [[restrict-use]]
 name = "slice-profile-is-isolated"
 files = ["crates/features/profile/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
+deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_library::**", "gatuno_reader::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice profile must not use another slice or gatuno-ffi"
 severity = "error"
 check-inline = false
@@ -409,7 +434,7 @@ check-inline = false
 [[restrict-use]]
 name = "slice-reader-is-isolated"
 files = ["crates/features/reader/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_settings::**", "gatuno_ffi::**"]
+deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_library::**", "gatuno_profile::**", "gatuno_settings::**", "gatuno_ffi::**"]
 message = "slice reader must not use another slice or gatuno-ffi"
 severity = "error"
 check-inline = false
@@ -417,7 +442,7 @@ check-inline = false
 [[restrict-use]]
 name = "slice-settings-is-isolated"
 files = ["crates/features/settings/src/**"]
-deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_ffi::**"]
+deny = ["gatuno_app_lock::**", "gatuno_authentication::**", "gatuno_book_details::**", "gatuno_book_requests::**", "gatuno_browse::**", "gatuno_certificates::**", "gatuno_home::**", "gatuno_library::**", "gatuno_profile::**", "gatuno_reader::**", "gatuno_ffi::**"]
 message = "slice settings must not use another slice or gatuno-ffi"
 severity = "error"
 check-inline = false
